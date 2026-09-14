@@ -32,15 +32,13 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 }))
 const { registrationGateWitness } = vi.hoisted(() => ({ registrationGateWitness: vi.fn() }))
 vi.mock("../src/features/onboarding/registrationRail", () => ({ registrationGateWitness }))
-const { collectOnboardingKeys, buildClaimSubscribeWitness, setupPubkeyHalves } = vi.hoisted(() => ({
+const { collectOnboardingKeys, buildClaimSubscribeWitness } = vi.hoisted(() => ({
   collectOnboardingKeys: vi.fn(),
   buildClaimSubscribeWitness: vi.fn(),
-  setupPubkeyHalves: vi.fn(),
 }))
 vi.mock("../src/features/onboarding/oxideOnboarding", () => ({
   collectOnboardingKeys,
   buildClaimSubscribeWitness,
-  setupPubkeyHalves,
 }))
 const { nameClaimRecord } = vi.hoisted(() => ({ nameClaimRecord: vi.fn() }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -50,7 +48,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { railByName } from "@obsidion/sdk"
-import { claimSponsorContext } from "../src/features/onboarding/accountSetup"
+import { claimSponsorContext } from "../src/features/onboarding/claimSponsorship"
 import { RAIL_REGISTRATION_BROADCAST, RAIL_REGISTERED } from "../src/features/onboarding/rails"
 
 const tuple = (version: string, l2Token: string) =>
@@ -140,10 +138,9 @@ const DEPLOYED_RAILS = [
 ]
 
 const NAME_CLAIM = { nameHash: new Uint8Array(32) }
-const SETUP_PUBKEY = { x: [1], y: [2] }
 const REGISTRATION_GATE = { kind: "registration", secret: "0x0", leafIndex: "0x9" }
 
-function manifestDeps(fpc: string, account: string, initialized = false) {
+function manifestDeps(fpc: string, account: string) {
   vi.clearAllMocks()
   loadClaimFpcPolicy.mockImplementation(async (_service: unknown, name: string) => ({
     rail: railByName(DEPLOYED_RAILS as never, name),
@@ -160,17 +157,16 @@ function manifestDeps(fpc: string, account: string, initialized = false) {
   })
   collectOnboardingKeys.mockResolvedValue({ secretKey: "0xmsk", pubkeyHex: "0xpub" })
   buildClaimSubscribeWitness.mockResolvedValue(NAME_CLAIM)
-  setupPubkeyHalves.mockReturnValue(SETUP_PUBKEY)
   registrationGateWitness.mockResolvedValue({ gate: REGISTRATION_GATE })
   return {
     wallet: { pxe: {}, node: {} },
-    account: { getAddress: () => address(account), getIsInitialized: async () => initialized },
+    account: { getAddress: () => address(account) },
     contractService: { getArtifactForContract: vi.fn().mockResolvedValue(BUNDLED) },
   } as never
 }
 
 describe("the rail a flow declares decides what its subscribe leg carries", () => {
-  it("mints a NameClaim witness on the broadcast rail, and folds account setup in", async () => {
+  it("mints a NameClaim witness on the broadcast rail, and nothing else", async () => {
     const sponsor = await claimSponsorContext(
       manifestDeps("0xfpc4", "0xacc4"),
       RAIL_REGISTRATION_BROADCAST,
@@ -178,41 +174,18 @@ describe("the rail a flow declares decides what its subscribe leg carries", () =
 
     expect(sponsor.railId).toBe(0)
     expect(sponsor.policy).toBe(STRICT_POLICY)
-    expect(sponsor.subscribe?.gate).toEqual({ kind: "nameClaim", ...NAME_CLAIM })
-    // The registration broadcast is the account's first sponsored batch, so it is where the
-    // account initializes — the rail's BY_ANY leaf admits the setup call beside the broadcast.
-    expect(sponsor.subscribe?.setupPubkey).toBe(SETUP_PUBKEY)
+    // The subscribe leg is the gate witness alone: the batch carries no account call.
+    expect(sponsor.subscribe).toEqual({ gate: { kind: "nameClaim", ...NAME_CLAIM } })
     expect(registrationGateWitness).not.toHaveBeenCalled()
   })
 
-  it("leaves the broadcast rail's batch without a setup call once the account is initialized", async () => {
-    const sponsor = await claimSponsorContext(
-      manifestDeps("0xfpc4b", "0xacc4b", true),
-      RAIL_REGISTRATION_BROADCAST,
-    )
-
-    expect(sponsor.subscribe?.gate).toEqual({ kind: "nameClaim", ...NAME_CLAIM })
-    expect(sponsor.subscribe?.setupPubkey).toBeUndefined()
-  })
-
-  it("takes the registration message on the sponsored rail, and folds account setup in", async () => {
+  it("takes the registration message on the sponsored rail, and nothing else", async () => {
     const sponsor = await claimSponsorContext(manifestDeps("0xfpc5", "0xacc5"), RAIL_REGISTERED)
 
     expect(sponsor.railId).toBe(1)
-    expect(sponsor.subscribe?.gate).toBe(REGISTRATION_GATE)
-    expect(sponsor.subscribe?.setupPubkey).toBe(SETUP_PUBKEY)
+    expect(sponsor.subscribe).toEqual({ gate: REGISTRATION_GATE })
     // The registration gate builds its own binding, so nothing reads the name-claim store for it.
     expect(buildClaimSubscribeWitness).not.toHaveBeenCalled()
-  })
-
-  it("leaves an initialized account's batch without a setup call", async () => {
-    const sponsor = await claimSponsorContext(
-      manifestDeps("0xfpc6", "0xacc6", true),
-      RAIL_REGISTERED,
-    )
-
-    expect(sponsor.subscribe?.gate).toBe(REGISTRATION_GATE)
-    expect(sponsor.subscribe?.setupPubkey).toBeUndefined()
   })
 
   it("fails naming the offered rails when the deployment has none under the declared name", async () => {

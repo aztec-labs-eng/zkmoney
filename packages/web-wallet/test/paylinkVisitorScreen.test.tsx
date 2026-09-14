@@ -25,6 +25,10 @@ vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   useLinkWithdrawal: () => withdrawal.record,
 }))
 vi.mock("../src/features/paylink/claimStash", () => ({ stashClaimLink }))
+vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
+vi.mock("../src/features/paylink/ClaimProgressModal", () => ({
+  ClaimProgressModal: () => <div data-testid="progress" />,
+}))
 vi.mock("../src/lib/analytics", () => ({ fireEvent }))
 vi.mock("../src/features/paylink/paylinkExit", () => ({ cashOutLink: vi.fn() }))
 vi.mock("../src/ui/screens/WithdrawalDetailModal", () => ({
@@ -115,8 +119,8 @@ describe("PaylinkVisitorScreen", () => {
       voucher.error = "Could not check withdrawal availability"
       render({ link: link({ flavor }) })
       expect(testId("signup")).toBeNull()
-      expect(button("Withdraw to Ethereum")?.disabled).toBe(true)
-      expect(button("Receive in zk.money")).toBeTruthy()
+      expect(button("Claim to an external wallet")?.disabled).toBe(true)
+      expect(button("Receive to zk.money")).toBeTruthy()
       expect(container.querySelector('[role="alert"]')?.textContent).toContain("Could not check")
       act(() => button("Try again")!.click())
       expect(voucher.retry).toHaveBeenCalledOnce()
@@ -128,7 +132,7 @@ describe("PaylinkVisitorScreen", () => {
     render({ link: link() })
 
     expect(testId("signup")).toBeTruthy()
-    expect(button("Withdraw to Ethereum")).toBeUndefined()
+    expect(button("Claim to an external wallet")).toBeUndefined()
     // The amount still leads, and the fragment is stashed for the claim prompt after signup.
     expect(container.textContent).toContain("$25")
     expect(stashClaimLink).toHaveBeenCalledWith("frag")
@@ -139,8 +143,8 @@ describe("PaylinkVisitorScreen", () => {
     render({ link: link({ flavor }) })
 
     expect(testId("signup")).toBeNull()
-    expect(button("Receive in zk.money")).toBeTruthy()
-    expect(button("Withdraw to Ethereum")).toBeTruthy()
+    expect(button("Receive to zk.money")).toBeTruthy()
+    expect(button("Claim to an external wallet")).toBeTruthy()
   })
 
   it("shows the choice while checking funding, without enabling withdrawal yet", () => {
@@ -151,8 +155,8 @@ describe("PaylinkVisitorScreen", () => {
 
     expect(testId("spinner")).toBeTruthy()
     expect(testId("signup")).toBeNull()
-    expect(button("Withdraw to Ethereum")?.disabled).toBe(true)
-    expect(button("Receive in zk.money")).toBeTruthy()
+    expect(button("Claim to an external wallet")?.disabled).toBe(true)
+    expect(button("Receive to zk.money")).toBeTruthy()
   })
 
   it.each(["direct", "email"])(
@@ -161,13 +165,13 @@ describe("PaylinkVisitorScreen", () => {
       voucher.uses = 1
       render({ link: link({ flavor }) })
 
-      act(() => button("Withdraw to Ethereum")!.click())
+      act(() => button("Claim to an external wallet")!.click())
       expect(testId("cash-out")).toBeTruthy()
       expect(fireEvent).toHaveBeenCalledWith("paylink_visitor_chose", { choice: "ethereum" })
 
       act(() => button("close")!.click())
       expect(testId("cash-out")).toBeNull()
-      expect(button("Withdraw to Ethereum")).toBeTruthy()
+      expect(button("Claim to an external wallet")).toBeTruthy()
     },
   )
 
@@ -175,10 +179,10 @@ describe("PaylinkVisitorScreen", () => {
     voucher.uses = 1
     render({ link: link() })
 
-    act(() => button("Receive in zk.money")!.click())
+    act(() => button("Receive to zk.money")!.click())
 
     expect(testId("signup")).toBeTruthy()
-    expect(button("Withdraw to Ethereum")).toBeUndefined()
+    expect(button("Claim to an external wallet")).toBeUndefined()
     expect(fireEvent).toHaveBeenCalledWith("paylink_visitor_chose", { choice: "account" })
   })
 
@@ -187,7 +191,7 @@ describe("PaylinkVisitorScreen", () => {
     voucher.deps = undefined
     render({ link: link() })
 
-    expect(button("Withdraw to Ethereum")!.hasAttribute("disabled")).toBe(true)
+    expect(button("Claim to an external wallet")!.hasAttribute("disabled")).toBe(true)
   })
 
   it("says a claimed link is spent, and offers nothing to do", () => {
@@ -195,7 +199,7 @@ describe("PaylinkVisitorScreen", () => {
     render({ link: link({ status: "claimed" }) })
 
     expect(container.textContent).toContain("already claimed")
-    expect(button("Withdraw to Ethereum")).toBeUndefined()
+    expect(button("Claim to an external wallet")).toBeUndefined()
   })
 
   it("tells the holder who cashed it out that the money is theirs and moving", () => {
@@ -209,5 +213,6 @@ describe("PaylinkVisitorScreen", () => {
     expect(container.textContent).toContain("Releasing on Ethereum")
     expect(container.textContent).not.toContain("already claimed")
     expect(testId("signup")).toBeNull()
+    expect(testId("progress")).toBeTruthy()
   })
 })

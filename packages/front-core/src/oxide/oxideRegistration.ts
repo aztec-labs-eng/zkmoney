@@ -174,6 +174,8 @@ export interface RegistrationSipaSeed {
   recipientHash: Hex
   recoveryAddress: Hex
   recipientL2Address: Hex
+  /** Registration fee the sweep takes, base units. */
+  registrationFee: bigint
 }
 
 /** Derives the registration SIPA for a record; closes over env + resolver so the session stays pure. */
@@ -576,6 +578,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
       recipientHash: derivation.recipientCommitment,
       recoveryAddress: derivation.sipaArgs.recoveryAddress as Hex,
       recipientL2Address: deps.l2Address,
+      registrationFee: fee,
     })
     .catch((err) =>
       logger.warn("[oxideRegistration] deposit seed failed (rail re-seeds on retry):", err),
@@ -886,6 +889,7 @@ async function resumeTickBody(
       recipientHash: derivation.recipientCommitment,
       recoveryAddress: derivation.sipaArgs.recoveryAddress as Hex,
       recipientL2Address: record.l2Address,
+      registrationFee: committed.fee,
     })
     .catch(() => {})
 

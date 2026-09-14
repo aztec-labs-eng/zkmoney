@@ -72,7 +72,6 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Compute Noir package store key
         id: store-key
@@ -176,12 +175,12 @@ jobs:
       fail-fast: false
       matrix:
         shard:
-          # Eight suites over four runners, balanced by measured duration, so wall time is
+          # Nine suites over four runners, balanced by measured duration, so wall time is
           # the slowest group rather than the sum. Each `groups` token gates its step below
           # via contains(), so tokens have to stay collision-free substrings.
           - { name: "alpha-account + handshake", groups: "alpha-account handshake" }
           - { name: "oidc + token + sipa-recovery", groups: "oidc token sipa-recovery" }
-          - { name: "paylink-email", groups: "paylink-email" }
+          - { name: "paylink-email + obsidion-wallet", groups: "paylink-email obsidion-wallet" }
           - { name: "paylink-direct + service", groups: "paylink-direct paylink-service" }
 
     steps:
@@ -201,7 +200,6 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -269,6 +267,12 @@ jobs:
         if: contains(matrix.shard.groups, 'paylink-service')
         run: cd packages/sdk && pnpm test -- paylinkService.test.ts
 
+      # Sandbox-free (stub PXE/node); here for the contract artifacts and sdk dist chain that
+      # ci-unit's sdk lane lacks.
+      - name: Run ObsidionWallet Unit Tests
+        if: contains(matrix.shard.groups, 'obsidion-wallet')
+        run: cd packages/sdk && pnpm test -- obsidion-wallet/
+
       - name: Stop background processes
         if: always()
         run: |
@@ -283,8 +287,7 @@ jobs:
     # and 86s on four cores — and this job stands up a bare `aztec start`, not a full oxide
     # bring-up, so its fixed cost is ~2 min and a narrower group is cheap.
     runs-on: gantry-aztec-8cpu
-    # Under the pool's 15-minute job ceiling: over it the runner reclaims the job mid-step, with
-    # no failing step to point at.
+    # This is a workflow budget for the short, Spot-friendly job, not a Gantry runner lease.
     timeout-minutes: 14
     if: github.event_name == 'workflow_dispatch' || inputs.run_fpc
     strategy:
@@ -320,7 +323,6 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -352,6 +354,10 @@ jobs:
       - name: Build @obsidion/config-client
         if: matrix.group.name == 'helpers + bench'
         run: pnpm --filter @obsidion/config-client build
+
+      - name: Build @obsidion/service-runtime
+        if: matrix.group.name == 'helpers + bench'
+        run: pnpm --filter @obsidion/service-runtime build
 
       - name: Run backend unit tests
         if: matrix.group.name == 'helpers + bench'
@@ -464,7 +470,6 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -507,12 +512,11 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          # `always`, not the default `on-cache-miss`: that keys on the AZTEC cache, while the SDK
+          # `required`, not the default `on-cache-miss`: that keys on the AZTEC cache, while the SDK
           # build below is gated on a different one. Warm Aztec + cold SDK cache would run
           # build-oxide-tee.mjs, which shells out to `forge`, with no Foundry installed. This stack
           # touches pnpm-lock.yaml, so that combination is likely on the first run.
-          foundry: always
+          foundry: required
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -567,7 +571,6 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -616,11 +619,9 @@ jobs:
   web-wallet-e2e:
     name: Web Wallet E2E (${{ matrix.shard.name }})
     needs: [build-contracts, e2e-shards]
-    # The aztec-flavoured 8-core image, not the generic one: setup-aztec skips its ~/.aztec
-    # cache on self-hosted runners because these AMIs bake the toolchain. The generic image
-    # does not, so it falls through to a full aztec-up whose installer wants a newer Node
-    # than it ships. Bring-up is CPU-bound, so the cores are where the wall clock is.
-    runs-on: gantry-aztec-8cpu
+    # The dedicated On-Demand Aztec class uses the same baked toolchain as the Spot class while
+    # preventing a non-checkpointable shard from being reclaimed after execution has started.
+    runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
     if: github.event_name == 'workflow_dispatch' || inputs.run_e2e
     # Playwright against a prod build on the full local stack. In-browser proving is off:
     # the sandbox sequencer accepts unproven txs, so the specs run in seconds, and the WASM prover
@@ -636,10 +637,8 @@ jobs:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.e2e-shards.outputs.matrix) }}
-    # Under the 8-core pool's own 15-minute ceiling, so an overrun is reported as a timeout on the
-    # step that ran long. Reclaimed by the pool instead, the job ends mid-step with every remaining
-    # step pending and no failing step to point at, which reads as a mystery rather than a limit.
-    timeout-minutes: 14
+    # A workflow guard for genuine hangs; Gantry itself has no fixed runner-job lifetime.
+    timeout-minutes: 30
     env:
       # Inside the checkout: anchored on $HOME, actions/cache records the SAVING runner's home in
       # the archive's relative paths, and a restore onto a host whose home differs fails every
@@ -663,16 +662,23 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
           # anvil serves the P256 precompile the e2e stack needs, so Foundry has to
           # land even when the Aztec cache hits.
-          foundry: always
+          foundry: required
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
         with:
           name: contract-artifacts
           path: packages/contracts/src/artifacts/target
+
+      # The email relayer suite proves the zkJWT circuit, whose Noir git dependencies nargo
+      # reads from the seed; unseeded, `nargo compile` full-clones them.
+      - name: Seed nargo dependencies
+        if: contains(matrix.shard.sdk, 'Email')
+        uses: ./.github/actions/setup-nargo-deps
+        with:
+          aztec-version: ${{ env.AZTEC_VERSION }}
 
       # The relayer runtime is the slowest thing sandbox-up builds (~4m16s measured) and a pure
       # function of the vendor pin: run.sh rsyncs, yarn-installs and builds a self-contained copy
@@ -809,19 +815,22 @@ jobs:
         timeout-minutes: 60
 
       - name: SDK paylink swap through relayer
-        if: matrix.shard.name == 'paylink swap'
-        run: set -o pipefail; pnpm test:paylink-relayer 2>&1 | tee /tmp/webwallet-sandbox-logs/paylink-sdk.log
+        if: matrix.shard.sdk
+        # pnpm passes `--` through to colon-named scripts; Vitest then stops parsing file filters
+        # and runs both suites from vitest.relayer.config.ts instead of the selected shard.
+        run: set -o pipefail; pnpm test:paylink-relayer ${{ matrix.shard.sdk }} 2>&1 | tee /tmp/webwallet-sandbox-logs/paylink-sdk.log
         working-directory: packages/sdk
         timeout-minutes: 10
 
       # Profile mode, against the document sandbox-up generated and serves on 8083.
       - name: Run e2e (in-browser proving off)
+        if: matrix.shard.specs
         env:
           VITE_PROVER_ENABLED: "false"
         run: pnpm test:e2e ${{ matrix.shard.specs }}
         working-directory: packages/web-wallet
 
-      # always(), not !cancelled(): the 14-minute cap above cancels the job, so a shard that
+      # always(), not !cancelled(): the job-level timeout above cancels the job, so a shard that
       # runs long is exactly the one that needs its report and would otherwise upload nothing.
       - name: Upload Playwright report + sandbox logs
         if: always()

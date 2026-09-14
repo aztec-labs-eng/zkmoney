@@ -15,6 +15,8 @@ import type {
 import { SnapshotNotificationProducer } from "./NotificationProducer"
 import type { NotificationFeed, NotificationProducer } from "./NotificationProducer"
 import { logger } from "src/utils/logger"
+import { AMOUNT_MAX_DECIMALS } from "src/utils/validate"
+import { formatUnits, parseUnits } from "viem"
 
 export type BridgeNotificationFeed = NotificationFeed<ActivityItem>
 
@@ -119,8 +121,10 @@ function notificationTimestamp(item: BridgeActivityItem): number | undefined {
   return item.record.endTime
 }
 
+/** `99.73 USDC` — at cents like the activity row; a sweep is stamped at the pool token's full precision. */
 function amountLabel(record: SIPADepositRecord | WithdrawalRecord): string {
-  return `${record.amount} ${record.tokenSymbol}`
+  const cents = formatUnits(parseUnits(record.amount, AMOUNT_MAX_DECIMALS), AMOUNT_MAX_DECIMALS)
+  return `${cents} ${record.tokenSymbol}`
 }
 
 function targetForItem(item: BridgeActivityItem): BridgeNotificationTarget {
@@ -203,6 +207,7 @@ export class BridgeNotificationProducer implements NotificationProducer {
   private notifications: AppNotificationStore
   private runner: SnapshotNotificationProducer<ActivityItem>
   private liveRows: boolean
+  private hasSeenBridgeItems = false
   readonly id = "bridge"
 
   constructor(
@@ -263,10 +268,10 @@ export class BridgeNotificationProducer implements NotificationProducer {
    * by a previous page load is retired too.
    */
   private async syncLiveRows(items: BridgeActivityItem[]): Promise<void> {
-    // An empty snapshot is ambiguous — the feed's stores may simply not have loaded yet — and
-    // retiring on it would hide every live row a page load just restored. A wallet with no bridge
-    // records at all has no live rows to retire either way.
-    if (!items.length) return
+    // Preserve restored rows during initial loading. Once records have appeared, an empty
+    // snapshot means the last record was removed (for example, a cancelled withdrawal).
+    if (items.length) this.hasSeenBridgeItems = true
+    if (!this.hasSeenBridgeItems) return
     await this.notifications.load()
     const stillFlying = new Set<string>()
     for (const item of items) {

@@ -9,7 +9,7 @@ vi.mock("../src/features/identity/walletIdentity", () => ({ loadWalletIdentity }
 const useSponsoredRailPending = vi.fn()
 vi.mock("../src/features/onboarding/registrationRail", () => ({ useSponsoredRailPending }))
 const claimSponsorContext = vi.fn()
-vi.mock("../src/features/onboarding/accountSetup", () => ({ claimSponsorContext }))
+vi.mock("../src/features/onboarding/claimSponsorship", () => ({ claimSponsorContext }))
 let wallet: { node: object } | null
 let account: object | null
 let contractService: object | null

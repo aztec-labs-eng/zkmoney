@@ -203,6 +203,16 @@ locals {
         "ns-1773.awsdns-29.co.uk.",
       ]
     }
+    # Zone lives in the staging account (iac/accounts/staging): prod-backed wallet previews.
+    "preview" = {
+      ttl = 300
+      records = [
+        "ns-1104.awsdns-10.org.",
+        "ns-170.awsdns-21.com.",
+        "ns-1884.awsdns-43.co.uk.",
+        "ns-655.awsdns-17.net.",
+      ]
+    }
   }
 }
 

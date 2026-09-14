@@ -96,7 +96,7 @@ export function computeOperationId(payload: {
 }
 
 /**
- * The fee payer must be in the PXE before `entrypoint_setup` simulates. Boot's initFPC
+ * The fee payer must be in the PXE before the exit broadcast simulates. Boot's initFPC
  * registration is best-effort (failures are warns), so re-assert here — idempotent when
  * already registered. Sponsor FPC is optional fallback fee infra; its failure never blocks.
  */

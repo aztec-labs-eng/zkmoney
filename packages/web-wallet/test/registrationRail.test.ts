@@ -44,7 +44,7 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { REGISTRATION_MESSAGE_SECRET } from "@obsidion/sdk"
-import { claimSponsorContext } from "../src/features/onboarding/accountSetup"
+import { claimSponsorContext } from "../src/features/onboarding/claimSponsorship"
 import { registrationGateWitness } from "../src/features/onboarding/registrationRail"
 import { RAIL_REGISTERED } from "../src/features/onboarding/rails"
 

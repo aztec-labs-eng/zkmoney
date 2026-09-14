@@ -95,6 +95,24 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     await page.getByRole("button", { name: "Create paylink" }).click()
     await raceErrorModal(page, "Additional information", 600_000)
 
+    // The share screen hands off before the create mines, and the redeemed deposit can already
+    // satisfy the balance check below. Wait for the create's receipt-backed success so the
+    // withdrawal cannot race it and collide on a nullifier.
+    const mineCreate = pacedMiner()
+    await expect
+      .poll(
+        async () => {
+          await mineCreate()
+          const rows = await readAccountStorage<Array<{ kind?: string; status: string }>>(
+            page,
+            "obsidion_transactions",
+          )
+          return rows?.find((row) => row.kind === "paylink-create")?.status
+        },
+        { timeout: 600_000, intervals: CHAIN_READ_POLL.intervals },
+      )
+      .toBe("success")
+
     // Balance lands as real notes: $100 deposit − $5 escrowed, plus the registration deposit's
     // remainder whenever its sweep credits — so assert the redemption landed (≥ $95), not a
     // fixed figure. The hero balance is the only bare $N.NN element on Home.

@@ -11,7 +11,6 @@ import { TxStatus } from "@aztec/stdlib/tx"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
-const INIT_HASH = "0xescrow-init-hash"
 /** The escrow's whole balance; the burn takes all of it and the portal pays the tip out of it. */
 const ESCROW = parseUnits("25", 18)
 
@@ -30,7 +29,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
 const { claimSponsorRail } = vi.hoisted(() => ({
   claimSponsorRail: vi.fn(async () => ({ sponsor: { railId: 2 }, rail: { railId: 2 } })),
 }))
-vi.mock("../src/features/onboarding/accountSetup", () => ({ claimSponsorRail }))
+vi.mock("../src/features/onboarding/claimSponsorship", () => ({ claimSponsorRail }))
 
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: vi.fn() }))
 
@@ -59,26 +58,31 @@ vi.mock("../src/features/withdraw/withdrawGateway", async (importOriginal) => ({
   planSwapLeg,
 }))
 
-const { exitPaylinkWithVoucher, paylinkVoucherUses } = vi.hoisted(() => ({
-  exitPaylinkWithVoucher: vi.fn(async (_args: Record<string, unknown>) => ({
-    txHash: L2_TX,
-    blockNumber: 42,
-    amount: ESCROW,
-    l1Recipient: RECIPIENT,
-  })),
-  paylinkVoucherUses: vi.fn(async () => 1),
-}))
+const { exitPaylinkWithVoucher, paylinkVoucherUses, readPaylinkEscrowNote } = vi.hoisted(
+  () => ({
+    exitPaylinkWithVoucher: vi.fn(async (_args: Record<string, unknown>) => ({
+      txHash: L2_TX,
+      blockNumber: 42,
+      amount: ESCROW,
+      l1Recipient: RECIPIENT,
+    })),
+    paylinkVoucherUses: vi.fn(async () => 1),
+    // The escrow note the burn spends; the link itself carries no amount.
+    readPaylinkEscrowNote: vi.fn(async () => ({ amount: ESCROW })),
+  }),
+)
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   decodePaylinkInline: () => ({
-    amount: ESCROW,
-    initHash: { toString: () => INIT_HASH },
     secret: { toString: () => "test-secret" },
-    taggingPublicKey: { toString: () => "test-public-key" },
     paylinkType: "paylink_direct",
+    classId: { toString: () => "0xclass" },
+    chainId: 31337,
+    rollupVersion: 1,
   }),
   exitPaylinkWithVoucher,
   paylinkVoucherUses,
+  readPaylinkEscrowNote,
 }))
 
 const { cashOutLink, cashOutNet, linkVoucherUses } = await import(
@@ -126,6 +130,36 @@ describe("cashOutLink", () => {
     })
   })
 
+  it("burns to a pre-planned leg's escrow without planning again", async () => {
+    const leg = {
+      output: "USDC",
+      plan: {
+        escrow: SWAP_ESCROW,
+        escrowArgs: { nonce: "0x01", recoveryAddress: RECIPIENT, relayerTip: 5n },
+      },
+      broadcast: { _id: "planned-broadcast" },
+      fpcFundingCut: 3n,
+    } as never
+    const record = await cashOutLink(
+      deps(),
+      "fragment",
+      RECIPIENT,
+      undefined,
+      "USDC",
+      undefined,
+      undefined,
+      leg,
+    )
+    expect(planSwapLeg).not.toHaveBeenCalled()
+    const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
+      l1Recipient: { toString(): string }
+      teeUnsignedInteractions?: unknown[]
+    }
+    expect(args.l1Recipient.toString().toLowerCase()).toBe(SWAP_ESCROW)
+    expect(args.teeUnsignedInteractions).toEqual([{ _id: "planned-broadcast" }])
+    expect(record.swapEscrow).toBe(SWAP_ESCROW)
+  })
+
   it("burns a DAI cash-out straight to the recipient, with nothing riding it", async () => {
     await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "DAI")
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
@@ -146,7 +180,7 @@ describe("cashOutLink", () => {
     expect(record.source).toBe("paylink")
     expect(record.recipientProvenance).toBe("saved-recipient")
     // The escrow the burn spent — how the link page finds this record again.
-    expect(record.paylinkInitHash).toBe(INIT_HASH)
+    expect(record.paylinkId).toMatch(/^0x[0-9a-f]{64}$/)
     expect(record.l2TxHash).toBe(L2_TX)
     // Gross is the escrow; the display amount is what lands after the portal pays the finalizer.
     expect(record.rawAmount).toBe(ESCROW.toString())

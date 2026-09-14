@@ -142,8 +142,7 @@ tsconfig.json
 - **`crossOriginIsolated` is `false`** — the dev server isn't sending COOP/COEP. Verify
   with `curl -sI http://localhost:5173/ | grep -i cross-origin`.
 - **Passkey prompt appears twice per tx** — expected. The tx signs an inner authwit and
-  the outer entrypoint hash; the alpha account takes two signatures on the first
-  (`entrypoint_setup`) tx.
+  the outer entrypoint hash.
 - **Double `Started PXE` log in dev** — only happens if StrictMode is re-enabled.
   `main.tsx` omits it intentionally.
 - **Sandbox restarted** — on-chain addresses are gone. Click **Wipe & Restart**, rerun

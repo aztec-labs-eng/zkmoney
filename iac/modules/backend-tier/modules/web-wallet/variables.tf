@@ -26,6 +26,13 @@ variable "campaign_origin" {
   }
 }
 
+variable "basic_auth_required" {
+  description = "Answer 503 until the KeyValueStore basic-auth key exists. Set false only after review for intentional public access; an existing key continues to enforce auth. Preview hosts ignore this: they always require the preview-basic-auth key (basic-auth while that still exists)."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 variable "web_acl_arn" {
   description = "WAFv2 web ACL ARN for the canonical distribution. The preview distribution stays unattached."
   type        = string
@@ -51,6 +58,23 @@ variable "runtime_secret_arns" {
 variable "proxy_lambda_zip_path" {
   description = "Pre-built proxy Lambda zip. Stub-zip-friendly for first bring-up — lib/lambda-function ignore_changes on the zip attrs, so the publish script's update-function-code owns the real code post-bring-up."
   type        = string
+}
+
+variable "svc_proxy_subnet_ids" {
+  description = "Private subnets for the proxy Lambda. Empty leaves it on the shared Lambda fleet, whose egress address rotates."
+  type        = list(string)
+  default     = []
+}
+
+variable "svc_proxy_security_group_ids" {
+  description = "Security groups for the proxy Lambda. Required when svc_proxy_subnet_ids is set."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = length(var.svc_proxy_subnet_ids) == 0 || length(var.svc_proxy_security_group_ids) > 0
+    error_message = "svc_proxy_subnet_ids requires svc_proxy_security_group_ids."
+  }
 }
 
 variable "tags" {

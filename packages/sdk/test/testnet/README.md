@@ -1,20 +1,19 @@
 # Testnet SDK E2E Suite (U18)
 
-Manual / pre-merge gate for the Cancel + Speed Up flows. Sandbox can't
+Manual / pre-merge gate for the cancel flow. Sandbox can't
 exercise the real-block race window (sandbox blocks mine under a second);
 testnet's 30-60s window is the minimum environment that actually exercises
 R15 joint-state polling, R16 duplicate-nullifier resubmission, and
 mempool replace-by-fee.
 
 **Not a CI job.** Testnet is non-deterministic, costs gas, and slow.
-Operator-run before merge of any cancel/speedup-touching PR.
+Operator-run before merge of any cancel-touching PR.
 
 ## What's gated
 
 | File | Validates | Default |
 |---|---|---|
 | `cancel-tx.testnet.test.ts` | Setup-only smoke + build-path proveCancel + tightened race (cancel wins) + biased race (cancel wins via fee bump). | smoke runs always; race tests gated on `TESTNET_FULL_CANCEL=1` |
-| `speedup-tx.testnet.test.ts` | Same shape: setup smoke + build-path proveSpeedUp + tightened race + biased race + `InvalidMultiplier` rejection. | smoke runs always; race tests gated on `TESTNET_FULL_SPEEDUP=1` |
 | `duplicate-nullifier-shape.testnet.test.ts` | Captures the actual node duplicate-nullifier rejection wire shape (post-mine replay). Writes JSON to `test-results/testnet/`. | gated on `TESTNET_DUPLICATE_NULLIFIER_CAPTURE=1` |
 | `pending-record-resume.testnet.test.ts` | (Scaffold — `it.todo`.) Process-death recovery: NO_WAIT submit → wallet discarded → fresh wallet + TxLifecycleService over same `IPendingTxStore` → `resumeAll()` reconciles. Lives here but will likely move to front-core (TxLifecycleService is front-core, SDK can't import upward). | n/a — scaffold |
 | `packages/mobile/wallet-mobile/test/testnet/xmtp-transfer-lifecycle.testnet.test.ts` | Mobile receiver lifecycle over real Aztec testnet + XMTP dev: sender submits a private token transfer, broadcasts the pre-mine XMTP payload, receiver stores a pending hint, waits for the mined receipt, consumes the offchain event, and promotes the receive row. | gated on `TESTNET_XMTP_TRANSFER_LIFECYCLE=1`; wallet-mobile manual run only |
@@ -45,9 +44,9 @@ Without the pair, `setupTestnet()` errors out at `beforeAll`.
 ## Account keys — fresh per run, no operator setup
 
 `setupTestnet()` generates a fresh K256 signing key + Aztec secret key
-via `Fr.random()` on every invocation. The account is deployed via
-`sponsorFPC + entrypoint_setup` on the first tx. **No env vars, no
-pre-funded keys, no manual onboarding.**
+via `Fr.random()` on every invocation. The account needs no deployment;
+its first tx is an ordinary `entrypoint` paid through the sponsor FPC.
+**No env vars, no pre-funded keys, no manual onboarding.**
 
 ## Running
 
@@ -56,11 +55,9 @@ Pre-req: `OXIDE_MANIFEST_URL` + `OXIDE_PORTAL` exported (see above).
 ```bash
 # Always-on smoke tests (~30-60s each — setup tx + build-path prove)
 pnpm --prefix packages/sdk vitest run test/testnet/cancel-tx.testnet.test.ts
-pnpm --prefix packages/sdk vitest run test/testnet/speedup-tx.testnet.test.ts
 
 # Full race tests (~2-3 min each — opt in)
 TESTNET_FULL_CANCEL=1 pnpm --prefix packages/sdk vitest run test/testnet/cancel-tx.testnet.test.ts
-TESTNET_FULL_SPEEDUP=1 pnpm --prefix packages/sdk vitest run test/testnet/speedup-tx.testnet.test.ts
 
 # Capture the duplicate-nullifier wire shape (~2 min)
 TESTNET_DUPLICATE_NULLIFIER_CAPTURE=1 pnpm --prefix packages/sdk vitest run test/testnet/duplicate-nullifier-shape.testnet.test.ts
@@ -88,14 +85,13 @@ forks / staging. `TESTNET_PROFILE_PATH` overrides the profile document
 | `TESTNET_PROFILE_PATH` | the committed staging document | Override the profile document path. |
 | `TESTNET_L1_RPC_URL` | unset | L1 JSON-RPC for the TEE binding (`attachTeeSigner`). |
 | `TESTNET_FULL_CANCEL` | unset | `1` opts into the cancel race tests. |
-| `TESTNET_FULL_SPEEDUP` | unset | `1` opts into the speedup race tests. |
 | `TESTNET_DUPLICATE_NULLIFIER_CAPTURE` | unset | `1` opts into the duplicate-nullifier capture run. |
 | `TESTNET_XMTP_TRANSFER_LIFECYCLE` | unset | `1` opts into the wallet-mobile XMTP transfer lifecycle E2E. Uses XMTP `dev` and real Aztec testnet; not part of normal SDK or mobile CI. |
 
 ## Variance
 
 Testnet variance is intentional, not a flaw. The biased race tests
-deliberately load the dice (cancel/speedup with min-fee original) so
+deliberately load the dice (cancel with min-fee original) so
 the replacement *should* win in most runs, but a quiet block can still
 let the original through. The kernel invariant assertion is
 "exactly one of {original, replacement} mines" — that always holds.
@@ -110,7 +106,7 @@ block number. It intentionally covers only the happy path so failures point at
 the transaction/XMTP lifecycle rather than tag-service, ENS, or negative-case
 behavior. The sender tag is resolved locally inside the test.
 
-## Tightened race pattern (cancel + speedup full path)
+## Tightened race pattern (cancel full path)
 
 The race tests pre-prove BOTH the original and its replacement
 (via `wallet.buildSendRequest` + `proveTxWithProgress`, bypassing
@@ -123,7 +119,7 @@ The race tests pre-prove BOTH the original and its replacement
 This compresses the original→replacement gap from ~12s (proving time
 included) to 3s, giving the replacement a real shot at mempool
 replace-by-fee. With the priority-fee fix in
-`proveCancel`/`proveSpeedUp` (priority pinned to bumped max when
+`proveCancel` (priority pinned to bumped max when
 original was empty), the replacement evicts the original deterministically.
 
 ## Updating `error-shapes.ts` after a capture

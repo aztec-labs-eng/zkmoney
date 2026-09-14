@@ -7,20 +7,25 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import type { L1TokenBalance } from "../src/features/deposit/l1DepositTokenBalance"
+import type { DepositTokenOption } from "../src/features/deposit/loadDepositFacts"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Hex
 const balance: { current: L1TokenBalance | undefined } = { current: undefined }
 const screening = { cleared: true }
-type DepositParams = { amountDisplay: string; tokenSymbol: string; onSubmitted?: (h: Hex) => void }
+type DepositParams = {
+  amountDisplay: string
+  tokenSymbol: string
+  token?: { address: Hex; decimals: number }
+  onSubmitted?: (h: Hex) => void
+}
 const deposit = vi.fn(async (_params: DepositParams) => ({
   txHash: "0x01",
   address: "0xdeadbeef",
   name: "alice",
 }))
 
-vi.mock("../src/features/deposit/useL1TokenBalance", () => ({
-  useL1TokenBalance: () => balance.current,
-}))
+const useL1TokenBalance = vi.hoisted(() => vi.fn())
+vi.mock("../src/features/deposit/useL1TokenBalance", () => ({ useL1TokenBalance }))
 vi.mock("../src/ui/screening", () => ({
   useScreenedAddress: () => ({ verdict: undefined, cleared: screening.cleared, rescreen: vi.fn() }),
   ScreeningNotice: () => <span>screening-notice</span>,
@@ -80,7 +85,7 @@ const l1 = {
   switchAccount: async () => {},
 } as never
 
-const token = { symbol: "DAI", decimals: 18, icon: "" }
+const token: DepositTokenOption = { symbol: "DAI", decimals: 18, icon: "" }
 const holds = (display: string): L1TokenBalance => ({
   raw: BigInt(Math.round(Number(display) * 1e6)) * 10n ** 12n,
   value: Number(display),
@@ -95,13 +100,13 @@ const onClose = vi.fn()
 const onSent = vi.fn()
 const onSendFailed = vi.fn()
 
-async function render(fee?: string) {
+async function render(fee?: string, pick = token) {
   await act(async () => {
     root.render(
       <DepositFromWalletModal
         l1={l1}
         deposit={{ address: "0xdeadbeef" as Hex, name: "alice" }}
-        token={token}
+        token={pick}
         fee={fee}
         onClose={onClose}
         onSent={onSent}
@@ -126,6 +131,7 @@ beforeEach(() => {
   document.body.appendChild(container)
   root = createRoot(container)
   balance.current = holds("10")
+  useL1TokenBalance.mockReset().mockImplementation(() => balance.current)
   screening.cleared = true
   deposit.mockClear()
   fireEvent.mockClear()
@@ -194,6 +200,20 @@ describe("DepositFromWalletModal", () => {
       "deposit_funded",
       expect.objectContaining({ funding: "wallet" }),
     )
+  })
+
+  it("transfers the picked token, not the manifest one", async () => {
+    const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" as Hex
+    await render("0.5", { address: USDC, symbol: "USDC", decimals: 6, icon: "" })
+    expect(useL1TokenBalance).toHaveBeenCalledWith(expect.objectContaining({ token: USDC }))
+    await type("2")
+    await act(async () => button("Deposit money").click())
+    await act(async () => button("Confirm deposit").click())
+    expect(deposit.mock.calls[0][0]).toMatchObject({
+      amountDisplay: "2.5",
+      tokenSymbol: "USDC",
+      token: { address: USDC, decimals: 6 },
+    })
   })
 
   it("hands off once broadcast and reports a later confirmation failure to the caller", async () => {

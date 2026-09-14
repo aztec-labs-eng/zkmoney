@@ -1,7 +1,6 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Alert, AppState, type AppStateStatus } from "react-native"
-import { useFocusEffect } from "expo-router"
 import {
   TxLifecycleService,
   TxRaceStorage,
@@ -17,13 +16,8 @@ import {
   nextOperationId,
   SubmittedPendingRecordPersistError,
   isPaylinkPreDispatchAbortError,
-  type ParkedProveInputs,
 } from "@obsidion/sdk"
-import {
-  ProvingStage,
-  provingProgress,
-  type ParkedProveStatus as ParkedProveStatusEvent,
-} from "@obsidion/proving-progress"
+import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 
 import type { SelectedContact } from "../utils/paymentsChat"
 import type { PaymentRequest } from "../utils/requestStorage"
@@ -57,69 +51,12 @@ export type FlowStep = "amount" | "confirm" | "sending" | "handed-off" | "succes
 // `Deferred`, TTL, bench logging) come from `./lazyStart`.
 export type FlowMode = "send" | "request"
 
-/**
- * Originating step the user was on when they tapped Confirm. Re-used by the
- * cancel/suspend branch to navigate back to the EXACT input screen
- * the user was on without clearing any entered fields. Today only `'amount'`
- * is wired; the full set is enumerated to keep the contract stable for the
- * paylink/withdraw integrations that follow.
- */
-export type OriginatingStep = "amount" | "paylink-recipient" | "withdraw-amount"
-
-/**
- * Send-button derived state surfaced to the SwiftUI input screen. Computed
- * from the wallet's parked-prove status + the hook's `isParkedMatch`
- * pre-check. SwiftUI binds directly to this object — no extra logic in the
- * native side.
- */
-export interface ParkedSendButtonState {
-  label: string
-  disabled: boolean
-  spinner: boolean
-  /** Inline error copy for `parkedProveStatus === 'failed'`. */
-  failedReason?: string
-}
-
 interface AddOutgoingArgs {
   contactTag: string
   amount: number
   asset: string
   amountAtomic?: string
   tokenDecimals?: number
-}
-
-/**
- * H2 (cancel-tx review): pure helper used by both `cancel` and the
- * `candidateInputs` memo to derive the canonical `ParkedProveInputs`
- * shape from the current input-screen state. Kept at module scope so
- * the `cancel` callback can call it without referencing the later memo
- * (avoiding a TDZ on the `const candidateInputs`).
- */
-function buildParkedProveInputsCandidate(args: {
-  flowContact: SelectedContact | null
-  walletAsset: any
-  enteredAmount: string
-}): ParkedProveInputs | null {
-  const { flowContact, walletAsset, enteredAmount } = args
-  if (!flowContact || !walletAsset) return null
-  const recipient = flowContact.address
-  if (!recipient) return null
-  const numericAmount = Number(enteredAmount)
-  if (!Number.isFinite(numericAmount) || numericAmount <= 0) return null
-  // Caller constructs `ParkedSendInputs` with already-resolved `AztecAddress`
-  // values; here we have the SDK-friendly string form. The wallet only calls
-  // `.toString()` on the address — it never inspects the runtime class —
-  // so a type assertion is safe. Tests use the same shape.
-  const decimals = walletAsset?.decimals ?? TOKEN_DECIMALS
-  const amountUnits = BigInt(Math.round(numericAmount * 10 ** decimals))
-  type SendInputs = Extract<ParkedProveInputs, { kind: "send" }>
-  return {
-    kind: "send",
-    recipient: recipient as unknown as SendInputs["recipient"],
-    amount: amountUnits,
-    assetAddress: walletAsset.address as unknown as SendInputs["assetAddress"],
-    feeMethodKind: "zkapp-attest",
-  }
 }
 
 // Defensive read of the TxRaceStorage singleton — `.get()` throws if the
@@ -136,7 +73,7 @@ function safeGetRaceRecord(txHash: string) {
 // Defensive read of the TxLifecycleService race-in-prep claim. Returns
 // `false` when the singleton hasn't been bootstrapped yet (boot races,
 // tests). Used by the `.then` SUCCESS write to skip the eager terminal
-// when a Cancel/Speed-Up prove is in flight for this hash but hasn't yet
+// when a cancel prove is in flight for this hash but hasn't yet
 // persisted a TxRaceRecord — closes the SUCCESS-flicker window
 // described on `TxLifecycleService.racesInPrep`.
 function safeIsRaceInPrep(txHash: string): boolean {
@@ -168,6 +105,7 @@ interface UsePaymentFlowArgs {
       silent?: boolean
       requestId?: string
       senderTag?: string
+      recipientTag?: string
     },
   ) => Promise<
     | {
@@ -183,7 +121,7 @@ interface UsePaymentFlowArgs {
   >
   rollupAddress: string | null | undefined
   refreshTransactions: () => void
-  loadAssets: (args: any) => unknown
+  loadAssets: () => Promise<void>
   addOutgoingRequest: (args: AddOutgoingArgs) => Promise<PaymentRequest>
   onSendComplete: () => void
   onRequestComplete: () => void
@@ -201,23 +139,11 @@ interface UsePaymentFlowArgs {
    */
   senderTag: string
   /**
-   * Wallet handle for the Cancel + Speed Up off-chain surface.
+   * Wallet handle for the Cancel off-chain surface.
    * Optional so call sites that haven't yet wired the wallet through can
-   * still construct the hook — the off-chain cancel surface is then a no-op
-   * (parkedProveStatus stays `'none'`, send button is always enabled).
+   * still construct the hook — the off-chain cancel surface is then a no-op.
    */
-  wallet?: Pick<
-    ObsidionWallet,
-    | "suspendCurrentProve"
-    | "discardParkedProve"
-    | "parkedProveStatus"
-    | "matchesParkedProve"
-    | "markParkedProveFailed"
-    | "requestLocalCancel"
-    // Other call sites use `node` (e.g., receipt polling); the
-    // early-broadcast no longer reads `wallet.node.getBlockNumber()`.
-    | "node"
-  >
+  wallet?: Pick<ObsidionWallet, "requestLocalCancel">
 }
 
 /**
@@ -247,10 +173,8 @@ interface UsePaymentFlowArgs {
  * On `'too-late'` (the wallet is inside
  * `aztecNode.sendTx` already), the row is left at MINING and the modal
  * dismisses to home — corrupting the row to CANCELLED would mis-classify
- * a successful submit. Walk-away (focus-blur, AppState background, full
- * unmount) is treated as an abort intent. Replaces the prior
- * `suspendCurrentProve`/parked-fast-path semantics; there is no longer a
- * `parkedSendButtonState` surface.
+ * a successful submit. Backgrounding the app tears down a speculative
+ * prepare (releasing the anchor pin); it does not abort a running prove.
  */
 export function usePaymentFlow({
   obsidionAccount,
@@ -320,19 +244,6 @@ export function usePaymentFlow({
   const [signing, setSigning] = useState(false)
   const [flowContact, setFlowContact] = useState<SelectedContact | null>(null)
   // Seconds left in the request "Cancel (Ns)" undo window.
-  // ─── Parked-prove state ──────────────────────────────────────────────────
-  //
-  // `parkedProveStatus` mirrors the wallet's slot status; updated via the
-  // `parked-prove-status` event subscription. `originatingStep` records
-  // which input screen the user was on when they tapped Confirm so cancel
-  // navigation can round-trip without clearing fields.
-  const [parkedProveStatus, setParkedProveStatus] = useState<ParkedProveStatusEvent>("none")
-  const [originatingStep, setOriginatingStep] = useState<OriginatingStep>("amount")
-  /** Wall-clock ms the parked prove was suspended at (for the resume watchdog). */
-  const suspendedAtRef = useRef<number | null>(null)
-  /** Wall-clock ms the app was last backgrounded (for the elapsed-time discard). */
-  const backgroundedAtRef = useRef<number | null>(null)
-
   const provingStartRef = useRef<number>(0)
   const provingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
@@ -557,20 +468,6 @@ export function usePaymentFlow({
     }
   }, [])
 
-  // ─── Parked-prove subscription ───────────────────────────────────────────
-  useEffect(() => {
-    const handleParkedStatus = ({ status }: { status: ParkedProveStatusEvent }) => {
-      setParkedProveStatus(status)
-      if (status === "none") {
-        suspendedAtRef.current = null
-      }
-    }
-    provingProgress.on("parked-prove-status", handleParkedStatus)
-    return () => {
-      provingProgress.off("parked-prove-status", handleParkedStatus)
-    }
-  }, [])
-
   // ─── Imperative API ──────────────────────────────────────────────────────
 
   const startAmount = useCallback(
@@ -592,7 +489,6 @@ export function usePaymentFlow({
       setFlowStep("amount")
       setEnteredAmount("")
       setFlowError("")
-      setOriginatingStep("amount")
       flowRequestIdRef.current = fulfillsRequestId ?? null
       expectedRecipientRef.current = expectedRecipientAddress ?? null
     },
@@ -620,7 +516,6 @@ export function usePaymentFlow({
       setEnteredAmount(amount)
       setFlowStep("confirm")
       setFlowError("")
-      setOriginatingStep("amount")
       flowRequestIdRef.current = fulfillsRequestId ?? null
       expectedRecipientRef.current = expectedRecipientAddress ?? null
     },
@@ -639,11 +534,11 @@ export function usePaymentFlow({
   // `handleConfirmSend` tear down the just-minted synth row before the
   // wallet is dispatched. Always synchronously transition to "amount"
   // so the user sees immediate dismiss regardless of which hook branch
-  // (`aborted-local`, `no-active-prove`, `suspended-no-op`) the wallet
-  // ends up taking — the hook's `onCleaningUp` would also setFlowStep
-  // in `aborted-local`, but it's idempotent. For `too-late`, the hook's
-  // `onTooLate` does its own reset on top (clears enteredAmount +
-  // flowContact too), so the wrapper's transition doesn't conflict.
+  // (`aborted-local`, `no-active-prove`) the wallet ends up taking — the
+  // hook's `onCleaningUp` would also setFlowStep in `aborted-local`, but
+  // it's idempotent. For `too-late`, the hook's `onTooLate` does its own
+  // reset on top (clears enteredAmount + flowContact too), so the wrapper's
+  // transition doesn't conflict.
   //
   // Delegate to the hook AFTER the wrapper transition so the
   // `aborted-local` writeback + emit pipeline runs normally for the
@@ -987,6 +882,7 @@ export function usePaymentFlow({
           // send fulfils; the recipient's chain scan attributes and joins from it.
           requestId: flowRequestIdRef.current ?? undefined,
           senderTag: senderTagRef.current,
+          recipientTag: flowContact.tag,
         })
 
         if (!result) {
@@ -1062,15 +958,15 @@ export function usePaymentFlow({
             // stage here so the toast doesn't stay stuck on "Mining".
             provingProgress.emitStageComplete(ProvingStage.Mining, operationId)
 
-            // Race-aware SUCCESS gate: if the user triggered Cancel/Speed-Up
-            // while this send was in flight, skip the eager terminal write
-            // and let TxLifecycleService own the final classification.
+            // Race-aware SUCCESS gate: if the user triggered Cancel while
+            // this send was in flight, skip the eager terminal write and let
+            // TxLifecycleService own the final classification.
             const raceRecord = submittedTxHash ? safeGetRaceRecord(submittedTxHash) : null
             const raceInPrep = submittedTxHash ? safeIsRaceInPrep(submittedTxHash) : false
             if (raceRecord || raceInPrep) {
               logger.log(
                 "[usePaymentFlow] Send pipeline resolved while race active — skipping eager SUCCESS write, leaving terminal to TxLifecycleService",
-                { txHash: submittedTxHash, kind: raceRecord?.kind, raceInPrep },
+                { txHash: submittedTxHash, raceInPrep },
               )
               refreshTransactions()
               return
@@ -1084,14 +980,14 @@ export function usePaymentFlow({
             // emitReset; clear the proving UI here (matches the non-silent path)
             // so a post-confirm mining failure doesn't leave the toast stuck.
             provingProgress.emitReset()
-            // Race-driven drop: cancel/speedup race won; original tx dropped.
+            // Race-driven drop: the cancel race won; original tx dropped.
             // TxLifecycleService owns the terminal write for that race; skip
             // the FAILED writeback so we don't race the lifecycle terminal.
             const raceRecord = submittedTxHash ? safeGetRaceRecord(submittedTxHash) : null
             if (raceRecord) {
               logger.log(
                 "[usePaymentFlow] Send pipeline rejected for tx with active race — leaving terminal write to TxLifecycleService",
-                { txHash: submittedTxHash, kind: raceRecord.kind },
+                { txHash: submittedTxHash },
               )
               return
             }
@@ -1327,9 +1223,6 @@ export function usePaymentFlow({
 
   const onConfirmTap = useCallback(() => {
     if (flowMode === "send") {
-      // Track the originating input step on first Confirm tap so cancel can
-      // navigate back to the same screen with the user's values intact.
-      setOriginatingStep("amount")
       // No undo timer for send: the sheet stays mounted with the paylink-style
       // Cancel button and dismisses to the chat the moment the signature
       // succeeds (the first proving stage hand-off). Proving/submit/mining run
@@ -1347,21 +1240,7 @@ export function usePaymentFlow({
       // Refresh balance + transactions before firing the page callback so the
       // page returns to a fresh state.
       refreshTransactions()
-      const walletAsset = resolveAssetConstants(NETWORK as Network).DAI
-      const tokenAddr = await ContractService.getInstance().getContractAddress("oxideToken")
-      if (tokenAddr) {
-        loadAssets({
-          bypassLoadingCheck: true,
-          tokensToUpdateBalance: [
-            {
-              address: tokenAddr.toString(),
-              symbol: walletAsset.symbol,
-              decimals: walletAsset.decimals,
-              name: walletAsset.name,
-            },
-          ],
-        })
-      }
+      void loadAssets()
       setFlowStep("amount")
       setEnteredAmount("")
       setFlowContact(null)
@@ -1374,107 +1253,19 @@ export function usePaymentFlow({
     }
   }, [flowMode, refreshTransactions, loadAssets, onSendComplete, onRequestComplete])
 
-  // ─── Equivalence pre-check ───────────────────────────────────────────────
-  //
-  // Pure, allocation-free. Recomputed on every input-relevant change but
-  // delegates the actual fingerprint comparison to the wallet, which keeps
-  // the hash logic in one place AND avoids re-allocating any fee method.
-  // When inputs cannot be canonicalized into a
-  // `ParkedProveInputs` (e.g. recipient unresolved), `isParkedMatch` is
-  // false — the wallet's parked-fast-path uses its own canonical key at
-  // submission time so a UI false-negative here is harmless.
-  //
-  // The actual derivation is hoisted into `buildParkedProveInputsCandidate`
-  // (module-level pure helper) so `cancel` (declared earlier) can reuse the
-  // same logic without TDZ-referencing this memo.
-  const candidateInputs = useMemo<ParkedProveInputs | null>(() => {
-    if (!wallet) return null
-    return buildParkedProveInputsCandidate({ flowContact, walletAsset, enteredAmount })
-  }, [wallet, flowContact, walletAsset, enteredAmount])
-
-  const isParkedMatch = useMemo<boolean>(() => {
-    if (!wallet || !candidateInputs) return false
-    if (parkedProveStatus === "none") return false
-    return wallet.matchesParkedProve(candidateInputs)
-  }, [wallet, candidateInputs, parkedProveStatus])
-
-  // ─── Walk-away discard ───────────────────────────────────────────────────
-  //
-  // Three triggers:
-  //   1. `useFocusEffect` cleanup — fires on screen blur (tab switch, parent
-  //      route pop, etc). Catches the common "user moved off the user-input
-  //      screen" case even when Expo Router keeps the screen mounted.
-  //   2. AppState background → foreground with elapsed-time check ≥60s.
-  //   3. Resume watchdog — pending state older than 90s on AppState 'active'
-  //      → `markParkedProveFailed('resume-watchdog-timeout')`.
-  //
-  // Belt-and-suspenders `useEffect` cleanup on full unmount is provided by
-  // the hook's lifetime (the wallet is captured in the closure; cleanup
-  // fires the same discard path).
-  useFocusEffect(
-    useCallback(() => {
-      return () => {
-        if (!wallet) return
-        if (wallet.parkedProveStatus() !== "none") {
-          wallet.discardParkedProve()
-        }
-      }
-    }, [wallet]),
-  )
-
   useEffect(() => {
-    if (!wallet) return
     const subscription = AppState.addEventListener("change", (next: AppStateStatus) => {
       if (next === "background") {
         // Lazy-start: release the anchor pin held by a speculative prepare when
         // the app backgrounds (iOS suspends JS — don't hold the pin + a stalled
         // sim across a long background). No-op once the send is confirmed.
         teardownPrepare("background")
-        if (wallet.parkedProveStatus() !== "none") {
-          backgroundedAtRef.current = Date.now()
-        }
-      } else if (next === "active") {
-        const bgAt = backgroundedAtRef.current
-        backgroundedAtRef.current = null
-
-        if (wallet.parkedProveStatus() !== "none") {
-          // (a) Discard if elapsed background time ≥60s. The elapsed-time
-          //     check runs on foreground transition — does not depend on a
-          //     suspended setTimeout firing (iOS suspends the JS thread).
-          if (bgAt !== null && Date.now() - bgAt >= 60_000) {
-            wallet.discardParkedProve()
-            return
-          }
-
-          // (b) Resume watchdog: if still pending and the parked slot was
-          //     suspended ≥90s ago, force-fail it. This recovers the UI
-          //     from the pathological case where iOS killed the JS thread
-          //     and the parked promise will never settle.
-          const suspendedAt = suspendedAtRef.current
-          if (
-            wallet.parkedProveStatus() === "pending" &&
-            suspendedAt !== null &&
-            Date.now() - suspendedAt >= 90_000
-          ) {
-            wallet.markParkedProveFailed("resume-watchdog-timeout")
-          }
-        }
       }
     })
     return () => {
       subscription.remove()
     }
-  }, [wallet, teardownPrepare])
-
-  // Belt-and-suspenders: full unmount discards (covers genuine pop-to-home).
-  useEffect(() => {
-    return () => {
-      if (!wallet) return
-      if (wallet.parkedProveStatus() !== "none") {
-        wallet.discardParkedProve()
-      }
-    }
-  }, [wallet])
+  }, [teardownPrepare])
 
   // ─── Derived ─────────────────────────────────────────────────────────────
 
@@ -1500,39 +1291,6 @@ export function usePaymentFlow({
       subtitle: "Transaction complete, the funds should arrive in seconds",
     }
   }, [flowMode, flowContact])
-
-  /**
-   * Send-button derivation.
-   *
-   * Mapping (parkedProveStatus, isParkedMatch) → button state:
-   *   none    , *      → Send / enabled
-   *   pending , true   → "Holding your transaction…" / disabled / spinner
-   *   pending , false  → Send / enabled (tap discards parked + starts fresh)
-   *   ready   , true   → Send / enabled (tap reuses parked, instant submit)
-   *   ready   , false  → Send / enabled (tap discards + starts fresh)
-   *   failed  , *      → Send / enabled, failedReason populated
-   */
-  const parkedSendButtonState = useMemo<ParkedSendButtonState>(() => {
-    if (parkedProveStatus === "none") {
-      return { label: "Send", disabled: false, spinner: false }
-    }
-    if (parkedProveStatus === "pending" && isParkedMatch) {
-      return {
-        label: "Holding your transaction…",
-        disabled: true,
-        spinner: true,
-      }
-    }
-    if (parkedProveStatus === "failed") {
-      return {
-        label: "Send",
-        disabled: false,
-        spinner: false,
-        failedReason: "Last attempt failed",
-      }
-    }
-    return { label: "Send", disabled: false, spinner: false }
-  }, [parkedProveStatus, isParkedMatch])
 
   // failureKind discriminator for the in-modal `.failed`
   // SheetState. Derived from the prefix of `flowError` set by `handleConfirmSend`
@@ -1599,10 +1357,5 @@ export function usePaymentFlow({
     startAmount,
     startConfirm,
     cancel,
-    // Parked-prove surface — SwiftUI binds directly to these.
-    parkedProveStatus,
-    parkedSendButtonState,
-    isParkedMatch,
-    originatingStep,
   }
 }

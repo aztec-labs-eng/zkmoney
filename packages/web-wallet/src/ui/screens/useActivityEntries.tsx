@@ -24,6 +24,7 @@ import {
   useCachedRecords,
   useContactsDirectory,
   withoutPaidLinkReceives,
+  withoutInFlightRequests,
   WITHDRAWAL_TERMINAL_PHASES,
   type ActivityItem,
   type BridgeActivityItem,
@@ -32,6 +33,7 @@ import {
   type SIPADepositRecord,
   type Transaction,
   type WithdrawalRecord,
+  useSyncCatchingUp,
 } from "@obsidion/front-core"
 import { declineRequestById, remindRequestById } from "../../features/contacts/requestActions"
 import { RequestDetailModal } from "../../features/contacts/RequestDetailModal"
@@ -214,7 +216,7 @@ function DepositRow({
     <ActivityListRow
       counterparty={registration ? `@${registration.name}` : "Deposit"}
       counterpartyBadge={registration ? "Registration" : undefined}
-      timestamp={offer?.waiting ? STUCK_SUBLINE : rowTimestamp(record.endTime ?? record.startTime)}
+      timestamp={offer?.waiting ? STUCK_SUBLINE : rowTimestamp(record.startTime)}
       amount={depositRowAmount(record, !!offer)}
       statusLabel={depositRowStatusLabel(record)}
       avatarIcon="arrow-down-circle"
@@ -227,7 +229,10 @@ function DepositRow({
   )
 }
 
+/** A deposit is dated by when the person funded it; the sweep and claim that settle it are plumbing.
+ *  A withdrawal is dated by its release, the moment that matters to the person. */
 function bridgeItemTime(item: BridgeActivityItem): number {
+  if (item.kind === "bridge.sipaDeposit") return item.record.startTime
   return item.record.endTime ?? item.record.startTime
 }
 
@@ -354,8 +359,9 @@ export interface ActivityEntriesState {
  * interleaved with SIPA deposits and L2→L1 withdrawals. Mounting also arms the
  * withdrawal chain watcher via useWithdrawals, so in-flight records left by a
  * closed tab resume advancing wherever the feed renders. `hydrated` gates the
- * empty state: until every persisted source has been read back, an empty feed
- * means "still loading", not "no activity".
+ * list and empty state: until every persisted source has been read back and a
+ * fresh device's first chain scan has finished, the feed shows a skeleton
+ * instead of rows landing one by one.
  *
  * Every modal a row can open lives here so Home and Activity share one open/close path instead of
  * duplicating the state plumbing. That includes the deposit and withdrawal exit sheets, which is
@@ -401,6 +407,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const [items, setItems] = useState<ActivityItem[]>(() => feed.list())
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [transactionsHydrated, setTransactionsHydrated] = useState(false)
+  const catchingUp = useSyncCatchingUp()
   const [requests, setRequests] = useState<PaymentRequest[]>([])
   const [requestsHydrated, setRequestsHydrated] = useState(false)
   const [remindedIds, setRemindedIds] = useState<ReadonlySet<string>>(new Set())
@@ -537,8 +544,9 @@ export function useActivityEntries(): ActivityEntriesState {
     [items],
   )
   const requestRows = useMemo(
-    () => buildRequestRows(requests, Date.now(), sipaRecords),
-    [requests, sipaRecords],
+    () =>
+      buildRequestRows(withoutInFlightRequests(requests, transactions), Date.now(), sipaRecords),
+    [requests, transactions, sipaRecords],
   )
   const paidLinkRows = useMemo(
     () => buildPaidLinkRows(requests, sipaRecords, transactions),
@@ -775,7 +783,12 @@ export function useActivityEntries(): ActivityEntriesState {
 
   return {
     entries,
-    hydrated: depositsHydrated && withdrawalsHydrated && transactionsHydrated && requestsHydrated,
+    hydrated:
+      depositsHydrated &&
+      withdrawalsHydrated &&
+      transactionsHydrated &&
+      requestsHydrated &&
+      !catchingUp,
     detailModals: (
       <>
         {registrationDeposit?.modal}

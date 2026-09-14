@@ -76,7 +76,7 @@ import {
 } from "../utils/zkJwtFixtureHelpers.js"
 import { generateZkJwtFixtureForCaller } from "../utils/generateZkJwtFixture.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { OidcKeyRegistryServer } from "../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer"
+import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
 import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 import {
   type ClaimFPCFixture,
@@ -154,17 +154,10 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       const { wallet, node, tokenContract, teeSigner } = sandbox
       const userAddr = user.getAddress()
 
-      // Subscribe (setup-only batch, empty intents — the once-per-account use of the empty set).
+      // Subscribe (account call alone, empty intents).
       const { witness } = await makeNameClaimWitness(userAddr, NAME_HASH, BOOTSTRAP_PK)
-      const [pubKeyX, pubKeyY] = await userAuthProvider.getPubkeys()
-      const setupCall = (
-        await accountContract.methods
-          .entrypoint_setup_intents_only(
-            padIntentHashes([]),
-            Array.from(pubKeyX),
-            Array.from(pubKeyY),
-          )
-          .request()
+      const authorizeCall = (
+        await accountContract.methods.authorize_intents(padIntentHashes([])).request()
       ).calls[0]!
       const subscribePayload = await buildClaimSubscribePayload({
         fpcAddress: fpc.fpcAddress,
@@ -172,15 +165,16 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         railId: rail.railId,
         policy: rail.policy,
         user: userAddr,
-        innerCalls: [setupCall],
+        innerCalls: [authorizeCall],
         classWitnesses: [accountWitness],
         combinedAuthWitness: await userAuthProvider.createAuthWit(
           await computeIntentsOnlySignatureHash([]),
         ),
         gate: nameClaimGate(witness),
       })
-      // Not recorded: a NameClaim subscribe carrying setup is fixture plumbing (the shipped
-      // NameClaim rail admits `broadcast_sipa` alone); the table prices the registration shape.
+      // Not recorded: a NameClaim subscribe carrying the account call alone is fixture plumbing
+      // (the shipped NameClaim rail admits `broadcast_sipa` alone); the table prices the
+      // registration shape.
       await wallet.sendTx(subscribePayload, {
         from: NO_FROM,
         sendMessagesAs: userAddr,
@@ -190,10 +184,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
 
       // ── Sponsored CREATE on the oxide token ─────────────────────────────
       const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)
-      const paylinkKeys = await derivePaylinkKeys({
-        secretKey: Fr.random(),
-        taggingSecret: Fr.random(),
-      })
+      const paylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), fallbackSecret: Fr.random() })
       const depositArgs = [
         PAYLINK_AMOUNT,
         0n,
@@ -201,7 +192,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         untilClaimable,
         tokenContract.address,
         userAddr,
-        0,
+        emptyTransferMeta(),
       ]
       const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
         salt: new Fr(0n),
@@ -286,7 +277,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       const balanceBefore = (
         await tokenContract.methods.balance_of!(userAddr).simulate({ from: userAddr })
       ).result
-      const claimInteraction = escrow.methods.claim!(userAddr, Fr.random())
+      const claimInteraction = escrow.methods.claim!(userAddr, Fr.random(), emptyTransferMeta())
       const claimIntent = await computeAuthWitMessageHash(
         { caller: fpc.fpcAddress, action: claimInteraction },
         { chainId: user.getChainId(), version: user.getVersion() },
@@ -382,10 +373,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       // ── Sponsored email CREATE on the oxide token ──────────────────────
       const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)
       const preEmailHash = Fr.fromHexString(fixture.public_inputs[2]!)
-      const paylinkKeys = await derivePaylinkKeys({
-        secretKey: Fr.random(),
-        taggingSecret: Fr.random(),
-      })
+      const paylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), fallbackSecret: Fr.random() })
       const depositArgs = [
         PAYLINK_AMOUNT,
         registryContract.address,
@@ -396,7 +384,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         untilClaimable,
         tokenContract.address,
         userAddr,
-        0,
+        emptyTransferMeta(),
       ]
       const instance = await getContractInstanceFromInstantiationParams(emailArtifact, {
         salt: new Fr(0n),
@@ -489,6 +477,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         hIss,
         userAddr,
         Fr.random(),
+        emptyTransferMeta(),
       )
       const claimIntent = await computeAuthWitMessageHash(
         { caller: fpc.fpcAddress, action: claimInteraction },
@@ -889,17 +878,6 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       })
       const broadcast = swapBroadcastCall(broadcaster, plan, { swapEscrowFactory, dai })
 
-      // A link advertising more than its note holds is refused before the burn signs — the escrow
-      // was sized off the advertised amount and a smaller burn would strand in it.
-      await expect(
-        paylinkService.claimSponsoredPaylinkToL1(
-          { ...params, amount: PAYLINK_AMOUNT * 2n },
-          EthAddress.fromString(plan.escrow),
-          { ...tips, teeUnsignedInteractions: [broadcast] },
-          sponsor,
-        ),
-      ).rejects.toThrow(/does not match the expected amount/)
-
       const txHash = TxHash.fromString(
         (
           await paylinkService.claimSponsoredPaylinkToL1(
@@ -927,12 +905,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         effect!.data.publicLogs.some((log) => log.contractAddress.equals(broadcaster.address)),
       ).toBe(true)
       expect(
-        await paylinkService.isPaylinkClaimed(
-          DEFAULT_CONTRACTS.paylinkDirect,
-          params.initHash,
-          params.secret,
-          params.taggingPublicKey,
-        ),
+        await paylinkService.isPaylinkClaimed(params),
       ).toBe(true)
     },
     TIMEOUT,

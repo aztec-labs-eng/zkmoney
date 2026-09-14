@@ -4,18 +4,24 @@ import { BALANCE_STORAGE_KEY } from "./constants"
 import { logger } from "src/utils/logger"
 
 /**
- * One cached balance. `scope` is `${network}:${accountCompleteAddress}` (see
- * balanceScope in useAsset), so a cached value can never surface for a
- * different network or account than the one that fetched it — the reset flow
- * that clears stale contract state is user-confirmation-gated, so cold-start
- * hydration cannot rely on it having run.
+ * One cached balance. `scope` is `balanceScope(network, accountCompleteAddress)`, so a cached
+ * value can never surface for a different network or account than the one that fetched it — the
+ * reset flow that clears stale contract state is user-confirmation-gated, so cold-start hydration
+ * cannot rely on it having run.
  */
 export interface BalanceRecord {
   scope: string
   tokenAddress: string
   /** Raw token units, JSON-safe bigint. */
   balance: string
+  /** PXE anchor the balance was read at; unset on rows written before the field existed. */
+  anchorBlock?: number
+  /** Wall-clock ms of the write; lets a session tell a live read from a cache-hydrated row. */
+  updatedAt?: number
 }
+
+export const balanceScope = (network: string | undefined, accountCompleteAddress: string) =>
+  `${network}:${accountCompleteAddress}`
 
 const KEY_BALANCE_RECORDS = "@obsidion/balances/records"
 
@@ -114,12 +120,29 @@ export class BalanceStorage {
     }
   }
 
-  public async updateBalance(scope: string, token: string, balance: bigint): Promise<void> {
+  public async updateBalance(
+    scope: string,
+    token: string,
+    balance: bigint,
+    anchorBlock?: number,
+  ): Promise<void> {
     await this.load()
-    await this.store.setRecord(recordKey(scope, token), {
+    const key = recordKey(scope, token)
+    const current = this.store.getByKey(key)
+    // A read at an older anchor (one pinned behind an in-flight send) never regresses a newer value.
+    if (
+      anchorBlock !== undefined &&
+      current?.anchorBlock !== undefined &&
+      anchorBlock < current.anchorBlock
+    ) {
+      return
+    }
+    await this.store.setRecord(key, {
       scope,
       tokenAddress: token,
       balance: balance.toString(),
+      anchorBlock,
+      updatedAt: Date.now(),
     })
   }
 

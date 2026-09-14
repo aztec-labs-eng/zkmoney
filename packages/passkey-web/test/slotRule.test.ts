@@ -149,7 +149,7 @@ describe("hints", () => {
     expect(hintsFor("laptop", undefined)).toBeUndefined()
     expect(hintsFor("laptop", null)).toBeUndefined()
     expect(hintsFor("laptop", ["security-key"])).toEqual(["security-key"])
-    expect(hintsFor("laptop", ["hybrid"])).toEqual(["hybrid"])
+    expect(hintsFor("laptop", ["hybrid"])).toEqual(["hybrid", "security-key"])
     // A phone sign-in legitimately accepts another phone over QR, so it is never steered.
     expect(hintsFor("phone")).toBeUndefined()
     expect(hintsFor("phone", ["hybrid"])).toBeUndefined()
@@ -162,7 +162,18 @@ describe("hints", () => {
     expect(creationHintsFor("phone", ["hybrid"])).toEqual(["client-device", "security-key"])
     expect(creationHintsFor("laptop")).toBeUndefined()
     expect(creationHintsFor("laptop", null)).toBeUndefined()
-    expect(creationHintsFor("laptop", ["hybrid"])).toEqual(["hybrid"])
+    expect(creationHintsFor("laptop", ["hybrid"])).toEqual(["hybrid", "security-key"])
+  })
+
+  it("a laptop always names a security key, after the route it was asked for", () => {
+    // A password manager's extension takes the request over unless a security key is named.
+    expect(hintsFor("laptop", ["hybrid"])).toEqual(["hybrid", "security-key"])
+    expect(hintsFor("laptop", ["security-key", "hybrid"])).toEqual(["security-key", "hybrid"])
+    expect(creationHintsFor("laptop", ["hybrid"])).toEqual(["hybrid", "security-key"])
+    expect(signInHintsFor("laptop", ["hybrid"])).toEqual(["hybrid", "security-key"])
+    expect(signInHintsFor("laptop", ["security-key"])).toEqual(["security-key"])
+    // Phones are never steered, so nothing is added there either.
+    expect(hintsFor("phone", ["hybrid"])).toBeUndefined()
   })
 
   it("a laptop sign-in names both routes it accepts, since a local answer is refused anyway", () => {

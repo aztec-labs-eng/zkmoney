@@ -12,6 +12,7 @@ import { failureCode, fireEvent } from "../../lib/analytics"
 import {
   NoWalletForPasskeyError,
   currentDevicePosture,
+  isPasskeyCancelled,
   isPasskeyPolicyError,
 } from "@obsidion/passkey-web"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
@@ -98,8 +99,7 @@ function walletPath(raw: string | undefined): string | undefined {
 }
 
 /** The browser closed the prompt: a cancel, a "no passkeys" sheet, or a slot eviction. */
-const closedPrompt = (e: unknown) =>
-  e instanceof DOMException && (e.name === "NotAllowedError" || e.name === "AbortError")
+const closedPrompt = isPasskeyCancelled
 
 /**
  * Returning user (/enter): as soon as the wallet is ready a phone opens the native passkey prompt

@@ -523,7 +523,7 @@ interface CommonOpts {
   innerCalls: FunctionCall[]
   classWitnesses?: (ClassWitnessInput | undefined)[]
   /**
-   * Intent hashes the batch's account call (`authorize_intents` / setup) authorizes. The FPC
+   * Intent hashes the batch's `authorize_intents` call authorizes. The FPC
    * never sees these — they feed the PXE-side capsule `verify_private_authwit` reads, and
    * `combinedAuthWitness` (the user's one signature over their intents-only hash) rides the
    * payload for the account's oracle load.
@@ -661,9 +661,9 @@ async function buildPayload(
 /**
  * Build the `subscribe` ExecutionPayload: onboarding onto one rail. The gate's witnesses ride the
  * tx's hashed args and `subscribe` carries only their hash, so the entrypoint's ABI is the same
- * whichever gate the rail names. Account initialization is not an FPC concern — include the account
- * class's `entrypoint_setup_intents_only` call in `innerCalls`. Send with `{ from: NO_FROM }` and
- * `additionalScopes: [user]` — the user owns every note the batch reads.
+ * whichever gate the rail names. The account's `authorize_intents` call rides `innerCalls` like any
+ * other batched call. Send with `{ from: NO_FROM }` and `additionalScopes: [user]` — the user owns
+ * every note the batch reads.
  */
 export async function buildClaimSubscribePayload(
   opts: CommonOpts & {

@@ -21,13 +21,14 @@ const SWAP_TUPLE = {
 
 const link = () => ({
   paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
-  amount: parseUnits("120", 18),
-  initHash: { toString: () => "0x1234" },
-  secret: { toString: () => "0xsecret" },
-  taggingPublicKey: { toBuffer: () => new Uint8Array() },
-  txHash: L2_TX,
+  secret: { toString: () => "0xsecret", toBuffer: () => new Uint8Array(32) },
+  classId: { toString: () => "0x1234" },
+  chainId: 31337,
+  rollupVersion: 1,
 })
-let linkParams = link()
+const linkParams = link()
+// The escrow note the burn spends; the link itself carries no amount.
+let escrowAmount = parseUnits("120", 18)
 
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
@@ -42,7 +43,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   getOxideTuple: async () => mockTuple(),
   l1PublicClient: () => ({ readContract: async () => 0n }),
 }))
-vi.mock("../src/features/onboarding/accountSetup", () => ({
+vi.mock("../src/features/onboarding/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
   noteSubscribed: vi.fn(),
 }))
@@ -66,6 +67,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   upsertSavedL1WalletContact: vi.fn(),
   patchClaimRowMemo: vi.fn(),
+  readPaylinkNote: async () => ({ amount: escrowAmount }),
 }))
 
 // The burn is the sdk's; here it only reports a mined tx. The broadcast tier returns a sentinel the
@@ -114,7 +116,7 @@ describe("claimLinkToL1", () => {
     localStorage.clear()
     await getWithdrawalStore().clearAll()
     mockTuple.mockReturnValue({})
-    linkParams = link()
+    escrowAmount = parseUnits("120", 18)
     claimToL1.mockClear()
     broadcastTier.mockClear()
   })
@@ -163,10 +165,48 @@ describe("claimLinkToL1", () => {
     expect(stored?.phase).toBe("l2_mined")
   })
 
+  it("burns to a pre-planned leg's escrow without planning again", async () => {
+    const escrow = `0x${"ee".repeat(20)}` as Address
+    const leg = {
+      output: "USDC",
+      plan: {
+        escrow,
+        escrowArgs: {
+          nonce: `0x${"07".repeat(32)}`,
+          recoveryAddress: RECIPIENT,
+          relayerTip: RELAYER_TIP,
+        },
+      },
+      broadcast: BROADCAST_INTERACTION,
+      factory: SWAP_TUPLE.swapEscrowFactory,
+      fpcFundingCut: 0n,
+      meta: [],
+    } as never
+    // No factory in the tuple: planning here would throw, so the leg must be taken as given.
+    const record = await claimLinkToL1(
+      deps(),
+      "frag-planned",
+      RECIPIENT,
+      screener,
+      vi.fn(),
+      undefined,
+      "USDC",
+      SWAP_COMMIT,
+      undefined,
+      leg,
+    )
+    const { recipient, opts } = burnArgs()
+    expect(recipient).toBe(escrow)
+    expect(opts.teeUnsignedInteractions).toEqual([BROADCAST_INTERACTION])
+    expect(broadcastTier).not.toHaveBeenCalled()
+    expect(record.swapEscrow).toBe(escrow)
+    expect(record.swapOutput).toBe("USDC")
+  })
+
   it("refuses a link that leaves the escrow nothing to swap, before any record exists", async () => {
     mockTuple.mockReturnValue(SWAP_TUPLE)
     // The stubbed portal cut is 0, so the floor is the two tips.
-    linkParams = { ...link(), amount: WITHDRAW_PROCESSOR_TIP + RELAYER_TIP }
+    escrowAmount = WITHDRAW_PROCESSOR_TIP + RELAYER_TIP
     await expect(
       claimLinkToL1(
         deps(),

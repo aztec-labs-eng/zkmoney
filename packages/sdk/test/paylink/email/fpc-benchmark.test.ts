@@ -42,7 +42,7 @@ import { AztecNode } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
-import { OidcKeyRegistryServer } from "../../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer"
+import { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { ContractArtifact } from "@aztec/aztec.js/abi"
@@ -308,12 +308,7 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       })
 
       // Verify not claimed
-      const isClaimed = await receiverPaylinkService.isPaylinkClaimed(
-        DEFAULT_CONTRACTS.paylinkEmail,
-        paylinkParams.initHash,
-        paylinkParams.secret,
-        paylinkParams.taggingPublicKey,
-      )
+      const isClaimed = await receiverPaylinkService.isPaylinkClaimed(paylinkParams)
       expect(isClaimed).toBe(false)
 
       // Claim via L2 with sponsor_zk FPC (using receiver's tpkMHash)
@@ -356,12 +351,7 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       expect(balanceAfter).toBeGreaterThan(balanceBefore)
 
       // Verify claimed after claim
-      const isClaimedAfter = await receiverPaylinkService.isPaylinkClaimed(
-        DEFAULT_CONTRACTS.paylinkEmail,
-        paylinkParams.initHash,
-        paylinkParams.secret,
-        paylinkParams.taggingPublicKey,
-      )
+      const isClaimedAfter = await receiverPaylinkService.isPaylinkClaimed(paylinkParams)
       expect(isClaimedAfter).toBe(true)
     })
 
@@ -428,13 +418,7 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         await getChainDateInt(node),
         txIndexRef.value++,
       )
-      const refundResult = await paylinkService.refundPaylink(
-        DEFAULT_CONTRACTS.paylinkEmail,
-        paylinkParams.secret,
-        paylinkParams.initHash,
-        paylinkParams.taggingSecret!,
-        new TxHash(Fr.fromString(paylinkParams.txHash)),
-        {
+      const refundResult = await paylinkService.refundPaylink(paylinkParams, {
           sendOptions: {
             from: senderAccount.getAddress(),
             fee: { paymentMethod: refundPaymentMethod },

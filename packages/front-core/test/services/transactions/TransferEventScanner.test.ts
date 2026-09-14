@@ -1,14 +1,21 @@
 import { describe, expect, it, vi } from "vitest"
+import { buildChatMessages } from "../../../src/core/paymentsChat"
 import type { IStorageAdapter } from "../../../src/core/storages/adapter"
 import type { TokenTransaction } from "../../../src/types/transactions"
 import type { NewIncomingTokenTx } from "../../../src/xmtp/receiverTypes"
 import {
   TransferEventScanner,
+  TRANSFER_SCAN_CATCH_UP_BLOCKS,
   TRANSFER_SCAN_REORG_MARGIN,
   type ScannedTransferEvent,
   type TransferEventSource,
 } from "../../../src/core/services/transactions/TransferEventScanner"
 import { fakeIncomingTokenTx, makeScheduler } from "../../utils/xmtpReceiveFixtures"
+import { globalEventEmitter } from "../../../src/core/services/GlobalEventEmitter"
+
+vi.mock("@obsidion/sdk", () => ({
+  QueueStatus: { CANCELLED: "cancelled", FAILED: "failed", PENDING: "pending" },
+}))
 
 const ME = "0x" + "aa".repeat(32)
 const ALICE = "0x" + "bb".repeat(32)
@@ -38,6 +45,7 @@ function event(overrides: Partial<ScannedTransferEvent> = {}): ScannedTransferEv
 }
 
 function harness(opts: {
+  contactTag?: string
   events?: ScannedTransferEvent[]
   head?: number | (() => number)
   /** PXE synced block; unset means the source has no anchorBlock. */
@@ -49,12 +57,13 @@ function harness(opts: {
   otherRowHashes?: string[]
   /** Throw from the store write, to exercise a poison event. */
   addThrows?: () => boolean
+  onSynced?: (anchor: number) => Promise<void>
 }) {
   const rows = new Map<string, TokenTransaction>()
   const adds: NewIncomingTokenTx[] = []
   const registered: { tag: string; l2Address: string }[] = []
   const listIncoming = vi.fn(async (a: number, b: number) =>
-    opts.list ? opts.list(a, b) : (opts.events ?? []),
+    opts.list ? opts.list(a, b) : opts.events ?? [],
   )
   const source: TransferEventSource = {
     headBlock: async () => (typeof opts.head === "function" ? opts.head() : opts.head ?? 100),
@@ -85,18 +94,59 @@ function harness(opts: {
       resolveL2: opts.resolve ?? (async (tag) => (tag === "alice" ? { l2Address: ALICE } : null)),
     },
     contacts: {
-      findByL2Address: async () => null,
+      findByL2Address: async () => (opts.contactTag ? { tag: opts.contactTag } : null),
       registerL2: async (args) => void registered.push(args),
     },
     token: TOKEN,
+    onSynced: opts.onSynced,
     scheduler,
     now: () => 777,
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
-  return { scanner, ctx, adds, registered, listIncoming, scheduler, cursor }
+  return { scanner, ctx, adds, rows, registered, listIncoming, scheduler, cursor }
 }
 
 describe("TransferEventScanner", () => {
+  it("flags catch-up for the cursorless first pass, and clears it when that pass ends", async () => {
+    const seen: boolean[] = []
+    const listener = (v: boolean) => void seen.push(v)
+    globalEventEmitter.onSyncCatchUpChanged(listener)
+    const h = harness({ events: [event()] })
+    await h.scanner.start(h.ctx)
+    expect(seen).toEqual([true, false])
+    expect(globalEventEmitter.isSyncCatchingUp()).toBe(false)
+    await h.scanner.tickNow()
+    expect(seen).toEqual([true, false]) // cursor present: a normal reopen never flags
+    h.scanner.stop()
+
+    // Nested holders (withdrawal rescan, deposit sync) collapse into one true/false pair.
+    const endA = globalEventEmitter.beginSyncCatchUp()
+    const endB = globalEventEmitter.beginSyncCatchUp()
+    endA()
+    endA()
+    expect(globalEventEmitter.isSyncCatchingUp()).toBe(true)
+    endB()
+    expect(seen).toEqual([true, false, true, false])
+    globalEventEmitter.offSyncCatchUpChanged(listener)
+  })
+
+  it("holds catch-up only when the cursor lags head by more than the catch-up distance", async () => {
+    const seen: boolean[] = []
+    const listener = (v: boolean) => void seen.push(v)
+    globalEventEmitter.onSyncCatchUpChanged(listener)
+    let head = 100
+    const h = harness({ events: [event()], head: () => head })
+    await h.scanner.start(h.ctx) // cursorless first pass
+    head = 100 + TRANSFER_SCAN_CATCH_UP_BLOCKS
+    await h.scanner.tickNow() // an hours-long gap is still a routine reopen: rows land live
+    expect(seen).toEqual([true, false])
+    head += TRANSFER_SCAN_CATCH_UP_BLOCKS + 1
+    await h.scanner.tickNow() // far behind head: rows land behind the skeleton
+    expect(seen).toEqual([true, false, true, false])
+    h.scanner.stop()
+    globalEventEmitter.offSyncCatchUpChanged(listener)
+  })
+
   it("writes a verified receive attributed to the sender's tag and auto-adds the contact", async () => {
     const h = harness({ events: [event({ requestId: "0x" + "0c".repeat(32), memo: "hi" })] })
     await h.scanner.start(h.ctx)
@@ -124,11 +174,11 @@ describe("TransferEventScanner", () => {
     h.scanner.stop()
   })
 
-  it("skips own sends, other recipients, and already-stored hashes", async () => {
+  it("skips self-transfers, other accounts' transfers, and already-stored hashes", async () => {
     const h = harness({
       events: [
         event({ from: ME, txHash: "0x" + "02".repeat(32) }),
-        event({ to: ALICE, txHash: "0x" + "03".repeat(32) }),
+        event({ from: ALICE, to: MALLORY, txHash: "0x" + "03".repeat(32) }),
         event(),
         event(),
       ],
@@ -137,6 +187,93 @@ describe("TransferEventScanner", () => {
     expect(h.adds).toHaveLength(1)
     h.scanner.stop()
   })
+
+  it("adopts a send's recipient tag as a contact once the registry resolves it to the recipient", async () => {
+    const h = harness({
+      events: [
+        event({ from: ME, to: ALICE, recipientTag: "alice", txHash: "0x" + "04".repeat(32) }),
+        event({ from: ME, to: MALLORY, recipientTag: "alice", txHash: "0x" + "05".repeat(32) }),
+      ],
+    })
+    await h.scanner.start(h.ctx)
+    expect(h.adds.map((a) => a.to)).toEqual([ALICE, MALLORY])
+    expect(h.registered).toEqual([{ tag: "alice", l2Address: ALICE }])
+    h.scanner.stop()
+  })
+
+  it("holds the cursor when the recipient-tag registry read fails, like a receive", async () => {
+    const h = harness({
+      events: [event({ from: ME, to: ALICE, recipientTag: "alice" })],
+      resolve: async () => {
+        throw new Error("registry down")
+      },
+    })
+    await h.scanner.start(h.ctx)
+    expect(h.adds).toHaveLength(0)
+    expect(await h.cursor()).toBe(0)
+    h.scanner.stop()
+  })
+
+  it("sheds a hanging contact lookup on a send after repeated timeouts instead of stalling the cursor", async () => {
+    const h = harness({ events: [event({ from: ME, to: ALICE, recipientTag: "alice" })] })
+    const hung = h.scanner as unknown as {
+      opts: { contacts: { findByL2Address: () => Promise<{ tag: string } | null> } }
+    }
+    Object.defineProperty(hung, "sourceTimeoutMs", { value: 20 })
+    hung.opts.contacts.findByL2Address = () => new Promise(() => {})
+    await h.scanner.start(h.ctx)
+    expect(h.adds).toHaveLength(0)
+    await h.scanner.tickNow()
+    await h.scanner.tickNow()
+    await h.scanner.tickNow()
+    expect(h.adds).toHaveLength(1)
+    expect(h.adds[0]).toMatchObject({ action: "send", to: ALICE })
+    expect(h.registered).toEqual([])
+    await h.scanner.tickNow()
+    expect(h.listIncoming).toHaveBeenLastCalledWith(100 - TRANSFER_SCAN_REORG_MARGIN, 101)
+    h.scanner.stop()
+  })
+
+  it("writes the account's own sends as send rows; no registry lookup without a recipient tag", async () => {
+    const resolve = vi.fn(async () => null)
+    const h = harness({
+      events: [event({ from: ME, to: ALICE, senderTag: "me", memo: "rent" })],
+      resolve,
+    })
+    await h.scanner.start(h.ctx)
+    expect(resolve).not.toHaveBeenCalled()
+    expect(h.adds).toHaveLength(1)
+    expect(h.adds[0]).toMatchObject({
+      action: "send",
+      from: "me",
+      to: ALICE,
+      senderL2Address: ME,
+      memo: "rent",
+      amountAtomic: "5000000",
+      blockNumber: 10,
+    })
+    expect(h.registered).toEqual([])
+    h.scanner.stop()
+  })
+
+  it.each([undefined, "alice"])(
+    "keeps rebuilt sends in contact history with saved tag %s",
+    async (contactTag) => {
+      const h = harness({ contactTag, events: [event({ from: ME, to: ALICE })] })
+      try {
+        await h.scanner.start(h.ctx)
+        const messages = buildChatMessages(
+          { id: "alice", name: "Alice", tag: "alice", address: ALICE },
+          { transactions: [...h.rows.values()] },
+        )
+        expect(messages).toHaveLength(1)
+        expect(messages[0]).toMatchObject({ role: "sent-confirmed", amount: "-$5.00" })
+        expect(h.adds[0]?.to).toBe(ALICE)
+      } finally {
+        h.scanner.stop()
+      }
+    },
+  )
 
   it("holds the cursor when the registry is unavailable and advances it once ingest succeeds", async () => {
     let fail = true
@@ -275,6 +412,38 @@ describe("TransferEventScanner", () => {
     h.scanner.stop()
   })
 
+  it("an explicit tick waits for the in-flight tick, then runs one shared full pass", async () => {
+    let release: () => void = () => {}
+    let gate: Promise<void> | null = new Promise((r) => (release = r))
+    const h = harness({
+      events: [],
+      list: () => [],
+    })
+    h.listIncoming.mockImplementation(async () => {
+      if (gate) await gate
+      return []
+    })
+    const started = h.scanner.start(h.ctx)
+    await new Promise((r) => setTimeout(r, 0))
+    // The start tick is parked inside listIncoming; two explicit ticks queue behind it.
+    const a = h.scanner.tickNow()
+    const b = h.scanner.tickNow()
+    let settled = 0
+    void a.then(() => settled++)
+    void b.then(() => settled++)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(settled).toBe(0)
+    expect(h.listIncoming.mock.calls.length).toBe(1)
+
+    gate = null
+    release()
+    await Promise.all([started, a, b])
+    expect(settled).toBe(2)
+    // One pass for the parked start tick, one shared pass for both explicit callers.
+    expect(h.listIncoming.mock.calls.length).toBe(2)
+    h.scanner.stop()
+  })
+
   it("skips the sync-triggering scan while head is static, but never on an explicit tick", async () => {
     const h = harness({ events: [] })
     await h.scanner.start(h.ctx)
@@ -287,6 +456,58 @@ describe("TransferEventScanner", () => {
     // Pull-to-refresh must still rescan the reorg margin.
     await h.scanner.tickNow()
     expect(h.listIncoming.mock.calls.length).toBe(afterStart + 1)
+    h.scanner.stop()
+  })
+
+  it("runs onSynced with the anchor after a tick that listed events, never on an idle tick", async () => {
+    const settle = () => new Promise((r) => setTimeout(r, 0))
+    const synced: number[] = []
+    const h = harness({ events: [], head: 100, onSynced: async (a) => void synced.push(a) })
+    await h.scanner.start(h.ctx)
+    expect(synced).toEqual([100])
+
+    await h.scheduler.advance(5_000) // static head: no sync, no hook
+    await settle()
+    expect(synced).toEqual([100])
+
+    await h.scanner.tickNow()
+    expect(synced).toEqual([100, 100])
+    h.scanner.stop()
+
+    // The hook gets the PXE anchor the events were read at, not head.
+    const lagging = harness({
+      events: [],
+      head: 100,
+      anchor: () => 90,
+      onSynced: async (a) => void synced.push(a),
+    })
+    await lagging.scanner.start(lagging.ctx)
+    expect(synced.at(-1)).toBe(90)
+    lagging.scanner.stop()
+  })
+
+  it("a throwing onSynced fails the tick and forces a full pass next time", async () => {
+    const settle = () => new Promise((r) => setTimeout(r, 0))
+    let fail = true
+    const synced: number[] = []
+    const h = harness({
+      events: [],
+      head: 100,
+      onSynced: async (a) => {
+        synced.push(a)
+        if (fail) throw new Error("balance read failed")
+      },
+    })
+    await h.scanner.start(h.ctx)
+    await settle()
+    expect(synced).toEqual([100])
+    const listed = h.listIncoming.mock.calls.length
+
+    fail = false
+    await h.scheduler.advance(10_000) // backed-off retry with the same head still rescans
+    await settle()
+    expect(h.listIncoming.mock.calls.length).toBe(listed + 1)
+    expect(synced).toEqual([100, 100])
     h.scanner.stop()
   })
 

@@ -42,8 +42,8 @@ export type BaseTransaction = {
   description?: string
   /**
    * Original-flow kind — the user's source flow (`"send"`, `"withdraw"`,
-   * or `"paylink-create"`). NEVER a replacement-leg kind (`"cancel"` /
-   * `"speedup"`) — race-leg rows aren't persisted as Transaction records.
+   * or `"paylink-create"`). NEVER `"cancel"` — race-leg rows aren't
+   * persisted as Transaction records.
    * Default `"send"` on read for back-compat with legacy persisted records
    * that pre-date the kind field.
    */
@@ -63,7 +63,7 @@ export type BaseTransaction = {
 //
 // For `action: "send"`, `to` holds the recipient and `from` is the local user.
 // For `action: "receive"`, `from` holds the sender (tag or raw L2 address) and
-// `to` is the local user. The receive-only fields below are populated by the
+// `to` is the local user. The fields below `memo` are populated by the
 // chain-native ingest (see core/services/transactions/TransferEventScanner.ts).
 export type TokenTransaction = BaseTransaction & {
   action: TokenAction
@@ -75,7 +75,7 @@ export type TokenTransaction = BaseTransaction & {
   senderL2Address?: string
   /** Payment request this transfer fulfils (from the on-chain `Transfer.meta`). */
   requestId?: string
-  /** Verifier-attested raw amount in base units (receives only). Trusted, unlike `token.amount`'s wire-decimals display. */
+  /** Verifier-attested raw amount in base units (scanned rows only). Trusted, unlike `token.amount`'s wire-decimals display. */
   amountAtomic?: string
 }
 
@@ -118,8 +118,10 @@ export type PaylinkTransaction = BaseTransaction & {
   payToEmailSecret?: string
   obsidionAccountAddress?: string
   partialAddress?: string
-  // Tagging secret, creator only for refunds and escape door. Not in the link
-  // (link carries only the tagging public key), so it must persist here.
+  // The escrow's fallback secret, stamped once the create has its keys: the creator's migration
+  // factor, never in the link.
+  fallbackSecret?: string
+  /** v4-era rows only; the frozen v4 exit runtime reads it. */
   taggingSecret?: string
   /**
    * Claim-window timestamps (unix seconds). Not encoded in the link, persisted here.

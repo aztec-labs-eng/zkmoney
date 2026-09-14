@@ -391,7 +391,7 @@ export function App({ boot }: { boot: WebBootConfig }) {
                           >
                             {/* Wallet surface: desktop sidebar shell; requires a claimed identity +
                           unlocked MSK (WalletGate renders the unlock pane inside the shell). */}
-                            <Route element={<SidebarLayout mobilePageHeaderPaths={["/contacts"]} enablePhoneScan />}>
+                            <Route element={<SidebarLayout mobilePageHeaderPaths={["/contacts", "/connect"]} enablePhoneScan />}>
                               <Route element={<WalletGate />}>
                                 <Route index element={<HomeScreen />} />
                                 <Route path="activity" element={<ActivityScreen />} />

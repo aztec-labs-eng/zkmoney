@@ -12,6 +12,7 @@ terraform {
 
 locals {
   geo_count         = !var.geo_enforce
+  rate_count        = var.rate_limit_enforce == null ? var.count_mode : !var.rate_limit_enforce
   geo_region_labels = [for r in var.geo_blocked_regions : "awswaf:clientip:geo:region:${r}"]
   managed_groups = merge({
     AWSManagedRulesCommonRuleSet          = { priority = 10, metric = "common-rules" }
@@ -50,6 +51,28 @@ resource "aws_wafv2_web_acl" "this" {
       key          = "geo-blocked"
       content      = "Not available in your region."
       content_type = "TEXT_PLAIN"
+    }
+  }
+  # Priority 0: our own egress terminates here. A scope-down on the geo rules alone would leave
+  # these callers sharing one rate-limit bucket for every viewer behind them.
+  dynamic "rule" {
+    for_each = var.trusted_proxy_ip_set_arn == null ? [] : [1]
+    content {
+      name     = "AllowTrustedProxies"
+      priority = 0
+      action {
+        allow {}
+      }
+      statement {
+        ip_set_reference_statement {
+          arn = var.trusted_proxy_ip_set_arn
+        }
+      }
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "${var.name}-trusted-proxies"
+        sampled_requests_enabled   = var.sampled_requests_enabled
+      }
     }
   }
   dynamic "rule" {
@@ -179,11 +202,11 @@ resource "aws_wafv2_web_acl" "this" {
     priority = 100
     action {
       dynamic "count" {
-        for_each = var.count_mode ? [1] : []
+        for_each = local.rate_count ? [1] : []
         content {}
       }
       dynamic "block" {
-        for_each = var.count_mode ? [] : [1]
+        for_each = local.rate_count ? [] : [1]
         content {}
       }
     }

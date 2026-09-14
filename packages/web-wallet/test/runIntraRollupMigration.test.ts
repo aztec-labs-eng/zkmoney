@@ -42,7 +42,7 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
 vi.mock("../src/features/migration/historicTokenContext", () => ({
   historicTokenContext: h.historicTokenContext,
 }))
-vi.mock("../src/features/onboarding/accountSetup", () => ({
+vi.mock("../src/features/onboarding/claimSponsorship", () => ({
   claimSponsorContext: h.claimSponsorContext,
 }))
 vi.mock("../src/features/deposit/sipaGateway", () => ({
