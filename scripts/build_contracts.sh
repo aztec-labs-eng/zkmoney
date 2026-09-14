@@ -32,6 +32,7 @@ echo "Using version: $VERSION"
 #   pnpm build-contracts -exclude identity               # Exclude contracts containing "identity"
 #   pnpm build-contracts -exclude identity token escrow  # Exclude multiple contracts
 #   EXTENSION_CIRCUITS=only pnpm build-contracts         # Only the mail extension's proving circuits
+#   pnpm build-contracts -package packages/contracts/circuits/invoiceTree/leaf   # Exactly this package
 #
 # The mail extension's proving circuits (EXTENSION_CIRCUIT_DIRS) take ~30 GB each to compile, so a
 # build with no target leaves them out and EXTENSION_CIRCUITS=only builds nothing else; CI gives them
@@ -53,6 +54,7 @@ echo "Using version: $VERSION"
 
 # Parse command line arguments - more flexible parsing
 TARGET_CONTRACT=""
+TARGET_PACKAGE=""
 EXCLUDE_CONTRACTS=()
 EXTENSION_CIRCUIT_DIRS=("invoiceTree" "pdfText" "inflate" "payoutAttest" "duePayoutAttest")
 
@@ -71,6 +73,11 @@ while [ $i -le $# ]; do
     i=$((i+1))
     if [ $i -le $# ]; then
       TARGET_CONTRACT="${!i}"
+    fi
+  elif [[ "$arg" == "-package" || "$arg" == "-p" ]]; then
+    i=$((i+1))
+    if [ $i -le $# ]; then
+      TARGET_PACKAGE="${!i%/}"
     fi
   elif [[ "$arg" == "-exclude" || "$arg" == "-e" ]]; then
     # Get all following arguments until we hit another flag or end of args
@@ -97,7 +104,10 @@ if [[ -n "$TARGET_CONTRACT" ]]; then
   echo "Building only contract containing: $TARGET_CONTRACT"
 fi
 
-if [[ -z "$TARGET_CONTRACT" ]]; then
+if [[ -n "$TARGET_PACKAGE" ]]; then
+  echo "Building only the package at: $TARGET_PACKAGE"
+fi
+if [[ -z "$TARGET_CONTRACT" && -z "$TARGET_PACKAGE" ]]; then
   EXCLUDE_CONTRACTS+=("${DEFAULT_EXCLUDE_CONTRACTS[@]}")
 fi
 
@@ -190,9 +200,12 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
   if [[ -n "$TARGET_CONTRACT" && ! "$CONTRACT_DIR" == *"$TARGET_CONTRACT"* ]]; then
     continue
   fi
+  if [[ -n "$TARGET_PACKAGE" && "$CONTRACT_DIR" != "$TARGET_PACKAGE" ]]; then
+    continue
+  fi
 
   # An untargeted build is one side of the extension-circuit split or the other.
-  if [[ -z "$TARGET_CONTRACT" ]]; then
+  if [[ -z "$TARGET_CONTRACT" && -z "$TARGET_PACKAGE" ]]; then
     is_extension_circuit=false
     for ext_dir in "${EXTENSION_CIRCUIT_DIRS[@]}"; do
       if [[ "/$CONTRACT_DIR/" == *"/$ext_dir/"* ]]; then

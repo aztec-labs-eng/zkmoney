@@ -13,6 +13,7 @@
 //   noir-cache.mjs restore [--store DIR]    # unpack hits, emit GITHUB_OUTPUT
 //   noir-cache.mjs save    [--store DIR]    # pack this commit's set, prune
 //   noir-cache.mjs store-key                # aggregate key for actions/cache
+//   noir-cache.mjs matrix                   # the inventory as JSON, for a per-package job matrix
 
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -47,7 +48,7 @@ const NEVER_BUILT = new Set(['obsidion_fpc', 'app_attest_chain']);
 
 // Mirrors build_contracts.sh EXTENSION_CIRCUIT_DIRS: the mail extension's proving circuits take
 // ~30 GB each to compile, so a default build leaves them out and NOIR_SCOPE=circuits inventories
-// only them, into a store of their own, for the job that has the memory.
+// only them, for the per-package jobs that have the memory (each caches its own target/ by key).
 const EXTENSION_CIRCUIT_DIRS = ['invoiceTree', 'pdfText', 'inflate', 'payoutAttest', 'duePayoutAttest'];
 const CIRCUITS_SCOPE = process.env.NOIR_SCOPE === 'circuits';
 const isExtensionCircuit = (p) => EXTENSION_CIRCUIT_DIRS.some((d) => `${p}/`.includes(`/${d}/`));
@@ -280,10 +281,9 @@ function save(store) {
 function storeKey() {
   const h = createHash('sha256');
   for (const e of inventory()) h.update(`${e.name}=${e.key}|`);
-  return `${STORE_NAME.slice(1)}-${KEY_SCHEMA}-${h.digest('hex').slice(0, 32)}`;
+  return `noir-store-${KEY_SCHEMA}-${h.digest('hex').slice(0, 32)}`;
 }
 
-const STORE_NAME = CIRCUITS_SCOPE ? '.noir-circuits' : '.noir-store';
 const [cmd, ...rest] = process.argv.slice(2);
 const sf = rest.indexOf('--store');
 // Inside the checkout on CI, so the cache archive holds workspace-relative paths. Anchored on a
@@ -293,7 +293,7 @@ const sf = rest.indexOf('--store');
 const store = sf >= 0
   ? path.resolve(rest[sf + 1])
   : process.env.GITHUB_WORKSPACE
-    ? path.join(process.env.GITHUB_WORKSPACE, STORE_NAME)
+    ? path.join(process.env.GITHUB_WORKSPACE, '.noir-store')
     : path.join(homedir(), '.cache', 'obsidion-noir');
 
 try {
@@ -305,8 +305,10 @@ try {
     save(store);
   } else if (cmd === 'store-key') {
     process.stdout.write(`${storeKey()}\n`);
+  } else if (cmd === 'matrix') {
+    process.stdout.write(`${JSON.stringify(inventory())}\n`);
   } else {
-    throw new Error('usage: noir-cache.mjs keys|restore|save|store-key [--store DIR]');
+    throw new Error('usage: noir-cache.mjs keys|restore|save|store-key|matrix [--store DIR]');
   }
 } catch (err) {
   process.stderr.write(`::error::noir-cache ${cmd || ''}: ${err.message}\n`);

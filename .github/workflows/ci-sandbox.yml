@@ -131,57 +131,72 @@ jobs:
           retention-days: 1
 
   # The mail extension's proving circuits take ~30 GB each to compile, past the 2xlarge class the
-  # contracts build runs on, so they get a 4xlarge and a store of their own (NOIR_SCOPE=circuits).
-  # Nothing downstream consumes the output: the job proves they still compile and keeps their
-  # cache warm, and the contracts build above never sees them.
-  build-invoice-circuits:
-    name: Build Invoice Circuits
+  # contracts build runs on, so they get a 4xlarge each. One job per package rather than one job
+  # for all: the class is Spot, and a reclaim then costs one package's minutes instead of hours;
+  # each package caches its own target/ under its own key, so a rerun compiles only the misses.
+  # Nothing downstream consumes the output: the jobs prove the circuits still compile.
+  invoice-circuits-plan:
+    name: Plan Invoice Circuits
     if: github.event_name == 'workflow_dispatch' || inputs.run_invoice_circuits
-    runs-on: [self-hosted, gantry-x64-16cpu]
-    timeout-minutes: 240
-    env:
-      NOIR_SCOPE: circuits
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - id: plan
+        env:
+          NOIR_SCOPE: circuits
+        run: echo "matrix=$(node .github/scripts/noir-cache.mjs matrix)" >> "$GITHUB_OUTPUT"
+
+  build-invoice-circuits:
+    name: Build Invoice Circuit (${{ matrix.package.name }})
+    needs: invoice-circuits-plan
+    runs-on: [self-hosted, gantry-x64-16cpu]
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        package: ${{ fromJSON(needs.invoice-circuits-plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache the compiled circuit
+        id: circuit
+        uses: actions/cache@v4
+        with:
+          path: packages/contracts/src/artifacts/target/${{ matrix.package.name }}
+          key: noir-circuit-${{ matrix.package.name }}-${{ matrix.package.key }}
       # The circuits need nothing from the vendor tree, but the nargo seed key covers its pins.
       - name: Init oxide submodule
+        if: steps.circuit.outputs.cache-hit != 'true'
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh
       # This class has no baked toolchain, and the Aztec installer wants Node 24.
       - name: Setup Node.js
+        if: steps.circuit.outputs.cache-hit != 'true'
         uses: actions/setup-node@v4
         with:
           node-version: "24"
       - name: Setup Aztec toolchain
+        if: steps.circuit.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Compute Noir circuit store key
-        id: store-key
-        run: echo "key=$(node .github/scripts/noir-cache.mjs store-key)" >> "$GITHUB_OUTPUT"
-      - name: Cache Noir circuit store
-        uses: actions/cache@v4
-        with:
-          path: .noir-circuits
-          key: ${{ steps.store-key.outputs.key }}
-          restore-keys: noir-circuits-v2-
-      - name: Restore compiled circuits
-        id: noir
-        run: node .github/scripts/noir-cache.mjs restore
       - name: Seed nargo dependencies
-        if: steps.noir.outputs.all-hit != 'true'
+        if: steps.circuit.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-nargo-deps
         with:
           aztec-version: ${{ env.AZTEC_VERSION }}
-      - name: Build circuits
-        if: steps.noir.outputs.all-hit != 'true'
-        env:
-          EXTENSION_CIRCUITS: only
-        run: bash scripts/build_contracts.sh ${{ steps.noir.outputs.exclude-args }}
-      - name: Save compiled circuits
-        run: node .github/scripts/noir-cache.mjs save
+      - name: Build the circuit
+        if: steps.circuit.outputs.cache-hit != 'true'
+        run: bash scripts/build_contracts.sh -package ${{ matrix.package.dir }}
+      - name: Assert the circuit compiled
+        run: ls packages/contracts/src/artifacts/target/${{ matrix.package.name }}/*.json
 
   contracts-unit:
     name: Contracts Unit Tests
