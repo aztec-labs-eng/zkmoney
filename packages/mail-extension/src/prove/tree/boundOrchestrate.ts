@@ -26,7 +26,8 @@ import { compressBlocks, digest, packDigest, SHA256_IV } from "./sha256"
 import { CHAIN_START, leafInputMap, type LeafProof } from "./witness"
 import { chunkBytes, leafWindow } from "./window"
 import {
-  advanceMime, advancePdfMime, gatherMimeHeaders, mimeHeaderMask, mimeStateCommit, mimeStateInputs, MIME_HEADER_HINT,
+  advanceMime, advancePdfMime, gatherMimeHeaders, initialMimeState, mimeHeaderMask, mimeStateCommit, mimeStateInputs,
+  MIME_HEADER_HINT,
 } from "./mime"
 
 /** Client resource cap, independent of the settlement transaction's constant one-root budget. */
@@ -36,10 +37,18 @@ export const PDF_BASE64_CHUNK_BYTES = 5120
 
 /** Only an authenticated PDF interval can use the larger decoder-only circuit. */
 /**
- * `headerMask` marks the bytes the MIME parser reads as headers; a generic chunk is cut short so it
- * holds at most `MIME_HEADER_HINT` of them, which is what its leaf can gather.
+ * A generic chunk is cut short so it holds at most `MIME_HEADER_HINT` bytes the MIME parser reads
+ * as headers, which is what its leaf can gather. The mask comes from the payload's own traversal,
+ * so every caller plans the same leaves; `headerMask` overrides it only in tests.
  */
 export function planBoundLeaves(body: Uint8Array, payload?: PdfPayload, headerMask?: Uint8Array): LeafPlan {
+  if (!headerMask && payload?.mime) {
+    headerMask = mimeHeaderMask(
+      initialMimeState(payload.mime.boundary, payload.mime.boundary_len),
+      body,
+      { start: payload.start, end: payload.end },
+    )
+  }
   if (body.length === 0) throw new Error("signed body is empty")
   if (
     payload &&
@@ -104,7 +113,7 @@ export async function proveBoundBody(
   const started = Date.now()
   const envelope = pdfEnvelope(body, payload)
   const span = { start: payload.start, end: payload.end }
-  const plan = planBoundLeaves(body, payload, mimeHeaderMask(envelope.initial, body, span))
+  const plan = planBoundLeaves(body, payload)
   const keys = await Promise.all(BOUND_CIRCUITS.map((circuit) => port.vk(circuit)))
   const keyHashes = keys.map((key) => key.hash)
   let sha = Array.from(SHA256_IV)

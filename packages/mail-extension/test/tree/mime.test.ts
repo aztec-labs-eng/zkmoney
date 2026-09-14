@@ -173,3 +173,15 @@ describe("gathered header bytes", () => {
     expect(state.mode).not.toBe(MIME_HEADERS)
   })
 })
+
+describe("planning with gathered headers", () => {
+  it("plans the same leaves from the payload alone as with the explicit mask, so a handoff re-plan matches", () => {
+    const fixture = nestedMimeFixture()
+    const payload = pdfPayload(fixture.headers, fixture.body)!
+    const mask = mimeHeaderMask(payload.mime.initial, fixture.body, { start: payload.start, end: payload.end })
+    const explicit = planBoundLeaves(fixture.body, payload, mask).chunks
+    const derived = planBoundLeaves(fixture.body, payload).chunks
+    expect(derived).toEqual(explicit)
+    expect(derived.length).toBeGreaterThan(planBoundLeaves(fixture.body, undefined).chunks.length)
+  })
+})

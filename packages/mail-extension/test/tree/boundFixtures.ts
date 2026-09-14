@@ -22,12 +22,13 @@ export function canonicalPdfMessage(
   pdf = new TextEncoder().encode("%PDF-1.4\nsynthetic fixture\n%%EOF"),
 ) {
   const boundary = "proof_boundary"
-  const filename = "synthetic.pdf"
+  const filename = "inv.pdf"
   const encoded = Buffer.from(pdf)
     .toString("base64")
     .match(/.{1,76}/g)!
     .join("\r\n")
-  const bodyText = `--${boundary}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\n\r\n--${boundary}\r\nContent-Type: application/pdf; name="${filename}"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename="${filename}"\r\n\r\n${encoded}\r\n--${boundary}--\r\n`
+  // Under 128 header bytes in all, so the whole body is one generic leaf under the gather hint.
+  const bodyText = `--${boundary}\r\n\r\n\r\n--${boundary}\r\nContent-Type: application/pdf\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename="${filename}"\r\n\r\n${encoded}\r\n--${boundary}--\r\n`
   const headers = `Content-Type: multipart/mixed; boundary="${boundary}"`
   const body = new TextEncoder().encode(bodyText)
   const payload = pdfPayload(headers, body)!

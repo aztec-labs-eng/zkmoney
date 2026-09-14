@@ -133,7 +133,7 @@ describe("bound body ABI and continuity", () => {
     expect(() => pdfEnvelope(extra, payload)).not.toThrow()
     const altered = new TextDecoder()
       .decode(body)
-      .replace('filename="synthetic.pdf"', 'filename="different.pdf"')
+      .replace('filename="inv.pdf"', 'filename="xyz.pdf"')
     expect(() => pdfEnvelope(new TextEncoder().encode(altered), payload)).not.toThrow()
     const incomplete = new TextDecoder().decode(body).replace("--proof_boundary--", "--wrong_boundary--")
     expect(() => pdfEnvelope(new TextEncoder().encode(incomplete), payload)).toThrow(/closes/)

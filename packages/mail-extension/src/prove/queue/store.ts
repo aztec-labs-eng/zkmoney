@@ -16,7 +16,7 @@ import type { InvoiceProof } from "../pipeline"
 import type { ProbeResult } from "../offscreen/protocol"
 
 /** Bump when PDF planning or admitted circuits change. This is cache policy, not proof evidence. */
-export const PDF_PROOF_REVISION = 3
+export const PDF_PROOF_REVISION = 4
 
 export const INDEX_KEY = "prove.index"
 export const ENV_KEY = "prove.env"
