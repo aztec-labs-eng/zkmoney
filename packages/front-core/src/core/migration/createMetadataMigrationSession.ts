@@ -19,7 +19,6 @@ import {
   type MetadataMigrationSource,
 } from "@obsidion/sdk"
 import { toBytes, toHex, type Address, type Hex, type PublicClient } from "viem"
-import { createOxideL1Reader, resolveOxideAccountFactory } from "../../oxide/oxideRegistrationDeps"
 import { deriveBootstrapKey, deriveStealthKey } from "../../oxide/oxideAccountKeys"
 import { signMetadataConsent, type MetadataConsentSigner } from "../../oxide/metadataConsent"
 import { metadataMigrationBinding } from "../../oxide/metadataMigrationBinding"
@@ -51,6 +50,11 @@ export interface MetadataMigrationSessionOptions {
 
 /** Shared migration composition. The host supplies signing, storage and source generation. */
 export async function createMetadataMigrationSession(o: MetadataMigrationSessionOptions) {
+  // Registration helpers also load AccountStorage. Defer them until composition so exporting
+  // this factory from core does not initialize storage through a circular barrel import.
+  const { createOxideL1Reader, resolveOxideAccountFactory } = await import(
+    "../../oxide/oxideRegistrationDeps"
+  )
   const destination = metadataDestination(o.current)
   const records = await fetchSipaResolverOperators(o.client, destination.metadataRegistry)
   const resolver = selectManifestResolverOperator(records, {
