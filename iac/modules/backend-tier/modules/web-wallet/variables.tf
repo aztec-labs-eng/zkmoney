@@ -27,7 +27,7 @@ variable "campaign_origin" {
 }
 
 variable "basic_auth_required" {
-  description = "Answer 503 until the KeyValueStore basic-auth key exists. Set false only after review for intentional public access; an existing key continues to enforce auth."
+  description = "Answer 503 until the KeyValueStore basic-auth key exists. Set false only after review for intentional public access; an existing key continues to enforce auth. Preview hosts ignore this: they always require the preview-basic-auth key (basic-auth while that still exists)."
   type        = bool
   default     = true
   nullable    = false

@@ -62,7 +62,9 @@ resource "aws_cloudfront_origin_access_control" "this" {
 # Credential lives in the KeyValueStore (key "basic-auth", value "Basic <base64(user:pass)>"),
 # written out-of-band via `aws cloudfront-keyvaluestore update-keys` — never in tfstate or the
 # committed function code. A missing key fails closed while basic_auth_required is true. Public
-# launch changes that explicit setting first, then removes the obsolete key.
+# launch changes that explicit setting first, then removes the obsolete key. Preview hosts read a
+# second key, "preview-basic-auth", that launch never removes: they fall back to "basic-auth" only
+# while it exists and 503 with neither, whatever basic_auth_required says.
 resource "aws_cloudfront_key_value_store" "auth" {
   name    = "${var.bucket_name}-auth"
   comment = "basic-auth credential for ${var.bucket_name}"
