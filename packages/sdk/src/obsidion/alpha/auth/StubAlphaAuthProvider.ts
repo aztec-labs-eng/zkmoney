@@ -6,7 +6,7 @@ import { MAX_WITNESS_LEN } from "../../../utils/constants.js"
 /**
  * No-op auth provider used only during kernelless simulation against the
  * `ObsidionAccountAlphaSimulated` stub. The stub artifact strips
- * `validate_normal` / `validate_setup` from every entrypoint, so the
+ * `validate` from every entrypoint, so the
  * pubkey + signature bytes carried in the witness are never read. Returning
  * a zeroed witness keeps the AuthWitness wire shape identical to the real
  * providers (PXE expects exactly `MAX_WITNESS_LEN` fields), so the

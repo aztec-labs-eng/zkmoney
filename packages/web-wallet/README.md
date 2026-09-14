@@ -130,7 +130,7 @@ That redirect URI must be this app's `/auth/x/callback`, registered byte-identic
 or the code exchange is refused. The service sends its own configured value, so it is single-valued
 in both directions: exactly one origin can complete sign-in, and registering more callbacks on the X
 app does not change which. `GET /xauth/info` reports the one in force. On the staging tier it is the
-`account_service_x_redirect_uri` tfvar (`iac/deployment/`) rather than an SSM secret — it is public
+`account_service_x_redirect_uri` tfvar (`iac/zkmoney-app/`) rather than an SSM secret — it is public
 by nature, and holding the setting that must match byte-for-byte where nobody could read it was its
 own bug. Task-definition env beats the SSM bundle (`loadSecretsIntoEnv` does not override), so the
 tfvar is authoritative.
@@ -184,7 +184,7 @@ To add a scenario: add its name to `DEMO_SCENARIOS` in `demoFlag.ts`, its fixtur
 ## Deploy
 
 `.github/workflows/deploy-web-wallet.yml` builds this package and publishes `dist/` to the tier's
-S3 + CloudFront host (`iac/modules/backend-tier/modules/web-wallet`, stood up behind the
+S3 + CloudFront host (`iac/modules/app-tier/modules/web-wallet`, stood up behind the
 `enable_web_wallet` tier flag). A merge to `next` publishes staging; production ships only from a
 release tag through `Deploy zkMoney` with `web_wallet: true`, or `scripts/deployctl all deploy --web`
 / `scripts/deployctl web deploy` from a workstation; labelled PRs get previews (below). The build always runs on GitHub runners or a
@@ -248,7 +248,7 @@ values under the same names; retargeting is a settings change plus a redeploy.
 | `WEB_WALLET_PREDICATE_VERIFICATION_HASH` | var    | `VITE_PREDICATE_VERIFICATION_HASH` | the relayer's policy id                                                                                                         |
 | `WEB_WALLET_PREDICATE_CHAIN`             | var    | `VITE_PREDICATE_CHAIN`             | the Sepolia chain name                                                                                                          |
 | `WEB_WALLET_GOOGLE_CLIENT_ID`            | var    | `VITE_GOOGLE_CLIENT_ID`            | the Google OAuth **Web** client id (public; unset hides the in-browser email claim)                                             |
-| `WEB_WALLET_CAMPAIGN_URL`                | var    | `VITE_CAMPAIGN_URL`                | `https://launch.staging.zk.money` (`https://launch.zk.money` on production) — the launch campaign: its admission verify call, the hand-off anchor tier, and the one origin `bridge.html` accepts hand-off material from. Its origin must equal the tier's `web_wallet_campaign_origin` in `iac/deployment/environment.tf` |
+| `WEB_WALLET_CAMPAIGN_URL`                | var    | `VITE_CAMPAIGN_URL`                | `https://launch.staging.zk.money` (`https://launch.zk.money` on production) — the launch campaign: its admission verify call, the hand-off anchor tier, and the one origin `bridge.html` accepts hand-off material from. Its origin must equal the tier's `web_wallet_campaign_origin` in `iac/zkmoney-app/environment.tf` |
 | `WEB_WALLET_ADMISSION_GATE`              | var    | `VITE_ADMISSION_GATE`              | `true` — required by canonical staging and production deploys; entry fails closed against the tier's campaign admission API                                             |
 
 Canonical deployments require `WEB_WALLET_ADMISSION_GATE=true`; the build refuses any other value and refuses to start without an https `VITE_CAMPAIGN_URL`. Local and self-hosted builds may still leave the gate unset. For a local campaign pair run the wallet with `VITE_CAMPAIGN_URL=http://localhost:3000`: `pnpm dev` and `pnpm preview` then serve `/bridge.html` with `frame-ancestors http://localhost:3000`, and `pnpm build` emits it as one self-contained file (`scripts/assert-bridge-standalone.mjs` fails the build otherwise). Rehearse the basic-auth exemption with `pnpm build && pnpm preview`: only the built page is exempt as one file, while `pnpm dev` still serves its module behind the gate. `pnpm test:e2e:handoff-bridge` drives the frame from a stub campaign page in Chromium and WebKit. WebKit (Safari, and every browser on iPhone and iPad) keys a cross-origin frame's storage on the exact top-level origin rather than the site, so there the frame's write never reaches the wallet tab and the hand-off falls back to the passkey ceremony; the fast path serves Chromium and Firefox. Accepted: Safari-on-Mac signups are rare enough, and an iPhone's second read is one native tap.
@@ -340,7 +340,7 @@ only when their source hash changes; UI PRs restore them and proceed directly to
 
 One-time setup, two halves:
 
-1. Apply `iac/deployment` as staging with `enable_web_wallet_previews` on (the shared preview
+1. Apply `iac/zkmoney-app` as staging with `enable_web_wallet_previews` on (the shared preview
    distribution, wildcard alias + DNS record, and preview-aware viewer-request function). The
    apply publishes the function itself — no wallet redeploy is involved.
 2. Copy the staging environment's `WEB_WALLET_*` values to Actions **variables** in the `Preview` environment named

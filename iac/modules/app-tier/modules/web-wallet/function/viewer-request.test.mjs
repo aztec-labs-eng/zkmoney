@@ -1,6 +1,6 @@
 // The viewer-request function under node's test runner: the template rendered with a fixture
 // hostname, the `cloudfront` module stubbed. Run from the repo root:
-//   node --test iac/modules/backend-tier/modules/web-wallet/function/viewer-request.test.mjs
+//   node --test iac/modules/app-tier/modules/web-wallet/function/viewer-request.test.mjs
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"

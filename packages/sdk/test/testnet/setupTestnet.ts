@@ -14,8 +14,8 @@
  *     document and registers them in PXE so the fee call decodes against
  *     the right contract class; the oxide token comes from the oxide
  *     overlay, never a seed.
- *   - The account is auto-deployed via the sponsor FPC + entrypoint_setup
- *     on its first tx.
+ *   - The account needs no deployment: its first tx is an ordinary
+ *     `entrypoint` paid through the sponsor FPC.
  *
  * Required env:
  *   OXIDE_MANIFEST_URL, OXIDE_PORTAL — the oxide manifest pointer; the

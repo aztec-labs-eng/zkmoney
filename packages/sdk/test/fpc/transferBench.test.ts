@@ -163,7 +163,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
     ).with({ capsules })
   }
 
-  /** The exact op `TokenService.sendTokenSponsored` builds; `firstSend` folds setup + subscribe. */
+  /** The exact op `TokenService.sendTokenSponsored` builds; `firstSend` folds the subscribe in. */
   async function buildSponsoredTransfer(firstSend: boolean): Promise<SponsoredTeeOperationResult> {
     const transferOp: Operation = {
       kind: "transfer",
@@ -179,22 +179,14 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
     const combinedAuthWitness = await userAuthProvider.createAuthWit(
       await computeIntentsOnlySignatureHash([intentHash]),
     )
-    let accountInteraction
-    let gate
-    if (firstSend) {
-      const [pubKeyX, pubKeyY] = await userAuthProvider.getPubkeys()
-      accountInteraction = accountContract.methods.entrypoint_setup_intents_only(
-        padIntentHashes([intentHash]),
-        Array.from(pubKeyX),
-        Array.from(pubKeyY),
-      )
-      gate = nameClaimGate(
-        (await makeNameClaimWitness(user.getAddress(), NAME_HASH, BOOTSTRAP_PK)).witness,
-      )
-    } else {
-      accountInteraction = accountContract.methods.authorize_intents(padIntentHashes([intentHash]))
-    }
-    const accountCall = (await accountInteraction.request()).calls[0]!
+    const gate = firstSend
+      ? nameClaimGate(
+          (await makeNameClaimWitness(user.getAddress(), NAME_HASH, BOOTSTRAP_PK)).witness,
+        )
+      : undefined
+    const accountCall = (
+      await accountContract.methods.authorize_intents(padIntentHashes([intentHash])).request()
+    ).calls[0]!
 
     return buildSponsoredTeeOperation(
       { wallet: sandbox.wallet, node: sandbox.node },
@@ -267,10 +259,10 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
   }
 
   it(
-    "first send: subscribe[account_setup,transfer,publish_da]",
+    "first send: subscribe[authorize_intents,transfer,publish_da]",
     async () => {
       await benchTeeCase(
-        "subscribe[account_setup,oxide_token.transfer,oxide_token.publish_da]",
+        "subscribe[authorize_intents,oxide_token.transfer,oxide_token.publish_da]",
         await buildSponsoredTransfer(true),
       )
     },

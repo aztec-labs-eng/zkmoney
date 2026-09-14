@@ -12,7 +12,7 @@
  */
 
 import { p256 } from "@noble/curves/p256"
-import type { Hex } from "viem"
+import { type Hex, bytesToHex } from "viem"
 import type { R1PublicKeyArg, WebAuthnAuthArg } from "@oxide/l1-contracts"
 
 import { bytes32 } from "./oxideAccountKeys"
@@ -39,7 +39,9 @@ function lowS(s: bigint): bigint {
 export function pubkeyToR1KeyArg(pubkeyHex: string): R1PublicKeyArg {
   const raw = pubkeyHex.startsWith("0x") ? pubkeyHex.slice(2) : pubkeyHex
   if (raw.length !== 128) {
-    throw new Error(`pubkeyToR1KeyArg: expected a 64-byte (x‖y) passkey key, got ${raw.length / 2} bytes`)
+    throw new Error(
+      `pubkeyToR1KeyArg: expected a 64-byte (x‖y) passkey key, got ${raw.length / 2} bytes`,
+    )
   }
   return { qx: `0x${raw.slice(0, 64)}`, qy: `0x${raw.slice(64, 128)}` }
 }
@@ -48,7 +50,9 @@ export function pubkeyToR1KeyArg(pubkeyHex: string): R1PublicKeyArg {
 export function toWebAuthnAuthArg(result: PasskeySignResult): WebAuthnAuthArg {
   const raw = result.signature.startsWith("0x") ? result.signature.slice(2) : result.signature
   if (raw.length !== 128) {
-    throw new Error(`toWebAuthnAuthArg: expected a 64-byte (r‖s) signature, got ${raw.length / 2} bytes`)
+    throw new Error(
+      `toWebAuthnAuthArg: expected a 64-byte (r‖s) signature, got ${raw.length / 2} bytes`,
+    )
   }
   const r = BigInt(`0x${raw.slice(0, 64)}`)
   const s = lowS(BigInt(`0x${raw.slice(64, 128)}`))
@@ -60,4 +64,20 @@ export function toWebAuthnAuthArg(result: PasskeySignResult): WebAuthnAuthArg {
     authenticatorData: result.webauthn.authenticatorData as Hex,
     clientDataJSON: result.webauthn.clientDataJSON,
   }
+}
+
+/**
+ * The passkey credential id as the bytes `OxideAccount.addAuthKey` records under `metadata`.
+ * The wallet holds the id base64url-encoded; the on-chain value is its raw bytes.
+ */
+export function credentialIdToMetadata(credentialId: string): Hex {
+  // Reject anything outside the base64url alphabet: `Buffer.from(…, "base64")` is lenient and would
+  // silently drop stray characters. (The RN Buffer polyfill lacks the "base64url" encoding, so
+  // normalize to "base64" first — the same idiom the handshake/paymentRequest codecs use.)
+  if (credentialId.length === 0 || !/^[A-Za-z0-9_-]+$/.test(credentialId)) {
+    throw new Error("credentialIdToMetadata: not a base64url string")
+  }
+  let b64 = credentialId.replace(/-/g, "+").replace(/_/g, "/")
+  while (b64.length % 4) b64 += "="
+  return bytesToHex(Uint8Array.from(Buffer.from(b64, "base64")))
 }

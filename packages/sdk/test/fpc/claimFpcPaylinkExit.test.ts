@@ -50,7 +50,7 @@ import {
   toZkProofClaimInput,
   type ZkJwtFixture,
 } from "../utils/zkJwtFixtureHelpers.js"
-import { OidcKeyRegistryServer } from "../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer.js"
+import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
 import type { PaylinkL1Proof } from "../../src/services/paylink/paylinkL1Claim.js"
 import {
   type ClaimFPCFixture,
@@ -119,18 +119,11 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
     openRail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
     voucherRail = fixtureRail(fpc, TEST_RAIL_VOUCHER)
 
-    // The creator subscribes with a setup-only batch on the NameClaim gate: fixture plumbing, not a
-    // shipped shape, so not recorded.
+    // The creator subscribes with the account call alone on the NameClaim gate: fixture plumbing,
+    // not a shipped shape, so not recorded.
     const { witness } = await makeNameClaimWitness(user.getAddress(), NAME_HASH, BOOTSTRAP_PK)
-    const [pubKeyX, pubKeyY] = await provider.getPubkeys()
-    const setupCall = (
-      await accountContract.methods
-        .entrypoint_setup_intents_only(
-          padIntentHashes([]),
-          Array.from(pubKeyX),
-          Array.from(pubKeyY),
-        )
-        .request()
+    const authorizeCall = (
+      await accountContract.methods.authorize_intents(padIntentHashes([])).request()
     ).calls[0]!
     const payload = await buildClaimSubscribePayload({
       fpcAddress: fpc.fpcAddress,
@@ -138,7 +131,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       railId: openRail.railId,
       policy: openRail.policy,
       user: user.getAddress(),
-      innerCalls: [setupCall],
+      innerCalls: [authorizeCall],
       classWitnesses: [accountWitness],
       combinedAuthWitness: await provider.createAuthWit(await computeIntentsOnlySignatureHash([])),
       gate: nameClaimGate(witness),
@@ -268,7 +261,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
   )
 
   it(
-    "pays an L2 claim into a fresh, unregistered account with the link's voucher, initializing it in the batch",
+    "pays an L2 claim into a fresh, unregistered account with the link's voucher",
     async () => {
       const params = await createLink(true)
       const holder = await linkHolder()
@@ -284,8 +277,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest),
         secret,
       )
-      expect(await fresh.getIsInitialized()).toBe(false)
-      const [x, y] = await provider.getPubkeys()
+
       await ensureContractRegisteredInPXE(holder.pxe, sandbox.node, tokenAddress, () =>
         sandbox.contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken),
       )
@@ -302,14 +294,13 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
 
       await withRecordedSends(
         holder,
-        "sponsor[entrypoint_setup_intents_only,paylink_direct.claim,oxide_token.publish_da]",
+        "sponsor[authorize_intents,paylink_direct.claim,oxide_token.publish_da]",
         () =>
           svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), {
-            voucher: { setupPubkey: { x: Array.from(x), y: Array.from(y) } },
+            voucher: {},
           }),
       )
 
-      expect(await fresh.getIsInitialized()).toBe(true)
       expect(await freshTokens.getBalance()).toBe(PAYLINK_AMOUNT)
       expect(await usesOf(holder, params)).toBe(0)
       await expect(

@@ -201,8 +201,6 @@ export type PaylinkSponsorContext = ClaimSponsorContext
 
 /** Pay a claim with the link's own voucher (see `claimSponsoredPaylink`). */
 export type VoucherClaimOptions = {
-  /** Initialize the claiming account in the same batch (`entrypoint_setup_intents_only`). */
-  setupPubkey?: { x: number[]; y: number[] }
 }
 
 /**
@@ -1415,8 +1413,7 @@ export class PaylinkService extends ServiceBase {
    *
    * With `options.voucher` the link pays for itself: `sponsor` is the voucher rail, the escrow is
    * the batch's user and its gifted note pays, so the recipient needs no subscription — an account
-   * fresh from signup claims for free, initializing itself in the same batch when `setupPubkey`
-   * is given.
+   * fresh from signup claims for free.
    */
   public async claimSponsoredPaylink(
     claimParams: PaylinkParams,
@@ -1553,7 +1550,6 @@ export class PaylinkService extends ServiceBase {
       user,
       account.getAuthProvider(),
       [intentHash],
-      options?.voucher?.setupPubkey,
     )
     // The voucher is the escrow's note, so the escrow pays; the account still authorizes.
     const payer = options?.voucher ? instance.address : user
