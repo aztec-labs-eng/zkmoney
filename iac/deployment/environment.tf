@@ -84,6 +84,14 @@ module "backend_tier" {
   # Flip per tier when the wallet host stands up (staging rehearsal first) — see
   # docs/deploy-runbook.md Part 3.
   enable_web_wallet = true
+  # This checked-in per-tier switch is the launch control. Changing one entry to false does not
+  # itself open the site while its KVS key remains; the launch operator removes that key only after
+  # the updated function is live. An accidental deletion while true therefore fails closed.
+  web_wallet_basic_auth_required = {
+    dev     = true
+    staging = true
+    prod    = true
+  }[var.environment]
   # Preview hosts serve unreviewed PR bundles — never on prod.
   enable_web_wallet_previews         = var.environment != "prod"
   web_wallet_waf_count_mode          = var.web_wallet_waf_count_mode
@@ -122,6 +130,9 @@ module "backend_tier" {
   # alias exists; prod stays null until the campaign has a prod alias. Must equal the origin of the
   # WEB_WALLET_CAMPAIGN_URL the wallet build bakes for the tier (docs/deploy-runbook.md §3.4 checks).
   web_wallet_campaign_origin = var.environment == "prod" ? null : "https://launch.staging.zk.money"
+
+  observability_enabled         = true
+  observability_actions_enabled = false
 
   config_service_bucket_name = var.config_service_bucket_name
   # Which document to fetch is an operator knob; which identity the tier accepts is a property of

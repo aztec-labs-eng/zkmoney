@@ -432,20 +432,18 @@ export function transformTransactions(
       legacyStatus: tx.status,
     })
     // The row's status badge is derived from `phaseLabel`. Terminal
-    // non-success states (failed / cancelled / replaced) take precedence so
-    // they don't look identical to successful rows. A created-but-unclaimed
-    // paylink (the escrow create tx succeeded but no one has claimed or
-    // refunded yet) carries "Unclaimed" so it reads as awaiting a claim on the
-    // list. Its Cancel/Share actions live on the detail sheet.
+    // non-success states (failed / cancelled) take precedence so they don't
+    // look identical to successful rows. A created-but-unclaimed paylink
+    // (the escrow create tx succeeded but no one has claimed or refunded yet)
+    // carries "Unclaimed" so it reads as awaiting a claim on the list. Its
+    // Cancel/Share actions live on the detail sheet.
     // Otherwise `phaseLabel` is undefined.
     const terminalNonSuccessLabel =
       highLevelStatus === "failed"
         ? "Failed"
         : highLevelStatus === "cancelled"
           ? "Cancelled"
-          : highLevelStatus === "replaced"
-            ? "Replaced"
-            : undefined
+          : undefined
     // Row avatar — for transfer rows whose counterparty address resolves
     // to a saved contact, emit a `GradientInitialAvatar`-shaped payload
     // matching the tx-details hero. Faucets, paylinks, and unresolved
@@ -564,7 +562,7 @@ export function transformTransactions(
 function deriveHighLevelStatus(args: {
   detailedStatus: string | undefined
   legacyStatus: "pending" | "success" | "failed"
-}): "pending" | "successful" | "failed" | "cancelled" | "replaced" {
+}): "pending" | "successful" | "failed" | "cancelled" {
   switch (args.detailedStatus) {
     case QueueStatus.SUCCESS:
       return "successful"
@@ -572,8 +570,6 @@ function deriveHighLevelStatus(args: {
       return "failed"
     case QueueStatus.CANCELLED:
       return "cancelled"
-    case QueueStatus.REPLACED:
-      return "replaced"
     case QueueStatus.PENDING:
     case QueueStatus.INITIALIZING:
     case QueueStatus.SIGNING:
@@ -761,8 +757,7 @@ function buildTxDetailDTO(
   const isTerminal =
     tx.highLevelStatus === "successful" ||
     tx.highLevelStatus === "failed" ||
-    tx.highLevelStatus === "cancelled" ||
-    tx.highLevelStatus === "replaced"
+    tx.highLevelStatus === "cancelled"
   const showAsPending = tx.highLevelStatus ? tx.highLevelStatus === "pending" : tx.pending
   // outgoingLink rows with a populated `paylink` carrier project to
   // `kind: "paylink"` so the SwiftUI side renders the share sheet.
@@ -779,9 +774,7 @@ function buildTxDetailDTO(
       ? { kind: "pending", progress: 0.3, timeRemaining: "3 minutes remaining..." }
       : isTerminal && tx.highLevelStatus === "cancelled"
         ? { kind: "cancelled" }
-        : isTerminal && tx.highLevelStatus === "replaced"
-          ? { kind: "replaced" }
-          : { kind: "completed" },
+        : { kind: "completed" },
     steps: [],
     // Every row through this builder is an L2 tx (bridge rows route through
     // `buildBridgeTxDetailDTO`), so the Transaction ID row links to Aztec Scan.
@@ -1642,12 +1635,7 @@ export default function ActivityTab() {
     for (const tx of mergedTransactions) {
       if (!tx.queueId) continue
       const ds = tx.detailedStatus
-      if (
-        ds === QueueStatus.SUCCESS ||
-        ds === QueueStatus.FAILED ||
-        ds === QueueStatus.CANCELLED ||
-        ds === QueueStatus.REPLACED
-      ) {
+      if (ds === QueueStatus.SUCCESS || ds === QueueStatus.FAILED || ds === QueueStatus.CANCELLED) {
         continue
       }
       s.add(tx.queueId)
@@ -1672,10 +1660,10 @@ export default function ActivityTab() {
     typeof liveSelectedTx?.queueId === "string" &&
     activeQueueIds.has(liveSelectedTx.queueId)
   // Keep the remediation-aware sheet mounted past the terminal flip to
-  // `cancelled` / `replaced` so the live `TxRaceStorage` record (with
-  // `replacementTxHash`, `terminalKind`, etc.) reaches SwiftUI's
-  // `defaultInfoRows()` and `TxRaceTerminalPill`. Without this, the sheet
-  // unmounts the moment `state.kind` leaves `"pending"`, the fallback
+  // `cancelled` so the live `TxRaceStorage` record (with `replacementTxHash`,
+  // `terminalState`, etc.) reaches SwiftUI's `defaultInfoRows()` and
+  // `TxRaceTerminalPill`. Without this, the sheet unmounts the moment
+  // `state.kind` leaves `"pending"`, the fallback
   // `<NativeTxDetailView>` mounts with the FROZEN `selectedTx.remediation`
   // snapshot from the tap-time, and the post-terminal "Cancelled by Tx ID"
   // row never appears even though the pill correctly flips to "Cancelled".
@@ -1697,13 +1685,12 @@ export default function ActivityTab() {
     } catch {
       // TxRaceStorage singleton not bootstrapped yet (boot races) —
       // treat as no record. Mount-gate falls through to the existing
-      // pending / cancelled / replaced branches.
+      // pending / cancelled branches.
       return false
     }
   })()
   const isTerminalRaceState =
     liveSelectedTx?.state.kind === "cancelled" ||
-    liveSelectedTx?.state.kind === "replaced" ||
     (liveSelectedTx?.state.kind === "completed" && hasTxRaceRecord)
   // Bridge-DTO withdraw rows have their
   // own `canShowCancel` flag (set by `buildWithdrawalDetail` based on

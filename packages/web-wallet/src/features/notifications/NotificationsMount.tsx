@@ -61,7 +61,7 @@ export function NotificationsMount(): null {
 
   useEffect(() => {
     if (!obsidionWallet) return
-    // TxRaceStorage encrypts the replacement hash + cancel/speedup kind. This mount sits inside
+    // TxRaceStorage encrypts the replacement tx hash. This mount sits inside
     // UnlockGate (MSK unlocked), so the singleton can be constructed before createReorgMonitor's
     // no-arg get().
     TxRaceStorage.get(

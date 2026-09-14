@@ -13,6 +13,7 @@ import { showReportableError } from "../../errors/errorModal"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { shortAddr, usdFigure } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
+import { useUserFlowActive } from "../provingGate"
 import { openNotificationsPanel } from "../../ui/NotificationsPanel"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
@@ -85,6 +86,7 @@ export function ClaimToL1Modal({
   /** The fee-free route: claim into a zk.money account instead. */
   onClaimInstead?: () => void
 }) {
+  const busy = useUserFlowActive()
   const config = getConfig()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const saved = useSavedL1Wallets()
@@ -356,6 +358,7 @@ export function ClaimToL1Modal({
   if (!ready || !amountAtomic) confirmTitle = "Connecting…"
   else if (emailStage) confirmTitle = "Verifying email…"
   else if (needsEmailProof) confirmTitle = "Verify email with Google"
+  if (busy) confirmTitle = "Another transaction in progress…"
 
   const facts = (
     <div className="ww-deposit__facts">
@@ -579,6 +582,7 @@ export function ClaimToL1Modal({
           <PrimaryGradientButton
             title={confirmTitle}
             isDisabled={
+              busy ||
               !ready ||
               belowSwapFloor ||
               !confirmable ||
