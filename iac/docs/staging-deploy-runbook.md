@@ -588,6 +588,49 @@ new material, new Ethereum address — so it's a short ceremony, in this order:
    and the bump is what moves the address so a fresh instance deploys bound
    to the KMS pubkey.
 
+## Prod-backed wallet previews (one-time host bring-up)
+
+`preview-prod` on a PR publishes its wallet bundle — built against PROD's backend — to
+`https://wallet-pr-<n>.preview.zk.money`, a second preview host in THIS account under its own
+passkey namespace (docs/deploy-runbook.md §3.7 has the model). In order:
+
+1. **Zone.** Apply `iac/accounts/staging` (workstation): creates the `preview.zk.money` hosted
+   zone. Note `terraform output preview_zone_name_servers`.
+2. **Delegation — the only prod change.** Confirm that NS set matches the `preview` entry in
+   `iac/accounts/prod/dns.tf` and apply that root. `dig NS preview.zk.money` must answer
+   before step 3: the certificate validates inside the new zone.
+3. **Host.** Apply `iac/deployment` as staging: the `*.preview.zk.money` us-east-1 certificate,
+   the wildcard record, the `obsidion-staging-web-wallet-prod-previews` bucket + distribution +
+   KVS, `github-actions-web-wallet-prod-preview-staging`, and the
+   `web-wallet/prod-preview/{bucket,distribution-id,host-zone}` facts. Note
+   `terraform output web_wallet_prod_preview_publish_role_arn` and
+   `web_wallet_prod_preview_auth_kvs_arn`. The distribution sits behind its own WAF ACL (rate rule
+   blocks; managed groups and geo count).
+4. **Gate.** Write the `preview-basic-auth` key into that KVS
+   (`aws cloudfront-keyvaluestore update-keys --kvs-arn <arn> --puts '[{"key":"preview-basic-auth","value":"Basic <base64(user:pass)>"}]'`
+   plus `--if-match`) — a credential distinct from staging's — and hand it to testers. The host
+   503s until it exists and never disarms.
+5. **GitHub.** Environment `web-wallet-preview-prod`: deployment branch policy **`next` only**,
+   one variable `AWS_PREVIEW_ROLE_ARN` = the role above; nothing PR-triggered may ever be attached
+   to it. Environment `preview-prod` (same branch policy as `Preview`, variables only, no role):
+   `WEB_WALLET_PREVIEW_{NETWORK=mainnet, HOST_ZONE=preview.zk.money, ADMISSION_GATE=true, CAMPAIGN_URL=https://launch.zk.money,
+   CONFIG_PROFILE_URL=https://cdn.zk.money/profiles/prod-v5.json, CONFIG_EXPECTED_PROFILE_ID=prod-v5,
+   ACCOUNT_SERVICE_URL=https://account.zk.money, NODE_URL, NODE_API_KEY, L1_RPC_URL,
+   PREDICATE_VERIFICATION_HASH, PREDICATE_CHAIN}` copied from `production`, plus
+   `WEB_WALLET_GOOGLE_CLIENT_ID`. Variables, not secrets: every value is already baked into the
+   public prod bundle. Labels `preview-prod` and `preview-keep`.
+6. **Google sign-in (optional).** Open one long-lived PR that is never merged, label it
+   `preview-prod` + `preview-keep`, register `https://wallet-pr-<n>.preview.zk.money`
+   (+ `/auth/google/callback`) on the prod Google client, and record its number here:
+   **PR #____**. The nightly cleanup skips an open PR carrying `preview-keep`; the bucket's 14-day
+   lifecycle still expires its objects, so push to the PR when the host goes dark — same number,
+   same host, the registration survives.
+
+Before the first preview, confirm prod's node gateway and L1 RPC keys accept a
+`*.preview.zk.money` origin (staging's accept `*.staging.zk.money`; prod's allowlists may differ),
+that the enclave endpoint in the prod profile answers CORS for it, and that Predicate accepts
+staging's key for prod's policy hash.
+
 ## What you do not need to do
 
 - **No host SSH, no `docker compose`.** Staging is ECS/Fargate; the only "box"

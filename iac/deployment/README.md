@@ -51,12 +51,15 @@ TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment output -raw bastion_
 Via `module.backend_tier`, per tier: VPC, RDS Postgres, ECS cluster + services
 (account-service everywhere; oidc-jwk-cron, zkmoney-api, config-service where the
 tier's enable flags say so), ALB, the shared-backend and canonical-wallet CloudFront WAFs, public DNS/ACM-cert wiring, the
-address-registry and config-service static stores, and the SSM parameter layer — REPLACE
+address-registry and config-service static stores, the staging-only prod-backed wallet preview
+host (`web_wallet_prod_preview_zone`), and the SSM parameter layer — REPLACE
 shells created by Terraform on staging (`create_secret_parameters = true`), created entirely
 out-of-band by the seeder on prod so no secret value ever enters TF state.
 
 The GitHub Actions OIDC roles live in the account roots, not here: staging's in
-`iac/accounts/staging`, prod's admin deploy role in `iac/accounts/prod/deploy-role.tf`.
+`iac/accounts/staging`, prod's admin deploy role in `iac/accounts/prod/deploy-role.tf`. The one
+exception is `web-wallet-preview-role.tf`: the previews/*-only publish role for prod-backed wallet
+previews, created on staging beside the bucket it scopes (docs/deploy-runbook.md §3.7).
 
 ## Bring-up
 
