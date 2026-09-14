@@ -46,8 +46,6 @@ export const ALLOWLISTED_NAMES: ReadonlySet<string> = new Set([
     (c) => [
       `${c}:entrypoint`,
       `${c}:entrypoint_with_intent`,
-      `${c}:entrypoint_setup`,
-      `${c}:entrypoint_setup_with_intent`,
       `${c}:entrypoint_cancel`,
     ],
   ),

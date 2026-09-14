@@ -13,8 +13,8 @@
  * registration + oxide-token contract (same fixture as paylink/email
  * happy-path / failures), then creates an ObsidionAccount on the same wallet
  * and funds it via an L1 deposit recorded as a lazy-claim deposit into the alpha's address. The
- * deposit tx itself runs as the alpha account's first tx (entrypoint_setup
- * is bundled), exercising ObsidionAccountEntrypoint end-to-end.
+ * deposit tx itself runs as the alpha account's first tx, exercising
+ * ObsidionAccountEntrypoint end-to-end.
  *
  * Run:
  *   pnpm test test/alpha_account/alpha_paylink_deposit.test.ts

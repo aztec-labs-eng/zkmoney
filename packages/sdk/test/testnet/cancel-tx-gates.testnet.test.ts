@@ -9,9 +9,8 @@
  * compare against after Noir / kernel / SDK changes.
  *
  * **Manual / pre-merge gate.** Skipped under `TESTNET_SKIP=1`. Opt-in
- * via `TESTNET_GATES=1` — the run still requires a setup tx (~60s
- * wait) so the account is initialized before `entrypoint_cancel`'s
- * `assert_is_initialized_private` constraint runs during profile.
+ * via `TESTNET_GATES=1` — the run first sends one plain tx (~60s
+ * wait) so the profile compares cancel against a settled account.
  *
  * Run:
  *   TESTNET_GATES=1 OXIDE_MANIFEST_URL=<oxide staging.v4.json> OXIDE_PORTAL=<portal> \
@@ -146,11 +145,8 @@ describe.skipIf(skipUnlessTestnet())(
         const emptyPayload = new ExecutionPayload([], [], [], [])
         const sponsoredFee = { paymentMethod: setup.sponsoredFeePaymentMethod }
 
-        // ─── Step 1: setup tx — entrypoint_cancel needs init ─────────
-        // The cancel circuit calls `assert_is_initialized_private`; PXE
-        // profile mode runs the constraint during simulation even with
-        // skipProofGeneration: true. Wait for the init nullifier to
-        // land so the constraint passes.
+        // ─── Step 1: a plain tx first ────────────────────────────────
+        // Gives the profile a settled account to compare cancel against.
         const setupSend = await setup.wallet.sendTx(emptyPayload, {
           from: setup.fromAddress,
           fee: sponsoredFee,

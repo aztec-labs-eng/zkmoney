@@ -69,8 +69,8 @@ export async function initBench(boot: BenchBootConfig): Promise<BenchContext> {
  * Stage 2: Account creation — fresh passkey + fresh master secret.
  *
  * Note: this only registers the account locally (with the wallet + PXE).
- * The contract is NOT deployed on-chain until the first tx, which goes
- * through `entrypoint_setup` instead of `entrypoint`.
+ * The contract is never deployed on-chain; its first tx is an ordinary
+ * `entrypoint`.
  */
 export async function createAccount(ctx: BenchContext): Promise<ObsidionAccount> {
   const existing = loadStoredAccount()
