@@ -50,7 +50,7 @@ export interface StoredRequestView {
 }
 
 /**
- * Registry XMTP binding for a tag (fresh manifest, not contact cache).
+ * A tag's Registry bootstrap address (fresh manifest, not contact cache).
  * `null` if unresolved; throw on transport failure → receiver defers.
  */
 export interface RequestTagBindingResolver {
@@ -92,7 +92,7 @@ export interface IncomingRequestInput {
 export interface PotSignatureIngestLike {
   ingest(
     content: AztecPotSignatureContent,
-    senderXmtpAddress: string | null | undefined,
+    senderXmtpAddresses: readonly string[] | undefined,
   ): Promise<RequestReceiveStatus>
 }
 
@@ -104,15 +104,15 @@ export interface PotSignatureIngestLike {
 export interface GroupLedgerIngestLike {
   ingest(
     content: unknown,
-    senderXmtpAddress: string | null | undefined,
+    senderXmtpAddresses: readonly string[] | undefined,
   ): Promise<RequestReceiveStatus>
 }
 
 /** One decoded `AztecPaymentRequestContent` message. */
 export interface RequestReceiveInput {
   content: AztecPaymentRequestContent
-  /** DM peer XMTP address, or null if unresolvable. Used by the binding check. */
-  senderXmtpAddress?: string | null
+  /** Every address on the DM peer's inbox; empty if unresolvable. Used by the tag check. */
+  senderXmtpAddresses?: readonly string[]
 }
 
 /**
@@ -127,7 +127,7 @@ export type RequestReceiveStatus =
 
 export type RequestIgnoreReason =
   | "no-matching-request"
-  /** Peer ≠ Registry XMTP binding for the claimed tag. */
+  /** The claimed tag's bootstrap address is not on the peer's inbox. */
   | "sender-binding-mismatch"
   /** No pot-signature ingestion is wired on this mount. */
   | "pot-signatures-unavailable"

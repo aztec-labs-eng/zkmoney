@@ -1,7 +1,15 @@
 import type { IStorageAdapter } from "@obsidion/front-core"
 import type { RecoveryMetadata } from "@obsidion/sdk"
-import { PASSKEY_IDENTITY_MAP_KEY as STORAGE_KEY, WEB_STORAGE_PREFIX } from "../storage/WebStorageAdapter"
+import {
+  PASSKEY_IDENTITY_MAP_KEY as STORAGE_KEY,
+  WEB_STORAGE_PREFIX,
+} from "../storage/WebStorageAdapter"
+import { withWebLock } from "../storage/webLock"
 const MAP_VERSION = 1
+const LOCK_NAME = "webwallet.passkey-identity-map"
+
+/** Every mutation of the map runs under one lock, so two tabs cannot erase each other's writes. */
+const withMapLock = <T>(fn: () => Promise<T>) => withWebLock(LOCK_NAME, fn)
 
 /** `usertag` is the claimed tag in the exact form that hashes to the on-chain nameHash. */
 type StoredEntry = RecoveryMetadata & { rpId: string; createdAt: number; usertag?: string }
@@ -26,7 +34,13 @@ function readMap(): StoredMap | undefined {
  * authenticator is invisible until an assertion fails.
  */
 export function hasMskRootBreadcrumb(rpId: string): boolean {
-  return Object.values(readMap()?.entries ?? {}).some((e) => e.rpId === rpId && e.isMskRoot)
+  return Object.values(readMap()?.entries ?? {}).some((e) => e?.rpId === rpId && e.isMskRoot)
+}
+
+/** Sync probe: does this device hold a record with an address for `credentialId` under `rpId`? */
+export function hasRecordFor(rpId: string, credentialId: string): boolean {
+  const entry = readMap()?.entries[credentialId]
+  return entry?.rpId === rpId && Boolean(entry.l2Address)
 }
 
 /**
@@ -41,16 +55,22 @@ export function usertagFor(rpId: string, credentialId: string): string | undefin
   return entry?.rpId === rpId ? entry.usertag : undefined
 }
 
-export function rememberUsertag(rpId: string, credentialId: string, usertag: string): void {
-  const map = readMap()
-  const entry = map?.entries[credentialId]
-  if (!map || entry?.rpId !== rpId || entry.usertag === usertag) return
-  map.entries[credentialId] = { ...entry, usertag }
-  try {
-    localStorage.setItem(WEB_STORAGE_PREFIX + STORAGE_KEY, JSON.stringify(map))
-  } catch {
-    // A full localStorage only costs the hint.
-  }
+export function rememberUsertag(
+  rpId: string,
+  credentialId: string,
+  usertag: string,
+): Promise<void> {
+  return withMapLock(async () => {
+    const map = readMap()
+    const entry = map?.entries[credentialId]
+    if (!map || entry?.rpId !== rpId || entry.usertag === usertag) return
+    map.entries[credentialId] = { ...entry, usertag }
+    try {
+      localStorage.setItem(WEB_STORAGE_PREFIX + STORAGE_KEY, JSON.stringify(map))
+    } catch {
+      // A full localStorage only costs the hint.
+    }
+  })
 }
 
 /**
@@ -69,7 +89,12 @@ export class WebPasskeyIdentityMap {
       const raw = await this.storage.getItem(STORAGE_KEY)
       if (!raw) return { version: MAP_VERSION, entries: {} }
       const parsed = JSON.parse(raw) as StoredMap
-      if (parsed.version !== MAP_VERSION || typeof parsed.entries !== "object") {
+      if (
+        parsed.version !== MAP_VERSION ||
+        !parsed.entries ||
+        typeof parsed.entries !== "object" ||
+        Array.isArray(parsed.entries)
+      ) {
         return { version: MAP_VERSION, entries: {} }
       }
       return parsed
@@ -79,12 +104,20 @@ export class WebPasskeyIdentityMap {
   }
 
   async upsert(meta: RecoveryMetadata): Promise<void> {
-    const map = await this.load()
-    // Spread the existing entry first: re-recording a credential (every /enter) must not drop
-    // the usertag hint written after the claim.
-    const previous = map.entries[meta.credentialId]
-    map.entries[meta.credentialId] = { ...previous, ...meta, rpId: this.rpId, createdAt: Date.now() }
-    await this.storage.setItem(STORAGE_KEY, JSON.stringify(map))
+    await withMapLock(async () => {
+      const map = await this.load()
+      // Spread the existing entry first: re-recording a credential (every /enter) must not drop
+      // the usertag hint written after the claim.
+      const stored = map.entries[meta.credentialId]
+      const previous = stored?.rpId === this.rpId ? stored : undefined
+      map.entries[meta.credentialId] = {
+        ...previous,
+        ...meta,
+        rpId: this.rpId,
+        createdAt: Date.now(),
+      }
+      await this.storage.setItem(STORAGE_KEY, JSON.stringify(map))
+    })
   }
 
   async get(credentialId: string): Promise<RecoveryMetadata | undefined> {
@@ -95,12 +128,22 @@ export class WebPasskeyIdentityMap {
   /** Most recently created MSK-root credential for this RP. */
   async getMskRoot(): Promise<RecoveryMetadata | undefined> {
     const entries = Object.values((await this.load()).entries)
-      .filter((entry) => entry.rpId === this.rpId && entry.isMskRoot)
+      .filter((entry) => entry?.rpId === this.rpId && entry.isMskRoot)
       .sort((a, b) => b.createdAt - a.createdAt)
     return entries[0]
   }
 
+  async discardOtherRps(): Promise<void> {
+    await withMapLock(async () => {
+      const map = await this.load()
+      const entries = Object.fromEntries(Object.entries(map.entries).filter(([, entry]) => entry?.rpId === this.rpId))
+      if (Object.keys(entries).length !== Object.keys(map.entries).length) {
+        await this.storage.setItem(STORAGE_KEY, JSON.stringify({ ...map, entries }))
+      }
+    })
+  }
+
   async clear(): Promise<void> {
-    await this.storage.removeItem(STORAGE_KEY)
+    await withMapLock(() => this.storage.removeItem(STORAGE_KEY))
   }
 }

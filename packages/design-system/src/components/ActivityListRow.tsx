@@ -20,8 +20,8 @@ export interface ActivityListRowProps {
   timestamp: string
   /** Signed amount string; a "+" prefix renders green. */
   amount: string
-  /** Status label under the amount (Pending / Unclaimed / Unpaid / Claimed / Migrated / You owe / Failed / Needs recovery / Recovered / Cancelled / Replaced / Refunded / Expired / Paid). */
-  statusLabel?: string
+  /** Status label under the amount (Pending / Unclaimed / Unpaid / Claimed / Migrated / You owe / Failed / Needs recovery / Recovered / Cancelled / Refunded / Expired / Paid). */
+  statusLabel?: StatusLabel
   /** Avatar node; defaults to a deterministic gradient-initial avatar from `counterparty`. */
   avatar?: ReactNode
   /** Icon name rendered on a brand-gradient disc instead of the initial avatar (e.g. "link", "wallet"). */
@@ -34,17 +34,21 @@ export interface ActivityListRowProps {
   className?: string
 }
 
-const STATUS_STYLE: Record<string, StatusBadgeStyle> = {
+export const STATUS_STYLE = {
   "Failed": "failed",
   "Expired": "failed",
   "Needs recovery": "failed",
   "Cancelled": "cancelled",
   "Recovered": "cancelled",
   "Refunded": "cancelled",
-  "Replaced": "replaced",
   "Owes you": "request",
   "You owe": "request",
   "Pending": "pending",
+  // A withdrawal's legs between the burn and the release: still in flight, so the pending orange.
+  "Mined": "pending",
+  "Proving": "pending",
+  "Finalizing": "pending",
+  "Swapping": "pending",
   // Money has arrived but is not credited yet — the same in-flight orange a deposit row wears,
   // since that is the deposit this row stands in for.
   "Payment detected": "pending",
@@ -53,7 +57,10 @@ const STATUS_STYLE: Record<string, StatusBadgeStyle> = {
   "Unclaimed": "awaitingClaim",
   "Unpaid": "awaitingClaim",
   "Paid": "paid",
-}
+} as const satisfies Record<string, StatusBadgeStyle>
+
+/** A row label this component draws a badge for. Callers type their label maps with it. */
+export type StatusLabel = keyof typeof STATUS_STYLE
 
 /**
  * The badge style a row label draws, or undefined for a label this component styles no badge for —
@@ -61,7 +68,7 @@ const STATUS_STYLE: Record<string, StatusBadgeStyle> = {
  * the labels they emit in a test rather than discovering the silence in the UI.
  */
 export function statusBadgeStyle(label: string): StatusBadgeStyle | undefined {
-  return STATUS_STYLE[label]
+  return (STATUS_STYLE as Record<string, StatusBadgeStyle | undefined>)[label]
 }
 
 /**

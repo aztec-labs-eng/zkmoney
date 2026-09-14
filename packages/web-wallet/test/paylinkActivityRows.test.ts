@@ -273,9 +273,30 @@ describe("paylink activity rows", () => {
 
   it("failure terminalizes the row as failed", async () => {
     const queueId = await startPaylinkRow(deps, svcStub, "paylink-create", PaylinkActionEnum.PAY, 5)
-    failPaylinkRow(queueId, new Error("prove failed"))
+    await failPaylinkRow(queueId, new Error("prove failed"))
     await settle()
     const [row] = await store.getTransactions()
     expect(row.status).toBe("failed")
+  })
+
+  it.each(["NotAllowedError", "AbortError"])("%s removes only the cancelled paylink row", async (name) => {
+    const retained = await startPaylinkRow(deps, svcStub, "paylink-create", PaylinkActionEnum.PAY, 10)
+    const cancelled = await startPaylinkRow(deps, svcStub, "paylink-claim", PaylinkActionEnum.CLAIM, 5)
+    await failPaylinkRow(cancelled, new DOMException("Prompt closed", name))
+    await settle()
+    expect((await store.getTransactions()).map((row) => row.queueId)).toEqual([retained])
+  })
+
+  it("does not remove or scrub a paylink that already has a transaction hash", async () => {
+    const queueId = await startPaylinkRow(deps, svcStub, "paylink-create", PaylinkActionEnum.PAY, 5)
+    await store.updateTransaction((tx) => tx.queueId === queueId, (tx) => {
+      tx.txHash = TX_HASH
+      ;(tx as PaylinkTransaction).paylink = "https://x/l#f"
+    })
+    await failPaylinkRow(queueId, new DOMException("Aborted", "AbortError"))
+    await settle()
+    expect(await store.getTransactions()).toMatchObject([
+      { txHash: TX_HASH, paylink: "https://x/l#f" },
+    ])
   })
 })

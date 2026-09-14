@@ -1,31 +1,46 @@
 import { useEffect, useState } from "react"
+import { useNavigate } from "react-router-dom"
+import { formatUnits } from "viem"
+import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { fireEvent } from "../../lib/analytics"
-import { shortAddr } from "../../ui/format"
+import { shortAddr, usdFigure } from "../../ui/format"
 import { withdrawalStatus } from "../../ui/screens/WithdrawalDetailModal"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
 import { OnboardingScreen } from "../onboarding/OnboardingScreen"
 import { stashClaimLink } from "./claimStash"
+import { ClaimProgressModal } from "./ClaimProgressModal"
 import { ClaimToL1Modal } from "./ClaimToL1Modal"
-import { cashOutLink } from "./paylinkExit"
+import { cashOutLink, planCashOutSwap } from "./paylinkExit"
 import { useLinkVoucher, useLinkWithdrawal } from "./usePaylinkDeps"
 import type { PaymentLink } from "./types"
 
+const FEE_DISPLAY = usdFigure(formatUnits(WITHDRAW_PROCESSOR_TIP, DEFAULT_DECIMALS))
+
 /**
  * `/link#…` for a visitor with no account. A link whose escrow holds a voucher offers two ways to
- * take the money — an account here, or a withdrawal to Ethereum the link itself pays for — and asks
- * which before either. Without a voucher the only way through is signup, so the page opens on it,
- * and the stashed fragment reopens as the claim prompt once that lands.
+ * take the money — an account here, or a claim to an external Ethereum wallet the link itself pays
+ * for — and asks which before either. Without a voucher the only way through is signup, so the page
+ * opens on it, and the stashed fragment reopens as the claim prompt once that lands.
  *
- * The choice is a chain read, so the amount lands first and the buttons follow. Rendering the
- * signup form in the meantime would either take the choice away or pull a half-typed tag out from
- * under whoever was answering it.
+ * Both choices stay visible while funding is checked; the external claim enables once the read
+ * succeeds and the signer connects. A failed check offers retry instead of silently selecting signup.
  */
-export function PaylinkVisitorScreen({ link }: { link: PaymentLink }) {
-  const { uses, deps } = useLinkVoucher(link)
+export function PaylinkVisitorScreen({
+  link,
+  statusSettled = true,
+}: {
+  link: PaymentLink
+  /** The page's status read is over. The voucher read registers the same escrow, and a PXE
+   *  cannot take two registrations of one contract at once; held until the first is done. */
+  statusSettled?: boolean
+}) {
+  const navigate = useNavigate()
+  const { uses, deps, error, retry } = useLinkVoucher(link, { enabled: statusSettled })
   const withdrawal = useLinkWithdrawal(link)
   const [signup, setSignup] = useState(false)
   const [cashOut, setCashOut] = useState(false)
+  const [progressOpen, setProgressOpen] = useState(true)
 
   useEffect(() => {
     stashClaimLink(link.fragment)
@@ -33,9 +48,17 @@ export function PaylinkVisitorScreen({ link }: { link: PaymentLink }) {
 
   const known = uses !== undefined
   const canCashOut = !!uses && uses > 0
+  // The burn seeds its record before it mines; the sheet that started it stays up until it resolves.
+  const tracking = withdrawal && !cashOut
   // A link this browser cashed out reads as claimed on chain. Saying so plainly is the difference
   // between "your money is on its way" and "someone else took it".
-  const choosing = !withdrawal && !signup && (!known || canCashOut)
+  const choosing = !tracking && !signup && (!known || canCashOut || cashOut)
+
+  const startSignup = () => {
+    fireEvent("paylink_visitor_chose", { choice: "account" })
+    setCashOut(false)
+    setSignup(true)
+  }
 
   const summary = (
     <>
@@ -44,28 +67,29 @@ export function PaylinkVisitorScreen({ link }: { link: PaymentLink }) {
       </span>
       <div className="ww-paylink-summary">
         <span className="ww-paylink-summary__label">
-          {withdrawal ? "You withdrew" : "Someone sent you"}
+          {tracking ? "You withdrew" : "Someone sent you"}
         </span>
-        <span className="ww-paylink-summary__amount">${link.amount}</span>
-        {link.flavor === "email" && link.email && !withdrawal && (
-          <span className="ww-paylink-summary__note">Locked to {link.email}</span>
-        )}
+        {link.amount && <span className="ww-paylink-summary__amount">${link.amount}</span>}
+        {link.memo && <span className="ww-paylink-summary__note">{link.memo}</span>}
       </div>
-      {(known || link.status === "claimed" || withdrawal) && (
+      {link.flavor === "email" && link.email && !tracking && (
+        <span className="ww-paylink-summary__pill">
+          EMAIL <b>{link.email}</b>
+        </span>
+      )}
+      {(tracking || link.status === "claimed" || (known && !canCashOut)) && (
         <p className="ww-paylink-summary__caption">
-          {withdrawal
+          {tracking
             ? `${withdrawalStatus(withdrawal).label} — to ${shortAddr(withdrawal.recipient)}`
             : link.status === "claimed"
             ? "Someone already claimed these funds — this link can't be claimed again."
-            : canCashOut
-            ? "Take it however suits you. Both are free."
             : "Sign up to zk.money to receive your payment"}
         </p>
       )}
     </>
   )
 
-  if (withdrawal) {
+  if (tracking) {
     return (
       <InvitationChrome>
         <div className="ww-invite__content ww-invite__content--landing">
@@ -74,43 +98,89 @@ export function PaylinkVisitorScreen({ link }: { link: PaymentLink }) {
             Ethereum releases the funds on its own — there is nothing left for you to do here.
           </p>
         </div>
+        {progressOpen && (
+          <ClaimProgressModal
+            record={withdrawal}
+            memo={link.memo}
+            onClose={() => setProgressOpen(false)}
+          />
+        )}
       </InvitationChrome>
     )
   }
 
   if (choosing) {
+    const externalCaption = error
+      ? "Couldn't check availability."
+      : !known
+      ? "Checking availability…"
+      : !deps
+      ? "Connecting…"
+      : `Slower and pays a ${FEE_DISPLAY} fee. Public onchain payment.`
     return (
       <InvitationChrome>
         <div className="ww-invite__content ww-invite__content--landing">
           {summary}
-          {!known ? (
-            <span style={{ display: "flex", justifyContent: "center", padding: "12px 0" }}>
-              <Spinner size={20} />
-            </span>
-          ) : (
+          <p className="ww-paylink-summary__caption">Choose how to receive payment</p>
+          <div className="ww-paymethods">
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod ww-paymethod--best"
+              onClick={startSignup}
+            >
+              <span className="ww-paymethod__flag">
+                <span>Free</span>
+              </span>
+              <span className="ww-deposit__connect-icon">
+                <Icon name="lock-shield" size={24} color="#fff" />
+              </span>
+              <span className="ww-deposit__connect-text">
+                <b>Receive to zk.money</b>
+                <span>Free and instant. Your balance stays private.</span>
+              </span>
+              <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+            </button>
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod"
+              disabled={!known || !canCashOut || !deps}
+              onClick={() => {
+                fireEvent("paylink_visitor_chose", { choice: "ethereum" })
+                setCashOut(true)
+              }}
+            >
+              <span className="ww-deposit__connect-icon">
+                <Icon name="wallet" size={24} color="#fff" />
+              </span>
+              <span className="ww-deposit__connect-text">
+                <b>Claim to an external wallet</b>
+                <span>{externalCaption}</span>
+              </span>
+              {!known && !error ? (
+                <Spinner size={16} />
+              ) : (
+                <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+              )}
+            </button>
+          </div>
+          {error && (
             <>
-              <PrimaryGradientButton
-                title="Receive in zk.money"
-                onClick={() => {
-                  fireEvent("paylink_visitor_chose", { choice: "account" })
-                  setSignup(true)
-                }}
-              />
-              <PrimaryGradientButton
-                title="Withdraw to Ethereum"
-                buttonStyle="dark"
-                isDisabled={!deps}
-                onClick={() => {
-                  fireEvent("paylink_visitor_chose", { choice: "ethereum" })
-                  setCashOut(true)
-                }}
-              />
-              <p className="ww-invite-modal-foot">
-                Keep it private in a zk.money account, or send it straight to an Ethereum address
-                without signing up.
+              <p className="ww-invite-modal-error" role="alert">
+                {error}
               </p>
+              <PrimaryGradientButton title="Try again" buttonStyle="dark" onClick={retry} />
             </>
           )}
+          <p className="ww-invite-modal-foot">
+            Already have an account?{" "}
+            <button
+              type="button"
+              className="zkm-btn-reset ww-invite__link"
+              onClick={() => navigate("/enter")}
+            >
+              Show passkeys
+            </button>
+          </p>
         </div>
         {cashOut && deps && (
           <ClaimToL1Modal
@@ -118,7 +188,7 @@ export function PaylinkVisitorScreen({ link }: { link: PaymentLink }) {
             ready={true}
             onClose={() => setCashOut(false)}
             // No passkey in this flow, so the signing hand-off never fires; the modal closes when
-            // the burn resolves and the page behind it carries the withdrawal from there.
+            // the burn resolves and the progress sheet carries the withdrawal from there.
             onHandOff={() => setCashOut(false)}
             onConfirm={(choice, onStage) =>
               cashOutLink(
@@ -126,8 +196,16 @@ export function PaylinkVisitorScreen({ link }: { link: PaymentLink }) {
                 link.fragment,
                 choice.recipient,
                 onStage,
+                choice.receiveAsset,
+                choice.quote,
+                choice.zkProof,
+                choice.swap,
               )
             }
+            planSwap={(recipient, receiveAsset, quote) =>
+              planCashOutSwap(deps, link.fragment, recipient, receiveAsset, quote)
+            }
+            onClaimInstead={startSignup}
           />
         )}
       </InvitationChrome>

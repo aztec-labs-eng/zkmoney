@@ -1,11 +1,14 @@
+import { webPasskeyBuildPlugin } from "@obsidion/passkey-web"
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import path from "path"
 import react from "@vitejs/plugin-react"
-import { defineConfig, type Connect, type Plugin } from "vite"
+import { defineConfig, loadEnv, type Connect, type Plugin } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
 import { BASIC_AUTH_CHALLENGE, checkBasicAuth } from "./basicAuth.js"
 import { bakedConfigProfile } from "./bakedConfigProfile.js"
+import { metricsBuildPlugin } from "../../scripts/metrics/build.mjs"
+import { assertCampaignEnv, campaignOriginFrom } from "./src/config/campaignOrigin"
 
 const require = createRequire(import.meta.url)
 
@@ -107,9 +110,13 @@ const wasmContentType: Plugin = {
   },
 }
 
+const BRIDGE_PATH = "/bridge.html"
+const pathOf = (url: string | undefined) => (url ?? "").split("?")[0]
+
 // The same site-wide gate `middleware.ts` applies on Vercel, so a locally served build behaves like
 // the deployment. Off unless BASIC_AUTH_USER is exported into the shell — vite's `.env` files feed
-// `import.meta.env`, not `process.env`, so a value in `.env.production` would not reach this.
+// `import.meta.env`, not `process.env`, so a value in `.env.production` would not reach this. The
+// bridge page is exempt, as on the deployed host: a frame cannot answer a 401.
 const basicAuthGate: Plugin = {
   name: "basic-auth-gate",
   configureServer: gateServer,
@@ -118,11 +125,27 @@ const basicAuthGate: Plugin = {
 
 function gateServer(server: { middlewares: Connect.Server }) {
   server.middlewares.use((req, res, next) => {
+    if (pathOf(req.url) === BRIDGE_PATH) return next()
     if (checkBasicAuth(req.headers.authorization) !== "challenge") return next()
     res.statusCode = 401
     res.setHeader("WWW-Authenticate", BASIC_AUTH_CHALLENGE)
     res.end("Authentication required")
   })
+}
+
+// The deployed host serves `/bridge.html` frameable by the campaign origin and nothing else (a
+// dedicated response-headers policy on that path); dev and preview do the same so the local pair
+// exercises the real header.
+function bridgeFrameHeaders(campaignOrigin: string): Plugin {
+  const install = (server: { middlewares: Connect.Server }) => {
+    server.middlewares.use((req, res, next) => {
+      if (campaignOrigin && pathOf(req.url) === BRIDGE_PATH) {
+        res.setHeader("Content-Security-Policy", `frame-ancestors ${campaignOrigin}`)
+      }
+      next()
+    })
+  }
+  return { name: "bridge-frame-headers", configureServer: install, configurePreviewServer: install }
 }
 
 // Vite 8's Rolldown bundler handles aztec.js's web workers and .wasm assets
@@ -155,51 +178,60 @@ function gateServer(server: { middlewares: Connect.Server }) {
 // Reads process.env, not import.meta.env: this is the config that BAKES the latter.
 const buildTarget = process.env.VITE_PROFILER === "true" ? "chrome54" : undefined
 
-export default defineConfig({
-  // Aztec reads process.env.LOG_LEVEL at module init; PXE_LOG_LEVEL=debug
-  // builds emit circuit/oracle traces.
-  define: {
-    "process.env.LOG_LEVEL": JSON.stringify(process.env.PXE_LOG_LEVEL ?? "info"),
-  },
-  ...(buildTarget ? { build: { target: buildTarget } } : {}),
-  plugins: [
-    react(),
-    nodePolyfills({ include: ["buffer", "assert", "util"] }),
-    shimResolveFix,
-    sqliteRuntimeAssets,
-    wasmContentType,
-    basicAuthGate,
-    // Bakes the config profile into the bundle and emits build-target.json.
-    bakedConfigProfile(),
-  ],
-  // Per the @xmtp/browser-sdk README: the SDK + wasm-bindings use import.meta.url (worker/WASM
-  // loading) and must not be pre-bundled; @xmtp/proto is CJS and must be.
-  // content-type-primitives is deliberately unbundled: two versions coexist (sdk pins 2.x,
-  // browser-sdk 3.x — 3.x dropped the ContentTypeId class for plain objects + helpers), and a
-  // single pre-bundled entry would collapse browser-sdk's 3.x import onto the 2.x copy
-  // ("does not provide an export named 'contentTypeToString'").
-  optimizeDeps: {
-    exclude: ["@xmtp/wasm-bindings", "@xmtp/browser-sdk", "@xmtp/content-type-primitives"],
-    // The lazy module worker needs jsQR’s CommonJS entry before its first camera frame.
-    include: ["@xmtp/proto", "jsqr"],
-  },
-  server: {
-    headers: crossOriginIsolation,
-    proxy: backendProxies,
-  },
-  preview: { headers: crossOriginIsolation, proxy: backendProxies },
-  resolve: {
-    alias: {
-      // Design system consumed from SOURCE (not dist): instant HMR while iterating on UI,
-      // and no build-ordering between the packages. Styles are imported in main.tsx.
-      "@obsidion/web-ds": path.resolve(__dirname, "../design-system/src/index.ts"),
-      // The native KZG addon enters via the vendored oxide packages: @oxide/oxide-lib
-      // types.js and @oxide/oxide-client import SpongeBlob/Poseidon2Sponge from the
-      // @aztec/blob-lib ROOT barrel, whose blob.js top-level-imports kzg_context -> the
-      // addon. The classes actually used are pure JS; KZG is never called client-side.
-      // Mobile has the same problem and the same fix (Metro mock, fail-at-call-time).
-      // Proper fix is upstream: oxide imports from `@aztec/blob-lib/types` (pure subpath).
-      "@crate-crypto/node-eth-kzg": path.resolve(__dirname, "src/shims/node-eth-kzg.ts"),
+export default defineConfig(({ mode }) => {
+  // The campaign facts are checked before anything is baked: a malformed URL, or an armed
+  // admission gate with no campaign, fails here rather than at a user's first entry.
+  const env = loadEnv(mode, process.cwd(), "VITE_")
+  assertCampaignEnv(env)
+  return {
+    // Aztec reads process.env.LOG_LEVEL at module init; PXE_LOG_LEVEL=debug
+    // builds emit circuit/oracle traces.
+    define: {
+      "process.env.LOG_LEVEL": JSON.stringify(process.env.PXE_LOG_LEVEL ?? "info"),
     },
-  },
+    ...(buildTarget ? { build: { target: buildTarget } } : {}),
+    plugins: [
+      webPasskeyBuildPlugin(env),
+      metricsBuildPlugin("wallet"),
+      react(),
+      nodePolyfills({ include: ["buffer", "assert", "util"] }),
+      shimResolveFix,
+      sqliteRuntimeAssets,
+      wasmContentType,
+      basicAuthGate,
+      bridgeFrameHeaders(campaignOriginFrom(env.VITE_CAMPAIGN_URL)),
+      // Bakes the config profile into the bundle and emits build-target.json.
+      bakedConfigProfile(),
+    ],
+    // Per the @xmtp/browser-sdk README: the SDK + wasm-bindings use import.meta.url (worker/WASM
+    // loading) and must not be pre-bundled; @xmtp/proto is CJS and must be.
+    // content-type-primitives is deliberately unbundled: two versions coexist (sdk pins 2.x,
+    // browser-sdk 3.x — 3.x dropped the ContentTypeId class for plain objects + helpers), and a
+    // single pre-bundled entry would collapse browser-sdk's 3.x import onto the 2.x copy
+    // ("does not provide an export named 'contentTypeToString'").
+    optimizeDeps: {
+      exclude: ["@xmtp/wasm-bindings", "@xmtp/browser-sdk", "@xmtp/content-type-primitives"],
+      // The lazy module worker needs jsQR's CommonJS entry before its first camera frame.
+      include: ["@xmtp/proto", "jsqr"],
+    },
+    server: {
+      headers: crossOriginIsolation,
+      proxy: backendProxies,
+    },
+    preview: { headers: crossOriginIsolation, proxy: backendProxies },
+    resolve: {
+      alias: {
+        // Design system consumed from SOURCE (not dist): instant HMR while iterating on UI,
+        // and no build-ordering between the packages. Styles are imported in main.tsx.
+        "@obsidion/web-ds": path.resolve(__dirname, "../design-system/src/index.ts"),
+        // The native KZG addon enters via the vendored oxide packages: @oxide/oxide-lib
+        // types.js and @oxide/oxide-client import SpongeBlob/Poseidon2Sponge from the
+        // @aztec/blob-lib ROOT barrel, whose blob.js top-level-imports kzg_context -> the
+        // addon. The classes actually used are pure JS; KZG is never called client-side.
+        // Mobile has the same problem and the same fix (Metro mock, fail-at-call-time).
+        // Proper fix is upstream: oxide imports from `@aztec/blob-lib/types` (pure subpath).
+        "@crate-crypto/node-eth-kzg": path.resolve(__dirname, "src/shims/node-eth-kzg.ts"),
+      },
+    },
+  }
 })

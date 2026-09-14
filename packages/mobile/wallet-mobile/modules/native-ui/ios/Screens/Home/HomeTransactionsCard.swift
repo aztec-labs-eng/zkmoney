@@ -152,7 +152,7 @@ struct HomeTransactionsCard: View {
     @ViewBuilder
     private var backgroundContent: some View {
         if transactions.isEmpty {
-            skeletonRow
+            ActivityListRowSkeleton()
         } else {
             VStack(spacing: 8) {
                 ForEach(transactions) { transaction in
@@ -195,29 +195,6 @@ struct HomeTransactionsCard: View {
             .accessibilityIdentifier("home-transactions-empty-cta")
         }
         .padding(.top, 40)
-    }
-
-    private var skeletonRow: some View {
-        HStack(spacing: 16) {
-            Circle()
-                .fill(Color.white.opacity(0.1))
-                .frame(width: 40, height: 40)
-            VStack(alignment: .leading, spacing: 7) {
-                Capsule().fill(Color.white.opacity(0.1)).frame(width: 101, height: 13)
-                Capsule().fill(Color.white.opacity(0.1)).frame(width: 82, height: 13)
-            }
-            Spacer()
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color.white.opacity(0.05))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
-                )
-        )
     }
 }
 

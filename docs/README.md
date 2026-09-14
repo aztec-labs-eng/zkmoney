@@ -29,8 +29,9 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
 | `current` | [`account/README.md`](account/README.md) | Unified `ObsidionAccountAlpha` reference: account and key model, entrypoints, authwits, cancellation, and security boundaries. |
+| `ops`     | [`account/web-passkey-rps.md`](account/web-passkey-rps.md)               | Browser and desktop RP selection, deployment order, disposable state and validation.                                                                  |
 | `current` | [`account/secret-key.md`](account/secret-key.md) | Passkey WebAuthn-PRF derivation of the MSK, provider compatibility, persistence, recovery, and failure modes. |
-| `current` | [`account/cancel-retry.md`](account/cancel-retry.md) | Same-nonce transaction races, user-facing cancel, retained speed-up primitives, persistence, and lifecycle resolution. |
+| `current` | [`account/cancel-retry.md`](account/cancel-retry.md) | Same-nonce transaction races: the cancel entrypoint, the SDK cancel primitive, persistence, and lifecycle resolution. No wallet surface uses it today. |
 | `current` | [`account/private-state-security.md`](account/private-state-security.md) | Private-state analysis of append-only enabled keys and migration-on-compromise; updated from the earlier modular model to the current inline account. |
 
 ## Deposits and withdrawals
@@ -70,7 +71,8 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | `ops` | [`reorg-verification.md`](reorg-verification.md) | Automated and manual procedures for forcing reorgs and verifying wallet demotion, recovery, and epoch-prune behavior. |
 | `ops` | [`sandbox-e2e-runbook.md`](sandbox-e2e-runbook.md) | Exercising a wallet feature against the real local sandbox rather than demo fixtures: bring-up, health assertion, onboarding, DAI funding, swap-on-withdraw as the worked example, teardown, and the failure modes that surface as silence. |
 | `ops` | [`mobile/sandbox.md`](mobile/sandbox.md) | Local mobile sandbox setup with the same Oxide manifest structure as hosted environments, including contract and service deployment, funding, app configuration, smoke checks, and troubleshooting. |
-| `ops` | [`analytics/dashboards.md`](analytics/dashboards.md) | Usage-metrics reporting layer: the ULT-719 outcome → PostHog panel / k=5 view mapping, five funnel dashboards, cross-cutting panels, and the gated Postgres precision views. |
+| `ops` | [`analytics/environments.md`](analytics/environments.md) | Staging/production metrics routing, project credentials, dashboard seeding, and release verification. |
+| `ops` | [`analytics/dashboards.md`](analytics/dashboards.md) | Usage-metrics reporting layer: the ULT-719 outcome → PostHog panel / k=5 view mapping, five funnel dashboards, cross-cutting panels, the gated Postgres precision views, and durable error-report dashboards and operations. |
 
 ## Mobile implementation and contributor guides
 

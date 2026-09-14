@@ -1,0 +1,196 @@
+import { describe, expect, it } from "vitest"
+import {
+  checkAssertionRoute,
+  checkCreationRoute,
+  creationHintsFor,
+  offerableTransports,
+  hintsFor,
+  isSecurityKey,
+  requestedAttachment,
+  signInHintsFor,
+  slotForAttachment,
+} from "../src/policy/slotRule.js"
+
+describe("the slot rule", () => {
+  it("binds a local answer to second and a cross-device answer to first", () => {
+    expect(slotForAttachment("platform")).toBe("second")
+    expect(slotForAttachment("cross-platform")).toBe("first")
+  })
+
+  it("asks a laptop for a phone's, and asks a phone for nothing so its sheet can offer a key", () => {
+    expect(requestedAttachment("laptop")).toBe("cross-platform")
+    expect(requestedAttachment("phone")).toBeUndefined()
+  })
+})
+
+describe("telling a security key from a phone", () => {
+  it("takes another device answering over physical transports only", () => {
+    for (const transports of [["usb"], ["nfc", "usb"], ["ble"], ["smart-card"]]) {
+      expect(isSecurityKey({ authenticatorAttachment: "cross-platform", transports })).toBe(true)
+    }
+  })
+
+  it("treats anything less certain as a phone, so the backup gate still applies", () => {
+    const notKeys = [
+      ["hybrid"],
+      ["hybrid", "internal"],
+      ["usb", "hybrid"],
+      ["usb", "internal"],
+      // A transport this code has never heard of says nothing about how the answer arrived.
+      ["usb", "something-new"],
+      ["something-new"],
+      [],
+    ]
+    for (const transports of notKeys) {
+      expect(isSecurityKey({ authenticatorAttachment: "cross-platform", transports })).toBe(false)
+    }
+    expect(
+      isSecurityKey({ authenticatorAttachment: "cross-platform", transports: undefined }),
+    ).toBe(false)
+    expect(isSecurityKey({ authenticatorAttachment: "platform", transports: ["usb"] })).toBe(false)
+    expect(isSecurityKey({ transports: ["usb"] })).toBe(false)
+  })
+})
+
+describe("the transports a ceremony offers", () => {
+  it("a laptop drops the device's own, which the route rule would refuse anyway", () => {
+    expect(offerableTransports("laptop", ["hybrid", "internal"])).toEqual(["hybrid"])
+    expect(offerableTransports("laptop", ["usb", "nfc"])).toEqual(["usb", "nfc"])
+  })
+
+  it("a phone keeps its own, the only answer it accepts", () => {
+    expect(offerableTransports("phone", ["hybrid", "internal"])).toEqual(["hybrid", "internal"])
+  })
+
+  it("a laptop record naming nothing else falls back to the cross-device set", () => {
+    const crossDevice = ["hybrid", "usb", "nfc", "ble", "smart-card"]
+    expect(offerableTransports("laptop", ["internal"])).toEqual(crossDevice)
+    expect(offerableTransports("laptop", [])).toEqual(crossDevice)
+    expect(offerableTransports("laptop", undefined)).toEqual(crossDevice)
+  })
+
+  it("a laptop never offers the device's own, whatever the record holds", () => {
+    for (const recorded of [["hybrid", "internal"], ["internal"], [], undefined]) {
+      expect(offerableTransports("laptop", recorded)).not.toContain("internal")
+    }
+  })
+
+  it("a phone with no recorded transports sends nothing", () => {
+    expect(offerableTransports("phone", [])).toBeUndefined()
+    expect(offerableTransports("phone", undefined)).toBeUndefined()
+  })
+})
+
+describe("the creation route rule", () => {
+  it("a laptop needs another device, whatever class answered", () => {
+    for (const securityKey of [true, false]) {
+      expect(() => checkCreationRoute("laptop", "cross-platform", securityKey)).not.toThrow()
+    }
+    // Each refusal names the device the ceremony was already using.
+    expect(() => checkCreationRoute("laptop", "platform", false)).toThrow(
+      expect.objectContaining({ name: "PhoneRequiredError" }),
+    )
+    expect(() => checkCreationRoute("laptop", "platform", true)).toThrow(
+      expect.objectContaining({ name: "SecurityKeyRequiredError" }),
+    )
+  })
+
+  it("a phone takes its own passkey, or a security key, and refuses another phone", () => {
+    expect(() => checkCreationRoute("phone", "platform", false)).not.toThrow()
+    expect(() => checkCreationRoute("phone", "cross-platform", true)).not.toThrow()
+    // Another phone over QR: cross-platform, but not a key.
+    expect(() => checkCreationRoute("phone", "cross-platform", false)).toThrow(
+      expect.objectContaining({ name: "LocalPasskeyRequiredError" }),
+    )
+  })
+
+  it("holds a chained answer to the class the creation admitted, in both directions", () => {
+    // A key creation whose chained assertion comes back local, and its inverse. The key case is
+    // sent back to the key, never to a QR code that a phone creation would refuse anyway.
+    expect(() => checkCreationRoute("phone", "platform", true)).toThrow(
+      expect.objectContaining({ name: "SecurityKeyRequiredError" }),
+    )
+    expect(() => checkCreationRoute("phone", "cross-platform", false)).toThrow(
+      expect.objectContaining({ name: "LocalPasskeyRequiredError" }),
+    )
+  })
+
+  it("refuses an unreported attachment on either posture, even for a key", () => {
+    for (const posture of ["phone", "laptop"] as const) {
+      for (const securityKey of [true, false]) {
+        expect(() => checkCreationRoute(posture, undefined, securityKey)).toThrow(
+          expect.objectContaining({ name: expect.stringMatching(/RequiredError$/) }),
+        )
+      }
+    }
+  })
+})
+
+describe("the assertion route rule", () => {
+  it("a laptop still needs another device", () => {
+    expect(() => checkAssertionRoute("laptop", "cross-platform")).not.toThrow()
+    for (const attachment of ["platform", undefined] as const) {
+      expect(() => checkAssertionRoute("laptop", attachment)).toThrow(
+        expect.objectContaining({ name: "PhoneRequiredError" }),
+      )
+    }
+  })
+
+  it("a phone takes any answer, including one whose attachment went unreported", () => {
+    for (const attachment of ["platform", "cross-platform", undefined] as const) {
+      expect(() => checkAssertionRoute("phone", attachment)).not.toThrow()
+    }
+  })
+})
+
+describe("hints", () => {
+  it("an assertion sends a laptop only what its consumer asked for, and a phone none", () => {
+    expect(hintsFor("laptop")).toBeUndefined()
+    expect(hintsFor("laptop", undefined)).toBeUndefined()
+    expect(hintsFor("laptop", null)).toBeUndefined()
+    expect(hintsFor("laptop", ["security-key"])).toEqual(["security-key"])
+    expect(hintsFor("laptop", ["hybrid"])).toEqual(["hybrid", "security-key"])
+    // A phone sign-in legitimately accepts another phone over QR, so it is never steered.
+    expect(hintsFor("phone")).toBeUndefined()
+    expect(hintsFor("phone", ["hybrid"])).toBeUndefined()
+  })
+
+  it("a creation names a phone's two admitted classes, and leaves a laptop as it was", () => {
+    expect(creationHintsFor("phone")).toEqual(["client-device", "security-key"])
+    // Never hybrid: the route rule would refuse what it would open.
+    expect(creationHintsFor("phone")).not.toContain("hybrid")
+    expect(creationHintsFor("phone", ["hybrid"])).toEqual(["client-device", "security-key"])
+    expect(creationHintsFor("laptop")).toBeUndefined()
+    expect(creationHintsFor("laptop", null)).toBeUndefined()
+    expect(creationHintsFor("laptop", ["hybrid"])).toEqual(["hybrid", "security-key"])
+  })
+
+  it("a laptop always names a security key, after the route it was asked for", () => {
+    // A password manager's extension takes the request over unless a security key is named.
+    expect(hintsFor("laptop", ["hybrid"])).toEqual(["hybrid", "security-key"])
+    expect(hintsFor("laptop", ["security-key", "hybrid"])).toEqual(["security-key", "hybrid"])
+    expect(creationHintsFor("laptop", ["hybrid"])).toEqual(["hybrid", "security-key"])
+    expect(signInHintsFor("laptop", ["hybrid"])).toEqual(["hybrid", "security-key"])
+    expect(signInHintsFor("laptop", ["security-key"])).toEqual(["security-key"])
+    // Phones are never steered, so nothing is added there either.
+    expect(hintsFor("phone", ["hybrid"])).toBeUndefined()
+  })
+
+  it("a laptop sign-in names both routes it accepts, since a local answer is refused anyway", () => {
+    expect(signInHintsFor("laptop")).toEqual(["hybrid", "security-key"])
+    expect(signInHintsFor("laptop", undefined)).toEqual(["hybrid", "security-key"])
+    // Both, never hybrid alone: a sheet that honours hybrid may drop the security-key row.
+    expect(signInHintsFor("laptop")).toContain("security-key")
+  })
+
+  it("a laptop sign-in still takes a consumer's own hints, and its suppression", () => {
+    expect(signInHintsFor("laptop", ["security-key"])).toEqual(["security-key"])
+    expect(signInHintsFor("laptop", null)).toBeUndefined()
+  })
+
+  it("a phone sign-in sends none: another phone over QR is an answer it accepts", () => {
+    expect(signInHintsFor("phone")).toBeUndefined()
+    expect(signInHintsFor("phone", ["hybrid"])).toBeUndefined()
+    expect(signInHintsFor("phone", null)).toBeUndefined()
+  })
+})

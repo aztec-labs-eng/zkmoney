@@ -4,9 +4,10 @@
  * modal's Report button POSTs full diagnostics to /error-reports, and the paylink lifecycle funnel
  * POSTs to /paylink-events. Reads are plain SQL, except paylink_events, which is read only through
  * its k-anonymous views. /feedback (the settings feedback + bug-report sheets) is email-only: it
- * relays to company@obsidion.xyz via Mailgun and stores nothing; unconfigured Mailgun answers 503. With POSTHOG_API_KEY set, the service dual-writes to PostHog server-side:
+ * relays to company@obsidion.xyz via Mailgun and stores nothing; unconfigured Mailgun answers 503. With a key for its metrics environment, the service dual-writes to PostHog server-side:
  * /events rows pass through near-realtime; paylink rows ship only as a delayed, further-coarsened
- * copy (src/posthog/). Postgres stays authoritative either way.
+ * copy (src/posthog/). Error reports use a durable worker to export sanitized diagnostics.
+ * Postgres stays authoritative.
  *
  * Factory + guarded-main shape (mirrors account-service): createApp never calls listen; main()
  * listens only when run directly.
@@ -17,13 +18,17 @@ import cors from "cors"
 import dotenv from "dotenv"
 import { pathToFileURL } from "url"
 import { SERVICE_PORTS } from "@obsidion/core/constants"
-import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
+import { loadSecretsIntoEnv, type SecretsEnvironment } from "@obsidion/service-runtime/secrets"
 
 import { resolveAnalyticsPepper, resolvePepperVersion } from "./src/analyticsPepper.js"
 import { requireMetricsKey, resolveMetricsKey } from "./src/metricsKey.js"
 import { createPool } from "./src/db/pool.js"
+import { startErrorReportForwardJob } from "./src/posthog/errorReportForward.js"
 import { createPosthogForwarder } from "./src/posthog/forwarder.js"
-import { resolvePosthogPaylinkPepper, startPaylinkForwardJob } from "./src/posthog/paylinkForward.js"
+import {
+  resolvePosthogPaylinkPepper,
+  startPaylinkForwardJob,
+} from "./src/posthog/paylinkForward.js"
 import { resolveMailer } from "./src/mailgun.js"
 import { createErrorReportsRouter } from "./src/routes/errorReports.js"
 import { createEventsRouter } from "./src/routes/events.js"
@@ -49,10 +54,11 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
 
   const pool = createPool()
 
-  // PostHog dual-write (both silently off without POSTHOG_API_KEY): /events forwards inline
+  // PostHog dual-write (off without a key for this metrics environment): /events forwards inline
   // post-insert; the paylink funnel ships only as the delayed degraded copy, and only when the
   // second pepper is configured.
   const posthog = createPosthogForwarder()
+  const stopErrorReportForward = startErrorReportForwardJob(pool)
   let stopPaylinkForward: (() => Promise<void>) | undefined
   if (posthog) {
     const paylinkPepper = resolvePosthogPaylinkPepper()
@@ -69,7 +75,11 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   app.use("/v1/usage/events", ingestGate, createEventsRouter(pool, posthog ?? undefined))
   app.use("/v1/usage/error-reports", ingestGate, createErrorReportsRouter(pool))
   app.use("/v1/usage/feedback", ingestGate, createFeedbackRouter(mailer))
-  app.use("/v1/usage/paylink-events", ingestGate, createPaylinkEventsRouter(pool, pepper, pepperVersion))
+  app.use(
+    "/v1/usage/paylink-events",
+    ingestGate,
+    createPaylinkEventsRouter(pool, pepper, pepperVersion),
+  )
 
   // DB-backed so the compose healthcheck and deploy --wait actually detect a dead Postgres.
   app.get("/health", async (_req, res) => {
@@ -86,6 +96,7 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
     shutdown: async () => {
       // Order matters: the paylink job's in-flight run must land its captures in the forwarder
       // BEFORE the final flush — the cursor may already sit past those rows.
+      await stopErrorReportForward?.()
       await stopPaylinkForward?.()
       await posthog?.stop()
       await pool.end()

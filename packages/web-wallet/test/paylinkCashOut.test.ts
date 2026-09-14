@@ -6,6 +6,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { provingProgress, ProvingStage } from "@obsidion/proving-progress"
+import { TxStatus } from "@aztec/stdlib/tx"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
@@ -30,6 +32,33 @@ const { claimSponsorRail } = vi.hoisted(() => ({
 }))
 vi.mock("../src/features/onboarding/accountSetup", () => ({ claimSponsorRail }))
 
+vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: vi.fn() }))
+
+const SWAP_ESCROW = `0x${"ee".repeat(20)}` as Address
+const { planSwapLeg } = vi.hoisted(() => ({
+  planSwapLeg: vi.fn(async (_wallet: unknown, receiveAsset: string) =>
+    receiveAsset === "DAI"
+      ? undefined
+      : {
+          output: receiveAsset,
+          plan: {
+            escrow: `0x${"ee".repeat(20)}`,
+            escrowArgs: {
+              nonce: `0x${"07".repeat(32)}`,
+              recoveryAddress: `0x${"dd".repeat(20)}`,
+              relayerTip: 5n,
+            },
+          },
+          broadcast: { _id: "swap-broadcast" },
+          fpcFundingCut: 3n,
+        },
+  ),
+}))
+vi.mock("../src/features/withdraw/withdrawGateway", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/withdraw/withdrawGateway")>()),
+  planSwapLeg,
+}))
+
 const { exitPaylinkWithVoucher, paylinkVoucherUses } = vi.hoisted(() => ({
   exitPaylinkWithVoucher: vi.fn(async (_args: Record<string, unknown>) => ({
     txHash: L2_TX,
@@ -44,6 +73,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   decodePaylinkInline: () => ({
     amount: ESCROW,
     initHash: { toString: () => INIT_HASH },
+    secret: { toString: () => "test-secret" },
+    taggingPublicKey: { toString: () => "test-public-key" },
     paylinkType: "paylink_direct",
   }),
   exitPaylinkWithVoucher,
@@ -57,7 +88,7 @@ const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGa
 
 const deps = (compliant = true) =>
   ({
-    wallet: { node: {}, pxe: {} },
+    wallet: { node: { getTxReceipt: vi.fn(async () => ({ status: TxStatus.PENDING })) }, pxe: {} },
     contractService: { getContractAddress: async () => ({ toString: () => "0xtoken" }) },
     teeSigner: { _id: "enclave" },
     screener: { screen: async () => ({ compliant, reason: { message: "Sanctioned address" } }) },
@@ -68,6 +99,71 @@ describe("cashOutLink", () => {
     localStorage.clear()
     await getWithdrawalStore().clearAll()
     vi.clearAllMocks()
+  })
+
+  it("burns a swap cash-out to the planned escrow, with the deploy broadcast riding the burn", async () => {
+    const quote = { relayerTip: 5n, amountOut: 24_500_000n, decimals: 6 as const }
+    const record = await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "USDC", quote)
+    expect(planSwapLeg).toHaveBeenCalledWith(
+      expect.anything(),
+      "USDC",
+      RECIPIENT,
+      ESCROW,
+      quote,
+      RECIPIENT,
+    )
+    const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
+      l1Recipient: { toString(): string }
+      teeUnsignedInteractions?: unknown[]
+    }
+    expect(args.l1Recipient.toString().toLowerCase()).toBe(SWAP_ESCROW)
+    expect(args.teeUnsignedInteractions).toEqual([{ _id: "swap-broadcast" }])
+    expect(record).toMatchObject({
+      recipient: RECIPIENT,
+      swapOutput: "USDC",
+      swapEscrow: SWAP_ESCROW,
+      swapEstimatedOut: "24500000",
+    })
+  })
+
+  it("burns to a pre-planned leg's escrow without planning again", async () => {
+    const leg = {
+      output: "USDC",
+      plan: {
+        escrow: SWAP_ESCROW,
+        escrowArgs: { nonce: "0x01", recoveryAddress: RECIPIENT, relayerTip: 5n },
+      },
+      broadcast: { _id: "planned-broadcast" },
+      fpcFundingCut: 3n,
+    } as never
+    const record = await cashOutLink(
+      deps(),
+      "fragment",
+      RECIPIENT,
+      undefined,
+      "USDC",
+      undefined,
+      undefined,
+      leg,
+    )
+    expect(planSwapLeg).not.toHaveBeenCalled()
+    const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
+      l1Recipient: { toString(): string }
+      teeUnsignedInteractions?: unknown[]
+    }
+    expect(args.l1Recipient.toString().toLowerCase()).toBe(SWAP_ESCROW)
+    expect(args.teeUnsignedInteractions).toEqual([{ _id: "planned-broadcast" }])
+    expect(record.swapEscrow).toBe(SWAP_ESCROW)
+  })
+
+  it("burns a DAI cash-out straight to the recipient, with nothing riding it", async () => {
+    await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "DAI")
+    const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
+      l1Recipient: { toString(): string }
+      teeUnsignedInteractions?: unknown[]
+    }
+    expect(args.l1Recipient.toString().toLowerCase()).toBe(RECIPIENT)
+    expect(args.teeUnsignedInteractions).toBeUndefined()
   })
 
   it("records the burn as a paylink cash-out, with what the recipient is left with", async () => {
@@ -105,6 +201,47 @@ describe("cashOutLink", () => {
 
     expect(exitPaylinkWithVoucher).not.toHaveBeenCalled()
     expect(getWithdrawalStore().list()).toHaveLength(0)
+  })
+
+  it("forwards a destination-bound email proof without requiring an account", async () => {
+    const zkProof = { vkey: ["key"], proof: ["proof"], public_inputs: ["caller"] }
+    await cashOutLink(deps(), "email-fragment", RECIPIENT, undefined, "DAI", undefined, zkProof)
+    expect(exitPaylinkWithVoucher).toHaveBeenCalledWith(expect.objectContaining({ zkProof }))
+    expect(exitPaylinkWithVoucher.mock.calls[0]![0]).not.toHaveProperty("account")
+  })
+
+  it("does not mark a mined burn failed when recording its receipt fails", async () => {
+    const store = getWithdrawalStore()
+    const mark = vi
+      .spyOn(store, "markMined")
+      .mockRejectedValueOnce(new Error("Storage unavailable"))
+    await expect(cashOutLink(deps(), "fragment", RECIPIENT)).rejects.toThrow("Storage unavailable")
+    expect(store.list()[0]!.phase).toBe("submitting")
+    mark.mockRestore()
+  })
+
+  it("preserves a broadcast hash when waiting for its receipt fails", async () => {
+    exitPaylinkWithVoucher.mockImplementationOnce(async (args) => {
+      provingProgress.emitStageStart(ProvingStage.Mining, args.operationId as string, L2_TX)
+      throw new Error("Receipt timed out")
+    })
+    const record = await cashOutLink(deps(), "fragment", RECIPIENT)
+    expect(record.phase).toBe("submitting")
+    expect(record.l2TxHash).toBe(L2_TX)
+    expect(record.error).toBeUndefined()
+  })
+
+  it("makes a rejected broadcast retryable instead of returning a pending withdrawal", async () => {
+    exitPaylinkWithVoucher.mockImplementationOnce(async (args) => {
+      provingProgress.emitStageStart(ProvingStage.Mining, args.operationId as string, L2_TX)
+      throw new Error("Node rejected withdrawal")
+    })
+    const dependencies = deps()
+    vi.mocked(dependencies.wallet.node.getTxReceipt).mockResolvedValue({
+      status: TxStatus.DROPPED,
+    } as never)
+    await expect(cashOutLink(dependencies, "fragment", RECIPIENT)).rejects.toThrow(/Node rejected/)
+    expect(getWithdrawalStore().list()[0]?.phase).toBe("failed")
   })
 
   it("keeps a failed attempt as a failed record — the escrow still holds the money", async () => {

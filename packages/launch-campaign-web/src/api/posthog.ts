@@ -2,7 +2,7 @@
  * Minimal server-side PostHog batch sender for the facts forwarder (ULT-776) — the zkmoney-api
  * discipline without the dependency: no client SDK, person profiles and GeoIP disabled on every
  * capture, one constant distinct_id ("campaign") because forwarded facts are aggregate counts
- * that must join to no person. Unset POSTHOG_API_KEY means forwarding is off.
+ * that must join to no person. An absent key for the selected environment disables forwarding.
  */
 
 export interface FactEvent {
@@ -17,10 +17,26 @@ export type FactsSender = (events: FactEvent[]) => Promise<void>
 export const FACTS_DISTINCT_ID = "campaign"
 
 export function createPosthogFactsSender(env = process.env): FactsSender | null {
-  const key = env.POSTHOG_API_KEY?.trim()
+  // Terraform sets CAMPAIGN_ENV on the Lambda; local runs default to staging metrics.
+  const tier = env.CAMPAIGN_ENV ?? (env.AWS_LAMBDA_FUNCTION_NAME ? "" : "dev")
+  if (!["dev", "staging", "prod"].includes(tier)) {
+    throw new Error("CAMPAIGN_ENV must be dev, staging, or prod")
+  }
+  const environment = tier === "prod" ? "production" : "staging"
+  const stagingKey = env.POSTHOG_STAGING_API_KEY?.trim()
+  const productionKey = env.POSTHOG_PRODUCTION_API_KEY?.trim()
+  if (productionKey && productionKey === stagingKey) {
+    throw new Error("Staging and production PostHog keys must differ")
+  }
+  const key = environment === "production" ? productionKey : stagingKey
   if (!key) return null
-  const host = (env.POSTHOG_HOST?.trim() || "https://us.i.posthog.com").replace(/\/$/, "")
-  return async (events) => {
+  const prefix = environment === "production" ? "POSTHOG_PRODUCTION" : "POSTHOG_STAGING"
+  const host = (
+    env[`${prefix}_HOST`]?.trim() ||
+    env.POSTHOG_HOST?.trim() ||
+    "https://us.i.posthog.com"
+  ).replace(/\/$/, "")
+  const send: FactsSender = async (events) => {
     if (events.length === 0) return
     const res = await fetch(`${host}/batch/`, {
       method: "POST",
@@ -33,6 +49,7 @@ export function createPosthogFactsSender(env = process.env): FactsSender | null 
           timestamp: e.timestamp,
           properties: {
             ...e.properties,
+            metrics_environment: environment,
             $process_person_profile: false,
             $process_person_profiles: false,
             $geoip_disable: true,
@@ -43,4 +60,5 @@ export function createPosthogFactsSender(env = process.env): FactsSender | null 
     })
     if (!res.ok) throw new Error(`posthog batch failed: ${res.status}`)
   }
+  return send
 }

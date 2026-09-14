@@ -120,7 +120,10 @@ locals {
     "_dmarc" = ["v=DMARC1;p=reject;sp=reject;pct=100;adkim=s;aspf=s;rua=mailto:mailto:hello@aztecprotocol.com;ruf=mailto:mailto:hello@aztecprotocol.com;fo=0:1:d:s"]
     # ENS DNSSEC import anchor, holding the old-account deployer address. Update to the mainnet
     # Safe address before the mainnet ENS claim.
-    "_ens" = ["a=0x8c5EE3f90cA6D24eD2e2c1817f0caEE89e521601"]
+    "_ens"                   = ["a=0x8c5EE3f90cA6D24eD2e2c1817f0caEE89e521601"]
+    "mailgun"                = ["v=spf1 include:mailgun.org ~all"]
+    "krs._domainkey.mailgun" = ["k=rsa; p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDXh7M54P4yWRCo1xtYmN+q62BfYngFSnVVNf8UeTYZB2yAAhloJpR7+M5cLiP6vDasEQs14ITxwKxIcqTWT6DF6/TWf4vr7Ypzn2IPFA2QhGlQz8VM8Zk5Es9mG1b8v6BkjYYZA2az/r0T6qXoP2s0MwkavVYD9iDiw35A+z108QIDAQAB"]
+    "_dmarc.mailgun"         = ["v=DMARC1; p=none; pct=100; fo=1; ri=3600; rua=mailto:fa911068@dmarc.mailgun.org,mailto:xdevlltwk2n@inbox.ondmarc.com; ruf=mailto:fa911068@dmarc.mailgun.org,mailto:xdevlltwk2n@inbox.ondmarc.com;"]
   }
 }
 
@@ -139,13 +142,21 @@ locals {
     "paylink.test" = { ttl = 300, records = ["6a3a40c68afb2c17.vercel-dns-016.com."] }
     # WebAuthn RP origin — serves the passkey AASA and .well-known/webauthn related origins.
     "auth" = { ttl = 300, records = ["28cc64c9d0e55255.vercel-dns-016.com."] }
-    # Wallet download page (Vercel); the installers it links to are served by GitHub releases, so
-    # this record is the whole of its infrastructure. Commented out rather than carrying a
-    # placeholder target — a syntactically valid placeholder applies cleanly and leaves the
-    # official download domain resolving to a nonexistent host. Vercel reveals the
-    # project-specific target only once the project exists; paste it from that project's Domains
-    # tab (shape <hash>.vercel-dns-0NN.com.) and uncomment.
-    # "download" = { ttl = 300, records = ["<hash>.vercel-dns-016.com."] }
+    # Product docs, served by the desktop-download-web Vercel project. The live download.zk.money
+    # CNAME (same target) was created by hand and is not managed here.
+    "docs"          = { ttl = 300, records = ["1390e39e9fac466c.vercel-dns-016.com."] }
+    "email.mailgun" = { ttl = 300, records = ["mailgun.org."] }
+  }
+}
+
+######### MX records ###############
+
+locals {
+  mx_records = {
+    "mailgun" = {
+      ttl     = 300
+      records = ["10 mxa.mailgun.org.", "10 mxb.mailgun.org."]
+    }
   }
 }
 
@@ -211,6 +222,15 @@ resource "aws_route53_record" "cname" {
   zone_id  = aws_route53_zone.zk_money.zone_id
   name     = each.key
   type     = "CNAME"
+  ttl      = each.value.ttl
+  records  = each.value.records
+}
+
+resource "aws_route53_record" "mx" {
+  for_each = local.mx_records
+  zone_id  = aws_route53_zone.zk_money.zone_id
+  name     = each.key
+  type     = "MX"
   ttl      = each.value.ttl
   records  = each.value.records
 }

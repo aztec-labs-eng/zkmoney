@@ -118,6 +118,20 @@ export const MSK_PRF_SALT: Uint8Array = new Uint8Array([
 /** Default relying-party display name in the passkey sheet; the web wallet allows an environment override. */
 export const PASSKEY_RP_NAME = "zk.money"
 
+export const WEB_PASSKEY_RP_IDS = {
+  production: "auth.zk.money",
+  staging: "staging.zk.money",
+  preview: "staging.zk.money",
+  local: "localhost",
+} as const
+
+export const WEB_PASSKEY_PRODUCTION_ORIGINS = [
+  "https://auth.zk.money",
+  "https://recovery.zk.money",
+  "https://wallet.zk.money",
+  "https://launch.zk.money",
+] as const
+
 /** All-zeros AAGUID; iCloud Keychain reports it on iOS native. */
 export const ZERO_AAGUID = "00000000-0000-0000-0000-000000000000"
 /** Apple iCloud Keychain, when a non-zero AAGUID is surfaced. */
@@ -140,6 +154,12 @@ export const SECURITY_KEY_AAGUIDS: ReadonlySet<string> = new Set([
   YUBIKEY_5_NFC_AAGUID,
   YUBIKEY_5_SERIES_AAGUID,
 ])
+
+// ── Field moduli ─────────────────────────────────────────────────────
+
+/** BN254 (alt_bn128) scalar field order: the modulus every wallet master key reduces into. */
+export const BN254_FR_MODULUS =
+  21888242871839275222246405745257275088548364400416034343698204186575808495617n
 
 // ── Account wire contracts ───────────────────────────────────────────
 
@@ -206,7 +226,6 @@ export enum QueueStatus {
   SUCCESS = "success",
   FAILED = "failed",
   CANCELLED = "cancelled",
-  REPLACED = "replaced",
 }
 
 export enum TransactionProgress {
@@ -285,6 +304,14 @@ export const quotedDepositFee = (relayerFee: bigint, network: Network): bigint =
 export const TRANSFER_META_LEN = 7
 
 /**
+ * Length of the `meta` passthrough on the oxide token's `withdraw`, delivered back to the withdrawer
+ * as the `Withdraw` event. Same capacity as `TRANSFER_META_LEN`; the wallet fills it with the swap
+ * escrow args a fresh device needs to re-find the withdrawal (sdk `withdrawMeta.ts`), and a direct
+ * withdrawal sends it all-zero.
+ */
+export const WITHDRAW_META_LEN = 7
+
+/**
  * Longest claimable tag. Load-bearing in two places that must agree: front-core's `validateTag`
  * decides whether a tag can be claimed at all, and the sdk's `Transfer.meta` encoder sizes the tag
  * lane and the memo budget around it. If they ever drifted apart, a legitimately claimed tag would
@@ -296,6 +323,7 @@ export const MAX_TAG_LENGTH = 32
 
 /** The all-zero `meta` argument. A fresh array per call, since the ABI encoder takes a mutable one. */
 export const emptyTransferMeta = (): number[] => new Array<number>(TRANSFER_META_LEN).fill(0)
+export const emptyWithdrawMeta = (): number[] => new Array<number>(WITHDRAW_META_LEN).fill(0)
 
 /** ClaimFPC fee-juice balance (wei, 1 FJ = 1e18) below which the wallet tries a `refuel` tx after
  * its own L2 ops. Matches the backend deploy's minimum funding threshold. */
@@ -380,26 +408,17 @@ export const REGISTRATION_FEE = 10n * 10n ** 18n
  */
 export const SANDBOX_REGISTRATION_BENEFICIARY_ID = 1n
 
+/** The L1 assets a swap-on-withdraw can deliver in place of DAI. */
+export const SWAP_ON_WITHDRAW_OUTPUTS = ["USDC", "USDT", "ETH"] as const
+
 /**
- * What a swap-on-withdraw escrow offers whoever deploys it and runs the swap, in the 18-dec token
- * above.
- *
- * This IS that relayer's whole payout: `SwapEscrowFactory.deploy` pays the tip to `msg.sender` and
- * `OperationExecutor` sweeps its own post-call balance, so a zero tip is unprofitable under every
- * policy and the swap never runs. It is an immutable clone arg in the escrow's CREATE2 address, so
- * it is fixed per withdrawal at plan time and each record persists the value its escrow committed
- * to — changing this constant cannot orphan escrows already in flight.
- *
- * A wallet constant, like WITHDRAW_PROCESSOR_TIP: both are flat amounts agreed with oxide out of
- * band, and neither belongs in the deployment manifest. Under-pricing degrades rather than strands
- * — `deploy` is permissionless and pays its caller, so the user can always self-execute and keep
- * the tip.
- *
- * Sized for the sandbox, whose anvil break-even is a few DAI. Mainnet needs a value priced off L1
- * gas for a deploy-and-swap; that calibration is due when oxide first publishes `swapEscrowFactory`
- * in a mainnet manifest, which is the only thing that can offer the route there.
+ * The swap-on-withdraw relayer tip as a share of the relayer's break-even, in basis points: 1.5x
+ * what its own quote says the deploy-and-swap costs in L1 gas. The break-even is simulated per
+ * withdrawal (sdk `SwapOnWithdrawSimulator`); the margin covers gas moving between the simulation
+ * and the relayer's send. A tip below the relayer's floor delays the swap (it re-quotes every poll),
+ * it never fails it.
  */
-export const SWAP_ON_WITHDRAW_RELAYER_TIP = 5_000_000_000_000_000_000n
+export const SWAP_ON_WITHDRAW_TIP_MARGIN_BPS = 15_000n
 
 // ── Local config ─────────────────────────────────────────────────────
 

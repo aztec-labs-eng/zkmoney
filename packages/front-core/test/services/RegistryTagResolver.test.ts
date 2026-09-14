@@ -2,12 +2,11 @@
  * Forward tag resolution against the Registry — unit tests over a stub viem
  * client (the sdk primitives' contract reads are exercised through it, so this
  * pins the full normalize → compose → read → shape path plus the rollup guard,
- * the throw-vs-null contract, and the best-effort XMTP binding read).
+ * the throw-vs-null contract, and the bootstrap-owner read that is the messaging address).
  */
 
 import { describe, expect, it } from "vitest"
-import { getAddress, type Address, type Hex, type PublicClient } from "viem"
-import { buildXmtpBinding, deriveXmtpSigner } from "@obsidion/sdk"
+import type { Address, Hex, PublicClient } from "viem"
 import {
   RegistryTagResolver,
   TagValidationError,
@@ -17,9 +16,8 @@ import { composeWireNameHash } from "../../src/core/services/wireDomain"
 const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
 const AMR = "0x1c903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
 const ENS_DOMAIN = "oxidestaging.eth"
-const CHAIN_ID = 11155111 // Sepolia
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
-const OTHER_ACCOUNT = "0x00000000000000000000000000000000000000bb"
+const BOOTSTRAP = "0x00000000000000000000000000000000000000b0"
 const ZERO = "0x0000000000000000000000000000000000000000"
 const L2_ADDRESS = `0x${"11".repeat(32)}` as Hex
 const STEALTH = { x: 0x1234n, y: 0x5678n }
@@ -37,12 +35,7 @@ function userRecord(overrides: { rollupVersion?: bigint } = {}) {
   }
 }
 
-function stubClient(opts: {
-  account: string
-  user?: unknown
-  throws?: boolean
-  getData?: () => unknown
-}) {
+function stubClient(opts: { account: string; user?: unknown; throws?: boolean }) {
   const calls: { functionName: string; args: unknown[] }[] = []
   const client = {
     readContract: async (params: { functionName: string; args: unknown[] }) => {
@@ -51,7 +44,7 @@ function stubClient(opts: {
       if (params.functionName === "ownerOf") return opts.account
       if (params.functionName === "hasUserRecord") return opts.user !== undefined
       if (params.functionName === "getUserRecord") return opts.user
-      if (params.functionName === "getData") return opts.getData ? opts.getData() : "0x"
+      if (params.functionName === "bootstrapOwner") return BOOTSTRAP
       throw new Error(`unexpected read: ${params.functionName}`)
     },
   } as unknown as PublicClient
@@ -64,12 +57,11 @@ function resolver(client: PublicClient) {
     registry: REGISTRY,
     accountMetadataRegistry: AMR,
     ensDomain: ENS_DOMAIN,
-    chainId: CHAIN_ID,
   })
 }
 
 describe("RegistryTagResolver.resolveTag", () => {
-  it("maps a registered on-rollup record to a resolved result (no binding published)", async () => {
+  it("maps a registered on-rollup record to a resolved result with the bootstrap owner as the messaging address", async () => {
     const { client } = stubClient({ account: ACCOUNT, user: userRecord() })
 
     const result = await resolver(client).resolveTag("alice", 4n)
@@ -79,51 +71,8 @@ describe("RegistryTagResolver.resolveTag", () => {
       l2Address: L2_ADDRESS,
       rollupId: "4",
       sipaStealthPublicKey: STEALTH,
-      xmtpAddress: null,
+      xmtpAddress: BOOTSTRAP,
     })
-  })
-
-  it("populates xmtpAddress from a verified KV binding", async () => {
-    const material = deriveXmtpSigner(0xabcn)
-    const envelope = buildXmtpBinding({
-      xmtpMaterial: material,
-      account: getAddress(ACCOUNT),
-      chainId: CHAIN_ID,
-    })
-    const { client } = stubClient({ account: ACCOUNT, user: userRecord(), getData: () => envelope })
-
-    const result = await resolver(client).resolveTag("alice", 4n)
-
-    expect(result).toMatchObject({ status: "resolved", xmtpAddress: material.address })
-  })
-
-  it("resolves with xmtpAddress null when the binding fails verification (wrong account)", async () => {
-    const material = deriveXmtpSigner(0xabcn)
-    // Binding signed for OTHER_ACCOUNT, but published under ACCOUNT's slot.
-    const foreign = buildXmtpBinding({
-      xmtpMaterial: material,
-      account: getAddress(OTHER_ACCOUNT),
-      chainId: CHAIN_ID,
-    })
-    const { client } = stubClient({ account: ACCOUNT, user: userRecord(), getData: () => foreign })
-
-    const result = await resolver(client).resolveTag("alice", 4n)
-
-    expect(result).toMatchObject({ status: "resolved", xmtpAddress: null })
-  })
-
-  it("resolves with xmtpAddress null when the KV read throws (send-to-tag survives)", async () => {
-    const { client } = stubClient({
-      account: ACCOUNT,
-      user: userRecord(),
-      getData: () => {
-        throw new Error("getData reverted")
-      },
-    })
-
-    const result = await resolver(client).resolveTag("alice", 4n)
-
-    expect(result).toMatchObject({ status: "resolved", xmtpAddress: null })
   })
 
   it("returns notFound for an unregistered name", async () => {

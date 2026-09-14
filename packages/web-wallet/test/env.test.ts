@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { Network } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
+import { assertCampaignEnv, campaignOriginFrom } from "../src/config/campaignOrigin"
 import { getConfig, loadConfig } from "../src/config/env"
 
 describe("getConfig", () => {
@@ -13,12 +14,12 @@ describe("getConfig", () => {
 const sandboxEnv = {}
 const testnetEnv = { VITE_NETWORK: "testnet" }
 
-// Mainnet bakes no profile: the node, L1 and passkey settings come from env.
+// Production deployment with a mainnet chain.
 const mainnetEnv = {
   VITE_NETWORK: "mainnet",
   VITE_NODE_URL: "https://node.example",
   VITE_L1_RPC_URL: "https://l1.example",
-  VITE_PASSKEY_RP_ID: "wallet.zk.money",
+  VITE_PASSKEY_ENVIRONMENT: "production",
 }
 
 describe("loadConfig", () => {
@@ -67,6 +68,70 @@ describe("loadConfig", () => {
     })
   })
 
+  describe("the campaign and its admission gate", () => {
+    it("no campaign: gate off", () => {
+      const config = loadConfig(testnetEnv)
+      expect(config.campaignUrl).toBe("")
+      expect(config.admissionGate).toBe(false)
+    })
+
+    it("a campaign URL arms nothing by itself", () => {
+      const config = loadConfig({
+        ...testnetEnv,
+        VITE_CAMPAIGN_URL: "https://launch.staging.zk.money/some/path/",
+      })
+      expect(config.campaignUrl).toBe("https://launch.staging.zk.money/some/path/")
+      expect(config.admissionGate).toBe(false)
+    })
+
+    it("the gate arms on its own flag, with an https campaign or a local one", () => {
+      expect(
+        loadConfig({
+          ...testnetEnv,
+          VITE_CAMPAIGN_URL: "https://launch.staging.zk.money",
+          VITE_ADMISSION_GATE: "true",
+        }).admissionGate,
+      ).toBe(true)
+      expect(
+        loadConfig({ VITE_CAMPAIGN_URL: "http://localhost:3000", VITE_ADMISSION_GATE: "true" })
+          .admissionGate,
+      ).toBe(true)
+      expect(
+        loadConfig({
+          VITE_CAMPAIGN_URL: "https://launch.staging.zk.money",
+          VITE_ADMISSION_GATE: "1",
+        }).admissionGate,
+      ).toBe(false)
+    })
+
+    it("an armed gate with no campaign, or a plain-http campaign, refuses to load", () => {
+      expect(() => loadConfig({ ...testnetEnv, VITE_ADMISSION_GATE: "true" })).toThrow(
+        /needs VITE_CAMPAIGN_URL/,
+      )
+      expect(() =>
+        loadConfig({ ...testnetEnv, VITE_CAMPAIGN_URL: "http://launch.staging.zk.money" }),
+      ).toThrow(/https/)
+    })
+
+    it("only an https campaign, or a local one, is an origin the bridge may trust", () => {
+      expect(campaignOriginFrom(undefined)).toBe("")
+      expect(campaignOriginFrom("https://launch.staging.zk.money/path/")).toBe(
+        "https://launch.staging.zk.money",
+      )
+      expect(campaignOriginFrom("http://localhost:3000/")).toBe("http://localhost:3000")
+      for (const bad of [
+        "http://launch.staging.zk.money",
+        "http://127.0.0.1:3000",
+        "data:text/html,hi",
+        "file:///tmp/x.html",
+        "about:blank",
+      ]) {
+        expect(() => campaignOriginFrom(bad), bad).toThrow(/https/)
+      }
+      expect(() => campaignOriginFrom("launch.staging.zk.money")).toThrow(/not a URL/)
+      expect(() => assertCampaignEnv({ VITE_CAMPAIGN_URL: "http://evil.example" })).toThrow(/https/)
+    })
+  })
 
   describe("accountServiceTestMode fails closed", () => {
     it("defaults ON only for sandbox", () => {
@@ -86,9 +151,9 @@ describe("loadConfig", () => {
     })
 
     it("refuses the bypass on mainnet", () => {
-      expect(() =>
-        loadConfig({ ...mainnetEnv, VITE_ACCOUNT_SERVICE_TEST_MODE: "true" }),
-      ).toThrow(/not valid on mainnet/)
+      expect(() => loadConfig({ ...mainnetEnv, VITE_ACCOUNT_SERVICE_TEST_MODE: "true" })).toThrow(
+        /not valid on mainnet/,
+      )
     })
   })
 
@@ -98,12 +163,10 @@ describe("loadConfig", () => {
       VITE_PREDICATE_CHAIN: "ethereum-mainnet",
     }
 
-    it("requires the passkey relying party, which no profile supplies", () => {
-      // The endpoints below it all fall back to localhost and are then overwritten by the resolved
-      // profile; the rpId is the one value a document never carries, so it stays a build input.
-      expect(() => loadConfig({ VITE_NETWORK: "mainnet" })).toThrow(
-        /Mainnet build is missing VITE_PASSKEY_RP_ID/,
-      )
+    it("selects the RP by deployment even when the chain changes", () => {
+      expect(loadConfig({ ...mainnetEnv, ...screened }).rpId).toBe("auth.zk.money")
+      expect(loadConfig({ ...mainnetEnv, ...screened, VITE_NETWORK: "testnet" }).rpId).toBe("auth.zk.money")
+      expect(loadConfig({ VITE_NETWORK: "mainnet", ...screened }).rpId).toBe("localhost")
     })
 
     it("defaults xmtpEnv to production on mainnet, dev elsewhere", () => {
@@ -188,9 +251,7 @@ describe("loadConfig", () => {
     })
 
     it("mainnet refuses to build unscreened, with or without a client-side key", () => {
-      // A mainnet build must also carry the passkey relying party, which no document supplies —
-      // set here so this case fails on screening rather than on that.
-      const mainnetEnv = { VITE_NETWORK: "mainnet", VITE_PASSKEY_RP_ID: "zk.money" }
+      const mainnetEnv = { VITE_NETWORK: "mainnet", VITE_PASSKEY_ENVIRONMENT: "production" }
       expect(() => loadConfig(mainnetEnv)).toThrow(/requires L1 address screening/)
       expect(loadConfig({ ...mainnetEnv, ...complete }).predicate).toBeDefined()
       const { VITE_PREDICATE_API_KEY: _key, ...keyless } = complete

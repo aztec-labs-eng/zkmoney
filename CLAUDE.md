@@ -18,9 +18,9 @@ Existing exceptions (the mobile JSI forks under `packages/mobile/{aztec,noir}/**
 
 ## Workflow rule: always open PRs as drafts
 
-Always raise pull requests as drafts (`gh pr create --draft`). CI deliberately skips draft PRs (job
-guards on `!github.event.pull_request.draft`; `push` CI only runs on `main`/`alpha`/`next`) —
-marking the PR ready for review is what triggers the CI run.
+Always raise pull requests as drafts (`gh pr create --draft`).
+
+If you want to see CI feedback before the PR is ready for a review apply `ci-draft` label with `gh pr edit --add-label ci-draft`.
 
 ## Style
 
@@ -126,8 +126,10 @@ A JSON response with `l1ContractAddresses` confirms it's up.
 
 ```
 packages/
-  core/              — Leaf shared types + constants (./types and ./constants subpaths, no root export). Zero workspace deps; @aztec/* via peerDependencies. Imported by every other package; the lever that decouples backend typecheck from contract artifact builds.
+  core/              — Leaf shared types + constants (./types and ./constants subpaths, no root export). Zero workspace deps; type-only @aztec/* imports backed by devDependencies. Imported by every other package; the lever that decouples backend typecheck from contract artifact builds.
   config-client/     — Config-profile contract (@obsidion/config-client): schema + fetch/resolve client + toContractServiceConfig. Depends on core and zod only. Taken by composition roots and backend services; NEVER by contracts/sdk/front-core. See "Where the config-client leaf sits" below.
+  service-runtime/   — Backend boot-time runtime (@obsidion/service-runtime): SSM secrets, FPC password assertion, and retry helper. Node-only; imported by backend deploy and service packages through explicit subpaths.
+  passkey-web/       — Browser passkey policy + WebAuthn ceremony (@obsidion/passkey-web): posture, route and slot rules, the gates, refusals and copy, the ceremony drivers, an Aztec-free MSK derivation. Depends on core and @noble/curves only. Taken by web-wallet; launch-campaign-web may take it; NEVER sdk/front-core/mobile. See "Where the passkey-web leaf sits" below.
   contracts/         — Noir contracts + TS service layer (published as @obsidion/contracts). Re-exports types/constants from @obsidion/core for backward compatibility.
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
   front-core/        — Shared front-end library (published as @obsidion/front-core)
@@ -174,7 +176,7 @@ dependency arrows only point downward.
 
 **1. `@obsidion/core`** — The leaf. Shared types and constants (`./types` and `./constants`
 subpaths, no root export). Zero workspace dependencies; pulls `@aztec/*` only via
-`peerDependencies`. Imported by every other package in the monorepo. This is the lever that lets the
+`devDependencies` used only to typecheck the package. Imported by every other package in the monorepo. This is the lever that lets the
 backend typecheck without first building the contract artifacts. Anything tangibly free of runtime
 logic — pure type aliases, enums, numeric constants, default config values — belongs here. If it
 imports anything besides `@aztec/*` types, it does not belong in core.
@@ -218,12 +220,31 @@ one reason: `contracts` must not depend on it, and `front-core` sits above `cont
 the contracts layer's own composition root needs cannot live there. Every other HTTP client in the
 wallet still belongs in `front-core` (gotcha #3).
 
+### Where the passkey-web leaf sits
+
+`@obsidion/passkey-web` is the second leaf beside the chain: it sits on `core` (the salt, the
+provider ids, the field modulus, `PrfSlot`) plus `@noble/curves`, and nothing in the chain imports
+it. It holds the browser passkey policy the web fronts run — device posture, the route and slot
+rules, the backup, PRF and provider gates, the typed refusals and their copy, the two ceremony
+drivers, the WebAuthn wrapper, and an Aztec-free MSK derivation pinned to sdk's `Fr` derivation by
+shared vectors. It is a leaf because a web front without the Aztec stack (the launch campaign)
+cannot take sdk (sdk compiles the contract artifacts into whatever builds it) and because
+`front-core` sits above sdk.
+
+**May import it:** `web-wallet` (which composes it), `launch-campaign-web`, any later web front.
+**Must not import it:** sdk, front-core, and mobile (whose Metro graph would carry it through
+`front-core-mobile`). The wallet keeps its anchors, identity map, key cache, hand-off material and
+screens; only the rules and the ceremony live in the leaf. A change that relaxes a rule there
+reaches every front that composes it, the funded wallet among them.
+
 ### Decision tree
 
 ```
 new code is a pure type alias, enum, or constant with no runtime logic
   beyond @aztec/* type imports                              → core
 new code parses, fetches, or maps a config profile          → config-client
+browser passkey policy or a WebAuthn ceremony shared by
+  the web fronts                                            → passkey-web
 new code touches .nr / Noir / contract codegen / artifact loader
   (ContractService, ServiceContractBase)                    → contracts
 calls contract.methods.X() or models on-chain types         → sdk
@@ -245,7 +266,7 @@ never the reverse.
 - DTO type aliases that don't carry behavior (e.g. shared shape types that contracts, sdk,
   front-core, and wallet-mobile all need to agree on).
 - Anything that, if it landed here by mistake, would force core to pull a workspace dependency
-  (`@obsidion/contracts`, anything @aztec/\* via dependencies instead of peerDependencies, viem,
+  (`@obsidion/contracts`, anything @aztec/\* via runtime dependencies instead of type-only devDependencies, viem,
   lodash, etc.) — that's the signal it doesn't belong in core, it belongs one layer up.
 
 **Belongs in `contracts`:**

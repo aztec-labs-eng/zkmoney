@@ -1,17 +1,39 @@
 import { p256 } from "@noble/curves/p256"
 import { provingProgress } from "@obsidion/proving-progress"
 import type { WebAuthnSignResult } from "@obsidion/sdk"
-import type { PasskeyCeremony } from "./passkeyCeremony"
+import { signedDigest, type PasskeyCeremony } from "@obsidion/passkey-web"
 
 /**
- * signFn for `WebAuthnAlphaAuthProvider`: assert with the 32-byte messageHash
- * as the WebAuthn challenge and convert the DER signature to the 64-byte
- * low-S r||s the account contract verifies.
- *
- * The assertion also evaluates the PRF (`prfSalt`) and hands the output to
- * `onPrf` — one ceremony both signs AND yields the MSK material. That lets a
- * locked session commit the MSK as a side-effect of its first signature (see
- * `WebAlphaAuthService`), collapsing unlock+sign into a single prompt.
+ * The passkey signed, but not with the key this browser holds for it. The recorded key is wrong —
+ * a sign-in adopted the other candidate of its signature — and nothing signed with it can verify.
+ */
+export class SignerKeyMismatchError extends Error {
+  constructor() {
+    super(
+      "This passkey's signature doesn't match the key this browser recorded for it. Clear this site's data and sign in again.",
+    )
+    this.name = "SignerKeyMismatchError"
+  }
+}
+
+/** Whether `result` is `pubkey`'s (64-byte x||y) signature over its own WebAuthn message. */
+export async function signatureMatchesKey(
+  result: WebAuthnSignResult,
+  pubkey: Uint8Array,
+): Promise<boolean> {
+  const point = new Uint8Array(65)
+  point[0] = 0x04
+  point.set(pubkey, 1)
+  return p256.verify(result.signature, await signedDigest(result), point, { format: "compact" })
+}
+
+/**
+ * signFn for `WebAuthnAlphaAuthProvider`: assert with the 32-byte messageHash as the WebAuthn
+ * challenge and convert the DER signature to the 64-byte low-S r||s the account contract
+ * verifies. The assertion reads no PRF: a signature never unlocks a session, and the route it
+ * takes is unconstrained, since the contract verifies the signature against the enrolled key
+ * whatever device produced it. The signature is checked against `pubkey` here, so a wrong recorded
+ * key fails before anything is proven or sent.
  *
  * The ceremony is bracketed by `signing-start` / `signing-end` (mobile does the same around its
  * native sheet): it is a user-paced system modal, and it is the last beat a send or withdrawal
@@ -23,34 +45,28 @@ export function makeWebauthnSignFn(
   ceremony: PasskeyCeremony,
   rpId: string,
   credentialId: string,
-  opts?: {
-    prfSalt?: Uint8Array
-    onPrf?: (prfFirst: Uint8Array | undefined) => void
-  },
+  pubkey: Uint8Array,
 ): (challenge: Buffer) => Promise<WebAuthnSignResult> {
   return async (challenge: Buffer) => {
     provingProgress.emitSigningStart()
-    let assertion
+    let result: WebAuthnSignResult
     try {
-      assertion = await ceremony.assert({
+      const assertion = await ceremony.assert({
         rpId,
         challenge: new Uint8Array(challenge),
         credentialIds: [credentialId],
-        prfFirstSalt: opts?.prfSalt,
       })
+      result = {
+        signature: p256.Signature.fromDER(assertion.signatureDer).normalizeS().toCompactRawBytes(),
+        authenticatorData: assertion.authenticatorData,
+        clientDataJSON: assertion.clientDataJSON,
+      }
+      if (!(await signatureMatchesKey(result, pubkey))) throw new SignerKeyMismatchError()
     } catch (e) {
       provingProgress.emitSigningEnd(undefined, true)
       throw e
     }
     provingProgress.emitSigningEnd()
-    opts?.onPrf?.(assertion.prfFirst)
-    const signature = p256.Signature.fromDER(assertion.signatureDer)
-      .normalizeS()
-      .toCompactRawBytes()
-    return {
-      signature,
-      authenticatorData: assertion.authenticatorData,
-      clientDataJSON: assertion.clientDataJSON,
-    }
+    return result
   }
 }

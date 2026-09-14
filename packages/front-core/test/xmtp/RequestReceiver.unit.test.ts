@@ -154,7 +154,7 @@ describe("RequestReceiver", () => {
       joinerTag: "carol",
     }
     const receiver = new RequestReceiver(store, undefined, binding)
-    expect(await receiver.process({ content, senderXmtpAddress: "0xcarol" })).toEqual({
+    expect(await receiver.process({ content, senderXmtpAddresses: ["0xcarol"] })).toEqual({
       status: "accepted",
       kind: "request-accepted",
     })
@@ -169,13 +169,13 @@ describe("RequestReceiver", () => {
     ])
     expect(store.applies).toHaveLength(0)
     // A peer that does not own the joiner tag is dropped.
-    expect(await receiver.process({ content, senderXmtpAddress: "0xMallory" })).toEqual({
+    expect(await receiver.process({ content, senderXmtpAddresses: ["0xMallory"] })).toEqual({
       status: "ignored",
       reason: "sender-binding-mismatch",
     })
     // With a row already present the accept is an ordinary flip (contact invite path).
     store.rows["pot-invite-d1-carol"] = { contactTag: "carol", direction: "outgoing" }
-    await receiver.process({ content, senderXmtpAddress: "0xcarol" })
+    await receiver.process({ content, senderXmtpAddresses: ["0xcarol"] })
     expect(store.applies[0]).toMatchObject({ status: "accepted", patch: { signingPubkey } })
     expect(joins).toHaveLength(1)
   })
@@ -206,7 +206,7 @@ describe("RequestReceiver", () => {
       expect(result).toEqual({ status: "ignored", reason: "pot-signatures-unavailable" })
     })
 
-    it("hands pot signatures to the ingest with the DM peer", async () => {
+    it("hands pot signatures to the ingest with the DM peer's inbox addresses", async () => {
       const calls: unknown[] = []
       const ingest = {
         ingest: async (c: unknown, peer: unknown) => {
@@ -215,10 +215,10 @@ describe("RequestReceiver", () => {
         },
       }
       const result = await new RequestReceiver(new FakeStore(), undefined, undefined, ingest).process(
-        { content, senderXmtpAddress: "0xpeer" },
+        { content, senderXmtpAddresses: ["0xpeer"] },
       )
       expect(result).toEqual({ status: "accepted", kind: "pot-signature" })
-      expect(calls).toEqual([[content, "0xpeer"]])
+      expect(calls).toEqual([[content, ["0xpeer"]]])
     })
   })
 
@@ -241,7 +241,7 @@ describe("RequestReceiver", () => {
       const receiver = new RequestReceiver(store, noopLogger, bindingOf({ alice: "0xalice" }))
       const result = await receiver.process({
         content: requestContent,
-        senderXmtpAddress: "0xmallory",
+        senderXmtpAddresses: ["0xmallory"],
       })
       expect(result).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
       expect(store.added).toHaveLength(0)
@@ -252,7 +252,7 @@ describe("RequestReceiver", () => {
       const receiver = new RequestReceiver(store, noopLogger, bindingOf({}))
       const result = await receiver.process({
         content: requestContent,
-        senderXmtpAddress: "0xmallory",
+        senderXmtpAddresses: ["0xmallory"],
       })
       expect(result).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
       expect(store.added).toHaveLength(0)
@@ -261,7 +261,7 @@ describe("RequestReceiver", () => {
     it("skips a request when the DM peer is unresolvable", async () => {
       const store = new FakeStore()
       const receiver = new RequestReceiver(store, noopLogger, bindingOf({ alice: "0xalice" }))
-      const result = await receiver.process({ content: requestContent, senderXmtpAddress: null })
+      const result = await receiver.process({ content: requestContent, senderXmtpAddresses: [] })
       expect(result).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
       expect(store.added).toHaveLength(0)
     })
@@ -271,7 +271,7 @@ describe("RequestReceiver", () => {
       const receiver = new RequestReceiver(store, noopLogger, bindingOf({ alice: "0xAlice" }))
       const result = await receiver.process({
         content: requestContent,
-        senderXmtpAddress: "0xALICE",
+        senderXmtpAddresses: ["0xALICE"],
       })
       expect(result).toEqual({ status: "accepted", kind: "request" })
       expect(store.added).toHaveLength(1)
@@ -287,7 +287,7 @@ describe("RequestReceiver", () => {
       const receiver = new RequestReceiver(store, noopLogger, binding)
       const result = await receiver.process({
         content: requestContent,
-        senderXmtpAddress: "0xalice",
+        senderXmtpAddresses: ["0xalice"],
       })
       expect(result).toEqual({ status: "deferred", reason: "binding-resolver-unavailable" })
       expect(store.added).toHaveLength(0)
@@ -299,7 +299,7 @@ describe("RequestReceiver", () => {
       const receiver = new RequestReceiver(store, noopLogger, bindingOf({ alice: "0xalice" }))
       const result = await receiver.process({
         content: { kind: "request-declined", requestId: "req-1", networkId: "aztec-sandbox" },
-        senderXmtpAddress: "0xmallory",
+        senderXmtpAddresses: ["0xmallory"],
       })
       expect(result).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
       expect(store.applies).toHaveLength(0)
@@ -317,7 +317,7 @@ describe("RequestReceiver", () => {
       const receiver = new RequestReceiver(store, noopLogger, binding)
       const result = await receiver.process({
         content: { kind: "request-declined", requestId: "unknown", networkId: "aztec-sandbox" },
-        senderXmtpAddress: "0xalice",
+        senderXmtpAddresses: ["0xalice"],
       })
       expect(result).toEqual({ status: "ignored", reason: "no-matching-request" })
       expect(resolved).toBe(0)
@@ -449,7 +449,7 @@ describe("RequestReceiver — the joiner's stated account address", () => {
     }
     const status = await new RequestReceiver(store, undefined, binding).process({
       content: accepted({ joinerTag: "carol", joinerL2Address: JOINER_ADDRESS }),
-      senderXmtpAddress: "0xMallory",
+      senderXmtpAddresses: ["0xMallory"],
     })
     expect(status).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
     expect(joins).toHaveLength(0)

@@ -1,6 +1,8 @@
 packages:
   - packages/core
+  - packages/service-runtime
   - packages/config-client
+  - packages/passkey-web
   - packages/contracts
   - packages/proving-progress
   - packages/sdk

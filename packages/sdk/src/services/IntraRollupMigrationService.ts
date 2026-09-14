@@ -221,8 +221,8 @@ export class IntraRollupMigrationService {
     account: Account
     /** Raw amount to migrate. Default: the account's full balance on the retiring token. */
     amount?: bigint
-    /** Self-resolution nonce. Default: random (collisions negligible; see `randomSipaNonce`). */
-    nonce?: number
+    /** The self-resolution nonce for the L2 day the migration lands on (see `selfSipaNonce`). */
+    nonceForDay: (day: number) => number | Promise<number>
     /**
      * Publish the derived SIPA so the relayer learns it exists — in production the receive
      * flow's ClaimFPC-sponsored `SIPABroadcaster.broadcast_sipa`.
@@ -281,7 +281,7 @@ export class IntraRollupMigrationService {
     const resolved = await selfResolver.resolveAddress({
       user: args.account.getAddress(),
       day,
-      nonce: args.nonce,
+      nonce: await args.nonceForDay(day),
       publicClient,
       sipaFactory: to.sipaFactory as Address,
       depositPool: to.pool as Address,

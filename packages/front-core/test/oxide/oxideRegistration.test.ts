@@ -157,7 +157,8 @@ class FakeStore implements PendingRegistrationStoreLike {
   records = new Map<string, PendingRegistrationRecord>()
   current(): PendingRegistrationRecord | null {
     for (const r of this.records.values()) {
-      if (r.phase !== "confirmed" && r.phase !== "failed_taken" && r.phase !== "failed_terminal") return r
+      if (r.phase !== "confirmed" && r.phase !== "failed_taken" && r.phase !== "failed_terminal")
+        return r
     }
     return null
   }
@@ -177,7 +178,10 @@ class FakeStore implements PendingRegistrationStoreLike {
     this.records.set(key, next)
     return next
   }
-  async close(account: string, phase: PendingRegistrationPhase): Promise<PendingRegistrationRecord> {
+  async close(
+    account: string,
+    phase: PendingRegistrationPhase,
+  ): Promise<PendingRegistrationRecord> {
     return this.upsert(account, { phase })
   }
   async remove(account: string): Promise<void> {
@@ -246,7 +250,7 @@ describe("startOxideRegistrationSession", () => {
     const { deps, l1 } = sessionDeps()
     l1.readUserAddress.mockResolvedValue("0x00000000000000000000000000000000000000ff" as Address)
     const out = await startOxideRegistrationSession(deps)
-    expect(out.status).toBe("taken")
+    expect(out).toMatchObject({ status: "taken", reason: "registered" })
   })
 
   it("adopts a different name the account already holds when the record still points at our L2", async () => {
@@ -325,8 +329,20 @@ describe("startOxideRegistrationSession", () => {
       new AccountServiceError(409, "reserved", { reason: "name_reserved" }),
     )
     const out = await startOxideRegistrationSession(deps)
-    expect(out.status).toBe("taken")
+    // The refusals lead different places, so which one it was survives the outcome.
+    expect(out).toMatchObject({ status: "taken", reason: "reserved" })
     expect(store.get(OWNER)).toBeNull()
+  })
+
+  it("distinguishes a blocked name from a reserved one", async () => {
+    const { deps, signDomain } = sessionDeps()
+    signDomain.mockRejectedValue(
+      new AccountServiceError(403, "blocked", { reason: "name_blocked" }),
+    )
+    expect(await startOxideRegistrationSession(deps)).toMatchObject({
+      status: "taken",
+      reason: "blocked",
+    })
   })
 })
 
@@ -450,6 +466,55 @@ describe("resumeOxideRegistration", () => {
     await resumeOxideRegistration(deps)
     expect(broadcast).toHaveBeenCalledOnce()
     expect(store.get(OWNER)!.lastBroadcastAt).toBe(nudgedAt)
+  })
+
+  // The stamp is submission, not inclusion: past the window the mined note decides.
+  it("re-broadcasts a stamped record whose note never appeared, funded or not", async () => {
+    const broadcast = vi.fn(async () => {})
+    const { deps } = resumeDeps(
+      { lastBroadcastAt: 1_000 },
+      {
+        getSignDeps: signDepsWith(broadcast),
+        broadcastSeen: async () => false,
+        now: () => 1_000 + AWAITING_SWEEP_WINDOW_MS + 1,
+      },
+    )
+    await resumeOxideRegistration(deps)
+    expect(broadcast).toHaveBeenCalledOnce()
+  })
+
+  it("does not re-nudge a funded record whose broadcast mined (the rail is spent)", async () => {
+    const broadcast = vi.fn(async () => {})
+    const { deps, deposits } = resumeDeps(
+      { fundedAt: 0, lastBroadcastAt: 1_000 },
+      {
+        getSignDeps: signDepsWith(broadcast),
+        broadcastSeen: async () => true,
+        now: () => 1_000 + AWAITING_SWEEP_WINDOW_MS + 1,
+      },
+    )
+    ;(deposits.readFunding as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { amount: 50n, txHash: `0x${"ee".repeat(32)}` },
+    ])
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    expect(broadcast).not.toHaveBeenCalled()
+  })
+
+  it("spends nothing when the note read cannot tell", async () => {
+    const broadcast = vi.fn(async () => {})
+    const { deps, store } = resumeDeps(
+      { lastBroadcastAt: 1_000 },
+      {
+        getSignDeps: signDepsWith(broadcast),
+        broadcastSeen: async () => {
+          throw new Error("locked")
+        },
+        now: () => 1_000 + AWAITING_SWEEP_WINDOW_MS + 1,
+      },
+    )
+    await resumeOxideRegistration(deps)
+    expect(broadcast).not.toHaveBeenCalled()
+    expect(store.get(OWNER)!.retries).toBe(0)
   })
 
   it("stays pending (zero budget) on an un-broadcast record with no sign deps", async () => {

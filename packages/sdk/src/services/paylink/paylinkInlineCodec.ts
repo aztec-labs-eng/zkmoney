@@ -13,7 +13,8 @@ import { Point } from "@aztec/foundation/curves/grumpkin"
 import { EMAIL_LEN } from "../../email/utils.js"
 
 // Bump when the packet layout changes. Decode rejects any other value, so a bump bricks
-// older links (acceptable under the hard-cut, no-back-compat posture).
+// older links (acceptable under the hard-cut, no-back-compat posture). Adding an optional key
+// is not such a change.
 const FORMAT = 1
 
 // Integer map keys (CBOR byte savings come from these vs string keys).
@@ -27,16 +28,18 @@ const KEY_COMMITMENT = 7 // omitted when absent / zero (direct paylinks)
 const KEY_TAGGING_PUBLIC_KEY = 8 // the master tagging public key — the one key not derived from `secret`
 const KEY_EMAIL = 9 // plaintext claim email (email flavor only); display hint for the claimer
 const KEY_ESCROW_TAG_SECRET = 10 // ECDH point behind the escrow note's `(creator -> escrow)` tag
+// Which deployment's contracts, not which packet layout — an unknown value here is not an error.
+const KEY_CONFIG_VERSION = 11
 // Roster flavors (split): concatenated 32-byte member addresses. On-chain the config note
 // commits only a hash over roster + signer pubkeys, so the link is the sole carrier of both.
-const KEY_MEMBERS = 11
+const KEY_MEMBERS = 12
 // Roster flavors: signing pubkeys, concatenated 64-byte (x, y) Grumpkin points, one per member.
-const KEY_SIGNER_PUBKEYS = 12
+const KEY_SIGNER_PUBKEYS = 13
 // Roster flavors: member tags (CBOR text array, roster order). Routing/display hint only.
-const KEY_MEMBER_TAGS = 13
+const KEY_MEMBER_TAGS = 14
 // Roster flavors: the pot's display name ("Ski trip"). Never on chain, never authenticated —
 // anyone who can rewrite the fragment can rewrite it; the roster is what binds.
-const KEY_NAME = 14
+const KEY_NAME = 15
 const MAX_TAG_LEN = 64
 /** BYTES, not characters — a 48-char name of astral emoji is ~192 bytes. */
 export const MAX_PAYLINK_NAME_BYTES = 48
@@ -61,6 +64,17 @@ const AMOUNT_BYTES = 16 // u128
 const POINT_BYTES = FIELD_BYTES * 2 // a single Grumpkin point (x, y)
 const MIN_ROSTER_MEMBERS = 2
 const MAX_ROSTER_MEMBERS = 10
+const MAX_CONFIG_VERSION_BYTES = 64 // real ids are ~5 bytes; the cap is a bound, not a fit
+
+/** Shape only — the `x.y.z` grammar belongs to the config package, which sdk must not know. */
+function isValidConfigVersion(v: unknown): v is string {
+  return (
+    typeof v === "string" &&
+    v.length > 0 &&
+    v.length <= MAX_CONFIG_VERSION_BYTES &&
+    /^[\x21-\x7e]+$/.test(v)
+  )
+}
 
 /** Standard base64 -> base64url (RN Buffer polyfill lacks "base64url"). */
 function toBase64Url(b64: string): string {
@@ -153,6 +167,11 @@ export function encodePaylinkInline(params: PaylinkParams): string {
   // Absent on links whose deposit self-tagged as the escrow — those need no pre-shared point.
   if (params.escrowTagSecret) {
     m.set(KEY_ESCROW_TAG_SECRET, params.escrowTagSecret.toBuffer())
+  }
+  // Checked on the way in too, so a bad version fails at creation, not in a recipient's hands.
+  if (params.configVersion !== undefined) {
+    if (!isValidConfigVersion(params.configVersion)) throw new Error("invalid config version")
+    m.set(KEY_CONFIG_VERSION, params.configVersion)
   }
 
   const cbor = cborEncode(m)
@@ -281,6 +300,14 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
       escrowTagSecret = Point.fromBuffer(Buffer.from(escrowTagSecretBytes))
     }
 
+    // `has`, not `get`: an explicitly-encoded undefined is malformed presence, not absence.
+    let configVersion: string | undefined
+    if (m.has(KEY_CONFIG_VERSION)) {
+      const v = m.get(KEY_CONFIG_VERSION)
+      if (!isValidConfigVersion(v)) throw new Error("configVersion")
+      configVersion = v
+    }
+
     return {
       secret,
       initHash,
@@ -295,6 +322,7 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
       name,
       taggingPublicKey,
       escrowTagSecret,
+      configVersion,
     }
   } catch {
     throw new Error("Invalid paylink link")

@@ -5,6 +5,7 @@ import { setSecureClipboardString } from "../../modules/secure-clipboard"
 import {
   useAccountContext,
   useTransactions,
+  useSyncCatchingUp,
   usePendingTxList,
   Transaction,
   TokenTransaction,
@@ -327,19 +328,19 @@ export function transformTransactions(
     const kind: HomeTransactionKind = isPaylinkCreate
       ? "outgoingLink"
       : isSend
-      ? "sent"
-      : "received"
+        ? "sent"
+        : "received"
     const counterparty = isPaylinkCreate
       ? "Sent via link"
       : isPaylinkClaim
-      ? "Received via link"
-      : isPaylinkRefund
-      ? "Refunded via link"
-      : isFaucet
-      ? "Faucet drip"
-      : isSend
-      ? resolveCounterparty(toAddress, resolveTag)
-      : resolveReceiveCounterparty(fromAddress, resolveTag)
+        ? "Received via link"
+        : isPaylinkRefund
+          ? "Refunded via link"
+          : isFaucet
+            ? "Faucet drip"
+            : isSend
+              ? resolveCounterparty(toAddress, resolveTag)
+              : resolveReceiveCounterparty(fromAddress, resolveTag)
 
     // Every row now renders a signed fiat figure (`+$47.63` / `-$25.00`).
     // The receive pipeline doesn't always populate `tx.token.price`,
@@ -411,8 +412,8 @@ export function transformTransactions(
       isPaylinkClaim || isPaylinkRefund
         ? undefined
         : tx.kind === "withdraw" || tx.kind === "paylink-create"
-        ? tx.kind
-        : "send"
+          ? tx.kind
+          : "send"
     // paylink-create rows carry the share-sheet payload so taps from
     // history can re-open the same SwiftUI sheet that appeared at
     // creation. Pure pass-through from `tx.paylink` (the claim URL
@@ -432,20 +433,18 @@ export function transformTransactions(
       legacyStatus: tx.status,
     })
     // The row's status badge is derived from `phaseLabel`. Terminal
-    // non-success states (failed / cancelled / replaced) take precedence so
-    // they don't look identical to successful rows. A created-but-unclaimed
-    // paylink (the escrow create tx succeeded but no one has claimed or
-    // refunded yet) carries "Unclaimed" so it reads as awaiting a claim on the
-    // list. Its Cancel/Share actions live on the detail sheet.
+    // non-success states (failed / cancelled) take precedence so they don't
+    // look identical to successful rows. A created-but-unclaimed paylink
+    // (the escrow create tx succeeded but no one has claimed or refunded yet)
+    // carries "Unclaimed" so it reads as awaiting a claim on the list. Its
+    // Cancel/Share actions live on the detail sheet.
     // Otherwise `phaseLabel` is undefined.
     const terminalNonSuccessLabel =
       highLevelStatus === "failed"
         ? "Failed"
         : highLevelStatus === "cancelled"
-        ? "Cancelled"
-        : highLevelStatus === "replaced"
-        ? "Replaced"
-        : undefined
+          ? "Cancelled"
+          : undefined
     // Row avatar — for transfer rows whose counterparty address resolves
     // to a saved contact, emit a `GradientInitialAvatar`-shaped payload
     // matching the tx-details hero. Faucets, paylinks, and unresolved
@@ -458,26 +457,28 @@ export function transformTransactions(
         // brand-gradient chain-link glyph.
         { type: "linkGlyph" }
       : isFaucet
-      ? undefined // Faucet drip → default brand-gradient circle.
-      : (() => {
-          const c = counterpartyAddress
-            ? opts.resolveContactAvatar?.(counterpartyAddress)
-            : undefined
-          if (c) return { type: "contact" as const, name: c.name, colorHex: c.colorHex }
-          // Private receives (no resolvable sender) get a labelled letter
-          // avatar matching the "Private Money" counterparty so the row
-          // isn't a blank gradient circle. Zero-address mints get the same
-          // treatment under the "Faucet" label, with a distinct gradient seed
-          // so the two read as different counterparties.
-          if (!isSend && (counterparty === "Private Money" || counterparty === "Faucet")) {
-            return {
-              type: "contact" as const,
-              name: counterparty,
-              colorHex: avatarColorsForTag(counterparty === "Faucet" ? "faucet" : "private-money"),
+        ? undefined // Faucet drip → default brand-gradient circle.
+        : (() => {
+            const c = counterpartyAddress
+              ? opts.resolveContactAvatar?.(counterpartyAddress)
+              : undefined
+            if (c) return { type: "contact" as const, name: c.name, colorHex: c.colorHex }
+            // Private receives (no resolvable sender) get a labelled letter
+            // avatar matching the "Private Money" counterparty so the row
+            // isn't a blank gradient circle. Zero-address mints get the same
+            // treatment under the "Faucet" label, with a distinct gradient seed
+            // so the two read as different counterparties.
+            if (!isSend && (counterparty === "Private Money" || counterparty === "Faucet")) {
+              return {
+                type: "contact" as const,
+                name: counterparty,
+                colorHex: avatarColorsForTag(
+                  counterparty === "Faucet" ? "faucet" : "private-money",
+                ),
+              }
             }
-          }
-          return undefined
-        })()
+            return undefined
+          })()
     return {
       id: tx.txHash || tx.queueId || String(tx.timestamp),
       counterparty,
@@ -527,8 +528,8 @@ export function transformTransactions(
               : []),
           ]
         : isSend && flags.canShowCancel
-        ? [{ id: "cancel-tx", title: "Cancel", style: "neutral" as const }]
-        : undefined,
+          ? [{ id: "cancel-tx", title: "Cancel", style: "neutral" as const }]
+          : undefined,
       // paylink-claim and paylink-refund rows are never cancellable from
       // the Activity surface. `persistPendingRecord` writes a
       // `PendingTxRecord` for every kind (ObsidionWallet.ts:1985-2045), so
@@ -562,7 +563,7 @@ export function transformTransactions(
 function deriveHighLevelStatus(args: {
   detailedStatus: string | undefined
   legacyStatus: "pending" | "success" | "failed"
-}): "pending" | "successful" | "failed" | "cancelled" | "replaced" {
+}): "pending" | "successful" | "failed" | "cancelled" {
   switch (args.detailedStatus) {
     case QueueStatus.SUCCESS:
       return "successful"
@@ -570,8 +571,6 @@ function deriveHighLevelStatus(args: {
       return "failed"
     case QueueStatus.CANCELLED:
       return "cancelled"
-    case QueueStatus.REPLACED:
-      return "replaced"
     case QueueStatus.PENDING:
     case QueueStatus.INITIALIZING:
     case QueueStatus.SIGNING:
@@ -681,6 +680,7 @@ function deriveWithdrawalHighLevelStatus(
   w: WithdrawalRecord,
 ): "pending" | "successful" | "failed" | "cancelled" {
   if (w.phase === "done") return "successful"
+  if (w.phase === "recovered") return "cancelled"
   if (w.phase === "failed") {
     return w.cancelReason !== undefined ? "cancelled" : "failed"
   }
@@ -694,6 +694,7 @@ function deriveWithdrawalHighLevelStatus(
  */
 function withdrawalTerminalPhaseLabel(w: WithdrawalRecord): string | undefined {
   if (w.phase === "done") return "Complete"
+  if (w.phase === "recovered") return "Recovered"
   if (w.phase === "failed") {
     return w.cancelReason !== undefined ? "Cancelled" : "Failed"
   }
@@ -757,8 +758,7 @@ function buildTxDetailDTO(
   const isTerminal =
     tx.highLevelStatus === "successful" ||
     tx.highLevelStatus === "failed" ||
-    tx.highLevelStatus === "cancelled" ||
-    tx.highLevelStatus === "replaced"
+    tx.highLevelStatus === "cancelled"
   const showAsPending = tx.highLevelStatus ? tx.highLevelStatus === "pending" : tx.pending
   // outgoingLink rows with a populated `paylink` carrier project to
   // `kind: "paylink"` so the SwiftUI side renders the share sheet.
@@ -774,10 +774,8 @@ function buildTxDetailDTO(
     state: showAsPending
       ? { kind: "pending", progress: 0.3, timeRemaining: "3 minutes remaining..." }
       : isTerminal && tx.highLevelStatus === "cancelled"
-      ? { kind: "cancelled" }
-      : isTerminal && tx.highLevelStatus === "replaced"
-      ? { kind: "replaced" }
-      : { kind: "completed" },
+        ? { kind: "cancelled" }
+        : { kind: "completed" },
     steps: [],
     // Every row through this builder is an L2 tx (bridge rows route through
     // `buildBridgeTxDetailDTO`), so the Transaction ID row links to Aztec Scan.
@@ -1056,13 +1054,13 @@ function TxDetailWithRemediation(props: {
               reason: remediation.errorReason,
             }
           : remediation.terminalLeg !== undefined && baseDetail.highLevelStatus === "successful"
-          ? {
-              state: "minedAsOriginal" as const,
-              leg: remediation.terminalLeg,
-              flowKind: baseDetail.flowKind,
-              reason: undefined,
-            }
-          : null,
+            ? {
+                state: "minedAsOriginal" as const,
+                leg: remediation.terminalLeg,
+                flowKind: baseDetail.flowKind,
+                reason: undefined,
+              }
+            : null,
         transitionalCopy: friendlyTransitionalCopy(
           remediation.transitionalSignal,
           (remediation.inFlight ?? remediation.terminalLeg) === "cancel" ? "cancel" : undefined,
@@ -1200,6 +1198,7 @@ function mapTerminalForNative(
 export default function ActivityTab() {
   const { obsidionAccount } = useAccountContext()
   const { transactions, refresh } = useTransactions(obsidionAccount)
+  const syncing = useSyncCatchingUp()
   const { obsidionWallet } = useAztecContext()
   const router = useRouter()
   const { setTabBarHidden } = useBottomSheet()
@@ -1638,12 +1637,7 @@ export default function ActivityTab() {
     for (const tx of mergedTransactions) {
       if (!tx.queueId) continue
       const ds = tx.detailedStatus
-      if (
-        ds === QueueStatus.SUCCESS ||
-        ds === QueueStatus.FAILED ||
-        ds === QueueStatus.CANCELLED ||
-        ds === QueueStatus.REPLACED
-      ) {
+      if (ds === QueueStatus.SUCCESS || ds === QueueStatus.FAILED || ds === QueueStatus.CANCELLED) {
         continue
       }
       s.add(tx.queueId)
@@ -1668,10 +1662,10 @@ export default function ActivityTab() {
     typeof liveSelectedTx?.queueId === "string" &&
     activeQueueIds.has(liveSelectedTx.queueId)
   // Keep the remediation-aware sheet mounted past the terminal flip to
-  // `cancelled` / `replaced` so the live `TxRaceStorage` record (with
-  // `replacementTxHash`, `terminalKind`, etc.) reaches SwiftUI's
-  // `defaultInfoRows()` and `TxRaceTerminalPill`. Without this, the sheet
-  // unmounts the moment `state.kind` leaves `"pending"`, the fallback
+  // `cancelled` so the live `TxRaceStorage` record (with `replacementTxHash`,
+  // `terminalState`, etc.) reaches SwiftUI's `defaultInfoRows()` and
+  // `TxRaceTerminalPill`. Without this, the sheet unmounts the moment
+  // `state.kind` leaves `"pending"`, the fallback
   // `<NativeTxDetailView>` mounts with the FROZEN `selectedTx.remediation`
   // snapshot from the tap-time, and the post-terminal "Cancelled by Tx ID"
   // row never appears even though the pill correctly flips to "Cancelled".
@@ -1693,13 +1687,12 @@ export default function ActivityTab() {
     } catch {
       // TxRaceStorage singleton not bootstrapped yet (boot races) —
       // treat as no record. Mount-gate falls through to the existing
-      // pending / cancelled / replaced branches.
+      // pending / cancelled branches.
       return false
     }
   })()
   const isTerminalRaceState =
     liveSelectedTx?.state.kind === "cancelled" ||
-    liveSelectedTx?.state.kind === "replaced" ||
     (liveSelectedTx?.state.kind === "completed" && hasTxRaceRecord)
   // Bridge-DTO withdraw rows have their
   // own `canShowCancel` flag (set by `buildWithdrawalDetail` based on
@@ -1730,6 +1723,7 @@ export default function ActivityTab() {
         activeFilter={activeFilter}
         showsBackButton={false}
         isRefreshing={pullInFlight}
+        isSyncing={syncing}
         onBack={handleBack}
         onFilterChange={handleFilterChange}
         onTransactionTap={handleTransactionTap}

@@ -1,16 +1,27 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest"
 
-const { loadClaimFpcPolicy, registerSponsorFpc, hasClaimFpcSubscription } = vi.hoisted(() => ({
+const {
+  loadClaimFpcPolicy,
+  loadClaimFpcPolicyForTargets,
+  registerSponsorFpc,
+  hasClaimFpcSubscription,
+} = vi.hoisted(() => ({
   loadClaimFpcPolicy: vi.fn(),
+  loadClaimFpcPolicyForTargets: vi.fn(),
   registerSponsorFpc: vi.fn(),
   hasClaimFpcSubscription: vi.fn(),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   loadClaimFpcPolicy,
+  loadClaimFpcPolicyForTargets,
   registerSponsorFpc,
   hasClaimFpcSubscription,
+}))
+vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
+  getOxideTuple: async () => CURRENT_TUPLE,
 }))
 // The wallet boots from a config profile, so getConfig() throws until one resolves. This suite is
 // about registration ordering and never reads a config field, so it stubs the accessor rather than
@@ -37,10 +48,15 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   NameClaimStore: { get: () => ({ get: nameClaimRecord }) },
 }))
 
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import { railByName } from "@obsidion/sdk"
 import { claimSponsorContext } from "../src/features/onboarding/accountSetup"
 import { RAIL_REGISTRATION_BROADCAST, RAIL_REGISTERED } from "../src/features/onboarding/rails"
 
+const tuple = (version: string, l2Token: string) =>
+  ({ version, l2Token } as unknown as OxideEnvTuple)
+const CURRENT_TUPLE = tuple("v7", `0x${"02".repeat(32)}`)
+const HISTORIC_TUPLE = tuple("v6", `0x${"01".repeat(32)}`)
 const POLICY = { root: "0xpolicy" }
 const BUNDLED = { name: "ClaimFPC:bundled" }
 const REGISTERED = { name: "ClaimFPC:registered" }
@@ -203,5 +219,42 @@ describe("the rail a flow declares decides what its subscribe leg carries", () =
     await expect(claimSponsorContext(manifestDeps("0xfpc7", "0xacc7"), "airdrop")).rejects.toThrow(
       /no rail named "airdrop"/,
     )
+  })
+})
+
+describe("the deployment generation a flow names decides which ClaimFPC it rides", () => {
+  it("selects the named generation's FPC and hands its tuple to the gate", async () => {
+    const deps = manifestDeps("0xfpcLive", "0xacc8")
+    loadClaimFpcPolicyForTargets.mockResolvedValue({
+      rail: railByName(DEPLOYED_RAILS as never, RAIL_REGISTERED),
+      fpcAddress: address("0xfpcRetired"),
+    })
+
+    const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { tuple: HISTORIC_TUPLE })
+
+    expect(loadClaimFpcPolicyForTargets.mock.calls[0][2].map(String)).toEqual([
+      HISTORIC_TUPLE.l2Token,
+    ])
+    expect(sponsor.fpcAddress.toString()).toBe("0xfpcRetired")
+    expect(await registrationGateWitness.mock.calls[0][0].readTuple()).toBe(HISTORIC_TUPLE)
+  })
+
+  it("hands the current tuple to the gate when no generation is named", async () => {
+    await claimSponsorContext(manifestDeps("0xfpc9", "0xacc9"), RAIL_REGISTERED)
+
+    expect(loadClaimFpcPolicyForTargets).not.toHaveBeenCalled()
+    expect(await registrationGateWitness.mock.calls[0][0].readTuple()).toBe(CURRENT_TUPLE)
+  })
+
+  it("refuses a retired rail whose gate this wallet can only satisfy on the current deployment", async () => {
+    const deps = manifestDeps("0xfpcLive", "0xacc10")
+    loadClaimFpcPolicyForTargets.mockResolvedValue({
+      rail: railByName(DEPLOYED_RAILS as never, RAIL_REGISTRATION_BROADCAST),
+      fpcAddress: address("0xfpcRetired"),
+    })
+
+    await expect(
+      claimSponsorContext(deps, RAIL_REGISTRATION_BROADCAST, { tuple: HISTORIC_TUPLE }),
+    ).rejects.toThrow(/gates on nameClaim/)
   })
 })

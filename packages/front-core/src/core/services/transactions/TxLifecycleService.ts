@@ -5,9 +5,7 @@ import {
   TransactionProgress,
   type IPendingTxStore,
   type PendingTxRecord,
-  type ReplacementLegKind,
   type TerminalStateEvent,
-  type TxRaceErrorReason,
   type TxRaceTerminalState,
   type TxRaceTransitionalSignal,
 } from "@obsidion/sdk"
@@ -63,7 +61,7 @@ export interface NodeLike {
 
 /**
  * Shape of the proven replacement tx that `startRace` submits. The wallet's
- * `proveCancel` / `proveSpeedUp` returns a `ProvenTx`; we model only the bits
+ * `proveCancel` returns a `ProvenTx`; we model only the bits
  * we touch here so tests can stub it.
  */
 export interface ProvenReplacementTx {
@@ -142,7 +140,7 @@ const RECEIPT_CONCURRENCY_LIMIT = 8
 /**
  * TxLifecycleService. Owns every in-flight tx's
  * lifecycle: the existing UI tx history facade (queue manager + transaction
- * storage rows) AND the new Cancel / Speed Up race surface.
+ * storage rows) AND the new cancel race surface.
  *
  * Single-writer model:
  * - SOLE writer of `pendingTxStore.remove` for the post-submit lifecycle. The
@@ -232,8 +230,8 @@ export class TxLifecycleService {
   /**
    * In-memory "race in preparation" claim set.
    *
-   * Closes the ~12-15s window between the user tapping Cancel/Speed-Up and
-   * `startRace` actually persisting the `TxRaceRecord`. During the prove
+   * Closes the ~12-15s window between the user tapping Cancel and `startRace`
+   * actually persisting the `TxRaceRecord`. During the prove
    * window the persistent race record does NOT exist yet, so both the
    * pending-only polling branch (`handlePendingOnly`) and the activity
    * row's `.then` SUCCESS write (`usePaymentFlow`) would happily land a
@@ -241,15 +239,13 @@ export class TxLifecycleService {
    * classifier later overrides via `writeTerminalToTransactionStorage`,
    * but the user has already seen a flicker.
    *
-   * Mechanism: cancel callers (and any future speed-up / auto-retry
-   * caller — the SDK primitive is intentionally kept exercised) call
-   * `claimRaceInPrep(originalTxHash)` BEFORE the prove starts and
-   * `releaseRaceInPrep(originalTxHash)` on early-bail paths. The two
-   * SUCCESS writers consult `isRaceInPrep(...)` alongside their existing
-   * `raceStorage.get(...)` check. Once `startRace` creates the persisted
-   * record, the existing check supersedes — the in-memory claim becomes
-   * redundant but is left in place until the hook's release call (or the
-   * service is restarted, which clears it anyway).
+   * Mechanism: cancel callers call `claimRaceInPrep(originalTxHash)` BEFORE
+   * the prove starts and `releaseRaceInPrep(originalTxHash)` on early-bail
+   * paths. The two SUCCESS writers consult `isRaceInPrep(...)` alongside
+   * their existing `raceStorage.get(...)` check. Once `startRace` creates
+   * the persisted record, the existing check supersedes — the in-memory
+   * claim becomes redundant but is left in place until the hook's release
+   * call (or the service is restarted, which clears it anyway).
    *
    * Lowercased to match the rest of the lifecycle's hash normalization.
    */
@@ -422,22 +418,20 @@ export class TxLifecycleService {
     const queueManager = TransactionTracker.getInstance()
     const statusHandler = (stage: string, progress: number, txHash?: string) => {
       // Race-aware FAILED suppression: when the wallet's send pipeline rejects
-      // because the cancel/speedup leg won and the original got dropped from
+      // because the cancel leg won and the original got dropped from
       // the mempool, `ServiceBase.emitFailed(init.txHash)` fires FAILED with
       // the original tx hash. Writing FAILED to the synth row here would
       // immediately flicker the activity row to "failed" before
-      // `handleRace`'s next tick lands the proper CANCELLED / REPLACED /
-      // SUCCESS terminal. Defer the write while a race is still in flight —
+      // `handleRace`'s next tick lands the proper CANCELLED / SUCCESS
+      // terminal. Defer the write while a race is still in flight —
       // the lifecycle's terminal write will land within one poll tick.
       if (stage === QueueStatus.FAILED && txHash && this.raceStorage) {
         const race = this.raceStorage.get(txHash)
         if (race && !race.terminalState) {
-          logger.log("[TxLifecycleService] suppressing FAILED status — active race in progress", {
-            queueId,
-            txHash,
-            kind: race.kind,
-            raceStatus: race.status,
-          })
+          logger.log(
+            "[TxLifecycleService] suppressing FAILED status — active race in progress",
+            { queueId, txHash, raceStatus: race.status },
+          )
           return
         }
       }
@@ -583,10 +577,10 @@ export class TxLifecycleService {
   }
 
   /**
-   * Complete a transaction (success / failure / cancelled / replaced). The
-   * widened `status` parameter accepts the new `CANCELLED`/`REPLACED` values
-   * (widening on `TransactionStorage.updateTransactionCompletion`); callers
-   * that only know the old SUCCESS/FAILED tri-state continue to compile.
+   * Complete a transaction (success / failure / cancelled). The widened
+   * `status` parameter accepts `CANCELLED` (widening on
+   * `TransactionStorage.updateTransactionCompletion`); callers that only
+   * know the SUCCESS/FAILED tri-state continue to compile.
    */
   completeTransaction(queueId: string, status: QueueStatus, txHash?: string, error?: string): void {
     const queueManager = TransactionTracker.getInstance()
@@ -599,9 +593,6 @@ export class TxLifecycleService {
     } else if (status === QueueStatus.CANCELLED) {
       queueStatus = QueueStatus.CANCELLED
       progress = TransactionProgress.FAILED
-    } else if (status === QueueStatus.REPLACED) {
-      queueStatus = QueueStatus.REPLACED
-      progress = TransactionProgress.SUCCESS
     } else {
       queueStatus = QueueStatus.FAILED
       progress = TransactionProgress.FAILED
@@ -612,11 +603,7 @@ export class TxLifecycleService {
     const completionTime = Date.now()
     TransactionStorage.get().updateTransactionCompletion(
       queueId,
-      queueStatus as
-        | QueueStatus.SUCCESS
-        | QueueStatus.FAILED
-        | QueueStatus.CANCELLED
-        | QueueStatus.REPLACED,
+      queueStatus as QueueStatus.SUCCESS | QueueStatus.FAILED | QueueStatus.CANCELLED,
       completionTime,
     )
 
@@ -707,9 +694,8 @@ export class TxLifecycleService {
   private async writeTerminalToTransactionStorage(args: {
     txHash: string
     terminalState: TxRaceTerminalState
-    kind: ReplacementLegKind
   }): Promise<void> {
-    const status = mapTerminalToQueueStatus(args.terminalState, args.kind)
+    const status = mapTerminalToQueueStatus(args.terminalState)
     if (status === undefined) return
     try {
       const result = await TransactionStorage.get().updateByTxHash(args.txHash, status)
@@ -1025,9 +1011,8 @@ export class TxLifecycleService {
       // load → mutate → save cycle — last writer wins, can lose either
       // detailedStatus or txHash.
       //
-      // For all other stages (or Mining without txHash, e.g. parked
-      // resume that didn't pass the hash), fall through to the queue-
-      // update bridge below which patches detailedStatus alone via
+      // For all other stages (or Mining without txHash), fall through to the
+      // queue-update bridge below which patches detailedStatus alone via
       // `patchDetailedStatusForQueue`.
       if (e.stage === ProvingStage.Mining && e.txHash !== undefined) {
         void TransactionStorage.get()
@@ -1063,32 +1048,11 @@ export class TxLifecycleService {
   // ─────────────────────────────────────────────────────────────────────────
 
   /**
-   * Persist-then-submit choke point for Cancel / Speed Up. Closes the crash
-   * window: the TxRaceStorage record lands BEFORE `node.sendTx` runs so a
-   * crash during submission is recoverable from disk.
+   * Mark `originalTxHash` as having a Cancel prove in progress.
    *
-   * If `provenReplacementTx === undefined`, the wallet's already-mined
-   * probe skipped. We write a terminal `already-mined-skip` record — no fee,
-   * no race.
-   *
-   * On `send` rejection, classification follows fence-precedence:
-   *   1. replacement.M+ → `mined-as-replacement`
-   *   2. original.M+    → `mined-as-original`
-   *   3. original.M-, C not yet mined → keep polling (transitional 'original-reverted')
-   *   4. else → `submit-error: submit-rejected-duplicate-nullifier-unknown`,
-   *      keep polling.
-   * Non-duplicate-nullifier rejections terminalize as `submit-error:
-   * submit-rejected-other`.
-   */
-  /**
-   * Mark `originalTxHash` as having a Cancel (or future Speed-Up /
-   * auto-retry) prove in progress.
-   *
-   * Hook entry point for cancel callers — and any future replacement
-   * caller using the kept SDK primitive — before they enter the
-   * ~12-15s prove. Closes the SUCCESS-flicker window documented on the
-   * `racesInPrep` field above. Idempotent — repeated claims for the
-   * same hash are harmless.
+   * Hook entry point for cancel callers before they enter the ~12-15s prove.
+   * Closes the SUCCESS-flicker window documented on the `racesInPrep` field
+   * above. Idempotent — repeated claims for the same hash are harmless.
    */
   claimRaceInPrep(originalTxHash: string): void {
     this.racesInPrep.add(originalTxHash.toLowerCase())
@@ -1109,7 +1073,7 @@ export class TxLifecycleService {
   }
 
   /**
-   * True if a Cancel/Speed-Up prove for `originalTxHash` is in progress.
+   * True if a cancel prove for `originalTxHash` is in progress.
    * Consulted by `handlePendingOnly` (this file) and the activity row's
    * `usePaymentFlow.ts` `.then` SUCCESS write to skip a premature
    * terminal write that the race classifier would override seconds later.
@@ -1118,11 +1082,28 @@ export class TxLifecycleService {
     return this.racesInPrep.has(originalTxHash.toLowerCase())
   }
 
+  /**
+   * Persist-then-submit choke point for Cancel. Closes the crash
+   * window: the TxRaceStorage record lands BEFORE `node.sendTx` runs so a
+   * crash during submission is recoverable from disk.
+   *
+   * If `provenReplacementTx === undefined`, the wallet's already-mined
+   * probe skipped. We write a terminal `already-mined-skip` record — no fee,
+   * no race.
+   *
+   * On `send` rejection, classification follows fence-precedence:
+   *   1. replacement.M+ → `mined-as-replacement`
+   *   2. original.M+    → `mined-as-original`
+   *   3. original.M-, C not yet mined → keep polling (transitional 'original-reverted')
+   *   4. else → `submit-error: submit-rejected-duplicate-nullifier-unknown`,
+   *      keep polling.
+   * Non-duplicate-nullifier rejections terminalize as `submit-error:
+   * submit-rejected-other`.
+   */
   async startRace(
     originalTxHash: string,
-    kind: ReplacementLegKind,
     provenReplacementTx?: ProvenReplacementTx,
-    feeMultiplier: number = kind === "cancel" ? 2.5 : 2,
+    feeMultiplier: number = 2.5,
     options?: { replacementTxHashOverride?: string },
   ): Promise<void> {
     this.requireAttached("startRace")
@@ -1132,7 +1113,6 @@ export class TxLifecycleService {
       const record: TxRaceRecord = {
         originalTxHash,
         replacementTxHash: undefined,
-        kind,
         feeMultiplier,
         status: "racing",
         submittedAt,
@@ -1145,7 +1125,6 @@ export class TxLifecycleService {
       await this.writeTerminalToTransactionStorage({
         txHash: originalTxHash,
         terminalState: "already-mined-skip",
-        kind,
       })
       this.emitTerminalForRecord(record)
       return
@@ -1161,7 +1140,6 @@ export class TxLifecycleService {
     const submittingRecord: TxRaceRecord = {
       originalTxHash,
       replacementTxHash,
-      kind,
       feeMultiplier,
       status: "submitting",
       submittedAt,
@@ -1182,35 +1160,6 @@ export class TxLifecycleService {
     } catch (err) {
       await this.handleSubmitRejection(submittingRecord, err)
     }
-  }
-
-  /**
-   * Hook escape hatch when `proveCancel`/`proveSpeedUp` rejects (e.g. AbortError
-   * during the replacement's prove). The wallet's catch path calls this so the
-   * activity feed sees a terminal record without spinning a polling loop.
-   */
-  async recordSubmitError(
-    originalTxHash: string,
-    reason: TxRaceErrorReason,
-    kind: ReplacementLegKind = "cancel",
-    feeMultiplier: number = 2.5,
-  ): Promise<void> {
-    this.requireAttached("recordSubmitError")
-    const submittedAt = this.now()
-    const record: TxRaceRecord = {
-      originalTxHash,
-      replacementTxHash: undefined,
-      kind,
-      feeMultiplier,
-      status: "racing",
-      submittedAt,
-      deadlineAt: submittedAt + RACE_DEADLINE_MS,
-      terminalState: "submit-error",
-      errorReason: reason,
-      terminalAt: submittedAt,
-    }
-    await this.raceStorage!.create(record)
-    this.emitTerminalForRecord(record)
   }
 
   /** Read accessor for the React hook layer. */
@@ -1393,7 +1342,6 @@ export class TxLifecycleService {
       logger.log("[TxLifecycleService] handleRace: classified terminal", {
         originalTxHash: race.originalTxHash,
         replacementTxHash: replacementHash,
-        kind: race.kind,
         oState,
         cState,
         terminal,
@@ -1419,7 +1367,6 @@ export class TxLifecycleService {
       await this.writeTerminalToTransactionStorage({
         txHash: race.originalTxHash,
         terminalState: terminal,
-        kind: race.kind,
       })
       this.cleanupHashTracking(hashKey)
       this.emitTerminalForRecord(finalRecord)
@@ -1467,13 +1414,13 @@ export class TxLifecycleService {
 
     // STALE-TICK RACE-CREATION GUARD:
     // Re-read TxRaceStorage synchronously. If a race entry now exists, the
-    // user tapped Cancel/Speed Up while our `getTxReceipt` was awaiting. The
+    // user tapped Cancel while our `getTxReceipt` was awaiting. The
     // pending-only branch must NOT terminalize this tick — the next tick
     // will route this hash to `handleRace`.
     const raceNow = this.raceStorage!.get(pending.txHash)
     if (raceNow !== null) return
 
-    // RACE-IN-PREP GUARD: if the user is currently proving a Cancel/Speed-Up
+    // RACE-IN-PREP GUARD: if the user is currently proving a Cancel
     // for this tx (the prove takes ~12-15s before `startRace` persists the
     // race record), skip the SUCCESS write so the race classifier owns the
     // terminal. Without this guard, an original that mines mid-prove would
@@ -1592,7 +1539,6 @@ export class TxLifecycleService {
       await this.writeTerminalToTransactionStorage({
         txHash: submittingRecord.originalTxHash,
         terminalState: "mined-as-replacement",
-        kind: submittingRecord.kind,
       })
       this.emitTerminalForRecord(finalRecord)
       return
@@ -1609,7 +1555,6 @@ export class TxLifecycleService {
       await this.writeTerminalToTransactionStorage({
         txHash: submittingRecord.originalTxHash,
         terminalState: "mined-as-original",
-        kind: submittingRecord.kind,
       })
       this.emitTerminalForRecord(finalRecord)
       return
@@ -1756,13 +1701,9 @@ export class TxLifecycleService {
       record,
     })
     // Forward to proving-progress's terminal-state event for any global
-    // subscriber (mobile UI overlays). `record.kind` is `ReplacementLegKind`
-    // (cancel | speedup) — race terminal states only carry replacement-leg
-    // kinds per the per-state discriminator in TerminalStateEvent.
-    const kind: ReplacementLegKind = record.kind
+    // subscriber (mobile UI overlays).
     const evt: TerminalStateEvent = {
       state: record.terminalState as Exclude<TxRaceTerminalState, "cancelled-local">,
-      kind,
       ...(record.errorReason ? { reason: record.errorReason } : {}),
     }
     try {
@@ -1809,12 +1750,11 @@ function receiptState(r: TxReceiptLike | "rpc-error" | undefined): LegState {
  * as P for the matrix lookup — a missing receipt offers no evidence.
  */
 /**
- * C4 helper: map a race terminal state + replacement kind to the matching
- * `QueueStatus` for the ORIGINAL transaction's row.
+ * C4 helper: map a race terminal state to the matching `QueueStatus` for the
+ * ORIGINAL transaction's row.
  *
  *   - mined-as-original / already-mined-skip → SUCCESS (original mined)
- *   - mined-as-replacement                   → CANCELLED (kind=cancel) /
- *                                               REPLACED (kind=speedup)
+ *   - mined-as-replacement                   → CANCELLED
  *   - both-failed                            → FAILED
  *   - submit-error / cancelled-local         → undefined (don't write — those
  *                                               describe a replacement-leg
@@ -1825,19 +1765,13 @@ function receiptState(r: TxReceiptLike | "rpc-error" | undefined): LegState {
  */
 function mapTerminalToQueueStatus(
   terminal: TxRaceTerminalState,
-  kind: ReplacementLegKind,
-):
-  | QueueStatus.SUCCESS
-  | QueueStatus.FAILED
-  | QueueStatus.CANCELLED
-  | QueueStatus.REPLACED
-  | undefined {
+): QueueStatus.SUCCESS | QueueStatus.FAILED | QueueStatus.CANCELLED | undefined {
   switch (terminal) {
     case "mined-as-original":
     case "already-mined-skip":
       return QueueStatus.SUCCESS
     case "mined-as-replacement":
-      return kind === "speedup" ? QueueStatus.REPLACED : QueueStatus.CANCELLED
+      return QueueStatus.CANCELLED
     case "both-failed":
       return QueueStatus.FAILED
     case "submit-error":

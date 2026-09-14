@@ -21,10 +21,12 @@ import {
   RequestBroadcaster,
   TransactionStorage,
   resolveAssetConstants,
+  type TokenTransaction,
   type Transaction,
 } from "@obsidion/front-core"
 import { parseUnits } from "viem"
 import { QueueStatus } from "@obsidion/core/constants"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
   ProvingStage,
   provingProgress,
@@ -94,6 +96,8 @@ export function sendToContact(
     note?: string
     /** Payment request this send fulfils; rides the on-chain `Transfer.meta`. */
     requestId?: string
+    /** Save the resolved tag as a contact before the row is written, so the send shows its name. */
+    saveContact?: boolean
   },
   onStage: (stage: PayStage) => void,
 ): Promise<{ txHash: string }> {
@@ -110,6 +114,7 @@ async function sendToContactFlow(
     note?: string
     /** Payment request this send fulfils; rides the on-chain `Transfer.meta`. */
     requestId?: string
+    saveContact?: boolean
   },
   onStage: (stage: PayStage) => void,
 ): Promise<{ txHash: string }> {
@@ -122,6 +127,11 @@ async function sendToContactFlow(
     resolved.l2Address.toLowerCase() !== args.expectedL2Address.toLowerCase()
   ) {
     throw new Error(`@${args.tag} no longer matches this payment request — payment cancelled`)
+  }
+  if (args.saveContact) {
+    await ContactStorage.get()
+      .addEntry({ name: args.tag, address: resolved.l2Address, verified: true, tag: args.tag })
+      .catch(console.warn)
   }
   const [sponsor, token, resolveSpendMetadata] = await Promise.all([
     claimSponsorContext(deps, RAIL_REGISTERED),
@@ -157,6 +167,13 @@ async function sendToContactFlow(
     undefined,
     args.note,
   )
+  // Lets the feed hide the request this send pays while the row is pending.
+  if (args.requestId) {
+    const requestId = args.requestId
+    await patchRow((tx) => {
+      ;(tx as TokenTransaction).requestId = requestId
+    })
+  }
   const onMining = (event: ProvingProgressEvent) => {
     if (event.stage !== ProvingStage.Mining || event.operationId !== operationId) return
     const minedHash = event.txHash
@@ -182,15 +199,21 @@ async function sendToContactFlow(
         operationId,
         requestId: args.requestId,
         senderTag: args.senderTag,
+        recipientTag: args.tag,
         memo: args.note,
       },
     )
   } catch (err) {
-    await patchRow((tx) => {
-      tx.status = "failed"
-      tx.detailedStatus = QueueStatus.FAILED
-      tx.error = err instanceof Error ? err.message : String(err)
-    }).catch(() => {})
+    // A closed passkey prompt sent nothing: drop the row rather than leave a failed send behind.
+    if (isPasskeyCancelled(err)) {
+      await store.removeTransaction((tx) => tx.queueId === operationId).catch(() => {})
+    } else {
+      await patchRow((tx) => {
+        tx.status = "failed"
+        tx.detailedStatus = QueueStatus.FAILED
+        tx.error = err instanceof Error ? err.message : String(err)
+      }).catch(() => {})
+    }
     throw err
   } finally {
     provingProgress.off("stage-start", onMining)
@@ -283,7 +306,7 @@ type RunContactPayArgs =
       note?: string
     }
 
-/** Confirm-CTA body: send or request, then fulfill/save if this send closes a request. */
+/** Confirm-CTA body: send or request, then fulfill if this send closes a request. */
 export async function runContactPay(
   args: RunContactPayArgs,
   onStage: (stage: PayStage) => void,
@@ -298,28 +321,13 @@ export async function runContactPay(
         expectedL2Address: args.request?.requesterAddress,
         note: args.note,
         requestId: args.request?.id,
+        saveContact: !!args.request && args.saveUnsavedRequester,
       },
       onStage,
     )
-    if (args.request) {
-      // Fire-and-forget, mirroring mobile: flip the local row (a link request has none), and
-      // save an unsaved requester as a contact. The requester's row flips from the on-chain meta.
-      void markRequestPaidById(args.request.id, txHash).catch(console.warn)
-      if (args.saveUnsavedRequester) {
-        void resolveTagForCommit(args.tag)
-          .then(async (r) => {
-            if (r.status === "resolved") {
-              await ContactStorage.get().addEntry({
-                name: args.tag,
-                address: r.l2Address,
-                verified: true,
-                tag: args.tag,
-              })
-            }
-          })
-          .catch(console.warn)
-      }
-    }
+    // Fire-and-forget, mirroring mobile: flip the local row (a link request has none). The
+    // requester's row flips from the on-chain meta.
+    if (args.request) void markRequestPaidById(args.request.id, txHash).catch(console.warn)
     return { txHash }
   }
   onStage("submitting")

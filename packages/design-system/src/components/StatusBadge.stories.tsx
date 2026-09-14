@@ -28,7 +28,3 @@ export const Failed: Story = {
 export const Cancelled: Story = {
   args: { label: "Cancelled", badgeStyle: "cancelled" },
 }
-
-export const Replaced: Story = {
-  args: { label: "Replaced", badgeStyle: "replaced" },
-}

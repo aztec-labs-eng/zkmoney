@@ -3,9 +3,14 @@
 
 import cron from "node-cron"
 import { Network } from "@obsidion/core/constants"
-import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
-import { retryWithBackoff } from "../src/retry.js"
-import { assertFpcPassword } from "../src/secrets/assertFpcPassword.js"
+import {
+  fingerprintUrl,
+  safeErrorDetail,
+  structuredLogRecord,
+} from "@obsidion/service-runtime/logging"
+import { loadSecretsIntoEnv, type SecretsEnvironment } from "@obsidion/service-runtime/secrets"
+import { retryWithBackoff } from "@obsidion/service-runtime/retry"
+import { assertFpcPassword } from "@obsidion/service-runtime/secrets/assertFpcPassword"
 import { NETWORK } from "./src/utils/constants.js"
 import { profileBootEnv, resolveProfileBoot } from "./src/profileBoot.js"
 import { logger } from "./src/utils/logger.js"
@@ -18,10 +23,35 @@ async function runOnce(
 ) {
   try {
     const result = await syncFn()
-    logger.log("JWK sync complete:", result)
+    logger.log(
+      JSON.stringify(
+        structuredLogRecord({
+          level: "info",
+          service: "oidc-jwk-cron",
+          environment: process.env.OBSIDION_TIER,
+          event: "scheduled_job.completed",
+          job: "jwk-sync",
+          outcome: "succeeded",
+          synced_count: Object.keys(result.synced).length,
+          skipped_count: result.skipped.length,
+        }),
+      ),
+    )
     return true
   } catch (err) {
-    logger.error("JWK sync failed:", err)
+    logger.error(
+      JSON.stringify(
+        structuredLogRecord({
+          level: "error",
+          service: "oidc-jwk-cron",
+          environment: process.env.OBSIDION_TIER,
+          event: "scheduled_job.completed",
+          job: "jwk-sync",
+          outcome: "failed",
+          error: safeErrorDetail(err),
+        }),
+      ),
+    )
     return false
   }
 }
@@ -56,11 +86,11 @@ async function main() {
   // syncing a tier's JWKs into another tier's registry. A typed failure here crashes the boot: the
   // retry loop below wraps sync runs, not config.
   const { nodeUrl, snapshot } = await resolveProfileBoot(profileBootEnv(process.env, NETWORK))
-  logger.log(`Node: ${nodeUrl}`)
+  logger.log(`Node: ${fingerprintUrl(nodeUrl)}`)
 
   // Heavy Aztec deps loaded lazily so the process boots fast in environments
   // (CI, local dev) that may shim @aztec/* differently.
-  const { ObsidionWalletBackend } = await import("@obsidion/sdk/backend")
+  const { getDeployAdminAccount, ObsidionWalletBackend } = await import("@obsidion/sdk/backend")
   const { OidcKeyRegistryServer } = await import("./src/services/OidcKeyRegistryServer.js")
   const { JWKSyncService } = await import("./src/services/JWKSyncService.js")
   const { SyncStateStore } = await import("./src/services/SyncStateStore.js")
@@ -71,7 +101,6 @@ async function main() {
     createNode,
   } = await import("@obsidion/sdk")
   const { Fr } = await import("@aztec/aztec.js/fields")
-  const { getDeployAdminAccount } = await import("../src/adminAccount.js")
   const { Gas, GasSettings } = await import("@aztec/stdlib/gas")
   const { BlockNumber } = await import("@aztec/foundation/branded-types")
 
@@ -95,9 +124,19 @@ async function main() {
     {
       description: "ObsidionWalletBackend.create + getDeployAdminAccount",
       onRetry: (err, attempt, nextDelayMs) => {
-        const msg = err instanceof Error ? err.message : String(err)
         logger.warn(
-          `Aztec node boot attempt ${attempt} failed (${msg}) — retrying in ${nextDelayMs}ms`,
+          JSON.stringify(
+            structuredLogRecord({
+              level: "warn",
+              service: "oidc-jwk-cron",
+              environment: process.env.OBSIDION_TIER,
+              event: "dependency.retry",
+              dependency: "aztec-node",
+              attempt,
+              next_delay_ms: nextDelayMs,
+              error: safeErrorDetail(err),
+            }),
+          ),
         )
       },
     },
@@ -113,10 +152,10 @@ async function main() {
   )
 
   // Fail closed: the JWK cron pays L2 fees via the PasswordFPC — never the drainable SponsorFPC.
-  // resolvePasswordFpc statically imports @obsidion/sdk, so lazy-import it here (after the other
-  // lazy imports) to keep it off the boot path. It validates the secret, discovers + registers the
+  // Keep PasswordFPC resolution off the boot path until the wallet and contract service exist. It
+  // validates the secret, discovers + registers the
   // PasswordFPC, and throws on any failure → caught by main().catch → process.exit(1).
-  const { resolvePasswordFpc } = await import("../src/fpc/resolvePasswordFpc.js")
+  const { resolvePasswordFpc } = await import("./src/fpc/resolvePasswordFpc.js")
   const fpcPassword = assertFpcPassword()
   const { address: passwordFpcAddress } = await resolvePasswordFpc(
     { contractService, node: wallet.node, pxe: wallet.pxe },
@@ -177,6 +216,16 @@ async function main() {
 }
 
 main().catch((err) => {
-  logger.error("JWK cron failed to start:", err)
+  logger.error(
+    JSON.stringify(
+      structuredLogRecord({
+        level: "error",
+        service: "oidc-jwk-cron",
+        environment: process.env.OBSIDION_TIER,
+        event: "service.boot.failed",
+        error: safeErrorDetail(err),
+      }),
+    ),
+  )
   process.exit(1)
 })

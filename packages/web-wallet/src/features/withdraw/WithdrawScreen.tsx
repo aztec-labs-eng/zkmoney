@@ -10,13 +10,14 @@ import {
 import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
-import { shortAddr, usd } from "../../ui/format"
+import { shortAddr, tokenAmount, usd } from "../../ui/format"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { WithdrawalDetailModal } from "../../ui/screens/WithdrawalDetailModal"
 import { useL1Wallet } from "../deposit/l1Wallet"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { useWithdrawals } from "./useWithdrawals"
-import { WithdrawToWalletModal, WITHDRAW_TIP_DISPLAY } from "./WithdrawToWalletModal"
+import { WithdrawToWalletModal } from "./WithdrawToWalletModal"
+import { SwapFeeNote, useSwapSimulation, withdrawalFeeDisplay } from "./withdrawQuote"
 import { useEthRecipientHasCode } from "./ethRecipientCheck"
 import { WithdrawalAssetPicker } from "./WithdrawalAssetPicker"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
@@ -81,6 +82,16 @@ export function WithdrawScreen() {
   const bridgeMode = isDesktopL1SubmitActive()
 
   const validRecipient = isAddress(recipient)
+  // The fee row states the same all-in figure the amount and confirm steps do, so switching the
+  // receive asset here cannot promise the direct route's tip and then charge the swap route's floor.
+  // A swap route the simulation cannot price is closed here, before an amount is ever typed.
+  const quote = useSwapSimulation({
+    receiveAsset,
+    recipient: validRecipient ? getAddress(recipient) : undefined,
+    network: config.network,
+  })
+  const feeDisplay = withdrawalFeeDisplay(receiveAsset, quote)
+  const swapUnavailable = receiveAsset !== "DAI" && quote.status === "unavailable"
   const ethRecipientIsContract = useEthRecipientHasCode(recipient, receiveAsset === "ETH")
   // Screen the recipient once it parses as an address; typing and the picks all land here.
   const {
@@ -205,13 +216,16 @@ export function WithdrawScreen() {
             <div className="ww-deposit__fact">
               <span>Fee</span>
               <b>
-                {WITHDRAW_TIP_DISPLAY} {walletAsset?.symbol ?? "zkUSD"}
+                {feeDisplay === undefined
+                  ? "--"
+                  : `${tokenAmount(feeDisplay)} ${walletAsset?.symbol ?? "zkUSD"}`}
               </b>
             </div>
+            {receiveAsset !== "DAI" && <SwapFeeNote state={quote} />}
           </div>
           <PrimaryGradientButton
             title="Continue"
-            isDisabled={!validRecipient || !recipientCleared}
+            isDisabled={!validRecipient || !recipientCleared || swapUnavailable}
             onClick={() => setAmountOpen(true)}
             style={{ width: "100%", height: 48 }}
           />

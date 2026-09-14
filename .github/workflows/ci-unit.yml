@@ -3,8 +3,8 @@ name: CI — Unit + Isolation Tests
 # Four unrelated suites share one matrix because they share one setup shape; the per-suite
 # flags gate the extra steps only some of them need.
 #
-# Reached only through ci.yml, which owns the triggers and the path gating — a direct
-# trigger here would double every run.
+# Reached only through ci.yml, which owns the triggers and the path and draft gating — a
+# direct trigger here would double every run.
 
 on:
   workflow_call:
@@ -21,7 +21,6 @@ jobs:
     name: ${{ matrix.suite.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
 
     strategy:
       fail-fast: false
@@ -33,17 +32,29 @@ jobs:
             build_core: true
             run: cd packages/config-client && pnpm test && pnpm typecheck:test
 
+          # ── Browser passkey policy ───────────────────────────────────────
+          # The leaf both web fronts run their passkey rules from (the web wallet and the launch
+          # campaign). Its isolation test reads the built dist, so the lane builds first.
+          - name: passkey-web
+            build_core: true
+            run: cd packages/passkey-web && pnpm build && pnpm test && pnpm typecheck:test
+
           - name: config-service-host
             build_core: true
             # `build` is this package's typecheck (tsc --noEmit) — the sandbox-profile generator has
             # no other gate.
             run: cd packages/backend/config-service && pnpm test && pnpm build
 
+          # Boot-time plumbing every backend service loads before it serves: the SSM secrets
+          # loader and the fail-closed FPC password check. Node-only, no workspace build.
+          - name: service-runtime
+            run: cd packages/service-runtime && pnpm test && pnpm typecheck
+
           - name: oidc-jwk-cron
             run: cd packages/backend/oidc-jwk-cron && pnpm test
 
           - name: zkmoney-api
-            run: cd packages/backend/zkmoney-api && pnpm test
+            run: pnpm --filter @obsidion/service-runtime build && cd packages/backend/zkmoney-api && pnpm test
 
           # Landing-page beacon privacy contract (jsdom over index.html).
           - name: paylink-web
@@ -71,8 +82,19 @@ jobs:
             build_core: true
             run: cd packages/sdk && CI=true pnpm exec vitest run transferMeta.test.ts
 
+          # ── PRF → MSK derivation ─────────────────────────────────────────
+          # The sdk's Fr derivation and passkey-web's bigint derivation are pinned to the same
+          # vectors in scripts/fixtures/mskPrfParity.json; this side asserts the real Fr.
+          - name: sdk-msk-prf
+            needs_oxide: true
+            build_core: true
+            run: cd packages/sdk && CI=true pnpm exec vitest run scripts/mskPrf.test.ts scripts/mskPrfReduction.test.ts
+
           # ── Routing ──────────────────────────────────────────────────────
           # A routing rule that stops firing looks exactly like a passing suite.
+          - name: metrics-environments
+            run: node --test scripts/metrics/*.test.mjs
+
           - name: detect-domains
             run: node --test .github/scripts/detect-domains.test.mjs
 
@@ -81,6 +103,12 @@ jobs:
 
           - name: seed-envelope
             run: node --test .github/scripts/publish-manifest.seed-envelope.test.mjs
+
+          # ── Web wallet edge function ─────────────────────────────────────
+          # The basic-auth gate and its one exemption (/bridge.html on the canonical host) run at
+          # the edge; the rendered function is exercised here with the cloudfront module stubbed.
+          - name: web-wallet-viewer-request
+            run: node --test iac/modules/backend-tier/modules/web-wallet/function/viewer-request.test.mjs
 
           # ── Mobile wallet ────────────────────────────────────────────────
           # Needs the oxide submodule + Foundry: vitest aliases @obsidion/sdk to source,

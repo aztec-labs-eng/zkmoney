@@ -25,7 +25,7 @@ import { claimSponsorContext } from "../onboarding/accountSetup"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { runUserFlow } from "../provingGate"
-import { historicSponsorTargets, historicTokenContext } from "./historicTokenContext"
+import { historicTokenContext } from "./historicTokenContext"
 
 interface MigrationParams {
   wallet: ObsidionWallet
@@ -90,6 +90,8 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
 
   return migration.migrate({
     account: params.account,
+    // Shares the receive flow's slot counter — a migration SIPA is one more self-resolution today.
+    nonceForDay: (day) => getSipaDepositGateway().nextSelfNonce(params.wallet, day),
     broadcastSipa: (sipa) =>
       getSipaDepositGateway().broadcastResolvedSipa(params.wallet, params.contractService, sipa),
     // Selects the retired FPC whose policy pins the historic token. Built lazily — the broadcast
@@ -98,7 +100,7 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
       claimSponsorContext(
         { wallet: params.wallet, account: params.account, contractService: params.contractService },
         RAIL_REGISTERED,
-        { targets: historicSponsorTargets(params.historic) },
+        { tuple: params.historic },
       ),
     resolveSpendMetadata,
     resolveDepositSpendMetadata,

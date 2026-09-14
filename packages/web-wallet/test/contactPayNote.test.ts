@@ -14,6 +14,8 @@ const h = vi.hoisted(() => ({
   sendTokenSponsored: vi.fn(async (..._args: unknown[]) => ({ txHash: "0xhash", amount: 5n })),
   markRequestPaidById: vi.fn(async (_id: string, _txHash: string) => true),
   updateTransaction: vi.fn(async (..._args: unknown[]) => true),
+  removeTransaction: vi.fn(async (..._args: unknown[]) => true),
+  addEntry: vi.fn(async (_entry: object) => {}),
 }))
 
 vi.mock("@obsidion/front-core", () => ({
@@ -25,14 +27,16 @@ vi.mock("@obsidion/front-core", () => ({
     get: () => ({
       addTokenTransaction: h.addTokenTransaction,
       updateTransaction: h.updateTransaction,
+      removeTransaction: h.removeTransaction,
     }),
   },
-  ContactStorage: { get: () => ({}) },
+  ContactStorage: { get: () => ({ addEntry: h.addEntry }) },
   getActiveNetworkId: () => "0xrollup",
   resolveAssetConstants: () => ({ DAI: { logo: "", price: 1 } }),
 }))
 vi.mock("@obsidion/sdk", () => ({ nextOperationId: () => "op" }))
-vi.mock("@obsidion/core/constants", () => ({
+vi.mock("@obsidion/core/constants", async (original) => ({
+  ...(await original<object>()),
   QueueStatus: { MINING: "mining", SUCCESS: "success", FAILED: "failed" },
 }))
 vi.mock("@obsidion/proving-progress", () => ({
@@ -123,6 +127,7 @@ describe("contact pay note", () => {
   })
 
   it("a send fulfilling a request threads its id into the send and flips the local row", async () => {
+    vi.clearAllMocks()
     const REQ = "0x" + "0c".repeat(32)
     const sendTokenSponsored = vi.fn(async (..._args: unknown[]) => ({
       txHash: "0xhash",
@@ -146,6 +151,49 @@ describe("contact pay note", () => {
     )
     expect(sendTokenSponsored.mock.calls[0][3]).toMatchObject({ requestId: REQ })
     await vi.waitFor(() => expect(h.markRequestPaidById).toHaveBeenCalledWith(REQ, "0xhash"))
+    // The pending row carries the request id so the feed hides the request it pays.
+    const [, stamp] = h.updateTransaction.mock.calls[0] as [
+      unknown,
+      (row: { requestId?: string }) => void,
+    ]
+    const row: { requestId?: string } = {}
+    stamp(row)
+    expect(row.requestId).toBe(REQ)
+  })
+
+  it("saves an unsaved requester as a contact before the send row is written", async () => {
+    vi.clearAllMocks()
+    const order: string[] = []
+    h.addEntry.mockImplementationOnce(async () => {
+      order.push("contact")
+    })
+    h.addTokenTransaction.mockImplementationOnce(async () => {
+      order.push("row")
+    })
+    await runContactPay(
+      {
+        mode: "send",
+        deps: {
+          tokenService: token as never,
+          account: { makeSpendMetadataResolver: async () => () => {} } as never,
+          wallet: {} as never,
+          contractService: {} as never,
+        },
+        tag: "alice",
+        senderTag: "bob",
+        amountDisplay: "5",
+        request: { id: "0x01" } as never,
+        saveUnsavedRequester: true,
+      },
+      () => {},
+    )
+    expect(h.addEntry).toHaveBeenCalledWith({
+      name: "alice",
+      address: "0xabc",
+      verified: true,
+      tag: "alice",
+    })
+    expect(order).toEqual(["contact", "row"])
   })
 })
 
@@ -166,9 +214,11 @@ describe("contact send cancellation and failure identity", () => {
   it("an early Cancel exits before allocating or failing a transaction row", async () => {
     vi.clearAllMocks()
     const cancelled = new Error("cancelled at the stage boundary")
-    await expect(runContactPay(send, (stage) => {
-      if (stage === "proving") throw cancelled
-    })).rejects.toBe(cancelled)
+    await expect(
+      runContactPay(send, (stage) => {
+        if (stage === "proving") throw cancelled
+      }),
+    ).rejects.toBe(cancelled)
     expect(h.addTokenTransaction).not.toHaveBeenCalled()
     expect(h.sendTokenSponsored).not.toHaveBeenCalled()
     expect(h.updateTransaction).not.toHaveBeenCalled()
@@ -194,5 +244,20 @@ describe("contact send cancellation and failure identity", () => {
     const row = { status: "pending" }
     update(row)
     expect(row).toEqual({ status: "failed", detailedStatus: "failed", error: rejection.message })
+  })
+
+  it("a closed passkey prompt drops the pending row instead of failing it", async () => {
+    vi.clearAllMocks()
+    const closed = new DOMException(
+      "The operation either timed out or was not allowed.",
+      "NotAllowedError",
+    )
+    h.sendTokenSponsored.mockRejectedValueOnce(closed)
+    await expect(runContactPay(send, () => {})).rejects.toBe(closed)
+    const operationId = h.addTokenTransaction.mock.calls[0][5]
+    expect(h.updateTransaction).not.toHaveBeenCalled()
+    expect(h.removeTransaction).toHaveBeenCalledOnce()
+    const [matches] = h.removeTransaction.mock.calls[0] as [(row: { queueId: unknown }) => boolean]
+    expect(matches({ queueId: operationId })).toBe(true)
   })
 })

@@ -36,7 +36,8 @@ vi.mock("../src/config/env", async (importOriginal) => ({
     l1Chain: { name: "Sepolia", blockExplorers: { default: { url: EXPLORER } } },
   }),
 }))
-vi.mock("../src/features/deposit/l1Wallet", () => ({
+vi.mock("../src/features/deposit/l1Wallet", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/deposit/l1Wallet")>()),
   useL1Wallet: () => ({
     account: "0x00000000000000000000000000000000000000aa",
     connecting: false,
@@ -67,6 +68,9 @@ vi.mock("../src/lib/analytics", () => ({
   lapTimer: () => () => 0,
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
+vi.mock("../src/platform/auth/useAuthenticator", () => ({
+  getAuthService: () => ({ probePhoneReach: async () => "unknown", useLaptopRoute: () => {} }),
+}))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's content.
 vi.mock("@obsidion/web-ds", () => ({
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
@@ -78,17 +82,20 @@ vi.mock("@obsidion/web-ds", () => ({
   DoubleCheckIcon: () => null,
   PrimaryGradientButton: ({
     title,
+    testId,
     isDisabled,
     onClick,
   }: {
     title: string
+    testId?: string
     isDisabled?: boolean
     onClick?: () => void
   }) => (
-    <button disabled={isDisabled} onClick={onClick}>
+    <button data-testid={testId} disabled={isDisabled} onClick={onClick}>
       {title}
     </button>
   ),
+  NumberedStepRow: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Spinner: () => null,
   TextField: () => null,
   TopNavIconButton: () => null,
@@ -179,6 +186,18 @@ describe("DepositExitModal — stuck deposit", () => {
     expect(container.querySelector("a")?.getAttribute("href")).toBe(`${EXPLORER}/tx/${SWEEP_HASH}`)
   })
 
+  it("returns to the form after wallet cancellation and allows retry", async () => {
+    h.selfSweep.mockRejectedValueOnce({ code: 4001, message: "User rejected the request." })
+    await act(async () => button("Sweep now")!.click())
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(button("Sweep now")!.disabled).toBe(false)
+    expect(container.querySelector("a")).toBeNull()
+
+    await act(async () => button("Sweep now")!.click())
+    expect(h.selfSweep).toHaveBeenCalledTimes(2)
+    expect(container.querySelector("a")?.getAttribute("href")).toBe(`${EXPLORER}/tx/${SWEEP_HASH}`)
+  })
+
   it("disables both exits while the paid address is screened out", async () => {
     await render({
       screen: async () => ({
@@ -259,6 +278,79 @@ describe("DepositExitModal — registration-backed deposit", () => {
     expect(h.manualRegistrationSweep.mock.calls[0][1].keys).toEqual({ secretKey: "0x1" })
     expect(h.selfSweep).not.toHaveBeenCalled()
     expect(container.querySelector("a")?.getAttribute("href")).toBe(`${EXPLORER}/tx/${SWEEP_HASH}`)
+  })
+
+  const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+  const flush = () => act(() => new Promise((r) => setTimeout(r, 0)))
+  type Gate = () => Promise<void>
+  /** A recovery that waits at the gate the way the real one does. */
+  const gatedRecovery = (then: () => unknown) =>
+    h.reusePasskeyAccount.mockImplementation(
+      async (_w: unknown, _a: unknown, _h: unknown, gate: Gate) => {
+        await gate()
+        return then()
+      },
+    )
+
+  it("on a laptop the sweep holds at the phone steps until Continue", async () => {
+    gatedRecovery(() => ({ secretKey: "0x1" }))
+    await getPendingStore().upsert(ACCOUNT, {}, registration())
+    await render()
+    await act(async () => button("Sweep now")!.click())
+    await flush()
+    expect(byTestId("phone-steps")).not.toBeNull()
+    expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
+    await act(async () => byTestId("phone-steps-continue")!.click())
+    await flush()
+    expect(h.manualRegistrationSweep).toHaveBeenCalledOnce()
+    expect(byTestId("phone-steps")).toBeNull()
+  })
+
+  it("Cancel at the phone steps returns to the form with nothing reported", async () => {
+    gatedRecovery(() => ({ secretKey: "0x1" }))
+    await getPendingStore().upsert(ACCOUNT, {}, registration())
+    await render()
+    await act(async () => button("Sweep now")!.click())
+    await flush()
+    await act(async () => byTestId("phone-steps-cancel")!.click())
+    await flush()
+    expect(byTestId("phone-steps")).toBeNull()
+    expect(button("Sweep now")).toBeTruthy()
+    expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
+    expect(h.showReportableError).not.toHaveBeenCalled()
+  })
+
+  it("a policy refusal renders in place with a retry, never the report modal", async () => {
+    const { PhoneRequiredError } = await import("@obsidion/passkey-web")
+    gatedRecovery(() => {
+      throw new PhoneRequiredError()
+    })
+    await getPendingStore().upsert(ACCOUNT, {}, registration())
+    await render()
+    await act(async () => button("Sweep now")!.click())
+    await flush()
+    await act(async () => byTestId("phone-steps-continue")!.click())
+    await flush()
+    expect(byTestId("deposit-refused")?.dataset.reason).toBe("PhoneRequiredError")
+    expect(byTestId("deposit-retry")).not.toBeNull()
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
+  })
+
+  it("a refusal another attempt cannot fix hides the sweep and offers no retry", async () => {
+    const { RotatedCredentialError } = await import("@obsidion/passkey-web")
+    gatedRecovery(() => {
+      throw new RotatedCredentialError()
+    })
+    await getPendingStore().upsert(ACCOUNT, {}, registration())
+    await render()
+    await act(async () => button("Sweep now")!.click())
+    await flush()
+    await act(async () => byTestId("phone-steps-continue")!.click())
+    await flush()
+    expect(byTestId("deposit-refused")?.dataset.reason).toBe("RotatedCredentialError")
+    expect(byTestId("deposit-retry")).toBeNull()
+    expect(button("Sweep now")).toBeUndefined()
   })
 
   it("stops before the passkey when the registration settled while the sheet was open", async () => {

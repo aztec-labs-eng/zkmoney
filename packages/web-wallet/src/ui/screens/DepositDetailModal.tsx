@@ -24,7 +24,7 @@ import { DepositFact } from "./DepositFact"
 import { DepositHashFact } from "./DepositHashFact"
 import { DepositStatusValue } from "./DepositStatusValue"
 
-/** Per-phase sheet status: a pending label while in flight, then Completed / Canceled / Recovered. */
+/** Per-phase sheet status: a pending label while in flight, then Completed / Cancelled / Recovered. */
 const PHASE_STATUS: Record<SIPADepositPhase, { label: string; badge: StatusBadgeStyle }> = {
   resolved: { label: "Awaiting funds", badge: "pending" },
   funding: { label: "Waiting for L1 confirmation", badge: "pending" },
@@ -35,7 +35,7 @@ const PHASE_STATUS: Record<SIPADepositPhase, { label: string; badge: StatusBadge
   claimed: { label: "Completed", badge: "awaitingClaim" },
   recovered: { label: "Recovered", badge: "cancelled" },
   recoverable: { label: "Needs recovery", badge: "failed" },
-  failed: { label: "Canceled", badge: "failed" },
+  failed: { label: "Cancelled", badge: "failed" },
 }
 
 export function depositStatus(record: Pick<SIPADepositRecord, "phase" | "sweepTxHash">): {
@@ -169,11 +169,13 @@ export function DepositDetailModal({
             url={l2TxUrl(config.network, config.nodeUrl, record.claimTxHash)}
           />
         )}
-        <hr className="ww-divider" />
         {showBreakdown && (
-          <DepositFact label="Received">
-            <b>{usdFigure(amounts.netDisplay)}</b>
-          </DepositFact>
+          <>
+            <hr className="ww-divider" />
+            <DepositFact label="Received">
+              <b>{usdFigure(amounts.netDisplay)}</b>
+            </DepositFact>
+          </>
         )}
       </div>
 

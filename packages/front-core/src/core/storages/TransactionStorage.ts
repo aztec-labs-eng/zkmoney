@@ -109,6 +109,12 @@ function projectTransaction(tx: Transaction): Transaction {
   return withKind
 }
 
+/** Longest a pre-submit row may sit without a hash before it counts as interrupted; proving takes minutes. */
+export const SEND_SUBMIT_TIMEOUT_MS = 10 * 60 * 1000
+
+export const INTERRUPTED_SEND_ERROR =
+  "This payment was interrupted before it was sent. The amount is still in your balance."
+
 export class TransactionStorage {
   private static instance: TransactionStorage | null = null
   private storage: IStorageAdapter
@@ -340,14 +346,52 @@ export class TransactionStorage {
     )
   }
 
+  /** Drop the first transaction matching `predicate`. Returns whether one was removed. */
+  public async removeTransaction(predicate: (tx: Transaction) => boolean): Promise<boolean> {
+    return this.withSerializedTransactions(
+      (transactions) => {
+        const idx = transactions.findIndex(predicate)
+        if (idx < 0) return false
+        transactions.splice(idx, 1)
+        return true
+      },
+      (changed) => changed,
+    )
+  }
+
+  /**
+   * Fail pre-submit rows older than `maxAgeMs`: a `pending` row with no hash exists only while the
+   * tab that created it is proving, so one that old was interrupted before anything was sent.
+   * Returns the rows failed.
+   */
+  public async failInterruptedSends(
+    now: number = Date.now(),
+    maxAgeMs: number = SEND_SUBMIT_TIMEOUT_MS,
+  ): Promise<Transaction[]> {
+    const failed: Transaction[] = []
+    for (const row of await this.getTransactions()) {
+      if (row.status !== TRANSACTION_STATUS.PENDING || row.txHash || !row.queueId) continue
+      if (now - row.timestamp < maxAgeMs) continue
+      await this.updateTransaction(
+        (tx) => tx.queueId === row.queueId && !tx.txHash,
+        (tx) => {
+          tx.status = TRANSACTION_STATUS.FAILED as TransactionStatus
+          tx.detailedStatus = QueueStatus.FAILED
+          tx.error = INTERRUPTED_SEND_ERROR
+        },
+      )
+      failed.push(row)
+    }
+    return failed
+  }
+
   /**
    * Map a terminal `QueueStatus` to its legacy tri-state `TransactionStatus`
    * counterpart. CANCELLED maps to "failed" (no on-chain effect for the
-   * original tx); REPLACED maps to "success" (a successor tx took its place).
-   * SUCCESS maps to "success", FAILED to "failed".
+   * original tx). SUCCESS maps to "success", FAILED to "failed".
    */
   private static legacyStatusFor(status: QueueStatus): TransactionStatus {
-    return status === QueueStatus.SUCCESS || status === QueueStatus.REPLACED ? "success" : "failed"
+    return status === QueueStatus.SUCCESS ? "success" : "failed"
   }
 
   /**
@@ -409,16 +453,16 @@ export class TransactionStorage {
    * `getTransactions` poller removed, the only remaining writer of
    * terminal status is the unified 1Hz lifecycle loop. This method preserves
    * the same monotonicity guard as `updateTransactionCompletion`: once a row
-   * has reached `CANCELLED`/`REPLACED`, a subsequent `SUCCESS`/`FAILED`
-   * write is a no-op (the eager hook write of CANCELLED is treated as the
-   * source of truth).
+   * has reached `CANCELLED`, a subsequent `SUCCESS`/`FAILED` write is a
+   * no-op (the eager hook write of CANCELLED is treated as the source of
+   * truth).
    *
    * Returns `true` if a row was matched and persisted; `false` otherwise.
    * `txHash` matching is case-insensitive.
    */
   public async updateByTxHash(
     txHash: string,
-    status: QueueStatus.SUCCESS | QueueStatus.FAILED | QueueStatus.CANCELLED | QueueStatus.REPLACED,
+    status: QueueStatus.SUCCESS | QueueStatus.FAILED | QueueStatus.CANCELLED,
     completionTime: number = Date.now(),
     reorgEpoch?: number,
   ): Promise<{ matched: boolean; queueId?: string }> {
@@ -439,8 +483,7 @@ export class TransactionStorage {
         }
         const existingDetailed = existing.detailedStatus as QueueStatus | undefined
         if (
-          (existingDetailed === QueueStatus.CANCELLED ||
-            existingDetailed === QueueStatus.REPLACED) &&
+          existingDetailed === QueueStatus.CANCELLED &&
           (status === QueueStatus.SUCCESS || status === QueueStatus.FAILED)
         ) {
           return { matched: true, save: false, queueId: existing.queueId }
@@ -449,7 +492,6 @@ export class TransactionStorage {
         const matchedQueueId = existing.queueId
         const updated: Transaction = {
           ...existing,
-          timestamp: completionTime,
           endTime: completionTime,
           status: TransactionStorage.legacyStatusFor(status),
           detailedStatus: status,
@@ -686,21 +728,24 @@ export class TransactionStorage {
   }
 
   /**
-   * Persist a new incoming `TokenTransaction` (`action: "receive"`) from the
-   * chain-native transfer scanner. `from` is the sender's tag or raw L2 address
-   * (display value); `senderL2Address` is the proven on-chain sender; `to`
-   * is the current account. The row carries `status: "success"` because the
-   * scan read the event from an already-included block before this is called.
+   * Persist a `TokenTransaction` scanned from the chain-native transfer scanner.
+   * `action` defaults to `receive`: `from` is the sender's tag or raw L2 address
+   * (display value), `to` is the current account. A `send` is the mirror: `from`
+   * is the current account, `to` the recipient's canonical L2 address.
+   * `senderL2Address` is the proven on-chain sender either way. The row carries
+   * `status: "success"` because the scan read the event from an already-included
+   * block before this is called.
    *
-   * Idempotent by `txHash`. A concurrent or repeat call for the same hash
-   * short-circuits to the existing row and returns `{ tx, inserted: false }`.
+   * Idempotent by `txHash` within the action. A concurrent or repeat call for the
+   * same hash short-circuits to the existing row and returns `{ tx, inserted: false }`.
    * First-writer wins — the second writer's sender / memo data is discarded
    * so a malicious peer cannot overwrite the legitimate sender's attribution.
    *
-   * On a fresh insert, emits `globalEventEmitter.incomingTransfer` *after* the
-   * persistence resolves so listeners can rely on the row being readable.
+   * On a fresh `receive` insert, emits `globalEventEmitter.incomingTransfer` *after*
+   * the persistence resolves so listeners can rely on the row being readable.
    */
   public async addIncomingTokenTransaction(input: {
+    action?: "send" | "receive"
     txHash: string
     from: string
     senderL2Address: string
@@ -715,6 +760,7 @@ export class TransactionStorage {
     /** Verifier-attested raw amount in base units. */
     amountAtomic?: string
   }): Promise<{ tx: TokenTransaction; inserted: boolean }> {
+    const action = input.action === "send" ? TokenActionEnum.SEND : TokenActionEnum.RECEIVE
     // Normalize once: dedupe and persist on canonical hex so case-replay can't double-insert.
     const txHash = normalizeTxHash(input.txHash)
     const result = await this.withSerializedTransactions<{
@@ -723,15 +769,14 @@ export class TransactionStorage {
     }>(
       (transactions) => {
         const existing = transactions.find(
-          (tx) =>
-            tx.action === TokenActionEnum.RECEIVE && normalizeTxHash(tx.txHash ?? "") === txHash,
+          (tx) => tx.action === action && normalizeTxHash(tx.txHash ?? "") === txHash,
         ) as TokenTransaction | undefined
         if (existing) {
           return { tx: existing, inserted: false }
         }
 
         const transaction: TokenTransaction = {
-          action: TokenActionEnum.RECEIVE,
+          action,
           token: input.token,
           timestamp: input.timestamp,
           status: TRANSACTION_STATUS.SUCCESS as TransactionStatus,
@@ -751,7 +796,7 @@ export class TransactionStorage {
       (r) => r.inserted,
     )
 
-    if (result.inserted) {
+    if (result.inserted && action === TokenActionEnum.RECEIVE) {
       try {
         globalEventEmitter.emitIncomingTransfer(result.tx)
       } catch (err) {
@@ -928,8 +973,8 @@ export class TransactionStorage {
       (tx) => {
         if (TransactionStorage.isStaleEpochWrite(tx, reorgEpoch)) return
         // Terminal-state guard: a stale/replayed bridge event must not
-        // move CANCELLED/REPLACED/SUCCESS/FAILED back to MINING. The
-        // only legitimate writer for these states is the cancel router
+        // move CANCELLED/SUCCESS/FAILED back to MINING. The only legitimate
+        // writer for these states is the cancel router
         // (`updateTransactionCompletion`) and the lifecycle poll
         // (`updateByTxHash`), and once a row is terminal the synth-row
         // mount gate hides Cancel anyway.
@@ -937,8 +982,7 @@ export class TransactionStorage {
         if (
           existing === QueueStatus.SUCCESS ||
           existing === QueueStatus.FAILED ||
-          existing === QueueStatus.CANCELLED ||
-          existing === QueueStatus.REPLACED
+          existing === QueueStatus.CANCELLED
         ) {
           return
         }
@@ -960,14 +1004,14 @@ export class TransactionStorage {
    * Pre-terminal stages (`SIMULATING`/`PROVING`/`MINING`) only update
    * `detailedStatus` — the row stays `"pending"` because the legacy
    * tri-state has no slot for them. Terminal stages
-   * (`SUCCESS`/`FAILED`/`CANCELLED`/`REPLACED`) ALSO flip `tx.status`,
-   * `progress`, and `endTime` so the hero pill switches off "Sending…"
-   * the moment ServiceBase emits success — without waiting for the
-   * lifecycle poll's `updateByTxHash` retry to catch up.
+   * (`SUCCESS`/`FAILED`/`CANCELLED`) ALSO flip `tx.status`, `progress`, and
+   * `endTime` so the hero pill switches off "Sending…" the moment ServiceBase
+   * emits success — without waiting for the lifecycle poll's `updateByTxHash`
+   * retry to catch up.
    *
    * Mirrors `updateByTxHash`'s monotonicity: if the row already reached
-   * `CANCELLED`/`REPLACED`, a later `SUCCESS`/`FAILED` write is a no-op
-   * (the eager hook write of CANCELLED is the source of truth).
+   * `CANCELLED`, a later `SUCCESS`/`FAILED` write is a no-op (the eager hook
+   * write of CANCELLED is the source of truth).
    */
   public async patchDetailedStatusForQueue(
     queueId: string,
@@ -977,8 +1021,7 @@ export class TransactionStorage {
     const isTerminal =
       status === QueueStatus.SUCCESS ||
       status === QueueStatus.FAILED ||
-      status === QueueStatus.CANCELLED ||
-      status === QueueStatus.REPLACED
+      status === QueueStatus.CANCELLED
 
     // Monotonicity guard runs inside the mutex critical section. A
     // pre-check outside the mutex can stale before
@@ -998,7 +1041,7 @@ export class TransactionStorage {
         const existingDetailed = tx.detailedStatus as QueueStatus | undefined
         if (
           (status === QueueStatus.SUCCESS || status === QueueStatus.FAILED) &&
-          (existingDetailed === QueueStatus.CANCELLED || existingDetailed === QueueStatus.REPLACED)
+          existingDetailed === QueueStatus.CANCELLED
         ) {
           return { matched: true, save: false }
         }
@@ -1009,7 +1052,6 @@ export class TransactionStorage {
           tx.status = TransactionStorage.legacyStatusFor(status)
           tx.progress = TRANSACTION_PROGRESS.COMPLETE
           tx.endTime = now
-          tx.timestamp = now
         }
         return { matched: true, save: true }
       },
@@ -1113,22 +1155,18 @@ export class TransactionStorage {
    * Mark a tx complete by queueId. Strips `queueId` so the tracker no longer
    * considers the record active.
    *
-   * Widened to accept `CANCELLED` and `REPLACED` so the cancel/speed-up
-   * race classifier can write the right terminal status. Adds a light-weight
-   * monotonicity guard: once the row has reached `CANCELLED` or `REPLACED`, a
-   * later `SUCCESS`/`FAILED` write from a stale polling-loop tick is a no-op
-   * (the eager hook write of CANCELLED is treated as the source of truth).
+   * Widened to accept `CANCELLED` so the cancel race classifier can write the
+   * right terminal status. Adds a light-weight monotonicity guard: once the
+   * row has reached `CANCELLED`, a later `SUCCESS`/`FAILED` write from a
+   * stale polling-loop tick is a no-op (the eager hook write of CANCELLED is
+   * treated as the source of truth).
    * Defensive — coexists with the eager `completeTransaction` calls from
    * send-screen hooks (`usePaymentFlow.ts:251`) and the polling-driven writes
    * from `TxLifecycleService`.
    */
   public async updateTransactionCompletion(
     queueId: string,
-    status:
-      | QueueStatus.SUCCESS
-      | QueueStatus.FAILED
-      | QueueStatus.CANCELLED
-      | QueueStatus.REPLACED = QueueStatus.SUCCESS,
+    status: QueueStatus.SUCCESS | QueueStatus.FAILED | QueueStatus.CANCELLED = QueueStatus.SUCCESS,
     completionTime: number = Date.now(),
     reorgEpoch?: number,
   ): Promise<void> {
@@ -1137,16 +1175,15 @@ export class TransactionStorage {
         const txIndex = transactions.findIndex((tx) => tx.queueId === queueId)
         if (txIndex < 0) return false
 
-        // Monotonicity: once CANCELLED/REPLACED is written, ignore subsequent
-        // SUCCESS/FAILED writes. The cancel/speed-up race terminal classification
+        // Monotonicity: once CANCELLED is written, ignore subsequent
+        // SUCCESS/FAILED writes. The cancel race terminal classification
         // takes precedence over a stale polling-loop SUCCESS observation racing
         // against it.
         const existing = transactions[txIndex]
         if (TransactionStorage.isStaleEpochWrite(existing, reorgEpoch)) return false
         const existingDetailed = existing.detailedStatus as QueueStatus | undefined
         if (
-          (existingDetailed === QueueStatus.CANCELLED ||
-            existingDetailed === QueueStatus.REPLACED) &&
+          existingDetailed === QueueStatus.CANCELLED &&
           (status === QueueStatus.SUCCESS || status === QueueStatus.FAILED)
         ) {
           return false
@@ -1154,13 +1191,11 @@ export class TransactionStorage {
 
         // Legacy `TransactionStatus` is the narrow `"pending" | "success" | "failed"`
         // tri-state used by older UI rows. CANCELLED maps to "failed" (no-op
-        // outcome from the user's perspective); REPLACED maps to "success" (a
-        // successor tx took its place). The richer `detailedStatus` field carries
-        // the precise QueueStatus for screens that wire rich rendering.
+        // outcome from the user's perspective). The richer `detailedStatus` field
+        // carries the precise QueueStatus for screens that wire rich rendering.
         const legacyStatus: TransactionStatus =
-          status === QueueStatus.SUCCESS || status === QueueStatus.REPLACED ? "success" : "failed"
+          status === QueueStatus.SUCCESS ? "success" : "failed"
 
-        transactions[txIndex].timestamp = completionTime
         transactions[txIndex].endTime = completionTime
         transactions[txIndex].status = legacyStatus
         transactions[txIndex].detailedStatus = status

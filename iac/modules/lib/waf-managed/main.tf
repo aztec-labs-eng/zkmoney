@@ -1,157 +1,340 @@
-# WAFv2 web ACL with AWS-managed rule groups + IP rate limiting. CLOUDFRONT-scoped ACLs must be
-# created in us-east-1, so callers pass `providers = { aws = aws.us_east_1 }` for that scope.
-
-# Without a required_providers entry TF can't validate the caller's provider swap and warns.
+# Geo blocking, managed rules and IP rate limiting, with count mode, per-rule overrides and
+# redacted logging.
+# CLOUDFRONT callers pass `providers = { aws = aws.us_east_1 }`.
 terraform {
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = ">= 6.0"
+      version = ">= 6.30"
+    }
+  }
+}
+
+locals {
+  geo_count         = !var.geo_enforce
+  geo_region_labels = [for r in var.geo_blocked_regions : "awswaf:clientip:geo:region:${r}"]
+  managed_groups = merge({
+    AWSManagedRulesCommonRuleSet          = { priority = 10, metric = "common-rules" }
+    AWSManagedRulesKnownBadInputsRuleSet  = { priority = 20, metric = "bad-inputs" }
+    AWSManagedRulesAmazonIpReputationList = { priority = 30, metric = "ip-rep" }
+    }, var.block_anonymous_ips ? {
+    AWSManagedRulesAnonymousIpList = { priority = 40, metric = "anon-ip" }
+  } : {})
+}
+
+# Discover AWS's rule inventory. Existing consumers with default settings need no reads.
+# Reject misspelled overrides: AWS silently ignores unknown managed-rule names.
+data "aws_wafv2_managed_rule_group" "managed" {
+  for_each    = { for name, group in local.managed_groups : name => group if var.count_mode || length(lookup(var.managed_rule_overrides, name, [])) > 0 }
+  name        = each.key
+  scope       = var.scope
+  vendor_name = "AWS"
+  lifecycle {
+    postcondition {
+      condition     = length(setsubtract(toset(lookup(var.managed_rule_overrides, each.key, [])), toset(self.rules[*].name))) == 0
+      error_message = "A managed_rule_overrides entry names a rule absent from ${each.key}."
     }
   }
 }
 
 resource "aws_wafv2_web_acl" "this" {
   name        = var.name
-  description = var.description
+  description = var.description == "" ? null : var.description
   scope       = var.scope
-
   default_action {
     allow {}
   }
-
-  # AWS Managed Rules — Common Rule Set (OWASP basics, XSS, SQLi)
-  rule {
-    name     = "AWSManagedRulesCommonRuleSet"
-    priority = 10
-
-    override_action {
-      none {}
-    }
-
-    statement {
-      managed_rule_group_statement {
-        name        = "AWSManagedRulesCommonRuleSet"
-        vendor_name = "AWS"
-      }
-    }
-
-    visibility_config {
-      cloudwatch_metrics_enabled = true
-      metric_name                = "${var.name}-common-rules"
-      sampled_requests_enabled   = true
-    }
-  }
-
-  # Known bad inputs (CVEs, common exploit patterns)
-  rule {
-    name     = "AWSManagedRulesKnownBadInputsRuleSet"
-    priority = 20
-
-    override_action {
-      none {}
-    }
-
-    statement {
-      managed_rule_group_statement {
-        name        = "AWSManagedRulesKnownBadInputsRuleSet"
-        vendor_name = "AWS"
-      }
-    }
-
-    visibility_config {
-      cloudwatch_metrics_enabled = true
-      metric_name                = "${var.name}-bad-inputs"
-      sampled_requests_enabled   = true
-    }
-  }
-
-  # IP reputation: known malicious IPs / botnets / scanners
-  rule {
-    name     = "AWSManagedRulesAmazonIpReputationList"
-    priority = 30
-
-    override_action {
-      none {}
-    }
-
-    statement {
-      managed_rule_group_statement {
-        name        = "AWSManagedRulesAmazonIpReputationList"
-        vendor_name = "AWS"
-      }
-    }
-
-    visibility_config {
-      cloudwatch_metrics_enabled = true
-      metric_name                = "${var.name}-ip-rep"
-      sampled_requests_enabled   = true
-    }
-  }
-
-  # Anonymous IPs (Tor, hosting providers, VPN exit nodes)
-  dynamic "rule" {
-    for_each = var.block_anonymous_ips ? [1] : []
+  dynamic "custom_response_body" {
+    for_each = length(var.geo_blocked_countries) > 0 ? [1] : []
     content {
-      name     = "AWSManagedRulesAnonymousIpList"
-      priority = 40
-
-      override_action {
-        none {}
+      key          = "geo-blocked"
+      content      = "Not available in your region."
+      content_type = "TEXT_PLAIN"
+    }
+  }
+  # Priority 0: our own egress terminates here. A scope-down on the geo rules alone would leave
+  # these callers sharing one rate-limit bucket for every viewer behind them.
+  dynamic "rule" {
+    for_each = var.trusted_proxy_ip_set_arn == null ? [] : [1]
+    content {
+      name     = "AllowTrustedProxies"
+      priority = 0
+      action {
+        allow {}
       }
-
       statement {
-        managed_rule_group_statement {
-          name        = "AWSManagedRulesAnonymousIpList"
-          vendor_name = "AWS"
+        ip_set_reference_statement {
+          arn = var.trusted_proxy_ip_set_arn
         }
       }
-
       visibility_config {
         cloudwatch_metrics_enabled = true
-        metric_name                = "${var.name}-anon-ip"
-        sampled_requests_enabled   = true
+        metric_name                = "${var.name}-trusted-proxies"
+        sampled_requests_enabled   = var.sampled_requests_enabled
       }
     }
   }
-
-  # IP-based rate limit at the edge — survives multi-replica HTTP.
+  dynamic "rule" {
+    for_each = length(var.geo_blocked_countries) > 0 ? [1] : []
+    content {
+      name     = "GeoBlockCountry"
+      priority = 1
+      action {
+        dynamic "count" {
+          for_each = local.geo_count ? [1] : []
+          content {}
+        }
+        dynamic "block" {
+          for_each = local.geo_count ? [] : [1]
+          content {
+            custom_response {
+              response_code            = 403
+              custom_response_body_key = "geo-blocked"
+            }
+          }
+        }
+      }
+      statement {
+        geo_match_statement {
+          country_codes = var.geo_blocked_countries
+        }
+      }
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "${var.name}-geo-country"
+        sampled_requests_enabled   = var.sampled_requests_enabled
+      }
+    }
+  }
+  # Geo labels land after the country rule finishes, so region matching needs its own rule.
+  dynamic "rule" {
+    for_each = length(var.geo_blocked_regions) > 0 ? [1] : []
+    content {
+      name     = "GeoBlockRegion"
+      priority = 2
+      action {
+        dynamic "count" {
+          for_each = local.geo_count ? [1] : []
+          content {}
+        }
+        dynamic "block" {
+          for_each = local.geo_count ? [] : [1]
+          content {
+            custom_response {
+              response_code            = 403
+              custom_response_body_key = "geo-blocked"
+            }
+          }
+        }
+      }
+      statement {
+        dynamic "label_match_statement" {
+          for_each = length(local.geo_region_labels) == 1 ? local.geo_region_labels : []
+          content {
+            scope = "LABEL"
+            key   = label_match_statement.value
+          }
+        }
+        dynamic "or_statement" {
+          for_each = length(local.geo_region_labels) > 1 ? [1] : []
+          content {
+            dynamic "statement" {
+              for_each = local.geo_region_labels
+              content {
+                label_match_statement {
+                  scope = "LABEL"
+                  key   = statement.value
+                }
+              }
+            }
+          }
+        }
+      }
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "${var.name}-geo-region"
+        sampled_requests_enabled   = var.sampled_requests_enabled
+      }
+    }
+  }
+  dynamic "rule" {
+    for_each = local.managed_groups
+    content {
+      name     = rule.key
+      priority = rule.value.priority
+      # Individual rules count too, so later matches remain visible. The group override also
+      # prevents an AWS rule added between plan and apply from blocking during observation.
+      override_action {
+        dynamic "count" {
+          for_each = var.count_mode ? [1] : []
+          content {}
+        }
+        dynamic "none" {
+          for_each = var.count_mode ? [] : [1]
+          content {}
+        }
+      }
+      statement {
+        managed_rule_group_statement {
+          name        = rule.key
+          vendor_name = "AWS"
+          dynamic "rule_action_override" {
+            for_each = var.count_mode ? toset(data.aws_wafv2_managed_rule_group.managed[rule.key].rules[*].name) : toset(lookup(var.managed_rule_overrides, rule.key, []))
+            content {
+              name = rule_action_override.value
+              action_to_use {
+                count {}
+              }
+            }
+          }
+        }
+      }
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "${var.name}-${rule.value.metric}"
+        sampled_requests_enabled   = var.sampled_requests_enabled
+      }
+    }
+  }
   rule {
     name     = "RateLimitPerIp"
     priority = 100
-
     action {
-      block {}
-    }
-
-    statement {
-      rate_based_statement {
-        limit              = var.rate_limit_per_5min
-        aggregate_key_type = "IP"
+      dynamic "count" {
+        for_each = var.count_mode ? [1] : []
+        content {}
+      }
+      dynamic "block" {
+        for_each = var.count_mode ? [] : [1]
+        content {}
       }
     }
-
+    statement {
+      rate_based_statement {
+        limit                 = var.rate_limit_per_5min
+        aggregate_key_type    = "IP"
+        evaluation_window_sec = 300
+        dynamic "scope_down_statement" {
+          for_each = var.rate_limit_uri_regex != null && var.rate_limit_additional_host_path == null ? [var.rate_limit_uri_regex] : []
+          content {
+            regex_match_statement {
+              regex_string = scope_down_statement.value
+              field_to_match {
+                uri_path {}
+              }
+              text_transformation {
+                priority = 0
+                type     = "NONE"
+              }
+            }
+          }
+        }
+        dynamic "scope_down_statement" {
+          for_each = var.rate_limit_additional_host_path == null ? [] : [var.rate_limit_additional_host_path]
+          content {
+            or_statement {
+              statement {
+                regex_match_statement {
+                  regex_string = var.rate_limit_uri_regex
+                  field_to_match {
+                    uri_path {}
+                  }
+                  text_transformation {
+                    priority = 0
+                    type     = "NONE"
+                  }
+                }
+              }
+              statement {
+                and_statement {
+                  statement {
+                    byte_match_statement {
+                      positional_constraint = "EXACTLY"
+                      search_string         = lower(scope_down_statement.value.host)
+                      field_to_match {
+                        single_header { name = "host" }
+                      }
+                      text_transformation {
+                        priority = 0
+                        type     = "LOWERCASE"
+                      }
+                    }
+                  }
+                  statement {
+                    regex_match_statement {
+                      regex_string = scope_down_statement.value.uri_regex
+                      field_to_match {
+                        uri_path {}
+                      }
+                      text_transformation {
+                        priority = 0
+                        type     = "NONE"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
     visibility_config {
       cloudwatch_metrics_enabled = true
       metric_name                = "${var.name}-rate-limit"
-      sampled_requests_enabled   = true
+      sampled_requests_enabled   = var.sampled_requests_enabled
     }
   }
-
   visibility_config {
     cloudwatch_metrics_enabled = true
     metric_name                = "${var.name}-overall"
-    sampled_requests_enabled   = true
+    sampled_requests_enabled   = var.sampled_requests_enabled
   }
-
   tags = var.tags
+  lifecycle {
+    precondition {
+      condition     = length(var.geo_blocked_regions) == 0 || length(var.geo_blocked_countries) > 0
+      error_message = "geo_blocked_regions requires geo_blocked_countries: WAF adds region labels only while a country statement runs."
+    }
+    precondition {
+      condition     = var.rate_limit_additional_host_path == null || var.rate_limit_uri_regex != null
+      error_message = "rate_limit_additional_host_path requires rate_limit_uri_regex for the primary paths."
+    }
+    precondition {
+      condition     = length(setsubtract(toset(keys(var.managed_rule_overrides)), toset(keys(local.managed_groups)))) == 0
+      error_message = "managed_rule_overrides must name an enabled managed group."
+    }
+  }
 }
 
-# Optional ALB association — pass `alb_arn` to apply this ACL to a regional ALB.
-# CloudFront associations are wired the other way: the distribution's
-# `web_acl_id` field references this ACL's ARN (handled at the consumer).
+# ALBs associate here; CloudFront distributions reference this ACL's ARN in web_acl_id.
 resource "aws_wafv2_web_acl_association" "alb" {
   count        = var.alb_arn == null ? 0 : 1
   resource_arn = var.alb_arn
   web_acl_arn  = aws_wafv2_web_acl.this.arn
+}
+
+resource "aws_cloudwatch_log_group" "waf" {
+  count             = var.log_retention_days == null ? 0 : 1
+  name              = "aws-waf-logs-${var.name}"
+  retention_in_days = var.log_retention_days
+  tags              = var.tags
+}
+
+resource "aws_wafv2_web_acl_logging_configuration" "this" {
+  count                   = var.log_retention_days == null ? 0 : 1
+  resource_arn            = aws_wafv2_web_acl.this.arn
+  log_destination_configs = [trimsuffix(aws_cloudwatch_log_group.waf[0].arn, ":*")]
+  dynamic "redacted_fields" {
+    for_each = toset(var.redacted_headers)
+    content {
+      single_header {
+        name = redacted_fields.value
+      }
+    }
+  }
+  # OAuth codes and other URL credentials should not enter diagnostic storage either.
+  redacted_fields {
+    query_string {}
+  }
 }

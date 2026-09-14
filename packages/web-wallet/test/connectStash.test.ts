@@ -241,6 +241,30 @@ describe("confirmConnect", () => {
     expect(queued[0].peerXmtp.toLowerCase()).toBe(PEER_XMTP)
   })
 
+  it("a live sender delivers the connect-back; only an undeliverable send is queued", async () => {
+    const preview = await previewOf(stashToPayload({ hash: `#${packet()}` }))
+    const sent: string[] = []
+    await confirmConnect(
+      preview,
+      confirmDeps({
+        sendConnectBack: async (peer: string) => {
+          sent.push(peer)
+          return { ok: true }
+        },
+      }),
+    )
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(sent.map((p) => p.toLowerCase())).toEqual([PEER_XMTP])
+    expect(await queue.list()).toEqual([])
+
+    await confirmConnect(
+      preview,
+      confirmDeps({ sendConnectBack: async () => ({ ok: false, reason: "recipient-not-reachable" }) }),
+    )
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(await queue.list()).toMatchObject([{ uuid: UUID }])
+  })
+
   it("confirm stamps the scanner's ownTag onto the queued connect-back", async () => {
     const preview = await previewOf(stashToPayload({ hash: `#${packet()}` }))
     await confirmConnect(preview, confirmDeps({ ownTag: "@Bob" }))

@@ -55,7 +55,7 @@ describe("group invites on the request wire", () => {
     const h = receiverHarness()
     const status = await h.receiver.process({
       content: wire(invite, { potKind: "group" }),
-      senderXmtpAddress: PEER,
+      senderXmtpAddresses: [PEER],
     })
     expect(status).toEqual({ status: "accepted", kind: "request" })
     expect(h.added[0].potKind).toBe("group")
@@ -64,7 +64,7 @@ describe("group invites on the request wire", () => {
 
   it("reads an invite with no potKind as a pot", async () => {
     const h = receiverHarness()
-    await h.receiver.process({ content: invite, senderXmtpAddress: PEER })
+    await h.receiver.process({ content: invite, senderXmtpAddresses: [PEER] })
     expect(h.added[0].potKind).toBe("pot")
     expect(potKindOf(incomingRequestToRow(h.added[0]))).toBe("pot")
   })
@@ -80,7 +80,7 @@ describe("group invites on the request wire", () => {
     }
     const status = await h.receiver.process({
       content: wire(accepted, { potKind: "group" }),
-      senderXmtpAddress: PEER,
+      senderXmtpAddresses: [PEER],
     })
     expect(status).toEqual({ status: "accepted", kind: "request-accepted" })
     expect(h.joins[0]).toMatchObject({ joinerTag: "carol", potKind: "group" })
@@ -95,7 +95,7 @@ describe("group invites on the request wire", () => {
         networkId: "aztec-sandbox",
         joinerTag: "carol",
       },
-      senderXmtpAddress: PEER,
+      senderXmtpAddresses: [PEER],
     })
     expect(h.joins[0].potKind).toBe("pot")
   })
@@ -104,7 +104,7 @@ describe("group invites on the request wire", () => {
     const h = receiverHarness()
     await h.receiver.process({
       content: wire(invite, { potKind: "group", potName: "  Flat   bills " }),
-      senderXmtpAddress: PEER,
+      senderXmtpAddresses: [PEER],
     })
     expect(h.added[0].potName).toBe("Flat bills")
 
@@ -126,7 +126,7 @@ describe("group invites on the request wire", () => {
       const h = receiverHarness()
       const status = await h.receiver.process({
         content: wire(invite, { potKind: "group", potName }),
-        senderXmtpAddress: PEER,
+        senderXmtpAddresses: [PEER],
       })
       expect(status).toEqual({ status: "accepted", kind: "request" })
       expect(h.added[0].potName).toBeUndefined()
@@ -138,7 +138,7 @@ describe("group invites on the request wire", () => {
     const h = receiverHarness()
     const status = await h.receiver.process({
       content: wire(invite, { potKind: "group" }),
-      senderXmtpAddress: "0xsomeoneelse",
+      senderXmtpAddresses: ["0xsomeoneelse"],
     })
     expect(status).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
     expect(h.added).toHaveLength(0)

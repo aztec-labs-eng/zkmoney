@@ -6,6 +6,7 @@ export function PayConfirmForm({
   amount,
   note,
   ready,
+  busy,
   overspent,
   isSend,
   onConfirm,
@@ -14,6 +15,8 @@ export function PayConfirmForm({
   amount: number
   note: string
   ready: boolean
+  /** Another tx flow is running; the wallet is single-flight. */
+  busy: boolean
   overspent: boolean
   isSend: boolean
   onConfirm: () => void
@@ -28,8 +31,14 @@ export function PayConfirmForm({
       {/* Reachable when the balance lands after Continue — the CTA is dead without this. */}
       {overspent && <span className="ww-pay__error">Balance not enough</span>}
       <PrimaryGradientButton
-        title={ready ? `Confirm & ${isSend ? "send" : "request"}` : "Connecting…"}
-        isDisabled={!ready || overspent}
+        title={
+          busy
+            ? "Another transaction in progress…"
+            : ready
+              ? `Confirm & ${isSend ? "send" : "request"}`
+              : "Connecting…"
+        }
+        isDisabled={!ready || overspent || busy}
         onClick={onConfirm}
       />
     </div>

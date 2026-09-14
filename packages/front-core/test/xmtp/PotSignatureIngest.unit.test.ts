@@ -67,7 +67,7 @@ function harness(
 describe("PotSignatureIngest", () => {
   it("stores a signature that passes roster, binding, hash, and Schnorr checks", async () => {
     const h = harness()
-    expect(await h.ingest.ingest(content, PEER)).toEqual({
+    expect(await h.ingest.ingest(content, [PEER])).toEqual({
       status: "accepted",
       kind: "pot-signature",
     })
@@ -84,12 +84,12 @@ describe("PotSignatureIngest", () => {
 
   it("reports duplicate when the store already holds the slot", async () => {
     const h = harness({ inserted: false })
-    expect(await h.ingest.ingest(content, PEER)).toEqual({ status: "duplicate" })
+    expect(await h.ingest.ingest(content, [PEER])).toEqual({ status: "duplicate" })
   })
 
   it("ignores pots this device holds no link for", async () => {
     const h = harness({ roster: null })
-    expect(await h.ingest.ingest(content, PEER)).toEqual({
+    expect(await h.ingest.ingest(content, [PEER])).toEqual({
       status: "ignored",
       reason: "unknown-pot",
     })
@@ -98,49 +98,49 @@ describe("PotSignatureIngest", () => {
 
   it("ignores a slot outside the roster or an amounts list of the wrong width", async () => {
     const h = harness()
-    expect(await h.ingest.ingest({ ...content, memberIndex: 5 }, PEER)).toEqual({
+    expect(await h.ingest.ingest({ ...content, memberIndex: 5 }, [PEER])).toEqual({
       status: "ignored",
       reason: "invalid-pot-signature",
     })
-    expect(await h.ingest.ingest({ ...content, amountsAtomic: ["1", "2", "3"] }, PEER)).toEqual({
+    expect(await h.ingest.ingest({ ...content, amountsAtomic: ["1", "2", "3"] }, [PEER])).toEqual({
       status: "ignored",
       reason: "invalid-pot-signature",
     })
   })
 
   it("drops a sender whose tag is not bound to the DM peer or not the member at the slot", async () => {
-    expect(await harness().ingest.ingest(content, "0xSomeoneElse")).toEqual({
+    expect(await harness().ingest.ingest(content, ["0xSomeoneElse"])).toEqual({
       status: "ignored",
       reason: "sender-binding-mismatch",
     })
     expect(
       await harness({ identity: { xmtpAddress: PEER, l2Address: "0xalice" } }).ingest.ingest(
         content,
-        PEER,
+        [PEER],
       ),
     ).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
-    expect(await harness({ identity: null }).ingest.ingest(content, PEER)).toEqual({
+    expect(await harness({ identity: null }).ingest.ingest(content, [PEER])).toEqual({
       status: "ignored",
       reason: "sender-binding-mismatch",
     })
   })
 
   it("drops an invalid signature or a wire hash that does not match the amounts", async () => {
-    expect(await harness({ valid: false }).ingest.ingest(content, PEER)).toEqual({
+    expect(await harness({ valid: false }).ingest.ingest(content, [PEER])).toEqual({
       status: "ignored",
       reason: "invalid-pot-signature",
     })
     expect(
-      await harness({ proposalHash: "0x" + "99".repeat(32) }).ingest.ingest(content, PEER),
+      await harness({ proposalHash: "0x" + "99".repeat(32) }).ingest.ingest(content, [PEER]),
     ).toEqual({ status: "ignored", reason: "invalid-pot-signature" })
   })
 
   it("defers when the registry or the verifier is unavailable", async () => {
-    expect(await harness({ bindingThrows: true }).ingest.ingest(content, PEER)).toEqual({
+    expect(await harness({ bindingThrows: true }).ingest.ingest(content, [PEER])).toEqual({
       status: "deferred",
       reason: "binding-resolver-unavailable",
     })
-    expect(await harness({ verifierThrows: true }).ingest.ingest(content, PEER)).toEqual({
+    expect(await harness({ verifierThrows: true }).ingest.ingest(content, [PEER])).toEqual({
       status: "deferred",
       reason: "pot-verifier-unavailable",
     })

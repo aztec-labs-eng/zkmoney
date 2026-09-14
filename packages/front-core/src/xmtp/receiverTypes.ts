@@ -40,6 +40,8 @@ export type TransactionStoreWrites = {
  * `TransactionStorage.addIncomingTokenTransaction` parameter shape.
  */
 export type NewIncomingTokenTx = {
+  /** Defaults to `receive`; a scanned `send` row never emits `incomingTransfer`. */
+  action?: "send" | "receive"
   txHash: string
   from: string
   senderL2Address: string

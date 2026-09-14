@@ -9,6 +9,7 @@ import type { Address } from "viem"
 import {
   appendToSipaPool,
   decideSipaCache,
+  nextSelfSipaNonce,
   publishKey,
   readCachedSipa,
   readSipaPool,
@@ -144,5 +145,33 @@ describe("publishKey", () => {
 
   it("separates accounts and deployments through the cache key", () => {
     expect(publishKey(KEY, entry())).not.toBe(publishKey(`${KEY}.other`, entry()))
+  })
+})
+
+describe("nextSelfSipaNonce", () => {
+  beforeEach(() => localStorage.clear())
+
+  it("counts down from the top of the nonce space, one slot per call", () => {
+    expect(nextSelfSipaNonce("scope", DAY)).toBe(999_999)
+    expect(nextSelfSipaNonce("scope", DAY)).toBe(999_998)
+    expect(nextSelfSipaNonce("scope", DAY)).toBe(999_997)
+  })
+
+  it("restarts at slot 0 when the day rolls and keeps scopes apart", () => {
+    nextSelfSipaNonce("scope", DAY)
+    expect(nextSelfSipaNonce("scope", DAY + 1)).toBe(999_999)
+    expect(nextSelfSipaNonce("other", DAY + 1)).toBe(999_999)
+  })
+
+  it("restarts at slot 0 on a corrupt entry", () => {
+    localStorage.setItem("scope.slot", "{nope")
+    expect(nextSelfSipaNonce("scope", DAY)).toBe(999_999)
+  })
+
+  it("takes the chain floor when it is ahead of the local counter, and vice versa", () => {
+    expect(nextSelfSipaNonce("scope", DAY, 3)).toBe(999_996)
+    expect(nextSelfSipaNonce("scope", DAY, 1)).toBe(999_995)
+    localStorage.setItem("scope.slot", "{nope")
+    expect(nextSelfSipaNonce("scope", DAY, 2)).toBe(999_997)
   })
 })

@@ -13,6 +13,7 @@ resource "aws_cloudfront_function" "invite_viewer_request" {
     mode                = "invite"
     basic_auth_required = var.basic_auth_required
     site_host           = local.site_host
+    invite_host         = local.invite_domain
     preview_host_suffix = ""
   })
   key_value_store_associations = [aws_cloudfront_key_value_store.frontend_auth.arn]
@@ -21,10 +22,11 @@ resource "aws_cloudfront_function" "invite_viewer_request" {
 resource "aws_cloudfront_distribution" "invite" {
   count = local.invite_enabled ? 1 : 0
 
+  web_acl_id      = module.waf.web_acl_arn
   enabled         = true
   is_ipv6_enabled = true
   http_version    = "http2and3"
-  comment         = "Parallel launch-campaign invite host (${var.environment})"
+  comment         = "launch-campaign invite host (${var.environment})"
   aliases         = [local.invite_domain]
   price_class     = "PriceClass_100"
 

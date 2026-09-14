@@ -5,6 +5,7 @@ import {
   useContractServiceContext,
 } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { decodePaylinkInline, EmailMismatchError } from "@obsidion/sdk"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
@@ -25,6 +26,7 @@ import { obtainEmailClaimProof } from "./emailClaim"
 import { watchLink } from "./linkStatus"
 import {
   claimLinkToL1,
+  planLinkClaimSwap,
   claimSponsoredLink,
   decodeLink,
   emitLinkOpened,
@@ -46,7 +48,7 @@ export interface ClaimLinkFlow {
  * with no UI attached, and the notifications panel opens on the live row that carries it — the
  * same hand-off a send makes. Success and failure land on that row. The stash clears on decline or
  * success, so only an unresolved claim re-prompts; a mount that finds its claim already running
- * shows nothing, because the row owns it. A direct link can instead burn to Ethereum: that runs as
+ * shows nothing, because the row owns it. Either flavor can instead burn to Ethereum: that runs as
  * a withdrawal, whose stored record carries its own live row.
  */
 
@@ -207,7 +209,9 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     const live = () => shown.current === owned
     // The hand-off means the rest of the claim outlives this mount; every branch below has to
     // reach the user through the notification row, not component state.
-    const progress = trackClaimProgress(`$${link.amount} via paylink`)
+    const progress = trackClaimProgress(
+      link.amount ? `$${link.amount} via paylink` : "Paylink claim",
+    )
     running.add(owned)
     setClaiming(true)
     setBeat(undefined)
@@ -224,6 +228,11 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         onDone()
       },
       (e: unknown) => {
+        if (isPasskeyCancelled(e)) {
+          progress.cancel()
+          if (live()) setClaiming(false)
+          return
+        }
         progress.fail(claimFailureMessage(e))
         // Failed before the hand-off: the reopened prompt is the retry.
         if (!live()) return
@@ -245,16 +254,30 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   // offering Accept again. The withdrawal record's own live row reports the burn; the stash clears
   // only once it mined.
   const claimToL1 = (
-    { recipient, screener, walletName }: ClaimToL1Choice,
+    { recipient, screener, walletName, receiveAsset, quote, zkProof, swap }: ClaimToL1Choice,
     onStage: (stage: WithdrawStage) => void,
   ): Promise<void> => {
     if (!fragment || !link || running.has(fragment)) return Promise.resolve()
+    if (link.status !== "unclaimed" || claimableInSec != null) {
+      return Promise.reject(new Error("This link is not currently claimable"))
+    }
     if (!claimDeps) {
       return Promise.reject(new Error("The wallet is still loading — try again in a moment"))
     }
     const owned = fragment
     running.add(owned)
-    return claimLinkToL1(claimDeps, owned, recipient, screener, onStage, walletName)
+    return claimLinkToL1(
+      claimDeps,
+      owned,
+      recipient,
+      screener,
+      onStage,
+      walletName,
+      receiveAsset,
+      quote,
+      zkProof,
+      swap,
+    )
       .then(() => clearClaimStash(owned))
       .finally(() => running.delete(owned))
   }
@@ -281,6 +304,11 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         // At the passkey the prompt closes; the burn runs on under its notification row.
         onHandOff={onDone}
         onConfirm={claimToL1}
+        planSwap={(recipient, receiveAsset, quote) =>
+          claimDeps
+            ? planLinkClaimSwap(claimDeps, fragment, recipient, receiveAsset, quote)
+            : Promise.reject(new Error("The wallet is still loading — try again in a moment"))
+        }
       />
     ) : claiming ? (
       <ClaimProvingModal beat={beat} />
@@ -291,7 +319,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         onClose={dismiss}
         onClaim={claim}
         onClaimApple={claimWithApple}
-        onClaimToL1={link.flavor === "direct" ? () => setL1Open(true) : undefined}
+        onClaimToL1={() => setL1Open(true)}
       />
     )
 

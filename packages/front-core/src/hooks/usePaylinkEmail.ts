@@ -24,7 +24,7 @@ import {
   paylinkWindows,
 } from "src/core"
 import { reconcilePostSubmitFailure } from "./reconcilePostSubmitFailure"
-import { patchClaimRowMemo } from "./readPaylinkMemo"
+import { claimRowAmount, readPaylinkNote } from "./readPaylinkNote"
 import {
   useAccountContext,
   useAssetContext,
@@ -481,174 +481,6 @@ export const usePaylinkEmail = () => {
   )
 
   /**
-   * Claim a paylink using a JWT proof (Google or Apple).
-   *
-   * **Caller-pre-mint contract:** see `claimDirectPaylink` in
-   * `usePaylink.ts` — same shape (ids first, params second, opts third).
-   * Hook owns `kind: "paylink-claim"`, `flavor: "email"`.
-   */
-  const claimPayment = useCallback(
-    async (
-      ids: { queueId: string; operationId: string },
-      paylinkParams: PaylinkParams,
-      jwt: string,
-      provider: "google" | "apple",
-      nonce_preimage: bigint,
-      opts: {
-        isCancelled: () => boolean
-        onPreDispatchAbortTerminalized?: () => void
-      },
-      authorizationCode?: string,
-    ): Promise<EmailClaimResult> => {
-      if (!paylinkService || !obsidionWallet || !obsidionAccount) {
-        return { success: false, error: "Payment service not initialized" }
-      }
-
-      setIsProcessing(true)
-      const { queueId, operationId } = ids
-      setCurrentQueueId(queueId)
-
-      try {
-        const walletAsset = selectWalletAsset(assets, activeTokenAddress)
-        const decimals =
-          walletAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
-        const usedToken = {
-          symbol: walletAsset?.symbol ?? WALLET_TOKEN_SYMBOL,
-          name: walletAsset?.name ?? WALLET_TOKEN_SYMBOL,
-          address: walletAsset?.address ?? "",
-          logo: walletAsset?.logo ?? "",
-          amount: Number(paylinkParams.amount) / 10 ** decimals,
-          decimals,
-          price: walletAsset?.price ?? 0,
-          hasUnknownAmount: false,
-        }
-
-        await txLifecycleService.recordPreSubmitPaylinkRow(queueId, operationId, {
-          kind: "paylink-claim",
-          action: PaylinkActionEnum.CLAIM,
-          flavor: "email",
-          token: usedToken,
-          obsidionAccountAddress: obsidionAccount.getAddress().toString(),
-          tokenAddress: walletAsset?.address,
-        })
-
-        if (opts.isCancelled?.()) {
-          await txLifecycleService.completeTransaction(
-            queueId,
-            QueueStatus.CANCELLED,
-            undefined,
-            "Cancelled by user before submit",
-          )
-          opts.onPreDispatchAbortTerminalized?.()
-          return { success: false, error: "AbortError", queueId }
-        }
-
-        // Build the proof input based on provider
-        const proof =
-          provider === "apple"
-            ? { jwt, provider, authorizationCode: authorizationCode!, nonce_preimage }
-            : { jwt, provider, nonce_preimage }
-
-        // Claim only RECEIVES notes; no spend-metadata resolver needed
-        // (the SDK's claim path doesn't go through buildTeeOperation
-        // with nullified notes).
-        await patchClaimRowMemo(
-          paylinkService,
-          DEFAULT_CONTRACTS.paylinkEmail,
-          paylinkParams,
-          queueId,
-        )
-        const result = await paylinkService.claimPaylink(
-          DEFAULT_CONTRACTS.paylinkEmail,
-          paylinkParams,
-          proof,
-          {
-            operationId,
-            kind: "paylink-claim",
-            isCancelled: opts.isCancelled,
-          },
-        )
-
-        const txHash = (await result.txHash).toString()
-        await txLifecycleService.patchTxHashForQueue(queueId, txHash)
-
-        const txResult = await result.txPromise
-        // NOTE: polling-loop owns terminal SUCCESS write.
-
-        if (paylinkParams.secret) {
-          markTransactionAsClaimed(
-            paylinkParams.secret.toString(),
-            obsidionAccount.getAddress().toString(),
-          )
-        }
-
-        return {
-          success: true,
-          txHash: txResult.txHash,
-          queueId,
-        }
-      } catch (error) {
-        if (isPaylinkPreDispatchAbortError(error)) {
-          await txLifecycleService.completeTransaction(
-            queueId,
-            QueueStatus.CANCELLED,
-            undefined,
-            "Cancelled by user before submit",
-          )
-          opts.onPreDispatchAbortTerminalized?.()
-          return { success: false, error: "AbortError", queueId }
-        }
-        const isAbort =
-          error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
-        if (isAbort && opts.isCancelled?.()) {
-          return { success: false, error: "AbortError", queueId }
-        }
-        if (error instanceof SubmittedPendingRecordPersistError) {
-          logger.error(
-            "[usePaylinkEmail] claim submitted but pending-record persist failed:",
-            error.message,
-          )
-          try {
-            await txLifecycleService.patchTxHashForQueue(queueId, error.txHash)
-          } catch (patchErr) {
-            logger.error(
-              "[usePaylinkEmail] patchTxHashForQueue failed in claim persist-error path:",
-              patchErr,
-            )
-          }
-          return {
-            success: false,
-            error: `Submitted; tracking failed: ${error.cause.message}`,
-            txHash: error.txHash,
-            queueId,
-          }
-        }
-        logger.error("Failed to claim payment:", error)
-        await txLifecycleService.completeTransaction(
-          queueId,
-          QueueStatus.FAILED,
-          undefined,
-          error instanceof Error ? error.message : "Unknown error",
-        )
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : "Unknown error occurred",
-        }
-      } finally {
-        setIsProcessing(false)
-      }
-    },
-    [
-      paylinkService,
-      obsidionWallet,
-      obsidionAccount,
-      txLifecycleService,
-      assets,
-      markTransactionAsClaimed,
-    ],
-  )
-
-  /**
    * Claim a paylink using a pre-generated zkJWT proof (cached or fresh).
    *
    * Flavor is `"zk"` (NOT `"email"`) — the row discriminator
@@ -674,6 +506,11 @@ export const usePaylinkEmail = () => {
       setCurrentQueueId(queueId)
 
       try {
+        const note = await readPaylinkNote(
+          paylinkService,
+          DEFAULT_CONTRACTS.paylinkEmail,
+          paylinkParams,
+        )
         const walletAsset = selectWalletAsset(assets, activeTokenAddress)
         const decimals =
           walletAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
@@ -682,14 +519,14 @@ export const usePaylinkEmail = () => {
           name: walletAsset?.name ?? WALLET_TOKEN_SYMBOL,
           address: walletAsset?.address ?? "",
           logo: walletAsset?.logo ?? "",
-          amount: Number(paylinkParams.amount) / 10 ** decimals,
+          ...claimRowAmount(note, decimals),
           decimals,
           price: walletAsset?.price ?? 0,
-          hasUnknownAmount: false,
         }
 
         await txLifecycleService.recordPreSubmitPaylinkRow(queueId, operationId, {
           kind: "paylink-claim",
+          memo: note?.memo,
           action: PaylinkActionEnum.CLAIM,
           flavor: "zk",
           token: usedToken,
@@ -708,12 +545,6 @@ export const usePaylinkEmail = () => {
           return { success: false, error: "AbortError", queueId }
         }
 
-        await patchClaimRowMemo(
-          paylinkService,
-          DEFAULT_CONTRACTS.paylinkEmail,
-          paylinkParams,
-          queueId,
-        )
         const result = await paylinkService.claimPaylink(
           DEFAULT_CONTRACTS.paylinkEmail,
           paylinkParams,
@@ -1010,7 +841,6 @@ export const usePaylinkEmail = () => {
     isProcessing,
     currentQueueId,
     createEmailPaylink,
-    claimPayment,
     claimZkPayment,
     refundPayment,
     generatePaymentLink,

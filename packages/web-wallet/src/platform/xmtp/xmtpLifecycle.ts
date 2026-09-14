@@ -10,6 +10,7 @@
 
 import { RequestBroadcaster, type IXmtpSender } from "@obsidion/front-core"
 import { createExternalState } from "../../lib/externalState"
+import type { WebXmtpClient } from "./WebXmtpClient"
 
 export type XmtpUiState = "off" | "leader" | "another-tab" | "unsupported" | "error"
 
@@ -54,15 +55,18 @@ export const subscribeXmtpInboxState = inboxState.subscribe
 // while this tab is not the leader — callers treat that as "delivery unavailable" and keep their
 // local write (delivery is best-effort, mirroring mobile).
 
-let xmtpSender: IXmtpSender | null = null
+/** The leader client's send surface: requests, plus the connect-back a /connect confirm sends. */
+export type LiveXmtpSender = IXmtpSender & Pick<WebXmtpClient, "sendConnectBack">
+
+let xmtpSender: LiveXmtpSender | null = null
 let xmtpSenderAddress: string | null = null
 
-export function setXmtpSender(next: IXmtpSender | null, address?: string): void {
+export function setXmtpSender(next: LiveXmtpSender | null, address?: string): void {
   xmtpSender = next
   xmtpSenderAddress = next ? (address ?? null) : null
 }
 
-export function getXmtpSender(): IXmtpSender | null {
+export function getXmtpSender(): LiveXmtpSender | null {
   return xmtpSender
 }
 

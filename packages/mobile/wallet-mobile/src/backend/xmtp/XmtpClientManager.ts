@@ -16,7 +16,9 @@
  *
  * Concerns DEFERRED to a later patch:
  *   - Installation rotation (10-cap management).
- *   - Cross-device history sync (manual `sendSyncRequest()` post 5.7.0).
+ *
+ * Device sync: exposes front-core's `DeviceSyncPort`; the driver mount imports history on a
+ * first installation and publishes archives while the app runs.
  *
  * Streaming: AppState-gated stream cancel/restart is owned by
  * `XmtpInboxReceiverDriver` (startStream / stopStream). This manager exposes the
@@ -45,10 +47,15 @@ import {
   AztecPaymentRequestContentTypeId,
   type AztecPaymentRequestContent,
 } from "@obsidion/sdk"
-import { deriveKeyFromSecret, type KnownDerivedKeyDomain } from "@obsidion/front-core"
+import {
+  deriveBootstrapKey,
+  deriveKeyFromSecret,
+  type HistorySyncPort,
+  type KnownDerivedKeyDomain,
+} from "@obsidion/front-core"
 
 import { xmtpCodecs } from "./codecs"
-import { createXmtpSignerFromSecret, type XmtpSignerBundle } from "./XmtpSigner"
+import { createBootstrapSigner, type BootstrapAccount } from "./XmtpSigner"
 import { logger } from "@/utils/logger"
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -108,7 +115,7 @@ export type SendConnectBackResult =
 // Manager
 // ────────────────────────────────────────────────────────────────────────────
 
-export class XmtpClientManager {
+export class XmtpClientManager implements HistorySyncPort {
   private static instance: XmtpClientManager | null = null
 
   static getInstance(env: XmtpEnv = "dev"): XmtpClientManager {
@@ -119,7 +126,8 @@ export class XmtpClientManager {
   }
 
   private client: XmtpClient | null = null
-  private signerBundle: XmtpSignerBundle | null = null
+  /** True when this launch registered the installation (`Client.create`). */
+  isFirstInstallation = false
   private state: ManagerState = { status: "idle" }
   private listeners = new Set<Listener>()
   private ensureClientInFlight: Promise<XmtpClient | null> | null = null
@@ -138,6 +146,33 @@ export class XmtpClientManager {
 
   isReady(): boolean {
     return this.state.status === "ready" && this.client !== null
+  }
+
+  /** No history server on `local`. */
+  get deviceSyncAvailable(): boolean {
+    return this.env !== "local"
+  }
+
+  // ── Device sync (front-core `DeviceSyncPort`) ───────────────────────────
+
+  async sendSyncRequest(): Promise<void> {
+    await this.requireClient().sendSyncRequest()
+  }
+
+  async sendSyncArchive(pin: string): Promise<void> {
+    await this.requireClient().sendSyncArchive(pin)
+  }
+
+  async processSyncArchive(pin?: string): Promise<void> {
+    await this.requireClient().processSyncArchive(pin)
+  }
+
+  async listSyncArchivePins(): Promise<string[]> {
+    return (await this.requireClient().listAvailableArchives(7)).map((archive) => archive.pin)
+  }
+
+  async syncAllDeviceSyncGroups(): Promise<unknown> {
+    return this.requireClient().syncAllDeviceSyncGroups()
   }
 
   /**
@@ -231,7 +266,6 @@ export class XmtpClientManager {
   /** Tear down the in-memory client. Does NOT wipe on-disk XMTP state. */
   async reset(): Promise<void> {
     this.client = null
-    this.signerBundle = null
     this.setState({ status: "idle" })
   }
 
@@ -346,25 +380,25 @@ export class XmtpClientManager {
   }
 
   /**
-   * Return the peer's XMTP Ethereum address for a DM. The RN SDK exposes
-   * `peerInboxId()` directly on DMs; we resolve it to an identity via
-   * `inboxStates` so the inbox UI can reverse-resolve a tag via ens-gateway.
+   * Every Ethereum address on the DM peer's inbox. The RN SDK exposes `peerInboxId()` directly
+   * on DMs; `inboxStates` resolves it to its identities.
    */
-  async getDmPeerAddress(conversation: Conversation<any>): Promise<string | null> {
+  async getDmPeerAddresses(conversation: Conversation<any>): Promise<string[]> {
     const asAny = conversation as unknown as { peerInboxId?: () => Promise<string> }
-    if (typeof asAny.peerInboxId !== "function") return null
+    if (typeof asAny.peerInboxId !== "function") return []
     const peerInboxId = await asAny.peerInboxId()
-    if (!peerInboxId) return null
+    if (!peerInboxId) return []
 
     const client = this.requireClient()
     try {
-      const states = await client.inboxStates(false, [peerInboxId as InboxId])
-      const state = states?.[0]
-      const ethIdentity = state?.identities?.find((i: any) => i.kind === "ETHEREUM")
-      return ethIdentity?.identifier ?? null
+      // Sender verification must see identities linked or revoked since the inbox was cached.
+      const states = await client.inboxStates(true, [peerInboxId as InboxId])
+      return (states?.[0]?.identities ?? [])
+        .filter((i: any) => i.kind === "ETHEREUM")
+        .map((i: any) => i.identifier as string)
     } catch (err) {
-      logger.warn("[XmtpClientManager] getDmPeerAddress failed:", err)
-      return null
+      logger.warn("[XmtpClientManager] getDmPeerAddresses failed:", err)
+      return []
     }
   }
 
@@ -430,15 +464,14 @@ export class XmtpClientManager {
   private async initializeClient(secret: Fr): Promise<XmtpClient | null> {
     this.setState({ status: "initializing" })
     try {
-      const signerBundle = createXmtpSignerFromSecret(secret)
-      this.signerBundle = signerBundle
-
+      const bootstrap = deriveBootstrapKey(secret)
       const dbEncryptionKey = await deriveKeyFromSecret(secret, XMTP_STORE_KEY_DOMAIN)
       const cachedInboxId = await AsyncStorage.getItem(STORAGE_KEY_INBOX_ID)
 
       const client = cachedInboxId
-        ? await this.warmStart(signerBundle, dbEncryptionKey, cachedInboxId as InboxId)
-        : await this.coldStart(signerBundle, dbEncryptionKey)
+        ? await this.warmStart(bootstrap, dbEncryptionKey, cachedInboxId as InboxId)
+        : await this.coldStart(bootstrap, dbEncryptionKey)
+      this.isFirstInstallation = !cachedInboxId
 
       // Persist for next launch regardless of path (cold writes a fresh id;
       // warm writes the same id — cheap and idempotent).
@@ -448,7 +481,7 @@ export class XmtpClientManager {
       this.setState({
         status: "ready",
         inboxId: client.inboxId,
-        xmtpAddress: signerBundle.material.address,
+        xmtpAddress: bootstrap.address,
       })
       return client
     } catch (err) {
@@ -460,11 +493,11 @@ export class XmtpClientManager {
   }
 
   private async coldStart(
-    { signer, material }: XmtpSignerBundle,
+    bootstrap: BootstrapAccount,
     dbEncryptionKey: Uint8Array,
   ): Promise<XmtpClient> {
     logger.log("[XmtpClientManager] cold start — Client.create()")
-    return Client.create(signer, {
+    return Client.create(createBootstrapSigner(bootstrap), {
       env: this.env,
       dbEncryptionKey,
       codecs: xmtpCodecs,
@@ -472,12 +505,12 @@ export class XmtpClientManager {
   }
 
   private async warmStart(
-    { material }: XmtpSignerBundle,
+    bootstrap: BootstrapAccount,
     dbEncryptionKey: Uint8Array,
     inboxId: InboxId,
   ): Promise<XmtpClient> {
     logger.log("[XmtpClientManager] warm start — Client.build()")
-    const identity = new PublicIdentity(material.address, "ETHEREUM")
+    const identity = new PublicIdentity(bootstrap.address, "ETHEREUM")
     return Client.build(
       identity,
       {

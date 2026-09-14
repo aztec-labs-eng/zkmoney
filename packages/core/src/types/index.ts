@@ -10,7 +10,7 @@ import type { Fr } from "@aztec/aztec.js/fields"
 import type { TxReceipt } from "@aztec/stdlib/tx"
 import type { FieldLike } from "@aztec/aztec.js/abi"
 import type { TxSendResultImmediate } from "@aztec/aztec.js/contracts"
-import type { DEFAULT_CONTRACTS_NAME } from "../constants/index.js"
+import type { DEFAULT_CONTRACTS_NAME, SWAP_ON_WITHDRAW_OUTPUTS } from "../constants/index.js"
 // ── Network ──────────────────────────────────────────────────────────
 
 // Re-export the runtime Network enum so its TYPE is reachable from the
@@ -22,6 +22,11 @@ import type { Network } from "../constants/index.js"
 export type NetworkType = Network
 
 export type NetworkMap<T> = Record<Network, Record<string, T>>
+
+// ── Swap-on-withdraw ─────────────────────────────────────────────────
+
+/** What a swap-on-withdraw delivers on L1 in place of the withdrawn DAI. */
+export type SwapOnWithdrawOutput = (typeof SWAP_ON_WITHDRAW_OUTPUTS)[number]
 
 // ── Contracts ────────────────────────────────────────────────────────
 
@@ -102,6 +107,8 @@ export interface ContractServiceConfigEntry {
 export interface ContractServiceConfig {
   /** Must agree with the network the service was constructed for; a mismatch is rejected. */
   network: Network
+  /** The profile version these contracts came from. A paylink stamps it into its link. */
+  configVersion: string
   /** Keyed by ContractName, so profile keys are translated on the way in, never passed through raw. */
   contracts: Partial<Record<ContractName, ContractServiceConfigEntry>>
   oxide: OxideEnvProfile | null
@@ -181,6 +188,9 @@ export interface OxideEnvTuple {
   /** L1 SwapEscrowFactory for swap-on-withdraw. Deployment-coupled (`current` only); a swap
    *  withdrawal fails loudly at submit where the manifest hasn't published one yet. */
   swapEscrowFactory?: string
+  /** L1 OperationExecutor oxide's relayers run broadcast L1 operations through. The swap-on-withdraw
+   *  tip is priced by simulating the relayer's exact `execute` call against it. */
+  operationExecutor?: string
   /** The ClaimFPC counterfactual oxide's FPCFunder deposits to, and the deploy salt it was derived
    *  with. Oxide derives both from the seeded ClaimFPC inputs at its L1 deploy; our deploy rederives
    *  the address from the salt and refuses to land anywhere else. */
@@ -403,36 +413,6 @@ export interface BaseClaimInput {
 }
 
 /**
- * Google email claim input — JWT from Google Sign-In.
- */
-export interface GoogleEmailClaimInput {
-  jwt: string
-  provider: "google"
-  /** Random preimage r such that poseidon2(r, address) equals the JWT nonce claim. */
-  nonce_preimage: bigint
-}
-
-/**
- * Apple email claim input — JWT from Apple Sign-In plus authorization code
- * (required for c_hash verification).
- */
-export interface AppleEmailClaimInput {
-  jwt: string
-  provider: "apple"
-  authorizationCode: string
-  /** Random preimage r such that poseidon2(r, address) equals the JWT nonce claim. */
-  nonce_preimage: bigint
-}
-
-/**
- * Email claim input — supports Google and Apple Sign-In.
- * Plain string is kept for backwards compat (treated as Google).
- * Parsing via prepareJwtFromProvider and encoding into
- * EncodedJwtInput both happen inside EmailPaylinkProcessor.
- */
-export type EmailClaimInput = string | GoogleEmailClaimInput | AppleEmailClaimInput
-
-/**
  * Direct paylink claim input — no proof needed.
  */
 export interface DirectClaimInput extends BaseClaimInput {}
@@ -515,7 +495,10 @@ export type WithdrawalPhase =
   | "l2_mined" // Burn `withdraw` tx included on L2. l2TxHash + blockNumber known.
   | "awaiting_proven" // Watching the L2 tx receipt until it is proven (or finalized).
   | "finalizing_l1" // L2 proven; polling the portal's `$isWithdrawalSpent` for L1 release.
-  | "done" // L1 release observed. l1TxHash set best-effort. Never demotable.
+  | "swapping" // Swap-on-withdraw only: DAI released to the escrow; waiting for a relayer to run the swap.
+  | "recoverable" // Swap-on-withdraw only: the escrow holds DAI its route cannot deliver — recoverERC20 is the exit.
+  | "recovered" // Swap-on-withdraw only: recoverERC20 confirmed. Terminal.
+  | "done" // L1 payout observed (the release on a direct withdrawal, the swap on a swap). Never demotable.
   | "failed" // Terminal — pre-mine local error, or a reorg-dropped burn.
 
 /** SIPA deposit lifecycle (L1→L2). */

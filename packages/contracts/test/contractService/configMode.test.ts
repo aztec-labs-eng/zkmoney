@@ -45,6 +45,7 @@ const noFetch: FetchFunction = async (url) => {
 function makeConfig(overrides: Partial<ContractServiceConfig> = {}): ContractServiceConfig {
   return {
     network: Network.TESTNET,
+    configVersion: "0.5.0",
     contracts: {
       [DEFAULT_CONTRACTS.sponsorFPC]: { address: SPONSOR, classId: l2(1) },
       [DEFAULT_CONTRACTS.claimFpc]: {
@@ -96,6 +97,11 @@ describe("ContractService profile mode — reads", () => {
   it("leaves a class-only contract addressless rather than inventing one", async () => {
     const { service } = makeService(makeConfig())
     expect(await service.getContractAddress(DEFAULT_CONTRACTS.paylinkDirect)).toBeUndefined()
+  })
+
+  it("names the version its snapshot was resolved from", () => {
+    const { service } = makeService(makeConfig({ configVersion: "1.2.3" }))
+    expect(service.getConfigVersion()).toBe("1.2.3")
   })
 
   it("serves per-contract metadata from the snapshot, paired with its address", async () => {
@@ -212,6 +218,16 @@ describe("ContractService.getConfiguredClassId", () => {
     })
 
     expect(service.getConfiguredClassId(DEFAULT_CONTRACTS.paylinkDirect)).toBeUndefined()
+  })
+
+  it("names no version in local-ledger mode", () => {
+    const storage = new NodeContractServiceStorage(Network.TESTNET)
+    const service = ContractService.getInstance(storage, undefined, undefined, Network.TESTNET, {
+      fetchFunction: noFetch,
+      source: "local-ledger",
+    })
+
+    expect(service.getConfigVersion()).toBeUndefined()
   })
 })
 

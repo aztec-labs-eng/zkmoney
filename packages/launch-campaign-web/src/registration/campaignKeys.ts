@@ -1,29 +1,22 @@
 /**
- * Campaign account keys: a passkey-derived identity used to reserve a name through the claim
- * server (`packages/backend/account-service`) and to sign in to this app, without pulling in the
- * wallet's Aztec/PXE stack. Reimplemented in plain `viem` so this package needs none of
- * `@obsidion/front-core`'s dependency tree.
+ * Campaign account keys: the secp256k1 "bootstrap" EOA and the Registry wire-name hash, in plain
+ * `viem`, so this app needs none of `@obsidion/front-core`'s dependency tree. The master key itself
+ * comes from `@obsidion/passkey-web` (`deriveMskHexFromPrf`, pinned to sdk's `Fr` derivation by
+ * shared vectors).
  *
- * Every step is byte-identical to the wallet's, so the SAME passkey yields the SAME account:
- *   - MSK: `deriveMskFromPrfOutput` over the shared `MSK_PRF_SALT` (`@obsidion/core`).
- *   - bootstrap EOA: `deriveBootstrapKey` under the `"oxide:l1-bootstrap"` label (`@obsidion/front-core`).
- * The OxideAccount is CREATE2-predicted from that EOA, and the account-service keyId IS that EOA, so
- * the campaign reserves a name under the exact keyId the wallet will present at `/claim`. The claim
+ * The bootstrap derivation is byte-identical to the wallet's, so the SAME passkey yields the SAME
+ * account: `deriveBootstrapKey` under the `"oxide:l1-bootstrap"` label (`@obsidion/front-core`). The
+ * OxideAccount is CREATE2-predicted from that EOA, and the account-service keyId IS that EOA, so the
+ * campaign reserves a name under the exact keyId the wallet will present at `/claim`. The claim
  * server's global reservation lock keys on that keyId, so the wallet is recognized as the SAME owner
  * (never `name_reserved`) and issued the claim — no reservation token is handed across, the shared
- * credential is the whole link. Any drift in the salt, the reduction, or the label silently derives a
- * DIFFERENT account and breaks the hand-off.
+ * credential is the whole link. Any drift in the label silently derives a DIFFERENT account and
+ * breaks the hand-off.
  */
 
 import { OXIDE_L1_BOOTSTRAP_KEY_LABEL } from "@obsidion/core/constants"
-import { concatHex, type Hex, keccak256, namehash, stringToHex, toHex } from "viem"
+import { concatHex, type Hex, keccak256, namehash, stringToHex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
-
-export { MSK_PRF_SALT } from "@obsidion/core/constants"
-
-/** BN254 (alt_bn128) scalar field order — the same modulus the wallet's MSK (an `Fr`) reduces into. */
-const BN254_FR_ORDER =
-  21888242871839275222246405745257275088548364400416034343698204186575808495617n
 
 /** secp256k1 group order — bootstrap keys are secp256k1 EOAs. */
 const SECP256K1_ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
@@ -31,19 +24,6 @@ const SECP256K1_ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e
 /** 0x-prefixed left-padded 32-byte hex of a scalar. */
 function bytes32(value: bigint): Hex {
   return `0x${value.toString(16).padStart(64, "0")}`
-}
-
-/**
- * The campaign MSK: the WebAuthn PRF output (32 uniformly random bytes) reduced into the BN254
- * scalar field, mirroring `deriveMskFromPrfOutput`. Requires exactly 32 bytes — a shorter/longer
- * value means a corrupt PRF slot, which must fail rather than silently reduce.
- */
-export function deriveCampaignMsk(prfOutput: Uint8Array): Hex {
-  if (prfOutput.length !== 32) {
-    throw new Error(`PRF output must be exactly 32 bytes, got ${prfOutput.length}`)
-  }
-  const scalar = BigInt(toHex(prfOutput)) % BN254_FR_ORDER
-  return bytes32(scalar)
 }
 
 /**

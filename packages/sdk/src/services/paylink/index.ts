@@ -52,6 +52,7 @@ export {
   type PotMemberSignature,
 } from "./potSigning.js"
 export { buildOperationCall } from "./paylinkClaimSubmit.js"
+export type { PaylinkL1Proof } from "./paylinkL1Claim.js"
 export {
   exitPaylinkWithVoucher,
   paylinkVoucherUses,
@@ -91,9 +92,6 @@ export type {
   DirectClaimInput,
   EmailCommitmentInput,
   ClaimInput,
-  EmailClaimInput,
-  GoogleEmailClaimInput,
-  AppleEmailClaimInput,
   BaseClaimInput,
   ZkProofClaimInput,
   isZkProofClaimInput,

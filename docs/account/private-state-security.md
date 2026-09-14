@@ -361,7 +361,7 @@ contract (`verify_webauthn_p256`, called from `validate_normal`/`validate_setup`
 `main.nr:201-243`). There is no external, separately-upgradeable module whose `validate()` an
 attacker could subvert: authorizing a normal/setup app-payload transaction requires a valid P-256
 signature over the payload. (Cancel is authenticated separately by **master-key knowledge**, not by
-a passkey or any upgradeable module — see [`README.md`](./README.md#cancel-and-retry) — so it
+a passkey or any upgradeable module — see [`README.md`](./README.md#cancel) — so it
 introduces no module-upgrade surface either.) This is a concrete instance of the broader
 "fewer contracts and less control-plane state = smaller soundness-attack surface" rationale behind
 the non-modular alpha design (see [`README.md`](./README.md#the-alpha-account)).
@@ -638,8 +638,10 @@ Obsidion accounts support:
 | MSK (ivsk + nsk + ovsk + tsk), no signing key | Once the account is initialized: decrypt every note and the history; cancel in-flight txs via `entrypoint_cancel`, whose single fee call runs as the account against another contract and must nominate the fee payer (the account never pays a cancel itself, and the private kernel refuses a tx with none, so a call that merely spends cannot be proven); cannot enrol a key or run an app payload — no entrypoint executes a payload without a passkey signature, `enable_key` is self-call only, and cancel's fee call may not target the account. Residual: one call as the account into a contract that nominates itself as fee payer exposes assets held there on `msg_sender` authority and any standing passkey-authorized authwit it consumes; MSK cannot create an authwit | 🟠 High (privacy; financial where the residual applies) |
 
 The MSK row is what makes the passkey a second factor on web, where the MSK sits in page memory for
-the session: a leak there is a privacy loss and a griefing vector, not account takeover, apart from
-the residual in the row. Two limits.
+the session and, once committed with its passkey, in the clear in the wallet origin's `localStorage`
+(an accepted risk; see [`secret-key.md`](./secret-key.md)): anyone with the browser profile, a
+same-origin script, or a malicious extension reads it, and a leak there is a privacy loss and a
+griefing vector, not account takeover, apart from the residual in the row. Two limits.
 Before its first transaction an account is controlled by its MSK alone: `entrypoint_setup` enrols
 whatever key signs it, bound to the owner only through the nsk-keyed init nullifier. And the row
 describes accounts deployed under the current class; an account deployed under an earlier class still

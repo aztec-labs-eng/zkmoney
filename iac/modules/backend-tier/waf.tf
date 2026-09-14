@@ -1,5 +1,5 @@
-# Single CloudFront WAF covers all public services; the ALB SG restricts ingress to the CloudFront
-# prefix list, so direct ALB hits get RST.
+# The shared backend CloudFront WAF covers account-service and zkmoney-api. The ALB SG restricts
+# ingress to the CloudFront prefix list, so direct ALB hits get RST.
 
 module "waf_cloudfront" {
   source = "../lib/waf-managed"
@@ -11,8 +11,68 @@ module "waf_cloudfront" {
   description = var.waf_description
   scope       = "CLOUDFRONT"
 
-  rate_limit_per_5min = 5000 # CCIP-Read traffic is heavier per IP than direct ALB
+  count_mode               = var.backend_waf_count_mode
+  trusted_proxy_ip_set_arn = aws_wafv2_ip_set.tier_egress.arn
+  # CCIP-Read traffic is heavier per IP than direct ALB.
+  rate_limit_per_5min   = var.backend_waf_rate_limit_per_5min
+  geo_blocked_countries = module.geo_policy.countries
+  geo_blocked_regions   = module.geo_policy.regions
+  geo_enforce           = var.backend_geo_enforce
   # Off deliberately: this is a privacy wallet, and the AnonymousIpList blocks Tor/VPN — exactly
   # the users the product serves. Revisit only with a concrete abuse signal.
   block_anonymous_ips = false
+
+  log_retention_days = var.backend_waf_log_retention_days
+  redacted_headers = [
+    "authorization",
+    "cookie",
+    "x-metrics-key",
+    "x-obsidion-bootstrap-signature",
+    "x-obsidion-proxy-token",
+    "x-obsidion-viewer-ip",
+  ]
+  sampled_requests_enabled = false # Log redaction does not protect request samples.
+}
+
+# The tier's own services reach api.zk.money through the public edge, so this ACL sees their NAT
+# address, not the viewer's. Geo-blocking that address blocks every viewer behind it.
+resource "aws_wafv2_ip_set" "tier_egress" {
+  provider = aws.us_east_1
+
+  name               = "${local.name_prefix}-tier-egress"
+  description        = "NAT egress of ${local.name_prefix}. Our own callers, never viewers."
+  scope              = "CLOUDFRONT"
+  ip_address_version = "IPV4"
+  addresses          = [for ip in module.core.nat_public_ips : "${ip}/32"]
+}
+
+module "geo_policy" {
+  source = "../lib/geo-policy"
+}
+
+# The wallet front end gets its own ACL: the shared one already blocks, and the SPA's static GETs
+# plus /svc JSON have not been observed under managed rules yet.
+module "waf_web_wallet" {
+  count  = var.enable_web_wallet ? 1 : 0
+  source = "../lib/waf-managed"
+  providers = {
+    aws = aws.us_east_1
+  }
+
+  name  = "${local.name_prefix}-web-wallet"
+  scope = "CLOUDFRONT"
+
+  count_mode           = var.web_wallet_waf_count_mode
+  rate_limit_per_5min  = var.web_wallet_waf_rate_limit_per_5min
+  rate_limit_uri_regex = "^/svc/"
+
+  geo_blocked_countries = module.geo_policy.countries
+  geo_blocked_regions   = module.geo_policy.regions
+  geo_enforce           = var.web_wallet_geo_enforce
+
+  # Off deliberately: a privacy wallet must remain usable through Tor, VPNs and corporate proxies.
+  block_anonymous_ips = false
+
+  log_retention_days       = 30
+  sampled_requests_enabled = false # Staging viewers send basic-auth; redaction does not cover samples.
 }

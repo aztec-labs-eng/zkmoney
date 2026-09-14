@@ -3,8 +3,9 @@ import {
   PROOF_FIELD_COUNT,
   ZKJWT_PUBLIC_INPUT_COUNT,
   VKEY_FIELD_COUNT,
+  DEFAULT_CONTRACTS,
 } from "@obsidion/core/constants"
-import { ContractName, DEFAULT_CONTRACTS } from "@obsidion/contracts"
+import type { ContractName } from "@obsidion/core/types"
 import {
   CommitmentInput,
   EmailCommitmentInput,
@@ -82,9 +83,9 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
   }
 
   /**
-   * Parse JWT and encode into EncodedJwtInput for the contract.
-   * Supports Google (plain string or provider: 'google') and Apple (provider: 'apple' with authorizationCode).
-   * @param proof - Raw JWT string (treated as Google), GoogleEmailClaimInput, or AppleEmailClaimInput
+   * Validate the pre-generated zkJWT proof bundle that the claim will submit.
+   * @param proof - must carry a `zkProof` whose vkey, proof, and public inputs
+   *   have the widths the contract expects
    */
   async prepareClaimInputs(proof: ClaimInput): Promise<ZkProofClaimInput> {
     assert(isZkProofClaimInput(proof), "zkProof is required for email ZK claim")

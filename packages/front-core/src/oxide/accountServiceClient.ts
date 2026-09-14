@@ -298,6 +298,7 @@ export class AccountServiceClient {
   private readonly assertionProvider?: AssertionProvider
   private readonly sessionProvider?: SessionCredentialProvider
   private readonly bootstrapProvider?: BootstrapKeyProvider
+  private readonly grantToken?: string
 
   constructor(
     baseUrl: string,
@@ -314,6 +315,8 @@ export class AccountServiceClient {
       sessionProvider?: SessionCredentialProvider
       /** Bootstrap-key request auth for `/domain/sign` — the sole gate registration uses (PR #1174). */
       bootstrapProvider?: BootstrapKeyProvider
+      /** Single-use token from a `?grant=` link, waiving the blocklist for the one name it names. */
+      grantToken?: string
     } = {},
   ) {
     if (!baseUrl) throw new Error("AccountServiceClient: empty baseUrl")
@@ -335,6 +338,7 @@ export class AccountServiceClient {
     this.assertionProvider = opts.assertionProvider
     this.sessionProvider = opts.sessionProvider
     this.bootstrapProvider = opts.bootstrapProvider
+    this.grantToken = opts.grantToken
   }
 
   /** The subject gated calls must carry as `keyId` (bootstrap-key or session credential). */
@@ -370,7 +374,12 @@ export class AccountServiceClient {
       const keyId = this.bootstrapProvider.subject
       return this.post(
         "/domain/sign",
-        { keyId, nameHash: req.nameHash, userAddress: req.userAddress },
+        {
+          keyId,
+          nameHash: req.nameHash,
+          userAddress: req.userAddress,
+          grantToken: this.grantToken,
+        },
         { [BOOTSTRAP_SIGNATURE_HEADER]: signature },
       )
     }
@@ -381,6 +390,7 @@ export class AccountServiceClient {
       keyId,
       nameHash: req.nameHash,
       userAddress: req.userAddress,
+      grantToken: this.grantToken,
     })
   }
 

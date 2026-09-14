@@ -1,0 +1,100 @@
+name: Helper — Launch Campaign Backend
+
+# The campaign's Lambda code deploy and its post-deploy migration, as one reusable job. Callers:
+# deploy-launch-campaign.yml (CD, on a push to next) and deploy-new-campaign.yml (dispatch).
+#
+# Runs under the tier's shared admin role, read from the target environment's AWS_DEPLOY_ROLE_ARN
+# variable. The campaign's own narrow role is the PR-preview path's (AWS_PREVIEW_ROLE_ARN), not
+# this one.
+#
+# dry_run builds the bundles and stops: no update-function-code, and no migration, which is the
+# only irreversible step in the layer.
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        description: "staging | prod"
+        required: true
+        type: string
+      dry_run:
+        description: "Build only; skip the code push and the migration"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write # OIDC -> AWS
+  contents: read
+
+env:
+  PKG_DIR: packages/launch-campaign-web
+  PKG_NAME: "@obsidion/launch-campaign-web"
+  AWS_REGION: us-east-1
+
+jobs:
+  deploy:
+    name: Backend — ${{ inputs.target }}
+    environment: launch-campaign-${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    runs-on: ubuntu-latest
+    # The layer's own mutex. Callers also share a whole-run group, which is what stops two runs
+    # interleaving across layers; this one keeps the layer safe for any caller that forgets. Never cancel-in-progress — a killed run
+    # leaves new code deployed with its migration unrun.
+    concurrency:
+      group: campaign-backend-${{ inputs.target }}
+      cancel-in-progress: false
+    env:
+      TARGET_ENV: ${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Lambda bundles
+        run: |
+          pnpm --filter "$PKG_NAME" build:api-lambda
+          pnpm --filter "$PKG_NAME" build:push-lambda
+
+      - name: Assume the deploy role
+        if: ${{ !inputs.dry_run }}
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Update Lambda code
+        if: ${{ !inputs.dry_run }}
+        run: |
+          bash .github/scripts/update-campaign-authorizer.sh "$TARGET_ENV" "$PKG_DIR/dist-lambda/api-lambda.zip"
+          aws lambda update-function-code --function-name "launch-campaign-api-$TARGET_ENV" \
+            --zip-file "fileb://$PKG_DIR/dist-lambda/api-lambda.zip" >/dev/null
+          aws lambda update-function-code --function-name "launch-campaign-push-worker-$TARGET_ENV" \
+            --zip-file "fileb://$PKG_DIR/dist-lambda/push-lambda.zip" >/dev/null
+          aws lambda wait function-updated --function-name "launch-campaign-api-$TARGET_ENV"
+          aws lambda wait function-updated --function-name "launch-campaign-push-worker-$TARGET_ENV"
+
+      - name: Run database migrations
+        if: ${{ !inputs.dry_run }}
+        run: |
+          aws lambda invoke --function-name "launch-campaign-api-$TARGET_ENV" \
+            --cli-binary-format raw-in-base64-out \
+            --payload '{"lcwTask":"lcw.db-migrate"}' migrate-out.json > invoke-meta.json
+          cat migrate-out.json
+          if jq -e '.FunctionError // empty' invoke-meta.json > /dev/null; then
+            echo "::error::lcw.db-migrate failed (see payload above)"
+            exit 1
+          fi
+
+      - name: Dry run — nothing deployed
+        if: ${{ inputs.dry_run }}
+        run: |
+          echo "::notice::dry run: built both bundles for $TARGET_ENV; no code pushed, no migration run"

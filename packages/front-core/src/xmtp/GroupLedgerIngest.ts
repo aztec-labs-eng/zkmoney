@@ -1,6 +1,6 @@
 /**
  * Verified ingestion of the group-ledger messages, built like `PotSignatureIngest`. A row is stored
- * only when this device knows the group's roster, the DM peer owns the tag the message stands on,
+ * only when this device knows the group's roster, an address on the DM peer's inbox owns the tag the message stands on,
  * that tag belongs to a roster member, and the Schnorr signature over the canonical message checks
  * out against the pubkey the roster commits to.
  *
@@ -45,6 +45,7 @@ import {
 import type { GroupLedgerStore } from "../core/storages/GroupLedgerStore.js"
 import type { PotSenderBindingResolver } from "./PotSignatureIngest.js"
 import type { RequestReceiverLogger } from "./RequestReceiver.js"
+import { hasAddress } from "./tagForwardResolver.js"
 import type { RequestIgnoreReason, RequestReceiveStatus } from "./requestReceiverTypes.js"
 
 export { isGroupLedgerKind }
@@ -104,7 +105,7 @@ export class GroupLedgerIngest {
 
   async ingest(
     content: unknown,
-    senderXmtpAddress: string | null | undefined,
+    senderXmtpAddresses: readonly string[] | undefined,
   ): Promise<RequestReceiveStatus> {
     const kind = (content as { kind?: unknown } | null)?.kind
     if (!isGroupLedgerKind(kind)) return ignored("invalid-group-entry")
@@ -120,7 +121,7 @@ export class GroupLedgerIngest {
     }
     if (!roster) return ignored("unknown-group")
 
-    const gate = await this.senderGate(roster, content, senderXmtpAddress)
+    const gate = await this.senderGate(roster, content, senderXmtpAddresses)
     if (gate) return gate
 
     switch (kind) {
@@ -145,11 +146,11 @@ export class GroupLedgerIngest {
     return typeof pubkey === "string" && pubkey.length > 0 ? pubkey : null
   }
 
-  /** The DM peer must own the tag the message stands on, and that tag must be in the roster. */
+  /** The tag the message stands on must bind to the DM peer's inbox and sit in the roster. */
   private async senderGate(
     roster: GroupLedgerRoster,
     content: unknown,
-    senderXmtpAddress: string | null | undefined,
+    senderXmtpAddresses: readonly string[] | undefined,
   ): Promise<RequestReceiveStatus | null> {
     const senderTag = normalizeGroupTag(ledgerAuthorTag(content))
     if (senderTag.length === 0) return ignored("invalid-group-entry")
@@ -169,9 +170,8 @@ export class GroupLedgerIngest {
       !!memberAddress &&
       (!identity?.l2Address || identity.l2Address.toLowerCase() !== memberAddress.toLowerCase())
     if (
-      !senderXmtpAddress ||
       !identity?.xmtpAddress ||
-      identity.xmtpAddress.toLowerCase() !== senderXmtpAddress.toLowerCase() ||
+      !hasAddress(senderXmtpAddresses ?? [], identity.xmtpAddress) ||
       addressMismatch
     ) {
       this.logger.warn("[GroupLedgerIngest] sender binding mismatch, message dropped", {

@@ -1,27 +1,47 @@
 /**
  * The campaign account: a passkey-backed identity that replaces X sign-in (registration-fee.md
  * Motivation — X does not work well on mobile web, blocks non-underscore-hostile names, and turns
- * away privacy-minded users). Creating it both signs the user into this app (via better-auth's
- * `siwe` plugin, over a locally-held secp256k1 key rather than an injected wallet) and produces the
- * signer `reserveName` uses to call the claim server.
+ * away privacy-minded users). Selecting it produces the signer `reserveName` uses to call the claim
+ * server and the key this app's own session is signed in with (better-auth's `siwe` plugin, over a
+ * locally-held secp256k1 key rather than an injected wallet).
  *
- * The MSK lives in memory only, mirroring the wallet's own "no at-rest MSK" model: nothing about the
- * identity is persisted. Which ceremony runs is the user's explicit choice, as in the wallet's
- * onboarding: "Create account" always mints a new passkey, "Enter with your passkey" asserts a
- * discoverable one under the shared rpId (so a wallet-created passkey enters too).
+ * The passkey rules are the wallet's, run from `@obsidion/passkey-web`: which device may answer a
+ * ceremony, which PRF slot becomes the master key, the backup and provider gates. "Create account"
+ * mints a passkey and binds to the route's slot. "Use your passkey" asserts a discoverable one and
+ * derives a candidate key per PRF slot the provider answered; the campaign then asks its own
+ * admission record about each candidate and signs in as the one it already knows. No candidate
+ * known is a refusal, never a fresh identity: a wallet-created passkey that never signed up here
+ * cannot enter until the campaign gains a Registry anchor.
+ *
+ * The MSK stays in memory. Storage holds RP-scoped public hints and a session marker.
+ * The hand-off bridge (`walletBridge.ts`) posts candidates into the wallet origin's frame.
  */
 
+import { rememberCampaignSession } from "./campaignSession"
 import { PASSKEY_RP_NAME } from "@obsidion/core/constants"
-import { bytesToHex } from "viem"
-import type { PrivateKeyAccount } from "viem/accounts"
-import { BrowserPasskeyCeremony, type PasskeyCeremony } from "./passkeyCeremony"
-import type { PasskeyHint } from "./handoff"
 import {
-  MSK_PRF_SALT,
-  composeWireNameHash,
-  deriveCampaignBootstrapKey,
-  deriveCampaignMsk,
-} from "./campaignKeys"
+  AmbiguousPasskeyError,
+  BrowserPasskeyCeremony,
+  NoWalletForPasskeyError,
+  bytesToHex,
+  candidatesFrom,
+  currentDevicePosture,
+  deriveMskHexFromPrf,
+  recordPasskeyEnvironment,
+  runPasskeyAssertion,
+  runPasskeyCreation,
+  selectWebPasskeyRpId,
+  type DevicePosture,
+  type PasskeyCeremony,
+  // The WebAuthn UI hint, not this app's hand-off hint below.
+  type PasskeyHint as WebAuthnHint,
+  type PrfSlot,
+} from "@obsidion/passkey-web"
+import type { Hex } from "viem"
+import type { PrivateKeyAccount } from "viem/accounts"
+import { lookupAdmission } from "./admissionLookup"
+import { composeWireNameHash, deriveCampaignBootstrapKey } from "./campaignKeys"
+import type { PasskeyHint } from "./handoff"
 import { buildSiweMessage, CAMPAIGN_SIWE_CHAIN_ID, siweDomain } from "./siweMessage"
 import {
   fetchReservationOwner,
@@ -37,16 +57,11 @@ import {
  * decision (see `IdentityEntry`). */
 const PASSKEY_HINT_KEY = "lcw.passkey-hint"
 
-function rpId(): string {
-  // Byte-for-byte the wallet's own rule (`VITE_PASSKEY_RP_ID ?? "localhost"`, web-wallet config/env).
-  // The passkey MUST share the wallet's rpId so the wallet re-derives the same credential: "localhost"
-  // in dev (rpId ignores the port, so a :3000 credential works on the wallet's :5173), and deploys
-  // bake the wallet's value (staging: "staging.zk.money" via deploy-launch-campaign.yml's
-  // STAGING_PASSKEY_RP_ID, kept equal to the wallet deploy's WEB_WALLET_PASSKEY_RP_ID — a registrable
-  // suffix of both origins, so no related-origins document is involved). NEVER
-  // window.location.hostname (the campaign subdomain), which would bind the credential to a host the
-  // wallet can't assert against.
-  return import.meta.env.VITE_PASSKEY_RP_ID || "localhost"
+/** Where the last ceremony's environment record lands (`recordPasskeyEnvironment`). */
+export const PASSKEY_ENVIRONMENT_KEY = "lcw.passkeyEnv"
+
+export function rpId(): string {
+  return selectWebPasskeyRpId(import.meta.env)
 }
 
 export interface CampaignIdentity {
@@ -55,12 +70,24 @@ export interface CampaignIdentity {
    * (`signMessage`, EIP-191) alike. */
   bootstrap: Pick<PrivateKeyAccount, "address" | "sign" | "signMessage">
   passkey: PasskeyHint
+  /** The master-key candidates the ceremony derived, by PRF slot, as the wallet's bridge takes them. */
+  candidates: { first?: Hex; second?: Hex }
+  /** The slot `address` was derived from. */
+  slot: PrfSlot
+  /** When the ceremony ran, epoch ms: the wallet bounds the hand-off material's age from it. */
+  derivedAt: number
 }
 
 function storedPasskeyHint(): PasskeyHint | null {
   try {
     const raw = localStorage.getItem(PASSKEY_HINT_KEY)
-    return raw ? (JSON.parse(raw) as PasskeyHint) : null
+    if (!raw) return null
+    const stored = JSON.parse(raw) as { rpId?: string; hint?: PasskeyHint }
+    if (stored.rpId !== rpId()) {
+      localStorage.removeItem(PASSKEY_HINT_KEY)
+      return null
+    }
+    return stored.hint ?? null
   } catch {
     return null
   }
@@ -68,7 +95,7 @@ function storedPasskeyHint(): PasskeyHint | null {
 
 function storePasskeyHint(hint: PasskeyHint): void {
   try {
-    localStorage.setItem(PASSKEY_HINT_KEY, JSON.stringify(hint))
+    localStorage.setItem(PASSKEY_HINT_KEY, JSON.stringify({ rpId: rpId(), hint }))
   } catch {
     // Best-effort: the wallet falls back to recovering the key itself.
   }
@@ -81,91 +108,150 @@ export function passkeyHandoffHint(): PasskeyHint | null {
 
 let cached: CampaignIdentity | undefined
 let ceremony: PasskeyCeremony = new BrowserPasskeyCeremony()
+let posture: () => DevicePosture = currentDevicePosture
+let extraProviders: readonly string[] | undefined
 
-/** Test-only seam: inject a fake ceremony instead of touching `navigator.credentials`. */
+/** The identity this page selected, if it has: a reloaded page has none. */
+export function currentCampaignIdentity(): CampaignIdentity | undefined {
+  return cached
+}
+
+/** Test-only seams: a fake ceremony instead of `navigator.credentials`, a fixed posture instead of
+ * the user agent's, and provider ids admitted on top of the measured set. */
 export function __setCeremonyForTests(fake: PasskeyCeremony): void {
   ceremony = fake
   cached = undefined
 }
 
+export function __setPostureForTests(fixed: DevicePosture | undefined): void {
+  posture = fixed ? () => fixed : currentDevicePosture
+}
+
+export function __setExtraProvidersForTests(list?: readonly string[]): void {
+  extraProviders = list
+}
+
 /** "create" mints a new passkey; "passkey" asserts an existing one the OS sheet lets the user pick. */
 export type IdentityEntry = "create" | "passkey"
 
+const freshChallenge = () => crypto.getRandomValues(new Uint8Array(32))
+
+function deriveCandidates(prf: { first?: Uint8Array; second?: Uint8Array }) {
+  const candidates: CampaignIdentity["candidates"] = {}
+  if (prf.first) candidates.first = deriveMskHexFromPrf(prf.first)
+  if (prf.second) candidates.second = deriveMskHexFromPrf(prf.second)
+  return candidates
+}
+
+function identityFrom(
+  candidates: CampaignIdentity["candidates"],
+  slot: PrfSlot,
+  passkey: PasskeyHint,
+): CampaignIdentity {
+  const bootstrap = deriveCampaignBootstrapKey(candidates[slot]!)
+  return { address: bootstrap.address, bootstrap, passkey, candidates, slot, derivedAt: Date.now() }
+}
+
+async function createIdentity(
+  handle: string,
+  device: DevicePosture,
+  laptopHints?: readonly WebAuthnHint[],
+): Promise<CampaignIdentity> {
+  const creation = await runPasskeyCreation(ceremony, {
+    posture: device,
+    laptopHints,
+    rpId: rpId(),
+    rpName: PASSKEY_RP_NAME,
+    // The passkey's display name, as the wallet names its own: the tag it will register.
+    userName: handle,
+    extraProviders,
+    challengeForChained: freshChallenge,
+    observe: ({ phase, result }) => {
+      if (phase !== "created") return
+      void recordPasskeyEnvironment(
+        { aaguid: result.aaguid, posture: device },
+        PASSKEY_ENVIRONMENT_KEY,
+      )
+    },
+  })
+  // Every slot the ceremony returned rides to the bridge; the route's slot is the account.
+  const candidates = deriveCandidates(candidatesFrom(creation.chained ?? creation.created))
+  candidates[creation.slot] = deriveMskHexFromPrf(creation.prfOutput)
+  const passkey: PasskeyHint = {
+    credentialId: creation.created.credentialId,
+    pubkeyHex: bytesToHex(creation.created.pubkey),
+  }
+  return identityFrom(candidates, creation.slot, passkey)
+}
+
+async function assertIdentity(
+  device: DevicePosture,
+  laptopHints?: readonly WebAuthnHint[],
+): Promise<CampaignIdentity> {
+  const assertion = await runPasskeyAssertion(ceremony, {
+    posture: device,
+    laptopHints,
+    rpId: rpId(),
+    challenge: freshChallenge(),
+    observe: () => void recordPasskeyEnvironment({ posture: device }, PASSKEY_ENVIRONMENT_KEY),
+  })
+  const candidates = deriveCandidates(candidatesFrom(assertion))
+  const slots = (["first", "second"] as const).filter((slot) => candidates[slot])
+  // One question per candidate, every answer in before anything is decided: an unavailable one
+  // aborts the sign-in with nothing cached, stored or reserved.
+  const verdicts = await Promise.all(
+    slots.map(async (slot) => ({
+      slot,
+      verdict: await lookupAdmission(deriveCampaignBootstrapKey(candidates[slot]!)),
+    })),
+  )
+  const known = verdicts.filter(({ verdict }) => verdict === "known")
+  if (known.length === 0) throw new NoWalletForPasskeyError()
+  if (known.length > 1) throw new AmbiguousPasskeyError()
+  // An assertion carries no public key; reuse the one recorded if this is the passkey we made.
+  const stored = storedPasskeyHint()
+  const passkey: PasskeyHint = {
+    credentialId: assertion.credentialId,
+    ...(stored?.credentialId === assertion.credentialId && stored.pubkeyHex
+      ? { pubkeyHex: stored.pubkeyHex }
+      : {}),
+  }
+  return identityFrom(candidates, known[0]!.slot, passkey)
+}
+
 /**
- * Derive the campaign identity from a passkey. Does NOT sign in to the app's own session — call
- * `ensureSignedIn` for that. Cached for the page's lifetime, so one ceremony covers later calls.
+ * Run the ceremony `entry` names and make its identity the page's. Always a fresh ceremony: an
+ * explicit click may pick a different passkey than the last one, so nothing cached is reused, and
+ * a failed selection leaves no identity behind.
  */
-export async function ensureCampaignIdentity(
+export async function selectCampaignIdentity(
   entry: IdentityEntry,
   handle: string,
+  /** The route the user picked on the steps sheet; it opens the browser's sheet on that device. */
+  laptopHints?: readonly WebAuthnHint[],
 ): Promise<CampaignIdentity> {
-  if (cached) return cached
+  cached = undefined
+  const device = posture()
+  const identity =
+    entry === "create"
+      ? await createIdentity(handle, device, laptopHints)
+      : await assertIdentity(device, laptopHints)
+  storePasskeyHint(identity.passkey)
+  cached = identity
+  return identity
+}
 
-  let prfFirst: Uint8Array | undefined
-  let passkey: PasskeyHint
-
-  if (entry === "passkey") {
-    const assertion = await ceremony.assert({
-      rpId: rpId(),
-      challenge: crypto.getRandomValues(new Uint8Array(32)),
-      prfFirstSalt: MSK_PRF_SALT,
-    })
-    prfFirst = assertion.prfFirst
-    // An assertion carries no public key; reuse the one recorded if this is the passkey we made.
-    const known = storedPasskeyHint()
-    passkey = {
-      credentialId: assertion.credentialId,
-      ...(known?.credentialId === assertion.credentialId ? { pubkeyHex: known.pubkeyHex } : {}),
-    }
-  } else {
-    const created = await ceremony.create({
-      rpId: rpId(),
-      rpName: PASSKEY_RP_NAME,
-      // The passkey's display name, as the wallet names its own: the tag it will register.
-      userName: handle,
-      prfFirstSalt: MSK_PRF_SALT,
-    })
-    passkey = { credentialId: created.credentialId, pubkeyHex: bytesToHex(created.pubkey).slice(2) }
-    prfFirst = created.prfFirst
-    if (!prfFirst) {
-      // Some authenticators (security keys) only return PRF on assertion, not create.
-      const chained = await ceremony.assert({
-        rpId: rpId(),
-        challenge: crypto.getRandomValues(new Uint8Array(32)),
-        credentialIds: [created.credentialId],
-        prfFirstSalt: MSK_PRF_SALT,
-      })
-      prfFirst = chained.prfFirst
-    }
-  }
-
-  if (!prfFirst) {
-    throw new Error(
-      "This passkey provider returned no PRF output; a campaign account cannot be created. " +
-        "Use a PRF-capable provider (iCloud Keychain, Google Password Manager, a YubiKey 5).",
-    )
-  }
-
-  const msk = deriveCampaignMsk(prfFirst)
-  const bootstrap = deriveCampaignBootstrapKey(msk)
-  storePasskeyHint(passkey)
-  cached = { address: bootstrap.address, bootstrap, passkey }
+function requireIdentity(): CampaignIdentity {
+  if (!cached) throw new Error("No passkey identity has been selected on this page")
   return cached
 }
 
-/** Signs the campaign identity into this app's own session via better-auth's `siwe` plugin. */
-export async function ensureSignedIn(
-  entry: IdentityEntry,
-  handle: string,
-): Promise<CampaignIdentity> {
-  const identity = await ensureCampaignIdentity(entry, handle)
-
-  const existing = await fetch("/api/auth/get-session", { headers: { accept: "application/json" } })
-  if (existing.ok) {
-    const session = await existing.json().catch(() => null)
-    if (session) return identity
-  }
-
+/**
+ * Signs `identity` into this app's own session via better-auth's `siwe` plugin, replacing whatever
+ * session the shared cookie held: another tab can move it and the server can revoke it, and the
+ * reservation's signature and the session's user must belong to the same key.
+ */
+async function signIn(identity: CampaignIdentity): Promise<void> {
   const nonceRes = await fetch("/api/auth/siwe/nonce", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -194,7 +280,7 @@ export async function ensureSignedIn(
     }),
   })
   if (!verifyRes.ok) throw new Error(`sign-in failed: ${verifyRes.status}`)
-  return identity
+  rememberCampaignSession()
 }
 
 export type ReserveOutcome =
@@ -204,19 +290,16 @@ export type ReserveOutcome =
   | { kind: "retry"; retryAfterSec?: number }
 
 /**
- * Reserve `handle` (bare tag, e.g. "alice") through the claim server, signing in first if needed.
- * The `userAddress` bound to the claim is the OxideAccount the wallet will register with, predicted
- * by the claim server from this identity's bootstrap EOA (`/api/registration/account`), so the
- * wallet's own `/domain/sign` on the same keyId replays this claim instead of conflicting with it.
- * `ensDomain` is the wire domain the wallet will register against (matches its own
- * `oxideEnvTuple.ensDomain`).
+ * Reserve `handle` (bare tag, e.g. "alice") through the claim server as the selected identity,
+ * signing it in first. The `userAddress` bound to the claim is the OxideAccount the wallet will
+ * register with, predicted by the claim server from this identity's bootstrap EOA
+ * (`/api/registration/account`), so the wallet's own `/domain/sign` on the same keyId replays this
+ * claim instead of conflicting with it. `ensDomain` is the wire domain the wallet will register
+ * against (matches its own `oxideEnvTuple.ensDomain`).
  */
-export async function reserveName(
-  handle: string,
-  ensDomain: string,
-  entry: IdentityEntry,
-): Promise<ReserveOutcome> {
-  const identity = await ensureSignedIn(entry, handle)
+export async function reserveName(handle: string, ensDomain: string): Promise<ReserveOutcome> {
+  const identity = requireIdentity()
+  await signIn(identity)
   const nameHash = composeWireNameHash(handle, ensDomain)
   try {
     const userAddress = await fetchReservationOwner(identity.bootstrap.address)
@@ -234,4 +317,36 @@ export async function reserveName(
     }
     throw err
   }
+}
+
+/** The signed-in user as `get-session` shapes it. */
+export interface SessionUser {
+  id: string
+  name: string
+  image: string | null
+  handle: string | null
+  inviteCountGeneral: number
+  inviteCountShareOnX: number
+}
+
+/**
+ * Bind the reserved `handle` to the selected identity's user. Signs in first so the cookie is this
+ * key's; the write still names the key, and the server refuses (409) a session another tab moved in
+ * between. Returns the user the server bound, so the caller never re-reads a session that may have
+ * moved again.
+ */
+export async function completeReservation(handle: string): Promise<SessionUser | undefined> {
+  const identity = requireIdentity()
+  await signIn(identity)
+  const res = await fetch("/api/auth/update-user", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ handle, bootstrapAddress: identity.address }),
+  })
+  if (res.status === 409) throw new Error("The session changed while saving the name. Try again.")
+  if (!res.ok) throw new Error(`could not save the name (${res.status})`)
+  // The name is saved by the time this answers; whether the answer carries the updated user is the
+  // endpoint's business, and the caller names the reservation itself when it does not.
+  const { user } = (await res.json()) as { user?: SessionUser }
+  return user
 }

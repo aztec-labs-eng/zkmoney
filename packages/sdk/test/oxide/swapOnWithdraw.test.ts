@@ -5,16 +5,19 @@
  * order of the broadcast call.
  */
 import { describe, expect, it, vi } from "vitest"
-import { decodeFunctionData } from "viem"
+import { decodeFunctionData, multicall3Abi, zeroAddress } from "viem"
 import {
   predictSwapEscrowAddressLocally,
+  SwapEscrowAbi,
   SwapEscrowFactoryAbi,
   SwapRoute,
 } from "@oxide/l1-contracts"
 import type { SIPABroadcasterContract } from "@obsidion/contracts"
+import { MULTICALL3_ADDRESS } from "../../src/services/sipaClaim.js"
 import {
+  buildSwapEscrowExecuteCall,
+  buildSwapEscrowRecoverCall,
   planSwapOnWithdraw,
-  sandboxSwapOnWithdrawQuote,
   swapBroadcastCall,
   swapRouteForOutput,
 } from "../../src/oxide/swapOnWithdraw.js"
@@ -22,18 +25,22 @@ import {
 const FACTORY = "0x00000000000000000000000000000000000fac70"
 const DAI = "0x6b175474e89094c44da98b954eedeac495271d0f"
 const RECIPIENT = "0x0000000000000000000000000000000000000b0b"
+const RECOVERY = "0x0000000000000000000000000000000000005afe"
 const NONCE = `0x${"11".repeat(32)}` as const
+const OTHER_NONCE = `0x${"22".repeat(32)}` as const
 
 const plan = (overrides: Partial<Parameters<typeof planSwapOnWithdraw>[0]> = {}) =>
   planSwapOnWithdraw({
     swapEscrowFactory: FACTORY,
     output: "USDT",
     l1Recipient: RECIPIENT,
+    recoveryAddress: RECOVERY,
     amount: 100n * 10n ** 18n,
     processorTip: 10n ** 17n,
     proverTip: 0n,
     fpcFundingCut: 0n,
     relayerTip: 0n,
+    nonce: NONCE,
     ...overrides,
   })
 
@@ -50,21 +57,31 @@ describe("planSwapOnWithdraw", () => {
       abi: SwapEscrowFactoryAbi,
       data: result.deployCalldata,
     }) as { functionName: string; args: readonly [Record<string, unknown>] }
-    expect(decoded.functionName).toBe("deploy")
+    expect(decoded.functionName).toBe("deployAndExecute")
     expect(decoded.args[0]).toMatchObject({
       route: SwapRoute.USDT,
       recipient: expect.stringMatching(new RegExp(RECIPIENT, "i")),
+      recoveryAddress: expect.stringMatching(new RegExp(RECOVERY, "i")),
       relayerTip: 5n * 10n ** 18n,
       nonce: NONCE,
     })
     expect(result.escrow).toBe(predictSwapEscrowAddressLocally(FACTORY, result.escrowArgs))
   })
 
-  it("draws fresh nonces, so repeat withdrawals never share an escrow", () => {
+  it("commits the recovery address: a different signer is a different escrow", () => {
     const a = plan()
-    const b = plan()
-    expect(a.escrowArgs.nonce).not.toBe(b.escrowArgs.nonce)
+    const b = plan({ recoveryAddress: "0x000000000000000000000000000000000000beef" })
     expect(a.escrow).not.toBe(b.escrow)
+  })
+
+  it("takes the caller's nonce, so repeat withdrawals never share an escrow", () => {
+    const a = plan({ nonce: NONCE })
+    const b = plan({ nonce: OTHER_NONCE })
+    expect(a.escrow).not.toBe(b.escrow)
+  })
+
+  it("refuses the zero recovery address — nothing could ever sign a recovery", () => {
+    expect(() => plan({ recoveryAddress: zeroAddress })).toThrow(/recoveryAddress/)
   })
 
   it("rejects deductions that leave nothing to swap", () => {
@@ -82,57 +99,69 @@ describe("planSwapOnWithdraw", () => {
   })
 })
 
-describe("sandboxSwapOnWithdrawQuote", () => {
-  const IMPL = "0x0000000000000000000000000000000000001111"
-  const ROUTER = "0x0000000000000000000000000000000000002222"
-  const TOKENS = {
-    USDC: "0x000000000000000000000000000000000000c0c0",
-    USDT: "0x000000000000000000000000000000000000c0c1",
-    WETH: `0x${"ee".repeat(20)}`,
-  } as const
+describe("swap escrow self-execution and recovery calls", () => {
+  const SIG = `0x${"ab".repeat(65)}` as const
+  const TARGET = "0x000000000000000000000000000000000000d00d"
+  const DEADLINE = 1_800_000_000n
 
-  const client = (rate: bigint) =>
-    ({
-      readContract: vi.fn(
-        async ({ functionName, args }: { functionName: string; args?: unknown[] }) => {
-          switch (functionName) {
-            case "IMPLEMENTATION":
-              return IMPL
-            case "UNISWAP_UNIVERSAL_ROUTER":
-              return ROUTER
-            case "USDC":
-            case "USDT":
-            case "WETH":
-              return TOKENS[functionName]
-            case "rate":
-              return rate
-            default:
-              throw new Error(`unexpected read: ${functionName} ${JSON.stringify(args)}`)
-          }
-        },
+  it("execute is the same factory.deployAndExecute the broadcast carries", () => {
+    const result = plan()
+    const call = buildSwapEscrowExecuteCall(FACTORY, result.escrowArgs)
+    expect(call).toEqual({ to: FACTORY, data: result.deployCalldata })
+  })
+
+  it("recovers a deployed escrow with a direct recoverERC20", () => {
+    const result = plan()
+    const call = buildSwapEscrowRecoverCall({
+      deployed: true,
+      factory: FACTORY,
+      escrow: result.escrow,
+      args: result.escrowArgs,
+      signature: SIG,
+      target: TARGET,
+      token: DAI,
+      nonce: OTHER_NONCE,
+      deadline: DEADLINE,
+    })
+    expect(call.to).toBe(result.escrow)
+    const decoded = decodeFunctionData({ abi: SwapEscrowAbi, data: call.data })
+    expect(decoded.functionName).toBe("recoverERC20")
+    expect(
+      (decoded.args as readonly (string | bigint)[]).map((a) =>
+        typeof a === "string" ? a.toLowerCase() : a,
       ),
-    } as never)
-
-  it("prices with the mock router's own payout rule: amountIn * rate / 1e18", async () => {
-    const c = client(99n * 10n ** 16n)
-    const quote = await sandboxSwapOnWithdrawQuote(c, FACTORY, "USDC", 2n * 10n ** 18n)
-    expect(quote).toEqual({ amountOut: 198n * 10n ** 16n, decimals: 18 })
+    ).toEqual([SIG, TARGET, DAI, OTHER_NONCE, DEADLINE])
   })
 
-  it("reads the rate for the route's output token — WETH on the ETH route", async () => {
-    const c = client(10n ** 18n / 3000n)
-    await sandboxSwapOnWithdrawQuote(c, FACTORY, "ETH", 10n ** 18n)
-    const rateCall = (c as { readContract: ReturnType<typeof vi.fn> }).readContract.mock.calls.find(
-      ([{ functionName }]: [{ functionName: string }]) => functionName === "rate",
-    )!
-    expect(rateCall[0].args).toEqual([TOKENS.WETH])
-    expect(rateCall[0].address).toBe(ROUTER)
-  })
-
-  it("rejects a zero input like the mainnet reader", async () => {
-    await expect(sandboxSwapOnWithdrawQuote(client(1n), FACTORY, "USDT", 0n)).rejects.toThrow(
-      /greater than zero/,
-    )
+  it("deploys an escrow without code first, atomically, through Multicall3", () => {
+    const result = plan()
+    const call = buildSwapEscrowRecoverCall({
+      deployed: false,
+      factory: FACTORY,
+      escrow: result.escrow,
+      args: result.escrowArgs,
+      signature: SIG,
+      target: TARGET,
+      token: DAI,
+      nonce: OTHER_NONCE,
+      deadline: DEADLINE,
+    })
+    expect(call.to).toBe(MULTICALL3_ADDRESS)
+    const decoded = decodeFunctionData({ abi: multicall3Abi, data: call.data }) as {
+      functionName: string
+      args: readonly [readonly { target: string; allowFailure: boolean; callData: `0x${string}` }[]]
+    }
+    expect(decoded.functionName).toBe("aggregate3")
+    const [deployLeg, recoverLeg] = decoded.args[0]
+    expect(deployLeg!.target.toLowerCase()).toBe(FACTORY)
+    expect(deployLeg!.allowFailure).toBe(false)
+    const deploy = decodeFunctionData({ abi: SwapEscrowFactoryAbi, data: deployLeg!.callData })
+    expect(deploy.functionName).toBe("deploy")
+    expect(recoverLeg!.target.toLowerCase()).toBe(result.escrow.toLowerCase())
+    expect(recoverLeg!.allowFailure).toBe(false)
+    expect(
+      decodeFunctionData({ abi: SwapEscrowAbi, data: recoverLeg!.callData }).functionName,
+    ).toBe("recoverERC20")
   })
 })
 
@@ -154,7 +183,7 @@ describe("swapBroadcastCall", () => {
     const [target, payoutToken, bytesLen, fields] = broadcast16k.mock.calls[0]! as unknown[]
     expect(String(target)).toBe(FACTORY)
     expect(String(payoutToken)).toBe(DAI)
-    // The deploy call is selector + (uint8, address, uint256, bytes32) head/tuple encoding.
+    // The deploy call is selector + (uint8, address, address, uint256, bytes32) head/tuple encoding.
     expect(bytesLen).toBe((result.deployCalldata.length - 2) / 2)
     expect(Array.isArray(fields)).toBe(true)
   })

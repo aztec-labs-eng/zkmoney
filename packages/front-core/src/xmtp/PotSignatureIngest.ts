@@ -1,7 +1,7 @@
 /**
  * Verified ingestion of `pot-signature` messages. A signature is
  * stored only when (1) this device holds the escrow (roster resolvable from a local link), (2) the
- * sender's tag binds to the DM peer AND to the roster address at the claimed slot, (3) the wire
+ * sender's tag binds to an address on the DM peer's inbox AND to the roster address at the claimed slot, (3) the wire
  * proposal hash matches the amounts, and (4) the Schnorr check against the roster-committed pubkey
  * passes. Crypto and chain binding are injected so this stays platform-neutral.
  *
@@ -12,6 +12,7 @@ import type { PotSignatureRow, PotSignatureStore } from "../core/storages/PotSig
 import { potKindOf, type PotKind } from "../core/potKind.js"
 import type { RequestReceiveStatus } from "./requestReceiverTypes.js"
 import type { RequestReceiverLogger } from "./RequestReceiver.js"
+import { hasAddress } from "./tagForwardResolver.js"
 
 /** Roster of a pot this device holds a link for: member L2 addresses + signer pubkeys, in slot order. */
 export interface PotRoster {
@@ -59,7 +60,7 @@ export class PotSignatureIngest {
 
   async ingest(
     content: AztecPotSignatureContent,
-    senderXmtpAddress: string | null | undefined,
+    senderXmtpAddresses: readonly string[] | undefined,
   ): Promise<RequestReceiveStatus> {
     const roster = await this.roster.resolvePotRoster(content.potAddress)
     if (!roster) return { status: "ignored", reason: "unknown-pot" }
@@ -82,10 +83,9 @@ export class PotSignatureIngest {
       return { status: "deferred", reason: "binding-resolver-unavailable" }
     }
     if (
-      !senderXmtpAddress ||
       !identity?.xmtpAddress ||
       !identity.l2Address ||
-      identity.xmtpAddress.toLowerCase() !== senderXmtpAddress.toLowerCase() ||
+      !hasAddress(senderXmtpAddresses ?? [], identity.xmtpAddress) ||
       identity.l2Address.toLowerCase() !== memberAddress.toLowerCase()
     ) {
       this.logger.warn("[PotSignatureIngest] sender binding mismatch — signature dropped", {
@@ -122,7 +122,7 @@ export class PotSignatureIngest {
       pubkey,
       signature: content.signature,
       senderTag: content.senderTag,
-      senderXmtpAddress,
+      senderXmtpAddress: identity.xmtpAddress,
       receivedAt: Date.now(),
     }
     const { inserted } = await this.store.addIfAbsent(content.potAddress, row)

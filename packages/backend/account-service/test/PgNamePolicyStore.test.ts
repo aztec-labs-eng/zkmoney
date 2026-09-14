@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
 import type { Hex } from "viem"
 
@@ -18,6 +19,7 @@ beforeEach(async () => {
   await pool.query("TRUNCATE name_reservations")
   await pool.query("TRUNCATE name_blocklist")
   await pool.query("TRUNCATE terms_grants")
+  await pool.query("TRUNCATE name_grants")
 })
 
 afterAll(async () => {
@@ -212,5 +214,62 @@ describe("PgNamePolicyStore.cleanupExpiredReservations", () => {
       [buf(NAME), String(NOW - 10)],
     )
     expect(await store.cleanupExpiredReservations()).toBe(0)
+  })
+})
+
+const hashOf = (token: string): Buffer => createHash("sha256").update(token, "utf8").digest()
+
+async function mint(token: string, name: Hex): Promise<void> {
+  await pool.query("INSERT INTO name_grants (token_hash, name_hash) VALUES ($1, $2)", [
+    hashOf(token),
+    buf(name),
+  ])
+}
+
+describe("PgNamePolicyStore.claimNameGrant", () => {
+  it("binds a minted grant to the first identity", async () => {
+    await mint("tok", NAME)
+    expect(await store.claimNameGrant(hashOf("tok"), NAME, "device-1")).toBe(true)
+    expect(await store.claimNameGrant(hashOf("tok"), NAME, "device-2")).toBe(false)
+    const rows = await pool.query("SELECT used_by FROM name_grants WHERE name_hash = $1", [
+      buf(NAME),
+    ])
+    expect(rows.rows).toEqual([{ used_by: "device-1" }])
+  })
+
+  it("refuses a grant presented against another name, and leaves it unspent", async () => {
+    await mint("tok", NAME)
+    expect(await store.claimNameGrant(hashOf("tok"), OTHER_NAME, "device-1")).toBe(false)
+    // Still good for the name it was minted against: a wrong guess must not burn it.
+    expect(await store.claimNameGrant(hashOf("tok"), NAME, "device-1")).toBe(true)
+  })
+
+  it("refuses a token that was never minted", async () => {
+    expect(await store.claimNameGrant(hashOf("nope"), NAME, "device-1")).toBe(false)
+  })
+
+  it("only one of two simultaneous presentations of the same token wins", async () => {
+    await mint("tok", NAME)
+    const results = await Promise.all([
+      store.claimNameGrant(hashOf("tok"), NAME, "device-1"),
+      store.claimNameGrant(hashOf("tok"), NAME, "device-2"),
+    ])
+    expect(results.filter(Boolean)).toHaveLength(1)
+  })
+})
+
+describe("PgNamePolicyStore.checkAndReserve under a grant", () => {
+  it("reserves a blocked name when the blocklist is waived", async () => {
+    await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [buf(NAME)])
+    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toBe("blocked")
+    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW, true)).toBe("ok")
+  })
+
+  it("still refuses a waived name that another key holds", async () => {
+    await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [buf(NAME)])
+    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW, true)).toBe("ok")
+    expect(await store.checkAndReserve(NAME, "device-2", FRESH_DEADLINE, NOW, true)).toBe(
+      "held-by-other",
+    )
   })
 })

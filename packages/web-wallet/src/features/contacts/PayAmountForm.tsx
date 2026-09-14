@@ -1,4 +1,4 @@
-import { amountError } from "../../ui/format"
+import { amountError, decimalInput } from "../../ui/format"
 import { PrimaryGradientButton, TextField } from "@obsidion/web-ds"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 
@@ -44,7 +44,7 @@ export function PayAmountForm({
           autoFocus
           className="ww-autofocus"
           value={amount}
-          onChange={onAmount}
+          onChange={(v) => onAmount(decimalInput(v))}
           onSubmit={go}
           error={overspent ? "Balance not enough" : amountError(amount)}
           trailing={

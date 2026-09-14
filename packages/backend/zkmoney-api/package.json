@@ -11,10 +11,12 @@
     "db:migrate": "tsx src/db/migrate.ts",
     "posthog:seed": "tsx src/posthog/seedCli.ts",
     "db:up": "docker compose up -d",
-    "db:down": "docker compose down"
+    "db:down": "docker compose down",
+    "posthog:backfill-reports": "tsx src/posthog/errorReportBackfillCli.ts"
   },
   "dependencies": {
     "@obsidion/core": "workspace:*",
+    "@obsidion/service-runtime": "workspace:*",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",

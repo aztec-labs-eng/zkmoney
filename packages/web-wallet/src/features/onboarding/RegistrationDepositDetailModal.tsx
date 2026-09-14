@@ -21,11 +21,15 @@ import {
 } from "../../ui/detailRows"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import type { L1ExitStage } from "../deposit/sipaRecovery"
+import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
+import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
+import { isPasskeyPolicyError } from "@obsidion/passkey-web"
+import { GateStep } from "../identity/PhoneSteps"
 import { reusePasskeyAccount } from "./oxideOnboarding"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrationSweep"
 import type { RegistrationTerms } from "./registrationTerms"
-import { DepositAddressRow, DepositQrBlock } from "./steps/DepositAddress"
+import { DepositAddressRow, DepositPayBlock } from "./steps/DepositAddress"
 import type { RegistrationFunding } from "./registrationFunding"
 
 /** Where the registration stands once a deposit is at the address, in the feed's words. */
@@ -77,6 +81,7 @@ export function RegistrationDepositDetailModal({
   deposited,
   feeLabel,
   skimLabel,
+  cutLabel,
   pay,
   onClose,
 }: {
@@ -91,6 +96,8 @@ export function RegistrationDepositDetailModal({
   feeLabel: string
   /** The bridge's sweep skim, once the deposit covers the total. */
   skimLabel?: string
+  /** Portal cut that funds sponsored gas. */
+  cutLabel?: string
   /** Set while the address still needs funds: renders the pay QR + address inline. */
   pay?: { token: Address; chainId: number; total: bigint; tokenSymbol: string }
   onClose: () => void
@@ -133,6 +140,7 @@ export function RegistrationDepositDetailModal({
       />
       <ConfirmationSheetDetailRow label="Registration fee" value={feeLabel} />
       {skimLabel && <ConfirmationSheetDetailRow label="Deposit fee" value={skimLabel} />}
+      {cutLabel && <ConfirmationSheetDetailRow label="Gas sponsorship" value={cutLabel} />}
       {terms && terms.deadline > 0 && (
         <ConfirmationSheetDetailRow
           label="Reserved until"
@@ -161,7 +169,7 @@ export function RegistrationDepositDetailModal({
       {pay && (
         <div style={{ marginTop: 16 }}>
           <DepositAddressRow address={record.sipaAddress as Address} />
-          <DepositQrBlock
+          <DepositPayBlock
             address={record.sipaAddress as Address}
             token={pay.token}
             chainId={pay.chainId}
@@ -190,15 +198,20 @@ const SWEEP_STAGE_LABELS: Record<L1ExitStage, string> = {
 function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
   const { obsidionWallet } = useAztecContext()
   const screener = useScreener()
+  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
+  // Closing the modal is the user's cancel: a sign-in still short of its keys must not go on to sweep.
+  useEffect(() => cancelGate, [cancelGate])
   const [stage, setStage] = useState<"idle" | "destination" | "passkey" | L1ExitStage>("idle")
   const [destination, setDestination] = useState("")
   const [notice, setNotice] = useState<string>()
   const [error, setError] = useState<string>()
+  const [refusal, setRefusal] = useState<RefusalState>()
   const busy = stage !== "idle" && stage !== "destination"
 
   const run = async () => {
     setError(undefined)
     setNotice(undefined)
+    setRefusal(undefined)
     if (isDesktopL1SubmitActive() && stage !== "destination") {
       setStage("destination")
       return
@@ -209,7 +222,7 @@ function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
     }
     try {
       setStage("passkey")
-      const keys = await reusePasskeyAccount(obsidionWallet, record.l2Address)
+      const keys = await reusePasskeyAccount(obsidionWallet, record.l2Address, undefined, gate)
       const opts = isDesktopL1SubmitActive() ? { destination: destination as Address } : {}
       // The paid address (typed destination or the connected account) is only known once the
       // channel resolves, so it is screened at submit rather than in the form.
@@ -223,9 +236,18 @@ function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
       setStage("idle")
     } catch (err) {
       setStage("idle")
+      if (isGateCancelled(err)) return
       fireEvent("action_failed", { action: "registration_deposit", code: failureCode(err) })
+      if (isPasskeyPolicyError(err)) {
+        setRefusal({ name: err.name, message: err.message })
+        return
+      }
       setError(err instanceof Error ? err.message.split("\n")[0] : "The sweep didn't go through.")
     }
+  }
+
+  if (gateState.kind === "awaiting-action") {
+    return <GateStep state={gateState} onCancel={cancelGate} />
   }
 
   return (
@@ -238,21 +260,33 @@ function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
           onChange={(e) => setDestination(e.target.value)}
         />
       )}
-      <button
-        type="button"
-        className="zkm-btn-reset ww-deposit-actions__link"
-        onClick={() => void run()}
-        disabled={busy || (stage === "destination" && !destination)}
-      >
-        {busy
-          ? stage === "passkey"
-            ? notice ?? "Confirm your passkey…"
-            : SWEEP_STAGE_LABELS[stage as L1ExitStage]
-          : "Sweep manually"}
-      </button>
+      {!refusal && (
+        <button
+          type="button"
+          className="zkm-btn-reset ww-deposit-actions__link"
+          data-testid="manual-sweep"
+          onClick={() => void run()}
+          disabled={busy || (stage === "destination" && !destination)}
+        >
+          {busy
+            ? stage === "passkey"
+              ? notice ?? "Confirm your passkey…"
+              : SWEEP_STAGE_LABELS[stage as L1ExitStage]
+            : "Sweep manually"}
+        </button>
+      )}
+      {refusal && (
+        <PasskeyRefusal
+          error={refusal}
+          onRetry={() => void run()}
+          testId="manual-sweep-refused"
+          retryTestId="manual-sweep-retry"
+        />
+      )}
       {error && (
         <p
           className="zkm-type-body-sm"
+          data-testid="manual-sweep-error"
           style={{ color: "var(--accent-red, #e5484d)", marginTop: 6 }}
         >
           {error}

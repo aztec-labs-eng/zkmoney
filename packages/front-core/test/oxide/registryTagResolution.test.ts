@@ -15,6 +15,7 @@ const AMR = "0x1c903b955dbc0c97252f1ce9e43f8c26e8f5635f"
 const OTHER_REGISTRY = "0x" + "77".repeat(20)
 const OTHER_PORTAL = "0x" + "55".repeat(20)
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
+const BOOTSTRAP = "0x00000000000000000000000000000000000000bb"
 const L2_ADDRESS = `0x${"11".repeat(32)}`
 const MANIFEST_URL = "http://registry.local/oxide/dev.v4.json"
 
@@ -31,7 +32,7 @@ function stubClient(seen: string[] = []): PublicClient {
           publicKey: { x: 1n, y: 2n },
           resolverOperator: ACCOUNT,
         }
-      if (functionName === "getData") return "0x"
+      if (functionName === "bootstrapOwner") return BOOTSTRAP
       throw new Error(`unexpected read: ${functionName}`)
     },
   } as unknown as PublicClient
@@ -95,7 +96,6 @@ function baseOpts() {
     manifestUrl: MANIFEST_URL,
     portal: TUPLE.portal,
     network: Network.SANDBOX,
-    chainId: 31337,
   }
 }
 
@@ -111,7 +111,7 @@ describe("resolveTagViaRegistry manifest sourcing", () => {
     const result = await resolveTagViaRegistry("alice", { ...baseOpts(), tuple: TUPLE })
 
     expect(fetchSpy).not.toHaveBeenCalled()
-    expect(result.status).toBe("resolved")
+    expect(result).toMatchObject({ status: "resolved", xmtpAddress: BOOTSTRAP })
   })
 
   it("without a tuple the pinned manifest is fetched", async () => {
@@ -122,7 +122,7 @@ describe("resolveTagViaRegistry manifest sourcing", () => {
 
     expect(fetchSpy).toHaveBeenCalledTimes(1)
     expect(fetchSpy).toHaveBeenCalledWith(MANIFEST_URL)
-    expect(result.status).toBe("resolved")
+    expect(result).toMatchObject({ status: "resolved", xmtpAddress: BOOTSTRAP })
   })
 })
 
@@ -137,7 +137,7 @@ describe("resolveTagViaRegistry with a portal pin", () => {
       publicClient: stubClient(seen),
     })
 
-    expect(result.status).toBe("resolved")
+    expect(result).toMatchObject({ status: "resolved", xmtpAddress: BOOTSTRAP })
     expect(seen).toContain(TUPLE.registry)
     expect(seen).not.toContain(OTHER_REGISTRY)
   })

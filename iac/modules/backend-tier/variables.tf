@@ -79,6 +79,32 @@ variable "waf_description" {
   type        = string
 }
 
+variable "backend_waf_count_mode" {
+  description = "Count the shared backend ACL's managed and rate rules instead of blocking."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
+variable "backend_waf_rate_limit_per_5min" {
+  description = "Approximate per-IP request ceiling over 300 seconds, shared by account-service and zkmoney-api."
+  type        = number
+  default     = 5000
+  nullable    = false
+}
+
+variable "backend_waf_log_retention_days" {
+  description = "CloudWatch retention for redacted shared-backend WAF logs."
+  type        = number
+  nullable    = false
+}
+
+variable "backend_geo_enforce" {
+  description = "Block geo-policy matches on the shared backend ACL instead of counting them."
+  type        = bool
+  nullable    = false
+}
+
 # ─── Secrets ─────────────────────────────────────────────────────────────────
 
 # ─── L2 network ──────────────────────────────────────────────────────────────
@@ -194,6 +220,39 @@ variable "enable_web_wallet_previews" {
   default     = false
 }
 
+variable "web_wallet_campaign_origin" {
+  description = "Origin of the launch campaign allowed to frame the wallet's /bridge.html (the hand-off key bridge). Must equal the origin of the VITE_CAMPAIGN_URL the wallet build bakes. Null = no bridge behavior."
+  type        = string
+  default     = null
+}
+
+variable "web_wallet_basic_auth_required" {
+  description = "Fail closed until the web-wallet KeyValueStore basic-auth key exists. Set false only for a reviewed public launch."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
+variable "web_wallet_waf_count_mode" {
+  description = "Count the wallet ACL's managed and rate rules instead of blocking."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
+variable "web_wallet_waf_rate_limit_per_5min" {
+  description = "Approximate per-IP request ceiling over 300 seconds for the canonical wallet's /svc/ routes."
+  type        = number
+  default     = 2000
+  nullable    = false
+}
+
+variable "web_wallet_geo_enforce" {
+  description = "Block geo-policy matches on the wallet ACL instead of counting them."
+  type        = bool
+  nullable    = false
+}
+
 variable "web_wallet_proxy_lambda_zip_path" {
   description = "Pre-built svc-proxy Lambda zip (stub-zip-friendly — the publish script's update-function-code owns the real code post-bring-up)."
   type        = string
@@ -228,4 +287,18 @@ variable "config_profile_id" {
 variable "config_expected_profile_id" {
   description = "The profileId this tier demands the fetched document declare. Deliberately NOT derived from config_profile_id: if one input chose both the URL and the identity, the runtime check would confirm itself and mispointing a tier at another profile would pass. Set from the tier's own identity (see environment.tf), so repointing the URL alone fails at boot."
   type        = string
+}
+
+# ─── Observability ───────────────────────────────────────────────────────────
+
+variable "observability_enabled" {
+  description = "Create the alert topic, dashboard, alarms, and log-derived metrics."
+  type        = bool
+  default     = true
+}
+
+variable "observability_actions_enabled" {
+  description = "Publish alarm and recovery transitions to the alert topic."
+  type        = bool
+  default     = false
 }

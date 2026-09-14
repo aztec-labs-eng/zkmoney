@@ -25,62 +25,20 @@ const injected = () =>
 
 /**
  * The wallet boots from a config profile and `seedDemo` reads `getConfig()`, so the module graph
- * needs a resolved boot before seeding — the same precondition main.tsx establishes. Served from a
- * stub, one document per fresh graph (`vi.resetModules` wipes the seeded config with the graph).
+ * needs a resolved boot before seeding — main.tsx establishes the same precondition from the same
+ * in-process demo profile. One boot per fresh graph (`vi.resetModules` wipes the seeded config with
+ * the graph). The empty base env stands in for a shell with no profile pair.
  */
-const F32 = (n: number) => `0x${n.toString(16).padStart(64, "0")}`
-
-function demoProfile() {
-  return {
-    profileId: "sandbox",
-    network: "sandbox",
-    publishedAt: "2026-08-12T00:00:00.000Z",
-    expiresAt: "2099-01-01T00:00:00.000Z",
-    shared: { l1ChainId: 31337, xmtpEnv: "local", rollupVersion: "1821665230" },
-    current: "0.0.1",
-    versions: {
-      "0.0.1": {
-        schemaVersion: "1",
-        deployedAt: "2026-08-12T00:00:00.000Z",
-        nodeUrl: "http://profile-node.test",
-        l1RpcUrl: "http://profile-l1.test",
-        accountServiceUrl: "http://profile-account.test",
-        zkmoneyApiUrl: "http://profile-analytics.test",
-        paylinkDomain: "http://profile-paylink.test",
-        oxide: {
-          manifestUrl: "http://profile-oxide.test/sandbox.json",
-          portal: "0x92308cE04e2416f20b03e941a14F9238C3603334",
-        },
-        contracts: {
-          accountFactory: { address: "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001" },
-          obsidionAccountAlpha: { classId: F32(102) },
-          paylinkDirect: { classId: F32(106) },
-        },
-      },
-    },
-  }
-}
-
 async function bootConfig() {
   const { resolveBootConfig } = await import("../src/config/env")
-  const serve = (async () =>
-    new Response(JSON.stringify(demoProfile()), {
-      status: 200,
-      headers: { "content-type": "application/json" },
-    })) as unknown as typeof fetch
-  await resolveBootConfig({
-    env: {
-      VITE_CONFIG_PROFILE_URL: "http://localhost:8083/profiles/sandbox.json",
-      VITE_CONFIG_EXPECTED_PROFILE_ID: "sandbox",
-    },
-    fetchImpl: serve,
-  })
+  const { demoBootInput } = await import("../src/dev/demoProfile")
+  await resolveBootConfig(demoBootInput({}))
 }
 
-async function seed(scenario: string) {
+async function seed(scenario: string): Promise<boolean> {
   await bootConfig()
   const { seedDemo } = await import("../src/dev/seedDemo")
-  await seedDemo(scenario as never)
+  return seedDemo(scenario as never)
 }
 
 /** Move the wall clock the fake L1 ages its transactions and its head against. */
@@ -88,7 +46,7 @@ function travel(ms: number) {
   vi.spyOn(Date, "now").mockReturnValue(Date.now() + ms)
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetModules()
   localStorage.clear()
   sessionStorage.clear()
@@ -278,7 +236,7 @@ describe("existing wallet guard", () => {
     saveWalletIdentity({ handle: "alice", address: `0x${"a1".repeat(32)}`, claimedAt: 1 })
     localStorage.setItem("obsidion.marker", "untouched")
 
-    await seed("recovery")
+    expect(await seed("recovery")).toBe(false)
 
     expect(error).toHaveBeenCalledWith(expect.stringContaining("refusing to seed"))
     expect(loadWalletIdentity()?.handle).toBe("alice")
@@ -305,7 +263,7 @@ describe("existing wallet guard", () => {
     })
     localStorage.setItem("obsidion.marker", "untouched")
 
-    await seed("recovery")
+    expect(await seed("recovery")).toBe(false)
 
     expect(error).toHaveBeenCalledWith(expect.stringContaining("refusing to seed"))
     expect(localStorage.getItem("obsidion.marker")).toBe("untouched")
@@ -314,7 +272,7 @@ describe("existing wallet guard", () => {
 
   it("reseeds over its own identity from a prior visit", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {})
-    await seed("fresh")
+    expect(await seed("fresh")).toBe(true)
     vi.resetModules()
     await seed("recovery")
     const { loadOnboardedIdentity } = await import("../src/features/identity/walletIdentity")
@@ -441,6 +399,14 @@ describe("activity scenario", () => {
     const transactions = await TransactionStorage.get(adapter).getTransactions()
     expect(transactions.map((tx) => tx.status)).toContain("pending")
     expect(transactions.map((tx) => tx.status)).toContain("failed")
+    // One pre-submit send is two hours old: the load-time sweep fails it and leaves the live one.
+    const failed = await TransactionStorage.get(adapter).failInterruptedSends()
+    expect(failed.map((tx) => tx.queueId)).toEqual(["demo-send-interrupted"])
+    expect(
+      (await TransactionStorage.get(adapter).getTransactions()).filter(
+        (tx) => tx.status === "pending" && !tx.txHash,
+      ),
+    ).toHaveLength(1)
     expect(WithdrawalStorage.get().list().length).toBeGreaterThan(0)
     expect(SIPADepositStore.get().list().length).toBeGreaterThan(0)
     expect(await ContactStorage.get(adapter).getEntries()).toHaveLength(6)
@@ -503,15 +469,22 @@ describe("activity scenario", () => {
         account: DEMO_L2_ADDRESS,
       }),
     )
-    // One of each recovery, plus the two settled rows that offer neither.
+    // Cancel inside the window, Reclaim past it for both flavors, and the two settled rows offer
+    // neither.
     expect(offered.filter((a) => a === "cancel")).toHaveLength(1)
-    expect(offered.filter((a) => a === "reclaim")).toHaveLength(1)
+    expect(offered.filter((a) => a === "reclaim")).toHaveLength(2)
+    expect(
+      rows
+        .filter((_, i) => offered[i] === "reclaim")
+        .map((r) => r.flavor)
+        .sort(),
+    ).toEqual(["direct", "email"])
     expect(offered.filter((a) => a === null)).toHaveLength(2)
     // The two that offer nothing are settled rather than merely outside a window.
     expect(rows.filter((r) => r.isClaimed)).toHaveLength(1)
     expect(rows.filter((r) => r.isRefunded)).toHaveLength(1)
     // Settling scrubs the claim URL off the creator's row; a live one still carries it.
-    expect(rows.filter((r) => r.paylink)).toHaveLength(2)
+    expect(rows.filter((r) => r.paylink)).toHaveLength(3)
     expect(rows.every((r) => (r.isClaimed || r.isRefunded ? !r.paylink : !!r.paylink))).toBe(true)
     // Every status pill the modal can draw over a creator row, bar the migration-only one.
     expect(new Set(rows.map((r) => paylinkStatusFor(r, nowSec)))).toEqual(
@@ -589,6 +562,8 @@ describe("activity scenario", () => {
     expect(finalizing.filter((r) => r.finalizeTxHash)).toHaveLength(1)
     expect(finalizing.filter((r) => !r.finalizeTxHash)).toHaveLength(2)
     expect(records.filter((r) => r.phase === "failed" && r.error)).toHaveLength(1)
+    // Two pre-mine rows: one still proving, one a closed tab left behind two hours ago.
+    expect(records.filter((r) => r.phase === "submitting")).toHaveLength(2)
     // Every conditional row of the detail modal is on at least one record. `recipientAlias` is
     // absent by design: only mobile's withdraw flow writes it, and the records are device-local.
     expect(records.some((r) => r.endTime)).toBe(true)
@@ -646,6 +621,19 @@ describe("activity scenario", () => {
           .map((r) => r.localId),
       ),
     ).toEqual(new Set(["wdraw_demo_3", "wdraw_demo_8"]))
+  })
+
+  it("fails the interrupted submission on hydration and leaves the live one proving", async () => {
+    await seed("activity")
+    const { WithdrawalStorage } = await import("@obsidion/front-core")
+    const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
+    const store = WithdrawalStorage.get(new WebStorageAdapter())
+    await store.load()
+
+    const failed = await store.failInterruptedSubmissions()
+    expect(failed.map((r) => r.localId)).toEqual(["wdraw_demo_9"])
+    expect(failed[0].error).toMatch(/interrupted/)
+    expect(store.list().find((r) => r.localId === "wdraw_demo_1")?.phase).toBe("submitting")
   })
 })
 
@@ -933,5 +921,45 @@ describe("withdrawal self-finalize", () => {
     // The affordance withdraws the moment the finalization is in flight.
     const { canSelfFinalizeWithdrawal } = await import("@obsidion/front-core")
     expect(canSelfFinalizeWithdrawal(patched)).toBe(false)
+  })
+})
+
+describe("demo profile", () => {
+  it("boots with no profile pair in the environment", async () => {
+    await bootConfig()
+    const { getConfig } = await import("../src/config/env")
+    expect(getConfig().l1RpcUrl).toBe("http://demo.invalid/l1")
+  })
+
+  it("boots on sandbox whatever network the shell names", async () => {
+    const { resolveBootConfig, getConfig } = await import("../src/config/env")
+    const { demoBootInput } = await import("../src/dev/demoProfile")
+    await resolveBootConfig(demoBootInput({ VITE_NETWORK: "testnet" }))
+    expect(getConfig().network).toBe("sandbox")
+  })
+
+  it("boots from the fixture even when the shell holds a profile pair", async () => {
+    const { resolveBootConfig, getConfig } = await import("../src/config/env")
+    const { demoBootInput, DEMO_PROFILE_ID } = await import("../src/dev/demoProfile")
+    await resolveBootConfig(
+      demoBootInput({
+        VITE_NETWORK: "testnet",
+        VITE_CONFIG_PROFILE_URL: "http://localhost:8083/profiles/sandbox.json",
+        VITE_CONFIG_EXPECTED_PROFILE_ID: "sandbox",
+      }),
+    )
+    expect(getConfig().network).toBe("sandbox")
+    expect(getConfig().oxideProfile?.manifestUrl).toBe("http://demo.invalid/oxide/sandbox.json")
+    expect(DEMO_PROFILE_ID).toBe("demo")
+  })
+
+  it("leaves the capture harness's own profile alone under its vite mode", async () => {
+    const { demoBootInput } = await import("../src/dev/demoProfile")
+    const env = {
+      MODE: "ui-capture",
+      VITE_CONFIG_PROFILE_URL: "http://127.0.0.1:5499/__ui-capture/profile.json",
+      VITE_CONFIG_EXPECTED_PROFILE_ID: "ui-capture",
+    }
+    expect(demoBootInput(env)).toEqual({ env })
   })
 })

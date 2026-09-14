@@ -161,6 +161,8 @@ export interface RegistrationSipaSeed {
   recipientHash: Hex
   recoveryAddress: Hex
   recipientL2Address: Hex
+  /** Registration fee the sweep takes, base units. */
+  registrationFee: bigint
 }
 
 /** Derives the registration SIPA for a record; closes over env + resolver so the session stays pure. */
@@ -372,6 +374,9 @@ export interface OxideResumeDeps {
   /** Lazy + account-scoped: called only when a tick enters the re-broadcast branch. Return null
    *  (or throw) when secrets are unavailable — the tick stays pending and no retry budget is spent. */
   getSignDeps?: (record: PendingRegistrationRecord) => Promise<OxideSignDeps | null>
+  /** Whether the record's broadcast mined: its discovery SIPANote is in the PXE. Throw when it
+   *  cannot tell (locked, unseeded, no PXE) — the tick then spends nothing. */
+  broadcastSeen?: (record: PendingRegistrationRecord) => Promise<boolean>
   resolveLocalTag?: (nameHash: Hex) => Promise<string | null>
   now?: () => number
 }
@@ -382,6 +387,13 @@ export interface OxideResumeDeps {
  * consumes it. `awaiting_deposit` is the normal terminal state of the session — the record is
  * durable and the resume tick carries it to confirmation.
  */
+/**
+ * Why a name could not be taken. They lead different places: a registered name belongs to an
+ * account already, a reserved one is held by another key's live claim, and a blocked one is on the
+ * server's list and will not free up.
+ */
+export type NameTakenReason = "registered" | "reserved" | "blocked"
+
 export type OxideSessionResult =
   | { status: "registered"; name: string; oxideAccount: Address }
   | {
@@ -396,7 +408,7 @@ export type OxideSessionResult =
       /** Deferred-broadcast sessions only: resolves true when the broadcast lands, false if it failed. */
       broadcastDone?: Promise<boolean>
     }
-  | { status: "taken" }
+  | { status: "taken"; reason: NameTakenReason }
   /** The account already holds a different name on-chain — the chain wins. `name` is set only when a
    *  local source maps that nameHash to a tag AND the Registry l2Address matches. */
   | { status: "already_registered"; name: string | null; nameHash: Hex; oxideAccount: Address }
@@ -450,7 +462,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     return { status: "registered", name, oxideAccount }
   }
   if (existing !== zeroAddress) {
-    return { status: "taken" }
+    return { status: "taken", reason: "registered" }
   }
 
   // The account may already hold a DIFFERENT name (a prior claim swept after a crash) — chain wins.
@@ -480,7 +492,9 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   } catch (err) {
     // A name reserved or blocked by policy is a real loss; the wait-and-retry 409s (our own device)
     // propagate typed so the caller retries.
-    if (isNameReserved(err) || isNameBlocked(err)) return { status: "taken" }
+    if (isNameReserved(err) || isNameBlocked(err)) {
+      return { status: "taken", reason: isNameBlocked(err) ? "blocked" : "reserved" }
+    }
     throw err
   }
   logger.info("[oxideRegistration] NameClaim signed", `${Date.now() - tClaim}ms`)
@@ -505,8 +519,11 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
       recipientHash: derivation.recipientCommitment,
       recoveryAddress: derivation.sipaArgs.recoveryAddress as Hex,
       recipientL2Address: deps.l2Address,
+      registrationFee: fee,
     })
-    .catch((err) => logger.warn("[oxideRegistration] deposit seed failed (rail re-seeds on retry):", err))
+    .catch((err) =>
+      logger.warn("[oxideRegistration] deposit seed failed (rail re-seeds on retry):", err),
+    )
 
   // Durable checkpoint BEFORE the claim: a crash in claim / broadcast leaves an `awaiting_deposit`
   // record the resume tick re-drives. A live record for the SAME name keeps its deposit bookmarks —
@@ -713,16 +730,23 @@ async function resumeTickBody(
       .catch(() => {})
   }
 
-  // ── Re-broadcast branch: the relayer never heard about the SIPA, or the funded deposit is not
-  //    getting swept. Needs sign deps (re-derive consent, re-request the claim). ──
+  // ── Re-broadcast branch: the relayer never heard about the SIPA. Needs sign deps (re-derive
+  //    consent, re-request the claim). ──
+  // `broadcast` is stamped at submission, not inclusion. Once the window since the last broadcast
+  // has passed with no sweep, the mined SIPANote decides: absent means the tx never landed and the
+  // one-shot registration rail is still unspent, so broadcast again; present means the relayer
+  // already heard it, and a second broadcast the rail would refuse buys nothing. Without the note
+  // read, a funded record is nudged on the window as before.
   // Paced off the last broadcast, not off `fundedAt`: `fundedAt` never moves, so keying the nudge
-  // on it re-broadcasts on EVERY poll once the window has passed — a client proof each time, for
-  // as long as the sweep is failing, which is exactly when it never stops. A SIPA that cannot be
-  // swept (an unallowlisted fee beneficiary, say) is a permanent condition, not a slow relayer.
+  // on it re-broadcasts on EVERY poll once the window has passed — a client proof each time.
   const lastNudge = record.lastBroadcastAt ?? record.fundedAt
-  const fundedTooLong =
-    funded && !swept && lastNudge !== undefined && now() - lastNudge > AWAITING_SWEEP_WINDOW_MS
-  const needsBroadcast = !record.broadcast || fundedTooLong
+  const windowPassed = lastNudge !== undefined && now() - lastNudge > AWAITING_SWEEP_WINDOW_MS
+  let needsBroadcast = !record.broadcast
+  if (!needsBroadcast && windowPassed && !swept) {
+    needsBroadcast = deps.broadcastSeen
+      ? !(await deps.broadcastSeen(record).catch(() => true))
+      : funded
+  }
   if (!needsBroadcast) return backoff(RESUME_DETECT_POLL_MS)
   if (escalated && !opts.force) return backoff(RESUME_TRANSIENT_RETRY_MS)
 
@@ -771,13 +795,17 @@ async function resumeTickBody(
   // of being silently forgotten.
   if (committed === null || derivation === null || !eqAddr(derivation.sipaAddress, record.sipaAddress)) {
     const custodial =
-      record.fundedAt !== undefined || record.sweptAt !== undefined || record.fundingTxHash !== undefined
+      record.fundedAt !== undefined ||
+      record.sweptAt !== undefined ||
+      record.fundingTxHash !== undefined
     if (custodial) return backoff(RESUME_TRANSIENT_RETRY_MS)
     // Those flags are written by deposit detection, which only ever polls the record's CURRENT
     // SIPA — so a deposit sent to the address this record is about to be dropped for leaves no
     // trace on it, and the record reads as clean. Ask the chain before discarding: money at the
     // old address makes the record custodial no matter what the flags say.
-    const held = await deposits.readBalance(record.sipaAddress as Address, env.feeToken as Address).catch(() => 0n)
+    const held = await deposits
+      .readBalance(record.sipaAddress as Address, env.feeToken as Address)
+      .catch(() => 0n)
     if (held > 0n) return backoff(RESUME_TRANSIENT_RETRY_MS)
     await pendingStore.remove(account).catch(() => {})
     return "failed"
@@ -789,6 +817,7 @@ async function resumeTickBody(
       recipientHash: derivation.recipientCommitment,
       recoveryAddress: derivation.sipaArgs.recoveryAddress as Hex,
       recipientL2Address: record.l2Address,
+      registrationFee: committed.fee,
     })
     .catch(() => {})
 

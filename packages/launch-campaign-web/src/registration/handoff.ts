@@ -10,13 +10,36 @@
  */
 
 import type { SignedTermsResponse } from "./accountServiceClient"
-import { passkeyHandoffHint } from "./campaignAccount"
+import { passkeyHandoffHint, rpId } from "./campaignAccount"
 
 const DEFAULT_WALLET_URL = "http://localhost:5173"
 const RESERVATION_KEY = "lcw.reservation"
 
 function walletBaseUrl(): string {
   return (import.meta.env.VITE_WALLET_URL || DEFAULT_WALLET_URL).replace(/\/$/, "")
+}
+
+/**
+ * The wallet URL's origin, once it has passed the rule for a recipient of key material: https, or
+ * http://localhost for a local pair. A plain-http or opaque ("null") origin is refused.
+ */
+export function walletOriginFrom(url: string): string {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    throw new Error(`VITE_WALLET_URL is not a URL: ${url}`)
+  }
+  const local = parsed.protocol === "http:" && parsed.hostname === "localhost"
+  if (parsed.protocol !== "https:" && !local) {
+    throw new Error(`VITE_WALLET_URL must be https (http://localhost for a local pair), got ${url}`)
+  }
+  return parsed.origin
+}
+
+/** The wallet's origin: where the bridge frame loads from and the only target it is posted to. */
+export function walletOrigin(): string {
+  return walletOriginFrom(walletBaseUrl())
 }
 
 /** The last successful reservation: what the wallet's deposit-terms modal quotes before any
@@ -51,7 +74,7 @@ export interface PasskeyHint {
 
 export function rememberReservation(hint: ReservationHint): void {
   try {
-    localStorage.setItem(RESERVATION_KEY, JSON.stringify(hint))
+    localStorage.setItem(RESERVATION_KEY, JSON.stringify({ rpId: rpId(), hint }))
   } catch {
     // Best-effort: without it the wallet just asks for the terms itself.
   }
@@ -60,7 +83,12 @@ export function rememberReservation(hint: ReservationHint): void {
 function storedReservation(handle: string): ReservationHint | null {
   try {
     const raw = localStorage.getItem(RESERVATION_KEY)
-    const hint = raw ? (JSON.parse(raw) as ReservationHint) : null
+    const stored = raw ? (JSON.parse(raw) as { rpId?: string; hint?: ReservationHint }) : null
+    if (stored?.rpId !== rpId()) {
+      localStorage.removeItem(RESERVATION_KEY)
+      return null
+    }
+    const hint = stored.hint
     return hint?.handle === handle ? hint : null
   } catch {
     return null
@@ -86,7 +114,7 @@ export function buildWalletHandoffUrl(
   passkey: PasskeyHint | null,
   tagEarned: boolean,
 ): string {
-  const params = new URLSearchParams({ entry: "passkey", src: "campaign" })
+  const params = new URLSearchParams({ entry: "passkey", src: "campaign", rp: rpId() })
   if (tagEarned && reservation?.free) params.set("fee", "waived")
   const freeTerms = reservation?.terms?.fee === "0"
   if (reservation?.terms && (tagEarned || !freeTerms)) {

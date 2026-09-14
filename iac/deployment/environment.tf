@@ -55,7 +55,13 @@ module "backend_tier" {
   # distributions.
   origin_verify_enabled = var.environment == "prod" ? true : false
   # The live tiers carry different strings; WAFv2 updates in place on description change.
-  waf_description = var.environment == "prod" ? "CloudFront WAF - covers every public prod service" : "CloudFront WAF - covers every public service: account-service, zkmoney-api"
+  waf_description                 = var.environment == "prod" ? "CloudFront WAF - covers prod account-service and zkmoney-api" : "CloudFront WAF - covers staging account-service and zkmoney-api"
+  backend_waf_count_mode          = var.backend_waf_count_mode
+  backend_waf_log_retention_days  = var.environment == "prod" ? 30 : 7
+  backend_waf_rate_limit_per_5min = var.backend_waf_rate_limit_per_5min
+  # Temporarily off on prod: the shared ACL sees the /svc proxy's egress, not the viewer's, so
+  # enforcing geo here 403s every proxied request. Revert when #1632 lands.
+  backend_geo_enforce = false
 
   # Manifest-managed secret values are never in Terraform: they live only in SSM (surface:
   # iac/secrets/manifest.json, writer: iac/scripts/seed-secrets.sh), so no value enters TF state.
@@ -78,8 +84,19 @@ module "backend_tier" {
   # Flip per tier when the wallet host stands up (staging rehearsal first) — see
   # docs/deploy-runbook.md Part 3.
   enable_web_wallet = true
+  # This checked-in per-tier switch is the launch control. Changing one entry to false does not
+  # itself open the site while its KVS key remains; the launch operator removes that key only after
+  # the updated function is live. An accidental deletion while true therefore fails closed.
+  web_wallet_basic_auth_required = {
+    dev     = true
+    staging = true
+    prod    = true
+  }[var.environment]
   # Preview hosts serve unreviewed PR bundles — never on prod.
-  enable_web_wallet_previews = var.environment != "prod"
+  enable_web_wallet_previews         = var.environment != "prod"
+  web_wallet_waf_count_mode          = var.web_wallet_waf_count_mode
+  web_wallet_waf_rate_limit_per_5min = var.web_wallet_waf_rate_limit_per_5min
+  web_wallet_geo_enforce             = var.environment == "prod"
 
   # Both tiers feed account-service from the profile document: the image boots from
   # CONFIG_PROFILE_URL and has no other address source.
@@ -105,11 +122,17 @@ module "backend_tier" {
   domain_owner_key_mode = "kms"
 
   zkmoney_api_image_tag = var.zkmoney_api_image_tag
-  # prod: brand-new family — the track data source errors before the first backend roll registers
-  # it, and the pinned bootstrap tag is never pushed, so the service sits failed until that roll.
-  zkmoney_api_track_deployed_image = coalesce(var.zkmoney_api_track_deployed_image, var.environment == "prod" ? false : true)
+  # Both tiers have registered task definitions; CI roll jobs own the image.
+  zkmoney_api_track_deployed_image = coalesce(var.zkmoney_api_track_deployed_image, true)
 
   web_wallet_proxy_lambda_zip_path = var.web_wallet_proxy_lambda_zip_path
+  # The launch campaign that may frame the wallet's /bridge.html to hand a key over. Staging's
+  # alias exists; prod stays null until the campaign has a prod alias. Must equal the origin of the
+  # WEB_WALLET_CAMPAIGN_URL the wallet build bakes for the tier (docs/deploy-runbook.md §3.4 checks).
+  web_wallet_campaign_origin = var.environment == "prod" ? null : "https://launch.staging.zk.money"
+
+  observability_enabled         = true
+  observability_actions_enabled = false
 
   config_service_bucket_name = var.config_service_bucket_name
   # Which document to fetch is an operator knob; which identity the tier accepts is a property of

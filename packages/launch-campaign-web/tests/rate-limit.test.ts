@@ -150,11 +150,47 @@ describe("origin trust", () => {
     ).toBe("20")
   })
 
-  it("ignores a forwarded address dialled straight at the origin", async () => {
-    expect(await limitHeader(STAMP, { "x-real-ip": "203.0.113.5" })).toBeNull()
+  it("rejects direct origin requests before DB counters, even on routes without a limiter", async () => {
+    const backend = await createTestBackend("http://localhost:3000", {
+      campaign: { originSecret: STAMP },
+    })
+    for (const path of [
+      "/api/eligibility/root",
+      "/api/eligibility/claims",
+      "/api/registration/account",
+      "/api/push/receipts",
+      "/invite/bcdfghj",
+      "/unknown",
+    ]) {
+      for (const stamp of [undefined, "wrong"]) {
+        const headers: Record<string, string> = { "x-real-ip": "203.0.113.5" }
+        if (stamp) headers["x-campaign-origin-verify"] = stamp
+        const res = await backend.handler(new Request(`${backend.baseURL}${path}`, { headers }))
+        expect(res.status).toBe(403)
+        expect(res.headers.get("RateLimit-Limit")).toBeNull()
+      }
+    }
     expect(
-      await limitHeader(STAMP, { "x-real-ip": "203.0.113.5", "x-campaign-origin-verify": "wrong" }),
-    ).toBeNull()
+      backend.db.database.prepare('select count(*) as total from "rate_limit_counters"').get()
+        ?.total,
+    ).toBe(0)
+  })
+
+  it("accepts the previous stamp and preserves the viewer's rate budget across rotation", async () => {
+    const backend = await createTestBackend("http://localhost:3000", {
+      campaign: { originSecret: STAMP, originSecretPrevious: "previous" },
+    })
+    const remaining = []
+    for (const stamp of ["previous", STAMP]) {
+      const res = await backend.handler(
+        new Request(`${backend.baseURL}/api/eligibility/root`, {
+          headers: { "x-campaign-origin-verify": stamp, [EDGE_VIEWER_IP_HEADER]: "203.0.113.5" },
+        }),
+      )
+      expect(res.status).toBe(200)
+      remaining.push(res.headers.get("RateLimit-Remaining"))
+    }
+    expect(remaining).toEqual(["19", "18"])
   })
 
   it("reads forwarded addresses on their own when no secret is configured", async () => {

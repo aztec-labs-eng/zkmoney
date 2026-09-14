@@ -146,8 +146,17 @@ fi
 # this script — and nothing it does at boot touches the chain, so it warms up underneath the
 # deploys and every service below. Registration is what needs contracts, and that stays put.
 PID_ENCLAVE=""
+ENCLAVE_HTTP_PORT=$((5071 + ${PORT_OFFSET:-0}))
+ENCLAVE_TCP_PORT=$((5001 + ${PORT_OFFSET:-0}))
+clear_enclave_ports() {
+  # Preserve a running enclave until its replacement is about to start.
+  for port in $ENCLAVE_HTTP_PORT $ENCLAVE_TCP_PORT; do
+    lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
+  done
+}
 if [ "$WITH_ENCLAVE" = "1" ] && [ "${SANDBOX_UP_SERIAL:-0}" != "1" ]; then
   echo "Starting mock TEE/enclave (registers once the chain is ready)..."
+  clear_enclave_ports
   (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
   PID_ENCLAVE=$!
 fi
@@ -208,7 +217,7 @@ if [ "$NEEDS_DEPLOY" = "1" ]; then
   FORCE_DEPLOY=1
 fi
 
-# 0c. Bootstrap the Obsidion L2 contract set (FPCs, oidcKeyRegistry, ClaimFPC, PublicChecks) on top
+# 0c. Bootstrap the Obsidion L2 contract set (FPCs, oidcKeyRegistry, ClaimFPC) on top
 # of the oxide stack — deploy.ts requires that order (oxide first: ClaimFPC's config binds the oxide
 # manifest). One run:deploy covers the whole graph, funding included; it is idempotent against the
 # CHAIN (deterministic addresses + on-chain inventory), so a rerun self-heals partial deploys and a
@@ -255,8 +264,6 @@ PORT_OFFSET="${PORT_OFFSET:-0}"
 ACCOUNT_PORT=$((5060 + PORT_OFFSET))
 CONFIG_PORT=8083
 RESOLVER_PORT=$((5070 + PORT_OFFSET))
-ENCLAVE_HTTP_PORT=$((5071 + PORT_OFFSET))
-ENCLAVE_TCP_PORT=$((5001 + PORT_OFFSET))
 
 # account-service tenant DB (domain_claims / app_attest_keys) —
 # its postgres came up with packages/backend/docker-compose.yml above. Apply migrations
@@ -294,9 +301,8 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
 fi
 echo ""
 
-# Kill any existing processes on these ports (5071/5001 are idempotent even without --with-enclave —
-# harmless if nothing is listening, and cleans up a prior --with-enclave run's leftovers)
-for port in $ACCOUNT_PORT $CONFIG_PORT $RESOLVER_PORT $ENCLAVE_HTTP_PORT $ENCLAVE_TCP_PORT; do
+# Enclave ports are cleared only when starting an enclave, never by this service sweep.
+for port in $ACCOUNT_PORT $CONFIG_PORT $RESOLVER_PORT; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 
@@ -380,6 +386,7 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
   # Started at step 0 unless SANDBOX_UP_SERIAL=1 held it back to here.
   if [ -z "$PID_ENCLAVE" ]; then
     echo "Starting mock TEE/enclave..."
+    clear_enclave_ports
     (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
     PID_ENCLAVE=$!
   fi
@@ -395,8 +402,7 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
     # reverts AlreadyRegistered. Restart the enclave (fresh keys) before one retry.
     echo "Registration failed — restarting the enclave (fresh keys) before one retry..."
     kill "$PID_ENCLAVE" 2>/dev/null || true
-    lsof -ti:$ENCLAVE_HTTP_PORT 2>/dev/null | xargs kill -9 2>/dev/null || true
-    lsof -ti:$ENCLAVE_TCP_PORT 2>/dev/null | xargs kill -9 2>/dev/null || true
+    clear_enclave_ports
     (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
     PID_ENCLAVE=$!
     wait_enclave || {

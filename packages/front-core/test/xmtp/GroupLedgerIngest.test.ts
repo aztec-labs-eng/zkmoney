@@ -103,7 +103,7 @@ function harness(options: HarnessOptions = {}) {
 describe("GroupLedgerIngest — expenses", () => {
   it("stores an expense whose signature and binding both check out", async () => {
     const h = harness()
-    expect(await h.ingest.ingest(expenseWire(), PEER)).toEqual({
+    expect(await h.ingest.ingest(expenseWire(), [PEER])).toEqual({
       status: "accepted",
       kind: "group-expense",
     })
@@ -113,13 +113,13 @@ describe("GroupLedgerIngest — expenses", () => {
 
   it("checks the signature against the claimed recorder's roster pubkey", async () => {
     const h = harness()
-    await h.ingest.ingest(expenseWire({ recordedBy: "carol", senderTag: "carol" }), PEER)
+    await h.ingest.ingest(expenseWire({ recordedBy: "carol", senderTag: "carol" }), [PEER])
     expect(h.checked).toEqual(["0xpk-carol"])
   })
 
   it("drops an expense whose signature does not verify, before it is persisted", async () => {
     const h = harness({ valid: false })
-    expect(await h.ingest.ingest(expenseWire(), PEER)).toEqual({
+    expect(await h.ingest.ingest(expenseWire(), [PEER])).toEqual({
       status: "ignored",
       reason: "invalid-group-entry",
     })
@@ -128,7 +128,7 @@ describe("GroupLedgerIngest — expenses", () => {
 
   it("drops an expense whose sender is not the DM peer, before the signature is even checked", async () => {
     const h = harness({ identity: { xmtpAddress: "0xmallory" } })
-    expect(await h.ingest.ingest(expenseWire(), PEER)).toEqual({
+    expect(await h.ingest.ingest(expenseWire(), [PEER])).toEqual({
       status: "ignored",
       reason: "sender-binding-mismatch",
     })
@@ -138,14 +138,14 @@ describe("GroupLedgerIngest — expenses", () => {
 
   it("drops an expense with no resolvable sender binding", async () => {
     const h = harness({ identity: null })
-    expect(await h.ingest.ingest(expenseWire(), PEER)).toMatchObject({
+    expect(await h.ingest.ingest(expenseWire(), [PEER])).toMatchObject({
       reason: "sender-binding-mismatch",
     })
   })
 
   it("drops an expense when the DM peer is unknown", async () => {
     const h = harness()
-    expect(await h.ingest.ingest(expenseWire(), null)).toMatchObject({
+    expect(await h.ingest.ingest(expenseWire(), [])).toMatchObject({
       reason: "sender-binding-mismatch",
     })
   })
@@ -159,13 +159,13 @@ describe("GroupLedgerIngest — expenses", () => {
       rosterOverride: withAddresses,
       identity: { xmtpAddress: PEER, l2Address: "0xALICE" },
     })
-    expect(await good.ingest.ingest(expenseWire(), PEER)).toMatchObject({ status: "accepted" })
+    expect(await good.ingest.ingest(expenseWire(), [PEER])).toMatchObject({ status: "accepted" })
 
     const bad = harness({
       rosterOverride: withAddresses,
       identity: { xmtpAddress: PEER, l2Address: "0xsomeoneelse" },
     })
-    expect(await bad.ingest.ingest(expenseWire(), PEER)).toMatchObject({
+    expect(await bad.ingest.ingest(expenseWire(), [PEER])).toMatchObject({
       reason: "sender-binding-mismatch",
     })
   })
@@ -173,17 +173,17 @@ describe("GroupLedgerIngest — expenses", () => {
   it("refuses an expense from outside the roster", async () => {
     const h = harness()
     expect(
-      await h.ingest.ingest(expenseWire({ recordedBy: "mallory", senderTag: "mallory" }), PEER),
+      await h.ingest.ingest(expenseWire({ recordedBy: "mallory", senderTag: "mallory" }), [PEER]),
     ).toEqual({ status: "ignored", reason: "not-a-group-member" })
   })
 
   it("refuses an expense whose payer or split member is outside the roster", async () => {
     const h = harness()
-    expect(await h.ingest.ingest(expenseWire({ payerTag: "mallory" }), PEER)).toEqual({
+    expect(await h.ingest.ingest(expenseWire({ payerTag: "mallory" }), [PEER])).toEqual({
       status: "ignored",
       reason: "not-a-group-member",
     })
-    expect(await h.ingest.ingest(expenseWire({ between: ["alice", "mallory"] }), PEER)).toEqual({
+    expect(await h.ingest.ingest(expenseWire({ between: ["alice", "mallory"] }), [PEER])).toEqual({
       status: "ignored",
       reason: "not-a-group-member",
     })
@@ -204,7 +204,7 @@ describe("GroupLedgerIngest — expenses", () => {
       { expenseId: "" },
     ]
     for (const bad of cases) {
-      expect(await h.ingest.ingest(expenseWire(bad), PEER)).toEqual({
+      expect(await h.ingest.ingest(expenseWire(bad), [PEER])).toEqual({
         status: "ignored",
         reason: "invalid-group-entry",
       })
@@ -215,7 +215,7 @@ describe("GroupLedgerIngest — expenses", () => {
   it("refuses an entry addressed to a different group than the envelope", async () => {
     const h = harness()
     expect(
-      await h.ingest.ingest(expenseWire({ groupId: GROUP, expenseId: "e1" }), PEER),
+      await h.ingest.ingest(expenseWire({ groupId: GROUP, expenseId: "e1" }), [PEER]),
     ).toMatchObject({
       status: "accepted",
     })
@@ -223,18 +223,18 @@ describe("GroupLedgerIngest — expenses", () => {
 
   it("reports an unknown group rather than inventing a ledger", async () => {
     const h = harness({ rosterOverride: null })
-    expect(await h.ingest.ingest(expenseWire(), PEER)).toEqual({
+    expect(await h.ingest.ingest(expenseWire(), [PEER])).toEqual({
       status: "ignored",
       reason: "unknown-group",
     })
   })
 
   it("defers when a resolver is unavailable, so nothing is lost", async () => {
-    expect(await harness({ rosterThrows: true }).ingest.ingest(expenseWire(), PEER)).toEqual({
+    expect(await harness({ rosterThrows: true }).ingest.ingest(expenseWire(), [PEER])).toEqual({
       status: "deferred",
       reason: "group-roster-unavailable",
     })
-    expect(await harness({ bindingThrows: true }).ingest.ingest(expenseWire(), PEER)).toEqual({
+    expect(await harness({ bindingThrows: true }).ingest.ingest(expenseWire(), [PEER])).toEqual({
       status: "deferred",
       reason: "binding-resolver-unavailable",
     })
@@ -242,16 +242,16 @@ describe("GroupLedgerIngest — expenses", () => {
 
   it("reports a re-delivered expense as a duplicate", async () => {
     const h = harness()
-    await h.ingest.ingest(expenseWire(), PEER)
-    expect(await h.ingest.ingest(expenseWire(), PEER)).toEqual({ status: "duplicate" })
+    await h.ingest.ingest(expenseWire(), [PEER])
+    expect(await h.ingest.ingest(expenseWire(), [PEER])).toEqual({ status: "duplicate" })
     expect(await h.store.listExpenses(GROUP)).toHaveLength(1)
   })
 
   it("lets one poisoned message through without taking the ledger with it", async () => {
     const h = harness()
-    await h.ingest.ingest(expenseWire({ expenseId: "e1" }), PEER)
-    await h.ingest.ingest(expenseWire({ expenseId: "junk", amountAtomic: "-1" }), PEER)
-    await h.ingest.ingest(expenseWire({ expenseId: "e2", recordedAt: 1_700_000_000_001 }), PEER)
+    await h.ingest.ingest(expenseWire({ expenseId: "e1" }), [PEER])
+    await h.ingest.ingest(expenseWire({ expenseId: "junk", amountAtomic: "-1" }), [PEER])
+    await h.ingest.ingest(expenseWire({ expenseId: "e2", recordedAt: 1_700_000_000_001 }), [PEER])
     expect((await h.store.listExpenses(GROUP)).map((e) => e.id)).toEqual(["e1", "e2"])
   })
 })
@@ -259,8 +259,8 @@ describe("GroupLedgerIngest — expenses", () => {
 describe("GroupLedgerIngest — voids", () => {
   it("stores a void and applies it to the recorder's entry", async () => {
     const h = harness()
-    await h.ingest.ingest(expenseWire(), PEER)
-    expect(await h.ingest.ingest(voidWire(), PEER)).toEqual({
+    await h.ingest.ingest(expenseWire(), [PEER])
+    expect(await h.ingest.ingest(voidWire(), [PEER])).toEqual({
       status: "accepted",
       kind: "group-expense-void",
     })
@@ -269,8 +269,8 @@ describe("GroupLedgerIngest — voids", () => {
 
   it("stores somebody else's void but never applies it", async () => {
     const h = harness()
-    await h.ingest.ingest(expenseWire({ recordedBy: "alice", senderTag: "alice" }), PEER)
-    expect(await h.ingest.ingest(voidWire({ recordedBy: "bob", senderTag: "bob" }), PEER)).toEqual({
+    await h.ingest.ingest(expenseWire({ recordedBy: "alice", senderTag: "alice" }), [PEER])
+    expect(await h.ingest.ingest(voidWire({ recordedBy: "bob", senderTag: "bob" }), [PEER])).toEqual({
       status: "accepted",
       kind: "group-expense-void",
     })
@@ -279,7 +279,7 @@ describe("GroupLedgerIngest — voids", () => {
 
   it("drops a void whose signature does not verify", async () => {
     const h = harness({ valid: false })
-    expect(await h.ingest.ingest(voidWire(), PEER)).toEqual({
+    expect(await h.ingest.ingest(voidWire(), [PEER])).toEqual({
       status: "ignored",
       reason: "invalid-group-entry",
     })
@@ -288,11 +288,11 @@ describe("GroupLedgerIngest — voids", () => {
 
   it("keeps a void for an entry it has never seen, inert until it arrives", async () => {
     const h = harness()
-    expect(await h.ingest.ingest(voidWire({ expenseId: "later" }), PEER)).toMatchObject({
+    expect(await h.ingest.ingest(voidWire({ expenseId: "later" }), [PEER])).toMatchObject({
       status: "accepted",
     })
     expect((await h.store.list(GROUP)).expenses).toEqual([])
-    await h.ingest.ingest(expenseWire({ expenseId: "later" }), PEER)
+    await h.ingest.ingest(expenseWire({ expenseId: "later" }), [PEER])
     expect(await h.store.listExpenses(GROUP)).toEqual([])
   })
 })
@@ -337,13 +337,13 @@ describe("GroupLedgerIngest — settlement rounds", () => {
 
   const seeded = async () => {
     const h = harness()
-    await h.ingest.ingest(expenseWire(), PEER)
+    await h.ingest.ingest(expenseWire(), [PEER])
     return h
   }
 
   it("accepts a round that matches the plan this device derives", async () => {
     const h = await seeded()
-    expect(await h.ingest.ingest(plannedRound(), PEER)).toEqual({
+    expect(await h.ingest.ingest(plannedRound(), [PEER])).toEqual({
       status: "accepted",
       kind: "group-settlement",
     })
@@ -357,7 +357,7 @@ describe("GroupLedgerIngest — settlement rounds", () => {
       ...round,
       edges: [{ ...round.edges[0], amountAtomic: "5000" }, round.edges[1]],
     }
-    expect(await h.ingest.ingest(tampered, PEER)).toEqual({
+    expect(await h.ingest.ingest(tampered, [PEER])).toEqual({
       status: "ignored",
       reason: "settlement-plan-mismatch",
     })
@@ -371,41 +371,41 @@ describe("GroupLedgerIngest — settlement rounds", () => {
       ...round,
       edges: round.edges.map((edge) => ({ ...edge, toTag: "alice", fromTag: "carol" })),
     }
-    expect(await h.ingest.ingest(rerouted, PEER)).toMatchObject({
+    expect(await h.ingest.ingest(rerouted, [PEER])).toMatchObject({
       reason: "settlement-plan-mismatch",
     })
   })
 
   it("refuses a round proposed against a ledger this device does not share", async () => {
     const h = harness() // no expense recorded here
-    expect(await h.ingest.ingest(plannedRound(), PEER)).toMatchObject({
+    expect(await h.ingest.ingest(plannedRound(), [PEER])).toMatchObject({
       reason: "settlement-plan-mismatch",
     })
   })
 
   it("refuses a round whose signature does not verify", async () => {
     const h = harness({ valid: false })
-    await h.ingest.ingest(expenseWire(), PEER)
-    expect(await h.ingest.ingest(plannedRound(), PEER)).toMatchObject({
+    await h.ingest.ingest(expenseWire(), [PEER])
+    expect(await h.ingest.ingest(plannedRound(), [PEER])).toMatchObject({
       reason: "invalid-group-entry",
     })
   })
 
   it("treats a repeat of the same round as a no-op, not a second demand", async () => {
     const h = await seeded()
-    await h.ingest.ingest(plannedRound(), PEER)
-    expect(await h.ingest.ingest(plannedRound(), PEER)).toEqual({ status: "duplicate" })
+    await h.ingest.ingest(plannedRound(), [PEER])
+    expect(await h.ingest.ingest(plannedRound(), [PEER])).toEqual({ status: "duplicate" })
     expect((await h.store.list(GROUP)).rounds).toHaveLength(1)
   })
 
   it("still verifies a round re-delivered after one of its own edges was paid", async () => {
     const h = await seeded()
-    expect(await h.ingest.ingest(plannedRound(), PEER)).toMatchObject({ status: "accepted" })
-    expect(await h.ingest.ingest(settledWire(), PEER)).toMatchObject({ status: "accepted" })
+    expect(await h.ingest.ingest(plannedRound(), [PEER])).toMatchObject({ status: "accepted" })
+    expect(await h.ingest.ingest(settledWire(), [PEER])).toMatchObject({ status: "accepted" })
 
     // `duplicate` only comes from the store, which is reached after the plan check — so this is
     // proof the round still verified rather than being refused as a mismatch.
-    expect(await h.ingest.ingest(plannedRound(), PEER)).toEqual({ status: "duplicate" })
+    expect(await h.ingest.ingest(plannedRound(), [PEER])).toEqual({ status: "duplicate" })
     expect((await h.store.list(GROUP)).rounds).toHaveLength(1)
   })
 
@@ -414,7 +414,7 @@ describe("GroupLedgerIngest — settlement rounds", () => {
     expect(
       await h.ingest.ingest(
         { ...plannedRound(), proposedBy: "mallory", senderTag: "mallory" },
-        PEER,
+        [PEER],
       ),
     ).toEqual({ status: "ignored", reason: "not-a-group-member" })
   })
@@ -423,7 +423,7 @@ describe("GroupLedgerIngest — settlement rounds", () => {
 describe("GroupLedgerIngest — settled edges", () => {
   const withRound = async () => {
     const h = harness()
-    await h.ingest.ingest(expenseWire(), PEER)
+    await h.ingest.ingest(expenseWire(), [PEER])
     const plan = buildSettlementPlan({
       groupId: GROUP,
       roster: roster.memberTags,
@@ -442,7 +442,7 @@ describe("GroupLedgerIngest — settled edges", () => {
 
   it("records a transfer the round called for and nets it off", async () => {
     const h = await withRound()
-    expect(await h.ingest.ingest(settledWire(), PEER)).toEqual({
+    expect(await h.ingest.ingest(settledWire(), [PEER])).toEqual({
       status: "accepted",
       kind: "group-settled",
     })
@@ -455,7 +455,7 @@ describe("GroupLedgerIngest — settled edges", () => {
 
   it("refuses a transfer no round called for", async () => {
     const h = await withRound()
-    expect(await h.ingest.ingest(settledWire({ amountAtomic: "6000" }), PEER)).toEqual({
+    expect(await h.ingest.ingest(settledWire({ amountAtomic: "6000" }), [PEER])).toEqual({
       status: "ignored",
       reason: "settlement-plan-mismatch",
     })
@@ -464,26 +464,26 @@ describe("GroupLedgerIngest — settled edges", () => {
 
   it("refuses a transfer announced before any round exists", async () => {
     const h = harness()
-    await h.ingest.ingest(expenseWire(), PEER)
-    expect(await h.ingest.ingest(settledWire(), PEER)).toMatchObject({
+    await h.ingest.ingest(expenseWire(), [PEER])
+    expect(await h.ingest.ingest(settledWire(), [PEER])).toMatchObject({
       reason: "settlement-plan-mismatch",
     })
   })
 
   it("checks the payer's signature, not the payee's", async () => {
     const h = await withRound()
-    await h.ingest.ingest(settledWire(), PEER)
+    await h.ingest.ingest(settledWire(), [PEER])
     expect(h.checked.at(-1)).toBe("0xpk-bob")
   })
 
   it("accepts an unsigned announcement only from the payer themselves", async () => {
     const h = await withRound()
     const unsigned = settledWire({ signature: undefined, senderTag: "bob" })
-    expect(await h.ingest.ingest(unsigned, PEER)).toMatchObject({ status: "accepted" })
+    expect(await h.ingest.ingest(unsigned, [PEER])).toMatchObject({ status: "accepted" })
 
     const h2 = await withRound()
     const relayed = settledWire({ signature: undefined, senderTag: "carol" })
-    expect(await h2.ingest.ingest(relayed, PEER)).toEqual({
+    expect(await h2.ingest.ingest(relayed, [PEER])).toEqual({
       status: "ignored",
       reason: "invalid-group-entry",
     })
@@ -491,8 +491,8 @@ describe("GroupLedgerIngest — settled edges", () => {
 
   it("reports a re-announced transfer as a duplicate", async () => {
     const h = await withRound()
-    await h.ingest.ingest(settledWire(), PEER)
-    expect(await h.ingest.ingest(settledWire({ txHash: "0xbb" }), PEER)).toEqual({
+    await h.ingest.ingest(settledWire(), [PEER])
+    expect(await h.ingest.ingest(settledWire({ txHash: "0xbb" }), [PEER])).toEqual({
       status: "duplicate",
     })
   })
@@ -520,7 +520,7 @@ describe("RequestReceiver routing", () => {
     ]) {
       await receiver.process({
         content: { ...expenseWire(), kind } as never,
-        senderXmtpAddress: PEER,
+        senderXmtpAddresses: [PEER],
       })
     }
     expect(seen).toEqual([
@@ -534,7 +534,7 @@ describe("RequestReceiver routing", () => {
   it("ignores ledger messages when no ingest is wired", async () => {
     const receiver = new RequestReceiver(store)
     expect(
-      await receiver.process({ content: expenseWire() as never, senderXmtpAddress: PEER }),
+      await receiver.process({ content: expenseWire() as never, senderXmtpAddresses: [PEER] }),
     ).toEqual({ status: "ignored", reason: "group-ledger-unavailable" })
   })
 })

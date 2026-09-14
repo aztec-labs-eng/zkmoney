@@ -99,9 +99,16 @@ export function NotificationsMount(): null {
     return () => producers.stop()
   }, [])
 
+  // A pre-submit send left by a closed tab never advances on its own; fail it once per page load.
+  useEffect(() => {
+    TransactionStorage.get(webStorage)
+      .failInterruptedSends()
+      .catch((err) => console.warn("[NotificationsMount] could not fail interrupted sends:", err))
+  }, [])
+
   useEffect(() => {
     if (!obsidionWallet) return
-    // TxRaceStorage encrypts the replacement hash + cancel/speedup kind. This mount sits inside
+    // TxRaceStorage encrypts the replacement tx hash. This mount sits inside
     // UnlockGate (MSK unlocked), so the singleton can be constructed before createReorgMonitor's
     // no-arg get().
     TxRaceStorage.get(

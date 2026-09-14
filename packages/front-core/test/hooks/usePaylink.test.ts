@@ -360,12 +360,12 @@ describe("usePaylink.claimDirectPaylink", () => {
     unmount()
   })
 
-  it("patches the escrowed memo onto the claim row after the row; a failed note read patches nothing", async () => {
+  it("records the escrowed memo and amount on the claim row; a failed note read writes unknown amount", async () => {
     paylinkServiceClaim.mockResolvedValue(buildClaimResult("0xtx1"))
     const { result, unmount } = renderUsePaylink()
     await waitForServiceReady(result)
 
-    paylinkServiceSyncNote.mockResolvedValueOnce({ memo: "for the tickets" })
+    paylinkServiceSyncNote.mockResolvedValueOnce({ memo: "for the tickets", amount: 5_000_000n })
     await act(async () => {
       await result.current.claimDirectPaylink(
         { queueId: "q-1", operationId: "op-1" },
@@ -376,11 +376,12 @@ describe("usePaylink.claimDirectPaylink", () => {
     expect(recordPreSubmitPaylinkRow).toHaveBeenLastCalledWith(
       "q-1",
       "op-1",
-      expect.not.objectContaining({ memo: expect.anything() }),
+      expect.objectContaining({
+        memo: "for the tickets",
+        token: expect.objectContaining({ amount: 5, hasUnknownAmount: false }),
+      }),
     )
-    await vi.waitFor(() =>
-      expect(patchPaylinkSynthRow).toHaveBeenCalledWith("q-1", { memo: "for the tickets" }),
-    )
+    expect(patchPaylinkSynthRow).not.toHaveBeenCalled()
 
     paylinkServiceSyncNote.mockRejectedValueOnce(new Error("note not synced"))
     await act(async () => {
@@ -390,10 +391,19 @@ describe("usePaylink.claimDirectPaylink", () => {
         { isCancelled: () => false },
       )
     })
-    await act(async () => {
-      await Promise.resolve()
-    })
-    expect(patchPaylinkSynthRow).not.toHaveBeenCalledWith("q-2", expect.anything())
+    expect(recordPreSubmitPaylinkRow).toHaveBeenLastCalledWith(
+      "q-2",
+      "op-2",
+      expect.objectContaining({
+        token: expect.objectContaining({ amount: 0, hasUnknownAmount: true }),
+      }),
+    )
+    expect(recordPreSubmitPaylinkRow).toHaveBeenLastCalledWith(
+      "q-2",
+      "op-2",
+      expect.not.objectContaining({ memo: expect.anything() }),
+    )
+    expect(patchPaylinkSynthRow).not.toHaveBeenCalled()
     unmount()
   })
 
@@ -1066,180 +1076,6 @@ describe("usePaylinkEmail.refundPayment — storage-driven refund (Units 3 & 4)"
     expect(recordPreSubmitPaylinkRow).not.toHaveBeenCalled()
     expect(paylinkServiceRefund).not.toHaveBeenCalled()
     expect(isRefundInFlight(params.secret.toString())).toBe(false)
-    unmount()
-  })
-})
-
-// ===========================================================================
-// usePaylinkEmail.claimPayment — paylink-claim / flavor: "email"
-// ===========================================================================
-describe("usePaylinkEmail.claimPayment", () => {
-  it("writer fires BEFORE claimPaylink with kind=paylink-claim, flavor=email and forwards opts", async () => {
-    paylinkServiceClaim.mockResolvedValue(buildClaimResult("0xtxE"))
-    const { result, unmount } = renderUsePaylinkEmail()
-    await waitForServiceReady(result)
-
-    await act(async () => {
-      await result.current.claimPayment(
-        { queueId: "eq-1", operationId: "eop-1" },
-        stubPaylinkParams() as never,
-        "jwt-token",
-        "google",
-        1234n,
-        { isCancelled: () => false },
-      )
-    })
-
-    expect(recordPreSubmitPaylinkRow).toHaveBeenCalledWith(
-      "eq-1",
-      "eop-1",
-      expect.objectContaining({
-        kind: "paylink-claim",
-        action: PaylinkActionEnum.CLAIM,
-        flavor: "email",
-      }),
-    )
-    const claimOpts = paylinkServiceClaim.mock.calls[0]?.at(-1)
-    expect(claimOpts).toMatchObject({ operationId: "eop-1", kind: "paylink-claim" })
-    expect(patchTxHashForQueue).toHaveBeenCalledWith("eq-1", "0xtxE")
-    expect(recordTransaction).not.toHaveBeenCalled()
-    expect(completeTransaction).not.toHaveBeenCalledWith(
-      "eq-1",
-      QueueStatus.SUCCESS,
-      expect.anything(),
-    )
-    unmount()
-  })
-
-  it("Pre-dispatch isCancelled() true → CANCELLED + callback, SDK not invoked", async () => {
-    const { result, unmount } = renderUsePaylinkEmail()
-    await waitForServiceReady(result)
-    const onPreDispatchAbortTerminalized = vi.fn()
-
-    await act(async () => {
-      await result.current.claimPayment(
-        { queueId: "eq-cancel", operationId: "eop-cancel" },
-        stubPaylinkParams() as never,
-        "jwt",
-        "google",
-        1n,
-        { isCancelled: () => true, onPreDispatchAbortTerminalized },
-      )
-    })
-
-    expect(paylinkServiceClaim).not.toHaveBeenCalled()
-    expect(completeTransaction).toHaveBeenCalledWith(
-      "eq-cancel",
-      QueueStatus.CANCELLED,
-      undefined,
-      "Cancelled by user before submit",
-    )
-    expect(onPreDispatchAbortTerminalized).toHaveBeenCalledTimes(1)
-    unmount()
-  })
-
-  it("MARKED SDK AbortError → hook writes CANCELLED + callback", async () => {
-    paylinkServiceClaim.mockRejectedValue(makePaylinkPreDispatchAbortError())
-    const { result, unmount } = renderUsePaylinkEmail()
-    await waitForServiceReady(result)
-    const onPreDispatchAbortTerminalized = vi.fn()
-
-    await act(async () => {
-      await result.current.claimPayment(
-        { queueId: "eq-mark", operationId: "eop-mark" },
-        stubPaylinkParams() as never,
-        "jwt",
-        "google",
-        1n,
-        { isCancelled: () => false, onPreDispatchAbortTerminalized },
-      )
-    })
-
-    expect(completeTransaction).toHaveBeenCalledWith(
-      "eq-mark",
-      QueueStatus.CANCELLED,
-      undefined,
-      "Cancelled by user before submit",
-    )
-    expect(onPreDispatchAbortTerminalized).toHaveBeenCalledTimes(1)
-    unmount()
-  })
-
-  it("UNMARKED AbortError (user cancels mid-await) → silent return, no writes (orchestrator owns terminalize)", async () => {
-    let cancelled = false
-    paylinkServiceClaim.mockImplementation(async () => {
-      cancelled = true
-      throw makeAbortError()
-    })
-    const { result, unmount } = renderUsePaylinkEmail()
-    await waitForServiceReady(result)
-    const onPreDispatchAbortTerminalized = vi.fn()
-
-    await act(async () => {
-      await result.current.claimPayment(
-        { queueId: "eq-un", operationId: "eop-un" },
-        stubPaylinkParams() as never,
-        "jwt",
-        "google",
-        1n,
-        { isCancelled: () => cancelled, onPreDispatchAbortTerminalized },
-      )
-    })
-
-    expect(completeTransaction).not.toHaveBeenCalled()
-    expect(onPreDispatchAbortTerminalized).not.toHaveBeenCalled()
-    unmount()
-  })
-
-  it("Persist error → no FAILED write", async () => {
-    paylinkServiceClaim.mockRejectedValue(
-      new SubmittedPendingRecordPersistError("0xpartial", new Error("disk")),
-    )
-    const { result, unmount } = renderUsePaylinkEmail()
-    await waitForServiceReady(result)
-
-    await act(async () => {
-      await result.current.claimPayment(
-        { queueId: "eq-persist", operationId: "eop-persist" },
-        stubPaylinkParams() as never,
-        "jwt",
-        "google",
-        1n,
-        { isCancelled: () => false },
-      )
-    })
-
-    expect(completeTransaction).not.toHaveBeenCalledWith(
-      "eq-persist",
-      QueueStatus.FAILED,
-      expect.anything(),
-      expect.anything(),
-    )
-    unmount()
-  })
-
-  it("Non-cancel error → FAILED", async () => {
-    paylinkServiceClaim.mockRejectedValue(new Error("boom-email-claim"))
-    const { result, unmount } = renderUsePaylinkEmail()
-    await waitForServiceReady(result)
-
-    await act(async () => {
-      await result.current.claimPayment(
-        { queueId: "eq-fail", operationId: "eop-fail" },
-        stubPaylinkParams() as never,
-        "jwt",
-        "google",
-        1n,
-        { isCancelled: () => false },
-      )
-    })
-
-    expect(completeTransaction).toHaveBeenCalledWith(
-      "eq-fail",
-      QueueStatus.FAILED,
-      undefined,
-      "boom-email-claim",
-    )
     unmount()
   })
 })
