@@ -51,6 +51,7 @@ jobs:
       iac: ${{ steps.filter.outputs.iac }}
       sbx_contracts_unit: ${{ steps.filter.outputs.sbx_contracts_unit }}
       sbx_sdk:            ${{ steps.filter.outputs.sbx_sdk }}
+      sbx_metadata:       ${{ steps.filter.outputs.sbx_metadata }}
       sbx_fpc:            ${{ steps.filter.outputs.sbx_fpc }}
       sbx_front_core:     ${{ steps.filter.outputs.sbx_front_core }}
       sbx_profile_consumers: ${{ steps.filter.outputs.sbx_profile_consumers }}
@@ -114,6 +115,7 @@ jobs:
     if: |
       needs.detect.outputs.sbx_contracts_unit == 'true' ||
       needs.detect.outputs.sbx_sdk == 'true' ||
+      needs.detect.outputs.sbx_metadata == 'true' ||
       needs.detect.outputs.sbx_fpc == 'true' ||
       needs.detect.outputs.sbx_front_core == 'true' ||
       needs.detect.outputs.sbx_profile_consumers == 'true' ||
@@ -123,6 +125,7 @@ jobs:
     with:
       run_contracts_unit: ${{ needs.detect.outputs.sbx_contracts_unit == 'true' }}
       run_sdk:            ${{ needs.detect.outputs.sbx_sdk == 'true' }}
+      run_metadata:       ${{ needs.detect.outputs.sbx_metadata == 'true' }}
       run_fpc:            ${{ needs.detect.outputs.sbx_fpc == 'true' }}
       run_front_core:     ${{ needs.detect.outputs.sbx_front_core == 'true' }}
       run_profile_consumers: ${{ needs.detect.outputs.sbx_profile_consumers == 'true' }}

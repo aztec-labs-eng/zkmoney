@@ -20,6 +20,9 @@ on:
       run_sdk:
         type: boolean
         default: true
+      run_metadata:
+        type: boolean
+        default: true
       run_fpc:
         type: boolean
         default: true
@@ -240,7 +243,8 @@ jobs:
         if: contains(matrix.shard.groups, 'token')
         # transferMetaLen and tokenOperationCall need the downloaded contract artifacts, which
         # ci-unit's codec lane lacks.
-        run: cd packages/sdk && pnpm test -- token/ transferMetaLen.test.ts tokenOperationCall.test.ts
+        run:
+          cd packages/sdk && pnpm test -- token/ transferMetaLen.test.ts tokenOperationCall.test.ts
 
       - name: Run SIPA Recovery Tests
         if: contains(matrix.shard.groups, 'sipa-recovery')
@@ -275,6 +279,95 @@ jobs:
           pkill -f "aztec start" || true
           pkill -f "npm start" || true
           jobs -p | xargs -r kill || true
+
+  metadata-migration:
+    name: Metadata Migration (${{ matrix.mode }})
+    needs: [build-contracts]
+    runs-on: gantry-aztec-8cpu
+    timeout-minutes: 14
+    if: github.event_name == 'workflow_dispatch' || inputs.run_metadata
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [bootstrap, external, live-source]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Setup Aztec toolchain
+        uses: ./.github/actions/setup-aztec
+        with:
+          version: ${{ env.AZTEC_VERSION }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          foundry: always
+      - uses: actions/download-artifact@v4
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts/target
+      - uses: ./.github/actions/setup-pnpm
+      - name: Build SDK dist chain and Solidity fixtures
+        uses: ./.github/actions/build-dist-chain
+        with:
+          oxide-sha: ${{ env.OXIDE_SHA }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
+      - name: Cache migration relayer runtime
+        uses: actions/cache@v4
+        with:
+          path: packages/backend/oxide-relayer/runtime
+          key:
+            metadata-relayer-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.OXIDE_SHA }}-${{
+            env.AZTEC_VERSION }}-${{ hashFiles('packages/backend/oxide-relayer/run.sh') }}
+      - name: Build isolated Oxide workers and test signer
+        run: pnpm build:test
+        working-directory: packages/backend/oxide-relayer
+      - name: Check required settlement artifacts
+        run: |
+          test -s packages/contracts/src/artifacts/target/oxide_token_contract/oxide_token_contract-OxideToken.json
+          test -s vendor/oxide/l1-contracts/out/MetadataUpdate.t.sol/IncompatibleLegacyMetadata.json
+      - name: Run SDK migration behavioral tests
+        if: matrix.mode == 'bootstrap'
+        run:
+          pnpm exec vitest run test/migration/metadataMigration.test.ts
+          test/migration/interRollupMetadata.test.ts
+          test/services/frozenMetadataMigrationSource.test.ts
+          test/services/liveMetadataMigrationSource.test.ts
+        working-directory: packages/sdk
+      # The fixture deploys its own contracts and starts real Oxide workers. No web backend
+      # stack, historical checkout or nightly toolchain is needed. Each mode has its own chain.
+      - name: Start Aztec sandbox
+        run: |
+          nohup aztec start --local-network > /tmp/metadata-sandbox.log 2>&1 &
+          AZTEC_LOG_FILE=/tmp/metadata-sandbox.log .github/scripts/wait-for-sandbox.sh 120
+      - name: Run metadata settlement
+        env:
+          METADATA_MIGRATION_E2E: "1"
+          METADATA_LIVE_SOURCE: ${{ matrix.mode == 'live-source' && '1' || '0' }}
+          METADATA_TEST_FILE:
+            ${{ matrix.mode == 'bootstrap' && 'metadataBootstrap.live.test.ts' ||
+            'metadataSettlement.live.test.ts' }}
+        run: |
+          set -o pipefail
+          pnpm exec vitest run "test/migration/$METADATA_TEST_FILE" --reporter=verbose --reporter=junit --outputFile=/tmp/metadata-results.xml 2>&1 | tee /tmp/metadata-tests.log
+        working-directory: packages/sdk
+        timeout-minutes: 9
+      - name: Upload migration results and worker logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: metadata-migration-${{ matrix.mode }}
+          path: |
+            /tmp/metadata-sandbox.log
+            /tmp/metadata-tests.log
+            /tmp/metadata-results.xml
+            /tmp/wallet-metadata-settlement-*/status.json
+            /tmp/wallet-metadata-settlement-*/wallet.json
+          retention-days: 7
+          if-no-files-found: ignore
 
   fpc-helpers:
     name: FPC (${{ matrix.group.name }})

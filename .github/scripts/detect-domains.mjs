@@ -267,6 +267,23 @@ function sandboxFlags(all, any, exact) {
     // No shard imports front-core — the vitest `src` alias serves test/testnet only.
     sbx_sdk: sandboxCi || all || chain || any("packages/backend/oidc-jwk-cron/"),
 
+    // The metadata SDK fixture composes front-core's durable controller and an isolated relayer.
+    sbx_metadata:
+      sandboxCi ||
+      all ||
+      chain ||
+      any(
+        "packages/front-core/",
+        "packages/web-wallet/",
+        "packages/backend/oxide-relayer/",
+        ".github/actions/",
+      ) ||
+      exact(
+        ".github/workflows/ci.yml",
+        ".github/scripts/detect-domains.mjs",
+        ".github/scripts/detect-domains.test.mjs",
+      ),
+
     // Reads packages/backend's src/, scripts/ and test/ — not the nine service sub-packages.
     sbx_fpc:
       sandboxCi ||

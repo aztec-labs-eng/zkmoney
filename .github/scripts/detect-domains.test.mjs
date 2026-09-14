@@ -158,3 +158,22 @@ test("a dispatch with nothing open, or a failed lookup, fails every flag open", 
   }
   assert.deepEqual(await listChangedFiles({ github: broken, context: dispatchContext }), [ALL])
 })
+
+test("metadata migration runs for its code, fixture, dependency and CI boundaries", () => {
+  for (const path of [
+    "packages/sdk/test/migration/interRollupMetadata.test.ts",
+    "packages/sdk/src/services/MetadataMigrationService.ts",
+    "packages/front-core/src/core/migration/MetadataMigrationController.ts",
+    "packages/web-wallet/test/migrationDetectionMount.test.tsx",
+    "packages/backend/oxide-relayer/run.sh",
+    "packages/contracts/contracts/claim_fpc/src/main.nr",
+    "vendor/oxide",
+    ".github/workflows/ci.yml",
+    ".github/workflows/ci-sandbox.yml",
+    ".github/actions/build-dist-chain/action.yml",
+    ".github/scripts/detect-domains.mjs",
+  ])
+    assert.equal(computeFlags([path]).sbx_metadata, true, path)
+  assert.equal(computeFlags(["docs/state-migration/metadata-migration.md"]).sbx_metadata, false)
+  assert.equal(computeFlags(["packages/paylink-web/src/App.tsx"]).sbx_metadata, false)
+})

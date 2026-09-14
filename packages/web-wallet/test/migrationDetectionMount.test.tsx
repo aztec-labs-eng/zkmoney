@@ -172,6 +172,76 @@ describe("MigrationDetectionMount — metadata external funding", () => {
   })
 })
 
+describe("MigrationDetectionMount — metadata resume", () => {
+  it("starts only on consent, ignores duplicate clicks and exposes a resumable service error", async () => {
+    withTokenService()
+    let snapshot = {
+      plan: "signed-plan",
+      phase: "awaitingMessages",
+      error: undefined as string | undefined,
+    }
+    let publish = () => {}
+    let finish!: () => void
+    const controller = {
+      load: async () => {},
+      getSnapshot: () => snapshot,
+      subscribe: (listener: () => void) => {
+        publish = listener
+        return () => {}
+      },
+    }
+    h.metadataSession.mockResolvedValue({
+      controller,
+      service: { needsMigration: async () => true },
+    })
+    h.runMetadata.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          publish()
+          finish = () => {
+            snapshot = {
+              ...snapshot,
+              phase: "needsAttention",
+              error: "Destination registry changed",
+            }
+            publish()
+            resolve(snapshot)
+          }
+        }),
+    )
+    const current = {
+      ...incomplete.tuple,
+      updateMetadataSIPAImplementation: "0x" + "56".repeat(20),
+    }
+    h.probe.mockResolvedValue({ current, historic: [], residuals: [], pendingWithdrawals: 0 })
+    await render()
+    expect(h.runMetadata).not.toHaveBeenCalled()
+    const button = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Migrate",
+    )!
+    await act(async () => {
+      button.click()
+      button.click()
+    })
+    expect(h.runMetadata).toHaveBeenCalledTimes(1)
+    expect(h.runMetadata).toHaveBeenCalledWith(
+      controller,
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    )
+    expect(button.disabled).toBe(true)
+    expect(container.textContent).toContain("Waiting for your deposit and sponsorship")
+    await act(async () => finish())
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      "Destination registry changed",
+    )
+    expect(button.disabled).toBe(false)
+    expect(button.textContent).toBe("Continue migration")
+    await act(async () => button.click())
+    expect(h.runMetadata).toHaveBeenCalledTimes(2)
+    await act(async () => finish())
+  })
+})
+
 describe("MigrationDetectionMount — incomplete probe", () => {
   it("shows Retry and runs one probe for two immediate clicks", async () => {
     withTokenService()
