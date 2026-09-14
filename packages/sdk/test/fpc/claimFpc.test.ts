@@ -18,7 +18,6 @@
  * The main fixture's first rail is production-shaped: one `ByAny` entry, so every batch under it —
  * account setup, transfers, paylink deposits and claims — dispatches without per-flavor entries.
  */
-import { emptyTransferMeta } from "@obsidion/core/constants"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { NO_FROM, BaseAccount } from "@aztec/aztec.js/account"
@@ -1418,10 +1417,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       // Counterfactual escrow: per-link instances are unknowable in advance; the `ByAny` entry
       // dispatches them like anything else. Deployed with keys from a known secret so the escrow's
       // self-owned note (and its token notes) are discoverable in this shared test PXE.
-      const paylinkKeys = await derivePaylinkKeys({
-        secretKey: Fr.random(),
-        taggingSecret: Fr.random(),
-      })
+      const paylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), fallbackSecret: Fr.random() })
       const depositArgs = [
         PAYLINK_AMOUNT,
         0n,
@@ -1429,7 +1425,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         untilClaimable,
         token.address,
         user.getAddress(),
-        0,
+        emptyTransferMeta(),
       ]
       const instance = await getContractInstanceFromInstantiationParams(paylinkArtifact, {
         salt: new Fr(0n),
@@ -1502,7 +1498,11 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           from: user.getAddress(),
         })
       ).result
-      const claimInteraction = escrow.methods.claim(user.getAddress(), Fr.random())
+      const claimInteraction = escrow.methods.claim(
+        user.getAddress(),
+        Fr.random(),
+        emptyTransferMeta(),
+      )
       const claimCall = (await claimInteraction.request()).calls[0]!
       const claimIntentHash = await computeAuthWitMessageHash(
         { caller: fpc.fpcAddress, action: claimInteraction },
@@ -1583,10 +1583,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
 
       // ── Sponsored email deposit (same shape as direct + the registry/vkey binding) ──
       const preEmailHash = Fr.fromHexString(fixture.public_inputs[2]!)
-      const paylinkKeys = await derivePaylinkKeys({
-        secretKey: Fr.random(),
-        taggingSecret: Fr.random(),
-      })
+      const paylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), fallbackSecret: Fr.random() })
       const depositArgs = [
         PAYLINK_AMOUNT,
         registryContract.address,
@@ -1597,7 +1594,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         untilClaimable,
         token.address,
         user.getAddress(),
-        0,
+        emptyTransferMeta(),
       ]
       const instance = await getContractInstanceFromInstantiationParams(emailArtifact, {
         salt: new Fr(0n),
@@ -1671,6 +1668,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         hIss,
         user.getAddress(),
         Fr.random(),
+        emptyTransferMeta(),
       )
       const claimIntentHash = await computeAuthWitMessageHash(
         { caller: fpc.fpcAddress, action: claimInteraction },

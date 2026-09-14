@@ -28,7 +28,7 @@ function payRow(over: Partial<PaylinkTransaction> = {}): PaylinkTransaction {
     txHash: `0x${"ab".repeat(32)}`,
     paylink: "https://wallet.example/link#frag",
     payToEmailSecret: `0x${"44".repeat(32)}`,
-    taggingSecret: `0x${"55".repeat(32)}`,
+    fallbackSecret: `0x${"55".repeat(32)}`,
     obsidionAccountAddress: CREATOR,
     fromClaimable: 0,
     untilClaimable: NOW + 86_400,
@@ -109,7 +109,7 @@ describe("creatorLinkAction", () => {
 
   it("offers nothing without the material a recovery needs", () => {
     expect(gate(payRow({ refundableUntil: NOW + 60, paylink: undefined }))).toBeNull()
-    expect(gate(payRow({ refundableUntil: NOW + 60, taggingSecret: undefined }))).toBeNull()
+    expect(gate(payRow({ refundableUntil: NOW + 60, fallbackSecret: undefined }))).toBeNull()
     expect(gate(payRow({ refundableUntil: NOW + 60, untilClaimable: undefined }))).toBeNull()
   })
 

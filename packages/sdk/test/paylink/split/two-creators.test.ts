@@ -157,16 +157,8 @@ describe("PaylinkSplit: two creators, one day", () => {
     return siloNullifier(fpc.fpcAddress, inner)
   }
 
-  const escrowOf = async (
-    creator: Creator,
-    params: { initHash: Fr; secret: Fr; taggingPublicKey?: Point },
-  ) =>
-    creator.service.getContractAddress(
-      DEFAULT_CONTRACTS.paylinkSplit,
-      params.initHash,
-      params.secret,
-      params.taggingPublicKey,
-    )
+  const escrowOf = async (creator: Creator, params: PaylinkParams) =>
+    creator.service.getContractAddress(params)
 
   beforeAll(async () => {
     sandbox = await setupAssertedTokenSandbox({ initialFundHuman: "1000" })
@@ -232,11 +224,9 @@ describe("PaylinkSplit: two creators, one day", () => {
     const aliceEscrow = await escrowOf(alice, alicePot)
     const bobEscrow = await escrowOf(bob, bobPot)
     expect(aliceEscrow.toString()).not.toBe(bobEscrow.toString())
-    const aliceInit = await computeSiloedPrivateInitializationNullifier(
-      aliceEscrow,
-      alicePot.initHash,
-    )
-    const bobInit = await computeSiloedPrivateInitializationNullifier(bobEscrow, bobPot.initHash)
+    // Paylink escrows are initializerless: the init hash is zero and only the keys move the address.
+    const aliceInit = await computeSiloedPrivateInitializationNullifier(aliceEscrow, Fr.ZERO)
+    const bobInit = await computeSiloedPrivateInitializationNullifier(bobEscrow, Fr.ZERO)
     expect(aliceInit.toString()).not.toBe(bobInit.toString())
     expect(await nullifierMined(aliceInit)).toBe(true)
     expect(await nullifierMined(bobInit)).toBe(true)

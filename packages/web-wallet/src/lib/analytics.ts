@@ -287,35 +287,34 @@ export function requestAmountBucket(amount: number): string {
   return amountBucket(BigInt(Math.floor(amount)), 0)
 }
 
-const PAYLINK_PH_DOMAIN = "zkm/paylink-analytics/v2\0"
+const PAYLINK_PH_DOMAIN = "zkm/paylink-analytics/v3\0"
 
 export type PaylinkFlavor = "direct" | "email" | "zk" | "split"
 
 const ROLLUP_ADDRESS_BYTES = 20
-const TAGGING_PUBLIC_KEY_BYTES = 64
+const SECRET_BYTES = 32
 
 /**
- * Funnel join key, client stage. Creator and claimant both hold the link's tagging public key (it
- * rides the bearer fragment and never appears on-chain), so both derive the same value — and only
- * link holders can. The key already separates flavors, since flavor is an input to the
- * deterministic derivation; the rollup address is mixed in because the same key material recurs
- * across networks. This stage keeps the raw key off the wire; the server's pepper breaks the
- * stored pid back to this hash.
+ * Funnel join key, client stage. Creator and claimant both hold the link's secret (it rides the
+ * bearer fragment and never appears on-chain), so both derive the same value — and only link
+ * holders can. The secret already separates flavors, since flavor is an input to its derivation;
+ * the rollup address is mixed in because the same secret could recur across networks. This stage
+ * keeps the secret off the wire; the server's pepper breaks the stored pid back to this hash.
  */
 export async function paylinkPh(input: {
   /** Active network's rollup address, `0x` + 40 hex. */
   rollupAddress: string
-  /** The paylink inline codec's 64-byte (x ‖ y) point encoding. */
-  taggingPublicKey: { toBuffer(): Uint8Array }
+  /** The link's escrow secret, a 32-byte field. */
+  secret: { toBuffer(): Uint8Array }
 }): Promise<string> {
   const addr = input.rollupAddress.toLowerCase()
   if (!/^0x[0-9a-f]{40}$/.test(addr)) throw new Error("malformed rollup address")
-  const keyBytes = input.taggingPublicKey.toBuffer()
-  if (keyBytes.length !== TAGGING_PUBLIC_KEY_BYTES) {
-    throw new Error("tagging public key must be the 64-byte inline-codec point")
+  const keyBytes = input.secret.toBuffer()
+  if (keyBytes.length !== SECRET_BYTES) {
+    throw new Error("paylink secret must be a 32-byte field")
   }
   const prefix = new TextEncoder().encode(PAYLINK_PH_DOMAIN)
-  const bytes = new Uint8Array(prefix.length + ROLLUP_ADDRESS_BYTES + TAGGING_PUBLIC_KEY_BYTES)
+  const bytes = new Uint8Array(prefix.length + ROLLUP_ADDRESS_BYTES + SECRET_BYTES)
   bytes.set(prefix)
   for (let i = 0; i < ROLLUP_ADDRESS_BYTES; i++) {
     bytes[prefix.length + i] = parseInt(addr.slice(2 + 2 * i, 4 + 2 * i), 16)

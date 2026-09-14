@@ -1,10 +1,12 @@
 import { TxHash } from "@aztec/stdlib/tx"
 import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
+import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
+import { deriveMasterNullifierHidingSecretKey } from "@aztec/stdlib/keys"
 import {
-  deriveMasterFallbackSecretKey,
-  deriveMasterNullifierHidingSecretKey,
-} from "@aztec/stdlib/keys"
-import { buildPaylinkCompleteAddress, type PaylinkKeyMaterial } from "./paylinkKeys.js"
+  buildPaylinkCompleteAddress,
+  derivePaylinkFallbackSecretKey,
+  type PaylinkKeyMaterial,
+} from "./paylinkKeys.js"
 import type {
   SpendMetadata,
   SpendMetadataResolver,
@@ -25,9 +27,8 @@ import type {
  *                        while the note has not settled: a settled note keeps its own
  *                        `creationTxHash`, and a split escrow's balance notes come from `fund`
  *                        txs rather than the link's setup tx.
- * @param paylinkKeys - Reconstructed key material. Both the nullifier-hiding key and
- *                      the escape door's fallback key come from `secret`, so every
- *                      path can build complete metadata.
+ * @param paylinkKeys - Reconstructed key material. The nullifier-hiding key comes from `secret`;
+ *                      the escape door's fallback key only from the creator's material.
  */
 export function makePaylinkSpendMetadataResolver(
   paylinkInstance: ContractInstanceWithAddress,
@@ -51,7 +52,7 @@ export function makePaylinkSpendMetadataResolver(
       : nullified.creationTxHash
     if (!creationTxHash || creationTxHash.equals(TxHash.zero())) {
       throw new Error(
-        "[paylinkSpendMetadataResolver] escrow note has no creation tx: the link carries none and the note is not settled",
+        "[paylinkSpendMetadataResolver] escrow note has no creation tx: the deposit is not found on chain and the note is not settled",
       )
     }
     return buildPaylinkSpendMetadata({ paylinkInstance, creationTxHash, paylinkKeys })
@@ -78,10 +79,11 @@ async function buildPaylinkSpendMetadata(input: {
     creationTxHash: input.creationTxHash,
     ownerAddressPreimage,
     masterNullifierHidingKey: deriveMasterNullifierHidingSecretKey(input.paylinkKeys.secretKey),
-    // Second authorization factor for the creator-only escape-door refund, which the
-    // circuit verifies under the paylink's fbpk_m. Unlike the tagging key, fbsk_m is a
-    // pure function of the link's `secret`, so every path can derive it. The TEE
-    // claim/refund spend ignores this field — it authorizes via nhk_m alone.
-    masterFallbackSecretKey: deriveMasterFallbackSecretKey(input.paylinkKeys.secretKey),
+    // Second authorization factor for the creator-only escape-door refund, which the circuit
+    // verifies under the paylink's fbpk_m. A link holder has no fallback secret; the TEE
+    // claim/refund spend ignores this field (it authorizes via nhk_m alone), so a zero stands in.
+    masterFallbackSecretKey: input.paylinkKeys.fallbackSecret
+      ? derivePaylinkFallbackSecretKey(input.paylinkKeys.fallbackSecret)
+      : new GrumpkinScalar(0n),
   }
 }

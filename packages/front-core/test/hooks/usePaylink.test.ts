@@ -132,6 +132,7 @@ const {
   paylinkServiceComputeHash,
   paylinkServiceGenerateLink,
   paylinkServiceSyncNote,
+  paylinkServiceReadDepositMeta,
   PaylinkServiceCtor,
 } = vi.hoisted(() => {
   const claim = vi.fn()
@@ -140,6 +141,7 @@ const {
   const computeHash = vi.fn()
   const generateLink = vi.fn()
   const syncNote = vi.fn()
+  const readDepositMeta = vi.fn()
   return {
     paylinkServiceClaim: claim,
     paylinkServiceRefund: refund,
@@ -147,6 +149,7 @@ const {
     paylinkServiceComputeHash: computeHash,
     paylinkServiceGenerateLink: generateLink,
     paylinkServiceSyncNote: syncNote,
+    paylinkServiceReadDepositMeta: readDepositMeta,
     PaylinkServiceCtor: vi.fn(() => ({
       claimPaylink: claim,
       refundPaylink: refund,
@@ -154,6 +157,7 @@ const {
       computeCommitmentHash: computeHash,
       generatePaymentLink: generateLink,
       sync_note: syncNote,
+      readDepositMeta,
       // U2b: usePaylink calls paylinkService.setTeeSigner reactively to
       // fan the AssetContext signer through. Stub a no-op here so the
       // existing tests still pass without exercising the fan-in path
@@ -197,27 +201,22 @@ import { Fr } from "@aztec/aztec.js/fields"
 const fakeFr = () => Fr.random()
 const stubPaylinkParams = () => ({
   secret: fakeFr(),
-  initHash: fakeFr(),
-  taggingPublicKey: fakeFr(),
-  // Truthy stub so the refund hooks' `if (!taggingSecret)` guard passes; the
-  // mocked SDK refundPaylink never reads its value.
-  taggingSecret: fakeFr(),
-  // BN254-safe hex (small value, well under field modulus) so Fr.fromString
-  // inside refundPaylink doesn't reject in the mocked SDK path.
-  txHash: "0x" + "01".repeat(32),
   paylinkType: "paylinkDirect",
-  amount: 5_000_000n, // 5 DAI at 6 decimals
+  classId: fakeFr(),
+  chainId: 31337,
+  rollupVersion: 1,
 })
 
 // Result of a successful `createPaylinkContract` — the create paths read
-// `.txHash` (the submit boundary), `.secret`/`.initHash` (patchPaylinkSynthRow).
+// `.txHash` (the submit boundary), `.secret`/`.fallbackSecret` (patchPaylinkSynthRow).
 const stubCreatedParams = (txHash: string) => ({
   secret: fakeFr(),
-  initHash: fakeFr(),
+  fallbackSecret: fakeFr(),
   txHash,
   paylinkType: "paylinkDirect",
-  amount: 5_000_000n,
-  ciphertext: [] as Fr[],
+  classId: fakeFr(),
+  chainId: 31337,
+  rollupVersion: 1,
 })
 
 // Valid BN254-safe address so `AztecAddress.fromString(selectedAsset.address)`
@@ -289,13 +288,15 @@ const stubAsset = () => ({
 })
 
 // createPaylinkContract return stub. The hook reads txHash + stringifiable
-// secret/initHash/taggingSecret off it; the mocked SDK never inspects the
+// secret/fallbackSecret off it; the mocked SDK never inspects the
 // initParams we assert against.
 const buildCreateResult = (txHash = "0xcreate") => ({
   txHash,
   secret: fakeFr(),
-  initHash: fakeFr(),
-  taggingSecret: fakeFr(),
+  fallbackSecret: fakeFr(),
+  classId: fakeFr(),
+  chainId: 31337,
+  rollupVersion: 1,
 })
 
 beforeEach(() => {
@@ -360,12 +361,13 @@ describe("usePaylink.claimDirectPaylink", () => {
     unmount()
   })
 
-  it("records the escrowed memo and amount on the claim row; a failed note read writes unknown amount", async () => {
+  it("records the note amount on the claim row and lands the deposit memo after dispatch; a failed note read writes unknown amount", async () => {
     paylinkServiceClaim.mockResolvedValue(buildClaimResult("0xtx1"))
     const { result, unmount } = renderUsePaylink()
     await waitForServiceReady(result)
 
-    paylinkServiceSyncNote.mockResolvedValueOnce({ memo: "for the tickets", amount: 5_000_000n })
+    paylinkServiceSyncNote.mockResolvedValueOnce({ amount: 5_000_000n })
+    paylinkServiceReadDepositMeta.mockResolvedValueOnce({ memo: "for the tickets", from: "0x1", meta: [] })
     await act(async () => {
       await result.current.claimDirectPaylink(
         { queueId: "q-1", operationId: "op-1" },
@@ -377,11 +379,13 @@ describe("usePaylink.claimDirectPaylink", () => {
       "q-1",
       "op-1",
       expect.objectContaining({
-        memo: "for the tickets",
         token: expect.objectContaining({ amount: 5, hasUnknownAmount: false }),
       }),
     )
-    expect(patchPaylinkSynthRow).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(patchPaylinkSynthRow).toHaveBeenCalledWith("q-1", { memo: "for the tickets" }),
+    )
+    patchPaylinkSynthRow.mockClear()
 
     paylinkServiceSyncNote.mockRejectedValueOnce(new Error("note not synced"))
     await act(async () => {
@@ -714,9 +718,10 @@ describe("usePaylink.refundPaylink — storage-driven refund (Units 3 & 4)", () 
       )
     })
 
-    // The contract decides in-window vs expired from chain time; the 6th arg is the options bag.
+    // The contract decides in-window vs expired from chain time; the link is the only input.
     expect(paylinkServiceRefund).toHaveBeenCalledTimes(1)
-    expect(paylinkServiceRefund.mock.calls[0]?.[5]).toMatchObject({ kind: "paylink-refund" })
+    expect(paylinkServiceRefund.mock.calls[0]?.[0]).toMatchObject({ paylinkType: "paylinkDirect" })
+    expect(paylinkServiceRefund.mock.calls[0]?.[1]).toMatchObject({ kind: "paylink-refund" })
     unmount()
   })
 
@@ -863,7 +868,6 @@ describe("usePaylink.refundPaylink — storage-driven refund (Units 3 & 4)", () 
 // ===========================================================================
 // usePaylink.refundPaylink — bug-fix regressions
 //   (i)   in-flight guard marked synchronously BEFORE the pre-flight await
-//   (ii)  taggingSecret-absent never mints a dangling PENDING CLAIM_BACK row
 //   (iii) account captured at start is used for markTransactionAsRefunded even
 //         if the live account switches mid-prove
 // ===========================================================================
@@ -894,31 +898,6 @@ describe("usePaylink.refundPaylink — bug-fix regressions (U1)", () => {
     // Guard released in finally.
     expect(isRefundInFlight(secret)).toBe(false)
     clearRefundInFlight(secret)
-    unmount()
-  })
-
-  it("(ii) taggingSecret absent → no dangling PENDING row minted, no SDK call", async () => {
-    const params = stubPaylinkParams()
-    params.taggingSecret = undefined as never
-    const { result, unmount } = renderUsePaylink()
-    await waitForServiceReady(result)
-
-    let res: { success: boolean; error?: string } | undefined
-    await act(async () => {
-      res = await result.current.refundPaylink(
-        { queueId: "tag-1", operationId: "tagop-1" },
-        params as never,
-        { isCancelled: () => false },
-      )
-    })
-
-    expect(res).toMatchObject({ success: false, error: "Tagging secret not found" })
-    // The pre-submit CLAIM_BACK row is never minted (move-before-mint fix) so
-    // it can't dangle PENDING forever.
-    expect(recordPreSubmitPaylinkRow).not.toHaveBeenCalled()
-    expect(paylinkServiceRefund).not.toHaveBeenCalled()
-    // Guard released even on this early return.
-    expect(isRefundInFlight(params.secret.toString())).toBe(false)
     unmount()
   })
 
@@ -1057,27 +1036,6 @@ describe("usePaylinkEmail.refundPayment — storage-driven refund (Units 3 & 4)"
     unmount()
   })
 
-  it("(ii) taggingSecret absent → no dangling PENDING row minted, no SDK call", async () => {
-    const params = stubPaylinkParams()
-    params.taggingSecret = undefined as never
-    const { result, unmount } = renderUsePaylinkEmail()
-    await waitForServiceReady(result)
-
-    let res: { success: boolean; error?: string } | undefined
-    await act(async () => {
-      res = await result.current.refundPayment(
-        { queueId: "e-tag-1", operationId: "e-tagop-1" },
-        params as never,
-        { isCancelled: () => false },
-      )
-    })
-
-    expect(res).toMatchObject({ success: false, error: "Tagging secret not found" })
-    expect(recordPreSubmitPaylinkRow).not.toHaveBeenCalled()
-    expect(paylinkServiceRefund).not.toHaveBeenCalled()
-    expect(isRefundInFlight(params.secret.toString())).toBe(false)
-    unmount()
-  })
 })
 
 // ===========================================================================

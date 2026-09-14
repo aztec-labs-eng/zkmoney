@@ -3,7 +3,10 @@ import { Fr } from "@aztec/aztec.js/fields"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { BlockNumber } from "@aztec/foundation/branded-types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
+import {
+  getContractInstanceFromInstantiationParams,
+  type ContractInstanceWithAddress,
+} from "@aztec/stdlib/contract"
 import { computeSiloedPrivateInitializationNullifier } from "@aztec/stdlib/hash"
 import { MerkleTreeId } from "@aztec/stdlib/trees"
 import { TxHash } from "@aztec/stdlib/tx"
@@ -25,6 +28,7 @@ export interface RecoveredPaylinkEscrow {
   day: number
   n: number
   keys: PaylinkDerivedKeyMaterial
+  instance: ContractInstanceWithAddress
   address: AztecAddress
   initHash: Fr
   l2BlockNumber: BlockNumber
@@ -77,6 +81,7 @@ export async function scanPaylinkEscrows(args: {
         day,
         n,
         keys,
+        instance,
         address: instance.address,
         initHash: instance.initializationHash,
         l2BlockNumber: leaf.l2BlockNumber,
@@ -94,7 +99,7 @@ export async function scanPaylinkEscrows(args: {
  */
 export async function findDepositTxHash(
   node: PaylinkScanNode,
-  escrow: RecoveredPaylinkEscrow,
+  escrow: Pick<RecoveredPaylinkEscrow, "address" | "initHash" | "l2BlockNumber">,
 ): Promise<TxHash> {
   const block = await node.getBlock(escrow.l2BlockNumber, { includeTransactions: true })
   if (!block?.body) throw new Error(`recovery: block ${escrow.l2BlockNumber} not found`)
@@ -106,4 +111,22 @@ export async function findDepositTxHash(
     if (txEffect.nullifiers.some((nf) => nf.equals(initNullifier))) return txEffect.txHash
   }
   throw new Error(`recovery: no tx in block ${escrow.l2BlockNumber} carries the init nullifier`)
+}
+
+/**
+ * The tx that funded an escrow, from its init nullifier alone — public tree data, so a link holder
+ * finds it with nothing but the secret. Undefined while the escrow is not yet initialized.
+ */
+export async function findEscrowDepositTx(
+  node: PaylinkScanNode,
+  instance: Pick<ContractInstanceWithAddress, "address" | "initializationHash">,
+): Promise<{ txHash: TxHash; l2BlockNumber: BlockNumber } | undefined> {
+  const initNullifier = await computeSiloedPrivateInitializationNullifier(
+    instance.address,
+    instance.initializationHash,
+  )
+  const [leaf] = await node.findLeavesIndexes("latest", MerkleTreeId.NULLIFIER_TREE, [initNullifier])
+  if (leaf?.data === undefined) return undefined
+  const escrow = { address: instance.address, initHash: instance.initializationHash, l2BlockNumber: leaf.l2BlockNumber }
+  return { txHash: await findDepositTxHash(node, escrow), l2BlockNumber: leaf.l2BlockNumber }
 }

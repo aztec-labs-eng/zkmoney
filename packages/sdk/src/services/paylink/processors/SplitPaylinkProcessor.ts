@@ -3,7 +3,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractName, DEFAULT_CONTRACTS } from "@obsidion/contracts"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { CommitmentInput, ClaimInput } from "../types.js"
-import { BasePaylinkProcessor, PaylinkConstructorArgs } from "./BasePaylinkProcessor.js"
+import { BasePaylinkProcessor, DepositArg, PaylinkConstructorArgs } from "./BasePaylinkProcessor.js"
 import type { SplitPayoutMode } from "@obsidion/core/types"
 import type { Point } from "@aztec/foundation/curves/grumpkin"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -64,7 +64,7 @@ export class SplitPaylinkProcessor extends BasePaylinkProcessor {
    * Matches PaylinkSplit.setup(members, signer_pk_x, signer_pk_y, member_count, mode, threshold,
    * expires_at, token_address). The creator's seed contribution is a separate `fund` call.
    */
-  getConstructorArgs(args: PaylinkConstructorArgs): FieldLike[] {
+  getConstructorArgs(args: PaylinkConstructorArgs): DepositArg[] {
     if (!args.members?.length) throw new Error("split link setup requires members")
     if (!args.threshold) throw new Error("split link setup requires a threshold")
     const memberCount = args.members.length
@@ -87,7 +87,7 @@ export class SplitPaylinkProcessor extends BasePaylinkProcessor {
       args.threshold,
       args.window.untilClaimable,
       args.token,
-    ] as unknown as FieldLike[]
+    ] as unknown as DepositArg[]
   }
 
   /** Split links have no claim proof — payouts are authorized by member signatures. */

@@ -84,12 +84,7 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
   ): Promise<PotMemberSignature> => {
     const address =
       potAddress ??
-      (await senderService.getContractAddress(
-        DEFAULT_CONTRACTS.paylinkSplit,
-        params.initHash,
-        params.secret,
-        params.taggingPublicKey,
-      ))
+      (await senderService.getContractAddress(params))
     const { signature } = await signPotProposal({
       masterSecret: master,
       potAddress: address,
@@ -234,12 +229,7 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
 
     // Address-bound: the receiver's signature over the SAME amounts for another pot is rejected.
     const other = await twoMemberPot(2)
-    const otherAddress = await senderService.getContractAddress(
-      DEFAULT_CONTRACTS.paylinkSplit,
-      other.initHash,
-      other.secret,
-      other.taggingPublicKey,
-    )
+    const otherAddress = await senderService.getContractAddress(other)
     const foreignSig = await signFor(receiverMaster, 1, params, amounts, otherAddress)
     await expect(async () => {
       const d = await senderService.distributeSplit(params, amounts, [senderSig, foreignSig])
@@ -456,12 +446,7 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     await waitForPaylinkDepositMined(node, receiverPot)
 
     const escrowOf = async (svc: PaylinkService, p: PaylinkParams) =>
-      svc.getContractAddress(
-        DEFAULT_CONTRACTS.paylinkSplit,
-        p.initHash,
-        p.secret,
-        p.taggingPublicKey,
-      )
+      svc.getContractAddress(p)
     expect((await escrowOf(senderService, senderPot)).toString()).not.toBe(
       (await escrowOf(receiverService, receiverPot)).toString(),
     )

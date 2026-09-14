@@ -250,13 +250,7 @@ describe("PaylinkEmail: failure cases", () => {
     await waitForPaylinkDepositMined(node, paylinkParams)
 
     const balanceBefore = await tokenService.getBalance(senderAccount)
-    const refundResult = await paylinkService.refundPaylink(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      paylinkParams.secret,
-      paylinkParams.initHash,
-      paylinkParams.taggingSecret!,
-      new TxHash(Fr.fromString(paylinkParams.txHash)),
-      { profile },
+    const refundResult = await paylinkService.refundPaylink(paylinkParams, { profile },
     )
     await refundResult.txHash
     await refundResult.txPromise
@@ -438,12 +432,7 @@ describe("PaylinkEmail: failure cases", () => {
     await claimResult.txHash
     await claimResult.txPromise
 
-    const isClaimed = await receiverPaylinkService.isPaylinkClaimed(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      paylinkParams.initHash,
-      paylinkParams.secret,
-      paylinkParams.taggingPublicKey,
-    )
+    const isClaimed = await receiverPaylinkService.isPaylinkClaimed(paylinkParams)
     expect(isClaimed).toBe(true)
 
     // Second claim should fail — the error may surface at claimPaylink() or at
@@ -491,13 +480,7 @@ describe("PaylinkEmail: failure cases", () => {
     await waitForPaylinkDepositMined(node, paylinkParams)
 
     await expectRejects(() =>
-      receiverPaylinkService.refundPaylink(
-        DEFAULT_CONTRACTS.paylinkEmail,
-        paylinkParams.secret,
-        paylinkParams.initHash,
-        paylinkParams.taggingSecret!,
-        new TxHash(Fr.fromString(paylinkParams.txHash)),
-        { profile },
+      receiverPaylinkService.refundPaylink(paylinkParams, { profile },
       ),
     )
   })
@@ -532,13 +515,7 @@ describe("PaylinkEmail: failure cases", () => {
     await waitForPaylinkDepositMined(node, paylinkParams)
 
     await expectRejects(() =>
-      paylinkService.refundPaylink(
-        DEFAULT_CONTRACTS.paylinkEmail,
-        paylinkParams.secret,
-        paylinkParams.initHash,
-        paylinkParams.taggingSecret!,
-        new TxHash(Fr.fromString(paylinkParams.txHash)),
-        { profile },
+      paylinkService.refundPaylink(paylinkParams, { profile },
       ),
     )
   })
@@ -569,13 +546,7 @@ describe("PaylinkEmail: failure cases", () => {
     await waitForPaylinkDepositMined(node, paylinkParams)
 
     await expectRejects(() =>
-      paylinkService.refundPaylink(
-        DEFAULT_CONTRACTS.paylinkEmail,
-        paylinkParams.secret,
-        paylinkParams.initHash,
-        paylinkParams.taggingSecret!,
-        new TxHash(Fr.fromString(paylinkParams.txHash)),
-        { profile },
+      paylinkService.refundPaylink(paylinkParams, { profile },
       ),
     )
   })

@@ -1,9 +1,13 @@
 import { Modal } from "../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import {
+  DEFAULT_CONTRACTS,
+  DEFAULT_DECIMALS,
+  WITHDRAW_PROCESSOR_TIP,
+} from "@obsidion/core/constants"
 import type { AddressScreener } from "@obsidion/front-core"
-import { decodePaylinkInline, type PaylinkL1Proof } from "@obsidion/sdk"
+import type { PaylinkL1Proof } from "@obsidion/sdk"
 import { provingProgress } from "@obsidion/proving-progress"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -78,11 +82,12 @@ export function ClaimToL1Modal({
   onHandOff: () => void
   /** Run the burn; the caller owns the promise so it outlives this modal. Resolves once mined. */
   onConfirm: (choice: ClaimToL1Choice, onStage: (stage: WithdrawStage) => void) => Promise<unknown>
-  /** Plan the swap leg an email link binds its proof to. */
+  /** Plan the swap leg an email link binds its proof to, sized off the escrow note's amount. */
   planSwap: (
     recipient: Address,
     receiveAsset: WithdrawalReceiveAsset,
     quote: SwapCommit,
+    amount: bigint,
   ) => Promise<SwapLeg | undefined>
   /** The fee-free route: claim into a zk.money account instead. */
   onClaimInstead?: () => void
@@ -159,10 +164,9 @@ export function ClaimToL1Modal({
     verifying.current = true
     setEmailError(undefined)
     try {
-      const params = decodePaylinkInline(link.fragment)
       const proof = await obtainEmailL1Proof(
         swapLeg?.leg.plan.escrow ?? getAddress(recipient),
-        { ...params, email: params.email ?? link.email },
+        { paylinkType: DEFAULT_CONTRACTS.paylinkEmail, email: link.email, commitment: link.commitment },
         (s) => {
           if (isActive()) setEmailStage(s)
         },
@@ -208,11 +212,11 @@ export function ClaimToL1Modal({
   // refresh would loop on a persistent error.
   useEffect(() => {
     if (!isEmail || receiveOption.direct || !ready || !valid || !cleared || planned.current) return
-    if (!swapCommit || belowSwapFloor) return
+    if (!swapCommit || belowSwapFloor || amountAtomic === undefined) return
     planned.current = true
     const owned = planningAttempt.current
     const commit = swapCommit
-    planSwap(getAddress(recipient), receiveAsset, commit)
+    planSwap(getAddress(recipient), receiveAsset, commit, amountAtomic)
       .then((leg) => {
         if (planningAttempt.current === owned && leg)
           setSwapLeg({ leg, quote: commit, display: quote })
@@ -230,6 +234,7 @@ export function ClaimToL1Modal({
     swapCommit,
     quote,
     belowSwapFloor,
+    amountAtomic,
     recipient,
     receiveAsset,
     planSwap,

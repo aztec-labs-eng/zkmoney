@@ -6,14 +6,8 @@
  */
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { computeContractAddressFromInstance, type ContractInstance } from "@aztec/stdlib/contract"
 import {
-  computeContractAddressFromInstance,
-  getContractClassFromArtifact,
-  type ContractInstance,
-} from "@aztec/stdlib/contract"
-import type { ContractName } from "@obsidion/core/types"
-import {
-  ContractService,
   computeSplitProposalHash,
   encodePotPubkey,
   reconstructPaylinkPublicKeys,
@@ -36,41 +30,9 @@ import { resolveMemberLabels, type MemberContactLike } from "./memberLabels"
 import { decodeSplitFragment } from "./splitLink"
 
 const addressByFragment = new Map<string, Promise<AztecAddress>>()
-const classIdByFlavor = new Map<string, Promise<Fr>>()
 
-/**
- * The class a paylink flavor deploys at, preferring the served profile's pinned value. The bundled
- * artifact answers for the rest: a boot with no profile, and a profile whose deployment predates
- * the flavor (no published profile carries `paylinkSplit` yet). Cached per flavor — a class id
- * cannot change within a session.
- */
-function paylinkClassId(paylinkType: ContractName): Promise<Fr> {
-  let pending = classIdByFlavor.get(paylinkType)
-  if (!pending) {
-    pending = (async () => {
-      const contracts = ContractService.getInstance()
-      const configured = pinnedClassId(contracts, paylinkType)
-      if (configured) return Fr.fromString(configured)
-      const artifact = await contracts.getArtifactForContract(paylinkType)
-      return (await getContractClassFromArtifact(artifact)).id
-    })()
-    classIdByFlavor.set(paylinkType, pending)
-  }
-  return pending
-}
-
-/** `getConfiguredClassId` throws for a contract the profile does not describe; that is a flavor
- * the deployment predates, not a broken profile. */
-function pinnedClassId(contracts: ContractService, name: ContractName): string | undefined {
-  try {
-    return contracts.getConfiguredClassId(name)
-  } catch {
-    return undefined
-  }
-}
-
-/** The escrow address from a roster link's fragment: the flavor's pinned class, salt 0, no
- * deployer, and the public keys the link's secret rebuilds. */
+/** The escrow address from a roster link's fragment: the class the link names, salt 0, no
+ * deployer, and the public keys the link's secret and fallback hash rebuild. */
 export function paylinkEscrowAddress(
   fragment: string,
   params: PaylinkParams,
@@ -78,12 +40,12 @@ export function paylinkEscrowAddress(
   let pending = addressByFragment.get(fragment)
   if (!pending) {
     pending = (async () => {
-      const classId = await paylinkClassId(params.paylinkType as ContractName)
-      const publicKeys = await reconstructPaylinkPublicKeys(params.secret, params.taggingPublicKey)
+      const classId = params.classId
+      const publicKeys = await reconstructPaylinkPublicKeys(params.secret, params.fallbackKeyHash)
       const preInstance: ContractInstance = {
         currentContractClassId: classId,
         originalContractClassId: classId,
-        initializationHash: params.initHash,
+        initializationHash: Fr.ZERO,
         publicKeys,
         salt: new Fr(0n),
         deployer: AztecAddress.ZERO,

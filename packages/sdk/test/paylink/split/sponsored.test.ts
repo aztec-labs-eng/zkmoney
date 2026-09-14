@@ -177,12 +177,7 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
       params: typeof p1,
       amounts: bigint[],
     ) => {
-      const potAddress = await userService.getContractAddress(
-        DEFAULT_CONTRACTS.paylinkSplit,
-        params.initHash,
-        params.secret,
-        params.taggingPublicKey,
-      )
+      const potAddress = await userService.getContractAddress(params)
       const { signature } = await signPotProposal({
         masterSecret: master,
         potAddress,

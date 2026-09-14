@@ -249,13 +249,7 @@ it("account holder claims an email paylink as USDC through the running relayer",
     const broadcaster = SIPABroadcasterContract.at(broadcasterAddress, artifact, wallet)
     const { zkProof } = toZkProofClaimInput(proof)
     const tips = { processorTip: deductions.processorTip, proverTip: deductions.proverTip }
-    const isClaimed = () =>
-      recipient.paylink.isPaylinkClaimed(
-        DEFAULT_CONTRACTS.paylinkEmail,
-        link.initHash,
-        link.secret,
-        link.taggingPublicKey,
-      )
+    const isClaimed = () => recipient.paylink.isPaylinkClaimed(link)
 
     // Bound to the escrow, the proof authorizes no other destination — not even the wallet the
     // swap pays out to.
