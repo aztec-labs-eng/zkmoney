@@ -31,7 +31,7 @@ vi.mock("../src/config/oxideTuple", () => ({
   requireTupleField: vi.fn(),
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: vi.fn() }))
-vi.mock("../src/features/onboarding/accountSetup", () => ({
+vi.mock("../src/features/onboarding/claimSponsorship", () => ({
   claimSponsorContext: vi.fn(),
   noteSubscribed: vi.fn(),
 }))
@@ -49,7 +49,7 @@ import type { InvoiceHandoffLink } from "@obsidion/sdk"
 import { decodeInvoicePayment, type InvoiceClientHandoffLink } from "@obsidion/sdk"
 import { getAuthService } from "../src/platform/auth/useAuthenticator"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../src/config/oxideTuple"
-import { claimSponsorContext } from "../src/features/onboarding/accountSetup"
+import { claimSponsorContext } from "../src/features/onboarding/claimSponsorship"
 import type { SponsoredPaylinkDeps } from "../src/features/paylink/sponsoredPaylink"
 
 const link = (name: string): InvoiceHandoffLink =>
@@ -183,7 +183,6 @@ describe("reading a local extension handoff", () => {
 })
 
 describe("paying the handoff", () => {
-  const unlock = vi.fn()
   const secret = { secret: "wallet key" }
   const getSecretKey = vi.fn()
   const fetchMock = vi.fn()
@@ -205,12 +204,9 @@ describe("paying the handoff", () => {
     vi.clearAllMocks()
     vi.stubGlobal("fetch", fetchMock)
     fetchMock.mockResolvedValue(new Response("{}"))
-    unlock.mockResolvedValue(undefined)
-    getSecretKey.mockImplementation(async () => {
-      expect(unlock).toHaveBeenCalledTimes(1)
-      return secret
-    })
-    vi.mocked(getAuthService).mockReturnValue({ unlock, getSecretKey } as never)
+    // The passkey ceremony belongs to the screen; the flow only reads the session it left.
+    getSecretKey.mockResolvedValue(secret)
+    vi.mocked(getAuthService).mockReturnValue({ getSecretKey } as never)
     vi.mocked(getOxideTuple).mockResolvedValue({} as never)
     vi.mocked(requireTupleField).mockReturnValue("portal")
     vi.mocked(l1PublicClient).mockReturnValue({
@@ -222,7 +218,7 @@ describe("paying the handoff", () => {
     payment.send.mockResolvedValue({ txHash: "0xabc", escrowAddress: { toString: () => "escrow" } })
   })
 
-  it("unlocks before deriving keys, submits the proofs once, and reports the transaction", async () => {
+  it("submits the proofs once and reports the transaction", async () => {
     const result = await payInvoiceFromLink({ deps, link: link("sandbox"), served })
     expect(result).toEqual({ txHash: "0xabc", escrowAddress: "escrow" })
     expect(payment.send).toHaveBeenCalledTimes(1)
@@ -246,16 +242,16 @@ describe("paying the handoff", () => {
     )
   })
 
-  it("does not request a passkey when the payment checks fail", async () => {
+  it("reads no secret when the payment checks fail", async () => {
     payment.check.mockRejectedValueOnce(new Error("another account"))
     await expect(payInvoiceFromLink({ deps, link: link("sandbox"), served })).rejects.toThrow("another account")
-    expect(unlock).not.toHaveBeenCalled()
+    expect(getSecretKey).not.toHaveBeenCalled()
     expect(payment.send).not.toHaveBeenCalled()
   })
 
-  it("does not send or report when passkey unlock is cancelled", async () => {
-    unlock.mockRejectedValueOnce(new DOMException("Cancelled", "NotAllowedError"))
-    await expect(payInvoiceFromLink({ deps, link: link("sandbox"), served })).rejects.toThrow("Cancelled")
+  it("refuses a locked session before any funds move", async () => {
+    getSecretKey.mockResolvedValueOnce(null)
+    await expect(payInvoiceFromLink({ deps, link: link("sandbox"), served })).rejects.toThrow(/Unlock the wallet/)
     expect(payment.send).not.toHaveBeenCalled()
     expect(fetchMock).not.toHaveBeenCalled()
   })
@@ -269,7 +265,7 @@ describe("paying the handoff", () => {
   it("returns the recorded transaction without paying again", async () => {
     const sent = { txHash: "0x123", escrowAddress: "escrow" }
     expect(await payInvoiceFromLink({ deps, link: link("sandbox"), served: { ...served, sent } })).toEqual(sent)
-    expect(unlock).not.toHaveBeenCalled()
+    expect(getSecretKey).not.toHaveBeenCalled()
     expect(payment.send).not.toHaveBeenCalled()
   })
 

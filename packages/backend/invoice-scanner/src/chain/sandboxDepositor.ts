@@ -314,11 +314,6 @@ export async function createSandboxDepositor(
       sponsorship.railId,
     )
     if (subscribed) return null
-    const initialized = await account.getIsInitialized()
-    const [pubKeyX, pubKeyY] = await authProvider.getPubkeys()
-    const setup = initialized
-      ? {}
-      : { setupPubkey: { x: Array.from(pubKeyX), y: Array.from(pubKeyY) } }
     const claim = await mintSandboxNameClaim({
       l1RpcUrl: version.l1RpcUrl,
       chainId: nodeInfo.l1ChainId,
@@ -328,7 +323,7 @@ export async function createSandboxDepositor(
       handle: `invoice-scanner-${payer.toString().slice(2, 10)}`,
     })
     console.info(`[depositor] claiming a ClaimFPC subscription against ${claim.oxideAccount}`)
-    return { ...sponsorship, subscribe: { gate: { kind: "nameClaim", ...claim }, ...setup } }
+    return { ...sponsorship, subscribe: { gate: { kind: "nameClaim", ...claim } } }
   }
 
   // The TEE keys each spent note and each claimed deposit off this account's own key material.

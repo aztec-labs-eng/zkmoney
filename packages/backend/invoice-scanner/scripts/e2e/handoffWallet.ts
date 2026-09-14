@@ -248,12 +248,6 @@ export async function createPayerWallet(options: PayerWalletOptions): Promise<Pa
         sponsorship.railId,
       )
       if (subscribed) return null
-      const initialized = await account.getIsInitialized()
-
-      const [pubKeyX, pubKeyY] = await authProvider.getPubkeys()
-      const setup = initialized
-        ? {}
-        : { setupPubkey: { x: Array.from(pubKeyX), y: Array.from(pubKeyY) } }
       const claim = await mintSandboxNameClaim({
         l1RpcUrl: version.l1RpcUrl,
         chainId: nodeInfo.l1ChainId,
@@ -265,7 +259,7 @@ export async function createPayerWallet(options: PayerWalletOptions): Promise<Pa
       log(`claiming a ClaimFPC subscription against ${claim.oxideAccount}`)
       return {
         ...sponsorship,
-        subscribe: { gate: { kind: "nameClaim" as const, ...claim }, ...setup },
+        subscribe: { gate: { kind: "nameClaim" as const, ...claim } },
       }
     },
 

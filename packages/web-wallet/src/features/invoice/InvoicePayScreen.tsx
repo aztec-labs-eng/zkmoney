@@ -129,8 +129,8 @@ function InvoicePayment({ fragment }: { fragment: string }) {
     }
     void runSignIn(async () => {
       if (!obsidionWallet) throw new Error("the wallet is still starting")
-      await getAuthService().unlock((msk) =>
-        obsidionWallet.deriveAccountAddress(msk).then((address) => address.toString()),
+      await getAuthService().unlock((msk, pubkeyHex) =>
+        obsidionWallet.deriveAccountAddress(msk, pubkeyHex).then((address) => address.toString()),
       )
       await retryUnlock()
     }, "invoice:signin")
