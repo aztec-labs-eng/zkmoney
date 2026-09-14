@@ -1543,25 +1543,20 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       }
     })
 
-  it("hides a persisted paid deposit address when the campaign promised an earned tag", async () => {
-    await seedRecord()
-    saveRegistrationTerms({
-      account: ACCOUNT,
-      tag: "taga",
-      deadline: 4102444800,
-      fee: "5000000000000000000",
-      minDeposit: "10000000000000000000",
-      feeWaived: false,
-    })
-    await render("/claim/taga?fee=waived")
-    expect(container.textContent).toContain("earned tag price has not been confirmed")
-    expect(container.textContent).not.toContain("Total to send15 DAI")
-    expect(container.textContent).not.toContain("Send to")
-  })
-  it.each([0n, 1n])(
-    "retries an earned quote only while its old address has no funds (%s)",
-    async (balance) => {
-      await seedRecord()
+  it.each([
+    { phase: "awaiting_deposit" as const, balance: 0n },
+    { phase: "awaiting_deposit" as const, balance: 5n * 10n ** 18n },
+    { phase: "funded" as const, balance: 0n },
+  ])(
+    "keeps original deposit status and retries after a quote mismatch: %s",
+    async ({ phase, balance }) => {
+      await seedRecord({
+        phase,
+        broadcast: false,
+        ...(phase === "funded" ? { fundedAt: Date.now() } : {}),
+      })
+      const original = getPendingStore().current()!
+      h.balance = balance
       saveRegistrationTerms({
         account: ACCOUNT,
         tag: "taga",
@@ -1570,19 +1565,19 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
         minDeposit: "10000000000000000000",
         feeWaived: false,
       })
-      h.buildWebDetectionDeps.mockResolvedValue({ deposits: { readBalance: async () => balance } })
-      claimWithWaiver()
       await render("/claim/taga?fee=waived")
-      await click("Retry earned price")
-      if (balance > 0n) {
-        expect(h.claimTag).not.toHaveBeenCalled()
-        expect(container.textContent).toContain("already has a deposit")
-      } else {
-        expect(h.claimTag).toHaveBeenCalledTimes(1)
-        expect(h.claimTag.mock.calls[0][5]).toBe(true)
-        expect(container.textContent).toContain("Total to send5 DAI")
-        expect(container.textContent).toContain("Opening balance4.25 DAI")
-      }
+      await settleReads()
+      expect(container.querySelector('[aria-label="Existing deposit status"]')).not.toBeNull()
+      expect(container.textContent).toContain(original.sipaAddress)
+      expect(checkControl()).not.toBeNull()
+      expect(container.textContent).not.toContain("Total to send15 DAI")
+      expect(container.textContent).not.toContain("Return to the campaign")
+      expect(button("Retry earned price")).toBeUndefined()
+      await click("Retry")
+      expect(h.runDetectionTick).toHaveBeenCalled()
+      expect(h.claimTag).not.toHaveBeenCalled()
+      expect(getPendingStore().current()?.sipaAddress).toBe(original.sipaAddress)
+      expect(loadRegistrationTerms(ACCOUNT)?.fee).toBe("5000000000000000000")
     },
   )
 
@@ -2117,6 +2112,6 @@ describe("deposit terms step — before any passkey prompt", () => {
       "registration_terms_accepted",
       expect.objectContaining({ deposit_intent: false }),
     )
-    expect(container.textContent).toContain("@taga is reserved for you")
+    expect(container.textContent).toContain("Original deposit address")
   })
 })

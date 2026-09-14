@@ -1,4 +1,3 @@
-import { EARNED_QUOTE_ERROR } from "./earnedQuote"
 import { ModalFrame } from "../../ui/Modal"
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
@@ -956,23 +955,9 @@ export function OnboardingScreen({
             addressRef.current = keys.account.getAddress().toString()
             recoveredRef.current = true
           }
-          if (quoteMismatch) {
-            const deps = await buildWebDetectionDeps(config)
-            // A new quote can derive a different address. Never replace a funded registration.
-            const balance = await deps.deposits.readBalance(
-              rec.sipaAddress as Address,
-              rec.depositToken as Address,
-            )
-            if (hasCustody(rec) || balance > 0n) {
-              setInlineNotice(
-                "This registration already has a deposit. Recover it before changing the registration price.",
-              )
-              return
-            }
-            await applyClaimOutcome(await claimWithAnalytics(keysRef.current!))
-          } else {
-            await forcedTick(rec)
-          }
+          // An issued address may already have been paid, even before local detection catches up.
+          // Resume its committed payment; never replace it to satisfy a new campaign quote.
+          await forcedTick(rec)
         } finally {
           retryInFlight.current = false
           setBusyStage(undefined)
@@ -1225,6 +1210,9 @@ export function OnboardingScreen({
     if (custodyHeld || depositReceived) {
       return "Your deposit is in. The name is being confirmed on-chain and you can enter the wallet now."
     }
+    if (quoteMismatch) {
+      return "The earned price differs from this registration's original quote. We are checking the existing deposit. Do not send another deposit."
+    }
     if (reservationExpired) {
       return `The reservation for @${pendingTag} ended before a deposit arrived. If it is still free you can reserve it again; if someone else took it, you start over with a new tag.`
     }
@@ -1473,7 +1461,24 @@ export function OnboardingScreen({
               {gateState.kind === "awaiting-action" && (
                 <GateStep state={gateState} onCancel={cancelGate} />
               )}
-              {quoteMismatch && <p role="alert">{EARNED_QUOTE_ERROR}</p>}
+              {quoteMismatch && record && !wrongChain && (
+                <section aria-label="Existing deposit status">
+                  <p>Original deposit address</p>
+                  <code>{record.sipaAddress}</code>
+                  {depositSeenAny && (
+                    <p>
+                      Deposit detected:{" "}
+                      {formatTokenAmount(
+                        depositSeen,
+                        tokenDecimalsForNetwork(config.network),
+                        WALLET_TOKEN_SYMBOL,
+                      )}
+                    </p>
+                  )}
+                  {custodyHeld && <p>Your deposit is being processed.</p>}
+                  <div>{checkNote}</div>
+                </section>
+              )}
               {pendingRefusal && (
                 <PasskeyRefusal
                   error={pendingRefusal}
@@ -1500,16 +1505,9 @@ export function OnboardingScreen({
           }
           actions={
             <div className="ww-deposit-actions">
-              {quoteMismatch && (
-                <PrimaryGradientButton
-                  title="Retry earned price"
-                  isDisabled={busy}
-                  onClick={() => void retryClaim()}
-                />
-              )}
               {openPending && !wrongChain && (
                 <>
-                  {reservationExpired && (
+                  {reservationExpired && !quoteMismatch && (
                     <PrimaryGradientButton
                       title={
                         busy && busyStage ? BUSY_LABELS[busyStage] : `Register @${pendingTag} again`
