@@ -24,12 +24,7 @@ import {
 } from "@obsidion/contracts"
 import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
-import {
-  chainInfoFields,
-  contractClassWitness,
-  registerSponsorFpc,
-  type ClaimSponsorContext,
-} from "../claimSponsor.js"
+import { contractClassWitness, registerSponsorFpc, type ClaimSponsorContext, linkChainInfo } from "../claimSponsor.js"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { buildSponsoredTeeOperation } from "../sponsoredTeeOperation.js"
 import { buildOperationCall } from "./paylinkClaimSubmit.js"
@@ -72,7 +67,7 @@ async function registerEscrow(
     publicKeys: keys.publicKeys,
   })
   assertLinkClass(params, instance)
-  assertLinkChain(params, Number((await chainInfoFields(deps.wallet)).chainId.toBigInt()))
+  assertLinkChain(params, await linkChainInfo(deps.wallet))
   await registerPaylinkContractWithKeys({
     wallet: deps.wallet,
     instance,

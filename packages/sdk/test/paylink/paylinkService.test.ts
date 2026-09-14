@@ -65,6 +65,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
         classId: Fr.ZERO,
         chainId: 31337,
         fallbackKeyHash: Fr.ZERO,
+        rollupVersion: 1,
       })
       expect(note.amount).toBe(20n)
       expect(simulate).toHaveBeenCalledWith({
@@ -83,6 +84,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
         classId: Fr.random(),
         chainId: 11155111,
         fallbackKeyHash: keys.fallbackKeyHash,
+        rollupVersion: 1,
         escrowTagSecret: Grumpkin.generator,
       }
 

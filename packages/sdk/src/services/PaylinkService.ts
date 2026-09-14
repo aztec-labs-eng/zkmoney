@@ -16,6 +16,7 @@ import {
   contractClassWitness,
   registerSponsorFpc,
   giftVoucherInteraction,
+  linkChainInfo,
 } from "./claimSponsor.js"
 import { buildOperationCall } from "./paylink/paylinkClaimSubmit.js"
 import { paylinkL1ClaimArgs, type PaylinkL1Proof } from "./paylink/paylinkL1Claim.js"
@@ -156,6 +157,8 @@ export type PaylinkParams = {
   classId: Fr
   /** L1 chain id of the rollup the escrow was funded on; testnet and mainnet links never mix. */
   chainId: number
+  /** Version of that rollup; two deployments on one L1 chain never mix either. */
+  rollupVersion: number
   /**
    * ECDH point behind the escrow note's `(creator -> escrow)` tag, which is what lets a claimer find
    * that note. See `computeEscrowTagSecret`.
@@ -613,7 +616,7 @@ export class PaylinkService extends ServiceBase {
       publicKeys: keys.publicKeys,
     })
     assertLinkClass(params, instance)
-    assertLinkChain(params, await this.l1ChainId())
+    assertLinkChain(params, await linkChainInfo(this.wallet))
 
     await registerPaylinkContractWithKeys({ wallet: this.wallet, instance, artifact, keyMaterial: keys })
     // The escrow tags its own PaylinkNote (`with_sender(self.address)` in `deposit`); this is what
@@ -633,9 +636,6 @@ export class PaylinkService extends ServiceBase {
     return { contract, instance, keys, depositTxHash: deposit?.txHash }
   }
 
-  private async l1ChainId(): Promise<number> {
-    return Number((await chainInfoFields(this.wallet)).chainId.toBigInt())
-  }
 
   /** The link a create or a recovery hands out for this escrow. */
   private async linkParams(
@@ -649,7 +649,7 @@ export class PaylinkService extends ServiceBase {
       paylinkType,
       fallbackKeyHash: keys.fallbackKeyHash,
       classId: instance.currentContractClassId,
-      chainId: await this.l1ChainId(),
+      ...(await linkChainInfo(this.wallet)),
       escrowTagSecret: await computeEscrowTagSecret({
         instance,
         keyMaterial: keys,
@@ -1022,7 +1022,7 @@ export class PaylinkService extends ServiceBase {
   private static readonly PAYLINK_NOTE_STORAGE_SLOT = 1n
 
   public async isPaylinkClaimed(params: PaylinkParams): Promise<boolean> {
-    assertLinkChain(params, await this.l1ChainId())
+    assertLinkChain(params, await linkChainInfo(this.wallet))
     const contractAddress = await this.getContractAddress(params)
 
     // Replicate the contract's custom nullifier: Poseidon2::hash([contract_address, storage_slot], 2)

@@ -204,6 +204,7 @@ const stubPaylinkParams = () => ({
   paylinkType: "paylinkDirect",
   classId: fakeFr(),
   chainId: 31337,
+  rollupVersion: 1,
 })
 
 // Result of a successful `createPaylinkContract` — the create paths read
@@ -215,6 +216,7 @@ const stubCreatedParams = (txHash: string) => ({
   paylinkType: "paylinkDirect",
   classId: fakeFr(),
   chainId: 31337,
+  rollupVersion: 1,
 })
 
 // Valid BN254-safe address so `AztecAddress.fromString(selectedAsset.address)`
@@ -294,6 +296,7 @@ const buildCreateResult = (txHash = "0xcreate") => ({
   fallbackSecret: fakeFr(),
   classId: fakeFr(),
   chainId: 31337,
+  rollupVersion: 1,
 })
 
 beforeEach(() => {

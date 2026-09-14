@@ -139,6 +139,7 @@ const sampleClaimParams = {
   classId: Fr.fromString("0x2"),
   chainId: 31337,
   fallbackKeyHash: Fr.fromString("0x5"),
+  rollupVersion: 1,
 }
 
 describe("PaylinkService.claimPaylink — isCancelled gate", () => {
