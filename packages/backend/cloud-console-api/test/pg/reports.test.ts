@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import pg from "pg"
 import { writeFileSync } from "node:fs"
 import { ErrorReportsSource } from "../../src/sources/errorReports.js"
-import { migrationsSql } from "./provisioner.js"
+import { migrationQueries } from "./provisioner.js"
 
 const admin = new pg.Pool({
   connectionString: "postgres://postgres:postgres@localhost:5438/staging",
@@ -237,8 +237,10 @@ describe("real read-only Postgres", () => {
   })
   it("replays migrations over existing reports and records a representative plan", async () => {
     const count = (await source.summarize({})).submissions
-    const migrations = migrationsSql()
-    for (let i = 0; i < 2; i++) await admin.query(migrations)
+    const migrations = migrationQueries()
+    for (let i = 0; i < 2; i++) {
+      for (const sql of migrations) await admin.query(sql)
+    }
     expect((await source.summarize({})).submissions).toBe(count)
     expect(
       (

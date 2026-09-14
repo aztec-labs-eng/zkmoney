@@ -18,6 +18,7 @@ jobs:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
   deploy:
     needs: build
+    if: needs.build.outputs.release_ready == 'true'
     environment: cloud-console
     runs-on: ubuntu-latest
     permissions:
