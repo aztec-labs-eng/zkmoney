@@ -316,6 +316,9 @@ importers:
       '@obsidion/front-core':
         specifier: workspace:*
         version: link:../../front-core
+      '@obsidion/sandbox-env':
+        specifier: workspace:*
+        version: link:../../tooling/sandbox-env
 
   packages/ci/sandbox-sdk:
     dependencies:
