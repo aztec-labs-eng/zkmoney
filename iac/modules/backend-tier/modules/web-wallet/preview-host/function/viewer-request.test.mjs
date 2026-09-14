@@ -4,8 +4,11 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import vm from "node:vm"
 
-const PREVIEW = "wallet-pr-812.preview.zk.money"
+const WALLET = "wallet-pr-812.preview.zk.money"
+const CAMPAIGN = "launch-pr-812.preview.zk.money"
 const CREDENTIAL = "Basic cHJldmlldzpwYXNz"
+const ORIGIN_SECRET = "0123456789abcdef0123456789abcdef"
+const KEYS = { "preview-basic-auth": CREDENTIAL, "origin-secret": ORIGIN_SECRET }
 
 function load(keys, readError = null) {
   const source = readFileSync(new URL("./viewer-request.js", import.meta.url), "utf8").replace(
@@ -29,52 +32,82 @@ function load(keys, readError = null) {
   return context.handler
 }
 
-const request = (host, uri, authorization) => ({
+const request = (host, uri, authorization, extra = {}) => ({
+  viewer: { ip: "203.0.113.5" },
   request: {
     uri,
     headers: {
       ...(host ? { host: { value: host } } : {}),
       ...(authorization ? { authorization: { value: authorization } } : {}),
+      ...Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, { value: v }])),
     },
   },
 })
+const status = async (handler, ...args) => (await handler(request(...args))).statusCode
+const uri = async (handler, ...args) => (await handler(request(...args))).uri
 
-test("only wallet-pr-<n> hosts exist; everything else 404s before any credential check", async () => {
-  const handler = load({ "preview-basic-auth": CREDENTIAL })
-  for (const host of ["wallet.preview.zk.money", "pr-812.preview.zk.money", "d123.cloudfront.net", undefined]) {
-    assert.equal((await handler(request(host, "/", CREDENTIAL))).statusCode, 404, String(host))
+test("unknown hosts 404 before any credential check", async () => {
+  const handler = load(KEYS)
+  for (const host of ["preview.zk.money", "pr-812.preview.zk.money", "d123.cloudfront.net", undefined]) {
+    assert.equal(await status(handler, host, "/", CREDENTIAL), 404, String(host))
   }
 })
 
-test("the gate never disarms: missing, canonical-only or unreadable key fails closed", async () => {
-  for (const handler of [
-    load({}),
-    load({ "basic-auth": CREDENTIAL }),
-    load({ "preview-basic-auth": CREDENTIAL }, new Error("KVS unavailable")),
-  ]) {
-    for (const uri of ["/", "/svc/usage", "/bridge.html"]) {
-      assert.equal((await handler(request(PREVIEW, uri, CREDENTIAL))).statusCode, 503, uri)
-    }
+test("the gate never disarms on either app: missing, canonical-only or unreadable key is 503", async () => {
+  for (const handler of [load({}), load({ "basic-auth": CREDENTIAL }), load(KEYS, new Error("KVS"))]) {
+    assert.equal(await status(handler, WALLET, "/", CREDENTIAL), 503)
+    assert.equal(await status(handler, CAMPAIGN, "/api/auth/get-session", CREDENTIAL), 503)
   }
 })
 
-test("the preview credential is required on every path", async () => {
-  const handler = load({ "basic-auth": "Basic Y2Fub246cGFzcw==", "preview-basic-auth": CREDENTIAL })
-  for (const authorization of [undefined, "Basic Y2Fub246cGFzcw=="]) {
-    for (const uri of ["/", "/svc/usage", "/bridge.html"]) {
-      const out = await handler(request(PREVIEW, uri, authorization))
-      assert.equal(out.statusCode, 401, `${authorization}: ${uri}`)
-      assert.equal(out.headers["www-authenticate"].value, 'Basic realm="zk.money wallet"')
-    }
+test("wallet hosts: preview credential required except on /bridge.html; campaign paths do not exist", async () => {
+  const handler = load(KEYS)
+  for (const u of ["/", "/svc/usage", "/og.png"]) {
+    const out = await handler(request(WALLET, u))
+    assert.equal(out.statusCode, 401, u)
+    assert.equal(out.headers["www-authenticate"].value, 'Basic realm="zk.money wallet"')
+  }
+  assert.equal(await uri(handler, WALLET, "/bridge.html"), "/previews/wallet-pr-812/bridge.html")
+  assert.equal(await uri(handler, WALLET, "/activity", CREDENTIAL), "/previews/wallet-pr-812/index.html")
+  assert.equal(await uri(handler, WALLET, "/assets/nope", CREDENTIAL), "/previews/wallet-pr-812/assets/nope")
+  assert.equal(await uri(handler, WALLET, "/svc/usage/events", CREDENTIAL), "/svc/usage/events")
+  for (const u of ["/api/admission/verify", "/invite/bcdfghj"]) {
+    assert.equal(await status(handler, WALLET, u, CREDENTIAL), 404, u)
   }
 })
 
-test("an authorised request is routed into the host's own prefix with the SPA rewrite", async () => {
-  const handler = load({ "preview-basic-auth": CREDENTIAL })
-  const routed = async (uri) => (await handler(request(PREVIEW, uri, CREDENTIAL))).uri
-  assert.equal(await routed("/"), "/previews/wallet-pr-812/index.html")
-  assert.equal(await routed("/activity"), "/previews/wallet-pr-812/index.html")
-  assert.equal(await routed("/assets/nope"), "/previews/wallet-pr-812/assets/nope")
-  assert.equal(await routed("/assets/sqlite3.wasm"), "/previews/wallet-pr-812/assets/sqlite3.wasm")
-  assert.equal(await routed("/svc/usage/events"), "/svc/usage/events")
+test("campaign hosts: credential required except on the campaign's public paths; /svc does not exist", async () => {
+  const handler = load(KEYS)
+  for (const u of ["/", "/api/auth/get-session", "/invite/nope", "/bridge.html"]) {
+    const out = await handler(request(CAMPAIGN, u))
+    assert.equal(out.statusCode, 401, u)
+    assert.equal(out.headers["www-authenticate"].value, 'Basic realm="zk.money launch campaign"')
+  }
+  assert.equal(await uri(handler, CAMPAIGN, "/og.png"), "/campaign/previews/launch-pr-812/og.png")
+  for (const u of ["/api/admission/verify", "/api/og-images/abc.png", "/invite/bcdfghj", "/api/invite-visit/bcdfghj"]) {
+    assert.equal(await uri(handler, CAMPAIGN, u), u, u)
+  }
+  assert.equal(await uri(handler, CAMPAIGN, "/invites", CREDENTIAL), "/campaign/previews/launch-pr-812/index.html")
+  assert.equal(await uri(handler, CAMPAIGN, "/assets/i.js", CREDENTIAL), "/campaign/previews/launch-pr-812/assets/i.js")
+  assert.equal(await status(handler, CAMPAIGN, "/svc/usage", CREDENTIAL), 404)
+})
+
+test("campaign API requests carry the stamp, the viewer address and the forwarded host; nothing else does", async () => {
+  const handler = load(KEYS)
+  const forged = { "x-campaign-origin-verify": "forged", "x-forwarded-host": "launch.zk.money", "x-forwarded-for": "1.2.3.4", cookie: "s=1" }
+  for (const u of ["/api/auth/get-session", "/api/admission/verify", "/invite/bcdfghj"]) {
+    const out = await handler(request(CAMPAIGN, u, CREDENTIAL, forged))
+    assert.equal(out.uri, u)
+    assert.equal(out.headers["x-campaign-origin-verify"].value, ORIGIN_SECRET, u)
+    assert.equal(out.headers["x-campaign-viewer-ip"].value, "203.0.113.5", u)
+    assert.equal(out.headers["x-forwarded-host"].value, CAMPAIGN, u)
+    assert.equal(out.headers["x-forwarded-for"], undefined, u)
+    assert.equal(out.headers.cookie.value, "s=1", u)
+  }
+  assert.equal((await handler(request(CAMPAIGN, "/", CREDENTIAL))).headers["x-campaign-origin-verify"], undefined)
+  assert.equal((await handler(request(WALLET, "/svc/usage", CREDENTIAL))).headers["x-campaign-origin-verify"], undefined)
+  // Without origin-secret the campaign API fails closed while the site still serves.
+  const unstamped = load({ "preview-basic-auth": CREDENTIAL })
+  assert.equal(await status(unstamped, CAMPAIGN, "/api/admission/verify"), 503)
+  assert.equal(await uri(unstamped, CAMPAIGN, "/", CREDENTIAL), "/campaign/previews/launch-pr-812/index.html")
 })

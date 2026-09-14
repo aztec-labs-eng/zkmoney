@@ -302,6 +302,10 @@ export interface CampaignContext {
   originSecret: string
   /** Accepted only during the documented overlap rotation. */
   originSecretPrevious: string | undefined
+  /** Distinct stamp used by staging-hosted prod-backed previews. */
+  originPreviewSecret: string | undefined
+  /** Host suffix under which the preview stamp is accepted. */
+  originPreviewHostSuffix: string | undefined
   /** Shared with account-service so proxied calls can name the viewer they are made for. */
   trustedProxyToken: string
   /** HMAC key for stored rate-limit keys, derived from the auth secret. */
@@ -367,6 +371,8 @@ export async function createServerContext(deps: ServerContextDeps): Promise<Serv
     ensDomain: env.ensDomain,
     originSecret: env.originSecret,
     originSecretPrevious: env.originSecretPrevious,
+    originPreviewSecret: env.originPreviewSecret,
+    originPreviewHostSuffix: env.originPreviewHostSuffix,
     trustedProxyToken: env.trustedProxyToken,
     rateLimitPepper: env.authSecret,
     entitlementsToken: env.entitlementsToken,

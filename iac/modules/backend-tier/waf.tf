@@ -92,7 +92,7 @@ module "waf_web_wallet_prod_previews" {
   count_mode           = true
   rate_limit_enforce   = true
   rate_limit_per_5min  = var.web_wallet_waf_rate_limit_per_5min
-  rate_limit_uri_regex = "^/svc/"
+  rate_limit_uri_regex = "^/(svc|api|invite)/"
 
   geo_blocked_countries = module.geo_policy.countries
   geo_blocked_regions   = module.geo_policy.regions
