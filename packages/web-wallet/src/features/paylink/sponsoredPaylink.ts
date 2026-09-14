@@ -230,7 +230,17 @@ export async function finishPaylinkRow(
   lifecycle.completeTransaction(queueId, QueueStatus.SUCCESS, txHash)
 }
 
-export function failPaylinkRow(queueId: string, error: unknown): void {
+export async function failPaylinkRow(queueId: string, error: unknown): Promise<void> {
+  if (isPasskeyCancelled(error)) {
+    // Completion clears queueId, so remove the pre-submit row before releasing its tracking.
+    const removed = await TransactionStorage.get(webStorage)
+      .removeTransaction((tx) => tx.queueId === queueId && !tx.txHash)
+      .catch(console.warn)
+    if (removed) {
+      TxLifecycleService.getInstance().completeTransaction(queueId, QueueStatus.CANCELLED)
+      return
+    }
+  }
   TxLifecycleService.getInstance().completeTransaction(
     queueId,
     QueueStatus.FAILED,
@@ -540,7 +550,7 @@ async function createSponsoredLinkFlow(
     link = { ...linkShape(encodePaylinkInline(params), amount, decimals, flavor, email), memo }
     await finishPaylinkRow(queueId, params.txHash, rowFields(params, link.url))
   } catch (e) {
-    failPaylinkRow(queueId, e)
+    await failPaylinkRow(queueId, e)
     throw e
   }
   emitPaylinkStage("created", flavor, deps, params.taggingPublicKey, amount, decimals)
@@ -607,7 +617,7 @@ async function claimSponsoredLinkFlow(
       deps.account.getAddress().toString(),
     )
   } catch (e) {
-    failPaylinkRow(queueId, e)
+    await failPaylinkRow(queueId, e)
     throw e
   }
   emitPaylinkStage("claimed", flavor, deps, params.taggingPublicKey, params.amount, decimals)
@@ -900,7 +910,7 @@ async function recoverSponsoredLinkFlow(
       txHash,
     )
   } catch (e) {
-    failPaylinkRow(queueId, e)
+    await failPaylinkRow(queueId, e)
     throw e
   }
   emitPaylinkStage("refunded", flavor, deps, params.taggingPublicKey, params.amount, decimals)
