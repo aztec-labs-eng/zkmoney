@@ -6,8 +6,7 @@ name: CD — Launch Campaign IAC
 #
 # The job body is the reusable campaign-infra.yml, shared with the dispatch-driven deploy.
 #
-# Staging only. Prod stays operator-applied until its first bring-up, after which it applies from
-# the dispatch workflow behind the main-HEAD check, never from a push.
+# Staging only. Prod applies through deploy-new-campaign.yml from a protected release tag.
 #
 # Nothing here orders itself against CD — Launch Campaign App: the two run in parallel on a merge
 # that touches both. That is safe for Lambda code, which those functions ignore_changes on, but a

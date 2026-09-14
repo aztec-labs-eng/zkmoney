@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const m = vi.hoisted(() => ({
   pay: vi.fn(),
   fireEvent: vi.fn(),
-  progress: { stage: vi.fn(), done: vi.fn(), fail: vi.fn() },
+  progress: { stage: vi.fn(), done: vi.fn(), fail: vi.fn(), cancel: vi.fn() },
 }))
 vi.mock("@obsidion/front-core", () => ({
   ContactStorage: { get: () => ({ getEntries: async () => [] }) },
@@ -120,7 +120,7 @@ describe("send outcome tracking", () => {
     await click("Send")
     await click("Cancel")
     await act(async () => continueSend())
-    expect(m.progress.fail).toHaveBeenCalledWith("Cancelled")
+    expect(m.progress.cancel).toHaveBeenCalled()
     await act(async () => root.render(null))
     expect(m.fireEvent.mock.calls.filter(([name]) => name === "proving_cancelled")).toEqual([
       ["proving_cancelled", { flow: "send", stage: "resolving" }],

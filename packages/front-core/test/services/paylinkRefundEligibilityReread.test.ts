@@ -27,7 +27,7 @@ const refundablePayRow = (overrides: Partial<PaylinkTransaction> = {}): PaylinkT
     payToEmailSecret: SECRET,
     obsidionAccountAddress: ACCOUNT,
     paylink: "https://x/#frag",
-    taggingSecret: "0xtag",
+    fallbackSecret: "0xtag",
     fromClaimable: 1000,
     untilClaimable: 2000,
     ...overrides,

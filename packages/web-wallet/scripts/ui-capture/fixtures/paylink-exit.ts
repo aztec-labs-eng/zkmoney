@@ -1,6 +1,6 @@
 import * as actual from "../../../src/features/paylink/paylinkExit"
-import { decodePaylinkInline } from "@obsidion/sdk"
 import { formatUnits } from "viem"
+import { demoEscrowAmount } from "../../../src/dev/demoFixtures"
 import { fixtureState, pause } from "./control"
 import { TOKEN_INFO } from "./data"
 import { captureWithdrawal } from "./withdraw"
@@ -17,16 +17,13 @@ export const cashOutLink: typeof actual.cashOutLink = async (...args) => {
   const [deps, fragment, recipient, stage] = args
   const verdict = await deps.screener.screen(recipient)
   if (!verdict.compliant) throw new Error("This address cannot receive withdrawals")
-  const amount = formatUnits(
-    actual.cashOutNet(decodePaylinkInline(fragment).amount),
-    TOKEN_INFO.decimals,
-  )
+  const amount = formatUnits(actual.cashOutNet(demoEscrowAmount(fragment)), TOKEN_INFO.decimals)
   const identity = actual.linkWithdrawalIdentity(fragment)
   return captureWithdrawal(
     recipient,
     amount,
     stage,
-    { source: "paylink", paylinkId: identity.id, paylinkInitHash: identity.initHash },
+    { source: "paylink", paylinkId: identity.id },
     false,
   )
 }

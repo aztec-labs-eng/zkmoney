@@ -5,15 +5,21 @@
 
 export { PaylinkProcessorFactory } from "./PaylinkProcessorFactory.js"
 export { BasePaylinkProcessor } from "./processors/BasePaylinkProcessor.js"
-export type { PaylinkConstructorArgs } from "./processors/BasePaylinkProcessor.js"
+export type { DepositArg, PaylinkConstructorArgs } from "./processors/BasePaylinkProcessor.js"
 export { DirectPaylinkProcessor } from "./processors/DirectPaylinkProcessor.js"
 export { EmailPaylinkProcessor } from "./processors/EmailPaylinkProcessor.js"
-export { encodePaylinkInline, decodePaylinkInline } from "./paylinkInlineCodec.js"
+export {
+  assertLinkChain,
+  assertLinkClass,
+  encodePaylinkInline,
+  decodePaylinkInline,
+} from "./paylinkInlineCodec.js"
 export { buildOperationCall } from "./paylinkClaimSubmit.js"
 export type { PaylinkL1Proof } from "./paylinkL1Claim.js"
 export {
   exitPaylinkWithVoucher,
   paylinkVoucherUses,
+  readPaylinkEscrowNote,
   type PaylinkExitArgs,
   type PaylinkVoucherDeps,
 } from "./paylinkVoucher.js"
@@ -30,8 +36,7 @@ export {
   buildPaylinkCompleteAddress,
   deriveDeterministicPaylinkKeys,
   derivePaylinkKeys,
-  derivePaylinkTaggingPublicKey,
-  derivePaylinkTaggingSecretKey,
+  derivePaylinkFallbackSecretKey,
   MAX_PAYLINK_NONCES_PER_DAY,
   reconstructPaylinkPublicKeys,
   registerPaylinkContractWithKeys,
@@ -40,6 +45,7 @@ export {
 } from "./paylinkKeys.js"
 export {
   findDepositTxHash,
+  findEscrowDepositTx,
   PAYLINK_NONCE_EPOCH_DAY,
   scanPaylinkEscrows,
   type PaylinkScanNode,
@@ -50,13 +56,9 @@ export type {
   DirectClaimInput,
   EmailCommitmentInput,
   ClaimInput,
-  EmailClaimInput,
-  GoogleEmailClaimInput,
-  AppleEmailClaimInput,
   BaseClaimInput,
   ZkProofClaimInput,
   isZkProofClaimInput,
-  PaylinkClaimParams,
   ClaimService,
   ClaimTransactionResult,
 } from "./types.js"

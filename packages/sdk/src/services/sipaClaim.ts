@@ -227,6 +227,18 @@ export interface SipaFundingTransfer {
  * tx. Client-side replacement for the data the retired ens-gateway's on-chain
  * Transfer scan used to report. Same window semantics as `readSweepEvents`.
  */
+/** L1 block time in ms; undefined when the read fails so a wall-clock stamp can stand in. */
+export async function readBlockTimeMs(
+  publicClient: PublicClient,
+  blockNumber: bigint,
+): Promise<number | undefined> {
+  try {
+    return Number((await publicClient.getBlock({ blockNumber })).timestamp) * 1000
+  } catch {
+    return undefined
+  }
+}
+
 export async function readFundingTransfers(
   publicClient: PublicClient,
   token: Address,

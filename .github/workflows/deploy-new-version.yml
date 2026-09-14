@@ -10,10 +10,11 @@
 # on by default; unless both profile slices (infra and contracts) are ticked, publish-profile and
 # finalize are skipped and the store is untouched.
 # The composed profile document travels between jobs as a workflow artifact, so a failed layer still
-# cannot leave a torn document in the store. Dispatch-only; every credentialed job sits behind the
-# tier's GH environment (prod additionally behind required reviewers — expect up to five approval
-# waves: prepare, the build/contracts fan-out, publish-profile, roll/publish, finalize), and a
-# credential-free guard job refuses prod off main's tip before any approval is asked.
+# cannot leave a torn document in the store. Called by the v-tag production release and dispatchable
+# directly for staging. Every credentialed job sits behind the tier's GH environment (prod
+# additionally behind required reviewers — expect up to five approval waves: prepare, the
+# build/contracts fan-out, publish-profile, roll/publish, finalize), and a credential-free guard
+# refuses production unless the caller is running from a release tag.
 # `scripts/deployctl all deploy --promote` remains the workstation-parity path; each job here drives
 # the same layer scripts it does.
 #
@@ -29,13 +30,34 @@
 name: Deploy zkMoney
 
 on:
+  workflow_call:
+    inputs:
+      target:
+        required: true
+        type: string
+      infra:
+        required: false
+        type: boolean
+        default: true
+      contracts:
+        required: false
+        type: boolean
+        default: true
+      backend:
+        required: false
+        type: boolean
+        default: true
+      web_wallet:
+        required: false
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       target:
-        description: "staging | prod"
+        description: "Deployment target (production runs only from release tags)"
         required: true
         type: choice
-        options: [staging, prod]
+        options: [staging]
       infra:
         description: "Infra — terraform apply + infra profile slice"
         required: false
@@ -77,26 +99,35 @@ env:
   MANIFEST_DIR: .deploy-state/profiles
 
 jobs:
-  # Ungated and credential-free, so both refusals land BEFORE anyone approves the environment.
+  # Credential-free, so invalid input or an unauthorized production source is refused before
+  # environment access.
   guard:
     name: Guard (${{ inputs.target }})
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # Same tip-of-main rule as deploy-infra's apply-prod-app: the production environment's
-      # branch policy admits main AND v*-named refs, so the policy alone is not the invariant.
-      - name: Refuse any prod ref but main's tip
-        if: inputs.target == 'prod'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const { data: main } = await github.rest.repos.getBranch({
-              owner: context.repo.owner, repo: context.repo.repo, branch: 'main',
-            })
-            if (context.sha !== main.commit.sha) {
-              core.setFailed(`Dispatched ref ${context.sha} is not main's current HEAD ` +
-                `(${main.commit.sha}). Prod only ever deploys from main's tip.`)
-            }
+      - name: Validate target and production source
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          case "$TARGET" in
+            staging) ;;
+            prod)
+              # Semver-exact, matching deploy-prod-release.yml's trigger: a `v*` glob would also
+              # admit a scratch tag like v2-spike.
+              if [ "$EVENT_NAME" != push ] ||
+                 [[ ! "$REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                echo "::error::prod only runs from a protected v<semver> tag push, got $EVENT_NAME $REF"
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::target must be staging or prod, got: $TARGET"
+              exit 1
+              ;;
+          esac
 
   # ── Stage 1a: gates + infra under one credential set ────────────────────────
   # Everything that must precede the fan-out: the input/env/secret gates, the terraform apply
@@ -160,7 +191,7 @@ jobs:
           if-no-files-found: error
 
   # ── Stage 1b: compile the Noir contracts once for the whole run ─────────────
-  # Credential-free, so it runs alongside prepare rather than behind the approval. The image and
+  # Credential-free, so it runs alongside the environment-bound prepare job. The image and
   # contracts jobs unpack the artifact over their checkout and never run aztec themselves.
   toolchain:
     name: Compile contracts
@@ -188,7 +219,6 @@ jobs:
       - uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ github.token }}
 
       - name: Compute Noir package store key
         id: store-key
@@ -224,7 +254,7 @@ jobs:
         run: node .github/scripts/noir-cache.mjs save
 
       # A poisoned artifact cache would otherwise surface downstream as a clean-worktree refusal
-      # or a wrong-class-id deploy, after the environment approval.
+      # or a wrong-class-id deploy, after the environment configuration check.
       - name: Assert codegen matches the commit
         run: .github/scripts/assert-no-drift.sh "pnpm build-contracts && pnpm codegen" packages/contracts/src/artifacts
 
@@ -360,7 +390,6 @@ jobs:
           V_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
           V_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           V_ACCOUNT: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
-          V_RPID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
           V_CAMPAIGN: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
           V_ADMISSION: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
           S_NODE: ${{ secrets.WEB_WALLET_NODE_URL }}
@@ -369,7 +398,7 @@ jobs:
           missing=""
           for pair in V_NETWORK:WEB_WALLET_NETWORK V_PROFILE_URL:WEB_WALLET_CONFIG_PROFILE_URL \
                       V_PROFILE_ID:WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID \
-                      V_ACCOUNT:WEB_WALLET_ACCOUNT_SERVICE_URL V_RPID:WEB_WALLET_PASSKEY_RP_ID \
+                      V_ACCOUNT:WEB_WALLET_ACCOUNT_SERVICE_URL \
                       V_CAMPAIGN:WEB_WALLET_CAMPAIGN_URL \
                       S_NODE:WEB_WALLET_NODE_URL S_L1:WEB_WALLET_L1_RPC_URL; do
             var="${pair%%:*}"; name="${pair##*:}"
@@ -424,7 +453,7 @@ jobs:
           VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
-          VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
+          VITE_PASSKEY_ENVIRONMENT: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
           VITE_ZKMONEY_API_URL: /svc/usage
           VITE_METRICS_ENVIRONMENT: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
           VITE_APP_VERSION: ${{ github.sha }}
@@ -433,9 +462,7 @@ jobs:
           # Optional kill switch ("true" = screening off); the build refuses it on mainnet.
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
-          # Canonical staging and production wallets both enforce campaign admission. Environment
-          # values override repository defaults, so production names launch.zk.money rather than
-          # inheriting staging's campaign origin.
+          # Both tiers require campaign admission; the build checks the campaign RP.
           VITE_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
           VITE_ADMISSION_GATE: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
         run: |
@@ -445,6 +472,7 @@ jobs:
             exit 1
           }
           pnpm --filter @obsidion/web-wallet build
+          node scripts/passkeys/assert-target.mjs packages/web-wallet/dist "$VITE_PASSKEY_ENVIRONMENT" --live
 
       - name: Assert baked config reached the bundle
         env:

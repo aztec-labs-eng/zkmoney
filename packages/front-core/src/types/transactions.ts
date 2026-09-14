@@ -42,8 +42,8 @@ export type BaseTransaction = {
   description?: string
   /**
    * Original-flow kind — the user's source flow (`"send"`, `"withdraw"`,
-   * or `"paylink-create"`). NEVER a replacement-leg kind (`"cancel"` /
-   * `"speedup"`) — race-leg rows aren't persisted as Transaction records.
+   * or `"paylink-create"`). NEVER `"cancel"` — race-leg rows aren't
+   * persisted as Transaction records.
    * Default `"send"` on read for back-compat with legacy persisted records
    * that pre-date the kind field.
    */
@@ -118,8 +118,10 @@ export type PaylinkTransaction = BaseTransaction & {
   payToEmailSecret?: string
   obsidionAccountAddress?: string
   partialAddress?: string
-  // Tagging secret, creator only for refunds and escape door. Not in the link
-  // (link carries only the tagging public key), so it must persist here.
+  // The escrow's fallback secret, stamped once the create has its keys: the creator's migration
+  // factor, never in the link.
+  fallbackSecret?: string
+  /** v4-era rows only; the frozen v4 exit runtime reads it. */
   taggingSecret?: string
   /**
    * Claim-window timestamps (unix seconds). Not encoded in the link, persisted here.

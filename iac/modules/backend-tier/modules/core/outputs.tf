@@ -27,6 +27,10 @@ output "alb_arn" {
   value = aws_lb.this.arn
 }
 
+output "alb_arn_suffix" {
+  value = aws_lb.this.arn_suffix
+}
+
 output "alb_dns_name" {
   description = "Point Route53 / external DNS at this."
   value       = aws_lb.this.dns_name
@@ -50,6 +54,10 @@ output "alb_security_group_id" {
 
 output "rds_endpoint" {
   value = aws_db_instance.this.address
+}
+
+output "rds_identifier" {
+  value = aws_db_instance.this.identifier
 }
 
 output "rds_port" {
