@@ -112,6 +112,10 @@ ds-bundle/
 .design-sync/webds/node_modules/
 .design-sync/webds/dist/
 .design-sync/sb-reference/
+
+# Invoice PDFs gathered from public sources for extraction robustness. Not committed: they are
+# other people's documents and the corpus is rebuilt by fetching, not by review.
+packages/mail-extension/test/corpus/web/
 .noir-store/
 .pw-browsers/
 .nargo-home/

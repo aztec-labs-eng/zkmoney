@@ -86,6 +86,20 @@ pub fn pack(mut limbs: [Field; LIMBS], at: u32, c: u8) -> [Field; LIMBS] {
     limbs
 }
 
+/// The packed boundary as bytes again, for a check that commits to the bytes the leaf was handed.
+pub fn unpack(limbs: [Field; LIMBS], len: u32) -> [u8; BOUNDARY_BYTES] {
+    let mut out = [0; BOUNDARY_BYTES];
+    for k in 0..LIMBS {
+        let from = k * LIMB_BYTES;
+        let held = if len <= from { 0 } else if len >= from + LIMB_BYTES { LIMB_BYTES } else { len - from };
+        let bytes: [u8; LIMB_BYTES] = limbs[k].to_be_bytes();
+        for j in 0..LIMB_BYTES {
+            if (j < held) & (from + j < BOUNDARY_BYTES) { out[from + j] = bytes[LIMB_BYTES - held + j]; }
+        }
+    }
+    out
+}
+
 /// bit 0 token, bit 1 boundary character, bit 2 linear whitespace. One table read classifies a byte.
 comptime fn build_class() -> [u8; 256] {
     let mut t = [0; 256];

@@ -54,6 +54,8 @@ const contexts = new Set([
   "paylink:reclaim",
   "paylink:cancel",
   "paylink:status",
+  "invoice:signin",
+  "invoice:pay",
   "request-link:create",
   "campaign:reserve",
   "campaign:eligibility",

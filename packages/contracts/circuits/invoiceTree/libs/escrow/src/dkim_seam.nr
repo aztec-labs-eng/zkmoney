@@ -13,7 +13,7 @@
 //! Packed 31 bytes to a field it is 34, and the whole witness fits in `DKIM_WITNESS_FIELDS`.
 
 use invoice_dkim::{DkimWitnessOf, key::EitherKey, verify_dkim as verify_signature};
-use invoice_leaf_lib::bound::mime::{empty_header, header_step, finish_header_block};
+use invoice_leaf_lib::bound::mime::{empty_header, finish_header_block, header_step, unpack};
 use zkemail::{KEY_LIMBS_2048, Sequence};
 
 /// Largest canonicalised signed header block. Matches `zkEmail`.
@@ -76,8 +76,9 @@ pub fn assert_pdf_mime(flat: [Field; DKIM_WITNESS_FIELDS], boundary_commit: Fiel
     assert((state.media == 1) | (state.media == 2), "signed PDF envelope is not multipart");
     assert(state.has_boundary, "signed PDF envelope has no boundary");
     assert(state.encoding <= 3, "signed multipart envelope has a nonidentity encoding");
+    let boundary = unpack(state.limbs, state.boundary_len);
     assert(
-        invoice_commit::window_commit(0x6d696d6562, state.boundary, state.boundary_len) == boundary_commit,
+        invoice_commit::window_commit(0x6d696d6562, boundary, state.boundary_len) == boundary_commit,
         "PDF MIME boundary differs from the signed Content-Type",
     );
 }

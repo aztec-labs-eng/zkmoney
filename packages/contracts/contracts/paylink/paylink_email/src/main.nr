@@ -29,22 +29,38 @@ pub contract PaylinkEmail {
     // escrow.
     global INVOICE_PROOF_MAX_AGE: u64 = 86400;
 
-    // Leaf slots ONE fold call verifies. Not a ceiling on the invoice: `fold_invoice_leaves` calls
-    // itself for the next batch, and each call is a separate MEGA circuit with its own ClientIVC
-    // trace, so a body of any length is folded by a line of calls inside one transaction. What
-    // bounds this number is one circuit's structured trace; what bounds the line is how many
-    // circuits a transaction accumulates.
-    //
-    // Every slot in a batch costs a recursive verification whether the invoice fills it or not, so a
-    // short last batch repeats a leaf the wallet already proved.
-    global INVOICE_BATCH: u32 = 11;
+    // A fold call verifies a fixed number of leaf slots whether the invoice fills them or not, and
+    // the transaction's ECCVM pays about 1,276 rows a slot against a fixed 32,768
+    // (`circuits/invoiceTree/ECCVM.md`). So the body is folded by a chain of calls whose widths are
+    // the set bits of `leaf_count`, widest first: every slot is a leaf and nothing is padding, and a
+    // five-leaf body pays five verifications and two calls rather than eighteen. The widest call
+    // bounds nothing; the budget does, on the wallet's side (`MAX_INVOICE_LEAVES`).
+    global MAX_FOLD_LEAVES: u32 = 31;
 
+    use aztec::utils::comparison::Comparator;
     use std::verify_proof_with_type;
 
+    use aztec::public_checks::privately_check_timestamp;
+    use invoice_claim::{
+        CLAIM_FIELDS, deserialize, recursion::{assert_attachment_admitted, LEAF_PROOF_SIZE},
+    };
+    use invoice_escrow::{
+        assert_locked_to_payee,
+        attachment::{MAX_PAGE_ROOTS, verify_attachment_proofs},
+        CANDIDATE_LIST_FIELDS,
+        dkim_seam::DKIM_WITNESS_FIELDS,
+        finalize,
+        finalize_attached,
+        hint::{attachment_keys, fold_slots, inflate_slot, objects_slot, page_root_slot},
+    };
+    use invoice_page::PAGE_CLAIM_FIELDS;
     use oidc_key_registry::OidcKeyRegistry;
     use paylink_note::{
-        assert_windows, execute_claim, execute_claim_to_l1, execute_refund,
-        get_note_and_unpack_data, pack_data, PaylinkNote, transfer, TRANSFER_META_LEN,
+        assert_invoice_funding, assert_tier_admits, assert_windows, consume_invoice, execute_claim,
+        execute_claim_to_l1, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote,
+        ROLE_IDENTITY, ROLE_INVOICE, ROLE_INVOICE_B64, ROLE_INVOICE_FINAL, ROLE_INVOICE_INFLATE,
+        ROLE_INVOICE_OBJECTS, ROLE_INVOICE_PAGE, ROLE_INVOICE_PAGE_NODE, TIER_EMAIL, TIER_INVOICE,
+        transfer, TRANSFER_META_LEN,
     };
     use poseidon::poseidon2::Poseidon2;
 
@@ -77,6 +93,7 @@ pub contract PaylinkEmail {
         meta: [Field; TRANSFER_META_LEN],
     ) {
         assert(!sender.is_zero(), "sender required");
+        assert(!proof_registry.is_zero(), "proof registry required");
         assert_windows(from_claimable, until_claimable, refundable_until);
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
         let data = pack_data(amount, from_claimable, until_claimable);
@@ -85,6 +102,7 @@ pub contract PaylinkEmail {
             hash: emailhash,
             sender_hash,
             data,
+            proof_registry,
             refundable_until: refundable_until as Field,
             oidc_key_registry,
             tier: TIER_EMAIL,
@@ -141,33 +159,31 @@ pub contract PaylinkEmail {
         emailhash: Field,
         from_claimable: u64,
         until_claimable: u64,
+        refundable_until: u64,
         token_address: AztecAddress,
         sender: AztecAddress,
         now: u64,
         leaf_vkey_hash: Field,
         final_leaf_vkey_hash: Field,
+        base64_vkey_hash: Field,
         leaf_count: u32,
         dkim: [Field; DKIM_WITNESS_FIELDS],
         candidates: [Field; CANDIDATE_LIST_FIELDS],
+        meta: [Field; TRANSFER_META_LEN],
     ) {
         assert(!sender.is_zero(), "sender required");
         assert(!proof_registry.is_zero(), "proof registry required");
+        assert_windows(from_claimable, until_claimable, refundable_until);
 
         privately_check_timestamp(Comparator.GTE, now, self.context);
         privately_check_timestamp(Comparator.LTE, now + INVOICE_PROOF_MAX_AGE, self.context);
 
-        // The chain starts here. `have_carry` false is what makes the first batch's first slot the
-        // body's first chunk, and the sentinel carry it is passed with can reach nothing.
-        let folded = PaylinkEmail::at(self.address)
-            .fold_invoice_leaves(
-                [0; CLAIM_FIELDS],
-                false,
-                0,
-                leaf_count,
-                leaf_vkey_hash,
-                final_leaf_vkey_hash,
-            )
-            .call(self.context);
+        let folded = self.internal._fold_body(
+            leaf_count,
+            leaf_vkey_hash,
+            final_leaf_vkey_hash,
+            base64_vkey_hash,
+        );
 
         let invoice = finalize(deserialize(folded), dkim, candidates, now);
         assert_locked_to_payee(emailhash, invoice);
@@ -209,6 +225,7 @@ pub contract PaylinkEmail {
             sender_hash,
             data,
             proof_registry,
+            refundable_until: refundable_until as Field,
             oidc_key_registry,
             tier: TIER_INVOICE,
             token_address,
@@ -218,7 +235,7 @@ pub contract PaylinkEmail {
             MessageDelivery::onchain_constrained().with_sender(self.address),
         );
 
-        transfer(sender, self.address, amount, token_address, self.context);
+        transfer(sender, self.address, amount, token_address, meta, self.context);
 
         mark_as_initialized_from_private_initializer(self.context, false);
     }
@@ -241,6 +258,7 @@ pub contract PaylinkEmail {
         emailhash: Field,
         from_claimable: u64,
         until_claimable: u64,
+        refundable_until: u64,
         token_address: AztecAddress,
         sender: AztecAddress,
         now: u64,
@@ -255,9 +273,11 @@ pub contract PaylinkEmail {
         page_root_count: u32,
         dkim: [Field; DKIM_WITNESS_FIELDS],
         candidates: [Field; CANDIDATE_LIST_FIELDS],
+        meta: [Field; TRANSFER_META_LEN],
     ) {
         assert(!sender.is_zero(), "sender required");
         assert(!proof_registry.is_zero(), "proof registry required");
+        assert_windows(from_claimable, until_claimable, refundable_until);
 
         privately_check_timestamp(Comparator.GTE, now, self.context);
         privately_check_timestamp(Comparator.LTE, now + INVOICE_PROOF_MAX_AGE, self.context);
@@ -371,6 +391,7 @@ pub contract PaylinkEmail {
             sender_hash,
             data,
             proof_registry,
+            refundable_until: refundable_until as Field,
             oidc_key_registry,
             tier: TIER_INVOICE,
             token_address,
@@ -380,7 +401,7 @@ pub contract PaylinkEmail {
             MessageDelivery::onchain_constrained().with_sender(self.address),
         );
 
-        transfer(sender, self.address, amount, token_address, self.context);
+        transfer(sender, self.address, amount, token_address, meta, self.context);
 
         mark_as_initialized_from_private_initializer(self.context, false);
     }
@@ -398,35 +419,19 @@ pub contract PaylinkEmail {
         leaf_count: u32,
         leaf_vkey_hash: Field,
         final_leaf_vkey_hash: Field,
+        base64_vkey_hash: Field,
     ) -> [Field; CLAIM_FIELDS] {
-        let first = batch_index * INVOICE_BATCH;
-        assert(first < leaf_count, "batch starts past the invoice's last leaf");
-        let left = leaf_count - first;
-        let count = if left < INVOICE_BATCH {
-            left
-        } else {
-            INVOICE_BATCH
-        };
-
-        // Safety: every hinted value is one a verification pins. `fold_batch` holds both keys to the
-        // hashes the registry admitted and each claim to a proof of it, so a wrong hint has no
-        // witness — see `invoice_escrow::hint`.
-        let (claims, proofs) = unsafe { batch::<INVOICE_BATCH>(self.address, batch_index) };
-        let keys = unsafe { leaf_keys(self.address, leaf_vkey_hash, final_leaf_vkey_hash) };
-
-        let mut whole = fold_batch(deserialize(carry), have_carry, claims, proofs, count, keys);
-
-        if first + INVOICE_BATCH < leaf_count {
-            whole = deserialize(PaylinkEmail::at(self.address)
-                .fold_invoice_leaves(
-                    serialize(whole),
-                    true,
-                    batch_index + 1,
-                    leaf_count,
-                    leaf_vkey_hash,
-                    final_leaf_vkey_hash,
-                )
-                .call(self.context));
+        assert(leaf_count != 0, "an invoice has no leaf");
+        assert(leaf_count <= MAX_FOLD_LEAVES, "invoice has more leaves than the fold calls cover");
+        let mut whole = [0; CLAIM_FIELDS];
+        let mut have_carry = false;
+        let mut first = 0;
+        if leaf_count & 16 != 0 {
+            whole = PaylinkEmail::at(self.address)
+                .fold_invoice_leaves_16(whole, have_carry, first, leaf_vkey_hash, final_leaf_vkey_hash, base64_vkey_hash)
+                .call(self.context);
+            have_carry = true;
+            first += 16;
         }
         if leaf_count & 8 != 0 {
             whole = PaylinkEmail::at(self.address)

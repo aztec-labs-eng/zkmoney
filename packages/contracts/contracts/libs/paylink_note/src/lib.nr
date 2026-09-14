@@ -56,14 +56,18 @@ pub global ROLE_INVOICE_PAGE_NODE: Field = 8;
 /// - sender_hash: so the initiator can reclaim in the appropriate time range
 /// - data: packed amount and claim window
 /// - refundable_until: end of the creator refund window, which opens at creation
-/// - oidc_key_registry/vkey_hash: optional email-zk binding fields; non-email
-///   paylinks set these to zero.
+/// - proof_registry/tier: which circuits this escrow accepts, looked up at proof time. Bearer
+///   paylinks set the registry to zero and the tier to TIER_BEARER, and never consult either.
+/// - oidc_key_registry: the identity oracle a tier carrying a zkJWT proof checks against. Held
+///   here rather than behind the tier because a private call cannot read public state to learn
+///   which contract to enqueue against.
 #[derive(Eq, Packable, Serialize, Deserialize)]
 #[note]
 pub struct PaylinkNote {
     pub hash: Field,
     pub sender_hash: Field,
     pub data: Field,
+    pub proof_registry: AztecAddress,
     pub refundable_until: Field,
     pub oidc_key_registry: AztecAddress,
     pub tier: Field,

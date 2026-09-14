@@ -63,7 +63,7 @@ pub contract PaylinkInvoice {
     };
     use invoice_nullifiers::InvoiceNullifiers;
     use oxide_token_contract::OxideToken;
-    use paylink_note::transfer;
+    use paylink_note::{transfer, TRANSFER_META_LEN};
     use std::verify_proof_with_type;
 
     /// Pull the funded amount from the payer. Once: it marks the escrow initialized, and a second
@@ -72,7 +72,7 @@ pub contract PaylinkInvoice {
     fn fund(terms: InvoiceTerms) {
         self.internal._assert_terms(terms);
         assert(!terms.payer.is_zero(), "payer required");
-        transfer(terms.payer, self.address, terms.funded, terms.token, self.context);
+        transfer(terms.payer, self.address, terms.funded, terms.token, [0; TRANSFER_META_LEN], self.context);
         mark_as_initialized_from_private_initializer(self.context, false);
     }
 
@@ -124,7 +124,7 @@ pub contract PaylinkInvoice {
         assert_is_initialized_private(self.context);
         self.internal._assert_terms(terms);
         assert(payer == terms.payer, "not the payer");
-        transfer(self.address, payer, terms.funded, terms.token, self.context);
+        transfer(self.address, payer, terms.funded, terms.token, [0; TRANSFER_META_LEN], self.context);
     }
 
     #[internal("private")]
@@ -163,7 +163,15 @@ pub contract PaylinkInvoice {
 
         recipient.validate();
         OxideToken::at(terms.token)
-            .withdraw(self.address, recipient, terms.funded, WITHDRAW_TIP, 0, 0)
+            .withdraw(
+                self.address,
+                recipient,
+                terms.funded,
+                WITHDRAW_TIP,
+                0,
+                [0; OxideToken::WITHDRAW_META_LEN],
+                0,
+            )
             .call(self.context);
     }
 

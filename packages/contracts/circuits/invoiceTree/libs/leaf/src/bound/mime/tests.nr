@@ -27,6 +27,17 @@ fn locate<let N: u32, let M: u32>(s: str<N>, needle: str<M>) -> u32 {
 }
 
 #[test]
+fn unpack_inverts_pack_at_every_limb_edge() {
+    let text = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-.+=/~!";
+    for len in [1, 23, 24, 25, 48, 49, 70] {
+        let mut packed = [0; LIMBS];
+        for i in 0..70 { if i < len { packed = pack(packed, i, text.as_bytes()[i]); } }
+        let bytes = super::unpack(packed, len);
+        for i in 0..70 { assert(bytes[i] == if i < len { text.as_bytes()[i] } else { 0 }); }
+    }
+}
+
+#[test]
 unconstrained fn header_case_order_folding_quoted_escapes_and_unrelated_fields() {
     let h = headers("X-Note: value\r\nCoNtEnT-TrAnSfEr-EnCoDiNg: 8bit\r\ncontent-type: MULTIPART/MIXED;\r\n\tboundary=\"a\\=b\"\r\n");
     assert_eq(h.media, 1); assert_eq(h.encoding, 2); assert(h.has_boundary);
