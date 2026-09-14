@@ -347,6 +347,96 @@ describe("PendingTxStore — encryption", () => {
   })
 })
 
+/** A provider whose key can be locked: while locked, encrypt and decrypt both throw, as a locked MSK does. */
+function lockableProvider(inner: CryptoProvider): CryptoProvider & { locked: boolean } {
+  const provider = {
+    locked: false,
+    async encrypt(p: string) {
+      if (provider.locked) throw new Error("MSK is not available")
+      return inner.encrypt(p)
+    },
+    async decrypt(c: string) {
+      if (provider.locked) throw new Error("MSK is not available")
+      return inner.decrypt(c)
+    },
+    keyAvailable: () => !provider.locked,
+    onKeyChanged: () => () => {},
+  }
+  return provider
+}
+
+describe("PendingTxStore — load while the key is locked", () => {
+  beforeEach(() => {
+    resetSingleton(PendingTxStore as unknown as { instance: PendingTxStore | null })
+  })
+
+  const seeded = async () => {
+    const inner = new InMemoryStorageAdapter()
+    const first = PendingTxStore.get(new EncryptedStorageAdapter(inner, passThroughProvider()))
+    await first.load()
+    const saved = makeRecord()
+    await first.create(saved)
+    resetSingleton(PendingTxStore as unknown as { instance: PendingTxStore | null })
+    const crypto = lockableProvider(passThroughProvider())
+    crypto.locked = true
+    const store = PendingTxStore.get(new EncryptedStorageAdapter(inner, crypto))
+    return { inner, crypto, store, saved }
+  }
+
+  it("a locked load is retried once the key unlocks and the saved record comes back", async () => {
+    const { crypto, store, saved } = await seeded()
+
+    await store.load()
+    expect(await store.list()).toHaveLength(0)
+
+    crypto.locked = false
+    await store.load()
+    expect((await store.list()).map((r) => r.txHash)).toEqual([saved.txHash])
+  })
+
+  it("a record created after unlock keeps the record saved before the restart", async () => {
+    const { inner, crypto, store, saved } = await seeded()
+
+    await store.load()
+    crypto.locked = false
+    const fresh = makeRecord()
+    await store.create(fresh)
+
+    const blob = JSON.parse((await inner.getItem(KEY_PENDING))!) as Record<string, unknown>
+    expect(Object.keys(blob).sort()).toEqual([saved.txHash, fresh.txHash].map((h) => h.toLowerCase()).sort())
+  })
+
+  it("a record created while locked is merged in when the key unlocks", async () => {
+    const { inner, crypto, store, saved } = await seeded()
+
+    await store.load()
+    const whileLocked = makeRecord()
+    await store.create(whileLocked)
+
+    crypto.locked = false
+    await store.load()
+    const listed = (await store.list()).map((r) => r.txHash).sort()
+    expect(listed).toEqual([saved.txHash, whileLocked.txHash].sort())
+    const blob = JSON.parse((await inner.getItem(KEY_PENDING))!) as Record<string, unknown>
+    expect(Object.keys(blob)).toHaveLength(2)
+  })
+
+  it("an unreadable blob under a working key is replaced by the next write", async () => {
+    const inner = new InMemoryStorageAdapter()
+    await inner.setItem(KEY_PENDING, "not-a-valid-envelope")
+    const store = PendingTxStore.get(new EncryptedStorageAdapter(inner, xorProvider("0011223344556677")))
+
+    await store.load()
+    const fresh = makeRecord()
+    await store.create(fresh)
+
+    resetSingleton(PendingTxStore as unknown as { instance: PendingTxStore | null })
+    const reopened = PendingTxStore.get(new EncryptedStorageAdapter(inner, xorProvider("0011223344556677")))
+    await reopened.load()
+    expect((await reopened.list()).map((r) => r.txHash)).toEqual([fresh.txHash])
+  })
+})
+
 describe("PendingTxStore — TTL passive eviction", () => {
   beforeEach(() => {
     resetSingleton(PendingTxStore as unknown as { instance: PendingTxStore | null })

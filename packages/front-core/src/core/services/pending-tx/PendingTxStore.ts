@@ -24,10 +24,11 @@
  * caller, used to undo a pre-submit `create` write when `node.sendTx`
  * throws.
  *
- * Rotation handling: on `load()`, records that fail to decrypt (e.g. a
- * fresh install with a different MSK) are dropped silently rather than
- * crashing the app. The encrypted blob shape is self-contained, so a
- * rotation only loses pending records — no other state is implicated.
+ * Unreadable blob: a read that throws (MSK still locked at boot, a different
+ * MSK after a fresh install, tampered ciphertext) leaves the store unloaded
+ * rather than empty, so a later `load()` recovers the records once the key
+ * unlocks. Under a key that works but cannot read the blob, the next
+ * successful write replaces it; only pending records are lost.
  */
 
 import type {
@@ -76,6 +77,8 @@ export class PendingTxStore implements IPendingTxStore {
       // Null-safe: a malformed persisted entry must not throw out of the kernel's sort.
       sortBy: (r) => (r ? r.submittedAt : 0),
       label: "PendingTxStore",
+      // The store boots before the MSK may be unlocked; a locked read must not count as an empty store.
+      retryLoadOnReadError: true,
     })
   }
 
@@ -113,13 +116,9 @@ export class PendingTxStore implements IPendingTxStore {
   // ============================================================================
 
   /**
-   * Load persisted state. Records that fail to decrypt (key rotation, fresh
-   * install, tampered ciphertext) are dropped on-load — the underlying
-   * `RecordStorage.load()` has its own try/catch and warns; if that catch
-   * fires from a decryption error the in-memory map stays empty and the
-   * blob will be overwritten by the next `create`. We do an explicit
-   * post-load sweep so a partial-corruption scenario (single bad entry)
-   * doesn't poison the rest of the store.
+   * Load persisted state. A blob that cannot be read (locked key, rotated key, tampered ciphertext)
+   * leaves the store unloaded, so the next `load()` retries; a write that succeeds meanwhile replaces
+   * the unreadable blob. The sweep below drops single malformed entries so one does not poison the rest.
    */
   async load(): Promise<void> {
     await this.store.load()
