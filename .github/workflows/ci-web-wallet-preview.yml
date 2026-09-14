@@ -153,15 +153,26 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # Paired previews take their sibling campaign preview (pr-<n> staging, launch-pr-<n> prod-backed).
+      # A gated standalone staging preview asks the canonical staging campaign; an ungated one has no campaign.
       - name: Resolve the campaign origin
         env:
           PREVIEW_MODE: ${{ (contains(github.event.pull_request.labels.*.name, 'preview-full') || env.TARGET == 'prod-preview') && 'full' || 'standalone' }}
+          ADMISSION_GATE: ${{ needs.guard.outputs.admission_gate }}
+          CANONICAL_CAMPAIGN_URL: ${{ vars.LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN }}
           CAMPAIGN_ZONE: ${{ needs.guard.outputs.campaign_zone }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           echo "PREVIEW_MODE=$PREVIEW_MODE" >> "$GITHUB_ENV"
           if [ "$PREVIEW_MODE" != "full" ]; then
-            echo "VITE_CAMPAIGN_URL=" >> "$GITHUB_ENV"
+            if [ "$ADMISSION_GATE" != true ]; then
+              echo "VITE_CAMPAIGN_URL=" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            case "$CANONICAL_CAMPAIGN_URL" in
+              https://?*) ;;
+              *) echo "::error::A gated standalone preview needs an HTTPS LAUNCH_CAMPAIGN_PREVIEW_SITE_ORIGIN"; exit 1 ;;
+            esac
+            echo "VITE_CAMPAIGN_URL=$CANONICAL_CAMPAIGN_URL" >> "$GITHUB_ENV"
             exit 0
           fi
           [ -n "$CAMPAIGN_ZONE" ] || { echo "::error::LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE is not set in this environment"; exit 1; }
