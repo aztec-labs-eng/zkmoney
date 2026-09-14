@@ -29,7 +29,6 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/contracts"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
-import { BlockNumber } from "@aztec/foundation/branded-types"
 import {
   buildTransferMetaForSend,
   decodeTransferMeta,
@@ -1145,8 +1144,9 @@ export class PaylinkService extends ServiceBase {
   /**
    * The funding transfer's `Transfer` event, addressed to the escrow and decrypted with the link's
    * keys. Its `meta` is the creator's memo / tag and the created lane; `from` is the creator, so a
-   * reader can verify the tag the way the transfer scanner does. Undefined when the deposit is not
-   * mined or its event is not (yet) visible.
+   * reader can verify the tag the way the transfer scanner does. The deposit tx, when already
+   * known, narrows the read; otherwise the escrow's first incoming transfer is it. Undefined until
+   * the event is visible.
    */
   public async readDepositMeta(params: PaylinkParams): Promise<DepositMeta | undefined> {
     const { instance, depositTxHash } = await this.reconstructPaylinkContract(params)
@@ -1157,16 +1157,11 @@ export class PaylinkService extends ServiceBase {
     instance: ContractInstanceWithAddress,
     txHash: TxHash | undefined,
   ): Promise<DepositMeta | undefined> {
-    if (!txHash) return undefined
-    const receipt = await this.wallet.node.getTxReceipt(txHash)
-    if (!receipt.blockNumber) return undefined
     const events = await this.wallet.getPrivateEvents<TransferEvent>(
       OxideTokenContract.events.Transfer,
       {
-        txHash,
+        ...(txHash ? { txHash } : {}),
         contractAddress: this.tokenService.tokenAddress,
-        fromBlock: BlockNumber(Number(receipt.blockNumber)),
-        toBlock: BlockNumber(Number(receipt.blockNumber) + 1),
         scopes: [instance.address],
       },
     )

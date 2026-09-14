@@ -2,12 +2,14 @@
  * Rebuild the creator PAY rows a store lost from the account's own `Transfer` copies. The token
  * delivers each funding transfer to its sender too, and the escrow announces the link in that
  * transfer's meta, so a fresh device gets its active links back from chain plus the master secret,
- * which re-derives the creator-only refund material. Rows the store already holds (by funding tx hash) are left as they are; a spent
+ * which re-derives the creator-only refund material. Existing PAY rows are preserved; plain sends
+ * from the transfer scanner are upgraded by funding tx hash. A spent
  * escrow (claimed or refunded) is skipped, and a link whose note cannot be read yet is retried on
  * the next pass. Pure over injected collaborators.
  */
 
 import type { Fr } from "@aztec/aztec.js/fields"
+import { TokenActionEnum } from "@obsidion/core/constants"
 import type { PaylinkService, RecoveredPaylinkParams, TransferEventSource } from "@obsidion/sdk"
 import type { PaylinkTransaction } from "src/types"
 import type { TransactionStorage } from "../../storages/TransactionStorage"
@@ -26,7 +28,7 @@ export interface PaylinkRescanDeps {
   paylinkService: Pick<PaylinkService, "recoverPaylinkFromTransfer" | "isPaylinkClaimed" | "sync_note">
   /** The share URL the platform writes on a created row, so a rebuilt row opens the same way. */
   linkFor: (params: RecoveredPaylinkParams) => string | Promise<string>
-  store: Pick<TransactionStorage, "hasTxHash" | "addRecoveredPaylinkTransaction">
+  store: Pick<TransactionStorage, "hasTxHash" | "findByTxHash" | "addRecoveredPaylinkTransaction">
   token: { address: string; symbol: string; decimals: number }
   /** First block to scan. Default 1, the lowest PXE accepts. */
   fromBlock?: number
@@ -45,7 +47,11 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
   for (const event of [...events].sort((a, b) => a.blockNumber - b.blockNumber)) {
     if (deps.signal?.aborted) break
     if (!event.paylinkCreated || event.from.toLowerCase() !== me) continue
-    if (await deps.store.hasTxHash(event.txHash)) continue
+    if (
+      (await deps.store.hasTxHash(event.txHash)) &&
+      (await deps.store.findByTxHash(event.txHash))?.action !== TokenActionEnum.SEND
+    )
+      continue
     if (deps.signal?.aborted) break
     const params = await deps.paylinkService.recoverPaylinkFromTransfer(event, deps.masterSecret)
     if (deps.signal?.aborted) break

@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vite
 import { PaylinkInitParams, PaylinkService } from "../../src/services/PaylinkService.js"
 import { derivePaylinkKeys } from "../../src/services/paylink/paylinkKeys.js"
 import { buildTransferMetaForSend } from "../../src/services/transferMeta.js"
+import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Grumpkin } from "@aztec/foundation/crypto/grumpkin"
 import { NO_FROM } from "@aztec/aztec.js/account"
@@ -74,6 +75,47 @@ describe("PaylinkService Encryption and URL Tests", () => {
       })
     })
   })
+
+  it.each([undefined, Fr.random().toString()])(
+    "reads deposit metadata with optional tx hash %s",
+    async (txHash) => {
+      const escrow = await AztecAddress.random()
+      const tokenAddress = await AztecAddress.random()
+      const creator = await AztecAddress.random()
+      const getPrivateEvents = vi.fn().mockResolvedValue([
+        {
+          event: {
+            to: escrow,
+            from: creator,
+            meta: buildTransferMetaForSend({ memo: "lunch" }),
+          },
+        },
+      ])
+      const wallet = { getPrivateEvents }
+      const service = new PaylinkService(
+        wallet as never,
+        null as never,
+        { tokenAddress } as never,
+        null as never,
+      )
+      // The deposit tx is what `reconstructPaylinkContract` found on chain, if anything yet.
+      vi.spyOn(service, "reconstructPaylinkContract").mockResolvedValue({
+        instance: { address: escrow },
+        depositTxHash: txHash ? TxHash.fromString(txHash) : undefined,
+      } as never)
+      const result = await service.readDepositMeta({
+        secret: Fr.random(),
+        paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
+        classId: Fr.ZERO,
+        chainId: 31337,
+        rollupVersion: 1,
+      })
+      expect(result?.memo).toBe("lunch")
+      const filter = getPrivateEvents.mock.calls[0]![1]
+      expect(filter).toMatchObject({ contractAddress: tokenAddress, scopes: [escrow] })
+      expect(filter.txHash?.toString()).toBe(txHash)
+    },
+  )
 
   describe("serverless link (generate + parse)", () => {
     it("generates an inline link and parses it back to the original params", async () => {

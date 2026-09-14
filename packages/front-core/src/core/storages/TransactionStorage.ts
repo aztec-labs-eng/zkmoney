@@ -756,7 +756,7 @@ export class TransactionStorage {
     }>(
       (transactions) => {
         const existing = transactions.find(
-          (tx) => tx.action === action && normalizeTxHash(tx.txHash ?? "") === txHash,
+          (tx) => normalizeTxHash(tx.txHash ?? "") === txHash,
         ) as TokenTransaction | undefined
         if (existing) {
           return { tx: existing, inserted: false }
@@ -796,8 +796,8 @@ export class TransactionStorage {
 
   /**
    * A creator PAY row rebuilt from the funding transfer's own Transfer copy (see `rebuildPaylinks`):
-   * mined, unclaimed, and carrying the refund material. Dedups on the funding tx hash across every
-   * row, so a link this device created (or already rebuilt) is left as it is.
+   * mined, unclaimed, and carrying the refund material. Upgrades a scanner's plain send row;
+   * a link this device created (or already rebuilt) is left as it is.
    */
   public async addRecoveredPaylinkTransaction(input: {
     txHash: string
@@ -820,8 +820,11 @@ export class TransactionStorage {
     const txHash = normalizeTxHash(input.txHash)
     return this.withSerializedTransactions<{ tx: PaylinkTransaction; inserted: boolean }>(
       (transactions) => {
-        const existing = transactions.find((tx) => normalizeTxHash(tx.txHash ?? "") === txHash)
-        if (existing) return { tx: existing as PaylinkTransaction, inserted: false }
+        const index = transactions.findIndex((tx) => normalizeTxHash(tx.txHash ?? "") === txHash)
+        const existing = transactions[index]
+        if (existing && existing.action !== TokenActionEnum.SEND) {
+          return { tx: existing as PaylinkTransaction, inserted: false }
+        }
         const { networkId, ...row } = input
         const transaction: PaylinkTransaction = {
           ...row,
@@ -832,7 +835,8 @@ export class TransactionStorage {
           networkId,
           isClaimed: false,
         }
-        transactions.push(transaction)
+        if (existing) transactions[index] = transaction
+        else transactions.push(transaction)
         return { tx: transaction, inserted: true }
       },
       (r) => r.inserted,

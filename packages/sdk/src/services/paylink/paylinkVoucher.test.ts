@@ -49,6 +49,7 @@ vi.mock("../claimSponsor.js", () => ({
   chainInfoFields: async () => ({ chainId: new Fr(31337n), version: new Fr(1n) }),
   registerSponsorFpc: async () => ({}),
   contractClassWitness: async () => ({}),
+  linkChainInfo: async () => ({ chainId: 31337, rollupVersion: 1 }),
 }))
 vi.mock("../sponsoredTeeOperation.js", () => ({ buildSponsoredTeeOperation }))
 vi.mock("./paylinkClaimSubmit.js", () => ({ buildOperationCall: vi.fn() }))
@@ -64,7 +65,7 @@ vi.mock("./paylinkSpendMetadata.js", () => ({
 
 const { exitPaylinkWithVoucher } = await import("./paylinkVoucher.js")
 
-const params = { paylinkType: "paylinkDirect", classId: {}, chainId: 31337 }
+const params = { paylinkType: "paylinkDirect", classId: {}, chainId: 31337, rollupVersion: 1 }
 const exit = (processorTip = 0n) =>
   exitPaylinkWithVoucher({
     params,
