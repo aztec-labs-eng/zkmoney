@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { REGISTRATION_FEE } from "@obsidion/core/constants"
+import { REGISTRATION_EARNED_DEPOSIT_TOTAL, REGISTRATION_FEE } from "@obsidion/core/constants"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
 import { fundSipaAddress } from "../support/l1"
 import { onboard, storedRegistrationTerms } from "../support/onboarding"
@@ -50,6 +50,7 @@ test("onboarding: an earned tag signs the reduced schedule and its deposit sweep
       const fee = BigInt(terms.fee)
       expect(fee).toBeGreaterThan(0n)
       expect(fee).toBeLessThan(REGISTRATION_FEE)
+      expect(BigInt(terms.minDeposit) + fee).toBe(REGISTRATION_EARNED_DEPOSIT_TOTAL)
       await expect(page.getByText("Network fee", { exact: true })).toBeVisible()
       await fundSipaAddress(depositAddress, BigInt(terms.minDeposit) + fee)
     },

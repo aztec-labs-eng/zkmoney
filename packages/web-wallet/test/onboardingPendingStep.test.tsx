@@ -48,6 +48,7 @@ const h = vi.hoisted(() => ({
   },
   /** What the fake registry answers for REGISTRATION_MIN / REGISTRATION_FEE. */
   amounts: { minimum: 0n, fee: 0n },
+  skim: 0n,
   /** What the fake token answers for balanceOf(sipa). */
   balance: 0n,
   /** The oxide tuple the fake manifest serves. */
@@ -81,6 +82,10 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
   getConfig: () => h.config,
+}))
+vi.mock("../src/features/onboarding/registrationTerms", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/onboarding/registrationTerms")>()),
+  useDepositSkim: () => h.skim,
 }))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: h.fireEvent,
@@ -1814,11 +1819,14 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
     h.getAuthService.mockReturnValue(auth)
   })
 
-  it.each(["", "&rp=wallet.zk.money", "&rp=staging.zk.money"])("ignores a stale handoff RP %s", async (rp) => {
-    await render(`/claim/newtag?entry=passkey&cred=old-credential${rp}`)
-    expect(container.querySelector('[aria-label="Account setup"]')).toBeNull()
-    expect(h.resolveHandoff).not.toHaveBeenCalled()
-  })
+  it.each(["", "&rp=wallet.zk.money", "&rp=staging.zk.money"])(
+    "ignores a stale handoff RP %s",
+    async (rp) => {
+      await render(`/claim/newtag?entry=passkey&cred=old-credential${rp}`)
+      expect(container.querySelector('[aria-label="Account setup"]')).toBeNull()
+      expect(h.resolveHandoff).not.toHaveBeenCalled()
+    },
+  )
 
   it("an in-flight record for another tag does not capture the wizard, and is abandoned only once the hand-off passkey resolves (no custody)", async () => {
     h.claimTag.mockImplementation(async (tag: string) => {
@@ -1987,6 +1995,7 @@ describe("deposit terms step — before any passkey prompt", () => {
 
   it("quotes the terms and the campaign's benefits, then goes on to the passkey", async () => {
     h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.skim = 5n * 10n ** 17n
     try {
       await render("/claim/taga?fee=waived&until=1700000000")
       await click("landing-signin")
@@ -1995,7 +2004,8 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(text).toContain("Activate account")
       expect(text).toContain("@taga.zk.money")
       expect(text).toContain("The tag is free.")
-      expect(text).toContain("Opening balance5 DAI")
+      expect(text).toContain("Opening balance4.5 DAI")
+      expect(text).toContain("Network fee0.5 DAI")
       expect(text).toContain("Tag priceWaived")
       expect(text).toContain("Total to send5 DAI")
       expect(text).toContain("Reserved until")
@@ -2007,6 +2017,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(h.createAccount).toHaveBeenCalledTimes(1)
     } finally {
       h.amounts = { minimum: 0n, fee: 0n }
+      h.skim = 0n
     }
   })
 

@@ -1123,7 +1123,9 @@ export function OnboardingScreen({
   const claimQuote = freshClaim?.terms && signedRegistrationAmounts(freshClaim.terms)
   const storedQuote = quoteLive ? signedRegistrationAmounts(terms) : undefined
   // A free tag before its quote is signed: the tag price is gone, the relayer's cut is not.
-  const hintedAmounts = feeWaived ? { minimum: chainAmounts.minimum, fee: relayerFee } : chainAmounts
+  const hintedAmounts = feeWaived
+    ? { minimum: REGISTRATION_EARNED_DEPOSIT_TOTAL - relayerFee, fee: relayerFee }
+    : chainAmounts
   const amounts = mock
     ? { minimum: mock.minimum, fee: mock.fee }
     : claimQuote ?? storedQuote ?? hintedAmounts
@@ -1286,7 +1288,7 @@ export function OnboardingScreen({
   const termsBusy = step === "create" && modalBusy
   // Cancel hides a spinner without aborting its request; only the initial terms gain a new exit.
   const termsDismissible = !termsBusy && (step === "terms" || gateDismissible)
-  const termsTotal = amounts.minimum + (termsFree ? 0n : amounts.fee)
+  const termsTotal = amounts.minimum + amounts.fee
   const termsTotalLabel = formatTokenAmount(
     termsTotal,
     tokenDecimalsForNetwork(config.network),
@@ -1347,7 +1349,8 @@ export function OnboardingScreen({
               )}
               {!passkeysSupported() && (
                 <p className="ww-invite-modal-error" role="alert">
-                  <Icon name="alert-triangle" size={14} color="var(--accent-pink)" /> {UNSUPPORTED_BROWSER_MESSAGE}
+                  <Icon name="alert-triangle" size={14} color="var(--accent-pink)" />{" "}
+                  {UNSUPPORTED_BROWSER_MESSAGE}
                 </p>
               )}
             </>

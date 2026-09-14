@@ -115,7 +115,9 @@ export function buildWalletHandoffUrl(
   tagEarned: boolean,
 ): string {
   const params = new URLSearchParams({ entry: "passkey", src: "campaign", rp: rpId() })
-  if (tagEarned && reservation?.free) params.set("fee", "waived")
+  // Earning happens after reservation. Its old quote cannot suppress the earned-route hint;
+  // the wallet re-signs against account-service's entitlement before revealing a deposit address.
+  if (tagEarned) params.set("fee", "waived")
   const freeTerms = reservation?.terms?.reduced === true
   if (reservation?.terms && (tagEarned || !freeTerms)) {
     params.set("terms", encodeTerms(reservation.terms))
