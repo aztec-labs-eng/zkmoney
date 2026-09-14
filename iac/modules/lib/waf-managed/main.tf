@@ -52,6 +52,28 @@ resource "aws_wafv2_web_acl" "this" {
       content_type = "TEXT_PLAIN"
     }
   }
+  # Priority 0: our own egress terminates here. A scope-down on the geo rules alone would leave
+  # these callers sharing one rate-limit bucket for every viewer behind them.
+  dynamic "rule" {
+    for_each = var.trusted_proxy_ip_set_arn == null ? [] : [1]
+    content {
+      name     = "AllowTrustedProxies"
+      priority = 0
+      action {
+        allow {}
+      }
+      statement {
+        ip_set_reference_statement {
+          arn = var.trusted_proxy_ip_set_arn
+        }
+      }
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "${var.name}-trusted-proxies"
+        sampled_requests_enabled   = var.sampled_requests_enabled
+      }
+    }
+  }
   dynamic "rule" {
     for_each = length(var.geo_blocked_countries) > 0 ? [1] : []
     content {

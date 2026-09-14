@@ -164,6 +164,44 @@ describe("claimLinkToL1", () => {
     expect(stored?.phase).toBe("l2_mined")
   })
 
+  it("burns to a pre-planned leg's escrow without planning again", async () => {
+    const escrow = `0x${"ee".repeat(20)}` as Address
+    const leg = {
+      output: "USDC",
+      plan: {
+        escrow,
+        escrowArgs: {
+          nonce: `0x${"07".repeat(32)}`,
+          recoveryAddress: RECIPIENT,
+          relayerTip: RELAYER_TIP,
+        },
+      },
+      broadcast: BROADCAST_INTERACTION,
+      factory: SWAP_TUPLE.swapEscrowFactory,
+      fpcFundingCut: 0n,
+      meta: [],
+    } as never
+    // No factory in the tuple: planning here would throw, so the leg must be taken as given.
+    const record = await claimLinkToL1(
+      deps(),
+      "frag-planned",
+      RECIPIENT,
+      screener,
+      vi.fn(),
+      undefined,
+      "USDC",
+      SWAP_COMMIT,
+      undefined,
+      leg,
+    )
+    const { recipient, opts } = burnArgs()
+    expect(recipient).toBe(escrow)
+    expect(opts.teeUnsignedInteractions).toEqual([BROADCAST_INTERACTION])
+    expect(broadcastTier).not.toHaveBeenCalled()
+    expect(record.swapEscrow).toBe(escrow)
+    expect(record.swapOutput).toBe("USDC")
+  })
+
   it("refuses a link that leaves the escrow nothing to swap, before any record exists", async () => {
     mockTuple.mockReturnValue(SWAP_TUPLE)
     // The stubbed portal cut is 0, so the floor is the two tips.

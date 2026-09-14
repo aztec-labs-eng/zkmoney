@@ -1,12 +1,13 @@
 /**
  * Rebuild the creator PAY rows a store lost from the account's own `Transfer` copies. The token
  * delivers each funding transfer to its sender too, and the escrow announces the link in that
- * transfer's meta, so a fresh device gets its active links back — refund material included — from
- * chain alone. Rows the store already holds (by funding tx hash) are left as they are; a spent
+ * transfer's meta, so a fresh device gets its active links back from chain plus the master secret,
+ * which re-derives the creator-only refund material. Rows the store already holds (by funding tx hash) are left as they are; a spent
  * escrow (claimed or refunded) is skipped, and a link whose note cannot be read yet is retried on
  * the next pass. Pure over injected collaborators.
  */
 
+import type { Fr } from "@aztec/aztec.js/fields"
 import type { PaylinkService, RecoveredPaylinkParams, TransferEventSource } from "@obsidion/sdk"
 import type { PaylinkTransaction } from "src/types"
 import type { TransactionStorage } from "../../storages/TransactionStorage"
@@ -16,6 +17,8 @@ import { logger } from "src/utils/logger"
 export interface PaylinkRescanDeps {
   source: Pick<TransferEventSource, "headBlock" | "listIncoming" | "blockTimestampMs">
   accountAddress: string
+  /** The creator's master secret: re-derives each announced escrow's creator-only key material. */
+  masterSecret: Fr
   /** Rollup identity of the source wallet, captured before scanning. */
   networkId: string
   /** Abort when the owning account/network mount is disposed. */
@@ -44,7 +47,7 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkT
     if (!event.paylinkCreated || event.from.toLowerCase() !== me) continue
     if (await deps.store.hasTxHash(event.txHash)) continue
     if (deps.signal?.aborted) break
-    const params = await deps.paylinkService.recoverPaylinkFromTransfer(event)
+    const params = await deps.paylinkService.recoverPaylinkFromTransfer(event, deps.masterSecret)
     if (deps.signal?.aborted) break
     if (!params) continue
     const spent = await deps.paylinkService.isPaylinkClaimed(params)

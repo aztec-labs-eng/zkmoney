@@ -53,7 +53,6 @@ const makeRaceRecord = (overrides: Partial<TxRaceRecord> = {}): TxRaceRecord =>
   ({
     originalTxHash: L2_HASH,
     replacementTxHash: ("0x" + "cd".repeat(32)) as Hash,
-    kind: "cancel",
     feeMultiplier: 2.5,
     status: "racing",
     submittedAt: Date.now(),

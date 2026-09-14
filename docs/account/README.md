@@ -20,7 +20,7 @@ than repeating them:
 - [`secret-key.md`](./secret-key.md) — how the MSK is **derived from the passkey's WebAuthn PRF**
   (dual-salt, provider/AAGUID slot pick, cross-device determinism, supported providers). Authoritative
   for the detailed secret-key model; the [MSK section](#the-secret-key-msk) below is its summary.
-- [`cancel-retry.md`](./cancel-retry.md) — the full cancel / speed-up transaction lifecycle.
+- [`cancel-retry.md`](./cancel-retry.md) — the full cancel transaction lifecycle.
 - [`private-state-security.md`](./private-state-security.md) — the private-state
   threat model behind the "keys are append-only, never disabled" decision.
 
@@ -42,7 +42,7 @@ than repeating them:
 - [A private contract: deployment and registration](#a-private-contract-deployment-and-registration)
 - [Fee payment (FPC)](#fee-payment-fpc)
 - [Authwit: the batched meta-hash model](#authwit-the-batched-meta-hash-model)
-- [Cancel (and retry)](#cancel-and-retry)
+- [Cancel](#cancel)
 - [Security model](#security-model)
 - [The "alpha" account](#the-alpha-account)
 - [Future directions](#future-directions)
@@ -503,7 +503,7 @@ This invariant is documented in the contract source above `verify_private_authwi
 
 ---
 
-## Cancel (and retry)
+## Cancel
 
 Aztec has no native "replace by nonce." Cancel is synthesized with a deterministic `tx_nonce`
 nullifier collision: every cancellable tx pushes
@@ -541,12 +541,6 @@ passkey already authorized that such a callee consumes. MSK authority cannot cre
 The wallet side is
 [`buildCancelTxRequest`](../../packages/sdk/src/obsidion/cancel/buildCancelTxRequest.ts), fed by a
 `MasterKeyProvider` that derives the scalars from the MSK.
-
-> **Retry is a future TODO, not shipped.** "Retry" here is what
-> [`cancel-retry.md`](./cancel-retry.md#speed-up-in-alpha) calls **Speed Up** / silent auto-retry.
-> Only **Cancel** is user-facing in the app today. The SDK speed-up primitives
-> (`proveSpeedUp`, `buildSpeedUpTxRequest`) are kept and test-exercised, but there is no UI — they
-> are staged for a future backend-driven auto-retry feature.
 
 The full lifecycle — `cancellable=true` handling, `PendingTxStore`, fee bumping, joint-state
 polling, terminal states — lives in [`cancel-retry.md`](./cancel-retry.md).

@@ -52,11 +52,11 @@ export async function proveTxWithProgress(
     logger?: Logger
     /**
      * Sync the PXE before proving.
-     * Prove paths that run OUTSIDE `ObsidionWallet.sendTx` — cancel,
-     * speed-up, test wallets — pass `true`: with `autoSync: false` the PXE
-     * does not sync inside `proveTx`, and settled-state reads (e.g. the
-     * account's init-nullifier membership witness) fail against a stale
-     * anchor block. `sendTx`'s internal call omits it — its single
+     * Prove paths that run OUTSIDE `ObsidionWallet.sendTx` — cancel and
+     * test wallets — pass `true`: with `autoSync: false` the PXE does not
+     * sync inside `proveTx`, and settled-state reads (e.g. the account's
+     * init-nullifier membership witness) fail against a stale anchor
+     * block. `sendTx`'s internal call omits it — its single
      * top-of-send sync already covers simulation, finalize, and proving.
      */
     sync?: boolean

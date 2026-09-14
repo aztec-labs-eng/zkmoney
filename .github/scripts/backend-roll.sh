@@ -5,7 +5,8 @@
 # no longer stops the others from rolling.
 #
 # A service that declares a migration entry in images.json has its DB migrations applied as part of
-# its own roll, before the service is updated.
+# its own roll, before the service is updated — unless nothing under its migrations directory has
+# changed since the revision it is running.
 #
 # Usage: backend-roll.sh <target> <full-source-commit> [csv-services]
 
@@ -16,7 +17,7 @@ cd "${HERE}/../.."
 
 TARGET="${1:?target required}"
 SOURCE_COMMIT="${2:?full source commit required}"
-SHA="${SOURCE_COMMIT:0:8}"
+SHA="${SOURCE_COMMIT}"
 REQUESTED="${3:-}"
 
 TARGET_FILE="targets/${TARGET}.json"
@@ -51,7 +52,8 @@ pids=() rolled=()
 for svc in ${SERVICES}; do
   kind="$(jq -r --arg s "${svc}" '.[$s].kind // "service"' packages/backend/images.json)"
   migrate="$(jq -r --arg s "${svc}" '.[$s].migrations // ""' packages/backend/images.json)"
-  "${HERE}/ecs-roll.sh" "${CLUSTER}" "${NAME_PREFIX}-${svc}" "${ECR_URL}:${svc}-${SHA}" "${kind}" "${migrate}" \
+  migrations_dir="$(jq -r --arg s "${svc}" '.[$s].migrationsDir // ""' packages/backend/images.json)"
+  "${HERE}/ecs-roll.sh" "${CLUSTER}" "${NAME_PREFIX}-${svc}" "${ECR_URL}:${svc}-${SHA}" "${kind}" "${migrate}" "${migrations_dir}" \
     >"${log_dir}/${svc}.log" 2>&1 &
   pids+=("$!")
   rolled+=("${svc}")

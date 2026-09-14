@@ -218,7 +218,7 @@ export class ReorgMonitor {
     }
 
     // --- TransactionStorage rows: every txHash-bearing row across all kinds, including
-    // failed rows for the re-inclusion corrective path. Race outcomes (CANCELLED/REPLACED)
+    // failed rows for the re-inclusion corrective path. Race outcomes (CANCELLED)
     // are owned by the race-record walk below.
     const txStore = this.deps.transactionStorage
     if (txStore) {
@@ -227,7 +227,6 @@ export class ReorgMonitor {
           !!tx.txHash &&
           tx.tier !== TxStatus.FINALIZED &&
           tx.detailedStatus !== QueueStatus.CANCELLED &&
-          tx.detailedStatus !== QueueStatus.REPLACED &&
           isActiveNetwork(tx.networkId),
       )
       for (const row of rows) {
@@ -502,7 +501,6 @@ export async function runFreezeSweep(deps: FreezeSweepDeps): Promise<{ swept: nu
         tx.tier !== TxStatus.FINALIZED &&
         tx.status !== "failed" &&
         tx.detailedStatus !== QueueStatus.CANCELLED &&
-        tx.detailedStatus !== QueueStatus.REPLACED &&
         isActiveNetwork(tx.networkId),
     )
     for (const row of rows) {

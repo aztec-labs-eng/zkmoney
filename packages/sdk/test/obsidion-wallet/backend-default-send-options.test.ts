@@ -28,8 +28,8 @@ afterEach(() => {
 })
 
 describe("ObsidionWalletBackend.getDefaultSendOptions", () => {
-  const from = AztecAddress.fromBigInt(0x42n)
-  const SPONSOR_FPC = AztecAddress.fromBigInt(0x20n)
+  const from = AztecAddress.fromBigIntUnsafe(0x42n)
+  const SPONSOR_FPC = AztecAddress.fromBigIntUnsafe(0x20n)
 
   it("throws when no SponsorFPC is set and direct fee juice is not allowed (testnet/sandbox fail-loud)", async () => {
     const wallet = makeBackend()

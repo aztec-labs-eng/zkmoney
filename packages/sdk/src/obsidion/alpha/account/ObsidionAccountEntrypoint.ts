@@ -42,7 +42,7 @@ export interface AlphaEntrypointOptions extends DefaultAccountEntrypointOptions 
    * Cancel predicate, threaded from `ObsidionWallet.sendTx` via `executionOptions`.
    * Checked immediately before the passkey sign so an off-chain cancel in the
    * confirm→sign window aborts before the OS sheet. Undefined for callers that
-   * don't wire cancellation (setup, speed-up, cancel) — the guard is then a no-op.
+   * don't wire cancellation (setup, cancel) — the guard is then a no-op.
    */
   isCancelled?: () => boolean
 }

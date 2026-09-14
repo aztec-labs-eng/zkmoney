@@ -45,6 +45,10 @@ export AWS_REGION
 [ -d packages/contracts/src/artifacts/target ] ||
   { echo "no compiled contract artifacts — run scripts/build_contracts.sh first" >&2; exit 1; }
 
+# deploy.ts imports the dist-only service-runtime package before it reads any deploy configuration.
+# Build it here so both CI and direct deployctl calls work from a clean checkout.
+pnpm --filter @obsidion/service-runtime build
+
 # The deploy-state bucket holds only the bridge-claim resume state; no CDN serves it, and object
 # reads stay in-account.
 { read -r STATE_BUCKET; } < <(

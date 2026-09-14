@@ -1,17 +1,22 @@
 # One-button tier deploy, fanned out the way deploy-backend is: one prepare job runs the
 # gates and the terraform apply that feeds the facts bus, the Noir toolchain compiles once on the
 # aztec pool, images build one per runner, the contracts job deploys the graph, a web job builds
-# the wallet bundle, a roll job and a publish job each mutate their layer under that layer's
-# mutex, and a single finalize job performs the deploy's one config-service store write with
-# `current` promoted. Each layer — infra, contracts, backend, web wallet — is a tick-what-you-ship
-# input, all on by default; unless both profile slices (infra and contracts) are ticked, finalize
-# is skipped and the store is untouched. The composed profile document travels between jobs as a workflow
-# artifact, so a failed layer still cannot leave a torn document in the store. Dispatch-only; every
-# credentialed job sits behind the tier's GH environment (prod additionally behind required
-# reviewers — expect up to four approval waves: prepare, the build/contracts fan-out, roll/publish,
-# finalize), and a credential-free guard job refuses prod off main's tip
-# before any approval is asked. `scripts/deployctl all deploy --promote` remains the
-# workstation-parity path; each job here drives the same layer scripts it does.
+# the wallet bundle, a publish-profile job writes this deploy's profile version while `current`
+# keeps serving the tasks already up, a roll job and a publish job each mutate their layer under
+# that layer's mutex, and a finalize job promotes `current` onto that version. Splitting the store
+# write in two is what lets a roll boot onto a pointer the running image predates: the new tasks
+# resolve the version this run published, everything already up stays on `current` until the
+# promote. Each layer — infra, contracts, backend, web wallet — is a tick-what-you-ship input, all
+# on by default; unless both profile slices (infra and contracts) are ticked, publish-profile and
+# finalize are skipped and the store is untouched.
+# The composed profile document travels between jobs as a workflow artifact, so a failed layer still
+# cannot leave a torn document in the store. Called by the v-tag production release and dispatchable
+# directly for staging. Every credentialed job sits behind the tier's GH environment (prod
+# additionally behind required reviewers — expect up to five approval waves: prepare, the
+# build/contracts fan-out, publish-profile, roll/publish, finalize), and a credential-free guard
+# refuses production unless the caller is running from a release tag.
+# `scripts/deployctl all deploy --promote` remains the workstation-parity path; each job here drives
+# the same layer scripts it does.
 #
 # The web build bakes the tier's config profile (fetched from WEB_WALLET_CONFIG_PROFILE_URL) into
 # the bundle as the wallet's fallback for an unreachable store, and it runs before finalize
@@ -25,13 +30,34 @@
 name: Deploy zkMoney
 
 on:
+  workflow_call:
+    inputs:
+      target:
+        required: true
+        type: string
+      infra:
+        required: false
+        type: boolean
+        default: true
+      contracts:
+        required: false
+        type: boolean
+        default: true
+      backend:
+        required: false
+        type: boolean
+        default: true
+      web_wallet:
+        required: false
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       target:
-        description: "staging | prod"
+        description: "Deployment target (production runs only from release tags)"
         required: true
         type: choice
-        options: [staging, prod]
+        options: [staging]
       infra:
         description: "Infra — terraform apply + infra profile slice"
         required: false
@@ -73,39 +99,45 @@ env:
   MANIFEST_DIR: .deploy-state/profiles
 
 jobs:
-  # Ungated and credential-free, so both refusals land BEFORE anyone approves the environment.
+  # Credential-free, so invalid input or an unauthorized production source is refused before
+  # environment access.
   guard:
     name: Guard (${{ inputs.target }})
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # Same tip-of-main rule as deploy-infra's apply-prod-app: the production environment's
-      # branch policy admits main AND v*-named refs, so the policy alone is not the invariant.
-      - name: Refuse any prod ref but main's tip
-        if: inputs.target == 'prod'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const { data: main } = await github.rest.repos.getBranch({
-              owner: context.repo.owner, repo: context.repo.repo, branch: 'main',
-            })
-            if (context.sha !== main.commit.sha) {
-              core.setFailed(`Dispatched ref ${context.sha} is not main's current HEAD ` +
-                `(${main.commit.sha}). Prod only ever deploys from main's tip.`)
-            }
+      - name: Validate target and production source
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          case "$TARGET" in
+            staging) ;;
+            prod)
+              # Semver-exact, matching deploy-prod-release.yml's trigger: a `v*` glob would also
+              # admit a scratch tag like v2-spike.
+              if [ "$EVENT_NAME" != push ] ||
+                 [[ ! "$REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                echo "::error::prod only runs from a protected v<semver> tag push, got $EVENT_NAME $REF"
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::target must be staging or prod, got: $TARGET"
+              exit 1
+              ;;
+          esac
 
   # ── Stage 1a: gates + infra under one credential set ────────────────────────
   # Everything that must precede the fan-out: the input/env/secret gates, the terraform apply
-  # that publishes the facts bus the other layers resolve names from, the infra profile slice,
-  # and the service matrix (from the tier's own facts, not a list kept here).
+  # that publishes the facts bus the other layers resolve names from, and the infra profile slice.
   prepare:
     name: Gates + infra (${{ inputs.target }})
     needs: guard
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 60
-    outputs:
-      services: ${{ steps.services.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
 
@@ -114,7 +146,9 @@ jobs:
           role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - id: services
+      # Refuses a tier that runs no backend services, and a service with no build recipe in
+      # packages/backend/images.json, before any credentialed work starts.
+      - name: Check the tier's service set
         env:
           TARGET: ${{ inputs.target }}
         run: .github/scripts/resolve-backend-matrix.sh
@@ -157,7 +191,7 @@ jobs:
           if-no-files-found: error
 
   # ── Stage 1b: compile the Noir contracts once for the whole run ─────────────
-  # Credential-free, so it runs alongside prepare rather than behind the approval. The image and
+  # Credential-free, so it runs alongside the environment-bound prepare job. The image and
   # contracts jobs unpack the artifact over their checkout and never run aztec themselves.
   toolchain:
     name: Compile contracts
@@ -221,7 +255,7 @@ jobs:
         run: node .github/scripts/noir-cache.mjs save
 
       # A poisoned artifact cache would otherwise surface downstream as a clean-worktree refusal
-      # or a wrong-class-id deploy, after the environment approval.
+      # or a wrong-class-id deploy, after the environment configuration check.
       - name: Assert codegen matches the commit
         run: .github/scripts/assert-no-drift.sh "pnpm build-contracts && pnpm codegen" packages/contracts/src/artifacts
 
@@ -235,17 +269,16 @@ jobs:
   # ── Stage 2a: one image per runner, in parallel ─────────────────────────────
   # The registry buildcache keeps the fan-out flat: the deps and build stages are identical
   # across images, so parallel jobs share them through the cache repo instead of each rebuilding.
+  # One runner, one buildx instance, every service image. The images share the manifests, fetch,
+  # deps and compile stages byte for byte, so a matrix paid for three identical computations of all
+  # four; sequential builds on one builder hit its local cache instead. The roll below stays a matrix.
   build-images:
-    name: Build ${{ matrix.service.name }} (${{ inputs.target }})
+    name: Build images (${{ inputs.target }})
     needs: [prepare, toolchain]
     if: inputs.backend
     runs-on: gantry-x64-8cpu
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        service: ${{ fromJson(needs.prepare.outputs.services) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -268,7 +301,7 @@ jobs:
       - uses: docker/setup-buildx-action@v3
 
       - name: Build + push
-        run: scripts/deployctl backend deploy --target "${{ inputs.target }}" --services "${{ matrix.service.name }}" --build-only
+        run: scripts/deployctl backend deploy --target "${{ inputs.target }}" --build-only
 
       # Absence of this annotation on a failed run means the runner died during the build itself.
       - name: Disk after build
@@ -467,16 +500,61 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # ── Stage 3: roll, publish the wallet, promote ──────────────────────────────
-  # Contracts before the roll, so a freshly rolled service never reads an unwritten slot; the
-  # finalize at the end is the deploy's single store write.
+  # ── Stage 3: publish the profile, roll, publish the wallet, promote ─────────
+  # Contracts before the publish, so the version it writes carries the oxide pointer the deploy
+  # bound to; the publish before the roll, so the new tasks have a valid version to resolve. Two
+  # store writes, one document: this adds the version, finalize moves `current` onto it.
+  #
+  # It cannot move `current`: an image already up resolves it on every restart, and a pointer
+  # newer than that image is exactly what strands it.
+  publish-profile:
+    name: Publish profile (${{ inputs.target }})
+    needs: [prepare, toolchain, build-images, contracts, build-web]
+    # Only a contracts run authors the oxide pointer, so only it can hand the roll a version whose
+    # expectedGitSha matches the manifest this deploy read. Other runs keep following `current`.
+    # Infra too: this writes the same document finalize promotes, and an entry missing a slice is
+    # the incomplete one the publisher rejects. Otherwise the roll's own gate, so a run that cannot
+    # reach the roll never writes the store.
+    if: ${{ !cancelled() && inputs.backend && inputs.infra && inputs.contracts && needs.prepare.result == 'success' && needs.build-images.result == 'success' && needs.contracts.result == 'success' && (!inputs.web_wallet || needs.build-web.result == 'success') }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.publish.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: profile-contracts
+          path: .deploy-state/profiles
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: ./.github/actions/setup-pnpm
+      - name: Build @obsidion/config-client
+        run: pnpm --filter @obsidion/config-client build
+
+      - name: Publish this deploy's version, leaving current alone
+        id: publish
+        env:
+          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+        run: .github/scripts/publish-manifest.sh finalize "${{ inputs.target }}" "${{ github.sha }}"
+
   # One job per layer mutation: a job holds exactly one concurrency group, and each must hold the
   # group its standalone workflow takes. Never cancel-in-progress — the group holds other workflows' runs.
   roll:
     name: Roll services (${{ inputs.target }})
-    needs: [prepare, toolchain, build-images, contracts, build-web]
+    needs: [prepare, toolchain, build-images, contracts, build-web, publish-profile]
     # Every selected layer must have SUCCEEDED; a skipped layer job passes only when its input is off.
-    if: ${{ !cancelled() && inputs.backend && needs.prepare.result == 'success' && needs.build-images.result == 'success' && (!inputs.contracts || needs.contracts.result == 'success') && (!inputs.web_wallet || needs.build-web.result == 'success') }}
+    # publish-profile is demanded only on the runs that reach it — the both-slices gate it carries.
+    if: ${{ !cancelled() && inputs.backend && needs.prepare.result == 'success' && needs.build-images.result == 'success' && (!inputs.contracts || needs.contracts.result == 'success') && (!(inputs.infra && inputs.contracts) || needs['publish-profile'].result == 'success') && (!inputs.web_wallet || needs.build-web.result == 'success') }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     concurrency:
@@ -492,6 +570,8 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Roll services
+        env:
+          CONFIG_VERSION: ${{ needs['publish-profile'].outputs.version }}
         run: scripts/deployctl backend deploy --target "${{ inputs.target }}" --roll-only
 
   publish-web:

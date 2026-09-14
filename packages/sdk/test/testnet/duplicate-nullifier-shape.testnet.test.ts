@@ -131,7 +131,7 @@ describe.skipIf(skipUnlessTestnet())(
         // tx_nullifier(tx_nonce) is now ON-CHAIN (not just in mempool).
         // This is what produces the post-mine rejection shape, which is
         // semantically distinct from the mempool replace-by-fee
-        // rejection captured by the cancel/speedup race tests.
+        // rejection captured by the cancel race tests.
         const originalSend = await setup.wallet.sendTx(emptyPayload, {
           from: setup.fromAddress,
           fee: sponsoredFee,
@@ -167,7 +167,7 @@ describe.skipIf(skipUnlessTestnet())(
         // Same payload + same nonce — produces the same
         // tx_nullifier(tx_nonce). Fee bump irrelevant: the rejection
         // is shape-driven by the on-chain nullifier presence.
-        const { txRequest } = await wallet.buildSendRequest(
+        const txRequest = await wallet.buildSendRequest(
           emptyPayload,
           setup.fromAddress,
           feeOptions,

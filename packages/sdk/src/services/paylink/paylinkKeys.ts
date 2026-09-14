@@ -38,6 +38,8 @@ export interface PaylinkKeyMaterial {
   fallbackKeyHash: Fr
   /** Creator-only: what the escape-door refund signs with. */
   fallbackSecret?: Fr
+  /** The `(day, n)` slot under the master secret; absent for keys not derived from one. */
+  nonce?: { day: number; n: number }
 }
 
 export type PaylinkDerivedKeyMaterial = PaylinkKeyMaterial
@@ -122,7 +124,28 @@ export async function deriveDeterministicPaylinkKeys(
     poseidon2HashWithSeparator(nonceFields, PAYLINK_SECRET_SEPARATOR),
     poseidon2HashWithSeparator(nonceFields, PAYLINK_FALLBACK_SEPARATOR),
   ])
-  return derivePaylinkKeys({ secretKey, fallbackSecret })
+  return { ...(await derivePaylinkKeys({ secretKey, fallbackSecret })), nonce: { day, n } }
+}
+
+/**
+ * The creator's key material for an escrow a funding transfer announced by `(day, secret)`: the
+ * slot on that day whose derived secret matches. Undefined when none does, so a lane from another
+ * account's master secret, or from bring-your-own keys, recovers nothing.
+ */
+export async function findPaylinkKeysForDay(
+  masterSecret: Fr,
+  day: number,
+  secret: Fr,
+  flavor: ContractName,
+): Promise<PaylinkKeyMaterial | undefined> {
+  for (let n = 0; n < MAX_PAYLINK_NONCES_PER_DAY; n++) {
+    const candidate = await poseidon2HashWithSeparator(
+      [masterSecret, new Fr(day), new Fr(n), paylinkFlavorId(flavor)],
+      PAYLINK_SECRET_SEPARATOR,
+    )
+    if (candidate.equals(secret)) return deriveDeterministicPaylinkKeys(masterSecret, day, n, flavor)
+  }
+  return undefined
 }
 
 /**

@@ -55,9 +55,10 @@ The creator's memo and tag are not in the note. They ride the funding transfer's
 `meta: [Field; TRANSFER_META_LEN]` and passes it into `transfer(sender -> escrow)`, so the escrow's
 own `Transfer` event carries it. A link holder decrypts that event with the link's keys
 (`PaylinkService.readDepositMeta`); its `from` is the creator, so the tag can be verified against
-the registry like any received transfer. The same meta carries the paylink-created lane (the escrow's
-secrets and the lock email), which the token also delivers to the creator's own copy, so a resync
-rebuilds the link (`PaylinkService.recoverPaylinkFromTransfer`). Claim and refund take a `meta`
+the registry like any received transfer. The same meta carries the paylink-created lane (the nonce
+day, the escrow's secret, the tagging key's hash and the lock email; never the tagging secret), which
+the token also delivers to the creator's own copy, so a resync with the master secret rebuilds the
+link (`PaylinkService.recoverPaylinkFromTransfer`). Claim and refund take a `meta`
 argument and forward the memo and tag the caller read, so the payout event carries them too. The
 contract never parses meta.
 

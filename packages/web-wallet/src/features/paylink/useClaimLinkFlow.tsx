@@ -26,6 +26,7 @@ import { obtainEmailClaimProof } from "./emailClaim"
 import { watchLink } from "./linkStatus"
 import {
   claimLinkToL1,
+  planLinkClaimSwap,
   claimSponsoredLink,
   decodeLink,
   emitLinkOpened,
@@ -47,7 +48,7 @@ export interface ClaimLinkFlow {
  * with no UI attached, and the notifications panel opens on the live row that carries it — the
  * same hand-off a send makes. Success and failure land on that row. The stash clears on decline or
  * success, so only an unresolved claim re-prompts; a mount that finds its claim already running
- * shows nothing, because the row owns it. A direct link can instead burn to Ethereum: that runs as
+ * shows nothing, because the row owns it. Either flavor can instead burn to Ethereum: that runs as
  * a withdrawal, whose stored record carries its own live row.
  */
 
@@ -247,7 +248,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   // offering Accept again. The withdrawal record's own live row reports the burn; the stash clears
   // only once it mined.
   const claimToL1 = (
-    { recipient, screener, walletName, receiveAsset, quote, zkProof }: ClaimToL1Choice,
+    { recipient, screener, walletName, receiveAsset, quote, zkProof, swap }: ClaimToL1Choice,
     onStage: (stage: WithdrawStage) => void,
   ): Promise<void> => {
     if (!fragment || !link || running.has(fragment)) return Promise.resolve()
@@ -269,6 +270,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       receiveAsset,
       quote,
       zkProof,
+      swap,
     )
       .then(() => clearClaimStash(owned))
       .finally(() => running.delete(owned))
@@ -296,6 +298,11 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         // At the passkey the prompt closes; the burn runs on under its notification row.
         onHandOff={onDone}
         onConfirm={claimToL1}
+        planSwap={(recipient, receiveAsset, quote, amount) =>
+          claimDeps
+            ? planLinkClaimSwap(claimDeps, amount, recipient, receiveAsset, quote)
+            : Promise.reject(new Error("The wallet is still loading — try again in a moment"))
+        }
       />
     ) : claiming ? (
       <ClaimProvingModal beat={beat} />

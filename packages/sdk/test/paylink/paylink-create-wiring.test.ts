@@ -61,6 +61,7 @@ vi.mock("../../src/services/paylink/paylinkKeys.js", () => ({
     secretKey: "fake-secret",
     fallbackSecret: "fake-fallback-secret",
     fallbackKeyHash: "fake-fbpk-hash",
+    nonce: { day: 20_000, n: 0 },
   })),
   registerPaylinkContractWithKeys: vi.fn(async () => undefined),
   computeEscrowTagSecret: vi.fn(async () => "fake-escrow-tag-secret"),
@@ -130,8 +131,9 @@ function makeService() {
 const FUNDING_META = buildTransferMetaForSend({
   paylinkCreated: {
     flavor: "email",
+    day: 20_000,
     secret: Fr.fromString("0x77"),
-    fallbackSecret: Fr.fromString("0x88"),
+    fallbackKeyHash: Fr.fromString("0x89"),
     email: "pay@example.com",
   },
 })
@@ -153,6 +155,7 @@ const emailInitParams = {
     secretKey: Fr.fromString("0x77"),
     fallbackSecret: Fr.fromString("0x88"),
     fallbackKeyHash: Fr.fromString("0x89"),
+    nonce: { day: 20_000, n: 0 },
   } as any,
 }
 
@@ -224,8 +227,9 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
       buildTransferMetaForSend({
         paylinkCreated: {
           flavor: "direct",
+          day: 20_000,
           secret: emailInitParams.paylinkKeys.secretKey,
-          fallbackSecret: emailInitParams.paylinkKeys.fallbackSecret,
+          fallbackKeyHash: emailInitParams.paylinkKeys.fallbackKeyHash,
           email: emailInitParams.email,
         },
       }),
@@ -245,8 +249,9 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
       memo: "coffee",
       paylinkCreated: {
         flavor: "direct",
+        day: 20_000,
         secret: emailInitParams.paylinkKeys.secretKey,
-        fallbackSecret: emailInitParams.paylinkKeys.fallbackSecret,
+        fallbackKeyHash: emailInitParams.paylinkKeys.fallbackKeyHash,
         email: emailInitParams.email,
       },
     })
@@ -259,5 +264,16 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
       INSTANCE_ADDR,
       depositSpy.mock.calls[0]!.at(-1),
     )
+  })
+
+  it("announces nothing for bring-your-own keys without a nonce", async () => {
+    const { service } = makeService()
+    const { nonce: _dropped, ...keys } = emailInitParams.paylinkKeys
+    await service.createPaylinkContract(
+      { ...emailInitParams, paylinkKeys: keys as any },
+      DEFAULT_CONTRACTS.paylinkDirect,
+      { resolveSpendMetadata: async () => ({} as any) },
+    )
+    expect(depositSpy.mock.calls[0]!.at(-1)).toEqual(buildTransferMetaForSend({}))
   })
 })

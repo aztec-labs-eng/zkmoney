@@ -17,7 +17,30 @@ module "web_wallet" {
   runtime_secret_arns    = [module.secrets["web-wallet"].arn_pattern, module.secrets["web-wallet"].path_arn]
   proxy_lambda_zip_path  = var.web_wallet_proxy_lambda_zip_path
   campaign_origin        = var.web_wallet_campaign_origin
+  basic_auth_required    = var.web_wallet_basic_auth_required
   web_acl_arn            = module.waf_web_wallet[0].web_acl_arn
+
+  svc_proxy_subnet_ids         = module.core.private_subnet_ids
+  svc_proxy_security_group_ids = [aws_security_group.svc_proxy[0].id]
+}
+
+# The proxy runs in the private subnets so its egress is the tier's NAT, not a rotating address
+# from the shared Lambda fleet. Egress only — nothing dials the proxy inside the VPC.
+resource "aws_security_group" "svc_proxy" {
+  count = var.enable_web_wallet ? 1 : 0
+
+  name        = "${local.name_prefix}-svc-proxy"
+  description = "web-wallet /svc proxy Lambda"
+  vpc_id      = module.core.vpc_id
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = { Name = "${local.name_prefix}-svc-proxy" }
 }
 
 # Wildcard record for preview hosts. Specific records (api., wallet., addresses., cdn.) win over
