@@ -6,57 +6,57 @@ title: Access Control
 
 ## User
 
-### L1 Deposit
+### L1 deposit
 
 Stealth k1 key:
 
-- trust: Used to compute the shared secret to hide the L2 recipient and the recovery key
-- verification: Stealth-address-like schema
+- trust: used to compute the shared secret to hide the L2 recipient and the recovery key
+- verification: stealth-address-like scheme
 - derivation: deterministically from the MSK
 
 Recovery k1 key:
 
-- trust: Used to recover the money in the SIPA if unswept. Unlinkable to the user.
+- trust: used to recover the money in the SIPA if unswept; unlinkable to the user
 - verification: signature
 - derivation: stealth key plus shared secret
 
 ### Registration
 
-Same as L1 deposit plus
+Same as L1 deposit, plus:
 
 Bootstrap k1 key:
 
-- trust: approves metadata write and installs a passkey in the L1 Account contract
-- verification: signature over metadata changes and userop
+- trust: approves metadata writes and installs a passkey in the L1 account contract
+- verification: signature over metadata changes and UserOp
 - derivation: deterministically from the MSK
 
 Domain owner key:
 
-- trust: approves taking a domain name, receiving FPC sponsorship and signing registration terms.
-- verification: checked by the name registry, fpc and registration controller
-- derivation: Operator owned EOA
+- trust: approves taking a domain name, receiving FPC sponsorship, and signing registration terms
+- verification: checked by the name registry, FPC, and registration controller
+- derivation: operator-owned EOA
 
 ### Token operations (L2)
 
-Deposit claiming, transfer and withdraws.
+Deposit claiming, transfers, and withdrawals.
 
 Account spend keys:
 
 - trust: owns the tokens
-- verification: account contract webauthn
-- derivation: Passkeys
+- verification: account contract WebAuthn
+- derivation: passkeys
 
 NHK:
 
 - trust: hides the nullifiers
-- verification: Account contract commits to it, kernels and enclave check.
+- verification: account contract commits to it; kernels and enclave check it
 - derivation: deterministically from the MSK
 
 ### Account contract setup (L2)
 
 TODO
 
-### Swap on withdraw
+### Swap-on-withdraw
 
 TODO
 
@@ -64,19 +64,19 @@ TODO
 
 Master fallback key (fbsk_m):
 
-- trust: replaces the account contract in frozen flows for authorization.
-- verification: Committed in the account contract, signature validated in the circuit
+- trust: replaces the account contract in frozen flows for authorization
+- verification: committed in the account contract; signature validated in the circuit
 - derivation: from the MSK
 
-NHK: Same as L2 operations.
+NHK: same as L2 operations.
 
 ### Metadata updates (L1, during migration)
 
-OxideAccount R1 keys
+OxideAccount R1 keys:
 
-- trust: updates metadata in the AccountMetadataRegistry and full access to OxideAccount
-- verification: OxideAccount webauthn verification
-- derivation: Passkeys
+- trust: updates metadata in the AccountMetadataRegistry and full access to the OxideAccount
+- verification: OxideAccount WebAuthn verification
+- derivation: passkeys
 
 ### Paylinks (L2)
 
@@ -90,38 +90,38 @@ TODO
 
 ### NameRegistry updates
 
-NameRegistry Owner:
+NameRegistry owner:
 
-- trust: defines what is the canonical logic for resolution, registrations and user metadata, and
-  what is the domainOwner key that approves taking names.
+- trust: defines the canonical logic for resolution, registrations, and user metadata, and the
+  domainOwner key that approves taking names
 - verification: onlyOwner
 - derivation: EOA
 
-### SIPA Resolutions
+### SIPA resolutions
 
 Resolver stealth k1 key:
 
 - trust: user privacy for deposits
-- verification: zk proof
+- verification: ZK proof
 - derivation: from randomness
 
 Resolver operator EOA:
 
-- trust: Can set the ResolverOperator entry, including the stealth k1 key
+- trust: can set the ResolverOperator entry, including the stealth k1 key
 - verification: msg.sender
 - derivation: from randomness
 
-Resolver l2 broadcast account:
+Resolver L2 broadcast account:
 
-- trust: No trust, best effort attempt to broadcast resolutions
-- verifications: no verification
+- trust: no trust; best-effort attempt to broadcast resolutions
+- verification: no verification
 - derivation: from randomness
 
 ### Portal setup
 
 Portal owner:
 
-- trust: configures the portal (PCR0, pool, l2 token...) and renounces
+- trust: configures the portal (PCR0, pool, L2 token, ...) and renounces
 - verification: onlyOwner
 - derivation: from randomness
 
@@ -129,7 +129,7 @@ Portal owner:
 
 Pool owner:
 
-- trust: configures the pool (portal, token...) and renounces
+- trust: configures the pool (portal, token, ...) and renounces
 - verification: onlyOwner
 - derivation: from randomness
 
@@ -137,19 +137,19 @@ Pool owner:
 
 Owner key:
 
-- trust: sets subsidies for relayers and control funds of the subsidy maanager
+- trust: sets subsidies for relayers and controls funds of the subsidy manager
 - verification: onlyOwner
 - derivation: from randomness
 
 ### OIDC key registry maintenance
 
-// TODO
+TODO
 
 ### SIPAFactory blessing
 
-SIPAFActory owner:
+SIPAFactory owner:
 
-- trust: bless SIPA implementations that get subsidized and that RegistrationController accepts,
-  can't unbless
+- trust: blesses SIPA implementations that get subsidized and that the RegistrationController
+  accepts; can't unbless
 - verification: onlyOwner
 - derivation: from randomness
