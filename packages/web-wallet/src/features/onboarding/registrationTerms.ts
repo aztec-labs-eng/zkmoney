@@ -341,11 +341,11 @@ export function useDepositSkim(config: WebWalletConfig, enabled = true): bigint 
 export function useSweepDeductions(
   config: WebWalletConfig,
   token: string | undefined,
+  enabled = Boolean(token),
 ): SweepDeductions | undefined {
   const [deductions, setDeductions] = useState<SweepDeductions>()
   useEffect(() => {
-    // Gated on the token only because there is nothing to price before the record names one.
-    if (!token) return
+    if (!enabled) return
     let live = true
     const publicClient = l1PublicClient(config)
     getOxideTuple(config)
@@ -366,7 +366,7 @@ export function useSweepDeductions(
     return () => {
       live = false
     }
-  }, [token, config.network, config.l1RpcUrl])
+  }, [enabled, token, config.network, config.l1RpcUrl])
   return deductions
 }
 

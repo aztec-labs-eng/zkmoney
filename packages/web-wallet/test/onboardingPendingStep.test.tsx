@@ -86,6 +86,7 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 vi.mock("../src/features/onboarding/registrationTerms", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/registrationTerms")>()),
   useDepositSkim: () => h.skim,
+  useSweepDeductions: () => ({ skim: h.skim, fpcCut: 250_000_000_000_000_000n }),
 }))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: h.fireEvent,
@@ -1533,10 +1534,57 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
       return {
         kind: "pending",
-        claim: { ...CLAIM, deadline: "4102444800", terms: TERMS },
+        claim: {
+          ...CLAIM,
+          deadline: "4102444800",
+          terms: { ...TERMS, minDeposit: "4500000000000000000" },
+        },
         oxideAccount: ACCOUNT,
       }
     })
+
+  it("hides a persisted paid deposit address when the campaign promised an earned tag", async () => {
+    await seedRecord()
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: 4102444800,
+      fee: "5000000000000000000",
+      minDeposit: "10000000000000000000",
+      feeWaived: false,
+    })
+    await render("/claim/taga?fee=waived")
+    expect(container.textContent).toContain("earned tag price has not been confirmed")
+    expect(container.textContent).not.toContain("Total to send15 DAI")
+    expect(container.textContent).not.toContain("Send to")
+  })
+  it.each([0n, 1n])(
+    "retries an earned quote only while its old address has no funds (%s)",
+    async (balance) => {
+      await seedRecord()
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: 4102444800,
+        fee: "5000000000000000000",
+        minDeposit: "10000000000000000000",
+        feeWaived: false,
+      })
+      h.buildWebDetectionDeps.mockResolvedValue({ deposits: { readBalance: async () => balance } })
+      claimWithWaiver()
+      await render("/claim/taga?fee=waived")
+      await click("Retry earned price")
+      if (balance > 0n) {
+        expect(h.claimTag).not.toHaveBeenCalled()
+        expect(container.textContent).toContain("already has a deposit")
+      } else {
+        expect(h.claimTag).toHaveBeenCalledTimes(1)
+        expect(h.claimTag.mock.calls[0][5]).toBe(true)
+        expect(container.textContent).toContain("Total to send5 DAI")
+        expect(container.textContent).toContain("Opening balance4.25 DAI")
+      }
+    },
+  )
 
   it("a free name that chose Deposit still gets the address, fee shown as waived", async () => {
     claimWithWaiver()
@@ -1548,9 +1596,9 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(container.textContent).toContain("Tag priceWaived")
     // The relayer's cut is what the free tag still costs, and the total carries it.
     expect(container.textContent).toContain("Network fee0.5 DAI")
-    expect(container.textContent).toContain("Total to send10.5 DAI")
+    expect(container.textContent).toContain("Total to send5 DAI")
     expect(container.textContent).toContain(
-      "Send 10.5 DAI or more: 0.5 DAI covers the network fee and the rest lands in your wallet.",
+      "Send 5 DAI or more: 0.5 DAI covers the registration relay.",
     )
     expect(button("Enter now, deposit later")).toBeTruthy()
     expect(container.textContent).not.toContain("all-set")
@@ -1574,7 +1622,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       tag: "taga",
       deadline: 4102444800,
       fee: REDUCED_FEE,
-      minDeposit: "10000000000000000000",
+      minDeposit: "4500000000000000000",
       feeWaived: true,
     })
   })
@@ -1588,7 +1636,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       expect(text).toContain("@taga is reserved for you")
       expect(text).toContain("Send 15 DAI or more")
       expect(text).toContain("NetworkSepolia")
-      expect(text).toContain("Opening balance5 DAI")
+      expect(text).toContain("Opening balance4.75 DAI")
       expect(text).toContain("Tag price10 DAI")
       expect(text).toContain("Total to send15 DAI")
       expect(text).toContain("Reserved until")
@@ -1615,7 +1663,8 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     const text = container.textContent!
     expect(text).toContain("Tag priceWaived")
     expect(text).toContain("Network fee0.5 DAI")
-    expect(text).toContain("Opening balance4.5 DAI")
+    expect(text).toContain("Network funding0.25 DAI")
+    expect(text).toContain("Opening balance4.25 DAI")
     expect(text).toContain("Total to send5 DAI")
     expect(text).toContain("Send 5 DAI or more: 0.5 DAI covers the registration relay.")
     expect(text).not.toContain("Total to send4.5 DAI")
@@ -1628,7 +1677,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       tag: "taga",
       deadline: 4102444800,
       fee: REDUCED_FEE,
-      minDeposit: "10000000000000000000",
+      minDeposit: "4500000000000000000",
       feeWaived: true,
     })
     await render()
@@ -2004,7 +2053,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(text).toContain("Activate account")
       expect(text).toContain("@taga.zk.money")
       expect(text).toContain("The tag is free.")
-      expect(text).toContain("Opening balance4.5 DAI")
+      expect(text).toContain("Opening balance4.25 DAI")
       expect(text).toContain("Network fee0.5 DAI")
       expect(text).toContain("Tag priceWaived")
       expect(text).toContain("Total to send5 DAI")

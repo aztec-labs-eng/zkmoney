@@ -1,3 +1,4 @@
+import { EARNED_QUOTE_ERROR } from "./earnedQuote"
 import { ModalFrame } from "../../ui/Modal"
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
@@ -85,6 +86,7 @@ import {
   signedRegistrationAmounts,
   termsUnpriced,
   useDepositSkim,
+  useSweepDeductions,
   useRegistrationAmounts,
   useRegistrationTerms,
 } from "./registrationTerms"
@@ -554,8 +556,13 @@ export function OnboardingScreen({
   const claimWithAnalytics = (keys: OnboardingKeys) => {
     const elapsed = lapTimer()
     const lap = lapTimer()
-    return claimTag(handle, keys, config, obsidionWallet, (stage) =>
-      fireEvent("onboarding_oxide_stage", { stage, prev_stage_ms: lap() }),
+    return claimTag(
+      handle,
+      keys,
+      config,
+      obsidionWallet,
+      (stage) => fireEvent("onboarding_oxide_stage", { stage, prev_stage_ms: lap() }),
+      freeHint,
     ).then((outcome) => {
       // `onboarding_tag_claimed` means CONFIRMED on-chain — an already-registered name proves it
       // here; a submitted op fires it from the detection tick once the Registry read settles, with
@@ -949,7 +956,23 @@ export function OnboardingScreen({
             addressRef.current = keys.account.getAddress().toString()
             recoveredRef.current = true
           }
-          await forcedTick(rec)
+          if (quoteMismatch) {
+            const deps = await buildWebDetectionDeps(config)
+            // A new quote can derive a different address. Never replace a funded registration.
+            const balance = await deps.deposits.readBalance(
+              rec.sipaAddress as Address,
+              rec.depositToken as Address,
+            )
+            if (hasCustody(rec) || balance > 0n) {
+              setInlineNotice(
+                "This registration already has a deposit. Recover it before changing the registration price.",
+              )
+              return
+            }
+            await applyClaimOutcome(await claimWithAnalytics(keysRef.current!))
+          } else {
+            await forcedTick(rec)
+          }
         } finally {
           retryInFlight.current = false
           setBusyStage(undefined)
@@ -1129,6 +1152,12 @@ export function OnboardingScreen({
   const amounts = mock
     ? { minimum: mock.minimum, fee: mock.fee }
     : claimQuote ?? storedQuote ?? hintedAmounts
+  const quoteMismatch =
+    freeHint &&
+    signedSchedule !== undefined &&
+    signedSchedule !== null &&
+    (!feeWaived || amounts.minimum + amounts.fee !== REGISTRATION_EARNED_DEPOSIT_TOTAL)
+  const sweepDeductions = useSweepDeductions(config, record?.depositToken, readChain)
   const chainLabel = depositChainLabel(config)
   // Fast L1 feedback: the deposit shows as received the moment it lands, and one forced tick
   // promotes the record right away instead of waiting for the detection cadence.
@@ -1315,6 +1344,7 @@ export function OnboardingScreen({
                   chainLabel,
                   minimum: amounts.minimum,
                   fee: amounts.fee,
+                  fpcCut: sweepDeductions?.fpcCut,
                   free: termsFree,
                   tokenSymbol: WALLET_TOKEN_SYMBOL,
                   tokenDecimals: tokenDecimalsForNetwork(config.network),
@@ -1418,6 +1448,7 @@ export function OnboardingScreen({
             openPending &&
             !wrongChain &&
             !reservationExpired &&
+            !quoteMismatch &&
             record &&
             gateState.kind !== "awaiting-action"
               ? {
@@ -1427,6 +1458,7 @@ export function OnboardingScreen({
                   chainLabel,
                   minimum: amounts.minimum,
                   fee: amounts.fee,
+                  fpcCut: sweepDeductions?.fpcCut,
                   free: feeWaived,
                   tokenSymbol: WALLET_TOKEN_SYMBOL,
                   tokenDecimals: tokenDecimalsForNetwork(config.network),
@@ -1441,6 +1473,7 @@ export function OnboardingScreen({
               {gateState.kind === "awaiting-action" && (
                 <GateStep state={gateState} onCancel={cancelGate} />
               )}
+              {quoteMismatch && <p role="alert">{EARNED_QUOTE_ERROR}</p>}
               {pendingRefusal && (
                 <PasskeyRefusal
                   error={pendingRefusal}
@@ -1467,6 +1500,13 @@ export function OnboardingScreen({
           }
           actions={
             <div className="ww-deposit-actions">
+              {quoteMismatch && (
+                <PrimaryGradientButton
+                  title="Retry earned price"
+                  isDisabled={busy}
+                  onClick={() => void retryClaim()}
+                />
+              )}
               {openPending && !wrongChain && (
                 <>
                   {reservationExpired && (
@@ -1478,7 +1518,7 @@ export function OnboardingScreen({
                       onClick={reregisterAfterExpiry}
                     />
                   )}
-                  {!reservationExpired && awaitingDeposit && feeWaived && (
+                  {!reservationExpired && awaitingDeposit && feeWaived && !quoteMismatch && (
                     <PrimaryGradientButton
                       title="Enter now, deposit later"
                       isDisabled={busy}

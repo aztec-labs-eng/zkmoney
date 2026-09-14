@@ -7,9 +7,10 @@ export function formatTokenAmount(amount: bigint, decimals: number, symbol: stri
 }
 
 export interface DepositTerms {
-  /** `RegistrationController.REGISTRATION_MIN`, in the fee token's base units. Shown as the opening
-   *  balance: it is not spent on the tag, it lands in the wallet. */
+  /** Signed minimum after the registration fee, before the portal funding deduction. */
   minimum: bigint
+  /** Portal funding deduction, unknown until the deployed contract is read. */
+  fpcCut?: bigint
   /** Owed above the minimum, in the fee token's base units: the tag price, or for a free tag the
    *  relayer's sweep fee, which no signed fee can dip below. */
   fee: bigint
@@ -34,7 +35,7 @@ export function DepositTermsRows({
   /** The chain the deposit is sent on, e.g. "Ethereum (ERC20)". */
   networkLabel?: string
 }) {
-  const { minimum, fee, tokenSymbol, tokenDecimals, free } = terms
+  const { minimum, fee, tokenSymbol, tokenDecimals, free, fpcCut } = terms
   const amount = (v: bigint) => formatTokenAmount(v, tokenDecimals, tokenSymbol)
   const total = depositTotal(terms)
   return (
@@ -45,7 +46,16 @@ export function DepositTermsRows({
         value={free ? <span style={{ color: "var(--accent-green)" }}>Waived</span> : amount(fee)}
       />
       {free && fee > 0n && <ConfirmationSheetDetailRow label="Network fee" value={amount(fee)} />}
-      <ConfirmationSheetDetailRow label="Opening balance" value={amount(minimum)} />
+      <ConfirmationSheetDetailRow
+        label="Network funding"
+        value={fpcCut === undefined ? "Checking…" : amount(fpcCut)}
+      />
+      <ConfirmationSheetDetailRow
+        label="Opening balance"
+        value={
+          fpcCut === undefined ? "Checking…" : amount(minimum > fpcCut ? minimum - fpcCut : 0n)
+        }
+      />
       {networkLabel && <ConfirmationSheetDetailRow label="Network" value={networkLabel} />}
     </div>
   )

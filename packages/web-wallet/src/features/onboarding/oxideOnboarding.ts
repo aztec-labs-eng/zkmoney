@@ -11,6 +11,7 @@
  * into `claimTag`'s `AccountServiceClient` before its gated routes will pass (tracked
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
+import { assertEarnedQuote } from "./earnedQuote"
 import { Fr } from "@aztec/aztec.js/fields"
 import { keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
@@ -846,8 +847,19 @@ export async function claimTag(
   config: WebWalletConfig,
   wallet?: ObsidionWallet,
   onStage?: (stage: OxideRegistrationStage) => void,
+  requireEarnedQuote = false,
 ): Promise<ClaimTagOutcome> {
   const deps = await registrationSessionDeps(handle, keys, config, wallet, onStage)
+  if (requireEarnedQuote) {
+    const accountService = deps.accountService
+    deps.accountService = {
+      signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
+        const claim = await accountService.signDomain(...args)
+        assertEarnedQuote(claim.terms)
+        return claim
+      },
+    }
+  }
   const result = await startOxideRegistrationSession(deps)
   switch (result.status) {
     case "taken":
