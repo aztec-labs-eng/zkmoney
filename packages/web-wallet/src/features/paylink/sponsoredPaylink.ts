@@ -91,7 +91,6 @@ import {
   type SwapLeg,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
-import { peekClaimStash } from "./claimStash"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
@@ -602,8 +601,14 @@ export function claimSponsoredLink(
   fragment: string,
   onStage?: (stage: CreateStage) => void,
   zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
+  opts?: ClaimSponsoredLinkOptions,
 ): Promise<string> {
-  return runUserFlow(() => claimSponsoredLinkFlow(deps, fragment, onStage, zkProof))
+  return runUserFlow(() => claimSponsoredLinkFlow(deps, fragment, onStage, zkProof, opts))
+}
+
+export interface ClaimSponsoredLinkOptions {
+  /** The claim pays for this account's pending registration: the SIPA burn is required, not optional. */
+  fundRegistration?: boolean
 }
 
 /** Resolves to the claim tx hash. */
@@ -612,6 +617,7 @@ async function claimSponsoredLinkFlow(
   fragment: string,
   onStage?: (stage: CreateStage) => void,
   zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
+  opts?: ClaimSponsoredLinkOptions,
 ): Promise<string> {
   onStage?.("building")
   const svc = service(deps)
@@ -641,7 +647,7 @@ async function claimSponsoredLinkFlow(
   onStage?.("proving")
   let txHash: string
   try {
-    const slice = await registrationSlice(deps, note?.amount, Boolean(peekClaimStash()))
+    const slice = await registrationSlice(deps, note?.amount, Boolean(opts?.fundRegistration))
     txHash = await svc.claimSponsoredPaylink(params, sponsor, {
       operationId: nextOperationId("paylink-claim"),
       ...(isEmail ? { zkProof } : {}),
@@ -654,8 +660,8 @@ async function claimSponsoredLinkFlow(
             },
           }
         : slice
-          ? { withdraw: slice }
-          : {}),
+        ? { withdraw: slice }
+        : {}),
     })
     patchClaimRowMemo(svc, params, queueId)
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)

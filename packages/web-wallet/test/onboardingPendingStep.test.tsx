@@ -1965,6 +1965,9 @@ describe("deposit terms step — before any passkey prompt", () => {
     expect(h.claimSponsoredLink).toHaveBeenCalledWith(
       expect.objectContaining({ wallet: true }),
       "paylink-frag",
+      undefined,
+      undefined,
+      { fundRegistration: true },
     )
     expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBeNull()
     expect(container.textContent).toContain("all-set")
@@ -2001,6 +2004,9 @@ describe("deposit terms step — before any passkey prompt", () => {
     expect(h.claimSponsoredLink).toHaveBeenCalledWith(
       expect.objectContaining({ wallet: true }),
       "paylink-frag",
+      undefined,
+      undefined,
+      { fundRegistration: true },
     )
     expect(container.textContent).toContain("all-set")
     expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBeNull()

@@ -695,7 +695,7 @@ export function OnboardingScreen({
       : deps
     if (!live) throw new Error("wallet is still starting, try again in a moment")
     setCreateBusyPhase("paylink")
-    await claimSponsoredLink(live, fragment)
+    await claimSponsoredLink(live, fragment, undefined, undefined, { fundRegistration: true })
     clearClaimStash(fragment)
   }
 
