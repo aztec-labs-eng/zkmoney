@@ -26,6 +26,8 @@ export interface RegistrationTerms {
   /** The signed schedule is the reduced one: the tag price is waived and `fee` is the relayer's
    *  sweep fee. Stored, not derived, so pre-terms records stay readable. */
   feeWaived: boolean
+  /** Campaign expectation, distinct from the signer's authoritative waiver. Survives reopening. */
+  earnedExpected?: boolean
   /** The deposit seen at the SIPA, base units as a decimal string; the sweep empties the address
    *  so the feed keeps the number from here. */
   depositAmount?: string
@@ -35,7 +37,14 @@ const TERMS_KEY = "webwallet.registration.terms"
 const listeners = new Set<() => void>()
 
 export function saveRegistrationTerms(terms: RegistrationTerms): void {
-  localStorage.setItem(TERMS_KEY, JSON.stringify(terms))
+  const previous = loadRegistrationTerms(terms.account, terms.tag)
+  localStorage.setItem(
+    TERMS_KEY,
+    JSON.stringify({
+      ...terms,
+      ...(previous?.earnedExpected || terms.earnedExpected ? { earnedExpected: true } : {}),
+    }),
+  )
   listeners.forEach((fn) => fn())
 }
 

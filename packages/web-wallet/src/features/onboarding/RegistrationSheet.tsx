@@ -71,7 +71,7 @@ export function RegistrationSheet({
             <strong>@{tag}</strong>
             <span>.zk.money</span>
           </span>
-          {deadline !== undefined && (
+          {deadline !== undefined && deadline > 0 && (
             <span className="ww-reserved-until">
               Reserved until {formatDateLabel(deadline * 1000)}, {formatTimeLabel(deadline * 1000)}
             </span>

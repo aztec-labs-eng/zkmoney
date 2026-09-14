@@ -30,6 +30,7 @@ import {
   hasCachedAdmission,
   registrationAdmits,
   recordDepositAdmission,
+  hasDepositAdmission,
 } from "../identity/admission"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
@@ -39,6 +40,7 @@ import { signOut } from "../identity/signOut"
 import { isPasskeyPolicyError } from "@obsidion/passkey-web"
 import {
   clearWalletIdentity,
+  loadOnboardedIdentity,
   loadWalletIdentity,
   saveWalletIdentity,
 } from "../identity/walletIdentity"
@@ -566,7 +568,7 @@ export function OnboardingScreen({
       config,
       obsidionWallet,
       (stage) => fireEvent("onboarding_oxide_stage", { stage, prev_stage_ms: lap() }),
-      freeHint,
+      expectedEarned,
     ).then((outcome) => {
       // `onboarding_tag_claimed` means CONFIRMED on-chain — an already-registered name proves it
       // here; a submitted op fires it from the detection tick once the Registry read settles, with
@@ -767,7 +769,10 @@ export function OnboardingScreen({
     })
     // All navigations in this screen replace: onboarding panes must never be back targets once in
     // the wallet (useBack pops history), and a pushed /enter hop would keep /claim behind it.
-    intoWallet()
+    // A deposit grants access, but cannot recreate missing passkey metadata. Recover the
+    // existing account instead of sending it to WalletGate, which bounces it back to /claim.
+    if (!loadOnboardedIdentity()) go(`/enter?handle=${encodeURIComponent(rec.tag)}`)
+    else intoWallet()
   }
 
   /** Back to the invitation page, dropping a `/claim/:handle` pin so the input is editable. */
@@ -1116,6 +1121,21 @@ export function OnboardingScreen({
   // The deadline and signed schedule outlive the in-memory claim through the persisted terms, so a
   // reload still shows them. A fresh claim outranks the stored copy of one.
   const terms = useRegistrationTerms(record?.account, record?.tag)
+  const expectedEarned =
+    freeHint || terms?.earnedExpected === true || Boolean(record && hasDepositAdmission(record))
+  useEffect(() => {
+    if (!freeHint || !record) return
+    const saved = loadRegistrationTerms(record.account, record.tag)
+    if (saved?.earnedExpected) return
+    saveRegistrationTerms({
+      account: record.account,
+      tag: record.tag,
+      deadline: 0,
+      feeWaived: false,
+      ...saved,
+      earnedExpected: true,
+    })
+  }, [freeHint, record])
   const signedSchedule = freshClaim?.terms ?? terms
   // The signed quote is the waiver's authority: the live claim, else the copy stored at claim time.
   // A reload has neither, and "no quote" must never read as "you pay" — the hand-off's hint is the
@@ -1127,7 +1147,7 @@ export function OnboardingScreen({
       ? terms.feeWaived === true
       : undefined
   // An unpriced quote cannot waive a fee it never priced.
-  const feeWaived = !termsUnpriced(signedSchedule) && (signedWaiver ?? freeHint)
+  const feeWaived = !termsUnpriced(signedSchedule) && (signedWaiver ?? expectedEarned)
   const claimDeadline = freshClaim ? Number(freshClaim.deadline) : terms?.deadline
   const readChain = (step === "terms" || step === "pending") && !mock
   const chainAmounts = useRegistrationAmounts(config, readChain)
@@ -1143,7 +1163,7 @@ export function OnboardingScreen({
     ? { minimum: mock.minimum, fee: mock.fee }
     : claimQuote ?? storedQuote ?? hintedAmounts
   const quoteMismatch =
-    freeHint &&
+    expectedEarned &&
     signedSchedule !== undefined &&
     signedSchedule !== null &&
     (!feeWaived || amounts.minimum + amounts.fee !== REGISTRATION_EARNED_DEPOSIT_TOTAL)
@@ -1174,11 +1194,11 @@ export function OnboardingScreen({
   // A deposit covering the campaign's promised total buys pending access even if the signer
   // returned a higher quote. Keep the original terms and phase for sweep/recovery inside the app.
   useEffect(() => {
-    if (step !== "pending" || !freeHint || !record || wrongChain || mock) return
-    if (!recordDepositAdmission(record, depositSeen)) return
+    if (step !== "pending" || !expectedEarned || !record || wrongChain || mock) return
+    if (!hasDepositAdmission(record) && !recordDepositAdmission(record, depositSeen)) return
     if (keysRef.current && !recoveredRef.current) completeSignup(record.tag)
     else enterWithRecordIdentity(record)
-  }, [step, freeHint, record, wrongChain, mock, depositSeen])
+  }, [step, expectedEarned, record, wrongChain, mock, depositSeen])
 
   // The step checks itself: the same tick the Check status pill runs, every AUTO_CHECK_MS while
   // nothing else is running, so a sweep or confirmation is noticed without a click.
@@ -1313,9 +1333,9 @@ export function OnboardingScreen({
 
   // Once reserved, the deposit gate is dismissible only with admission or a waiver.
   // Before the ceremony starts, anyone can return to the invitation and choose another tag.
-  const gateDismissible = hasCachedAdmission() || freeHint || feeWaived || Boolean(mock?.free)
+  const gateDismissible = hasCachedAdmission() || expectedEarned || feeWaived || Boolean(mock?.free)
   // The terms frame quotes the hand-off's hints; the claim after the passkey is what decides.
-  const termsFree = freeHint || Boolean(mock?.free)
+  const termsFree = expectedEarned || Boolean(mock?.free)
   const termsBusy = step === "create" && modalBusy
   // Cancel hides a spinner without aborting its request; only the initial terms gain a new exit.
   const termsDismissible = !termsBusy && (step === "terms" || gateDismissible)

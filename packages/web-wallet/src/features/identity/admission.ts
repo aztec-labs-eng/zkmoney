@@ -43,7 +43,7 @@ export function recordDepositAdmission(record: DepositEntryRecord, observed: big
   return true
 }
 
-function depositEntryMatches(record: PendingRegistrationRecord): boolean {
+export function hasDepositAdmission(record: PendingRegistrationRecord): boolean {
   try {
     const receipt = JSON.parse(
       localStorage.getItem(DEPOSIT_ENTRY_KEY) ?? "null",
@@ -135,7 +135,7 @@ function depositAdmits(l2Address: string): boolean {
         (rec.fundedAt !== undefined ||
           rec.phase === "funded" ||
           rec.phase === "confirmed" ||
-          depositEntryMatches(rec)),
+          hasDepositAdmission(rec)),
     )
 }
 

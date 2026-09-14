@@ -113,3 +113,27 @@ describe("registrationDepositCredit", () => {
     ).toBe(dai(9.75))
   })
 })
+
+it("preserves the campaign expectation when the same quote is refreshed, but never transfers it to another tag", () => {
+  saveRegistrationTerms({
+    account: ACCOUNT_A,
+    tag: "earned",
+    deadline: 0,
+    feeWaived: false,
+    earnedExpected: true,
+  })
+  saveRegistrationTerms({
+    account: ACCOUNT_A,
+    tag: "earned",
+    deadline: 100,
+    feeWaived: false,
+    fee: "5",
+    minDeposit: "10",
+  })
+  expect(loadRegistrationTerms(ACCOUNT_A, "earned")).toMatchObject({
+    earnedExpected: true,
+    feeWaived: false,
+  })
+  saveRegistrationTerms({ account: ACCOUNT_A, tag: "different", deadline: 100, feeWaived: false })
+  expect(loadRegistrationTerms(ACCOUNT_A, "different")?.earnedExpected).toBeUndefined()
+})

@@ -33,6 +33,7 @@ const h = vi.hoisted(() => ({
     dismiss: () => {},
   }),
   realNavigation: false,
+  hasRootBreadcrumb: true,
   useRealLandingStep: false,
   asked: true,
   aztec: { obsidionWallet: { wallet: true } },
@@ -83,6 +84,10 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
   getConfig: () => h.config,
+}))
+vi.mock("../src/platform/auth/WebPasskeyIdentityMap", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/platform/auth/WebPasskeyIdentityMap")>()),
+  hasMskRootBreadcrumb: () => h.hasRootBreadcrumb,
 }))
 vi.mock("../src/features/onboarding/registrationTerms", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/registrationTerms")>()),
@@ -449,6 +454,7 @@ beforeEach(async () => {
   localStorage.clear()
   await getPendingStore().load()
   h.realNavigation = false
+  h.hasRootBreadcrumb = true
   h.useRealLandingStep = false
   h.gateHook = () => ({
     gate: async () => {},
@@ -1596,6 +1602,51 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     },
   )
 
+  it.each(["expected-price", "deposit-access"])(
+    "reopening without campaign parameters preserves %s and does not ask for another deposit",
+    async (savedState) => {
+      await seedRecord()
+      const original = getPendingStore().current()!
+      h.config.admissionGate = true
+      h.balance = savedState === "expected-price" ? 5n * 10n ** 18n : 0n
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: 0,
+        fee: "5000000000000000000",
+        minDeposit: "10000000000000000000",
+        feeWaived: false,
+        ...(savedState === "expected-price" ? { earnedExpected: true } : {}),
+      })
+      if (savedState === "deposit-access") {
+        const { recordDepositAdmission } = await import("../src/features/identity/admission")
+        recordDepositAdmission(original, 5n * 10n ** 18n)
+      }
+      await render("/claim")
+      await settleReads()
+      expect(container.textContent).not.toContain("Total to send15 DAI")
+      expect(container.textContent).not.toContain("Send at least")
+      expect(container.textContent).not.toContain("01 January")
+      expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+      expect(loadWalletIdentity()).toMatchObject({ address: L2_ADDRESS, pending: true })
+      expect(getPendingStore().current()?.sipaAddress).toBe(original.sipaAddress)
+      expect(loadRegistrationTerms(ACCOUNT)?.feeWaived).toBe(false)
+    },
+  )
+
+  it("routes a paid pending registration to passkey recovery when wallet entry has no root breadcrumb", async () => {
+    await seedRecord()
+    h.hasRootBreadcrumb = false
+    h.config.admissionGate = true
+    h.balance = 5n * 10n ** 18n
+    await render("/claim/taga?fee=waived")
+    await settleReads()
+    expect(h.navigate).toHaveBeenCalledWith("/enter?handle=taga", { replace: true })
+    expect(h.navigate).not.toHaveBeenCalledWith("/", { replace: true })
+    expect(loadWalletIdentity()).toMatchObject({ address: L2_ADDRESS, pending: true })
+    expect(container.textContent).not.toContain("Send at least")
+  })
+
   it("a free name that chose Deposit still gets the address, fee shown as waived", async () => {
     claimWithWaiver()
     await render("/claim/taga?fee=waived")
@@ -1627,7 +1678,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       address: L2_ADDRESS,
       pending: true,
     })
-    expect(loadRegistrationTerms(ACCOUNT)).toEqual({
+    expect(loadRegistrationTerms(ACCOUNT)).toMatchObject({
       account: ACCOUNT,
       tag: "taga",
       deadline: 4102444800,
@@ -1756,16 +1807,18 @@ describe("pending step — deposit feedback", () => {
 })
 
 describe("pending step — a reload with no signed quote left", () => {
-  it("a campaign hand-off keeps its waiver when the stored terms are gone", async () => {
+  it("a campaign hand-off saves its expectation without inventing a signed waiver", async () => {
     // The record outlives the quote: freshClaim is memory-only and the stored copy can be absent.
     // Reading that as "you pay" reprices a free tag at the full total.
     h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     await seedRecord()
     await render("/claim/taga?src=campaign&fee=waived")
     await settleReads()
-    expect(loadRegistrationTerms(ACCOUNT, "taga")).toBeNull()
-    expect(container.textContent).toContain("Tag priceWaived")
-    expect(container.textContent).toContain("Total to send5 DAI")
+    expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({
+      earnedExpected: true,
+      feeWaived: false,
+    })
+    expect(container.textContent).toContain("Original deposit address")
     expect(container.textContent).not.toContain("Total to send15 DAI")
   })
 
