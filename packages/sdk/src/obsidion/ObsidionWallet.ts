@@ -608,7 +608,7 @@ export class ObsidionWallet extends BaseWallet {
     executionPayload: ExecutionPayload,
     opts: SendOptions<W> & {
       operationId?: string
-      /** Flow that originated the tx; threaded to op-id minting, scope, pending record, cancel emit. Defaults to `"send"`. */
+      /** Flow that originated the tx; names the operation and the pending record. Defaults to `"send"`. */
       kind?: OriginalFlowKind
       /**
        * Staged execution (`stagedExecution.ts`): the given payload is only simulated; the
@@ -619,7 +619,7 @@ export class ObsidionWallet extends BaseWallet {
       finalize?: PayloadFinalizer
       /**
        * Lazy-start gate. Sync, pre-simulation, finalize, estimation and zero-witness authwit
-       * capture run before it (node + TEE, no passkey, no scope, no submit); everything after
+       * capture run before it (node + TEE, no passkey, no submit); everything after
        * blocks on it. Reject with an AbortError to abort before signing.
        */
       confirmGate?: Promise<unknown>

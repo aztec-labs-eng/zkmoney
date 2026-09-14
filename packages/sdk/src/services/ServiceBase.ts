@@ -55,7 +55,7 @@ export interface BaseServiceMethodOptions {
    * NO_WAIT)` that emitted none of these — keeping it `silent` makes routing
    * through `sendAndWait` behavior-neutral (no service-emitted status row
    * feeding the tracked-tx queue, no proving-UI reset). The wallet-boundary
-   * proving emissions and proving-scope registration inside `wallet.sendTx`
+   * proving emissions and operation registration inside `wallet.sendTx`
    * (driven by `kind` / `operationId`) are unaffected — they already fired
    * on the direct path, so `silent` only gates this class's own emits.
    * Defaults to false — no change for existing callers.
@@ -328,7 +328,7 @@ export class ServiceBase extends EventEmitter {
           //     `sendOpts.fee`, switch to explicit per-sub-key deep merge.
           //   - `operationId` / `kind`: propagated from `options` so
           //     `wallet.sendTx` picks them up for Mining-stage emits and
-          //     proving-scope registration.
+          //     operation registration.
           //   - `finalize`: the staged-execution finalizer minted by
           //     `buildTeeOperation`. `wallet.sendTx` invokes it with its
           //     single pre-simulation's result and proves the payload it

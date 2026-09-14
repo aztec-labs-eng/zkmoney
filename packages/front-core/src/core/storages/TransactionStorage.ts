@@ -503,7 +503,7 @@ export class TransactionStorage {
     )
     // surface the matched row's `queueId` so callers
     // (TxLifecycleService's pending-resolved writer)
-    // can free their op-id ↔ queue-id maps and the row-source registry. The
+    // can free their op-id ↔ queue-id maps. The
     // row's `queueId` is always the pre-clear value here — the column is
     // wiped on the terminal write below for fresh-row scrubbing, but the
     // helper already captured it.
@@ -1014,10 +1014,9 @@ export class TransactionStorage {
         if (TransactionStorage.isStaleEpochWrite(tx, reorgEpoch)) return
         // Terminal-state guard: a stale/replayed bridge event must not
         // move CANCELLED/SUCCESS/FAILED back to MINING. The only legitimate
-        // writer for these states is the cancel router
-        // (`updateTransactionCompletion`) and the lifecycle poll
-        // (`updateByTxHash`), and once a row is terminal the synth-row
-        // mount gate hides Cancel anyway.
+        // writers for these states are `updateTransactionCompletion` and the
+        // lifecycle poll (`updateByTxHash`), and once a row is terminal the
+        // synth-row mount gate hides Cancel anyway.
         const existing = tx.detailedStatus as QueueStatus | undefined
         if (
           existing === QueueStatus.SUCCESS ||
@@ -1065,7 +1064,7 @@ export class TransactionStorage {
 
     // Monotonicity guard runs inside the mutex critical section. A
     // pre-check outside the mutex can stale before
-    // the queued write fires — e.g., the cancel router writes CANCELLED
+    // the queued write fires — e.g., the runner writes CANCELLED
     // between this read and the queued write, then the queued SUCCESS
     // clobbers it. With the check inside, the loaded snapshot is the
     // same one the save will persist, so the guard is sound.
@@ -1195,13 +1194,10 @@ export class TransactionStorage {
    * Mark a tx complete by queueId. Strips `queueId` so the tracker no longer
    * considers the record active.
    *
-   * Accepts `CANCELLED` for the pre-submit cancel router. Adds a light-weight
+   * Accepts `CANCELLED` for a pre-submit abort. Adds a light-weight
    * monotonicity guard: once the row has reached `CANCELLED`, a later
    * `SUCCESS`/`FAILED` write from a stale polling-loop tick is a no-op (the
-   * eager hook write of CANCELLED is treated as the source of truth).
-   * Defensive — coexists with the eager `completeTransaction` calls from
-   * send-screen hooks (`usePaymentFlow.ts:251`) and the polling-driven writes
-   * from `TxLifecycleService`.
+   * runner's CANCELLED write is the source of truth).
    */
   public async updateTransactionCompletion(
     queueId: string,

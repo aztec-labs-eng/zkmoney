@@ -46,8 +46,8 @@ export async function proveTxWithProgress(
 ): Promise<TxProvingResult> {
   // Pass the registered op id so consumers (the synth-row stage-feed bridge,
   // the per-op stage snapshot) can correlate this stage event to a specific
-  // in-flight tx. Falls back to undefined when called outside a scope (which
-  // doesn't happen on the wallet's main path, but stays defensive).
+  // in-flight tx. Falls back to undefined when called outside an operation
+  // (which doesn't happen on the wallet's main path, but stays defensive).
   const opId = provingProgress.getCurrentOperationContext()?.operationId
   provingProgress.emitStageStart(ProvingStage.Simulating, opId)
   try {

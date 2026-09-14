@@ -675,10 +675,7 @@ export class PaylinkService extends ServiceBase {
       depositTxHash,
     } = await this.reconstructPaylinkContract(params)
 
-    // Pre-leaf cancel gate. PaylinkService is both router AND leaf for
-    // refund (no per-flavor service). Same gate semantics as `claimPaylink`:
-    // throw the MARKED AbortError so the hook catch routes the
-    // terminalize through the hook-owned path.
+    // Gate after the node RPCs and the PXE simulation, before the refund dispatches.
     throwIfAborted()
 
     // Both flavors take an explicit sender + authwit nonce (sponsorable treatment);
@@ -801,26 +798,11 @@ export class PaylinkService extends ServiceBase {
     // still honored up to the passkey sign by the wallet's own gate.
     throwIfAborted()
 
-    // Route the staged deposit (sim-shape batch + `sendOpts.finalize`, which
-    // carries the TEE pipeline) through the shared `sendAndWait` seam
-    // (NO_WAIT under the hood — exactly like the legacy direct
-    // `wallet.sendTx` path), unifying paylink-create onto the same send
-    // abstraction every other Oxide flow uses. `silent: true` suppresses all
-    // of `sendAndWait`'s own progress/status emissions so this stays
-    // behavior-neutral vs. the old direct path (which emitted none): no
-    // service-emitted status row, no Mining stage-complete, no reset-on-error.
-    //
-    // KNOWN DELTA vs. the old direct path (accepted): the old path passed no
-    // `fee` to `wallet.sendTx`, so gas limits were the simulation-derived
-    // exact estimate + the finalizer's declared delta. Through `sendAndWait`,
-    // the payment method's own `getGasSettings()` (fallback maximums) reaches
-    // `sendTx` as caller-supplied gasSettings and wins the override branch —
-    // exactly as it already does for send/withdraw/claim/refund. Create now
-    // converges with every other staged flow instead of being the one path
-    // on exact limits.
-    // `operationId` / `kind` still thread through to `wallet.sendTx` for
-    // proving-scope registration (identical to the old path). See
-    // `ServiceBase.sendAndWait`.
+    // The staged deposit (sim-shape batch + `sendOpts.finalize`, which carries the TEE pipeline)
+    // goes through `sendAndWait` like every other Oxide flow. `silent: true` keeps the service's own
+    // status emissions off: no service-emitted status row, no Mining stage-complete, no
+    // reset-on-error. Gas limits are the payment method's `getGasSettings()` maximums, as for
+    // send/withdraw/claim/refund. `operationId` / `kind` reach `wallet.sendTx` for the operation.
     const result = this.sendAndWait(
       async () => ({ interaction: batchCall, sendOpts }),
       ({ txHash, receipt }) => ({ txHash, receipt }),
@@ -842,14 +824,10 @@ export class PaylinkService extends ServiceBase {
       },
     )
 
-    // `sendAndWait` eagerly starts the receipt-wait (`txPromise`) — a
-    // detached `waitForTx` poll that the legacy direct `wallet.sendTx(NO_WAIT)`
-    // path did NOT start. It self-terminates once the deposit mines (seconds
-    // in practice) and is bounded by `TESTNET_TIMEOUT`; we accept this benign
-    // background poll as the cost of unifying onto `sendAndWait`. We return
-    // off `sentTx` and never await `txPromise`, so attach a no-op catch to
-    // swallow a late mining-failure rejection — otherwise it would surface as
-    // an unhandled promise rejection after this method has already returned.
+    // `sendAndWait` eagerly starts the receipt-wait (`txPromise`), a detached `waitForTx` poll that
+    // ends once the deposit mines and is bounded by `TESTNET_TIMEOUT`. We return off `sentTx` and
+    // never await `txPromise`, so attach a no-op catch: a late mining-failure rejection would
+    // otherwise surface as an unhandled promise rejection after this method has returned.
     result.txPromise.catch(() => {})
 
     // `sentTx` resolves only AFTER `aztecNode.sendTx` returns (post-submit,
