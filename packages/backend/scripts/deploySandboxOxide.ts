@@ -22,6 +22,7 @@ import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { EthAddress } from "@aztec/foundation/eth-address"
+import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import {
   SponsoredFPCContract,
   SponsoredFPCContractArtifact,
@@ -124,6 +125,19 @@ const registrationScheduleMin = () =>
   BigInt(env("OXIDE_SANDBOX_REGISTRATION_MIN", String(REGISTRATION_MIN)))
 const registrationScheduleFee = () =>
   BigInt(env("OXIDE_SANDBOX_REGISTRATION_FEE", String(REGISTRATION_FEE)))
+
+/** Direct then email — the order `paylinkClassIds` and ACCOUNT_GOLDEN_TICKET_CLASS_IDS share. */
+async function sandboxPaylinkClassIds(): Promise<[string, string]> {
+  const [direct, email] = await Promise.all([
+    getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect),
+    getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkEmail),
+  ])
+  const [directClass, emailClass] = await Promise.all([
+    getContractClassFromArtifact(direct),
+    getContractClassFromArtifact(email),
+  ])
+  return [directClass.id.toString(), emailClass.id.toString()]
+}
 const DEFAULT_RESOLVER_L2_ACCOUNT_SECRET =
   "0x1111111111111111111111111111111111111111111111111111111111111111"
 const DEFAULT_RESOLVER_L2_ACCOUNT_SALT =
@@ -1278,6 +1292,19 @@ is already set, it skips deployment and only writes config from those supplied a
             ? {
                 min: String(registrationScheduleMin()),
                 fee: String(registrationScheduleFee()),
+              }
+            : undefined,
+          waivedTerms: outputs.registrationController
+            ? { min: "0", fee: String(registrationSweepFee()) }
+            : undefined,
+          // Without a cap the reduced schedule is disabled, so a redeemed ticket still quotes 15 DAI.
+          reducedTermsMax: outputs.registrationController ? "500" : undefined,
+          goldenTicket: outputs.l2Token
+            ? {
+                threshold: env("OXIDE_SANDBOX_GOLDEN_TICKET_THRESHOLD", "1000000000000000000"),
+                token: outputs.l2Token,
+                classIds: (await sandboxPaylinkClassIds()).join(","),
+                nodeUrl: aztecNodeUrl,
               }
             : undefined,
         }),

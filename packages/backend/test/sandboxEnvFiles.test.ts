@@ -52,4 +52,31 @@ describe("accountServiceSandboxEnv", () => {
     expect(env.ACCOUNT_REGISTRATION_MIN).toBe("10")
     expect(env.ACCOUNT_REGISTRATION_FEE).toBe("5")
   })
+
+  it("writes the reduced schedule when given", () => {
+    const env = accountServiceSandboxEnv({
+      ...values,
+      waivedTerms: { min: "0", fee: "500000000000000000" },
+    })
+    expect(env.ACCOUNT_WAIVED_REGISTRATION_MIN).toBe("0")
+    expect(env.ACCOUNT_WAIVED_REGISTRATION_FEE).toBe("500000000000000000")
+  })
+
+  it("writes the golden ticket quartet and the reduced-schedule cap when given", () => {
+    const env = accountServiceSandboxEnv({
+      ...values,
+      reducedTermsMax: "500",
+      goldenTicket: {
+        threshold: "1000000000000000000",
+        token: `0x${"ab".repeat(32)}`,
+        classIds: `0x${"11".repeat(32)},0x${"22".repeat(32)}`,
+        nodeUrl: "http://localhost:8080",
+      },
+    })
+    expect(env.ACCOUNT_FREE_WAIVER_MAX).toBe("500")
+    expect(env.ACCOUNT_GOLDEN_TICKET_THRESHOLD).toBe("1000000000000000000")
+    expect(env.ACCOUNT_GOLDEN_TICKET_TOKEN).toBe(`0x${"ab".repeat(32)}`)
+    expect(env.ACCOUNT_GOLDEN_TICKET_CLASS_IDS).toBe(`0x${"11".repeat(32)},0x${"22".repeat(32)}`)
+    expect(env.ACCOUNT_AZTEC_NODE_URL).toBe("http://localhost:8080")
+  })
 })
