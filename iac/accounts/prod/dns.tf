@@ -183,7 +183,7 @@ locals {
 ######### NS records (subzone delegations) ###############
 
 locals {
-  ns_records = merge({
+  ns_records = {
     "staging" = {
       ttl = 300
       records = [
@@ -203,13 +203,17 @@ locals {
         "ns-1773.awsdns-29.co.uk.",
       ]
     }
-    }, length(var.preview_subzone_name_servers) == 0 ? {} : {
     # Zone lives in the staging account (iac/accounts/staging): prod-backed wallet previews.
     "preview" = {
-      ttl     = 300
-      records = [for ns in var.preview_subzone_name_servers : "${trimsuffix(ns, ".")}."]
+      ttl = 300
+      records = [
+        "ns-1104.awsdns-10.org.",
+        "ns-170.awsdns-21.com.",
+        "ns-1884.awsdns-43.co.uk.",
+        "ns-655.awsdns-17.net.",
+      ]
     }
-  })
+  }
 }
 
 ######### Route 53 records ###############
