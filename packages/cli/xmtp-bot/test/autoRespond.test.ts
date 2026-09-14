@@ -4,6 +4,7 @@ import type { IncomingRequestInput } from "@obsidion/front-core/dist/xmtp/reques
 
 const RESOLVED = {
   status: "resolved" as const,
+  account: "0x" + "aa".repeat(20),
   l2Address: "0x" + "0c".repeat(32),
   rollupId: "sandbox",
   sipaStealthPublicKey: { x: 1n, y: 2n },
