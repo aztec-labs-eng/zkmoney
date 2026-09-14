@@ -361,7 +361,7 @@ contract (`verify_webauthn_p256`, called from `validate_normal`/`validate_setup`
 `main.nr:201-243`). There is no external, separately-upgradeable module whose `validate()` an
 attacker could subvert: authorizing a normal/setup app-payload transaction requires a valid P-256
 signature over the payload. (Cancel is authenticated separately by **master-key knowledge**, not by
-a passkey or any upgradeable module — see [`README.md`](./README.md#cancel-and-retry) — so it
+a passkey or any upgradeable module — see [`README.md`](./README.md#cancel) — so it
 introduces no module-upgrade surface either.) This is a concrete instance of the broader
 "fewer contracts and less control-plane state = smaller soundness-attack surface" rationale behind
 the non-modular alpha design (see [`README.md`](./README.md#the-alpha-account)).

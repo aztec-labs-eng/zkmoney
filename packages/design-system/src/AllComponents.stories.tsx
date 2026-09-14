@@ -211,7 +211,7 @@ const ICON_NAMES = [
   "lock",
   "person",
 ]
-const BADGES = ["pending", "awaitingClaim", "request", "failed", "cancelled", "replaced"] as const
+const BADGES = ["pending", "awaitingClaim", "request", "failed", "cancelled"] as const
 const KINDS = [
   "received",
   "sent",

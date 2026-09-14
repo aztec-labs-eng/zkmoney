@@ -5,7 +5,9 @@ import {
   useContractServiceContext,
 } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
-import { decodePaylinkInline, EmailMismatchError } from "@obsidion/sdk"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
+import { EmailMismatchError } from "@obsidion/sdk"
+import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { openNotificationsPanel } from "../../ui/NotificationsPanel"
@@ -69,10 +71,9 @@ async function runClaim(
   try {
     let zkProof
     if (link.flavor === "email") {
-      const params = decodePaylinkInline(fragment)
       zkProof = await obtainEmailClaimProof(
         deps.account.getAddress(),
-        { ...params, email: params.email ?? link.email },
+        { paylinkType: DEFAULT_CONTRACTS.paylinkEmail, email: link.email, commitment: link.commitment },
         onStage,
       )
     }
@@ -227,6 +228,11 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         onDone()
       },
       (e: unknown) => {
+        if (isPasskeyCancelled(e)) {
+          progress.cancel()
+          if (live()) setClaiming(false)
+          return
+        }
         progress.fail(claimFailureMessage(e))
         // Failed before the hand-off: the reopened prompt is the retry.
         if (!live()) return
@@ -298,9 +304,9 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         // At the passkey the prompt closes; the burn runs on under its notification row.
         onHandOff={onDone}
         onConfirm={claimToL1}
-        planSwap={(recipient, receiveAsset, quote) =>
+        planSwap={(recipient, receiveAsset, quote, amount) =>
           claimDeps
-            ? planLinkClaimSwap(claimDeps, fragment, recipient, receiveAsset, quote)
+            ? planLinkClaimSwap(claimDeps, amount, recipient, receiveAsset, quote)
             : Promise.reject(new Error("The wallet is still loading — try again in a moment"))
         }
       />

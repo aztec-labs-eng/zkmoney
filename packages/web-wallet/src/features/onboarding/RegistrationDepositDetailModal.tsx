@@ -81,6 +81,7 @@ export function RegistrationDepositDetailModal({
   deposited,
   feeLabel,
   skimLabel,
+  cutLabel,
   pay,
   onClose,
 }: {
@@ -95,6 +96,8 @@ export function RegistrationDepositDetailModal({
   feeLabel: string
   /** The bridge's sweep skim, once the deposit covers the total. */
   skimLabel?: string
+  /** Portal cut that funds sponsored gas. */
+  cutLabel?: string
   /** Set while the address still needs funds: renders the pay QR + address inline. */
   pay?: { token: Address; chainId: number; total: bigint; tokenSymbol: string }
   onClose: () => void
@@ -137,6 +140,7 @@ export function RegistrationDepositDetailModal({
       />
       <ConfirmationSheetDetailRow label="Registration fee" value={feeLabel} />
       {skimLabel && <ConfirmationSheetDetailRow label="Deposit fee" value={skimLabel} />}
+      {cutLabel && <ConfirmationSheetDetailRow label="Gas sponsorship" value={cutLabel} />}
       {terms && terms.deadline > 0 && (
         <ConfirmationSheetDetailRow
           label="Reserved until"

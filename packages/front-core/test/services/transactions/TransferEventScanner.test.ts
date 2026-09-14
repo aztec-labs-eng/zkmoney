@@ -5,11 +5,13 @@ import type { TokenTransaction } from "../../../src/types/transactions"
 import type { NewIncomingTokenTx } from "../../../src/xmtp/receiverTypes"
 import {
   TransferEventScanner,
+  TRANSFER_SCAN_CATCH_UP_BLOCKS,
   TRANSFER_SCAN_REORG_MARGIN,
   type ScannedTransferEvent,
   type TransferEventSource,
 } from "../../../src/core/services/transactions/TransferEventScanner"
 import { fakeIncomingTokenTx, makeScheduler } from "../../utils/xmtpReceiveFixtures"
+import { globalEventEmitter } from "../../../src/core/services/GlobalEventEmitter"
 
 vi.mock("@obsidion/sdk", () => ({
   QueueStatus: { CANCELLED: "cancelled", FAILED: "failed", PENDING: "pending" },
@@ -105,6 +107,46 @@ function harness(opts: {
 }
 
 describe("TransferEventScanner", () => {
+  it("flags catch-up for the cursorless first pass, and clears it when that pass ends", async () => {
+    const seen: boolean[] = []
+    const listener = (v: boolean) => void seen.push(v)
+    globalEventEmitter.onSyncCatchUpChanged(listener)
+    const h = harness({ events: [event()] })
+    await h.scanner.start(h.ctx)
+    expect(seen).toEqual([true, false])
+    expect(globalEventEmitter.isSyncCatchingUp()).toBe(false)
+    await h.scanner.tickNow()
+    expect(seen).toEqual([true, false]) // cursor present: a normal reopen never flags
+    h.scanner.stop()
+
+    // Nested holders (withdrawal rescan, deposit sync) collapse into one true/false pair.
+    const endA = globalEventEmitter.beginSyncCatchUp()
+    const endB = globalEventEmitter.beginSyncCatchUp()
+    endA()
+    endA()
+    expect(globalEventEmitter.isSyncCatchingUp()).toBe(true)
+    endB()
+    expect(seen).toEqual([true, false, true, false])
+    globalEventEmitter.offSyncCatchUpChanged(listener)
+  })
+
+  it("holds catch-up only when the cursor lags head by more than the catch-up distance", async () => {
+    const seen: boolean[] = []
+    const listener = (v: boolean) => void seen.push(v)
+    globalEventEmitter.onSyncCatchUpChanged(listener)
+    let head = 100
+    const h = harness({ events: [event()], head: () => head })
+    await h.scanner.start(h.ctx) // cursorless first pass
+    head = 100 + TRANSFER_SCAN_CATCH_UP_BLOCKS
+    await h.scanner.tickNow() // an hours-long gap is still a routine reopen: rows land live
+    expect(seen).toEqual([true, false])
+    head += TRANSFER_SCAN_CATCH_UP_BLOCKS + 1
+    await h.scanner.tickNow() // far behind head: rows land behind the skeleton
+    expect(seen).toEqual([true, false, true, false])
+    h.scanner.stop()
+    globalEventEmitter.offSyncCatchUpChanged(listener)
+  })
+
   it("writes a verified receive attributed to the sender's tag and auto-adds the contact", async () => {
     const h = harness({ events: [event({ requestId: "0x" + "0c".repeat(32), memo: "hi" })] })
     await h.scanner.start(h.ctx)

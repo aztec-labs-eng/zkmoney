@@ -11,7 +11,7 @@ import { GradientText, Icon, Spinner } from "@obsidion/web-ds"
 import { parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
-import { runUserFlow } from "../provingGate"
+import { runUserFlow, useUserFlowActive } from "../provingGate"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useCopy } from "../../ui/hooks"
@@ -99,6 +99,7 @@ export function DepositScreen() {
   // Covers the gap between the click and the first gateway stage event, so a second click can't
   // buy a second derivation.
   const [generating, setGenerating] = useState(false)
+  const busy = useUserFlowActive()
   const l1 = useL1Wallet({ expectedChainId: getConfig().l1ChainId, rpcUrl: getConfig().l1RpcUrl })
   // Desktop launcher: no wallet extension, the transfer is approved in the default browser.
   const bridgeMode = isDesktopL1SubmitActive()
@@ -350,7 +351,7 @@ export function DepositScreen() {
                   <button
                     type="button"
                     className="zkm-btn-reset zkm-pressable ww-deposit__generate"
-                    disabled={generating}
+                    disabled={generating || busy}
                     onClick={resolveAddress}
                   >
                     {generating ? <Spinner size={12} /> : "Generate"}

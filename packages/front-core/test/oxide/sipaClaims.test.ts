@@ -6,10 +6,12 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 const mocks = vi.hoisted(() => ({
   fetchSipaNotes: vi.fn(),
   readSweepEvents: vi.fn(),
+  readBlockTimeMs: vi.fn(async () => undefined),
   readDepositMessageKey: vi.fn(),
   readFundingTransfers: vi.fn(),
   readSipaFundingStatus: vi.fn(),
   readDepositFee: vi.fn(),
+  readFpcFundingCut: vi.fn(),
   readDepositSIPAImplementation: vi.fn(),
   readRegistrationSIPAImplementation: vi.fn(),
   computeStealthRecipientHash: vi.fn(),
@@ -25,10 +27,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@obsidion/sdk", () => ({
   fetchSipaNotes: mocks.fetchSipaNotes,
   readSweepEvents: mocks.readSweepEvents,
+  readBlockTimeMs: mocks.readBlockTimeMs,
   readDepositMessageKey: mocks.readDepositMessageKey,
   readFundingTransfers: mocks.readFundingTransfers,
   readSipaFundingStatus: mocks.readSipaFundingStatus,
   readDepositFee: mocks.readDepositFee,
+  readFpcFundingCut: mocks.readFpcFundingCut,
   readDepositSIPAImplementation: mocks.readDepositSIPAImplementation,
   readRegistrationSIPAImplementation: mocks.readRegistrationSIPAImplementation,
 }))
@@ -171,6 +175,7 @@ beforeEach(() => {
   mocks.isL1ToL2MessageReady.mockResolvedValue(true)
   mocks.readDepositMessageKey.mockResolvedValue(fr(`0x${"0a".repeat(32)}`))
   mocks.readDepositFee.mockResolvedValue(100n)
+  mocks.readFpcFundingCut.mockResolvedValue(10n)
   mocks.readDepositSIPAImplementation.mockResolvedValue(IMPLEMENTATION)
   mocks.readRegistrationSIPAImplementation.mockResolvedValue(REGISTRATION_IMPLEMENTATION)
   mocks.readFundingTransfers.mockResolvedValue([])
@@ -294,6 +299,31 @@ describe("syncSipaDeposits", () => {
     expect(store.records.get(SIPA_A)).toMatchObject({ phase: "recoverable" })
     expect(store.records.get(SIPA_B)).toMatchObject({ phase: "sweeping" })
     expect(store.records.get(SIPA_C)).toMatchObject({ phase: "recoverable" })
+  })
+
+  it("stamps the larger of the deposit fee and the seeded registration fee, plus the portal's cut", async () => {
+    const store = makeStore()
+    const pinned = (secret: ReturnType<typeof fr>, registrationFee: string) => ({
+      phase: "broadcast",
+      intent: "registration",
+      registrationFee,
+      messageSecret: secret.toString(),
+      recipientL2Address: RECIPIENT_HEX,
+      recipientHash: "0xset",
+      recoveryAddress: "0xset",
+    })
+    store.records.set(SIPA_A, pinned(SECRET_A, "140"))
+    store.records.set(SIPA_B, pinned(SECRET_B, "0"))
+    const { deps } = makeDeps(store)
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A), note(SECRET_B)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({ balance: 500n, fee: 100n, sweepable: true })
+
+    await syncSipaDeposits(deps)
+
+    expect(store.records.get(SIPA_A)).toMatchObject({ phase: "sweeping", fee: "150" })
+    expect(store.records.get(SIPA_B)).toMatchObject({ phase: "sweeping", fee: "110" })
+    expect(mocks.readFpcFundingCut).toHaveBeenCalledTimes(1)
   })
 
   it("settles a recoverable SIPA emptied without a Sweep as recovered", async () => {

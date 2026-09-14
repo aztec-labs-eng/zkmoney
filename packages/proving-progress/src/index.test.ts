@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest"
 import {
-  type ParkedProveStatusEvent,
   type ProvingOperationContext,
   ProvingStage,
   provingProgress,
@@ -90,7 +89,6 @@ const newCtx = (
   abortController: new AbortController(),
   operationId: "send_test",
   kind: "send",
-  state: "active",
   ...overrides,
 })
 
@@ -111,21 +109,6 @@ describe("provingProgress operation-context registry", () => {
       provingProgress.registerOperationContext(newCtx({ operationId: "second" })),
     ).toThrow("LocalProvingInFlight")
     expect(provingProgress.getCurrentOperationContext()).toBe(original)
-  })
-
-  it("setOperationContextState mutates the registered context", () => {
-    const ctx = newCtx()
-    provingProgress.registerOperationContext(ctx)
-    expect(ctx.state).toBe("active")
-    provingProgress.setOperationContextState("suspended")
-    expect(ctx.state).toBe("suspended")
-    provingProgress.setOperationContextState("active")
-    expect(ctx.state).toBe("active")
-  })
-
-  it("setOperationContextState is a no-op when no context registered", () => {
-    expect(() => provingProgress.setOperationContextState("suspended")).not.toThrow()
-    expect(provingProgress.getCurrentOperationContext()).toBeUndefined()
   })
 })
 
@@ -176,12 +159,12 @@ describe("provingProgress terminal-state event", () => {
     })
   })
 
-  it("accepts non-cancelled-local terminal states across replacement-leg kinds", () => {
+  it("accepts non-cancelled-local terminal states for the replacement leg", () => {
     const events: TerminalStateEvent[] = []
     provingProgress.on("terminal-state", (e: TerminalStateEvent) => events.push(e))
-    provingProgress.emitTerminalState({ state: "mined-as-original", kind: "cancel" })
-    provingProgress.emitTerminalState({ state: "mined-as-replacement", kind: "speedup" })
-    provingProgress.emitTerminalState({ state: "both-failed", kind: "cancel" })
+    provingProgress.emitTerminalState({ state: "mined-as-original" })
+    provingProgress.emitTerminalState({ state: "mined-as-replacement" })
+    provingProgress.emitTerminalState({ state: "both-failed" })
     expect(events).toHaveLength(3)
   })
 
@@ -214,7 +197,7 @@ describe("provingProgress terminal-state event", () => {
       operationId: "paylink_refund_orig_1",
     })
     expect(events).toHaveLength(5)
-    expect(events.map((e) => e.kind)).toEqual([
+    expect(events.map((e) => (e.state === "cancelled-local" ? e.kind : undefined))).toEqual([
       "send",
       "withdraw",
       "paylink-create",
@@ -250,7 +233,10 @@ describe("provingProgress terminal-state event", () => {
       operationId: "paylink_refund_dedupe_1",
     })
     expect(events).toHaveLength(2)
-    expect(events.map((e) => e.kind)).toEqual(["paylink-claim", "paylink-refund"])
+    expect(events.map((e) => (e.state === "cancelled-local" ? e.kind : undefined))).toEqual([
+      "paylink-claim",
+      "paylink-refund",
+    ])
     expect(events.every((e) => e.state === "cancelled-local" && e.phase === "pre-submit")).toBe(true)
   })
 
@@ -264,7 +250,7 @@ describe("provingProgress terminal-state event", () => {
     expect(() =>
       provingProgress.emitTerminalState({
         state: "cancelled-local",
-        kind: "speedup",
+        kind: "cancel",
       } as unknown as TerminalStateEvent),
     ).toThrow(/paylink-refund/)
   })
@@ -286,7 +272,10 @@ describe("provingProgress terminal-state event", () => {
       operationId: "shared_1",
     })
     expect(events).toHaveLength(2)
-    expect(events.map((e) => e.kind)).toEqual(["send", "withdraw"])
+    expect(events.map((e) => (e.state === "cancelled-local" ? e.kind : undefined))).toEqual([
+      "send",
+      "withdraw",
+    ])
   })
 
   it("runtime guard rejects cancelled-local with replacement-leg kind (defense-in-depth)", () => {
@@ -295,21 +284,9 @@ describe("provingProgress terminal-state event", () => {
       // shape via the typed API, but JS callers / hand-rolled callers might.
       provingProgress.emitTerminalState({
         state: "cancelled-local",
-        kind: "speedup",
+        kind: "cancel",
       } as unknown as TerminalStateEvent),
     ).toThrow(/cancelled-local is only valid for original-flow kinds/)
-  })
-})
-
-describe("provingProgress parked-prove status", () => {
-  it("emitParkedProveStatus fires with the supplied status", () => {
-    const events: ParkedProveStatusEvent[] = []
-    provingProgress.on("parked-prove-status", (e: ParkedProveStatusEvent) => events.push(e))
-    provingProgress.emitParkedProveStatus("pending")
-    provingProgress.emitParkedProveStatus("ready")
-    provingProgress.emitParkedProveStatus("failed")
-    provingProgress.emitParkedProveStatus("none")
-    expect(events.map((e) => e.status)).toEqual(["pending", "ready", "failed", "none"])
   })
 })
 
@@ -343,7 +320,6 @@ describe("provingProgress getCurrentStageSnapshot", () => {
       abortController: new AbortController(),
       operationId: "snap_op_clear",
       kind: "send",
-      state: "active",
       submitStarted: false,
     }
     provingProgress.registerOperationContext(ctx)
@@ -365,7 +341,6 @@ describe("provingProgress getCurrentStageSnapshot", () => {
       abortController: new AbortController(),
       operationId: "snap_op_reuse",
       kind: "send",
-      state: "active",
       submitStarted: false,
     }
     provingProgress.registerOperationContext(ctx)

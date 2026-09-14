@@ -207,6 +207,7 @@ export class BridgeNotificationProducer implements NotificationProducer {
   private notifications: AppNotificationStore
   private runner: SnapshotNotificationProducer<ActivityItem>
   private liveRows: boolean
+  private hasSeenBridgeItems = false
   readonly id = "bridge"
 
   constructor(
@@ -267,10 +268,10 @@ export class BridgeNotificationProducer implements NotificationProducer {
    * by a previous page load is retired too.
    */
   private async syncLiveRows(items: BridgeActivityItem[]): Promise<void> {
-    // An empty snapshot is ambiguous — the feed's stores may simply not have loaded yet — and
-    // retiring on it would hide every live row a page load just restored. A wallet with no bridge
-    // records at all has no live rows to retire either way.
-    if (!items.length) return
+    // Preserve restored rows during initial loading. Once records have appeared, an empty
+    // snapshot means the last record was removed (for example, a cancelled withdrawal).
+    if (items.length) this.hasSeenBridgeItems = true
+    if (!this.hasSeenBridgeItems) return
     await this.notifications.load()
     const stillFlying = new Set<string>()
     for (const item of items) {

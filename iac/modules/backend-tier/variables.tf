@@ -226,6 +226,13 @@ variable "web_wallet_campaign_origin" {
   default     = null
 }
 
+variable "web_wallet_basic_auth_required" {
+  description = "Fail closed until the web-wallet KeyValueStore basic-auth key exists. Set false only for a reviewed public launch. Preview hosts stay gated on the preview-basic-auth key regardless."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 variable "web_wallet_waf_count_mode" {
   description = "Count the wallet ACL's managed and rate rules instead of blocking."
   type        = bool
@@ -280,4 +287,30 @@ variable "config_profile_id" {
 variable "config_expected_profile_id" {
   description = "The profileId this tier demands the fetched document declare. Deliberately NOT derived from config_profile_id: if one input chose both the URL and the identity, the runtime check would confirm itself and mispointing a tier at another profile would pass. Set from the tier's own identity (see environment.tf), so repointing the URL alone fails at boot."
   type        = string
+}
+
+# ─── Observability ───────────────────────────────────────────────────────────
+
+variable "observability_enabled" {
+  description = "Create the alert topic, dashboard, alarms, and log-derived metrics."
+  type        = bool
+  default     = true
+}
+
+variable "observability_actions_enabled" {
+  description = "Publish alarm and recovery transitions to the alert topic."
+  type        = bool
+  default     = false
+}
+
+variable "web_wallet_prod_preview_zone" {
+  description = "Delegated zone for prod-backed wallet previews hosted by this tier (e.g. `preview.zk.money`): a second preview host with its own bucket, distribution, wildcard certificate and KVS, whose /svc/* is this tier's svc-proxy. Null = none."
+  type        = string
+  default     = null
+}
+
+variable "web_wallet_prod_preview_campaign_api_domain" {
+  description = "Hostname of the prod campaign API (e.g. `api.launch.zk.money`), the /api/* origin for the prod-backed campaign previews (launch-pr-<n>) on the prod-preview host. Required with web_wallet_prod_preview_zone."
+  type        = string
+  default     = null
 }

@@ -377,7 +377,7 @@ describe("PendingTxStore — happy path round-trip", () => {
   })
 
   // Regression for the test-mode cancel-during-MINING bug: the runtime
-  // `walletFeePaymentMethod` is dropped on encode, so cancel/speed-up
+  // `walletFeePaymentMethod` is dropped on encode, so cancel
   // recovers the fee call from the persisted `feeSetupCall` snapshot
   // instead. The snapshot is a `FunctionCall` and must round-trip
   // through the encrypted store as a runtime `FunctionCall` instance.
