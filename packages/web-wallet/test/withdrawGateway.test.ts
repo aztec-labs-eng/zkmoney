@@ -63,7 +63,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ensureContractRegisteredInPXE: vi.fn(async () => {}),
   getSipaBroadcasterArtifact: vi.fn(async () => ({})),
   SIPABroadcasterContract: {
-    at: vi.fn(() => ({ methods: { broadcast_l1_operation_16k: broadcastTier } })),
+    at: vi.fn(() => ({ methods: { broadcast_l1_operation_2k: broadcastTier } })),
   },
   createWithdrawEventSource: vi.fn(() => ({
     headBlock: async () => 100,
