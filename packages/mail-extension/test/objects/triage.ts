@@ -39,6 +39,8 @@ for (const [index, file] of files.entries()) {
     headers: headerBlock(message.raw),
     signedBody: verification.signedBody,
     canonicalization: mode,
+    signingKey: verification.preimage?.publicKey ?? null,
+    signedHeader: verification.preimage?.header,
   })
   console.log(`${index}\t${size} B\t${out.level}`)
   for (const reason of out.reasons) console.log(`\t\t${reason}`)
