@@ -7,6 +7,11 @@ use aztec::macros::aztec;
 /// `DIRECT_PAYOUT_MAX` shares are transferred straight to their members in the payout tx; a
 /// wider fan-out mints one note per share for each member to pull in their own tx. After
 /// `expires_at`, members reclaim their own contributions instead.
+///
+/// Fully counterfactual: the config (roster and signing pubkeys, mode, threshold, expiry,
+/// token) is the instance's immutables, so the address commits to it and nothing is set up on
+/// chain. Every call is handed the config and proves it against the address; the first
+/// contribution is the pot's first on-chain footprint.
 #[aztec]
 pub contract PaylinkSplit {
     use aztec::{
@@ -21,26 +26,21 @@ pub contract PaylinkSplit {
             note_viewer_options::NoteViewerOptions,
         },
         protocol::{address::AztecAddress, traits::ToField},
-        state_vars::{
-            Map, Owned, PrivateSet, SinglePrivateImmutable, SinglePrivateMutable, StateVariable,
-        },
+        oracle::get_contract_instance::get_contract_instance,
+        state_vars::{Map, Owned, PrivateSet, SinglePrivateMutable, StateVariable},
         utils::comparison::Comparator,
     };
 
-    use aztec::macros::functions::initialization_utils::{
-        assert_is_initialized_private, assert_is_initialized_utility,
-        mark_as_initialized_from_private_initializer,
-    };
-
+    use aztec::context::PrivateContext;
     use aztec::public_checks::privately_check_timestamp;
     use oxide_token_contract::OxideToken;
     use paylink_note::transfer;
     use poseidon::poseidon2::Poseidon2;
     use split_link_note::{
         checked_member_index, compute_members_hash, compute_pot_approval_message,
-        compute_proposal_hash, ContributionNote, is_valid_signer_pubkey, MAX_MEMBERS,
-        MODE_CREATOR_ONLY, MODE_MULTISIG, pack_config_data, PayoutNote, pot_signature_valid,
-        PotNote, SETTLE_NULLIFIER_SEP, sig_limbs_present, SplitConfigNote, unpack_config_data,
+        compute_pot_immutables_hash, compute_proposal_hash, ContributionNote,
+        is_valid_signer_pubkey, MAX_MEMBERS, MODE_CREATOR_ONLY, MODE_MULTISIG, PayoutNote,
+        pot_signature_valid, PotNote, SETTLE_NULLIFIER_SEP, sig_limbs_present, unpack_config_data,
     };
     use std::embedded_curve_ops::EmbeddedCurvePoint;
 
@@ -52,7 +52,6 @@ pub contract PaylinkSplit {
 
     #[storage]
     struct Storage<Context> {
-        config: SinglePrivateImmutable<SplitConfigNote, Context>,
         /// One running total per roster slot, so members' contributions never contend for one
         /// note: a member only ever replaces their own. A slot exists from the member's first
         /// contribution; `distribute` pops the slots the executor names.
@@ -62,24 +61,29 @@ pub contract PaylinkSplit {
     }
 
     // =============================================
-    // SETUP
+    // CONFIG
     // =============================================
 
-    /// Initializerless init (initHash = 0): the escrow address is a pure function of the link's
-    /// key material, so the member set binds via the config note, not the address. Roster slot 0
-    /// is the creator. Each member's Grumpkin pot-signing pubkey is committed alongside their
-    /// address. The creator's own seed contribution is a separate follow-up `fund` tx.
-    #[external("private")]
-    fn setup(
+    /// The pot's config as the address commits to it. Roster slot 0 is the creator; each
+    /// member's Grumpkin pot-signing pubkey is committed beside their address. Returns the
+    /// members hash the member check rebinds on, and the unpacked config.
+    #[contract_library_method]
+    fn bound_config(
+        context: &mut PrivateContext,
         members: [AztecAddress; MAX_MEMBERS],
         signer_pk_x: [Field; MAX_MEMBERS],
         signer_pk_y: [Field; MAX_MEMBERS],
-        member_count: u32,
-        mode: u32,
-        threshold: u32,
-        expires_at: u64,
+        config_data: Field,
         token_address: AztecAddress,
-    ) {
+    ) -> (Field, u32, u32, u32, u64) {
+        let members_hash = compute_members_hash(members, signer_pk_x, signer_pk_y);
+        let instance = get_contract_instance(context.this_address());
+        assert(
+            compute_pot_immutables_hash(members_hash, config_data, token_address)
+                == instance.immutables_hash,
+            "config does not match this pot",
+        );
+        let (mode, threshold, member_count, expires_at) = unpack_config_data(config_data);
         assert((member_count >= 2) & (member_count <= MAX_MEMBERS), "bad member count");
         assert((mode == MODE_MULTISIG) | (mode == MODE_CREATOR_ONLY), "bad mode");
         assert((threshold >= 1) & (threshold <= member_count), "bad threshold");
@@ -94,29 +98,8 @@ pub contract PaylinkSplit {
                 assert(members[i].is_zero(), "padding must be zero");
                 assert((signer_pk_x[i] == 0) & (signer_pk_y[i] == 0), "padding pubkey must be zero");
             }
-            for j in 0..MAX_MEMBERS {
-                if (j > i) & (j < member_count) {
-                    assert(members[i] != members[j], "duplicate member");
-                    assert(
-                        (signer_pk_x[i] != signer_pk_x[j]) | (signer_pk_y[i] != signer_pk_y[j]),
-                        "duplicate signer pubkey",
-                    );
-                }
-            }
         }
-
-        let config = SplitConfigNote {
-            members_hash: compute_members_hash(members, signer_pk_x, signer_pk_y),
-            data: pack_config_data(mode, threshold, member_count, expires_at),
-            token_address,
-        };
-        // Escrow-tagged constrained delivery, so anyone holding the link discovers the notes
-        // without registering any member as a PXE sender. Same for every note this contract emits.
-        self.storage.config.initialize(config).deliver(
-            MessageDelivery::onchain_constrained().with_sender(self.address),
-        );
-
-        mark_as_initialized_from_private_initializer(self.context, false);
+        (members_hash, mode, threshold, member_count, expires_at)
     }
 
     // =============================================
@@ -132,17 +115,24 @@ pub contract PaylinkSplit {
         members: [AztecAddress; MAX_MEMBERS],
         signer_pk_x: [Field; MAX_MEMBERS],
         signer_pk_y: [Field; MAX_MEMBERS],
+        config_data: Field,
+        token_address: AztecAddress,
         funder: AztecAddress,
         amount: u128,
         authwit_nonce: Field,
         transfer_nonce: Field,
     ) {
-        assert_is_initialized_private(self.context);
         assert(amount > 0, "amount required");
-        let config = self.storage.config.get_note();
-        let (_, _, member_count, _) = unpack_config_data(config.data);
-        let idx =
-            checked_member_index(config, members, signer_pk_x, signer_pk_y, funder, member_count);
+        let (members_hash, _, _, member_count, _) =
+            bound_config(self.context, members, signer_pk_x, signer_pk_y, config_data, token_address);
+        let idx = checked_member_index(
+            members_hash,
+            members,
+            signer_pk_x,
+            signer_pk_y,
+            funder,
+            member_count,
+        );
 
         self.storage
             .pots
@@ -162,7 +152,7 @@ pub contract PaylinkSplit {
         // member calls fund from their own account, while the pull's authwit hash must still vary —
         // the same (funder, amount) repeated with a fixed nonce would re-emit the consumed-authwit
         // nullifier and collide.
-        OxideToken::at(config.token_address)
+        OxideToken::at(token_address)
             .transfer(
                 funder,
                 self.address,
@@ -194,17 +184,18 @@ pub contract PaylinkSplit {
         members: [AztecAddress; MAX_MEMBERS],
         signer_pk_x: [Field; MAX_MEMBERS],
         signer_pk_y: [Field; MAX_MEMBERS],
+        config_data: Field,
+        token_address: AztecAddress,
         executor: AztecAddress,
         amounts: [u128; MAX_MEMBERS],
         funded: [bool; MAX_MEMBERS],
         signatures: [[Field; 4]; MAX_MEMBERS],
         authwit_nonce: Field,
     ) {
-        assert_is_initialized_private(self.context);
-        let config = self.storage.config.get_note();
-        let (mode, threshold, member_count, expires_at) = unpack_config_data(config.data);
+        let (members_hash, mode, threshold, member_count, expires_at) =
+            bound_config(self.context, members, signer_pk_x, signer_pk_y, config_data, token_address);
         let _ = checked_member_index(
-            config,
+            members_hash,
             members,
             signer_pk_x,
             signer_pk_y,
@@ -291,7 +282,7 @@ pub contract PaylinkSplit {
                         self.address,
                         members[i],
                         amounts[i],
-                        config.token_address,
+                        token_address,
                         [0; OxideToken::TRANSFER_META_LEN],
                         self.context,
                     );
@@ -318,14 +309,21 @@ pub contract PaylinkSplit {
         members: [AztecAddress; MAX_MEMBERS],
         signer_pk_x: [Field; MAX_MEMBERS],
         signer_pk_y: [Field; MAX_MEMBERS],
+        config_data: Field,
+        token_address: AztecAddress,
         member: AztecAddress,
         authwit_nonce: Field,
     ) {
-        assert_is_initialized_private(self.context);
-        let config = self.storage.config.get_note();
-        let (_, _, member_count, _) = unpack_config_data(config.data);
-        let idx =
-            checked_member_index(config, members, signer_pk_x, signer_pk_y, member, member_count);
+        let (members_hash, _, _, member_count, _) =
+            bound_config(self.context, members, signer_pk_x, signer_pk_y, config_data, token_address);
+        let idx = checked_member_index(
+            members_hash,
+            members,
+            signer_pk_x,
+            signer_pk_y,
+            member,
+            member_count,
+        );
 
         let options = NoteGetterOptions::new()
             .select(PayoutNote::properties().member_index, Comparator.EQ, idx as Field)
@@ -339,7 +337,7 @@ pub contract PaylinkSplit {
             self.address,
             member,
             amount,
-            config.token_address,
+            token_address,
             [0; OxideToken::TRANSFER_META_LEN],
             self.context,
         );
@@ -359,14 +357,21 @@ pub contract PaylinkSplit {
         members: [AztecAddress; MAX_MEMBERS],
         signer_pk_x: [Field; MAX_MEMBERS],
         signer_pk_y: [Field; MAX_MEMBERS],
+        config_data: Field,
+        token_address: AztecAddress,
         member: AztecAddress,
         authwit_nonce: Field,
     ) {
-        assert_is_initialized_private(self.context);
-        let config = self.storage.config.get_note();
-        let (_, _, member_count, expires_at) = unpack_config_data(config.data);
-        let idx =
-            checked_member_index(config, members, signer_pk_x, signer_pk_y, member, member_count);
+        let (members_hash, _, _, member_count, expires_at) =
+            bound_config(self.context, members, signer_pk_x, signer_pk_y, config_data, token_address);
+        let idx = checked_member_index(
+            members_hash,
+            members,
+            signer_pk_x,
+            signer_pk_y,
+            member,
+            member_count,
+        );
 
         privately_check_timestamp(Comparator.GT, expires_at, self.context);
 
@@ -392,7 +397,7 @@ pub contract PaylinkSplit {
             self.address,
             member,
             refunded,
-            config.token_address,
+            token_address,
             [0; OxideToken::TRANSFER_META_LEN],
             self.context,
         );
@@ -402,17 +407,10 @@ pub contract PaylinkSplit {
     // UTILITY VIEWS
     // =============================================
 
-    #[external("utility")]
-    unconstrained fn sync_config() -> pub SplitConfigNote {
-        assert_is_initialized_utility(self.context);
-        self.storage.config.view_note()
-    }
-
     /// The sum of the live pot slots: zero before the first contribution and again once
     /// `distribute` has consumed them — probe the settle nullifier to tell the two apart.
     #[external("utility")]
     unconstrained fn pot_total() -> pub u128 {
-        assert_is_initialized_utility(self.context);
         let mut total: u128 = 0;
         for i in 0..MAX_MEMBERS {
             let slot = self.storage.pots.at(i as Field);
@@ -427,7 +425,6 @@ pub contract PaylinkSplit {
     unconstrained fn view_contributions(
         page_index: u32,
     ) -> pub ([Field; MAX_MEMBERS], [u128; MAX_MEMBERS], bool) {
-        assert_is_initialized_utility(self.context);
         let options =
             NoteViewerOptions::new().set_limit(MAX_MEMBERS).set_offset(page_index * MAX_MEMBERS);
         let notes = self.storage.contributions.at(self.context.this_address()).view_notes(options);
@@ -444,7 +441,6 @@ pub contract PaylinkSplit {
 
     #[external("utility")]
     unconstrained fn view_payouts() -> pub ([Field; MAX_MEMBERS], [u128; MAX_MEMBERS], bool) {
-        assert_is_initialized_utility(self.context);
         let options = NoteViewerOptions::new().set_limit(MAX_MEMBERS);
         let notes = self.storage.payouts.at(self.context.this_address()).view_notes(options);
         let mut indices: [Field; MAX_MEMBERS] = [0; MAX_MEMBERS];

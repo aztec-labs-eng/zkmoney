@@ -17,7 +17,13 @@ import { sha512ToGrumpkinScalar } from "@aztec/foundation/crypto/sha512"
 import { GrumpkinScalar, Point } from "@aztec/foundation/curves/grumpkin"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { Buffer } from "buffer"
-import { MAX_SPLIT_MEMBERS, computeSplitProposalHash } from "./processors/SplitPaylinkProcessor.js"
+import {
+  MAX_SPLIT_MEMBERS,
+  SPLIT_MODE_CODES,
+  computeSplitProposalHash,
+  padSplitMembers,
+} from "./processors/SplitPaylinkProcessor.js"
+import type { SplitPayoutMode } from "@obsidion/core/types"
 import type { GroupSplitKindWire } from "../../xmtp/types.js"
 
 // Frozen 4-byte ASCII selector ("POTS"). Changing it changes every account's pot-signing key.
@@ -408,4 +414,63 @@ export function padSplitSignerPubkeys(pubkeys: Point[]): { x: Fr[]; y: Fr[] } {
     y.push(Fr.ZERO)
   }
   return { x, y }
+}
+
+// Mirror split_link_note's separators; @zkpassport/poseidon2 matches noir stdlib.
+const MEMBERS_HASH_SEP = 4810n
+const POT_IMMUTABLES_SEP = 4818n
+
+const fieldHex = (v: bigint): string => `0x${v.toString(16).padStart(64, "0")}`
+
+/** The pot's config as one field, mirroring `pack_config_data`: mode, threshold, member count, expiry. */
+export function packSplitConfigData(config: {
+  mode: SplitPayoutMode
+  threshold: number
+  memberCount: number
+  expiresAt: bigint
+}): Fr {
+  return new Fr(
+    (BigInt(SPLIT_MODE_CODES[config.mode]) << 80n) +
+      (BigInt(config.threshold) << 72n) +
+      (BigInt(config.memberCount) << 64n) +
+      config.expiresAt,
+  )
+}
+
+/** Mirrors `compute_members_hash`: the roster and signing pubkeys, padded to the fixed width. */
+export function computeSplitMembersHash(members: AztecAddress[], signerPubkeys: Point[]): Fr {
+  const padded = padSplitMembers(members)
+  const { x, y } = padSplitSignerPubkeys(signerPubkeys)
+  return Fr.fromString(
+    fieldHex(
+      poseidon2Hash([
+        MEMBERS_HASH_SEP,
+        ...padded.map((m) => m.toBigInt()),
+        ...x.map((f) => f.toBigInt()),
+        ...y.map((f) => f.toBigInt()),
+      ]),
+    ),
+  )
+}
+
+/**
+ * Mirrors `compute_pot_immutables_hash`: what the escrow address commits to. A link holder
+ * derives the address from this and the link's keys; every call proves its calldata against it.
+ */
+export function computeSplitImmutablesHash(
+  members: AztecAddress[],
+  signerPubkeys: Point[],
+  configData: Fr,
+  tokenAddress: AztecAddress,
+): Fr {
+  return Fr.fromString(
+    fieldHex(
+      poseidon2Hash([
+        POT_IMMUTABLES_SEP,
+        computeSplitMembersHash(members, signerPubkeys).toBigInt(),
+        configData.toBigInt(),
+        tokenAddress.toBigInt(),
+      ]),
+    ),
+  )
 }

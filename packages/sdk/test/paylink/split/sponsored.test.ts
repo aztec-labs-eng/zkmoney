@@ -190,23 +190,19 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
     // Pot #1: the creator's first-ever sponsored batch — subscribe + account setup fold in.
     const { witness } = await makeNameClaimWitness(userAddr, NAME_HASH, BOOTSTRAP_PK)
     const [pubKeyX, pubKeyY] = await userAuthProvider.getPubkeys()
-    const p1 = await userService.createSponsoredSplitLink(
-      { members, signerPubkeys, threshold: 1, expiresAt, token, masterSecret },
+    const p1 = await userService.mintSplitLink({ members, signerPubkeys, threshold: 1, expiresAt, token, masterSecret },
       {
         ...sponsor,
         subscribe: {
           claim: witness,
           setupPubkey: { x: Array.from(pubKeyX), y: Array.from(pubKeyY) },
-        },
-      },
-    )
+        })
     expect(p1.members).toHaveLength(2)
     expect(p1.signerPubkeys).toHaveLength(2)
 
     // Pot #2, same creator, same master secret, straight after — must land on a fresh slot
     // and mine without touching pot #1's nullifiers.
-    const p2 = await userService.createSponsoredSplitLink(
-      { members, signerPubkeys, threshold: 1, expiresAt, token, masterSecret },
+    const p2 = await userService.mintSplitLink({ members, signerPubkeys, threshold: 1, expiresAt, token, masterSecret },
       sponsor,
     )
     expect(p2.secret.toBigInt()).not.toBe(p1.secret.toBigInt())
@@ -252,7 +248,7 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
       sponsor,
     )
     expect((await userService.getSplitLinkStatus(p2)).settled).toBe(true)
-  }, 2_400_000)
+  })
 
   it("an empty-intent sponsored batch is once-per-account (the invariant every split leg must respect)", async () => {
     // `authorize_intents` initializes an immutable note in `intents_hashes[H(intent set)]`.

@@ -24,20 +24,12 @@ pub global POT_APPROVAL_MSG_SEP: Field = 4814;
 pub global GROUP_PROPOSAL_HASH_SEP: Field = 4815;
 pub global GROUP_APPROVAL_MSG_SEP: Field = 4816;
 pub global GROUP_TERMINAL_NULLIFIER_SEP: Field = 4817;
+/// Separator of the pot's immutables hash: the config the escrow address commits to.
+pub global POT_IMMUTABLES_SEP: Field = 4818;
 
 /// Payout legs one group `payout` call may carry. The private call stack allows 8 nested calls and
 /// an authwit-gated entry spends one, so 6 leaves headroom. A larger fan-out pays out over two txs.
 pub global MAX_PAYOUT_LEGS: u32 = 6;
-
-/// Immutable per-link config. Members and their signer pubkeys ride as calldata on every call
-/// and are bound by `members_hash`, keeping the note small at 10 members.
-#[derive(Eq, Packable, Serialize, Deserialize)]
-#[note]
-pub struct SplitConfigNote {
-    pub members_hash: Field,
-    pub data: Field,
-    pub token_address: AztecAddress,
-}
 
 /// One roster slot's running total, created by the member's first contribution. A contribution
 /// replaces the funder's own slot, a refund decrements it, and the payout consumes it terminally.
@@ -248,18 +240,28 @@ pub fn pot_signature_valid(pubkey: EmbeddedCurvePoint, limbs: [Field; 4], msg: F
 
 /// Constrains `members` + `signer_pubkeys` against the config commitment and returns
 /// `member`'s index.
+/// The escrow's immutables hash: what its address commits to, so every call proves the config it
+/// was handed is the one the pot was made with.
+pub fn compute_pot_immutables_hash(
+    members_hash: Field,
+    config_data: Field,
+    token_address: AztecAddress,
+) -> Field {
+    Poseidon2::hash(
+        [POT_IMMUTABLES_SEP, members_hash, config_data, token_address.to_field()],
+        4,
+    )
+}
+
 pub fn checked_member_index(
-    config: SplitConfigNote,
+    members_hash: Field,
     members: [AztecAddress; MAX_MEMBERS],
     signer_pk_x: [Field; MAX_MEMBERS],
     signer_pk_y: [Field; MAX_MEMBERS],
     member: AztecAddress,
     member_count: u32,
 ) -> u32 {
-    assert(
-        compute_members_hash(members, signer_pk_x, signer_pk_y) == config.members_hash,
-        "members mismatch",
-    );
+    assert(compute_members_hash(members, signer_pk_x, signer_pk_y) == members_hash, "members mismatch");
     let mut found = false;
     let mut idx: u32 = 0;
     for i in 0..MAX_MEMBERS {
@@ -320,14 +322,9 @@ fn five_member_roster() -> ([AztecAddress; MAX_MEMBERS], [Field; MAX_MEMBERS], [
     (members, pk_x, pk_y)
 }
 
-fn five_member_config() -> (SplitConfigNote, [AztecAddress; MAX_MEMBERS], [Field; MAX_MEMBERS], [Field; MAX_MEMBERS]) {
+fn five_member_config() -> (Field, [AztecAddress; MAX_MEMBERS], [Field; MAX_MEMBERS], [Field; MAX_MEMBERS]) {
     let (members, pk_x, pk_y) = five_member_roster();
-    let config = SplitConfigNote {
-        members_hash: compute_members_hash(members, pk_x, pk_y),
-        data: pack_config_data(MODE_MULTISIG, 5, 5, 1787200000),
-        token_address: AztecAddress::from_field(7),
-    };
-    (config, members, pk_x, pk_y)
+    (compute_members_hash(members, pk_x, pk_y), members, pk_x, pk_y)
 }
 
 #[test]

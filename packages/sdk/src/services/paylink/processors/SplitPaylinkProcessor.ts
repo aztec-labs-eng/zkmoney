@@ -47,9 +47,9 @@ export function padSplitMembers(members: AztecAddress[]): AztecAddress[] {
 }
 
 /**
- * Processor for split paylinks — a shared pot with a fixed member roster.
- * No commitment: membership is enforced against the config note's members hash,
- * so the roster rides the link and the setup call, not a per-recipient hash.
+ * Processor for split paylinks — a shared pot with a fixed member roster. No commitment and no
+ * deposit call: the roster and config are the escrow's immutables, so the address commits to them
+ * and the first contribution is the pot's first on-chain call.
  */
 export class SplitPaylinkProcessor extends BasePaylinkProcessor {
   async computeCommitmentHash(_input?: CommitmentInput): Promise<FieldLike> {
@@ -60,34 +60,9 @@ export class SplitPaylinkProcessor extends BasePaylinkProcessor {
     return DEFAULT_CONTRACTS.paylinkSplit
   }
 
-  /**
-   * Matches PaylinkSplit.setup(members, signer_pk_x, signer_pk_y, member_count, mode, threshold,
-   * expires_at, token_address). The creator's seed contribution is a separate `fund` call.
-   */
-  getConstructorArgs(args: PaylinkConstructorArgs): DepositArg[] {
-    if (!args.members?.length) throw new Error("split link setup requires members")
-    if (!args.threshold) throw new Error("split link setup requires a threshold")
-    const memberCount = args.members.length
-    if (args.threshold > memberCount) throw new Error("threshold exceeds member count")
-    if (args.signerPubkeys?.length !== memberCount) {
-      throw new Error("split link setup requires one signer pubkey per member")
-    }
-    const x = args.signerPubkeys.map((p: Point) => p.x)
-    const y = args.signerPubkeys.map((p: Point) => p.y)
-    while (x.length < MAX_SPLIT_MEMBERS) {
-      x.push(Fr.ZERO)
-      y.push(Fr.ZERO)
-    }
-    return [
-      padSplitMembers(args.members),
-      x,
-      y,
-      memberCount,
-      SPLIT_MODE_CODES[args.mode ?? "multisig"],
-      args.threshold,
-      args.window.untilClaimable,
-      args.token,
-    ] as unknown as DepositArg[]
+  /** A pot has no deposit call: its config is the address, and `fund` is its first call. */
+  getConstructorArgs(_args: PaylinkConstructorArgs): DepositArg[] {
+    throw new Error("split links are funded, not deposited")
   }
 
   /** Split links have no claim proof — payouts are authorized by member signatures. */

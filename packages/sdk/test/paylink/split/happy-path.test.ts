@@ -100,7 +100,7 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     expiresAt?: bigint,
   ) => {
     const members = [senderAccount.getAddress(), receiverAccount.getAddress()]
-    const params = await senderService.createSplitLink({
+    const params = await senderService.mintSplitLink({
       members,
       signerPubkeys: [senderPk, receiverPk],
       threshold,
@@ -327,7 +327,7 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     ]
     const extraPks = await Promise.all(extras.map(() => derivePotSigningPubkey(Fr.random())))
 
-    const params = await senderService.createSplitLink({
+    const params = await senderService.mintSplitLink({
       members,
       signerPubkeys: [senderPk, receiverPk, ...extraPks],
       threshold: 2,
@@ -380,7 +380,7 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     const members = [senderAccount.getAddress(), receiverAccount.getAddress()]
     const masterSecret = Fr.random()
     const mk = (svc: PaylinkService) =>
-      svc.createSplitLink({
+      svc.mintSplitLink({
         members,
         signerPubkeys: [senderPk, receiverPk],
         threshold: 1,
@@ -423,7 +423,7 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
     // The self-paid twin of test/paylink/split/two-creators.test.ts: two accounts, two paylink
     // master secrets, mirrored rosters, same day. Nothing either setup emits may collide.
     const expiresAt = BigInt((await getChainTimestamp(node)) + 86400)
-    const senderPot = await senderService.createSplitLink({
+    const senderPot = await senderService.mintSplitLink({
       members: [senderAccount.getAddress(), receiverAccount.getAddress()],
       signerPubkeys: [senderPk, receiverPk],
       threshold: 1,
@@ -431,7 +431,7 @@ describe("PaylinkSplit: shared-pot lifecycle", () => {
       token,
       masterSecret: Fr.random(),
     })
-    const receiverPot = await receiverService.createSplitLink(
+    const receiverPot = await receiverService.mintSplitLink(
       {
         members: [receiverAccount.getAddress(), senderAccount.getAddress()],
         signerPubkeys: [receiverPk, senderPk],

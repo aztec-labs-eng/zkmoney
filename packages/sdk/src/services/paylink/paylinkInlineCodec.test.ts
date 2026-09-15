@@ -47,6 +47,9 @@ async function splitRoster(n: number) {
     paylinkType: "paylinkSplit",
     members: await Promise.all(Array.from({ length: n }, () => AztecAddress.random())),
     signerPubkeys: await splitPubkeys(n),
+    potMode: "multisig" as const,
+    potThreshold: Math.min(2, n),
+    potExpiresAt: 1_800_000_000n,
   }
 }
 
@@ -79,6 +82,28 @@ describe("paylinkInlineCodec", () => {
       true,
       true,
     ])
+    // The config is the address, so it rides every pot link.
+    expect(split).toMatchObject({ potMode: "multisig", potThreshold: 2, potExpiresAt: 1_800_000_000n })
+    const creatorOnly = expectRoundTrip(
+      makeParams({ ...roster, potMode: "creator-only", potThreshold: 1 }),
+    )
+    expect(creatorOnly).toMatchObject({ potMode: "creator-only", potThreshold: 1 })
+  })
+
+  it("refuses a pot link whose config is missing or out of shape", async () => {
+    const roster = await splitRoster(2)
+    expect(() => encodePaylinkInline(makeParams({ ...roster, potThreshold: 3 }))).toThrow()
+    expect(() => encodePaylinkInline(makeParams({ ...roster, potExpiresAt: 0n }))).toThrow()
+    const m = cborDecode(
+      Buffer.from(fromBase64Url(encodePaylinkInline(makeParams(roster))), "base64"),
+    ) as Map<number, unknown>
+    for (const key of [13, 14, 15]) {
+      const missing = new Map(m)
+      missing.delete(key)
+      expect(() => decodePaylinkInline(encMap(missing)), `key ${key}`).toThrow(
+        "Invalid paylink link",
+      )
+    }
   })
 
   it("pins each flavor's type int independently of any TS declaration order", async () => {

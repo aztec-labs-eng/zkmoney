@@ -14,6 +14,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Buffer } from "buffer"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { Point } from "@aztec/foundation/curves/grumpkin"
+import { POT_PAYOUT_MODES } from "../../xmtp/types.js"
 
 // Bump when the packet layout changes. Decode rejects any other value, so a bump bricks
 // older links (acceptable under the hard-cut, no-back-compat posture). Adding an optional key
@@ -47,6 +48,11 @@ const KEY_MEMBER_TAGS = 11
 // Roster flavors: the pot's display name ("Ski trip"). Never on chain, never authenticated —
 // anyone who can rewrite the fragment can rewrite it; the roster is what binds.
 const KEY_NAME = 12
+// Roster flavors: the pot's config. With the roster it is the escrow's immutables, so it must
+// ride the link for a holder to derive the address at all.
+const KEY_POT_MODE = 13
+const KEY_POT_THRESHOLD = 14
+const KEY_POT_EXPIRES_AT = 15
 const MAX_TAG_LEN = 64
 /** BYTES, not characters — a 48-char name of astral emoji is ~192 bytes. */
 export const MAX_PAYLINK_NAME_BYTES = 48
@@ -168,7 +174,10 @@ function readPoint(m: Map<number, unknown>, key: number): Point {
   return Point.fromBuffer(Buffer.from(v))
 }
 
-type RosterFields = Pick<PaylinkParams, "members" | "signerPubkeys" | "memberTags" | "name">
+type RosterFields = Pick<
+  PaylinkParams,
+  "members" | "signerPubkeys" | "memberTags" | "name" | "potMode" | "potThreshold" | "potExpiresAt"
+>
 
 function encodeRoster(m: Map<number, unknown>, params: PaylinkParams): void {
   const members = params.members ?? []
@@ -193,6 +202,18 @@ function encodeRoster(m: Map<number, unknown>, params: PaylinkParams): void {
     if (bytes === 0 || bytes > MAX_PAYLINK_NAME_BYTES) throw new Error("name out of range")
     m.set(KEY_NAME, params.name)
   }
+  const modeIndex = POT_PAYOUT_MODES.indexOf(params.potMode ?? "multisig")
+  if (modeIndex < 0) throw new Error("bad pot mode")
+  if (!isPositiveInt(params.potThreshold) || params.potThreshold > members.length) {
+    throw new Error("bad pot threshold")
+  }
+  if (typeof params.potExpiresAt !== "bigint" || params.potExpiresAt <= 0n) {
+    throw new Error("bad pot expiry")
+  }
+  if (params.potExpiresAt >= 1n << 53n) throw new Error("bad pot expiry")
+  m.set(KEY_POT_MODE, modeIndex)
+  m.set(KEY_POT_THRESHOLD, params.potThreshold)
+  m.set(KEY_POT_EXPIRES_AT, Number(params.potExpiresAt))
 }
 
 function decodeRoster(m: Map<number, unknown>): RosterFields {
@@ -238,12 +259,35 @@ function decodeRoster(m: Map<number, unknown>): RosterFields {
     if (bytes === 0 || bytes > MAX_PAYLINK_NAME_BYTES) throw new Error("name")
     name = nameVal
   }
-  return { members, signerPubkeys, memberTags, name }
+  const modeVal = m.get(KEY_POT_MODE)
+  const potMode = typeof modeVal === "number" ? POT_PAYOUT_MODES[modeVal] : undefined
+  if (!potMode) throw new Error("potMode")
+  const potThreshold = m.get(KEY_POT_THRESHOLD)
+  if (!isPositiveInt(potThreshold) || potThreshold > count) throw new Error("potThreshold")
+  const expiresVal = m.get(KEY_POT_EXPIRES_AT)
+  if (!isPositiveInt(expiresVal)) throw new Error("potExpiresAt")
+  return {
+    members,
+    signerPubkeys,
+    memberTags,
+    name,
+    potMode,
+    potThreshold,
+    potExpiresAt: BigInt(expiresVal),
+  }
 }
 
 /** A roster key on a non-roster flavor is malformed presence, not something to ignore. */
 function rejectRoster(m: Map<number, unknown>): RosterFields {
-  for (const key of [KEY_MEMBERS, KEY_SIGNER_PUBKEYS, KEY_MEMBER_TAGS, KEY_NAME]) {
+  for (const key of [
+    KEY_MEMBERS,
+    KEY_SIGNER_PUBKEYS,
+    KEY_MEMBER_TAGS,
+    KEY_NAME,
+    KEY_POT_MODE,
+    KEY_POT_THRESHOLD,
+    KEY_POT_EXPIRES_AT,
+  ]) {
     if (m.has(key)) throw new Error("members")
   }
   return {}

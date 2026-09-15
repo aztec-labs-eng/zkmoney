@@ -98,8 +98,8 @@ export interface SplitRosterInput {
 }
 
 /**
- * Create a pot (setup tx), then seed it with the creator's first contribution
- * when `seedAmountDisplay` is set (a second, separate tx — the pot works fine without it).
+ * Create a pot: mint its link, which nothing on chain has to see, then seed it with the creator's
+ * first contribution when `seedAmountDisplay` is set (the pot's first tx — it works fine without).
  */
 export async function createSplitLink(
   deps: SplitLinkDeps,
@@ -117,25 +117,17 @@ export async function createSplitLink(
   if (!block) throw new Error("no L2 block — is the node running?")
   const expiresAt = block.header.globalVariables.timestamp + BigInt(expiryDays) * 86400n
 
-  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
-  onStage?.("proving")
-  const params = await svc.createSponsoredSplitLink(
-    {
-      members: roster.members,
-      signerPubkeys: roster.signerPubkeys,
-      mode,
-      threshold: mode === "creator-only" ? 1 : threshold,
-      expiresAt,
-      token: deps.tokenService.tokenAddress,
-      masterSecret,
-    },
-    sponsor,
-    { operationId: nextOperationId("paylink-create") },
-  )
+  const params = await svc.mintSplitLink({
+    members: roster.members,
+    signerPubkeys: roster.signerPubkeys,
+    mode,
+    threshold: mode === "creator-only" ? 1 : threshold,
+    expiresAt,
+    token: deps.tokenService.tokenAddress,
+    masterSecret,
+  })
   params.memberTags = roster.memberTags
   params.name = roster.name
-  if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
-  maybeRefuelFpc(deps)
 
   let seededHuman = 0
   if (seedAmountDisplay) {

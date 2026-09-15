@@ -60,16 +60,13 @@ import { epochDay } from "../utils/helper.js"
 import { MerkleTreeId } from "@aztec/stdlib/trees"
 import { PaylinkProcessorFactory } from "./paylink/PaylinkProcessorFactory.js"
 import type { DepositArg } from "./paylink/processors/BasePaylinkProcessor.js"
-import {
-  MAX_SPLIT_MEMBERS,
-  padSplitMembers,
-  SPLIT_MODE_CODES,
-  splitModeFromCode,
-} from "./paylink/processors/SplitPaylinkProcessor.js"
+import { MAX_SPLIT_MEMBERS, padSplitMembers } from "./paylink/processors/SplitPaylinkProcessor.js"
 import {
   buildDistributeSignatures,
   padSplitSignerPubkeys,
   type PotMemberSignature,
+  computeSplitImmutablesHash,
+  packSplitConfigData,
 } from "./paylink/potSigning.js"
 import type { SplitLinkStatus, SplitPayoutMode } from "@obsidion/core/types"
 import {
@@ -180,6 +177,12 @@ export type PaylinkParams = {
   // Roster flavors: the pot's display name. Never on chain and never authenticated — anyone
   // who can rewrite the fragment can rewrite it. Capped at 48 UTF-8 bytes by the codec.
   name?: string
+  // Split flavor: the pot's config. With the roster it is the escrow's immutables, so the
+  // address commits to it and a call that states anything else proves nothing.
+  potMode?: SplitPayoutMode
+  potThreshold?: number
+  /** Unix seconds; `distribute` before, `refund` after. */
+  potExpiresAt?: bigint
   /** `fbpkMHash` of the creator's fallback key: the escrow address depends on it, its secret stays creator-only. */
   fallbackKeyHash: Fr
   /** The escrow's contract class. A build that carries another class derives another address. */
@@ -1006,13 +1009,16 @@ export class PaylinkService extends ServiceBase {
 
   /** The escrow a link addresses under this build's artifact. Nothing touches the PXE. */
   public async getContractAddress(params: PaylinkParams): Promise<AztecAddress> {
-    const artifact = await this.contractService.getArtifactForContract(
-      params.paylinkType as ContractName,
-    )
     const keys = await derivePaylinkKeys({
       secretKey: params.secret,
       fallbackKeyHash: params.fallbackKeyHash,
     })
+    if (params.paylinkType === DEFAULT_CONTRACTS.paylinkSplit) {
+      return (await this.splitInstance(params, keys)).instance.address
+    }
+    const artifact = await this.contractService.getArtifactForContract(
+      params.paylinkType as ContractName,
+    )
     const instance = await getContractInstanceFromInstantiationParams(artifact, {
       salt: new Fr(0n),
       publicKeys: keys.publicKeys,
@@ -1731,64 +1737,95 @@ export class PaylinkService extends ServiceBase {
     return { members: params.members, signerPubkeys: params.signerPubkeys }
   }
 
-  /** The roster calldata every split entrypoint takes: padded members + pubkey coordinates. */
-  private splitRosterArgs(params: PaylinkParams): [AztecAddress[], Fr[], Fr[]] {
-    const { members, signerPubkeys } = this.splitRosterOf(params)
-    const { x, y } = padSplitSignerPubkeys(signerPubkeys)
-    return [padSplitMembers(members), x, y]
-  }
-
-  /** Shared validation for both create legs; returns the padded setup calldata. */
-  private splitSetupArgs(args: {
-    members: AztecAddress[]
-    signerPubkeys: PublicKey[]
+  /** The pot's config off the link, checked for the shape the contract binds. */
+  private splitConfigOf(params: PaylinkParams): {
+    mode: SplitPayoutMode
     threshold: number
-    mode?: SplitPayoutMode
-    token: AztecAddress
-  }): {
-    padded: AztecAddress[]
-    pkX: Fr[]
-    pkY: Fr[]
     memberCount: number
-    modeCode: number
-    threshold: number
+    expiresAt: bigint
   } {
+    const { members } = this.splitRosterOf(params)
+    const mode = params.potMode ?? "multisig"
+    const threshold = params.potThreshold
+    const expiresAt = params.potExpiresAt
+    assert(threshold !== undefined && expiresAt !== undefined, "split link params carry no config")
     assert(
-      args.token.equals(this.tokenService.tokenAddress),
-      `split link token ${args.token.toString()} does not match the wallet's token`,
-    )
-    const padded = padSplitMembers(args.members)
-    const memberCount = args.members.length
-    assert(args.members[0]!.equals(this.sender.getAddress()), "the creator must be roster slot 0")
-    assert(args.signerPubkeys.length === memberCount, "one signer pubkey per member required")
-    const mode = args.mode ?? "multisig"
-    assert(
-      args.threshold >= 1 && args.threshold <= memberCount,
+      threshold >= 1 && threshold <= members.length,
       "threshold must be between 1 and the member count",
     )
-    assert(mode === "multisig" || args.threshold === 1, "creator-only pots use threshold 1")
-    const { x, y } = padSplitSignerPubkeys(args.signerPubkeys)
-    return {
-      padded,
-      pkX: x,
-      pkY: y,
-      memberCount,
-      modeCode: SPLIT_MODE_CODES[mode],
-      threshold: args.threshold,
-    }
+    assert(mode === "multisig" || threshold === 1, "creator-only pots use threshold 1")
+    return { mode, threshold, memberCount: members.length, expiresAt }
+  }
+
+  /** The escrow's immutables: the roster, the packed config and the token, as the address commits to them. */
+  private splitImmutablesHash(params: PaylinkParams): Fr {
+    const { members, signerPubkeys } = this.splitRosterOf(params)
+    return computeSplitImmutablesHash(
+      members,
+      signerPubkeys,
+      packSplitConfigData(this.splitConfigOf(params)),
+      this.tokenService.tokenAddress,
+    )
+  }
+
+  /**
+   * The calldata every split entrypoint takes: padded members, pubkey coordinates, the packed
+   * config and the token. The contract hashes them into the immutables and checks the address.
+   */
+  private splitRosterArgs(params: PaylinkParams): [AztecAddress[], Fr[], Fr[], Fr, AztecAddress] {
+    const { members, signerPubkeys } = this.splitRosterOf(params)
+    const { x, y } = padSplitSignerPubkeys(signerPubkeys)
+    return [
+      padSplitMembers(members),
+      x,
+      y,
+      packSplitConfigData(this.splitConfigOf(params)),
+      this.tokenService.tokenAddress,
+    ]
+  }
+
+  /** The pot's instance under this build's artifact: the link's keys plus its immutables. */
+  private async deriveSplitInstance(immutablesHash: Fr, keys: PaylinkKeyMaterial) {
+    const artifact = await this.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.paylinkSplit,
+    )
+    const instance = await getContractInstanceFromInstantiationParams(artifact, {
+      salt: new Fr(0n),
+      publicKeys: keys.publicKeys,
+      immutablesHash,
+    })
+    return { artifact, instance }
+  }
+
+  /** A link's pot instance, refused when the link names another class. */
+  private async splitInstance(params: PaylinkParams, keys: PaylinkKeyMaterial) {
+    const derived = await this.deriveSplitInstance(this.splitImmutablesHash(params), keys)
+    assertLinkClass(params, derived.instance)
+    return derived
   }
 
   /** (wallet → escrow|member keys already registered) — dedupes the per-open tag registrations. */
   private static readonly registeredSplitTagSecrets = new WeakMap<object, Set<string>>()
 
   private async reconstructSplitContract(params: PaylinkParams) {
-    assert(params.paylinkType === DEFAULT_CONTRACTS.paylinkSplit, "not a split link")
-    const {
-      contract,
+    const paylinkKeys = await derivePaylinkKeys({
+      secretKey: params.secret,
+      fallbackKeyHash: params.fallbackKeyHash,
+    })
+    const { artifact, instance } = await this.splitInstance(params, paylinkKeys)
+    assertLinkChain(params, await linkChainInfo(this.wallet))
+    await registerPaylinkContractWithKeys({
+      wallet: this.wallet,
       instance,
-      keys: paylinkKeys,
-      depositTxHash,
-    } = await this.reconstructPaylinkContract(params)
+      artifact,
+      keyMaterial: paylinkKeys,
+    })
+    // The escrow tags every note it emits as itself; this makes those tags scannable here.
+    await this.wallet.registerSender(instance.address)
+    const contract = Contract.at(instance.address, artifact, this.wallet)
+    // A pot has no deposit tx to anchor on: its notes come from `fund` calls and are settled by
+    // the time anything spends them, so their own creation tx serves.
+    const depositTxHash: TxHash | undefined = undefined
 
     // A sponsored `fund` tags the escrow's token note (funder → escrow) — the batch sends
     // messages as the funder, and the oxide token doesn't override the note's sender. Other
@@ -1820,36 +1857,45 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * Create a split link: derive the per-link keys, register the counterfactual escrow, and
-   * submit `setup`. Moves no funds — the creator seeds the pot with a follow-up
-   * {@link fundSplitLink} call. Returns the reconstruction params for the share link
-   * (the roster and signer pubkeys ride the link; on-chain only their hash exists). The sender is
-   * the creator and must be roster slot 0.
+   * Mint a pot link: derive the per-link keys and register the counterfactual escrow whose
+   * address commits to the roster and config. Nothing goes on chain — the first contribution is
+   * the pot's first call — so the link is ready as soon as this returns. The sender is the creator
+   * and must be roster slot 0.
    */
-  public async createSplitLink(
-    args: {
-      members: AztecAddress[]
-      signerPubkeys: PublicKey[]
-      threshold: number
-      mode?: SplitPayoutMode
-      expiresAt: bigint
-      token: AztecAddress
-      paylinkKeys?: PaylinkKeyMaterial
-      masterSecret?: Fr
-    },
-    options?: MethodOptions,
-  ): Promise<SettledPaylinkParams> {
+  public async mintSplitLink(args: {
+    members: AztecAddress[]
+    signerPubkeys: PublicKey[]
+    threshold: number
+    mode?: SplitPayoutMode
+    expiresAt: bigint
+    token: AztecAddress
+    paylinkKeys?: PaylinkKeyMaterial
+    masterSecret?: Fr
+  }): Promise<CreatedPaylinkParams> {
     const paylinkType = DEFAULT_CONTRACTS.paylinkSplit
+    assert(
+      args.token.equals(this.tokenService.tokenAddress),
+      `split link token ${args.token.toString()} does not match the wallet's token`,
+    )
+    assert(args.members[0]!.equals(this.sender.getAddress()), "the creator must be roster slot 0")
+    assert(args.signerPubkeys.length === args.members.length, "one signer pubkey per member required")
     assert(args.expiresAt > BigInt(Math.floor(Date.now() / 1000)), "expiry must be in the future")
-    const setup = this.splitSetupArgs(args)
-
     assert(args.paylinkKeys || args.masterSecret, "masterSecret or paylinkKeys is required")
     const paylinkKeys =
       args.paylinkKeys ?? (await this.deriveDepositKeys(paylinkType, args.masterSecret!))
-    const { instance, artifact } = await this.getContractInstance(
+
+    const config = {
       paylinkType,
-      [],
-      undefined,
+      members: args.members,
+      signerPubkeys: args.signerPubkeys,
+      potMode: args.mode ?? "multisig",
+      potThreshold: args.threshold,
+      potExpiresAt: args.expiresAt,
+    }
+    // The link has no class id yet — the instance is what yields it — so derive from the
+    // immutables alone; the shape checks run on the same fields every later call binds.
+    const { artifact, instance } = await this.deriveSplitInstance(
+      this.splitImmutablesHash(config as PaylinkParams),
       paylinkKeys,
     )
     await registerPaylinkContractWithKeys({
@@ -1858,47 +1904,15 @@ export class PaylinkService extends ServiceBase {
       artifact,
       keyMaterial: paylinkKeys,
     })
-
-    const contract = Contract.at(instance.address, artifact, this.wallet)
-    const interaction = contract.methods.setup!(
-      setup.padded,
-      setup.pkX,
-      setup.pkY,
-      setup.memberCount,
-      setup.modeCode,
-      setup.threshold,
-      args.expiresAt,
-      args.token,
-    )
-
-    assertNotCancelled(options)
-
-    const result = this.sendAndWait(
-      async () => ({ interaction }),
-      ({ txHash, receipt }) => ({ txHash, receipt }),
-      {
-        sendOptions: {
-          ...options?.sendOptions,
-          from: this.sender.getAddress(),
-          additionalScopes: [instance.address],
-          // Self-tag the config/pot notes (escrow → escrow) so any link holder discovers them
-          // via the reconstructed escrow keystore account, mirroring deposit.
-          sendMessagesAs: instance.address,
-        },
-        operationId: options?.operationId,
-        kind: "paylink-create",
-        confirmGate: options?.confirmGate,
-        isCancelled: options?.isCancelled,
-      },
-    )
-    result.txPromise.catch(() => {})
-    const sent = await result.sentTx
+    await this.wallet.registerSender(instance.address)
 
     return {
       ...(await this.linkParams(paylinkType, instance, paylinkKeys)),
-      txHash: sent.txHash,
       members: args.members,
       signerPubkeys: args.signerPubkeys,
+      potMode: config.potMode,
+      potThreshold: args.threshold,
+      potExpiresAt: args.expiresAt,
     }
   }
 
@@ -2100,72 +2114,9 @@ export class PaylinkService extends ServiceBase {
 
   // ── ClaimFPC-sponsored split legs ────────────────────────────────────────────
   // Same NO_FROM batch shape as the direct/email sponsored legs. Every leg carries the member's
-  // FPC-caller authwit over the escrow call: the `#[authorize_once]` entrypoints consume it, and
-  // `setup` (no authwit check) carries it anyway because the account's `authorize_intents`
-  // initializes an immutable note per intent-set hash — an empty set hashes the same every time,
-  // so a second empty-intent batch from one account collides on that note's initialization
-  // nullifier. The escrow address makes the setup intent unique. `fund` additionally carries the
-  // escrow-caller authwit for the token pull, exactly like a sponsored deposit.
-
-  /** Sponsored `setup` — creates the escrow gaslessly and returns the share-link params. */
-  public async createSponsoredSplitLink(
-    args: {
-      members: AztecAddress[]
-      signerPubkeys: PublicKey[]
-      threshold: number
-      mode?: SplitPayoutMode
-      expiresAt: bigint
-      token: AztecAddress
-      masterSecret: Fr
-    },
-    sponsor: PaylinkSponsorContext,
-    options?: { operationId?: string },
-  ): Promise<SettledPaylinkParams> {
-    const paylinkType = DEFAULT_CONTRACTS.paylinkSplit
-    const setup = this.splitSetupArgs(args)
-
-    const artifact = await this.contractService.getArtifactForContract(paylinkType)
-    const paylinkKeys = await this.deriveDepositKeys(paylinkType, args.masterSecret)
-    // No served-class check: the split escrow is derived from the bundled artifact, the link pins
-    // that class, and the open ClaimFPC rail sponsors any call — a profile that predates the flavor
-    // must not block it.
-    const instance = await getContractInstanceFromInstantiationParams(artifact, {
-      salt: new Fr(0n),
-      publicKeys: paylinkKeys.publicKeys,
-    })
-    await registerPaylinkContractWithKeys({
-      wallet: this.wallet,
-      instance,
-      artifact,
-      keyMaterial: paylinkKeys,
-    })
-    await this.wallet.registerSender(instance.address)
-    const escrow = Contract.at(instance.address, artifact, this.wallet)
-
-    const txHash = await this.sendSponsoredEscrowBatch({
-      sponsor,
-      instance,
-      interaction: escrow.methods.setup!(
-        setup.padded,
-        setup.pkX,
-        setup.pkY,
-        setup.memberCount,
-        setup.modeCode,
-        setup.threshold,
-        args.expiresAt,
-        args.token,
-      ),
-      kind: "paylink-create",
-      operationId: options?.operationId,
-    })
-
-    return {
-      ...(await this.linkParams(paylinkType, instance, paylinkKeys)),
-      txHash,
-      members: args.members,
-      signerPubkeys: args.signerPubkeys,
-    }
-  }
+  // FPC-caller authwit over the escrow call, which the `#[authorize_once]` entrypoints consume.
+  // `fund` additionally carries the escrow-caller authwit for the token pull, exactly like a
+  // sponsored deposit.
 
   /** Sponsored `fund` — the member's contribution, pulled via the escrow-caller authwit. */
   public async fundSponsoredSplitLink(
@@ -2453,13 +2404,7 @@ export class PaylinkService extends ServiceBase {
     )
     const settled = settleLeaf?.data !== undefined
 
-    const configSim = await contract.methods.sync_config!().simulate(scopes)
-    const config = configSim.result as { data: bigint; token_address: { toString(): string } }
-    const data = BigInt(config.data)
-    const expiresAt = data & 0xffffffffffffffffn
-    const memberCount = Number((data >> 64n) & 0xffn)
-    const threshold = Number((data >> 72n) & 0xffn)
-    const mode = splitModeFromCode(Number((data >> 80n) & 0xffn))
+    const { mode, threshold, memberCount, expiresAt } = this.splitConfigOf(params)
 
     const potTotal = settled
       ? 0n
@@ -2498,7 +2443,7 @@ export class PaylinkService extends ServiceBase {
       mode,
       threshold,
       expiresAt,
-      tokenAddress: config.token_address.toString(),
+      tokenAddress: this.tokenService.tokenAddress.toString(),
       settled,
       potTotal,
       contributions,

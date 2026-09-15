@@ -25,6 +25,9 @@ export {
 } from "./paylinkInlineCodec.js"
 export {
   buildDistributeSignatures,
+  computeSplitImmutablesHash,
+  computeSplitMembersHash,
+  packSplitConfigData,
   canonicalGroupExpenseHash,
   canonicalGroupExpenseVoidHash,
   canonicalGroupSettlementHash,

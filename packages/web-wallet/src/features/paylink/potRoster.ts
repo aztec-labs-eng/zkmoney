@@ -8,8 +8,12 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { computeContractAddressFromInstance, type ContractInstance } from "@aztec/stdlib/contract"
 import {
+  ContractService,
+  DEFAULT_CONTRACTS,
+  computeSplitImmutablesHash,
   computeSplitProposalHash,
   encodePotPubkey,
+  packSplitConfigData,
   reconstructPaylinkPublicKeys,
   verifyPotSignature,
   type ObsidionWallet,
@@ -32,7 +36,8 @@ import { decodeSplitFragment } from "./splitLink"
 const addressByFragment = new Map<string, Promise<AztecAddress>>()
 
 /** The escrow address from a roster link's fragment: the class the link names, salt 0, no
- * deployer, and the public keys the link's secret and fallback hash rebuild. */
+ * deployer, the public keys the link's secret and fallback hash rebuild, and the immutables the
+ * roster, config and token hash to. */
 export function paylinkEscrowAddress(
   fragment: string,
   params: PaylinkParams,
@@ -42,6 +47,14 @@ export function paylinkEscrowAddress(
     pending = (async () => {
       const classId = params.classId
       const publicKeys = await reconstructPaylinkPublicKeys(params.secret, params.fallbackKeyHash)
+      const members = params.members ?? []
+      if (params.potThreshold === undefined || params.potExpiresAt === undefined) {
+        throw new Error("pot link carries no config")
+      }
+      const token = await ContractService.getInstance().getContractAddress(
+        DEFAULT_CONTRACTS.oxideToken,
+      )
+      if (!token) throw new Error("no token address for this deployment")
       const preInstance: ContractInstance = {
         currentContractClassId: classId,
         originalContractClassId: classId,
@@ -50,7 +63,17 @@ export function paylinkEscrowAddress(
         salt: new Fr(0n),
         deployer: AztecAddress.ZERO,
         version: 2,
-        immutablesHash: Fr.ZERO,
+        immutablesHash: computeSplitImmutablesHash(
+          members,
+          params.signerPubkeys ?? [],
+          packSplitConfigData({
+            mode: params.potMode ?? "multisig",
+            threshold: params.potThreshold,
+            memberCount: members.length,
+            expiresAt: params.potExpiresAt,
+          }),
+          token,
+        ),
       }
       return computeContractAddressFromInstance(preInstance)
     })()

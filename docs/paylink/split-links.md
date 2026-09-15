@@ -26,8 +26,9 @@ nonce). The state generalizes from one note to three:
 
 | State           | Kind                           | Holds                                                                       |
 | --------------- | ------------------------------ | --------------------------------------------------------------------------- |
-| `config`        | `SinglePrivateImmutable`       | `members_hash`, packed `(mode, threshold, member_count, expires_at)`, token |
 | `pots`          | `Map<slot, SinglePrivateMutable>` | one running `total` per roster slot, created by the first contribution, so members never contend for one note |
+
+The config (roster and signing pubkeys hash, mode, threshold, member count, expiry, token) is not storage at all: it is the instance's `immutables_hash`, which the address commits to. Every entrypoint takes it as calldata and proves it against `get_contract_instance(this_address)` (`bound_config`), so a call stating any other config proves nothing. Nothing is set up on chain — the first contribution is the pot's first call.
 | `contributions` | `PrivateSet<ContributionNote>` | `{member_index, amount}` per contribution (refund accounting)               |
 | `payouts`       | `PrivateSet<PayoutNote>`       | `{member_index, amount}` decided shares awaiting their pull                 |
 
@@ -48,7 +49,7 @@ them.
 Each account has one **pot-signing key**: a Grumpkin scalar
 `sha512ToGrumpkinScalar([masterSecret, "POTS"])` (`derivePotSigningKey`), so a restored wallet signs
 again with no per-pot state. A member hands its pubkey to the creator when it joins (§7); the
-creator commits it into the roster at `setup`.
+creator commits it into the roster the link carries, which the address commits to.
 
 A member approves a payout by signing, with `noir-lang/schnorr` v0.4.0 (Poseidon2 challenge, the
 same scheme the FPC libs verify), the Field
@@ -76,12 +77,12 @@ honest.
 
 ## 3. Lifecycle
 
-1. **`setup(members[10], signer_pk_x[10], signer_pk_y[10], member_count, mode, threshold, expires_at, token)`**
-   — validates the roster (2–10, distinct addresses, distinct on-curve pubkeys, zero-padded), the
-   mode (`0` multisig / `1` creator-only, which forces `threshold == 1`), initializes config +
-   pot(0), and manually emits the one-time private initialization nullifier. Moves no funds; the
-   creator's seed contribution is a separate `fund` tx. Slot 0 is the creator (the SDK asserts the
-   sender is `members[0]`).
+1. **Mint** — no transaction. The creator derives the escrow keys, hashes the roster (2–10,
+   distinct addresses, distinct on-curve pubkeys, zero-padded), the packed config (mode `0`
+   multisig / `1` creator-only, which forces `threshold == 1`; threshold; member count; expiry) and
+   the token into the instance's immutables, and the address follows. The link carries all of it.
+   Every entrypoint below is handed the same values and proves them against the address
+   (`bound_config`); a mismatch is "config does not match this pot".
 2. **`fund(members, pk_x, pk_y, funder, amount, authwit_nonce, transfer_nonce)`** — member-gated
    (`#[authorize_once("funder", ...)]`), any amount, repeatable. Creates or replaces the funder's
    own pot slot with `total + amount`, inserts a `ContributionNote`, and pulls the tokens (`transfer(funder → escrow)`
@@ -169,14 +170,10 @@ shipped policy's single `ByAny` entry matches any private, non-FPC call an eligi
 under the flat per-batch gas caps — so the split entrypoints needed no FPC-side registration. The
 web UI uses the sponsored methods (`createSponsoredSplitLink`, `fundSponsoredSplitLink`,
 `distributeSponsoredSplit`, `claimSponsoredSplitPayout`, `refundSponsoredSplitLink`); the
-token-moving legs (`fund`, `claim_payout`, `refund`) are TEE-attested like every asserted-token
-spend, while the note-only legs (`setup`, `distribute`) ride a plain ClaimFPC batch — no token
-accounting exists for the TEE to sign. Every sponsored leg carries the member's FPC-caller authwit
-intent over the escrow call, `setup` included even though `setup` has no authwit check: the
-account's `authorize_intents` initializes an immutable note per intent-set hash, an empty intent set
-hashes identically every time, and one account gets that slot exactly once — the escrow address in
-the setup intent is what keeps a creator's second pot from colliding. Signing costs nothing: it is a
-local operation. The self-paid twins remain for integration tests and non-sponsored callers.
+every leg spends the escrow's notes or pulls the funder's (`fund`, `distribute`, `claim_payout`,
+`refund`), so each is TEE-attested like every asserted-token spend. Every sponsored leg carries the
+member's FPC-caller authwit intent over the escrow call, which the `#[authorize_once]` entrypoints
+consume. Signing costs nothing: it is a local operation. The self-paid twins remain for integration tests and non-sponsored callers.
 
 ## 8. Draft, join, deploy — how a split link reaches its members
 
@@ -194,7 +191,7 @@ payment-request rail (`obsidion.xyz/payment-request:1.0`):
 A pot also carries a **display name** ("Ski trip", "Flat bills"), on two unauthenticated carriers:
 the link fragment (codec key `14`, `name`, beside `memberTags`) and the `potName` field on the
 invite `request` and on `pot-signature`. The invite matters because invites go out while the pot is
-still a local draft, before `setup` runs and before any link exists. Both cap the name at **48 UTF-8
+still a local draft, before any link exists. Both cap the name at **48 UTF-8
 bytes, not 48 characters**, and reject an empty or over-long one. The name is **never on chain**:
 the config note is immutable and already committed to, so there is no contract support for it and
 none is planned. It follows that a name is **not authenticated** — anyone who can rewrite a fragment
@@ -216,8 +213,8 @@ binds.
    DM peer. Joined invites stay in both chats as a settled "Joined" bubble. The creator's draft
    shows live per-member state (contact invitees and link joiners, removable) and stays editable
    while invites are pending.
-4. **Deploy** — enabled only when every member has joined with a pubkey. `setup` commits the roster
-   (creator first; link joiners' addresses come from the Registry), and each member then receives
+4. **Mint** — enabled only when every member has joined with a pubkey. The link is minted from
+   the roster (creator first; link joiners' addresses come from the Registry), and each member then receives
    the pot itself: a `request` whose `link` carries the `/link#<fragment>` URL, rendering an "Open
    split link" bubble in their chat. Delivery is best-effort per member; the success pane shows
    per-member outcomes and keeps the copyable URL as the fallback.
