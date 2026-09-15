@@ -137,6 +137,18 @@ export class DomainService {
     }
   }
 
+  /**
+   * The names a verified key has claimed. Sign-in reads it to tell which of a passkey's two keys
+   * is the account when neither the Registry nor the campaign knows it yet.
+   */
+  async claimedNames(keyId: string): Promise<Hex[]> {
+    try {
+      return await this.claims.nameHashesFor(keyId)
+    } catch {
+      throw new HttpError(503, "claim ledger unavailable")
+    }
+  }
+
   async signName(input: SignNameInput): Promise<SignNameOutput> {
     const nowSeconds = await this.nowSeconds()
 
