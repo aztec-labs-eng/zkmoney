@@ -62,8 +62,9 @@ engineers who don't need the full harness context.
   1Password they return **different values for the same passkey**. So every ceremony sends **two
   salts**, the slot the account binds to is chosen by the **route the browser reports** (`platform`
   → `second`, `cross-platform` → `first`), and every later read evaluates both slots and lets an
-  **anchor** (the local record, the L1 Registry, the campaign's record) decide which candidate is
-  the account. There is no third route: a laptop is never allowed to read its own synced copy.
+  **anchor** (the local record, the L1 Registry, the campaign's record, account-service's claim
+  ledger) decide which candidate is the account. There is no third route: a laptop is never allowed
+  to read its own synced copy.
 - **Providers admitted at creation:** iCloud Keychain, Google Password Manager, 1Password, and
   recognized YubiKey 5 security keys. **Refused when the provider surfaces an id we have not
   measured:** Proton Pass, LastPass, Bitwarden, Dashlane, NordPass, Samsung Pass, Windows Hello, … .
@@ -345,9 +346,10 @@ candidate's bootstrap key predicts, which carries the account's L2 address. The 
 private and never publicly deployed, so nothing on L2 can be looked up. The L1 account's enrolled
 passkey list (the r1 key registration installs, with the credential id as its metadata) names a
 credential, not an L2 address, so it cannot anchor either; it only picks the signing key. Two candidates named is an ambiguity error; none is "no wallet found"; a probe that cannot
-answer aborts. In every non-answer nothing is committed and nothing is written. A nameless account
-has no Registry record and therefore opens only on a browser that already holds its record, or,
-where a campaign is configured, through the campaign's record below.
+answer aborts. In every non-answer during resolution nothing is committed and nothing is written. A
+nameless account has no Registry record and therefore opens only on a browser that already holds its
+record, where a campaign is configured through the campaign's record, or through account-service's
+claim ledger once its signup has claimed a tag — both below.
 
 A campaign hand-off (`/claim/:handle?entry=passkey`) arrives before the deposit has registered the
 name, so the Registry has no record for either candidate. Its second anchor is the campaign's own
@@ -359,6 +361,33 @@ verify's timeout) aborts the flow, and the tier only exists where a campaign is 
 campaign receives is each candidate's bootstrap address with a possession signature, so it learns the
 sibling's address; it never receives the credential id, the passkey's public key, a PRF output or an L2
 address.
+
+A sign-in at `/enter` asks one tier more, after the Registry and the campaign: account-service's claim
+ledger. A signup files its tag claim under its bootstrap key when it reaches the deposit address,
+long before the registration lands on-chain, so a passkey whose signup claimed a tag, never
+registered, and never went through the campaign is still named. The wallet asks
+`POST /domain/reservation` about each candidate's key, signed by that key over a timestamped preimage
+the server refuses more than 300 seconds from its clock; a key with any claim anchors, whatever the
+claim's status or deadline, and none is absent. A claim row becomes eligible for account-service's
+retention sweep only once its deadline and its creation are both more than a day past, so this tier
+names a signup for at least the claim window. The tier is only reached when every earlier tier named no one, the hand-off never asks
+it, and in account-service test mode — where every web claim shares one keyId, so both candidates
+would look like the holder — it is left out. Any non-answer (an outage, a freeze, a rate limit, a
+missing route, a malformed reply, a reply slower than 15 seconds) aborts like every tier, and the
+refusal still offers "Find my passkey by tag". What account-service learns is what the campaign
+learns: each candidate's bootstrap address with a possession signature. Its trust is the campaign's
+too: a compromised or buggy account-service can name the sibling, and the browser keeps that choice
+for later sign-ins.
+
+The account the ledger names is nameless, so the entry screen asks account-service again for the
+committed key — adopting can reload the page, and after a reload this browser's record, not the
+ledger, is what names the key — and a claim continues that signup at `/claim/<tag>?resume=1`. The
+tag is the attempt's own when it names a claim; otherwise the user types it on the same confirm step
+a registered account uses, checked against the claimed name hashes. That check catches a mistyped
+tag, not a lying server: the hashes come from the same account-service. The re-check runs for any
+nameless account the campaign does not decide (a key it never saw, or the admission gate off), never
+in test mode, and it runs after the commit: a failure there leaves the account committed behind the
+network refusal, and its retry asks account-service again without another passkey prompt.
 
 The campaign's own "Use your passkey" runs the same slot rule (`@obsidion/passkey-web`): it derives
 a candidate per PRF slot and anchors the sign-in on its own admission record, signing in as the one
@@ -651,7 +680,8 @@ time, so tabs open in turn). What bounds it:
   fixed) by verify-before-commit and by never reading a laptop's synced copy.
 - **Layer-1 route dependence is handled by binding the slot to the reported route** and anchoring
   every read; a nameless account, which has no Registry record, has no chain anchor on a fresh
-  browser and stays openable only where its record is, or through a configured campaign's record.
+  browser and stays openable only where its record is, through a configured campaign's record, or
+  through account-service's claim ledger while its tag claim is kept.
 - **Both PRF slots are consumed by the MSK design.** Neither output is a spare, route-stable secret
   for another purpose; a second key that must be independent of the MSK needs its own salt pair,
   its own ceremony, and its own anchor.
