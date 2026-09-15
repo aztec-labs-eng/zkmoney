@@ -181,11 +181,13 @@ async function checkSender(
     out.say("none", "the From header names no domain the escrow can bind")
     return
   }
-  const inBody = !pdf && plan.chunks.some(
-    (chunk) =>
-      chunk.kind !== "base64" &&
-      findSender(leafWindow(body, chunk), HALO_BACK + chunk.len, domain) !== null,
-  )
+  const inBody =
+    !pdf &&
+    plan.chunks.some(
+      (chunk) =>
+        chunk.kind !== "base64" &&
+        findSender(leafWindow(body, chunk), HALO_BACK + chunk.len, domain) !== null,
+    )
   if (inBody) return
   if (pdf) {
     const planned = pages ?? (await planPages(pdf, domain).catch(() => null))
@@ -200,7 +202,11 @@ async function checkSender(
 }
 
 /** The leaves the body takes, or why it takes none the escrow verifies. */
-function planBody(body: Uint8Array, out: Triage, payload: PdfPayload | null = null): LeafPlan | null {
+function planBody(
+  body: Uint8Array,
+  out: Triage,
+  payload: PdfPayload | null = null,
+): LeafPlan | null {
   try {
     return payload ? planBoundLeaves(body, payload) : planLeaves(body)
   } catch (error) {
@@ -359,7 +365,7 @@ async function checkPdf(
     out.say(
       "partial",
       read.length > 0
-        ? "the PDF draws each glyph on its own, which the page proof cannot read"
+        ? "the reader finds a figure the page sweep does not"
         : `the page proof reads no currency figure, so ${stays} stays read`,
     )
     return pages

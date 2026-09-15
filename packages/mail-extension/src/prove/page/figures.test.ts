@@ -9,6 +9,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  FIELD_MODULUS,
   H_NONE,
   H_QUOTE,
   H_TJ,
@@ -20,7 +21,7 @@ import {
   KEY_END,
   MAX_FONTS,
 } from "./constants"
-import { scanPage } from "./figures"
+import { scanPage, unpackOps } from "./figures"
 import { type FontTable } from "./font"
 
 const bytes = (s: string): Uint8Array => Uint8Array.from(s, (c) => c.charCodeAt(0) & 0xff)
@@ -69,15 +70,15 @@ describe("show_figures, mirrored", () => {
     expect(text("BT /F1 12 Tf [(Total)-400(due)-400] TJ ET")).toEqual([...bytes("Total due")])
   })
 
-  it("reads a Td between operators as a gap at every size", () => {
+  it("reads a Td against the run's width at the font size", () => {
     expect(
       text(
         "BT /F1 12 Tf 1 0 0 1 0 0 Tm (To) Tj 14 0 Td (tal) Tj ET\nBT /F1 3 Tf 1 0 0 1 0 100 Tm (To) Tj 14 0 Td (tal) Tj ET",
       ),
-    ).toEqual([...bytes("To tal To tal")])
+    ).toEqual([...bytes("Total To tal")])
   })
 
-  it("does not read the text matrix", () => {
+  it("reads a positioning step through the text matrix", () => {
     const table = oneFont(1, [
       [1, 84, 500],
       [2, 97, 500],
@@ -88,7 +89,7 @@ describe("show_figures, mirrored", () => {
         "BT /F1 200 Tf 0.05 0 0 0.05 40 700 Tm <01> Tj 120 0 Td <02> Tj 120 0 Td <03> Tj ET",
         table,
       ),
-    ).toEqual([...bytes("T a x")])
+    ).toEqual([...bytes("Tax")])
   })
 
   it("decodes a subset font through its table", () => {
@@ -119,14 +120,50 @@ describe("show_figures, mirrored", () => {
     expect(text("BI /W 2 ID (((\\ EI BT /F1 12 Tf (Total) Tj ET")).toEqual([...bytes("Total")])
   })
 
-  it("reads one glyph per operator as one word per operator", () => {
+  it("reads one glyph per operator as one word", () => {
     const table = oneFont(1, [
       [0x5d, 84, 583],
       [0x82, 111, 500],
     ])
     expect(text("BT /F1 24 Tf 1 0 0 -1 40 60 Tm <5D> Tj 14 0 Td <82> Tj ET", table)).toEqual([
-      84, 32, 111,
+      84, 111,
     ])
+  })
+
+  it("reads a figure drawn one glyph at a time whole", () => {
+    expect(
+      text(
+        "BT /F1 10 Tf 40 700 Td (\\243) Tj 5.5 0 Td (1) Tj 5.5 0 Td (,) Tj 2.8 0 Td (3) Tj 5.5 0 Td (5) Tj 5.5 0 Td (0) Tj 5.5 0 Td (.) Tj 2.8 0 Td (6) Tj 5.5 0 Td (5) Tj ET",
+      ),
+    ).toEqual([0xa3, 49, 44, 51, 53, 48, 46, 54, 53])
+  })
+
+  it("parts single glyphs at a move wider than the glyph by the gap", () => {
+    expect(text("BT /F1 10 Tf 40 700 Td (a) Tj 8.3 0 Td (b) Tj 5.5 0 Td (c) Tj ET")).toEqual([
+      ...bytes("a bc"),
+    ])
+  })
+
+  it("continues a word through a glyph placed by its own matrix", () => {
+    expect(
+      text(
+        "BT /F1 10 Tf 1 0 0 1 40 700 Tm (1) Tj 1 0 0 1 45.5 700 Tm (2) Tj 1 0 0 1 54 700 Tm (3) Tj ET",
+      ),
+    ).toEqual([...bytes("12 3")])
+  })
+
+  it("parts runs on different baselines", () => {
+    expect(text("BT /F1 10 Tf (a) Tj 0 -12 Td (b) Tj ET")).toEqual([...bytes("a b")])
+  })
+
+  it("parts a run placed behind the pen", () => {
+    expect(text("BT /F1 10 Tf 100 700 Td (a) Tj -50 0 Td (b) Tj ET")).toEqual([...bytes("a b")])
+  })
+
+  it("refuses a gap threshold past the pen's range", () => {
+    expect(() => text("BT /F1 1000000 Tf 1000000 0 0 1 0 0 Tm (a) Tj ET")).toThrow(
+      "gap threshold is outside the pen's range",
+    )
   })
 
   it("reads a quote operator as a word gap", () => {
@@ -244,6 +281,29 @@ describe("a stream cut into leaves", () => {
     expect(leaves[0]!.stateOut.mode).toBe(M_IMG_EI)
     expect(leaves[1]!.stateOut.mode).toBe(M_OUT)
     expect(Array.from(leaves[2]!.text)).toEqual([...bytes("Total")])
+  })
+
+  it("carries the operand stack and the pen across cuts inside a per-glyph line", () => {
+    const { leaves, text: drawn } = scanPage(
+      bytes("BT /F1 10 Tf 1 0 0 1 40 700 Tm (a) Tj 5.5 0 Td (b) Tj ET"),
+      noFonts,
+      16,
+    )
+    expect(leaves).toHaveLength(4)
+    expect(leaves[0]!.stateOut.mode).toBe(M_NUM)
+    expect(leaves[1]!.stateOut.scaleFx).toBe(1000)
+    expect(leaves[1]!.stateOut.lineX).toBe(40_000_000_000n)
+    expect(leaves[2]!.stateOut.drawnTo).toBe(45_000_000_000n)
+    expect(leaves[2]!.stateOut.penX).toBe(45_500_000_000n)
+    expect(leaves[3]!.stateIn).toEqual(leaves[2]!.stateOut)
+    expect(Array.from(drawn)).toEqual([...bytes("ab")])
+  })
+
+  it("publishes a pen behind the origin reduced into the field", () => {
+    const { leaves } = scanPage(bytes("BT /F1 10 Tf -3 0 Td (a) Tj ET"), noFonts, 16)
+    const state = leaves[leaves.length - 1]!.stateOut
+    expect(state.lineX).toBe(FIELD_MODULUS - 3_000_000_000n)
+    expect(unpackOps(state.ops)).toEqual({ mags: [0, 0, 0, 0, 0, 0], negs: Array(6).fill(false) })
   })
 
   it("reads a two-byte code cut between its bytes as one glyph", () => {

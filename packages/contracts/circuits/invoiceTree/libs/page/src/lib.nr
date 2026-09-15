@@ -28,8 +28,10 @@ use std::verify_proof_with_type;
 
 /// `ScanState` flat, and a claim flat: 33 fixed fields, the state in and out, then the two keys
 /// and the sender.
-pub global SCAN_STATE_FIELDS: u32 = 22;
+pub global SCAN_STATE_FIELDS: u32 = 34;
 pub global PAGE_CLAIM_FIELDS: u32 = 36 + 2 * SCAN_STATE_FIELDS;
+/// Where the two keys and the sender sit, after both states.
+global KEYS_AT: u32 = 33 + 2 * SCAN_STATE_FIELDS;
 
 /// One leaf of one page, or a run of them. Declaration order is the public-input order; `pack`
 /// and `unpack` follow it, and `page_figures::LeafClaim` declares the same fields in the same order.
@@ -216,9 +218,9 @@ pub fn pack(c: PageClaim) -> [Field; PAGE_CLAIM_FIELDS] {
         f[33 + i] = state_in[i];
         f[33 + SCAN_STATE_FIELDS + i] = state_out[i];
     }
-    f[77] = c.page_vk_hash;
-    f[78] = c.node_vk_hash;
-    f[79] = c.sender_commit;
+    f[KEYS_AT] = c.page_vk_hash;
+    f[KEYS_AT + 1] = c.node_vk_hash;
+    f[KEYS_AT + 2] = c.sender_commit;
     f
 }
 
@@ -262,9 +264,9 @@ pub fn unpack(f: [Field; PAGE_CLAIM_FIELDS]) -> PageClaim {
         text_back_halo_commit: f[32],
         state_in: unpack_state(f, 33),
         state_out: unpack_state(f, 33 + SCAN_STATE_FIELDS),
-        page_vk_hash: f[77],
-        node_vk_hash: f[78],
-        sender_commit: f[79],
+        page_vk_hash: f[KEYS_AT],
+        node_vk_hash: f[KEYS_AT + 1],
+        sender_commit: f[KEYS_AT + 2],
     }
 }
 
@@ -293,6 +295,18 @@ fn pack_state(s: ScanState) -> [Field; SCAN_STATE_FIELDS] {
         s.sep as Field,
         s.code_hi as Field,
         s.code_have as Field,
+        s.num_frac as Field,
+        s.num_fdigits as Field,
+        s.ops,
+        s.size_fx as Field,
+        s.scale_fx as Field,
+        s.line_x,
+        s.line_y,
+        s.pen_x,
+        s.drawn_to,
+        s.drawn_y,
+        s.run_width,
+        s.run_nonempty as Field,
     ]
 }
 
@@ -320,6 +334,18 @@ fn unpack_state(f: [Field; PAGE_CLAIM_FIELDS], at: u32) -> ScanState {
         sep: as_bool(f[at + 19], "sep"),
         code_hi: as_u32(f[at + 20], "code hi"),
         code_have: as_bool(f[at + 21], "code have"),
+        num_frac: as_u32(f[at + 22], "num frac"),
+        num_fdigits: as_u32(f[at + 23], "num fdigits"),
+        ops: f[at + 24],
+        size_fx: as_u32(f[at + 25], "size"),
+        scale_fx: as_u32(f[at + 26], "scale"),
+        line_x: f[at + 27],
+        line_y: f[at + 28],
+        pen_x: f[at + 29],
+        drawn_to: f[at + 30],
+        drawn_y: f[at + 31],
+        run_width: f[at + 32],
+        run_nonempty: as_bool(f[at + 33], "run nonempty"),
     }
 }
 
@@ -347,6 +373,18 @@ fn assert_start_state(s: ScanState) {
     assert(!s.sep, "first leaf owes a separator");
     assert(s.code_hi == 0, "first leaf carries a glyph code");
     assert(!s.code_have, "first leaf carries a glyph code");
+    assert(s.num_frac == 0, "first leaf carries a decimal");
+    assert(s.num_fdigits == 0, "first leaf carries a decimal count");
+    assert(s.ops == 0, "first leaf carries operands");
+    assert(s.size_fx == 0, "first leaf carries a font size");
+    assert(s.scale_fx == z.scale_fx, "first leaf carries a matrix scale");
+    assert(s.line_x == 0, "first leaf carries a line start");
+    assert(s.line_y == 0, "first leaf carries a baseline");
+    assert(s.pen_x == 0, "first leaf carries a pen");
+    assert(s.drawn_to == 0, "first leaf carries a drawn run");
+    assert(s.drawn_y == 0, "first leaf carries a drawn baseline");
+    assert(s.run_width == 0, "first leaf carries a run width");
+    assert(!s.run_nonempty, "first leaf starts inside a run");
 }
 
 /// Every field, `hint` included: the run open at the cut is one run.
@@ -373,6 +411,18 @@ fn assert_states_chain(out: ScanState, next: ScanState) {
     assert(out.sep == next.sep, "separator state does not chain");
     assert(out.code_hi == next.code_hi, "glyph code does not chain");
     assert(out.code_have == next.code_have, "glyph state does not chain");
+    assert(out.num_frac == next.num_frac, "decimals do not chain");
+    assert(out.num_fdigits == next.num_fdigits, "decimal count does not chain");
+    assert(out.ops == next.ops, "operand stack does not chain");
+    assert(out.size_fx == next.size_fx, "font size does not chain");
+    assert(out.scale_fx == next.scale_fx, "matrix scale does not chain");
+    assert(out.line_x == next.line_x, "line start does not chain");
+    assert(out.line_y == next.line_y, "baseline does not chain");
+    assert(out.pen_x == next.pen_x, "pen does not chain");
+    assert(out.drawn_to == next.drawn_to, "drawn run does not chain");
+    assert(out.drawn_y == next.drawn_y, "drawn baseline does not chain");
+    assert(out.run_width == next.run_width, "run width does not chain");
+    assert(out.run_nonempty == next.run_nonempty, "run state does not chain");
 }
 
 pub fn empty() -> PageClaim {

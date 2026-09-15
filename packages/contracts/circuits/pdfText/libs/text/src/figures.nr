@@ -1,41 +1,43 @@
 //! A second reading of a content stream, for the figures and the account and nothing else, as a
 //! chain of leaves over fixed windows of the stream.
 //!
-//! `scan::show_text` reads a page with a pen: every glyph advance, every `Td`, `Tm` and kern moves
-//! it, and the gap between where it stopped and where the next run starts is what becomes a space
-//! or a line. The pen is most of what a content byte costs (`crate::CONTENT_MAX_LEN`), and the
-//! classifier does not need what it buys. A currency figure is digits, separators and a mark; a UK
-//! account is eight digits beside a label. Neither needs to know where on the page it was drawn.
-//! This reading keeps the tokeniser, `Tf`, the glyph decode and the show operators, and has no pen.
-//! Numbers are still tokenised, because they have to be skipped, but their value is read in one
-//! place: a kern inside a `TJ` array.
+//! `scan::show_text` reads a page with a full pen: every displacement, the leading, a range bound
+//! on every byte. The classifier needs less. A currency figure is digits, separators and a mark; a
+//! UK account is eight digits beside a label; what either needs from the layout is where a word
+//! ends. This reading keeps the tokeniser, `Tf`, the glyph decode and the show operators, and a
+//! trimmed pen: the x position, the baseline, the font size and the matrix scale, in field
+//! arithmetic with one signed comparison a byte. `crate::CONTENT_MAX_LEN` says what each costs.
 //!
 //! The tokeniser itself is `tokens.nr`: a byte's class and the automaton's state index one row, and
 //! the row says where the byte goes and what it does there. What is left here is what the row does
 //! not decide - what a closing name, number or operator means, and what a drawn glyph does to the
-//! text.
+//! text and the pen.
 //!
-//! # Word separation without a pen
+//! # Word separation
 //!
-//! A space goes before the first glyph drawn after the pen was moved: after a positioning operator
-//! (`Td`, `TD`, `Tm`, `T*`, `BT`, and `'` and `"`, which move before they draw), and after a kern
-//! wider than `KERN_SPACE` inside a `TJ` array. That keeps a label beside its value,
-//! `(Account number) Tj ... (12345678) Tj`, and keeps the cells of a table row apart when each is
-//! placed by its own move. A show operator that follows another with no move between continues the
-//! word, as the pen would read it: `(Total) Tj (due) Tj` is "Totaldue". Two spaces never run
-//! together, none goes before the first glyph on the page, and none goes inside a figure a
-//! producer split across two strings (`splits_a_figure`). There are no newlines: the classifier
-//! reads a label across a space and a line break alike.
+//! A space goes before the first glyph of a run that starts away from where the last run stopped:
+//! further than `SPACE_GAP` thousandths of an em either way, or on another baseline. `Td`, `Tm`
+//! and a kern inside a `TJ` array move the pen; a glyph advances it by the table's `adv` at the
+//! font size and the matrix scale. So a producer that positions every glyph with its own `Td`
+//! reads as words wherever each move is the glyph's own width and as a gap where it is wider, and
+//! "£1,350.65" drawn one glyph at a time arrives whole. `T*`, `'` and `"` open a line whatever the
+//! leading, which is why the leading is not kept. Two spaces never run together, none goes before
+//! the first glyph on the page, and none goes inside a figure a producer split across two strings
+//! (`splits_a_figure`). There are no newlines: the classifier reads a label across a space and a
+//! line break alike.
 //!
-//! A kern narrower than `KERN_SPACE` is letter spacing and draws nothing, so `[(W)-80(e)-20(l)]TJ`
-//! is "Wel" and `[(Total)-400(due)]TJ` is "Total due".
+//! The advance is the table's, and the lane that builds the table writes `font::DEFAULT_ADV` into
+//! every row. On a page positioned glyph by glyph that reads a word gap after a narrow letter as
+//! the letter's width and a wide letter as a gap; digits sit near the default and a separator
+//! never takes a space, so figures survive it. Every threshold from 100 to 300 reads the corpus
+//! the same: word gaps are written at 250 to 333 thousandths and letter spacing at 0 to 100.
 //!
-//! # What this cannot read
+//! # Numbers
 //!
-//! A producer that draws one glyph per show operator positions each glyph with its own `Td`, and
-//! without the pen every glyph is a word: "£1,350.65" arrives as "£ 1,3 5 0.6 5" and finds no
-//! figure. Xero writes invoices that way, and so does about one corpus invoice in ten; the count is
-//! in `crate::CONTENT_MAX_LEN`'s cost section. The pen reads those pages and this does not.
+//! A number is read whole: sign, an integer part saturated past `NUM_INT_MAX`, three decimals.
+//! Nothing refuses a malformed one; `1.2.3` reads as the digits it has. The last six operands ride
+//! an operand stack, which is what `Tm` reaches six back into, and the stack crosses a cut packed
+//! into one field.
 //!
 //! # A page is many leaves, and what crosses a cut
 //!
@@ -55,7 +57,7 @@
 
 use crate::font::{decode, find_font, FontTable, MAX_FONTS, NAME_MAX_LEN};
 use crate::scan::{
-    ESCAPE, H_NONE, H_QUOTE, H_TJ, HEX_VAL, M_DICT, M_LIT, M_OUT, M_SKIP_OUT, name_of, OP_BI,
+    ESCAPE, H_NONE, H_QUOTE, H_TJ, HEX_VAL, M_ARR, M_DICT, M_LIT, M_OUT, M_SKIP_OUT, name_of, OP_BI,
     OP_BT, OP_DQUOTE, OP_MAX_LEN, OP_OVERLONG, OP_QUOTE, OP_TD_LOWER, OP_TD_UPPER, OP_TF,
     OP_TJ_LOWER, OP_TJ_UPPER, OP_TM, OP_TSTAR, PageText, PageWitness, SPACE, splits_a_figure,
     T_ARR, T_NONE, T_OTHER, T_STR, take_code,
@@ -63,15 +65,33 @@ use crate::scan::{
 use crate::tokens;
 use crate::{CONTENT_MAX_LEN, MAX_CODES, MAX_RUNS, TEXT_MAX_LEN};
 
-/// A kern whose integer part is below minus this, in thousandths of an em, is a word gap. The
-/// reference's `SPACE_GAP`, in the unit a `TJ` kern is written in. The corpus writes word gaps at
-/// -250 to -333 and letter spacing at 0 to -100; every threshold from 100 to 300 reads it the same.
-pub global KERN_SPACE: u32 = 200;
+/// How far from where the last run stopped a run must start to read as a word gap, in thousandths
+/// of an em. The reference's `SPACE_GAP`.
+pub global SPACE_GAP: Field = 200;
 
-/// Content bytes one leaf owns: whole 31-byte packs, so the content chain closes. Forty packs is
-/// the widest leaf under the 1.8M browser wall with the sweeps sized to the text it draws; the
-/// slope and the wall are in `crate::CONTENT_MAX_LEN`.
-pub global WINDOW_BYTES: u32 = 1240;
+/// Every number a content stream carries is read in thousandths, so a glyph advance is
+/// `adv * size * scale` with all three in thousandths and no division anywhere.
+pub global NUM_SCALE: Field = 1000;
+
+/// A `Tm` translation lifted into the pen's unit, billionths of a text-space unit.
+global TEXT_UNIT: Field = 1_000_000;
+
+/// Integer part past which a number stops growing. A page coordinate is under the media box's
+/// 14,400 and a font size under legibility; the bound is what keeps a number's magnitude a `u32`.
+pub global NUM_INT_MAX: u32 = 100_000;
+
+/// Operands the stack holds. `Tm` reaches six back.
+global OPS: u32 = 6;
+
+/// One operand's slot in the packed stack: a `u32` magnitude and a sign bit.
+global OP_SLOT_BITS: u32 = 33;
+global OP_SLOT: Field = 0x200000000;
+
+/// Content bytes one leaf owns: whole 31-byte packs, so the content chain closes. Thirty-one packs
+/// is the widest leaf under the 1,800,718-gate browser wall with the sweeps sized to the text it
+/// draws: `page_figures` measures about 1,400 gates an owned byte over about 451,000 fixed with
+/// `bb gates` at bb 5.2.0-nightly.20260807, 1,799,158 at this width.
+pub global WINDOW_BYTES: u32 = 961;
 
 /// Bytes a leaf reads around its window: one behind, two ahead.
 pub global LEAF_BACK: u32 = 1;
@@ -94,8 +114,8 @@ pub struct ScanState {
     pub hex_hi: u32,
     pub hex_have: bool,
     pub dict_depth: u32,
-    /// The number being tokenised: its sign, and its integer part saturated just past
-    /// `KERN_SPACE`, which is all a kern comparison reads.
+    /// The number being tokenised: its sign, its integer part saturated past `NUM_INT_MAX`, and
+    /// whether the point has been read.
     pub num_neg: bool,
     pub num_int: u32,
     pub num_dot: bool,
@@ -110,10 +130,28 @@ pub struct ScanState {
     pub hint: u8,
     /// The string being scanned is drawn.
     pub drawing: bool,
-    /// A word gap is owed before the next glyph.
+    /// A line was opened since the last glyph, so the next one is owed a gap.
     pub sep: bool,
     pub code_hi: u32,
     pub code_have: bool,
+    /// The number's first three decimals, and how many were read.
+    pub num_frac: u32,
+    pub num_fdigits: u32,
+    /// The last six operands, most recent in the lowest slot, `OP_SLOT` wide each.
+    pub ops: Field,
+    /// Font size and matrix scale, in thousandths.
+    pub size_fx: u32,
+    pub scale_fx: u32,
+    /// The line start, the pen, and where the last run stopped, in billionths of a text-space
+    /// unit; the baseline the last glyph was drawn on.
+    pub line_x: Field,
+    pub line_y: Field,
+    pub pen_x: Field,
+    pub drawn_to: Field,
+    pub drawn_y: Field,
+    /// Advances of the open run's glyphs, in thousandths of an em, and whether one of them drew.
+    pub run_width: Field,
+    pub run_nonempty: bool,
 }
 
 /// The state before a stream's first byte, in every field but `hint`. The first run's hint is the
@@ -142,6 +180,18 @@ pub global SCAN_START: ScanState = ScanState {
     sep: false,
     code_hi: 0,
     code_have: false,
+    num_frac: 0,
+    num_fdigits: 0,
+    ops: 0,
+    size_fx: 0,
+    scale_fx: 1000,
+    line_x: 0,
+    line_y: 0,
+    pen_x: 0,
+    drawn_to: 0,
+    drawn_y: 0,
+    run_width: 0,
+    run_nonempty: false,
 };
 
 /// What the prover states about one leaf's window beyond its bytes.
@@ -166,11 +216,19 @@ pub struct LeafText {
     pub unmapped: u32,
 }
 
+// The one move the operand stack makes in a byte. A byte closes at most one token, so a site that
+// would shift the stack records the move and the shift runs once, after every token has been read.
+global OPS_HOLD: u8 = 0;
+global OPS_OTHER: u8 = 1;
+global OPS_NUM: u8 = 2;
+global OPS_CLEAR: u8 = 3;
+
 /// The scan's whole state. One value in, one value out, per byte.
 ///
 /// The tokeniser's position is `tokens::Q_*` rather than `ScanState`'s `mode`, `esc` and escape
 /// depth, which the head and the tail of a leaf translate. Carrying the state the table is indexed
-/// by is what makes the index free on every byte but the first.
+/// by is what makes the index free on every byte but the first. The operand stack is unpacked the
+/// same way.
 struct Fig {
     q: u32,
     ret: u8,
@@ -183,6 +241,8 @@ struct Fig {
     num_neg: bool,
     num_int: u32,
     num_dot: bool,
+    num_frac: u32,
+    num_fdigits: u32,
     acc: Field,
     acc_len: u32,
     last_name: Field,
@@ -193,6 +253,22 @@ struct Fig {
     sep: bool,
     code_hi: u32,
     code_have: bool,
+    /// The operand stack, most recent first; a non-number reads as zero.
+    mag: [u32; OPS],
+    neg: [bool; OPS],
+    /// This byte's move, and the operand it pushes when that move is a number.
+    ops_move: u8,
+    ops_mag: u32,
+    ops_neg: bool,
+    size_fx: u32,
+    scale_fx: u32,
+    line_x: Field,
+    line_y: Field,
+    pen_x: Field,
+    drawn_to: Field,
+    drawn_y: Field,
+    run_width: Field,
+    run_nonempty: bool,
     /// Slot in the font table, or `MAX_FONTS` before any `Tf`, which reads as WinAnsi throughout.
     font: u32,
     font_width: u32,
@@ -202,9 +278,67 @@ struct Fig {
     unmapped: u32,
 }
 
+/// The stack as one field, most recent operand in the lowest slot.
+pub fn pack_ops(mag: [u32; OPS], neg: [bool; OPS]) -> Field {
+    let mut acc: Field = 0;
+    for i in 0..OPS {
+        let j = OPS - 1 - i;
+        acc = acc * OP_SLOT + mag[j] as Field * 2 + neg[j] as Field;
+    }
+    acc
+}
+
+/// The stack a packed field carries, read off its bits. Paid once per leaf.
+fn unpack_ops(ops: Field) -> ([u32; OPS], [bool; OPS]) {
+    let bits: [bool; OPS * OP_SLOT_BITS] = ops.to_le_bits();
+    let mut mag = [0; OPS];
+    let mut neg = [false; OPS];
+    for i in 0..OPS {
+        let at = i * OP_SLOT_BITS;
+        neg[i] = bits[at];
+        let mut m: Field = 0;
+        for k in 0..OP_SLOT_BITS - 1 {
+            m = m * 2 + bits[at + OP_SLOT_BITS - 1 - k] as Field;
+        }
+        mag[i] = m as u32;
+    }
+    (mag, neg)
+}
+
+unconstrained fn gap_hint(d: Field, far: Field) -> (u64, bool, bool, u64) {
+    let neg = !std::field::bn254::lt(d, 0x10000000000000000);
+    let mag = if neg { (-d) as u64 } else { d as u64 };
+    let far_int = far as u64;
+    let gap = mag > far_int;
+    let slack = if gap { mag - far_int - 1 } else { far_int - mag };
+    (mag, neg, gap, slack)
+}
+
+/// Whether `|d| > far`, for a displacement and a threshold that fit a `u64`; wider ones have no
+/// witness. The magnitude and the slack either side of the threshold are hinted and held.
+fn word_gap(d: Field, far: Field) -> bool {
+    // Safety: a `u64` magnitude names one field each way, and the slack is held to the threshold.
+    let (mag, neg, gap, slack) = unsafe { gap_hint(d, far) };
+    let back = if neg { -(mag as Field) } else { mag as Field };
+    assert(back == d, "pen displacement is outside the pen's range");
+    let lhs = if gap { mag as Field } else { far };
+    let rhs = if gap { far + 1 } else { mag as Field };
+    assert(lhs == rhs + slack as Field, "gap threshold is outside the pen's range");
+    gap
+}
+
+fn signed(mag: u32, neg: bool) -> Field {
+    if neg {
+        -(mag as Field)
+    } else {
+        mag as Field
+    }
+}
+
 fn enter(c: ScanState, font: u32, font_width: u32) -> Fig {
     assert(c.mode <= M_SKIP_OUT, "carried state is in no tokeniser mode");
     assert(c.esc <= 2, "carried state is at no escape depth");
+    let (mag, neg) = unpack_ops(c.ops);
     Fig {
         q: tokens::state_of(c.mode, c.esc, c.oct_n, c.hex_have),
         ret: c.ret,
@@ -217,6 +351,8 @@ fn enter(c: ScanState, font: u32, font_width: u32) -> Fig {
         num_neg: c.num_neg,
         num_int: c.num_int,
         num_dot: c.num_dot,
+        num_frac: c.num_frac,
+        num_fdigits: c.num_fdigits,
         acc: c.acc,
         acc_len: c.acc_len,
         last_name: c.last_name,
@@ -227,6 +363,20 @@ fn enter(c: ScanState, font: u32, font_width: u32) -> Fig {
         sep: c.sep,
         code_hi: c.code_hi,
         code_have: c.code_have,
+        mag,
+        neg,
+        ops_move: OPS_HOLD,
+        ops_mag: 0,
+        ops_neg: false,
+        size_fx: c.size_fx,
+        scale_fx: c.scale_fx,
+        line_x: c.line_x,
+        line_y: c.line_y,
+        pen_x: c.pen_x,
+        drawn_to: c.drawn_to,
+        drawn_y: c.drawn_y,
+        run_width: c.run_width,
+        run_nonempty: c.run_nonempty,
         font,
         font_width,
         run_idx: 0,
@@ -260,6 +410,18 @@ fn leave(s: Fig) -> ScanState {
         sep: s.sep,
         code_hi: s.code_hi,
         code_have: s.code_have,
+        num_frac: s.num_frac,
+        num_fdigits: s.num_fdigits,
+        ops: pack_ops(s.mag, s.neg),
+        size_fx: s.size_fx,
+        scale_fx: s.scale_fx,
+        line_x: s.line_x,
+        line_y: s.line_y,
+        pen_x: s.pen_x,
+        drawn_to: s.drawn_to,
+        drawn_y: s.drawn_y,
+        run_width: s.run_width,
+        run_nonempty: s.run_nonempty,
     }
 }
 
@@ -406,6 +568,7 @@ fn step<let W: u32, let T: u32>(
         if is_name {
             s.last_name = name_of(s.acc, s.acc_len);
             s.last_tok = T_OTHER;
+            s.ops_move = OPS_OTHER;
             s.ret = M_OUT;
         } else if is_num {
             s = close_number(s);
@@ -447,10 +610,15 @@ fn step<let W: u32, let T: u32>(
         s.hex_have = false;
         // A run starts exactly where a string opened. A dictionary's strings are never drawn, which
         // is what keeps `<</MCID 0>>` from painting its own contents onto the page. A run `'` or
-        // `"` will draw opens a line, so the gap is owed before its first glyph.
+        // `"` will draw opens a line first.
         s.drawing = (s.hint != H_NONE) & (s.ret != M_DICT);
         if s.drawing {
-            s.sep = s.sep | (s.hint == H_QUOTE);
+            if s.hint == H_QUOTE {
+                s.pen_x = s.line_x;
+                s.sep = true;
+            }
+            s.run_nonempty = false;
+            s.run_width = 0;
             s.code_have = false;
             s.code_hi = 0;
         }
@@ -459,6 +627,8 @@ fn step<let W: u32, let T: u32>(
         s.num_neg = cls == tokens::C_MINUS;
         s.num_int = 0;
         s.num_dot = false;
+        s.num_frac = 0;
+        s.num_fdigits = 0;
         s = take_digit(s, c, cls, digit);
     }
     if open == tokens::O_DINC {
@@ -481,6 +651,7 @@ fn step<let W: u32, let T: u32>(
     if open == tokens::O_ACLS {
         s.last_tok = T_ARR;
         s.shown += 1;
+        s.ops_move = OPS_OTHER;
     }
 
     // --------------------------------------------------------------------- strings and images
@@ -567,16 +738,42 @@ fn step<let W: u32, let T: u32>(
     }
 
     if closes {
+        // The pen advances by every glyph the run held, mapped or not.
+        if s.drawing {
+            s.pen_x += s.run_width * em_of(s);
+            s.drawn_to = s.pen_x;
+        }
         s.drawing = false;
         if s.ret == M_OUT {
             s.last_tok = T_STR;
             s.shown += 1;
+            s.ops_move = OPS_OTHER;
         }
+    }
+
+    // The push sites are reached under disjoint arrival states and the operator that clears the
+    // stack under a state that excludes them, so this stands for all of them.
+    if s.ops_move != OPS_HOLD {
+        let shift = s.ops_move != OPS_CLEAR;
+        for i in 0..OPS - 1 {
+            let j = OPS - 1 - i;
+            s.mag[j] = if shift { s.mag[j - 1] } else { 0 };
+            s.neg[j] = if shift { s.neg[j - 1] } else { false };
+        }
+        let num = s.ops_move == OPS_NUM;
+        s.mag[0] = if num { s.ops_mag } else { 0 };
+        s.neg[0] = if num { s.ops_neg } else { false };
+        s.ops_move = OPS_HOLD;
     }
     s
 }
 
-/// Draw one glyph: the word gap it is owed, then its bytes.
+/// One em in the pen's unit, `size * scale`.
+fn em_of(s: Fig) -> Field {
+    s.size_fx as Field * s.scale_fx as Field
+}
+
+/// Draw one glyph: the word gap its run opens with, then its bytes, and its advance.
 fn draw_code<let W: u32, let T: u32>(
     mut s: Fig,
     table: FontTable,
@@ -590,18 +787,25 @@ fn draw_code<let W: u32, let T: u32>(
     s.code_idx += 1;
 
     let g = decode(table, s.font, code, slot);
+    s.run_width += g.adv as Field;
     if g.out_len == 0 {
         s.unmapped += 1;
     } else {
-        if s.sep {
+        if !s.run_nonempty {
+            // Taken either way round. A run starting BEHIND the pen was positioned, not continued:
+            // the next cell of a table row, drawn left of where the last one ended.
+            let gap = word_gap(s.pen_x - s.drawn_to, em_of(s) * SPACE_GAP);
+            let owed = s.sep | (s.line_y != s.drawn_y) | gap;
             let at = text_start + s.cursor;
             let before = ts[if at > 0 { at - 1 } else { 0 }];
             // Nothing drawn before is a zero: the start of the page, or of its halo.
             let last = if at > 0 { before } else { 0 };
-            if (last != 0) & (last != 32) & !splits_a_figure(last, g.out[0]) {
+            if owed & (last != 0) & (last != 32) & !splits_a_figure(last, g.out[0]) {
                 s.cursor = put_at(ts, text_start, s.cursor, 32);
             }
             s.sep = false;
+            s.drawn_y = s.line_y;
+            s.run_nonempty = true;
         }
         s.cursor = put_at(ts, text_start, s.cursor, g.out[0]);
         if g.out_len > 1 {
@@ -622,30 +826,52 @@ fn put_at<let T: u32>(ts: [u8; T], text_start: u32, cursor: u32, b: u8) -> u32 {
     cursor + 1
 }
 
-/// One byte of a number. Only the sign and the integer part are kept, and the integer part stops
-/// growing once it is past `KERN_SPACE`, so no width of digits can overflow it.
+/// One byte of a number: the point, a decimal, or an integer digit that stops counting past
+/// `NUM_INT_MAX`.
 fn take_digit(mut s: Fig, c: u8, cls: u32, digit: bool) -> Fig {
     if cls == tokens::C_DOT {
         s.num_dot = true;
-    } else if digit & !s.num_dot & (s.num_int <= KERN_SPACE) {
-        s.num_int = s.num_int * 10 + HEX_VAL[c as u32] as u32;
+    } else if digit {
+        let v = HEX_VAL[c as u32] as u32;
+        if s.num_dot {
+            if s.num_fdigits < 3 {
+                s.num_frac = s.num_frac * 10 + v;
+                s.num_fdigits += 1;
+            }
+        } else if s.num_int <= NUM_INT_MAX {
+            s.num_int = s.num_int * 10 + v;
+        }
     }
     s
 }
 
-/// Close a number. A wide negative one owes a word gap. Only a kern between two strings of a drawn
-/// array can reach a glyph before an operator does, and a show operator's own operands are behind
-/// it, so the number's context is not tested.
+/// Close a number: an operand where it stands alone, a kern where it sits inside a drawn array.
+/// A kern moves the pen by its integer part; whether that reads as a space is `draw_code`'s.
 fn close_number(mut s: Fig) -> Fig {
-    if s.num_neg & (s.num_int > KERN_SPACE) {
-        s.sep = true;
+    let scaled = if s.num_fdigits == 0 {
+        0
+    } else if s.num_fdigits == 1 {
+        s.num_frac * 100
+    } else if s.num_fdigits == 2 {
+        s.num_frac * 10
+    } else {
+        s.num_frac
+    };
+    if s.ret == M_OUT {
+        s.last_tok = T_OTHER;
+        s.ops_move = OPS_NUM;
+        s.ops_mag = s.num_int * 1000 + scaled;
+        s.ops_neg = s.num_neg;
+    } else if (s.ret == M_ARR) & (s.hint != H_NONE) {
+        let k = s.num_int as Field * em_of(s);
+        s.pen_x = if s.num_neg { s.pen_x + k } else { s.pen_x - k };
     }
     s
 }
 
-/// Close an operator token and apply it, and say whether it opened an inline image. `Tf` selects, a
-/// positioning operator owes a gap; the show operators are recomputed against the run's hint, which
-/// is what makes the hint forced rather than chosen.
+/// Close an operator token and apply it, and say whether it opened an inline image. `Tf` selects,
+/// the positioning operators move the pen; the show operators are recomputed against the run's
+/// hint, which is what makes the hint forced rather than chosen.
 fn close_operator<let W: u32>(mut s: Fig, table: FontTable, w: LeafHints<W>) -> (Fig, bool) {
     let op = if s.acc_len <= OP_MAX_LEN {
         s.acc
@@ -678,22 +904,47 @@ fn close_operator<let W: u32>(mut s: Fig, table: FontTable, w: LeafHints<W>) -> 
         w.font_hints[if s.run_idx < runs { s.run_idx } else { 0 }],
         op == OP_TF,
     );
+
+    // The last two operands in the pen's unit, twice over. `Tm` names a position on the page, so it
+    // takes them as they are written; `Td` displaces in text space, so it takes them through the
+    // matrix scale.
+    let op0 = signed(s.mag[0], s.neg[0]);
+    let op1 = signed(s.mag[1], s.neg[1]);
+    let scale = s.scale_fx as Field;
+    let px = op1 * TEXT_UNIT;
+    let py = op0 * TEXT_UNIT;
+    let sx = op1 * NUM_SCALE * scale;
+    let sy = op0 * NUM_SCALE * scale;
+
     if op == OP_TF {
         if hit.found {
             s.font = hit.slot;
             s.font_width = hit.width;
         }
+        s.size_fx = s.mag[0];
+    } else if op == OP_BT {
+        s.scale_fx = 1000;
+        s.line_x = 0;
+        s.line_y = 0;
+        s.pen_x = 0;
+    } else if op == OP_TM {
+        let a = s.mag[5];
+        s.scale_fx = if a == 0 { 1000 } else { a };
+        s.line_x = px;
+        s.line_y = py;
+        s.pen_x = px;
+    } else if (op == OP_TD_LOWER) | (op == OP_TD_UPPER) {
+        s.line_x += sx;
+        s.line_y += sy;
+        s.pen_x = s.line_x;
+    } else if (op == OP_TSTAR) | (is_q & (s.hint == H_NONE)) {
+        // A line opens whether or not it had a string to draw; one that drew opened it where its
+        // run began.
+        s.pen_x = s.line_x;
+        s.sep = true;
     }
 
-    // `'` and `"` open a line whether or not they had a string to draw; one that drew owed its gap
-    // where its run opened.
-    let moves = (op == OP_TD_LOWER)
-        | (op == OP_TD_UPPER)
-        | (op == OP_TM)
-        | (op == OP_TSTAR)
-        | (op == OP_BT)
-        | (is_q & (s.hint == H_NONE));
-    s.sep = s.sep | moves;
+    s.ops_move = OPS_CLEAR;
     s.last_name = 0;
     s.last_tok = T_NONE;
     s.shown = 0;
@@ -708,4 +959,13 @@ fn close_operator<let W: u32>(mut s: Fig, table: FontTable, w: LeafHints<W>) -> 
 #[test]
 fn the_literal_mode_is_the_one_the_state_carries() {
     assert_eq(tokens::mode_of(tokens::Q_LIT), M_LIT);
+}
+
+#[test]
+fn the_operand_stack_packs_and_unpacks() {
+    let mag = [7, 0, 1_000_009_999, 3, 0xffffffff, 12];
+    let neg = [true, false, true, false, true, false];
+    let (m, n) = unpack_ops(pack_ops(mag, neg));
+    assert_eq(m, mag);
+    assert_eq(n, neg);
 }

@@ -240,6 +240,8 @@ export interface Glyph {
   out: number[]
   /** The row slot `decode` wants as its hint. */
   slot: number
+  /** Advance in thousandths of an em: the row's, or `DEFAULT_ADV` where no row covers the code. */
+  adv: number
 }
 
 /** `font::decode` with the WinAnsi fallback, and the slot it witnesses through. */
@@ -250,15 +252,17 @@ export function decodeGlyph(table: FontTable, font: number, code: number): Glyph
     key,
   )
   const row = slot === SLOT_NONE ? undefined : table.rows[slot]
-  if (row !== undefined && key - row.key <= BigInt(row.span) && row.hasOut) {
+  const found = row !== undefined && key - row.key <= BigInt(row.span)
+  const adv = found ? row.adv : DEFAULT_ADV
+  if (found && row.hasOut) {
     // Inside a range the first byte is shifted by the code's distance from `key`.
     const out = row.out.slice(0, row.outLen)
     if (row.outLen === 1) out[0] = row.out[0] + Number(key - row.key)
-    return { out, slot }
+    return { out, slot, adv }
   }
   const lo = code & 0xff
   const b = code === lo ? WINANSI[lo]! : 0
-  return { out: b === 0 ? [] : [b], slot }
+  return { out: b === 0 ? [] : [b], slot, adv }
 }
 
 /** `font::table_commit`: every slot absorbed, padding included, so no slot moves between proofs. */

@@ -69,10 +69,10 @@ mod tests;
 ///   `figures::show_figures`, without it      915 gates a byte over 96,330 fixed
 ///
 /// and `page_figures`, the leaf the page lane actually proves, with the body's two sweeps sized to
-/// the text it draws: 1,081 gates an owned byte over 426,752 fixed. Under the 1,800,718-gate
-/// browser wall that is forty 31-byte packs, which is `figures::WINDOW_BYTES`; forty-one packs
-/// measures 112 gates over it. The corpus invoices carry 7,763, 10,536, 12,026, 22,536 and 49,575
-/// content bytes, so a page is still tens of leaves and not one.
+/// the text it draws: about 1,400 gates an owned byte over about 451,000 fixed with the trimmed pen, which is
+/// thirty-one 31-byte packs under the 1,800,718-gate browser wall, `figures::WINDOW_BYTES`. The
+/// corpus invoices carry 7,763, 10,536, 12,026, 22,536 and 49,575 content bytes, so a page is still
+/// tens of leaves and not one.
 ///
 /// # What a shape is allowed to cost
 ///
@@ -113,22 +113,15 @@ mod tests;
 /// per cent, which is less than it costs to carry. A loose bound buys 4 to 16 per cent and buys it
 /// from completeness.
 ///
-/// # The scan without the pen
+/// # The scan with the trimmed pen
 ///
-/// `figures.nr` is the automaton above with the pen deleted: no displacement, no threshold, no
-/// range bound, no text matrix, no operand stack. A number is still tokenised but only a kern's
-/// sign and integer part are kept. What replaces the pen is one bit, `sep`, set by a positioning
-/// operator and by a kern past `figures::KERN_SPACE`, and spent by the next glyph.
-///
-/// What the separator rule is worth, over the whole 263-PDF corpus with the reference patched to
-/// run without its pen: 248 of 263 documents reach the same candidate set, and 258 the same
-/// destination. The fifteen that lose figures are the pages drawn one glyph per operator - Xero's
-/// shape, and the shape of about one corpus invoice in ten - which no threshold recovers, and which
-/// `figures.nr` names as the page this scan cannot read. Every threshold from 100 to 300 gives the
-/// same 248 and 258; the corpus writes word gaps at -250 to -333 and letter spacing at 0 to -100.
-/// A gap after every show operator and a gap only after a positioning move read the corpus
-/// identically, because both one-glyph producers place every glyph with its own `Td` or `Tm`; the
-/// rule is the move, which is what the pen would say.
+/// `figures.nr` is the automaton above with the pen cut to what a word boundary needs: the x
+/// position, the baseline, the size and the matrix scale, held as fields with no range bound and
+/// no leading. The one comparison a byte, whether a run starts further from where the last one
+/// stopped than `figures::SPACE_GAP`, is a hinted signed magnitude and a `u64` compare. Without
+/// any pen, one bit set by every positioning operator, the pages drawn one glyph per operator lose
+/// every figure - Xero's shape, about one corpus invoice in ten - because each glyph's `Td` reads
+/// as a word gap. The pen reads those pages, at the cost `figures::WINDOW_BYTES` records.
 ///
 /// # Chunking a page
 ///

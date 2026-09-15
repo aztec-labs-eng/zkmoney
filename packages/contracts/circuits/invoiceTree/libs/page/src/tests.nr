@@ -1,7 +1,10 @@
 //! `join` on hand-built claims: what a run publishes, and the seams it refuses. Proofs are the
 //! node's job; these cost none.
 
-use super::{assert_page_end, assert_page_start, assert_seam, empty, join, pack, PAGE_CLAIM_FIELDS, unpack};
+use super::{
+    assert_page_end, assert_page_start, assert_seam, empty, join, pack, PAGE_CLAIM_FIELDS,
+    SCAN_STATE_FIELDS, unpack,
+};
 use invoice_claim::boundary::{zero_back_halo, zero_fwd_halo};
 use invoice_commit::CONTENT_SEED;
 use pdf_text::figures::SCAN_START;
@@ -78,16 +81,26 @@ fn a_run_joins_again_and_seams_to_a_leaf() {
     assert(whole.last);
 }
 
+/// Offsets of the bools inside a flat `ScanState`.
+global STATE_BOOLS: [u32; 7] = [7, 9, 11, 18, 19, 21, 33];
+
+/// Whether claim field `i` is a bool: the three destination splits, `last`, and each state's.
+fn is_bool(i: u32) -> bool {
+    let mut found = (i == 15) | (i == 17) | (i == 19) | (i == 22);
+    for base in [33, 33 + SCAN_STATE_FIELDS] {
+        for at in STATE_BOOLS {
+            found |= i == base + at;
+        }
+    }
+    found
+}
+
 #[test]
 fn pack_and_unpack_round_trip() {
     let mut f: [Field; PAGE_CLAIM_FIELDS] = [0; PAGE_CLAIM_FIELDS];
     for i in 0..PAGE_CLAIM_FIELDS {
         // Bools and u8s stay in range; everything else is distinct.
-        f[i] = if (i == 15) | (i == 17) | (i == 19) | (i == 22) | (i == 40) | (i == 42) | (i == 44) | (i == 46) | (i == 51) | (i == 52) | (i == 54) | (i == 62) | (i == 64) | (i == 66) | (i == 68) | (i == 73) | (i == 74) | (i == 76) {
-            1
-        } else {
-            (i + 3) as Field
-        };
+        f[i] = if is_bool(i) { 1 } else { (i + 3) as Field };
     }
     assert_eq(pack(unpack(f)), f);
 }

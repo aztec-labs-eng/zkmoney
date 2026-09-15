@@ -572,6 +572,18 @@ function claimToFields(c: PageLeafClaim): bigint[] {
       s.sep,
       s.codeHi,
       s.codeHave,
+      s.numFrac,
+      s.numFdigits,
+      s.ops,
+      s.sizeFx,
+      s.scaleFx,
+      s.lineX,
+      s.lineY,
+      s.penX,
+      s.drawnTo,
+      s.drawnY,
+      s.runWidth,
+      s.runNonempty,
     ].map((v) => (typeof v === "boolean" ? (v ? 1n : 0n) : BigInt(v)))
   return [
     c.pageIndex,

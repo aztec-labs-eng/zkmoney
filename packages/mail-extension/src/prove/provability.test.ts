@@ -21,7 +21,13 @@ const MIXED_HEADERS =
   'MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="b"'
 
 const triage = (headers: string, body: string | null, aligned = true): Promise<Provability> =>
-  triageProvability({ aligned, headers, signedHeader: headers, signedBody: body, canonicalization: "simple" })
+  triageProvability({
+    aligned,
+    headers,
+    signedHeader: headers,
+    signedBody: body,
+    canonicalization: "simple",
+  })
 
 /** The From address printed in the document, which the escrow requires of every invoice. */
 const SENDER = "Queries: billing@supplier.example\r\n"
@@ -80,7 +86,8 @@ function pdf({ pages, differences, padding = 8000, sender = true }: PdfOptions):
     )
     const flate = deflateSync(
       Buffer.from(
-        content + (sender && i === 0 ? "\nBT /F1 12 Tf (Queries: billing@supplier.example) Tj ET" : ""),
+        content +
+          (sender && i === 0 ? "\nBT /F1 12 Tf (Queries: billing@supplier.example) Tj ET" : ""),
         "latin1",
       ),
     )
@@ -225,14 +232,16 @@ describe("none: no proof is worth starting", () => {
 describe("PDF attachment scope inside ordinary MIME envelopes", () => {
   const attached = () => pdf({ pages: [line("Total due \xa3744.00")], padding: 0 })
 
-  it.each(["Your invoice is attached.", "Total due USD 999.00", " \t", "Hello\r\nAccounts team\r\n"])(
-    "preserves and supports the nonempty cover %j",
-    async (cover) => {
-      const body = mixed(cover, attached())
-      expect(body).toContain(`\r\n\r\n${Buffer.from(cover, "utf8").toString("latin1")}\r\n--b`)
-      expect(await triage(MIXED_HEADERS, body)).toEqual({ level: "full", reasons: [] })
-    },
-  )
+  it.each([
+    "Your invoice is attached.",
+    "Total due USD 999.00",
+    " \t",
+    "Hello\r\nAccounts team\r\n",
+  ])("preserves and supports the nonempty cover %j", async (cover) => {
+    const body = mixed(cover, attached())
+    expect(body).toContain(`\r\n\r\n${Buffer.from(cover, "utf8").toString("latin1")}\r\n--b`)
+    expect(await triage(MIXED_HEADERS, body)).toEqual({ level: "full", reasons: [] })
+  })
 
   it("supports an HTML cover, including competing amount and bank instructions", async () => {
     for (const cover of ["", "<p>Total due USD 999.00<br>IBAN DE89370400440532013000</p>"]) {
@@ -244,22 +253,26 @@ describe("PDF attachment scope inside ordinary MIME envelopes", () => {
     }
   })
 
-  it.each(["text/plain", "text/html"])("supports an additional %s part after the PDF", async (mediaType) => {
-    const body = mixed("", attached()).replace(
-      "--b--\r\n",
-      `--b\r\nContent-Type: ${mediaType}; charset=utf-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\nExtra part\r\n--b--\r\n`,
-    )
-    expect(await triage(MIXED_HEADERS, body)).toEqual({ level: "full", reasons: [] })
-  })
+  it.each(["text/plain", "text/html"])(
+    "supports an additional %s part after the PDF",
+    async (mediaType) => {
+      const body = mixed("", attached()).replace(
+        "--b--\r\n",
+        `--b\r\nContent-Type: ${mediaType}; charset=utf-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\nExtra part\r\n--b--\r\n`,
+      )
+      expect(await triage(MIXED_HEADERS, body)).toEqual({ level: "full", reasons: [] })
+    },
+  )
 
   it("supports a preamble, nested plain/HTML alternatives and an epilogue", async () => {
-    const body = mixed("", attached()).replace(
-      "--b\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\n\r\n",
-      "MIME cover\r\n--b\r\nContent-Type: multipart/alternative; boundary=alt\r\n\r\n" +
-      "--alt\r\nContent-Type: text/plain\r\n\r\nTotal due USD 99.00\r\n" +
-      "--alt\r\nContent-Type: text/html\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n" +
-      "<p>Your invoice is attached.</p>\r\n--alt--\r\n",
-    ) + "Additional cover terms\r\n"
+    const body =
+      mixed("", attached()).replace(
+        "--b\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\n\r\n",
+        "MIME cover\r\n--b\r\nContent-Type: multipart/alternative; boundary=alt\r\n\r\n" +
+          "--alt\r\nContent-Type: text/plain\r\n\r\nTotal due USD 99.00\r\n" +
+          "--alt\r\nContent-Type: text/html\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n" +
+          "<p>Your invoice is attached.</p>\r\n--alt--\r\n",
+      ) + "Additional cover terms\r\n"
     expect(await triage(MIXED_HEADERS, body)).toEqual({ level: "full", reasons: [] })
   })
 
@@ -281,19 +294,28 @@ describe("PDF attachment scope inside ordinary MIME envelopes", () => {
     "From: billing@supplier.example",
     `${MIXED_HEADERS}\r\nContent-Type: multipart/mixed; boundary=b`,
     MIXED_HEADERS.replace('boundary="b"', 'boundary="different"'),
-  ])("refuses an absent, unsigned, duplicate or substituted outer MIME anchor", async (signedHeader) => {
-    const out = await triageProvability({
-      aligned: true, headers: MIXED_HEADERS, signedHeader,
-      signedBody: mixed("Invoice attached", attached()), canonicalization: "simple",
-    })
-    expect(out.level).toBe("none")
-    expect(out.reasons).toHaveLength(1)
-    expect(out.reasons[0]).toMatch(/MIME|header|boundary|Content-Type|signed/i)
-  })
+  ])(
+    "refuses an absent, unsigned, duplicate or substituted outer MIME anchor",
+    async (signedHeader) => {
+      const out = await triageProvability({
+        aligned: true,
+        headers: MIXED_HEADERS,
+        signedHeader,
+        signedBody: mixed("Invoice attached", attached()),
+        canonicalization: "simple",
+      })
+      expect(out.level).toBe("none")
+      expect(out.reasons).toHaveLength(1)
+      expect(out.reasons[0]).toMatch(/MIME|header|boundary|Content-Type|signed/i)
+    },
+  )
 
   it("refuses multiple PDF attachments before choosing a total", async () => {
     const body = mixed("", attached())
-    const part = body.slice(body.indexOf("--b\r\nContent-Type: application/pdf"), body.lastIndexOf("--b--"))
+    const part = body.slice(
+      body.indexOf("--b\r\nContent-Type: application/pdf"),
+      body.lastIndexOf("--b--"),
+    )
     expect(await triage(MIXED_HEADERS, body.replace("--b--\r\n", `${part}--b--\r\n`))).toEqual({
       level: "none",
       reasons: ["MIME message carries multiple PDF parts"],
@@ -313,8 +335,16 @@ describe("PDF attachment scope inside ordinary MIME envelopes", () => {
 
   it.each([
     (body: string) => body.replace("--b--\r\n", ""),
-    (body: string) => body.replace("Content-Transfer-Encoding: base64", "Content-Transfer-Encoding: base64\r\nContent-Transfer-Encoding: 7bit"),
-    (body: string) => body.replace('Content-Type: application/pdf; name="invoice.pdf"', 'Content-Type: application/pdf; name="invoice.pdf"\r\nContent-Type: text/plain'),
+    (body: string) =>
+      body.replace(
+        "Content-Transfer-Encoding: base64",
+        "Content-Transfer-Encoding: base64\r\nContent-Transfer-Encoding: 7bit",
+      ),
+    (body: string) =>
+      body.replace(
+        'Content-Type: application/pdf; name="invoice.pdf"',
+        'Content-Type: application/pdf; name="invoice.pdf"\r\nContent-Type: text/plain',
+      ),
   ])("refuses malformed or conflicting MIME before partial reading", async (mutate) => {
     const out = await triage(MIXED_HEADERS, mutate(mixed("", attached())))
     expect(out.level).toBe("none")
@@ -352,7 +382,8 @@ describe("the sender: the escrow holds the invoice to print its From domain", ()
   it("does not borrow a sender address printed only in the PDF cover", async () => {
     const attached = pdf({ pages: [line("Total due GBP 10.00")], sender: false, padding: 0 })
     expect(await triage(MIXED_HEADERS, mixed(SENDER, attached))).toEqual({
-      level: "none", reasons: ["the invoice does not print @supplier.example, which the escrow requires"],
+      level: "none",
+      reasons: ["the invoice does not print @supplier.example, which the escrow requires"],
     })
   })
 
@@ -360,9 +391,7 @@ describe("the sender: the escrow holds the invoice to print its From domain", ()
     const attached = pdf({
       pages: [line("Total due \xa3744.00"), line("Queries: billing@supplier.example")],
     })
-    expect(
-      await triage(MIXED_HEADERS, mixed("", attached)),
-    ).toEqual({ level: "full", reasons: [] })
+    expect(await triage(MIXED_HEADERS, mixed("", attached))).toEqual({ level: "full", reasons: [] })
   })
 })
 
@@ -451,13 +480,8 @@ describe("partial: the leaves prove the body, the reading stays a reading", () =
     expect(out.reasons).toEqual(["the page draws 1 glyphs the font table cannot read"])
   })
 
-  it("a PDF drawing each glyph on its own", async () => {
+  it("a PDF drawing each glyph on its own proves", async () => {
     const attached = pdf({ pages: [perGlyph("Total due \xa3744.00")] })
-    const out = await triage(MIXED_HEADERS, mixed("", attached))
-    expect(out.level).toBe("partial")
-    expect(out.reasons).toEqual([
-      "the PDF draws each glyph on its own, which the page proof cannot read",
-    ])
+    expect(await triage(MIXED_HEADERS, mixed("", attached))).toEqual({ level: "full", reasons: [] })
   })
-
 })

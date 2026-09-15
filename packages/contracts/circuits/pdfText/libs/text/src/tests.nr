@@ -388,7 +388,7 @@ mod figures {
         );
     }
 
-    /// A -400 kern is wider than `KERN_SPACE`, so the three strings land as three words.
+    /// A -400 kern is wider than `SPACE_GAP`, so the three strings land as three words.
     #[test]
     fn a_large_kern_reads_as_a_word_gap() {
         let _ = show_figures(
@@ -416,8 +416,8 @@ mod figures {
         );
     }
 
-    /// Without the pen a `Td` between two operators is a word gap at every size. The pen reads
-    /// this as "Total" then "To tal"; there is no figure in either.
+    /// A `Td` of fourteen units after a two-glyph run is within the gap of the run's own width at
+    /// size 12 and a word away at size 3.
     #[test]
     fn the_gap_threshold_follows_the_font_size() {
         let _ = show_figures(
@@ -426,7 +426,7 @@ mod figures {
             ),
             plain(),
             witness(
-                [84, 111, 32, 116, 97, 108, 32, 84, 111, 32, 116, 97, 108],
+                [84, 111, 116, 97, 108, 32, 84, 111, 32, 116, 97, 108],
                 [
                     H_NONE, H_NONE, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE, H_NONE, H_NONE, H_NONE,
                     H_TJ, H_NONE, H_TJ, H_NONE,
@@ -436,7 +436,8 @@ mod figures {
         );
     }
 
-    /// The text matrix is not read, so one glyph per operator is one word per operator.
+    /// Under a matrix scale of 0.05 a `Td` of 120 is six units, one glyph of a 200-point font, so
+    /// the three runs are one word.
     #[test]
     fn a_positioning_step_goes_through_the_text_matrix() {
         let table = one_font(1, [(1, 84, 500), (2, 97, 500), (3, 120, 500)]);
@@ -446,7 +447,7 @@ mod figures {
             ),
             table,
             witness(
-                [84, 32, 97, 32, 120],
+                [84, 97, 120],
                 [H_NONE, H_NONE, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE],
                 [0, 1, 2],
             ),
@@ -491,16 +492,15 @@ mod figures {
         );
     }
 
-    /// The Xero shape, which this scan cannot read as a word: without the pen the two glyphs are
-    /// two words. A figure drawn this way finds no candidate, and `figures.nr` says so.
+    /// The Xero shape: a `Td` of the glyph's own advance continues the word.
     #[test]
-    fn one_glyph_per_show_operator_is_one_word_per_operator() {
+    fn one_glyph_per_show_operator_is_still_one_word() {
         let table = one_font(1, [(0x5d, 84, 583), (0x82, 111, 500)]);
         let _ = show_figures(
             content("BT /F1 24 Tf 1 0 0 -1 40 60 Tm <5D> Tj 14 0 Td <82> Tj ET"),
             table,
             witness(
-                [84, 32, 111],
+                [84, 111],
                 [H_NONE, H_NONE, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE],
                 [0, 1],
             ),
@@ -565,7 +565,7 @@ mod figures {
         );
     }
 
-    /// Letter spacing is narrower than `KERN_SPACE` and draws nothing; the threshold is strict.
+    /// Letter spacing is narrower than `SPACE_GAP` and draws nothing; the threshold is strict.
     #[test]
     fn a_small_kern_is_letter_spacing() {
         let _ = show_figures(
@@ -743,6 +743,87 @@ mod figures {
                 [0, 0],
                 [(1, 0), (3, 1)],
             ),
+        );
+    }
+
+    /// A figure positioned one glyph at a time, each `Td` the glyph's own advance, with the
+    /// separators stepped short of it: every move is within the gap, so the figure is whole.
+    #[test]
+    fn a_figure_drawn_one_glyph_at_a_time_is_read_whole() {
+        let _ = show_figures(
+            content(
+                "BT /F1 10 Tf 40 700 Td (\\243) Tj 5.5 0 Td (1) Tj 5.5 0 Td (,) Tj 2.8 0 Td (3) Tj 5.5 0 Td (5) Tj 5.5 0 Td (0) Tj 5.5 0 Td (.) Tj 2.8 0 Td (6) Tj 5.5 0 Td (5) Tj ET",
+            ),
+            plain(),
+            witness(
+                [0xa3, 49, 44, 51, 53, 48, 46, 54, 53],
+                [
+                    H_NONE, H_NONE, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE,
+                    H_TJ, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE,
+                ],
+                [0],
+            ),
+        );
+    }
+
+    /// Between single glyphs a move wider than the glyph by more than the gap is a word gap.
+    #[test]
+    fn a_word_gap_between_single_glyphs_still_parts_them() {
+        let _ = show_figures(
+            content("BT /F1 10 Tf 40 700 Td (a) Tj 8.3 0 Td (b) Tj 5.5 0 Td (c) Tj ET"),
+            plain(),
+            witness(
+                [97, 32, 98, 99],
+                [H_NONE, H_NONE, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE],
+                [0],
+            ),
+        );
+    }
+
+    /// A glyph placed by its own `Tm` continues the word where the matrix lands on the pen.
+    #[test]
+    fn a_glyph_placed_by_its_own_matrix_continues_the_word() {
+        let _ = show_figures(
+            content(
+                "BT /F1 10 Tf 1 0 0 1 40 700 Tm (1) Tj 1 0 0 1 45.5 700 Tm (2) Tj 1 0 0 1 54 700 Tm (3) Tj ET",
+            ),
+            plain(),
+            witness(
+                [49, 50, 32, 51],
+                [H_NONE, H_NONE, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE],
+                [0],
+            ),
+        );
+    }
+
+    /// Another baseline is a word gap however small the move along the line.
+    #[test]
+    fn a_run_on_another_baseline_is_a_word() {
+        let _ = show_figures(
+            content("BT /F1 10 Tf (a) Tj 0 -12 Td (b) Tj ET"),
+            plain(),
+            witness([97, 32, 98], [H_NONE, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE], [0]),
+        );
+    }
+
+    /// A run placed behind the pen was positioned, not continued.
+    #[test]
+    fn a_run_placed_behind_the_pen_is_a_word() {
+        let _ = show_figures(
+            content("BT /F1 10 Tf 100 700 Td (a) Tj -50 0 Td (b) Tj ET"),
+            plain(),
+            witness([97, 32, 98], [H_NONE, H_NONE, H_NONE, H_TJ, H_NONE, H_TJ, H_NONE], [0]),
+        );
+    }
+
+    /// A font size and a matrix scale whose product puts the gap threshold past a `u64` have no
+    /// witness rather than a wrapped one.
+    #[test(should_fail_with = "gap threshold is outside the pen's range")]
+    fn a_gap_threshold_past_the_pen_s_range_has_no_proof() {
+        let _ = show_figures(
+            content("BT /F1 1000000 Tf 1000000 0 0 1 0 0 Tm (a) Tj ET"),
+            plain(),
+            witness([97], [H_NONE, H_NONE, H_NONE, H_TJ, H_NONE], [0]),
         );
     }
 
@@ -1041,6 +1122,72 @@ mod leaves {
         );
         assert_eq(second.text_len, 1);
         assert_eq(second.unmapped, 0);
+    }
+
+    /// A `Tm` cut between its operands, then a glyph-by-glyph line cut inside its runs: the
+    /// operand stack and the pen cross the cuts, and the join between the two glyphs is decided in
+    /// the last leaf.
+    #[test]
+    fn a_matrix_cut_between_its_operands_still_places_the_pen() {
+        let first = leaf(
+            0,
+            "BT /F1 10 Tf 1 0",
+            " 0".as_bytes(),
+            false,
+            SCAN_START,
+            MAX_FONTS,
+            plain(),
+            0,
+            [0; 0],
+            [H_NONE, H_NONE],
+            0,
+        );
+        assert_eq(first.state_out.mode, M_NUM);
+        let second = leaf(
+            48,
+            " 0 1 40 700 Tm (",
+            "a)".as_bytes(),
+            false,
+            first.state_out,
+            first.font_out,
+            plain(),
+            0,
+            [0; 0],
+            [H_NONE, H_TJ],
+            0,
+        );
+        assert_eq(second.state_out.mode, M_LIT);
+        assert_eq(second.state_out.scale_fx, 1000);
+        assert_eq(second.state_out.line_x, 40_000_000_000);
+        let third = leaf(
+            40,
+            "a) Tj 5.5 0 Td (",
+            "b)".as_bytes(),
+            false,
+            second.state_out,
+            second.font_out,
+            plain(),
+            0,
+            "a".as_bytes(),
+            [H_TJ, H_NONE, H_TJ],
+            0,
+        );
+        assert_eq(third.state_out.drawn_to, 45_000_000_000);
+        assert_eq(third.state_out.pen_x, 45_500_000_000);
+        let fourth = leaf(
+            40,
+            "b) Tj ET",
+            [0, 0],
+            true,
+            third.state_out,
+            third.font_out,
+            plain(),
+            97,
+            "b".as_bytes(),
+            [H_TJ, H_NONE, H_NONE],
+            0,
+        );
+        assert_eq(fourth.text_len, 1);
     }
 
     /// A leaf that is not the last must own its whole window: a short interior leaf would close

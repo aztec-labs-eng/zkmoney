@@ -1,5 +1,5 @@
 /**
- * `pdf_text::figures`, mirrored: the tokeniser without the pen, run once over a page's content
+ * `pdf_text::figures`, mirrored: the tokeniser and its trimmed pen, run once over a page's content
  * stream to produce what every leaf of the page witnesses.
  *
  * The circuit reads a leaf's window byte by byte with one byte behind and two ahead, and the state
@@ -10,19 +10,20 @@
  * first pass records what each operator turns out to be, the second draws under those hints. The
  * tokenising itself never depends on a hint, so both passes see the same tokens.
  *
- * Nothing here is trusted by the circuit. A wrong hint, a wrong slot or a wrong text byte makes the
- * leaf unprovable, never misread, so a bug here costs a refusal.
+ * The pen is field arithmetic in the circuit, so positions here are signed bigints and are
+ * published reduced into the field. Nothing here is trusted by the circuit. A wrong hint, a wrong
+ * slot or a wrong text byte makes the leaf unprovable, never misread, so a bug here costs a refusal.
  */
 
-import { decodeGlyph, findFont, fontWidth, type FontTable } from "./font"
+import { decodeGlyph, findFont, type FontTable } from "./font"
 import { PageRefused } from "./refused"
 
 export { PageRefused }
 import {
+  FIELD_MODULUS,
   H_NONE,
   H_QUOTE,
   H_TJ,
-  KERN_SPACE,
   LEAF_BACK,
   LEAF_CONTENT_WINDOW,
   M_ARR,
@@ -42,12 +43,15 @@ import {
   MAX_LEAF_RUNS,
   NAME_MAX_LEN,
   NAME_OVERLONG,
+  NUM_INT_MAX,
+  NUM_SCALE,
   OP_BI,
   OP_BT,
   OP_DQUOTE,
   OP_MAX_LEN,
   OP_OVERLONG,
   OP_QUOTE,
+  OP_SLOT,
   OP_TD_LOWER,
   OP_TD_UPPER,
   OP_TF,
@@ -55,15 +59,18 @@ import {
   OP_TJ_UPPER,
   OP_TM,
   OP_TSTAR,
+  OPS,
+  SPACE_GAP,
   T_ARR,
   T_NONE,
   T_OTHER,
   T_STR,
   TEXT_BYTES,
+  TEXT_UNIT,
   WINDOW_BYTES,
 } from "./constants"
 
-/** `figures::ScanState`: the automaton at a cut, field for field. */
+/** `figures::ScanState`: the automaton at a cut, field for field. Positions are field elements. */
 export interface ScanState {
   mode: number
   ret: number
@@ -87,6 +94,19 @@ export interface ScanState {
   sep: boolean
   codeHi: number
   codeHave: boolean
+  numFrac: number
+  numFdigits: number
+  /** The operand stack, `packOps`. */
+  ops: bigint
+  sizeFx: number
+  scaleFx: number
+  lineX: bigint
+  lineY: bigint
+  penX: bigint
+  drawnTo: bigint
+  drawnY: bigint
+  runWidth: bigint
+  runNonempty: boolean
 }
 
 /** `figures::SCAN_START`. */
@@ -113,6 +133,50 @@ export const SCAN_START: Readonly<ScanState> = {
   sep: false,
   codeHi: 0,
   codeHave: false,
+  numFrac: 0,
+  numFdigits: 0,
+  ops: 0n,
+  sizeFx: 0,
+  scaleFx: NUM_SCALE,
+  lineX: 0n,
+  lineY: 0n,
+  penX: 0n,
+  drawnTo: 0n,
+  drawnY: 0n,
+  runWidth: 0n,
+  runNonempty: false,
+}
+
+/** The state's tokeniser fields, which the walk keeps as they are published. */
+type Tokens = Omit<
+  ScanState,
+  "ops" | "lineX" | "lineY" | "penX" | "drawnTo" | "drawnY" | "runWidth"
+>
+
+/** A signed position as the circuit publishes it. */
+export const toFieldElement = (x: bigint): bigint =>
+  ((x % FIELD_MODULUS) + FIELD_MODULUS) % FIELD_MODULUS
+
+/** `figures::pack_ops`: the stack as one field, most recent operand in the lowest slot. */
+export function packOps(mags: readonly number[], negs: readonly boolean[]): bigint {
+  let acc = 0n
+  for (let i = OPS - 1; i >= 0; i--)
+    acc = acc * OP_SLOT + BigInt(mags[i]!) * 2n + (negs[i] ? 1n : 0n)
+  return acc
+}
+
+/** The stack a packed field carries. */
+export function unpackOps(ops: bigint): { mags: number[]; negs: boolean[] } {
+  const mags: number[] = []
+  const negs: boolean[] = []
+  let rest = ops
+  for (let i = 0; i < OPS; i++) {
+    const slot = rest % OP_SLOT
+    mags.push(Number(slot / 2n))
+    negs.push(slot % 2n === 1n)
+    rest /= OP_SLOT
+  }
+  return { mags, negs }
 }
 
 /** One leaf of the page, as the walk cut it. */
@@ -171,6 +235,14 @@ export const splitsAFigure = (before: number, after: number): boolean =>
 const alone = (prev: number, c: number, n1: number, n2: number, a: number, b: number): boolean =>
   isSpace(prev) && c === a && n1 === b && (isSpace(n2) || n2 === 0)
 
+// The one move the operand stack makes in a byte, `figures::OPS_*`.
+const OPS_HOLD = 0
+const OPS_OTHER = 1
+const OPS_NUM = 2
+const OPS_CLEAR = 3
+
+const TWO64 = 1n << 64n
+
 // ------------------------------------------------------------------------------- the walk
 
 /** What the walk accumulates for the leaf in progress. */
@@ -182,7 +254,20 @@ interface LeafSink {
 }
 
 class Walk {
-  c: ScanState = { ...SCAN_START }
+  c: Tokens = { ...SCAN_START }
+  /** The pen, signed; `state()` reduces it. */
+  lineX = 0n
+  lineY = 0n
+  penX = 0n
+  drawnTo = 0n
+  drawnY = 0n
+  runWidth = 0n
+  /** The operand stack, most recent first; a non-number reads as zero. */
+  mags: number[] = Array(OPS).fill(0)
+  negs: boolean[] = Array(OPS).fill(false)
+  opsMove = OPS_HOLD
+  opsMag = 0
+  opsNeg = false
   font = MAX_FONTS
   fontWidth = 1
   runIdx = 0
@@ -206,6 +291,25 @@ class Walk {
 
   private hintFor(op: number): number {
     return this.wants?.[op] ?? H_NONE
+  }
+
+  /** `figures::ScanState` as the circuit carries it across a cut. */
+  state(): ScanState {
+    return {
+      ...this.c,
+      ops: packOps(this.mags, this.negs),
+      lineX: toFieldElement(this.lineX),
+      lineY: toFieldElement(this.lineY),
+      penX: toFieldElement(this.penX),
+      drawnTo: toFieldElement(this.drawnTo),
+      drawnY: toFieldElement(this.drawnY),
+      runWidth: toFieldElement(this.runWidth),
+    }
+  }
+
+  /** One em in the pen's unit, `size * scale`. */
+  private em(): bigint {
+    return BigInt(this.c.sizeFx) * BigInt(this.c.scaleFx)
   }
 
   /**
@@ -240,6 +344,7 @@ class Walk {
         s.lastName =
           s.accLen === 0 || s.accLen > NAME_MAX_LEN ? NAME_OVERLONG + BigInt(s.accLen) : s.acc
         s.lastTok = T_OTHER
+        this.opsMove = OPS_OTHER
         s.mode = M_OUT
         s.ret = M_OUT
       } else if (m0 === M_NUM) this.closeNumber()
@@ -279,6 +384,8 @@ class Walk {
           s.numNeg = c === 45
           s.numInt = 0
           s.numDot = false
+          s.numFrac = 0
+          s.numFdigits = 0
           this.takeDigit(c)
         } else if (out && c === 91) s.mode = M_ARR
         else if (out && c === 47) {
@@ -293,6 +400,7 @@ class Walk {
           s.mode = M_OUT
           s.lastTok = T_ARR
           s.shown += 1
+          this.opsMove = OPS_OTHER
         }
       }
 
@@ -333,6 +441,19 @@ class Walk {
     }
 
     if (closes) this.closeRun()
+
+    // A byte closes at most one token, so the stack moves once, after every token has been read.
+    if (this.opsMove !== OPS_HOLD) {
+      const shift = this.opsMove !== OPS_CLEAR
+      for (let j = OPS - 1; j >= 1; j--) {
+        this.mags[j] = shift ? this.mags[j - 1]! : 0
+        this.negs[j] = shift ? this.negs[j - 1]! : false
+      }
+      const num = this.opsMove === OPS_NUM
+      this.mags[0] = num ? this.opsMag : 0
+      this.negs[0] = num ? this.opsNeg : false
+      this.opsMove = OPS_HOLD
+    }
   }
 
   private openLiteral(ret: number): void {
@@ -364,18 +485,29 @@ class Walk {
     const s = this.c
     s.drawing = s.hint !== H_NONE && s.ret !== M_DICT
     if (s.drawing) {
-      s.sep = s.sep || s.hint === H_QUOTE
+      if (s.hint === H_QUOTE) {
+        this.penX = this.lineX
+        s.sep = true
+      }
+      s.runNonempty = false
+      this.runWidth = 0n
       s.codeHave = false
       s.codeHi = 0
     }
   }
 
+  /** The pen advances by every glyph the run held, mapped or not. */
   private closeRun(): void {
     const s = this.c
+    if (s.drawing) {
+      this.penX += this.runWidth * this.em()
+      this.drawnTo = this.penX
+    }
     s.drawing = false
     if (s.ret === M_OUT) {
       s.lastTok = T_STR
       s.shown += 1
+      this.opsMove = OPS_OTHER
     }
     s.mode = s.ret
   }
@@ -437,17 +569,41 @@ class Walk {
     return [0, false, false]
   }
 
-  /** `figures::take_digit`: only the sign and an integer part saturated past `KERN_SPACE`. */
+  /** `figures::take_digit`: the point, a decimal, or an integer digit saturated past `NUM_INT_MAX`. */
   private takeDigit(c: number): void {
     const s = this.c
     if (c === 46) s.numDot = true
-    else if (isDigit(c) && !s.numDot && s.numInt <= KERN_SPACE) s.numInt = s.numInt * 10 + (c - 48)
+    else if (isDigit(c)) {
+      const v = c - 48
+      if (s.numDot) {
+        if (s.numFdigits < 3) {
+          s.numFrac = s.numFrac * 10 + v
+          s.numFdigits += 1
+        }
+      } else if (s.numInt <= NUM_INT_MAX) s.numInt = s.numInt * 10 + v
+    }
   }
 
-  /** `figures::close_number`: a wide negative number owes a word gap, whatever its context. */
+  /** `figures::close_number`: an operand where it stands alone, a kern inside a drawn array. */
   private closeNumber(): void {
     const s = this.c
-    if (s.numNeg && s.numInt > KERN_SPACE) s.sep = true
+    const scaled =
+      s.numFdigits === 0
+        ? 0
+        : s.numFdigits === 1
+        ? s.numFrac * 100
+        : s.numFdigits === 2
+        ? s.numFrac * 10
+        : s.numFrac
+    if (s.ret === M_OUT) {
+      s.lastTok = T_OTHER
+      this.opsMove = OPS_NUM
+      this.opsMag = s.numInt * 1000 + scaled
+      this.opsNeg = s.numNeg
+    } else if (s.ret === M_ARR && s.hint !== H_NONE) {
+      const k = BigInt(s.numInt) * this.em()
+      this.penX += s.numNeg ? k : -k
+    }
     s.mode = s.ret
   }
 
@@ -468,6 +624,14 @@ class Walk {
       )
     }
 
+    const signed = (i: number): bigint =>
+      this.negs[i] ? -BigInt(this.mags[i]!) : BigInt(this.mags[i]!)
+    const scale = BigInt(s.scaleFx)
+    const px = signed(1) * TEXT_UNIT
+    const py = signed(0) * TEXT_UNIT
+    const sx = signed(1) * BigInt(NUM_SCALE) * scale
+    const sy = signed(0) * BigInt(NUM_SCALE) * scale
+
     if (op === OP_TF) {
       const hit = findFont(this.table, s.lastName)
       this.leaf.fontHints[this.runIdx] = hit.slot
@@ -475,18 +639,30 @@ class Walk {
         this.font = hit.slot
         this.fontWidth = hit.width
       }
+      s.sizeFx = this.mags[0]!
     } else if (op === OP_BI) {
       s.mode = M_IMG_ID
+    } else if (op === OP_BT) {
+      s.scaleFx = NUM_SCALE
+      this.lineX = 0n
+      this.lineY = 0n
+      this.penX = 0n
+    } else if (op === OP_TM) {
+      const a = this.mags[5]!
+      s.scaleFx = a === 0 ? NUM_SCALE : a
+      this.lineX = px
+      this.lineY = py
+      this.penX = px
+    } else if (op === OP_TD_LOWER || op === OP_TD_UPPER) {
+      this.lineX += sx
+      this.lineY += sy
+      this.penX = this.lineX
+    } else if (op === OP_TSTAR || (isQ && s.hint === H_NONE)) {
+      this.penX = this.lineX
+      s.sep = true
     }
 
-    const moves =
-      op === OP_TD_LOWER ||
-      op === OP_TD_UPPER ||
-      op === OP_TM ||
-      op === OP_TSTAR ||
-      op === OP_BT ||
-      (isQ && s.hint === H_NONE)
-    s.sep = s.sep || moves
+    this.opsMove = OPS_CLEAR
     s.lastName = 0n
     s.lastTok = T_NONE
     s.shown = 0
@@ -501,7 +677,7 @@ class Walk {
     s.ret = M_OUT
   }
 
-  /** `figures::draw_code`: the word gap a glyph is owed, then its bytes. */
+  /** `figures::draw_code`: the word gap a run opens with, then its bytes, and its advance. */
   private drawCode(code: number): void {
     const s = this.c
     if (this.codeIdx >= MAX_LEAF_CODES)
@@ -509,14 +685,26 @@ class Walk {
     const glyph = decodeGlyph(this.table, this.font, code)
     this.leaf.glyphHints[this.codeIdx] = glyph.slot
     this.codeIdx += 1
+    this.runWidth += BigInt(glyph.adv)
     if (glyph.out.length === 0) {
       this.unmapped += 1
       return
     }
-    if (s.sep) {
+    if (!s.runNonempty) {
+      const d = this.penX - this.drawnTo
+      const mag = d < 0n ? -d : d
+      if (mag >= TWO64) throw new PageRefused("pen displacement is outside the pen's range")
+      const far = this.em() * SPACE_GAP
+      const gap = mag > far
+      if (!gap && far - mag >= TWO64) {
+        throw new PageRefused("gap threshold is outside the pen's range")
+      }
+      const owed = s.sep || this.lineY !== this.drawnY || gap
       const last = this.lastDrawn
-      if (last !== 0 && last !== 32 && !splitsAFigure(last, glyph.out[0]!)) this.put(32)
+      if (owed && last !== 0 && last !== 32 && !splitsAFigure(last, glyph.out[0]!)) this.put(32)
       s.sep = false
+      this.drawnY = this.lineY
+      s.runNonempty = true
     }
     for (const b of glyph.out) this.put(b)
   }
@@ -612,7 +800,7 @@ export function scanPage(
       last: open.offset + len === content.length,
       window,
       stateIn: open.stateIn,
-      stateOut: { ...walk.c },
+      stateOut: walk.state(),
       fontIn: open.fontIn,
       fontOut: walk.font,
       runHints: padded(new Uint8Array(MAX_LEAF_RUNS), walk.leaf.runHints),
@@ -631,7 +819,7 @@ export function scanPage(
     walk.beginLeaf()
     open = {
       offset,
-      stateIn: { ...walk.c },
+      stateIn: walk.state(),
       fontIn: walk.font,
       textOffset: leaves.reduce((sum, leaf) => sum + leaf.text.length, 0),
     }

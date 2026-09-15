@@ -21,6 +21,7 @@ import {
   type PdfValue,
 } from "../../src/invoice/pdfObjects"
 import { contentCommit } from "../../src/prove/page/commit"
+import { PAGE_LEAF_FIELDS } from "../../src/prove/page/constants"
 import { scanPage } from "../../src/prove/page/figures"
 import { buildFontTable, type FontTable } from "../../src/prove/page/font"
 import { pageContentBytes, pdfPages } from "../../src/prove/page/pdf"
@@ -147,7 +148,7 @@ describe.skipIf(!ready)("page leaves over Harbour Freight's invoice", () => {
       proved.set("0/0", result)
       expect(result.verified).toBe(true)
       expectClaim(result.claim, leaf, page.table)
-      expect(result.publicInputs).toHaveLength(77)
+      expect(result.publicInputs).toHaveLength(PAGE_LEAF_FIELDS)
       console.log(
         `page 0 leaf 0: proof ${result.proofFields.length} fields, ` +
           `execute ${result.executeMs}ms prove ${result.proveMs}ms verify ${result.verifyMs}ms`,

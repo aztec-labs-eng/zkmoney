@@ -172,6 +172,18 @@ export function stateInputs(s: ScanState): InputMap {
     sep: s.sep,
     code_hi: s.codeHi,
     code_have: s.codeHave,
+    num_frac: s.numFrac,
+    num_fdigits: s.numFdigits,
+    ops: toField(s.ops),
+    size_fx: s.sizeFx,
+    scale_fx: s.scaleFx,
+    line_x: toField(s.lineX),
+    line_y: toField(s.lineY),
+    pen_x: toField(s.penX),
+    drawn_to: toField(s.drawnTo),
+    drawn_y: toField(s.drawnY),
+    run_width: toField(s.runWidth),
+    run_nonempty: s.runNonempty,
   }
 }
 
@@ -285,8 +297,23 @@ function stateFromFields(f: readonly string[], at: number): ScanState {
     sep: fieldToBool(f[at + 19]!),
     codeHi: fieldToU32(f[at + 20]!),
     codeHave: fieldToBool(f[at + 21]!),
+    numFrac: fieldToU32(f[at + 22]!),
+    numFdigits: fieldToU32(f[at + 23]!),
+    ops: fieldToBigInt(f[at + 24]!),
+    sizeFx: fieldToU32(f[at + 25]!),
+    scaleFx: fieldToU32(f[at + 26]!),
+    lineX: fieldToBigInt(f[at + 27]!),
+    lineY: fieldToBigInt(f[at + 28]!),
+    penX: fieldToBigInt(f[at + 29]!),
+    drawnTo: fieldToBigInt(f[at + 30]!),
+    drawnY: fieldToBigInt(f[at + 31]!),
+    runWidth: fieldToBigInt(f[at + 32]!),
+    runNonempty: fieldToBool(f[at + 33]!),
   }
 }
+
+/** `invoice_page::KEYS_AT`: the two keys and the sender, after both states. */
+const KEYS_AT = 33 + 2 * SCAN_STATE_FIELDS
 
 /** `invoice_page::unpack`: a proof's public inputs read back as a claim. */
 export function claimFromPublicInputs(f: readonly string[]): PageLeafClaim {
@@ -322,9 +349,9 @@ export function claimFromPublicInputs(f: readonly string[]): PageLeafClaim {
     textBackHaloCommit: fieldToBigInt(f[32]!),
     stateIn: stateFromFields(f, 33),
     stateOut: stateFromFields(f, 33 + SCAN_STATE_FIELDS),
-    pageVkHash: fieldToBigInt(f[77]!),
-    nodeVkHash: fieldToBigInt(f[78]!),
-    senderCommit: fieldToBigInt(f[79]!),
+    pageVkHash: fieldToBigInt(f[KEYS_AT]!),
+    nodeVkHash: fieldToBigInt(f[KEYS_AT + 1]!),
+    senderCommit: fieldToBigInt(f[KEYS_AT + 2]!),
   }
 }
 

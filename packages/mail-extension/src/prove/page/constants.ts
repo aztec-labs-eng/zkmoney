@@ -10,7 +10,7 @@
 import { HALO_BACK, HALO_FWD } from "../tree/constants"
 
 /** `figures::WINDOW_BYTES`: content bytes one leaf owns. Whole 31-byte packs. */
-export const WINDOW_BYTES = 1240
+export const WINDOW_BYTES = 961
 
 /** `figures::LEAF_BACK` / `LEAF_FWD`: content bytes read around the window. */
 export const LEAF_BACK = 1
@@ -19,8 +19,21 @@ export const LEAF_FWD = 2
 /** The leaf's whole content window. */
 export const LEAF_CONTENT_WINDOW = LEAF_BACK + WINDOW_BYTES + LEAF_FWD
 
-/** `figures::KERN_SPACE`: a kern whose integer part is below minus this is a word gap. */
-export const KERN_SPACE = 200
+/** `figures::SPACE_GAP`: how far from the last run a run must start to read as a word gap. */
+export const SPACE_GAP = 200n
+
+/** `figures::NUM_SCALE`, `NUM_INT_MAX`, `TEXT_UNIT`: the pen's units and bounds. */
+export const NUM_SCALE = 1000
+export const NUM_INT_MAX = 100_000
+export const TEXT_UNIT = 1_000_000n
+
+/** `figures::OPS` operands on the stack, each `OP_SLOT` wide in the packed field. */
+export const OPS = 6
+export const OP_SLOT = 1n << 33n
+
+/** The BN254 scalar field, which the pen's positions are published in. */
+export const FIELD_MODULUS =
+  21888242871839275222246405745257275088548364400416034343698204186575808495617n
 
 /** `page_figures::TEXT_BYTES`: drawn text one leaf may hold. */
 export const TEXT_BYTES = WINDOW_BYTES
@@ -34,7 +47,7 @@ export const MAX_LEAF_PROBES = 24
 export const MAX_LEAF_LABELS = 8
 
 /** `figures::LeafHints` widths. */
-export const MAX_LEAF_RUNS = WINDOW_BYTES / 2 + 1
+export const MAX_LEAF_RUNS = Math.floor(WINDOW_BYTES / 2) + 1
 export const MAX_LEAF_CODES = WINDOW_BYTES
 
 /** `font::MAX_FONTS`, `MAX_GLYPH_ROWS`, `GLYPH_OUT_MAX`, `SPAN_MAX`. */
@@ -61,7 +74,7 @@ export const HALO_TAG = 0x686f6c61n
 export const PACK_BYTES = 31
 
 /** `invoice_page::SCAN_STATE_FIELDS` and `PAGE_CLAIM_FIELDS`: a `ScanState` and a claim flat. */
-export const SCAN_STATE_FIELDS = 22
+export const SCAN_STATE_FIELDS = 34
 export const PAGE_LEAF_FIELDS = 36 + 2 * SCAN_STATE_FIELDS
 
 // Tokeniser modes, `scan::M_*`.
