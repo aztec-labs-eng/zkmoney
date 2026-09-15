@@ -34,7 +34,7 @@ import { useAppKit } from "../wallet/appkit"
 
 const HELPER_SIGN_ACTIVE =
   "You'll sign a message to prove the wallet is yours, no gas, no transaction, and we can never move your funds. " +
-  "The signature is checked in ZK, so your address is never linked to your handle and we never see it."
+  "The signature is checked with a zero-knowledge proof, so your address is never linked to your handle and we never see it."
 
 export type VerifyFlavor = "zk" | "aztec"
 

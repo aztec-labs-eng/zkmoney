@@ -336,12 +336,11 @@ export function Register({ onClose }: { onClose: () => void }) {
             </li>
             <li>
               <img src={iconKey} alt="" width={20} height={20} />
-              Sign in with a passkey. No password, no seed phrase.
+              No password, no seed phrase.
             </li>
             <li>
               <img src={iconInstall} alt="" width={20} height={20} />
-              Synced by your passkey manager, so there&rsquo;s nothing to write down. A security key
-              keeps the only copy.
+              Log in with your passkey manager.
             </li>
           </ul>
           <IosFloorNotice />

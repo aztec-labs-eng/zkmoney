@@ -24,7 +24,12 @@ import {
 } from "@oxide/l1-contracts"
 import type { OxideEnvTuple, RegistrationIntent } from "@obsidion/core/types"
 import { requireNonZeroL1Address } from "@obsidion/core/oxide"
-import { REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
+import {
+  MAINNET_SWAP_DEPOSIT_TOKENS,
+  REGISTRATION_FEE,
+  REGISTRATION_MIN,
+  tokenDecimalsForNetwork,
+} from "@obsidion/core/constants"
 import {
   MAX_NONCE,
   Network,
@@ -122,6 +127,8 @@ export function oxideEnvFromTuple(
     /** {@link OxideRegistrationEnv.namePortalRecipient} — not a tuple field; the caller names the
      *  L2 contract that gates on the message, or the zero word for none. */
     namePortalRecipient: Hex
+    /** {@link OxideRegistrationEnv.swapDepositTokens} — the pool-swapped stables, mainnet only. */
+    swapDepositTokens?: readonly { token: Address; scale: bigint }[]
   },
 ): OxideRegistrationEnv {
   const { registry, entryPoint, ensDomain, token } = tuple
@@ -149,8 +156,22 @@ export function oxideEnvFromTuple(
     rollupVersion: BigInt(tuple.rollupVersion),
     l1ChainId: opts.l1ChainId,
     feeToken: token as Address,
+    ...(opts.swapDepositTokens ? { swapDepositTokens: opts.swapDepositTokens } : {}),
     namePortalRecipient: opts.namePortalRecipient,
   }
+}
+
+/**
+ * The pool-swapped stables as deposit-detection entries, each balance scaled into the fee token's
+ * base units. Mainnet only — the Curve 3pool swap runs on `chainid == 1` alone.
+ */
+export function swapDepositTokensFor(network: Network): { token: Address; scale: bigint }[] {
+  if (network !== Network.MAINNET) return []
+  const feeDecimals = tokenDecimalsForNetwork(network)
+  return MAINNET_SWAP_DEPOSIT_TOKENS.map((t) => ({
+    token: t.address as Address,
+    scale: 10n ** BigInt(feeDecimals - t.decimals),
+  }))
 }
 
 /**

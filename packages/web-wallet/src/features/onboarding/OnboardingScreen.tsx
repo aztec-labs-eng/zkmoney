@@ -6,6 +6,7 @@ import {
   deriveBootstrapKey,
   isRegistrationEscalated,
   normalizeTag,
+  swapDepositTokensFor,
   useAccountContext,
   useAztecContext,
   useConfigValue,
@@ -14,7 +15,11 @@ import {
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
-import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import {
+  MAINNET_SWAP_DEPOSIT_TOKENS,
+  WALLET_TOKEN_SYMBOL,
+  tokenDecimalsForNetwork,
+} from "@obsidion/core/constants"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { mockOnboarding } from "../../dev/mockOnboarding"
@@ -66,7 +71,7 @@ import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
 import { claimErrorMessage, enterErrorMessage, passkeyErrorMessage } from "./onboardingErrorCopy"
 import { passkeysSupported, UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
-import { formatTokenAmount } from "./steps/DepositTermsRows"
+import { formatUsdAmount } from "./steps/DepositTermsRows"
 import { RegistrationSheet } from "./RegistrationSheet"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
 import { AllSetModal, ClaimTagModal } from "./steps/ClaimTagModal"
@@ -74,6 +79,7 @@ import { OnboardingCarousel } from "./steps/OnboardingCarousel"
 import { useDepositWatch } from "./useDepositWatch"
 import {
   depositChainLabel,
+  earliestDeadline,
   loadRegistrationTerms,
   recordRegistrationDeposit,
   clearRegistrationTerms,
@@ -659,10 +665,16 @@ export function OnboardingScreen({
       completeSignup(handle)
       return
     }
+    const claimDeadline = Number(outcome.claim.deadline)
     saveRegistrationTerms({
       account: outcome.oxideAccount,
       tag: handle,
-      deadline: Number(outcome.claim.deadline),
+      deadline: claimDeadline,
+      reservedUntil: earliestDeadline(
+        claimDeadline,
+        untilHint,
+        loadRegistrationTerms(outcome.oxideAccount, handle)?.reservedUntil,
+      ),
       ...(outcome.claim.terms
         ? { fee: outcome.claim.terms.fee, minDeposit: outcome.claim.terms.minDeposit }
         : {}),
@@ -863,15 +875,17 @@ export function OnboardingScreen({
           accountService: {
             signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
               const claim = await accountService.signDomain(...args)
+              const stored = loadRegistrationTerms(rec.account, rec.tag)
               saveRegistrationTerms({
                 account: rec.account,
                 tag: rec.tag,
                 deadline: Number(claim.deadline),
+                reservedUntil: earliestDeadline(Number(claim.deadline), stored?.reservedUntil),
                 ...(claim.terms
                   ? { fee: claim.terms.fee, minDeposit: claim.terms.minDeposit }
                   : {}),
                 feeWaived: claim.terms?.fee === "0",
-                depositAmount: loadRegistrationTerms(rec.account, rec.tag)?.depositAmount,
+                depositAmount: stored?.depositAmount,
               })
               return claim
             },
@@ -1105,6 +1119,13 @@ export function OnboardingScreen({
   // An unpriced quote cannot waive a fee it never priced.
   const feeWaived = !termsUnpriced(signedSchedule) && (signedWaiver ?? freeHint)
   const claimDeadline = freshClaim ? Number(freshClaim.deadline) : terms?.deadline
+  // What the sheet quotes: never later than the reservation the campaign promised. A re-signed
+  // claim's deadline restarts from "now"; expiry checks stay on `claimDeadline` (the enforcement),
+  // display stays on the promise.
+  const shownDeadline =
+    claimDeadline !== undefined
+      ? earliestDeadline(claimDeadline, untilHint, terms?.reservedUntil)
+      : untilHint
   const chainAmounts = useRegistrationAmounts(
     config,
     (step === "terms" || step === "pending") && !mock,
@@ -1116,12 +1137,22 @@ export function OnboardingScreen({
     ? { minimum: mock.minimum, fee: mock.fee }
     : claimQuote ?? storedQuote ?? chainAmounts
   const chainLabel = depositChainLabel(config)
+  // Every token the pool swaps at sweep funds the registration; the watch and the copy both list
+  // them. Scales normalize the 6-dec stables into fee-token units.
+  const swapDeposits = swapDepositTokensFor(config.network)
+  const acceptedSymbols =
+    swapDeposits.length > 0
+      ? [WALLET_TOKEN_SYMBOL, ...MAINNET_SWAP_DEPOSIT_TOKENS.map((t) => t.symbol)]
+      : undefined
   // Fast L1 feedback: the deposit shows as received the moment it lands, and one forced tick
   // promotes the record right away instead of waiting for the detection cadence.
   const depositSeen = useDepositWatch(
     config,
     awaitingDeposit && !wrongChain && !mock && record
-      ? { token: record.depositToken as Address, address: record.sipaAddress as Address }
+      ? {
+          tokens: [{ token: record.depositToken as Address, scale: 1n }, ...swapDeposits],
+          address: record.sipaAddress as Address,
+        }
       : null,
   )
   const depositSeenAny = awaitingDeposit && depositSeen > 0n
@@ -1275,11 +1306,7 @@ export function OnboardingScreen({
   // Cancel hides a spinner without aborting its request; only the initial terms gain a new exit.
   const termsDismissible = !termsBusy && (step === "terms" || gateDismissible)
   const termsTotal = amounts.minimum + (termsFree ? 0n : amounts.fee)
-  const termsTotalLabel = formatTokenAmount(
-    termsTotal,
-    tokenDecimalsForNetwork(config.network),
-    WALLET_TOKEN_SYMBOL,
-  )
+  const termsTotalLabel = formatUsdAmount(termsTotal, tokenDecimalsForNetwork(config.network))
 
   const modals = step !== "invite" && (
     // Close through the card's X only; outside clicks and Escape must leave onboarding open.
@@ -1290,7 +1317,7 @@ export function OnboardingScreen({
         <RegistrationSheet
           tag={handle}
           title={termsFree ? "Activate account" : "Get instant access"}
-          deadline={untilHint}
+          deadline={shownDeadline}
           onClose={termsDismissible ? () => steerToInvite() : undefined}
           // One thing at a time, as on the pending step: the terms stand aside while the passkey
           // runs, and come back under the deposit address the claim returns.
@@ -1304,6 +1331,7 @@ export function OnboardingScreen({
                   free: termsFree,
                   tokenSymbol: WALLET_TOKEN_SYMBOL,
                   tokenDecimals: tokenDecimalsForNetwork(config.network),
+                  acceptedSymbols,
                 }
           }
           notices={
@@ -1335,7 +1363,8 @@ export function OnboardingScreen({
               )}
               {!passkeysSupported() && (
                 <p className="ww-invite-modal-error" role="alert">
-                  <Icon name="alert-triangle" size={14} color="var(--accent-pink)" /> {UNSUPPORTED_BROWSER_MESSAGE}
+                  <Icon name="alert-triangle" size={14} color="var(--accent-pink)" />{" "}
+                  {UNSUPPORTED_BROWSER_MESSAGE}
                 </p>
               )}
             </>
@@ -1395,7 +1424,7 @@ export function OnboardingScreen({
         <RegistrationSheet
           tag={pendingTag}
           title={pendingTitle}
-          deadline={claimDeadline}
+          deadline={shownDeadline}
           note={pendingBody}
           onClose={gateDismissible ? () => steerToInvite() : undefined}
           payment={
@@ -1415,6 +1444,7 @@ export function OnboardingScreen({
                   free: feeWaived,
                   tokenSymbol: WALLET_TOKEN_SYMBOL,
                   tokenDecimals: tokenDecimalsForNetwork(config.network),
+                  acceptedSymbols,
                   received: depositSeenAny ? depositSeen : undefined,
                   funded: record.phase === "funded",
                   checkNote,

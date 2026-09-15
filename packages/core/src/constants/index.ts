@@ -117,11 +117,11 @@ export const MSK_PRF_SALT: Uint8Array = new Uint8Array([
 export const PASSKEY_RP_NAME = "zk.money"
 
 export const WEB_PASSKEY_RP_IDS = {
-  production: "auth.zk.money",
-  staging: "staging.zk.money",
-  preview: "staging.zk.money",
+  "production": "auth.zk.money",
+  "staging": "staging.zk.money",
+  "preview": "staging.zk.money",
   "prod-preview": "preview.zk.money",
-  local: "localhost",
+  "local": "localhost",
 } as const
 
 export const WEB_PASSKEY_PRODUCTION_ORIGINS = [
@@ -375,6 +375,16 @@ export function tokenDecimalsForNetwork(network: Network): number {
 
 /** Display symbol for the wallet's single asset. Never a `ContractName` — that is `oxideToken`. */
 export const WALLET_TOKEN_SYMBOL = "DAI"
+
+/**
+ * Mainnet stables `Pool.sol` swaps ~1:1 into the fee token at sweep (Curve 3pool, `chainid == 1`
+ * only). A deposit address on mainnet accepts these alongside the manifest token; anywhere else
+ * they strand until `recoverERC20`.
+ */
+export const MAINNET_SWAP_DEPOSIT_TOKENS = [
+  { symbol: "USDC", address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", decimals: 6 },
+  { symbol: "USDT", address: "0xdAC17F958D2ee523a2206206994597C13D831ec7", decimals: 6 },
+] as const
 
 /**
  * What every withdrawal offers the processor that settles it on L1, in the 18-dec token above.

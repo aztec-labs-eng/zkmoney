@@ -1,9 +1,13 @@
 import { formatUnits } from "viem"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 
-/** Amount in the token's display units, trimmed. */
-export function formatTokenAmount(amount: bigint, decimals: number, symbol: string): string {
-  return `${formatUnits(amount, decimals)} ${symbol}`
+/** The fee token is a USD stable, so registration amounts read as dollars ("$15", "$9.50"). */
+export function formatUsdAmount(amount: bigint, decimals: number): string {
+  const value = Number(formatUnits(amount, decimals))
+  return `$${value.toLocaleString("en-US", {
+    minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
+    maximumFractionDigits: value > 0 && value < 0.01 ? 6 : 2,
+  })}`
 }
 
 export interface DepositTerms {
@@ -33,8 +37,8 @@ export function DepositTermsRows({
   /** The chain the deposit is sent on, e.g. "Ethereum (ERC20)". */
   networkLabel?: string
 }) {
-  const { minimum, fee, tokenSymbol, tokenDecimals, free } = terms
-  const amount = (v: bigint) => formatTokenAmount(v, tokenDecimals, tokenSymbol)
+  const { minimum, fee, tokenDecimals, free } = terms
+  const amount = (v: bigint) => formatUsdAmount(v, tokenDecimals)
   const total = depositTotal(terms)
   return (
     <div className="ww-deposit-terms">
@@ -43,7 +47,7 @@ export function DepositTermsRows({
         label="Tag price"
         value={free ? <span style={{ color: "var(--accent-green)" }}>Waived</span> : amount(fee)}
       />
-      <ConfirmationSheetDetailRow label="Opening balance" value={amount(minimum)} />
+      <ConfirmationSheetDetailRow label="Opening balance (stays yours)" value={amount(minimum)} />
       {networkLabel && <ConfirmationSheetDetailRow label="Network" value={networkLabel} />}
     </div>
   )

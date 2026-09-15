@@ -1,5 +1,5 @@
 import { erc20Abi, formatUnits, type Address } from "viem"
-import { quotedDepositFee } from "@obsidion/core/constants"
+import { MAINNET_SWAP_DEPOSIT_TOKENS, quotedDepositFee } from "@obsidion/core/constants"
 import { Network, readDepositFee } from "@obsidion/sdk"
 import { depositSipaImplementation } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
@@ -28,18 +28,12 @@ export function depositTokensFor(network: Network): DepositTokenOption[] {
     case Network.MAINNET:
       return [
         { symbol: "DAI", decimals: 18, icon: daiIcon },
-        {
-          address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
-          symbol: "USDC",
-          decimals: 6,
-          icon: usdcIcon,
-        },
-        {
-          address: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
-          symbol: "USDT",
-          decimals: 6,
-          icon: usdtIcon,
-        },
+        ...MAINNET_SWAP_DEPOSIT_TOKENS.map((t) => ({
+          address: t.address as Address,
+          symbol: t.symbol,
+          decimals: t.decimals,
+          icon: t.symbol === "USDC" ? usdcIcon : usdtIcon,
+        })),
       ]
     default:
       return [{ symbol: "TEST", decimals: 18, icon: testIcon }]

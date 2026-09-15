@@ -115,6 +115,12 @@ export interface OxideRegistrationEnv {
   /** The fee token registration deposits must be paid in (`RegistrationController.FEE_TOKEN`). */
   feeToken: Address
   /**
+   * Other tokens the pool swaps into the fee token at sweep (mainnet USDC/USDT via the Curve
+   * 3pool). Deposit detection counts them; `scale` normalizes each balance into fee-token base
+   * units (`10^(feeDecimals - tokenDecimals)`). Unset means the fee token alone funds.
+   */
+  swapDepositTokens?: readonly { token: Address; scale: bigint }[]
+  /**
    * The L2 address oxide's NamePortal reports the claimed name to, committed into the registration
    * intent. Zero notifies nobody — correct only where no L2 contract gates on the message.
    */
@@ -767,11 +773,21 @@ async function resumeTickBody(
   }
 
   // ── Deposit / sweep observation — progress, not confirmation. ──
-  const [funding, sweeps, floor] = await Promise.all([
-    deposits.readFunding(sipa, record.depositToken as Address),
+  // Every token the pool accepts counts, scaled into fee-token units: a USDC/USDT deposit funds a
+  // mainnet registration just as the fee token does (the pool swaps it at sweep).
+  const depositToken = record.depositToken as Address
+  const watchedTokens: readonly { token: Address; scale: bigint }[] = [
+    { token: depositToken, scale: 1n },
+    ...(env.swapDepositTokens ?? []).filter((t) => !eqAddr(t.token, depositToken)),
+  ]
+  const [fundingPerToken, sweeps, floor] = await Promise.all([
+    Promise.all(watchedTokens.map(({ token }) => deposits.readFunding(sipa, token))),
     deposits.readSweeps(sipa),
-    deposits.floor(record.depositToken as Address, record.account),
+    deposits.floor(depositToken, record.account),
   ])
+  const funding = fundingPerToken.flatMap((transfers, i) =>
+    transfers.map((t) => ({ ...t, amount: t.amount * watchedTokens[i].scale })),
+  )
   const observed = funding.reduce((sum, f) => sum + f.amount, 0n)
   // Transfers are a bounded, chunked log scan, so a deposit whose log falls outside the window or
   // is dropped by the RPC leaves `observed` at zero while the SIPA plainly holds the money. The
@@ -780,7 +796,16 @@ async function resumeTickBody(
   const total =
     observed > 0n
       ? observed
-      : await deposits.readBalance(sipa, record.depositToken as Address).catch(() => 0n)
+      : (
+          await Promise.all(
+            watchedTokens.map(({ token, scale }) =>
+              deposits
+                .readBalance(sipa, token)
+                .then((balance) => balance * scale)
+                .catch(() => 0n),
+            ),
+          )
+        ).reduce((sum, balance) => sum + balance, 0n)
   const funded = total > 0n && total >= floor
   const swept = sweeps.length > 0
 
@@ -875,10 +900,12 @@ async function resumeTickBody(
     // SIPA — so a deposit sent to the address this record is about to be dropped for leaves no
     // trace on it, and the record reads as clean. Ask the chain before discarding: money at the
     // old address makes the record custodial no matter what the flags say.
-    const held = await deposits
-      .readBalance(record.sipaAddress as Address, env.feeToken as Address)
-      .catch(() => 0n)
-    if (held > 0n) return backoff(RESUME_TRANSIENT_RETRY_MS)
+    const heldPerToken = await Promise.all(
+      watchedTokens.map(({ token }) =>
+        deposits.readBalance(record.sipaAddress as Address, token).catch(() => 0n),
+      ),
+    )
+    if (heldPerToken.some((held) => held > 0n)) return backoff(RESUME_TRANSIENT_RETRY_MS)
     await pendingStore.remove(account).catch(() => {})
     return "failed"
   }

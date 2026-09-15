@@ -141,10 +141,10 @@ export function RegistrationDepositDetailModal({
       <ConfirmationSheetDetailRow label="Registration fee" value={feeLabel} />
       {skimLabel && <ConfirmationSheetDetailRow label="Deposit fee" value={skimLabel} />}
       {cutLabel && <ConfirmationSheetDetailRow label="Gas sponsorship" value={cutLabel} />}
-      {terms && terms.deadline > 0 && (
+      {terms && (terms.reservedUntil ?? terms.deadline) > 0 && (
         <ConfirmationSheetDetailRow
           label="Reserved until"
-          value={whenLabel(terms.deadline * 1000)}
+          value={whenLabel((terms.reservedUntil ?? terms.deadline) * 1000)}
         />
       )}
       <ConfirmationSheetDetailRow

@@ -17,7 +17,7 @@ import {
   useRegistrationAmounts,
   useRegistrationTerms,
 } from "./registrationTerms"
-import { formatTokenAmount } from "./steps/DepositTermsRows"
+import { formatUsdAmount } from "./steps/DepositTermsRows"
 
 const CLOCK_MS = 60_000
 
@@ -103,10 +103,13 @@ export function SecureNameNoticeCard() {
   const minimum = signed?.minimum ?? amounts.minimum
   const total = minimum + (feeWaived ? 0n : fee)
   const decimals = tokenDecimalsForNetwork(config.network)
-  const label = (v: bigint) => formatTokenAmount(v, decimals, WALLET_TOKEN_SYMBOL)
+  const label = (v: bigint) => formatUsdAmount(v, decimals)
   const amount = total > 0n ? `at least ${label(total)}` : `some ${WALLET_TOKEN_SYMBOL}`
   const expired = terms !== null && terms.deadline > 0 && nowMs > terms.deadline * 1000
-  const reservedUntil = terms?.deadline ? formatDateLabel(terms.deadline * 1000) : ""
+  // Display quotes the promised date (never later than the claim's own deadline); expiry above
+  // stays on the claim deadline, the enforcement.
+  const shownUntil = terms?.reservedUntil ?? terms?.deadline
+  const reservedUntil = shownUntil ? formatDateLabel(shownUntil * 1000) : ""
 
   return (
     <button

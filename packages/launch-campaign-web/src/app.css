@@ -2066,6 +2066,11 @@ button {
   transition: transform 0.15s ease;
 }
 
+/* Non-square logos (Discord is landscape) keep their aspect inside the 32px glyph box. */
+.lcw-invite__logo img {
+  object-fit: contain;
+}
+
 .lcw-invite__target:hover .lcw-invite__logo {
   transform: scale(1.06);
 }

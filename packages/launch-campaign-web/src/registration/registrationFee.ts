@@ -44,24 +44,30 @@ export const REGISTRATION_TOKEN_DECIMALS = Number(
 /** What a deposit must cover to register instantly: floor + fee, in the token's base units. */
 export const REGISTRATION_DEPOSIT_TOTAL = REGISTRATION_MIN + REGISTRATION_FEE
 
+/** The fee token is a USD stable, so amounts are quoted as dollars ("$15"), never as a ticker. */
+function usdLabel(total: bigint): string {
+  const value = Number(formatUnits(total, REGISTRATION_TOKEN_DECIMALS))
+  return `$${value.toLocaleString("en-US", { maximumFractionDigits: 2 })}`
+}
+
 /** What the operator signed for one name: the floor plus the fee it defines, already authoritative. */
 export function signedTermsLabel(terms: { fee: string; minDeposit: string }): string | null {
   const total = BigInt(terms.minDeposit) + BigInt(terms.fee)
   if (total <= 0n) return null
-  return `Deposit ${formatUnits(total, REGISTRATION_TOKEN_DECIMALS)} ${REGISTRATION_TOKEN_SYMBOL}`
+  return `Deposit ${usdLabel(total)}`
 }
 
-/** "Deposit 25 DAI" once amounts are configured; null while the total is still 0 (nothing to quote).
+/** "Deposit $15" once amounts are configured; null while the total is still 0 (nothing to quote).
  * An earned tag waives the fee, so only the activation minimum is quoted. */
 export function depositAmountLabel(tagEarned = false): string | null {
   const total = tagEarned ? REGISTRATION_MIN : REGISTRATION_DEPOSIT_TOTAL
   if (total <= 0n) return null
-  return `Deposit ${formatUnits(total, REGISTRATION_TOKEN_DECIMALS)} ${REGISTRATION_TOKEN_SYMBOL}`
+  return `Deposit ${usdLabel(total)}`
 }
 
-/** Just the amount ("25 DAI"), for copy that supplies its own verb; null while nothing is quoted. */
+/** Just the amount ("$15"), for copy that supplies its own verb; null while nothing is quoted. */
 export function depositAmountOnly(tagEarned = false): string | null {
   const total = tagEarned ? REGISTRATION_MIN : REGISTRATION_DEPOSIT_TOTAL
   if (total <= 0n) return null
-  return `${formatUnits(total, REGISTRATION_TOKEN_DECIMALS)} ${REGISTRATION_TOKEN_SYMBOL}`
+  return usdLabel(total)
 }

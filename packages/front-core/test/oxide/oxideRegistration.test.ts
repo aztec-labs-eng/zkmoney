@@ -443,6 +443,37 @@ describe("resumeOxideRegistration", () => {
     expect(rec.fundedAt).toBeDefined()
   })
 
+  it("counts a swap-token deposit toward the floor, scaled into fee-token units", async () => {
+    const usdc = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as Address
+    const { deps, store, deposits } = resumeDeps(
+      {},
+      { env: { ...ENV, swapDepositTokens: [{ token: usdc, scale: 10n ** 12n }] } },
+    )
+    // The fee token saw nothing; 1 raw 6-dec unit scales to 10^12 >= the 10n floor: funded.
+    ;(deposits.readFunding as ReturnType<typeof vi.fn>).mockImplementation(
+      async (_sipa: Address, token: Address) =>
+        token === usdc ? [{ amount: 1n, txHash: `0x${"ee".repeat(32)}` }] : [],
+    )
+    const out = await resumeOxideRegistration(deps)
+    expect(out).toBe("pending")
+    const rec = store.get(OWNER)!
+    expect(rec.phase).toBe("funded")
+  })
+
+  it("backstops with scaled swap-token balances when the log scan sees nothing", async () => {
+    const usdc = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as Address
+    const { deps, store, deposits } = resumeDeps(
+      {},
+      { env: { ...ENV, swapDepositTokens: [{ token: usdc, scale: 10n ** 12n }] } },
+    )
+    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockImplementation(
+      async (_sipa: Address, token: Address) => (token === usdc ? 1n : 0n),
+    )
+    const out = await resumeOxideRegistration(deps)
+    expect(out).toBe("pending")
+    expect(store.get(OWNER)!.phase).toBe("funded")
+  })
+
   it("re-broadcasts an un-broadcast record when sign deps are available", async () => {
     const broadcast = vi.fn(async () => {})
     const { deps, store } = resumeDeps(

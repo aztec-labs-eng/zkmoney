@@ -1,7 +1,11 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import { formatUnits, type Address } from "viem"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { SIPADepositStore, type PendingRegistrationRecord } from "@obsidion/front-core"
+import {
+  SIPADepositStore,
+  swapDepositTokensFor,
+  type PendingRegistrationRecord,
+} from "@obsidion/front-core"
 import { ActivityListRow } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal"
@@ -23,7 +27,7 @@ import {
   reportRegistrationDepositFunded,
   reportRegistrationDepositSwept,
 } from "./registrationFunnel"
-import { formatTokenAmount } from "./steps/DepositTermsRows"
+import { formatUsdAmount } from "./steps/DepositTermsRows"
 import { useDepositWatch } from "./useDepositWatch"
 import { getPendingStore } from "./webRegistration"
 
@@ -112,7 +116,13 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   const live = useDepositWatch(
     config,
     record && record.phase === "awaiting_deposit"
-      ? { token: record.depositToken as never, address: record.sipaAddress as never }
+      ? {
+          tokens: [
+            { token: record.depositToken as Address, scale: 1n },
+            ...swapDepositTokensFor(config.network),
+          ],
+          address: record.sipaAddress as never,
+        }
       : null,
   )
   // Stamp the live gross; the sweep empties the address.
@@ -147,9 +157,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
       : credit > 0n
       ? `+${usdFigure(formatUnits(credit, decimals))}`
       : ""
-  const feeLabel = terms?.feeWaived
-    ? "Waived"
-    : formatTokenAmount(feeOwed, decimals, WALLET_TOKEN_SYMBOL)
+  const feeLabel = terms?.feeWaived ? "Waived" : formatUsdAmount(feeOwed, decimals)
   const ts = record.fundedAt ?? record.startTime
   // Only a deposit the machine has not credited yet still needs the pay QR + address; once funded
   // the modal's facts take over.
@@ -183,16 +191,16 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
         terms={terms}
         funding={funding}
         amount={amountLabel || "Deposit"}
-        deposited={gross > 0n ? formatTokenAmount(gross, decimals, WALLET_TOKEN_SYMBOL) : undefined}
+        deposited={gross > 0n ? formatUsdAmount(gross, decimals) : undefined}
         feeLabel={feeLabel}
         skimLabel={
           covered && deductions && deductions.skim > feeOwed
-            ? formatTokenAmount(deductions.skim, decimals, WALLET_TOKEN_SYMBOL)
+            ? formatUsdAmount(deductions.skim, decimals)
             : undefined
         }
         cutLabel={
           covered && deductions && deductions.fpcCut > 0n
-            ? formatTokenAmount(deductions.fpcCut, decimals, WALLET_TOKEN_SYMBOL)
+            ? formatUsdAmount(deductions.fpcCut, decimals)
             : undefined
         }
         pay={pay}

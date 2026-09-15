@@ -125,7 +125,7 @@ describe("SecureNameNoticeCard", () => {
 
     expect(container.textContent).toContain("Activate account")
     expect(container.textContent).toContain("Reserved until")
-    expect(container.textContent).toContain("Deposit 5 DAI to claim it free.")
+    expect(container.textContent).toContain("Deposit $5 to claim it free.")
     await act(async () => container.querySelector("button")!.click())
     expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
   })
@@ -144,9 +144,7 @@ describe("SecureNameNoticeCard", () => {
     })
     await render()
     await settleReads()
-    expect(container.textContent).toContain(
-      "Deposit 15 DAI: 10 DAI tag plus 5 DAI opening balance.",
-    )
+    expect(container.textContent).toContain("Deposit $15: $10 tag plus $5 opening balance.")
 
     await act(async () => {
       await getPendingStore().upsert(ACCOUNT, { phase: "funded", fundedAt: Date.now() })

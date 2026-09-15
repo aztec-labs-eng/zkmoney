@@ -6,6 +6,7 @@ import {
   loadOxideManifestTuple,
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
+  swapDepositTokensFor,
 } from "@obsidion/front-core"
 import { l1Transport, type WebWalletConfig } from "./env"
 
@@ -132,6 +133,7 @@ export async function oxideEnvFor(config: WebWalletConfig): Promise<{
     l1ChainId: config.l1ChainId,
     accountFactory,
     namePortalRecipient: namePortalRecipient(config),
+    swapDepositTokens: swapDepositTokensFor(config.network),
   })
   return { tuple, env, publicClient }
 }

@@ -18,6 +18,11 @@ export interface RegistrationTerms {
   tag: string
   /** NameClaim deadline, unix seconds. */
   deadline: number
+  /** The reservation end as quoted to the user, unix seconds: the earliest of the campaign's
+   *  hand-off deadline and every claim deadline seen. A re-signed claim restarts its own deadline
+   *  from "now", so displaying it would move the date the user was promised; display surfaces read
+   *  this and never `deadline`. */
+  reservedUntil?: number
   /** Signed-terms amounts (decimal wei); absent when the claim carried none and the contract's
    *  immutable schedule prices the floor. */
   fee?: string
@@ -27,6 +32,13 @@ export interface RegistrationTerms {
   /** The deposit seen at the SIPA, base units as a decimal string; the sweep empties the address
    *  so the feed keeps the number from here. */
   depositAmount?: string
+}
+
+/** The earliest still-live deadline (unix seconds) — what display surfaces quote. A candidate
+ *  already in the past is ignored: a lapsed promise must not clamp a legitimately fresh hold. */
+export function earliestDeadline(first: number, ...rest: (number | undefined)[]): number {
+  const now = Math.floor(Date.now() / 1000)
+  return rest.reduce<number>((min, d) => (d !== undefined && d > now && d < min ? d : min), first)
 }
 
 const TERMS_KEY = "webwallet.registration.terms"

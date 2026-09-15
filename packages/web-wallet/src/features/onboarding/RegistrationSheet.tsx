@@ -4,7 +4,7 @@ import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
 import { OnboardingCard } from "./OnboardingCard"
 import { DepositAddressRow, DepositPayBlock } from "./steps/DepositAddress"
-import { DepositTermsRows, depositTotal, formatTokenAmount } from "./steps/DepositTermsRows"
+import { DepositTermsRows, depositTotal, formatUsdAmount } from "./steps/DepositTermsRows"
 
 export interface RegistrationSheetProps {
   /** Bare tag, rendered as the @tag pill. */
@@ -23,6 +23,9 @@ export interface RegistrationSheetProps {
     free: boolean
     tokenSymbol: string
     tokenDecimals: number
+    /** Every token the address accepts (the pool swaps the non-fee stables at sweep); the fee
+     *  token alone when unset. */
+    acceptedSymbols?: readonly string[]
     /** The reserved address, once the claim has published one. */
     address?: Address
     token?: Address
@@ -97,10 +100,15 @@ function RegistrationSheetPayment({
   received,
   funded,
   checkNote,
+  acceptedSymbols,
   ...terms
 }: NonNullable<RegistrationSheetProps["payment"]>) {
   const { tokenSymbol, tokenDecimals } = terms
-  const fmt = (v: bigint) => formatTokenAmount(v, tokenDecimals, tokenSymbol)
+  const fmt = (v: bigint) => formatUsdAmount(v, tokenDecimals)
+  // "DAI", or "DAI, USDC or USDT" where the pool swaps the stables at sweep.
+  const symbols = acceptedSymbols?.length ? acceptedSymbols : [tokenSymbol]
+  const sendable =
+    symbols.length > 1 ? `${symbols.slice(0, -1).join(", ")} or ${symbols.at(-1)}` : symbols[0]
   const total = depositTotal(terms)
   const seen = received !== undefined && received > 0n ? received : undefined
   const remaining = seen !== undefined && total > seen ? total - seen : undefined
@@ -119,7 +127,7 @@ function RegistrationSheetPayment({
     <p className="ww-reg-sheet__warn">
       <Icon name="info-circle" size={16} color="var(--text-secondary)" />
       <span>
-        Send only {tokenSymbol} on {chainLabel}. Other tokens or networks can&apos;t be recovered.
+        Send only {sendable} on {chainLabel}. Other tokens or networks can&apos;t be recovered.
       </span>
     </p>
   )
@@ -131,19 +139,19 @@ function RegistrationSheetPayment({
         <span>
           {remaining ? (
             <>
-              {fmt(seen!).replace(` ${tokenSymbol}`, "")} of {fmt(total)} received. Send at least{" "}
-              <strong>{fmt(remaining)}</strong> more to the address below.
+              {fmt(seen!)} of {fmt(total)} received. Send at least <strong>{fmt(remaining)}</strong>{" "}
+              more to the address below.
             </>
           ) : terms.free ? (
             <>
               The tag is free.{" "}
-              {total > 0n ? `Send ${fmt(total)} or more` : `Send any amount of ${tokenSymbol}`} and
-              it all lands in your wallet.
+              {total > 0n ? `Send ${fmt(total)} or more` : `Send any amount of ${sendable}`} and it
+              all lands in your wallet.
             </>
           ) : total > 0n ? (
             <>Send {fmt(total)} or more. Anything above the tag price lands in your wallet.</>
           ) : (
-            <>Send any amount of {tokenSymbol}. It all lands in your wallet.</>
+            <>Send any amount of {sendable}. It all lands in your wallet.</>
           )}
         </span>
       </p>
