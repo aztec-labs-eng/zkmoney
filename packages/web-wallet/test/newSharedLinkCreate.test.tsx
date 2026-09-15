@@ -237,23 +237,24 @@ describe("NewSplitLinkScreen", () => {
   })
 
   describe("starting without everyone", () => {
-    it("blocks while nobody has joined", async () => {
+    it("offers no start while nobody has joined", async () => {
       seedDraft()
       requestRows.rows = [joinRow("bob", false), joinRow("carol", false)]
       await render()
-      const cta = [...container.querySelectorAll("button")].find((b) =>
-        b.textContent?.includes("Waiting for someone to join"),
-      )!
-      expect(cta.disabled).toBe(true)
+      expect(container.textContent).toContain("You can still edit members while invites are out")
+      expect(
+        [...container.querySelectorAll("button")].some((b) => b.textContent?.includes("Start")),
+      ).toBe(false)
+      expect(createSplitLink).not.toHaveBeenCalled()
     })
 
     it("seats exactly the members who joined and names the ones left out", async () => {
       seedDraft()
       requestRows.rows = [joinRow("bob", true), joinRow("carol", false)]
       await render()
-      // Two seatable members is the contract's minimum, so this can start.
-      expect(container.textContent).toContain("You can start with the 2 who joined")
-      await act(async () => button("Create the pot").click())
+      // Two seatable members is the contract's minimum, so this can start without the rest.
+      expect(container.textContent).toContain("The pot starts when @carol joins")
+      await act(async () => button("Start without them").click())
       expect(container.textContent).toContain("@carol has not joined")
       expect(container.textContent).toContain("leaves them out for good")
       expect(container.textContent).toContain("You + Bob")
@@ -321,14 +322,15 @@ describe("NewSplitLinkScreen", () => {
       expect(sendPotInvites).toHaveBeenCalledTimes(1)
     })
 
-    it("carries no warning when everyone joined", async () => {
+    it("starts by itself once everyone has joined", async () => {
       seedDraft()
       requestRows.rows = [joinRow("bob", true), joinRow("carol", true)]
       await render()
-      await act(async () => button("Create the pot").click())
+      await act(async () => {})
+      expect(createSplitLink).toHaveBeenCalledOnce()
+      const roster = createSplitLink.mock.calls[0]![1] as { memberTags: string[] }
+      expect(roster.memberTags).toEqual(["creator", "bob", "carol"])
       expect(container.textContent).not.toContain("has not joined")
-      expect(container.textContent).not.toContain("have not joined")
-      expect(container.textContent).toContain("You + Bob, Carol")
     })
   })
 

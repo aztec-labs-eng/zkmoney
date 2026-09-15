@@ -18,6 +18,7 @@ vi.mock("../src/errors/errorModal", () => ({ showReportableError: mocks.report }
 vi.mock("../src/features/identity/walletIdentity", () => ({ loadWalletIdentity: () => ({ handle: "me" }) }))
 vi.mock("../src/platform/xmtp/xmtpLifecycle", () => ({ getXmtpSender: () => null }))
 vi.mock("../src/features/contacts/registryResolution", () => ({ verifyTag: vi.fn() }))
+vi.mock("../src/features/contacts/ownPotKey", () => ({ ownPotSigningPubkey: async () => undefined }))
 vi.mock("../src/features/contacts/ContactsScreen", () => ({ ContactsScreen: () => <div>Directory background</div> }))
 vi.mock("../src/features/contacts/connectReceive", () => ({
   confirmConnect: mocks.confirm,

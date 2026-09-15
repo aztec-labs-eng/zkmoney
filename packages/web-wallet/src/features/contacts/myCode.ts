@@ -20,6 +20,8 @@ export interface MintMyCodeDeps {
   chain: Network
   /** Own L2 address for direct display / payment. */
   l2Address?: string
+  /** Own pot-signing pubkey (wire form), carried so a scanner can seat this account in a pot at once. */
+  potSigningPubkey?: string
   /** Persist the per-share uuid (IssuedConnectStorage.recordHandshake). */
   record: (uuid: string) => Promise<void>
   uuid?: () => string
@@ -41,6 +43,7 @@ export async function mintMyConnectLink(deps: MintMyCodeDeps): Promise<string> {
   return mintQRHandshakeShare({
     tag: deps.ownTag || undefined,
     ownXmtpHandle,
+    potSigningPubkey: deps.potSigningPubkey,
     chain: deps.chain,
     baseUrl: mintableOrigin(deps.origin ?? window.location.origin, deps.chain),
     l2Address: deps.l2Address,

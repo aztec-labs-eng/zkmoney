@@ -10,6 +10,7 @@ import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { useCopy, useLinkSharing } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { mintMyConnectLink } from "./myCode"
+import { ownPotSigningPubkey } from "./ownPotKey"
 
 function ShareAction({
   phone,
@@ -74,6 +75,7 @@ export function ShareTagModal({ onClose, onScan }: { onClose: () => void; onScan
         masterSecret: msk,
         chain: getConfig().network,
         l2Address: identity?.address,
+        potSigningPubkey: await ownPotSigningPubkey().catch(() => undefined),
         record: async (uuid) => {
           if (!alive.current) throw new Error("Share closed")
           await IssuedConnectStorage.get().recordHandshake(uuid)

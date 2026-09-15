@@ -175,11 +175,18 @@ every leg spends the escrow's notes or pulls the funder's (`fund`, `distribute`,
 member's FPC-caller authwit intent over the escrow call, which the `#[authorize_once]` entrypoints
 consume. Signing costs nothing: it is a local operation. The self-paid twins remain for integration tests and non-sponsored callers.
 
-## 8. Draft, join, deploy — how a split link reaches its members
+## 8. Pick, seat, mint — how a split link reaches its members
 
-A split link's roster is fixed on-chain at deploy, so it starts as a local DRAFT and nothing exists
-on-chain until everyone has agreed to be in it. The whole lifecycle rides the existing XMTP
-payment-request rail (`obsidion.xyz/payment-request:1.0`):
+A pot's address commits to every member's pot-signing pubkey, so a member is seatable once the
+creator holds that key. Contacts made by handshake already carry it: the connect QR carries the
+sharer's key (packet key `10`) and the connect-back carries the scanner's (`potSigningPubkey`), and
+both land on the contact row. A roster of such contacts mints the moment the creator submits, with
+nothing on chain until the first contribution, and each member receives the finished link. A member
+the creator knows by tag alone has no key on file, so they are invited and seated when their join
+delivers it; the pot then mints itself the moment the last of them is in, or the creator starts
+without the stragglers, who are simply not in the roster. A key that arrives with a join is
+remembered on the contact, so the next pot with that member needs no invite. The invite and join
+messages ride the existing XMTP payment-request rail (`obsidion.xyz/payment-request:1.0`):
 
 | Message                   | Extra fields                                                                                               |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -198,7 +205,7 @@ none is planned. It follows that a name is **not authenticated** — anyone who 
 can rewrite its name, and a sender picks the `potName` on their own invite. The roster is what
 binds.
 
-1. **Draft** — the creator picks a payout mode (members sign / creator decides) and members via the
+1. **Draft** (only when someone picked has no key on file) — the creator picks a payout mode (members sign / creator decides) and members via the
    contact search (tagged L2 contacts, with an inline "add and invite" for an unknown @tag). The
    draft (roster, mode, threshold, seed) persists in the account's localStorage namespace (`potDraft.ts`); the Links page
    shows it as "waiting for members".
@@ -213,8 +220,9 @@ binds.
    DM peer. Joined invites stay in both chats as a settled "Joined" bubble. The creator's draft
    shows live per-member state (contact invitees and link joiners, removable) and stays editable
    while invites are pending.
-4. **Mint** — enabled only when every member has joined with a pubkey. The link is minted from
-   the roster (creator first; link joiners' addresses come from the Registry), and each member then receives
+4. **Mint** — happens by itself the moment every member is seated, or on "Start without them"
+   once at least two are. The link is minted from the roster (creator first; link joiners'
+   addresses come from the Registry), and each member then receives
    the pot itself: a `request` whose `link` carries the `/link#<fragment>` URL, rendering an "Open
    split link" bubble in their chat. Delivery is best-effort per member; the success pane shows
    per-member outcomes and keeps the copyable URL as the fallback.

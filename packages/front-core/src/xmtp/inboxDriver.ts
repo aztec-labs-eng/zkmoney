@@ -57,6 +57,7 @@ export interface ConnectBackReceiverLike {
     senderXmtpAddresses: string[]
     ownXmtpAddress?: string | null
     claimedTag?: string | null
+    claimedPotSigningPubkey?: string | null
   }): Promise<ConnectBackStatus>
 }
 
@@ -897,8 +898,13 @@ export class XmtpInboxReceiverDriver {
 
         let uuid: string
         let claimedTag: string | undefined
+        let claimedPotSigningPubkey: string | undefined
         try {
-          const content = msg.content() as { uuid?: unknown; tag?: unknown }
+          const content = msg.content() as {
+            uuid?: unknown
+            tag?: unknown
+            potSigningPubkey?: unknown
+          }
           if (typeof content?.uuid !== "string" || content.uuid.length === 0) {
             // Malformed / un-decodable connect-back — skip it (advance).
             this.warn("malformed connect-back skipped", {
@@ -912,6 +918,9 @@ export class XmtpInboxReceiverDriver {
           uuid = content.uuid
           if (typeof content.tag === "string" && content.tag.length > 0) {
             claimedTag = content.tag
+          }
+          if (typeof content.potSigningPubkey === "string" && content.potSigningPubkey.length > 0) {
+            claimedPotSigningPubkey = content.potSigningPubkey
           }
         } catch (err) {
           this.warn("decoding connect-back failed", { convId, msgId: msg.id, err })
@@ -946,6 +955,7 @@ export class XmtpInboxReceiverDriver {
             senderXmtpAddresses,
             ownXmtpAddress: this.opts.ownXmtpAddress ?? null,
             claimedTag,
+            claimedPotSigningPubkey,
           })
         } catch (err) {
           // The receiver is designed never to throw; a throw here is treated

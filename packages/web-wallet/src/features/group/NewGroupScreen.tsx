@@ -214,7 +214,14 @@ export function NewGroupScreen() {
                         onPick={(row) =>
                           setPicked((prev) => [
                             ...prev,
-                            { tag: row.tag.toLowerCase(), name: row.name, address: row.address },
+                            {
+                              tag: row.tag.toLowerCase(),
+                              name: row.name,
+                              address: row.address,
+                              // A key already on the contact makes their entries verifiable from
+                              // the first announcement, before their join lands.
+                              ...(row.potSigningPubkey ? { signerPubkey: row.potSigningPubkey } : {}),
+                            },
                           ])
                         }
                       />

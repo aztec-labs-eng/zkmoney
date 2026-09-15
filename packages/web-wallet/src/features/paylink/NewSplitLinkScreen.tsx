@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { Point } from "@aztec/foundation/curves/grumpkin"
@@ -10,6 +10,7 @@ import {
   sanitizePotName,
   RequestStorage,
   useBalance,
+  ContactStorage,
   useContactsDirectory,
   type ContactRow,
   type PaymentRequest,
@@ -60,6 +61,23 @@ import { useBack, useCopy } from "../../ui/hooks"
 import { usd } from "../../ui/format"
 import { accountLocalStorage } from "../../platform/storage/accountLocalStorage"
 
+/** Remember a member's pot-signing key on their contact row; never throws. */
+function rememberContactPotKey(m: PotDraftMember, potSigningPubkey: string): void {
+  try {
+    void ContactStorage.get()
+      .addOrMergeContact({
+        name: m.name,
+        address: m.address,
+        addressKind: "aztec-l2",
+        tag: m.tag,
+        potSigningPubkey,
+      })
+      .catch(() => {})
+  } catch {
+    // no contact store in this context
+  }
+}
+
 /** One place decides how an announce outcome reads as a delivery, so every call site agrees. */
 const deliveryOf = (outcome: PotShareOutcome): InviteDelivery => ({
   delivered: outcome.delivered,
@@ -76,7 +94,7 @@ const stages: { key: CreateStage; label: string }[] = [
 
 const phaseSubtitle = (phase: Exclude<Phase, "success">): string => {
   if (phase === "details") return "Split the bill, shared gifts, poker games"
-  if (phase === "waiting") return "The pot is created when everyone joins"
+  if (phase === "waiting") return "The pot starts as soon as everyone is in"
   if (phase === "confirm") return "Review and create"
   return "Creating the pot"
 }
@@ -103,11 +121,13 @@ function potXmtpDeps(tokenAddress: string | undefined) {
 type JoinState = { status: PaymentRequest["status"]; signingPubkey?: string }
 
 /**
- * Create a pot as a modal over the Groups & Links page: name it, pick the payout policy, invite
- * contacts (each gets an XMTP invitation) or share an invite link, and start it once at least two
- * members are seatable. A member is seatable only once their join has delivered their pot-signing
- * key, since the roster commits to that key; anyone still outstanding is named before the creator
- * confirms, because the roster cannot be changed afterwards.
+ * Create a pot as a modal over the Groups & Links page: name it, pick the payout policy and the
+ * members. The roster commits to each member's pot-signing key, so a member is seatable once that
+ * key is known: contacts connected by handshake already carry it and are seated on pick, and a
+ * roster of those starts the pot at once, with nothing on chain until the first contribution.
+ * Anyone without a key is invited (XMTP invitation or invite link) and seated when their join
+ * delivers it; the pot starts itself the moment everyone is in, or the creator starts without the
+ * stragglers, who are then simply not in the roster.
  */
 export function NewSplitLinkScreen() {
   const navigate = useNavigate()
@@ -186,20 +206,27 @@ export function NewSplitLinkScreen() {
     seedAmount.trim() !== "" &&
     seedParsed > (walletAsset?.balance ?? 0) &&
     !hasPendingDeposits()
-  // Seatable, not merely invited: the roster commits to each member's signing pubkey, and that
-  // only arrives with their join. Anyone else is simply not in the roster.
-  const joined = (tag: string) => joins[tag]?.status === "accepted" && !!joins[tag]?.signingPubkey
+  // Seatable, not merely invited: the roster commits to each member's signing pubkey — the one
+  // the contact row already holds, else the one their join delivers. Anyone else is not in the
+  // roster.
+  const keyOf = (m: PotDraftMember): string | undefined =>
+    m.signingPubkey ??
+    (joins[m.tag]?.status === "accepted" ? joins[m.tag]?.signingPubkey : undefined)
+  const joined = (m: PotDraftMember) => !!keyOf(m)
   const rosterSize = (draft?.members.length ?? 0) + linkJoiners.length + 1
-  const seatedMembers = draft?.members.filter((m) => joined(m.tag)) ?? []
+  const seatedMembers = draft?.members.filter(joined) ?? []
   const seatedJoiners = linkJoiners.filter((r) => !!r.signingPubkey)
   const seatCount = seatedMembers.length + seatedJoiners.length + 1
   const leftOut = draft
     ? [
-        ...draft.members.filter((m) => !joined(m.tag)).map((m) => `@${m.tag}`),
+        ...draft.members.filter((m) => !joined(m)).map((m) => `@${m.tag}`),
         ...linkJoiners.filter((r) => !r.signingPubkey).map((r) => `@${r.contactTag}`),
       ]
     : []
   const canCreate = !!draft && seatCount >= 2 && seatCount <= MAX_MEMBERS
+  const everyoneIn = canCreate && leftOut.length === 0
+  // Every picked member already carries a key: no invites, no draft — the pot starts on submit.
+  const allKeyed = selected.length > 0 && selected.every((m) => !!m.signingPubkey)
   const ready = !!deps
   const draftName = sanitizePotName(draft?.name)
   const inviteUrl =
@@ -236,7 +263,10 @@ export function NewSplitLinkScreen() {
     return true
   }
 
-  /** Start the draft: persist it, invite the picked contacts (if any), move to waiting. */
+  /**
+   * Submit the details. A roster whose members all carry a key starts the pot right away; otherwise
+   * the draft is persisted, the members without a key are invited, and the screen waits for them.
+   */
   const startDraft = async () => {
     if (!creator) return
     const xmtp = potXmtpDeps(deps?.tokenService?.tokenAddress?.toString())
@@ -256,10 +286,16 @@ export function NewSplitLinkScreen() {
       name: sanitizePotName(name),
     }
     persistDraft(next)
-    if (next.members.length > 0) {
+    if (allKeyed) {
+      setBusy(false)
+      await create(next)
+      return
+    }
+    const toInvite = next.members.filter((m) => !m.signingPubkey)
+    if (toInvite.length > 0) {
       const outcomes = await sendPotInvites(
         next.draftId,
-        next.members,
+        toInvite,
         next.members.length + 1,
         { ...xmtp, store: RequestStorage.get() },
         next.mode,
@@ -287,11 +323,16 @@ export function NewSplitLinkScreen() {
 
   const inviteMore = async (row: ContactRow) => {
     if (!draft) return
-    const member: PotDraftMember = { tag: row.tag, name: row.name, address: row.address }
+    const member: PotDraftMember = {
+      tag: row.tag,
+      name: row.name,
+      address: row.address,
+      ...(row.potSigningPubkey ? { signingPubkey: row.potSigningPubkey } : {}),
+    }
     const next = { ...draft, members: [...draft.members, member] }
     persistDraft(next)
     setSelected(next.members)
-    await inviteOne(next, member)
+    if (!member.signingPubkey) await inviteOne(next, member)
   }
 
   const removeMember = async (member: PotDraftMember) => {
@@ -337,7 +378,16 @@ export function NewSplitLinkScreen() {
     setPhase("details")
   }
 
-  const create = async () => {
+  // The pot starts itself the moment the last outstanding member is in.
+  const autoStarted = useRef(false)
+  useEffect(() => {
+    if (phase !== "waiting" || !everyoneIn || !ready || autoStarted.current) return
+    autoStarted.current = true
+    void create()
+  }, [phase, everyoneIn, ready]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const create = async (draftNow: PotDraft | null = draft) => {
+    const draft = draftNow
     if (!draft || !creator || !creatorTag) return
     setPhase("proving")
     try {
@@ -350,18 +400,22 @@ export function NewSplitLinkScreen() {
       const targets: PotDraftMember[] = []
       for (const m of draft.members) {
         const join = joins[m.tag]
-        if (!join?.signingPubkey) continue
+        const key = m.signingPubkey ?? join?.signingPubkey
+        if (!key) continue
         // Seat the address the member actually holds, not the one cached in this device's contact
         // entry: a stale contact seats them under an address they cannot prove, and every roster
         // check on their side then fails. Their own join signal is authoritative, the registry is
         // next, and the contact row is only a last resort.
         // The cast drops once front-core's row type carries the field.
-        const joined = (join as { joinerL2Address?: string }).joinerL2Address
+        const joined = (join as { joinerL2Address?: string } | undefined)?.joinerL2Address
         const seated = joined ?? (await verifyTag(m.tag))?.l2Address ?? m.address
         members.push(AztecAddress.fromStringUnsafe(seated))
-        signerPubkeys.push(decodePotPubkey(join.signingPubkey))
+        signerPubkeys.push(decodePotPubkey(key))
         memberTags.push(m.tag)
         targets.push({ ...m, address: seated })
+        // A key that arrived with a join is remembered on the contact, so the next pot with them
+        // needs no invite. Best-effort: nothing here may stop the pot.
+        if (!m.signingPubkey) rememberContactPotKey({ ...m, address: seated }, key)
       }
       for (const row of linkJoiners) {
         if (!row.signingPubkey) continue
@@ -418,9 +472,11 @@ export function NewSplitLinkScreen() {
     }
   }
 
-  const joinLabel = (tag: string): string => {
-    const status = joins[tag]?.status
-    if (status === "accepted") return joined(tag) ? "Joined ✓" : "Joined, update needed"
+  const joinLabel = (m: PotDraftMember): string => {
+    // A contact whose key is already on file was never invited: they are simply in.
+    if (m.signingPubkey) return "In ✓"
+    const status = joins[m.tag]?.status
+    if (status === "accepted") return joined(m) ? "Joined ✓" : "Joined, update needed"
     if (status === "declined") return "Declined"
     return "Invited…"
   }
@@ -615,7 +671,14 @@ export function NewSplitLinkScreen() {
                           onPick={(row) =>
                             setSelected((prev) => [
                               ...prev,
-                              { tag: row.tag, name: row.name, address: row.address },
+                              {
+                                tag: row.tag,
+                                name: row.name,
+                                address: row.address,
+                                ...(row.potSigningPubkey
+                                  ? { signingPubkey: row.potSigningPubkey }
+                                  : {}),
+                              },
                             ])
                           }
                         />
@@ -655,7 +718,11 @@ export function NewSplitLinkScreen() {
                   <PrimaryGradientButton
                     title={
                       busy
-                        ? "Sending invites…"
+                        ? allKeyed
+                          ? "Starting the pot…"
+                          : "Sending invites…"
+                        : allKeyed
+                        ? "Start the pot"
                         : selected.length > 0
                         ? "Send invites"
                         : "Continue with an invite link"
@@ -679,8 +746,8 @@ export function NewSplitLinkScreen() {
                     </div>
                     {draft.members.map((m) => {
                       const row = inviteRowState({
-                        joined: joined(m.tag),
-                        joinLabel: joinLabel(m.tag),
+                        joined: joined(m),
+                        joinLabel: joinLabel(m),
                         delivery: inviteOutcomes[m.tag],
                         resend: resend.stateFor(m.tag),
                       })
@@ -688,7 +755,7 @@ export function NewSplitLinkScreen() {
                         m.name,
                         m.tag,
                         <span className="ww-pot-row__status">
-                          <span data-tone={row.tone ?? (joined(m.tag) ? "green" : undefined)}>
+                          <span data-tone={row.tone ?? (joined(m) ? "green" : undefined)}>
                             {row.label}
                           </span>
                           {row.canResend && (
@@ -766,16 +833,18 @@ export function NewSplitLinkScreen() {
                   )}
                   <span className="ww-pot-hint">
                     {leftOut.length > 0 && canCreate
-                      ? `You can start with the ${seatCount} who joined, or wait for ${leftOut.join(
-                          ", ",
-                        )}.`
+                      ? `The pot starts when ${leftOut.join(", ")} ${
+                          leftOut.length === 1 ? "joins" : "join"
+                        }. You can also start now with the ${seatCount} who are in.`
                       : "You can still edit members while invites are out."}
                   </span>
-                  <PrimaryGradientButton
-                    title={canCreate ? "Create the pot" : "Waiting for someone to join…"}
-                    isDisabled={!canCreate || !ready}
-                    onClick={() => setPhase("confirm")}
-                  />
+                  {leftOut.length > 0 && canCreate && (
+                    <PrimaryGradientButton
+                      title={`Start without ${leftOut.length === 1 ? "them" : "the rest"}`}
+                      isDisabled={!ready}
+                      onClick={() => setPhase("confirm")}
+                    />
+                  )}
                   <PrimaryGradientButton
                     title="Discard draft"
                     buttonStyle="dark"

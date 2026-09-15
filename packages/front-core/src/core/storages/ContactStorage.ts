@@ -70,6 +70,8 @@ export interface Contact {
   verified?: boolean
   /** How this L2 contact was added (e.g. `"qr-scan"`). Absent for legacy/manual adds. */
   provenance?: ContactProvenance
+  /** Their pot-signing pubkey (wire form), learned from a handshake or a join; a pot roster commits to it. */
+  potSigningPubkey?: string
   // L1-only (present iff addressKind === "ethereum-l1")
   avatar?: ContactAvatar
   l1Wallet?: ContactL1Wallet
@@ -803,6 +805,13 @@ export class ContactStorage {
           this.entries[existingIndex] = entry
           await this.saveToStorage()
           return entry
+        }
+        // A handshake or join that learned their pot-signing key enriches the row it collides with.
+        if (entry.potSigningPubkey && existing.potSigningPubkey !== entry.potSigningPubkey) {
+          const enriched = { ...existing, potSigningPubkey: entry.potSigningPubkey }
+          this.entries[existingIndex] = enriched
+          await this.saveToStorage()
+          return enriched
         }
         return existing
       }

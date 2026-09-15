@@ -52,6 +52,16 @@ export const ConnectBackContentSchema = z.object({
    * The sharer never trusts this field alone — they forward-resolve it.
    */
   tag: z.string().min(1).max(CONNECT_BACK_TAG_MAX_LEN).regex(CONNECT_BACK_TAG_REGEX).optional(),
+
+  /**
+   * Scanner's pot-signing pubkey (Grumpkin x || y, lowercase hex). Self-asserted like `tag`, and
+   * what a pot roster commits to for this member, so a creator who holds it can mint a pot with
+   * them without waiting for a join.
+   */
+  potSigningPubkey: z
+    .string()
+    .regex(/^0x[0-9a-f]{128}$/)
+    .optional(),
 })
 
 export type ConnectBackContent = z.infer<typeof ConnectBackContentSchema>

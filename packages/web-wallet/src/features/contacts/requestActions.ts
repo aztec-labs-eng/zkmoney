@@ -10,9 +10,7 @@ import {
   resolveAssetConstants,
   type SignalAcceptedInput,
 } from "@obsidion/front-core"
-import { derivePotSigningPubkey, encodePotPubkey } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
 import type { PotInvite } from "../paylink/potDraft"
 import { potInviteRequestId } from "../paylink/potDraft"
 import { isDemoMode } from "../../dev/demoFlag"
@@ -48,12 +46,8 @@ export async function declineRequestById(id: string): Promise<boolean> {
   return declined
 }
 
-/** This account's pot-signing pubkey (wire form); the creator commits it into the roster at setup. */
-export async function ownPotSigningPubkey(): Promise<string> {
-  const masterSecret = await getAuthService().getSecretKey()
-  if (!masterSecret) throw new Error("wallet is locked. Unlock to join")
-  return encodePotPubkey(await derivePotSigningPubkey(masterSecret))
-}
+import { ownPotSigningPubkey } from "./ownPotKey"
+export { ownPotSigningPubkey }
 
 /**
  * The accept signal. Without it landing the creator cannot seat this member, so anything short of

@@ -21,6 +21,8 @@ export interface PotDraftMember {
   tag: string
   name: string
   address: string
+  /** Their pot-signing pubkey when the contact row already holds it: seated without a join. */
+  signingPubkey?: string
 }
 
 export interface PotDraft {
@@ -206,10 +208,13 @@ export function clearPotDraft(storage: DraftStorage): void {
 }
 
 /** Tagged L2 contacts, the only rows a pot roster can hold (L1 wallets are not Aztec members). */
-export function potMemberContactOptions(
-  rows: ContactRow[],
-): Array<{ name: string; tag: string; address: string }> {
+export function potMemberContactOptions(rows: ContactRow[]): PotDraftMember[] {
   return rows
     .filter((r) => r.addressKind === "aztec-l2" && r.address !== "" && r.tag !== "")
-    .map((r) => ({ name: r.name, tag: r.tag, address: r.address }))
+    .map((r) => ({
+      name: r.name,
+      tag: r.tag,
+      address: r.address,
+      ...(r.potSigningPubkey ? { signingPubkey: r.potSigningPubkey } : {}),
+    }))
 }
