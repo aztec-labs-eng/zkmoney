@@ -78,6 +78,7 @@ import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/o
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RegistrationPendingError } from "../onboarding/registrationRail"
@@ -406,8 +407,18 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
   async depositFee(): Promise<string> {
     const [meta, tuple] = await Promise.all([this.tokenMeta(), getOxideTuple(this.config)])
-    const fee = await readDepositFee(this.publicClient, await this.depositImplementation(tuple))
-    return formatUnits(quotedDepositFee(fee, this.config.network), meta.decimals)
+    return formatUnits(await this.quotedFee(tuple), meta.decimals)
+  }
+
+  /** Both halves of what a deposit costs: the sweep fee this pool charges and the portal's cut. */
+  private async quotedFee(tuple: OxideEnvTuple): Promise<bigint> {
+    const [fee, cut] = await Promise.all([
+      this.depositImplementation(tuple).then((implementation) =>
+        readDepositFee(this.publicClient, implementation),
+      ),
+      fpcFundingCut(this.publicClient, requireTupleField(tuple, "portal") as Address),
+    ])
+    return quotedDepositFee(fee, cut)
   }
 
   /**
@@ -898,10 +909,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // Below the quoted fee there is nothing left to credit, and below the relayer half the sweep
     // itself hard-reverts (`Pool.relayedDeposit`) and the funds strand. The quote is the stricter
     // of the two and the only number the user saw, so gate on it.
-    const fee = quotedDepositFee(
-      await readDepositFee(this.publicClient, await this.depositImplementation(tuple)),
-      this.config.network,
-    )
+    const fee = await this.quotedFee(tuple)
     // Fee is quoted in the manifest token; every picker token is a dollar stable, so compare 1:1.
     const feeDisplay = formatUnits(fee, meta.decimals)
     if (amount <= parseUnits(feeDisplay, decimals)) {

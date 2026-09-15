@@ -48,7 +48,12 @@ const gateway = { depositAddress, pooledDepositAddress }
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
 vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/deposit/loadDepositFacts")>()),
-  loadDepositDisplayFacts: async () => ({ fee: "0.25", token: MANIFEST_TOKEN }),
+  loadDepositDisplayFacts: async () => ({
+    fee: "0.25",
+    token: MANIFEST_TOKEN,
+    sweepFeeAtomic: 150_000_000_000_000_000n,
+    fpcFundingCutAtomic: 100_000_000_000_000_000n,
+  }),
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 // No WagmiProvider in the test tree; the gate under test never touches the L1 wallet.

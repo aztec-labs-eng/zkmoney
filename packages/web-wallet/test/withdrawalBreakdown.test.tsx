@@ -2,7 +2,7 @@
  * The amount breakdown in the withdrawal detail sheet. The hero already states the burn amount, so
  * what is pinned is the two rows that account for where it goes — the fee the portal takes out of it
  * and what reaches the recipient — and the records that get no breakdown at all: one written before
- * the tip was recorded, and one that released nothing.
+ * the fee was recorded, and one that released nothing.
  */
 import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -48,6 +48,8 @@ declare global {
 }
 
 const TIP = WITHDRAW_PROCESSOR_TIP.toString()
+// The portal's cut: the other half of every withdrawal's fee.
+const CUT = parseUnits("0.25", 18).toString()
 
 const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   localId: "wdraw_1",
@@ -56,6 +58,7 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   amount: "120",
   rawAmount: parseUnits("120", 18).toString(),
   processorTip: TIP,
+  fpcFundingCut: CUT,
   tokenSymbol: "DAI",
   phase: "done",
   startTime: 1_700_000_000_000,
@@ -99,8 +102,8 @@ describe("WithdrawalDetailModal amount breakdown", () => {
     expect(rows()).toEqual(
       expect.arrayContaining([
         ["Sent", "$120"],
-        ["Fee", "-$0.10"],
-        ["Recipient receives", "$119.90"],
+        ["Fee", "-$0.35"],
+        ["Recipient receives", "$119.65"],
       ]),
     )
     expect(labels().indexOf("Fee")).toBeLessThan(labels().indexOf("Recipient receives"))
@@ -114,7 +117,18 @@ describe("WithdrawalDetailModal amount breakdown", () => {
     expect(labels()).not.toContain("Withdrawn")
   })
 
-  it("shows no breakdown for a record written without the tip", async () => {
+  it("shows the breakdown while the burn is still being confirmed: the fee is fixed at the seed", async () => {
+    await show(record({ phase: "submitting", l2TxHash: undefined, blockNumber: undefined }))
+
+    expect(rows()).toEqual(
+      expect.arrayContaining([
+        ["Fee", "-$0.35"],
+        ["Recipient receives", "$119.65"],
+      ]),
+    )
+  })
+
+  it("shows no breakdown for a record written without the fee", async () => {
     await show(record({ processorTip: undefined }))
 
     expect(labels()).not.toContain("Fee")
@@ -128,8 +142,8 @@ describe("WithdrawalDetailModal amount breakdown", () => {
     expect(labels()).not.toContain("Recipient receives")
   })
 
-  it("shows no breakdown when the tip takes the whole amount", async () => {
-    await show(record({ amount: "0.1", rawAmount: TIP }))
+  it("shows no breakdown when the fee takes the whole amount", async () => {
+    await show(record({ amount: "0.35", rawAmount: (BigInt(TIP) + BigInt(CUT)).toString() }))
 
     expect(labels()).not.toContain("Recipient receives")
   })
@@ -142,7 +156,7 @@ describe("WithdrawalDetailModal amount breakdown", () => {
     swapOutput: "ETH",
     swapEscrow: `0x${"ee".repeat(20)}`,
     swapRelayerTip: parseUnits("0.15", 18).toString(),
-    swapFpcFundingCut: parseUnits("0.1", 18).toString(),
+    fpcFundingCut: parseUnits("0.1", 18).toString(),
     swapEstimatedOut: parseUnits("0.5", 18).toString(),
     swapOutputDecimals: 18,
   }

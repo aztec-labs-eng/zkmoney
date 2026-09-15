@@ -20,9 +20,9 @@
  *
  * Known SIPAs keep being scanned: a re-used/topped-up SIPA is re-swept but
  * never re-broadcast, so later `Sweep` events are visible only here; claims
- * dedup by inbox index. A funded SIPA whose balance is at or below the protocol
- * fee floor can never be swept (`Pool.relayedDeposit` hard-reverts) — it flips
- * to `recoverable`, surfacing the `recoverERC20` exit.
+ * dedup by inbox index. A funded SIPA whose balance is at or below the deposit
+ * floor — the relayer's sweep fee plus the portal's funding cut — can never be
+ * swept, so it flips to `recoverable`, surfacing the `recoverERC20` exit.
  *
  * Addresses are single-use and permanent, so the watched set only grows. Scan
  * work is rationed against that: each SIPA resumes from the block it was last
@@ -290,15 +290,17 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
       tuple.sipaFactory as Address,
       tuple.pool as Address,
     ).then((address) => EthAddress.fromString(address))
+  // The other half of the deposit floor. A per-deployment immutable, so one lazy read per run.
+  let cutRead: Promise<bigint> | undefined
+  const fpcFundingCut = () =>
+    (cutRead ??= readFpcFundingCut(deps.publicClient, tuple.portal as Address))
   const fundingTokens = deps.fundingTokens?.length ? deps.fundingTokens : [deps.token]
-  let cut: Promise<bigint> | undefined
-  const fpcCut = () => (cut ??= readFpcFundingCut(deps.publicClient, tuple.portal as Address))
   const run: SyncRunContext = {
     head,
     now,
     feeFor,
-    fpcCut,
     registrationImplementation,
+    fpcFundingCut,
     localBySalt,
     fundingTokens,
   }
@@ -435,9 +437,9 @@ interface SyncRunContext {
   head: bigint
   now: number
   feeFor: (implementation: EthAddress) => Promise<bigint>
-  /** `OxidePortal.FPC_FUNDING_CUT` taken off every credited deposit. */
-  fpcCut: () => Promise<bigint>
   registrationImplementation: () => Promise<EthAddress>
+  /** `OxidePortal.FPC_FUNDING_CUT` taken off every credited deposit. */
+  fpcFundingCut: () => Promise<bigint>
   /** salt -> recorded address of locally-initiated SIPAs; overrides the deposit-intent derivation. */
   localBySalt: Map<string, Address>
   /** Non-empty; `[deps.token]` when the caller passed no wider list. */
@@ -578,12 +580,14 @@ async function syncOneNote(
     // Prefer a sweepable token, otherwise the largest normalized balance for recovery.
     // Dust in an earlier token must not hide funding in another accepted token.
     const fee = await run.feeFor(implementation)
+    const cut = await run.fpcFundingCut()
     let fundedWith = deps.token
     let funding = await readSipaFundingStatus(deps.publicClient as never, {
       sipa: sipaAddress as never,
       token: deps.token.address as never,
       implementation: implementation.toString() as never,
       fee,
+      fpcFundingCut: cut,
     })
     for (const fundingToken of run.fundingTokens) {
       if (funding.sweepable) break
@@ -593,6 +597,7 @@ async function syncOneNote(
         token: fundingToken.address as never,
         implementation: implementation.toString() as never,
         fee,
+        fpcFundingCut: cut,
         balanceScale: feeScale(deps.token, fundingToken),
       })
       if (
@@ -609,17 +614,16 @@ async function syncOneNote(
     // sweep overwrites `amount` with the net.
     const funded = {
       amount: formatUnits(funding.balance, fundedWith.decimals),
-      fee: (
-        bigMax(funding.fee, BigInt(record?.registrationFee ?? 0)) + (await run.fpcCut())
-      ).toString(),
+      fee: (bigMax(funding.fee, BigInt(record?.registrationFee ?? 0)) + cut).toString(),
+      fpcFundingCut: cut.toString(),
       tokenAddress: fundedWith.address,
       tokenSymbol: fundedWith.symbol,
       tokenDecimals: fundedWith.decimals,
     }
     const scanned = { lastScannedBlock: run.head.toString(), lastScanAt: run.now }
     if (funding.balance > 0n && !funding.sweepable) {
-      // Outside the sweep window — the balance is at or below the fee, or what the pool would
-      // forward past it exceeds the per-transaction cap. No sweep can move it either way.
+      // Outside the sweep window — the balance is at or below the sweep fee plus the portal's
+      // funding cut, or what clears both exceeds the per-transaction cap. No sweep moves it.
       await deps.store.upsert(
         sipaAddress,
         { phase: "recoverable", ...funded, ...scanned },
@@ -675,6 +679,19 @@ async function syncOneNote(
   // already holds — claimed before the store write landed — is reconciled
   // into the record instead of retried forever.
   const claimedIndexes = new Set(record?.claimedInboxIndexes ?? [])
+
+  // A deposit swept before the wallet's first scan skips the funding probe entirely, so the sweep
+  // writes are the only place its fee can land. Both reads are run-level immutables.
+  const feeBreakdown = async (): Promise<Partial<SIPADepositRecord>> => {
+    const stored = deps.store.get(sipaAddress) ?? record
+    if (stored?.fee != null && stored.fpcFundingCut != null) return {}
+    const [sweepFee, cut] = await Promise.all([run.feeFor(implementation), run.fpcFundingCut()])
+    return {
+      fee: (bigMax(sweepFee, BigInt(stored?.registrationFee ?? 0)) + cut).toString(),
+      fpcFundingCut: cut.toString(),
+    }
+  }
+
   for (const sweep of sweeps) {
     const indexKey = sweep.index.toString()
     if (claimedIndexes.has(indexKey)) continue
@@ -699,6 +716,7 @@ async function syncOneNote(
         tokenSymbol: deps.token.symbol,
         tokenDecimals: deps.token.decimals,
         sweepTxHash: sweep.txHash,
+        ...(await feeBreakdown()),
         // Thread the current epoch so a re-claim after a reorg demote isn't fenced as stale.
         reorgEpoch: deps.store.get(sipaAddress)?.reorgEpoch,
       })
@@ -733,6 +751,7 @@ async function syncOneNote(
           tokenSymbol: deps.token.symbol,
           tokenDecimals: deps.token.decimals,
           sweepTxHash: sweep.txHash,
+          ...(await feeBreakdown()),
         })
         result.pendingSettlement += 1
         leaveForRetry(sweep.blockNumber)

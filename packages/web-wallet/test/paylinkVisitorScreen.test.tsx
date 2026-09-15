@@ -19,12 +19,15 @@ const voucher: { uses: number | undefined; deps: unknown; error?: string; retry:
 const withdrawal: { record: unknown } = { record: undefined }
 const stashClaimLink = vi.fn()
 const fireEvent = vi.fn()
+/** The portal's cut, answered on demand so the caption can be read before and after it lands. */
+const cut = vi.hoisted(() => ({ read: async () => 250_000_000_000_000_000n }))
 
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   useLinkVoucher: () => voucher,
   useLinkWithdrawal: () => withdrawal.record,
 }))
 vi.mock("../src/features/paylink/claimStash", () => ({ stashClaimLink }))
+vi.mock("../src/features/fees/fpcFundingCut", () => ({ currentFpcFundingCut: () => cut.read() }))
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
 vi.mock("../src/features/paylink/ClaimProgressModal", () => ({
   ClaimProgressModal: () => <div data-testid="progress" />,
@@ -93,6 +96,7 @@ beforeEach(() => {
   voucher.uses = 0
   voucher.deps = { _id: "deps" }
   withdrawal.record = undefined
+  cut.read = async () => 250_000_000_000_000_000n
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -214,5 +218,20 @@ describe("PaylinkVisitorScreen", () => {
     expect(container.textContent).not.toContain("already claimed")
     expect(testId("signup")).toBeNull()
     expect(testId("progress")).toBeTruthy()
+  })
+})
+
+describe("PaylinkVisitorScreen — the external claim's price", () => {
+  it("names no figure until the portal's cut lands, then the whole fee", async () => {
+    let landed!: (value: bigint) => void
+    cut.read = () => new Promise<bigint>((resolve) => (landed = resolve))
+    voucher.uses = 3
+    await act(async () => root.render(<PaylinkVisitorScreen link={link()} />))
+
+    expect(container.textContent).toContain("Slower and pays a network fee.")
+
+    await act(async () => landed(250_000_000_000_000_000n))
+    // The processor tip (0.1) plus the cut (0.25) — what the claim actually costs.
+    expect(container.textContent).toContain("Slower and pays a $0.35 fee.")
   })
 })

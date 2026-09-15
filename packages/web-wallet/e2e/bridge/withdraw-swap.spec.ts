@@ -99,8 +99,8 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   await receiveAs.click()
   await page.getByRole("option", { name: /USDC/ }).click()
   // The route is priced as soon as it is picked: the fee row states the simulated floor, and the
-  // relayer tip inside it.
-  await expect(page.getByText(/Includes .* DAI relayer tip for L1 gas/)).toBeVisible({
+  // note states the L1 gas inside it.
+  await expect(page.getByText(/Includes .* DAI for L1 gas/)).toBeVisible({
     timeout: 60_000,
   })
   await page.getByRole("button", { name: "Continue" }).click()

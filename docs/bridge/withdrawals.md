@@ -47,14 +47,7 @@ authorize + submit private L2 withdraw
   → wallet observes $isWithdrawalSpent(withdrawalId) and marks done
 ```
 
-`TokenService.exitToL1Private` builds the token `withdraw` operation inside the TEE operation
-pipeline. The wallet passes `processorTip = WITHDRAW_PROCESSOR_TIP` (a flat amount agreed with
-oxide, declared in `@obsidion/core/constants`) and `proverTip = 0`. The portal deducts the processor
-tip from the amount at release, so the recipient receives `amount - WITHDRAW_PROCESSOR_TIP`. A
-paylink claimed to L1 (`claim_to_l1`, see
-[Paylink Contracts](../paylink/paylink-contracts.md#5b-claim-to-l1)) takes both tips as caller
-parameters and applies the same deduction; a vouchered link's exit (`exitPaylinkWithVoucher`, paid
-by the escrow's own ClaimFPC voucher) passes the same processor tip.
+`TokenService.exitToL1Private` builds the token `withdraw` operation inside the TEE operation pipeline. The wallet passes `processorTip = WITHDRAW_PROCESSOR_TIP` (a flat amount agreed with oxide, declared in `@obsidion/core/constants`) and `proverTip = 0`. At release the portal deducts both tips and then skims its own `FPC_FUNDING_CUT` from what is left, so the recipient receives `amount - processorTip - proverTip - cut`. The cut is a per-deployment immutable (zero on sandbox, 0.25 DAI on the funded tiers), capped at whatever the tips leave behind, and waived entirely while the portal is frozen. The wallet reads it off the portal with `readFpcFundingCut` and records it as `fpcFundingCut` on every withdrawal, so a row can name what the recipient lands. A paylink claimed to L1 (`claim_to_l1`, see [Paylink Contracts](../paylink/paylink-contracts.md#5b-claim-to-l1)) takes both tips as caller parameters and the same cut applies; a vouchered link's exit (`exitPaylinkWithVoucher`, paid by the escrow's own ClaimFPC voucher) passes the same processor tip.
 
 The burn publishes the L1 recipient, amount, both tips, randomness, and enclave signature in the
 per-withdrawal L2 log. Processors use the log and the transaction effect to reconstruct the Portal
@@ -155,7 +148,7 @@ For a normal withdrawal, the Portal:
    `sha256(TEE withdrawal-finalization domain || archiveRoot || withdrawalId || messageHash)` and
    requires the recovered signer to be an active registered enclave.
 5. Consumes the Outbox message at the supplied epoch, leaf index, and Merkle path.
-6. Marks the id spent and transfers `amount - processorTip - proverTip` to the immutable recipient.
+6. Marks the id spent, skims `min(FPC_FUNDING_CUT, amount - processorTip - proverTip)` to the FPC funder (zero while the portal is frozen), and transfers `amount - processorTip - proverTip - cut` to the immutable recipient.
 
 The enclave is a protocol co-signer, not a custodian. It cannot redirect a valid user's withdrawal,
 and it never holds the escrowed ERC-20. Its registration and signing keys are security-sensitive.
