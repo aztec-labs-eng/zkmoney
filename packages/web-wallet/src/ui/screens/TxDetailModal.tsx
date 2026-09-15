@@ -33,8 +33,10 @@ import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
 import {
   creatorLinkAction,
+  linkCancelOffer,
   type CreatorLinkAction,
 } from "../../features/paylink/creatorLinkActions"
+import { requestOperationCancel, useOperationStatus } from "../../features/operationCancel"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
 import { recheckPaylinkClaim } from "../../features/notifications/PaylinkClaimMount"
@@ -53,6 +55,9 @@ const PAYLINK_BADGE_STYLE: Record<PaylinkStatusKind, StatusBadgeStyle> = {
 }
 
 const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function"
+
+/** Shown while neither cancel can work: the proof is sealed, and there is no escrow to refund yet. */
+const LINK_CANCEL_WAIT = "We can't cancel this link until we know whether it went through."
 
 function expiryLabel(untilSec: number | undefined, nowSec: number): string {
   if (untilSec == null) return "--"
@@ -84,6 +89,7 @@ export function TxDetailModal({
   // Paylink windows are chain timestamps: the recovery on offer must flip as the tip crosses
   // them while the sheet is open, and stays withheld until the tip has been read.
   const chainNow = usePolledChainSeconds(deps?.wallet.node)
+  const operation = useOperationStatus(row.operationId)
   // Captured at the tap: the sheet follows its row, and a refund scrubs that row's link as it
   // lands, so the recovery modal must not depend on what the row carries afterwards.
   const [recovering, setRecovering] = useState<{
@@ -132,8 +138,12 @@ export function TxDetailModal({
       ? PAYLINK_BADGE_STYLE[linkStatus]
       : "awaitingClaim"
 
+  // Before the escrow is on chain the refund below cannot apply, and its gates (a read chain tip,
+  // the row's refund material) would withhold the off-chain cancel too. So that window is decided
+  // here, and the refund picker is consulted only once the row has settled.
+  const cancelOffer = row.paylinkRow ? linkCancelOffer(row, operation) : "none"
   const recovery =
-    row.paylinkRow && linkStatus && chainNow != null
+    cancelOffer === "none" && row.paylinkRow && linkStatus && chainNow != null
       ? creatorLinkAction(row.paylinkRow, {
           nowSec: chainNow,
           liveStatus: linkStatus,
@@ -241,7 +251,7 @@ export function TxDetailModal({
 
       {notice && <p className="ww-txd__notice">{notice}</p>}
       {/* A link exists before its deposit lands; the proof runs in this tab, so leaving kills it. */}
-      {isLink && pending && (
+      {isLink && pending && cancelOffer !== "waiting" && (
         <div className="ww-txd__notice ww-txd__notice--live" role="status">
           <Spinner size={14} />
           <span>
@@ -337,6 +347,29 @@ export function TxDetailModal({
                 })
               }}
             />
+          )}
+          {cancelOffer !== "none" && (
+            <>
+              <PrimaryGradientButton
+                title={cancelOffer === "cancelling" ? "Cancelling…" : "Cancel paylink"}
+                buttonStyle="danger"
+                isDisabled={cancelOffer !== "offchain"}
+                onClick={() =>
+                  requestOperationCancel({
+                    operationId: row.operationId!,
+                    noun: "paylink",
+                    // Dismissing the question leaves the sheet where it was; accepting settles the
+                    // row, and the link card it was showing no longer describes anything.
+                    onAccepted: onClose,
+                  })
+                }
+              />
+              {cancelOffer === "waiting" && (
+                <span className="ww-txd__wait" title={LINK_CANCEL_WAIT}>
+                  {LINK_CANCEL_WAIT}
+                </span>
+              )}
+            </>
           )}
         </>
       ) : (

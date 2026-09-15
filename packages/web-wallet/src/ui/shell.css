@@ -3853,6 +3853,16 @@
   line-height: 1.45;
   color: var(--text-secondary);
 }
+/* Why the link's Cancel is disabled. Visible text, not only a hover title: a disabled button takes
+   no pointer events and is out of the tab order, so a tooltip reaches nobody on a phone. */
+.ww-txd__wait {
+  display: block;
+  margin-top: -4px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
 .ww-txd__notice--live {
   display: flex;
   align-items: flex-start;

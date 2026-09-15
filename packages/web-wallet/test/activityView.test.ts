@@ -359,6 +359,25 @@ describe("buildActivityRows — the recovery a creator link row offers", () => {
     ).toBeUndefined()
   })
 
+  it("offers nothing until the escrow is actually on chain", () => {
+    // The swipe action opens the refund sheet with no live check, so a create that is still
+    // proving must not carry it — the escrow it would refund does not exist yet.
+    const windows = {
+      flavor: "direct" as const,
+      fallbackSecret: `0x${"55".repeat(32)}`,
+      fromClaimable: 0,
+      untilClaimable: NOW_SEC + 86_400,
+      refundableUntil: NOW_SEC + 60,
+    }
+    expect(
+      buildActivityRows([payRow({ ...windows, status: "pending" })], directory([]), NOW_SEC)[0]
+        .creatorAction,
+    ).toBeUndefined()
+    expect(
+      buildActivityRows([payRow(windows)], directory([]), NOW_SEC)[0].creatorAction,
+    ).toBe("cancel")
+  })
+
   it("offers nothing where the escrow is gone or unreachable", () => {
     expect(builtPayRow({ isRefunded: true }).creatorAction).toBeUndefined()
     expect(builtPayRow({ isClaimed: true }).creatorAction).toBeUndefined()

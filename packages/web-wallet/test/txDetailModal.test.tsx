@@ -11,6 +11,17 @@ import type { ActivityRowView } from "../src/ui/screens/activityView"
 const h = vi.hoisted(() => ({
   pathname: "/",
   navigate: vi.fn(),
+  operation: { phase: "unknown", cancelled: false } as { phase: string; cancelled: boolean },
+  requestCancel: vi.fn(),
+}))
+
+vi.mock("../src/features/operationCancel", () => ({
+  useOperationStatus: () => h.operation,
+  requestOperationCancel: h.requestCancel,
+}))
+vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => undefined }))
+vi.mock("../src/features/notifications/PaylinkClaimMount", () => ({
+  recheckPaylinkClaim: () => Promise.resolve(),
 }))
 
 vi.mock("../src/config/env", async (importOriginal) => ({
@@ -40,7 +51,19 @@ vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: ({ name }: { name: string }) => <i data-icon={name} />,
   IconCircle: () => null,
-  PrimaryGradientButton: ({ title }: { title: string }) => <button>{title}</button>,
+  PrimaryGradientButton: ({
+    title,
+    isDisabled,
+    onClick,
+  }: {
+    title: string
+    isDisabled?: boolean
+    onClick?: () => void
+  }) => (
+    <button disabled={isDisabled} onClick={onClick}>
+      {title}
+    </button>
+  ),
   Spinner: () => <i data-icon="spinner" />,
   StatusBadge: ({ label }: { label: string }) => <span data-testid="status-badge">{label}</span>,
   TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel: string; onClick: () => void }) => (
@@ -98,6 +121,8 @@ describe("TxDetailModal", () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     h.pathname = "/"
     h.navigate.mockReset()
+    h.requestCancel.mockReset()
+    h.operation = { phase: "unknown", cancelled: false }
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -266,5 +291,99 @@ describe("TxDetailModal", () => {
       <TxDetailModal row={{ ...pendingLink, status: "success", txHash: HASH }} onClose={vi.fn()} />,
     )
     expect(container.querySelector(".ww-txd__notice--live")).toBeNull()
+  })
+
+  describe("cancelling a link that is not on chain yet", () => {
+    const paylink = "https://wallet/link#frag"
+    const creatorRow = (over: Partial<ActivityRowView> = {}): ActivityRowView => ({
+      ...plain,
+      counterparty: "Payment link",
+      amount: "-$25.00",
+      status: "pending",
+      txHash: undefined,
+      operationId: "op_1",
+      paylink,
+      paylinkStatus: "awaitingClaim",
+      // Only its presence matters here; the refund gate reads it once the row has settled.
+      paylinkRow: { untilClaimable: 9_999_999_999 } as ActivityRowView["paylinkRow"],
+      ...over,
+    })
+
+    const cancelBtn = () =>
+      Array.from(container.querySelectorAll("button")).find((b) =>
+        b.textContent?.startsWith("Cancel paylink"),
+      )
+
+    it("offers the off-chain cancel while the create is still running", async () => {
+      h.operation = { phase: "running", cancelled: false }
+      const onClose = vi.fn()
+      await show(<TxDetailModal row={creatorRow()} onClose={onClose} />)
+
+      const btn = cancelBtn()
+      expect(btn?.disabled).toBe(false)
+      await act(async () => btn!.click())
+
+      const req = h.requestCancel.mock.calls[0][0]
+      expect(req).toMatchObject({ operationId: "op_1", noun: "paylink" })
+      // Asking is not accepting: dismissing the question has to leave the sheet where it was.
+      expect(onClose).not.toHaveBeenCalled()
+      req.onAccepted()
+      expect(onClose).toHaveBeenCalled()
+    })
+
+    it("reads Cancelling while the accepted cancel finishes its proof", async () => {
+      h.operation = { phase: "running", cancelled: true }
+      await show(<TxDetailModal row={creatorRow()} onClose={vi.fn()} />)
+
+      expect(container.textContent).toContain("Cancelling…")
+      expect(cancelBtn()).toBeUndefined()
+    })
+
+    it("disables the cancel with a visible reason once it is sending", async () => {
+      h.operation = { phase: "sending", cancelled: false }
+      await show(<TxDetailModal row={creatorRow()} onClose={vi.fn()} />)
+
+      expect(cancelBtn()?.disabled).toBe(true)
+      expect(container.querySelector(".ww-txd__wait")?.textContent).toContain(
+        "until we know whether it went through",
+      )
+    })
+
+    it("does the same for a row reloaded away from its operation, and drops the tab notice", async () => {
+      await show(<TxDetailModal row={creatorRow()} onClose={vi.fn()} />)
+
+      expect(cancelBtn()?.disabled).toBe(true)
+      expect(container.querySelector(".ww-txd__wait")).not.toBeNull()
+      // The proof is gone with the old tab; telling the user to keep this one open is a lie.
+      expect(container.querySelector(".ww-txd__notice--live")).toBeNull()
+    })
+
+    it("explains a possibly-sent create instead of showing nothing", async () => {
+      await show(
+        <TxDetailModal
+          row={creatorRow({ status: "failed", failedAs: "unconfirmed", txHash: HASH })}
+          onClose={vi.fn()}
+        />,
+      )
+
+      expect(cancelBtn()?.disabled).toBe(true)
+      expect(container.querySelector(".ww-txd__wait")).not.toBeNull()
+    })
+
+    it("promises nothing for a create whose proof failed outright", async () => {
+      await show(<TxDetailModal row={creatorRow({ status: "failed" })} onClose={vi.fn()} />)
+
+      expect(cancelBtn()).toBeUndefined()
+      expect(container.querySelector(".ww-txd__wait")).toBeNull()
+    })
+
+    it("still offers the off-chain cancel when the chain tip has not been read", async () => {
+      // usePolledChainSeconds is stubbed to undefined throughout: the refund picker would withhold
+      // every action here, which is why this window is decided off the row instead.
+      h.operation = { phase: "pending", cancelled: false }
+      await show(<TxDetailModal row={creatorRow()} onClose={vi.fn()} />)
+
+      expect(cancelBtn()?.disabled).toBe(false)
+    })
   })
 })

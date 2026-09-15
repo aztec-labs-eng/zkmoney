@@ -325,8 +325,11 @@ export function buildActivityRows(
       const paylinkStatus = isPaylinkCreate
         ? paylinkStatusFor(tx as PaylinkTransaction, nowSec ?? Math.floor(Date.now() / 1000))
         : undefined
+      // The swipe action opens the refund sheet straight from the row, with no live check, so a
+      // create whose escrow is not on chain yet must not offer it. The row is still spinning and
+      // tapping it reaches the detail sheet, which explains why.
       const creatorAction =
-        paylinkStatus && nowSec != null
+        paylinkStatus && nowSec != null && tx.status === "success"
           ? creatorLinkAction(tx as PaylinkTransaction, { nowSec, liveStatus: paylinkStatus })
           : null
       const outgoing = isSend || tx.action === PaylinkActionEnum.PAY

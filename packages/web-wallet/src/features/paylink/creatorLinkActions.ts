@@ -22,6 +22,30 @@ export function paylinkStatusIsUnspent(status: PaylinkStatusKind): boolean {
   return status === "awaitingClaim" || status === "expired"
 }
 
+/**
+ * What a creator's own link row offers before its escrow is on chain, where the refund above cannot
+ * apply. Decided from the row and its operation alone: the refund picker reads the chain tip and the
+ * row's refund material, neither of which a link that has not landed yet has, so routing this
+ * through it would withhold the cancel exactly when it is wanted.
+ *
+ * `offchain` discards the running proof, `cancelling` is that cancel already accepted, `waiting`
+ * means nothing can be done until the outcome is known. A create that failed outright keeps its
+ * prepared link but is never coming back, so it offers nothing rather than a promise.
+ */
+export type LinkCancelOffer = "offchain" | "cancelling" | "waiting" | "none"
+
+export function linkCancelOffer(
+  row: { status: string; failedAs?: "cancelled" | "unconfirmed"; operationId?: string },
+  operation: { phase: string; cancelled: boolean },
+): LinkCancelOffer {
+  if (row.status === "success") return "none"
+  const live = operation.phase === "pending" || operation.phase === "running"
+  if (row.operationId && live) return operation.cancelled ? "cancelling" : "offchain"
+  // Sending, reloaded away from its operation, or possibly sent and unconfirmed.
+  if (row.status === "pending" || row.failedAs === "unconfirmed") return "waiting"
+  return "none"
+}
+
 export function creatorLinkAction(
   row: PaylinkTransaction,
   opts: {

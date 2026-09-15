@@ -88,6 +88,45 @@ describe("OperationCancelHost", () => {
     expect(container.textContent).toBe("")
   })
 
+  it("runs the accepted callback only once the cancel is taken", async () => {
+    const onAccepted = vi.fn()
+    live = startOperation("paylink-create", nextOperationId("paylink-create"))
+    await act(async () =>
+      requestOperationCancel({ operationId: live!.operationId, noun: "paylink", onAccepted }),
+    )
+    // Still only a question at this point.
+    expect(onAccepted).not.toHaveBeenCalled()
+
+    await act(async () => buttonNamed(container, "Cancel paylink")!.click())
+    expect(onAccepted).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not run it when the cancel arrives too late", async () => {
+    const onAccepted = vi.fn()
+    live = startOperation("paylink-create", nextOperationId("paylink-create"))
+    await act(async () =>
+      requestOperationCancel({ operationId: live!.operationId, noun: "paylink", onAccepted }),
+    )
+    await act(async () => markSending(live!.context))
+    await act(async () => buttonNamed(container, "OK")!.click())
+
+    expect(onAccepted).not.toHaveBeenCalled()
+  })
+
+  it("tells a link it can still be cancelled later, where a send is simply too late", async () => {
+    live = startOperation("paylink-create", nextOperationId("paylink-create"))
+    await act(async () => {
+      markSending(live!.context)
+      requestOperationCancel({ operationId: live!.operationId, noun: "paylink" })
+    })
+
+    // "It can't be cancelled now" would read as "this link is beyond help" moments before the
+    // escrow refund becomes available on the same button.
+    expect(container.textContent).toContain("Already being sent")
+    expect(container.textContent).toContain("if nobody has claimed it")
+    expect(container.textContent).not.toContain("It can't be cancelled now.")
+  })
+
   it("switches an open confirm to too late once the tx starts sending, and keeps it after the tx ends", async () => {
     live = startOperation("send", nextOperationId("send"))
     await act(async () => requestOperationCancel({ operationId: live!.operationId, noun: "send" }))

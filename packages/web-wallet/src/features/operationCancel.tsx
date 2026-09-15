@@ -46,11 +46,22 @@ const COPY: Record<CancelNoun, { title: string; body: string; confirm: string }>
   },
 }
 
+/**
+ * A cancel that arrived too late. For a link the generic wording would read as "this link is beyond
+ * help" moments before the escrow refund becomes available on the same button.
+ */
+const TOO_LATE: Partial<Record<CancelNoun, string>> = {
+  paylink: "This link is on its way. Once it's confirmed, you can cancel it if nobody has claimed it.",
+}
+const TOO_LATE_DEFAULT = "It can't be cancelled now."
+
 export interface OperationCancelRequest {
   operationId: string
   noun: CancelNoun
   /** Where focus goes when the confirm closes and its opener is gone. */
   returnFocus?: () => HTMLElement | null | undefined
+  /** Runs only once the cancel is actually accepted, never when the confirm is dismissed. */
+  onAccepted?: () => void
 }
 
 const pending = createExternalState<OperationCancelRequest | null>(null)
@@ -107,7 +118,9 @@ export function OperationCancelHost() {
         <div className="ww-create-modal__body">
           <div className="ww-cancel-confirm">
             <span className="ww-cancel-confirm__title">Already being sent</span>
-            <span className="ww-cancel-confirm__sub">It can't be cancelled now.</span>
+            <span className="ww-cancel-confirm__sub">
+              {TOO_LATE[request.noun] ?? TOO_LATE_DEFAULT}
+            </span>
           </div>
           <PrimaryGradientButton title="OK" onClick={close} />
         </div>
@@ -122,8 +135,12 @@ export function OperationCancelHost() {
       body={copy.body}
       confirmLabel={copy.confirm}
       onConfirm={() => {
-        if (cancelOperation(request.operationId) === "too-late") setTooLate(request)
-        else close()
+        if (cancelOperation(request.operationId) === "too-late") {
+          setTooLate(request)
+          return
+        }
+        close()
+        request.onAccepted?.()
       }}
       onClose={close}
     />
