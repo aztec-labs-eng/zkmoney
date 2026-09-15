@@ -34,9 +34,10 @@ function load(keys, canonical = CANONICAL, basicAuthRequired = true, readError =
   return context.handler
 }
 
-const request = (host, uri, authorization) => ({
+const request = (host, uri, authorization, method = "GET") => ({
   request: {
     uri,
+    method,
     headers: {
       ...(host ? { host: { value: host } } : {}),
       ...(authorization ? { authorization: { value: authorization } } : {}),
@@ -67,7 +68,7 @@ test("required gate: the valid credential passes", async () => {
   assert.equal((await handler(request(CANONICAL, "/svc/usage", CREDENTIAL))).uri, "/svc/usage")
 })
 
-test("gate on: every path on every host challenges without the credential", async () => {
+test("gate on: pages and other service paths challenge without the credential", async () => {
   const handler = load({ "basic-auth": CREDENTIAL })
   for (const [host, uri] of [
     [CANONICAL, "/"],
@@ -98,7 +99,7 @@ test("gate on: /bridge.html passes without the credential on any host serving a 
   assert.equal((await handler(request("wallet-pr-12.staging.zk.money", "/"))).statusCode, 401)
 })
 
-test("no campaign origin: the template renders an empty hostname and nothing is exempt", async () => {
+test("no campaign origin: the bridge remains gated", async () => {
   const handler = load({ "basic-auth": CREDENTIAL }, "")
   assert.equal((await handler(request(CANONICAL, "/bridge.html"))).statusCode, 401)
   // Previews are exempt because a campaign frames them, so no campaign means no exemption there.
@@ -196,5 +197,54 @@ test("the bucket root is served on the exact wallet alias only", async () => {
   for (const host of ["wallet.wallet.staging.zk.money", "wallet.zk.money", "wallet.preview.zk.money"]) {
     assert.equal((await handler(request(host, "/", CREDENTIAL))).statusCode, 404, host)
     assert.equal((await handler(request(host, "/svc/usage/events", CREDENTIAL))).statusCode, 404, host)
+  }
+})
+
+test("metrics: only the two exact POST paths on the wallet alias bypass basic auth", async () => {
+  for (const handler of [
+    load({ "basic-auth": CREDENTIAL }),
+    load({ "basic-auth": CREDENTIAL }, ""),
+    load({}),
+    load({ "basic-auth": CREDENTIAL }, CANONICAL, true, new Error("KVS unavailable")),
+  ]) {
+    for (const path of ["/svc/usage/events", "/svc/usage/error-reports"]) {
+      const out = await handler(request(CANONICAL, path, undefined, "POST"))
+      assert.equal(out.uri, path)
+      assert.equal(out.headers.authorization, undefined)
+    }
+    assert.ok([401, 503].includes((await handler(request(CANONICAL, "/"))).statusCode))
+  }
+
+  const handler = load({ "basic-auth": CREDENTIAL })
+  for (const path of ["/svc/usage/events", "/svc/usage/error-reports"]) {
+    for (const method of ["GET", "HEAD", "OPTIONS", "PUT", "PATCH", "DELETE"]) {
+      assert.equal((await handler(request(CANONICAL, path, undefined, method))).statusCode, 401)
+    }
+    for (const host of [
+      "wallet-pr-12.staging.zk.money",
+      "d123.cloudfront.net",
+      "typo.staging.zk.money",
+      "wallet.zk.money",
+      "wallet.wallet.staging.zk.money",
+      undefined,
+    ]) {
+      assert.equal((await handler(request(host, path, undefined, "POST"))).statusCode, 401)
+    }
+  }
+  for (const path of [
+    "/",
+    "/settings",
+    "/assets/app.js",
+    "/svc/usage",
+    "/svc/usage/",
+    "/svc/usage/events/",
+    "/svc/usage/events/extra",
+    "/svc/usage/error-reports/",
+    "/svc/usage/paylink-events",
+    "/svc/usage/feedback",
+    "/svc/other/events",
+    "/svc/usage/%65vents",
+  ]) {
+    assert.equal((await handler(request(CANONICAL, path, undefined, "POST"))).statusCode, 401, path)
   }
 })

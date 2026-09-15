@@ -71,8 +71,8 @@ resource "aws_cloudfront_key_value_store" "auth" {
 }
 
 # Rendered with the wallet alias (the one host besides *.cloudfront.net that serves the bucket
-# root) and the canonical hostname for the one basic-auth exemption (/bridge.html for the
-# campaign's frame); with no campaign origin the latter is empty and nothing is exempt.
+# root and accepts public metrics POSTs) and the canonical hostname for the bridge exemption.
+# With no campaign origin, the bridge hostname is empty and bridge requests remain gated.
 # function/viewer-request.test.mjs exercises the rendered function.
 resource "aws_cloudfront_function" "viewer_request" {
   name    = "${var.bucket_name}-viewer-request"
@@ -311,7 +311,7 @@ resource "aws_cloudfront_distribution" "this" {
     origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
 
-    # The basic-auth gate covers the proxy paths too (a 401 also hides them).
+    # The gate covers proxy paths except the two public metrics POST routes on the wallet alias.
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.viewer_request.arn
