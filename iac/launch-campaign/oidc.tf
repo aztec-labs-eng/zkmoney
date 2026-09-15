@@ -1,19 +1,13 @@
-# CI deploy identity: GitHub Actions assumes a per-env role via OIDC to push Lambda code and publish
-# the canonical or preview front end. Code-only: update all three Lambdas, invoke the API's
-# migration task, write the front-end bucket, invalidate the canonical distribution, delete only preview
-# objects, and read SSM facts. This role never touches Terraform state; applies stay
-# operator-run through tf.sh, and the review-time plan uses its own read-only role
-# (plan-role.tf). Two subjects per role cover the default next branch and the
-# `launch-campaign-<env>` GitHub environment used by the front-end jobs. The dev role is currently
-# unused by CI; staging's backend job runs on pushes to next and its front-end jobs use the staging
-# environment. Prod has no role.
+# Code-deploy identity for Lambda updates, migration/readiness invocations, frontend publishing,
+# and public SSM deployment facts. Terraform applies use a separate role. Production trusts only
+# its protected GitHub environment; dev/staging also retain the next-branch subject.
 
 locals {
-  ci_deploy_enabled = contains(["dev", "staging"], var.environment)
-  ci_deploy_subjects = [
-    "repo:${var.github_repo}:ref:refs/heads/next",
-    "repo:${var.github_repo}:environment:launch-campaign-${var.environment}",
-  ]
+  ci_deploy_enabled = contains(["dev", "staging", "prod"], var.environment)
+  ci_deploy_subjects = concat(
+    var.environment == "prod" ? [] : ["repo:${var.github_repo}:ref:refs/heads/next"],
+    ["repo:${var.github_repo}:environment:launch-campaign-${var.environment == "prod" ? "production" : var.environment}"],
+  )
   # One provider per URL per account: the dev account gets it created here; the staging account
   # already carries one (iac/accounts/staging), looked up instead.
   manage_ci_oidc_provider = var.environment == "dev"
@@ -65,7 +59,7 @@ resource "aws_iam_role_policy" "ci_deploy" {
     Version = "2012-10-17"
     Statement = [
       {
-        # Update the API, push worker and origin authorizer; wait on each rollout.
+        # Update the API, push worker, facts worker, and authorizer; wait on each rollout.
         Effect = "Allow"
         Action = ["lambda:UpdateFunctionCode", "lambda:GetFunction", "lambda:GetFunctionConfiguration"]
         Resource = [
@@ -76,7 +70,7 @@ resource "aws_iam_role_policy" "ci_deploy" {
         ]
       },
       {
-        # The post-deploy migrate invoke task (lcw.db-migrate).
+        # Post-deploy migrations and facts readiness.
         Effect   = "Allow"
         Action   = "lambda:InvokeFunction"
         Resource = [local.api_function_arn, local.facts_function_arn]

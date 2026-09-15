@@ -8,7 +8,7 @@ name: Deploy Launch Campaign (AWS)
 # is running from a release tag, and every credentialed job sits behind the target's GitHub
 # environment.
 #
-# dry_run applies to whichever layers are ticked: infra plans, backend builds both bundles and
+# dry_run applies to whichever layers are ticked: infra plans, backend builds the Lambda bundles and
 # stops short of update-function-code and the migration, frontend builds and asserts its VITE_*
 # set is baked in but writes nothing. Prod infra still plans under the apply role because prod has
 # no plan role — the same trade iac/README.md records for the app tier.
@@ -52,7 +52,7 @@ on:
         type: boolean
         default: true
       backend:
-        description: "Backend — API, push worker and authorizer, then migrate"
+        description: "Backend — Lambdas, migrations, facts readiness and activation"
         required: false
         type: boolean
         default: true
@@ -117,7 +117,7 @@ jobs:
   infra:
     name: Infra
     needs: guard
-    if: inputs.infra
+    if: inputs.infra || inputs.backend
     permissions:
       contents: read
       id-token: write
@@ -126,29 +126,45 @@ jobs:
       target: ${{ inputs.target }}
       dry_run: ${{ inputs.dry_run }}
 
-  # Each layer names guard explicitly: an unticked predecessor is `skipped`, not `success`, so
+  # Infra or backend selection runs the complete worker rollout. Each layer names guard explicitly: an unticked predecessor is `skipped`, not `success`, so
   # `!cancelled()` alone would let a failed guard through.
   backend:
     name: Backend
     needs: [guard, infra]
     if: >-
-      ${{ !cancelled() && inputs.backend && needs.guard.result == 'success'
-      && (!inputs.infra || needs.infra.result == 'success') }}
+      ${{ !cancelled() && (inputs.infra || inputs.backend) && needs.guard.result == 'success'
+      && needs.infra.result == 'success' }}
     permissions:
       contents: read
       id-token: write
     uses: ./.github/workflows/campaign-backend.yml
     with:
+      code_deploy_role_arn: ${{ needs.infra.outputs.code_deploy_role_arn }}
       target: ${{ inputs.target }}
       dry_run: ${{ inputs.dry_run }}
 
-  frontend:
-    name: Frontend
+  activate-facts:
+    name: Activate facts schedule
     needs: [guard, infra, backend]
     if: >-
+      ${{ !cancelled() && !inputs.dry_run && needs.guard.result == 'success'
+      && needs.infra.result == 'success' && needs.backend.result == 'success' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/campaign-infra.yml
+    with:
+      target: ${{ inputs.target }}
+      facts_phase: activate
+      facts_code_sha256: ${{ needs.backend.outputs.facts_code_sha256 }}
+
+  frontend:
+    name: Frontend
+    needs: [guard, infra, backend, activate-facts]
+    if: >-
       ${{ !cancelled() && inputs.frontend && needs.guard.result == 'success'
-      && (!inputs.infra || needs.infra.result == 'success')
-      && (!inputs.backend || needs.backend.result == 'success') }}
+      && (!(inputs.infra || inputs.backend) || (needs.backend.result == 'success'
+      && (inputs.dry_run || needs.activate-facts.result == 'success'))) }}
     permissions:
       contents: read
       id-token: write

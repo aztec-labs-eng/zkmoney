@@ -59,7 +59,7 @@ output "rds_proxy_endpoint" {
 }
 
 output "ci_deploy_role_arn" {
-  description = "Set the AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_<ENV> repo secret to this; GitHub Actions assumes it via OIDC for code-only Lambda deploys (null on prod)."
+  description = "Code-only OIDC role passed from the infrastructure job to backend deployment."
   value       = local.ci_deploy_enabled ? aws_iam_role.ci_deploy[0].arn : null
 }
 

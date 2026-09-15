@@ -144,3 +144,40 @@ test("campaign audit checks the active RDS Proxy and rejects incomplete configur
     assert.throws(() => validateCampaignConfig("staging", { ...campaign, ...change }, wallet))
   }
 })
+
+test("facts worker reads explicit SSM settings despite stale campaign-secret values", async () => {
+  const { validateFactsWorkerConfig } = await import("./config.mjs")
+  const lambda = {
+    Environment: {
+      Variables: {
+        CAMPAIGN_ENV: "staging",
+        FACTS_SSM_REGION: "eu-west-2",
+        CAMPAIGN_SECRETS_ARN: "actual-secret",
+        DATABASE_CONNECTION_MODE: "rds-proxy-iam",
+        DATABASE_PROXY_HOST: "staging.proxy.invalid",
+        DATABASE_PROXY_DATABASE: "campaign",
+      },
+    },
+  }
+  const ssm = {
+    POSTHOG_STAGING_API_KEY: "fresh",
+    POSTHOG_STAGING_PROJECT_ID: "123",
+    POSTHOG_HOST: "https://eu.i.posthog.com",
+  }
+  const wallet = { posthog: { key: "fresh", projectId: "123", host: "https://eu.i.posthog.com" } }
+  const result = validateFactsWorkerConfig(
+    "staging",
+    lambda,
+    { POSTHOG_STAGING_API_KEY: "stale", POSTHOG_STAGING_HOST: "https://wrong.invalid" },
+    ssm,
+    wallet,
+  )
+  assert.equal(result.posthog.key, "fresh")
+  assert.equal(result.ssmRegion, "eu-west-2")
+  assert.equal(result.database, "staging.proxy.invalid:5432/campaign")
+  assert.throws(
+    () => validateFactsWorkerConfig("staging", lambda, {}, {}, wallet),
+    /requires the selected SSM/,
+  )
+  assert.throws(() => validateFactsWorkerConfig("prod", lambda, {}, ssm, wallet), /CAMPAIGN_ENV/)
+})

@@ -38,7 +38,24 @@ terraform init \
 if [ "$ROOT" = launch-campaign ]; then
   ../../.github/scripts/campaign-facts.sh adopt "$ENV"
 fi
-terraform plan -input=false -lock-timeout=120s -var "environment=${ENV}" -out=tfplan
+FACTS_PLAN_ARGS=()
+if [ "$ROOT" = launch-campaign ]; then
+  case "${FACTS_PHASE:-provision}" in
+    provision) FACTS_PLAN_ARGS=(-var facts_schedule_enabled=false) ;;
+    activate)
+      if [ -z "${FACTS_CODE_SHA256:-}" ]; then
+        echo "Facts activation requires the deployed code digest" >&2
+        exit 1
+      fi
+      if [ "${PLAN_ONLY:-}" != true ]; then
+        python3 ../../.github/scripts/campaign_facts_rollout.py ready "$ENV" --expected-sha "$FACTS_CODE_SHA256"
+      fi
+      FACTS_PLAN_ARGS=(-var facts_schedule_enabled=true)
+      ;;
+    *) echo "Unknown facts phase" >&2; exit 1 ;;
+  esac
+fi
+terraform plan -input=false -lock-timeout=120s -var "environment=${ENV}" "${FACTS_PLAN_ARGS[@]}" -out=tfplan
 
 terraform show -json tfplan > plan.json
 terraform show -no-color tfplan > plan.txt
@@ -67,4 +84,7 @@ if [ "${PLAN_ONLY:-}" = true ]; then
 fi
 
 terraform apply -input=false -lock-timeout=120s tfplan
+if [ "$ROOT" = launch-campaign ] && [ "${FACTS_PHASE:-provision}" = activate ]; then
+  python3 ../../.github/scripts/campaign_facts_rollout.py verify "$ENV" --expected-sha "$FACTS_CODE_SHA256"
+fi
 echo "### ✅ \`iac/${ROOT}\` (${ENV}) applied" >> "${SUMMARY}"

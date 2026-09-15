@@ -1,8 +1,6 @@
 name: Helper — Launch Campaign Infra
 
-# The campaign's terraform apply, as one reusable job. Callers: deploy-launch-campaign-infra.yml
-# (CD, on a push to next) and deploy-new-campaign.yml (dispatch). Not triggered directly, so the
-# path filter and the branch gate live on the caller.
+# Campaign infrastructure provision/pause and readiness-gated activation, called by deploy-new-campaign.yml.
 #
 # Runs under the tier's shared admin role, read from the target environment's AWS_DEPLOY_ROLE_ARN
 # variable — a role ARN is not a secret, and an environment variable is the only form both a
@@ -17,11 +15,21 @@ on:
         description: "staging | prod"
         required: true
         type: string
+      facts_phase:
+        description: "provision pauses forwarding; activate requires readiness"
+        type: string
+        default: provision
+      facts_code_sha256:
+        type: string
+        default: ""
       dry_run:
         description: "Plan only; skip the apply"
         required: false
         type: boolean
         default: false
+    outputs:
+      code_deploy_role_arn:
+        value: ${{ jobs.apply.outputs.code_deploy_role_arn }}
 
 permissions:
   id-token: write # OIDC -> AWS
@@ -44,6 +52,8 @@ jobs:
     concurrency:
       group: iac-apply-${{ inputs.target }}-launch-campaign
       cancel-in-progress: false
+    outputs:
+      code_deploy_role_arn: ${{ steps.outputs.outputs.role }}
     steps:
       - uses: actions/checkout@v4
 
@@ -74,4 +84,11 @@ jobs:
       - name: Apply campaign infrastructure
         env:
           PLAN_ONLY: ${{ inputs.dry_run }}
+          FACTS_PHASE: ${{ inputs.facts_phase }}
+          FACTS_CODE_SHA256: ${{ inputs.facts_code_sha256 }}
         run: .github/scripts/tf-apply.sh launch-campaign "${{ inputs.target }}"
+
+      - name: Export code deployment role
+        id: outputs
+        if: ${{ !inputs.dry_run }}
+        run: echo "role=$(terraform -chdir=iac/launch-campaign output -raw ci_deploy_role_arn)" >> "$GITHUB_OUTPUT"

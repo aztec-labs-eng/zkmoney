@@ -4,6 +4,7 @@ import {
   metricsEnvironment,
   validateWalletConfig,
   validateCampaignConfig,
+  validateFactsWorkerConfig,
   validateSeparation,
 } from "./config.mjs"
 
@@ -50,16 +51,53 @@ function readWallet(tier) {
 function readCampaign(tier, wallet) {
   const region =
     process.env.METRICS_CAMPAIGN_AWS_REGION || (tier === "dev" ? "eu-west-2" : "us-east-1")
-  const secret = aws(
-    tier,
-    ["secretsmanager", "get-secret-value", "--secret-id", `launch-campaign-api-${tier}`],
-    region,
-  )
   const lambda = aws(
     tier,
-    ["lambda", "get-function-configuration", "--function-name", `launch-campaign-api-${tier}`],
+    [
+      "lambda",
+      "get-function-configuration",
+      "--function-name",
+      `launch-campaign-${tier === "dev" ? "api" : "facts"}-${tier}`,
+    ],
     region,
   )
+  const secret = aws(
+    tier,
+    [
+      "secretsmanager",
+      "get-secret-value",
+      "--secret-id",
+      lambda.Environment?.Variables?.CAMPAIGN_SECRETS_ARN ||
+        (tier === "dev" ? `launch-campaign-api-${tier}` : ""),
+    ],
+    region,
+  )
+  if (tier !== "dev") {
+    const ssmRegion = lambda.Environment?.Variables?.FACTS_SSM_REGION
+    if (!ssmRegion) throw new Error(`${tier} facts worker is missing FACTS_SSM_REGION`)
+    const selected = tier === "prod" ? "POSTHOG_PRODUCTION" : "POSTHOG_STAGING"
+    const names = [
+      `${selected}_API_KEY`,
+      `${selected}_HOST`,
+      `${selected}_PROJECT_ID`,
+      "POSTHOG_HOST",
+    ]
+    const parameters = aws(
+      tier,
+      [
+        "ssm",
+        "get-parameters",
+        "--names",
+        ...names.map((name) => `/obsidion/${tier}/zkmoney-api/${name}`),
+        "--with-decryption",
+      ],
+      ssmRegion,
+    )
+    const values = Object.fromEntries(
+      parameters.Parameters.map((parameter) => [parameter.Name.split("/").at(-1), parameter.Value]),
+    )
+    return validateFactsWorkerConfig(tier, lambda, JSON.parse(secret.SecretString), values, wallet)
+  }
   return validateCampaignConfig(
     tier,
     {
@@ -109,6 +147,14 @@ try {
         `${target.environment}: database and proxy configuration checked; PostHog ${
           target.posthog.key ? "enabled" : "disabled"
         }; project ${target.posthog.projectId || "ID not configured"}`,
+      )
+    }
+    for (const [tier, target] of [
+      ["staging", stagingCampaign],
+      ["prod", productionCampaign],
+    ]) {
+      console.log(
+        `${tier} facts worker: SSM region ${target.ssmRegion}, project ${target.posthog.projectId}; database destination checked`,
       )
     }
     console.log("Campaign destinations checked: dev/staging → staging; prod → production")

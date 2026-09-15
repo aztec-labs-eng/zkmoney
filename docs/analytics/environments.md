@@ -23,8 +23,8 @@ The API derives its destination from `OBSIDION_TIER`: only `prod` selects produc
 
 | Variable | Use |
 | --- | --- |
-| `POSTHOG_STAGING_API_KEY` | Capture token for dev and staging deployments. Unset disables staging forwarding. |
-| `POSTHOG_PRODUCTION_API_KEY` | Capture token for production deployments. Unset disables production forwarding. |
+| `POSTHOG_STAGING_API_KEY` | Capture token for dev and staging deployments. Unset disables optional local forwarding; hosted worker readiness fails. |
+| `POSTHOG_PRODUCTION_API_KEY` | Capture token for production deployments. Required for hosted worker readiness. |
 | `POSTHOG_HOST` | Capture host for this deployment, normally `https://us.i.posthog.com` or `https://eu.i.posthog.com`. Defaults to US. |
 | `POSTHOG_STAGING_HOST`, `POSTHOG_PRODUCTION_HOST` | Optional environment-specific overrides of the capture host. |
 | `POSTHOG_STAGING_PROJECT_ID` | Staging project ID for verification and dashboard seeding. |
@@ -32,7 +32,7 @@ The API derives its destination from `OBSIDION_TIER`: only `prod` selects produc
 | `VITE_METRICS_ENVIRONMENT` | `staging` or `production`, selected explicitly by hosted wallet deployment tooling. Campaign builds default to staging. |
 | `VITE_ZKMONEY_API_URL` | Wallet analytics endpoint; absent keeps wallet analytics disabled. Hosted wallets use `/svc/usage`. Builds with an explicit metrics environment require absolute overrides to use that tier's wallet proxy, or a localhost proxy for development. The reserved `http://analytics.e2e.invalid` endpoint is accepted only for staging wallet tests and cannot be published. |
 
-Store API values under `/obsidion/<staging|prod>/zkmoney-api/` in SSM. Store campaign values in the corresponding `launch-campaign-api-<dev|staging|prod>` Secrets Manager document. Within an environment, both services must use the same capture token and host. Tokens stay server-side. The project IDs are not credentials.
+Store PostHog values under `/obsidion/<staging|prod>/zkmoney-api/` in SSM. The dedicated hosted campaign worker reads its selected token, project ID, environment-specific host, and `POSTHOG_HOST` directly from that path on every invocation. `FACTS_SSM_REGION` is explicit on the worker, normally `eu-west-2`, while the hosted campaign runs in `us-east-1`. Campaign-secret PostHog values are ignored by the worker; its database and unrelated secrets remain in the campaign secret. Local/dev API tasks retain opt-in environment/secret configuration. Tokens stay server-side and out of Terraform state.
 
 Both PostHog senders stamp `metrics_environment` from deployment configuration. Client properties cannot override it. Forwarding uses the selected environment’s records and normal cursors, without a release-date filter. Campaign `--reset` replays that environment’s facts. Paylink exports keep their privacy delay and day-truncated timestamps.
 
@@ -42,9 +42,10 @@ For wallet builds with an explicit `VITE_METRICS_ENVIRONMENT`, the Vite plugin v
 
 1. Use the existing PostHog project for staging and a separate project for production. Record both project IDs.
 2. Configure separate staging and production databases and ingest keys. Keep current wallet analytics and campaign data in staging; use empty production databases for launch.
-3. Set `POSTHOG_STAGING_API_KEY` and `POSTHOG_STAGING_PROJECT_ID` to the existing staging project’s values, and `POSTHOG_PRODUCTION_API_KEY` and `POSTHOG_PRODUCTION_PROJECT_ID` to the production project’s values. Seed the API values with `iac/scripts/seed-secrets.sh <staging|prod>` and set matching values in each campaign secret. Dev/staging campaign forwarding uses the staging token when enabled. The former `POSTHOG_API_KEY` name is no longer read; store the existing token under `POSTHOG_STAGING_API_KEY` in staging SSM and dev/staging campaign secrets before deploying. `pnpm secrets:push <env>` validates project selection before writing.
-4. Apply `iac/launch-campaign` for each deployed environment so the API Lambda has `CAMPAIGN_ENV`. This must precede the new facts-forwarder code. Roll `zkmoney-api` to load changed SSM values and recycle campaign Lambdas after secret changes. The wallet proxy refreshes its SSM bundle within five minutes.
-5. Run the checks below, seed dashboards, and deploy staging builds. Verify ordinary events, campaign pings, reports, campaign facts, and the delayed paylink export. Observe production events after release and verify they do not appear in staging. Compare the actual stored/forwarded events, not just HTTP status codes.
+3. Keep the selected PostHog token and project ID in the environment's existing SSM path. The worker requires both; no campaign-secret copy or Lambda refresh is required for token rotation. The optional environment-specific host overrides `POSTHOG_HOST`, which overrides the US ingestion default.
+4. Use the normal campaign deployment. Staging pushes to `next` run one ordered workflow; production follows the protected release-tag path. Infrastructure provisions or pauses the schedule, the backend job deploys all Lambdas and runs migrations under a separate code-deploy role, a dedicated-worker dry run checks readiness, then infrastructure rechecks the deployed code digest and readiness before enabling the Terraform-owned schedule. Selecting either infrastructure or backend runs this entire sequence. Frontend-only publishing leaves the schedule alone.
+5. Missing SSM configuration, database/task errors, or a changed code digest stop activation. Both initial and subsequent failed deployments leave forwarding paused after the provisioning phase. Retry the normal deployment after correcting the cause. The existing cursors catch up over successive hourly runs; do not reset them for rollout or recovery.
+6. Verify staging first and repeat through the production release. The deploy verifies the schedule's target, state, rate, payload, and delivery-failure configuration. Observing a scheduled run and PostHog ingestion is a separate rollout check described below; successful invocation delivery is not proof of forwarding.
 
 ```sh
 # Read-only: compares both analytics databases, ingest keys, proxy routes, and PostHog destinations.
@@ -53,11 +54,11 @@ pnpm metrics:check
 pnpm metrics:check --require-forwarding
 ```
 
-The command uses AWS profiles `zkmoney-dev`, `zkmoney-staging`, and `zkmoney-prod`. Wallet SSM reads use `AWS_REGION` (default `eu-west-2`). Campaign reads use `us-east-1` for staging/production and `eu-west-2` for dev; `METRICS_CAMPAIGN_AWS_REGION` overrides the campaign region. Override individual profiles with `METRICS_AWS_PROFILE_DEV`, `METRICS_AWS_PROFILE_STAGING`, and `METRICS_AWS_PROFILE_PROD`. It reads SSM, Secrets Manager, and Lambda configuration without printing secret values. Campaign database checks use the Lambda's selected RDS Proxy destination when enabled, otherwise `DATABASE_URL`. `--require-forwarding` requires both wallet and campaign forwarding in staging and production; intentionally disabled dev forwarding is allowed. A successful check compares configured tokens and project IDs; it does not authenticate those tokens against PostHog. Confirm ingestion in the intended projects during the smoke check.
+The command uses AWS profiles `zkmoney-dev`, `zkmoney-staging`, and `zkmoney-prod`. Wallet SSM reads use `AWS_REGION` (default `eu-west-2`). Campaign Lambda and secret reads use `us-east-1` for staging/production and `eu-west-2` for dev; `METRICS_CAMPAIGN_AWS_REGION` overrides the campaign region. Override individual profiles with `METRICS_AWS_PROFILE_DEV`, `METRICS_AWS_PROFILE_STAGING`, and `METRICS_AWS_PROFILE_PROD`. It reads SSM, Secrets Manager, and Lambda configuration without printing secret values. Hosted checks use `launch-campaign-facts-<env>`, its actual secret reference and `FACTS_SSM_REGION`, and the same four SSM parameters as the runtime. Stale campaign-secret PostHog values do not participate. It prints the selected SSM region and project ID; the database destination is compared without printing it. Campaign database checks use the Lambda's selected RDS Proxy destination when enabled, otherwise `DATABASE_URL`. `--require-forwarding` requires both wallet and campaign forwarding in staging and production; intentionally disabled dev forwarding is allowed. A successful check compares configured tokens and project IDs; it does not authenticate those tokens against PostHog. Confirm ingestion in the intended projects during the smoke check.
 
 The existing `validate-secrets.sh` deployment gate also validates each tier's usage proxy, ingest-key mirror, and PostHog configuration. During initial provisioning it defers a missing database URL and an absent optional `web-wallet/PROXY_ROUTES` value. A configured proxy must still pass all route and key checks. The cross-environment command above requires configured database destinations and wallet proxies.
 
-Verify any EventBridge facts-forwarding schedules invoke their own `launch-campaign-api-<env>` with `{"lcwTask":"lcw.facts-forward","argv":[]}`. A successful dry run lists eligible facts without sending or moving cursors. The paylink export runs hourly in the API and retains its approximately 24-hour delay.
+Terraform manages one hourly Scheduler schedule per hosted environment, targeting `launch-campaign-facts-<env>` with `{"lcwTask":"lcw.facts-forward","argv":[]}`. The deployment preflight adopts a single existing Scheduler schedule and moves it to the dedicated monitoring group; duplicate schedules or legacy EventBridge rules stop deployment for reconciliation. A successful dry run lists eligible facts without sending, moving cursors, or emitting the live success heartbeat. The paylink export runs hourly in the API and retains its approximately 24-hour delay.
 
 ## Campaign delivery diagnostic
 
@@ -145,4 +146,4 @@ Provide `POSTHOG_PERSONAL_API_KEY` with dashboard/insight read and write permiss
 
 ## Pause forwarding
 
-Unset the selected environment’s capture token to stop PostHog exports while retaining Postgres ingestion. Preserve database contents, peppers, and cursors. Restoring the token resumes normal forwarding.
+Pause campaign facts through Terraform with `facts_schedule_enabled=false`; keep credential values and cursors intact. A direct infrastructure apply defaults to this paused state. Resume through the normal deployment so readiness is checked before activation. In-flight or already queued Lambda invocations may finish after the schedule is paused. Unsetting the selected SSM token causes hosted readiness and executions to fail; it is not a successful paused run. Wallet exports can still be paused by unsetting their selected token and reloading their service configuration.

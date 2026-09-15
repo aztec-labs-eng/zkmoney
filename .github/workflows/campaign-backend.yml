@@ -1,11 +1,8 @@
 name: Helper — Launch Campaign Backend
 
-# The campaign's Lambda code deploy and its post-deploy migration, as one reusable job. Callers:
-# deploy-launch-campaign.yml (CD, on a push to next) and deploy-new-campaign.yml (dispatch).
+# Lambda deployment, migrations, and facts readiness, called by deploy-new-campaign.yml.
 #
-# Runs under the tier's shared admin role, read from the target environment's AWS_DEPLOY_ROLE_ARN
-# variable. The campaign's own narrow role is the PR-preview path's (AWS_PREVIEW_ROLE_ARN), not
-# this one.
+# Runs under the code-only role returned by the preceding infrastructure job.
 #
 # dry_run builds the bundles and stops: no update-function-code, and no migration, which is the
 # only irreversible step in the layer.
@@ -17,11 +14,18 @@ on:
         description: "staging | prod"
         required: true
         type: string
+      code_deploy_role_arn:
+        description: "Code-only role provisioned by the preceding infrastructure job"
+        required: true
+        type: string
       dry_run:
         description: "Build only; skip the code push and the migration"
         required: false
         type: boolean
         default: false
+    outputs:
+      facts_code_sha256:
+        value: ${{ jobs.deploy.outputs.facts_code_sha256 }}
 
 permissions:
   id-token: write # OIDC -> AWS
@@ -45,6 +49,8 @@ jobs:
       cancel-in-progress: false
     env:
       TARGET_ENV: ${{ inputs.target }}
+    outputs:
+      facts_code_sha256: ${{ steps.readiness.outputs.code_sha256 }}
     steps:
       - uses: actions/checkout@v4
 
@@ -63,12 +69,13 @@ jobs:
         run: |
           pnpm --filter "$PKG_NAME" build:api-lambda
           pnpm --filter "$PKG_NAME" build:push-lambda
+          pnpm --filter "$PKG_NAME" build:facts-lambda
 
       - name: Assume the deploy role
         if: ${{ !inputs.dry_run }}
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ inputs.code_deploy_role_arn }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Update Lambda code
@@ -79,6 +86,9 @@ jobs:
             --zip-file "fileb://$PKG_DIR/dist-lambda/api-lambda.zip" >/dev/null
           aws lambda update-function-code --function-name "launch-campaign-push-worker-$TARGET_ENV" \
             --zip-file "fileb://$PKG_DIR/dist-lambda/push-lambda.zip" >/dev/null
+          aws lambda update-function-code --function-name "launch-campaign-facts-$TARGET_ENV" \
+            --zip-file "fileb://$PKG_DIR/dist-lambda/facts-lambda.zip" >/dev/null
+          aws lambda wait function-updated --function-name "launch-campaign-facts-$TARGET_ENV"
           aws lambda wait function-updated --function-name "launch-campaign-api-$TARGET_ENV"
           aws lambda wait function-updated --function-name "launch-campaign-push-worker-$TARGET_ENV"
 
@@ -94,7 +104,14 @@ jobs:
             exit 1
           fi
 
+      - name: Check facts readiness against the deployed artifact
+        id: readiness
+        if: ${{ !inputs.dry_run }}
+        run: |
+          FACTS_SHA=$(openssl dgst -sha256 -binary "$PKG_DIR/dist-lambda/facts-lambda.zip" | openssl base64 -A)
+          python3 .github/scripts/campaign_facts_rollout.py ready "$TARGET_ENV" --expected-sha "$FACTS_SHA"
+
       - name: Dry run — nothing deployed
         if: ${{ inputs.dry_run }}
         run: |
-          echo "::notice::dry run: built both bundles for $TARGET_ENV; no code pushed, no migration run"
+          echo "::notice::dry run: built all Lambda bundles for $TARGET_ENV; no code pushed, no migration run"

@@ -1,22 +1,19 @@
 name: CD — Launch Campaign App
 
-# Canonical AWS code deployments only — the CD half:
-#   push next -> deploy staging Lambdas, migrate, then build and publish the staging front end
-#
-# Staging only. Prod ships from deploy-new-campaign.yml when called from a protected release tag.
-#
-# Both layers are the reusable campaign-backend.yml / campaign-frontend.yml, shared with the
-# dispatch-driven deploy. Terraform is not here: it is deploy-launch-campaign-infra.yml, split on
-# the credential boundary.
-#
-# PR artifacts are handled by Deploy Launch Campaign Preview. A future dev slot should be added as
-# an explicit branch/manual deployment, not folded into the staging-backed PR preview path.
+# One staging entry point orders infrastructure, code, migrations, readiness, activation, and frontend.
+# Production uses deploy-new-campaign.yml through the protected release-tag workflow.
 
 on:
   push:
     branches: [next]
     paths:
       - "packages/launch-campaign-web/**"
+      - "iac/launch-campaign/**"
+      - "iac/modules/**"
+      - ".github/workflows/campaign-infra.yml"
+      - ".github/workflows/deploy-new-campaign.yml"
+      - ".github/scripts/tf-apply.sh"
+      - ".github/scripts/campaign_facts_*.py"
       - "scripts/metrics/**"
       - "packages/design-system/**"
       # campaignAccount.ts runs its passkey ceremony and rules from @obsidion/passkey-web, which
@@ -35,31 +32,15 @@ on:
 permissions:
   contents: read
 
-# One group for the whole run, shared with deploy-new-campaign.yml's staging runs. Per-layer
-# mutexes alone would still let two runs interleave — B's backend landing between A's backend and
-# A's front end, pairing one commit's bundle with another's Lambdas until someone redeploys.
-# Never cancel-in-progress: killing a run between update-function-code and the migration leaves
-# new code on the old schema, silently.
-concurrency:
-  group: deploy-campaign-staging
-  cancel-in-progress: false
-
+# The called workflow owns the shared whole-deployment concurrency group.
 jobs:
-  backend:
-    name: Backend
+  deploy:
     permissions:
       contents: read
       id-token: write
-    uses: ./.github/workflows/campaign-backend.yml
+    uses: ./.github/workflows/deploy-new-campaign.yml
     with:
       target: staging
-
-  frontend:
-    name: Frontend
-    needs: backend
-    permissions:
-      contents: read
-      id-token: write
-    uses: ./.github/workflows/campaign-frontend.yml
-    with:
-      target: staging
+      infra: true
+      backend: true
+      frontend: true

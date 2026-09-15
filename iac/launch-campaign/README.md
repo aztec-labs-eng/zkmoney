@@ -8,7 +8,7 @@ For the end-to-end staging sequence (init through deploy and smoke test), see [l
 
 ## Apply
 
-Build the Lambda bundles first (local artifacts, not committed). The three functions
+Build the Lambda bundles first (local artifacts, not committed). The Lambda functions
 `ignore_changes` on `filename` and `source_code_hash`, so an apply against an existing function
 never touches its code — but a **create** ships whatever ZIP is on disk, and that covers a
 replacement as much as a greenfield apply (`function_name` and `package_type` force one, as does
@@ -18,9 +18,10 @@ replacement as much as a greenfield apply (`function_name` and `package_type` fo
 cd packages/launch-campaign-web
 pnpm build:api-lambda    # dist-lambda/api-lambda.zip  -> api.tf + authorizer.tf
 pnpm build:push-lambda   # dist-lambda/push-lambda.zip -> lambda.tf
+pnpm build:facts-lambda  # dist-lambda/facts-lambda.zip -> facts.tf
 ```
 
-Staging also applies on a push to `next` (`deploy-launch-campaign-infra.yml`), under the tier's shared `github-actions-admin-staging` — the same identity every other canonical deploy uses, trusted on this root's own `launch-campaign-staging` environment as well as `staging` (`iac/accounts/staging`). Prod stays operator-applied.
+Staging uses the ordered `deploy-launch-campaign.yml` → `deploy-new-campaign.yml` path on relevant pushes to `next`. Production uses the same path from protected release tags. Infrastructure uses the environment's apply role; the backend receives this root's code-only role through workflow outputs. For a local hosted deployment, run `pnpm deploy:backend <staging|prod>` in the campaign package; it builds, provisions/pauses, deploys, migrates, checks readiness, and activates. The commands below are lower-level infrastructure operations and leave facts scheduling disabled by default.
 
 Then run via the per-env wrapper (`iac/scripts/tf.sh`): it keeps each environment's local terraform data in its own `TF_DATA_DIR` (`.terraform-<env>`, gitignored) so all environments stay initialized side by side, injects that environment's backend bucket/key on `init`, appends `-var environment=<env>`, and defaults `AWS_PROFILE` to `zkmoney-<env>`:
 
@@ -34,6 +35,20 @@ Then run via the per-env wrapper (`iac/scripts/tf.sh`): it keeps each environmen
 The API's custom domain (the origin the Vercel rewrite targets) is driven by `api_domain`. Dev and staging need no flags: the domain defaults to `api.launch.<env>.zk.money`, and its certificate, validation records and alias record are created in the zone the account root owns (`iac/accounts/<env>`, looked up by name — apply that root first; `-var api_domain=""` opts out, leaving just the execute-api endpoint). Prod's zone is the `zk.money` apex (`iac/accounts/prod`) and is wired the same way, its default dropping the environment segment: `api.launch.zk.money`. With a custom domain, execute-api is disabled and `api_endpoint` is null. Without one, execute-api remains CloudFront's stamped origin. Run smoke tests through the site URL; all API origins require the edge stamp. Redeploying API code is `pnpm deploy:backend <env>`, not an apply: the function ignores `filename` and `source_code_hash`, so a rebuilt zip reaches it only through `update-function-code`.
 
 Switching environments is just running the wrapper with the other environment name; no re-init needed once each has been initialized.
+
+## Facts forwarding
+
+`facts.tf` provisions `launch-campaign-facts-<env>` with `index.handler`, 1024 MB, a 300-second timeout, and one concurrent execution. It shares the API's database connection mode and VPC access, with its own runtime role and 30-day log group. Its only SSM access is `GetParameters` on four selected PostHog settings in `facts_ssm_region` (default `eu-west-2`). Decryption is constrained to that region/account, SSM service, and those parameter encryption contexts. Terraform stores references and permissions, never capture-token values.
+
+`facts_schedule_enabled` defaults to false. Normal deployment first applies false, then deploys all Lambdas, waits for their updates, runs migrations, and invokes the worker with `--dry`. The activation phase repeats readiness against the expected worker code digest before applying true and verifying the schedule. A failure after provisioning leaves the schedule paused, on both first deployment and later releases. Frontend-only deploys do not change it. Dev has no worker or schedule unless `facts_worker_enabled=true`; its existing API operator task remains opt-in.
+
+The apply preflight lists current Scheduler schedules and legacy EventBridge targets before provisioning. It imports a single matching Scheduler schedule into state, retaining its name and moving it into this worker's dedicated group while disabled. Multiple matches and legacy EventBridge rules stop the apply so they cannot create duplicate active jobs. Adopted names are written to an ignored local `facts-adopt.auto.tfvars.json` for that apply; each deployment rediscovers them. Review invocation history and the resulting plan before approving a migration from a legacy setup.
+
+Scheduler delivery and Lambda execution have separate encrypted SQS failure queues, 30-minute event ages, and two retry attempts. Alarms monitor explicit failures, Lambda errors and dropped events, Scheduler delivery errors, and both queue backlogs. `facts-observability.tf` derives metrics only from the dedicated worker's structured outcome logs. It creates the two-hour missing-success alarm only while the schedule is enabled. `facts_alarm_actions=[]` explicitly means detection without notification; configured SNS subscriptions require delivery verification. Existing campaign alarm actions are unchanged.
+
+Outputs: `facts_worker_name`, `facts_worker_arn`, `facts_log_group`, `facts_schedule`, `facts_failure_queues`, and `facts_alarm_actions`. The runtime's exact payload, environment, and log contract is in [src/api/aws/README.md](../../packages/launch-campaign-web/src/api/aws/README.md). Live staging/production delivery, backlog timing, and notification checks are in [the analytics runbook](../../docs/analytics/campaign-dashboards.md#rollout-verification-and-recovery).
+
+To pause, apply `-var facts_schedule_enabled=false` through the per-environment Terraform wrapper. Preserve cursors and credentials. Resume with normal deployment, which checks readiness before activation. A paused schedule cannot cancel invocations already queued or running. Do not use `--reset` as a deployment or failure-recovery step.
 
 ## What it creates
 

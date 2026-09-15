@@ -1,5 +1,9 @@
 # Staging runbook
 
+## Automated facts rollout
+
+Relevant pushes to `next` run the ordered campaign deployment: infrastructure with the facts schedule paused, Lambda updates, migrations, dedicated-worker dry-run readiness, then Terraform-owned activation and schedule verification. The manual infrastructure workflow uses the same sequence. `pnpm deploy:backend staging` follows this order locally and requires apply permissions. Failed readiness leaves scheduling paused; rerun deployment after fixing the cause. Existing PostHog SSM settings are read in the worker's explicit `FACTS_SSM_REGION`; do not copy them into the campaign secret or create a console schedule. See [facts forwarding](../launch-campaign/README.md#facts-forwarding) and [live verification](../../docs/analytics/campaign-dashboards.md#rollout-verification-and-recovery). The remaining sections cover underlying account, database, and service bootstrap operations.
+
 Day-to-day operation and one-time bring-up of the staging launch campaign (AWS account 482881544723, profile `zkmoney-staging`). Commands resolve resource ids live from the Terraform outputs (`./iac/scripts/tf.sh staging launch-campaign output`), so they stay valid when a resource gets recreated.
 
 Local prerequisites: `psql`, `jq`, and the SSM [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) (`brew install --cask session-manager-plugin`). Sessions start with `aws sso login --sso-session obsidion` (profile setup in bring-up step 1). The AWS-touching `pnpm` helpers derive `AWS_PROFILE=zkmoney-<env>` from their environment argument, so ambient credentials can never target the wrong account; an exported `AWS_PROFILE` or injected key pair still overrides.

@@ -1,13 +1,7 @@
-// Code-only deploy of the backend Lambdas (API + push worker + origin authorizer), the
-// local equivalent of CI's deploy-backend-<env> job: build the zips, upload them, wait for the
-// updates, then run the bundled migrations. The environment argument is validated before
-// anything builds, so a missing argument fails instantly.
-// Infra changes (new resources, env vars, roles) still go through terraform (iac/launch-campaign).
-// Credentials come from the environment argument: AWS_PROFILE defaults to zkmoney-<env>
-// (scripts/aws-profile.ts), so the wrong account is never targeted by ambient defaults.
-//   pnpm deploy:backend staging
-
-import { execSync } from "node:child_process"
+// Hosted deployments pause facts forwarding, update all Lambdas, migrate, check readiness, and activate through Terraform.
+import { execFileSync } from "node:child_process"
+import { createHash } from "node:crypto"
+import { resolve } from "node:path"
 import { readFileSync } from "node:fs"
 import {
   GetFunctionCommand,
@@ -26,7 +20,19 @@ if (!env || !["dev", "staging", "prod"].includes(env)) {
 }
 selectAwsProfile(env)
 
-execSync("pnpm build:api-lambda && pnpm build:push-lambda", { stdio: "inherit" })
+for (const script of ["build:api-lambda", "build:push-lambda", "build:facts-lambda"]) {
+  execFileSync("pnpm", [script], { stdio: "inherit" })
+}
+const repo = resolve(import.meta.dirname, "../../..")
+const rolloutEnv = { ...process.env, AWS_REGION: process.env.AWS_REGION ?? defaultRegion(env) }
+function infrastructure(phase: "provision" | "activate", digest = "") {
+  execFileSync("bash", [".github/scripts/tf-apply.sh", "launch-campaign", env], {
+    cwd: repo,
+    stdio: "inherit",
+    env: { ...rolloutEnv, FACTS_PHASE: phase, FACTS_CODE_SHA256: digest, PLAN_ONLY: "false" },
+  })
+}
+if (env !== "dev") infrastructure("provision")
 
 const functions = [
   { name: `launch-campaign-api-${env}`, zip: "dist-lambda/api-lambda.zip" },
@@ -45,6 +51,9 @@ try {
   console.log(`${functions[2].name}: not created by Terraform yet; skipping`)
   functions.pop()
 }
+
+if (env !== "dev")
+  functions.push({ name: `launch-campaign-facts-${env}`, zip: "dist-lambda/facts-lambda.zip" })
 
 for (const fn of functions) {
   const ZipFile = readFileSync(fn.zip)
@@ -68,3 +77,19 @@ if (res.FunctionError) {
   process.exit(1)
 }
 console.log(`migrations: ${body}`)
+
+if (env !== "dev") {
+  const digest = createHash("sha256")
+    .update(readFileSync("dist-lambda/facts-lambda.zip"))
+    .digest("base64")
+  execFileSync(
+    "python3",
+    [".github/scripts/campaign_facts_rollout.py", "ready", env, "--expected-sha", digest],
+    {
+      cwd: repo,
+      stdio: "inherit",
+      env: rolloutEnv,
+    },
+  )
+  infrastructure("activate", digest)
+}

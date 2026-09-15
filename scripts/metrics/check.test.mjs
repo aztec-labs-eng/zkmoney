@@ -73,10 +73,18 @@ for (const campaignRegion of [undefined, "us-west-2"]) {
         const expectedRegion = wallet ? "eu-west-2" :
           process.env.METRICS_CAMPAIGN_AWS_REGION || (tier === "dev" ? "eu-west-2" : "us-east-1")
         assert.equal(args[args.indexOf("--region") + 1], expectedRegion)
+        if (args.includes("get-parameters")) {
+          const names = args.slice(args.indexOf("--names") + 1, args.indexOf("--with-decryption"))
+          assert.equal(names.length, 4)
+          assert.ok(names.every(name => name.startsWith("/obsidion/" + tier + "/zkmoney-api/")))
+          return JSON.stringify({Parameters: names.map(Name => ({Name, Value: Name.endsWith("API_KEY") ? tier + "-posthog" : Name.endsWith("PROJECT_ID") ? tier + "-project" : "https://us.i.posthog.com"}))})
+        }
         if (wallet) {
           const key = tier.repeat(32)
           const values = {
             "zkmoney-api/DATABASE_URL": "postgres://user:secret@" + tier + ".internal/metrics",
+            ["zkmoney-api/POSTHOG_" + (tier === "prod" ? "PRODUCTION" : "STAGING") + "_API_KEY"]: tier + "-posthog",
+            ["zkmoney-api/POSTHOG_" + (tier === "prod" ? "PRODUCTION" : "STAGING") + "_PROJECT_ID"]: tier + "-project",
             "zkmoney-api/METRICS_KEY": key,
             "web-wallet/ZKMONEY_METRICS_KEY": key,
             "web-wallet/PROXY_ROUTES": JSON.stringify({usage: {
@@ -88,12 +96,20 @@ for (const campaignRegion of [undefined, "us-west-2"]) {
           return JSON.stringify({Parameters: Object.entries(values).map(([path, Value]) =>
             ({Name: "/obsidion/" + tier + "/" + path, Value}))})
         }
-        if (args.includes("secretsmanager")) return JSON.stringify({SecretString: JSON.stringify({
+        if (args.includes("secretsmanager")) {
+          assert.equal(args[args.indexOf("--secret-id") + 1], tier === "dev" ? "launch-campaign-api-dev" : "configured-secret-" + tier)
+          return JSON.stringify({SecretString: JSON.stringify({
+          POSTHOG_STAGING_API_KEY: tier === "dev" ? "" : "stale-secret-key",
+          POSTHOG_PRODUCTION_API_KEY: "stale-secret-key",
           DATABASE_URL: "postgres://user:secret@unused.internal/campaign",
           DATABASE_CONNECTION_MODE: "direct",
         })})
+        }
         assert.ok(args.includes("get-function-configuration"))
+        assert.equal(args[args.indexOf("--function-name") + 1], "launch-campaign-" + (tier === "dev" ? "api" : "facts") + "-" + tier)
         return JSON.stringify({Environment: {Variables: {
+          CAMPAIGN_ENV: tier, FACTS_SSM_REGION: "eu-west-2",
+          CAMPAIGN_SECRETS_ARN: tier === "dev" ? "launch-campaign-api-dev" : "configured-secret-" + tier,
           DATABASE_CONNECTION_MODE: "rds-proxy-iam",
           DATABASE_PROXY_HOST: tier + ".proxy.internal",
           DATABASE_PROXY_DATABASE: "campaign",

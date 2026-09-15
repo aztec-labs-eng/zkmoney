@@ -129,3 +129,26 @@ export function validateSeparation(staging, production) {
   if (staging.posthog.projectId && staging.posthog.projectId === production.posthog.projectId)
     throw new Error("Staging and production project IDs must differ")
 }
+
+/** Validate the worker's explicit SSM source without merging campaign-secret PostHog values. */
+export function validateFactsWorkerConfig(tier, lambda, campaignSecret, ssmValues, wallet) {
+  const values = lambda.Environment?.Variables || {}
+  if (
+    values.CAMPAIGN_ENV !== tier ||
+    !values.FACTS_SSM_REGION?.trim() ||
+    !values.CAMPAIGN_SECRETS_ARN?.trim()
+  ) {
+    throw new Error(
+      `${tier} facts worker requires its own CAMPAIGN_ENV, CAMPAIGN_SECRETS_ARN, and explicit FACTS_SSM_REGION`,
+    )
+  }
+  const posthog = posthogConfig(metricsEnvironment(tier), ssmValues)
+  if (!posthog.key || !posthog.projectId) {
+    throw new Error(`${tier} facts worker requires the selected SSM PostHog key and project ID`)
+  }
+  const database = Object.fromEntries(
+    Object.entries({ ...campaignSecret, ...values }).filter(([key]) => !key.startsWith("POSTHOG_")),
+  )
+  const target = validateCampaignConfig(tier, { ...database, ...ssmValues }, wallet)
+  return { ...target, ssmRegion: values.FACTS_SSM_REGION }
+}
