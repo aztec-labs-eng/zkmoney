@@ -191,7 +191,9 @@ const REASONS: Readonly<Record<PasskeyClassification["outcome"], readonly string
 }
 
 /** A fresh copy holding only a listed outcome and one of its reasons. */
-function checked(value: PasskeyClassification | undefined): PasskeyClassification | undefined {
+export function checkedPasskeyClassification(
+  value: PasskeyClassification | undefined,
+): PasskeyClassification | undefined {
   if (!value || !Object.hasOwn(REASONS, value.outcome)) return undefined
   if (!REASONS[value.outcome].includes(value.reason)) return undefined
   return { outcome: value.outcome, reason: value.reason } as PasskeyClassification
@@ -229,10 +231,12 @@ export function classifyPasskeyError(
   const name = nameOf(error)
   const refusal = lookup(POLICY_REFUSALS, name)
   if (refusal) return { outcome: "refused", reason: refusal }
-  const named = checked(lookup(context.extraNames, name))
+  const named = checkedPasskeyClassification(lookup(context.extraNames, name))
   if (named) return named
   for (const predicate of [...(context.extraPredicates ?? []), ...CEREMONY_FAILURES]) {
-    const matched = passes(predicate, error) ? checked(predicate.classification) : undefined
+    const matched = passes(predicate, error)
+      ? checkedPasskeyClassification(predicate.classification)
+      : undefined
     if (matched) return matched
   }
   const dom = lookup(DOM_EXCEPTIONS, name)
