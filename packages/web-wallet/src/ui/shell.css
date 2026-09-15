@@ -2086,7 +2086,7 @@
   font-weight: 600;
 }
 
-/* Contacts: the single centred glass panel (list, chat). */
+/* Contacts: the single glass panel (list, chat). It sits at the left edge of the content column, not centred. */
 .ww-panel {
   width: 560px;
   max-width: 100%;
@@ -2094,6 +2094,7 @@
   min-height: 0;
   /* Content padding + top bar + gap: the panel fills the viewport and scrolls inside. */
   max-height: calc(100dvh - 210px);
+  /* .ww-content is a column flex, so this is the horizontal axis: left-align, not centre. */
   align-self: flex-start;
   display: flex;
   flex-direction: column;
