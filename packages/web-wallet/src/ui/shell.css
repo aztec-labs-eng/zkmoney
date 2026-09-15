@@ -3631,6 +3631,50 @@
   text-align: center;
 }
 
+/* The likely reasons a prompt offered nothing, grouped so they read as one set of possibilities. */
+.ww-passkey-causes {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  width: 100%;
+  padding: var(--space-16);
+  border-radius: var(--radius-16);
+  background: rgba(255, 255, 255, 0.04);
+  text-align: left;
+}
+.ww-passkey-causes__heading {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.ww-passkey-causes__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ww-passkey-causes__list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ww-passkey-causes__title {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.ww-passkey-causes__detail {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
 /* Activity panel: filter chips over day-grouped rows. */
 .ww-chip-row .ww-activity__chip {
   padding: 10px 32px;

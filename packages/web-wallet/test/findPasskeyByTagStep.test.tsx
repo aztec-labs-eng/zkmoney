@@ -264,6 +264,15 @@ describe("the offer", () => {
     h.enterWithPasskey.mockRejectedValueOnce(closed())
     await render()
     expect(refused()?.dataset.reason).toBe("PasskeyNotOfferedError")
+    expect(byTestId("passkey-causes")?.querySelector("h3")?.textContent).toBe(
+      "What could have gone wrong?",
+    )
+    expect(
+      Array.from(
+        byTestId("passkey-causes")?.querySelectorAll("strong") ?? [],
+        (title) => title.textContent,
+      ),
+    ).toEqual(["It hasn't synced yet", "This browser can't see it", "It's a different tag"])
     expect(container.textContent).toContain("hasn't synced yet")
     expect(container.textContent).toContain(
       "the phone that holds the passkey is the one scanning the code",

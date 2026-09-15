@@ -77,25 +77,38 @@ export function refusalFor(error: { name: string }): RefusalRow {
   return sharedRefusalFor(error, WALLET_ROWS)
 }
 
+export type PromptCause = { title: string; detail: string }
+
 /**
  * The likely reasons a passkey prompt offered nothing, with the action each implies, most likely
  * first. The wallet cannot tell them apart; only the "browser can't see it" line depends on the
  * device, since the answer on a phone is Safari and on a laptop the phone scanning the code.
  */
-export function promptCauses(posture: DevicePosture): string[] {
+export function promptCauses(posture: DevicePosture): PromptCause[] {
   return [
-    "It hasn't synced yet: a passkey made minutes ago on another device can take a few minutes to arrive. Wait, then try again.",
-    posture === "phone"
-      ? "This browser can't see it: if it shows in your Passwords app, open zk.money in Safari on this phone."
-      : "This browser can't see it: make sure the phone that holds the passkey is the one scanning the code.",
-    "It's a different tag: check the spelling, or sign in on the device you registered on.",
+    {
+      title: "It hasn't synced yet",
+      detail:
+        "A passkey made minutes ago on another device can take a few minutes to arrive. Wait, then try again.",
+    },
+    {
+      title: "This browser can't see it",
+      detail:
+        posture === "phone"
+          ? "If it shows in your Passwords app, open zk.money in Safari on this phone."
+          : "Make sure the phone that holds the passkey is the one scanning the code.",
+    },
+    {
+      title: "It's a different tag",
+      detail: "Check the spelling, or sign in on the device you registered on.",
+    },
   ]
 }
 
 /**
  * A policy refusal, rendered in place: title, the reason in plain words, a retry where one can
  * help, and whatever exits the surface offers. `reason` is the error's name for tests and analytics.
- * `causes` are the likely reasons, one line each, where the wallet cannot tell them apart.
+ * `causes` are the likely reasons, under one heading, where the wallet cannot tell them apart.
  * `primary` takes the gradient button, and the retry becomes a pill beside the exits.
  */
 export function PasskeyRefusal({
@@ -111,7 +124,7 @@ export function PasskeyRefusal({
   error: RefusalState
   onRetry?: () => void
   busy?: boolean
-  causes?: readonly string[]
+  causes?: readonly PromptCause[]
   primary?: { title: string; onClick: () => void; testId?: string }
   exits?: ReactNode
   testId?: string
@@ -125,11 +138,19 @@ export function PasskeyRefusal({
       <p role="alert" className="ww-paylink-summary__caption">
         {row.message ?? error.message}
       </p>
-      {causes?.map((cause) => (
-        <p key={cause} className="ww-paylink-summary__caption">
-          {cause}
-        </p>
-      ))}
+      {causes && (
+        <section className="ww-passkey-causes" data-testid="passkey-causes">
+          <h3 className="ww-passkey-causes__heading">What could have gone wrong?</h3>
+          <ul className="ww-passkey-causes__list">
+            {causes.map((cause) => (
+              <li key={cause.title}>
+                <strong className="ww-passkey-causes__title">{cause.title}</strong>
+                <span className="ww-passkey-causes__detail">{cause.detail}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {primary ? (
         <PrimaryGradientButton
           title={primary.title}
