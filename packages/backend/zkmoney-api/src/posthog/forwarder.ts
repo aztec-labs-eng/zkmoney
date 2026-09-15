@@ -10,6 +10,8 @@ import { structuredLogRecord } from "@obsidion/service-runtime/logging"
 import { posthogDestination } from "./environment.js"
 
 export interface PosthogEvent {
+  /** Omitted = PostHog generates one. */
+  uuid?: string
   event: string
   distinctId: string
   /** ISO-8601. Omitted = PostHog stamps arrival time. */
@@ -38,7 +40,20 @@ export function resolvePosthogConfig(env: NodeJS.ProcessEnv = process.env): Post
   }
 }
 
-type FetchLike = (url: string, init: RequestInit) => Promise<{ ok: boolean; status: number }>
+type FetchLike = (
+  url: string,
+  init: RequestInit,
+) => Promise<{
+  ok: boolean
+  status: number
+  json?: () => Promise<unknown>
+  text?: () => Promise<string>
+}>
+
+export interface PosthogSendOptions {
+  /** Ships the batch on PostHog's historical path, for events well past their timestamp. */
+  historical?: boolean
+}
 
 interface Queued {
   event: PosthogEvent
@@ -176,38 +191,79 @@ export class PosthogForwarder {
     }
   }
 
+  /** Metrics environment this forwarder writes to; producers log under the same name. */
+  get environment(): PosthogConfig["environment"] {
+    return this.config.environment
+  }
+
+  private post(
+    batch: PosthogEvent[],
+    options: PosthogSendOptions & { redirect?: RequestRedirect },
+  ) {
+    return this.fetchFn(`${this.config.host}/batch/`, {
+      method: "POST",
+      // Bounded: flushes are single-flight (activeFlush), so one hung request would wedge the queue.
+      signal: AbortSignal.timeout(10_000),
+      ...(options.redirect ? { redirect: options.redirect } : {}),
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        api_key: this.config.apiKey,
+        ...(options.historical ? { historical_migration: true } : {}),
+        batch: batch.map((e) => ({
+          ...(e.uuid ? { uuid: e.uuid } : {}),
+          event: e.event,
+          distinct_id: e.distinctId,
+          ...(e.timestamp ? { timestamp: e.timestamp } : {}),
+          properties: {
+            ...e.properties,
+            metrics_environment: this.config.environment,
+            // Anonymous events only: no person profiles, and PostHog must not attach GeoIP —
+            // the ingest deliberately stores no IP, and the copy must not be richer. Both
+            // person-profile spellings ship: the capture API documents the singular, parts of
+            // the ecosystem read the plural.
+            $process_person_profile: false,
+            $process_person_profiles: false,
+            $geoip_disable: true,
+          },
+        })),
+      }),
+    })
+  }
+
   private async send(batch: PosthogEvent[]): Promise<boolean> {
     try {
-      const res = await this.fetchFn(`${this.config.host}/batch/`, {
-        method: "POST",
-        // Bounded: flushes are single-flight (activeFlush), so one hung request would wedge the queue.
-        signal: AbortSignal.timeout(10_000),
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          api_key: this.config.apiKey,
-          batch: batch.map((e) => ({
-            event: e.event,
-            distinct_id: e.distinctId,
-            ...(e.timestamp ? { timestamp: e.timestamp } : {}),
-            properties: {
-              ...e.properties,
-              metrics_environment: this.config.environment,
-              // Anonymous events only: no person profiles, and PostHog must not attach GeoIP —
-              // the ingest deliberately stores no IP, and the copy must not be richer. Both
-              // person-profile spellings ship: the capture API documents the singular, parts of
-              // the ecosystem read the plural.
-              $process_person_profile: false,
-              $process_person_profiles: false,
-              $geoip_disable: true,
-            },
-          })),
-        }),
-      })
-      return res.ok
+      return (await this.post(batch, {})).ok
     } catch {
       return false
     }
   }
+
+  /**
+   * Posts one batch now, outside the queue. True only when PostHog acknowledged it in the reply
+   * body; never throws. For producers that must not record a batch PostHog may not have taken.
+   */
+  async sendAcknowledged(
+    batch: PosthogEvent[],
+    options: PosthogSendOptions = {},
+  ): Promise<boolean> {
+    try {
+      const res = await this.post(batch, { ...options, redirect: "error" })
+      if (!res.ok) {
+        // Read the body so the socket returns to the pool instead of being torn down.
+        await res.text?.().catch(() => {})
+        return false
+      }
+      return isPosthogAck(await res.json?.().catch(() => null))
+    } catch {
+      return false
+    }
+  }
+}
+
+/** PostHog's reply body for an accepted batch. */
+export function isPosthogAck(body: unknown): boolean {
+  const status = (body as { status?: unknown } | null)?.status
+  return status === 1 || status === "Ok"
 }
 
 /** Forwarder from env, started; null when the API key is absent. */
