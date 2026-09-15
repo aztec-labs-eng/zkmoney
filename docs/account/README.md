@@ -246,16 +246,20 @@ Passkeys are created and asserted through `navigator.credentials` by the wrapper
 - The P-256 public key (64 bytes, `x || y`) is read at creation from the browser's `getPublicKey()`
   SPKI accessor, falling back to the attestation object's CBOR where the browser lacks it. In a
   fresh browser that holds no record, it is **recovered from the assertions**: ECDSA recovery yields
-  two candidates per signature, so a campaign hand-off that names the key settles after one
-  assertion, and without a hint a second assertion over another random challenge picks the one
-  candidate both share ([`pubkeyRecovery.ts`](../../packages/passkey-web/src/ceremony/pubkeyRecovery.ts)).
+  two candidates per signature, so a campaign hand-off that names the key, or an L1 account that
+  installed it, settles after one assertion, and otherwise a second assertion over another random
+  challenge picks the one candidate both share
+  ([`pubkeyRecovery.ts`](../../packages/passkey-web/src/ceremony/pubkeyRecovery.ts)).
 
 ### Sign-in settles the key first
 
 Because the address depends on the public key, a sign-in in a fresh browser settles the key
 **before** it resolves the MSK. The key comes from the first source that has it: this browser's
-stored record for the credential, a campaign hand-off's `pk`, the key a caller names (the one the
-L1 OxideAccount installed at registration, read by tag), or the second-assertion recovery above.
+stored record for the credential, a campaign hand-off's `pk`, the key the by-tag sign-in pins, the
+key registration installed on the L1 OxideAccount a PRF-slot candidate predicts (taken only when
+exactly one of the signature's two candidates is among those accounts' first installed keys, read
+within five seconds), or the second-assertion recovery above. The installed key only picks between
+the two candidates the signature already produced; the anchors still decide the account.
 Only then does the wallet derive one address per PRF-slot candidate with `deriveAccountAddress`
 bound to that key, probe the anchors, and adopt exactly one candidate
 (`settleRecovery` and `enterWithPasskey` in
