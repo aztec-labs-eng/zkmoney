@@ -577,9 +577,14 @@ async function claimSponsoredLinkFlow(
       ...(isEmail ? { zkProof } : {}),
     })
     // The row completes when this returns, so the memo has to land first. Read after the claim
-    // dispatched: the read registers the escrow in PXE and collides with the claim's own.
+    // dispatched: the read registers the escrow in PXE and collides with the claim's own. The
+    // claim is already on chain, so a memo that fails to land never fails the claim.
     const memo = await readPaylinkMemo(svc, params)
-    if (memo) await TxLifecycleService.getInstance().patchPaylinkSynthRow(queueId, { memo })
+    if (memo) {
+      await TxLifecycleService.getInstance()
+        .patchPaylinkSynthRow(queueId, { memo })
+        .catch((e) => console.warn("paylink claim memo not saved:", e))
+    }
     return { txHash }
   })
   if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)

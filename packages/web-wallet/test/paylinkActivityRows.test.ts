@@ -232,6 +232,23 @@ describe("paylink activity rows", () => {
     expect(view.amount).toBe("+$25.00")
   })
 
+  it("claim: a memo that fails to save never fails the claim", async () => {
+    await createLink()
+    h.readDepositMeta.mockResolvedValueOnce({ memo: "thanks" })
+    vi.spyOn(TxLifecycleService.getInstance(), "patchPaylinkSynthRow").mockRejectedValueOnce(
+      new Error("disk full"),
+    )
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+
+    await expect(claimSponsoredLink(deps, "frag")).resolves.toBe(CLAIM_HASH)
+
+    const claim = (await rows()).find((r) => r.emailPaymentAction === PaylinkActionEnum.CLAIM)!
+    expect(claim).toMatchObject({ status: "success", txHash: CLAIM_HASH })
+    expect(claim.memo).toBeUndefined()
+    expect(warn).toHaveBeenCalledWith("paylink claim memo not saved:", expect.any(Error))
+    warn.mockRestore()
+  })
+
   it.each([
     ["reclaim", "email"],
     ["cancel", "direct"],
