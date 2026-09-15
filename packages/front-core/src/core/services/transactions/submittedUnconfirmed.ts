@@ -6,3 +6,12 @@ export const SUBMITTED_UNCONFIRMED_ERROR =
 export function isSubmittedUnconfirmed(tx: { status?: string; error?: string }): boolean {
   return tx.status === "failed" && tx.error === SUBMITTED_UNCONFIRMED_ERROR
 }
+
+/**
+ * Stored error of a possibly-sent claim the chain is past taking. Replaces the marker above, which
+ * is what lets the link be claimed again — a repeat spends the escrow's one nullifier and reverts
+ * if the first claim did land, so being wrong here costs a proof and nothing else. Deliberately not
+ * written to a send: nothing makes a second payment revert.
+ */
+export const EXPIRED_UNCONFIRMED_ERROR =
+  "This transaction was never picked up by the network, so it can't have gone through."

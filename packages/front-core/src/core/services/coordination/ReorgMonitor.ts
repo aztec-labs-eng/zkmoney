@@ -13,7 +13,11 @@ import {
   type ReorgNodeLike,
   type ReorgTxReceiptLike,
 } from "../chain/receiptTypes"
-import { SUBMITTED_UNCONFIRMED_ERROR } from "../transactions/submittedUnconfirmed"
+import {
+  EXPIRED_UNCONFIRMED_ERROR,
+  SUBMITTED_UNCONFIRMED_ERROR,
+} from "../transactions/submittedUnconfirmed"
+import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import { getActiveNetworkId } from "../../activeNetworkId"
 // type-only store imports: value imports here would close an import cycle through the
 // services barrel (TransactionStorage → services index → coordination → this file)
@@ -101,6 +105,12 @@ export class ReorgMonitor {
   private readonly listeners = new Set<ConfirmationListener>()
   /** txHash (lowercase) → alert debounce for a demoted payment. In-memory: a restart re-seeds a fresh window. */
   private readonly grace = new Map<string, { deadline: number; alerted: boolean }>()
+  /**
+   * txHash (lowercase) of an aged claim already read as dropped once. Kept apart from `grace`,
+   * which is seeded for a demoted row before its receipt is read and would hand a first dropped
+   * answer a corroboration it never earned.
+   */
+  private readonly droppedTwice = new Set<string>()
 
   private intervalHandle: ReturnType<typeof setInterval> | null = null
   private frozen = false
@@ -329,6 +339,35 @@ export class ReorgMonitor {
     return summary
   }
 
+  /**
+   * Frees a paylink claim the chain is past taking. A possibly-sent claim is never failed on a
+   * dropped answer, which is right while the tx could still land — but it also refuses every later
+   * claim and cash-out of that link, so without an escape one lost dispatch strands a funded escrow
+   * for good.
+   *
+   * Two guards, because the age is only a heuristic: the row's clock is not the chain's, it is
+   * stamped before the passkey rather than at submit, and a device clock can jump. Age says a
+   * dropped answer may now count; a second dropped read is what makes it count. Any other receipt
+   * resets that evidence. Claims only — a second send has no nullifier to stop it.
+   */
+  private async expireStuckClaim(
+    store: ReorgTransactionStore,
+    row: Transaction,
+    key: string,
+  ): Promise<boolean> {
+    if (row.kind !== "paylink-claim") return false
+    if (this.now() - row.timestamp <= MAX_TX_LIFETIME_MS + CLOCK_SKEW_MARGIN_MS) return false
+    if (!this.droppedTwice.has(key)) {
+      this.droppedTwice.add(key)
+      return false
+    }
+    this.droppedTwice.delete(key)
+    await store.updateByTxHash(row.txHash, QueueStatus.FAILED, this.now(), row.reorgEpoch, {
+      error: EXPIRED_UNCONFIRMED_ERROR,
+    })
+    return true
+  }
+
   private async reconcileTxRow(
     store: ReorgTransactionStore,
     row: Transaction,
@@ -353,6 +392,8 @@ export class ReorgMonitor {
     const receipt = await fetchReceipt(txHash)
     if (!receipt || isLiveOperationRow(row)) return
     const status = receipt.status
+    // Any answer but "dropped" contradicts the evidence an expiry would be spending.
+    if (status !== TxStatus.DROPPED) this.droppedTwice.delete(key)
 
     const writeAnchor = async (tier: TxStatus) => {
       const changed =
@@ -377,7 +418,9 @@ export class ReorgMonitor {
         summary.demoted++
         this.grace.set(key, { deadline: this.now() + this.graceWindowMs, alerted: false })
         this.emit({ type: "demoted", txHash })
+        return
       }
+      if (await this.expireStuckClaim(store, row, key)) summary.failed++
       return
     }
 

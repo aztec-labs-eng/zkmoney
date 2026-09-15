@@ -16,9 +16,11 @@ import {
 } from "../../../src/core/services/coordination/ReorgMonitor"
 import type { ReorgTxReceiptLike } from "../../../src/core/services/chain/receiptTypes"
 import {
+  EXPIRED_UNCONFIRMED_ERROR,
   SUBMITTED_UNCONFIRMED_ERROR,
   isSubmittedUnconfirmed,
 } from "../../../src/core/services/transactions/submittedUnconfirmed"
+import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import type { TokenInTxService, TokenTransaction } from "../../../src/types"
 import { TRANSACTIONS_STORAGE_KEY } from "../../../src/core/storages/constants"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
@@ -152,6 +154,23 @@ async function markUnconfirmed(queueId: string, txHash: string) {
 
 async function seedUnconfirmed(txHash: string) {
   await markUnconfirmed(await seedSendRow(txHash), txHash)
+}
+
+/**
+ * A possibly-sent paylink claim, as old as the caller says. Storage stamps the row from the real
+ * clock while the monitor runs on an injected one, so the age has to be written in.
+ */
+const CLOCK_START = 5_000_000_000
+
+async function seedUnconfirmedClaim(txHash: string, ageMs: number) {
+  await seedUnconfirmed(txHash)
+  await TransactionStorage.get().updateTransaction(
+    (tx) => tx.txHash === txHash,
+    (tx) => {
+      tx.kind = "paylink-claim"
+      tx.timestamp = CLOCK_START - ageMs
+    },
+  )
 }
 
 const deferred = <T>() => {
@@ -1051,5 +1070,93 @@ describe("ReorgMonitor.runPass — live and unconfirmed sends", () => {
       ]),
     )
     expect(outcomes).toHaveLength(2)
+  })
+
+  describe("a possibly-sent claim the chain never took", () => {
+    const AGED = MAX_TX_LIFETIME_MS + CLOCK_SKEW_MARGIN_MS + 1
+
+    /** One monitor across passes: the dropped evidence lives on the instance. */
+    const monitorAt = (deps: ReorgMonitorDeps, clock: () => number) =>
+      new ReorgMonitor({ ...deps, now: clock })
+
+    it("frees the link after a second dropped read, and not before", async () => {
+      const { chain, deps } = setup()
+      const monitor = monitorAt(deps, () => CLOCK_START)
+      await seedUnconfirmedClaim(TX, AGED)
+      chain.script(TX, { status: "dropped" })
+
+      await monitor.runPass()
+      // One answer decides nothing, however old the row is.
+      expect(await rowByHash(TX)).toMatchObject({ error: SUBMITTED_UNCONFIRMED_ERROR })
+
+      await monitor.runPass()
+      const row = await rowByHash(TX)
+      expect(row.status).toBe("failed")
+      expect(row.error).toBe(EXPIRED_UNCONFIRMED_ERROR)
+      expect(isSubmittedUnconfirmed(row)).toBe(false)
+    })
+
+    it("leaves a claim inside the horizon alone", async () => {
+      const { chain, deps } = setup()
+      const monitor = monitorAt(deps, () => CLOCK_START)
+      await seedUnconfirmedClaim(TX, 60_000)
+      chain.script(TX, { status: "dropped" })
+
+      await monitor.runPass()
+      await monitor.runPass()
+
+      expect(await rowByHash(TX)).toMatchObject({ error: SUBMITTED_UNCONFIRMED_ERROR })
+    })
+
+    it("forgets its evidence when the chain answers anything else", async () => {
+      const { chain, deps } = setup()
+      const monitor = monitorAt(deps, () => CLOCK_START)
+      await seedUnconfirmedClaim(TX, AGED)
+
+      chain.script(TX, { status: "dropped" })
+      await monitor.runPass()
+      chain.script(TX, { status: "pending" })
+      await monitor.runPass()
+      chain.script(TX, { status: "dropped" })
+      await monitor.runPass()
+
+      // That dropped read is a first one again, so nothing is spent on it.
+      expect(await rowByHash(TX)).toMatchObject({ error: SUBMITTED_UNCONFIRMED_ERROR })
+    })
+
+    it("never expires a send, however old and however dropped", async () => {
+      const { chain, deps } = setup()
+      const monitor = monitorAt(deps, () => CLOCK_START)
+      await seedUnconfirmed(TX)
+      await TransactionStorage.get().updateTransaction(
+        (tx) => tx.txHash === TX,
+        (tx) => {
+          tx.timestamp = CLOCK_START - AGED
+        },
+      )
+      chain.script(TX, { status: "dropped" })
+
+      await monitor.runPass()
+      await monitor.runPass()
+      await monitor.runPass()
+
+      // A repeat send has no nullifier to stop it, so its request must stay closed.
+      expect(await rowByHash(TX)).toMatchObject({ error: SUBMITTED_UNCONFIRMED_ERROR })
+    })
+
+    it("still promotes an expired claim the chain turns out to have included", async () => {
+      const { chain, deps } = setup()
+      const monitor = monitorAt(deps, () => CLOCK_START)
+      await seedUnconfirmedClaim(TX, AGED)
+      chain.script(TX, { status: "dropped" })
+      await monitor.runPass()
+      await monitor.runPass()
+      expect((await rowByHash(TX)).error).toBe(EXPIRED_UNCONFIRMED_ERROR)
+
+      chain.script(TX, VOUCHED)
+      await monitor.runPass()
+
+      expect((await rowByHash(TX)).status).toBe("success")
+    })
   })
 })
