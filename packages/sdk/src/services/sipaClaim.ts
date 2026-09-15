@@ -214,7 +214,6 @@ export async function readSweepEvents(
   })
 }
 
-/** A SIPA `Recovered(token, target, amount)` event plus the tx that emitted it. */
 export interface SipaRecoveredEvent {
   /** The recovered token; `0x0` for the ETH path. */
   token: Address
@@ -225,10 +224,6 @@ export interface SipaRecoveredEvent {
   txHash: Hex
 }
 
-/**
- * Read a SIPA's `Recovered` events — the exit that pulls funds back out to L1 instead of crediting
- * them. Same window semantics as `readSweepEvents`, and likewise returns every one in the window.
- */
 export async function readRecoveredEvents(
   publicClient: PublicClient,
   sipa: Address,
