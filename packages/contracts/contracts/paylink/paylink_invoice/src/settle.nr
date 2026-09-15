@@ -8,6 +8,7 @@ use crate::{
     class_keys::{FUNDING_CURRENCY, FUNDING_CUT, FUNDING_RAIL},
     parameters::WITHDRAW_TIP,
     payout::{deposit_address, Payout, payout_commitment},
+    swap::min_out,
     terms::InvoiceTerms,
 };
 use aztec::protocol::address::EthAddress;
@@ -41,10 +42,14 @@ pub fn assert_settles(terms: InvoiceTerms, invoice: InvoiceClaim, payout: Payout
     assert(payout.source_rail == FUNDING_RAIL, "the payout is funded on another rail");
     let source = payout.source_amount as u128;
     assert(source as Field == payout.source_amount, "the payout source amount is out of range");
+    // The withdrawal lands at the swap escrow less the tip and the cut, the escrow keeps the
+    // relayer's tip, and its worst rate turns the rest into no less than Bridge asks for.
     assert(
-        source + WITHDRAW_TIP + FUNDING_CUT == terms.funded,
-        "the escrow does not hold what Bridge asks to be sent",
+        terms.funded > WITHDRAW_TIP + FUNDING_CUT + terms.relayer_tip,
+        "the escrow holds nothing to swap",
     );
+    let swap_input = terms.funded - WITHDRAW_TIP - FUNDING_CUT - terms.relayer_tip;
+    assert(min_out(swap_input) >= source, "the escrow does not hold what Bridge asks to be sent");
 
     deposit_address(payout.deposit_address_len, payout.deposit_address)
 }
@@ -55,6 +60,7 @@ mod tests {
         class_keys::{FUNDING_CURRENCY, FUNDING_CUT, FUNDING_RAIL},
         parameters::WITHDRAW_TIP,
         payout::{Payout, payout_commitment},
+        swap::{BPS, STABLE_SLIPPAGE_BPS},
         terms::InvoiceTerms,
     };
     use aztec::protocol::{address::{AztecAddress, EthAddress}, traits::FromField};
@@ -70,6 +76,13 @@ mod tests {
     /// The keys the address commits to: the supplier's DKIM key and Bridge's webhook key.
     global DKIM_KEY: Field = 2;
     global BRIDGE_KEY: Field = 3;
+    global RELAYER_TIP: u128 = 1000000000000000000;
+    global SWAP_FACTORY: Field = 0x1111111111111111111111111111111111111111;
+
+    /// The least DAI whose worst swap still yields `source`.
+    fn swap_input(source: u128) -> u128 {
+        (source * BPS + (BPS - STABLE_SLIPPAGE_BPS) - 1) / (BPS - STABLE_SLIPPAGE_BPS)
+    }
 
     fn terms() -> InvoiceTerms {
         InvoiceTerms {
@@ -81,7 +94,9 @@ mod tests {
             currency: EUR,
             intent_len: 15,
             intent: INTENT,
-            funded: SOURCE + WITHDRAW_TIP + FUNDING_CUT,
+            funded: swap_input(SOURCE) + WITHDRAW_TIP + FUNDING_CUT + RELAYER_TIP,
+            swap_factory: EthAddress::from_field(SWAP_FACTORY),
+            relayer_tip: RELAYER_TIP,
             dkim_key_hash: DKIM_KEY,
             bridge_key_hash: BRIDGE_KEY,
         }
@@ -126,6 +141,13 @@ mod tests {
             assert_settles(terms(), pdf(), payout()),
             EthAddress::from_field(0x1f9840a85d5af5bf1d1762f925bdaddc4201f984),
         );
+    }
+
+    #[test(should_fail_with = "the escrow does not hold what Bridge asks to be sent")]
+    fn an_escrow_funded_for_the_source_alone_is_short_at_the_worst_rate() {
+        let mut short = terms();
+        short.funded = SOURCE + WITHDRAW_TIP + FUNDING_CUT + RELAYER_TIP;
+        let _ = assert_settles(short, pdf(), payout());
     }
 
     #[test(should_fail_with = "the payout account is not the terms'")]

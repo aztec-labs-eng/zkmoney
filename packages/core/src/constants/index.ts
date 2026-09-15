@@ -389,6 +389,13 @@ export const WALLET_TOKEN_SYMBOL = "DAI"
  */
 export const WITHDRAW_PROCESSOR_TIP = 100_000_000_000_000_000n
 
+/**
+ * DAI an invoice payment's swap escrow pays whoever runs its DAI-to-USDC swap on L1. A term of the
+ * escrow rather than a quote, so the service that mints a link and the wallet that pays it fund
+ * the same address.
+ */
+export const INVOICE_SWAP_RELAYER_TIP = 2_000_000_000_000_000_000n
+
 // ── Registration by deposit ──────────────────────────────────────────
 // registration-fee.md §Registry / §Fee beneficiary. Mirrors PR #1181
 // (feat/registration-core-types) — reconcile with it on merge.

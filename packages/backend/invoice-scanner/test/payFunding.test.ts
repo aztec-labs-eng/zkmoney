@@ -737,6 +737,7 @@ describe("the transfer freshness window", () => {
     headTimestamp: async () => now(),
     token: DAI,
     payer: "0xpayer",
+    swapFactory: "0x1111111111111111111111111111111111111111",
     withdrawalDeductions: async () => ({ tip: 0n, cut: 0n }),
     payInvoice: async () => ({ escrowAddress: "0xescrow", txHash: "0xsettled" }),
   } as NonNullable<PayRouterDeps["escrow"]>["invoicePay"]

@@ -25,8 +25,8 @@ import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { prepareDepositSubmit } from "./paylink/paylinkDepositSubmit.js"
 import {
   claimInvoiceEscrow,
-  fundInvoiceEscrow,
   invoiceEscrowContract,
+  type InvoiceSwapArgs,
   invoiceEscrowInstance,
   registerInvoiceEscrow,
   type InvoiceClaimWitness,
@@ -949,13 +949,17 @@ export class PaylinkService extends ServiceBase {
       masterSecret: Fr
       invoice: InvoiceClaimWitness
       payout: PayoutProofArgs
+      /** The withdrawal's swap escrow, beside the terms: recovery address, nonce and meta. */
+      swap: InvoiceSwapArgs
+      /** The L1-operation broadcast that has relayers deploy that escrow and run the swap. */
+      swapBroadcast: ContractFunctionInteraction
     },
     options?: MethodOptions<{
       resolveSpendMetadata?: SpendMetadataResolver
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
     }>,
   ): Promise<{ escrowAddress: AztecAddress; txHash: string }> {
-    const { terms, invoice, payout } = request
+    const { terms, invoice, payout, swap, swapBroadcast } = request
     const { instance, artifact } = await this.invoiceEscrow(terms, request.masterSecret)
     const escrow = invoiceEscrowContract(instance, artifact, this.wallet)
 
@@ -972,8 +976,8 @@ export class PaylinkService extends ServiceBase {
       sender: this.sender.getAddress(),
       teeSigner: this.getTeeSigner(),
       tokenContract: await this.tokenService.getTokenContract(),
-      depositInteraction: fundInvoiceEscrow(escrow, terms),
-      claimInteraction: claimInvoiceEscrow({ escrow, terms, invoice, payout }),
+      depositInteraction: claimInvoiceEscrow({ escrow, terms, invoice, payout, swap }),
+      claimInteraction: swapBroadcast,
       paylinkInstance: instance,
       authwit,
       options: {
@@ -1025,6 +1029,10 @@ export class PaylinkService extends ServiceBase {
       masterSecret: Fr
       invoice: InvoiceClaimWitness
       payout: PayoutProofArgs
+      /** The withdrawal's swap escrow, beside the terms: recovery address, nonce and meta. */
+      swap: InvoiceSwapArgs
+      /** The L1-operation broadcast that has relayers deploy that escrow and run the swap. */
+      swapBroadcast: ContractFunctionInteraction
     },
     sponsor: ClaimSponsorContext,
     options?: { operationId?: string },
@@ -1077,24 +1085,23 @@ export class PaylinkService extends ServiceBase {
         operations: [
           {
             kind: "outerCall",
-            interaction: fundInvoiceEscrow(escrow, request.terms),
-            additionalScopes: [instance.address],
-          },
-          {
-            kind: "outerCall",
             interaction: claimInvoiceEscrow({
               escrow,
               terms: request.terms,
               invoice: request.invoice,
               payout: request.payout,
+              swap: request.swap,
             }),
             additionalScopes: [instance.address],
           },
         ],
+        // The swap's L1-operation broadcast rides the batch as a permissionless call, the way a
+        // withdrawal's does, so relayers deploy the escrow and run the swap once the burn lands.
+        teeUnsignedInteractions: [request.swapBroadcast],
         buildOperationCall,
         resolveSpendMetadata: await account.makeSpendMetadataResolver(),
         resolveDepositSpendMetadata: await account.makeDepositSpendMetadataResolver(),
-        operationClassWitnesses: [classWitness, classWitness],
+        operationClassWitnesses: [classWitness],
         ...authorized,
         gate: sponsor.subscribe?.gate,
       },

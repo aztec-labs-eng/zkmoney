@@ -8,8 +8,8 @@
 
 import { describe, expect, it } from "vitest"
 
-import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
-import { packCode } from "./invoiceDeposit.js"
+import { INVOICE_SWAP_RELAYER_TIP, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { invoiceFunded, packCode } from "./invoiceDeposit.js"
 
 import {
   checkInvoiceHandoff,
@@ -51,7 +51,10 @@ const BRIDGE_KEY = 0x1125n
 const DKIM_KEY = 0x2n
 /** 313.76 at the token's eighteen places. */
 const SOURCE = 313_760_000_000_000_000_000n
-const FUNDED = SOURCE + WITHDRAW_PROCESSOR_TIP
+const RELAYER_TIP = INVOICE_SWAP_RELAYER_TIP
+const SWAP_FACTORY = "0x1111111111111111111111111111111111111111"
+/** The swap input the worst rate still turns into SOURCE, plus the tip and the relayer's. */
+const FUNDED = invoiceFunded(SOURCE, { tip: WITHDRAW_PROCESSOR_TIP, cut: 0n }, RELAYER_TIP)
 
 const link = (): InvoiceHandoffLink => ({
   v: 1,
@@ -64,6 +67,8 @@ const link = (): InvoiceHandoffLink => ({
     currency: packCurrency("EUR").toString(),
     intentId: "intent-nordwind",
     funded: FUNDED.toString(),
+    swapFactory: SWAP_FACTORY,
+    relayerTip: RELAYER_TIP.toString(),
     dkimKeyHash: `0x${DKIM_KEY.toString(16)}`,
     bridgeKeyHash: `0x${BRIDGE_KEY.toString(16)}`,
   },
@@ -123,6 +128,8 @@ describe("client-side invoice handoffs", () => {
   it("derives the terms with the wallet token and live deductions", async () => {
     const result = await completeInvoiceHandoff({
       link: clientLink(),
+      swapFactory: SWAP_FACTORY,
+      relayerTip: RELAYER_TIP,
       publicInputs: payout(),
       token: "0x99",
       deductions: { ...deductions, cut: 25n },
@@ -136,6 +143,8 @@ describe("client-side invoice handoffs", () => {
     await expect(
       completeInvoiceHandoff({
         link: clientLink(),
+        swapFactory: SWAP_FACTORY,
+        relayerTip: RELAYER_TIP,
         publicInputs: payout({ [PAYOUT_INPUT.commitment]: 1n }),
         token: "0x99",
         deductions,
@@ -144,7 +153,14 @@ describe("client-side invoice handoffs", () => {
     const edited = clientLink()
     edited.show.invoiced.value = "1.00"
     await expect(
-      completeInvoiceHandoff({ link: edited, publicInputs: payout(), token: "0x99", deductions }),
+      completeInvoiceHandoff({
+        link: edited,
+        swapFactory: SWAP_FACTORY,
+        relayerTip: RELAYER_TIP,
+        publicInputs: payout(),
+        token: "0x99",
+        deductions,
+      }),
     ).rejects.toThrow("another invoice amount")
   })
   it("refuses a non-extension reference or an absent funding window", () => {
@@ -158,7 +174,12 @@ describe("client-side invoice handoffs", () => {
 const check = (over: Partial<Record<number, bigint>> = {}, edit?: (l: InvoiceHandoffLink) => void) => {
   const built = link()
   edit?.(built)
-  return checkInvoiceHandoff({ link: built, publicInputs: payout(over), deductions })
+  return checkInvoiceHandoff({
+    link: built,
+    swapFactory: SWAP_FACTORY,
+    publicInputs: payout(over),
+    deductions,
+  })
 }
 
 describe("the circuits' names, as this package mirrors them", () => {
@@ -306,8 +327,22 @@ describe("what a wallet checks before it funds anything", () => {
       }),
     ).rejects.toThrow(/would not hold what Bridge asks/)
     await expect(
-      checkInvoiceHandoff({ link: link(), publicInputs: payout(), deductions: { tip: 0n, cut: 0n } }),
+      checkInvoiceHandoff({
+        link: link(),
+        swapFactory: SWAP_FACTORY,
+        publicInputs: payout(),
+        deductions: { tip: 0n, cut: 0n },
+      }),
     ).rejects.toThrow(/would not hold what Bridge asks/)
+  })
+
+  /** The swap escrow the withdrawal lands in derives from the factory; another factory is another escrow. */
+  it("refuses a link naming a swap factory other than the deployment's", async () => {
+    await expect(
+      check({}, (l) => {
+        l.terms.swapFactory = "0x2222222222222222222222222222222222222222"
+      }),
+    ).rejects.toThrow(/another swap factory/)
   })
 
   it("refuses a proof that funds an address other than the one shown", async () => {
@@ -320,7 +355,12 @@ describe("what a wallet checks before it funds anything", () => {
 
   it("refuses anything that is not this circuit's proof", async () => {
     await expect(
-      checkInvoiceHandoff({ link: link(), publicInputs: payout().slice(0, 10), deductions }),
+      checkInvoiceHandoff({
+        link: link(),
+        swapFactory: SWAP_FACTORY,
+        publicInputs: payout().slice(0, 10),
+        deductions,
+      }),
     ).rejects.toThrow(InvoiceHandoffRefused)
   })
 })

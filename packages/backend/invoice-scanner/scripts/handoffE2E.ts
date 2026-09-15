@@ -528,18 +528,20 @@ async function main(): Promise<void> {
       d.push("a wrong token answers 404, exactly as a handoff that never existed does")
 
       const deductions = await wallet.deductions()
-      const address = await checkInvoiceHandoff({
+      const address = (await checkInvoiceHandoff({
         link,
+        swapFactory: wallet.swapFactory,
         publicInputs: served.payout.publicInputs,
         deductions,
-      })
+      })) as Hex
       d.push(
         "checkInvoiceHandoff passed: bridge key hash, account hash, the shown IBAN and payee domain " +
           "hashed against the terms, the intent's own commitment, the figure, the currency",
       )
       d.push(
-        `  funded ${link.terms.funded} = Bridge's ${payoutProof.statement.sourceAmount} + tip ` +
-          `${deductions.tip} + cut ${deductions.cut}`,
+        `  funded ${link.terms.funded}: the DAI whose worst swap yields Bridge's ` +
+          `${payoutProof.statement.sourceAmount}, + tip ${deductions.tip} + cut ${deductions.cut} ` +
+          `+ relayer tip ${link.terms.relayerTip}`,
       )
       d.push(`  the proof publishes deposit ${address}`)
       expect(
@@ -601,10 +603,16 @@ async function main(): Promise<void> {
       const sponsor = await wallet.sponsor()
       expect(!!sponsor, "no ClaimFPC to sponsor the payment through")
       const terms = invoiceTermsFor(link, wallet.address)
+      const depositAddress = (report.checks as { depositAddress?: Hex } | undefined)?.depositAddress
+      expect(!!depositAddress, "the link check recorded no deposit address")
+      const leg = await wallet.swapLeg(terms, depositAddress!)
+      d.push(`swap escrow ${leg.plan.escrow} pays Bridge's ${depositAddress} in USDC`)
       const sent = await wallet.paylink.payInvoiceEscrowSponsored(
         {
           terms,
           masterSecret,
+          swap: leg.swap,
+          swapBroadcast: leg.swapBroadcast,
           invoice: {
             now: BigInt(served.invoice.now),
             leafCount: served.invoice.leafCount,

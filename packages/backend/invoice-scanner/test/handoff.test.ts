@@ -31,6 +31,8 @@ import {
   type Transfer,
 } from "../src/pay/index.js"
 import { minorUnits, packCurrency } from "../src/pay/invoiceEscrowPay.js"
+import { INVOICE_SWAP_RELAYER_TIP } from "@obsidion/core/constants"
+import { invoiceFunded } from "@obsidion/sdk"
 import { createPayoutTrail, type PayoutTrail } from "../app.js"
 import { withServer } from "./harness/withServer.js"
 
@@ -181,6 +183,7 @@ const invoicePay = {
   headTimestamp: async () => now(),
   token: DAI,
   payer: "0xservice-must-not-be-the-payer",
+  swapFactory: "0x1111111111111111111111111111111111111111",
   withdrawalDeductions: async () => ({ tip: TIP, cut: CUT }),
   payInvoice: async () => {
     throw new Error("the handoff path must not send a transaction")
@@ -417,13 +420,17 @@ describe("minting a handoff", () => {
     })
   })
 
-  it("funds the escrow for Bridge's source amount plus the tip and the cut", async () => {
+  it("funds the escrow for the swap that yields Bridge's source amount, plus what L1 and the relayer take", async () => {
     const store = createHandoffStore()
     await withServer(appWith({ store, trail: createPayoutTrail() }), async (base) => {
       const { minted } = await payAndMint(base)
       const source = BigInt(toBaseUnits(minted.body.deposit.amount, 18))
       expect(source).toBe(341_120_000_000_000_000_000n)
-      expect(BigInt(minted.body.terms.funded)).toBe(source + TIP + CUT)
+      expect(BigInt(minted.body.terms.funded)).toBe(
+        invoiceFunded(source, { tip: TIP, cut: CUT }, INVOICE_SWAP_RELAYER_TIP),
+      )
+      expect(minted.body.terms.swapFactory).toBe(invoicePay!.swapFactory)
+      expect(BigInt(minted.body.terms.relayerTip)).toBe(INVOICE_SWAP_RELAYER_TIP)
     })
   })
 

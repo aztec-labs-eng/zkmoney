@@ -8,14 +8,17 @@
  * claims it, and the withdrawal lands on the deposit address Bridge named.
  *
  * What the escrow checks is in `paylink_invoice/src/settle.nr`. What this module owes it is a
- * faithful `funded` — Bridge's source amount, plus the processor tip the portal deducts and the
- * portal's own funding cut, in the settlement token's base units — and the two signing keys the
- * terms commit to, so the address itself refuses a proof made under any other key.
+ * faithful `funded` (`invoiceFunded`: the DAI whose worst swap yields Bridge's source amount, plus
+ * the processor tip, the portal's funding cut and the swap escrow's relayer tip, in base units) and
+ * the two signing keys the terms commit to, so the address itself refuses a proof made under any
+ * other key.
  */
 
 import type { DepositInstruction } from "./payout.js"
 import type { InvoiceWitness } from "./invoiceDeposit.js"
 import { toBaseUnits, type TokenRef } from "./token.js"
+import { INVOICE_SWAP_RELAYER_TIP } from "@obsidion/core/constants"
+import { invoiceFunded } from "@obsidion/sdk"
 
 /** `payoutAttest::SOURCE_PLACES`: the source amount is published in the token's base units. */
 export const SOURCE_PLACES = 18
@@ -38,6 +41,10 @@ export interface InvoiceTermsInput {
   currency: bigint
   intentId: string
   funded: bigint
+  /** The L1 `SwapEscrowFactory` the withdrawal's swap escrow derives from, 0x-prefixed. */
+  swapFactory: string
+  /** DAI that escrow pays whoever runs the swap. */
+  relayerTip: bigint
   /** The key the invoice must be signed under, as its own proof publishes `signer_key_hash`. */
   dkimKeyHash: bigint
   /** The key Bridge's transfer must be signed under, as the payout proof publishes it. */
@@ -66,9 +73,11 @@ export interface InvoicePayChain {
   /** The funding token, whose base units every figure here is in. */
   token: TokenRef
   payer: string
-  /** What the portal deducts before the deposit address: the flat processor tip and the funding cut. */
+  /** The deployment's L1 `SwapEscrowFactory`, 0x-prefixed. */
+  swapFactory: string
+  /** What the portal deducts before the swap escrow: the flat processor tip and the funding cut. */
   withdrawalDeductions(): Promise<{ tip: bigint; cut: bigint }>
-  /** One transaction: fund the escrow at the terms' address, then claim it to `deposit.toAddress`. */
+  /** One transaction: fund the escrow at the terms' address and claim it to the swap escrow that pays `deposit.toAddress`. */
   payInvoice(args: {
     terms: InvoiceTermsInput
     invoice: InvoiceWitness
@@ -98,16 +107,17 @@ export function minorUnits(decimal: string): bigint {
 }
 
 /**
- * What the payer funds: exactly what Bridge asks to be sent, plus what L1 takes on the way. The
- * escrow asserts the same sum against the amount the proof publishes, so a figure invented here
- * stops the claim rather than paying the wrong amount.
+ * What the payer funds: the DAI whose worst swap still yields what Bridge asks to be sent, plus
+ * what L1 takes on the way and what the swap escrow keeps for its relayer. The escrow holds the
+ * same bound against the amount the proof publishes, so a figure invented here stops the claim
+ * rather than paying the wrong amount.
  */
 export function fundedAmount(args: {
   deposit: DepositInstruction
   deductions: { tip: bigint; cut: bigint }
 }): bigint {
   const source = BigInt(toBaseUnits(args.deposit.amount, SOURCE_PLACES))
-  return source + args.deductions.tip + args.deductions.cut
+  return invoiceFunded(source, args.deductions, INVOICE_SWAP_RELAYER_TIP)
 }
 
 /** The payout proof's public inputs, in `PayoutClaim` order. */
@@ -209,6 +219,8 @@ export async function payInvoiceThroughEscrow(
     currency: packCurrency(deposit.invoiced.currency),
     intentId: request.intentId,
     funded: fundedAmount({ deposit, deductions }),
+    swapFactory: chain.swapFactory,
+    relayerTip: INVOICE_SWAP_RELAYER_TIP,
     // The invoice's own key, as this service resolved it over DNS when it rebuilt the witness.
     dkimKeyHash: request.invoice.dkimKeyHash,
     bridgeKeyHash: request.bridgeKeyHash,

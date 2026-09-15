@@ -37,8 +37,12 @@ export interface InvoiceHandoffTerms {
   currency: string
   /** The Bridge intent. `packIntent` turns it into the three fields the terms carry. */
   intentId: string
-  /** What `fund` pulls: Bridge's source amount, the processor tip and the portal cut. */
+  /** What the claim pulls: `invoiceFunded` of Bridge's source amount. */
   funded: string
+  /** The L1 `SwapEscrowFactory` the withdrawal's swap escrow derives from, 0x-prefixed. */
+  swapFactory: string
+  /** DAI that escrow pays whoever runs the swap. */
+  relayerTip: string
   dkimKeyHash: string
   bridgeKeyHash: string
 }
@@ -193,6 +197,8 @@ export function decodeInvoiceHandoff(fragment: string): InvoiceHandoffLink {
       currency: decimal(terms.currency, "currency"),
       intentId: str(terms.intentId, "intent id"),
       funded: decimal(terms.funded, "funded amount"),
+      swapFactory: field(terms.swapFactory, "swap factory"),
+      relayerTip: decimal(terms.relayerTip, "relayer tip"),
       dkimKeyHash: field(terms.dkimKeyHash, "invoice key hash"),
       bridgeKeyHash: field(terms.bridgeKeyHash, "bridge key hash"),
       // Every one of these reaches a bigint through `BigInt`, which reads both spellings, so the
@@ -247,6 +253,8 @@ export function decodeInvoicePayment(fragment: string): InvoicePaymentLink {
         ibanHash: "0",
         invoiceMinor: "0",
         currency: "0",
+        swapFactory: "0",
+        relayerTip: "0",
         intentId,
         funded: "0",
         dkimKeyHash,

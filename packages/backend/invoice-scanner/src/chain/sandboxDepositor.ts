@@ -62,6 +62,9 @@ import {
   hasClaimFpcSubscription,
   loadClaimFpcPolicy,
   packIntent,
+  invoiceSwapLeg,
+  depositAddressFromFields,
+  PAYOUT_INPUT,
   registerSponsorFpc,
   TokenService,
   WebAuthnAlphaAuthProvider,
@@ -74,7 +77,17 @@ import {
 } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import { createPublicClient, erc20Abi, fallback, http, parseAbi, type Hex } from "viem"
+import {
+  createPublicClient,
+  erc20Abi,
+  fallback,
+  http,
+  keccak256,
+  parseAbi,
+  toBytes,
+  type Hex,
+} from "viem"
+import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 
 import { mintSandboxNameClaim } from "./sponsorClaim.js"
@@ -443,10 +456,18 @@ export async function createSandboxDepositor(
    * The invoice leg: one transaction funds the escrow the terms name and claims it to the deposit
    * address Bridge signed. The terms carry both signing keys, so the address is the admission.
    */
+  const swapEscrowFactory = tuple.swapEscrowFactory as Hex | undefined
+  if (!swapEscrowFactory) throw new Error("the oxide tuple names no swapEscrowFactory")
+  // The swap escrow's recovery signer, one key per service: a swap the route cannot deliver
+  // refunds its DAI to whoever holds it.
+  const swapRecovery = privateKeyToAccount(
+    keccak256(toBytes(`invoice-swap-recovery:${config.secretKey}`)),
+  )
   const invoicePay: InvoicePayChain = {
     headTimestamp: () => headTimestamp(node),
     token,
     payer: payer.toString(),
+    swapFactory: swapEscrowFactory,
     async withdrawalDeductions() {
       const [cut, frozen] = await Promise.all([
         l1.readContract({ address: portal, abi: PORTAL_CUT_ABI, functionName: "FPC_FUNDING_CUT" }),
@@ -467,6 +488,8 @@ export async function createSandboxDepositor(
           currency: terms.currency,
           ...packIntent(terms.intentId),
           funded: terms.funded,
+          swapFactory: BigInt(terms.swapFactory),
+          relayerTip: terms.relayerTip,
           dkimKeyHash: terms.dkimKeyHash,
           bridgeKeyHash: terms.bridgeKeyHash,
         },
@@ -485,11 +508,26 @@ export async function createSandboxDepositor(
         },
       }
 
-      // Sponsored or self-paid, the batch is the same two calls; the FPC adds the account's
-      // authorization and the token's `publish_da`, which is `MAX_SPONSORED_CALLS`.
+      const nonce = Fr.random()
+      const leg = await invoiceSwapLeg({
+        wallet,
+        terms: request.terms,
+        depositAddress: depositAddressOf(payout.publicInputs),
+        recovery: swapRecovery.address,
+        nonce,
+        deductions: await invoicePay.withdrawalDeductions(),
+        addresses: {
+          swapEscrowFactory,
+          dai: tuple.token as Hex,
+          broadcaster: requireBroadcaster(tuple.l2SipaBroadcaster),
+        },
+      })
+      const paid = { ...request, swap: leg.swap, swapBroadcast: leg.swapBroadcast }
+      // Sponsored or self-paid, the batch is the claim and the swap's broadcast; the FPC adds
+      // the account's authorization and the token's `publish_da`, which is `MAX_SPONSORED_CALLS`.
       const sent = sponsor
-        ? await paylinkService.payInvoiceEscrowSponsored(request, sponsor)
-        : await paylinkService.payInvoiceEscrow(request, {
+        ? await paylinkService.payInvoiceEscrowSponsored(paid, sponsor)
+        : await paylinkService.payInvoiceEscrow(paid, {
             resolveSpendMetadata,
             resolveDepositSpendMetadata,
           })
@@ -563,4 +601,19 @@ export async function storeParkedDeposits(
     }
   }
   writeParkedDeposits(dataDirectory, remaining)
+}
+
+/** Bridge's deposit address as the payout proof publishes it: the swap's recipient. */
+function depositAddressOf(publicInputs: readonly string[]): Hex {
+  const at = (i: number) => BigInt(publicInputs[i]!)
+  return depositAddressFromFields(at(PAYOUT_INPUT.depositAddressLen), [
+    at(PAYOUT_INPUT.depositAddressWords),
+    at(PAYOUT_INPUT.depositAddressWords + 1),
+    at(PAYOUT_INPUT.depositAddressWords + 2),
+  ]) as Hex
+}
+
+function requireBroadcaster(address: string | undefined): string {
+  if (!address) throw new Error("the oxide tuple names no l2SipaBroadcaster")
+  return address
 }

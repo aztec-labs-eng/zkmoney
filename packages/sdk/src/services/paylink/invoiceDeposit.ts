@@ -42,8 +42,15 @@ export interface InvoiceTerms {
   /** The Bridge intent, as `payoutAttest` packs it: byte length, then 31 bytes a field. */
   intentLen: bigint
   intent: [bigint, bigint, bigint]
-  /** Bridge's source amount, the processor tip and the portal cut, in token base units. */
+  /**
+   * What the claim pulls, in token base units: the DAI whose worst swap still yields Bridge's
+   * source amount, the processor tip, the portal cut and the relayer tip (`invoiceFunded`).
+   */
   funded: bigint
+  /** The L1 `SwapEscrowFactory` the withdrawal's swap escrow derives from. */
+  swapFactory: bigint
+  /** DAI that escrow pays whoever runs the swap. */
+  relayerTip: bigint
   /** `invoice_dkim::dkim_key_hash` of the key the invoice must be signed under. */
   dkimKeyHash: bigint
   /** `payoutAttest::webhook::bridge_key_hash` of the key the transfer must be signed under. */
@@ -63,13 +70,39 @@ export async function invoiceTermsHash(terms: InvoiceTerms): Promise<Fr> {
     terms.intentLen,
     ...terms.intent,
     terms.funded,
+    terms.swapFactory,
+    terms.relayerTip,
     terms.dkimKeyHash,
     terms.bridgeKeyHash,
   ])
 }
 
+/** `SwapEscrow.BPS_DENOMINATOR` and `STABLE_MAX_SLIPPAGE_BPS`: the escrow's worst rate. */
+export const INVOICE_SWAP_BPS = 10_000n
+export const INVOICE_SWAP_SLIPPAGE_BPS = 100n
+
+/** The least DAI whose worst swap still yields `source` USDC (both in 18 places). */
+export function invoiceSwapInput(source: bigint): bigint {
+  const floor = INVOICE_SWAP_BPS - INVOICE_SWAP_SLIPPAGE_BPS
+  return (source * INVOICE_SWAP_BPS + floor - 1n) / floor
+}
+
+/** What L1 takes off a withdrawal before the swap escrow sees it. */
+export interface InvoiceDeductions {
+  tip: bigint
+  cut: bigint
+}
+
+/** `InvoiceTerms.funded`: the swap input, what the portal takes, and what the escrow keeps. */
+export function invoiceFunded(source: bigint, deductions: InvoiceDeductions, relayerTip: bigint): bigint {
+  return invoiceSwapInput(source) + deductions.tip + deductions.cut + relayerTip
+}
+
 /** The intent id as `payoutAttest::hash::pack_le` packs it: byte length, then 31 bytes a field, little-endian. */
-export function packIntent(intentId: string): { intentLen: bigint; intent: [bigint, bigint, bigint] } {
+export function packIntent(intentId: string): {
+  intentLen: bigint
+  intent: [bigint, bigint, bigint]
+} {
   const bytes = Buffer.from(intentId, "utf8")
   if (bytes.length > 64) throw new Error(`intent id is ${bytes.length} bytes, over 64`)
   const field = (i: number) => {
@@ -91,6 +124,8 @@ export const invoiceTermsArg = (terms: InvoiceTerms) => ({
   intent_len: terms.intentLen,
   intent: terms.intent,
   funded: terms.funded,
+  swap_factory: terms.swapFactory,
+  relayer_tip: terms.relayerTip,
   dkim_key_hash: terms.dkimKeyHash,
   bridge_key_hash: terms.bridgeKeyHash,
 })

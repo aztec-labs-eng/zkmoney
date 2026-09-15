@@ -15,7 +15,13 @@ import {
 } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { encodeFunctionData, multicall3Abi } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
-import type { SIPABroadcasterContract } from "@obsidion/contracts"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import {
+  ensureContractRegisteredInPXE,
+  getSipaBroadcasterArtifact,
+  SIPABroadcasterContract,
+} from "@obsidion/contracts"
+import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import type { SwapOnWithdrawOutput } from "@obsidion/core/types"
 import { MULTICALL3_ADDRESS } from "../services/sipaClaim.js"
 
@@ -239,4 +245,23 @@ export function swapBroadcastCall(
     fields,
     L1OperationCondition.broadcastBlockProven(),
   ) as ContractFunctionInteraction
+}
+
+/**
+ * The L1-operation broadcast that rides a burn batch as a TEE-unsigned call: a permissionless
+ * SIPABroadcaster call carrying the factory `deploy` calldata for `l1-operations` relayers. The
+ * broadcaster is registered in the PXE on the way, since a wallet may not have booted deposits.
+ */
+export async function buildSwapBroadcast(
+  wallet: ObsidionWallet,
+  plan: SwapOnWithdrawPlan,
+  addresses: { swapEscrowFactory: Address; dai: Address; broadcaster: string },
+): Promise<ContractFunctionInteraction> {
+  const address = AztecAddress.fromStringUnsafe(addresses.broadcaster)
+  const artifact = await getSipaBroadcasterArtifact()
+  await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, address, () =>
+    Promise.resolve(artifact),
+  )
+  const broadcaster = SIPABroadcasterContract.at(address, artifact as never, wallet as never)
+  return swapBroadcastCall(broadcaster, plan, addresses)
 }

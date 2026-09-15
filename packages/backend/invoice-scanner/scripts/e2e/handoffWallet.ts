@@ -18,6 +18,9 @@ import { existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 
 import { Fr } from "@aztec/aztec.js/fields"
+import { keccak256, toBytes } from "viem"
+import { privateKeyToAccount } from "viem/accounts"
+import { invoiceSwapLeg, type InvoiceSwapLeg, type InvoiceTerms } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   fetchConfigProfile,
@@ -96,6 +99,10 @@ export interface PayerWallet {
   /** L1, for the run's own balance reads. */
   l1Token: Hex
   l1RpcUrl: string
+  /** The deployment's `SwapEscrowFactory`, which the terms must name. */
+  swapFactory: Hex
+  /** The withdrawal's swap leg for these terms, paying Bridge's `depositAddress` in USDC. */
+  swapLeg(terms: InvoiceTerms, depositAddress: Hex): Promise<InvoiceSwapLeg>
   stop(): Promise<void>
 }
 
@@ -220,12 +227,40 @@ export async function createPayerWallet(options: PayerWalletOptions): Promise<Pa
   })
 
   const portal = tuple.portal as Hex
+  const swapFactory = tuple.swapEscrowFactory as Hex | undefined
+  if (!swapFactory) throw new Error("the oxide tuple names no swapEscrowFactory")
+  const broadcaster = tuple.l2SipaBroadcaster
+  if (!broadcaster) throw new Error("the oxide tuple names no l2SipaBroadcaster")
+  // The swap escrow's recovery signer: one key per payer, so a swap the route cannot deliver
+  // refunds its DAI to the run's own account.
+  const swapRecovery = privateKeyToAccount(
+    keccak256(toBytes(`invoice-swap-recovery:${options.secretKey}`)),
+  )
+  const deductions = async () => {
+    const [cut, frozen] = await Promise.all([
+      l1.readContract({ address: portal, abi: PORTAL_CUT_ABI, functionName: "FPC_FUNDING_CUT" }),
+      l1.readContract({ address: portal, abi: PORTAL_CUT_ABI, functionName: "$frozen" }),
+    ])
+    return { tip: WITHDRAW_PROCESSOR_TIP, cut: frozen ? 0n : cut }
+  }
 
   return {
     address,
     token,
     paylink,
     balance: () => tokenService.getBalance(account),
+    swapFactory,
+    async swapLeg(terms, depositAddress) {
+      return invoiceSwapLeg({
+        wallet,
+        terms,
+        depositAddress,
+        recovery: swapRecovery.address,
+        nonce: Fr.random(),
+        deductions: await deductions(),
+        addresses: { swapEscrowFactory: swapFactory, dai: tuple.token as Hex, broadcaster },
+      })
+    },
 
     async deductions() {
       const [cut, frozen] = await Promise.all([

@@ -1,3 +1,4 @@
+import { INVOICE_SWAP_RELAYER_TIP } from "@obsidion/core/constants"
 /**
  * Paying one invoice.
  *
@@ -878,6 +879,8 @@ export function createPayRouter(deps: PayRouterDeps): Router {
           currency: packCurrency(deposit.invoiced.currency),
           intentId: body.intentId,
           funded: fundedAmount({ deposit, deductions }),
+          swapFactory: chain.swapFactory,
+          relayerTip: INVOICE_SWAP_RELAYER_TIP,
           dkimKeyHash: prepared.witness.dkimKeyHash,
           bridgeKeyHash: deps.payout.bridgeKeyHash,
         }

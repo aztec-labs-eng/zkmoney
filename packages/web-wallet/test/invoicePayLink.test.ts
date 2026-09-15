@@ -10,6 +10,7 @@ const payment = vi.hoisted(() => ({
   check: vi.fn(),
   terms: vi.fn(),
   node: vi.fn(),
+  swapLeg: vi.fn(),
 }))
 vi.mock("@obsidion/sdk", async (original) => ({
   ...(await original<typeof import("@obsidion/sdk")>()),
@@ -19,11 +20,19 @@ vi.mock("@obsidion/sdk", async (original) => ({
   checkInvoiceHandoff: payment.check,
   invoiceTermsFor: payment.terms,
   createNode: payment.node,
+  invoiceSwapLeg: payment.swapLeg,
+}))
+vi.mock("../src/features/withdraw/withdrawGateway", () => ({
+  swapRecoveryAddress: vi.fn(async () => "0x3333333333333333333333333333333333333333"),
 }))
 
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
-  getConfig: () => ({ network: "sandbox", nodeUrl: "http://localhost:8080", nodeApiKey: "wallet-gateway-key" }),
+  getConfig: () => ({
+    network: "sandbox",
+    nodeUrl: "http://localhost:8080",
+    nodeApiKey: "wallet-gateway-key",
+  }),
 }))
 vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: vi.fn(),
@@ -173,7 +182,9 @@ describe("reading a local extension handoff", () => {
       getNodeInfo: async () => ({
         l1ChainId: 11155111,
         rollupVersion: 5,
-        l1ContractAddresses: { rollupAddress: url === selected.network.nodeUrl ? "other" : "wallet" },
+        l1ContractAddresses: {
+          rollupAddress: url === selected.network.nodeUrl ? "other" : "wallet",
+        },
       }),
     }))
     await expect(resolveHandoff(selected, {} as ServedHandoff)).rejects.toThrow("different rollups")
@@ -215,6 +226,10 @@ describe("paying the handoff", () => {
     vi.mocked(claimSponsorContext).mockResolvedValue({ fpcAddress: "fpc", policy: {} } as never)
     payment.check.mockResolvedValue("deposit")
     payment.terms.mockReturnValue({ payer: "payer", funded: 120n })
+    payment.swapLeg.mockResolvedValue({
+      swap: { recovery: 1n },
+      swapBroadcast: { call: "broadcast" },
+    })
     payment.send.mockResolvedValue({ txHash: "0xabc", escrowAddress: { toString: () => "escrow" } })
   })
 
@@ -222,12 +237,21 @@ describe("paying the handoff", () => {
     const result = await payInvoiceFromLink({ deps, link: link("sandbox"), served })
     expect(result).toEqual({ txHash: "0xabc", escrowAddress: "escrow" })
     expect(payment.send).toHaveBeenCalledTimes(1)
+    expect(payment.swapLeg).toHaveBeenCalledWith(
+      expect.objectContaining({
+        terms: { payer: "payer", funded: 120n },
+        depositAddress: "deposit",
+        recovery: "0x3333333333333333333333333333333333333333",
+      }),
+    )
     expect(payment.send).toHaveBeenCalledWith(
       {
         terms: { payer: "payer", funded: 120n },
         masterSecret: secret,
         invoice: { ...served.invoice, now: 100n },
         payout: served.payout,
+        swap: { recovery: 1n },
+        swapBroadcast: { call: "broadcast" },
       },
       expect.anything(),
       expect.objectContaining({ operationId: expect.any(String) }),

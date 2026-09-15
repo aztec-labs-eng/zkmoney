@@ -19,6 +19,7 @@ import {
   completeInvoiceHandoff,
   createNode,
   decodeInvoicePayment,
+  invoiceSwapLeg,
   isClientInvoiceHandoff,
   invoiceTermsFor,
   nextOperationId,
@@ -28,7 +29,8 @@ import {
   type InvoicePaymentLink,
   type PayoutProofArgs,
 } from "@obsidion/sdk"
-import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { INVOICE_SWAP_RELAYER_TIP, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import type { Address } from "viem"
 import { invoiceNetworkTimestamp } from "@obsidion/front-core"
 import { extensionHandoff } from "./extensionHandoff"
 
@@ -38,6 +40,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
+import { swapRecoveryAddress } from "../withdraw/withdrawGateway"
 import { runUserFlow } from "../provingGate"
 import type { SponsoredPaylinkDeps } from "../paylink/sponsoredPaylink"
 
@@ -135,6 +138,8 @@ export async function resolveHandoff(
   return completeInvoiceHandoff({
     link,
     token: requireTupleField(tuple, "l2Token"),
+    swapFactory: requireTupleField(tuple, "swapEscrowFactory"),
+    relayerTip: INVOICE_SWAP_RELAYER_TIP,
     publicInputs: served.payout.publicInputs,
     deductions: await withdrawalDeductions(config),
   })
@@ -207,10 +212,12 @@ export async function checkHandoffLocally(
   link: InvoiceHandoffLink,
   served: ServedHandoff,
 ): Promise<string> {
+  const config = getConfig()
   return checkInvoiceHandoff({
     link,
+    swapFactory: requireTupleField(await getOxideTuple(config), "swapEscrowFactory"),
     publicInputs: served.payout.publicInputs,
-    deductions: await withdrawalDeductions(getConfig()),
+    deductions: await withdrawalDeductions(config),
   })
 }
 
@@ -267,7 +274,7 @@ async function payInvoiceFlow(args: {
     invoice.now = BigInt(await selectedNetworkTimestamp(link, config))
   // Checked again at the moment of signing, not just on open: the portal's cut is read live, and
   // what was true when the page loaded is not what the payer is about to be charged.
-  await checkHandoffLocally(link, served)
+  const depositAddress = (await checkHandoffLocally(link, served)) as Address
 
   onStage?.("unlocking")
   // A locked session would derive random secrets, and the ceremony that unlocks it belongs to the
@@ -285,6 +292,23 @@ async function payInvoiceFlow(args: {
     deps.teeSigner,
   )
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
+  // The withdrawal burns to a swap escrow that pays Bridge's address in USDC; the payer's own
+  // recovery key, derived from the session it just checked, takes back what the route cannot deliver.
+  const tuple = await getOxideTuple(config)
+  const nonce = Fr.random()
+  const { swap, swapBroadcast } = await invoiceSwapLeg({
+    wallet: deps.wallet,
+    terms,
+    depositAddress,
+    recovery: await swapRecoveryAddress(nonce.toString() as `0x${string}`),
+    nonce,
+    deductions: await withdrawalDeductions(config),
+    addresses: {
+      swapEscrowFactory: requireTupleField(tuple, "swapEscrowFactory") as Address,
+      dai: requireTupleField(tuple, "token") as Address,
+      broadcaster: requireTupleField(tuple, "l2SipaBroadcaster"),
+    },
+  })
 
   onStage?.("proving")
   const sent = await svc.payInvoiceEscrowSponsored(
@@ -293,6 +317,8 @@ async function payInvoiceFlow(args: {
       masterSecret: masterSecret as Fr,
       invoice,
       payout: payoutOf(served),
+      swap,
+      swapBroadcast,
     },
     sponsor,
     { operationId: nextOperationId("paylink-create") },

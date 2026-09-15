@@ -14,25 +14,21 @@
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import type { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxHash } from "@aztec/stdlib/tx"
 import type { Address, Hex } from "viem"
 import { createPublicClient, parseUnits } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import {
+  buildSwapBroadcast,
   buildWithdrawMeta,
   ContractService,
   createWithdrawEventSource,
-  ensureContractRegisteredInPXE,
   fetchWithdrawalsWithIds,
-  getSipaBroadcasterArtifact,
   L1SwapEscrowReader,
   L1WithdrawalFinalizationReader,
   nextOperationId,
   planSwapOnWithdraw,
   readFpcFundingCut,
-  SIPABroadcasterContract,
-  swapBroadcastCall,
   type ObsidionAccount,
   type ObsidionWallet,
   type SwapOnWithdrawOutput,
@@ -423,29 +419,8 @@ async function submitSponsoredWithdrawalFlow(
 }
 
 /** The escrow's recovery signer for `nonce`; needs the unlocked passkey secret. */
-async function swapRecoveryAddress(nonce: Hex): Promise<Address> {
+export async function swapRecoveryAddress(nonce: Hex): Promise<Address> {
   const msk = await getAuthService().getSecretKey()
   if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
   return deriveSwapEscrowRecoveryKey(msk, nonce).address
-}
-
-/**
- * Build the L1-operation broadcast that rides the burn batch as a TEE-unsigned call: a
- * permissionless SIPABroadcaster call (no authwit, no TEE leg) carrying the factory `deploy`
- * calldata for `l1-operations` relayers.
- */
-async function buildSwapBroadcast(
-  wallet: ObsidionWallet,
-  plan: SwapOnWithdrawPlan,
-  addresses: { swapEscrowFactory: Address; dai: Address; broadcaster: string },
-): Promise<ContractFunctionInteraction> {
-  const address = AztecAddress.fromStringUnsafe(addresses.broadcaster)
-  const artifact = await getSipaBroadcasterArtifact()
-  // Withdraw is reachable without the deposit feature's SIPA-discovery boot, so the broadcaster
-  // may not be in this PXE yet.
-  await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, address, () =>
-    Promise.resolve(artifact),
-  )
-  const broadcaster = SIPABroadcasterContract.at(address, artifact as never, wallet as never)
-  return swapBroadcastCall(broadcaster, plan, addresses)
 }

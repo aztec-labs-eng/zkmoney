@@ -79,22 +79,27 @@ export async function registerInvoiceEscrow(args: {
   await args.wallet.registerSender(args.instance.address)
 }
 
-/** `fund`: the payer's pull. Needs the payer's authwit over the token transfer. */
-export function fundInvoiceEscrow(escrow: Contract, terms: InvoiceTerms): ContractFunctionInteraction {
-  return escrow.methods.fund!(invoiceTermsArg(terms))
+/** What the payer chooses for the withdrawal's swap escrow, beside the terms. */
+export interface InvoiceSwapArgs {
+  /** Signs the escrow's `recoverERC20` for DAI the route cannot deliver. */
+  recovery: bigint
+  nonce: Fr
+  /** `buildWithdrawMeta({ swap })`: the swap, recorded in the payer's own `Withdraw` event. */
+  meta: Fr[]
 }
 
 /**
- * `claim` (or `claim_pdf`): the invoice and Bridge's proof, with the leaves and the payout proof
- * riding as capsules.
+ * `claim` (or `claim_pdf`): pulls the payer's funds, verifies the invoice and Bridge's proof with
+ * the leaves and the payout proof riding as capsules, and withdraws to the swap escrow.
  */
 export function claimInvoiceEscrow(args: {
   escrow: Contract
   terms: InvoiceTerms
   invoice: InvoiceClaimWitness
   payout: PayoutProofArgs
+  swap: InvoiceSwapArgs
 }): ContractFunctionInteraction {
-  const { escrow, terms, invoice, payout } = args
+  const { escrow, terms, invoice, payout, swap } = args
   const pdf = invoice.pageRootCount !== undefined
   if (pdf) {
     if (invoice.format !== "pdf-bound-v3") throw new Error("PDF claims require the complete pdf-bound-v3 proof")
@@ -104,7 +109,13 @@ export function claimInvoiceEscrow(args: {
     throw new Error("A PDF proof must specify its page count")
   }
   const head = [invoiceTermsArg(terms), invoice.now]
-  const tail = [fields(invoice.dkim), fields(invoice.candidates), fields(payout.publicInputs)]
+  const tail = [
+    fields(invoice.dkim),
+    fields(invoice.candidates),
+    fields(payout.publicInputs),
+    { recovery: swap.recovery, nonce: swap.nonce },
+    swap.meta,
+  ]
   const call =
     !pdf
       ? escrow.methods.claim!(...head, invoice.leafCount, ...tail)
@@ -121,16 +132,6 @@ export function claimInvoiceEscrow(args: {
       ]),
     ],
   })
-}
-
-/** `refund`: the payer takes back what no claim spent. */
-export function refundInvoiceEscrow(
-  escrow: Contract,
-  payer: AztecAddress,
-  terms: InvoiceTerms,
-  authwitNonce: Fr = Fr.ZERO,
-): ContractFunctionInteraction {
-  return escrow.methods.refund!(payer, invoiceTermsArg(terms), authwitNonce)
 }
 
 /** The escrow, as a contract to build calls on. */

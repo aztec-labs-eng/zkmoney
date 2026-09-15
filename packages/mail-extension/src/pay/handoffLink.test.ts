@@ -28,6 +28,8 @@ const link = (): HandoffLink => ({
     currency: "4544082",
     intentId: "intent-nordwind",
     funded: "313860000000000000000",
+    swapFactory: "0x1111111111111111111111111111111111111111",
+    relayerTip: "2000000000000000000",
     dkimKeyHash: "0x2",
     bridgeKeyHash: "0x1125",
   },

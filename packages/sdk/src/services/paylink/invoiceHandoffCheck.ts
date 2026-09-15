@@ -15,7 +15,13 @@
 
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 
-import { packCode, packIntent, type InvoiceTerms } from "./invoiceDeposit.js"
+import {
+  invoiceFunded,
+  packCode,
+  packIntent,
+  type InvoiceDeductions,
+  type InvoiceTerms,
+} from "./invoiceDeposit.js"
 import type { InvoiceClientHandoffLink, InvoiceHandoffLink } from "./invoiceHandoffLink.js"
 import {
   depositAddressFromFields,
@@ -53,6 +59,7 @@ export type HandoffRefusal =
   | "the payout proof names another figure"
   | "the payout proof is in another currency"
   | "the escrow would not hold what Bridge asks to be sent"
+  | "the link names another swap factory"
   | "the payout proof funds another address"
   | "the link shows another invoice amount or currency"
   | "the link shows other funding instructions"
@@ -90,25 +97,27 @@ export function invoiceTermsFor(link: InvoiceHandoffLink, payer: AztecAddress): 
     currency: BigInt(terms.currency),
     ...packIntent(terms.intentId),
     funded: BigInt(terms.funded),
+    swapFactory: BigInt(terms.swapFactory),
+    relayerTip: BigInt(terms.relayerTip),
     dkimKeyHash: BigInt(terms.dkimKeyHash),
     bridgeKeyHash: BigInt(terms.bridgeKeyHash),
   }
 }
 
-/** What L1 takes off a withdrawal on its way to the deposit address. */
-export interface WithdrawalDeductions {
-  tip: bigint
-  cut: bigint
-}
+/** What L1 takes off a withdrawal on its way to the swap escrow. */
+export type WithdrawalDeductions = InvoiceDeductions
 
 /** Derive the dedicated escrow's terms in the payer's client, then validate the displayed payment. */
 export async function completeInvoiceHandoff(args: {
   link: InvoiceClientHandoffLink
   token: string
+  /** The deployment's `SwapEscrowFactory`, 0x-prefixed. */
+  swapFactory: string
+  relayerTip: bigint
   publicInputs: readonly string[]
   deductions: WithdrawalDeductions
 }): Promise<InvoiceHandoffLink> {
-  const { link, token, publicInputs, deductions } = args
+  const { link, token, swapFactory, relayerTip, publicInputs, deductions } = args
   if (publicInputs.length !== PAYOUT_PUBLIC_INPUTS) refuse("the payout proof is not this circuit's")
   const at = (i: number) => BigInt(publicInputs[i]!).toString()
   const resolved: InvoiceHandoffLink = {
@@ -120,12 +129,18 @@ export async function completeInvoiceHandoff(args: {
       invoiceMinor: at(PAYOUT_INPUT.destinationMinor),
       currency: at(PAYOUT_INPUT.destinationCurrency),
       intentId: link.invoice.intentId,
-      funded: (BigInt(at(PAYOUT_INPUT.sourceAmount)) + deductions.tip + deductions.cut).toString(),
+      funded: invoiceFunded(
+        BigInt(at(PAYOUT_INPUT.sourceAmount)),
+        deductions,
+        relayerTip,
+      ).toString(),
+      swapFactory,
+      relayerTip: relayerTip.toString(),
       dkimKeyHash: link.invoice.dkimKeyHash,
       bridgeKeyHash: at(PAYOUT_INPUT.bridgeKeyHash),
     },
   }
-  await checkInvoiceHandoff({ link: resolved, publicInputs, deductions })
+  await checkInvoiceHandoff({ link: resolved, swapFactory, publicInputs, deductions })
   return resolved
 }
 
@@ -136,11 +151,13 @@ export async function completeInvoiceHandoff(args: {
  */
 export async function checkInvoiceHandoff(args: {
   link: InvoiceHandoffLink
+  /** The deployment's `SwapEscrowFactory`: a link naming any other would route the swap elsewhere. */
+  swapFactory: string
   /** `PayoutClaim`'s public inputs, as the service served them. */
   publicInputs: readonly string[]
   deductions: WithdrawalDeductions
 }): Promise<string> {
-  const { link, publicInputs, deductions } = args
+  const { link, swapFactory, publicInputs, deductions } = args
   const { terms, show } = link
   if (publicInputs.length !== PAYOUT_PUBLIC_INPUTS) {
     refuse("the payout proof is not this circuit's", `${publicInputs.length} public inputs`)
@@ -194,7 +211,10 @@ export async function checkInvoiceHandoff(args: {
     refuse("the link shows other funding instructions")
   }
 
-  const funded = at(PAYOUT_INPUT.sourceAmount) + deductions.tip + deductions.cut
+  if (BigInt(terms.swapFactory) !== BigInt(swapFactory)) {
+    refuse("the link names another swap factory", `${terms.swapFactory} against ${swapFactory}`)
+  }
+  const funded = invoiceFunded(at(PAYOUT_INPUT.sourceAmount), deductions, BigInt(terms.relayerTip))
   if (funded !== BigInt(terms.funded)) {
     refuse(
       "the escrow would not hold what Bridge asks to be sent",

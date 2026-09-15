@@ -6,7 +6,7 @@
 //! address is committing to both. A claim citing any other key belongs to a different escrow at a
 //! different address and cannot touch these funds.
 
-use aztec::protocol::{address::AztecAddress, traits::{Deserialize, Serialize, ToField}};
+use aztec::protocol::{address::{AztecAddress, EthAddress}, traits::{Deserialize, Serialize, ToField}};
 use poseidon::poseidon2::Poseidon2;
 
 /// "invoice-terms".
@@ -27,8 +27,13 @@ pub struct InvoiceTerms {
     /// The Bridge intent as `payoutAttest` packs it: byte length, then 31 bytes a field.
     pub intent_len: Field,
     pub intent: [Field; 3],
-    /// What `fund` pulls: Bridge's source amount, the processor tip and the portal cut.
+    /// What the claim pulls: the DAI the swap needs for Bridge's source amount at the escrow's
+    /// worst rate, the processor tip, the portal cut and the relayer tip.
     pub funded: u128,
+    /// The `SwapEscrowFactory` the withdrawal's swap escrow derives from, and the DAI it pays
+    /// whoever runs the swap. A withdrawal to any other factory's escrow is a different address.
+    pub swap_factory: EthAddress,
+    pub relayer_tip: u128,
     /// `invoice_dkim::dkim_key_hash` of the key the invoice must be signed under.
     pub dkim_key_hash: Field,
     /// `payoutAttest::webhook::bridge_key_hash` of the key the transfer must be signed under.
@@ -51,10 +56,12 @@ impl InvoiceTerms {
                 self.intent[1],
                 self.intent[2],
                 self.funded as Field,
+                self.swap_factory.to_field(),
+                self.relayer_tip as Field,
                 self.dkim_key_hash,
                 self.bridge_key_hash,
             ],
-            14,
+            16,
         )
     }
 }

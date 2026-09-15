@@ -112,6 +112,8 @@ export interface HandoffTerms {
   currency: string
   intentId: string
   funded: string
+  swapFactory: string
+  relayerTip: string
   dkimKeyHash: string
   bridgeKeyHash: string
 }
@@ -169,6 +171,8 @@ function ordered(link: HandoffLink): HandoffLink {
       currency: terms.currency,
       intentId: terms.intentId,
       funded: terms.funded,
+      swapFactory: terms.swapFactory,
+      relayerTip: terms.relayerTip,
       dkimKeyHash: terms.dkimKeyHash,
       bridgeKeyHash: terms.bridgeKeyHash,
     },

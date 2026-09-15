@@ -38,6 +38,8 @@ export interface HandoffTerms {
   currency: string
   intentId: string
   funded: string
+  swapFactory: string
+  relayerTip: string
   dkimKeyHash: string
   bridgeKeyHash: string
 }
@@ -107,6 +109,8 @@ export function handoffTerms(terms: Omit<InvoiceTermsInput, "payer">): HandoffTe
     currency: terms.currency.toString(),
     intentId: terms.intentId,
     funded: terms.funded.toString(),
+    swapFactory: terms.swapFactory,
+    relayerTip: terms.relayerTip.toString(),
     dkimKeyHash: terms.dkimKeyHash.toString(),
     bridgeKeyHash: terms.bridgeKeyHash.toString(),
   }

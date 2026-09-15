@@ -3,6 +3,7 @@ mod class_keys;
 mod parameters;
 mod payout;
 mod settle;
+mod swap;
 mod terms;
 
 use aztec::macros::aztec;
@@ -11,22 +12,21 @@ use aztec::macros::aztec;
 /// address commits to the terms of that payment.
 ///
 /// The salt is `InvoiceTerms::hash`: payer, token, payee domain, account, invoiced total and
-/// currency, Bridge intent, and the funded amount. `fund` pulls the funded amount from the payer.
-/// `claim` (`claim_pdf` for an invoice drawn in an attached PDF) verifies the invoice and Bridge's
-/// signed transfer, holds both to the terms (`settle`) — including the two signing keys the address
-/// commits to — spends the invoice at `InvoiceNullifiers`, and withdraws everything to the deposit
-/// address Bridge named. There is no amount and no recipient argument:
-/// both come from the terms and the proofs. Nothing is public.
+/// currency, Bridge intent, the funded amount, the swap factory and the relayer tip. `claim`
+/// (`claim_pdf` for an invoice drawn in an attached PDF) pulls the funded amount from the payer,
+/// verifies the invoice and Bridge's signed transfer, holds both to the terms (`settle`), including
+/// the two signing keys the address commits to, spends the invoice at `InvoiceNullifiers`, and
+/// withdraws everything to the swap escrow that pays the deposit address Bridge named in USDC
+/// (`swap`). There is no amount and no recipient argument: both come from the terms and the proofs.
+/// Nothing is public.
 #[aztec]
 pub contract PaylinkInvoice {
     use aztec::{
-        macros::functions::{authorize_once, external, internal, only_self},
+        macros::functions::{external, internal, only_self},
         oracle::get_contract_instance::get_contract_instance,
         protocol::address::AztecAddress,
     };
-    use aztec::macros::functions::initialization_utils::{
-        assert_is_initialized_private, mark_as_initialized_from_private_initializer,
-    };
+    use aztec::macros::functions::initialization_utils::mark_as_initialized_from_private_initializer;
 
     // How long after an invoice's `now` its claim may land. The DKIM signature is asserted
     // unexpired at `now`; bounding the gap is what stops a stale clock admitting an expired one.
@@ -47,6 +47,10 @@ pub contract PaylinkInvoice {
     };
     use crate::payout::{PAYOUT_FIELDS, payout_slot, read};
     use crate::settle::assert_settles;
+    use crate::swap::{swap_escrow_address, SwapArgs};
+
+    /// `OxideToken::WITHDRAW_META_LEN`, named here because a function's ABI cannot read it from a path.
+    global WITHDRAW_META_LEN: u32 = 7;
     use crate::terms::InvoiceTerms;
     use invoice_claim::{
         CLAIM_FIELDS, deserialize,
@@ -66,17 +70,9 @@ pub contract PaylinkInvoice {
     use paylink_note::{transfer, TRANSFER_META_LEN};
     use std::verify_proof_with_type;
 
-    /// Pull the funded amount from the payer. Once: it marks the escrow initialized, and a second
-    /// call collides on that nullifier.
-    #[external("private")]
-    fn fund(terms: InvoiceTerms) {
-        self.internal._assert_terms(terms);
-        assert(!terms.payer.is_zero(), "payer required");
-        transfer(terms.payer, self.address, terms.funded, terms.token, [0; TRANSFER_META_LEN], self.context);
-        mark_as_initialized_from_private_initializer(self.context, false);
-    }
-
-    /// Pay the invoice whose body the leaves read: `leaf_count` leaves, in capsules.
+    /// Pay the invoice whose body the leaves read: `leaf_count` leaves, in capsules. The payer's
+    /// funds are pulled and withdrawn in this one call; the escrow never holds them between
+    /// transactions, and marking it initialized here is what refuses a second pull.
     #[external("private")]
     fn claim(
         terms: InvoiceTerms,
@@ -85,12 +81,13 @@ pub contract PaylinkInvoice {
         dkim: [Field; DKIM_WITNESS_FIELDS],
         candidates: [Field; CANDIDATE_LIST_FIELDS],
         payout: [Field; PAYOUT_FIELDS],
+        swap: SwapArgs,
+        meta: [Field; WITHDRAW_META_LEN],
     ) {
-        assert_is_initialized_private(self.context);
-        self.internal._assert_terms(terms);
+        self.internal._pull(terms);
         let folded = self.internal._fold_body(leaf_count);
         let invoice = finalize(deserialize(folded), dkim, candidates, now);
-        self.internal._settle(terms, invoice, now, payout);
+        self.internal._settle(terms, invoice, now, payout, swap, meta);
     }
 
     /// `claim`, for an invoice whose total, currency and account are drawn inside an attached PDF.
@@ -104,9 +101,10 @@ pub contract PaylinkInvoice {
         dkim: [Field; DKIM_WITNESS_FIELDS],
         candidates: [Field; CANDIDATE_LIST_FIELDS],
         payout: [Field; PAYOUT_FIELDS],
+        swap: SwapArgs,
+        meta: [Field; WITHDRAW_META_LEN],
     ) {
-        assert_is_initialized_private(self.context);
-        self.internal._assert_terms(terms);
+        self.internal._pull(terms);
         let (body, attachment) = verify_pdf_slots(
             self.address,
             page_count,
@@ -114,29 +112,26 @@ pub contract PaylinkInvoice {
             [INFLATE_VKEY_HASH, PAGE_VKEY_HASH, OBJECTS_VKEY_HASH, PAGE_NODE_VKEY_HASH],
         );
         let invoice = finalize_pdf(body, dkim, candidates, now, attachment);
-        self.internal._settle(terms, invoice, now, payout);
+        self.internal._settle(terms, invoice, now, payout, swap, meta);
     }
 
-    /// The payer takes the funds back. After a claim there is nothing left to take.
-    #[authorize_once("payer", "authwit_nonce")]
-    #[external("private")]
-    fn refund(payer: AztecAddress, terms: InvoiceTerms, authwit_nonce: Field) {
-        assert_is_initialized_private(self.context);
-        self.internal._assert_terms(terms);
-        assert(payer == terms.payer, "not the payer");
-        transfer(self.address, payer, terms.funded, terms.token, [0; TRANSFER_META_LEN], self.context);
-    }
-
+    /// The terms are this escrow's, and the payer's funds arrive. Once: the initialization
+    /// nullifier refuses a second pull.
     #[internal("private")]
-    fn _assert_terms(terms: InvoiceTerms) {
+    fn _pull(terms: InvoiceTerms) {
         assert(
             get_contract_instance(self.address).salt == terms.hash(),
             "the terms are not this escrow's",
         );
+        assert(!terms.payer.is_zero(), "payer required");
+        transfer(terms.payer, self.address, terms.funded, terms.token, [0; TRANSFER_META_LEN], self.context);
+        mark_as_initialized_from_private_initializer(self.context, false);
     }
 
     /// Everything after the invoice is decided, all of it private: Bridge's transfer, the clock, the
-    /// invoice's nullifier, and the withdrawal.
+    /// invoice's nullifier, and the withdrawal to the swap escrow that pays Bridge's address in
+    /// what it asked for. `meta` rides the withdrawer's own `Withdraw` event unread, so a device
+    /// can rebuild the swap from chain alone.
     ///
     /// The include-by timestamp is capped at `now + INVOICE_PROOF_MAX_AGE`, and the protocol
     /// refuses a transaction past its include-by, so the bound holds at inclusion.
@@ -146,6 +141,8 @@ pub contract PaylinkInvoice {
         invoice: InvoiceClaim,
         now: u64,
         payout: [Field; PAYOUT_FIELDS],
+        swap: SwapArgs,
+        meta: [Field; WITHDRAW_META_LEN],
     ) {
         // Safety: the key is held to `PAYOUT_VKEY_HASH` and the proof verified against it.
         let (vk, proof) = unsafe { payout_slot(self.address) };
@@ -155,23 +152,17 @@ pub contract PaylinkInvoice {
 
         // Both keys are terms, so `assert_settles` holds each proof to the key this address commits
         // to. Nothing here vouches for either one.
-        let recipient = assert_settles(terms, invoice, transfer_proven);
+        let deposit = assert_settles(terms, invoice, transfer_proven);
 
         self.context.set_expiration_timestamp(now + INVOICE_PROOF_MAX_AGE);
 
         InvoiceNullifiers::at(INVOICE_NULLIFIERS).consume(invoice.nullifier).call(self.context);
 
+        deposit.validate();
+        let recipient = swap_escrow_address(terms.swap_factory, deposit, terms.relayer_tip, swap);
         recipient.validate();
         OxideToken::at(terms.token)
-            .withdraw(
-                self.address,
-                recipient,
-                terms.funded,
-                WITHDRAW_TIP,
-                0,
-                [0; OxideToken::WITHDRAW_META_LEN],
-                0,
-            )
+            .withdraw(self.address, recipient, terms.funded, WITHDRAW_TIP, 0, meta, 0)
             .call(self.context);
     }
 

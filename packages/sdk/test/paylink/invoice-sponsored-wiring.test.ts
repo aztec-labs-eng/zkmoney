@@ -66,6 +66,8 @@ const terms: InvoiceTerms = {
   intentLen: 1n,
   intent: [1n, 0n, 0n],
   funded: 120n,
+  swapFactory: 6n,
+  relayerTip: 7n,
   dkimKeyHash: 4n,
   bridgeKeyHash: 5n,
 }
@@ -85,6 +87,8 @@ const request = {
     proofFields: [field(5)],
     vk: { fields: [field(6)] },
   },
+  swap: { recovery: 8n, nonce: new Fr(10), meta: Array.from({ length: 7 }, () => Fr.ZERO) },
+  swapBroadcast: { call: "swap broadcast" } as never,
 }
 const sponsor = {
   fpcAddress: AztecAddress.fromBigIntUnsafe(44n),
@@ -123,18 +127,16 @@ function fixture() {
       return this
     }),
   }
-  const fund = vi.fn(() => ({ action: "fund" }))
   const claim = vi.fn(() => claimCall)
   const claimPdf = vi.fn(() => claimCall)
   vi.mocked(invoiceEscrowContract).mockReturnValue({
     address: ESCROW,
-    methods: { fund, claim, claim_pdf: claimPdf },
+    methods: { claim, claim_pdf: claimPdf },
   } as never)
   return {
     service,
     sign,
     sendTx,
-    fund,
     claim,
     claimPdf,
     claimCall,
@@ -165,6 +167,7 @@ describe("invoice payment sponsorship", () => {
           terms,
           invoice: { ...request.invoice, ...change } as InvoiceClaimWitness,
           payout: request.payout,
+          swap: request.swap,
         }),
       ).toThrow(message)
       expect(f.claim).not.toHaveBeenCalled()
@@ -173,7 +176,7 @@ describe("invoice payment sponsorship", () => {
   )
 
   it.each([false, true])(
-    "signs one funding pull and sends fund + claim together (PDF: %s)",
+    "signs one funding pull and sends the claim with the swap broadcast (PDF: %s)",
     async (pdf) => {
       const f = fixture()
       vi.spyOn(f.service, "invoiceEscrow").mockResolvedValue({
@@ -198,9 +201,12 @@ describe("invoice payment sponsorship", () => {
         { caller: ESCROW, action: { action: "pull" } },
         { chainId: new Fr(1), version: new Fr(1) },
       )
-      expect(f.fund).toHaveBeenCalledWith(invoiceTermsArg(terms))
       expect(pdf ? f.claimPdf : f.claim).toHaveBeenCalledTimes(1)
-      expect((pdf ? f.claimPdf : f.claim).mock.calls[0]).toHaveLength(6)
+      const args = (pdf ? f.claimPdf : f.claim).mock.calls[0]!
+      expect(args).toHaveLength(8)
+      expect(args[0]).toEqual(invoiceTermsArg(terms))
+      expect(args[6]).toEqual({ recovery: 8n, nonce: new Fr(10) })
+      expect(args[7]).toHaveLength(7)
       expect((pdf ? f.claimPdf : f.claim).mock.calls[0]![2]).toBe(
         pdf ? 1 : request.invoice.leafCount,
       )
@@ -210,8 +216,9 @@ describe("invoice payment sponsorship", () => {
         PAYOUT_CAPSULE_SLOT,
       ])
       const build = vi.mocked(buildSponsoredTeeOperation).mock.calls[0]![1]
-      expect(build.operations).toHaveLength(2)
-      expect(build.operationClassWitnesses).toHaveLength(2)
+      expect(build.operations).toHaveLength(1)
+      expect(build.teeUnsignedInteractions).toEqual([request.swapBroadcast])
+      expect(build.operationClassWitnesses).toHaveLength(1)
       expect(build.resolveSpendMetadata).toBe(f.resolveSpendMetadata)
       expect(build.resolveDepositSpendMetadata).toBe(f.resolveDepositSpendMetadata)
       expect(build.combinedAuthWitness).toEqual({ witness: "signed pull" })

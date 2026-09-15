@@ -7,6 +7,8 @@
 
 import { describe, expect, it } from "vitest"
 
+import { INVOICE_SWAP_RELAYER_TIP } from "@obsidion/core/constants"
+import { invoiceFunded } from "@obsidion/sdk"
 import {
   assertPayoutMatches,
   fundedAmount,
@@ -50,7 +52,9 @@ const terms = {
   invoiceMinor: 28785n,
   currency: packCurrency("eur"),
   intentId: "intent-nordwind",
-  funded: SOURCE + TIP,
+  funded: invoiceFunded(SOURCE, { tip: TIP, cut: 0n }, INVOICE_SWAP_RELAYER_TIP),
+  swapFactory: "0x1111111111111111111111111111111111111111",
+  relayerTip: INVOICE_SWAP_RELAYER_TIP,
   dkimKeyHash: DKIM_KEY,
   bridgeKeyHash: BRIDGE_KEY,
 }
@@ -74,8 +78,14 @@ const payout = (over: Partial<Record<number, bigint>> = {}): PayoutProofBody => 
 
 describe("what the escrow is funded with", () => {
   it("is Bridge's source amount plus what L1 takes on the way", () => {
-    expect(fundedAmount({ deposit, deductions: { tip: TIP, cut: 0n } })).toBe(SOURCE + TIP)
-    expect(fundedAmount({ deposit, deductions: { tip: TIP, cut: 5n } })).toBe(SOURCE + TIP + 5n)
+    const swapInput = invoiceFunded(SOURCE, { tip: 0n, cut: 0n }, 0n)
+    expect(swapInput).toBeGreaterThan(SOURCE)
+    expect(fundedAmount({ deposit, deductions: { tip: TIP, cut: 0n } })).toBe(
+      swapInput + TIP + INVOICE_SWAP_RELAYER_TIP,
+    )
+    expect(fundedAmount({ deposit, deductions: { tip: TIP, cut: 5n } })).toBe(
+      swapInput + TIP + 5n + INVOICE_SWAP_RELAYER_TIP,
+    )
   })
 
   it("reads the source amount at the token's places, not the payee's two", () => {
