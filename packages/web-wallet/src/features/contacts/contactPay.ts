@@ -19,6 +19,7 @@ import {
   getActiveNetworkId,
   RequestBroadcaster,
   TransactionStorage,
+  paysRequest,
   resolveAssetConstants,
   type TokenTransaction,
 } from "@obsidion/front-core"
@@ -52,6 +53,21 @@ export interface ContactPayDeps {
  */
 function networkId(): string {
   return getActiveNetworkId()!
+}
+
+/** A reload or deep link must not reopen a request that a send is paying or may already have paid. */
+async function refusePaidRequest(requestId: string): Promise<void> {
+  const id = requestId.toLowerCase()
+  const rows = await TransactionStorage.get(webStorage).getTransactions()
+  const paying = rows.some(
+    (tx) =>
+      tx.action === "send" &&
+      (tx as TokenTransaction).requestId?.toLowerCase() === id &&
+      paysRequest(tx),
+  )
+  if (paying) {
+    throw new Error("This request already has a payment that's sent or not yet confirmed.")
+  }
 }
 
 async function resolveContact(tag: string) {
@@ -115,6 +131,7 @@ async function sendToContactFlow(
   onStage: (stage: PayStage) => void,
 ): Promise<{ txHash: string }> {
   onStage("resolving")
+  if (args.requestId) await refusePaidRequest(args.requestId)
   const resolved = await resolveContact(args.tag)
   // requesterAddress pin from a v3 request link: the tag must still resolve to
   // the address the link was minted for, or the funds go to a re-registered tag.
@@ -150,7 +167,7 @@ async function sendToContactFlow(
   const { txHash } = await runTrackedFlow(
     { kind: "send", token: rowToken, recipient: resolved.l2Address, memo: args.note },
     async ({ queueId, operationId }) => {
-      // Lets the feed hide the request this send pays while the row is pending.
+      // Lets the feed hide the request this send pays, and refuse to pay it again.
       if (args.requestId) {
         const requestId = args.requestId
         await store.updateTransaction(

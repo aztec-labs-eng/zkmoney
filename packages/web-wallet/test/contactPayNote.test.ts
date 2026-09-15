@@ -57,6 +57,7 @@ vi.mock("../src/features/contacts/requestActions", () => ({
 const { SUBMITTED_UNCONFIRMED_ERROR, TransactionStorage, TxLifecycleService } = await import(
   "@obsidion/front-core"
 )
+type TokenTransaction = import("@obsidion/front-core").TokenTransaction
 const { runContactPay } = await import("../src/features/contacts/contactPay")
 
 type Row = { queueId?: string; status: string; detailedStatus?: string; txHash?: string } & Record<
@@ -82,6 +83,7 @@ function memStorage() {
 
 const rows = async () => (await TransactionStorage.get().getTransactions()) as unknown as Row[]
 const tick = () => new Promise((r) => setTimeout(r, 0))
+let storage: ReturnType<typeof memStorage>
 
 const token = {
   fetchTokenInformation: async () => ({
@@ -112,7 +114,7 @@ beforeEach(async () => {
   provingProgress.clearOperationContext()
   TxLifecycleService.reset()
   ;(TransactionStorage as unknown as { instance: unknown }).instance = null
-  const storage = memStorage()
+  storage = memStorage()
   await storage.setItem("obsidion_transactions", "[]")
   TransactionStorage.get(storage)
 })
@@ -185,6 +187,58 @@ describe("contact pay note", () => {
     })
     expect(rowsAtContactSave).toBe(0)
     expect(await rows()).toHaveLength(1)
+  })
+})
+
+describe("paying a request twice", () => {
+  const REQ = "0x" + "0d".repeat(32)
+
+  /** A send for REQ already in storage, as the runner or the reorg monitor left it. */
+  async function earlierSend(fields: { status: "pending" | "success" | "failed"; error?: string }) {
+    const store = TransactionStorage.get()
+    await store.addTokenTransaction(
+      "send",
+      { ...(await token.fetchTokenInformation()), logo: "", price: 1, amount: 5 },
+      "pending",
+      undefined,
+      "0xabc",
+      "earlier-queue",
+    )
+    await store.updateTransaction(
+      (tx) => tx.queueId === "earlier-queue",
+      (tx) => {
+        const row = tx as TokenTransaction
+        row.requestId = REQ
+        row.status = fields.status
+        row.error = fields.error
+      },
+    )
+  }
+
+  it("refuses a request whose earlier send may have been sent, before any row or proof", async () => {
+    await earlierSend({ status: "failed", error: SUBMITTED_UNCONFIRMED_ERROR })
+    await expect(
+      runContactPay({ ...send, request: { id: REQ } as never }, () => {}),
+    ).rejects.toThrow("already has a payment")
+    expect(await rows()).toHaveLength(1)
+    expect(h.sendTokenSponsored).not.toHaveBeenCalled()
+  })
+
+  it("refuses a request whose earlier send landed, even from a fresh storage load", async () => {
+    await earlierSend({ status: "success" })
+    ;(TransactionStorage as unknown as { instance: unknown }).instance = null
+    TransactionStorage.get(storage)
+    const sameIdOtherCase = "0x" + "0D".repeat(32)
+    await expect(
+      runContactPay({ ...send, request: { id: sameIdOtherCase } as never }, () => {}),
+    ).rejects.toThrow("already has a payment")
+    expect(h.sendTokenSponsored).not.toHaveBeenCalled()
+  })
+
+  it("pays a request whose earlier send failed for another reason", async () => {
+    await earlierSend({ status: "failed", error: "Balance too low" })
+    await runContactPay({ ...send, request: { id: REQ } as never }, () => {})
+    expect(h.sendTokenSponsored).toHaveBeenCalledTimes(1)
   })
 })
 

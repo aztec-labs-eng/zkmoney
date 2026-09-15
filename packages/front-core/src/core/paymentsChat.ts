@@ -3,6 +3,7 @@ import type { Transaction } from "src/types"
 import { depositAmounts } from "./services/deposits/depositAmounts"
 import type { SIPADepositPhase, SIPADepositRecord } from "./services/deposits/SIPADepositStore"
 import type { WithdrawalRecord } from "./services/bridge/types"
+import { isSubmittedUnconfirmed } from "./services/transactions/submittedUnconfirmed"
 import type { PaymentRequest } from "./storages/RequestStorage.js"
 import { withoutInFlightRequests } from "../utils/requestRows"
 
@@ -259,7 +260,8 @@ export function buildChatMessages(
 }
 
 function bridgeWithdrawalStatus(record: WithdrawalRecord): ChatTransferStatus {
-  if (record.phase === "failed") return "failed"
+  // A cancelled withdrawal keeps a failed record that names its cancel.
+  if (record.phase === "failed") return record.cancelReason !== undefined ? "cancelled" : "failed"
   // recovered = the swap never ran and the DAI went to an L1 address of the user's choosing.
   if (record.phase === "recovered") return "cancelled"
   return record.phase === "done" ? "confirmed" : "pending"
@@ -300,6 +302,10 @@ function transactionStatus(tx: Transaction): ChatTransferStatus {
   // CANCELLED detailedStatus shadows the "failed" status and renders as "Cancelled".
   if (tx.detailedStatus === QueueStatus.CANCELLED) {
     return "cancelled"
+  }
+  // A tx that may have been sent can still land, so it stays pending rather than failed.
+  if (isSubmittedUnconfirmed(tx)) {
+    return "pending"
   }
   if (tx.status === "failed" || tx.detailedStatus === QueueStatus.FAILED) {
     return "failed"

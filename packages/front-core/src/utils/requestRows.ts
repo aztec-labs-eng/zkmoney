@@ -7,6 +7,7 @@ import type { ContactRow } from "../hooks/useContactsDirectory"
 import { resolveContactForTx, type TxContactDirectory } from "../core/txContactResolution"
 import { depositAmounts } from "../core/services/deposits/depositAmounts"
 import type { SIPADepositRecord } from "../core/services/deposits/SIPADepositStore"
+import { isSubmittedUnconfirmed } from "../core/services/transactions/submittedUnconfirmed"
 import type { PaymentRequest } from "../core/storages/RequestStorage"
 import type { Transaction } from "../types/transactions"
 import { isZeroAddress, validateAddress } from "./validate"
@@ -154,19 +155,29 @@ export function buildRequestRows(
 }
 
 /**
- * Drop pending incoming requests whose fulfilling send is still in flight: the pending send row
- * already shows the payment, so the request must not keep offering Decline / Send. A failed send
- * drops off the pending set and the request reappears.
+ * A send that is paying its request or may already have paid it: pending, landed, or sent but not
+ * confirmed. Only an ordinary failure or a cancel leaves the request open to another payment.
+ */
+export function paysRequest(tx: Pick<Transaction, "status" | "error">): boolean {
+  return tx.status === "pending" || tx.status === "success" || isSubmittedUnconfirmed(tx)
+}
+
+/**
+ * Drop pending incoming requests a send is paying (`paysRequest`): the send's own row already shows
+ * the payment, so the request must not keep offering Decline / Send. A send that lands closes its
+ * request even before the request is marked paid.
  */
 export function withoutInFlightRequests<
   T extends Pick<PaymentRequest, "id" | "direction" | "status">,
 >(
   requests: readonly T[],
-  transactions: ReadonlyArray<Pick<Transaction, "action" | "status"> & { requestId?: string }>,
+  transactions: ReadonlyArray<
+    Pick<Transaction, "action" | "status" | "error"> & { requestId?: string }
+  >,
 ): T[] {
   const inFlight = new Set<string>()
   for (const tx of transactions) {
-    if (tx.action === "send" && tx.status === "pending" && tx.requestId) {
+    if (tx.action === "send" && tx.requestId && paysRequest(tx)) {
       inFlight.add(tx.requestId.toLowerCase())
     }
   }

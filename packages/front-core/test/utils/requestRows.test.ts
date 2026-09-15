@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { ContactRow } from "../../src/hooks/useContactsDirectory"
 import type { PaymentRequest } from "../../src/core/storages/RequestStorage"
+import { SUBMITTED_UNCONFIRMED_ERROR } from "../../src/core/services/transactions/submittedUnconfirmed"
 import type { Transaction } from "../../src/types/transactions"
 import {
   buildPaidLinkRows,
@@ -323,16 +324,27 @@ describe("withoutPaidLinkReceives", () => {
 })
 
 describe("withoutInFlightRequests", () => {
-  const send = (status: "pending" | "success", requestId?: string) =>
-    ({ action: "send", status, requestId } as const)
+  const send = (status: "pending" | "success" | "failed", requestId?: string, error?: string) =>
+    ({ action: "send", status, requestId, error } as const)
 
   it("hides a pending incoming request while its send is pending", () => {
     expect(withoutInFlightRequests([req({})], [send("pending", "REQ-A")])).toEqual([])
   })
 
-  it("keeps the request once the send is no longer pending, and ignores other sends", () => {
+  it("keeps it hidden while its send may have been sent, and once the send landed", () => {
+    expect(
+      withoutInFlightRequests([req({})], [send("failed", "req-a", SUBMITTED_UNCONFIRMED_ERROR)]),
+    ).toEqual([])
+    // Landed before the request was marked paid, as when an unconfirmed send is promoted.
+    expect(withoutInFlightRequests([req({})], [send("success", "req-a")])).toEqual([])
+  })
+
+  it("shows the request again after an ordinary failure or a cancel, and ignores other sends", () => {
     const rows = [req({})]
-    expect(withoutInFlightRequests(rows, [send("success", "req-a")])).toEqual(rows)
+    expect(withoutInFlightRequests(rows, [send("failed", "req-a", "Balance too low")])).toEqual(
+      rows,
+    )
+    expect(withoutInFlightRequests(rows, [send("failed", "req-a")])).toEqual(rows)
     expect(withoutInFlightRequests(rows, [send("pending", "req-b"), send("pending")])).toEqual(rows)
   })
 

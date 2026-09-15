@@ -5,6 +5,7 @@ import {
   buildContactPayload,
   formatDateLabel,
   formatTimeLabel,
+  SUBMITTED_UNCONFIRMED_ERROR,
   type BuildChatMessageSources,
   type PaymentRequest,
   type SelectedContact,
@@ -372,6 +373,45 @@ describe("buildChatMessages", () => {
     expect(result.map((m) => m.timeLabel)).toEqual(["Failed", "Failed"])
   })
 
+  it("keeps a send that may have been sent pending, since it can still land", () => {
+    const unconfirmed = {
+      ...tokenTx({ action: "send", status: "failed", to: MARIA_ADDRESS }),
+      error: SUBMITTED_UNCONFIRMED_ERROR,
+    } as Transaction
+    const [bubble] = buildChatMessages(maria, { transactions: [unconfirmed] })
+    expect(bubble).toMatchObject({ role: "sent-pending", timeLabel: "Pending" })
+  })
+
+  it("keeps a send cancelled after signing as cancelled", () => {
+    const cancelled = {
+      ...tokenTx({ action: "send", status: "failed", to: MARIA_ADDRESS }),
+      detailedStatus: QueueStatus.CANCELLED,
+    } as Transaction
+    expect(buildChatMessages(maria, { transactions: [cancelled] })[0].role).toBe("sent-cancelled")
+  })
+
+  it("hides the request an unconfirmed send was paying, and shows it again after a real failure", () => {
+    const owed = request({ id: "r-owed", direction: "incoming", createdAt: 1_600_000_000_000 })
+    const payment = (error: string) =>
+      ({
+        ...tokenTx({ action: "send", status: "failed", to: MARIA_ADDRESS }),
+        error,
+        requestId: "r-owed",
+      } as Transaction)
+
+    const whileUnconfirmed = buildChatMessages(maria, {
+      transactions: [payment(SUBMITTED_UNCONFIRMED_ERROR)],
+      requests: [owed],
+    })
+    expect(whileUnconfirmed.map((m) => m.role)).toEqual(["sent-pending"])
+
+    const afterFailure = buildChatMessages(maria, {
+      transactions: [payment("Balance too low")],
+      requests: [owed],
+    })
+    expect(afterFailure.map((m) => m.role)).toEqual(["request-in", "sent-failed"])
+  })
+
   it("accepts paylink chat sources through an explicit source slot", () => {
     const result = buildChatMessages(maria, {
       paylinks: [
@@ -552,6 +592,19 @@ describe("buildChatMessages", () => {
 
     expect(result.map((m) => m.role)).toEqual(["sent-failed"])
     expect(result.map((m) => m.timeLabel)).toEqual(["Failed"])
+  })
+
+  it("shows a withdrawal cancelled after signing as cancelled, not failed", () => {
+    const result = buildChatMessages(l1Wallet, {
+      bridge: {
+        withdrawals: [
+          withdrawal({ phase: "failed", cancelReason: "before-submit", startTime: 2000 }),
+        ],
+      },
+    })
+
+    expect(result.map((m) => m.role)).toEqual(["sent-cancelled"])
+    expect(result.map((m) => m.timeLabel)).toEqual(["Cancelled"])
   })
 
   it("filters L1 withdrawals by recipient address", () => {
