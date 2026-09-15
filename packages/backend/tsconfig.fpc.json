@@ -28,10 +28,8 @@
     "src/deploy.ts",
     "src/accountFactory.ts",
     "src/manifestSlice.ts",
-    "src/adminAccount.ts",
     "src/paylinkCodegen.ts",
     "scripts/deploy.ts",
-    "scripts/publishPublicChecks.ts",
     "scripts/recompile-paylinks.ts"
   ],
   "exclude": ["src/fpc/**/*.test.ts", "test/**"]

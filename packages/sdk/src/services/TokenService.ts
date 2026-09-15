@@ -3,7 +3,7 @@ import { EthAddress } from "@aztec/aztec.js/addresses"
 import { BlockNumber, Fr } from "@aztec/aztec.js/fields"
 import { Account, NO_FROM } from "@aztec/aztec.js/account"
 import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
-import type { FieldLike } from "@aztec/aztec.js/abi"
+import { decodeFromAbi, type FieldLike } from "@aztec/aztec.js/abi"
 import { type Contract, type ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { Capsule, TxHash, type TxReceipt } from "@aztec/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
@@ -11,12 +11,11 @@ import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { buildTeeOperation, requireSpendMetadataResolver } from "./teeOperation.js"
 import { buildSponsoredTeeOperation } from "./sponsoredTeeOperation.js"
 import {
-  buildAccountBatchCall,
+  type ClaimSponsorContext,
+  authorizeSponsoredBatch,
   chainInfoFields,
   registerSponsorFpc,
-  type ClaimSponsorContext,
 } from "./claimSponsor.js"
-import { computeIntentsOnlySignatureHash } from "../feePaymentMethod/sponsoredCall.js"
 import { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import {
   DEFAULT_CONTRACTS,
@@ -39,6 +38,7 @@ import type {
   SpendMetadataResolver,
 } from "../oxide/index.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
+import { buildTokenOperationCall } from "./tokenOperationCall.js"
 
 export type Token = {
   address: string
@@ -277,49 +277,6 @@ export class TokenService extends ServiceContractBase {
   }
 
   /**
-   * Per-operation call builder for the oxide-token contract. Mirrors oxide's
-   * internal `buildOperationCall` switch at
-   * `oxide/yarn-project/oxide-client/src/l2_operations.ts:86-97`. Passed (after
-   * binding `tokenContract`) as the `buildOperationCall` closure to
-   * {@link buildTeeOperation} for token-only batches (transfer / withdraw).
-   * Paylink batches inject their own builder via `paylinkOuterCallBuilder`.
-   *
-   * **Sync constraint:** `buildOperationCall` is a synchronous callback returning
-   * `ContractFunctionInteraction`. Do NOT introduce `await` inside — callers
-   * resolve `await this.getTokenContract()` BEFORE the closure is constructed,
-   * and pass the resolved contract via the first argument.
-   */
-  private buildTokenOperationCall(
-    tokenContract: Contract,
-    op: Operation,
-    capsules: Capsule[],
-  ): ContractFunctionInteraction {
-    switch (op.kind) {
-      case "transfer":
-        return tokenContract.methods.transfer!(
-          op.from,
-          op.to,
-          op.amount,
-          op.meta ?? emptyTransferMeta(),
-          op.authwitNonce ?? 0,
-        ).with({ capsules })
-      case "withdraw":
-        return tokenContract.methods.withdraw!(
-          op.from,
-          op.l1Recipient,
-          op.amount,
-          op.processorTip,
-          op.proverTip,
-          op.authwitNonce ?? 0,
-        ).with({ capsules })
-      case "outerCall":
-        throw new Error(
-          "TokenService.buildTokenOperationCall: outerCall operations are routed through PaylinkService's own builder, not the token-side builder",
-        )
-    }
-  }
-
-  /**
    * Metadata for deposits the batch may spend: the
    * caller's explicit resolver, else one derived from the user's
    * ObsidionAccount. Undefined for fixture accounts — a batch that then
@@ -351,6 +308,18 @@ export class TokenService extends ServiceContractBase {
     } catch (error) {
       throw new Error(`Failed to get private balance for ${this.requireTokenAddress()}: ${error}`)
     }
+  }
+
+  /**
+   * `balance_of` at the PXE's current anchor, with no sync. For the chain-sync tick, which has
+   * just synced to read events and wants the balance at that same anchor.
+   */
+  public async readBalanceAssumingSynced(userAccount: Account = this.account): Promise<bigint> {
+    const from = userAccount.getAddress()
+    const contract = await this.requireBridgeContract()
+    const call = await contract.methods.balance_of(from).getFunctionCall()
+    const { result } = await this.wallet.executeUtilityAssumingSynced(call, { scopes: [from] })
+    return BigInt(decodeFromAbi(call.returnTypes, result) as bigint)
   }
 
   /**
@@ -404,6 +373,8 @@ export class TokenService extends ServiceContractBase {
       requestId?: string
       /** Sender's bare tag, carried in `meta` for recipient-side attribution. */
       senderTag?: string
+      /** Recipient's bare tag, carried in `meta` so the sender's own history scan can re-adopt the contact. */
+      recipientTag?: string
       /** Free-text memo, ≤ `TRANSFER_MEMO_MAX_BYTES` UTF-8 bytes. */
       memo?: string
     }>,
@@ -485,7 +456,7 @@ export class TokenService extends ServiceContractBase {
               },
             ],
             buildOperationCall: (op, capsules) =>
-              this.buildTokenOperationCall(tokenContract, op, capsules),
+              buildTokenOperationCall(tokenContract, op, capsules),
             resolveSpendMetadata,
             resolveDepositSpendMetadata,
             additionalScopes: undefined,
@@ -707,7 +678,7 @@ export class TokenService extends ServiceContractBase {
               },
             ],
             buildOperationCall: (op, capsules) =>
-              this.buildTokenOperationCall(tokenContract, op, capsules),
+              buildTokenOperationCall(tokenContract, op, capsules),
             resolveSpendMetadata,
             resolveDepositSpendMetadata,
             additionalScopes: undefined,
@@ -780,6 +751,8 @@ export class TokenService extends ServiceContractBase {
       requestId?: string
       /** Sender's bare tag, carried in `meta` for recipient-side attribution. */
       senderTag?: string
+      /** Recipient's bare tag, carried in `meta` so the sender's own history scan can re-adopt the contact. */
+      recipientTag?: string
       /** Free-text memo, ≤ `TRANSFER_MEMO_MAX_BYTES` UTF-8 bytes. */
       memo?: string
     }>,
@@ -826,20 +799,18 @@ export class TokenService extends ServiceContractBase {
       authwitNonce,
       meta: buildTransferMetaForSend(options ?? {}),
     }
-    const transferInteraction = this.buildTokenOperationCall(tokenContract, transferOp, [])
+    const transferInteraction = buildTokenOperationCall(tokenContract, transferOp, [])
     const intentHash = await computeAuthWitMessageHash(
       { caller: sponsor.fpcAddress, action: transferInteraction },
       { chainId, version },
     )
-    const combinedWitness = await userAccount
-      .getAuthProvider()
-      .createAuthWit(await computeIntentsOnlySignatureHash([intentHash]))
-    const accountCall = await buildAccountBatchCall(
+    const authorized = await authorizeSponsoredBatch(
       this.wallet,
       this.contractService,
+      sponsor,
       user,
+      userAccount.getAuthProvider(),
       [intentHash],
-      sponsor.subscribe?.setupPubkey,
     )
 
     const op = await buildSponsoredTeeOperation(
@@ -847,21 +818,20 @@ export class TokenService extends ServiceContractBase {
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
+        railId: sponsor.railId,
         policy: sponsor.policy,
         user,
         tokenContract,
         signer: this.getTeeSigner(),
         operations: [transferOp],
         buildOperationCall: (op, capsules) =>
-          this.buildTokenOperationCall(tokenContract, op, capsules),
+          buildTokenOperationCall(tokenContract, op, capsules),
         resolveSpendMetadata,
         resolveDepositSpendMetadata,
         // `transfer` matches by address or the `ByAny` entry — no class witness needed.
         operationClassWitnesses: [undefined],
-        accountCall,
-        intentHashes: [intentHash],
-        combinedAuthWitness: combinedWitness,
-        claim: sponsor.subscribe?.claim,
+        ...authorized,
+        gate: sponsor.subscribe?.gate,
       },
     )
 
@@ -961,20 +931,18 @@ export class TokenService extends ServiceContractBase {
       proverTip: 0n,
       authwitNonce,
     }
-    const withdrawInteraction = this.buildTokenOperationCall(tokenContract, withdrawOp, [])
+    const withdrawInteraction = buildTokenOperationCall(tokenContract, withdrawOp, [])
     const intentHash = await computeAuthWitMessageHash(
       { caller: sponsor.fpcAddress, action: withdrawInteraction },
       { chainId, version },
     )
-    const combinedWitness = await userAccount
-      .getAuthProvider()
-      .createAuthWit(await computeIntentsOnlySignatureHash([intentHash]))
-    const accountCall = await buildAccountBatchCall(
+    const authorized = await authorizeSponsoredBatch(
       this.wallet,
       this.contractService,
+      sponsor,
       user,
+      userAccount.getAuthProvider(),
       [intentHash],
-      sponsor.subscribe?.setupPubkey,
     )
 
     const op = await buildSponsoredTeeOperation(
@@ -987,22 +955,21 @@ export class TokenService extends ServiceContractBase {
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
+        railId: sponsor.railId,
         policy: sponsor.policy,
         user,
         tokenContract,
         signer: this.getTeeSigner(),
         operations: [withdrawOp],
         buildOperationCall: (op, capsules) =>
-          this.buildTokenOperationCall(tokenContract, op, capsules),
+          buildTokenOperationCall(tokenContract, op, capsules),
         resolveSpendMetadata,
         resolveDepositSpendMetadata,
         // The withdraw call matches by address or the `ByAny` entry — no class witness needed.
         operationClassWitnesses: [undefined],
-        accountCall,
+        ...authorized,
         teeUnsignedInteractions: options?.teeUnsignedInteractions,
-        intentHashes: [intentHash],
-        combinedAuthWitness: combinedWitness,
-        claim: sponsor.subscribe?.claim,
+        gate: sponsor.subscribe?.gate,
       },
     )
 

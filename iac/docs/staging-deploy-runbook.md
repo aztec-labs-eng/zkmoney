@@ -3,7 +3,7 @@
 Staging is **production-shape, on testnet** — ECS/Fargate, ALB, RDS, EventBridge,
 SQS, KMS, Lambdas, all on `eu-west-2`. If staging works, prod works.
 
-This runbook covers the steps **after** `deploy-backend-staging` has run
+This runbook covers the steps **after** `CD — Backend APIs` has run
 successfully — i.e. the per-service images are built and pushed to ECR, but the
 rest of the stack isn't standing yet. For the bring-up that precedes this point
 (Steps 0–4), see the recap below; the detailed work starts at **Step 5**.
@@ -23,16 +23,16 @@ rest of the stack isn't standing yet. For the bring-up that precedes this point
 | Step | What it did | How |
 | ---- | ----------- | --- |
 | 0 | tfstate bucket + `staging.zk.money` hosted zone exist; `staging` GitHub Environment created (required reviewers; OIDC trust keys on `environment:staging`). | manual / `bootstrap-tfstate.sh` |
-| 1 | OIDC role. `terraform output oidc_role_arn` → GH secret `AWS_DEPLOY_ROLE_STAGING`; registry bucket → GH var `OBSIDION_REGISTRY_BUCKET`. (Terraform creates no secret parameters — the seeder owns every value.) | `terraform apply -target=module.oidc` |
+| 1 | OIDC role. `terraform output oidc_role_arn` → GH secret `AWS_DEPLOY_ROLE_STAGING`. (Terraform creates no secret parameters — the seeder owns every value.) | `terraform apply -target=module.oidc` |
 | 2 | Seeded every `/obsidion/staging/*` secret (fresh admin Fr key + L1 EOAs, per-tier strings). Funded `L1_PRIVATE_KEY` (≥0.5 Sepolia ETH). | `iac/scripts/seed-secrets.sh staging` |
 | 3 | Created the ECR repo without instantiating any ECS service that would try to pull from it. | `terraform apply -target=module.ecr` |
-| 4 | Built + pushed the `oidc-jwk-cron` + `account-service` images as `<service>-<sha>` (ECR is **IMMUTABLE**). On a fresh tier the ECS-roll jobs skip with warnings because the services don't exist yet — that's still a green run. | `deploy-backend-staging` workflow |
+| 4 | Built + pushed the `oidc-jwk-cron` + `account-service` images as `<service>-<sha>` (ECR is **IMMUTABLE**). On a fresh tier the ECS-roll jobs skip with warnings because the services don't exist yet — that's still a green run. | `CD — Backend APIs` workflow |
 
 **Note the `<sha>` from the Step 4 run summary** (the 8-char short commit) — you
 need it in Step 5a. It's printed under "Built images (sha …)".
 
 `DATABASE_URL` is still `REPLACE` at this point — that's expected.
-`validate-secrets.sh` (the pre-roll gate inside `deploy-backend-staging`)
+`validate-secrets.sh` (the pre-roll gate inside `CD — Backend APIs`)
 allow-lists it as "deferred"; it gets populated in Step 5b.
 
 ---
@@ -46,16 +46,16 @@ RDS is bootstrapped.
 
 ### 5a — Pin image tags, then apply
 
-The backend-tier module composes each image as `${ecr.url}:<service>-${var.<service>_image_tag}`,
+The app-tier module composes each image as `${ecr.url}:<service>-${var.<service>_image_tag}`,
 so the value is the **bare SHA**, not `<service>-<sha>`. The variable default of
 `"latest"` resolves to `:oidc-jwk-cron-latest` etc. — a tag that doesn't exist in
 IMMUTABLE ECR — so it must be overridden.
 
-Staging is the joint `iac/deployment` root run with `-var environment=staging`
+Staging is the joint `iac/zkmoney-app` root run with `-var environment=staging`
 (see its README for the invocation pattern; init once per shell/checkout):
 
 ```sh
-cd iac/deployment
+cd iac/zkmoney-app
 TF_DATA_DIR=.terraform-staging terraform init \
   -backend-config=bucket=obsidion-tfstate-staging \
   -backend-config=key=iac/envs/staging/app/terraform.tfstate
@@ -84,13 +84,13 @@ It creates a database + LOGIN role per service and writes
 
 ```sh
 aws ssm start-session \
-  --target $(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw bastion_instance_id)
+  --target $(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/zkmoney-app output -raw bastion_instance_id)
 
 # inside the session:
 export TIER=staging
 export AWS_REGION=eu-west-2
-export RDS_MASTER_SECRET_ARN=$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw rds_master_secret_arn)
-export RDS_ENDPOINT=$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw rds_endpoint)
+export RDS_MASTER_SECRET_ARN=$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/zkmoney-app output -raw rds_master_secret_arn)
+export RDS_ENDPOINT=$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/zkmoney-app output -raw rds_endpoint)
 export RDS_PORT=5432
 bash /tmp/rds-bootstrap.sh   # (curl the script onto the bastion first)
 ```
@@ -115,9 +115,9 @@ aws ecs wait services-stable --region eu-west-2 \
 
 ---
 
-## Step 6 — Deploy contracts (`Deploy new version`)
+## Step 6 — Deploy contracts (`Deploy zkMoney`)
 
-Contracts deploy through the one-button lane: dispatch **Deploy new version** with
+Contracts deploy through the one-button lane: dispatch **Deploy zkMoney** with
 `target: staging` (optionally `skip_infra`/`skip_backend` for a contracts-focused run), or run
 `scripts/deployctl contracts deploy --target staging [--slot <version>] [--dry-run]` from a
 workstation.
@@ -159,10 +159,22 @@ aws ecs update-service --region eu-west-2 \
 Re-run the same slot. Idempotency is on-chain — addresses are deterministic in
 (artifact, config, slot), so contracts that already deployed no-op and the run
 picks up where it crashed. Bridge-claim resume state
-(`packages/backend/.deploy-state/<network>/state.json`,
-gitignored) is round-tripped through the registry S3 bucket, so an interrupted
-fee-juice bridge resumes instead of double-spending. No manual registry
-reconstruction is needed.
+(`packages/backend/.deploy-state/<network>/state.json` and
+`passwordFpcBootstrap.json`, gitignored) is round-tripped through the tier's
+private `obsidion-deploy-state-<env>` bucket (facts key `deploy/state-bucket`),
+so an interrupted fee-juice bridge resumes instead of double-spending. A tier
+whose state predates that bucket starts fresh — addresses re-derive
+deterministically from the chain and an absent bootstrap file is an empty
+claim store. Before the first deploy against the new bucket, confirm the old
+registry copy (`s3://obsidion-address-registry-<tier>/deploy-state/`) holds no
+in-flight claim: `pendingClaims` empty and no `passwordFpcBootstrap.json`. If
+one exists, copy it to its exact new key — the deploy reads
+`<network>/state.json`, and an `s3 cp` into the bare `<network>/` prefix keeps
+the legacy `<network>.json` basename, landing at a key nothing reads — then
+delete the registry original and invalidate `/deploy-state/*` on the
+registry's CloudFront, since the registry serves every key publicly and a live
+record carries the claim secret. The prod runbook's Phase 5 spells out the
+exact commands.
 
 ---
 
@@ -226,14 +238,14 @@ manifest; the domainOwner signs from the tier's KMS key.
 
 ### AS-1 — Build the image
 
-Dispatch `deploy-backend-staging` with `services: account-service`; note the
+Dispatch `CD — Backend APIs` with `services: account-service`; note the
 8-char `<sha>` from the run summary. On a brand-new service the roll step skips
 with a warning (no ECS service yet) — still a green run.
 
 ### AS-2 — Apply (creates the service + secret shells)
 
 ```sh
-cd iac/deployment
+cd iac/zkmoney-app
 TF_DATA_DIR=.terraform-staging terraform apply -var environment=staging \
   -var 'account_service_image_tag=<sha>' \
   -var 'account_service_track_deployed_image=false' \
@@ -290,7 +302,7 @@ done
 ### AS-4 — Verify the domainOwner key (read-only)
 
 - **domainOwner** — is Registry-authorized to sign `NameClaim`: derive the KMS
-  key's address (`node iac/scripts/kms-eoa-address.mjs "$(terraform -chdir=iac/deployment
+  key's address (`node iac/scripts/kms-eoa-address.mjs "$(terraform -chdir=iac/zkmoney-app
   output -raw domain_owner_alias)"`) and confirm it is the address the Registry trusts.
 If the domainOwner is not authorized, do the Registry authorization from the
 domain owner, then re-check.
@@ -322,9 +334,9 @@ drifted out of band. Tunnel RDS to a local checkout and run the same `migrate.ts
 ```sh
 # 1) forward RDS:5432 to localhost through the bastion (SSM; no repo on the bastion)
 aws ssm start-session --region eu-west-2 \
-  --target "$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw bastion_instance_id)" \
+  --target "$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/zkmoney-app output -raw bastion_instance_id)" \
   --document-name AWS-StartPortForwardingSessionToRemoteHost \
-  --parameters "{\"host\":[\"$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw rds_endpoint)\"],\"portNumber\":[\"5432\"],\"localPortNumber\":[\"5432\"]}"
+  --parameters "{\"host\":[\"$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/zkmoney-app output -raw rds_endpoint)\"],\"portNumber\":[\"5432\"],\"localPortNumber\":[\"5432\"]}"
 
 # 2) in another shell, from a local oxide-bump checkout — take the SSM DATABASE_URL,
 #    rewrite the host to localhost:5432, and KEEP the ?sslmode=no-verify query:
@@ -350,7 +362,7 @@ behavior.
 
 ```sh
 # track is back to its default (true) — no override needed
-cd iac/deployment && TF_DATA_DIR=.terraform-staging terraform apply -var environment=staging
+cd iac/zkmoney-app && TF_DATA_DIR=.terraform-staging terraform apply -var environment=staging
 aws ecs update-service --region eu-west-2 \
   --cluster obsidion-staging-cluster --service obsidion-staging-account-service \
   --force-new-deployment >/dev/null
@@ -416,10 +428,10 @@ side that lost; check `/ecs/obsidion-staging-account-service`.
 Same incremental-add shape as account-service. `rds-bootstrap.sh` writes
 `DATABASE_URL`; `seed-secrets.sh` covers the rest of the bundle — it generates
 `ANALYTICS_PEPPER` (the paylink-analytics join-key pepper), `METRICS_KEY`, and
-`POSTHOG_PAYLINK_PEPPER`, and prompts for the optional `POSTHOG_API_KEY` (see
+`POSTHOG_PAYLINK_PEPPER`, and prompts for the optional `POSTHOG_STAGING_API_KEY` (see
 step 3c). Steps mirror AS-1 → AS-8:
 
-1. **Build the image** — dispatch `deploy-backend-staging` with
+1. **Build the image** — dispatch `CD — Backend APIs` with
    `services: zkmoney-api`; the roll step skips green (no service yet). Note the
    8-char `<sha>`.
 2. **Apply** — `-var 'zkmoney_api_image_tag=<sha>'`
@@ -455,13 +467,13 @@ step 3c). Steps mirror AS-1 → AS-8:
    bump `ANALYTICS_PEPPER_VERSION` alongside it so history stays partitioned.
 3c. **(Optional) arm PostHog** — the seeder generates `POSTHOG_PAYLINK_PEPPER`
    unconditionally, so the PostHog dual-write arms on a single
-   value: answer the `zkmoney-api/POSTHOG_API_KEY` prompt with the project API
+   value: answer the `zkmoney-api/POSTHOG_STAGING_API_KEY` prompt with the project API
    key, or leave it empty — forwarding stays off, Postgres is unaffected, and
    the key can be seeded later (`seed-secrets.sh` skips live values, so a
    re-run only fills the gap). The host defaults to PostHog US Cloud; set
    `POSTHOG_HOST` in the task definition to override. Rotating the paylink
    pepper re-keys every exported link id — PostHog paylink funnels break across
-   the rotation; Postgres history is untouched.
+   the rotation; Postgres history is untouched. If staging forwarding was already configured, store its existing token under `POSTHOG_STAGING_API_KEY` before deploying; `POSTHOG_API_KEY` is no longer read. The same rename applies to dev/staging campaign secrets (see the [metrics environment guide](../../docs/analytics/environments.md)).
 4. **Migrate** — as in AS-7, but with the zkmoney-api parameter and package:
    tunnel RDS through the bastion, rewrite the SSM `DATABASE_URL` host to
    `localhost:5432`, and run `pnpm --filter @obsidion/zkmoney-api db:migrate`. The
@@ -483,10 +495,7 @@ step 3c). Steps mirror AS-1 → AS-8:
    `curl https://api.staging.zk.money/health` (DB-backed — a 200 proves
    Postgres is reachable), then POST a test event through the edge and confirm
    the stored `user_agent` is the client's, not "Amazon CloudFront".
-6. **Point the wallet at it** — set the GitHub repo variable
-   `WEB_WALLET_ZKMONEY_API_URL=https://api.staging.zk.money/v1/usage`; the next
-   web-wallet deploy from `next` bakes it in. Unset, the wallet's analytics
-   client is a silent no-op by design.
+6. **Configure the wallet proxy** — deploy with the tier’s `/svc/usage` route and matching ingest key, then verify events through that route. Hosted wallet builds select this path automatically. Follow [Metrics environments](../../docs/analytics/environments.md) for destination checks and rollout steps.
 
 ## Viewing logs
 
@@ -511,22 +520,24 @@ Worker/cron log groups are surfaced as Terraform outputs
 
 ### Contracts deployed badly
 
-Republish a prior version as latest (registry bucket is in the GH var
-`OBSIDION_REGISTRY_BUCKET`; distribution id in `service_cloudfront_distribution_ids`
-or the address-registry output):
+A deployment's contracts are one version entry in the tier's profile document
+(`profiles/staging-v5.json` in the config-service bucket); `current` names the
+live one. Roll back by pointing `current` at the previous entry — the bad entry
+stays in the document (versions are append-only):
 
 ```sh
-aws s3 cp \
-  "s3://${OBSIDION_REGISTRY_BUCKET}/addresses/0.8.0.json" \
-  "s3://${OBSIDION_REGISTRY_BUCKET}/addresses/latest.json" \
-  --content-type application/json --cache-control "public,max-age=60"
-aws cloudfront create-invalidation \
-  --distribution-id "<address-registry-distribution-id>" \
-  --paths "/addresses/latest.json"
+read -r BUCKET < <(.github/scripts/read-ssm-facts.sh staging config-service/bucket)
+read -r DIST < <(.github/scripts/read-ssm-facts.sh staging config-service/distribution-id)
+aws s3 cp "s3://${BUCKET}/profiles/staging-v5.json" /tmp/staging-v5.json
+jq '.current = "<previous-version-id>"' /tmp/staging-v5.json > /tmp/staging-v5.rollback.json
+cd packages/backend/config-service && pnpm publish:profile -- \
+  --profile /tmp/staging-v5.rollback.json --bucket "${BUCKET}" --distribution "${DIST}"
 ```
 
-Then re-roll any service that caches the registry with
-`--force-new-deployment`.
+The publish re-validates the document, uploads it with a 60-second TTL, and
+invalidates the profile path. Then force a new deployment of `account-service`
+(it resolves the profile once at boot); the cron picks the pointer up on its
+next hourly fire and wallets on their next load.
 
 ### A service deploy went bad
 
@@ -572,10 +583,77 @@ new material, new Ethereum address — so it's a short ceremony, in this order:
 3. **Registry-authorize the new address** (AS-4's derive + authorize) — until
    then every NameClaim the new key signs is rejected on-chain.
 4. **Re-bind ClaimFPC.** The deployed ClaimFPC pins the OLD pubkey immutably.
-   Bump `CLAIM_FPC_PASSWORD` (or `CLAIM_FPC_SALT`) and re-run the contracts
+   Bump `CLAIM_FPC_PASSWORD` (the salt is oxide's published `fpcBeneficiarySalt`) and re-run the contracts
    deploy: the config-drift gate throws on the in-place instance by design,
    and the bump is what moves the address so a fresh instance deploys bound
    to the KMS pubkey.
+
+## Prod-backed wallet previews (one-time host bring-up)
+
+`preview-prod` on a PR publishes its wallet and campaign bundles — built against PROD's backend —
+to `https://wallet-pr-<n>.preview.zk.money` and `https://launch-pr-<n>.preview.zk.money`, one
+preview host in THIS account under its own passkey namespace (docs/deploy-runbook.md §3.7 has the
+model). In order:
+
+1. **Zone.** Apply `iac/accounts/staging` (workstation): creates the `preview.zk.money` hosted
+   zone. Note `terraform output preview_zone_name_servers`.
+2. **Delegation — the only prod change.** Confirm that NS set matches the `preview` entry in
+   `iac/accounts/prod/dns.tf` and apply that root. `dig NS preview.zk.money` must answer
+   before step 3: the certificate validates inside the new zone.
+3. **Host.** Apply `iac/zkmoney-app` as staging: the `*.preview.zk.money` us-east-1 certificate,
+   the wildcard record, the `obsidion-staging-web-wallet-prod-previews` bucket + distribution
+   (both apps; `/api/*` origin `api.launch.zk.money`) + KVS,
+   `github-actions-web-wallet-prod-preview-staging`, and the
+   `web-wallet/prod-preview/{bucket,distribution-id,host-zone}` facts. Note
+   `terraform output web_wallet_prod_preview_publish_role_arn` and
+   `web_wallet_prod_preview_auth_kvs_arn`. The distribution sits behind its own WAF ACL (rate rule
+   blocks; managed groups and geo count).
+4. **Gate.** Write the `preview-basic-auth` key into that KVS
+   (`aws cloudfront-keyvaluestore put-key --kvs-arn <arn> --if-match <etag> --key preview-basic-auth --value 'Basic <base64(user:pass)>'`)
+   — a credential distinct from staging's — and hand it to testers. Both hosts 503 until it exists
+   and never disarm.
+5. **Campaign stamp (prod).** From `packages/launch-campaign-web`, run
+   `pnpm build:api-lambda`, then apply `iac/launch-campaign` as prod. That apply gives the API and
+   authorizer Lambdas `CAMPAIGN_PREVIEW_HOST_SUFFIX` and keys the authorizer cache on
+   `x-forwarded-host`. Terraform's `ignore_changes` means the apply does not update code on an
+   existing Lambda, so run
+   `pnpm deploy:backend prod` to upload this change to both the API and authorizer. Generate a
+   fresh `CAMPAIGN_PREVIEW_ORIGIN_SECRET` (distinct from both canonical origin stamps), add it to
+   the prod API secret together with `https://*.preview.zk.money` in `TRUSTED_ORIGINS`, and recycle
+   the readers with `pnpm secrets:push prod`. Reset the HTTP API authorizer cache using the command
+   in `iac/launch-campaign/README.md`, then write that same preview secret as `origin-secret` into
+   the prod-preview KVS above.
+6. **GitHub.** Environment `web-wallet-preview-prod`: deployment branch policy **`next` only**,
+   one variable `AWS_PREVIEW_ROLE_ARN` = the role above (it publishes both apps' prod-backed
+   previews and runs their cleanup); nothing PR-triggered may ever be attached to it. Environment
+   `preview-prod` (same branch policy as `Preview`, variables only, no role):
+   `WEB_WALLET_PREVIEW_{NETWORK=mainnet, HOST_ZONE=preview.zk.money, ADMISSION_GATE=true, CONFIG_PROFILE_URL=https://cdn.zk.money/profiles/prod-v5.json,
+   CONFIG_EXPECTED_PROFILE_ID=prod-v5, ACCOUNT_SERVICE_URL=https://account.zk.money, NODE_URL,
+   NODE_API_KEY, L1_RPC_URL, PREDICATE_VERIFICATION_HASH, PREDICATE_CHAIN}` copied from
+   `production`, `WEB_WALLET_GOOGLE_CLIENT_ID`, `LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE=preview.zk.money`,
+   and the campaign set `LAUNCH_CAMPAIGN_PREVIEW_{SITE_ORIGIN=https://launch.zk.money,
+   ENS_DOMAIN=zk.money, WALLET_URL=https://wallet.zk.money,
+   REGISTRATION_*, WALLETCONNECT_PROJECT_ID}` copied from `launch-campaign-production`. Leave
+   `LAUNCH_CAMPAIGN_PREVIEW_ZKMONEY_API_URL` unset (or staging's
+   `https://wallet.staging.zk.money/svc/usage`): every preview is a staging-metrics bundle, and a
+   prod value fails the build. Variables, not secrets: every value is already baked into a public
+   prod bundle. The existing `Preview` environment carries
+   `LAUNCH_CAMPAIGN_PREVIEW_HOST_ZONE=launch.staging.zk.money`, which every `preview-full` build
+   now needs (the wallet no longer derives it from the site origin); keep it. Labels `preview-prod`
+   and `preview-keep`.
+7. **Google sign-in (optional).** Open one long-lived PR that is never merged, label it
+   `preview-prod` + `preview-keep`, register `https://wallet-pr-<n>.preview.zk.money`
+   (+ `/auth/google/callback`) on the prod Google client, and record its number here:
+   **PR #____**. The nightly cleanup skips an open PR carrying `preview-keep`; the bucket's 14-day
+   lifecycle still expires its objects, so push to the PR when the host goes dark — same number,
+   same host, the registration survives.
+
+Before the first preview, confirm prod's node gateway and L1 RPC keys accept a
+`*.preview.zk.money` origin (staging's accept `*.staging.zk.money`; prod's allowlists may differ),
+that the enclave endpoint in the prod profile answers CORS for it, that Predicate accepts
+staging's key for prod's policy hash, and — before applying the authorizer change to dev — that
+Vercel's rewrite proxy delivers `x-forwarded-host` to the dev campaign API (the CloudFront edges
+write it themselves).
 
 ## What you do not need to do
 

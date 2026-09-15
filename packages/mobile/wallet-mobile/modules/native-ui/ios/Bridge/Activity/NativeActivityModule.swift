@@ -34,6 +34,10 @@ public class NativeActivityModule: Module {
             Prop("isRefreshing") { (view, value: Bool?) in
                 DispatchQueue.main.async { view.viewModel.isRefreshing = value ?? false }
             }
+
+            Prop("isSyncing") { (view, value: Bool?) in
+                DispatchQueue.main.async { view.viewModel.isSyncing = value ?? false }
+            }
         }
     }
 }

@@ -391,7 +391,7 @@ describe("transformTransactions — migrated paylink row", () => {
           status: "success",
           isMigrated: true,
           paylink: "https://x/#frag",
-          taggingSecret: "0xtag",
+          fallbackSecret: "0xtag",
           fromClaimable: 1000,
           untilClaimable: 2000,
         }),
@@ -413,7 +413,7 @@ describe("transformTransactions — migrated paylink row", () => {
         paylinkCreate({
           status: "success",
           paylink: "https://x/#frag",
-          taggingSecret: "0xtag",
+          fallbackSecret: "0xtag",
           fromClaimable: 1000,
           untilClaimable: NOW / 1000 + 86_400,
           refundableUntil: NOW / 1000 + 86_400,

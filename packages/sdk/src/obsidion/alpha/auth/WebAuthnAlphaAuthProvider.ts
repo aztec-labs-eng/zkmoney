@@ -10,6 +10,13 @@ const AUTHENTICATOR_DATA_INDEX = 128
 const CLIENT_DATA_JSON_LEN_INDEX = 165
 const CLIENT_DATA_JSON_INDEX = 166
 
+/**
+ * Authenticator data the witness carries: the fixed WebAuthn header, and nothing after it. An
+ * authenticator that signs extension output past that header has signed more than the account
+ * contract reconstructs, so a signature over a longer buffer cannot verify against this witness.
+ */
+export const WITNESS_AUTHENTICATOR_DATA_LEN = CLIENT_DATA_JSON_LEN_INDEX - AUTHENTICATOR_DATA_INDEX
+
 export interface WebAuthnSignResult {
   signature: Uint8Array // 64 bytes
   authenticatorData: Uint8Array // 37 bytes
@@ -48,11 +55,21 @@ export class WebAuthnAlphaAuthProvider implements AlphaAuthProvider {
 
     const result = await this.signFn(messageHash.toBuffer())
 
+    // Everything the authenticator signed has to fit the witness, or the digest the account
+    // contract rebuilds is not the one that was signed and the signature cannot verify. Refusing
+    // here beats emitting a truncated witness whose only symptom is a failed transaction.
+    if (result.authenticatorData.length !== WITNESS_AUTHENTICATOR_DATA_LEN) {
+      throw new Error(
+        `authenticator data is ${result.authenticatorData.length} bytes; the witness carries ` +
+          `${WITNESS_AUTHENTICATOR_DATA_LEN}, so this signature cannot be verified`,
+      )
+    }
+
     for (let i = 0; i < 64; i++) {
       witness[SIGNATURE_INDEX + i] = new Fr(result.signature[i]!)
     }
 
-    for (let i = 0; i < 37; i++) {
+    for (let i = 0; i < WITNESS_AUTHENTICATOR_DATA_LEN; i++) {
       witness[AUTHENTICATOR_DATA_INDEX + i] = new Fr(result.authenticatorData[i]!)
     }
 

@@ -5,9 +5,10 @@ import { ContractName, IContractServiceStorage, NetworkType } from "@obsidion/sd
  * The web wallet's `IContractServiceStorage`: a per-process artifact memo, network-scoped so one
  * origin can hold sandbox/testnet/mainnet caches side by side.
  *
- * Nothing is persisted. Every address the wallet resolves comes from the config profile, which is
- * refetched at each boot and cached nowhere, so there is no contract state worth keeping across
- * sessions — and none that could go stale.
+ * Nothing is persisted. Every address the wallet resolves comes from the config profile, fetched at
+ * each boot (or, when the config service is unreachable, the copy baked into this build) and cached
+ * nowhere, so there is no contract state worth keeping across sessions — this storage adds nothing
+ * that could go stale on its own.
  */
 export class BrowserContractServiceStorage implements IContractServiceStorage {
   private artifactCache = new Map<NetworkType, Map<ContractName, Promise<ContractArtifact>>>()

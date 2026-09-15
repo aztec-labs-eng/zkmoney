@@ -1,7 +1,7 @@
 # Keep the docker build context small.
-# NOTE: do NOT exclude **/dist — workspace package dist/ dirs built on the
-# host are shipped via COPY so the runtime image can resolve `@obsidion/sdk`,
-# `@obsidion/core`, etc. through their workspace symlinks.
+# **/dist is excluded so the image compiles from source and a developer's host build cannot
+# overlay the in-image one. packages/contracts/src/artifacts is NOT a dist dir and still arrives.
+**/dist
 **/node_modules
 **/.tsbuildinfo
 **/.next

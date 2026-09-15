@@ -64,14 +64,17 @@ function resetStore(): PendingRegistrationStore {
 const SIPA = "0x00000000000000000000000000000000000000c3" as Address
 const FEE_TOKEN = "0x00000000000000000000000000000000000000d4" as Address
 
-function record(over: Partial<PendingRegistrationRecord> = {}): Omit<PendingRegistrationRecord, "account"> {
+function record(
+  over: Partial<PendingRegistrationRecord> = {},
+): Omit<PendingRegistrationRecord, "account"> {
   return {
     tag: "alice",
     nameHash: NAME_HASH,
     l2Address: L2_ADDRESS,
     l1ChainId: 11155111,
     sipaAddress: SIPA,
-    beneficiaryId: 1,
+    fee: "1",
+    beneficiary: "0x00000000000000000000000000000000000000b5",
     depositToken: FEE_TOKEN,
     broadcast: true,
     phase: "awaiting_deposit",
@@ -95,10 +98,13 @@ function detectionDeps(store: PendingRegistrationStore, l1Over: Record<string, u
     l1: {
       predictAccountAddress: vi.fn(async () => ACCOUNT),
       readUserAddress: vi.fn(async () => zeroAddress),
-      getUser: vi.fn(async () => ({
-        nameHash: `0x${"00".repeat(32)}`,
+      readNameOf: vi.fn(async () => `0x${"00".repeat(32)}`),
+      readAccountMetadataRegistry: vi.fn(async () => OTHER),
+      readUserRecord: vi.fn(async () => ({
         l2Address: L2_ADDRESS,
         rollupVersion: 3n,
+        publicKey: { x: 1n, y: 2n },
+        resolverOperator: OTHER,
       })),
       ...l1Over,
     },
@@ -107,6 +113,7 @@ function detectionDeps(store: PendingRegistrationStore, l1Over: Record<string, u
       readBalance: vi.fn(async () => 0n),
       readSweeps: vi.fn(async () => []),
       floor: vi.fn(async () => 0n),
+      scheduleFee: vi.fn(async () => 1n),
     },
     pendingStore: store,
     // A stub client: readNameClaimLog is mocked, so only its presence matters.
@@ -673,7 +680,11 @@ describe("startDetectionLoop", () => {
     const store = resetStore()
     const tick = vi.fn(async () => "pending" as const)
     const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
-    await store.upsert(ACCOUNT, {}, record({ fundedAt: Date.now(), startTime: Date.now() - 60_000 }))
+    await store.upsert(
+      ACCOUNT,
+      {},
+      record({ fundedAt: Date.now(), startTime: Date.now() - 60_000 }),
+    )
     await vi.advanceTimersByTimeAsync(0)
     expect(tick).toHaveBeenCalledTimes(1)
     stop()
@@ -686,7 +697,11 @@ describe("startDetectionLoop", () => {
       () => new Promise<"pending">((resolve) => (release = () => resolve("pending"))),
     )
     const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
-    await store.upsert(ACCOUNT, {}, record({ fundedAt: Date.now(), startTime: Date.now() - 60_000 }))
+    await store.upsert(
+      ACCOUNT,
+      {},
+      record({ fundedAt: Date.now(), startTime: Date.now() - 60_000 }),
+    )
     await vi.advanceTimersByTimeAsync(0)
     expect(tick).toHaveBeenCalledTimes(1)
 
@@ -752,7 +767,12 @@ describe("forced resume tick — re-broadcast wiring (the pending step's retry p
       sign: {
         masterSecret: MASTER_SECRET,
         accountService: { signDomain },
-        beneficiaryId: 1,
+        r1Key: { qx: `0x${"a1".repeat(32)}` as Hex, qy: `0x${"a2".repeat(32)}` as Hex },
+        credentialId: "Y3JlZC1pZC0wMDE",
+        l1: {
+          getUserOpHash: vi.fn(async () => `0x${"77".repeat(32)}` as Hex),
+          readAccountMetadataRegistry: vi.fn(async () => OTHER),
+        },
         broadcast,
         deriveRegistrationSipa: vi.fn(async () => ({
           sipaAddress: SIPA,
@@ -766,7 +786,10 @@ describe("forced resume tick — re-broadcast wiring (the pending step's retry p
     }
   }
 
-  function signingDeps(store: PendingRegistrationStore, sign: ReturnType<typeof makeSignDeps>["sign"]) {
+  function signingDeps(
+    store: PendingRegistrationStore,
+    sign: ReturnType<typeof makeSignDeps>["sign"],
+  ) {
     const getSignDeps = vi.fn(async () => sign as unknown as OxideSignDeps)
     return { deps: { ...detectionDeps(store), getSignDeps } as WebDetectionDeps, getSignDeps }
   }
@@ -788,7 +811,11 @@ describe("forced resume tick — re-broadcast wiring (the pending step's retry p
 
   it("an escalated record reaches the re-broadcast branch only on a forced tick", async () => {
     const store = resetStore()
-    await store.upsert(ACCOUNT, {}, record({ broadcast: false, retries: 3, startTime: Date.now() - 60_000 }))
+    await store.upsert(
+      ACCOUNT,
+      {},
+      record({ broadcast: false, retries: 3, startTime: Date.now() - 60_000 }),
+    )
     const sign = makeSignDeps()
     const { deps } = signingDeps(store, sign.sign)
 

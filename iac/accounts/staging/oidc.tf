@@ -39,9 +39,11 @@ module "admin" {
   role_name = "github-actions-admin-staging"
   repo      = var.github_repo
 
-  # Branch eligibility is the staging environment's deployment branch policy in repo settings,
-  # not IaC.
-  allowed_refs = ["environment:staging"]
+  # Branch eligibility is each environment's deployment branch policy in repo settings, not IaC.
+  # The campaign's canonical deploys run in their own environment (its variables are the campaign
+  # front end's build inputs) but under this same identity — one admin role per tier, as everywhere
+  # else. Its PR-preview path keeps the narrow launch-campaign-ci-deploy-staging instead.
+  allowed_refs = ["environment:staging", "environment:launch-campaign-staging"]
 
   # Contract deployment restores, updates, and publishes one registry slot under one credential set.
   max_session_duration = 7200
@@ -56,7 +58,7 @@ module "admin" {
 }
 
 # ─── Read-only plan role ─────────────────────────────────────────────────────
-# Scoped by AWS service family to what iac/deployment's modules touch as staging. Actions are
+# Scoped by AWS service family to what iac/zkmoney-app's modules touch as staging. Actions are
 # reads except the state-lock Put/Delete Terraform needs even to plan. This root's own resources
 # are absent: it is applied from a workstation, never planned in CI.
 data "aws_iam_policy_document" "plan" {
@@ -82,7 +84,7 @@ data "aws_iam_policy_document" "plan" {
       "elasticloadbalancing:Describe*",
       "rds:Describe*", "rds:ListTagsForResource",
       "ecs:Describe*", "ecs:List*",
-      "wafv2:Get*", "wafv2:List*",
+      "wafv2:Get*", "wafv2:List*", "wafv2:DescribeManagedRuleGroup",
     ]
     resources = ["*"]
   }
@@ -125,12 +127,21 @@ data "aws_iam_policy_document" "plan" {
     resources = ["arn:aws:s3:::obsidion-tfstate-staging"]
   }
 
-  # var, not a module output — the bucket lives in iac/deployment and this root has no
+  # var, not a module output — the bucket lives in iac/zkmoney-app and this root has no
   # terraform_remote_state read into it. S3 ARNs are deterministic from the name.
   statement {
     sid       = "AddressRegistryBucketRead"
     actions   = ["s3:Get*", "s3:List*"]
     resources = ["arn:aws:s3:::${var.address_registry_bucket_name}", "arn:aws:s3:::${var.address_registry_bucket_name}/*"]
+  }
+
+  # The deploy's bridge-claim resume state. Named outside obsidion-staging-* on purpose:
+  # TierBucketsRead below grants object reads, and these objects can carry a claim secret. Bucket
+  # ARN only — a plan refresh needs the bucket's configuration, never its contents.
+  statement {
+    sid       = "DeployStateBucketConfigRead"
+    actions   = ["s3:Get*", "s3:List*"]
+    resources = ["arn:aws:s3:::obsidion-deploy-state-staging"]
   }
 
   # The tier's own static-store buckets follow the obsidion-staging-* naming (config-service,
@@ -199,16 +210,28 @@ data "aws_iam_policy_document" "plan" {
     sid     = "LogsRead"
     actions = ["logs:ListTagsForResource"]
     # Both ARN forms: AWS is inconsistent about the trailing `:*` across its own logs API surface.
+    # us-east-1 holds the CloudFront-scoped WAF log groups.
     resources = [
       "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:*${local.name_prefix}*",
       "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:*${local.name_prefix}*:*",
+      "arn:aws:logs:us-east-1:${data.aws_caller_identity.current.account_id}:log-group:*${local.name_prefix}*",
+      "arn:aws:logs:us-east-1:${data.aws_caller_identity.current.account_id}:log-group:*${local.name_prefix}*:*",
     ]
   }
 
-  # logs:DescribeLogGroups has no resource-level permission support.
+  # These describe calls have no resource-level permission support.
   statement {
-    sid       = "LogsDescribeLogGroups"
-    actions   = ["logs:DescribeLogGroups"]
+    sid       = "LogsDescribe"
+    actions   = ["logs:DescribeLogGroups", "logs:DescribeMetricFilters"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "ObservabilityRead"
+    actions = [
+      "cloudwatch:DescribeAlarms", "cloudwatch:GetDashboard", "cloudwatch:ListDashboards", "cloudwatch:ListTagsForResource",
+      "sns:GetTopicAttributes", "sns:ListSubscriptionsByTopic", "sns:ListTagsForResource",
+    ]
     resources = ["*"]
   }
 
@@ -229,6 +252,24 @@ data "aws_iam_policy_document" "plan" {
       "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${local.name_prefix}-*",
       "arn:aws:iam::${data.aws_caller_identity.current.account_id}:instance-profile/${local.name_prefix}-*",
     ]
+  }
+
+  # The tier's prod-backed preview publish role and the OIDC provider its trust policy reads.
+  statement {
+    sid     = "IamReadPreviewPublishRole"
+    actions = ["iam:Get*", "iam:List*"]
+    resources = [
+      "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/github-actions-web-wallet-prod-preview-${local.env}",
+      "arn:aws:iam::${data.aws_caller_identity.current.account_id}:oidc-provider/token.actions.githubusercontent.com",
+    ]
+  }
+
+  # Terraform's OIDC-provider lookup by URL enumerates the account first. AWS does not support
+  # resource-level permissions for this List action, so it must be granted separately on "*".
+  statement {
+    sid       = "IamListOidcProviders"
+    actions   = ["iam:ListOpenIDConnectProviders"]
+    resources = ["*"]
   }
 }
 

@@ -1,3 +1,4 @@
+import { Modal } from "../ui/Modal"
 import { useEffect, useRef, useState } from "react"
 import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { showReportableError, subscribeErrorModal, type ErrorModalPayload } from "./errorModal"
@@ -72,14 +73,7 @@ export function ErrorModalHost() {
   }
 
   return (
-    <div className="ww-modal-overlay" style={{ zIndex: 100 }} onClick={dismiss}>
-      <div
-        className="ww-modal"
-        role="alertdialog"
-        aria-label={payload.title}
-        onClick={(e) => e.stopPropagation()}
-        style={{ display: "flex", flexDirection: "column", gap: 16 }}
-      >
+    <Modal variant="bare" role="alertdialog" label={payload.title} className="ww-error-modal" onClose={dismiss}>
         <div
           style={{
             display: "flex",
@@ -133,7 +127,6 @@ export function ErrorModalHost() {
             />
           </div>
         )}
-      </div>
-    </div>
+    </Modal>
   )
 }

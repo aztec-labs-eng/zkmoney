@@ -3,4 +3,4 @@
 // bundle are granted access via the RP's related-origins file and the
 // Associated Domains entitlement (served by packages/auth-web).
 export const PASSKEY_RP_ID = "auth.zk.money"
-export const PASSKEY_RP_NAME = "zk.money"
+export { PASSKEY_RP_NAME } from "@obsidion/core/constants"

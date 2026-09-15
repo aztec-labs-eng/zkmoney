@@ -7,9 +7,9 @@ real clients run (transfer, connect-back, and payment-request receivers over nod
 exercising the bot exercises the shared code.
 
 Contacts come from the QR/link handshake or Registry forward-resolution; the retired ens-gateway
-is not consulted. On sandbox, `register-sandbox` claims the bot's tag in the oxide Registry (anvil
-dev keys) so the wallets' sender-tag verification accepts the bot's transfers. Production tag
-registration stays retired (App-Attest-gated, device-only).
+is not consulted. The bot's tag is registered through the wallet's registration-by-deposit flow;
+its XMTP key is the bootstrap owner of the resulting OxideAccount, so wallets reach it by that
+address with no extra step.
 
 Plan: `docs/plans/2026-07-30-001-feat-xmtp-bot-web-counterparty-plan.md`. The original charter is
 `docs/brainstorms/2026-04-20-xmtp-test-counterparty-cli-requirements.md`.
@@ -28,9 +28,8 @@ Plan: `docs/plans/2026-07-30-001-feat-xmtp-bot-web-counterparty-plan.md`. The or
 ```shell
 cd packages/cli/xmtp-bot
 
-# One-time per sandbox chain: bootstrap the wallet, then claim the tag.
+# One-time per sandbox chain: bootstrap the wallet.
 pnpm start balance
-pnpm start register-sandbox
 
 # Leave the counterparty running in one terminal (auto-pays capped requests):
 pnpm start listen
@@ -47,7 +46,6 @@ pnpm start send-request <tag> 5 --note "lunch"
 
 | Command                            | Description                                                                                                                                                                                                                                                       |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `register-sandbox`                 | SANDBOX ONLY: claim the bot's tag in the oxide Registry with public anvil dev keys (hard-refuses chain ≠ 31337). Idempotent. Without it, wallets reject the bot's transfers with `sender-tag-unknown`. |
 | `listen [--auto-pay-max <atomic>]` | Run the full counterparty: the chain-native transfer scanner + front-core inbox driver (requests, connect-backs). Scanned transfers land as spendable balance; incoming requests within the cap are auto-paid (the send carries the request id in `Transfer.meta`); text and events print as JSON lines. Default cap 1000 whole tokens (decimals-aware), `0` disables. |
 | `send-payment <tag> <amount>`      | Real transfer to `<tag>`'s L2 address (contact store first, then Registry forward-resolve); the sender tag (and optional `--note` memo, ≤145 UTF-8 bytes) rides the on-chain `Transfer.meta`, so the recipient needs no message. |
 | `send-request <tag> <amount>`      | Send a payment request over XMTP (`--note` optional); a declined signal arriving in `listen` flips the local row; a fulfilling transfer flips it via its on-chain `meta`. |

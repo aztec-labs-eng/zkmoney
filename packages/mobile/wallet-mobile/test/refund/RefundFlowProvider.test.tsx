@@ -9,7 +9,7 @@
  *     including the Mining→success handoff);
  *   - pre-submit cancel terminalizes + dismisses; post-submit routes to the
  *     hook's too-late branch;
- *   - `no-active-prove` / `suspended-no-op` cancel → stuck-cleanup clears refs;
+ *   - `no-active-prove` cancel → stuck-cleanup clears refs;
  *   - failure result → Alert + reset to idle;
  *   - the in-flight guard rejects a second `startRefund` for the same flow;
  *   - provider double-mount keeps one instance (warns, doesn't crash).
@@ -57,7 +57,7 @@ const mocks = vi.hoisted(() => {
 
   // ── useInFlowCancel's wallet handle ──
   const requestLocalCancel = vi.fn<
-    () => { phase: "aborted-local" | "too-late" | "no-active-prove" | "suspended-no-op" }
+    () => { phase: "aborted-local" | "too-late" | "no-active-prove" }
   >(() => ({ phase: "aborted-local" }))
 
   // ── front-core TxLifecycleService (consumed by useInFlowCancel) ──
@@ -479,7 +479,7 @@ describe("RefundFlowProvider — cancel", () => {
     expect(captured!.step).toBe("idle")
   })
 
-  it("no-active-prove / suspended-no-op cancel is a no-op at the wallet but clears refs so the next refund proceeds", async () => {
+  it("no-active-prove cancel is a no-op at the wallet but clears refs so the next refund proceeds", async () => {
     renderProvider()
     startAndConfirm("paylink.zk.money/claim#abc")
     act(() => {

@@ -1,8 +1,9 @@
 name: Setup nargo dependencies
 description: >-
-  ~/nargo seeded with the pinned Noir git dependencies, restored from cache or built
-  sparsely. Must run after the oxide submodule is initialised — vendor/oxide pins
-  its own Noir dependencies and the seed key covers them.
+  NARGO_HOME seeded with the pinned Noir git dependencies, restored from cache or built
+  sparsely, and exported so later steps compile against it. Must run after the oxide
+  submodule is initialised — vendor/oxide pins its own Noir dependencies and the seed
+  key covers them.
 
 inputs:
   aztec-version:
@@ -12,6 +13,12 @@ inputs:
 runs:
   using: composite
   steps:
+    # Inside the checkout, and exported for every later step: nargo reads git dependencies from
+    # NARGO_HOME, and a cache anchored on $HOME is unrestorable across runners with different
+    # home directories.
+    - shell: bash
+      run: echo "NARGO_HOME=$GITHUB_WORKSPACE/.nargo-home" >> "$GITHUB_ENV"
+
     - id: key
       shell: bash
       env:
@@ -23,7 +30,7 @@ runs:
     - id: cache
       uses: actions/cache@v4
       with:
-        path: ~/nargo
+        path: .nargo-home
         key: ${{ steps.key.outputs.key }}
 
     - if: steps.cache.outputs.cache-hit != 'true'

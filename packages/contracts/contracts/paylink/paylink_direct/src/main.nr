@@ -68,15 +68,9 @@ pub contract PaylinkDirect {
             MessageDelivery::onchain_constrained().with_sender(self.address),
         );
 
-        // The creator's memo and tag ride the escrow's `Transfer` event; a link holder reads them there.
-        transfer(
-            sender,
-            self.address,
-            amount,
-            token_address,
-            meta,
-            self.context,
-        );
+        // `meta` lands in both parties' Transfer copies: the creator's memo and tag for the link
+        // holder, and the link itself for the creator's own resync.
+        transfer(sender, self.address, amount, token_address, meta, self.context);
 
         mark_as_initialized_from_private_initializer(self.context, false);
     }

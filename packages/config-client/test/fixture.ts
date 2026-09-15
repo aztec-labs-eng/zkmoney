@@ -29,9 +29,8 @@ export function stagingDoc(): any {
         zkmoneyApiUrl: "https://v1-api.example",
         paylinkDomain: "https://v1-paylink.example",
         oxide: {
-          manifestUrl: "https://manifest.example/staging.json",
-          stack: "v5",
-          expectedEntryTimestamp: "2026-07-01T08:00:00.000Z",
+          manifestUrl: "https://manifest.example/staging.v4.json",
+          portal: "0x92308cE04e2416f20b03e941a14F9238C3603334",
         },
         contracts: {
           adminAccount: { address: F32(11), classId: F32(111) },
@@ -51,10 +50,9 @@ export function stagingDoc(): any {
         zkmoneyApiUrl: "https://api.example",
         paylinkDomain: "https://paylink.example",
         oxide: {
-          manifestUrl: "https://manifest.example/staging.json",
-          stack: "v5",
+          manifestUrl: "https://manifest.example/staging.v4.json",
+          portal: "0x92308cE04e2416f20b03e941a14F9238C3603334",
           expectedGitSha: "5e839cdbfedb7cba359c20efa0324d52ab3af184",
-          expectedEntryTimestamp: "2026-08-10T09:00:00.000Z",
         },
         contracts: {
           // A second L1 entry — L1 rows never reach a snapshot's L2 map.

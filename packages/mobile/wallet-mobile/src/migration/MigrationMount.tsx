@@ -121,7 +121,7 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
     paused: migrationRunning,
   })
 
-  // Pre-exit registry self-heal (gasless, r1-signed updateUserL2Address): re-points the record at
+  // Pre-exit registry self-heal (gasless, r1-signed updateL2Address): re-points the record at
   // this wallet's v5 L2 address + the canonical rollup BEFORE the exit resolves its SIPA recipient
   // (the record's l2Address is what the SIPA binds to). No-ops under test mode / no passkey — the
   // recipient gate then fails closed with the flip-registry remedy.
@@ -131,7 +131,9 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
     const canonicalOxide = getOxideEnvProfile()
     return makeRegistryAddressUpdate({
       manifestUrl: canonicalOxide.manifestUrl,
-      manifestVersion: canonicalOxide.version,
+      portal: canonicalOxide.portal,
+      network: NETWORK,
+      expectedGitSha: canonicalOxide.expectedGitSha,
       accountServiceUrl: ACCOUNT_SERVICE_URL,
       accountServiceTestMode: ACCOUNT_SERVICE_TEST_MODE,
       isTestAccount: IS_TEST_ACCOUNT,
@@ -170,7 +172,9 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         userTag,
         v5Account,
         manifestUrl: canonicalOxide.manifestUrl,
-        manifestVersion: canonicalOxide.version,
+        portal: canonicalOxide.portal,
+        network: NETWORK,
+        expectedGitSha: canonicalOxide.expectedGitSha,
         publicClient,
         chain: TARGET_CHAIN,
         selfHealRecord: updateRegistryAddress,

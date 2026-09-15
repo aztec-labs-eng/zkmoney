@@ -58,11 +58,14 @@ export class PgNamePolicyStore {
     keyId: string,
     deadline: bigint,
     nowSeconds: number,
+    allowBlocked = false,
   ): Promise<ReservationOutcome> {
-    const blocked = await this.pool.query(`SELECT 1 FROM name_blocklist WHERE name_hash = $1`, [
-      hexToBuf(nameHash),
-    ])
-    if (blocked.rows.length > 0) return "blocked"
+    if (!allowBlocked) {
+      const blocked = await this.pool.query(`SELECT 1 FROM name_blocklist WHERE name_hash = $1`, [
+        hexToBuf(nameHash),
+      ])
+      if (blocked.rows.length > 0) return "blocked"
+    }
 
     const result = await this.pool.query(
       `INSERT INTO name_reservations (name_hash, key_id, deadline)
@@ -104,6 +107,22 @@ export class PgNamePolicyStore {
       [hexToBuf(nameHash), nowSeconds],
     )
     return reserved.rows.length > 0 ? "reserved" : "available"
+  }
+
+  /** Binds an unused grant to `usedBy`; later presentations by that same identity remain valid.
+   *  The conditional UPDATE prevents another identity from taking over the grant and fails closed
+   *  if the timestamp and identity ever disagree about whether it has been used. */
+  async claimNameGrant(tokenHash: Buffer, nameHash: Hex, usedBy: string): Promise<boolean> {
+    const result = await this.pool.query(
+      `UPDATE name_grants
+       SET used_at = COALESCE(used_at, now()), used_by = COALESCE(used_by, $3)
+       WHERE token_hash = $1 AND name_hash = $2
+         AND $3 <> ''
+         AND ((used_at IS NULL AND used_by IS NULL)
+           OR (used_at IS NOT NULL AND used_by = $3))`,
+      [tokenHash, hexToBuf(nameHash), usedBy],
+    )
+    return (result.rowCount ?? 0) > 0
   }
 
   /**

@@ -112,20 +112,14 @@ export async function resolveProfileConfig(
   const network = required(env, "NETWORK") as Network
 
   const fetchImpl = createRetryingFetch({ fetchImpl: deps.fetchImpl })
-  // The advisory probe rides the retrying fetch — one probe more than loadOxideManifest's own
-  // load, accepted for one fetch seam.
-  const profile = await fetchConfigProfile(profileUrl, {
-    fetchImpl,
-    expectedProfileId: env.CONFIG_EXPECTED_PROFILE_ID,
-    expectedNetwork: network,
-  })
+  const profile = await fetchConfigProfile(profileUrl, { fetchImpl })
   assertIdentity(profile, env, profileUrl)
 
   const { versionId, version } = resolveVersion(profile, env.CONFIG_VERSION)
 
   const { tuple, chainId: manifestChainId } = await loadOxideManifest({
     manifestUrl: version.oxide.manifestUrl,
-    version: version.oxide.stack,
+    portal: version.oxide.portal,
     network,
     expectedGitSha: version.oxide.expectedGitSha,
     fetchImpl,

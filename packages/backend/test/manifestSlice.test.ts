@@ -4,7 +4,7 @@
  * forever in the document, so the mapping itself is asserted rather than the output it happens to
  * produce.
  */
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
@@ -18,6 +18,7 @@ import {
   ADMIN_ACCOUNT_ARTIFACT,
   buildManifestSlice,
   carryRetiredClaimFpc,
+  readSeedEnvelope,
   manifestArtifacts,
   manifestClassIds,
   manifestOxideProvenance,
@@ -59,7 +60,14 @@ const CLASS_IDS: Record<string, string> = {
   obsidionAccountAlpha: CLASS(9),
 }
 
-const POLICY_MANIFEST = { version: 1, depth: 6, root: "0x0a", entries: [] }
+const POLICY_MANIFEST = {
+  version: 2,
+  depth: 6,
+  rails: [
+    { name: "registration-broadcast", gate: "nameClaim", policy: { root: "0x0a", entries: [] } },
+    { name: "registered", gate: "nameClaim", policy: { root: "0x0b", entries: [] } },
+  ],
+}
 
 const testnetInput = (overrides: Partial<ManifestSliceInput> = {}): ManifestSliceInput => ({
   classIds: CLASS_IDS,
@@ -204,7 +212,7 @@ describe("manifest envelope", () => {
 
   const oxide = {
     manifestUrl: "https://env.example/manifest.json",
-    stack: "v5",
+    portal: "0x92308cE04e2416f20b03e941a14F9238C3603334",
     timestamp: "2026-08-19T12:00:00Z",
   }
 
@@ -256,23 +264,90 @@ describe("manifest envelope", () => {
 describe("oxide provenance", () => {
   const read = (gitSha: string) => ({
     manifestUrl: "https://env-registry.example/staging.json",
-    stack: "v5",
-    tuple: { timestamp: "2026-08-19T12:00:00Z", gitSha },
+    tuple: {
+      timestamp: "2026-08-19T12:00:00Z",
+      gitSha,
+      portal: "0x92308cE04e2416f20b03e941a14F9238C3603334",
+    },
   })
 
   it("carries the entry's commit when it names one", () => {
     expect(manifestOxideProvenance(read("a".repeat(40)))).toEqual({
       manifestUrl: "https://env-registry.example/staging.json",
-      stack: "v5",
+      portal: "0x92308cE04e2416f20b03e941a14F9238C3603334",
       timestamp: "2026-08-19T12:00:00Z",
       gitSha: "a".repeat(40),
     })
   })
 
   it("drops a placeholder sha rather than publishing a pin nothing can match", () => {
-    for (const placeholder of ["local", "", "A".repeat(40), "abc123"]) {
+    for (const placeholder of ["local", "", "A".repeat(40), "abc123", "0".repeat(40)]) {
       expect(manifestOxideProvenance(read(placeholder))).not.toHaveProperty("gitSha")
     }
+  })
+})
+
+describe("readSeedEnvelope", () => {
+  it("is undefined when no seed file exists", () => {
+    const dir = mkdtempSync(join(tmpdir(), "seed-"))
+    expect(readSeedEnvelope(join(dir, "missing.json"))).toBeUndefined()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it("throws on a seed file that does not parse", () => {
+    const dir = mkdtempSync(join(tmpdir(), "seed-"))
+    const path = join(dir, "contracts.json")
+    writeFileSync(path, "{ truncated")
+    expect(() => readSeedEnvelope(path)).toThrow(SyntaxError)
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it("refuses a seed whose ClaimFPC record the carry cannot read", () => {
+    const dir = mkdtempSync(join(tmpdir(), "seed-"))
+    const path = join(dir, "contracts.json")
+    const A = "0x" + "0a".repeat(32)
+    const B = "0x" + "0b".repeat(32)
+    const seed = (claimFpc: unknown) => {
+      writeFileSync(path, JSON.stringify({ contracts: { claimFpc } }))
+      return () => readSeedEnvelope(path)
+    }
+    expect(seed({ address: 7 })).toThrow(/no string address/)
+    expect(seed({ address: "0x0aa" })).toThrow(/32-byte/)
+    expect(seed({ address: A, meta: "policy" })).toThrow(/meta is not an object/)
+    expect(seed({ address: A, meta: {} })).toThrow(/no policyManifest/)
+    expect(seed({ address: A, meta: { policyManifest: {}, retired: {} } })).toThrow(/not an array/)
+    expect(
+      seed({ address: A, meta: { policyManifest: {}, retired: [{ policyManifest: {} }] } }),
+    ).toThrow(/retired\[0\]/)
+    expect(
+      seed({
+        address: A,
+        meta: { policyManifest: {}, retired: [{ address: "0x0bb", policyManifest: {} }] },
+      }),
+    ).toThrow(/32-byte/)
+    expect(seed({ address: A, meta: { policyManifest: {}, retired: [{ address: B }] } })).toThrow(
+      /retired\[0\]/,
+    )
+    expect(
+      seed({
+        address: A,
+        meta: {
+          policyManifest: {},
+          retired: [
+            { address: B, policyManifest: {} },
+            { address: B.toUpperCase().replace("0X", "0x"), policyManifest: {} },
+          ],
+        },
+      }),
+    ).toThrow(/twice/)
+    expect(
+      seed({
+        address: A,
+        meta: { policyManifest: {}, retired: [{ address: B, policyManifest: {} }] },
+      })(),
+    ).toBeDefined()
+    expect(seed({ address: A })()).toBeDefined()
+    rmSync(dir, { recursive: true, force: true })
   })
 })
 
@@ -320,5 +395,27 @@ describe("carryRetiredClaimFpc", () => {
   it("is empty without a previous envelope or without an address/manifest pair", () => {
     expect(carryRetiredClaimFpc(undefined, "0x0bb")).toEqual([])
     expect(carryRetiredClaimFpc(envelope({ address: "0x0aa", meta: {} }), "0x0bb")).toEqual([])
+  })
+
+  it("throws on a carried entry without a string address", () => {
+    const prev = envelope({
+      address: "0x0aa",
+      meta: { policyManifest: MANIFEST_A, retired: [{ policyManifest: MANIFEST_B }] },
+    })
+    expect(() => carryRetiredClaimFpc(prev, "0x0bb")).toThrow(/retired\[0\]/)
+  })
+
+  it("carried retired entries precede the displaced live record", () => {
+    const prev = envelope({
+      address: "0x0aa",
+      meta: {
+        policyManifest: MANIFEST_A,
+        retired: [{ address: "0x099", policyManifest: MANIFEST_B }],
+      },
+    })
+    expect(carryRetiredClaimFpc(prev, "0x0bb")).toEqual([
+      { address: "0x099", policyManifest: MANIFEST_B },
+      { address: "0x0aa", policyManifest: MANIFEST_A },
+    ])
   })
 })

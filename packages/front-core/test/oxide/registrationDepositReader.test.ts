@@ -3,11 +3,11 @@ import type { PublicClient } from "viem"
 import { createRegistrationDepositReader } from "../../src/oxide/oxideRegistrationDeps"
 
 const REGISTRY = "0x0000000000000000000000000000000000000e40"
-const FEE_STORE = "0x0000000000000000000000000000000000000fee"
+const REGISTRATION_IMPL = "0x0000000000000000000000000000000000000fee"
 const TOKEN = "0x00000000000000000000000000000000000000da"
 const DAI = 10n ** 18n
 
-/** Chain stub: registry immutables + the fee store's per-token skim. */
+/** Chain stub: registry immutables + the registration implementation's `depositFee()` skim. */
 function client(values: { min: bigint; fee: bigint; skim: bigint; fail?: boolean }) {
   const readContract = vi.fn(async ({ address, functionName }: never) => {
     if ((address as string).toLowerCase() === REGISTRY) {
@@ -24,7 +24,7 @@ describe("registration deposit floor", () => {
     const { client: publicClient } = client({ min: 10n * DAI, fee: 1n * DAI, skim: DAI / 4n })
     const reader = createRegistrationDepositReader({
       publicClient,
-      depositFeeStore: FEE_STORE,
+      registrationImplementation: REGISTRATION_IMPL,
       registry: REGISTRY,
     })
     // 5 DAI against the 11 floor is the bug this guards: min+fee, not the mirrored constants.
@@ -35,7 +35,7 @@ describe("registration deposit floor", () => {
     const { client: publicClient } = client({ min: 10n * DAI, fee: 1n * DAI, skim: DAI / 4n })
     const reader = createRegistrationDepositReader({
       publicClient,
-      depositFeeStore: FEE_STORE,
+      registrationImplementation: REGISTRATION_IMPL,
       registry: REGISTRY,
       termsFor: (account) =>
         account === "0xsigned" ? { fee: 0n, minDeposit: 2n * DAI } : undefined,
@@ -48,7 +48,7 @@ describe("registration deposit floor", () => {
     const { client: publicClient } = client({ min: 10n * DAI, fee: 1n * DAI, skim: DAI / 4n })
     const reader = createRegistrationDepositReader({
       publicClient,
-      depositFeeStore: FEE_STORE,
+      registrationImplementation: REGISTRATION_IMPL,
       registry: REGISTRY,
       termsFor: () => ({ fee: 0n, minDeposit: 0n }),
     })
@@ -59,7 +59,7 @@ describe("registration deposit floor", () => {
     const { client: publicClient } = client({ min: 0n, fee: 0n, skim: DAI / 4n })
     const reader = createRegistrationDepositReader({
       publicClient,
-      depositFeeStore: FEE_STORE,
+      registrationImplementation: REGISTRATION_IMPL,
       registry: REGISTRY,
     })
     expect(await reader.floor(TOKEN, "0xacc1")).toBe(DAI / 4n)
@@ -73,7 +73,7 @@ describe("registration deposit floor", () => {
     })
     const reader = createRegistrationDepositReader({
       publicClient,
-      depositFeeStore: FEE_STORE,
+      registrationImplementation: REGISTRATION_IMPL,
       registry: REGISTRY,
     })
     await reader.floor(TOKEN, "0xacc1")
@@ -89,7 +89,7 @@ describe("registration deposit floor", () => {
     const { client: publicClient } = client(values)
     const reader = createRegistrationDepositReader({
       publicClient,
-      depositFeeStore: FEE_STORE,
+      registrationImplementation: REGISTRATION_IMPL,
       registry: REGISTRY,
     })
     // The mirrored constants hold the campaign spec (5 min + 10 fee DAI), so the fallback floor is 15.

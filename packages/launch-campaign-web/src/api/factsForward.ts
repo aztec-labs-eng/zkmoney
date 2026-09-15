@@ -229,7 +229,8 @@ export async function runFactsForward(
   sender: FactsSender | null,
 ): Promise<string> {
   const options = parseFactsArgs(argv)
-  if (!sender) return "POSTHOG_API_KEY is not set — forwarding is off, nothing sent."
+  if (!sender)
+    return "No PostHog key for this metrics environment — forwarding is off, nothing sent."
   const summary = await forwardFacts(db, sender, options)
   const lines = Object.entries(summary.sent).map(([stream, n]) => `${stream}: ${n}`)
   return `${summary.dry ? "would forward" : "forwarded"}\n${lines.join("\n")}`

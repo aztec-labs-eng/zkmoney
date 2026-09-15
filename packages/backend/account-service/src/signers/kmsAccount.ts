@@ -120,30 +120,33 @@ export async function createKmsAccount(config: KmsAccountConfig): Promise<LocalA
     throw new Error("KMS signature recovery failed: neither v=27 nor v=28 matches address")
   }
 
-  return toAccount({
-    address,
+  // viem's `toAccount` returns a fixed field allowlist and drops `publicKey`, even though its
+  // `LocalAccount` type declares one — re-attach it rather than let the getter read undefined.
+  return Object.assign(
+    toAccount({
+      address,
 
-    async signMessage({ message }) {
-      const hash = hashMessage(message)
-      return signDigest(hexToBytes32(hash))
-    },
+      async signMessage({ message }) {
+        const hash = hashMessage(message)
+        return signDigest(hexToBytes32(hash))
+      },
 
-    async signTransaction(tx: TransactionSerializable, opts) {
-      const serializer = opts?.serializer ?? serializeTransaction
-      const unsigned = await serializer(tx)
-      const hash = keccak256(unsigned)
-      const sigHex = await signDigest(hexToBytes32(hash))
-      const signature = parseSignatureHex(sigHex)
-      return (await serializer(tx, signature)) as Hex
-    },
+      async signTransaction(tx: TransactionSerializable, opts) {
+        const serializer = opts?.serializer ?? serializeTransaction
+        const unsigned = await serializer(tx)
+        const hash = keccak256(unsigned)
+        const sigHex = await signDigest(hexToBytes32(hash))
+        const signature = parseSignatureHex(sigHex)
+        return (await serializer(tx, signature)) as Hex
+      },
 
-    async signTypedData(params) {
-      const hash = hashTypedData(params as Parameters<typeof hashTypedData>[0])
-      return signDigest(hexToBytes32(hash))
-    },
-
-    publicKey,
-  })
+      async signTypedData(params) {
+        const hash = hashTypedData(params as Parameters<typeof hashTypedData>[0])
+        return signDigest(hexToBytes32(hash))
+      },
+    }),
+    { publicKey },
+  )
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────

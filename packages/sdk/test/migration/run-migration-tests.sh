@@ -306,7 +306,9 @@ jq -n \
   --arg bc "$BC" \
   --arg sm "$EXIT_SUBSIDY_MANAGER" \
   --arg rv "$(jq -r '.v5RollupVersion' "$BROADCAST_STACK")" \
-  '{schemaVersion:"3",shared:{accountRegistry:$reg},versions:{v5:{current:{portal:$portal,pool:$pool,depositSubsidyManager:$sm,l2Token:"0x0101010101010101010101010101010101010101010101010101010101010101",l2SipaBroadcaster:$bc,operationExecutor:$exec,enclaveUrl:"http://localhost:5071/rpc",rollupVersion:$rv}}}}' \
+  --arg amr "$(jq -r '.accountMetadataRegistry // "0x0000000000000000000000000000000000000000"' "$BROADCAST_STACK")" \
+  --arg sf "$(jq -r '.sipaFactory // "0x0000000000000000000000000000000000000000"' "$BROADCAST_STACK")" \
+  '{schemaVersion:"4",deployments:[{portal:$portal,label:"sandbox",deployedAt:"1970-01-01T00:00:00.000Z",updatedAt:"1970-01-01T00:00:00.000Z",gitSha:"0000000000000000000000000000000000000000",rollupVersion:$rv,chainId:"31337",nameRegistry:$reg,accountMetadataRegistry:$amr,sipaFactory:$sf,pool:$pool,depositSubsidyManager:$sm,l2Token:"0x0101010101010101010101010101010101010101010101010101010101010101",l2SipaBroadcaster:$bc,operationExecutor:$exec,fpcFunder:"0x0000000000000000000000000000000000000000",enclaveUrl:"http://localhost:5071/rpc"}]}' \
   >"$MANIFEST"
 
 log "phase-2b: start relayer (l1-operations)"
@@ -316,8 +318,8 @@ log "phase-2b: start relayer (l1-operations)"
 "$REPO_ROOT/packages/backend/oxide-relayer/run.sh" --build-only
 RELAYER_BIN="$REPO_ROOT/packages/backend/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"
 L1_PRIVATE_KEY=0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6 \
-  node "$RELAYER_BIN" run --env-registry "$MANIFEST" --version v5 \
-  --l1-rpc http://localhost:8545 --aztec-node http://localhost:8081 \
+  node "$RELAYER_BIN" run --deployment-env-manifest "$MANIFEST" --portal "$(jq -r '.v4Portal' "$BROADCAST_STACK")" \
+  --read-l1-rpc http://localhost:8545 --aztec-node http://localhost:8081 \
   --modes l1-operations --signer env --private-key-env L1_PRIVATE_KEY \
   --allow-unprofitable true --sqlite-path "$STATE_DIR/relayer.sqlite3" >"$STATE_DIR/relayer.log" 2>&1 &
 RELAYER_PID=$!

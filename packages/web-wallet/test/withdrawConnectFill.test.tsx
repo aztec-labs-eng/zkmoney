@@ -20,10 +20,11 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ContactStorage: { get: () => ({ getEntries: async () => [] }) },
   useBalance: () => ({ walletAsset: null }),
 }))
-vi.mock("../src/features/withdraw/useWithdrawals", () => ({ useWithdrawals: () => ({ records: [] }) }))
+vi.mock("../src/features/withdraw/useWithdrawals", () => ({
+  useWithdrawals: () => ({ records: [] }),
+}))
 vi.mock("../src/features/withdraw/WithdrawToWalletModal", () => ({
   WithdrawToWalletModal: () => null,
-  WITHDRAW_TIP_DISPLAY: "0.1",
 }))
 vi.mock("../src/ui/screens/WithdrawalDetailModal", () => ({ WithdrawalDetailModal: () => null }))
 vi.mock("../src/ui/screening", () => ({

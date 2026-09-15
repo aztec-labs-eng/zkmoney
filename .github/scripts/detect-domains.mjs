@@ -96,10 +96,13 @@ export function computeFlags(rawFiles) {
       any(
         "packages/backend/",
         "packages/config-client/",
+        "packages/passkey-web/",
         "packages/core/",
         "packages/sdk/",
         "packages/contracts/",
         "packages/mobile/wallet-mobile/",
+        // The web wallet's CloudFront edge function has a node test in the unit workflow.
+        "iac/modules/app-tier/modules/web-wallet/function/",
         "packages/front-core/",
         "packages/mobile/obsidion/",
         "packages/mobile/noir/",
@@ -111,6 +114,12 @@ export function computeFlags(rawFiles) {
         "packages/mobile/package.json",
         "packages/mobile/pnpm-lock.yaml",
         "packages/mobile/pnpm-workspace.yaml",
+        ".github/scripts/detect-domains.mjs",
+        ".github/scripts/detect-domains.test.mjs",
+        ".github/scripts/check-manifest-factory.sh",
+        ".github/scripts/check-manifest-factory.test.mjs",
+        ".github/scripts/publish-manifest.sh",
+        ".github/scripts/publish-manifest.seed-envelope.test.mjs",
       ),
 
     sdk:
@@ -125,7 +134,14 @@ export function computeFlags(rawFiles) {
 
     contracts: all || any("packages/contracts/", "vendor/oxide/noir-projects/"),
 
-    wallet: all || any("packages/web-wallet/", "packages/design-system/", "packages/front-core/"),
+    wallet:
+      all ||
+      any(
+        "packages/web-wallet/",
+        "packages/design-system/",
+        "packages/front-core/",
+        "packages/passkey-web/",
+      ),
 
     // The Electron launcher's fast checks (ci.yml's desktop-checks job: syntax + the
     // electron-free smoke test). Not a pnpm workspace member, so no other suite reaches it;
@@ -181,14 +197,26 @@ export function computeFlags(rawFiles) {
       all ||
       any(
         "packages/backend/",
+        "packages/web-wallet/",
+        ".github/workflows/ci-postgres.yml",
         "packages/config-client/",
         "packages/core/src/constants/",
         "packages/front-core/src/oxide/",
       ),
 
-    // Self-contained (no @obsidion workspace deps); its tests carry their own fresh-start
-    // migration coverage for both SQL dialects (ci-launch-campaign.yml).
-    launch_campaign: all || any("packages/launch-campaign-web/"),
+    // Routes core (the PRF salt) and the passkey-web leaf (the passkey ceremony and rules the
+    // campaign runs). Its tests carry their own fresh-start migration coverage for both SQL
+    // dialects (ci-launch-campaign.yml). tests/walletBridge.test.ts proves its bridge message
+    // against the wallet's own validator and fixtures by relative path, so a change there must
+    // run this suite too.
+    launch_campaign:
+      all ||
+      any(
+        "packages/launch-campaign-web/",
+        "packages/core/",
+        "packages/passkey-web/",
+        "packages/web-wallet/src/bridge/",
+      ),
 
     // Any terraform change. Wider than the root CI applies, because `check` validates the
     // account roots too — credential-free, and the only coverage they get.
@@ -206,6 +234,11 @@ export function computeFlags(rawFiles) {
  * proving-progress -> contracts -> build-oxide-tee (vendor/oxide) -> sdk, over @obsidion/core.
  */
 function sandboxFlags(all, any, exact) {
+  // The sandbox workflow defines every suite below and gates each on its own input, so a change to
+  // it has to be exercised by all of them — nothing else books them for a CI-only change. Narrower
+  // than the `.github/**` catch-all, which stays absent: editing another workflow books nothing.
+  const sandboxCi = exact(".github/workflows/ci-sandbox.yml")
+
   const chain = any(
     "packages/core/",
     "packages/contracts/",
@@ -213,26 +246,30 @@ function sandboxFlags(all, any, exact) {
     "packages/proving-progress/",
     "vendor/oxide",
   )
-  // The config-client leaf is a runtime dependency of the web wallet: it resolves the profile the
-  // e2e suite boots from, so a leaf-only change has to reach the jobs that exercise that boot.
+  // The config-client and passkey-web leaves are runtime dependencies of the web wallet: one
+  // resolves the profile the e2e suite boots from, the other runs its passkey ceremonies, so a
+  // leaf-only change has to reach the jobs that exercise that boot.
   const web = any(
     "packages/front-core/",
     "packages/web-wallet/",
     "packages/design-system/",
     "packages/config-client/",
+    "packages/passkey-web/",
   )
 
   return {
     // vitest over packages/contracts/test — @obsidion/core and the artifact only. The class-id
     // suites pin ids of contracts compiled out of vendor/oxide, so a submodule bump reddens them.
-    sbx_contracts_unit: all || any("packages/contracts/", "packages/core/", "vendor/oxide"),
+    sbx_contracts_unit:
+      sandboxCi || all || any("packages/contracts/", "packages/core/", "vendor/oxide"),
 
     // oidc-jwk-cron is imported by the sdk email-paylink suites (OidcKeyRegistryServer source).
     // No shard imports front-core — the vitest `src` alias serves test/testnet only.
-    sbx_sdk: all || chain || any("packages/backend/oidc-jwk-cron/"),
+    sbx_sdk: sandboxCi || all || chain || any("packages/backend/oidc-jwk-cron/"),
 
     // Reads packages/backend's src/, scripts/ and test/ — not the nine service sub-packages.
     sbx_fpc:
+      sandboxCi ||
       all ||
       chain ||
       any("packages/backend/src/", "packages/backend/scripts/", "packages/backend/test/") ||
@@ -243,8 +280,9 @@ function sandboxFlags(all, any, exact) {
       ),
 
     // No @obsidion/web-ds dependency, so design-system does not reach it.
-    sbx_front_core: all || chain || any("packages/front-core/"),
+    sbx_front_core: sandboxCi || all || chain || any("packages/front-core/"),
     sbx_profile_consumers:
+      sandboxCi ||
       all ||
       chain ||
       any(
@@ -257,30 +295,58 @@ function sandboxFlags(all, any, exact) {
       ),
 
     // @obsidion/web-ds is aliased to design-system source in vitest.config.ts and vite.config.ts.
-    sbx_web_wallet: all || chain || web,
+    sbx_web_wallet: sandboxCi || all || chain || web,
 
     // sandbox:up starts anvil, an aztec node and seven backend services, so the whole backend
-    // tree counts here — the only job for which it does.
-    sbx_e2e: all || chain || web || any("packages/backend/"),
+    // tree counts here — the only job for which it does. The workflow itself is named too: it
+    // defines this suite, so a change to it has to be exercised by it, and nothing else books
+    // the suite for a CI-only change. That is narrower than the `.github/**` catch-all above,
+    // which stays absent on purpose.
+    sbx_e2e: sandboxCi || all || chain || web || any("packages/backend/"),
   }
 }
 
 // ── IO ───────────────────────────────────────────────────────────────────────────────────
 
+/** Every file in a pull request. paginate() returns the flattened item array, not a response. */
+async function listPullRequestFiles({ github, context }, pull_number) {
+  const items = await github.paginate(github.rest.pulls.listFiles, {
+    owner: context.repo.owner,
+    repo: context.repo.repo,
+    pull_number,
+    per_page: 100,
+  })
+  return items.map((f) => f.filename)
+}
+
 /**
  * pull_request: every file in the PR. push: every file across the whole pushed range — `next`
  * allows rebase merges, which push N commits, and comparing only the tip misses the first N-1.
+ * workflow_dispatch: ci-draft.yml dispatches this workflow on a draft PR's branch, so resolve the
+ * PR at the dispatched SHA and read its files. Without that a `ci-draft` label on a one-line PR
+ * fails every flag open and books the whole suite, macos-15 parity and the infra plan included.
  */
 export async function listChangedFiles({ github, context }) {
   if (context.eventName === "pull_request") {
-    // paginate() returns the flattened item array, not a response object.
-    const items = await github.paginate(github.rest.pulls.listFiles, {
-      owner: context.repo.owner,
-      repo: context.repo.repo,
-      pull_number: context.payload.pull_request.number,
-      per_page: 100,
-    })
-    return items.map((f) => f.filename)
+    return listPullRequestFiles({ github, context }, context.payload.pull_request.number)
+  }
+
+  if (context.eventName === "workflow_dispatch") {
+    try {
+      const { data: prs } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+        owner: context.repo.owner,
+        repo: context.repo.repo,
+        commit_sha: context.sha,
+      })
+      // A stacked PR above this one also contains the SHA; the dispatched ref resolves to this
+      // PR's tip, so the head match picks the right one.
+      const open = prs.find((p) => p.state === "open" && p.head.sha === context.sha)
+      // A dispatch on a branch with no open PR is the manual backstop: run everything.
+      if (open) return listPullRequestFiles({ github, context }, open.number)
+    } catch {
+      // The lookup failed — fall back to the catch-all rather than gate on a partial answer.
+    }
+    return [ALL]
   }
 
   const before = context.payload.before

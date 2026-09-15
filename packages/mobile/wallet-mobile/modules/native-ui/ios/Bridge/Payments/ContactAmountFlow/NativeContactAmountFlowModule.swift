@@ -125,32 +125,6 @@ public class NativeContactAmountFlowModule: Module {
                     view.viewModel.failureKind = kind ?? "generic"
                 }
             }
-
-            // parked-prove Send button state — { label, disabled, spinner, failedReason? }
-            // matches the hook's `parkedSendButtonState` shape exactly.
-            Prop("parkedSendButtonState") { (view, state: ParkedSendButtonStateDTO?) in
-                DispatchQueue.main.async {
-                    view.viewModel.parkedSendButtonState = state?.resolved
-                }
-            }
         }
-    }
-}
-
-/// Wire shape for the `parkedSendButtonState` prop. Optional; when nil the
-/// view falls back to the standard "Send" / "Request" CTA.
-private struct ParkedSendButtonStateDTO: Record {
-    @Field var label: String = "Send"
-    @Field var disabled: Bool = false
-    @Field var spinner: Bool = false
-    @Field var failedReason: String? = nil
-
-    var resolved: ParkedSendButtonState {
-        ParkedSendButtonState(
-            label: label,
-            disabled: disabled,
-            spinner: spinner,
-            failedReason: failedReason
-        )
     }
 }

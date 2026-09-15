@@ -31,7 +31,6 @@ import {
   waitForPaylinkDepositMined,
 } from "../../utils"
 import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox"
-import { ensurePublicChecksPublished } from "../../utils/standardContracts"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
@@ -120,11 +119,6 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
       .getAccount(await manager.getCompleteAddress()) as BaseAccount
     await claimerWallet.setAccounts([claimerAccount])
 
-    await ensurePublicChecksPublished(
-      claimerWallet,
-      sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!.getAddress(),
-    )
-
     await claimerWallet.pxe.registerContractClass(tokenArtifact)
     await claimerWallet.pxe.registerContract(tokenInstance!)
     await claimerWallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
@@ -184,12 +178,7 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
 
     expect(
-      await claimerPaylinkService.isPaylinkClaimed(
-        DEFAULT_CONTRACTS.paylinkDirect,
-        paylinkParams.initHash,
-        paylinkParams.secret,
-        paylinkParams.taggingPublicKey,
-      ),
+      await claimerPaylinkService.isPaylinkClaimed(paylinkParams),
     ).toBe(true)
   }, 600_000)
 })

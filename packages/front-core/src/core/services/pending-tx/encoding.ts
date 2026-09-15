@@ -45,7 +45,7 @@ export interface SerializedPendingTxRecord {
   readonly submittedAt: number
   readonly kind: PendingTxRecord["kind"]
   /**
-   * Snapshot of the FPC fee setup `FunctionCall` (cancel/speed-up rebuild
+   * Snapshot of the FPC fee setup `FunctionCall` (cancel rebuild
    * input). Optional — undefined when the original tx had no FPC fee.
    */
   readonly feeSetupCall?: unknown

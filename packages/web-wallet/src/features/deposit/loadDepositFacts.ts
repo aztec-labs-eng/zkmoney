@@ -1,6 +1,7 @@
 import { erc20Abi, formatUnits, type Address } from "viem"
 import { quotedDepositFee } from "@obsidion/core/constants"
 import { Network, readDepositFee } from "@obsidion/sdk"
+import { depositSipaImplementation } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import daiIcon from "../../assets/deposit/dai.svg"
@@ -53,7 +54,11 @@ export async function loadDepositDisplayFacts(): Promise<{ fee: string; token: A
   const token = requireTupleField(tuple, "token") as Address
   const [decimals, fee] = await Promise.all([
     publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
-    readDepositFee(publicClient, requireTupleField(tuple, "depositFeeStore") as Address, token),
+    depositSipaImplementation(
+      publicClient,
+      requireTupleField(tuple, "sipaFactory") as Address,
+      requireTupleField(tuple, "pool") as Address,
+    ).then((implementation) => readDepositFee(publicClient, implementation)),
   ])
   return { fee: formatUnits(quotedDepositFee(fee, config.network), decimals), token }
 }

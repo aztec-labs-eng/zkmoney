@@ -1,3 +1,4 @@
+import { parseAmount } from "../../ui/format"
 /**
  * Pure logic for the contact payment-request flow (U12): outgoing-row construction, best-effort
  * XMTP announce, and the decline transition. Mirrors mobile's `usePaymentRequests.addOutgoing`,
@@ -15,7 +16,7 @@ export function newOutgoingRequest(
   amountText: string,
   decimals: number,
 ): PaymentRequest | null {
-  const amount = Number.parseFloat(amountText)
+  const amount = parseAmount(amountText)
   if (!Number.isFinite(amount) || amount <= 0) return null
   let amountAtomic: string
   try {

@@ -8,9 +8,12 @@
 
 import { describe, expect, it } from "vitest"
 import { createPublicClient, http, type Address, type PublicClient } from "viem"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import { predictSIPA, resolveSipaAddress } from "../../src/services/sipaResolve.js"
 
+const LIVE_MANIFEST_URL =
+  process.env.OXIDE_MANIFEST_URL ?? "https://d1162cdsa8f9md.cloudfront.net/dev.v4.json"
+const LIVE_PORTAL = process.env.OXIDE_PORTAL ?? ""
 const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"
 const SIPA = "0x1234567890abcdef1234567890abcdef12345678" as Address
 
@@ -56,9 +59,9 @@ describe("resolveSipaAddress", () => {
 
 describe.runIf(process.env.LIVE_OXIDE === "1")("live registry predictSIPA", () => {
   it("the deployed registry serves the CREATE2 predictor", async () => {
-    const manifest = await (await fetch("https://d1162cdsa8f9md.cloudfront.net/dev.json")).json()
-    const { tuple } = extractOxideEnvTuple(manifest, "v4")
-    if (!tuple.registry || !tuple.pool || !tuple.depositFeeStore) {
+    const manifest = await (await fetch(LIVE_MANIFEST_URL)).json()
+    const { tuple } = extractPinnedOxideEnvTuple(manifest, { portal: LIVE_PORTAL })
+    if (!tuple.registry || !tuple.pool) {
       throw new Error("live dev.json lacks the SIPA surface")
     }
     const client = createPublicClient({
@@ -72,7 +75,6 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live registry predictSIPA", () =
       `0x${"22".repeat(20)}` as never,
       BigInt(tuple.rollupVersion),
       tuple.pool as never,
-      tuple.depositFeeStore as never,
     )
     expect(predicted).toMatch(/^0x[0-9a-fA-F]{40}$/)
     expect(predicted.toLowerCase()).not.toBe(`0x${"0".repeat(40)}`)
@@ -81,8 +83,8 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live registry predictSIPA", () =
   it.runIf(Boolean(process.env.LIVE_OXIDE_NAME))(
     "resolves a registered name through the live gateway",
     async () => {
-      const manifest = await (await fetch("https://d1162cdsa8f9md.cloudfront.net/dev.json")).json()
-      const { tuple } = extractOxideEnvTuple(manifest, "v4")
+      const manifest = await (await fetch(LIVE_MANIFEST_URL)).json()
+      const { tuple } = extractPinnedOxideEnvTuple(manifest, { portal: LIVE_PORTAL })
       const client = createPublicClient({
         transport: http(
           process.env.SEPOLIA_RPC_URL ?? "https://ethereum-sepolia-rpc.publicnode.com",

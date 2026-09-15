@@ -41,6 +41,7 @@ vi.mock("@obsidion/web-ds", () => ({
   Icon: ({ name }: { name: string }) => <i data-icon={name} />,
   IconCircle: () => null,
   PrimaryGradientButton: ({ title }: { title: string }) => <button>{title}</button>,
+  Spinner: () => <i data-icon="spinner" />,
   StatusBadge: ({ label }: { label: string }) => <span data-testid="status-badge">{label}</span>,
   TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel: string; onClick: () => void }) => (
     <button aria-label={ariaLabel} onClick={onClick} />
@@ -159,6 +160,18 @@ describe("TxDetailModal", () => {
     expect(seeAll()).toBeNull()
   })
 
+  it("failed send: titled by the action, never as sent", async () => {
+    await show(
+      <TxDetailModal
+        row={{ ...fromContact, amount: "-$5.00", status: "failed", txHash: undefined }}
+        onClose={vi.fn()}
+      />,
+    )
+
+    expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Send")
+    expect(value("Status")).toBe("Failed")
+  })
+
   it("pending send: -- date and hash, Sending badge, no See all", async () => {
     await show(
       <TxDetailModal
@@ -173,5 +186,31 @@ describe("TxDetailModal", () => {
     expect(value("Status")).toBe("Sending")
     expect(links()).toEqual([])
     expect(seeAll()).toBeNull()
+  })
+
+  it("pending creator paylink: the link is copyable and the sheet says the proof still runs here", async () => {
+    const paylink = "https://wallet/link#frag"
+    const pendingLink: ActivityRowView = {
+      ...plain,
+      id: "queue-1",
+      counterparty: "Sent via paylink",
+      amount: "-$25.00",
+      status: "pending",
+      txHash: undefined,
+      paylink,
+      paylinkStatus: "awaitingClaim",
+    }
+    await show(<TxDetailModal row={pendingLink} onClose={vi.fn()} />)
+
+    const live = container.querySelector(".ww-txd__notice--live")
+    expect(live?.textContent).toContain("keep the tab open")
+    expect(container.textContent).toContain("Copy paylink")
+    expect(value("Status")).toBe("Pending")
+
+    // Landed: the notice leaves with the pending state.
+    await show(
+      <TxDetailModal row={{ ...pendingLink, status: "success", txHash: HASH }} onClose={vi.fn()} />,
+    )
+    expect(container.querySelector(".ww-txd__notice--live")).toBeNull()
   })
 })

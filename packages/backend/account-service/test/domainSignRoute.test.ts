@@ -70,7 +70,7 @@ function buildApp(): Express {
 
 async function postSign(
   base: string,
-  body: { keyId: string; nameHash: Hex; userAddress: Address },
+  body: { keyId: string; nameHash: Hex; userAddress: Address; grantToken?: string },
 ): Promise<Response> {
   const clientDataHash = createHash("sha256")
     .update(DOMAIN_SIGN_PREIMAGE(body.nameHash, body.userAddress))
@@ -92,6 +92,7 @@ beforeEach(async () => {
   await pool.query("TRUNCATE domain_claims")
   await pool.query("TRUNCATE name_reservations")
   await pool.query("TRUNCATE name_blocklist")
+  await pool.query("TRUNCATE name_grants")
 })
 
 afterAll(async () => {
@@ -135,6 +136,50 @@ describe("/domain/sign name policy", () => {
       expect((await res.json()).reason).toBe("name_blocked")
       const rows = await pool.query("SELECT COUNT(*)::int AS n FROM domain_claims")
       expect(rows.rows[0].n).toBe(0)
+    })
+  })
+
+  it("signs a blocked name for a grant minted against it and binds the grant", async () => {
+    await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [
+      Buffer.from(NAME_HASH.slice(2), "hex"),
+    ])
+    await pool.query("INSERT INTO name_grants (token_hash, name_hash) VALUES ($1, $2)", [
+      createHash("sha256").update("tok", "utf8").digest(),
+      Buffer.from(NAME_HASH.slice(2), "hex"),
+    ])
+    await withServer(buildApp(), async (base) => {
+      const res = await postSign(base, {
+        keyId: SUBJECT,
+        nameHash: NAME_HASH,
+        userAddress: USER,
+        grantToken: "tok",
+      })
+      expect(res.status).toBe(200)
+      expect((await res.json()).signature).toBe(SIG)
+      const spent = await pool.query("SELECT used_by FROM name_grants")
+      expect(spent.rows).toEqual([{ used_by: `bootstrap-key:${SUBJECT}` }])
+    })
+  })
+
+  it("refuses a blocked name for a grant minted against a different one", async () => {
+    const other = `0x${"ef".repeat(32)}` as Hex
+    await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [
+      Buffer.from(NAME_HASH.slice(2), "hex"),
+    ])
+    await pool.query("INSERT INTO name_grants (token_hash, name_hash) VALUES ($1, $2)", [
+      createHash("sha256").update("tok", "utf8").digest(),
+      Buffer.from(other.slice(2), "hex"),
+    ])
+    await withServer(buildApp(), async (base) => {
+      const res = await postSign(base, {
+        keyId: SUBJECT,
+        nameHash: NAME_HASH,
+        userAddress: USER,
+        grantToken: "tok",
+      })
+      expect(res.status).toBe(403)
+      const unspent = await pool.query("SELECT used_at FROM name_grants")
+      expect(unspent.rows).toEqual([{ used_at: null }])
     })
   })
 

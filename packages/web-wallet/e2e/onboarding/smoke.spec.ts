@@ -1,10 +1,8 @@
 import { expect, test } from "@playwright/test"
-import { collectPageErrors } from "../support/browser"
+import { collectPageErrors, continuePastPhoneSteps } from "../support/browser"
 
-// Wallet routes require a passkey breadcrumb AND a claimed identity (App.tsx
-// gate) — seed both so "/" gets past the identity gate and exercises the full
-// PXE boot. With no AccountStorage record behind them, the unlock gate then
-// routes to /enter — reaching it proves the PXE booted.
+// Seed an active session, passkey breadcrumb and claimed identity to reach the PXE boot.
+// With no AccountStorage record, the unlock gate routes to /enter once the PXE is up.
 const SEEDED_STORAGE = {
   "webwallet.identity": { handle: "smoketest", address: "0x0", claimedAt: 0 },
   // The adapter namespace ("obsidion.") — WebPasskeyIdentityMap reads through it.
@@ -31,6 +29,9 @@ test("home boots the PXE against the local stack with no console errors", async 
     for (const [key, value] of Object.entries(seed)) {
       localStorage.setItem(key, JSON.stringify(value))
     }
+    // Session pointers are raw strings; startup clears identities without them.
+    localStorage.setItem("webwallet.credentialId", "seeded")
+    localStorage.setItem("webwallet.storageId", "smoke-storage")
   }, SEEDED_STORAGE)
   // Pin the passkey prompt open — headless Chromium has no authenticator, and an instant
   // rejection would bounce /enter back to /claim before the boot could be observed.
@@ -40,6 +41,7 @@ test("home boots the PXE against the local stack with no console errors", async 
   await page.goto("/")
   // A seeded identity with no recoverable account lands on /enter, which only
   // renders once the PXE is up (AccountGate) — the boot is what's asserted.
+  await continuePastPhoneSteps(page, 120_000)
   await expect(page.getByTestId("enter-passkey")).toBeVisible({ timeout: 120_000 })
   await expect(page).toHaveURL(/\/enter$/)
   expect(errors).toEqual([])

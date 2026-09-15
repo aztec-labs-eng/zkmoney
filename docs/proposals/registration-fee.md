@@ -85,8 +85,8 @@ restated here. Registration supplies two things to that machinery: its `intentDa
 fee-beneficiary choice and the deposit's L2 recipient. Its exact encoding (the `RegistrationRecord`,
 which also carries `recipientCommitment`) is defined in sipa-intents.md. It carries the routing keys
 (the account public key, `l2Address`, `resolver`) so the name resolves for inbound payments the moment
-it is registered, with no follow-up L1 writes, and the `beneficiaryId` the client selected from the
-allowlist. Because the whole record is committed in the `intentHash`, any variant is a different SIPA
+it is registered, with no follow-up L1 writes, and the exact `fee` and the allowlisted `beneficiary`
+the client was quoted. Because the whole record is committed in the `intentHash`, any variant is a different SIPA
 address the payer never funded.
 
 The `proofs` are `(consentSig, domainAuth, feeWaiver)`. `consentSig` is an ECDSA signature by the
@@ -123,8 +123,9 @@ rejects the USDC/USDT the pool would otherwise swap for a plain deposit). `regis
    cannot register another.
 5. Revert if the balance is below `REGISTRATION_MIN + REGISTRATION_FEE + minBridge`, so the fee never
    consumes what the base must bridge.
-6. Revert unless `registrationData`'s `beneficiaryId` is allowlisted, then name that beneficiary as
-   the `Routing` fee recipient for `REGISTRATION_FEE` (the base moves it; `register` does not).
+6. Revert unless `registrationData`'s `fee` equals the schedule's (or the signed terms') fee and its
+   `beneficiary` is allowlisted. The SIPA pays exactly the committed `fee` to the committed
+   `beneficiary` (the base moves it; `register` only checks, so a swapped controller cannot re-price).
 7. Revert if `nameHash` already exists here.
 8. Consume `domainAuth` as today's `_consumeDomainAuth`: deadline, nonce burn, domain-owner
    signature, and the `NameClaimed` event carrying it, on-chain forever.
@@ -184,9 +185,9 @@ SHOULD submit through private order flow. `sweep` stays permissionless, so anyon
 ### Fee beneficiary
 
 The registry holds an operator-curated allowlist of beneficiaries, the FPC funders that swap to Fee
-Juice and bridge to L2. Each registration selects one by `beneficiaryId`, which is part of
-`registrationData`, so it is committed via the `intentHash` and bound by `consentSig`: the client
-picks the beneficiary and a relayer cannot swap it. `register` reverts on an id that is not
+Juice and bridge to L2. Each registration commits one by address, which is part of
+`registrationData`, so it is committed via the `intentHash`: the client
+picks the beneficiary and a relayer cannot swap it. `register` reverts on an address that is not
 allowlisted and names it as the `Routing` fee recipient; the base moves the fee straight to the
 selected funder, fee to funder to L2.
 

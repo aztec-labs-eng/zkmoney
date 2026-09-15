@@ -4,7 +4,7 @@ import {
   toContractServiceConfig,
   type ConfigProfile,
 } from "@obsidion/config-client"
-import type { ContractServiceConfig } from "@obsidion/core/types"
+import type { ContractServiceConfig, OxideEnvProfile } from "@obsidion/core/types"
 import { Network } from "@obsidion/sdk"
 import { z } from "zod"
 
@@ -20,11 +20,7 @@ export type SupportedNetwork = (typeof NETWORKS)[number]
  * moved some but not others would leave the bot signing against a different enclave than it
  * resolves addresses from. Carried on the config so `makeResolveTag`'s callers inherit it.
  */
-export interface EffectiveOxidePointer {
-  manifestUrl: string
-  version: string
-  expectedGitSha?: string
-}
+export type EffectiveOxidePointer = OxideEnvProfile
 
 export interface ResolvedConfig {
   ensGatewayUrl: string
@@ -117,12 +113,7 @@ async function resolveFromProfile(
   fetchImpl?: typeof fetch,
 ): Promise<ProfileLayer> {
   const expected = process.env.XMTP_BOT_CONFIG_EXPECTED_PROFILE_ID
-  // With an expected id set, the leaf's advisory pin probe gates on it; without one, pointing the
-  // CLI at a document by URL is itself the intent, so the caller vouches explicitly.
-  const profile = await fetchConfigProfile(profileUrl, {
-    fetchImpl,
-    ...(expected ? { expectedProfileId: expected } : { oxideEntryPinCheck: true }),
-  })
+  const profile = await fetchConfigProfile(profileUrl, { fetchImpl })
   if (expected && profile.profileId !== expected) {
     throw new Error(
       `Profile at ${profileUrl} identifies as "${profile.profileId}" but ` +
@@ -152,7 +143,7 @@ interface ProfileLayer {
   l1RpcUrl: string
   l1ChainId: number
   xmtpEnv: string
-  oxide: { manifestUrl: string; stack: string; expectedGitSha?: string }
+  oxide: { manifestUrl: string; portal: string; expectedGitSha?: string }
 }
 
 export async function resolveConfig(overrides: ConfigOverrides = {}): Promise<ResolvedConfig> {
@@ -193,7 +184,7 @@ export async function resolveConfig(overrides: ConfigOverrides = {}): Promise<Re
   // the sandbox profile; the document stays the single knob.
   const oxidePointer: EffectiveOxidePointer = {
     manifestUrl: layer.oxide.manifestUrl,
-    version: layer.oxide.stack,
+    portal: layer.oxide.portal,
     expectedGitSha: layer.oxide.expectedGitSha,
   }
 
@@ -204,8 +195,7 @@ export async function resolveConfig(overrides: ConfigOverrides = {}): Promise<Re
       DEFAULTS.ensGatewayUrl,
     snapshot: layer.snapshot,
     oxidePointer,
-    l1RpcUrl:
-      overrides.l1RpcUrl ?? firstEnv("L1_RPC_URL", "VITE_L1_RPC_URL") ?? layer.l1RpcUrl,
+    l1RpcUrl: overrides.l1RpcUrl ?? firstEnv("L1_RPC_URL", "VITE_L1_RPC_URL") ?? layer.l1RpcUrl,
     l1ChainId: layer.l1ChainId,
     aztecNodeUrl:
       overrides.aztecNodeUrl ??

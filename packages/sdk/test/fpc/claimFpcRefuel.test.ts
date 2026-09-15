@@ -40,7 +40,7 @@ import {
   TEST_CLAIM_FPC_PASSWORD,
   type ClaimFPCFixture,
   makeTestClaimFpcConfig,
-  byAnyEntry,
+  openRailSpec,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
 import { withClaimFpcGasCapture, withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
@@ -62,7 +62,7 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
 
     // refuel never touches the policy, so the production-shaped `ByAny` entry just satisfies
     // config validation.
-    const deploymentConfig = await makeTestClaimFpcConfig([byAnyEntry()])
+    const deploymentConfig = await makeTestClaimFpcConfig([openRailSpec()])
     config = deploymentConfig.config
     fpc = await setupClaimFPC(wallet, admin, sponsoredFeePaymentMethod, deploymentConfig)
     fpcContract = ClaimFPCContract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet)

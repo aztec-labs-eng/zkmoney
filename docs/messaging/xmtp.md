@@ -5,25 +5,19 @@ title: XMTP Off-chain Messaging
 
 The wallet uses [XMTP](https://xmtp.org) to deliver peer-to-peer messages outside the Aztec protocol. Delivery is best-effort. The messaging system has three parts:
 
-1. **Registry-based recipient discovery** — before sending an XMTP notification, the wallet resolves a tag through the oxide Registry, then reads the recipient's signed XMTP binding from their account.
+1. **Registry-based recipient discovery** — before sending an XMTP notification, the wallet resolves a tag through the oxide Registry to the recipient's account, then reads that account's `bootstrapOwner()`. That address is the recipient's messaging address.
 2. **Payment requests** — XMTP carries `request` and `request-declined` lifecycle messages for requests sent to contacts; fulfilment is joined from the on-chain transfer `meta`.
 3. **ConnectBack discovery** — a serverless QR/link packet contains the sharer's XMTP handle. The scanner returns a one-time UUID over XMTP so both users can add each other.
 
-Transfers themselves never ride XMTP — see "Incoming transfers are chain-native" below. XMTP only transports these messages. It does not prove payments or identity. When a forward binding exists, the wallet checks tag claims against the Registry.
+Transfers themselves never ride XMTP — see "Incoming transfers are chain-native" below. XMTP only transports these messages. It does not prove payments or identity. The wallet checks tag claims against the Registry.
 
-> Source of truth: `packages/sdk/src/xmtp/*` (identity, bindings, codecs, and builders), `packages/front-core/src/core/services/RegistryTagResolver.ts` (tag and binding reads), `packages/front-core/src/core/handshake/*` (serverless link codec and flow), `packages/front-core/src/xmtp/*` (transport ports, broadcasters, receivers, and inbox driver), and `packages/mobile/wallet-mobile/src/backend/xmtp/*` (React Native client and adapters).
+> Source of truth: `packages/sdk/src/xmtp/*` (identity, codecs, and builders), `packages/front-core/src/core/services/RegistryTagResolver.ts` (tag reads), `packages/front-core/src/core/handshake/*` (serverless link codec and flow), `packages/front-core/src/xmtp/*` (transport ports, broadcasters, receivers, and inbox driver), and `packages/mobile/wallet-mobile/src/backend/xmtp/*` (React Native client and adapters).
 
 ## Identity derivation
 
-The wallet deterministically derives each XMTP secp256k1 keypair from the user's Aztec secret:
+The wallet's XMTP identity is its bootstrap EOA, `deriveBootstrapKey(masterSecret)` in `packages/front-core/src/oxide/oxideAccountKeys.ts`: a secp256k1 key domain-separated from the master secret, and the key oxide fixes at registration as `OxideAccount.bootstrapOwner()`. It is the inbox's only identity, so it is also the inbox's recovery identifier. The wallet signs XMTP identity messages locally with EIP-191. Anyone with the master secret can derive the key.
 
-```
-scalar     = sha256("OBSIDION_XMTP_SIGNING:" || secretBytes32) mod n
-privateKey = scalar
-address    = keccak256(uncompressed_pubkey[1:])[-20:]   // EIP-55 checksummed
-```
-
-The wallet signs locally with `signEip191`. Anyone with the master secret can also derive the XMTP key.
+The xmtp-bot derives its own key with `deriveXmtpSigner` in `packages/sdk/src/xmtp/xmtpCrypto.ts`; that key is also its account's bootstrap owner.
 
 ## Client ownership and lifecycle
 
@@ -33,29 +27,15 @@ Front-core does not implement the client. It owns the platform-neutral `XmtpClie
 
 The SDK encrypts its local message database with a 32-byte `dbEncryptionKey` derived from the master secret under the `xmtp-store` domain. It does not persist this key. It caches the inbox id in AsyncStorage. The master secret can recreate the identity, but it does not restore local message history or installation state.
 
-## Signed per-account binding
+## The bootstrap EOA is the messaging address
 
-During onboarding, the sponsored signup batch writes a signed binding to the user's own L1 `OxideAccount` KV store in its final `setData` call.
+A wallet's messaging address is its bootstrap EOA (`deriveBootstrapKey(msk)`), the key oxide already fixes at registration: the `OxideAccount` is CREATE2 of it and exposes it as `bootstrapOwner()`. Nothing about XMTP is written to L1.
 
-The slot is `XMTP_KV_KEY = keccak256("OBSIDION_XMTP_BINDING")`, pinned in `@obsidion/core/oxide`. The v1 value is a fixed 86-byte envelope:
+On the recipient side, the client is created with the bootstrap EOA as its signer, so the inbox's only identity is the address senders resolve. There is no link step and no per-inbox state beyond the cached inbox id.
 
-```
-version      1 byte
-xmtpAddress 20 bytes
-signature   65 bytes (EIP-191 r || s || v)
-```
+For forward discovery, `RegistryTagResolver` resolves the tag to the account and returns `bootstrapOwner()` as `xmtpAddress`. `canMessage` is false until the recipient's wallet has started once, and the sender then skips the notification (the on-chain event still delivers the transfer).
 
-The deterministic XMTP EOA signs:
-
-```
-OBSIDION_XMTP_BINDING:<version>:<chainId>:<lowercase OxideAccount address>
-```
-
-`buildXmtpBinding` constructs the envelope. `readXmtpBinding` reads `OxideAccount.getData` and accepts the binding only when the recovered signer equals the packed XMTP address. Including the account and chain in the signed message prevents foreign inbox substitution and cross-account or cross-chain replay.
-
-For forward discovery, `RegistryTagResolver` resolves the tag to the oxide Registry `User` record and then reads that account's XMTP slot. If the binding is absent, malformed, unverifiable, or temporarily unreadable, `xmtpAddress` is `null`, but the tag and L2 address can still resolve. Accounts created before this publish step cannot receive tag-addressed XMTP notifications until they publish a binding.
-
-This binding is forward-only: tag → account → XMTP address. It does not provide XMTP address → tag reverse resolution. It is public account data, and `DataChanged` logs keep the history of overwritten values.
+Receivers prove a sender's tag by membership: the DM peer inbox's identities (`getDmPeerAddresses`) must include the bootstrap address the tag resolves to. A wallet inbox carries one identity, but XMTP lets an inbox hold several, so the check is on the list. A leaked bootstrap key can read the inbox; the key derives from the MSK, so this is the same compromise surface as the account itself.
 
 ## ConnectBack QR/link discovery
 
@@ -98,6 +78,6 @@ Fallback text is generic: `Payment request` or `Request declined`. This keeps re
 
 Front-core's `RequestBroadcaster` sends announcements and lifecycle signals. On mobile, `packages/mobile/wallet-mobile/src/backend/xmtp/RequestDeliveryAdapter.ts` implements `RequestDelivery.announce`. It resolves the contact's current `xmtpAddress` through `RegistryTagResolver`, builds the announcement, and sends it through `RequestBroadcaster`. Delivery is best-effort, so a local outgoing row remains stored when resolution or delivery fails. Shareable link requests have no fixed contact, so the adapter skips them. Their request data is included in the `/request#<fragment>` link instead.
 
-`XmtpInboxReceiverDriver` sends inbound lifecycle messages to front-core's `RequestReceiver`. The receiver accepts a request announcement only when the authenticated XMTP peer matches the claimed requester's signed Registry binding. It accepts a declined signal only when the peer matches the stored contact's binding.
+`XmtpInboxReceiverDriver` sends inbound lifecycle messages to front-core's `RequestReceiver`. The receiver accepts a request announcement only when the claimed requester's Registry bootstrap address is on the authenticated XMTP peer's inbox. It accepts a declined signal only when the stored contact's bootstrap address is.
 
 Fulfilment is joined on-chain. When a verified incoming transfer lands, `requestFulfillmentReconciler` reads the request id from its `Transfer.meta`, finds the pending outgoing row with that id, and marks it fulfilled when the token and amount satisfy the request — and, for a contact request, when the verified sender is that contact. Link requests accept any verified payer. The transfer itself is discovered by the chain scan.

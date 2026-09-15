@@ -9,6 +9,14 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr, Point } from '@aztec/aztec.js/fields';
 import { type PublicKey, PublicKeys } from '@aztec/aztec.js/keys';
 import type { Wallet } from '@aztec/aztec.js/wallet';
+      export type Withdraw = {
+        from: AztecAddressLike
+l1_recipient: EthAddressLike
+amount: (bigint | number)
+meta: FieldLike[]
+      }
+    
+
       export type Transfer = {
         from: AztecAddressLike
 to: AztecAddressLike
@@ -142,14 +150,72 @@ decimals: {
     /** transfer(from: struct, to: struct, amount: integer, meta: array, authwit_nonce: field) */
     transfer: ((from: AztecAddressLike, to: AztecAddressLike, amount: (bigint | number), meta: FieldLike[], authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** withdraw(from: struct, l1_recipient: struct, amount: integer, processor_tip: integer, prover_tip: integer, authwit_nonce: field) */
-    withdraw: ((from: AztecAddressLike, l1_recipient: EthAddressLike, amount: (bigint | number), processor_tip: (bigint | number), prover_tip: (bigint | number), authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** withdraw(from: struct, l1_recipient: struct, amount: integer, processor_tip: integer, prover_tip: integer, meta: array, authwit_nonce: field) */
+    withdraw: ((from: AztecAddressLike, l1_recipient: EthAddressLike, amount: (bigint | number), processor_tip: (bigint | number), prover_tip: (bigint | number), meta: FieldLike[], authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
   
-    public static get events(): { Transfer: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] } } {
+    public static get events(): { Withdraw: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, Transfer: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] } } {
     return {
-      Transfer: {
+      Withdraw: {
+        abiType: {
+    "kind": "struct",
+    "fields": [
+        {
+            "name": "from",
+            "type": {
+                "kind": "struct",
+                "fields": [
+                    {
+                        "name": "inner",
+                        "type": {
+                            "kind": "field"
+                        }
+                    }
+                ],
+                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+            }
+        },
+        {
+            "name": "l1_recipient",
+            "type": {
+                "kind": "struct",
+                "fields": [
+                    {
+                        "name": "inner",
+                        "type": {
+                            "kind": "field"
+                        }
+                    }
+                ],
+                "path": "aztec::protocol_types::address::eth_address::EthAddress"
+            }
+        },
+        {
+            "name": "amount",
+            "type": {
+                "kind": "integer",
+                "sign": "unsigned",
+                "width": 128
+            }
+        },
+        {
+            "name": "meta",
+            "type": {
+                "kind": "array",
+                "length": 7,
+                "type": {
+                    "kind": "field"
+                }
+            }
+        }
+    ],
+    "path": "OxideToken::Withdraw"
+},
+        eventSelector: EventSelector.fromString("0x5d28e2c5"),
+        fieldNames: ["from","l1_recipient","amount","meta"],
+      },
+Transfer: {
         abiType: {
     "kind": "struct",
     "fields": [

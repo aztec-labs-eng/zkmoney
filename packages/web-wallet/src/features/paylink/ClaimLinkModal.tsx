@@ -11,18 +11,21 @@ import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
 import { rowTimestamp, shortAddr } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
+import { useUserFlowActive } from "../provingGate"
 import { formatClaimCountdown } from "./claimWindow"
 import type { CreateStage, PaymentLink } from "./types"
 import type { EmailClaimStage } from "./emailClaim"
 
 export type ClaimStage = CreateStage | EmailClaimStage
 
-const STAGE_LABEL: Record<ClaimStage, string> = {
+/** The beats the claim sheet holds the user for; the sheet is gone before the claim proves. */
+export type ClaimBeat = EmailClaimStage | "building" | "signing"
+
+const BEAT_LABEL: Record<ClaimBeat, string> = {
   "signing-in": "Signing in with Google...",
   "proving-jwt": "Proving your email — this can take a minute",
   "building": "Preparing transaction...",
-  "proving": "Proving — this can take a minute",
-  "submitting": "Submitting to the network",
+  "signing": "Confirm with passkey...",
 }
 
 /**
@@ -45,11 +48,12 @@ export function ClaimLinkModal({
   onClose: () => void
   onClaim: () => void
   onClaimApple: () => void
-  /** Direct links only: open the withdraw-to-Ethereum prompt instead of claiming. */
+  /** Open the external-wallet claim sheet instead of claiming into the wallet. */
   onClaimToL1?: () => void
 }) {
   const config = getConfig()
   const claimed = link.status === "claimed"
+  const busy = useUserFlowActive()
   return (
     <Modal variant="create" label="Claim your payment" onClose={onClose}>
       <div className="ww-create-modal__body">
@@ -58,14 +62,14 @@ export function ClaimLinkModal({
             label={claimed ? "Claimed" : "Unclaimed"}
             badgeStyle={claimed ? "pending" : "awaitingClaim"}
           />
-          <span className="ww-claim-modal__amount">${link.amount}</span>
+          {link.amount && <span className="ww-claim-modal__amount">${link.amount}</span>}
           <div className="ww-claim-modal__copy">
             <span className="ww-claim-modal__title">Claim your payment</span>
             <span className="ww-claim-modal__sub">
               {claimed
                 ? "Someone already claimed these funds — this link can't be claimed again."
                 : link.flavor === "email"
-                ? "Confirm your email to securely receive funds in your account"
+                ? `Confirm ${link.email ?? "your email"} to securely receive funds in your account`
                 : "Accept to receive money in your account"}
             </span>
           </div>
@@ -108,9 +112,19 @@ export function ClaimLinkModal({
           </div>
         ) : link.flavor === "email" ? (
           <div className="ww-claim-modal__brand-actions">
+            {onClaimToL1 && (
+              <button
+                type="button"
+                className="zkm-btn-reset ww-claim-modal__alt"
+                onClick={onClaimToL1}
+              >
+                Claim to an external wallet instead
+              </button>
+            )}
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-brand-claim-btn"
+              disabled={busy}
               onClick={onClaim}
             >
               <img src={googleLogo} alt="" width={20} height={20} />
@@ -120,6 +134,7 @@ export function ClaimLinkModal({
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-brand-claim-btn"
+              disabled={busy}
               onClick={onClaimApple}
             >
               <img src={appleLogo} alt="" width={16} height={20} />
@@ -130,7 +145,11 @@ export function ClaimLinkModal({
           <>
             <div className="ww-claim-modal__actions">
               <PrimaryGradientButton title="Decline" buttonStyle="dark" onClick={onClose} />
-              <PrimaryGradientButton title="Accept" onClick={onClaim} />
+              <PrimaryGradientButton
+                title={busy ? "Another transaction in progress…" : "Accept"}
+                isDisabled={busy}
+                onClick={onClaim}
+              />
             </div>
             {onClaimToL1 && (
               <button
@@ -138,7 +157,7 @@ export function ClaimLinkModal({
                 className="zkm-btn-reset ww-claim-modal__alt"
                 onClick={onClaimToL1}
               >
-                Withdraw to Ethereum instead
+                Claim to an external wallet instead
               </button>
             )}
           </>
@@ -149,34 +168,24 @@ export function ClaimLinkModal({
 }
 
 /**
- * The claim's proving sheet (ULT-671 page 7): spinner + active stage, Cancel to background the
- * claim (proving can't be aborted — the rail toast keeps reporting it), and the don't-close
- * warning. No onClose: dismissal goes through Cancel so the collapse is deliberate.
+ * The claim sheet for the beats that need the user present (ULT-671 page 7): spinner + active
+ * beat + the don't-close warning. useClaimLinkFlow closes it when the passkey ceremony ends and
+ * the notification row carries the proof from there. No close control: leaving mid-beat is what
+ * the warning is about.
  */
-export function ClaimProvingModal({
-  stage,
-  onCancel,
-}: {
-  stage?: ClaimStage
-  onCancel: () => void
-}) {
+export function ClaimProvingModal({ beat }: { beat?: ClaimBeat }) {
   return (
     <Modal variant="create" label="Claiming payment">
       <div className="ww-create-modal__body ww-claim-proving">
         <div className="ww-claim-proving__status">
           <GradientSpinner size={48} />
-          <span className="ww-claim-proving__label">
-            {stage ? STAGE_LABEL[stage] : STAGE_LABEL.building}
-          </span>
+          <span className="ww-claim-proving__label">{BEAT_LABEL[beat ?? "building"]}</span>
         </div>
-        <div className="ww-claim-proving__cta">
-          <PrimaryGradientButton title="Cancel" buttonStyle="dark" onClick={onCancel} />
-          <span className="ww-claim-proving__warning">
-            Don't close this screen,
-            <br />
-            your transaction may be lost
-          </span>
-        </div>
+        <span className="ww-claim-proving__warning">
+          Don't close this screen,
+          <br />
+          your transaction may be lost
+        </span>
       </div>
     </Modal>
   )

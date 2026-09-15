@@ -6,7 +6,7 @@
  *
  * The exit is the first canonical-side act of a migrating account, so its Registry record still
  * names the v4 generation here. `resolveOwnSipaAddress` self-heals it in place (the injected
- * `selfHealRecord` — the r1-signed `updateUserL2Address`) BEFORE gating: the SIPA the gateway
+ * `selfHealRecord` — the r1-signed `updateL2Address`) BEFORE gating: the SIPA the gateway
  * derives is cryptographically bound to the record's `l2Address` (recipientHash), so a record
  * naming anything but THIS wallet's v5 account yields a refund the app can never discover or
  * claim. Heal → re-read → fail closed on any remaining mismatch.
@@ -14,7 +14,8 @@
  * All canonical-side: a v5-band CCIP read. No v4 realm, no ambient-toolchain flip.
  */
 import type { Address, Chain, PublicClient } from "viem"
-import { extractOxideEnvTuple } from "@obsidion/core/oxide"
+import type { Network } from "@obsidion/core/constants"
+import { extractPinnedOxideEnvTuple, pinnedEntryPolicy } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { GENERATIONS } from "@obsidion/core/constants"
 import { RegistryTagResolver, type RegistryTagResolution } from "@obsidion/front-core"
@@ -31,9 +32,11 @@ export interface ReclaimDepsPrimitives {
   userTag: string
   /** The v5 account the app discovers/claims SIPA deposits with — the record must name it. */
   v5Account: string
-  /** The canonical oxide manifest URL + version (config's `getOxideEnvProfile()`). */
+  /** The canonical oxide manifest URL + portal (config's `getOxideEnvProfile()`). */
   manifestUrl: string
-  manifestVersion: string
+  portal: string
+  network: Network
+  expectedGitSha?: string
   /** CCIP-capable L1 read client for the resolve. */
   publicClient: PublicClient
   /** L1 chain (its id gates the Registry read). */
@@ -74,7 +77,7 @@ export function assertRecipientResolvable(
  * True when the record must be re-pointed before the exit may resolve a recipient: wrong rollup,
  * or an `l2Address` that isn't this wallet's v5 account (the SIPA binds to it — a mismatched
  * record routes the refund to an identity this app cannot discover or claim). `notFound` is not
- * healable — `updateUserL2Address` needs an existing signup.
+ * healable — `updateL2Address` needs an existing signup.
  */
 export function recordNeedsHeal(res: RegistryTagResolution, v5Account: string): boolean {
   if (res.status === "staleRollup") return true
@@ -96,16 +99,21 @@ export function assertRecipientIsSelf(
   }
 }
 
-/** Load + validate the canonical oxide tuple (registry, ensDomain). */
+/** Load + validate the canonical oxide tuple (both registries, ensDomain). */
 async function loadCanonicalTuple(
   p: ReclaimDepsPrimitives,
-): Promise<OxideEnvTuple & { registry: string; ensDomain: string }> {
+): Promise<
+  OxideEnvTuple & { registry: string; accountMetadataRegistry: string; ensDomain: string }
+> {
   const manifest = await (await fetch(p.manifestUrl)).json()
-  const { tuple } = extractOxideEnvTuple(manifest, p.manifestVersion)
-  if (!tuple.registry || !tuple.ensDomain) {
-    throw new Error("migration exit: canonical tuple missing registry/ensDomain")
+  const { tuple } = extractPinnedOxideEnvTuple(manifest, { portal: p.portal }, pinnedEntryPolicy(p))
+  const { registry, accountMetadataRegistry, ensDomain } = tuple
+  if (!registry || !accountMetadataRegistry || !ensDomain) {
+    throw new Error(
+      "migration exit: canonical tuple missing registry/accountMetadataRegistry/ensDomain",
+    )
   }
-  return { ...tuple, registry: tuple.registry, ensDomain: tuple.ensDomain }
+  return { ...tuple, registry, accountMetadataRegistry, ensDomain }
 }
 
 export function makeReclaimViaSipaDeps(p: ReclaimDepsPrimitives): ReclaimViaSipaDeps {
@@ -120,6 +128,7 @@ export function makeReclaimViaSipaDeps(p: ReclaimDepsPrimitives): ReclaimViaSipa
         // App viem vs front-core's @aztec/viem fork — same duck type (see resolveSipaAddress below).
         client: p.publicClient as never,
         registry: tuple.registry as Address,
+        accountMetadataRegistry: tuple.accountMetadataRegistry as Address,
         ensDomain: tuple.ensDomain,
         chainId: p.chain.id,
       })

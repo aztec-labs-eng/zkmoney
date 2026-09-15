@@ -4,10 +4,10 @@
  * the L1 RPC behind it). Runs to completion before React mounts, so every hook's first read
  * already sees a populated wallet.
  *
- * The five production gates this pairs with (`main.tsx`, `PxeBoot`, `AccountGate`, the XMTP mount,
- * `UnlockGate`) are the only places the app itself knows demo mode exists; everything else here is
- * ordinary state the app would have written for itself.
+ * Runtime gates skip external services for the demo session. Contact lookup and Share inject
+ * deterministic inputs at their service boundaries; persistence and payload encoding remain real.
  */
+import SCENARIO_HELP from "./demoScenarios.json"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AUTH_TYPE, EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
@@ -56,6 +56,7 @@ import {
   DEMO_PASSKEY_PUBKEY_HEX,
   DEMO_SIGNING_KEY_HEX,
 } from "./demoFixtures"
+import { longDemoContacts } from "./contactDemo"
 import { installFakeEthereum } from "./fakeEthereum"
 import { installL1RpcStub, registerDemoSipaPrediction } from "./fakeL1Rpc"
 
@@ -102,7 +103,7 @@ async function seedIdentity(rpId: string): Promise<void> {
 }
 
 /** Token row + scoped balance record — the pair `useAsset` hydrates the home figure from. */
-async function seedBalance(networkType: string): Promise<void> {
+async function seedBalance(networkType: string, balance: bigint): Promise<void> {
   const adapter = new WebStorageAdapter()
   await TokenStorage.get(adapter).addToken({
     address: DEMO_L2_TOKEN,
@@ -113,7 +114,7 @@ async function seedBalance(networkType: string): Promise<void> {
   await BalanceStorage.get(adapter).updateBalance(
     `${networkType}:${DEMO_COMPLETE_ADDRESS}`,
     DEMO_L2_TOKEN,
-    DEMO_BALANCE_RAW,
+    balance,
   )
 }
 
@@ -142,13 +143,17 @@ async function seedTransactions(rows: Transaction[]): Promise<void> {
   await new WebStorageAdapter().setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify(rows))
 }
 
-async function seedContactsAndRequests(now: number, networkId: string): Promise<void> {
+async function seedContactsAndRequests(
+  now: number,
+  networkId: string,
+  longContacts = false,
+): Promise<void> {
   const adapter = new WebStorageAdapter()
   // Constructed with the same lock App.tsx passes, so its later `get()` adopts this instance
   // rather than one that silently lost the cross-tab mutex.
   const contacts = ContactStorage.get(adapter, contactsWriteLock)
   await contacts.initialize()
-  await contacts.addEntries(demoContacts())
+  await contacts.addEntries(longContacts ? longDemoContacts() : demoContacts())
   const requests = RequestStorage.get(adapter, requestsWriteLock)
   for (const request of demoRequests(now, networkId)) await requests.add(request)
 }
@@ -167,14 +172,6 @@ async function foreignWalletState(rpId: string): Promise<string | null> {
   const mskRoot = await new WebPasskeyIdentityMap(new WebStorageAdapter(), rpId).getMskRoot()
   if (mskRoot && mskRoot.l2Address !== DEMO_L2_ADDRESS) return "a passkey for another account"
   return null
-}
-
-/** Partial so a scenario added without a line here still gets listed, unlabelled. */
-const SCENARIO_HELP: Partial<Record<DemoScenario, string>> = {
-  recovery:
-    "deposits in every recovery state; the Recover / Sweep manually / Finalize flows run end to end against the fake wallet",
-  activity: "the full mixed feed: transfers, payment links, requests, deposits, withdrawals",
-  fresh: "an onboarded wallet with an empty feed",
 }
 
 /** Every URL query demo mode understands, keyed off the scenario list so the two cannot drift. */
@@ -196,7 +193,8 @@ function demoHelp(): string {
   ].join("\n")
 }
 
-export async function seedDemo(scenario: DemoScenario): Promise<void> {
+/** Seeds the scenario; false when this origin holds a real wallet and was left untouched. */
+export async function seedDemo(scenario: DemoScenario): Promise<boolean> {
   const config = getConfig()
   // Never replace a real wallet. Only an origin with no wallet state — or one holding the demo's
   // own from a prior seed — may be seeded; anything else refuses and boots the real app.
@@ -208,7 +206,7 @@ export async function seedDemo(scenario: DemoScenario): Promise<void> {
         "Booting the real app.",
     )
     disableDemoMode()
-    return
+    return false
   }
 
   const now = Date.now()
@@ -217,17 +215,23 @@ export async function seedDemo(scenario: DemoScenario): Promise<void> {
 
   resetWalletStorage()
   primeOxideTuple(config, DEMO_OXIDE_TUPLE)
+  // Onboarding uses mockOnboarding's local transitions and starts without an identity or provider.
+  if (scenario === "onboarding") return true
   installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
 
   await seedIdentity(config.rpId)
-  await seedBalance(config.network)
+  await seedBalance(config.network, scenario === "empty" ? 0n : DEMO_BALANCE_RAW)
 
   if (scenario === "recovery") {
     await seedDeposits(recoveryDeposits(now))
     await seedTransactions(demoTransactions(now).slice(0, 2))
   }
-  if (scenario === "activity") {
-    await seedContactsAndRequests(now, config.network)
+  if (["activity", "contacts", "contact-search", "share-retry", "share-long"].includes(scenario)) {
+    await seedContactsAndRequests(
+      now,
+      config.network,
+      scenario === "contacts" || scenario === "contact-search",
+    )
     await seedTransactions(demoTransactions(now))
     await seedWithdrawals(demoWithdrawals(now))
     await seedDeposits(activityDeposits(now))
@@ -236,4 +240,5 @@ export async function seedDemo(scenario: DemoScenario): Promise<void> {
       `[demo] claimable paylinks:\n  direct: /link#${claims.direct}\n  email:  /link#${claims.email}`,
     )
   }
+  return true
 }

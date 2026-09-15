@@ -9,7 +9,7 @@
 import { readFileSync, readdirSync } from "fs"
 import { resolve, dirname } from "path"
 import { fileURLToPath } from "url"
-import { loadSecretsIntoEnv, type SecretsEnvironment } from "../../../src/secrets/index.js"
+import { loadSecretsIntoEnv, type SecretsEnvironment } from "@obsidion/service-runtime/secrets"
 import { createPool } from "./pool.js"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))

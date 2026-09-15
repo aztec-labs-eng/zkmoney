@@ -19,7 +19,7 @@ const row = (overrides: Partial<PaylinkTransaction> = {}): PaylinkTransaction =>
     txHash: "0xrow",
     payToEmailSecret: "0xsecret",
     paylink: "https://x/#frag",
-    taggingSecret: "0xtag",
+    fallbackSecret: "0xtag",
     fromClaimable: 1000,
     untilClaimable: 2000,
     ...overrides,
@@ -110,9 +110,9 @@ describe("PaylinkClaimReconciler", () => {
     expect(claimed).toEqual([])
   })
 
-  it("skips legacy rows missing taggingSecret or paylink", async () => {
+  it("skips legacy rows missing fallbackSecret or paylink", async () => {
     const storage = makeStorage([
-      row({ txHash: "0xa", taggingSecret: undefined }),
+      row({ txHash: "0xa", fallbackSecret: undefined }),
       row({ txHash: "0xb", paylink: undefined }),
     ])
     const checkSpent = spentCheck(["0xa", "0xb"])

@@ -64,10 +64,9 @@ describe("newOutgoingRequest", () => {
     expect(newOutgoingRequest("alice", "", 9)).toBeNull()
   })
 
-  it("keeps exact base units for tiny amounts that stringify to scientific notation", () => {
-    const row = newOutgoingRequest("alice", "0.0000001", 18)
-    expect(row).not.toBeNull()
-    expect(row!.amountAtomic).toBe("100000000000")
+  it("rejects sub-cent amounts and keeps exact base units for cents", () => {
+    expect(newOutgoingRequest("alice", "0.0000001", 18)).toBeNull()
+    expect(newOutgoingRequest("alice", "0.01", 18)!.amountAtomic).toBe("10000000000000000")
   })
 })
 

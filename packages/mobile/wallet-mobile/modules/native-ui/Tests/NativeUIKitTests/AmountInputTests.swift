@@ -11,6 +11,17 @@ final class AmountInputTests: XCTestCase {
         XCTAssertEqual(canonicalAmountText(""), "")
     }
 
+    func testLocalizedDigitsAndArabicSeparator() {
+        for text in ["١٢٫٣٤", "۱۲٫۳۴", "१२.३४", "১২.৩৪", "１２．３４"] {
+            XCTAssertEqual(canonicalAmountText(text), "12.34")
+            XCTAssertEqual(parseAmount(text), 12.34)
+        }
+        XCTAssertEqual(canonicalAmountText("9007199254740993,12"), "9007199254740993.12")
+        XCTAssertEqual(numpadApply(.decimal, to: "1٫5", decimalSeparator: "٫"), "1٫5")
+        XCTAssertEqual(numpadApply(.digit("9"), to: "1٫57", decimalSeparator: "٫"), "1٫57")
+        XCTAssertEqual(formatDisplayAmount("1٫5", decimalSeparator: "٫"), "1٫5")
+    }
+
     func testParseAmountAcceptsBothSeparators() {
         XCTAssertEqual(parseAmount("1,5"), 1.5)
         XCTAssertEqual(parseAmount("1.5"), 1.5)

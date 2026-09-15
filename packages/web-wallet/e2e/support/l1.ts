@@ -13,7 +13,7 @@ import type { Page } from "@playwright/test"
 import { REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
 
 const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
-const L1_RPC = process.env.E2E_L1_RPC ?? "http://localhost:8545"
+export const L1_RPC = process.env.E2E_L1_RPC ?? "http://localhost:8545"
 const MINT_KEY =
   process.env.E2E_MINT_KEY ?? "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 
@@ -22,14 +22,22 @@ const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../b
 /** anvil #9 — never a deployer or relayer key, so a withdrawal to it is unambiguous. */
 export const L1_RECIPIENT = "0xa0Ee7A142d267C1f36714E4a8F75612F20a79720"
 
-interface ManifestShared {
+export interface ManifestDeployment {
+  portal: string
   token: string
-  accountRegistry: string
   registrationController?: string
+  swapEscrowFactory?: string
 }
 
-async function manifestShared(): Promise<ManifestShared> {
-  return ((await (await fetch(MANIFEST_URL)).json()) as { shared: ManifestShared }).shared
+/** The pinned sandbox deployment: `OXIDE_PORTAL` when set, else the newest entry the launcher wrote. */
+export async function pinnedDeployment(): Promise<ManifestDeployment> {
+  const { deployments } = (await (await fetch(MANIFEST_URL)).json()) as {
+    deployments: ManifestDeployment[]
+  }
+  const pin = process.env.OXIDE_PORTAL?.toLowerCase()
+  const entry = pin ? deployments.find((d) => d.portal.toLowerCase() === pin) : deployments.at(-1)
+  if (!entry) throw new Error(`no sandbox deployment ${pin ?? "(newest)"} in ${MANIFEST_URL}`)
+  return entry
 }
 
 /**
@@ -64,7 +72,7 @@ function castUint(address: string, sig: string, args: string[] = []): bigint {
 }
 
 export async function erc20Balance(holder: string): Promise<bigint> {
-  return castUint((await manifestShared()).token, "balanceOf(address)(uint256)", [holder])
+  return castUint((await pinnedDeployment()).token, "balanceOf(address)(uint256)", [holder])
 }
 
 /**
@@ -117,13 +125,15 @@ function castReceipt(output: string): CastReceipt {
 }
 
 /** What a registration deposit must cover: the deployment's minimum + fee (the signed terms the
- *  test-mode account-service issues mirror these immutables). The sandbox deploys the schedule at
- *  0; a deposit only counts as funded when non-zero, so fund the wallet's quote instead. */
-async function registrationTotal(shared: ManifestShared): Promise<bigint> {
-  const source = shared.registrationController ?? shared.accountRegistry
-  const onChain =
-    castUint(source, "REGISTRATION_MIN()(uint256)") +
-    castUint(source, "REGISTRATION_FEE()(uint256)")
+ *  test-mode account-service issues mirror these immutables). The schedule is the
+ *  RegistrationController's; the sandbox deploys it at 0, and a deposit only counts as funded when
+ *  non-zero, so fund the wallet's quote instead. */
+async function registrationTotal(deployment: ManifestDeployment): Promise<bigint> {
+  const controller = deployment.registrationController
+  const onChain = controller
+    ? castUint(controller, "REGISTRATION_MIN()(uint256)") +
+      castUint(controller, "REGISTRATION_FEE()(uint256)")
+    : 0n
   return onChain > 0n ? onChain : REGISTRATION_MIN + REGISTRATION_FEE
 }
 
@@ -131,12 +141,12 @@ async function registrationTotal(shared: ManifestShared): Promise<bigint> {
  *  balance actually landed on the chain the rail reads — a mint that silently reverts or hits a
  *  shadow chain otherwise starves every downstream stage with no evidence. */
 export async function fundRegistrationDeposit(depositAddress: string): Promise<void> {
-  await fundSipaAddress(depositAddress, await registrationTotal(await manifestShared()))
+  await fundSipaAddress(depositAddress, await registrationTotal(await pinnedDeployment()))
 }
 
 /** Send `amount` of the fee token to a SIPA deposit address, for the relayer to sweep. */
 export async function fundSipaAddress(depositAddress: string, amount: bigint): Promise<void> {
-  mintToken((await manifestShared()).token, depositAddress, amount)
+  mintToken((await pinnedDeployment()).token, depositAddress, amount)
 }
 
 /**

@@ -5,7 +5,7 @@ import type { IStorageAdapter } from "./adapter.js"
 /**
  * NameClaimStore — the device's cache of L1 NameClaim artifacts, per L2 account.
  *
- * These artifacts are the eligibility witness ClaimFPC's `subscribe_with_name_claim` verifies. A
+ * These artifacts are the eligibility witness ClaimFPC's NameClaim gate verifies. A
  * CACHE, not a ledger: the Registry emits the same values in its `NameClaimed` event, so a client
  * holding the master key can always rebuild them from L1 (`readNameClaimLog`). Losing this store
  * costs one log query, never the account's sponsored fees.

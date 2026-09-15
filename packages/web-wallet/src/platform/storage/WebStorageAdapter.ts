@@ -22,7 +22,8 @@ const isGlobal = (key: string) => GLOBAL_KEYS.has(key) || key.startsWith(CONFIG_
  * `IStorageAdapter` over `localStorage`. Account-scoped keys live under
  * `obsidion.<storageId>.`, so several accounts on one browser keep separate
  * contacts, history and stores; {@link GLOBAL_KEYS} stay under `obsidion.`.
- * The id is read per call: it is set mid-session (MSK commit) and cleared on logout.
+ * The namespace is the active storage id (`activeStorage.ts`), read per call so a commit or a
+ * sign-out moves every instance at once.
  */
 export class WebStorageAdapter implements IStorageAdapter {
   private scoped(key: string): string {

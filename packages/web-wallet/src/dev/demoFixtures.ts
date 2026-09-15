@@ -64,7 +64,6 @@ export const DEMO_OXIDE_TUPLE: OxideEnvTuple = {
   sipaResolver: "0x8e50100000000000000000000000000000005e12",
   pool: "0x9001000000000000000000000000000000000001",
   registry: "0x1e61000000000000000000000000000000015ada",
-  depositFeeStore: "0xfee500000000000000000000000000000000f0ee",
   subsidyManager: "0x5ab500000000000000000000000000000000d1da",
   withdrawalSubsidyManager: "0x5ab500000000000000000000000000000000d1db",
 }
@@ -254,8 +253,8 @@ const DEMO_PAYLINK = "https://zk.money/link#demo"
 
 /**
  * The creator "Sent via paylink" rows, one per state the detail modal's recovery gate separates: a
- * link still in its grace window (offers Cancel link), an email link past its window (offers
- * Reclaim funds), and a claimed and a refunded row that offer neither. The settled two carry no
+ * link still in its grace window (offers Cancel link), an email and a direct link past their
+ * windows (offer Reclaim funds), and a claimed and a refunded row that offer neither. The settled two carry no
  * `paylink`: `markCreateRowClaimed` / `markCreateRowRefunded` scrub it as they set the flag. Their
  * status pill reads `paylinkStatusFor`, which never looks at the URL.
  */
@@ -277,7 +276,7 @@ function creatorLinkRows(now: number): PaylinkTransaction[] {
       timestamp: now - 6 * DAY,
       txHash: hash("66"),
       payToEmailSecret: `0x${"71".repeat(32)}`,
-      taggingSecret: `0x${"81".repeat(32)}`,
+      fallbackSecret: `0x${"81".repeat(32)}`,
       fromClaimable: sec(now + 5 * 60 * 1000),
       untilClaimable: sec(now + 7 * DAY),
       refundableUntil: sec(now + 7 * DAY),
@@ -290,10 +289,22 @@ function creatorLinkRows(now: number): PaylinkTransaction[] {
       timestamp: now - 40 * DAY,
       txHash: hash("67"),
       payToEmailSecret: `0x${"72".repeat(32)}`,
-      taggingSecret: `0x${"82".repeat(32)}`,
+      fallbackSecret: `0x${"82".repeat(32)}`,
       fromClaimable: 0,
       untilClaimable: sec(now - 10 * DAY),
       refundableUntil: sec(now - 10 * DAY),
+    },
+    {
+      ...base,
+      flavor: "direct",
+      token: daiToken(20),
+      timestamp: now - 30 * DAY,
+      txHash: hash("6b"),
+      payToEmailSecret: `0x${"75".repeat(32)}`,
+      fallbackSecret: `0x${"85".repeat(32)}`,
+      fromClaimable: 0,
+      untilClaimable: sec(now - 2 * DAY),
+      refundableUntil: sec(now - 2 * DAY),
     },
     {
       ...base,
@@ -302,7 +313,7 @@ function creatorLinkRows(now: number): PaylinkTransaction[] {
       timestamp: now - 13 * DAY,
       txHash: hash("68"),
       payToEmailSecret: `0x${"73".repeat(32)}`,
-      taggingSecret: `0x${"83".repeat(32)}`,
+      fallbackSecret: `0x${"83".repeat(32)}`,
       fromClaimable: 0,
       untilClaimable: sec(now + 17 * DAY),
       refundableUntil: sec(now + 17 * DAY),
@@ -317,7 +328,7 @@ function creatorLinkRows(now: number): PaylinkTransaction[] {
       timestamp: now - 45 * DAY,
       txHash: hash("69"),
       payToEmailSecret: `0x${"74".repeat(32)}`,
-      taggingSecret: `0x${"84".repeat(32)}`,
+      fallbackSecret: `0x${"84".repeat(32)}`,
       fromClaimable: 0,
       untilClaimable: sec(now - 15 * DAY),
       refundableUntil: sec(now - 15 * DAY),
@@ -352,6 +363,16 @@ export function demoTransactions(now: number): Transaction[] {
       txHash: "",
       queueId: "demo-send-proving",
     },
+    // A pre-submit row a closed tab left behind: `failInterruptedSends` fails it on the next load.
+    {
+      action: "send",
+      token: daiToken(27),
+      to: cleo,
+      timestamp: now - 2 * HOUR,
+      status: "pending",
+      txHash: "",
+      queueId: "demo-send-interrupted",
+    },
     {
       action: "send",
       token: daiToken(42),
@@ -384,9 +405,10 @@ export function demoTransactions(now: number): Transaction[] {
       token: daiToken(8),
       to: ada,
       timestamp: now - 3 * DAY,
-      // Mobile-only state — see the pending row above.
+      // The send path stores the thrown message verbatim; this is aztec.js's receipt wait giving up
+      // on a transaction the sequencer dropped after it was broadcast.
       status: "failed",
-      error: "Transaction dropped by the sequencer",
+      error: `Transaction ${hash("44")} was dropped. Reason: unknown`,
       txHash: hash("44"),
     },
     {
@@ -459,6 +481,15 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
       amount: "75",
       phase: "submitting",
       startTime: now - 40_000,
+    },
+    // Left behind by a closed tab: `failInterruptedSubmissions` fails it on the first hydration.
+    {
+      ...base,
+      localId: "wdraw_demo_9",
+      recipient: l1Recipient("dd"),
+      amount: "33",
+      phase: "submitting",
+      startTime: now - 2 * HOUR,
     },
     {
       ...base,
@@ -759,32 +790,39 @@ export function activityDeposits(now: number): SIPADepositRecord[] {
 
 /**
  * Deterministic claimable paylink fragments — someone else's links, so /link#<fragment> hands off
- * to the Home claim modal. The tagging key is the Grumpkin generator; nothing here can be spent.
+ * to the Home claim modal. The escrow tag point is the Grumpkin generator; nothing here can be
+ * spent.
  */
 export function demoClaimFragments(): { direct: string; email: string } {
-  const taggingPublicKey = Point.fromString(
+  const escrowTagSecret = Point.fromString(
     "0x00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c",
   )
-  const txHash = "0x0093c3aabbccddeeff00112233445566778899aabbccddeeff00112233444623"
-  const amount = parseUnits("100", 18)
   return {
     direct: encodePaylinkInline({
       secret: new Fr(0x11n),
-      initHash: new Fr(0x22n),
-      txHash,
       paylinkType: "paylinkDirect",
-      amount,
-      taggingPublicKey,
+      classId: new Fr(0x22n),
+      chainId: 31337,
+      fallbackKeyHash: new Fr(0x23n),
+      rollupVersion: 1,
+      escrowTagSecret,
     }),
     email: encodePaylinkInline({
       secret: new Fr(0x33n),
-      initHash: new Fr(0x44n),
-      txHash,
       paylinkType: "paylinkEmail",
-      amount,
-      taggingPublicKey,
-      email: "satoshi@gmail.com",
-      commitment: new Fr(0x55n),
+      classId: new Fr(0x44n),
+      chainId: 31337,
+      fallbackKeyHash: new Fr(0x45n),
+      rollupVersion: 1,
+      escrowTagSecret,
     }),
   }
+}
+
+/** What chain would say about a demo link: a link carries no amount or funding tx of its own. */
+export function demoEscrowAmount(_fragment: string): bigint {
+  return parseUnits("100", 18)
+}
+export function demoFundingTxHash(_fragment: string): string {
+  return "0x0093c3aabbccddeeff00112233445566778899aabbccddeeff00112233444623"
 }

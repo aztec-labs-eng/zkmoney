@@ -73,10 +73,9 @@ export function useSipaDeposits(): void {
 
   // A claimed deposit closes the request link it was minted for.
   useEffect(() => {
-    void reconcileSipaRequestFulfillments(
-      RequestStorage.get(),
-      records,
-    ).catch((err) => console.warn("[sipaDeposits] request reconcile failed:", err))
+    void reconcileSipaRequestFulfillments(RequestStorage.get(), records).catch((err) =>
+      console.warn("[sipaDeposits] request reconcile failed:", err),
+    )
   }, [records])
 
   // Per-mount, so a StrictMode re-run reuses the same reporter and re-reports nothing.
@@ -106,24 +105,8 @@ export function useSipaDeposits(): void {
         // silence always means "not running", never "ran and found nothing".
         if (result) console.debug("[sipaDeposits] sync:", result)
         if (result && result.active === 0) nextDelay = IDLE_SYNC_INTERVAL_MS
-        // A claim (or a reconciled crash-claim) changed the balance — refresh
-        // the shared asset layer that useBalance renders from, scoped to the
-        // token row (same shape as useAsset's own post-tx refresh; a bare
-        // loadAssets() reads TokenStorage, which web never populates).
-        if (result && result.claimed + result.reconciled > 0) {
-          const token = await tokenService.fetchTokenInformation()
-          await loadAssets({
-            bypassLoadingCheck: true,
-            tokensToUpdateBalance: [
-              {
-                address: token.address,
-                symbol: token.symbol,
-                decimals: token.decimals,
-                name: token.name,
-              },
-            ],
-          })
-        }
+        // A claim (or a reconciled crash-claim) changed the balance — sync the chain view.
+        if (result && result.claimed + result.reconciled > 0) await loadAssets()
       } catch (e) {
         console.warn("[sipaDeposits] sync failed (will retry):", e)
         nextDelay = SYNC_INTERVAL_MS
@@ -139,6 +122,5 @@ export function useSipaDeposits(): void {
       cancelled = true
       clearTimeout(timer)
     }
-    // loadAssets is not identity-stable; the loop keys on wallet/tokenService.
   }, [gateway, obsidionWallet, tokenService])
 }

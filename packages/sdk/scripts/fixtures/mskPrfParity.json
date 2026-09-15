@@ -17,5 +17,47 @@
     "dd4ec289-e01d-41c9-bb89-70fa845d4bf2",
     "f8a011f3-8c0a-4d15-8006-17111f9edc7d",
     "ffffffff-ffff-ffff-ffff-ffffffffffff"
+  ],
+  "mskReductionVectors": [
+    {
+      "label": "zero",
+      "prfHex": "0000000000000000000000000000000000000000000000000000000000000000",
+      "mskHex": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "label": "one",
+      "prfHex": "0000000000000000000000000000000000000000000000000000000000000001",
+      "mskHex": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    {
+      "label": "p minus one",
+      "prfHex": "30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000000",
+      "mskHex": "0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000000"
+    },
+    {
+      "label": "p",
+      "prfHex": "30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001",
+      "mskHex": "0x0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "label": "p plus one",
+      "prfHex": "30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000002",
+      "mskHex": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    {
+      "label": "all ff",
+      "prfHex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "mskHex": "0x0e0a77c19a07df2f666ea36f7879462e36fc76959f60cd29ac96341c4ffffffa"
+    },
+    {
+      "label": "leading zero bytes",
+      "prfHex": "0000abababababababababababababababababababababababababababababab",
+      "mskHex": "0x0000abababababababababababababababababababababababababababababab"
+    },
+    {
+      "label": "high bit set",
+      "prfHex": "8000000000000000000000000000000000000000000000000000000000000000",
+      "mskHex": "0x1f37631a3d9cbfac8f5f7492fcfd4f45af982f6f0c8d1edd783c14d81ffffffe"
+    }
   ]
 }

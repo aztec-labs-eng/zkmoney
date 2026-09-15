@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { AccountServiceError } from "@obsidion/front-core"
 import { claimErrorMessage } from "../src/features/onboarding/onboardingErrorCopy"
+import { NameTakenError } from "../src/features/onboarding/oxideOnboarding"
 
 const SERVER_MESSAGE = "a still-live NameClaim binds this device/name to another address"
 const conflict = new AccountServiceError(409, SERVER_MESSAGE, {
@@ -9,6 +10,23 @@ const conflict = new AccountServiceError(409, SERVER_MESSAGE, {
 })
 
 describe("claimErrorMessage", () => {
+  it("tells the three name refusals apart, and none of them borrows the conflict's deadline", () => {
+    const registered = claimErrorMessage(new NameTakenError("registered", "satoshi"))
+    const reserved = claimErrorMessage(new NameTakenError("reserved", "satoshi"))
+    const blocked = claimErrorMessage(new NameTakenError("blocked", "admin"))
+
+    expect(registered).toContain("already belongs to an account")
+    expect(reserved).toContain("another account's signup")
+    expect(blocked).toContain("can't be used")
+    expect(new Set([registered, reserved, blocked]).size).toBe(3)
+    // A reservation carries no deadline, and retrying the same tag reaches the same refusal.
+    for (const message of [registered, reserved, blocked]) {
+      expect(message).not.toContain("It clears")
+      expect(message).not.toMatch(/Try again/)
+      expect(message).toContain("different tag")
+    }
+  })
+
   it("says when a claim conflict clears instead of asking for an immediate retry", () => {
     const nowMs = Date.UTC(2026, 8, 1, 12, 0, 0)
     const until = Math.floor(nowMs / 1000) + 1800

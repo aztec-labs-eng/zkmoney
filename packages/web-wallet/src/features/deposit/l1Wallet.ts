@@ -2,7 +2,15 @@
  * L1 wallet connection over wagmi/RainbowKit: exposes the connected account and a viem
  * walletClient for the ERC-20 transfer that funds a SIPA deposit address.
  */
-import { createWalletClient, custom, type Chain, type Hex, type WalletClient } from "viem"
+import {
+  BaseError,
+  UserRejectedRequestError,
+  createWalletClient,
+  custom,
+  type Chain,
+  type Hex,
+  type WalletClient,
+} from "viem"
 import { useCallback, useState } from "react"
 import { useAccount, useSwitchChain } from "wagmi"
 import { useAccountModal, useConnectModal } from "@rainbow-me/rainbowkit"
@@ -16,6 +24,12 @@ import { l1ChainFor } from "../../config/env"
 import { wagmiConfig } from "./wagmi"
 
 type Eip1193 = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> }
+
+/** True when the user dismissed the wallet's prompt (EIP-1193 code 4001), however deeply viem wrapped it. */
+export function isWalletRejection(err: unknown): boolean {
+  if (err instanceof BaseError) return err.walk((e) => e instanceof UserRejectedRequestError) !== null
+  return (err as { code?: unknown })?.code === UserRejectedRequestError.code
+}
 
 /**
  * The connected wallet, but only if it can actually be called: wagmi will hand back a
@@ -137,7 +151,7 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
     try {
       await switchChainAsync({ chainId: expectedChainId })
     } catch (e) {
-      showReportableError(e, "l1-wallet:network-switch")
+      if (!isWalletRejection(e)) showReportableError(e, "l1-wallet:network-switch")
     }
   }, [expectedChainId, switchChainAsync])
 
@@ -147,7 +161,7 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
       const [first] = await requestAccountPermissions()
       setSelected(first)
     } catch (e) {
-      showReportableError(e, "l1-wallet:account-switch")
+      if (!isWalletRejection(e)) showReportableError(e, "l1-wallet:account-switch")
     } finally {
       setBusy(false)
     }

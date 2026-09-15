@@ -153,6 +153,30 @@ export function buildRequestRows(
     })
 }
 
+/**
+ * Drop pending incoming requests whose fulfilling send is still in flight: the pending send row
+ * already shows the payment, so the request must not keep offering Decline / Send. A failed send
+ * drops off the pending set and the request reappears.
+ */
+export function withoutInFlightRequests<
+  T extends Pick<PaymentRequest, "id" | "direction" | "status">,
+>(
+  requests: readonly T[],
+  transactions: ReadonlyArray<Pick<Transaction, "action" | "status"> & { requestId?: string }>,
+): T[] {
+  const inFlight = new Set<string>()
+  for (const tx of transactions) {
+    if (tx.action === "send" && tx.status === "pending" && tx.requestId) {
+      inFlight.add(tx.requestId.toLowerCase())
+    }
+  }
+  if (inFlight.size === 0) return [...requests]
+  return requests.filter(
+    (r) =>
+      !(r.direction === "incoming" && r.status === "pending" && inFlight.has(r.id.toLowerCase())),
+  )
+}
+
 /** Drop verified receives that fulfilled a paid request link — the paid-link row is the canonical entry. */
 export function withoutPaidLinkReceives<T extends { action?: string; txHash?: string }>(
   transactions: readonly T[],

@@ -3,7 +3,7 @@
  *
  * Implements the SDK-side `IPendingTxStore` contract; the wallet sees only
  * that interface. Mobile injects this concrete impl at construction so cold
- * launches can rebuild a Cancel or Speed Up tx without re-prompting the
+ * launches can rebuild a cancel tx without re-prompting the
  * user. Web/Node/test consumers fall back to `InMemoryPendingTxStore`
  * (lives in SDK) which has identical semantics minus encryption + persistence.
  *

@@ -1,37 +1,65 @@
+/**
+ * The swap quote hook is the only source of the tip a swap withdrawal commits to, so what is pinned is
+ * its lifecycle: the debounce, the 30 s refresh feeding the last tip back, stale answers dropped, the fee
+ * surviving a reload, and the route closing — not falling back — when the simulation fails.
+ */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { Network } from "@obsidion/core/constants"
+import { formatUnits, parseUnits, type Address } from "viem"
+import { Network, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import {
-  useWithdrawalQuote,
+  SWAP_QUOTE_REFRESH_MS,
+  SwapFeeNote,
+  swapFloorAtomic,
+  swapTipIsHigh,
+  useSwapSimulation,
   WithdrawalEstimate,
-  type RequestWithdrawalQuote,
+  withdrawalFeeDisplay,
+  type SimulateSwap,
+  type SwapQuote,
+  type WithdrawalQuoteState,
 } from "../src/features/withdraw/withdrawQuote"
 import type { WithdrawalReceiveAsset } from "../src/features/withdraw/withdrawAssets"
 
+const TIP = 3n * 10n ** 18n
+const fee = (relayerTip = TIP) => ({
+  relayerTip,
+  fpcFundingCut: 0n,
+  floorAtomic: WITHDRAW_PROCESSOR_TIP + relayerTip,
+})
+const usdc = (amountOut: bigint): SwapQuote => ({
+  fee: fee(),
+  estimate: { amountOut, decimals: 6 },
+})
+const RECIPIENT = `0x${"dd".repeat(20)}` as Address
+
 function Harness({
   receiveAsset,
-  amountDisplay,
-  enabled = true,
+  amountAtomic,
   network = Network.MAINNET,
-  requestQuote,
+  simulate,
 }: {
   receiveAsset: WithdrawalReceiveAsset
-  amountDisplay: string
-  enabled?: boolean
+  amountAtomic?: bigint
   network?: Network
-  requestQuote: RequestWithdrawalQuote
+  simulate: SimulateSwap
 }) {
-  const state = useWithdrawalQuote({
+  const state = useSwapSimulation({
     receiveAsset,
-    amountDisplay,
-    amountInDecimals: 18,
-    enabled,
+    amountAtomic,
+    recipient: RECIPIENT,
     network,
-    requestQuote,
+    simulate,
     debounceMs: 300,
   })
-  return <WithdrawalEstimate receiveAsset={receiveAsset} state={state} />
+  return (
+    <>
+      <WithdrawalEstimate receiveAsset={receiveAsset} state={state} />
+      <SwapFeeNote state={state} amountAtomic={amountAtomic} />
+      <output data-testid="floor">{swapFloorAtomic(state).toString()}</output>
+    </>
+  )
 }
 
 function deferred<T>() {
@@ -44,7 +72,7 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-describe("withdrawal quotes", () => {
+describe("useSwapSimulation", () => {
   let container: HTMLDivElement
   let root: Root
 
@@ -63,96 +91,191 @@ describe("withdrawal quotes", () => {
 
   const render = (props: React.ComponentProps<typeof Harness>) =>
     act(async () => root.render(<Harness {...props} />))
-
+  const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
   const state = () =>
     container.querySelector("[data-quote-state]")?.getAttribute("data-quote-state")
+  const floor = () => BigInt(container.querySelector("[data-testid=floor]")!.textContent!)
 
   it("exposes idle, loading, and exact stablecoin ready states", async () => {
-    const pending = deferred<{ amountOut: bigint; decimals: 6 }>()
-    const requestQuote = vi.fn(() => pending.promise)
-    await render({ receiveAsset: "USDC", amountDisplay: "", enabled: false, requestQuote })
-    expect(state()).toBe("idle")
+    const pending = deferred<SwapQuote>()
+    const simulate = vi.fn(() => pending.promise)
+    await render({ receiveAsset: "USDC", simulate })
+    // No amount yet: the route is priced on its own, which is still a load.
+    expect(state()).toBe("loading")
 
-    await render({ receiveAsset: "USDC", amountDisplay: "2", requestQuote })
+    await render({ receiveAsset: "USDC", amountAtomic: parseUnits("2", 18), simulate })
     expect(state()).toBe("loading")
     expect(container.textContent).toContain("Loading…")
 
-    await act(async () => void (await vi.advanceTimersByTimeAsync(300)))
-    expect(requestQuote).toHaveBeenCalledWith("USDC", 2_000_000_000_000_000_000n)
-    await act(async () => pending.resolve({ amountOut: 1_999_123n, decimals: 6 }))
+    await tick(300)
+    expect(simulate).toHaveBeenLastCalledWith({
+      output: "USDC",
+      amountAtomic: 2_000_000_000_000_000_000n,
+      recipient: RECIPIENT,
+      previousTip: undefined,
+    })
+    await act(async () => pending.resolve(usdc(1_999_123n)))
     expect(state()).toBe("ready")
     expect(container.textContent).toContain("1.99912 USDC")
     expect(container.textContent).toContain("current pool state")
+    expect(container.textContent).toContain("Includes 3 DAI relayer tip for L1 gas")
+    expect(floor()).toBe(WITHDRAW_PROCESSOR_TIP + TIP)
+  })
+
+  it("is the input itself on the direct DAI route, with no fee to price", async () => {
+    const simulate = vi.fn()
+    await render({ receiveAsset: "DAI", simulate })
+    expect(state()).toBe("idle")
+    await render({ receiveAsset: "DAI", amountAtomic: parseUnits("2", 18), simulate })
+    expect(state()).toBe("ready")
+    expect(container.textContent).toContain("2 DAI")
+    expect(floor()).toBe(0n)
+    expect(simulate).not.toHaveBeenCalled()
   })
 
   it("trims a full-precision ETH quote to five decimals", async () => {
-    const requestQuote = vi.fn(async () => ({
-      amountOut: 123_456_789_012_345_678n,
-      decimals: 18 as const,
+    const simulate = vi.fn(async () => ({
+      fee: fee(),
+      estimate: { amountOut: 123_456_789_012_345_678n, decimals: 18 },
     }))
-    await render({ receiveAsset: "ETH", amountDisplay: "500", requestQuote })
-    await act(async () => void (await vi.advanceTimersByTimeAsync(300)))
-
+    await render({ receiveAsset: "ETH", amountAtomic: parseUnits("500", 18), simulate })
+    await tick(300)
     expect(state()).toBe("ready")
     expect(container.textContent).toContain("0.12346 ETH")
   })
 
-  it("quotes on sandbox too — only testnet has no quote source", async () => {
-    const requestQuote = vi.fn(async () => ({
-      amountOut: 1_980_000_000_000_000_000n,
-      decimals: 18 as const,
-    }))
+  it("quotes on sandbox too — only testnet has no swap stack", async () => {
+    const simulate = vi.fn(async () => usdc(1_980_000n))
     await render({
       receiveAsset: "USDC",
-      amountDisplay: "2",
+      amountAtomic: parseUnits("2", 18),
       network: Network.SANDBOX,
-      requestQuote,
+      simulate,
     })
-    await act(async () => void (await vi.advanceTimersByTimeAsync(300)))
-
+    await tick(300)
     expect(state()).toBe("ready")
     expect(container.textContent).toContain("1.98 USDC")
   })
 
-  it("makes testnet and failed quotes unavailable without blocking", async () => {
-    const requestQuote = vi.fn(async () => ({ amountOut: 1n, decimals: 6 as const }))
+  it("closes the route on testnet and on a failed simulation — there is no fallback tip", async () => {
+    const simulate = vi.fn(async () => usdc(1n))
     await render({
       receiveAsset: "USDT",
-      amountDisplay: "2",
+      amountAtomic: parseUnits("2", 18),
       network: Network.TESTNET,
-      requestQuote,
+      simulate,
     })
     expect(state()).toBe("unavailable")
-    expect(container.textContent).toContain("Estimate unavailable")
-    expect(requestQuote).not.toHaveBeenCalled()
+    expect(simulate).not.toHaveBeenCalled()
 
     const failed = vi.fn(async () => {
       throw new Error("RPC unavailable")
     })
-    await render({ receiveAsset: "USDT", amountDisplay: "3", requestQuote: failed })
-    await act(async () => void (await vi.advanceTimersByTimeAsync(300)))
+    await render({ receiveAsset: "USDT", amountAtomic: parseUnits("3", 18), simulate: failed })
+    await tick(300)
     expect(state()).toBe("unavailable")
     expect(container.textContent).toContain("Estimate unavailable")
+    expect(container.textContent).toContain("Swap fee unavailable, withdraw DAI instead.")
+    expect(floor()).toBe(0n)
   })
 
   it("ignores a stale response after the amount and route change", async () => {
-    const usdc = deferred<{ amountOut: bigint; decimals: 6 }>()
-    const eth = deferred<{ amountOut: bigint; decimals: 18 }>()
-    const requestQuote = vi.fn((output: "USDC" | "USDT" | "ETH") =>
-      output === "USDC" ? usdc.promise : eth.promise,
+    const first = deferred<SwapQuote>()
+    const eth = deferred<SwapQuote>()
+    const simulate = vi.fn(({ output }: { output: string }) =>
+      output === "USDC" ? first.promise : eth.promise,
     )
 
-    await render({ receiveAsset: "USDC", amountDisplay: "2", requestQuote })
-    await act(async () => void (await vi.advanceTimersByTimeAsync(300)))
-    await render({ receiveAsset: "ETH", amountDisplay: "3", requestQuote })
-    await act(async () => void (await vi.advanceTimersByTimeAsync(300)))
+    await render({ receiveAsset: "USDC", amountAtomic: parseUnits("2", 18), simulate })
+    await tick(300)
+    await render({ receiveAsset: "ETH", amountAtomic: parseUnits("3", 18), simulate })
+    await tick(300)
 
-    await act(async () => usdc.resolve({ amountOut: 9_999_999n, decimals: 6 }))
+    await act(async () => first.resolve(usdc(9_999_999n)))
     expect(state()).toBe("loading")
     expect(container.textContent).not.toContain("10 USDC")
 
-    await act(async () => eth.resolve({ amountOut: 1_000_000_000_000_000_000n, decimals: 18 }))
+    await act(async () =>
+      eth.resolve({ fee: fee(), estimate: { amountOut: 10n ** 18n, decimals: 18 } }),
+    )
     expect(state()).toBe("ready")
     expect(container.textContent).toContain("1 ETH")
+  })
+
+  it("re-simulates every 30 s with the last tip fed back, staying ready in between", async () => {
+    const simulate = vi
+      .fn<SimulateSwap>()
+      .mockResolvedValueOnce(usdc(1_000_000n))
+      .mockResolvedValueOnce({
+        fee: fee(TIP + 10n ** 18n),
+        estimate: { amountOut: 900_000n, decimals: 6 },
+      })
+    await render({ receiveAsset: "USDC", amountAtomic: parseUnits("5", 18), simulate })
+    await tick(300)
+    expect(state()).toBe("ready")
+    expect(simulate).toHaveBeenCalledTimes(1)
+
+    await tick(SWAP_QUOTE_REFRESH_MS - 300)
+    expect(simulate).toHaveBeenCalledTimes(2)
+    expect(simulate.mock.calls[1]![0].previousTip).toBe(TIP)
+    expect(state()).toBe("ready")
+    expect(container.textContent).toContain("0.9 USDC")
+    expect(container.textContent).toContain("Includes 4 DAI relayer tip")
+    expect(floor()).toBe(WITHDRAW_PROCESSOR_TIP + TIP + 10n ** 18n)
+  })
+
+  it("carries the fee through a reload, so the floor never flickers away while the amount changes", async () => {
+    const simulate = vi.fn(async () => usdc(1_000_000n))
+    await render({ receiveAsset: "USDC", amountAtomic: parseUnits("5", 18), simulate })
+    await tick(300)
+    expect(state()).toBe("ready")
+
+    await render({ receiveAsset: "USDC", amountAtomic: parseUnits("6", 18), simulate })
+    expect(state()).toBe("loading")
+    expect(floor()).toBe(WITHDRAW_PROCESSOR_TIP + TIP)
+    expect(container.textContent).toContain("Includes 3 DAI relayer tip")
+    // The last tip seeds the next estimate.
+    await tick(300)
+    expect(simulate).toHaveBeenLastCalledWith(expect.objectContaining({ previousTip: TIP }))
+  })
+
+  it("shows the fee without an estimate for an amount the tip leaves nothing of", async () => {
+    const simulate = vi.fn(async () => ({ fee: fee() }))
+    await render({ receiveAsset: "USDC", amountAtomic: parseUnits("2", 18), simulate })
+    await tick(300)
+    expect(state()).toBe("ready")
+    expect(container.querySelector(".ww-withdraw__estimate b")?.textContent).toBe("—")
+    expect(floor()).toBe(WITHDRAW_PROCESSOR_TIP + TIP)
+  })
+
+  it("warns when the tip would eat more than a fifth of the amount", async () => {
+    const simulate = vi.fn(async () => usdc(9_000_000n))
+    await render({ receiveAsset: "USDC", amountAtomic: parseUnits("12", 18), simulate })
+    await tick(300)
+    expect(container.textContent).toContain("over 20% of this amount")
+
+    await render({ receiveAsset: "USDC", amountAtomic: parseUnits("50", 18), simulate })
+    await tick(300)
+    expect(container.textContent).not.toContain("over 20% of this amount")
+  })
+})
+
+describe("swap fee helpers", () => {
+  const priced: WithdrawalQuoteState = { status: "ready", fee: fee() }
+
+  it("states the direct route's tip and the swap route's whole floor, or nothing until priced", () => {
+    expect(withdrawalFeeDisplay("DAI", { status: "idle" })).toBe(
+      formatUnits(WITHDRAW_PROCESSOR_TIP, 18),
+    )
+    expect(withdrawalFeeDisplay("USDC", { status: "loading" })).toBeUndefined()
+    expect(withdrawalFeeDisplay("USDC", { status: "unavailable" })).toBeUndefined()
+    expect(withdrawalFeeDisplay("USDC", priced)).toBe(formatUnits(WITHDRAW_PROCESSOR_TIP + TIP, 18))
+  })
+
+  it("flags a tip above 20% of the amount, and only with both figures known", () => {
+    expect(swapTipIsHigh(priced, TIP * 5n)).toBe(false)
+    expect(swapTipIsHigh(priced, TIP * 5n - 1n)).toBe(true)
+    expect(swapTipIsHigh(priced, undefined)).toBe(false)
+    expect(swapTipIsHigh({ status: "loading" }, 1n)).toBe(false)
   })
 })

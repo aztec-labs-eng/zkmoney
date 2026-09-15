@@ -16,7 +16,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 
 import { PREFERRED_RESOLVER_OWNER } from "@obsidion/sdk"
 import {
+  createOxideL1Reader,
   fetchSignupResolverOperator,
+  NO_NAME_PORTAL_RECIPIENT,
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
   resolveStoredR1Key,
@@ -36,7 +38,12 @@ const DEV_TUPLE = {
 const RESOLVER = "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871"
 
 describe("oxideEnvFromTuple", () => {
-  const OPTS = { resolverOperator: RESOLVER, l1ChainId: 11155111, accountFactory: FACTORY }
+  const OPTS = {
+    resolverOperator: RESOLVER,
+    l1ChainId: 11155111,
+    accountFactory: FACTORY,
+    namePortalRecipient: NO_NAME_PORTAL_RECIPIENT,
+  }
 
   it("maps the registration block (supplied factory → factory, string rollupVersion → bigint, token → feeToken)", () => {
     const env = oxideEnvFromTuple(DEV_TUPLE, OPTS)
@@ -49,6 +56,7 @@ describe("oxideEnvFromTuple", () => {
       rollupVersion: 3n,
       l1ChainId: 11155111,
       feeToken: "0x0000000000000000000000000000000000000004",
+      namePortalRecipient: NO_NAME_PORTAL_RECIPIENT,
     })
   })
 
@@ -92,9 +100,8 @@ describe("fetchSignupResolverOperator", () => {
   afterEach(() => vi.resetAllMocks())
 
   const LIVE_TUPLE = {
-    registry: "0x0000000000000000000000000000000000000001",
+    accountMetadataRegistry: "0x0000000000000000000000000000000000000011",
     pool: "0x0000000000000000000000000000000000000002",
-    depositFeeStore: "0x0000000000000000000000000000000000000003",
     resolverGatewayUrl: "https://gw.example",
   } as unknown as OxideEnvTuple
 
@@ -106,10 +113,12 @@ describe("fetchSignupResolverOperator", () => {
     const owner = await fetchSignupResolverOperator({} as never, LIVE_TUPLE, Network.TESTNET)
 
     expect(owner).toBe(RESOLVER)
-    expect(sdkMocks.fetchSipaResolverOperators).toHaveBeenCalledWith({}, LIVE_TUPLE.registry)
+    expect(sdkMocks.fetchSipaResolverOperators).toHaveBeenCalledWith(
+      {},
+      LIVE_TUPLE.accountMetadataRegistry,
+    )
     expect(sdkMocks.selectManifestResolverOperator).toHaveBeenCalledWith(records, {
       pool: LIVE_TUPLE.pool,
-      depositFeeStore: LIVE_TUPLE.depositFeeStore,
       resolverGatewayUrl: LIVE_TUPLE.resolverGatewayUrl,
       preferredOwner: PREFERRED_RESOLVER_OWNER,
       failOnAmbiguousMatch: false,
@@ -117,7 +126,7 @@ describe("fetchSignupResolverOperator", () => {
   })
 
   it("throws before any read when the manifest lacks the resolver-selection surface", async () => {
-    const tuple = { ...LIVE_TUPLE, depositFeeStore: undefined } as unknown as OxideEnvTuple
+    const tuple = { ...LIVE_TUPLE, pool: undefined } as unknown as OxideEnvTuple
     await expect(fetchSignupResolverOperator({} as never, tuple, Network.TESTNET)).rejects.toThrow(
       /resolver-selection surface/,
     )
@@ -144,5 +153,48 @@ describe("resolveStoredR1Key", () => {
   it("returns undefined when no passkey is stored (k1-only onboarding)", async () => {
     stubStorage(null)
     expect(await resolveStoredR1Key()).toBeUndefined()
+  })
+})
+
+describe("createOxideL1Reader.readAuthKeys", () => {
+  const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address
+  const entry = (n: number) => ({
+    key: { qx: `0x${n.toString(16).padStart(64, "0")}`, qy: `0x${"00".repeat(32)}` },
+    metadata: "0x",
+  })
+
+  function clientWith(count: number, all: unknown[]) {
+    const calls: { functionName: string; args?: unknown[] }[] = []
+    const readContract = vi.fn(async (params: { functionName: string; args?: unknown[] }) => {
+      calls.push({ functionName: params.functionName, args: params.args })
+      if (params.functionName === "authKeyCount") return BigInt(count)
+      if (params.functionName === "getAuthKeys") return all
+      if (params.functionName === "getAuthKey") return all[Number(params.args![0])]
+      throw new Error(`unexpected read: ${params.functionName}`)
+    })
+    return { client: { readContract } as never, calls }
+  }
+
+  it("no keys: one read, nothing fetched", async () => {
+    const { client, calls } = clientWith(0, [])
+    expect(await createOxideL1Reader(client).readAuthKeys(ACCOUNT, 8)).toEqual([])
+    expect(calls.map((c) => c.functionName)).toEqual(["authKeyCount"])
+  })
+
+  it("keys within the bound: the whole array in one read", async () => {
+    const all = [entry(1), entry(2)]
+    const { client, calls } = clientWith(2, all)
+    expect(await createOxideL1Reader(client).readAuthKeys(ACCOUNT, 8)).toEqual(all)
+    expect(calls.map((c) => c.functionName)).toEqual(["authKeyCount", "getAuthKeys"])
+  })
+
+  it("more keys than the bound: only the first `max`, by index", async () => {
+    const all = Array.from({ length: 12 }, (_, i) => entry(i + 1))
+    const { client, calls } = clientWith(12, all)
+    expect(await createOxideL1Reader(client).readAuthKeys(ACCOUNT, 8)).toEqual(all.slice(0, 8))
+    expect(calls.filter((c) => c.functionName === "getAuthKeys")).toHaveLength(0)
+    expect(calls.filter((c) => c.functionName === "getAuthKey").map((c) => c.args)).toEqual(
+      Array.from({ length: 8 }, (_, i) => [BigInt(i)]),
+    )
   })
 })

@@ -275,7 +275,7 @@ describe("TransactionStorage", () => {
   })
 
   describe("updateTransactionCompletion", () => {
-    it("strips queueId on the persisted record", async () => {
+    it("strips queueId and keeps the creation timestamp", async () => {
       const { transactions } = setup()
       await transactions.addTokenTransaction(
         "send",
@@ -285,6 +285,7 @@ describe("TransactionStorage", () => {
         undefined,
         "queue123",
       )
+      const [{ timestamp: createdAt }] = await transactions.getTransactions()
 
       await transactions.updateTransactionCompletion("queue123", QueueStatus.SUCCESS, 999)
 
@@ -292,7 +293,7 @@ describe("TransactionStorage", () => {
       expect(txs[0]).toMatchObject({
         status: "success",
         endTime: 999,
-        timestamp: 999,
+        timestamp: createdAt,
       })
       expect(txs[0].queueId).toBeUndefined()
     })
@@ -714,10 +715,10 @@ describe("TransactionStorage", () => {
   })
 
   describe("paylink creator-refund persistence fields", () => {
-    // Only the claim-window timestamps (+ the link-absent taggingSecret) persist
+    // Only the claim-window timestamps (+ the link-absent fallbackSecret) persist
     // as dedicated fields. secret/initHash/paylinkType ride inside `paylink` and
     // are decoded on demand at refund time — never duplicated as row fields.
-    it("round-trips taggingSecret + claim-window timestamps for a created direct paylink", async () => {
+    it("round-trips fallbackSecret + claim-window timestamps for a created direct paylink", async () => {
       const { transactions } = setup()
       stubTracker([
         {
@@ -743,7 +744,7 @@ describe("TransactionStorage", () => {
         "0xtoken",
         "https://paylink.example",
         {
-          taggingSecret: "0xtag",
+          fallbackSecret: "0xtag",
           fromClaimable: 1000,
           untilClaimable: 2000,
           refundableUntil: 2000,
@@ -753,7 +754,7 @@ describe("TransactionStorage", () => {
       const txs = await transactions.getTransactions()
       expect(txs[0]).toMatchObject({
         flavor: "direct",
-        taggingSecret: "0xtag",
+        fallbackSecret: "0xtag",
         fromClaimable: 1000,
         untilClaimable: 2000,
         refundableUntil: 2000,
@@ -773,7 +774,7 @@ describe("TransactionStorage", () => {
       })
 
       await transactions.patchPaylinkSynthRow("queue-patch", {
-        taggingSecret: "0xtag",
+        fallbackSecret: "0xtag",
         paylink: "https://paylink.example",
         fromClaimable: 1000,
         untilClaimable: 2000,
@@ -783,7 +784,7 @@ describe("TransactionStorage", () => {
 
       const txs = await transactions.getTransactions()
       expect(txs[0]).toMatchObject({
-        taggingSecret: "0xtag",
+        fallbackSecret: "0xtag",
         paylink: "https://paylink.example",
         fromClaimable: 1000,
         untilClaimable: 2000,
@@ -837,7 +838,7 @@ describe("TransactionStorage", () => {
         undefined,
         "0xtoken",
         "https://paylink.example",
-        { taggingSecret: "0xtag" },
+        { fallbackSecret: "0xtag" },
       )
 
       await transactions.updateTransactionCompletion("q-cancel", QueueStatus.CANCELLED)
@@ -872,7 +873,7 @@ describe("TransactionStorage", () => {
         undefined,
         "0xtoken",
         "https://paylink.example",
-        { taggingSecret: "0xtag" },
+        { fallbackSecret: "0xtag" },
       )
 
       await transactions.updateByTxHash("0xcancel2", QueueStatus.CANCELLED)

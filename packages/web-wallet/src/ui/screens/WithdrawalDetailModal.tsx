@@ -3,41 +3,70 @@
  * card whose Status row names the leg the tracker is on and flips to Paid when the L1 release
  * lands. The sheet stays open on the live store row, so the status updates as phases advance.
  *
- * The re-check and the manual finalize it offers are the row's own, handed back so one owner drives
- * the chain watcher and the exit handoff.
+ * The re-check, the manual finalize and the swap exit it offers are the row's own, handed back so
+ * one owner drives the chain watcher and the exit handoff.
  */
-import { withdrawalAmounts, type WithdrawalRecord } from "@obsidion/front-core"
+import {
+  swapWithdrawalAmounts,
+  withdrawalAmounts,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { getConfig } from "../../config/env"
 import { waitingNote } from "../../features/withdraw/waitingNote"
+import { withdrawalReceiveAsset } from "../../features/withdraw/withdrawAssets"
 import { l2TxUrl } from "../../lib/explorer"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"
-import { shortAddr, usdFigure } from "../format"
+import { shortAddr, tokenAmount, usdFigure } from "../format"
 import { Modal } from "../Modal"
 import { DepositFact } from "./DepositFact"
 import { DepositHashFact } from "./DepositHashFact"
 import { DepositStatusValue } from "./DepositStatusValue"
 
-/** Per-phase sheet status: the leg in flight, then Paid / Failed. */
+/** Per-phase sheet status: the leg in flight, then Paid / Recovered / Failed. */
 const PHASE_STATUS: Record<WithdrawalRecord["phase"], { label: string; badge: StatusBadgeStyle }> =
   {
     submitting: { label: "Waiting for Aztec confirmation", badge: "pending" },
     l2_mined: { label: "Waiting to be proven", badge: "pending" },
     awaiting_proven: { label: "Waiting to be proven", badge: "pending" },
     finalizing_l1: { label: "Releasing on Ethereum", badge: "pending" },
+    swapping: { label: "Waiting for the swap", badge: "pending" },
+    recoverable: { label: "Needs recovery", badge: "failed" },
+    recovered: { label: "Recovered", badge: "cancelled" },
     done: { label: "Paid", badge: "awaitingClaim" },
     failed: { label: "Failed", badge: "failed" },
   }
 
-export function withdrawalStatus(record: Pick<WithdrawalRecord, "phase" | "finalizeTxHash">): {
+export function withdrawalStatus(
+  record: Pick<
+    WithdrawalRecord,
+    "phase" | "finalizeTxHash" | "swapExecuteTxHash" | "recoveryTxHash"
+  >,
+): {
   label: string
   badge: StatusBadgeStyle
 } {
   const status = PHASE_STATUS[record.phase]
-  return record.phase === "finalizing_l1" && record.finalizeTxHash
-    ? { ...status, label: "Waiting for your finalization" }
-    : status
+  if (record.phase === "finalizing_l1" && record.finalizeTxHash) {
+    return { ...status, label: "Waiting for your finalization" }
+  }
+  if (record.phase === "swapping" && record.swapExecuteTxHash) {
+    return { ...status, label: "Waiting for your swap" }
+  }
+  if (record.phase === "recoverable" && record.recoveryTxHash) {
+    return { ...status, label: "Waiting for your recovery", badge: "pending" }
+  }
+  return status
+}
+
+/** Detail-sheet hero: a swap withdrawal leads with the dollar figure — its Token row names the output asset. */
+export function withdrawalHeroAmount(
+  record: Pick<WithdrawalRecord, "amount" | "tokenSymbol" | "swapOutput">,
+): string {
+  return record.swapOutput
+    ? `-${usdFigure(record.amount)}`
+    : `-${record.amount} ${record.tokenSymbol}`
 }
 
 export function WithdrawalDetailModal({
@@ -45,6 +74,7 @@ export function WithdrawalDetailModal({
   amount,
   onCheckAgain,
   onFinalize,
+  swapExit,
   notice,
   onClose,
 }: {
@@ -57,13 +87,21 @@ export function WithdrawalDetailModal({
   onCheckAgain?: () => void
   /** The manual-finalize exit the row offers, if any. */
   onFinalize?: () => void
+  /** The swap exit the row offers, if any: run the swap yourself, or recover the DAI. */
+  swapExit?: { title: string; onStart: () => void }
   onClose: () => void
 }) {
   const config = getConfig()
   const note = waitingNote(record)
   const amounts = withdrawalAmounts(record)
-  // A failed exit released nothing, so it names no fee or recipient figure.
-  const showBreakdown = amounts.tipKnown && amounts.netAtomic > 0n && record.phase !== "failed"
+  const swap = swapWithdrawalAmounts(record)
+  const swapOption = record.swapOutput ? withdrawalReceiveAsset(record.swapOutput) : undefined
+  // A failed exit released nothing, and a recovered one swapped nothing, so neither names a fee or
+  // an output figure.
+  const unpaid = record.phase === "failed" || record.phase === "recovered"
+  const showBreakdown = !swap && amounts.tipKnown && amounts.netAtomic > 0n && !unpaid
+  const showSwapFee = swap && swap.feeKnown && swap.swapInputAtomic > 0n && !unpaid
+  const estimate = !unpaid ? swap?.estimate : undefined
   const recipientUrl = l1AddressUrl(record.recipient)
 
   return (
@@ -118,7 +156,10 @@ export function WithdrawalDetailModal({
           </DepositFact>
         )}
         <DepositFact label="Token">
-          <b>{record.tokenSymbol}</b>
+          <b>
+            {swapOption && <img src={swapOption.icon} alt="" width={16} height={16} />}
+            {swapOption ? swapOption.symbol : record.tokenSymbol}
+          </b>
         </DepositFact>
         <DepositFact label="Network">
           <b>
@@ -127,11 +168,21 @@ export function WithdrawalDetailModal({
           </b>
         </DepositFact>
         <DepositFact label="Sent">
-          <b>{usdFigure(amounts.grossDisplay)}</b>
+          <b>{estimate ? tokenAmount(estimate.outDisplay) : usdFigure(amounts.grossDisplay)}</b>
         </DepositFact>
+        {estimate && (
+          <DepositFact label="Exchange rate">
+            <b>$1 = {tokenAmount(String(estimate.rate))}</b>
+          </DepositFact>
+        )}
         {showBreakdown && (
           <DepositFact label="Fee">
             <b>-{usdFigure(amounts.tipDisplay)}</b>
+          </DepositFact>
+        )}
+        {showSwapFee && (
+          <DepositFact label="Fee">
+            <b>-{usdFigure(swap.feeDisplay)}</b>
           </DepositFact>
         )}
         {record.l1TxHash && (
@@ -144,11 +195,43 @@ export function WithdrawalDetailModal({
             url={l1TxUrl(record.finalizeTxHash)}
           />
         )}
+        {record.swapExecuteTxHash && (
+          <DepositHashFact
+            label="Swap tx"
+            hash={record.swapExecuteTxHash}
+            url={l1TxUrl(record.swapExecuteTxHash)}
+          />
+        )}
+        {record.recoveryTarget && (
+          <DepositFact label="Recovered to">
+            <b>{shortAddr(record.recoveryTarget)}</b>
+          </DepositFact>
+        )}
+        {record.recoveryTxHash && (
+          <DepositHashFact
+            label="Recovery tx"
+            hash={record.recoveryTxHash}
+            url={l1TxUrl(record.recoveryTxHash)}
+          />
+        )}
         {showBreakdown && (
           <>
             <hr className="ww-divider" />
             <DepositFact label="Recipient receives">
               <b>{usdFigure(amounts.netDisplay)}</b>
+            </DepositFact>
+          </>
+        )}
+        {estimate && swapOption && (
+          <>
+            <hr className="ww-divider" />
+            {/* The whole burn at the quote rate — the fee gap to the row above is the fee in output units. */}
+            <DepositFact label="Sent">
+              <b>
+                {usdFigure(swap!.grossDisplay)} ={" "}
+                {tokenAmount(String(Number(swap!.grossDisplay) * estimate.rate))}{" "}
+                {swapOption.symbol}
+              </b>
             </DepositFact>
           </>
         )}
@@ -163,6 +246,7 @@ export function WithdrawalDetailModal({
         />
       )}
       {onFinalize && <PrimaryGradientButton title="Finalize manually" onClick={onFinalize} />}
+      {swapExit && <PrimaryGradientButton title={swapExit.title} onClick={swapExit.onStart} />}
     </Modal>
   )
 }

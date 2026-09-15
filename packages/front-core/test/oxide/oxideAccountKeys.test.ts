@@ -6,6 +6,7 @@ import { secp256k1 } from "@noble/curves/secp256k1"
 import {
   deriveBootstrapKey,
   deriveStealthKey,
+  deriveSwapEscrowRecoveryKey,
   type FieldLike,
 } from "../../src/oxide/oxideAccountKeys"
 
@@ -63,5 +64,49 @@ describe("oxideAccountKeys — deriveStealthKey", () => {
     expect(deriveStealthKey(SECRET).publicKey.x).toBe(EXPECTED_STEALTH_X)
     expect(deriveStealthKey(SECRET).publicKey.y).toBe(EXPECTED_STEALTH_Y)
     expect(deriveStealthKey(SECRET).scalar).toBe(deriveStealthKey(SECRET).scalar)
+  })
+})
+
+describe("oxideAccountKeys — deriveSwapEscrowRecoveryKey", () => {
+  const NONCE = `0x${"ab".repeat(32)}` as const
+  const NONCE_2 = `0x${"cd".repeat(32)}` as const
+
+  it("is the domain-separated scalar over the secret and the nonce → secp256k1 EOA", () => {
+    const scalar = oxideScalar(
+      SECRET.toString(),
+      `oxide:swap-escrow-recovery:${NONCE}`,
+      secp256k1.CURVE.n,
+    )
+    const expected = privateKeyToAccount(`0x${scalar.toString(16).padStart(64, "0")}`)
+    const key = deriveSwapEscrowRecoveryKey(SECRET, NONCE)
+    expect(key.scalar).toBe(scalar)
+    expect(key.address).toBe(expected.address)
+  })
+
+  it("is deterministic per (secret, nonce) and separated on both", () => {
+    expect(deriveSwapEscrowRecoveryKey(SECRET, NONCE).address).toBe(
+      deriveSwapEscrowRecoveryKey(SECRET, NONCE).address,
+    )
+    expect(deriveSwapEscrowRecoveryKey(SECRET, NONCE).address).not.toBe(
+      deriveSwapEscrowRecoveryKey(SECRET, NONCE_2).address,
+    )
+    expect(deriveSwapEscrowRecoveryKey(SECRET, NONCE).address).not.toBe(
+      deriveSwapEscrowRecoveryKey(SECRET_2, NONCE).address,
+    )
+  })
+
+  it("is not the stealth key tweaked by the public nonce, so escrows of one wallet do not link", () => {
+    const stealth = deriveStealthKey(SECRET)
+    const tweak = BigInt(NONCE) % secp256k1.CURVE.n
+    const additive = (stealth.scalar + tweak) % secp256k1.CURVE.n
+    expect(deriveSwapEscrowRecoveryKey(SECRET, NONCE).scalar).not.toBe(additive)
+  })
+
+  it("normalizes the nonce's hex case and rejects anything but 32 bytes", () => {
+    expect(
+      deriveSwapEscrowRecoveryKey(SECRET, NONCE.toUpperCase().replace("0X", "0x") as `0x${string}`)
+        .address,
+    ).toBe(deriveSwapEscrowRecoveryKey(SECRET, NONCE).address)
+    expect(() => deriveSwapEscrowRecoveryKey(SECRET, "0x1234")).toThrow(/32-byte/)
   })
 })

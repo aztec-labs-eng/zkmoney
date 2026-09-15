@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { IStorageAdapter } from "@obsidion/front-core"
+import { deriveBootstrapKey, type FieldLike, type IStorageAdapter } from "@obsidion/front-core"
+import { Fr } from "@aztec/aztec.js/fields"
 
 const { build, create } = vi.hoisted(() => ({ build: vi.fn(), create: vi.fn() }))
 
@@ -16,14 +17,12 @@ vi.mock("@xmtp/browser-sdk", () => ({
 import {
   WebXmtpClient,
   XMTP_INBOX_ID_STORAGE_KEY,
-  createWebXmtpSigner,
   xmtpInboxIdStorageKey,
 } from "../src/platform/xmtp/WebXmtpClient"
 
-// Same fixture MSK the identity-parity test pins.
-const MSK = { toBigInt: () => 0x1d2e6d495f21b28eb37e21e0dbbbd45dc18ed2eb2785be076d1c1d18c9c0efbbn }
-const MSK_B = { toBigInt: () => 0x2n }
-const CACHE_KEY = xmtpInboxIdStorageKey(createWebXmtpSigner(MSK).material.address)
+const MSK = new Fr(0x1d2e6d495f21b28eb37e21e0dbbbd45dc18ed2eb2785be076d1c1d18c9c0efbbn)
+const MSK_B = new Fr(2n)
+const CACHE_KEY = xmtpInboxIdStorageKey(deriveBootstrapKey(MSK).address)
 
 function memoryStorage(seed: Record<string, string> = {}): IStorageAdapter & { map: Map<string, string> } {
   const map = new Map(Object.entries(seed))
@@ -44,7 +43,7 @@ function fakeClient(overrides: { inboxId?: string; registered?: boolean } = {}) 
   }
 }
 
-async function createWith(storage: IStorageAdapter, msk: { toBigInt(): bigint } = MSK) {
+async function createWith(storage: IStorageAdapter, msk: FieldLike = MSK) {
   return WebXmtpClient.create({ msk, dbEncryptionKey: new Uint8Array(32), env: "local", storage })
 }
 
@@ -92,7 +91,7 @@ describe("WebXmtpClient warm-start registration guard", () => {
     expect(create).toHaveBeenCalledTimes(1)
     expect(client.isFirstInstallation).toBe(true)
     expect(storage.map.get(CACHE_KEY)).toBe("inbox-a")
-    expect(storage.map.get(xmtpInboxIdStorageKey(createWebXmtpSigner(MSK_B).material.address))).toBe(
+    expect(storage.map.get(xmtpInboxIdStorageKey(deriveBootstrapKey(MSK_B).address))).toBe(
       "inbox-b",
     )
   })

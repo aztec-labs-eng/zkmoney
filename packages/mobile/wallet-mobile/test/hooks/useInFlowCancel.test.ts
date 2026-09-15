@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 /**
- * useInFlowCancel — covers the 4-branch state machine
- * (aborted-local / too-late / no-active-prove / suspended-no-op), the
- * synchronous-before-async ordering invariant, the double-tap latch + reset,
- * the writeback-failure auto-reset of the latch, `retryWriteback`'s
- * success/failure paths, and the auto-drain subscription (drainPendingRef
- * + onAbortDrained + flushAbortDrainedIfPending).
+ * useInFlowCancel — covers the 3-branch state machine (aborted-local /
+ * too-late / no-active-prove), the synchronous-before-async ordering
+ * invariant, the double-tap latch + reset, the writeback-failure auto-reset
+ * of the latch, `retryWriteback`'s success/failure paths, and the auto-drain
+ * subscription (drainPendingRef + onAbortDrained +
+ * flushAbortDrainedIfPending).
  *
  * Mocks `TxLifecycleService.getInstance().cancelPreSubmitByQueueId`,
  * `provingProgress.emitTerminalState`, and the EventEmitter surface of
@@ -85,7 +85,7 @@ import {
 
 // ---- Test fixtures ------------------------------------------------------
 
-type Phase = "aborted-local" | "too-late" | "no-active-prove" | "suspended-no-op"
+type Phase = "aborted-local" | "too-late" | "no-active-prove"
 
 interface Harness {
   wallet: { requestLocalCancel: ReturnType<typeof vi.fn> }
@@ -336,21 +336,6 @@ describe("useInFlowCancel — defensive branches", () => {
     expect(mocks.emitTerminalState).not.toHaveBeenCalled()
     expect(mocks.cancelPreSubmitByQueueId).not.toHaveBeenCalled()
   })
-
-  it("'suspended-no-op' is a silent no-op", () => {
-    const h = makeHarness()
-    h.setPhase("suspended-no-op")
-    const { result } = renderHookFor(h)
-
-    act(() => {
-      result.current.cancel()
-    })
-
-    expect(h.callbacks.onCleaningUp).not.toHaveBeenCalled()
-    expect(h.callbacks.onTooLate).not.toHaveBeenCalled()
-    expect(mocks.emitTerminalState).not.toHaveBeenCalled()
-    expect(mocks.cancelPreSubmitByQueueId).not.toHaveBeenCalled()
-  })
 })
 
 describe("useInFlowCancel — onCleaningUp throws", () => {
@@ -431,7 +416,7 @@ describe("useInFlowCancel — double-tap latch", () => {
     })
 
     // Wallet.requestLocalCancel returns 'aborted-local' both times — the
-    // wallet doesn't clear ctx.state after abort.
+    // wallet doesn't clear the operation context after abort.
     expect(h.wallet.requestLocalCancel).toHaveBeenCalledTimes(2)
     // But the latch suppresses the second invocation's onCleaningUp + emit
     // + writeback dispatch.

@@ -14,11 +14,11 @@
  *     document and registers them in PXE so the fee call decodes against
  *     the right contract class; the oxide token comes from the oxide
  *     overlay, never a seed.
- *   - The account is auto-deployed via the sponsor FPC + entrypoint_setup
- *     on its first tx.
+ *   - The account needs no deployment: its first tx is an ordinary
+ *     `entrypoint` paid through the sponsor FPC.
  *
  * Required env:
- *   OXIDE_MANIFEST_URL, OXIDE_VERSION — the oxide manifest pointer; the
+ *   OXIDE_MANIFEST_URL, OXIDE_PORTAL — the oxide manifest pointer; the
  *     token overlay and the TEE signer resolve through it.
  *
  * Optional env:
@@ -137,16 +137,16 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
     process.env.TESTNET_PROFILE_PATH ??
     resolvePath(__dirname, "../../../backend/config-service/profiles/staging-v5.json")
   const oxideManifestUrl = process.env.OXIDE_MANIFEST_URL
-  const oxideVersion = process.env.OXIDE_VERSION
-  if (!oxideManifestUrl || !oxideVersion) {
+  const oxidePortal = process.env.OXIDE_PORTAL
+  if (!oxideManifestUrl || !oxidePortal) {
     throw new Error(
-      "[setupTestnet] OXIDE_MANIFEST_URL and OXIDE_VERSION are required — the token overlay and " +
+      "[setupTestnet] OXIDE_MANIFEST_URL and OXIDE_PORTAL are required — the token overlay and " +
         "the TEE signer resolve through the oxide manifest pointer.",
     )
   }
   console.log(`[setupTestnet] node: ${nodeUrl}`)
   console.log(`[setupTestnet] profile: ${profilePath}`)
-  console.log(`[setupTestnet] oxide manifest: ${oxideManifestUrl} (${oxideVersion})`)
+  console.log(`[setupTestnet] oxide manifest: ${oxideManifestUrl} (${oxidePortal})`)
 
   const node = createNode(nodeUrl, AZTEC_NODE_API_KEY)
   // PXE MUST run with `proverEnabled: true` for testnet — the node's
@@ -200,7 +200,7 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
       source: "local-ledger",
       oxideEnvProfile: {
         manifestUrl: oxideManifestUrl,
-        version: oxideVersion,
+        portal: oxidePortal,
         expectedGitSha: process.env.OXIDE_EXPECTED_GIT_SHA || undefined,
       },
     },

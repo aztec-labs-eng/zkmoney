@@ -32,11 +32,13 @@
   },
   "include": [
     "src",
-    "test"
+    "test",
+    "scripts/ui-capture/fixtures"
   ],
   "exclude": [
     "node_modules",
     "dist",
-    "e2e"
+    "e2e",
+    "test/integration"
   ]
 }

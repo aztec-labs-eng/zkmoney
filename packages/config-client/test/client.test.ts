@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
 import {
   ConfigProfileError,
-  checkOxideEntryPin,
   fetchConfigProfile,
+  parseServedProfile,
   resolveVersion,
 } from "../src/client.js"
 import { isSupportedVersion, parseConfigProfile } from "../src/schema.js"
@@ -12,7 +12,10 @@ const PROFILE_URL = "https://config.example/profiles/staging-v5.json"
 
 function fetchDoc(doc: unknown): typeof fetch {
   return async () =>
-    new Response(JSON.stringify(doc), { status: 200, headers: { "content-type": "application/json" } })
+    new Response(JSON.stringify(doc), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    })
 }
 
 async function errorCode(promise: Promise<unknown>): Promise<string> {
@@ -65,7 +68,10 @@ describe("fetchConfigProfile", () => {
     doc.expiresAt = "2030-01-01T00:00:00Z"
     expect(
       await errorCode(
-        fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc), now: () => new Date("2031-01-01T00:00:00Z") }),
+        fetchConfigProfile(PROFILE_URL, {
+          fetchImpl: fetchDoc(doc),
+          now: () => new Date("2031-01-01T00:00:00Z"),
+        }),
       ),
     ).toBe("EXPIRED")
   })
@@ -86,7 +92,7 @@ describe("fetch tolerates keys a build predates", () => {
     const live = resolveVersion(profile, "0.0.2").version
     expect(live.nodeUrl).toBe("https://node.example")
     expect(live.contracts.sponsorFPC?.address).toBeDefined()
-    expect(live.oxide.manifestUrl).toBe("https://manifest.example/staging.json")
+    expect(live.oxide.manifestUrl).toBe("https://manifest.example/staging.v4.json")
     const claimFpc = live.contracts.claimFpc!
     expect("meta" in claimFpc && claimFpc.meta?.laterField).toBe("y")
     expect("somethingLater" in profile).toBe(false)
@@ -147,124 +153,6 @@ describe("fetch tolerates keys a build predates", () => {
   })
 })
 
-describe("checkOxideEntryPin — every consumer's free advisory", () => {
-  const PINNED = "2026-08-10T09:00:00.000Z" // the live version's pin in the shared fixture
-  const MANIFEST_URL = "https://manifest.example/staging.json"
-
-  function manifestWith(timestamp: unknown) {
-    return { schemaVersion: "3", versions: { v5: { current: { portal: "0xabc", timestamp } } } }
-  }
-
-  function routed(manifest: unknown): typeof fetch {
-    return (async (url: RequestInfo | URL) =>
-      String(url) === MANIFEST_URL
-        ? new Response(JSON.stringify(manifest), { status: 200 })
-        : new Response("not found", { status: 404 })) as unknown as typeof fetch
-  }
-
-  it("warns when the live entry was published after the pin", async () => {
-    const warn = vi.fn()
-    await checkOxideEntryPin(
-      parseConfigProfile(stagingDoc()),
-      routed(manifestWith("2026-08-14T10:53:38.536Z")),
-      warn,
-    )
-    expect(warn).toHaveBeenCalledOnce()
-    expect(warn.mock.calls[0]?.[0]).toContain("published 2026-08-14T10:53:38.536Z")
-    expect(warn.mock.calls[0]?.[0]).toContain(PINNED)
-  })
-
-  it("stays silent on the same instant, even respelled", async () => {
-    const warn = vi.fn()
-    await checkOxideEntryPin(
-      parseConfigProfile(stagingDoc()),
-      routed(manifestWith("2026-08-10T09:00:00.000+00:00")),
-      warn,
-    )
-    expect(warn).not.toHaveBeenCalled()
-  })
-
-  it("stays silent on the sentinel — CI reports unrecorded pins, boots do not", async () => {
-    const doc = stagingDoc()
-    doc.versions["0.0.2"].oxide.expectedEntryTimestamp = "1970-01-01T00:00:00Z"
-    const fetchImpl = vi.fn(routed(manifestWith("2026-08-14T10:53:38.536Z")))
-    const warn = vi.fn()
-    await checkOxideEntryPin(parseConfigProfile(doc), fetchImpl as never, warn)
-    expect(fetchImpl).not.toHaveBeenCalled()
-    expect(warn).not.toHaveBeenCalled()
-  })
-
-  it("never warns and never rejects on an unreachable or malformed manifest", async () => {
-    const warn = vi.fn()
-    const down = (async () => {
-      throw new Error("connection refused")
-    }) as unknown as typeof fetch
-    await checkOxideEntryPin(parseConfigProfile(stagingDoc()), down, warn)
-    await checkOxideEntryPin(parseConfigProfile(stagingDoc()), routed({ nonsense: true }), warn)
-    await checkOxideEntryPin(parseConfigProfile(stagingDoc()), routed(manifestWith(undefined)), warn)
-    expect(warn).not.toHaveBeenCalled()
-  })
-
-  function recordingFetch(calls: string[]): typeof fetch {
-    return (async (url: RequestInfo | URL) => {
-      calls.push(String(url))
-      return String(url) === MANIFEST_URL
-        ? new Response(JSON.stringify(manifestWith(PINNED)), { status: 200 })
-        : new Response(JSON.stringify(stagingDoc()), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          })
-    }) as unknown as typeof fetch
-  }
-
-  it("runs from fetchConfigProfile, unawaited, when the expected identity matches", async () => {
-    const calls: string[] = []
-    await fetchConfigProfile(PROFILE_URL, {
-      fetchImpl: recordingFetch(calls),
-      expectedProfileId: "staging-v5",
-      expectedNetwork: "testnet",
-    })
-    await vi.waitFor(() => expect(calls).toContain(MANIFEST_URL))
-  })
-
-  it("runs when a caller with no identity expectation vouches for the URL", async () => {
-    const calls: string[] = []
-    await fetchConfigProfile(PROFILE_URL, {
-      fetchImpl: recordingFetch(calls),
-      oxideEntryPinCheck: true,
-    })
-    await vi.waitFor(() => expect(calls).toContain(MANIFEST_URL))
-  })
-
-  it("never fetches the document-named URL without an expectation or an explicit vouch", async () => {
-    const calls: string[] = []
-    await fetchConfigProfile(PROFILE_URL, { fetchImpl: recordingFetch(calls) })
-    expect(calls).toEqual([PROFILE_URL])
-  })
-
-  it("never fetches the document-named URL for a document the caller is about to reject", async () => {
-    // The advisory is I/O to a URL the DOCUMENT chose; a wrong document must not get it. The
-    // identity FAILURE stays the caller's to raise — the gate only withholds the probe.
-    const calls: string[] = []
-    const profile = await fetchConfigProfile(PROFILE_URL, {
-      fetchImpl: recordingFetch(calls),
-      expectedProfileId: "some-other-tier",
-    })
-    expect(profile.profileId).toBe("staging-v5")
-    expect(calls).toEqual([PROFILE_URL])
-  })
-
-  it("can be disabled outright", async () => {
-    const calls: string[] = []
-    await fetchConfigProfile(PROFILE_URL, {
-      fetchImpl: recordingFetch(calls),
-      expectedProfileId: "staging-v5",
-      oxideEntryPinCheck: false,
-    })
-    expect(calls).toEqual([PROFILE_URL])
-  })
-})
-
 describe("fetchConfigProfile timeout", () => {
   it("gives up on a connection that is accepted and never answered", async () => {
     const hangs: typeof fetch = (_url, init) =>
@@ -273,7 +161,7 @@ describe("fetchConfigProfile timeout", () => {
       })
 
     expect(await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl: hangs, timeoutMs: 5 }))).toBe(
-      "HTTP_ERROR",
+      "UNREACHABLE",
     )
   })
 
@@ -285,7 +173,102 @@ describe("fetchConfigProfile timeout", () => {
 
     await expect(
       fetchConfigProfile(PROFILE_URL, { fetchImpl: hangs, timeoutMs: 5 }),
-    ).rejects.toThrow(/no response within 5ms/)
+    ).rejects.toThrow(/no complete response within 5ms/)
+  })
+})
+
+/**
+ * One rule: a 4xx is the server answering, everything else non-OK is silence. `Response` refuses
+ * statuses outside 200–599, so the out-of-range rows use a bare object shaped like one.
+ */
+describe("fetchConfigProfile classifies how the server failed", () => {
+  const answering = (status: number, json: () => Promise<unknown> = async () => ({})) =>
+    (async () => ({ ok: status >= 200 && status <= 299, status, json })) as unknown as typeof fetch
+
+  it.each([
+    [404, "NOT_FOUND"],
+    [400, "HTTP_ERROR"],
+    [403, "HTTP_ERROR"],
+    [499, "HTTP_ERROR"],
+    [500, "UNREACHABLE"],
+    [599, "UNREACHABLE"],
+    [600, "UNREACHABLE"],
+    [0, "UNREACHABLE"],
+  ])("status %i → %s", async (status, code) => {
+    expect(await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl: answering(status) }))).toBe(
+      code,
+    )
+  })
+
+  it("a fetch that throws is unreachable", async () => {
+    const refused: typeof fetch = async () => {
+      throw new TypeError("fetch failed")
+    }
+    await expect(fetchConfigProfile(PROFILE_URL, { fetchImpl: refused })).rejects.toMatchObject({
+      code: "UNREACHABLE",
+      message: expect.stringContaining("fetch failed"),
+    })
+  })
+
+  it("a body whose stream terminates is unreachable, not invalid", async () => {
+    const dropped = answering(200, async () => {
+      throw new TypeError("terminated")
+    })
+    expect(await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl: dropped }))).toBe(
+      "UNREACHABLE",
+    )
+  })
+
+  it("a fully received body that is not JSON is invalid", async () => {
+    const garbage = answering(200, async () => {
+      throw new SyntaxError("Unexpected token <")
+    })
+    await expect(fetchConfigProfile(PROFILE_URL, { fetchImpl: garbage })).rejects.toMatchObject({
+      code: "INVALID_PROFILE",
+      message: expect.stringContaining("not JSON"),
+    })
+  })
+
+  it("a body cut off by the deadline is unreachable even when it surfaces as a SyntaxError", async () => {
+    const stalls: typeof fetch = async (_url, init) => {
+      const json = () =>
+        new Promise<unknown>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new SyntaxError("Unexpected end")))
+        })
+      return { ok: true, status: 200, json } as unknown as Response
+    }
+    await expect(fetchConfigProfile(PROFILE_URL, { fetchImpl: stalls, timeoutMs: 5 })).rejects.toMatchObject(
+      { code: "UNREACHABLE", message: expect.stringContaining("no complete response within 5ms") },
+    )
+  })
+})
+
+describe("parseServedProfile — the rulebook a baked document shares with a fetched one", () => {
+  it("accepts a valid document", () => {
+    expect(parseServedProfile(stagingDoc()).profileId).toBe("staging-v5")
+  })
+
+  it("prunes keys this build predates", () => {
+    const doc = stagingDoc()
+    doc.futureKey = true
+    expect(parseServedProfile(doc)).not.toHaveProperty("futureKey")
+  })
+
+  it("rejects an expired document against the caller's clock", () => {
+    const doc = stagingDoc()
+    doc.expiresAt = "2026-08-12T00:00:00.000Z"
+    expect(() => parseServedProfile(doc, { now: () => new Date("2026-09-01T00:00:00Z") })).toThrow(
+      expect.objectContaining({ code: "EXPIRED" }),
+    )
+    expect(parseServedProfile(doc, { now: () => new Date("2026-08-11T12:00:00Z") }).profileId).toBe(
+      "staging-v5",
+    )
+  })
+
+  it("rejects a malformed document", () => {
+    expect(() => parseServedProfile({ profileId: "x" })).toThrow(
+      expect.objectContaining({ code: "INVALID_PROFILE" }),
+    )
   })
 })
 
@@ -298,7 +281,9 @@ describe("an entry schema this build does not speak", () => {
   }
 
   it("refuses resolution with the typed app-update code, naming both schemas", async () => {
-    const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(withFutureCurrent()) })
+    const profile = await fetchConfigProfile(PROFILE_URL, {
+      fetchImpl: fetchDoc(withFutureCurrent()),
+    })
     try {
       resolveVersion(profile)
       throw new Error("expected rejection")
@@ -312,7 +297,9 @@ describe("an entry schema this build does not speak", () => {
   })
 
   it("keeps a pinned older entry resolvable after current moves past this build", async () => {
-    const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(withFutureCurrent()) })
+    const profile = await fetchConfigProfile(PROFILE_URL, {
+      fetchImpl: fetchDoc(withFutureCurrent()),
+    })
     const pinned = resolveVersion(profile, "0.0.2")
     expect(pinned.versionId).toBe("0.0.2")
     expect(pinned.version.nodeUrl).toBe("https://node.example")
@@ -342,7 +329,9 @@ describe("an entry schema this build does not speak", () => {
         throw new Error(`expected rejection for slot ${JSON.stringify(junk)}`)
       } catch (e) {
         expect(e).toBeInstanceOf(ConfigProfileError)
-        expect((e as ConfigProfileError).code, `slot ${JSON.stringify(junk)}`).toBe("INVALID_PROFILE")
+        expect((e as ConfigProfileError).code, `slot ${JSON.stringify(junk)}`).toBe(
+          "INVALID_PROFILE",
+        )
       }
       expect(isSupportedVersion(junk)).toBe(false)
     }
@@ -389,28 +378,5 @@ describe("an entry schema this build does not speak", () => {
     const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) })
     expect("somethingLater" in profile).toBe(false)
     expect(resolveVersion(profile, "0.0.2").versionId).toBe("0.0.2")
-  })
-
-  it("keeps the advisory pin probe silent — an unreadable current pins nothing it can check", async () => {
-    const fetchImpl = vi.fn(fetchDoc(withFutureCurrent()))
-    const warn = vi.fn()
-    await checkOxideEntryPin(parseConfigProfile(withFutureCurrent()), fetchImpl as never, warn)
-    expect(fetchImpl).not.toHaveBeenCalled()
-    expect(warn).not.toHaveBeenCalled()
-
-    // A hand-built marker-"1" entry that fails the full shape is equally unreadable: the marker
-    // must not be enough to make the probe fetch a URL nothing validated.
-    const forged = withVersions("0.0.2")
-    forged.versions["0.0.2"] = {
-      schemaVersion: "1",
-      oxide: {
-        manifestUrl: "https://unvalidated.example/m.json",
-        stack: "v5",
-        expectedEntryTimestamp: "2026-08-10T09:00:00.000Z",
-      },
-    }
-    await checkOxideEntryPin(forged, fetchImpl as never, warn)
-    expect(fetchImpl).not.toHaveBeenCalled()
-    expect(warn).not.toHaveBeenCalled()
   })
 })

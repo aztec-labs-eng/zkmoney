@@ -78,7 +78,6 @@ function makeRaceRecord(overrides: Partial<TxRaceRecord> = {}): TxRaceRecord {
   return {
     originalTxHash: overrides.originalTxHash ?? "0x" + "11".repeat(32),
     replacementTxHash: overrides.replacementTxHash ?? "0x" + "22".repeat(32),
-    kind: overrides.kind ?? "cancel",
     feeMultiplier: overrides.feeMultiplier ?? 2.5,
     status: overrides.status ?? "submitting",
     submittedAt,
@@ -138,7 +137,6 @@ describe("TxRaceStorage — round-trip", () => {
     const got = store.get(record.originalTxHash)
     expect(got).not.toBeNull()
     expect(got!.originalTxHash).toBe(record.originalTxHash)
-    expect(got!.kind).toBe("cancel")
     expect(got!.feeMultiplier).toBe(2.5)
     expect(got!.status).toBe("submitting")
   })
@@ -310,7 +308,6 @@ describe("TxRaceStorage — persistence", () => {
     const got = b.get(record.originalTxHash)
     expect(got).not.toBeNull()
     expect(got!.originalTxHash).toBe(record.originalTxHash)
-    expect(got!.kind).toBe(record.kind)
     expect(got!.replacementTxHash).toBe(record.replacementTxHash)
   })
 })

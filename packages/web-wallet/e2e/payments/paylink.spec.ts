@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test"
 import { mineBlocks, warpChainBy } from "../support/chain"
 import {
   addVirtualAuthenticator,
+  unlockIfLocked,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
   raceErrorModal,
@@ -10,7 +11,7 @@ import { fundWalletBalance } from "../support/l1"
 import { hasCachedNameClaim, onboard } from "../support/onboarding"
 
 // The paylink rail on the REAL (oxide/asserted) token, end to end, between two onboarded
-// browsers: the creator onboards (ClaimFPC subscription) → funds via the bridge's
+// browsers: the creator onboards (the broadcast rail's subscribe alone) → funds via the bridge's
 // stored-unclaimed-deposit rail (L1 portal deposit; the browser PXE stores the hint and the first
 // spend claims it lazily IN the same tx) → creates a DIRECT link (ClaimFPC-sponsored, TEE-attested
 // deposit on a counterfactual escrow, single sim, in-browser proof) and CANCELS it inside its
@@ -55,8 +56,8 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
 
   // Create: payment-link card → amount → confirm → sponsored deposit (one
   // passkey signature covers the escrow's funding pull; the proof runs
-  // in-browser). The ClaimFPC subscribe (+ account setup) landed with the
-  // registration broadcast during onboarding, so this tx rides `sponsor`.
+  // in-browser). First batch on the sponsored rail, so it carries that rail's
+  // subscribe and the account setup beside the deposit.
   await page.getByRole("button", { name: "Create payment link" }).click()
   await page.getByLabel("Amount", { exact: true }).fill("5")
   await page.getByRole("button", { name: "Next" }).click()
@@ -69,11 +70,13 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
     timeout: 180_000,
   })
   await page.getByTestId("paylink-create").click()
-  // Success is the created link's own detail sheet over Activity.
+  // The link's own detail sheet opens over Activity as soon as the passkey ceremony ends; the
+  // deposit proves behind it and lands as a notification.
   await raceErrorModal(page, "Additional information")
+  await raceErrorModal(page, "Paylink created")
   // `sponsor` reverts without a subscription note, so the sponsored create + claim landing is what
-  // proves the subscribe. The NameClaim artifacts are deliberately KEPT: the subscription
-  // nullifier is siloed per FPC instance, so they subscribe again on the next one.
+  // proves the subscribe. The NameClaim artifacts are deliberately KEPT: subscription nullifiers are
+  // siloed per FPC instance, so the broadcast rail's subscribe is minted again on the next one.
   expect(await hasCachedNameClaim(page, address)).toBe(true)
 
   // ── Grace: the creator's own detail sheet offers Cancel while `from_claimable` is ahead of
@@ -96,6 +99,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
   await page.getByTestId("paylink-create").click()
   await raceErrorModal(page, "Additional information")
+  await raceErrorModal(page, "Paylink created")
   const linkUrl = await copyLink(page)
   // The recipient has no local row, so its view reads `from_claimable` off the escrow note.
   await mineBlocks(PXE_NOTE_LAG_BLOCKS)
@@ -121,9 +125,10 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
 
   // Warp the chain past the grace window; the 1s chain-time poll flips the modal without a reload.
   await warpChainBy(GRACE_SECONDS + 5)
-  // Claim: sponsored, payout to the recipient's account; success is the rail toast.
+  // Claim: sponsored, payout to the recipient's account. The sheet hands off to the notifications
+  // panel at the passkey ceremony, so success is the row settling there.
   await recipientModal.getByRole("button", { name: "Accept" }).click({ timeout: 60_000 })
-  await raceErrorModal(recipient, "All set, receiving now.")
+  await raceErrorModal(recipient, "Received")
   await recipientContext.close()
 
   // ── Email-locked create on the same sponsored rail. The escrow binds the
@@ -142,6 +147,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   })
   await page.getByTestId("paylink-create").click()
   await raceErrorModal(page, "Additional information")
+  await raceErrorModal(page, "Paylink created")
 
   const emailLinkUrl = await copyLink(page)
   await mineBlocks(PXE_NOTE_LAG_BLOCKS)
@@ -162,15 +168,13 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   // ── Drive the expiry by warping the chain exactly past the window, rather than mining blocks
   // and depending on how much clock each one happens to carry.
   await warpChainBy(EMAIL_CLAIM_WINDOW_SECONDS * 2)
-  // ── Reclaim from the link's own detail sheet: reload (the MSK is memory-lost, so the creator
-  // re-unlocks with the passkey), open the newest feed row, and reclaim the escrow — a
-  // ClaimFPC-sponsored, sender-authorized expired-branch refund.
+  // ── Reclaim from the link's own detail sheet: reload (the cached key reopens the wallet), open
+  // the newest feed row, and reclaim the escrow — a ClaimFPC-sponsored, sender-authorized
+  // expired-branch refund.
   await page.reload()
-  await page.getByRole("button", { name: "Unlock with passkey" }).click({ timeout: 60_000 })
-  await page
-    .getByRole("button", { name: "Open transaction details" })
-    .first()
-    .click({ timeout: 120_000 })
+  const details = page.getByRole("button", { name: "Open transaction details" }).first()
+  await unlockIfLocked(page, details)
+  await details.click({ timeout: 120_000 })
   await page.getByRole("button", { name: "Reclaim funds" }).click({ timeout: 120_000 })
   await expect(page.getByText("Reclaim these funds")).toBeVisible()
   await page.getByRole("button", { name: "Reclaim funds" }).click()
@@ -182,7 +186,7 @@ function claimModal(page: Page) {
   return page.getByRole("dialog", { name: "Claim your payment" })
 }
 
-/** In-app return to Home (no reload — a reload would memory-lose the MSK). */
+/** In-app return to Home (no reload — in-app routing keeps the PXE warm). */
 async function goHome(page: Page) {
   await page.evaluate(() => {
     history.pushState(null, "", "/")
@@ -201,10 +205,7 @@ async function copyLink(page: Page): Promise<string> {
   return url
 }
 
-/**
- * Open a link URL in-app. An in-app push (not `page.goto`) keeps the unlocked session — a reload
- * would memory-lose the MSK.
- */
+/** Open a link URL in-app. An in-app push (not `page.goto`) keeps the PXE warm. */
 async function openLink(page: Page, url: string) {
   await page.evaluate((href) => {
     history.pushState(null, "", href)

@@ -1,31 +1,39 @@
-// Self-contained inline codec for paylink URLs. The whole reconstruction payload rides in the
-// link fragment as plaintext CBOR — there is no server and no encryption (the link is a bearer
-// secret regardless). Mirrors the connect-packet serverless codec: integer-keyed CBOR map,
+// Self-contained inline codec for paylink URLs. The link carries the escrow secret, the hash of
+// the creator's fallback key, the class it was derived against and the rollup it lives on (L1
+// chain id and rollup version), as plaintext CBOR in the URL fragment — there is no server and no
+// encryption (the link is a bearer secret regardless). Every other escrow key follows from the
+// secret; the funding tx, amount, lock email and commitment are read from chain once the escrow is
+// in a PXE. Mirrors the connect-packet serverless codec: integer-keyed CBOR map,
 // raw-byte field encoding, base64url output, fail-closed decode behind a hard size cap.
 
 import { encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { Fr } from "@aztec/aztec.js/fields"
-import { FieldLike } from "@aztec/aztec.js/abi"
 import { Buffer } from "buffer"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { Point } from "@aztec/foundation/curves/grumpkin"
-import { EMAIL_LEN } from "../../email/utils.js"
 
 // Bump when the packet layout changes. Decode rejects any other value, so a bump bricks
-// older links (acceptable under the hard-cut, no-back-compat posture).
-const FORMAT = 1
+// older links (acceptable under the hard-cut, no-back-compat posture). Adding an optional key
+// is not such a change.
+const FORMAT = 2
 
 // Integer map keys (CBOR byte savings come from these vs string keys).
 const KEY_FORMAT = 1
 const KEY_TYPE = 2
 const KEY_SECRET = 3
-const KEY_INIT_HASH = 4
-const KEY_TX_HASH = 5
-const KEY_AMOUNT = 6
-const KEY_COMMITMENT = 7 // omitted when absent / zero (direct paylinks)
-const KEY_TAGGING_PUBLIC_KEY = 8 // the master tagging public key — the one key not derived from `secret`
-const KEY_EMAIL = 9 // plaintext claim email (email flavor only); display hint for the claimer
-const KEY_ESCROW_TAG_SECRET = 10 // ECDH point behind the escrow note's `(creator -> escrow)` tag
+const KEY_CLASS_ID = 4
+const KEY_CHAIN_ID = 5
+// ECDH point behind the escrow note's `(creator -> escrow)` tag. The pinned oxide token tags the
+// creator's own Transfer copy with the tx's tag sender, so the creator must tag the funding tx and
+// a claimer needs this point to find the escrow's note. Goes away once the token pins the
+// sender's copy to `from` and the escrow can tag its own note again.
+const KEY_ESCROW_TAG_SECRET = 6
+// `fbpkMHash`: the one slot of the escrow's `PublicKeys` the secret does not yield, since the
+// fallback secret is the creator-only migration factor. The hash is all the address needs.
+const KEY_FALLBACK_KEY_HASH = 7
+// Two rollup deployments on one L1 chain (a generation roll, a testnet reset) share a chain id;
+// the version tells them apart, so a link never resolves to an escrow on the wrong one.
+const KEY_ROLLUP_VERSION = 8
 
 // Pinned paylink-type <-> int map, independent of any TS enum declaration order. The strings
 // are the `ContractName` values from `DEFAULT_CONTRACTS`.
@@ -35,9 +43,8 @@ const TYPE_TO_INT: Record<string, number> = {
 }
 const INT_TO_TYPE = ["paylinkDirect", "paylinkEmail"]
 
-const MAX_FRAGMENT_BYTES = 512 // DoS guard before decode; custom-key payloads stay below this.
+const MAX_FRAGMENT_BYTES = 256 // DoS guard before decode; a full packet is ~185 bytes.
 const FIELD_BYTES = 32
-const AMOUNT_BYTES = 16 // u128
 const POINT_BYTES = FIELD_BYTES * 2 // a single Grumpkin point (x, y)
 
 /** Standard base64 -> base64url (RN Buffer polyfill lacks "base64url"). */
@@ -52,62 +59,27 @@ function fromBase64Url(b64url: string): string {
   return s
 }
 
-function fieldLikeToFr(v: FieldLike): Fr {
-  if (v instanceof Fr) return v
-  // FieldLike's union doesn't enumerate every runtime shape; guard on `unknown`.
-  const u = v as unknown
-  if (typeof u === "bigint" || typeof u === "number") return new Fr(BigInt(u))
-  if (typeof u === "string") return u.startsWith("0x") ? Fr.fromString(u) : new Fr(BigInt(u))
-  return Fr.fromBuffer(Buffer.from(u as Uint8Array))
+function isPositiveInt(v: unknown): v is number {
+  return typeof v === "number" && Number.isSafeInteger(v) && v > 0
 }
 
-function amountToBytes(amount: bigint): Buffer {
-  if (amount < 0n || amount >= 1n << 128n) throw new Error("amount out of u128 range")
-  const b = Buffer.alloc(AMOUNT_BYTES)
-  let x = amount
-  for (let i = AMOUNT_BYTES - 1; i >= 0; i--) {
-    b[i] = Number(x & 0xffn)
-    x >>= 8n
-  }
-  return b
-}
-
-function bytesToAmount(b: Uint8Array): bigint {
-  let x = 0n
-  for (const byte of b) x = (x << 8n) | BigInt(byte)
-  return x
-}
-
-/**
- * Encode paylink params into the URL-fragment payload (base64url CBOR). `commitment` is
- * omitted when undefined or zero (direct paylinks). `txHash` is carried as the 32-byte
- * field it parses to.
- */
+/** Encode paylink params into the URL-fragment payload (base64url CBOR). */
 export function encodePaylinkInline(params: PaylinkParams): string {
   const typeInt = TYPE_TO_INT[params.paylinkType]
   if (typeInt === undefined) throw new Error(`Unknown paylink type: ${params.paylinkType}`)
+  // Checked on the way in too, so a bad chain fails at creation, not in a recipient's hands.
+  if (!isPositiveInt(params.chainId)) throw new Error("invalid chain id")
+  if (!isPositiveInt(params.rollupVersion)) throw new Error("invalid rollup version")
 
   const m = new Map<number, unknown>()
   m.set(KEY_FORMAT, FORMAT)
   m.set(KEY_TYPE, typeInt)
   m.set(KEY_SECRET, params.secret.toBuffer())
-  m.set(KEY_INIT_HASH, params.initHash.toBuffer())
-  m.set(KEY_TX_HASH, Fr.fromString(params.txHash).toBuffer())
-  m.set(KEY_AMOUNT, amountToBytes(params.amount))
-
-  if (params.commitment !== undefined) {
-    const c = fieldLikeToFr(params.commitment)
-    if (!c.isZero()) m.set(KEY_COMMITMENT, c.toBuffer())
-  }
-  if (params.email) {
-    if (Buffer.byteLength(params.email, "utf8") > EMAIL_LEN) throw new Error("email too long")
-    m.set(KEY_EMAIL, params.email)
-  }
-  m.set(KEY_TAGGING_PUBLIC_KEY, params.taggingPublicKey.toBuffer())
-  // Absent on links whose deposit self-tagged as the escrow — those need no pre-shared point.
-  if (params.escrowTagSecret) {
-    m.set(KEY_ESCROW_TAG_SECRET, params.escrowTagSecret.toBuffer())
-  }
+  m.set(KEY_CLASS_ID, params.classId.toBuffer())
+  m.set(KEY_CHAIN_ID, params.chainId)
+  m.set(KEY_FALLBACK_KEY_HASH, params.fallbackKeyHash.toBuffer())
+  m.set(KEY_ROLLUP_VERSION, params.rollupVersion)
+  if (params.escrowTagSecret) m.set(KEY_ESCROW_TAG_SECRET, params.escrowTagSecret.toBuffer())
 
   const cbor = cborEncode(m)
   return toBase64Url(Buffer.from(cbor).toString("base64"))
@@ -131,63 +103,22 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
     const paylinkType = typeof typeInt === "number" ? INT_TO_TYPE[typeInt] : undefined
     if (!paylinkType) throw new Error("type")
 
-    const secret = readField(m, KEY_SECRET)
-    const initHash = readField(m, KEY_INIT_HASH)
-    const txHashField = readField(m, KEY_TX_HASH)
+    const chainId = m.get(KEY_CHAIN_ID)
+    if (!isPositiveInt(chainId)) throw new Error("chainId")
+    const rollupVersion = m.get(KEY_ROLLUP_VERSION)
+    if (!isPositiveInt(rollupVersion)) throw new Error("rollupVersion")
 
-    const amountBytes = m.get(KEY_AMOUNT)
-    if (!(amountBytes instanceof Uint8Array) || amountBytes.length !== AMOUNT_BYTES) {
-      throw new Error("amount")
-    }
-
-    let commitment: Fr | undefined
-    const commitmentBytes = m.get(KEY_COMMITMENT)
-    if (commitmentBytes !== undefined) {
-      if (!(commitmentBytes instanceof Uint8Array) || commitmentBytes.length !== FIELD_BYTES) {
-        throw new Error("commitment")
-      }
-      commitment = Fr.fromBuffer(Buffer.from(commitmentBytes))
-    }
-
-    let email: string | undefined
-    const emailVal = m.get(KEY_EMAIL)
-    if (emailVal !== undefined) {
-      if (typeof emailVal !== "string" || Buffer.byteLength(emailVal, "utf8") > EMAIL_LEN) {
-        throw new Error("email")
-      }
-      email = emailVal
-    }
-
-    const taggingPublicKeyBytes = m.get(KEY_TAGGING_PUBLIC_KEY)
-    if (
-      !(taggingPublicKeyBytes instanceof Uint8Array) ||
-      taggingPublicKeyBytes.length !== POINT_BYTES
-    ) {
-      throw new Error("taggingPublicKey")
-    }
-    const taggingPublicKey = Point.fromBuffer(Buffer.from(taggingPublicKeyBytes))
-
-    let escrowTagSecret: Point | undefined
-    const escrowTagSecretBytes = m.get(KEY_ESCROW_TAG_SECRET)
-    if (escrowTagSecretBytes !== undefined) {
-      if (
-        !(escrowTagSecretBytes instanceof Uint8Array) ||
-        escrowTagSecretBytes.length !== POINT_BYTES
-      ) {
-        throw new Error("escrowTagSecret")
-      }
-      escrowTagSecret = Point.fromBuffer(Buffer.from(escrowTagSecretBytes))
-    }
+    const escrowTagSecret = m.has(KEY_ESCROW_TAG_SECRET)
+      ? readPoint(m, KEY_ESCROW_TAG_SECRET)
+      : undefined
 
     return {
-      secret,
-      initHash,
-      txHash: txHashField.toString(),
+      secret: readField(m, KEY_SECRET),
       paylinkType,
-      amount: bytesToAmount(amountBytes),
-      commitment,
-      email,
-      taggingPublicKey,
+      classId: readField(m, KEY_CLASS_ID),
+      chainId,
+      fallbackKeyHash: readField(m, KEY_FALLBACK_KEY_HASH),
+      rollupVersion,
       escrowTagSecret,
     }
   } catch {
@@ -199,4 +130,36 @@ function readField(m: Map<number, unknown>, key: number): Fr {
   const v = m.get(key)
   if (!(v instanceof Uint8Array) || v.length !== FIELD_BYTES) throw new Error("field")
   return Fr.fromBuffer(Buffer.from(v))
+}
+
+function readPoint(m: Map<number, unknown>, key: number): Point {
+  const v = m.get(key)
+  if (!(v instanceof Uint8Array) || v.length !== POINT_BYTES) throw new Error("point")
+  return Point.fromBuffer(Buffer.from(v))
+}
+
+/** Refuse a link whose escrow was derived against a class this build does not carry. */
+export function assertLinkClass(
+  params: Pick<PaylinkParams, "classId">,
+  instance: { currentContractClassId: Fr },
+): void {
+  if (!instance.currentContractClassId.equals(params.classId)) {
+    throw new Error("This link was made with another version of the app")
+  }
+}
+
+/** The rollup a link is stamped with and checked against: L1 chain id plus rollup version. */
+export type LinkChain = Pick<PaylinkParams, "chainId" | "rollupVersion">
+
+/**
+ * Refuse a link made on another chain or another rollup deployment of the same chain; the escrow
+ * only exists where it was funded.
+ */
+export function assertLinkChain(params: LinkChain, chain: LinkChain): void {
+  if (params.chainId !== chain.chainId) {
+    throw new Error("This link is for a different network")
+  }
+  if (params.rollupVersion !== chain.rollupVersion) {
+    throw new Error("This link is for another deployment of this network")
+  }
 }

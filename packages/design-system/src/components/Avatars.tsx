@@ -37,7 +37,7 @@ export function GradientInitialAvatar({
         height: size,
         boxSizing: "border-box",
         padding: ringInset,
-        background: `linear-gradient(135deg, ${from} 0%, ${to} 100%)`,
+        backgroundImage: `linear-gradient(135deg, ${from} 0%, ${to} 100%)`,
         backgroundClip: "content-box",
         boxShadow: ringed ? `inset 0 0 0 ${ringWidth}px #fff` : undefined,
         fontSize,

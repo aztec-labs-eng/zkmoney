@@ -58,6 +58,8 @@ async function importConfig(): Promise<typeof import("../src/config")> {
   return import("../src/config")
 }
 
+const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
+
 describe("config.ts release-mode assertion", () => {
   beforeEach(() => {
     vi.resetModules()
@@ -76,12 +78,12 @@ describe("config.ts release-mode assertion", () => {
     delete process.env.EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID
     delete process.env.EXPO_PUBLIC_OXIDE_ENV
     delete process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL
-    delete process.env.EXPO_PUBLIC_OXIDE_VERSION
+    delete process.env.EXPO_PUBLIC_OXIDE_PORTAL
     delete process.env.EXPO_PUBLIC_DEV_MACHINE_IP
     delete process.env.EXPO_PUBLIC_NODE_URL_MAINNET
     delete process.env.EXPO_PUBLIC_L1_RPC_URL_MAINNET
     delete process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET
-    delete process.env.EXPO_PUBLIC_OXIDE_VERSION_MAINNET
+    delete process.env.EXPO_PUBLIC_OXIDE_PORTAL_MAINNET
     delete process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET
     if (ORIGINAL_NETWORK === undefined) {
       delete process.env.EXPO_PUBLIC_NETWORK
@@ -149,9 +151,9 @@ describe("config.ts release-mode assertion", () => {
     expect(config.OXIDE_ENV_OVERRIDE).toBeUndefined()
   })
 
-  it("THROWS: a bare EXPO_PUBLIC_OXIDE_VERSION has nothing to pin", async () => {
+  it("THROWS: a bare EXPO_PUBLIC_OXIDE_PORTAL has nothing to pin", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
-    process.env.EXPO_PUBLIC_OXIDE_VERSION = "v5"
+    process.env.EXPO_PUBLIC_OXIDE_PORTAL = PORTAL
     setDev(true)
     await expect(importConfig()).rejects.toThrow(/has nothing to pin/)
   })
@@ -197,24 +199,28 @@ describe("config.ts release-mode assertion", () => {
     await expect(importConfig()).resolves.toBeDefined()
   })
 
-  it("dev selector + EXPO_PUBLIC_OXIDE_VERSION=v4 (allowlisted) is accepted", async () => {
+  it("dev selector + portal resolves the dev manifest pinned by portal", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     process.env.EXPO_PUBLIC_OXIDE_ENV = "dev"
     process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL = "https://d1162cdsa8f9md.cloudfront.net/dev.json"
-    process.env.EXPO_PUBLIC_OXIDE_VERSION = "v4"
+    process.env.EXPO_PUBLIC_OXIDE_PORTAL = PORTAL
     setDev(true)
     const config = await importConfig()
-    expect(config.OXIDE_ENV_OVERRIDE?.version).toBe("v4")
+    expect(config.OXIDE_ENV_OVERRIDE).toEqual({
+      manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
+      portal: PORTAL,
+      expectedGitSha: undefined,
+    })
   })
 
-  it("dev selector + EXPO_PUBLIC_OXIDE_VERSION=v5 (allowlisted) is accepted", async () => {
+  it("THROWS: dev selector without a portal", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     process.env.EXPO_PUBLIC_OXIDE_ENV = "dev"
     process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL = "https://d1162cdsa8f9md.cloudfront.net/dev.json"
-    process.env.EXPO_PUBLIC_OXIDE_VERSION = "v5"
     setDev(true)
-    const config = await importConfig()
-    expect(config.OXIDE_ENV_OVERRIDE?.version).toBe("v5")
+    await expect(importConfig()).rejects.toThrow(
+      /EXPO_PUBLIC_OXIDE_ENV=dev requires EXPO_PUBLIC_OXIDE_PORTAL/,
+    )
   })
 
   it("THROWS: dev selector without a manifest URL", async () => {
@@ -226,15 +232,6 @@ describe("config.ts release-mode assertion", () => {
     )
   })
 
-  it("THROWS: dev + a personal stream (vtest) fails fast", async () => {
-    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
-    process.env.EXPO_PUBLIC_OXIDE_ENV = "dev"
-    process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL = "https://d1162cdsa8f9md.cloudfront.net/dev.json"
-    process.env.EXPO_PUBLIC_OXIDE_VERSION = "vtest"
-    setDev(true)
-    await expect(importConfig()).rejects.toThrow(/not a parity-verified oxide stream/)
-  })
-
   it("THROWS: an invalid EXPO_PUBLIC_OXIDE_ENV (typo) fails fast, never silently staging", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     process.env.EXPO_PUBLIC_OXIDE_ENV = "deev" // typo for "dev"
@@ -242,36 +239,34 @@ describe("config.ts release-mode assertion", () => {
     await expect(importConfig()).rejects.toThrow(/not a valid oxide env selector/)
   })
 
-  it("local selector resolves the local sandbox manifest", async () => {
+  it("local selector + portal resolves the local sandbox manifest", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     process.env.EXPO_PUBLIC_NETWORK = "sandbox"
     process.env.EXPO_PUBLIC_OXIDE_ENV = "local"
+    process.env.EXPO_PUBLIC_OXIDE_PORTAL = PORTAL
     setDev(true)
     const config = await importConfig()
-    const { GENERATIONS } = await vi.importActual<typeof import("@obsidion/core/constants")>(
-      "@obsidion/core/constants",
-    )
     expect(config.OXIDE_ENV_OVERRIDE).toEqual({
       manifestUrl: "http://localhost:8083/oxide/sandbox.json",
-      version: GENERATIONS.find((g) => g.status === "canonical")?.stack,
+      portal: PORTAL,
       expectedGitSha: undefined,
     })
   })
 
-  it("sandbox local + EXPO_PUBLIC_OXIDE_VERSION=v4 still allowed (pre-cutover band)", async () => {
+  it("local selector without a portal leaves the pointer to the profile", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     process.env.EXPO_PUBLIC_NETWORK = "sandbox"
     process.env.EXPO_PUBLIC_OXIDE_ENV = "local"
-    process.env.EXPO_PUBLIC_OXIDE_VERSION = "v4"
     setDev(true)
     const config = await importConfig()
-    expect(config.OXIDE_ENV_OVERRIDE?.version).toBe("v4")
+    expect(config.OXIDE_ENV_OVERRIDE).toBeUndefined()
   })
 
   it("sandbox selector rewrites the local manifest URL for physical devices", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     process.env.EXPO_PUBLIC_NETWORK = "sandbox"
     process.env.EXPO_PUBLIC_OXIDE_ENV = "sandbox"
+    process.env.EXPO_PUBLIC_OXIDE_PORTAL = PORTAL
     process.env.EXPO_PUBLIC_DEV_MACHINE_IP = "192.168.1.50"
     vi.doMock("expo-device", () => ({
       isDevice: true,
@@ -287,18 +282,31 @@ describe("config.ts release-mode assertion", () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     process.env.EXPO_PUBLIC_NETWORK = "sandbox"
     process.env.EXPO_PUBLIC_OXIDE_ENV = "local"
+    process.env.EXPO_PUBLIC_OXIDE_PORTAL = PORTAL
     setProfilePair()
     setDev(false)
-    await expect(importConfig()).rejects.toThrow(/sandbox\.json must not ship/)
+    await expect(importConfig()).rejects.toThrow(/sandbox manifest must never ship/)
   })
 
-  it("THROWS: release + dev selector, no escape hatch — guard sees the selected dev.json", async () => {
+  it("THROWS: release + dev selector, no escape hatch — guard sees the selected dev.v4.json", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     process.env.EXPO_PUBLIC_OXIDE_ENV = "dev"
-    process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL = "https://d1162cdsa8f9md.cloudfront.net/dev.json"
+    process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL = "https://d1162cdsa8f9md.cloudfront.net/dev.v4.json"
+    process.env.EXPO_PUBLIC_OXIDE_PORTAL = PORTAL
     setProfilePair()
     setDev(false)
-    await expect(importConfig()).rejects.toThrow(/dev\.json must never ship/)
+    await expect(importConfig()).rejects.toThrow(/must never ship in a released binary/)
+  })
+
+  it("THROWS: a query suffix on the dev manifest URL does not slip past the guard", async () => {
+    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
+    process.env.EXPO_PUBLIC_OXIDE_ENV = "dev"
+    process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL =
+      "https://d1162cdsa8f9md.cloudfront.net/dev.v4.json?cache=1"
+    process.env.EXPO_PUBLIC_OXIDE_PORTAL = PORTAL
+    setProfilePair()
+    setDev(false)
+    await expect(importConfig()).rejects.toThrow(/must never ship in a released binary/)
   })
 
   it("THROWS: escape hatch set to anything but 'true' still crashes on dev.json", async () => {
@@ -306,15 +314,17 @@ describe("config.ts release-mode assertion", () => {
     process.env.EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE = "1"
     process.env.EXPO_PUBLIC_OXIDE_ENV = "dev"
     process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL = "https://d1162cdsa8f9md.cloudfront.net/dev.json"
+    process.env.EXPO_PUBLIC_OXIDE_PORTAL = PORTAL
     setProfilePair()
     setDev(false)
-    await expect(importConfig()).rejects.toThrow(/dev\.json must never ship/)
+    await expect(importConfig()).rejects.toThrow(/must never ship in a released binary/)
   })
 
   it("does NOT throw: release + dev selector + local-smoke escape hatch", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     process.env.EXPO_PUBLIC_OXIDE_ENV = "dev"
     process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL = "https://d1162cdsa8f9md.cloudfront.net/dev.json"
+    process.env.EXPO_PUBLIC_OXIDE_PORTAL = PORTAL
     process.env.EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE = "true"
     setProfilePair()
     setDev(false)
@@ -329,7 +339,8 @@ describe("config.ts release-mode assertion", () => {
     process.env.EXPO_PUBLIC_NODE_URL_MAINNET = "https://mainnet-node.example"
     process.env.EXPO_PUBLIC_L1_RPC_URL_MAINNET = "https://mainnet-l1.example"
     process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL = "https://account.example"
-    process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET = "https://oxide.example/prod.json"
+    process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET = "https://oxide.example/prod.v4.json"
+    process.env.EXPO_PUBLIC_OXIDE_PORTAL_MAINNET = PORTAL
     process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET = MAINNET_SHA
     setProfilePair()
     setDev(false)
@@ -337,8 +348,8 @@ describe("config.ts release-mode assertion", () => {
     expect(config.NETWORK).toBe("mainnet")
     expect(config.NODE_URL).toBe("https://mainnet-node.example")
     expect(config.L1_RPC_URL).toBe("https://mainnet-l1.example")
-    expect(config.OXIDE_ENV_OVERRIDE?.manifestUrl).toBe("https://oxide.example/prod.json")
-    expect(config.OXIDE_ENV_OVERRIDE?.version).toBe("v4")
+    expect(config.OXIDE_ENV_OVERRIDE?.manifestUrl).toBe("https://oxide.example/prod.v4.json")
+    expect(config.OXIDE_ENV_OVERRIDE?.portal).toBe(PORTAL)
     expect(config.OXIDE_ENV_OVERRIDE?.expectedGitSha).toBe(MAINNET_SHA)
   })
 
@@ -357,7 +368,7 @@ describe("config.ts release-mode assertion", () => {
     process.env.EXPO_PUBLIC_NETWORK = "mainnet"
     process.env.EXPO_PUBLIC_NODE_URL_MAINNET = "https://mainnet-node.example"
     process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL = "https://account.example"
-    process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET = "https://oxide.example/prod.json"
+    process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET = "https://oxide.example/prod.v4.json"
     // EXPECTED_GIT_SHA_MAINNET intentionally unset → the manifest gate would
     // otherwise degrade to schema-only. Fires at the pointer resolver in dev too.
     setDev(true)
@@ -366,12 +377,24 @@ describe("config.ts release-mode assertion", () => {
     )
   })
 
+  it("THROWS: mainnet build with a manifest pointer and sha but no portal pin", async () => {
+    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
+    process.env.EXPO_PUBLIC_NETWORK = "mainnet"
+    process.env.EXPO_PUBLIC_NODE_URL_MAINNET = "https://mainnet-node.example"
+    process.env.EXPO_PUBLIC_ACCOUNT_SERVICE_URL = "https://account.example"
+    process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET = "https://oxide.example/prod.v4.json"
+    process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET = MAINNET_SHA
+    setDev(true)
+    await expect(importConfig()).rejects.toThrow(/requires EXPO_PUBLIC_OXIDE_PORTAL_MAINNET/)
+  })
+
   it("THROWS: release mainnet build with an empty ACCOUNT_SERVICE_URL pointer", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     process.env.EXPO_PUBLIC_NETWORK = "mainnet"
     process.env.EXPO_PUBLIC_NODE_URL_MAINNET = "https://mainnet-node.example"
-    process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET = "https://oxide.example/prod.json"
-    // gitSha set so the pointer resolver passes and the empty ACCOUNT_SERVICE_URL is what trips.
+    process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET = "https://oxide.example/prod.v4.json"
+    // portal + gitSha set so the pointer resolver passes and the empty ACCOUNT_SERVICE_URL is what trips.
+    process.env.EXPO_PUBLIC_OXIDE_PORTAL_MAINNET = PORTAL
     process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET = MAINNET_SHA
     setProfilePair()
     setDev(false)

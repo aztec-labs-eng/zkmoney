@@ -13,12 +13,9 @@ export interface RegistryTagResolutionOpts {
   publicClient: PublicClient
   /** Pinned manifest URL. */
   manifestUrl: string
-  /** Manifest schema version (e.g. "v4"). */
-  version: string
+  portal: string
   /** Network — MAINNET gates the manifest load. */
   network: Network
-  /** L1 chain the accounts live on — scopes the XMTP binding signature. */
-  chainId: number
   /** Required on MAINNET. */
   expectedGitSha?: string
   /**
@@ -42,13 +39,14 @@ async function buildResolver(
     opts.tuple ??
     (await loadOxideManifestTuple({
       manifestUrl: opts.manifestUrl,
-      version: opts.version,
+      portal: opts.portal,
       network: opts.network,
       expectedGitSha: opts.expectedGitSha,
     }))
-  if (!tuple.registry || !tuple.ensDomain) {
+  if (!tuple.registry || !tuple.accountMetadataRegistry || !tuple.ensDomain) {
     throw new Error(
-      "oxide manifest lacks the Registry surface (registry / ensDomain) — " +
+      "oxide manifest lacks the Registry surface " +
+        "(registry / accountMetadataRegistry / ensDomain) — " +
         "forward tag resolution requires a dev.json-shaped deployment",
     )
   }
@@ -63,8 +61,8 @@ async function buildResolver(
   const resolver = new RegistryTagResolver({
     client: opts.publicClient,
     registry: tuple.registry as Address,
+    accountMetadataRegistry: tuple.accountMetadataRegistry as Address,
     ensDomain: tuple.ensDomain,
-    chainId: opts.chainId,
   })
   return { resolver, currentRollupVersion: BigInt(tuple.rollupVersion) }
 }

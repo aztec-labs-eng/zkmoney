@@ -34,6 +34,11 @@ export type PaylinkClaimedNotificationTarget = {
   txHash: string
 }
 
+export type PaylinkReclaimableNotificationTarget = {
+  type: "paylink.reclaimable"
+  txHash: string
+}
+
 export type ReorgNotificationTarget = {
   type: "reorg.txDetail"
   txHash: string
@@ -49,6 +54,7 @@ export type AppNotificationTarget =
   | BridgeNotificationTarget
   | TransferNotificationTarget
   | PaylinkClaimedNotificationTarget
+  | PaylinkReclaimableNotificationTarget
   | ReorgNotificationTarget
   | ContactAddedNotificationTarget
   | {

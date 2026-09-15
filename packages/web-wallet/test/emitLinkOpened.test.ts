@@ -4,7 +4,7 @@ import { DEFAULT_CONTRACTS, Network } from "@obsidion/core/constants"
 const FRAGMENT = "secretbearerfragment"
 const PH = "ph".repeat(32)
 const ROLLUP_ADDRESS = "0x" + "ab".repeat(20)
-const KEY_BYTES = new Uint8Array(64).fill(7)
+const SECRET_BYTES = new Uint8Array(32).fill(7)
 
 const firePaylinkEvent = vi.fn()
 const paylinkPh = vi.fn(async (..._args: unknown[]) => PH)
@@ -33,27 +33,28 @@ describe("emitLinkOpened", () => {
     vi.clearAllMocks()
     decodePaylinkInline.mockReturnValue({
       paylinkType: "0xsomedirecttype",
-      taggingPublicKey: { toBuffer: () => KEY_BYTES },
-      amount: 25n,
+      secret: { toBuffer: () => SECRET_BYTES },
     })
   })
 
-  it("emits one link_opened carrying only stage/flavor/bucket/hash — never the fragment or key", async () => {
+  it("emits one link_opened carrying only stage/flavor/hash — never the fragment or secret", async () => {
     emitLinkOpened(ROLLUP_ADDRESS, FRAGMENT)
     await flush()
     expect(firePaylinkEvent).toHaveBeenCalledTimes(1)
+    // The amount lives on chain, so the funnel top carries no bucket.
     expect(firePaylinkEvent).toHaveBeenCalledWith({
       stage: "link_opened",
       flavor: "direct",
-      amount_bucket: "<50",
+      amount_bucket: "unknown",
       paylink_ph: PH,
     })
-    // The hash is derived from the tagging key + network identity, on-device.
+    expect(amountBucket).not.toHaveBeenCalled()
+    // The hash is derived from the secret + network identity, on-device.
     expect(paylinkPh).toHaveBeenCalledWith({
       rollupAddress: ROLLUP_ADDRESS,
-      taggingPublicKey: expect.objectContaining({ toBuffer: expect.any(Function) }),
+      secret: expect.objectContaining({ toBuffer: expect.any(Function) }),
     })
-    // Privacy: nothing in the wire payload contains the fragment or raw key bytes.
+    // Privacy: nothing in the wire payload contains the fragment or raw secret bytes.
     const wire = JSON.stringify(firePaylinkEvent.mock.calls)
     expect(wire).not.toContain(FRAGMENT)
     expect(wire).not.toContain("7,7,7")
@@ -62,8 +63,7 @@ describe("emitLinkOpened", () => {
   it("labels the email paylink type as the email flavor", async () => {
     decodePaylinkInline.mockReturnValue({
       paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
-      taggingPublicKey: { toBuffer: () => KEY_BYTES },
-      amount: 25n,
+      secret: { toBuffer: () => SECRET_BYTES },
     })
     emitLinkOpened(ROLLUP_ADDRESS, FRAGMENT)
     await flush()

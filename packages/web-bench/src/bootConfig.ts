@@ -17,11 +17,7 @@ export async function resolveBenchConfig(
   fetchImpl?: typeof fetch,
   versionId: string | undefined = import.meta.env?.VITE_CONFIG_VERSION,
 ): Promise<BenchBootConfig> {
-  const profile = await fetchConfigProfile(profileUrl, {
-    fetchImpl,
-    expectedNetwork: "sandbox",
-    oxideEntryPinCheck: true,
-  })
+  const profile = await fetchConfigProfile(profileUrl, { fetchImpl })
   if (profile.network !== "sandbox") {
     throw new Error(
       `web-bench refuses profile "${profile.profileId}": it is for network "${profile.network}", ` +
