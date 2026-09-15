@@ -1818,8 +1818,18 @@ describe("pending step — a reload with no signed quote left", () => {
       earnedExpected: true,
       feeWaived: false,
     })
-    expect(container.textContent).toContain("Original deposit address")
+    // No quote to disagree with, and the stamped deadline 0 is unknown, not lapsed: the promised
+    // total is quoted at the existing address and the reservation stays live.
+    expect(container.textContent).toContain("Tag priceWaived")
+    expect(container.textContent).toContain("Total to send5 DAI")
     expect(container.textContent).not.toContain("Total to send15 DAI")
+    expect(container.textContent).not.toContain("Original deposit address")
+    expect(container.textContent).not.toContain("Reservation expired")
+    expect(button("Enter now, deposit later")).toBeTruthy()
+    expect(checkControl()).not.toBeNull()
+    expect(getPendingStore().current()?.sipaAddress).toBe(
+      "0x00000000000000000000000000000000000000c3",
+    )
   })
 
   it("without the hint it stays priced, rather than inventing a waiver", async () => {
@@ -1885,6 +1895,24 @@ describe("pending step — an expired reservation", () => {
     expect(getPendingStore().current()?.broadcast).toBe(true)
     expect(container.textContent).not.toContain("Reservation expired")
     expect(container.textContent).toContain("Send 15 DAI or more")
+  })
+
+  it("a lapsed paid quote under an earned expectation is renewed, not held as a mismatch", async () => {
+    await seedRecord()
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor(Date.now() / 1000) - 60,
+      fee: "5000000000000000000",
+      minDeposit: "10000000000000000000",
+      feeWaived: false,
+      earnedExpected: true,
+    })
+    await render("/claim/taga?fee=waived")
+    await settleReads()
+    expect(container.textContent).toContain("Reservation expired")
+    expect(container.textContent).not.toContain("Original deposit address")
+    expect(button("Register @taga again")).toBeTruthy()
   })
 
   it("a name the registry now shows as someone else's ends the attempt: record closed, fresh start", async () => {
@@ -1970,6 +1998,40 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
     expect(tagBefore).toBe("oldtag")
     expect(tagAfter).not.toBe("oldtag")
     expect(getPendingStore().current()?.tag).not.toBe("oldtag")
+  })
+
+  it("another tag's earned expectation and deposit receipt do not price the hand-off's paid tag", async () => {
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+      return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
+    })
+    h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    try {
+      await seedRecord({ tag: "oldtag", fundedAt: Date.now() })
+      const old = getPendingStore().current()!
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "oldtag",
+        deadline: 0,
+        feeWaived: false,
+        earnedExpected: true,
+      })
+      const { recordDepositAdmission } = await import("../src/features/identity/admission")
+      recordDepositAdmission(old, 5n * 10n ** 18n)
+      await render("/claim/newtag?entry=passkey&rp=localhost&cred=c1&pk=ab")
+      await settleReads()
+      expect(container.textContent).toContain("@newtag.zk.money")
+      expect(container.textContent).toContain("Total to send15 DAI")
+      expect(container.textContent).not.toContain("Tag priceWaived")
+      expect(button("I'll do this later")).toBeUndefined()
+
+      await clickDeposit()
+      expect(h.claimTag).toHaveBeenCalledTimes(1)
+      // The paid quote is not held to the earned total.
+      expect(h.claimTag.mock.calls[0][5]).toBeFalsy()
+    } finally {
+      h.amounts = { minimum: 0n, fee: 0n }
+    }
   })
 
   it("a funded record for another tag stays tracked, and the wizard still opens on the URL's tag", async () => {
@@ -2180,6 +2242,11 @@ describe("deposit terms step — before any passkey prompt", () => {
       "registration_terms_accepted",
       expect.objectContaining({ deposit_intent: false }),
     )
-    expect(container.textContent).toContain("Original deposit address")
+    // A claim that signed no schedule leaves the campaign's promise as the only quote: the
+    // reservation is live at the promised total, not held as a mismatch against nothing.
+    expect(container.textContent).toContain("@taga is reserved for you")
+    expect(container.textContent).toContain("Tag priceWaived")
+    expect(container.textContent).not.toContain("Original deposit address")
+    expect(button("Enter now, deposit later")).toBeTruthy()
   })
 })

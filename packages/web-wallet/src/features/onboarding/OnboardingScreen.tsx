@@ -207,10 +207,10 @@ export function OnboardingScreen({
   // The snapshot only seeds the initial step/handle — the pending surface reads the live record.
   // A hand-off names the tag and the passkey to use; a record this origin left in flight for
   // ANOTHER tag does not capture it (the record stays tracked, and is abandoned below if it can be).
-  const [openRecord] = useState(() => {
-    const open = getPendingStore().current()
-    return passkeyEntry && open && open.tag !== routeHandle ? null : open
-  })
+  // Its terms and receipts must not price the hand-off's tag either, so the live read filters too.
+  const ownRecord = (open: PendingRegistrationRecord | null) =>
+    passkeyEntry && open && open.tag !== routeHandle ? null : open
+  const [openRecord] = useState(() => ownRecord(getPendingStore().current()))
   const [mock] = useState(mockOnboarding)
   const [step, setStep] = useState<Step>(
     () => mock?.step ?? (openRecord ? "pending" : passkeyEntry ? "terms" : "invite"),
@@ -307,7 +307,10 @@ export function OnboardingScreen({
   // always wins — it never lives in the real store, so the live read would otherwise see nothing.
   const liveRecord = useSyncExternalStore(subscribePendingStore, () => {
     const store = getPendingStore()
-    return store.current() ?? (oxideAccountRef.current ? store.get(oxideAccountRef.current) : null)
+    return (
+      ownRecord(store.current()) ??
+      (oxideAccountRef.current ? store.get(oxideAccountRef.current) : null)
+    )
   })
   const record = mockRecord ?? liveRecord
   useEffect(() => {
@@ -1139,16 +1142,18 @@ export function OnboardingScreen({
   const signedSchedule = freshClaim?.terms ?? terms
   // The signed quote is the waiver's authority: the live claim, else the copy stored at claim time.
   // A reload has neither, and "no quote" must never read as "you pay" — the hand-off's hint is the
-  // last thing standing, and a campaign link that promised a free tag still says so.
+  // last thing standing, and a campaign link that promised a free tag still says so. A stored
+  // record without a signed schedule (an expectation or deposit stamp) is not a quote either.
   const signedWaiver =
     freshClaim?.terms !== undefined
       ? freshClaim.terms.reduced === true
-      : terms !== null
+      : terms?.fee !== undefined
       ? terms.feeWaived === true
       : undefined
   // An unpriced quote cannot waive a fee it never priced.
   const feeWaived = !termsUnpriced(signedSchedule) && (signedWaiver ?? expectedEarned)
-  const claimDeadline = freshClaim ? Number(freshClaim.deadline) : terms?.deadline
+  // A stamped record carries deadline 0: no deadline known, which is not a lapsed one.
+  const claimDeadline = freshClaim ? Number(freshClaim.deadline) : terms?.deadline || undefined
   const readChain = (step === "terms" || step === "pending") && !mock
   const chainAmounts = useRegistrationAmounts(config, readChain)
   const relayerFee = useDepositSkim(config, readChain && feeWaived)
@@ -1162,11 +1167,6 @@ export function OnboardingScreen({
   const amounts = mock
     ? { minimum: mock.minimum, fee: mock.fee }
     : claimQuote ?? storedQuote ?? hintedAmounts
-  const quoteMismatch =
-    expectedEarned &&
-    signedSchedule !== undefined &&
-    signedSchedule !== null &&
-    (!feeWaived || amounts.minimum + amounts.fee !== REGISTRATION_EARNED_DEPOSIT_TOTAL)
   const sweepDeductions = useSweepDeductions(config, record?.depositToken, readChain)
   const chainLabel = depositChainLabel(config)
   // Fast L1 feedback: the deposit shows as received the moment it lands, and one forced tick
@@ -1220,6 +1220,15 @@ export function OnboardingScreen({
     !depositSeenAny &&
     claimDeadline !== undefined &&
     nowMs > claimDeadline * 1000
+  // A signed quote the campaign's promise disagrees with: the existing deposit is watched, never
+  // replaced. A record without a quote has nothing to disagree with, and a lapsed reservation is
+  // renewed at the same address instead.
+  const signedQuote = claimQuote ?? signedRegistrationAmounts(terms)
+  const quoteMismatch =
+    expectedEarned &&
+    !reservationExpired &&
+    signedQuote !== undefined &&
+    (!feeWaived || signedQuote.minimum + signedQuote.fee !== REGISTRATION_EARNED_DEPOSIT_TOTAL)
   const lapseReportedRef = useRef(false)
   useEffect(() => {
     if (!reservationExpired || lapseReportedRef.current || mock) return
@@ -1541,7 +1550,7 @@ export function OnboardingScreen({
             <div className="ww-deposit-actions">
               {openPending && !wrongChain && (
                 <>
-                  {reservationExpired && !quoteMismatch && (
+                  {reservationExpired && (
                     <PrimaryGradientButton
                       title={
                         busy && busyStage ? BUSY_LABELS[busyStage] : `Register @${pendingTag} again`
