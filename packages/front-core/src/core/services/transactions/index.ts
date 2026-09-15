@@ -1,5 +1,6 @@
 export * from "./TxLifecycleService"
 export * from "./runTrackedOperation"
+export * from "./submittedUnconfirmed"
 export * from "./TransactionTracker"
 export * from "./transactionFactories"
 export * from "./constants"

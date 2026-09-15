@@ -18,6 +18,7 @@ import { TransactionStorage } from "../../storages/TransactionStorage"
 import { WithdrawalStorage, newWithdrawalLocalId } from "../bridge/WithdrawalStorage"
 import type { WithdrawalRecord } from "../bridge/types"
 import { isRevertedInclusion, type ReorgTxReceiptLike } from "../chain/receiptTypes"
+import { SUBMITTED_UNCONFIRMED_ERROR } from "./submittedUnconfirmed"
 import { TxLifecycleService } from "./TxLifecycleService"
 import { logger } from "src/utils/logger"
 
@@ -94,9 +95,7 @@ export type TrackedOutcome<T> =
 
 export const CANCELLED_BEFORE_SUBMIT = "Cancelled by user before submit"
 
-/** Stored error of a failed row whose tx may have been sent but could not be confirmed. */
-export const SUBMITTED_UNCONFIRMED_ERROR =
-  "This transaction may have been sent, but it couldn't be confirmed."
+export { SUBMITTED_UNCONFIRMED_ERROR }
 
 const isAbortError = (err: unknown): boolean =>
   err instanceof Error && (err.name === "AbortError" || err.message === "AbortError")

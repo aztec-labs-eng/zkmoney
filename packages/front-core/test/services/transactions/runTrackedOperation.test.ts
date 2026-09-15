@@ -29,6 +29,8 @@ import {
   type TrackedSettlement,
 } from "../../../src/core"
 import { TransactionTracker } from "../../../src/core/services/transactions/TransactionTracker"
+import { ReorgMonitor } from "../../../src/core/services/coordination/ReorgMonitor"
+import { paysRequest } from "../../../src/utils/requestRows"
 import { WithdrawalStorage } from "../../../src/core/services/bridge/WithdrawalStorage"
 import type { TokenInTxService } from "../../../src/types"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
@@ -1419,6 +1421,43 @@ describe("runTrackedOperation", () => {
         txHash: HASH,
         unconfirmedUntilClosed: true,
       })
+    })
+
+    it("a row left open that way is never failed by the monitor's dropped reads, even after a reload", async () => {
+      const { adapter, transactions } = await setup()
+      vi.spyOn(transactions, "updateTransactionCompletion").mockRejectedValueOnce(
+        new Error("disk full"),
+      )
+      const outcome = await runTrackedOperation(
+        sendRow(),
+        async ({ operationId }) => {
+          await startSending(operationId)
+          currentOperation()!.submittedTxHash = HASH
+          throw new Error("receipt wait failed")
+        },
+        settled(async () => receipt(TxStatus.DROPPED)),
+      )
+      if (outcome.success || outcome.phase !== "run") return
+
+      // Dropped reads far enough apart to fail an ordinary pending row.
+      let clock = 1_000_000
+      const node = { getTxReceipt: vi.fn(async () => receipt(TxStatus.DROPPED)) }
+      const monitor = new ReorgMonitor({ node, transactionStorage: transactions, now: () => clock })
+      await monitor.runPass()
+      clock += 60_000
+      await monitor.runPass()
+      // A reload: fresh storage over the same adapter, and a fresh monitor.
+      ;(TransactionStorage as unknown as { instance: TransactionStorage | null }).instance = null
+      const reloaded = TransactionStorage.get(adapter)
+      clock += 60_000
+      await new ReorgMonitor({ node, transactionStorage: reloaded, now: () => clock }).runPass()
+
+      const row = (await reloaded.getTransactions()).find(
+        (t) => t.operationId === outcome.operationId,
+      )
+      expect(node.getTxReceipt).toHaveBeenCalledTimes(3)
+      expect(row).toMatchObject({ status: "pending", txHash: HASH, unconfirmedUntilClosed: true })
+      expect(paysRequest(row!)).toBe(true)
     })
 
     it("a send whose hash cannot be recorded before it leaves is not sent and fails as retryable", async () => {

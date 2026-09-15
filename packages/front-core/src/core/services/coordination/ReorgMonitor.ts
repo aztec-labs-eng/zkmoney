@@ -5,7 +5,7 @@
 // while started — the receipt is the source of truth, so reorgs need no separate detection channel.
 // Side effects (withdrawal-finalization re-arm, PXE sync kick) run only on demand passes.
 
-import { QueueStatus } from "@obsidion/sdk"
+import { QueueStatus, currentOperation } from "@obsidion/sdk"
 import {
   hasBlockMoved,
   INCLUDED_TIERS,
@@ -13,6 +13,7 @@ import {
   type ReorgNodeLike,
   type ReorgTxReceiptLike,
 } from "../chain/receiptTypes"
+import { SUBMITTED_UNCONFIRMED_ERROR } from "../transactions/submittedUnconfirmed"
 import { getActiveNetworkId } from "../../activeNetworkId"
 // type-only store imports: value imports here would close an import cycle through the
 // services barrel (TransactionStorage → services index → coordination → this file)
@@ -83,6 +84,13 @@ const DEFAULT_GRACE_WINDOW_MS = 90_000
  * which lasts only as long as one sendTx call.
  */
 const DROPPED_SETTLE_MS = 10_000
+
+/** Replaces the unconfirmed marker once the chain shows the tx reverted. */
+const REVERTED_TX_ERROR = "This transaction was reverted."
+
+/** A row whose operation is still running belongs to its runner until the runner settles it. */
+const isLiveOperationRow = (tx: Pick<Transaction, "operationId">): boolean =>
+  tx.operationId !== undefined && tx.operationId === currentOperation()?.operationId
 
 export class ReorgMonitor {
   private readonly deps: ReorgMonitorDeps
@@ -224,7 +232,8 @@ export class ReorgMonitor {
           !!tx.txHash &&
           tx.tier !== TxStatus.FINALIZED &&
           tx.detailedStatus !== QueueStatus.CANCELLED &&
-          isActiveNetwork(tx.networkId),
+          isActiveNetwork(tx.networkId) &&
+          !isLiveOperationRow(tx),
       )
       for (const row of rows) {
         push(() => this.reconcileTxRow(txStore, row, fetchReceipt, summary))
@@ -329,6 +338,11 @@ export class ReorgMonitor {
     const txHash = row.txHash
     const key = txHash.toLowerCase()
     const epoch = row.reorgEpoch
+    // The marker stays on the row through promotion and demotion. A receipt-settled send whose row was
+    // never closed may have been sent, so it counts as marked and takes the marker once confirmed.
+    const markedUnconfirmed =
+      row.error === SUBMITTED_UNCONFIRMED_ERROR ||
+      (row.unconfirmedUntilClosed === true && row.queueId !== undefined)
     // Demoted by the reorg layer: pending with a bumped epoch. A restart loses the in-memory
     // debounce, so a demoted row found without one gets a fresh window.
     const demoted = row.status === "pending" && (epoch ?? 0) > 0
@@ -337,7 +351,7 @@ export class ReorgMonitor {
     }
 
     const receipt = await fetchReceipt(txHash)
-    if (!receipt) return
+    if (!receipt || isLiveOperationRow(row)) return
     const status = receipt.status
 
     const writeAnchor = async (tier: TxStatus) => {
@@ -356,8 +370,20 @@ export class ReorgMonitor {
       )
     }
 
+    if (status === TxStatus.DROPPED && markedUnconfirmed) {
+      // One dropped answer never proves the tx is gone: a confirmed row waits for the chain again.
+      if (row.status === "success") {
+        await store.demoteByTxHash(txHash)
+        summary.demoted++
+        this.grace.set(key, { deadline: this.now() + this.graceWindowMs, alerted: false })
+        this.emit({ type: "demoted", txHash })
+      }
+      return
+    }
+
     if (status === TxStatus.DROPPED || isRevertedInclusion(receipt)) {
-      if (row.status !== "failed") {
+      // A marked row gets here only on a revert, and is rewritten even when it already reads failed.
+      if (row.status !== "failed" || markedUnconfirmed) {
         if (status === TxStatus.DROPPED && row.status === "pending" && !demoted) {
           // A pending row gets its hash a moment before the node receives the tx, and the node
           // answers "dropped" for any hash it has not seen. So the first dropped answer for a
@@ -371,15 +397,16 @@ export class ReorgMonitor {
           }
           if (this.now() < entry.deadline) return
         }
+        const error = markedUnconfirmed ? REVERTED_TX_ERROR : undefined
         if (demoted) {
           // Already inside a reorg episode: terminalize without opening a new one, so the
           // failure alert shares the episode's epoch and dedupes against a grace-expired alert.
-          await store.updateByTxHash(txHash, QueueStatus.FAILED, this.now(), epoch)
+          await store.updateByTxHash(txHash, QueueStatus.FAILED, this.now(), epoch, { error })
           summary.failed++
           this.grace.delete(key)
           this.emit({ type: "failed", txHash, reorgEpoch: epoch })
         } else {
-          const result = await store.demoteByTxHash(txHash, { terminal: "failed" })
+          const result = await store.demoteByTxHash(txHash, { terminal: "failed", error })
           summary.failed++
           this.grace.delete(key)
           this.emit({ type: "failed", txHash, reorgEpoch: result.reorgEpoch })
@@ -408,7 +435,13 @@ export class ReorgMonitor {
         if (row.status === "failed" && !canCorrectFailed) return
         const hadAlerted = row.status === "failed" || (this.grace.get(key)?.alerted ?? false)
         await writeAnchor(status)
-        await store.updateByTxHash(txHash, QueueStatus.SUCCESS, this.now(), epoch)
+        await store.updateByTxHash(
+          txHash,
+          QueueStatus.SUCCESS,
+          this.now(),
+          epoch,
+          markedUnconfirmed ? { error: SUBMITTED_UNCONFIRMED_ERROR } : undefined,
+        )
         summary.reConfirmed++
         this.grace.delete(key)
         this.emit({ type: "re-confirmed", txHash, hadAlerted, reorgEpoch: epoch })
@@ -428,7 +461,8 @@ export class ReorgMonitor {
         this.emit({ type: "demoted", txHash })
         return
       }
-      if (demoted) {
+      // A marked row never alerts: it waits for an inclusion or a revert.
+      if (demoted && !markedUnconfirmed) {
         const entry = this.grace.get(key)
         if (entry && !entry.alerted && this.now() >= entry.deadline) {
           entry.alerted = true

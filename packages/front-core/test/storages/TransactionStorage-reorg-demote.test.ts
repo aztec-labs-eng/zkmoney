@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QueueStatus } from "@obsidion/sdk"
-import { AccountStorage, NetworkStorage, TransactionStorage } from "../../src/core"
+import {
+  AccountStorage,
+  NetworkStorage,
+  SUBMITTED_UNCONFIRMED_ERROR,
+  TransactionStorage,
+} from "../../src/core"
 import { TransactionTracker } from "../../src/core/services/transactions/TransactionTracker"
 import type { TokenInTxService } from "../../src/types"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
@@ -177,5 +182,84 @@ describe("TransactionStorage — reorg demote + epoch guard", () => {
     const [tx] = await transactions.getTransactions()
     expect(tx.detailedStatus).toBe(QueueStatus.CANCELLED)
     expect(tx.status).toBe("failed")
+  })
+
+  it("confirming and demoting a row keep its stored error", async () => {
+    const { transactions } = setup()
+    await transactions.addTokenTransaction("send", sampleToken(), "pending", TX, "0xr", "q-u")
+    await transactions.updateTransactionCompletion("q-u", QueueStatus.FAILED, 100, undefined, {
+      error: SUBMITTED_UNCONFIRMED_ERROR,
+    })
+
+    await transactions.updateByTxHash(TX, QueueStatus.SUCCESS, 200)
+    let [tx] = await transactions.getTransactions()
+    expect(tx).toMatchObject({ status: "success", error: SUBMITTED_UNCONFIRMED_ERROR })
+
+    await transactions.demoteByTxHash(TX)
+    ;[tx] = await transactions.getTransactions()
+    expect(tx).toMatchObject({ status: "pending", error: SUBMITTED_UNCONFIRMED_ERROR })
+
+    await transactions.demoteByTxHash(TX, { terminal: "failed" })
+    ;[tx] = await transactions.getTransactions()
+    expect(tx).toMatchObject({ status: "failed", error: SUBMITTED_UNCONFIRMED_ERROR })
+  })
+
+  it("updateByTxHash replaces the stored error only past the epoch guard", async () => {
+    const { transactions } = setup()
+    await seedConfirmed(transactions)
+    await transactions.updateTransaction(
+      (tx) => tx.txHash === TX,
+      (tx) => {
+        tx.error = SUBMITTED_UNCONFIRMED_ERROR
+      },
+    )
+    const { reorgEpoch } = await transactions.demoteByTxHash(TX)
+
+    await transactions.updateByTxHash(TX, QueueStatus.FAILED, 2222, undefined, {
+      error: "reverted",
+    })
+    let [tx] = await transactions.getTransactions()
+    expect(tx).toMatchObject({ status: "pending", error: SUBMITTED_UNCONFIRMED_ERROR })
+
+    await transactions.updateByTxHash(TX, QueueStatus.FAILED, 3333, reorgEpoch, {
+      error: "reverted",
+    })
+    ;[tx] = await transactions.getTransactions()
+    expect(tx).toMatchObject({
+      status: "failed",
+      detailedStatus: QueueStatus.FAILED,
+      endTime: 3333,
+      reorgEpoch: 1,
+      error: "reverted",
+    })
+  })
+
+  it("updateByTxHash never writes an error onto a CANCELLED row", async () => {
+    const { transactions } = setup()
+    await transactions.addTokenTransaction("send", sampleToken(), "pending", TX, "0xr", "q-c")
+    await transactions.updateTransactionCompletion("q-c", QueueStatus.CANCELLED, 100, undefined, {
+      error: "Cancelled",
+    })
+
+    await transactions.updateByTxHash(TX, QueueStatus.FAILED, 200, undefined, { error: "reverted" })
+
+    const [tx] = await transactions.getTransactions()
+    expect(tx).toMatchObject({ detailedStatus: QueueStatus.CANCELLED, error: "Cancelled" })
+  })
+
+  it("a terminal demote replaces the stored error when given one", async () => {
+    const { transactions } = setup()
+    await seedConfirmed(transactions)
+    await transactions.updateTransaction(
+      (tx) => tx.txHash === TX,
+      (tx) => {
+        tx.error = SUBMITTED_UNCONFIRMED_ERROR
+      },
+    )
+
+    await transactions.demoteByTxHash(TX, { terminal: "failed", error: "reverted" })
+
+    const [tx] = await transactions.getTransactions()
+    expect(tx).toMatchObject({ status: "failed", reorgEpoch: 1, error: "reverted" })
   })
 })

@@ -401,11 +401,12 @@ export class TransactionStorage {
    * Reorg demote by txHash. Bumps `reorgEpoch`, reverses the row to `pending`
    * (clearing terminal `detailedStatus`/`endTime`), and preserves block anchors.
    * `terminal: "failed"` (generation freeze) lands `failed` immediately instead
-   * — no re-inclusion expected.
+   * — no re-inclusion expected. The stored `error` is kept unless a terminal
+   * demote passes `error`.
    */
   public async demoteByTxHash(
     txHash: string,
-    opts: { terminal?: "failed" } = {},
+    opts: { terminal?: "failed"; error?: string } = {},
   ): Promise<{ matched: boolean; reorgEpoch?: number }> {
     if (txHash === "") return { matched: false }
     const target = txHash.toLowerCase()
@@ -425,6 +426,7 @@ export class TransactionStorage {
             endTime: Date.now(),
             queueId: undefined,
             reorgEpoch: nextEpoch,
+            error: opts.error ?? tx.error,
           }
         } else {
           transactions[idx] = {
@@ -447,6 +449,7 @@ export class TransactionStorage {
    * monotonicity guard as `updateTransactionCompletion`: once a row has
    * reached `CANCELLED`, a subsequent `SUCCESS`/`FAILED` write is a no-op
    * (the eager hook write of CANCELLED is treated as the source of truth).
+   * The stored `error` is kept unless `fields.error` replaces it, under the same guards.
    *
    * Returns `true` if a row was matched and persisted; `false` otherwise.
    * `txHash` matching is case-insensitive.
@@ -456,6 +459,7 @@ export class TransactionStorage {
     status: QueueStatus.SUCCESS | QueueStatus.FAILED | QueueStatus.CANCELLED,
     completionTime: number = Date.now(),
     reorgEpoch?: number,
+    fields?: { error?: string },
   ): Promise<{ matched: boolean; queueId?: string }> {
     // pre-submit rows persist with `txHash: ""` until the real
     // hash returns from `wallet.sendTx`. An empty target would lower-case-match every
@@ -489,6 +493,7 @@ export class TransactionStorage {
           progress: TRANSACTION_PROGRESS.COMPLETE,
           queueId: undefined,
         }
+        if (fields?.error !== undefined) updated.error = fields.error
         // Scrub paylink-specific fields on CANCELLED (mirror of
         // `updateTransactionCompletion`; see the rationale there).
         if (status === QueueStatus.CANCELLED) {
