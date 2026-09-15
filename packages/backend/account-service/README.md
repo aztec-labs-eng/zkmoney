@@ -11,20 +11,22 @@ the registration fee and minimum deposit for that name.
   `Registry` address, the `domainOwner` signer, and `buildNameClaimTypedData`. Includes the durable
   two-phase `domain_claims` ledger (per-device claim reservation with a lease + attempts cap).
 - ✅ **name-policy gate** (`src/stores/PgNamePolicyStore.ts`) — runs ahead of the per-device ledger
-  on every `/domain/sign` call: an operator-seeded blocklist (`name_blocklist`) refuses outright, and
-  a global reservation lock (`name_reservations`) refuses a name already held by a different
-  credential subject, closing the gap the per-device ledger cannot see (it only knows "did THIS
-  device claim this name," never "does ANY device hold it").
+  on every `/domain/sign` call: an operator-seeded blocklist (`name_blocklist`, filled per
+  deployment by `ENS_DOMAIN=<wire domain> pnpm db:seed:blocklist` from
+  `src/db/seed/reservedNames.ts`) refuses outright, and a global reservation lock
+  (`name_reservations`) refuses a name already held by a different credential subject, closing the
+  gap the per-device ledger cannot see (it only knows "did THIS device claim this name," never "does
+  ANY device hold it").
 - ✅ **signed registration terms** (`src/services/domain/registrationTerms.ts`) — an EIP-712
   `SignedTerms(nameHash, owner, fee, minDeposit, nonce, deadline)` under the
   `Oxide RegistrationController` domain, pinned byte-for-byte against the RegistrationController
   contract (`test/registrationTerms.test.ts`), attached beside the NameClaim whenever the resolved
-  oxide manifest carries a controller. The reduced schedule (`ACCOUNT_WAIVED_REGISTRATION_*`,
-  0/0 by default) is quoted while `ACCOUNT_FREE_WAIVER_MAX` (0 by default) still has room, the
-  standard one (`ACCOUNT_REGISTRATION_*`, mandatory once a controller exists) after. `terms_grants`
-  persists nonce and amounts per name, so a re-sign reproduces the original quote under a fresh
-  deadline rather than minting a second live nonce — the contract's nonce is single-use and a
-  separate namespace from the domain-auth nonce.
+  oxide manifest carries a controller. The reduced schedule (`ACCOUNT_WAIVED_REGISTRATION_*`, 0/0 by
+  default) is quoted while `ACCOUNT_FREE_WAIVER_MAX` (0 by default) still has room, the standard one
+  (`ACCOUNT_REGISTRATION_*`, mandatory once a controller exists) after. `terms_grants` persists
+  nonce and amounts per name, so a re-sign reproduces the original quote under a fresh deadline
+  rather than minting a second live nonce — the contract's nonce is single-use and a separate
+  namespace from the domain-auth nonce.
 - ✅ **bootstrap-key credential gate** (`src/gating/bootstrapKeyCredential.ts`) — the sole
   `/domain/sign` gate. The wallet's own bootstrap key signs the request preimage directly (a raw
   ECDSA signature recovered with `viem`'s `recoverAddress`); no session mint, no stored key
@@ -38,14 +40,14 @@ tables.
 
 ## Boot config
 
-The chain-bound half of the config comes from the config profile `CONFIG_PROFILE_URL` names —
-the only source, on every tier: the chain id from the document's `shared`
-block, then the `Registry` and (when present) `RegistrationController` from the oxide manifest the
-resolved version points at. `src/profileBoot.ts` refuses a document whose `network` or `profileId`
-disagrees with `NETWORK` / `CONFIG_EXPECTED_PROFILE_ID`, and a manifest whose chain id disagrees
-with the profile's. The L1 RPC is the one value the env wins on: a non-blank
-`OXIDE_ACCOUNT_L1_RPC_URL` overrides the profile's public node, because a keyed endpoint is a
-credential the public document cannot carry. Everything else (keys, schedules, limits) stays env.
+The chain-bound half of the config comes from the config profile `CONFIG_PROFILE_URL` names — the
+only source, on every tier: the chain id from the document's `shared` block, then the `Registry` and
+(when present) `RegistrationController` from the oxide manifest the resolved version points at.
+`src/profileBoot.ts` refuses a document whose `network` or `profileId` disagrees with `NETWORK` /
+`CONFIG_EXPECTED_PROFILE_ID`, and a manifest whose chain id disagrees with the profile's. The L1 RPC
+is the one value the env wins on: a non-blank `OXIDE_ACCOUNT_L1_RPC_URL` overrides the profile's
+public node, because a keyed endpoint is a credential the public document cannot carry. Everything
+else (keys, schedules, limits) stays env.
 
 ## Entitlements (who gets a free tag)
 
@@ -67,9 +69,10 @@ ACCOUNT_ENTITLEMENTS_TOKEN=$(openssl rand -hex 32)
 **One variable, the same name in both services**, because it is one secret — naming it twice only
 creates a way to set it on one side and forget the other. Set it in this service's env (the ECS task
 definition's secrets, not a plain env var — it grants the ability to hand out free tags) and to the
-identical value in the campaign's Secrets Manager document. Leaving `ACCOUNT_ENTITLEMENTS_TOKEN` unset does not open the route: it is
-never mounted, so an unconfigured deployment answers 404 and cannot be written to at all. Callers
-present it as `Authorization: Bearer <token>`; a mismatch is a 401, compared in constant time.
+identical value in the campaign's Secrets Manager document. Leaving `ACCOUNT_ENTITLEMENTS_TOKEN`
+unset does not open the route: it is never mounted, so an unconfigured deployment answers 404 and
+cannot be written to at all. Callers present it as `Authorization: Bearer <token>`; a mismatch is a
+401, compared in constant time.
 
 ```shell
 curl -X POST "$ACCOUNT_SERVICE_URL/domain/entitlements" \
@@ -121,9 +124,9 @@ Load-bearing details:
   returned without terms — the contract's immutable schedule then applies.
 - **The deadline clock refuses rather than degrades.** The NameClaim/terms deadline is signed
   against chain time — the profile always supplies an L1 RPC, and `OXIDE_ACCOUNT_L1_RPC_URL`
-  overrides it with a keyed endpoint. A configured-but-unreadable clock is a 503 with
-  `Retry-After`, thrown before the ledger is touched so no attempt is consumed, bridged through RPC
-  blips by a ~60s last-good staleness cache.
+  overrides it with a keyed endpoint. A configured-but-unreadable clock is a 503 with `Retry-After`,
+  thrown before the ledger is touched so no attempt is consumed, bridged through RPC blips by a ~60s
+  last-good staleness cache.
 
 ## Rate limiting
 
@@ -146,11 +149,11 @@ ledger work and a signature.
 ### Naming the viewer behind a server-side caller
 
 The launch campaign calls `/domain/sign` from its own backend, so the address this service sees is
-the campaign's egress and every campaign visitor would share one budget. `ACCOUNT_TRUSTED_PROXY_TOKEN`
-lets it say who it is acting for: present the token in `x-obsidion-proxy-token` and the viewer in
-`x-obsidion-viewer-ip`, and the limiter keys on the latter. Without a matching token the headers are
-ignored — they are trivially forged otherwise. Set the same value on both services; unset disables
-the mechanism.
+the campaign's egress and every campaign visitor would share one budget.
+`ACCOUNT_TRUSTED_PROXY_TOKEN` lets it say who it is acting for: present the token in
+`x-obsidion-proxy-token` and the viewer in `x-obsidion-viewer-ip`, and the limiter keys on the
+latter. Without a matching token the headers are ignored — they are trivially forged otherwise. Set
+the same value on both services; unset disables the mechanism.
 
 `x-forwarded-for` cannot do this job. CloudFront and the ALB append to whatever the campaign writes,
 so `trust proxy` resolves the campaign's own Lambda rather than the address it meant to name.
@@ -167,6 +170,7 @@ every replica, and has no default.
 ```sh
 docker compose up -d                 # postgres:16-alpine
 pnpm db:migrate
+ENS_DOMAIN=oxidestaging.eth pnpm db:seed:blocklist   # reserved / impersonation / profanity tags
 ENABLED_SERVICES=domain \
 IS_TEST_MODE=true \
 CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json \
