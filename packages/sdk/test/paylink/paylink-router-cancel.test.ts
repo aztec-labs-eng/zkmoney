@@ -17,7 +17,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
 import { PaylinkService } from "../../src/services/PaylinkService.js"
-import { cancelCurrent, startOperation } from "../../src/obsidion/cancel/operation.js"
+import { cancelOperation, startOperation } from "../../src/obsidion/cancel/operation.js"
 import { prepareDepositSubmit } from "../../src/services/paylink/paylinkDepositSubmit.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 
@@ -135,8 +135,8 @@ afterEach(() => {
 })
 
 function abortedOperation(): void {
-  startOperation("paylink-claim")
-  cancelCurrent()
+  const op = startOperation("paylink-claim")
+  cancelOperation(op.operationId)
 }
 
 const sampleClaimParams = {

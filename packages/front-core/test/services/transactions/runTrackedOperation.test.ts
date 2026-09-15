@@ -5,7 +5,7 @@ import {
   PaylinkActionEnum,
   QueueStatus,
   SubmittedPendingRecordPersistError,
-  cancelCurrent,
+  cancelOperation,
   currentOperation,
   makeAbortError,
   throwIfAborted,
@@ -262,8 +262,8 @@ describe("runTrackedOperation", () => {
     it("ambient abort → one CANCELLED write, aborted outcome", async () => {
       await setup()
       const completeSpy = vi.spyOn(TxLifecycleService.getInstance(), "completeTransaction")
-      const outcome = await runTrackedOperation(sendRow(), async () => {
-        expect(cancelCurrent()).toBe("aborted")
+      const outcome = await runTrackedOperation(sendRow(), async ({ operationId }) => {
+        expect(cancelOperation(operationId)).toBe("aborted")
         throw makeAbortError()
       })
 
@@ -289,12 +289,12 @@ describe("runTrackedOperation", () => {
 
     it("paylink row: ambient abort writes CANCELLED and scrubs the link and secret", async () => {
       await setup()
-      const outcome = await runTrackedOperation(paylinkRow(), async ({ queueId }) => {
+      const outcome = await runTrackedOperation(paylinkRow(), async ({ queueId, operationId }) => {
         await TxLifecycleService.getInstance().patchPaylinkSynthRow(queueId, {
           payToEmailSecret: "0xsecret",
           paylink: "https://p/link#frag",
         })
-        cancelCurrent()
+        cancelOperation(operationId)
         throw makeAbortError()
       })
 
@@ -311,8 +311,8 @@ describe("runTrackedOperation", () => {
       const discardRowIf = vi.fn(() => true)
       const outcome = await runTrackedOperation(
         sendRow(),
-        async () => {
-          cancelCurrent()
+        async ({ operationId }) => {
+          cancelOperation(operationId)
           throw makeAbortError()
         },
         { discardRowIf },
@@ -412,10 +412,11 @@ describe("runTrackedOperation", () => {
         return { txHash: HASH }
       })
       await flush()
-      answers.push(cancelCurrent())
+      const operationId = currentOperation()!.operationId
+      answers.push(cancelOperation(operationId))
       parked.resolve()
       const outcome = await running
-      answers.push(cancelCurrent())
+      answers.push(cancelOperation(operationId))
 
       expect(answers).toEqual(["aborted", "none"])
       expect(outcome).toMatchObject({ success: false, aborted: true })
@@ -425,8 +426,8 @@ describe("runTrackedOperation", () => {
 
     it("withdraw abort removes the seed record", async () => {
       const { withdrawals } = await setup()
-      const outcome = await runTrackedOperation(withdrawRow(), async () => {
-        cancelCurrent()
+      const outcome = await runTrackedOperation(withdrawRow(), async ({ operationId }) => {
+        cancelOperation(operationId)
         throw makeAbortError()
       })
 
@@ -535,10 +536,10 @@ describe("runTrackedOperation", () => {
       await setup()
       const outcome = await runTrackedOperation(
         paylinkRow(),
-        async ({ queueId }) => {
+        async ({ queueId, operationId }) => {
           await linkFields(queueId)
           currentOperation()!.submittedTxHash = HASH
-          cancelCurrent()
+          cancelOperation(operationId)
           throw makeAbortError()
         },
         { completeOnReturn: true },
@@ -570,9 +571,9 @@ describe("runTrackedOperation", () => {
 
     it("an abort after the node accepted the tx is never CANCELLED", async () => {
       await setup()
-      const outcome = await runTrackedOperation(sendRow(), async () => {
+      const outcome = await runTrackedOperation(sendRow(), async ({ operationId }) => {
         currentOperation()!.submittedTxHash = HASH
-        cancelCurrent()
+        cancelOperation(operationId)
         throw makeAbortError()
       })
 
@@ -719,8 +720,8 @@ describe("runTrackedOperation", () => {
       vi.spyOn(transactions, "updateTransactionCompletion").mockRejectedValueOnce(
         new Error("disk full"),
       )
-      const outcome = await runTrackedOperation(sendRow(), async () => {
-        cancelCurrent()
+      const outcome = await runTrackedOperation(sendRow(), async ({ operationId }) => {
+        cancelOperation(operationId)
         throw makeAbortError()
       })
 

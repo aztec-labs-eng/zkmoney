@@ -1,21 +1,33 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { provingProgress } from "@obsidion/proving-progress"
 import {
-  cancelCurrent,
+  cancelOperation,
+  claimOperation,
   currentOperation,
+  markSending,
   nextOperationId,
+  operationStatus,
+  resetOperationsForTests,
+  retireOperation,
   startOperation,
+  subscribeOperationStatus,
+  type OperationHandle,
+  type OperationStatus,
 } from "../../src/obsidion/cancel/operation.js"
 import { awaitUnlessAborted, throwIfAborted } from "../../src/obsidion/cancel/abort.js"
 
 beforeEach(() => {
   provingProgress.removeAllListeners()
   provingProgress.clearOperationContext()
+  resetOperationsForTests()
 })
 afterEach(() => {
   provingProgress.removeAllListeners()
   provingProgress.clearOperationContext()
+  resetOperationsForTests()
 })
+
+const aborted = (op: OperationHandle) => op.context.abortController.signal.aborted
 
 describe("startOperation", () => {
   it("registers a context whose id carries the kind, and end() clears it once", () => {
@@ -82,22 +94,228 @@ describe("startOperation", () => {
   })
 })
 
-describe("cancelCurrent", () => {
-  it("answers none with no operation", () => {
-    expect(cancelCurrent()).toBe("none")
+describe("cancelOperation", () => {
+  it("answers none for an unclaimed id and remembers nothing", () => {
+    expect(cancelOperation("op-x")).toBe("none")
+    expect(operationStatus("op-x")).toEqual({ phase: "unknown", cancelled: false })
+    expect(aborted(startOperation("send", "op-x"))).toBe(false)
   })
 
-  it("aborts the live signal and answers aborted", () => {
-    const op = startOperation("send")
-    expect(cancelCurrent()).toBe("aborted")
-    expect(op.context.abortController.signal.aborted).toBe(true)
+  it("aborts the live operation it names; the abort gate then throws", () => {
+    const op = startOperation("send", "op-x")
+    expect(cancelOperation("op-x")).toBe("aborted")
+    expect(aborted(op)).toBe(true)
+    expect(() => throwIfAborted()).toThrow(expect.objectContaining({ name: "AbortError" }))
+    expect(cancelOperation("op-x")).toBe("aborted")
   })
 
-  it("answers too-late once submit started and leaves the signal alone", () => {
+  it("leaves the live operation running when it names another id", () => {
+    const op = startOperation("send", "op-x")
+    expect(cancelOperation("op-y")).toBe("none")
+    expect(aborted(op)).toBe(false)
+  })
+
+  it("answers too-late once sending and leaves the signal alone", () => {
     const op = startOperation("send")
-    op.context.submitStarted = true
-    expect(cancelCurrent()).toBe("too-late")
-    expect(op.context.abortController.signal.aborted).toBe(false)
+    markSending(op.context)
+    expect(cancelOperation(op.operationId)).toBe("too-late")
+    expect(aborted(op)).toBe(false)
+  })
+
+  it("remembers a cancel for a claimed id and opens that operation aborted, once", () => {
+    claimOperation("op-x")
+    expect(cancelOperation("op-x")).toBe("aborted")
+    expect(operationStatus("op-x")).toEqual({ phase: "pending", cancelled: true })
+    const op = startOperation("send", "op-x")
+    expect(aborted(op)).toBe(true)
+    op.end()
+    const fresh = startOperation("send", nextOperationId("send"))
+    expect(aborted(fresh)).toBe(false)
+    fresh.end()
+    expect(aborted(startOperation("send", "op-x"))).toBe(false)
+  })
+
+  it("after retirement answers none and a later start is not aborted", () => {
+    claimOperation("op-x")
+    cancelOperation("op-x")
+    retireOperation("op-x")
+    expect(cancelOperation("op-x")).toBe("none")
+    expect(aborted(startOperation("send", "op-x"))).toBe(false)
+  })
+
+  it("a remembered cancel survives a start refused by a live operation and applies to the next start", () => {
+    claimOperation("op-x")
+    cancelOperation("op-x")
+    const other = startOperation("withdraw")
+    expect(() => startOperation("send", "op-x")).toThrow(
+      expect.objectContaining({ name: "LocalProvingInFlight" }),
+    )
+    expect(aborted(other)).toBe(false)
+    other.end()
+    expect(aborted(startOperation("send", "op-x"))).toBe(true)
+  })
+
+  it("after seal answers none, or too-late when sending, and never fires the signal", () => {
+    const quiet = startOperation("send", "op-quiet")
+    quiet.seal()
+    expect(cancelOperation("op-quiet")).toBe("none")
+    expect(aborted(quiet)).toBe(false)
+    expect(operationStatus("op-quiet")).toEqual({ phase: "ended", cancelled: false })
+    quiet.end()
+
+    const sent = startOperation("send", "op-sent")
+    markSending(sent.context)
+    sent.seal()
+    expect(cancelOperation("op-sent")).toBe("too-late")
+    expect(aborted(sent)).toBe(false)
+  })
+
+  it("after end answers too-late for an operation that was sending and none otherwise", () => {
+    startOperation("send", "op-quiet").end()
+    const sent = startOperation("send", "op-sent")
+    markSending(sent.context)
+    sent.end()
+    expect(cancelOperation("op-quiet")).toBe("none")
+    expect(cancelOperation("op-sent")).toBe("too-late")
+  })
+
+  it("a new operation under an ended id replaces its record and takes the cancel", () => {
+    const first = startOperation("send", "op-x")
+    markSending(first.context)
+    first.end()
+    const second = startOperation("send", "op-x")
+    expect(operationStatus("op-x")).toEqual({ phase: "running", cancelled: false })
+    expect(cancelOperation("op-x")).toBe("aborted")
+    expect(aborted(second)).toBe(true)
+  })
+
+  it("an id-less operation never matches a minted id and is never recorded as ended", () => {
+    const background = startOperation("send")
+    const screenId = nextOperationId("send")
+    expect(screenId).not.toBe(background.operationId)
+    expect(cancelOperation(screenId)).toBe("none")
+    expect(aborted(background)).toBe(false)
+    markSending(background.context)
+    background.end()
+    expect(cancelOperation(background.operationId)).toBe("none")
+    expect(operationStatus(background.operationId)).toEqual({ phase: "unknown", cancelled: false })
+  })
+
+  it("forgets the oldest ended operations first", () => {
+    const ids = Array.from({ length: 100 }, (_, i) => `op-${i}`)
+    for (const id of ids) {
+      const op = startOperation("send", id)
+      markSending(op.context)
+      op.end()
+    }
+    expect(cancelOperation(ids[0]!)).toBe("none")
+    expect(cancelOperation(ids[99]!)).toBe("too-late")
+  })
+})
+
+describe("operationStatus", () => {
+  it("walks a cancelled flow from claim to retirement", () => {
+    const id = nextOperationId("send")
+    const seen: OperationStatus[] = [operationStatus(id)]
+    claimOperation(id)
+    seen.push(operationStatus(id))
+    const op = startOperation("send", id)
+    seen.push(operationStatus(id))
+    cancelOperation(id)
+    seen.push(operationStatus(id))
+    op.seal()
+    op.end()
+    seen.push(operationStatus(id))
+    retireOperation(id)
+    seen.push(operationStatus(id))
+
+    expect(seen).toEqual([
+      { phase: "unknown", cancelled: false },
+      { phase: "pending", cancelled: false },
+      { phase: "running", cancelled: false },
+      { phase: "running", cancelled: true },
+      { phase: "ended", cancelled: true },
+      { phase: "unknown", cancelled: false },
+    ])
+  })
+
+  it("walks a sent flow from claim to retirement", () => {
+    const id = nextOperationId("send")
+    const seen: OperationStatus[] = [operationStatus(id)]
+    claimOperation(id)
+    seen.push(operationStatus(id))
+    const op = startOperation("send", id)
+    seen.push(operationStatus(id))
+    markSending(op.context)
+    seen.push(operationStatus(id))
+    op.seal()
+    op.end()
+    seen.push(operationStatus(id))
+    retireOperation(id)
+    seen.push(operationStatus(id))
+
+    expect(seen).toEqual([
+      { phase: "unknown", cancelled: false },
+      { phase: "pending", cancelled: false },
+      { phase: "running", cancelled: false },
+      { phase: "sending", cancelled: false },
+      { phase: "ended", cancelled: false },
+      { phase: "unknown", cancelled: false },
+    ])
+  })
+
+  it("answers ended by the time the registry-clear event fires", () => {
+    claimOperation("op-x")
+    const op = startOperation("send", "op-x")
+    let atClear: OperationStatus | undefined
+    provingProgress.on("operation-context-change", (ev: { context: unknown }) => {
+      if (ev.context === undefined) atClear = operationStatus("op-x")
+    })
+    op.end()
+    expect(atClear).toEqual({ phase: "ended", cancelled: false })
+  })
+
+  it("answers with the same object for the same status", () => {
+    expect(operationStatus("op-a")).toBe(operationStatus("op-b"))
+  })
+})
+
+describe("subscribeOperationStatus", () => {
+  it("notifies once on claim, a remembered cancel, retirement, start, sending, seal, end and an abort", () => {
+    const listener = vi.fn()
+    subscribeOperationStatus(listener)
+    const notifiesOnce = (change: () => unknown) => {
+      listener.mockClear()
+      change()
+      expect(listener).toHaveBeenCalledTimes(1)
+    }
+
+    notifiesOnce(() => claimOperation("op-early"))
+    notifiesOnce(() => cancelOperation("op-early"))
+    notifiesOnce(() => retireOperation("op-early"))
+
+    let op!: OperationHandle
+    notifiesOnce(() => (op = startOperation("send", "op-x")))
+    notifiesOnce(() => markSending(op.context))
+    notifiesOnce(() => op.seal())
+    notifiesOnce(() => op.end())
+
+    startOperation("send", "op-y")
+    notifiesOnce(() => cancelOperation("op-y"))
+  })
+
+  it("stops after unsubscribe, and a throwing listener never breaks the operation", () => {
+    const listener = vi.fn()
+    const unsubscribe = subscribeOperationStatus(listener)
+    subscribeOperationStatus(() => {
+      throw new Error("listener-bomb")
+    })
+    const op = startOperation("send", "op-x")
+    expect(listener).toHaveBeenCalledTimes(1)
+    unsubscribe()
+    expect(() => op.end()).not.toThrow()
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(currentOperation()).toBeUndefined()
   })
 })
 
@@ -108,9 +326,9 @@ describe("throwIfAborted", () => {
     expect(() => throwIfAborted()).not.toThrow()
   })
 
-  it("throws an AbortError after cancelCurrent", () => {
-    startOperation("send")
-    cancelCurrent()
+  it("throws an AbortError after a cancel", () => {
+    const op = startOperation("send")
+    cancelOperation(op.operationId)
     expect(() => throwIfAborted()).toThrow(expect.objectContaining({ name: "AbortError" }))
   })
 })

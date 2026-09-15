@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { stubGasSettingsFallback } from "../utils/obsidionWalletStubs.js"
 import { ObsidionAccountEntrypoint } from "../../src/obsidion/alpha/account/ObsidionAccountEntrypoint.js"
 import { authorizeSponsoredBatch } from "../../src/services/claimSponsor.js"
-import { cancelCurrent, startOperation } from "../../src/obsidion/cancel/operation.js"
+import { cancelOperation, startOperation } from "../../src/obsidion/cancel/operation.js"
 import { provingProgress } from "@obsidion/proving-progress"
 
 const SIGN_REACHED = "SIGN_REACHED"
@@ -55,8 +55,8 @@ describe("ObsidionAccountEntrypoint — pre-sign abort gate", () => {
 
   it("rejects with AbortError and never signs when the live operation is aborted", async () => {
     const { entrypoint, createAuthWit } = makeEntrypoint()
-    startOperation("send")
-    cancelCurrent()
+    const op = startOperation("send")
+    cancelOperation(op.operationId)
     await expect(
       entrypoint.createTxExecutionRequest(emptyExec(), gasSettings, {} as any, options),
     ).rejects.toMatchObject({ name: "AbortError" })
@@ -82,8 +82,8 @@ describe("ObsidionAccountEntrypoint — pre-sign abort gate", () => {
 
   it("the fee-payer wrap path never signs when the live operation is aborted", async () => {
     const { entrypoint, createAuthWit } = makeEntrypoint()
-    startOperation("send")
-    cancelCurrent()
+    const op = startOperation("send")
+    cancelOperation(op.operationId)
     await expect(
       entrypoint.wrapExecutionPayload(emptyExec(), {} as any, options),
     ).rejects.toMatchObject({ name: "AbortError" })
@@ -117,9 +117,9 @@ describe("authorizeSponsoredBatch — pre-sign abort gate", () => {
 
   it("a cancel that lands during the signature hash rejects before createAuthWit", async () => {
     const { createAuthWit, run } = makeArgs()
-    startOperation("send")
+    const op = startOperation("send")
     const p = run()
-    cancelCurrent()
+    cancelOperation(op.operationId)
     await expect(p).rejects.toMatchObject({ name: "AbortError" })
     expect(createAuthWit).not.toHaveBeenCalled()
   })

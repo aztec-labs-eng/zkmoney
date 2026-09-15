@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { provingProgress } from "@obsidion/proving-progress"
 import { makeAbortError, throwIfAborted } from "../../src/obsidion/cancel/abort.js"
-import { cancelCurrent, startOperation } from "../../src/obsidion/cancel/operation.js"
+import { cancelOperation, startOperation } from "../../src/obsidion/cancel/operation.js"
 
 afterEach(() => {
   provingProgress.clearOperationContext()
@@ -15,8 +15,8 @@ describe("cancel/abort helpers", () => {
   })
 
   it("throwIfAborted throws the same shape once the live operation is cancelled", () => {
-    startOperation("send")
-    cancelCurrent()
+    const op = startOperation("send")
+    cancelOperation(op.operationId)
     let caught: unknown
     try {
       throwIfAborted()

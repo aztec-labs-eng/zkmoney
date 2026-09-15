@@ -56,12 +56,20 @@ export {
 // The off-chain abort: one operation context per user flow, one gate, one error.
 export { makeAbortError, throwIfAborted } from "./cancel/abort.js"
 export {
-  cancelCurrent,
+  cancelOperation,
+  claimOperation,
   currentOperation,
+  markSending,
   nextOperationId,
+  operationStatus,
+  retireOperation,
+  runBeforeSend,
   startOperation,
+  subscribeOperationStatus,
   type CancelOutcome,
   type OperationHandle,
+  type OperationPhase,
+  type OperationStatus,
 } from "./cancel/operation.js"
 // ObsidionWalletTest is NOT barrel-exported: it imports @aztec/pxe/server (Node.js-only)
 // which pulls lmdb/native binaries into the mobile bundle. Import it directly where needed:

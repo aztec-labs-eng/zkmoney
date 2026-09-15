@@ -16,11 +16,14 @@ import { stubSimulateTx } from "../utils/stubSimulateTx.js"
 import { InMemoryPendingTxStore, type IPendingTxStore } from "../../src/obsidion/pending/index.js"
 import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
 import {
-  cancelCurrent,
+  cancelOperation,
   currentOperation,
+  operationStatus,
+  resetOperationsForTests,
   startOperation,
+  subscribeOperationStatus,
 } from "../../src/obsidion/cancel/operation.js"
-import { provingProgress } from "@obsidion/proving-progress"
+import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -112,10 +115,12 @@ const payload = () => new ExecutionPayload([], [], [], [])
 beforeEach(() => {
   provingProgress.removeAllListeners()
   provingProgress.clearOperationContext()
+  resetOperationsForTests()
 })
 afterEach(() => {
   provingProgress.removeAllListeners()
   provingProgress.clearOperationContext()
+  resetOperationsForTests()
 })
 
 // ─── Tests ─────────────────────────────────────────────────────────────────
@@ -201,6 +206,68 @@ describe("ObsidionWallet.sendTx — operation lifetime", () => {
     expect(op.context.submittedTxHash).toBeUndefined()
     expect(op.context.submitStarted).toBe(true)
   })
+
+  it("tells status subscribers it is sending before the node call", async () => {
+    const { wallet, stubNode, proveTxDeferreds } = buildStubWallet()
+    const from = await AztecAddress.random()
+    const op = startOperation("send", "op-a")
+    const phases: string[] = []
+    subscribeOperationStatus(() => phases.push(operationStatus("op-a").phase))
+    let atNodeCall: string[] = []
+    stubNode.sendTx = vi.fn(async () => {
+      atNodeCall = [...phases]
+    })
+    const p = wallet.sendTx(payload(), { from, wait: NO_WAIT, operationId: op.operationId } as any)
+    await settleUntil(() => proveTxDeferreds.length === 1)
+    proveTxDeferreds[0]!.resolve(undefined)
+    await p
+    expect(atNodeCall).toEqual(["sending"])
+  })
+
+  it("awaits the before-send write with the tx hash once sending, before the node call", async () => {
+    const { wallet, stubNode, proveTxDeferreds, txHash } = buildStubWallet()
+    const from = await AztecAddress.random()
+    const op = startOperation("send", "op-a")
+    const write = deferred<void>()
+    const order: string[] = []
+    op.beforeSend(async (hash) => {
+      order.push(`write:${hash}:${operationStatus("op-a").phase}`)
+      await write.promise
+    })
+    provingProgress.on("stage-start", (e: { stage: string }) => {
+      if (e.stage === ProvingStage.Mining) order.push("mining")
+    })
+    stubNode.sendTx = vi.fn(async () => {
+      order.push("node")
+    })
+    const p = wallet.sendTx(payload(), { from, wait: NO_WAIT, operationId: op.operationId } as any)
+    await settleUntil(() => proveTxDeferreds.length === 1)
+    proveTxDeferreds[0]!.resolve(undefined)
+    await settleUntil(() => order.length === 1, 200)
+    expect(order).toEqual([`write:${txHash}:sending`])
+    expect(cancelOperation("op-a")).toBe("too-late")
+
+    write.resolve()
+    await p
+    expect(order).toEqual([`write:${txHash}:sending`, "mining", "node"])
+  })
+
+  it("sends nothing when the before-send write throws", async () => {
+    const { wallet, stubNode, proveTxDeferreds, store } = buildStubWallet()
+    const from = await AztecAddress.random()
+    const op = startOperation("send")
+    op.beforeSend(async () => {
+      throw new Error("disk full")
+    })
+    const p = wallet.sendTx(payload(), { from, wait: NO_WAIT, operationId: op.operationId } as any)
+    await settleUntil(() => proveTxDeferreds.length === 1)
+    proveTxDeferreds[0]!.resolve(undefined)
+
+    await expect(p).rejects.toThrow("disk full")
+    expect(stubNode.sendTx).not.toHaveBeenCalled()
+    expect(op.context.submittedTxHash).toBeUndefined()
+    expect(await store.list()).toEqual([])
+  })
 })
 
 describe("ObsidionWallet.sendTx — cancel", () => {
@@ -211,7 +278,7 @@ describe("ObsidionWallet.sendTx — cancel", () => {
     provingProgress.on("stage-start", () => {
       if (fired) return
       fired = true
-      expect(cancelCurrent()).toBe("aborted")
+      expect(cancelOperation(currentOperation()!.operationId)).toBe("aborted")
     })
     await expect(wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)).rejects.toThrow(
       /AbortError/,
@@ -226,7 +293,7 @@ describe("ObsidionWallet.sendTx — cancel", () => {
     const from = await AztecAddress.random()
     const p = wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)
     await settleUntil(() => proveTxDeferreds.length === 1)
-    expect(cancelCurrent()).toBe("aborted")
+    expect(cancelOperation(currentOperation()!.operationId)).toBe("aborted")
     proveTxDeferreds[0]!.resolve(undefined)
     await expect(p).rejects.toThrow(/AbortError/)
     expect(stubNode.sendTx).not.toHaveBeenCalled()
@@ -238,7 +305,7 @@ describe("ObsidionWallet.sendTx — cancel", () => {
     const from = await AztecAddress.random()
     let outcome: string | undefined
     stubNode.sendTx = vi.fn(async () => {
-      outcome = cancelCurrent()
+      outcome = cancelOperation(currentOperation()!.operationId)
     })
     const p = wallet.sendTx(payload(), { from, wait: NO_WAIT } as any)
     await settleUntil(() => proveTxDeferreds.length === 1)
@@ -257,7 +324,7 @@ describe("ObsidionWallet.sendTx — cancel", () => {
     await settleUntil(() => currentOperation() !== undefined)
     // Let the prelude reach the gate before cancelling.
     for (let i = 0; i < 50; i++) await Promise.resolve()
-    expect(cancelCurrent()).toBe("aborted")
+    expect(cancelOperation(currentOperation()!.operationId)).toBe("aborted")
     await expect(p).rejects.toMatchObject({ name: "AbortError" })
     expect(stubNode.sendTx).not.toHaveBeenCalled()
     expect(proveTxDeferreds.length).toBe(0)
@@ -280,7 +347,7 @@ describe("ObsidionWallet.sendTx — cancel", () => {
       operationId: op.operationId,
       confirmGate: gate,
     } as any)
-    cancelCurrent()
+    cancelOperation(op.operationId)
     await expect(p).rejects.toMatchObject({ name: "AbortError" })
     expect(stubNode.sendTx).not.toHaveBeenCalled()
   })

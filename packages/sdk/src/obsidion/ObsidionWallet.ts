@@ -78,7 +78,13 @@ import {
   readTimingBenchFlag,
 } from "./proving-progress-helpers.js"
 import { awaitUnlessAborted, throwIfAborted } from "./cancel/abort.js"
-import { currentOperation, startOperation, type OperationHandle } from "./cancel/operation.js"
+import {
+  currentOperation,
+  markSending,
+  runBeforeSend,
+  startOperation,
+  type OperationHandle,
+} from "./cancel/operation.js"
 import { benchmarkRegistry } from "./benchmark/benchmarkRegistry.js"
 import { benchNow, extractProveTimings } from "./benchmark/proveTimingExtract.js"
 import { extractSimFunctions } from "./benchmark/simFunctionExtract.js"
@@ -927,12 +933,13 @@ export class ObsidionWallet extends BaseWallet {
           throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
         }
 
-        // Last abort seam; after this `cancelCurrent` answers "too-late".
+        // Last abort seam; after this `cancelOperation` answers "too-late".
         throwIfAborted()
 
         // Set before `aztecNode.sendTx`: nothing below checks the abort signal, so a cancel must
         // answer "too-late" rather than fire it.
-        ctx.submitStarted = true
+        markSending(ctx)
+        await runBeforeSend(ctx, txHash.toString())
 
         // The op id and the client-side txHash let the activity row flip to MINING and carry the
         // real hash before submit, without waiting for the caller's post-mining patch.
