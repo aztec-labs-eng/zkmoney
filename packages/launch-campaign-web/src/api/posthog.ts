@@ -16,6 +16,12 @@ export type FactsSender = (events: FactEvent[]) => Promise<void>
 
 export const FACTS_DISTINCT_ID = "campaign"
 
+export interface FactsPosthogConfig {
+  key: string
+  host: string
+  environment: "staging" | "production"
+}
+
 export function createPosthogFactsSender(env = process.env): FactsSender | null {
   // Terraform sets CAMPAIGN_ENV on the Lambda; local runs default to staging metrics.
   const tier = env.CAMPAIGN_ENV ?? (env.AWS_LAMBDA_FUNCTION_NAME ? "" : "dev")
@@ -36,6 +42,10 @@ export function createPosthogFactsSender(env = process.env): FactsSender | null 
     env.POSTHOG_HOST?.trim() ||
     "https://us.i.posthog.com"
   ).replace(/\/$/, "")
+  return createConfiguredFactsSender({ key, host, environment })
+}
+
+export function createConfiguredFactsSender({ key, host, environment }: FactsPosthogConfig): FactsSender {
   const send: FactsSender = async (events) => {
     if (events.length === 0) return
     const res = await fetch(`${host}/batch/`, {

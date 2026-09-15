@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { dbRun, type Db } from "../src/api/db"
+import { dbAll, dbRun, type Db } from "../src/api/db"
 import { migrate } from "../src/api/migrate"
 import { forwardFacts } from "../src/api/factsForward"
 import { createPosthogFactsSender, type FactEvent } from "../src/api/posthog"
@@ -209,6 +209,21 @@ describe("forwardFacts", () => {
     expect((await forwardFacts(db, first.sender)).sent.signup).toBe(1)
     const rebuilt = captureSender()
     expect((await forwardFacts(db, rebuilt.sender, { reset: true })).sent.signup).toBe(1)
+  })
+
+  it("rolls back all cursors after a failed later stream and retries the facts", async () => {
+    const db = await freshDb()
+    await insertUser(db, "u1", "2026-08-20T09:00:00.000Z", {
+      grantedAt: "2026-08-21T10:00:00.000Z", lane: "queue",
+    })
+    const failing = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("unavailable"))
+    await expect(forwardFacts(db, failing)).rejects.toThrow("unavailable")
+    expect(await dbAll(db, 'select * from "posthog_facts_cursor"')).toEqual([])
+    const cap = captureSender()
+    const summary = await forwardFacts(db, cap.sender)
+    expect(summary.sent).toMatchObject({ signup: 1, access_granted: 1 })
+    expect((await forwardFacts(db, cap.sender)).sent.signup).toBe(0)
+    expect(await dbAll(db, 'select "id" from "user"')).toEqual([{ id: "u1" }])
   })
 
   it("respects the per-stream limit and resumes where it left off", async () => {

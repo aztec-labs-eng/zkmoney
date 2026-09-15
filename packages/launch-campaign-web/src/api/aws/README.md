@@ -1,0 +1,9 @@
+# Facts worker contract
+
+`pnpm build:facts-lambda` creates `dist-lambda/facts-lambda.zip` with handler `index.handler` for Node 22. It accepts only `{"lcwTask":"lcw.facts-forward","argv":[]}`; `argv` supports the existing `--dry`, `--limit N`, and operator-only `--reset` arguments. Scheduled runs use an empty argument list and retain all cursors.
+
+The function requires `CAMPAIGN_ENV` (`staging`, `prod`, or opt-in `dev`), `FACTS_SSM_REGION`, and `CAMPAIGN_SECRETS_ARN`. The database uses the same `DATABASE_CONNECTION_MODE` and `DATABASE_PROXY_*` configuration as the API. Direct connections use the campaign secret's `DATABASE_URL`. SSM is read on every invocation, including dry runs: four exact parameters under `/obsidion/<staging|prod>/zkmoney-api/`, selecting `POSTHOG_STAGING_API_KEY`, `POSTHOG_STAGING_HOST`, `POSTHOG_STAGING_PROJECT_ID` for staging/dev, or their `POSTHOG_PRODUCTION_*` equivalents for prod, plus `POSTHOG_HOST`. Key and project ID are required. Host selection is the environment override, then `POSTHOG_HOST`, then `https://us.i.posthog.com`. Campaign-secret PostHog values are ignored.
+
+Each invocation emits one JSON outcome with `job="lcw.facts-forward"`, `status` (`success`, `dry-run`, or `failure`), `dry`, and `durationMs`. Completed runs include `environment`, `projectId`, and `sent`, a map of the existing eight stream names to counts. For dry runs these are candidate counts, not delivered counts. Failures include the bounded `stage` name and omit the underlying error, configuration values, and records.
+
+Only `status="success"` is a live heartbeat, including zero-fact runs. It is emitted after the database transaction commits and the connection closes. Dry runs never satisfy this heartbeat. A runtime crash or timeout may emit no outcome, so infrastructure must monitor Lambda errors and missing live success as well as explicit failures. Scheduler delivery failure is distinct from asynchronous Lambda execution failure.
