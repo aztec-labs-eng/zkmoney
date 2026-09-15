@@ -36,6 +36,7 @@ vi.mock("@obsidion/front-core", () => ({
   useAssetContext: () => CTX.asset,
   useAztecContext: () => CTX.aztec,
   useContractServiceContext: () => CTX.cs,
+  SEND_SUBMIT_TIMEOUT_MS: 10 * 60 * 1000,
 }))
 
 const { useLinkVoucher, useLinkWithdrawal } = await import("../src/features/paylink/usePaylinkDeps")
@@ -109,6 +110,37 @@ describe("this browser's own cash-out of a link", () => {
     h.render("frag-a")
 
     expect(h.seen.at(-1)).toBeUndefined()
+  })
+
+  it("lets go of a seed its tab abandoned, on the same mount, when the cutoff passes", async () => {
+    vi.useFakeTimers()
+    try {
+      // Written at Confirm, before anything is sent, by a tab that never came back.
+      records.list = [
+        { paylinkId: "hash:frag-a", phase: "submitting", startTime: Date.now() },
+      ]
+      const h = harness((f) => useLinkWithdrawal(link(f)))
+      h.render("frag-a")
+      expect((h.seen.at(-1) as { phase: string }).phase).toBe("submitting")
+
+      // No new records and no remount — only time passing. Without a timer the visitor would be
+      // held on "you already withdrew" for the rest of the page's life.
+      await act(async () => {
+        vi.advanceTimersByTime(10 * 60 * 1000 + 1)
+      })
+
+      expect(h.seen.at(-1)).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("holds a seed that is still young", () => {
+    records.list = [{ paylinkId: "hash:frag-a", phase: "submitting", startTime: Date.now() }]
+    const h = harness((f) => useLinkWithdrawal(link(f)))
+    h.render("frag-a")
+
+    expect((h.seen.at(-1) as { phase: string }).phase).toBe("submitting")
   })
 
   it("finds the retry that worked past the attempt that did not", () => {

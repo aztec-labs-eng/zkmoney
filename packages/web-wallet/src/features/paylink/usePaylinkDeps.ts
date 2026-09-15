@@ -4,6 +4,7 @@ import {
   useAssetContext,
   useAztecContext,
   useContractServiceContext,
+  SEND_SUBMIT_TIMEOUT_MS,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
@@ -135,6 +136,23 @@ export function useLinkVoucher(
  * funds and the link can be cashed out again. Reporting it would tell the holder they withdrew and
  * take away the retry, with the money still sitting there.
  */
+/**
+ * A cash-out seeded before proving whose tab never came back. The sweep that would fail it skips
+ * anything this young and only runs when something mounts, so a tab left open never revisits it.
+ */
+function isAbandonedSeed(r: WithdrawalRecord, now: number): boolean {
+  return r.phase === "submitting" && !r.l2TxHash && now - r.startTime >= SEND_SUBMIT_TIMEOUT_MS
+}
+
+/** When the earliest still-live seed among these will read as abandoned, if any ever will. */
+function nextCutoff(records: readonly WithdrawalRecord[], now: number): number | undefined {
+  const due = records
+    .filter((r) => r.phase === "submitting" && !r.l2TxHash)
+    .map((r) => r.startTime + SEND_SUBMIT_TIMEOUT_MS - now)
+    .filter((ms) => ms > 0)
+  return due.length ? Math.min(...due) : undefined
+}
+
 export function useLinkWithdrawal(
   link: PaymentLink | null | undefined,
 ): WithdrawalRecord | undefined {
@@ -148,11 +166,29 @@ export function useLinkWithdrawal(
       return undefined
     }
   }, [fragment])
+  // The cutoff is a moment in time, and nothing else here changes when it passes. Without this the
+  // visitor sits on "you already withdrew" for the rest of the page's life.
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    const ms = nextCutoff(records, Date.now())
+    if (ms === undefined) return
+    const id = setTimeout(() => setTick((n) => n + 1), ms)
+    return () => clearTimeout(id)
+  }, [records])
   return useMemo(
     () =>
       identity
-        ? records.find((r) => r.phase !== "failed" && r.paylinkId === identity.id)
+        ? records.find(
+            (r) =>
+              r.phase !== "failed" &&
+              r.paylinkId === identity.id &&
+              // A seed still in its pre-submit phase this long after it was written never sent
+              // anything: its tab went away. Holding the visitor on "you already withdrew" for it
+              // leaves them no way back to a claim nothing has spent.
+              !isAbandonedSeed(r, Date.now()),
+          )
         : undefined,
-    [records, identity],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [records, identity, tick],
   )
 }

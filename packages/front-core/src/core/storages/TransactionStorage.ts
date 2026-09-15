@@ -912,7 +912,7 @@ export class TransactionStorage {
       tokenAddress?: string
       paylink?: string
       memo?: string
-      claimLinkSecret?: string
+      claimedPaylinkId?: string
       kind?: "paylink-create" | "paylink-claim" | "paylink-refund"
     },
   ): Promise<void> {
@@ -932,7 +932,7 @@ export class TransactionStorage {
       tokenAddress: params.tokenAddress,
       paylink: params.paylink,
       memo: params.memo,
-      claimLinkSecret: params.claimLinkSecret,
+      claimedPaylinkId: params.claimedPaylinkId,
       queueId,
       operationId,
       detailedStatus: QueueStatus.PENDING,

@@ -12,13 +12,14 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { formatUnits, parseUnits, type Address } from "viem"
 import type { PaylinkL1Proof, PaylinkParams } from "@obsidion/sdk"
-import { paylinkIdentity } from "@obsidion/front-core"
+import { paylinkIdentity, SEND_SUBMIT_TIMEOUT_MS } from "@obsidion/front-core"
 import { trackPaylinkSubmission } from "@obsidion/front-core"
 import {
   PaylinkService,
   ContractService,
   encodePaylinkInline,
   decodePaylinkInline,
+  currentOperation,
   nextOperationId,
   PaylinkActionEnum,
   claimFpcSubscriptionUses,
@@ -196,7 +197,7 @@ async function paylinkRow(
   kind: "paylink-create" | "paylink-claim" | "paylink-refund",
   action: PaylinkActionEnum.PAY | PaylinkActionEnum.CLAIM | PaylinkActionEnum.CLAIM_BACK,
   amountHuman: number | undefined,
-  opts?: { flavor?: LinkFlavor; to?: string; memo?: string; claimLinkSecret?: string },
+  opts?: { flavor?: LinkFlavor; to?: string; memo?: string; claimedPaylinkId?: string },
 ): Promise<TrackedRow> {
   TransactionStorage.get(webStorage)
   const token = await deps.tokenService.fetchTokenInformation()
@@ -207,7 +208,7 @@ async function paylinkRow(
       flavor: opts?.flavor ?? "direct",
       ...(opts?.to !== undefined ? { to: opts.to } : {}),
       ...(opts?.memo !== undefined ? { memo: opts.memo } : {}),
-      ...(opts?.claimLinkSecret !== undefined ? { claimLinkSecret: opts.claimLinkSecret } : {}),
+      ...(opts?.claimedPaylinkId !== undefined ? { claimedPaylinkId: opts.claimedPaylinkId } : {}),
       token: {
         symbol: token.symbol,
         name: token.name,
@@ -559,22 +560,47 @@ async function cashOutMayLand(params: PaylinkParams): Promise<boolean> {
     const store = getWithdrawalStore()
     await store.load()
     const paylinkId = paylinkIdentity(params)
-    return store.list().some((r) => r.paylinkId === paylinkId && r.phase !== "failed")
+    return store
+      .list()
+      .some(
+        (r) =>
+          r.paylinkId === paylinkId &&
+          r.phase !== "failed" &&
+          !(r.phase === "submitting" && abandoned(r.l2TxHash, r.startTime, r.operationId)),
+      )
   } catch (e) {
     console.warn("reading this link's cash-outs failed:", e)
     return false
   }
 }
 
+/**
+ * A row seeded before proving whose tab went away: no hash means nothing was ever sent, and the
+ * sweeps that would fail it skip anything this young and only run when something mounts, so a tab
+ * left open never revisits it. Without this the link stays refused on an escrow nobody spent.
+ *
+ * An operation still running owns its row however long its proof takes, so age alone is not enough
+ * — a slow proof, or a clock that jumped forward, would otherwise read as abandoned.
+ */
+function abandoned(
+  txHash: string | undefined,
+  startedAt: number,
+  operationId: string | undefined,
+): boolean {
+  if (txHash || (operationId && operationId === currentOperation()?.operationId)) return false
+  return Date.now() - startedAt >= SEND_SUBMIT_TIMEOUT_MS
+}
+
 /** A reload or a reopened link must not claim again while an earlier claim of it may land. */
 export async function refuseClaimedLink(fragment: string): Promise<void> {
   const params = decodePaylinkInline(fragment)
-  const secret = params.secret.toString()
+  const paylinkId = paylinkIdentity(params)
   const rows = await TransactionStorage.get(webStorage).getTransactions()
   const claimed = rows.some(
     (tx) =>
-      (tx as Partial<PaylinkTransaction>).claimLinkSecret === secret &&
-      (tx.status === "pending" || tx.status === "success" || isSubmittedUnconfirmed(tx)),
+      (tx as Partial<PaylinkTransaction>).claimedPaylinkId === paylinkId &&
+      (tx.status === "pending" || tx.status === "success" || isSubmittedUnconfirmed(tx)) &&
+      !abandoned(tx.txHash, tx.timestamp, tx.operationId),
   )
   if (claimed || (await cashOutMayLand(params))) throw new ClaimAlreadySentError()
 }
@@ -624,7 +650,7 @@ async function claimSponsoredLinkFlow(
     "paylink-claim",
     PaylinkActionEnum.CLAIM,
     note && Number(formatUnits(note.amount, decimals)),
-    { flavor, claimLinkSecret: params.secret.toString() },
+    { flavor, claimedPaylinkId: paylinkIdentity(params) },
   )
   const { txHash } = await runTrackedFlow(
     row,

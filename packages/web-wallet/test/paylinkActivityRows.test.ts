@@ -71,9 +71,17 @@ vi.mock("../src/features/onboarding/claimSponsorship", () => ({
   noteSubscribed: vi.fn(),
 }))
 
-const { SUBMITTED_UNCONFIRMED_ERROR, TransactionStorage, TxLifecycleService } = await import(
-  "@obsidion/front-core"
-)
+const {
+  EXPIRED_UNCONFIRMED_ERROR,
+  SUBMITTED_UNCONFIRMED_ERROR,
+  TransactionStorage,
+  TxLifecycleService,
+  paylinkIdentity,
+} =
+  await import("@obsidion/front-core")
+const { decodePaylinkInline } = await import("@obsidion/sdk")
+/** What the claim row stores in place of the secret — the same handle the cash-out records use. */
+const CLAIM_ID = paylinkIdentity(decodePaylinkInline("frag"))
 const { creatorLinkAction } = await import("../src/features/paylink/creatorLinkActions")
 const {
   ClaimAlreadySentError,
@@ -232,7 +240,7 @@ describe("paylink activity rows", () => {
     expect(claim.operationId).toBe(seenOperations[1].passed)
     expect(claim.txHash).toBe(CLAIM_HASH)
     expect(claim.kind).toBe("paylink-claim")
-    expect(claim.claimLinkSecret).toBe(SECRET)
+    expect(claim.claimedPaylinkId).toBe(CLAIM_ID)
     expect(claim.payToEmailSecret).toBeUndefined()
     expect(claim.token?.amount).toBe(25)
     // The creator's memo lands on the row before the runner completes it.
@@ -266,12 +274,48 @@ describe("paylink activity rows", () => {
 
     const setClaim = (fields: Partial<PaylinkRow>) =>
       TransactionStorage.get().updateTransaction(
-        (tx) => (tx as PaylinkRow).claimLinkSecret === SECRET,
+        (tx) => (tx as PaylinkRow).claimedPaylinkId === CLAIM_ID,
         (tx) => Object.assign(tx, fields),
       )
     await setClaim({ status: "failed", error: SUBMITTED_UNCONFIRMED_ERROR })
     await expect(refusal()).resolves.toBe("ClaimAlreadySentError")
     await setClaim({ error: "Tx reverted" })
+    await expect(refusal()).resolves.toBe("allowed")
+
+    // An expired claim has lost the marker, so the guard stops refusing on its own.
+    await setClaim({ status: "failed", error: EXPIRED_UNCONFIRMED_ERROR })
+    await expect(refusal()).resolves.toBe("allowed")
+  })
+
+  it("claim: a claim abandoned before it was sent stops blocking the link", async () => {
+    const refusal = () =>
+      refuseClaimedLink("frag").then(
+        () => "allowed",
+        (e: Error) => e.name,
+      )
+    h.claim.mockImplementationOnce(async (_params, _sponsor, opts) => {
+      underLiveOperation(opts)
+      return CLAIM_HASH
+    })
+    await claimSponsoredLink(deps, "frag")
+
+    // A reload mid-proof leaves a pending row with no hash. Nothing sweeps it while the tab stays
+    // open, so the guard has to stop refusing once it is old enough to be certainly abandoned.
+    await TransactionStorage.get().updateTransaction(
+      (tx) => (tx as PaylinkRow).claimedPaylinkId === CLAIM_ID,
+      (tx) => {
+        tx.status = "pending"
+        tx.txHash = ""
+      },
+    )
+    await expect(refusal()).resolves.toBe("ClaimAlreadySentError")
+
+    await TransactionStorage.get().updateTransaction(
+      (tx) => (tx as PaylinkRow).claimedPaylinkId === CLAIM_ID,
+      (tx) => {
+        tx.timestamp = Date.now() - 11 * 60 * 1000
+      },
+    )
     await expect(refusal()).resolves.toBe("allowed")
   })
 

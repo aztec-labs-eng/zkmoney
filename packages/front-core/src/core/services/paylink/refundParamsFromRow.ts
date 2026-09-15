@@ -4,8 +4,9 @@ import { isRefundInFlight } from "./refundInFlight"
 
 /**
  * The link a creator-side refund reconstructs the escrow from, decoded from the row's persisted
- * `paylink`. Decoding the row's OWN encrypted-at-rest link is creator-side and distinct from
- * parsing an external share URL, which stays recipient-only.
+ * `paylink`. Decoding the row's OWN link is creator-side and distinct from parsing an external
+ * share URL, which stays recipient-only. The store is not encrypted on web, so this field and the
+ * row's secrets are readable by anything that can read that browser's storage.
  *
  * Returns `null` (never throws) when the row can't yield a refund input: missing/scrubbed
  * `paylink`, missing `fallbackSecret` (a row that never finished creating), or a malformed link. A

@@ -638,7 +638,7 @@ export class TxLifecycleService {
       tokenAddress?: string
       paylink?: string
       memo?: string
-      claimLinkSecret?: string
+      claimedPaylinkId?: string
       kind?: "paylink-create" | "paylink-claim" | "paylink-refund"
     },
   ): Promise<void> {

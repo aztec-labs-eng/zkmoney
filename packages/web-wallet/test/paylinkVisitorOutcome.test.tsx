@@ -114,7 +114,9 @@ const record: WithdrawalRecord = {
   source: "paylink",
   amount: "24.9",
   tokenSymbol: "DAI",
-  startTime: 1_700_000_000_000,
+  // This models a cash-out in flight, so it has to be recent: a submitting seed left this long
+  // without a hash is read as abandoned by the tab that wrote it.
+  startTime: Date.now(),
   phase: "submitting",
 }
 let container: HTMLDivElement

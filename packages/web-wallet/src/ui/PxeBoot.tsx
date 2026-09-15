@@ -7,7 +7,8 @@ import { getConfig } from "../config/env"
 import { isDemoMode } from "../dev/demoFlag"
 import { showErrorModal, showReportableError } from "../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../lib/analytics"
-import { createPxeStore } from "../platform/storage/createPxeStore"
+import { createPxeStore, holdsWalletLock } from "../platform/storage/createPxeStore"
+import { dropLegacyClaimSecrets } from "../platform/storage/dropLegacyClaimSecrets"
 
 type BootStatus = "booting" | "ready" | "error"
 
@@ -49,6 +50,9 @@ function bootOnce(initializePXE: (opts: InitializePXEOptions) => Promise<unknown
       ).getL1ContractAddresses()
       store = await createPxeStore(rollupAddress.toString())
       await initializePXE({ proverEnabled: config.proverEnabled, store })
+      // Only with the pool lock is this provably the only wallet tab. Without it the sweep's
+      // read-modify-write could land on top of another tab's, losing a submitted tx's hash.
+      if (holdsWalletLock()) dropLegacyClaimSecrets()
       fireEvent("pxe_boot_completed", { duration_ms: elapsed() })
     } catch (e) {
       // Release the OPFS pool lock, or every retry after a post-open failure
