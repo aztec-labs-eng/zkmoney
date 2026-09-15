@@ -13,17 +13,17 @@ pub global LEAF_B64_VKEY_HASH: Field = 0x23d579f14fc406d15c3b2b6d9b24f0489c5fd42
 /// inflate, archive sha256 95249cc918edc9072ce691a88fef31462eeb45b62047689c15503c8216d7c830
 pub global INFLATE_VKEY_HASH: Field = 0x0ad0e37be8ce4b814e4995bc05cd682d6d8db3d988afcbc491b9e848b6104f72;
 
-/// pageFigures, archive sha256 c77e82cb779d7ffe50f85d94ed3c65b98b754d4d6d0530f9ca67108c4046a914
-pub global PAGE_VKEY_HASH: Field = 0x2fc1341bd1b38dc8ed1ed6bf3383a36300f243a2b654131bfa2c9ebd3069e64b;
+/// pageFigures, archive sha256 7baa07fc2ce917391dedabacd615def02d3f818e0e6afac4f8a5855963f8d6d6
+pub global PAGE_VKEY_HASH: Field = 0x0cd67838f270037ee249d7a71799a1f44b3389377bfef7db70bc222b69da23e9;
 
-/// pageNode, archive sha256 a23c7eed62e4dc815f0033710ea165f29e1c3bb136407358daf9fae4da56324c
-pub global PAGE_NODE_VKEY_HASH: Field = 0x1536369dc29baa58bed8bf75772856dfe6a86d14e1c9b6300f01fb204c8d67a6;
+/// pageNode, archive sha256 608d42827f73ebd0ddd7362dced2388bafb1e7f92906d3714479dad849dae647
+pub global PAGE_NODE_VKEY_HASH: Field = 0x14a89cbc3a8c7babef1e30babc0262212b673b2ba2e5edfa2075effad73a33eb;
 
 /// leafB64Bound, archive sha256 abfda0a042c0034ca1cdc336296ebf7f43f522325dda728fb6ed6d52d462d7f3
 pub global LEAF_B64_BOUND_VKEY_HASH: Field = 0x147e22a95b1eceaabb3ddf3cb57a95cab14330a93a37404f03c4799a8f571142;
 
-/// objects, archive sha256 9ee2e4637b9fb59727d80db13b7c74ffaa171feb989727580ffa9e2e0bfcf271
-pub global OBJECTS_VKEY_HASH: Field = 0x25b90ef9c521fb3e0d0f12428a1717617d9996becc82a83d88edaf56c64586ec;
+/// objects, archive sha256 27f9120465269c43ad55ca15dd4abb4db60da4962fd672681398f92824a16a8b
+pub global OBJECTS_VKEY_HASH: Field = 0x3061543288dd6753883ea7e7753ba2353639e4ba0d4ba3752566d69572be6439;
 
 /// payout, archive sha256 ce4c7272bace6241dfe8e0cc5dafb0a4e4f270879c2a9eab8aecca858c4e7c40
 pub global PAYOUT_VKEY_HASH: Field = 0x20b7e5cc99cd8cd11d38d3fc44f69d2a5081a59d0e08c3002b57d6475483896c;
