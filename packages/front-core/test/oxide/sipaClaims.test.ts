@@ -6,6 +6,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 const mocks = vi.hoisted(() => ({
   fetchSipaNotes: vi.fn(),
   readSweepEvents: vi.fn(),
+  readRecoveredEvents: vi.fn(async () => []),
   readBlockTimeMs: vi.fn(async () => undefined),
   readDepositMessageKey: vi.fn(),
   readFundingTransfers: vi.fn(),
@@ -27,6 +28,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@obsidion/sdk", () => ({
   fetchSipaNotes: mocks.fetchSipaNotes,
   readSweepEvents: mocks.readSweepEvents,
+  readRecoveredEvents: mocks.readRecoveredEvents,
   readBlockTimeMs: mocks.readBlockTimeMs,
   readDepositMessageKey: mocks.readDepositMessageKey,
   readFundingTransfers: mocks.readFundingTransfers,
@@ -67,6 +69,9 @@ const REGISTRATION_IMPLEMENTATION = "0x5a1e0c2f3b4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f"
 const HEAD = 11_390_182n
 const RECIPIENT_HEX = "0x2589c51355cabd0722def6dabd818a309c4a8fc2d4cbc3ce2bf2eaaf59318456"
 const TX_HASH = `0x${"ab".repeat(32)}`
+/** The recovered token and where it went, as a `Recovered` log reports them. */
+const TOKEN = "0x6b175474e89094c44da98b954eedeac495271d0f" as Address
+const TARGET = "0x45e6000000000000000000000000000000000ed64" as Address
 
 const TUPLE = {
   registry: "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f",
@@ -179,6 +184,7 @@ beforeEach(() => {
   mocks.readDepositSIPAImplementation.mockResolvedValue(IMPLEMENTATION)
   mocks.readRegistrationSIPAImplementation.mockResolvedValue(REGISTRATION_IMPLEMENTATION)
   mocks.readFundingTransfers.mockResolvedValue([])
+  mocks.readRecoveredEvents.mockResolvedValue([])
 })
 
 describe("syncSipaDeposits", () => {
@@ -451,6 +457,25 @@ describe("syncSipaDeposits", () => {
     // is not knowable from here.
     expect(store.records.get(SIPA_A)).toMatchObject({ phase: "recovered" })
     expect(store.records.get(SIPA_A)).not.toHaveProperty("recoveryTxHash")
+  })
+
+  it("settles a SIPA with a Recovered log as recovered, stamping its tx", async () => {
+    const store = makeStore()
+    store.records.set(SIPA_A, { phase: "sweeping", startTime: 1, amount: "15" })
+    const { deps } = makeDeps(store)
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({ balance: 0n, fee: 100n, sweepable: false })
+    mocks.readRecoveredEvents.mockResolvedValue([
+      { token: TOKEN, target: TARGET, amount: 15_000_000n, blockNumber: 9n, txHash: TX_HASH },
+    ])
+
+    await syncSipaDeposits(deps)
+
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      phase: "recovered",
+      recoveryTxHash: TX_HASH,
+    })
   })
 
   it("leaves an empty SIPA alone unless it was recoverable and nothing was ever claimed off it", async () => {

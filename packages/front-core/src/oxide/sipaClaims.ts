@@ -49,6 +49,7 @@ import {
   readDepositMessageKey,
   readFpcFundingCut,
   readFundingTransfers,
+  readRecoveredEvents,
   readSipaFundingStatus,
   readSweepEvents,
   type SipaFundingTransfer,
@@ -628,6 +629,22 @@ async function syncOneNote(
     } else if (funding.balance > 0n) {
       await deps.store.upsert(sipaAddress, { phase: "sweeping", ...funded, ...scanned }, fallback)
     } else {
+      const recovery = (
+        await readRecoveredEvents(
+          deps.publicClient as never,
+          sipaAddress as never,
+          fromBlock,
+          run.head,
+        )
+      ).at(-1)
+      if (recovery) {
+        await deps.store.upsert(
+          sipaAddress,
+          { phase: "recovered", recoveryTxHash: recovery.txHash, ...scanned },
+          fallback,
+        )
+        return
+      }
       // Re-read: two awaits sit between the phase snapshot and this write, and a concurrent
       // `runSipaRecovery` may have settled the record as `recovered` inside them. Echoing the
       // snapshot would undo it, and a zero-balance SIPA is scanned forever, so it never heals.
