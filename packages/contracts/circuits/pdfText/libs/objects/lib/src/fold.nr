@@ -1,7 +1,8 @@
 //! The walk's state between leaves, and the claim every objects leaf and node publishes.
 //!
 //! The walk is split at object reads: `file` (the block tree and the sponge the body's decoded bytes
-//! are held to), `open` (the trailer, the catalog, the object stream, the glyph table), `visit`
+//! are held to), `xref` (the cross-reference and the trailer's root), `open` (the catalog, the
+//! object stream, the glyph table), `visit`
 //! (page-tree nodes, each page's content stream, and what the page draws through), `draws` (one read
 //! per `/XObject` entry and per annotation a page carries) and `font` (one table slot), each in
 //! `steps.nr`. A leaf takes a state and leaves one, and publishes
@@ -39,8 +40,13 @@ pub struct State {
     /// The file absorbed as the body's base64 leaves absorb what they decode, which is what holds
     /// this walk to the signed bytes.
     pub file_sponge: Field,
-    /// The active generation-zero offsets authenticated by the final classic xref table.
+    /// Where every active object is, as `xref` reads it: a file offset, or an object-stream member
+    /// tagged `xref::IN_OBJSTM`.
     pub xref_offsets: [u32; XREF_MAX],
+    /// The trailer's `/Root`, nonzero once `xref` has run.
+    pub root_num: u32,
+    /// The object stream's own number, when the file has one.
+    pub stm_num: u32,
     /// `window_commit` over the object stream's inflated bytes, or zero when the file has none.
     pub stm_commit: Field,
     pub stm_len: u32,
@@ -76,6 +82,8 @@ pub fn empty() -> State {
         file_len: 0,
         file_sponge: 0,
         xref_offsets: [0; XREF_MAX],
+        root_num: 0,
+        stm_num: 0,
         stm_commit: 0,
         stm_len: 0,
         stm_first: 0,
@@ -98,7 +106,7 @@ pub fn empty() -> State {
 }
 
 global STATE_TAG: Field = 0x6f626a73; // "objs"
-global FIELDS: u32 = 18 + 2 * PENDING_MAX + 2 * FONTS_MAX + XREF_MAX;
+global FIELDS: u32 = 20 + 2 * PENDING_MAX + 2 * FONTS_MAX + XREF_MAX;
 
 pub fn commit(s: State) -> Field {
     let mut f: [Field; FIELDS] = [0; FIELDS];
@@ -120,16 +128,18 @@ pub fn commit(s: State) -> Field {
     f[15] = s.file_sponge;
     f[16] = s.draws_acc;
     f[17] = s.draws_count as Field;
+    f[18] = s.root_num as Field;
+    f[19] = s.stm_num as Field;
     for i in 0..PENDING_MAX {
-        f[18 + i] = s.pending[i] as Field;
-        f[18 + PENDING_MAX + i] = s.pending_res[i] as Field;
+        f[20 + i] = s.pending[i] as Field;
+        f[20 + PENDING_MAX + i] = s.pending_res[i] as Field;
     }
     for i in 0..FONTS_MAX {
-        f[18 + 2 * PENDING_MAX + i] = s.font_name[i];
-        f[18 + 2 * PENDING_MAX + FONTS_MAX + i] = s.font_num[i] as Field;
+        f[20 + 2 * PENDING_MAX + i] = s.font_name[i];
+        f[20 + 2 * PENDING_MAX + FONTS_MAX + i] = s.font_num[i] as Field;
     }
     for i in 0..XREF_MAX {
-        f[18 + 2 * PENDING_MAX + 2 * FONTS_MAX + i] = s.xref_offsets[i] as Field;
+        f[20 + 2 * PENDING_MAX + 2 * FONTS_MAX + i] = s.xref_offsets[i] as Field;
     }
     Poseidon2::hash(f, FIELDS)
 }

@@ -32,6 +32,7 @@ import {
   STEP_FIELDS,
   STM_BOUNDS,
   VISITS,
+  XS_BOUNDS,
 } from "../src/prove/objects/constants"
 import { BOUND_OBJECTS_CLAIM_FIELDS } from "../src/prove/tree/witness"
 import { assertCircuitSourcesCurrent } from "./circuitArchiveSources"
@@ -146,7 +147,13 @@ describe("the committed circuits", () => {
       expect(flatWidth(abi.return_type.abi_type), `${c} public inputs`).toBe(BOUND_FIELDS)
       if (c === "bodyNode") {
         expect(abi.parameters.map((p) => p.name)).toEqual([
-          "left", "left_proof", "left_is_node", "right", "right_proof", "right_is_node", "keys",
+          "left",
+          "left_proof",
+          "left_is_node",
+          "right",
+          "right_proof",
+          "right_is_node",
+          "keys",
         ])
         expect(flatWidth(abi.parameters[0]!.type)).toBe(BOUND_FIELDS)
         expect(flatWidth(abi.parameters[3]!.type)).toBe(BOUND_FIELDS)
@@ -224,6 +231,7 @@ describe("the committed circuits", () => {
     // publishes the escrow's `ObjectsClaim`.
     const steps = [
       "objectsFile",
+      "objectsXref",
       "objectsOpen",
       "objectsVisit",
       "objectsDraws",
@@ -237,6 +245,7 @@ describe("the committed circuits", () => {
     expect(param("objectsFile", "bytes").length).toBe(FILE_MAX)
     expect(param("objectsVisit", "at").length).toBe(VISITS)
     expect(param("objectsDraws", "at").length).toBe(DRAWS)
+    expect(inflateBounds(param("objectsXref", "xs"))).toEqual(XS_BOUNDS)
     expect(inflateBounds(param("objectsOpen", "stm"))).toEqual(STM_BOUNDS)
     expect(inflateBounds(param("objectsFont", "cmap"))).toEqual(CMAP_BOUNDS)
     expect(abi("objects").parameters.map((p) => p.name)).toEqual([

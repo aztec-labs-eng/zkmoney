@@ -32,12 +32,14 @@
 //! bytes, absolute offset, length, plaintext content state and font table. The escrow requires an
 //! inflate proof and complete page roots for every such entry in order.
 //!
-//! Object offsets come from the final classic cross-reference table, not from a free witness.
-//! The supported profile has one subsection beginning at zero, at most 256 entries, generation
-//! zero for live objects, no /Prev, /XRefStm, /Encrypt or /DecodeParms, and no PDF prefix or
-//! object-stream members. Every page has exactly one Flate stream; /Contents arrays, patterns,
-//! form XObjects, appearance streams and Type3 painting are refused. Name escapes are refused
-//! because the dictionary scanner deliberately does not interpret them.
+//! Object locations come from the cross-reference the last `startxref` names, not from a free
+//! witness (`xref.nr`): a classic table of up to four subsections, with one older table through
+//! /Prev, or an XRef stream whose type-2 rows place objects in one object stream. The supported
+//! profile has at most 512 objects, generation zero for live objects, no /XRefStm, /Encrypt,
+//! chained XRef streams or PDF prefix, and /DecodeParms only on the XRef stream, as a PNG None,
+//! Sub or Up predictor with default colors and depth. Every page has exactly one Flate stream;
+//! /Contents arrays, patterns, form XObjects, appearance streams and Type3 painting are refused.
+//! Name escapes are refused because the dictionary scanner deliberately does not interpret them.
 //!
 //! This proves text evidence, not rendered pixels: images are not OCRed, glyph outlines and
 //! visual occlusion are not interpreted. Glyph advances remain DEFAULT_ADV. document.nr is the

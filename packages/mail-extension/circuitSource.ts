@@ -37,6 +37,7 @@ export type Circuit =
   | "pageFigures"
   | "pageNode"
   | "objectsFile"
+  | "objectsXref"
   | "objectsOpen"
   | "objectsVisit"
   | "objectsDraws"
@@ -131,6 +132,12 @@ export const CIRCUITS: Record<Circuit, CircuitPaths> = {
     bundled: "circuits/objects_file.json",
     compiled: "objects/file/target/objects_file.json",
     archived: "artifacts/objects_file.json.gz",
+  },
+  objectsXref: {
+    dir: "pdfText",
+    bundled: "circuits/objects_xref.json",
+    compiled: "objects/xref/target/objects_xref.json",
+    archived: "artifacts/objects_xref.json.gz",
   },
   objectsOpen: {
     dir: "pdfText",

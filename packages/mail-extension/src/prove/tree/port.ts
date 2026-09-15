@@ -25,6 +25,7 @@ export type CircuitId =
   | "pageFigures"
   | "pageNode"
   | "objectsFile"
+  | "objectsXref"
   | "objectsOpen"
   | "objectsVisit"
   | "objectsDraws"

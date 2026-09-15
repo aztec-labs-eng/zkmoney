@@ -6,6 +6,7 @@ use crate::steps::{compressed_at, sponge};
 use crate::source::Source;
 use invoice_commit::{decoded_commit, FILE_SEED, STREAM_WINDOW};
 use crate::fold::{close, commit, DRAW_ANNOT, empty, join, PAGES_TAG, PENDING_RESOURCE, push_draw, State, Step};
+use crate::xref::IN_OBJSTM;
 use poseidon::poseidon2::Poseidon2;
 
 fn ramp() -> [u8; BLOCK] {
@@ -69,7 +70,7 @@ fn a_file_and_a_draw_entry_hash_as_the_prover_hashes_them() {
 
 #[test]
 fn a_state_commits_as_the_prover_commits_it() {
-    assert_eq(commit(empty()), 0x1c839729881c37043ed2e481968704c7f087335df3f0d06d700a60d1b6e5f6a);
+    assert_eq(commit(empty()), 0x15ca97be8c5e7a2f804a7565090b7bd4f805a3f0469b937a207b23cf90910d7e);
     let mut s = empty();
     s.file_root = 5;
     s.file_len = 3;
@@ -80,7 +81,13 @@ fn a_state_commits_as_the_prover_commits_it() {
     s.font_name[0] = 70;
     s.font_num[0] = 4;
     s.font_count = 1;
-    assert_eq(commit(s), 0x27eca4752a729eade2592e718a01cc89f25bdc9f5576ae119fe15dc8a79bb14b);
+    assert_eq(commit(s), 0x1c51e1cc7542accfc45bc02c9432290a89bb2338e0257f6289af09d6a669c15d);
+    let mut t = empty();
+    t.root_num = 1;
+    t.stm_num = 6;
+    t.xref_offsets[1] = 9;
+    t.xref_offsets[2] = IN_OBJSTM + 6 * 65536 + 1;
+    assert_eq(commit(t), 0x19cbda5458d2f3d2fdfd638fef8dac5ddb359844b8ac7f7a1b278b6452f1c3f5);
 }
 
 #[test]

@@ -1,0 +1,9 @@
+[package]
+name = "objects_xref"
+type = "bin"
+authors = ["Obsidion"]
+compiler_version = ">=1.0.0"
+
+[dependencies]
+pdf_objects = { path = "../../libs/objects/lib" }
+inflate = { path = "../../../inflate/lib" }

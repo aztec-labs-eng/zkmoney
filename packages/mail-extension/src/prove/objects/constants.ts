@@ -13,8 +13,17 @@ export const BLOCKS_MAX = 1 << DEPTH
 export const FILE_MAX = 163840
 
 export const PENDING_MAX = 8
-/** One complete classic xref subsection, including the free object-zero entry. */
-export const XREF_MAX = 256
+/** Objects the cross-reference may list. */
+export const XREF_MAX = 512
+/** Subsections of a classic table, and `/Index` pairs of an XRef stream. */
+export const XREF_SUBSECTIONS = 4
+/** Tag of an xref entry naming an object-stream member: `IN_OBJSTM | stream << 16 | index`. */
+export const XREF_IN_OBJSTM = 0x80000000
+/** Bytes of one XRef stream row: the predictor tag and the `/W` fields. */
+export const XREF_ROW_MAX = 8
+/** `pdf_objects::dict`: `/W` widths and `/Index` numbers an XRef stream's dictionary yields. */
+export const XW_MAX = 3
+export const XINDEX_MAX = 8
 /** High bit in a pending object number: read the dictionary as `/Resources`. */
 export const PENDING_RESOURCE = 0x80000000
 /** `pdf_text::font::MAX_FONTS`. */
@@ -44,6 +53,15 @@ export const CMAP_BOUNDS: InflateBounds = {
   codeLengthTokens: CL_TOKENS,
 }
 
+/** The XRef stream the `xref` leaf inflates. */
+export const XS_BOUNDS: InflateBounds = {
+  compressed: 1024,
+  plaintext: 2048,
+  tokens: 384,
+  blocks: 1,
+  codeLengthTokens: CL_TOKENS,
+}
+
 export const CMAP_TOKENS = 384
 
 /** `pdf_objects::dict`: entries of a captured array, a `/Font` map, `/Differences`, `/XObject` and `/Annots`. */
@@ -55,7 +73,7 @@ export const ANNOTS_MAX = 8
 
 /** Dictionary windows the steps read, by what they read. */
 export const WINDOW = {
-  trailer: 256,
+  trailer: 320,
   catalog: 256,
   node: 512,
   font: 256,
@@ -65,12 +83,13 @@ export const WINDOW = {
   draw: 256,
 } as const
 
-/** Blocks per region, by field of `OpenRegions`, `VisitRegions`, `DrawRegions` and `FontRegions`. */
+/** Blocks per region, by field of `XrefRegions`, `OpenRegions`, `VisitRegions`, `DrawRegions` and `FontRegions`. */
 export const REGION_BLOCKS = {
   head: 2,
   tail: 2,
-  xref: 22,
+  xref: 42,
   trailer: 3,
+  prev: 42,
   catalog: 3,
   stm: 10,
   node: 4,
@@ -97,9 +116,10 @@ export const FILE_SEED = 0x706466696c65n
 export const DRAW_XOBJECT = 0
 export const DRAW_ANNOT = 1
 
-/** The six keys the fold admits, in `pdf_objects::recursion` order. */
+/** The seven keys the fold admits, in `pdf_objects::recursion` order. */
 export const OBJECTS_STEP_CIRCUITS = [
   "objectsFile",
+  "objectsXref",
   "objectsOpen",
   "objectsVisit",
   "objectsDraws",

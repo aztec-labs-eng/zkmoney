@@ -1,5 +1,5 @@
-//! The trailer the last `startxref` names, the catalog, the object stream and the glyph table, onto
-//! the state the `file` leaf left. The step is `pdf_objects::steps::open`.
+//! The catalog the trailer's root names, the object stream and the glyph table, onto the state the
+//! `xref` leaf left. The step is `pdf_objects::steps::open`.
 
 use inflate::InflateWitness;
 use pdf_objects::fold::{commit, State, Step};

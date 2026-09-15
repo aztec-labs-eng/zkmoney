@@ -4,7 +4,7 @@ The objects lane of the PDF invoice proof: from a PDF's trailer to its glyph tab
 
 ## Current supported proof profile
 
-The recursive lane authenticates the final classic xref table and carries its active offset map in every state. It supports one subsection beginning at object zero, at most 256 entries, and generation zero for active objects. Every dictionary and stream header must occur at its authoritative offset. It refuses xref streams, object-stream members, incremental `/Prev` chains, hybrid `/XRefStm`, `/Encrypt`, `/DecodeParms`, nonzero reference generations, escaped PDF names, and prefixes before `%PDF-`. The table is followed immediately by its trailer and the final `startxref`/`%%EOF`.
+The recursive lane authenticates the cross-reference the last `startxref` names and carries every active object's location in every state: a classic table of up to four subsections, with one older table through `/Prev` (the newer table's rows win, and a row it lists as free stays free), or a `/Type /XRef` stream whose type-2 rows place objects in one object stream. It supports at most 512 objects and generation zero for active objects. Every dictionary and stream header must occur where the cross-reference puts it, and an object-stream member at the pair its entry indexes. It refuses hybrid `/XRefStm`, chains longer than two tables, chained XRef streams, `/Encrypt`, `/DecodeParms` anywhere but on the XRef stream (where a PNG None, Sub or Up predictor is read, with `/Colors` and `/BitsPerComponent` taken at their defaults), nonzero reference generations, escaped PDF names, and prefixes before `%PDF-`. A table is followed immediately by its trailer and the final `startxref`/`%%EOF`; an XRef stream by `endobj` and the same.
 
 Each page must have one Flate stream of at most 4,096 compressed bytes. A visit opens 17 consecutive authenticated blocks, zeroes bytes beyond `/Length`, and computes the same compressed commitment as the inflate circuit. Its page fold is `H(previous, compressed_commit, absolute_file_offset, compressed_len, content_commit, fonts_commit)`. The escrow must verify one matching inflate proof and the complete content chain for every page in tree order. Omitting, reordering or substituting a stream changes the fold. The root still publishes four fields.
 
@@ -16,17 +16,18 @@ The corrected radix-256 `visit` rebuild measures 521,891 gates, two above that c
 
 ## The walk as leaves
 
-The walk is split at object reads into five leaf circuits under `pdfText/objects/`, each a step over the walk's state (`lib/src/fold.nr`), with the steps themselves in `lib/src/steps.nr`:
+The walk is split at object reads into six leaf circuits under `pdfText/objects/`, each a step over the walk's state (`lib/src/fold.nr`), with the steps themselves in `lib/src/steps.nr`:
 
 - `file` (`objects_file`): every byte of the file, hashed into the block tree and absorbed into the sponge the escrow holds the body's decoded bytes to. Its `state_in` is `STATE_START`, which no state commits to, so every chain starts here.
-- `open` (`objects_open`): checks `%PDF-`, the last `startxref` and `%%EOF` at the file's end, authenticates the complete supported classic xref table and its trailer, reads the catalog at its active offset, pushes the page tree's root, and fixes the glyph table (`assert_sorted`, `table_commit`, its counts).
+- `xref` (`objects_xref`): checks `%PDF-`, the last `startxref` and `%%EOF` at the file's end, reads the cross-reference it names (a classic table and the older one its trailer's `/Prev` names, or an XRef stream inflated by its witness and read as rows), holds the trailer to the profile, and writes every active object's location and the trailer's `/Root` into the state.
+- `open` (`objects_open`): reads the object stream when the file has one, at the location the state names, reads the catalog at its, pushes the page tree's root, and fixes the glyph table (`assert_sorted`, `table_commit`, its counts).
 - `visit` (`objects_visit`): up to `VISITS` dictionary reads, each popped off the state's stack: page-tree nodes and the resource dictionaries they reference. An inner node pushes its kids last first; a page's `/Contents` has to be one Flate stream the file frames, and the page is folded into `pages_acc` with its compressed commitment, absolute stream offset, compressed length, final content state and the table. A node's `/Resources` may be inline or a reference, including resources inherited from an ancestor. A reference schedules another authenticated dictionary read using the same authenticated file-block and active-xref checks. Its `/Font` map is still inline and is merged into the state's font list, one object per name; everything the node draws through is pushed onto the draw stack.
 - `draws` (`objects_draws`): up to `DRAWS` of those objects, read and refused if they paint. See the rule below.
 - `font` (`objects_font`): one table slot, in slot order, once the stack is empty: the font object the list names for the slot's name, its subtype and code width, its `/Encoding` (inline or a reference), its `/ToUnicode` inflated and read as a CMap, and `table::justify` over the slot's rows, which start where the previous slot's ended.
 
-Every leaf publishes `Step { state_in, state_out, keys_commit }`. `objects_node` verifies two adjacent steps under any of the six admitted keys (the five leaves' and its own), which it takes as a witness and whose commitment it requires both children to carry, and publishes their join. `objects` verifies the last two, holds `keys_commit` to `root/src/keys.nr` (written by `packages/mail-extension/scripts/objectsKeys.ts` from the compiled leaves and node), holds the first state to `STATE_START` and the last to a finished walk (`fold::close`: nothing pending, nothing undrawn, a page, every slot justified, every row claimed), and publishes `fonts_commit`, `pages_commit`, `file_commit`, and `file_len`. Order needs no index: a visit needs the stack non-empty, a font step needs it empty and nothing refills it.
+Every leaf publishes `Step { state_in, state_out, keys_commit }`. `objects_node` verifies two adjacent steps under any of the seven admitted keys (the six leaves' and its own), which it takes as a witness and whose commitment it requires both children to carry, and publishes their join. `objects` verifies the last two, holds `keys_commit` to `root/src/keys.nr` (written by `packages/mail-extension/scripts/objectsKeys.ts` from the compiled leaves and node), holds the first state to `STATE_START` and the last to a finished walk (`fold::close`: nothing pending, nothing undrawn, a page, every slot justified, every row claimed), and publishes `fonts_commit`, `pages_commit`, `file_commit`, and `file_len`. Order needs no index: `xref` needs the root unread and `open` needs it read, a visit needs the stack non-empty, a font step needs it empty and nothing refills it.
 
-The pending stack reserves the high bit of each `u32` object number for a resource-dictionary read (`PENDING_RESOURCE`); page-tree and resource object numbers must therefore be below `2^31`. Resource references are pushed above the referencing node's children, so inherited fonts are read before those children. A page-local reference may be read in the next leaf, but `font` and `fold::close` require the pending stack to be empty. The resource read therefore cannot be omitted when closing a walk. The state additionally carries the 256-entry active-offset map. `VISITS = 1` keeps each visit proof within the browser budget; recursive nodes fold any additional steps into the same single objects root.
+The pending stack reserves the high bit of each `u32` object number for a resource-dictionary read (`PENDING_RESOURCE`); page-tree and resource object numbers must therefore be below `2^31`. Resource references are pushed above the referencing node's children, so inherited fonts are read before those children. A page-local reference may be read in the next leaf, but `font` and `fold::close` require the pending stack to be empty. The resource read therefore cannot be omitted when closing a walk. The state additionally carries the 512-entry location map: a file offset, or `xref::IN_OBJSTM | stream << 16 | index` for an object-stream member. `VISITS = 1` keeps each visit proof within the browser budget; recursive nodes fold any additional steps into the same single objects root.
 
 A leaf holds only the file blocks it reads. `lib/src/blocks.nr` makes the file a Merkle tree of 256-byte blocks, 1,024 of them; `file` builds the root from every byte, the state carries it, and every other read opens a run of consecutive blocks against it. The whole file as a ROM costs about 143,000 gates at 32 KiB and grows with the file; a run of blocks costs about 1,500 gates a block whatever the file's size.
 
@@ -61,7 +62,7 @@ Two shapes the corpus does not have and the reader does not read: `/Encoding` as
 
 ## Object location
 
-`xref::read` authenticates the complete supported classic table once in `open`. It checks its framing, fixed-width entries, generations, subsection count and immediate trailer. Each step's committed state carries all 256 active offsets, with zero for inactive/free entries. Dictionary and stream reads use one indexed equality through `xref::assert_object`; no per-read scan of the table is necessary. A witnessed old or embedded header cannot substitute for the active definition. The browser planner also reads objects at the active offsets, so its fallback parser never silently chooses a newer-looking decoy. Incremental chains and other xref formats require additional authoritative parsing before their proof coverage can be restored.
+`xref::read_table` and `xref::read_stream` read the cross-reference once, in the `xref` leaf. A table's framing, fixed-width entries, generations, subsections and immediate trailer are checked; a stream's `/W`, `/Index` and predictor are read from its dictionary and its rows decoded from the inflate witness. A newer section's row wins over an older one's, and one section naming an object twice is refused. Each step's committed state carries all 512 entries, with zero for free or unlisted objects. Dictionary and stream reads use one indexed equality through `xref::assert_object`, and a member read one through `xref::assert_member` against the pair index `steps::pair_index` counts; no per-read scan is necessary. A witnessed old or embedded header cannot substitute for the active definition. The browser planner reads objects where the same entries put them, so its parser never silently chooses a newer-looking decoy.
 
 ## What a dictionary costs
 
@@ -118,14 +119,17 @@ Measured with `bb gates` at nargo 1.0.0-beta.25 / bb 5.2.0-nightly.20260807, aga
 
 | circuit | gates |
 | --- | --- |
-| `objects_file`, 640 blocks hashed and absorbed | 993,578 |
-| `objects_open` | 1,007,800 |
-| `objects_visit`, four page-tree or resource dictionaries | 1,421,877 |
-| `objects_draws`, four objects | 658,383 |
-| `objects_font` | 1,333,005 |
-| `objects_node`, two children | 1,432,328 |
-| `objects`, the root, two children | 1,434,382 |
+| `objects_file`, 640 blocks hashed and absorbed | 1,006,061 |
+| `objects_xref`, two 512-row tables or an XRef stream | 1,394,648 |
+| `objects_open` | 891,769 |
+| `objects_visit`, one page-tree or resource dictionary | 554,050 |
+| `objects_draws`, four objects | 743,926 |
+| `objects_font` | 1,385,971 |
+| `objects_node`, two children | 1,432,410 |
+| `objects`, the root, two children | 1,448,284 |
 | `blocks::file_root` alone, 640 blocks | 496,785 |
+
+The `xref` leaf is the cross-reference's whole cost: two 42-block regions, two 512-row table reads, the 320-byte trailer scan, the XRef-stream inflate at `XS_*` and the row decode under its predictor. Its state carries 512 entries, which is what moved every other leaf's commitments. A row is read raw once the table is known to lie inside the live bytes, the predictor keeps the row above in an eight-slot ring, and every entry write is one in-place memory write: read back out of the output array, or written through a reference, the same loops cost twenty times as much.
 
 The indirect-resource update was measured with bb 5.2.0: `open` adds 3 gates for the reserved object-number bit and `visit` adds 1,359 gates. `nargo compile --force` exits successfully but still emits the pre-existing `dict::scan` Brillig constraint-analysis diagnostics; the execution, adversarial-witness and recursive-proof tests below are additional checks, not a resolution of those diagnostics.
 

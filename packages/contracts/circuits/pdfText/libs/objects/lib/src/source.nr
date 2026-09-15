@@ -25,6 +25,11 @@ impl<let N: u32> Source<N> {
         }
     }
 
+    /// The byte at `at`, for a caller that has shown `at` is inside the live length.
+    pub fn raw(self, at: u32) -> u8 {
+        self.bytes[at]
+    }
+
     /// `W` bytes from `at`, zero past the live length.
     pub fn window<let W: u32>(self, at: u32) -> [u8; W] {
         let mut out: [u8; W] = [0; W];

@@ -32,6 +32,7 @@ const FILES: Record<CircuitId, string> = {
   pageFigures: "circuits/page_figures.json",
   pageNode: "circuits/page_node.json",
   objectsFile: "circuits/objects_file.json",
+  objectsXref: "circuits/objects_xref.json",
   objectsOpen: "circuits/objects_open.json",
   objectsVisit: "circuits/objects_visit.json",
   objectsDraws: "circuits/objects_draws.json",

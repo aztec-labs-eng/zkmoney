@@ -19,6 +19,7 @@ describe("the objects walk over the demo PDF", () => {
     const plan = await planObjects(pdfInvoice(INVOICE_LINES, 3600))
     expect(plan.leaves.map((l) => l.circuit)).toEqual([
       "objectsFile",
+      "objectsXref",
       "objectsOpen",
       "objectsVisit",
       "objectsVisit",

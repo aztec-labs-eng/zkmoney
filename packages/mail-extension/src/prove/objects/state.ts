@@ -16,7 +16,12 @@ export interface ObjectsState {
   fileLen: number
   /** The file absorbed as the body's base64 leaves absorb what they decode. */
   fileSponge: bigint
+  /** Where every active object is: a file offset, or a member tagged `XREF_IN_OBJSTM`. */
   xrefOffsets: number[]
+  /** The trailer's `/Root`, once the `xref` leaf has read it. */
+  rootNum: number
+  /** The object stream's own number, when the file has one. */
+  stmNum: number
   stmCommit: bigint
   stmLen: number
   stmFirst: number
@@ -41,6 +46,8 @@ export function emptyState(): ObjectsState {
     fileLen: 0,
     fileSponge: 0n,
     xrefOffsets: [],
+    rootNum: 0,
+    stmNum: 0,
     stmCommit: 0n,
     stmLen: 0,
     stmFirst: 0,
@@ -92,6 +99,8 @@ export function stateCommit(s: ObjectsState): bigint {
     s.fileSponge,
     s.drawsAcc,
     BigInt(s.drawsCount),
+    BigInt(s.rootNum),
+    BigInt(s.stmNum),
     ...pending.map((p) => BigInt(p.num)),
     ...pending.map((p) => (p.res ? 1n : 0n)),
     ...fonts.map((f) => f.name),
@@ -109,6 +118,8 @@ export function stateInputs(s: ObjectsState): Record<string, unknown> {
     file_len: s.fileLen,
     file_sponge: toField(s.fileSponge),
     xref_offsets: pad(s.xrefOffsets, XREF_MAX, 0),
+    root_num: s.rootNum,
+    stm_num: s.stmNum,
     stm_commit: toField(s.stmCommit),
     stm_len: s.stmLen,
     stm_first: s.stmFirst,

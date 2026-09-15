@@ -33,6 +33,7 @@ for entry in \
   pdfText:page_figures:pdf_text_page_figures:page_figures \
   invoiceTree:page_node:page_node:page_node \
   pdfText:objects/file:objects_file:objects_file \
+  pdfText:objects/xref:objects_xref:objects_xref \
   pdfText:objects/open:objects_open:objects_open \
   pdfText:objects/visit:objects_visit:objects_visit \
   pdfText:objects/draws:objects_draws:objects_draws \
@@ -43,6 +44,6 @@ do
   pack "$entry"
 done
 
-# The objects root pins the six step keys, so it compiles after they are written.
+# The objects root pins the seven step keys, so it compiles after they are written.
 (cd "$HERE" && pnpm exec tsx scripts/objectsKeys.ts)
 pack pdfText:objects/root:objects:objects

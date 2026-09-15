@@ -15,9 +15,9 @@
 //!
 //! # Focus
 //!
-//! Only four nestings matter: `/Resources << /Font << ... >> >>`, `/Encoding << /Differences
-//! [ ... ] >>`, and the one array a caller asks for. Every other container is skipped whole, with
-//! its depth tracked and nothing recorded. A dictionary read through a reference starts with the
+//! Only a few nestings matter: `/Resources << /Font << ... >> >>`, `/Encoding << /Differences
+//! [ ... ] >>`, an XRef stream's `/W`, `/Index` and `/DecodeParms`, and the one array a caller asks
+//! for. Every other container is skipped whole, with its depth tracked and nothing recorded. A dictionary read through a reference starts with the
 //! focus its key would have given it.
 
 use crate::bytes::pack;
@@ -31,7 +31,7 @@ use pdf_text::font::{NAME_MAX_LEN, NAME_OVERLONG};
 global DEPTH_MAX: u32 = 6;
 
 // Keys the scan records. The id is the index into `Dict`'s per-key arrays.
-pub global KEY_COUNT: u32 = 27;
+pub global KEY_COUNT: u32 = 31;
 pub global K_OTHER: u32 = 0;
 pub global K_TYPE: u32 = 1;
 pub global K_PAGES: u32 = 2;
@@ -59,6 +59,10 @@ pub global K_ENCRYPT: u32 = 23;
 pub global K_DECODE_PARMS: u32 = 24;
 pub global K_SIZE: u32 = 25;
 pub global K_XREF_STM: u32 = 26;
+pub global K_W: u32 = 27;
+pub global K_INDEX: u32 = 28;
+pub global K_PREDICTOR: u32 = 29;
+pub global K_COLUMNS: u32 = 30;
 
 global KEY_PACKED: [Field; KEY_COUNT] = [
     0,
@@ -88,6 +92,10 @@ global KEY_PACKED: [Field; KEY_COUNT] = [
     comptime { pack("DecodeParms") },
     comptime { pack("Size") },
     comptime { pack("XRefStm") },
+    comptime { pack("W") },
+    comptime { pack("Index") },
+    comptime { pack("Predictor") },
+    comptime { pack("Columns") },
 ];
 
 // Value kinds.
@@ -111,16 +119,22 @@ pub global F_ARR: u8 = 5;
 pub global F_SKIP: u8 = 6;
 pub global F_XOBJMAP: u8 = 7;
 pub global F_ANNOTS: u8 = 8;
+/// An XRef stream's `/W` and `/Index` number arrays, and its `/DecodeParms`.
+pub global F_XW: u8 = 9;
+pub global F_XINDEX: u8 = 10;
+pub global F_PARMS: u8 = 11;
 
 /// Which keys are recorded at which focus, so `/Type` inside an inline `/Encoding` is not the
 /// object's own `/Type` written twice.
 fn records(focus: u8, kid: u32) -> bool {
     if focus == F_TOP {
-        kid != K_OTHER
+        (kid != K_OTHER) & (kid != K_PREDICTOR) & (kid != K_COLUMNS)
     } else if focus == F_RES {
         (kid == K_FONT) | (kid == K_XOBJECT) | (kid == K_PATTERN)
     } else if focus == F_ENC {
         (kid == K_BASE_ENCODING) | (kid == K_DIFFERENCES)
+    } else if focus == F_PARMS {
+        (kid == K_PREDICTOR) | (kid == K_COLUMNS)
     } else {
         false
     }
@@ -139,6 +153,9 @@ pub global FONTMAP_MAX: u32 = 4;
 pub global XOBJMAP_MAX: u32 = 8;
 pub global ANNOTS_MAX: u32 = 8;
 pub global DIFF_MAX: u32 = 8;
+/// `/W` field widths, and `/Index` numbers: `xref::SUBSECTIONS` pairs.
+pub global XW_MAX: u32 = 3;
+pub global XINDEX_MAX: u32 = 8;
 
 /// Everything a scan pins.
 pub struct Dict {
@@ -168,6 +185,11 @@ pub struct Dict {
     pub diff_name: [Field; DIFF_MAX],
     pub diff_len: [u32; DIFF_MAX],
     pub diff_count: u32,
+    /// An XRef stream's `/W` widths and `/Index` numbers, in order.
+    pub xw: [u32; XW_MAX],
+    pub xw_len: u32,
+    pub xindex: [u32; XINDEX_MAX],
+    pub xindex_len: u32,
 }
 
 pub fn empty() -> Dict {
@@ -189,6 +211,10 @@ pub fn empty() -> Dict {
         diff_name: [0; DIFF_MAX],
         diff_len: [0; DIFF_MAX],
         diff_count: 0,
+        xw: [0; XW_MAX],
+        xw_len: 0,
+        xindex: [0; XINDEX_MAX],
+        xindex_len: 0,
     }
 }
 
@@ -228,6 +254,8 @@ struct Walk {
     xobj_i: u32,
     annot_i: u32,
     diff_i: u32,
+    xw_i: u32,
+    xindex_i: u32,
     ok: bool,
 }
 
@@ -321,6 +349,8 @@ fn walk<let T: u32, let FILL: u32>(toks: Tokens<T>, focus0: u8, arr_key: u32, d:
         xobj_i: 0,
         annot_i: 0,
         diff_i: 0,
+        xw_i: 0,
+        xindex_i: 0,
         ok: true,
     };
 
@@ -394,6 +424,8 @@ fn walk<let T: u32, let FILL: u32>(toks: Tokens<T>, focus0: u8, arr_key: u32, d:
         (*d).xobj_count = s.xobj_i;
         (*d).annot_count = s.annot_i;
         (*d).diff_count = s.diff_i;
+        (*d).xw_len = s.xw_i;
+        (*d).xindex_len = s.xindex_i;
     } else {
         s.ok = s.ok & (s.seen == expected_seen(*d));
         s.ok = s.ok & (s.arr_i == (*d).arr_len);
@@ -401,6 +433,8 @@ fn walk<let T: u32, let FILL: u32>(toks: Tokens<T>, focus0: u8, arr_key: u32, d:
         s.ok = s.ok & (s.xobj_i == (*d).xobj_count);
         s.ok = s.ok & (s.annot_i == (*d).annot_count);
         s.ok = s.ok & (s.diff_i == (*d).diff_count);
+        s.ok = s.ok & (s.xw_i == (*d).xw_len);
+        s.ok = s.ok & (s.xindex_i == (*d).xindex_len);
         assert(!live | s.ok, "dictionary is not what was stated");
     }
 }
@@ -451,7 +485,7 @@ fn font_name(packed: Field, len: u32) -> Field {
 }
 
 fn is_dict_level(f: u8) -> bool {
-    (f == F_TOP) | (f == F_RES) | (f == F_FONTMAP) | (f == F_ENC) | (f == F_XOBJMAP)
+    (f == F_TOP) | (f == F_RES) | (f == F_FONTMAP) | (f == F_ENC) | (f == F_XOBJMAP) | (f == F_PARMS)
 }
 
 /// Settle a level's open value. `l` is the level as it stood when the value ended: before a new
@@ -605,6 +639,24 @@ fn apply_scalar<let FILL: u32>(mut s: Walk, kind: u8, is_r: bool, val: Field, le
         } else {
             s.lvl.v_nums = 0;
         }
+    } else if (f == F_XW) | (f == F_XINDEX) {
+        // Number lists: every element is a non-negative integer, in order.
+        let xw = f == F_XW;
+        s.ok = s.ok & is_num & (val != NUM_BAD);
+        s.ok = s.ok & (!xw | (s.xw_i < XW_MAX)) & (xw | (s.xindex_i < XINDEX_MAX));
+        let wi = if s.xw_i < XW_MAX { s.xw_i } else { 0 };
+        let ii = if s.xindex_i < XINDEX_MAX { s.xindex_i } else { 0 };
+        if FILL == 1 {
+            if xw {
+                (*d).xw[wi] = n;
+            } else {
+                (*d).xindex[ii] = n;
+            }
+        } else {
+            s.ok = s.ok & (if xw { (*d).xw[wi] == n } else { (*d).xindex[ii] == n });
+        }
+        s.xw_i += xw as u32;
+        s.xindex_i += (!xw) as u32;
     } else if f == F_DIFF {
         s.ok = s.ok & (is_num | is_name);
         s.ok = s.ok & (!is_name | (s.diff_i < DIFF_MAX));
@@ -641,6 +693,12 @@ fn child_focus(parent: u8, kid: u32, is_array: bool) -> u8 {
             F_DIFF
         } else if (kid == K_ANNOTS) & is_array {
             F_ANNOTS
+        } else if (kid == K_W) & is_array {
+            F_XW
+        } else if (kid == K_INDEX) & is_array {
+            F_XINDEX
+        } else if (kid == K_DECODE_PARMS) & !is_array {
+            F_PARMS
         } else {
             F_SKIP
         }

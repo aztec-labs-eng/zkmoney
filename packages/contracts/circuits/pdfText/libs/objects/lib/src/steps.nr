@@ -1,8 +1,9 @@
-//! The walk as five steps, each reading only the blocks it opens.
+//! The walk as six steps, each reading only the blocks it opens.
 //!
 //! `file` hashes every byte into the block tree and absorbs it into the sponge the body's decoded
-//! bytes are held to. `open` follows the last `startxref` to the catalog, inflates the object stream
-//! when the file has one, and fixes the glyph table. `visit` pops one page-tree node and pushes its
+//! bytes are held to. `xref` follows the last `startxref` through the cross-reference to every
+//! active object's location and the trailer's root. `open` reads the catalog, inflates the object
+//! stream when the file has one, and fixes the glyph table. `visit` pops one page-tree node and pushes its
 //! kids, or records its page, checks the page's content stream is one Flate stream the file frames,
 //! and pushes what the page draws through. `draws` reads those objects, one `/XObject` entry or
 //! annotation at a time. `font` justifies one table slot against its font's dictionary, `/Encoding`
@@ -15,9 +16,9 @@ use crate::cmap;
 use crate::dict::{
     self, ANNOTS_MAX, Dict, F_ENC, F_RES, F_TOP, K_ANNOTS, K_AP, K_CONTENTS, K_DESCENDANT_FONTS,
     K_ENCODING, K_FILTER, K_FIRST, K_FONT, K_KIDS, K_LENGTH, K_N, K_OTHER, K_PAGES, K_PATTERN,
-    K_RESOURCES, K_ROOT, K_SUBTYPE, K_TO_UNICODE, K_TYPE, K_XOBJECT, K_DECODE_PARMS, K_ENCRYPT,
-    K_PREV, K_SIZE, K_XREF_STM, V_ARR, V_DICT, V_NAME, V_NONE,
-    V_NUM, V_REF, XOBJMAP_MAX,
+    K_RESOURCES, K_ROOT, K_SUBTYPE, K_TO_UNICODE, K_TYPE, K_XOBJECT, K_COLUMNS, K_DECODE_PARMS,
+    K_ENCRYPT, K_INDEX, K_PREDICTOR, K_PREV, K_SIZE, K_W, K_XREF_STM, V_ARR, V_DICT, V_NAME, V_NONE,
+    V_NUM, V_REF, XINDEX_MAX, XOBJMAP_MAX,
 };
 use crate::fold::{
     DRAW_ANNOT, DRAW_XOBJECT, empty, FONTS_MAX, merge_fonts, PENDING_MAX, PENDING_RESOURCE, push_draw, State,
@@ -25,7 +26,7 @@ use crate::fold::{
 use crate::header::{endstream_at, keyword_at, number_at, object_at, stream_data_at};
 use crate::plan::Loc;
 use crate::source::Source;
-use crate::xref::{self, XREF_MAX};
+use crate::xref::{self, StreamShape, XREF_MAX};
 use crate::table::{FontRows, hints, justify};
 use inflate::InflateWitness;
 use invoice_commit::{decoded_commit, file_flush, FILE_SEED, STREAM_WINDOW};
@@ -53,8 +54,19 @@ pub global CMAP_T: u32 = 512;
 pub global CMAP_B: u32 = 1;
 pub global CMAP_TOKENS: u32 = 384;
 
-/// Dictionary windows and their token bounds.
-pub global TRAILER_W: u32 = 256;
+/// XRef-stream inflate bounds.
+pub global XS_C: u32 = 1024;
+pub global XS_P: u32 = 2048;
+pub global XS_T: u32 = 384;
+pub global XS_B: u32 = 1;
+
+/// Blocks a cross-reference section is read from: a `XREF_MAX`-row classic table with its
+/// subsection headers and `trailer`, or an XRef stream object, from the block before it.
+pub global XREF_BLOCKS: u32 = 42;
+
+/// Dictionary windows and their token bounds. The trailer window also holds an XRef stream's
+/// dictionary, with its `/ID` strings.
+pub global TRAILER_W: u32 = 320;
 pub global TRAILER_T: u32 = 64;
 pub global CATALOG_W: u32 = 256;
 pub global CATALOG_T: u32 = 48;
@@ -99,6 +111,8 @@ pub struct Stm {
     pub src: Source<STM_P>,
     pub first: u32,
     pub used: bool,
+    /// The stream's own object number, which a member's xref entry names.
+    pub num: u32,
     pub xref_offsets: [u32; XREF_MAX],
 }
 
@@ -106,13 +120,12 @@ pub struct Stm {
 pub fn stm_of(s: State, p: [u8; STM_P]) -> Stm {
     let used = s.stm_commit != 0;
     assert(!used | (window_commit(STM_TAG, p, s.stm_len) == s.stm_commit), "object stream bytes are not the state's");
-    assert(!used, "object streams are outside the supported xref profile");
-    Stm { src: Source::new(p, if used { s.stm_len } else { 0 }), first: s.stm_first, used, xref_offsets: s.xref_offsets }
+    Stm { src: Source::new(p, if used { s.stm_len } else { 0 }), first: s.stm_first, used, num: s.stm_num, xref_offsets: s.xref_offsets }
 }
 
-/// Whether `at` starts a `num offset` pair in the object stream's header: before `First`, on a
-/// token start, an even number of tokens in.
-fn pair_aligned(stm: Source<STM_P>, first: u32, at: u32) -> bool {
+/// Whether `at` starts a `num offset` pair in the object stream's header (before `First`, on a
+/// token start, an even number of tokens in), and which pair it is.
+fn pair_index(stm: Source<STM_P>, first: u32, at: u32) -> (bool, u32) {
     let mut tokens_before: u32 = 0;
     let mut prev_digit = false;
     let mut starts_token = false;
@@ -127,16 +140,16 @@ fn pair_aligned(stm: Source<STM_P>, first: u32, at: u32) -> bool {
         }
         prev_digit = d;
     }
-    starts_token & (at < first) & (tokens_before % 2 == 0)
+    (starts_token & (at < first) & (tokens_before % 2 == 0), tokens_before / 2)
 }
 
 /// `W` bytes of object `num`'s body at `loc`: after its header in the file region (offset zero at
-/// file offset `base`), or at `First + offset` in the object stream.
+/// file offset `base`), or at `First + offset` in the object stream. Either way the location is
+/// the one the cross-reference names for `num`.
 fn body_window<let N: u32, let W: u32>(file: Source<N>, base: u32, stm: Stm, loc: Loc, num: u32, live: bool) -> [u8; W] {
-    assert(!live | !loc.in_objstm, "object streams are outside the supported xref profile");
-    xref::assert_object(stm.xref_offsets, num, loc.at, live);
     let in_stm = loc.in_objstm;
     let file_live = live & !in_stm;
+    xref::assert_object(stm.xref_offsets, num, loc.at, file_live);
     assert(!file_live | (loc.at >= base), "object header is before its region");
     let rel = if loc.at >= base { loc.at - base } else { 0 };
     assert(!file_live | (rel > 0) | (base == 0), "region does not hold the byte before the header");
@@ -145,7 +158,9 @@ fn body_window<let N: u32, let W: u32>(file: Source<N>, base: u32, stm: Stm, loc
 
     let stm_live = live & in_stm;
     assert(!stm_live | stm.used, "object stream member without an object stream");
-    assert(!stm_live | pair_aligned(stm.src, stm.first, loc.at), "object stream pair is not aligned");
+    let (aligned, index) = pair_index(stm.src, stm.first, loc.at);
+    assert(!stm_live | aligned, "object stream pair is not aligned");
+    xref::assert_member(stm.xref_offsets, num, stm.num, index, stm_live);
     let (n, after) = number_at::<STM_P, 8>(stm.src, loc.at, stm_live);
     assert(!stm_live | (n == num), "object stream pair names another object");
     assert(!stm_live | SPACE[stm.src.at(after) as u32], "object stream pair is not two numbers");
@@ -272,50 +287,38 @@ pub fn file<let F: u32>(bytes: [u8; F], len: u32) -> State {
     s
 }
 
-// ------------------------------------------------------------------------ open
+// ------------------------------------------------------------------------ xref
 
-/// Where `open` reads. Positions are file offsets of a keyword or an object header, or an offset
-/// into the object stream's `num offset` header.
-pub struct OpenAt {
+/// Where `xref` reads. Positions are file offsets.
+pub struct XrefAt {
     /// `%PDF-`. A file mailed behind a prefix counts its offsets from here.
     pub base: u32,
     pub startxref_at: u32,
     pub xref_is_stream: bool,
     pub xref_obj: u32,
+    /// `trailer` after a classic table.
     pub trailer_at: u32,
-    pub catalog: Loc,
-    pub stm_used: bool,
-    pub stm_at: u32,
-    pub stm_num: u32,
+    /// The older table the trailer's `/Prev` names.
+    pub prev_at: u32,
 }
 
-pub struct OpenRegions {
+pub struct XrefRegions {
     pub head: Region<2>,
     pub tail: Region<2>,
-    pub xref: Region<22>,
+    pub xref: Region<42>,
     pub trailer: Region<3>,
-    pub catalog: Region<3>,
-    pub stm: Region<10>,
+    pub prev: Region<42>,
 }
 
-/// The trailer, the catalog and the glyph table, onto the state `file` left: the page tree's root
-/// pending, and every font step's table fixed.
-pub fn open(
-    state: State,
-    at: OpenAt,
-    r: OpenRegions,
-    stm_w: InflateWitness<STM_C, STM_P, STM_T, STM_B>,
-    table: FontTable,
-) -> State {
+/// The cross-reference the last `startxref` names, onto the state `file` left: where every active
+/// object is, and the trailer's root.
+pub fn xref(state: State, at: XrefAt, r: XrefRegions, xs: InflateWitness<XS_C, XS_P, XS_T, XS_B>) -> State {
     let mut s = state;
     assert(s.file_len != 0, "the file is not open");
-    assert(s.sp == 0, "the walk has already opened");
-    assert(s.fonts_commit == 0, "the walk has already opened");
+    assert(s.root_num == 0, "the cross-reference is already read");
     let root = s.file_root;
     let file_len = s.file_len;
     assert(at.base == 0, "PDF prefixes are outside the supported xref profile");
-    assert(!at.xref_is_stream, "xref streams are outside the supported xref profile");
-    assert(!at.stm_used, "object streams are outside the supported xref profile");
 
     // `%PDF-` at the base.
     let (head, hb) = region::<2, 512>(r.head, root, file_len, true);
@@ -347,17 +350,14 @@ pub fn open(
     assert(tb + after + e == file_len, "startxref is not the file's last");
     let xref_at = at.base + xref_off;
 
-    // The trailer: after a classic table's `trailer`, or the XRef stream's own dictionary.
+    // The newest section: a classic table's rows, or an XRef stream's own dictionary.
     let is_stm = at.xref_is_stream;
-    let (xr, xb) = region::<22, 5632>(r.xref, root, file_len, true);
+    let (xr, xb) = region::<42, 10752>(r.xref, root, file_len, true);
     assert(xref_at >= xb, "cross-reference is before its region");
     let xrel = xref_at - xb;
-    let (offsets, xref_count, trailer_rel) = xref::read(xr, xrel, xref_at);
-    s.xref_offsets = offsets;
-    assert(at.trailer_at == xb + trailer_rel, "trailer is not immediately after the authoritative xref table");
-    keyword_at(xr, xrel, "xref", !is_stm);
+    let (entries, implied, trailer_rel) = xref::read_table(xr, xrel, file_len, [0; XREF_MAX], true, !is_stm);
+    assert(is_stm | (at.trailer_at == xb + trailer_rel), "trailer is not immediately after the authoritative xref table");
     let (tr, trb) = region::<3, 768>(r.trailer, root, file_len, !is_stm);
-    assert(is_stm | (at.trailer_at > xref_at), "trailer precedes its cross-reference table");
     assert(is_stm | (at.trailer_at >= trb), "trailer is before its region");
     let trel = if at.trailer_at >= trb { at.trailer_at - trb } else { 0 };
     keyword_at(tr, trel, "trailer", !is_stm);
@@ -370,20 +370,120 @@ pub fn open(
         win[k] = if is_stm { xr.at(xbody + k) } else { tr.at(trel + 7 + k) };
     }
     let (trailer, trailer_end) = dict::scan::<TRAILER_W, TRAILER_T>(win, F_TOP, K_OTHER, true);
+
+    // A classic trailer is followed by the final startxref.
     let trailer_until = at.trailer_at + 7 + trailer_end;
-    assert((at.startxref_at >= trailer_until) & (at.startxref_at <= trailer_until + 2), "trailer is not immediately followed by final startxref");
+    assert(is_stm | ((at.startxref_at >= trailer_until) & (at.startxref_at <= trailer_until + 2)), "trailer is not immediately followed by final startxref");
     for k in 0..2 {
-        assert((trailer_until + k >= at.startxref_at) | SPACE[tr.at(trel + 7 + trailer_end + k) as u32], "non-whitespace between trailer and final startxref");
+        assert(is_stm | (trailer_until + k >= at.startxref_at) | SPACE[tr.at(trel + 7 + trailer_end + k) as u32], "non-whitespace between trailer and final startxref");
     }
-    assert(trailer.kind[K_PREV] == V_NONE, "incremental xref chains are unsupported");
+
+    let has_prev = trailer.kind[K_PREV] != V_NONE;
+    assert(!has_prev | (trailer.kind[K_PREV] == V_NUM), "trailer Prev is not a number");
+    assert(!is_stm | !has_prev, "xref stream chains are unsupported");
     assert(trailer.kind[K_XREF_STM] == V_NONE, "hybrid xref streams are unsupported");
     assert(trailer.kind[K_ENCRYPT] == V_NONE, "encrypted PDFs are unsupported");
-    assert((trailer.kind[K_SIZE] == V_NUM) & (trailer.num[K_SIZE] == xref_count), "trailer Size disagrees with the xref table");
+    assert(trailer.kind[K_SIZE] == V_NUM, "trailer has no Size");
+    assert(is_stm | has_prev | (trailer.num[K_SIZE] == implied), "trailer Size disagrees with the xref table");
     assert(!is_stm | ((trailer.kind[K_TYPE] == V_NAME) & (trailer.name[K_TYPE] == N_XREF)), "startxref names no XRef stream");
     assert(trailer.kind[K_ROOT] == V_REF, "trailer names no root");
 
+    // An XRef stream: one Flate stream framed by the object, inflated by the witness, then read as
+    // rows and closed by `endobj` and the final startxref.
+    assert(!is_stm | (trailer.kind[K_LENGTH] == V_NUM), "stream length is not a direct number");
+    assert(!is_stm | ((trailer.kind[K_FILTER] == V_NAME) & (trailer.name[K_FILTER] == N_FLATE)), "stream is not FlateDecode");
+    // Safety: both hints are checked byte for byte by `stream_data_at`.
+    let (ws, eol) = unsafe { framing(xr, xbody + trailer_end) };
+    covers(xr, xbody + trailer_end, 12, is_stm);
+    let data = stream_data_at(xr, xbody + trailer_end, ws, eol, is_stm);
+    let len = trailer.num[K_LENGTH];
+    inflate_at(xr, data, len, xs, is_stm);
+    let data_end = data + len;
+    // Safety: `endstream_at` checks every byte the pad skips.
+    let pad = unsafe { skip_space(xr, data_end) } - data_end;
+    covers(xr, data_end, 24, is_stm);
+    endstream_at(xr, data_end, pad, is_stm);
+    let closing: [u8; 12] = xr.window(data_end + pad + 9);
+    let mut c: u32 = 0;
+    for _ in 0..2 {
+        c += (SPACE[closing[c] as u32] & (closing[c] != 0)) as u32;
+    }
+    let endobj = (closing[c] == 101) & (closing[c + 1] == 110) & (closing[c + 2] == 100) & (closing[c + 3] == 111) & (closing[c + 4] == 98) & (closing[c + 5] == 106);
+    assert(!is_stm | endobj, "xref stream is not closed by endobj");
+    let mut d = c + 6;
+    for _ in 0..2 {
+        d += (SPACE[closing[d] as u32] & (closing[d] != 0)) as u32;
+    }
+    assert(!is_stm | (xb + data_end + pad + 9 + d == at.startxref_at), "xref stream is not immediately followed by final startxref");
+
+    let parms = trailer.kind[K_DECODE_PARMS];
+    assert(!is_stm | (parms == V_NONE) | (parms == V_DICT), "xref stream DecodeParms are not a dictionary");
+    let predictor = if trailer.kind[K_PREDICTOR] == V_NUM { trailer.num[K_PREDICTOR] } else { 1 };
+    let columns = if trailer.kind[K_COLUMNS] == V_NUM { trailer.num[K_COLUMNS] } else { 1 };
+    assert(!is_stm | (trailer.kind[K_W] == V_ARR), "xref stream has no W");
+    let has_index = trailer.kind[K_INDEX] != V_NONE;
+    assert(!is_stm | !has_index | (trailer.kind[K_INDEX] == V_ARR), "xref stream Index is not an array");
+    let mut index: [u32; XINDEX_MAX] = trailer.xindex;
+    let mut index_len = trailer.xindex_len;
+    if !has_index {
+        index = [0; XINDEX_MAX];
+        index[1] = trailer.num[K_SIZE];
+        index_len = 2;
+    }
+    let shape = StreamShape { w: trailer.xw, w_len: trailer.xw_len, index, index_len, predictor, columns };
+    let entries = xref::read_stream(xs.p, xs.p_len, shape, file_len, entries, is_stm);
+
+    // The older table a classic trailer's `/Prev` names: its rows fill what the newer left unsaid.
+    let prev_off = trailer.num[K_PREV];
+    assert(!has_prev | (prev_off < xref_off), "Prev does not name an older cross-reference");
+    assert(!has_prev | (at.prev_at == at.base + prev_off), "Prev is not where stated");
+    let (pr, pb) = region::<42, 10752>(r.prev, root, file_len, has_prev);
+    assert(!has_prev | (at.prev_at >= pb), "older xref is before its region");
+    let prel = if at.prev_at >= pb { at.prev_at - pb } else { 0 };
+    let (entries, _, _) = xref::read_table(pr, prel, file_len, entries, false, has_prev);
+
+    s.xref_offsets = xref::finish(entries);
+    s.root_num = trailer.num[K_ROOT];
+    assert(s.root_num != 0, "trailer names no root");
+    s
+}
+
+// ------------------------------------------------------------------------ open
+
+/// Where `open` reads. Positions are file offsets of an object header, or an offset into the
+/// object stream's `num offset` header.
+pub struct OpenAt {
+    pub catalog: Loc,
+    pub stm_used: bool,
+    pub stm_at: u32,
+    pub stm_num: u32,
+}
+
+pub struct OpenRegions {
+    pub catalog: Region<3>,
+    pub stm: Region<10>,
+}
+
+/// The object stream, the catalog and the glyph table, onto the state `xref` left: the page tree's
+/// root pending, and every font step's table fixed.
+pub fn open(
+    state: State,
+    at: OpenAt,
+    r: OpenRegions,
+    stm_w: InflateWitness<STM_C, STM_P, STM_T, STM_B>,
+    table: FontTable,
+) -> State {
+    let mut s = state;
+    assert(s.file_len != 0, "the file is not open");
+    assert(s.root_num != 0, "the cross-reference is not read");
+    assert(s.sp == 0, "the walk has already opened");
+    assert(s.fonts_commit == 0, "the walk has already opened");
+    let root = s.file_root;
+    let file_len = s.file_len;
+
     // The object stream the catalog, the page tree or the fonts may sit in.
     let used = at.stm_used;
+    xref::assert_object(s.xref_offsets, at.stm_num, at.stm_at, used);
     let (sr, sb) = region::<10, 2560>(r.stm, root, file_len, used);
     let (sd, data, len) = stream_head::<2560, STM_DICT_W, STM_DICT_T>(sr, sb, at.stm_at, at.stm_num, used);
     assert(!used | ((sd.kind[K_TYPE] == V_NAME) & (sd.name[K_TYPE] == N_OBJSTM)), "object stream is not one");
@@ -396,12 +496,13 @@ pub fn open(
         s.stm_commit = window_commit(STM_TAG, stm_w.p, stm_w.p_len);
         s.stm_len = stm_w.p_len;
         s.stm_first = first;
+        s.stm_num = at.stm_num;
     }
-    let stm = Stm { src: Source::new(stm_w.p, s.stm_len), first: s.stm_first, used, xref_offsets: s.xref_offsets };
+    let stm = Stm { src: Source::new(stm_w.p, s.stm_len), first: s.stm_first, used, num: s.stm_num, xref_offsets: s.xref_offsets };
 
     // The catalog, and the page tree's root as the first node pending.
     let (cr, cb) = region::<3, 768>(r.catalog, root, file_len, !at.catalog.in_objstm);
-    let catalog = dict_at::<768, CATALOG_W, CATALOG_T>(cr, cb, stm, at.catalog, trailer.num[K_ROOT], F_TOP, K_OTHER, true);
+    let catalog = dict_at::<768, CATALOG_W, CATALOG_T>(cr, cb, stm, at.catalog, s.root_num, F_TOP, K_OTHER, true);
     assert((catalog.kind[K_TYPE] == V_NAME) & (catalog.name[K_TYPE] == N_CATALOG), "root is not the catalog");
     assert(catalog.kind[K_PAGES] == V_REF, "catalog names no page tree");
     assert(catalog.num[K_PAGES] < PENDING_RESOURCE, "page-tree object number is too large");

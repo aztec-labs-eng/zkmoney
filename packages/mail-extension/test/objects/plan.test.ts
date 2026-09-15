@@ -23,7 +23,13 @@ import {
   FILE_SEED,
   FONTMAP_MAX,
   XOBJMAP_MAX,
+  XINDEX_MAX,
+  XREF_IN_OBJSTM,
   XREF_MAX,
+  XREF_ROW_MAX,
+  XREF_SUBSECTIONS,
+  XS_BOUNDS,
+  XW_MAX,
   CMAP_TOKENS,
   DEPTH,
   FILE_MAX,
@@ -49,7 +55,13 @@ import {
 } from "../../src/prove/objects/state"
 import { OBJECTS_CLAIM_FIELDS } from "../../src/prove/tree/witness"
 import { decodedCommit } from "../../src/prove/inflate/claim"
-import { classicPdf, contentStream, TWO_PAGE_BODIES } from "./fixtures"
+import {
+  classicPdf,
+  contentStream,
+  incrementalPdf,
+  TWO_PAGE_BODIES,
+  xrefStreamPdf,
+} from "./fixtures"
 
 const CIRCUITS = fileURLToPath(new URL("../../../contracts/circuits/", import.meta.url))
 const source = (path: string) => readFileSync(`${CIRCUITS}${path}`, "utf8")
@@ -73,7 +85,7 @@ describe("the objects mirrors", () => {
       "0x1339824d0a3a9539157d3fd4ecf9ffae03e224e255b5e0fbc2d640c321948857",
     )
     expect(hex(stateCommit(emptyState()))).toBe(
-      "0x1c839729881c37043ed2e481968704c7f087335df3f0d06d700a60d1b6e5f6a",
+      "0x15ca97be8c5e7a2f804a7565090b7bd4f805a3f0469b937a207b23cf90910d7e",
     )
     const s = emptyState()
     s.fileRoot = 5n
@@ -84,7 +96,14 @@ describe("the objects mirrors", () => {
     ]
     s.fonts = [{ name: 70n, num: 4 }]
     expect(hex(stateCommit(s))).toBe(
-      "0x27eca4752a729eade2592e718a01cc89f25bdc9f5576ae119fe15dc8a79bb14b",
+      "0x1c51e1cc7542accfc45bc02c9432290a89bb2338e0257f6289af09d6a669c15d",
+    )
+    const t = emptyState()
+    t.rootNum = 1
+    t.stmNum = 6
+    t.xrefOffsets = [0, 9, XREF_IN_OBJSTM + 6 * 65536 + 1]
+    expect(hex(stateCommit(t))).toBe(
+      "0x19cbda5458d2f3d2fdfd638fef8dac5ddb359844b8ac7f7a1b278b6452f1c3f5",
     )
     expect(hex(fileSponge(new Uint8Array([97, 98, 99]), FILE_SEED))).toBe(
       "0x26f7cf0fc48eb26b7dad7fb07ff387e44969bb9f940b04ecd1cb9d0f2c063fb9",
@@ -142,8 +161,14 @@ describe("the objects mirrors", () => {
     expect(Number(global(steps, "CMAP_TOKENS"))).toBe(CMAP_TOKENS)
     expect(Number(global(fold, "PENDING_MAX"))).toBe(PENDING_MAX)
     expect(Number(global(fold, "PENDING_RESOURCE"))).toBe(PENDING_RESOURCE)
-    expect(Number(global(source(`${LIB}xref.nr`), "XREF_MAX"))).toBe(XREF_MAX)
+    const xref = source(`${LIB}xref.nr`)
+    expect(Number(global(xref, "XREF_MAX"))).toBe(XREF_MAX)
+    expect(Number(global(xref, "SUBSECTIONS"))).toBe(XREF_SUBSECTIONS)
+    expect(Number(global(xref, "IN_OBJSTM"))).toBe(XREF_IN_OBJSTM)
+    expect(Number(global(xref, "ROW_MAX"))).toBe(XREF_ROW_MAX)
     const dict = source(`${LIB}dict.nr`)
+    expect(Number(global(dict, "XW_MAX"))).toBe(XW_MAX)
+    expect(Number(global(dict, "XINDEX_MAX"))).toBe(XINDEX_MAX)
     expect(Number(global(dict, "ARR_MAX"))).toBe(ARR_MAX)
     expect(Number(global(dict, "FONTMAP_MAX"))).toBe(FONTMAP_MAX)
     expect(Number(global(dict, "DIFF_MAX"))).toBe(DIFF_MAX)
@@ -160,6 +185,7 @@ describe("the objects mirrors", () => {
     expect({ ...bounds("CMAP"), codeLengthTokens: CMAP_BOUNDS.codeLengthTokens }).toEqual(
       CMAP_BOUNDS,
     )
+    expect({ ...bounds("XS"), codeLengthTokens: XS_BOUNDS.codeLengthTokens }).toEqual(XS_BOUNDS)
     const windows: [keyof typeof WINDOW, string][] = [
       ["trailer", "TRAILER_W"],
       ["catalog", "CATALOG_W"],
@@ -176,6 +202,7 @@ describe("the objects mirrors", () => {
       ["tail", "tail"],
       ["xref", "xref"],
       ["trailer", "trailer"],
+      ["prev", "prev"],
       ["catalog", "catalog"],
       ["stm", "stm"],
       ["node", "node"],
@@ -234,10 +261,98 @@ describe("planObjects", () => {
     expect(decoy.fileCommit).not.toBe(plain.fileCommit)
   })
 
-  it.each(["Prev", "Encrypt", "XRefStm"])("refuses unsupported trailer /%s", async (key) => {
+  it.each(["Encrypt", "XRefStm"])("refuses unsupported trailer /%s", async (key) => {
     await expect(planObjects(classicPdf(TWO_PAGE_BODIES, "", `/${key} 1`))).rejects.toThrow(
       `unsupported /${key}`,
     )
+  })
+
+  it("refuses a trailer Size that is not the one table's count", async () => {
+    const wrong = classicPdf(TWO_PAGE_BODIES).map((b) => b)
+    const text = Buffer.from(wrong).toString("latin1").replace("/Size 8", "/Size 9")
+    await expect(planObjects(Buffer.from(text, "latin1"))).rejects.toThrow("trailer Size")
+  })
+
+  describe("an incremental update", () => {
+    // The update redefines the second page's content and the font; the older definitions stay in
+    // the file as bytes no reader follows.
+    const updates = new Map<number, string | Uint8Array>([
+      [7, contentStream("BT /F1 12 Tf (Total GBP 150.00) Tj ET")],
+      [4, "<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>"],
+    ])
+
+    it("walks the later definition and leaves the older bytes unread", async () => {
+      const original = await planObjects(classicPdf(TWO_PAGE_BODIES))
+      const updated = await planObjects(incrementalPdf(TWO_PAGE_BODIES, updates))
+      const plain = await planObjects(
+        classicPdf(TWO_PAGE_BODIES.map((b, i) => updates.get(i + 1) ?? b)),
+      )
+      expect(updated.contents).toEqual(plain.contents)
+      expect(updated.contents[1]).not.toBe(original.contents[1])
+      expect(updated.fontsCommit).toBe(plain.fontsCommit)
+      expect(updated.leaves.map((l) => l.circuit).slice(0, 3)).toEqual([
+        "objectsFile",
+        "objectsXref",
+        "objectsOpen",
+      ])
+      const xref = updated.leaves[1]!.inputs.at as { prev_at: number; trailer_at: number }
+      expect(xref.prev_at).toBeGreaterThan(0)
+      expect(xref.prev_at).toBeLessThan(xref.trailer_at)
+    })
+
+    it("reads subsections that do not start at zero and a Size the update did not count", async () => {
+      const plan = await planObjects(incrementalPdf(TWO_PAGE_BODIES, updates, 3))
+      const state = plan.leaves[2]!.inputs.state as { xref_offsets: number[]; root_num: number }
+      expect(state.root_num).toBe(1)
+      const bytes = Buffer.from(incrementalPdf(TWO_PAGE_BODIES, updates, 3))
+      expect(state.xref_offsets[4]).toBe(bytes.lastIndexOf("4 0 obj"))
+      expect(state.xref_offsets[7]).toBe(bytes.lastIndexOf("7 0 obj"))
+      expect(state.xref_offsets[3]).toBe(bytes.indexOf("3 0 obj"))
+      expect(state.xref_offsets.slice(8).every((o) => o === 0)).toBe(true)
+    })
+
+    it("refuses a /Prev that names no older table", async () => {
+      await expect(planObjects(classicPdf(TWO_PAGE_BODIES, "", "/Prev 1"))).rejects.toThrow(
+        "not a classic xref table",
+      )
+    })
+  })
+
+  describe("a cross-reference stream", () => {
+    it.each([false, true])("places offsets and members, predictor=%s", async (predictor) => {
+      const classic = await planObjects(classicPdf(TWO_PAGE_BODIES))
+      const plan = await planObjects(xrefStreamPdf(TWO_PAGE_BODIES, [2, 3, 4], predictor))
+      expect(plan.members).toBe(3)
+      expect(plan.contents).toEqual(classic.contents)
+      expect(plan.fontsCommit).toBe(classic.fontsCommit)
+      expect(plan.leaves.map((l) => l.circuit)).toEqual([
+        "objectsFile",
+        "objectsXref",
+        "objectsOpen",
+        "objectsVisit",
+        "objectsVisit",
+        "objectsVisit",
+        "objectsFont",
+      ])
+      const xref = plan.leaves[1]!.inputs.at as { xref_is_stream: boolean; xref_obj: number }
+      expect(xref.xref_is_stream).toBe(true)
+      expect(xref.xref_obj).toBe(TWO_PAGE_BODIES.length + 2)
+      const state = plan.leaves[2]!.inputs.state as { xref_offsets: number[] }
+      const stm = TWO_PAGE_BODIES.length + 1
+      expect(state.xref_offsets[2]).toBe(XREF_IN_OBJSTM + stm * 65536)
+      expect(state.xref_offsets[4]).toBe(XREF_IN_OBJSTM + stm * 65536 + 2)
+      const open = plan.leaves[2]!.inputs.at as { stm_used: boolean; stm_num: number }
+      expect(open).toMatchObject({ stm_used: true, stm_num: stm })
+      for (let i = 1; i < plan.leaves.length; i++)
+        expect(plan.leaves[i]!.stateIn).toBe(plan.leaves[i - 1]!.stateOut)
+    })
+
+    it("reads a stream with no members as a table would", async () => {
+      const classic = await planObjects(classicPdf(TWO_PAGE_BODIES))
+      const plan = await planObjects(xrefStreamPdf(TWO_PAGE_BODIES))
+      expect(plan.members).toBe(0)
+      expect(plan.pagesCommit).toBe(classic.pagesCommit)
+    })
   })
 
   it("refuses content arrays and DecodeParms rather than omit a stream or reinterpret its bytes", async () => {
@@ -302,6 +417,7 @@ describe("planObjects", () => {
     const plan = await planObjects(pdfInvoice(INVOICE_LINES, 3600))
     expect(plan.leaves.map((l) => l.circuit)).toEqual([
       "objectsFile",
+      "objectsXref",
       "objectsOpen",
       "objectsVisit",
       "objectsVisit",

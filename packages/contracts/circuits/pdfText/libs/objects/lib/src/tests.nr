@@ -28,9 +28,10 @@ fn references_cannot_reinterpret_three_numbers() {
 }
 
 use crate::dict::{
-    Dict, F_FONTMAP, F_TOP, K_ANNOTS, K_CONTENTS, K_DESCENDANT_FONTS, K_DIFFERENCES, K_ENCODING,
-    K_FILTER, K_FONT, K_KIDS, K_LENGTH, K_OTHER, K_PATTERN, K_RESOURCES, K_SUBTYPE, K_TO_UNICODE,
-    K_TYPE, K_XOBJECT, scan, V_ARR, V_DICT, V_NAME, V_NONE, V_NUM, V_REF,
+    Dict, F_FONTMAP, F_TOP, K_ANNOTS, K_COLUMNS, K_CONTENTS, K_DECODE_PARMS, K_DESCENDANT_FONTS,
+    K_DIFFERENCES, K_ENCODING, K_FILTER, K_FONT, K_INDEX, K_KIDS, K_LENGTH, K_OTHER, K_PATTERN,
+    K_PREDICTOR, K_RESOURCES, K_SUBTYPE, K_TO_UNICODE, K_TYPE, K_W, K_XOBJECT, scan, V_ARR, V_DICT,
+    V_NAME, V_NONE, V_NUM, V_REF,
 };
 use crate::bytes::pack;
 
@@ -130,6 +131,28 @@ fn an_inline_encoding_yields_its_differences() {
     assert_eq((d.diff_code[1], d.diff_name[1], d.diff_len[1]), (1, comptime { pack("g100") }, 4));
     assert_eq((d.diff_code[2], d.diff_name[2], d.diff_len[2]), (32, comptime { pack("space") }, 5));
     assert_eq((d.diff_code[3], d.diff_name[3], d.diff_len[3]), (33, comptime { pack("sterling") }, 8));
+}
+
+/// An XRef stream's dictionary: its widths, its index pairs and its predictor, which is read only
+/// inside `/DecodeParms`.
+#[test]
+fn an_xref_stream_dictionary_states_its_rows() {
+    let w: [u8; 192] = window("<</Type/XRef/Size 37/W[1 2 1]/Index[0 5 30 7]/Root 1 0 R/Predictor 9/DecodeParms<</Columns 4/Predictor 12>>/Filter/FlateDecode/Length 87>>\nstream");
+    let (d, _) = scan::<192, 64>(w, F_TOP, K_OTHER, true);
+    assert_eq(key(d, K_W), (V_ARR, 0, 0));
+    assert_eq((d.xw_len, d.xw[0], d.xw[1], d.xw[2]), (3, 1, 2, 1));
+    assert_eq(key(d, K_INDEX), (V_ARR, 0, 0));
+    assert_eq((d.xindex_len, d.xindex[0], d.xindex[1], d.xindex[2], d.xindex[3]), (4, 0, 5, 30, 7));
+    assert_eq(key(d, K_DECODE_PARMS), (V_DICT, 0, 0));
+    assert_eq(key(d, K_PREDICTOR), (V_NUM, 12, 0));
+    assert_eq(key(d, K_COLUMNS), (V_NUM, 4, 0));
+    assert_eq(key(d, K_LENGTH), (V_NUM, 87, 0));
+}
+
+#[test(should_fail_with = "dictionary is not what was stated")]
+fn an_xref_stream_width_that_is_not_a_number_is_refused() {
+    let w: [u8; 64] = window("<</W[1 /Two 1]/Size 3>>");
+    let _ = scan::<64, 16>(w, F_TOP, K_OTHER, true);
 }
 
 /// A stream's dictionary, in the two spacings producers write, with a comment and a string
