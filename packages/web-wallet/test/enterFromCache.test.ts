@@ -11,7 +11,7 @@ const h = vi.hoisted(() => ({
   adoptKnownPasskey: vi.fn(),
   beginRecovery: vi.fn(),
   recoverFromCache: vi.fn(),
-  commitSecret: vi.fn(),
+  commitSecret: vi.fn(async () => true),
   recordRecoveryMetadata: vi.fn(),
   addWebauthnAccount: vi.fn(),
   readNameOf: vi.fn(),
@@ -92,6 +92,7 @@ describe("enterWithPasskey from the session's key", () => {
     expect(h.beginRecovery).not.toHaveBeenCalled()
     expect(h.commitSecret).toHaveBeenCalledWith(
       expect.objectContaining({ secretKey: msk, authProvider: held.authProvider }),
+      expect.any(Function),
     )
     expect(h.addWebauthnAccount).toHaveBeenCalledTimes(1)
     // The record's address is checked under the record's own signing key.

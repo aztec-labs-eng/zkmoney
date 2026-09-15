@@ -15,7 +15,7 @@ const h = vi.hoisted(() => ({
   beginRecovery: vi.fn(),
   adoptKnownPasskey: vi.fn(),
   recoverFromCache: vi.fn(),
-  commitSecret: vi.fn(),
+  commitSecret: vi.fn(async () => true),
   recordRecoveryMetadata: vi.fn(),
   addWebauthnAccount: vi.fn(),
   readNameOf: vi.fn(),
@@ -164,8 +164,14 @@ describe("enterWithPasskey settles the key before the anchors decide", () => {
     expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
     expect(gate).toHaveBeenCalledTimes(1)
     expect(begun.settle).toHaveBeenCalledWith(REAL)
-    expect(h.recordRecoveryMetadata).toHaveBeenCalledWith(expect.objectContaining({ pubkey: REAL }))
-    expect(h.commitSecret).toHaveBeenCalledWith(expect.objectContaining({ secretKey: msk }))
+    expect(h.recordRecoveryMetadata).toHaveBeenCalledWith(
+      expect.objectContaining({ pubkey: REAL }),
+      expect.any(Function),
+    )
+    expect(h.commitSecret).toHaveBeenCalledWith(
+      expect.objectContaining({ secretKey: msk }),
+      expect.any(Function),
+    )
   })
 
   it("no key named: the passkey is asked again behind the gate, then the anchors decide", async () => {
@@ -200,7 +206,10 @@ describe("enterWithPasskey settles the key before the anchors decide", () => {
       deriveAccountAddress.mock.calls.filter(([c]) => c.equals(candidate))
     expect(derivedFor(msk)).toHaveLength(1)
     expect(derivedFor(sibling)).toHaveLength(1)
-    expect(h.commitSecret).toHaveBeenCalledWith(expect.objectContaining({ secretKey: msk }))
+    expect(h.commitSecret).toHaveBeenCalledWith(
+      expect.objectContaining({ secretKey: msk }),
+      expect.any(Function),
+    )
   })
 
   it("a wrong settled key derives no anchored address: unknown, nothing adopted", async () => {
