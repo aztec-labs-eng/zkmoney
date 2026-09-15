@@ -26,6 +26,7 @@ import {
   createRegistrationSipaDeriver,
   deriveBootstrapKey,
   pubkeyToR1KeyArg,
+  readInstalledPasskeyKey,
   resolveOxideAccountFactory,
   resolveRecoveredMsk,
   startOxideRegistrationSession,
@@ -34,6 +35,7 @@ import {
   type BootstrapKeyProvider,
   type NameClaimResponse,
   type NameTakenReason,
+  type OxideL1Reader,
   type OxideRegistrationSessionDeps,
   type PasskeyCredentialCandidate,
   type RecoveredCandidates,
@@ -70,6 +72,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import {
   type BeginRecoveryResult,
   HintedKeyMismatchError,
+  type UnsettledRecovery,
   isUnsettled,
 } from "../../platform/auth/WebAlphaAuthService"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
@@ -418,10 +421,87 @@ const throwIfCancelled = (attempt: AbortSignal) => {
   if (attempt.aborted) throw new GateCancelledError()
 }
 
+/** How long a sign-in waits for the L1 accounts to name the passkey's key before asking the passkey again. */
+const INSTALLED_KEY_BUDGET_MS = 5_000
+
+type BudgetOutcome<T> =
+  | { kind: "value"; value: T }
+  | { kind: "timeout" }
+  | { kind: "read-failed"; error: unknown }
+  | { kind: "cancelled" }
+
+/**
+ * `read` bounded by `ms` and by every signal in `cancels`. Whatever ends the wait also aborts the
+ * signal `read` was given, so it starts no further step, and releases the timer and listeners.
+ */
+async function withinBudget<T>(
+  read: (stop: AbortSignal) => Promise<T>,
+  ms: number,
+  cancels: readonly AbortSignal[],
+): Promise<BudgetOutcome<T>> {
+  if (cancels.some((signal) => signal.aborted)) return { kind: "cancelled" }
+  const stop = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const onAbort = () => stop.abort()
+  try {
+    const ended = new Promise<BudgetOutcome<T>>((resolve) => {
+      timer = setTimeout(() => resolve({ kind: "timeout" }), ms)
+      stop.signal.addEventListener("abort", () => resolve({ kind: "cancelled" }), { once: true })
+      for (const signal of cancels) signal.addEventListener("abort", onAbort, { once: true })
+    })
+    const answered = read(stop.signal).then(
+      (value): BudgetOutcome<T> => ({ kind: "value", value }),
+      (error): BudgetOutcome<T> => ({ kind: "read-failed", error }),
+    )
+    return await Promise.race([answered, ended])
+  } finally {
+    clearTimeout(timer)
+    for (const signal of cancels) signal.removeEventListener("abort", onAbort)
+    stop.abort()
+  }
+}
+
+/**
+ * The key the L1 accounts of `recovered`'s master keys installed, when they name exactly one of its
+ * two possible keys within the budget; otherwise undefined, and the passkey is asked again. A cancel
+ * is reported by the caller's own check.
+ */
+async function installedKeyFor(
+  recovered: UnsettledRecovery,
+  l1: OxideL1Reader,
+  accountFactory: Hex,
+  cancels: readonly AbortSignal[],
+): Promise<string | undefined> {
+  const masterKeys = [recovered.candidates.first, recovered.candidates.second].filter(
+    (msk): msk is Fr => msk !== undefined,
+  )
+  const outcome = await withinBudget(
+    (stop) =>
+      readInstalledPasskeyKey(masterKeys, recovered.pubkeyCandidates, {
+        reader: l1,
+        accountFactory,
+        stop,
+      }),
+    INSTALLED_KEY_BUDGET_MS,
+    cancels,
+  )
+  if (outcome.kind === "value") return outcome.value
+  // The error's text can carry the RPC URL, so only its class is logged.
+  if (outcome.kind === "timeout") {
+    console.warn("[oxideOnboarding] installed passkey key: timeout; asking the passkey again")
+  } else if (outcome.kind === "read-failed") {
+    const name = outcome.error instanceof Error ? outcome.error.name : "unknown"
+    console.warn(
+      `[oxideOnboarding] installed passkey key: read-failed (${name}); asking the passkey again`,
+    )
+  }
+  return undefined
+}
+
 /**
  * Settle a recovery's public key before the master key is resolved: the address depends on both,
- * so the key comes first. A key the caller can name (the one the L1 account installed at
- * registration) settles without a prompt; otherwise the passkey is asked a second time, behind
+ * so the key comes first. `key`, the one the sign-in's L1 accounts installed at registration,
+ * settles without a prompt; otherwise the passkey is asked a second time, behind
  * the gate so the user taps before a prompt that would otherwise open seconds after the last one.
  * The attempt's cancel is checked before every step this adds; nothing here writes.
  */
@@ -883,10 +963,11 @@ export async function buildClaimSubscribeWitness(
 }
 
 /**
- * Returning user, passkey-first: assert the passkey, settle its signing key (`settleKey` names it
- * without a prompt; otherwise a second assertion), derive both candidate master keys, and let the
- * anchors say which one is the account — this browser's record if it has one, else the L1
- * Registry record for the OxideAccount each candidate's bootstrap key predicts. A resolved claim
+ * Returning user, passkey-first: assert the passkey, settle its signing key (the key the L1 account
+ * installed at registration, when it names one; otherwise a second assertion), derive both
+ * candidate master keys, and let the anchors say which one is the account — this browser's record
+ * if it has one, else the L1 Registry record for the OxideAccount each candidate's bootstrap key
+ * predicts. A resolved claim
  * re-registers the account and rebuilds the local records a browser-data wipe destroyed. Only the
  * tag's HASH lives on-chain, so the plaintext still needs a source: a `handle` from the claim
  * link enters directly when its hash matches; otherwise the caller confirms. No anchor →
@@ -909,7 +990,6 @@ export async function enterWithPasskey(
     hints?: PasskeyCredentialCandidate
     strictTag?: boolean
     signal?: AbortSignal
-    settleKey?: string
   },
 ): Promise<EnterResult> {
   const tuple = await getOxideTuple(config)
@@ -927,7 +1007,14 @@ export async function enterWithPasskey(
 
   // A hinted sign-in arrives with its key settled; otherwise the key is settled before any
   // candidate is derived, because the address depends on it.
-  const recovered = await settleRecovery(begun, options.gate, attemptFrom(attempt), options.settleKey)
+  let installedKey: string | undefined
+  if (isUnsettled(begun)) {
+    throwIfEnded()
+    const cancels = [options.signal, attempt].filter((s): s is AbortSignal => s !== undefined)
+    installedKey = await installedKeyFor(begun, l1, accountFactory, cancels)
+    throwIfEnded()
+  }
+  const recovered = await settleRecovery(begun, options.gate, attemptFrom(attempt), installedKey)
   throwIfEnded()
   const deriver = collectingDeriver(deriveAddressWith(wallet, recovered.pubkey))
   let resolved: ResolvedMsk
