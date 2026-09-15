@@ -318,6 +318,43 @@ describe("WithdrawalStorage", () => {
 
       await expect(store.cancelByLocalId("nope", "before-signing")).rejects.toThrow(/no record/)
     })
+
+    it("a cancel after signing stores its own copy", async () => {
+      const store = await newStore()
+      await store.create(makeRecord({ phase: "submitting" }))
+
+      const patched = await store.cancelByLocalId("local-1", "before-submit")
+
+      expect(patched).toMatchObject({
+        phase: "failed",
+        cancelReason: "before-submit",
+        error: "Cancelled before sending",
+      })
+    })
+
+    it("a cancel after signing keeps a 'done' row", async () => {
+      const store = await newStore()
+      await store.create(makeRecord({ phase: "done", endTime: 999, l2TxHash: VALID_TX }))
+
+      const patched = await store.cancelByLocalId("local-1", "before-submit")
+
+      expect(patched.phase).toBe("done")
+      expect(patched.cancelReason).toBeUndefined()
+    })
+
+    it.each([
+      ["before-signing", "before-submit"],
+      ["before-submit", "before-signing"],
+    ] as const)("the first cancel wins: %s over %s", async (first, second) => {
+      const store = await newStore()
+      await store.create(makeRecord({ phase: "submitting" }))
+      await store.cancelByLocalId("local-1", first)
+
+      const patched = await store.cancelByLocalId("local-1", second)
+
+      expect(patched.cancelReason).toBe(first)
+      expect(store.get("local-1")?.cancelReason).toBe(first)
+    })
   })
 
   describe("delegation smoke", () => {

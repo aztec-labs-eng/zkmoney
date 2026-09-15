@@ -1,13 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
+import { TxExecutionResult, TxStatus } from "@aztec/stdlib/tx"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import {
   PaylinkActionEnum,
   QueueStatus,
   SubmittedPendingRecordPersistError,
   cancelOperation,
+  claimOperation,
   currentOperation,
   makeAbortError,
+  markSending,
+  nextOperationId,
+  retireOperation,
+  runBeforeSend,
   throwIfAborted,
 } from "@obsidion/sdk"
 import {
@@ -17,7 +23,10 @@ import {
   TxLifecycleService,
   runTrackedOperation,
   CANCELLED_BEFORE_SUBMIT,
+  SUBMITTED_UNCONFIRMED_ERROR,
+  type RunTrackedOperationOptions,
   type TrackedRow,
+  type TrackedSettlement,
 } from "../../../src/core"
 import { TransactionTracker } from "../../../src/core/services/transactions/TransactionTracker"
 import { WithdrawalStorage } from "../../../src/core/services/bridge/WithdrawalStorage"
@@ -107,6 +116,23 @@ const flush = () => new Promise((r) => setTimeout(r, 0))
 // Terminal writes clear `queueId`; the operation id stays on the row for its whole life.
 const rowOf = async (operationId: string) =>
   (await TransactionStorage.get().getTransactions()).find((t) => t.operationId === operationId)
+
+const receipt = (status: TxStatus, executionResult?: TxExecutionResult) => ({
+  status,
+  executionResult,
+})
+
+/** The web's options: the runner completes the row and settles failures by evidence. */
+const settled = (
+  readReceipt: TrackedSettlement["readReceipt"] = async () => receipt(TxStatus.PENDING),
+): RunTrackedOperationOptions => ({ completeOnReturn: true, settlement: { readReceipt } })
+
+/** What `sendTx` does right before the node call. */
+const startSending = async (operationId: string, txHash = HASH) => {
+  markSending(currentOperation()!)
+  await runBeforeSend(currentOperation()!, txHash)
+  provingProgress.emitStageStart(ProvingStage.Mining, operationId, txHash)
+}
 
 describe("runTrackedOperation", () => {
   beforeEach(() => {
@@ -961,6 +987,686 @@ describe("runTrackedOperation", () => {
       const second = await runTrackedOperation(sendRow(), async () => ({ txHash: HASH }))
       expect(first.success).toBe(true)
       expect(second.success).toBe(true)
+    })
+  })
+
+  describe("named operations", () => {
+    it("the row, the live operation and run's operation all carry the given id", async () => {
+      await setup()
+      const id = nextOperationId("send")
+      const outcome = await runTrackedOperation(
+        sendRow(),
+        async (op) => {
+          expect(op.operationId).toBe(id)
+          expect(currentOperation()?.operationId).toBe(id)
+          expect((await rowOf(id))?.detailedStatus).toBe(QueueStatus.PENDING)
+          provingProgress.emitStageStart(ProvingStage.Mining, id, HASH)
+          return {}
+        },
+        { operationId: id },
+      )
+
+      expect(outcome).toMatchObject({ success: true, operationId: id })
+      expect(await rowOf(id)).toMatchObject({ detailedStatus: QueueStatus.MINING, txHash: HASH })
+    })
+
+    it.each([
+      ["send", sendRow],
+      ["withdraw", withdrawRow],
+    ] as const)(
+      "%s: a cancel before the operation opens refuses it with nothing written",
+      async (kind, makeRow) => {
+        const { transactions, withdrawals } = await setup()
+        const id = nextOperationId(kind)
+        claimOperation(id)
+        expect(cancelOperation(id)).toBe("aborted")
+        const run = vi.fn(async () => ({}))
+
+        const outcome = await runTrackedOperation(makeRow(), run, { operationId: id })
+        retireOperation(id)
+
+        expect(outcome).toMatchObject({
+          success: false,
+          phase: "setup",
+          aborted: true,
+          operationId: id,
+        })
+        if (outcome.success) return
+        expect(outcome.queueId).toBeUndefined()
+        expect((outcome.cause as Error).name).toBe("AbortError")
+        expect(run).not.toHaveBeenCalled()
+        expect(await transactions.getTransactions()).toHaveLength(0)
+        expect(withdrawals.list()).toHaveLength(0)
+        expect(TransactionTracker.getInstance().getQueue()).toHaveLength(0)
+        expect(currentOperation()).toBeUndefined()
+      },
+    )
+  })
+
+  describe("sealing", () => {
+    it.each([
+      ["without options", {}],
+      ["with settlement", settled()],
+    ] as const)(
+      "%s: a cancel during a failure's terminal write answers none and the failure stands",
+      async (_, opts) => {
+        const { transactions } = await setup()
+        const id = nextOperationId("send")
+        const original = transactions.updateTransactionCompletion.bind(transactions)
+        const writing = deferred()
+        const release = deferred()
+        vi.spyOn(transactions, "updateTransactionCompletion").mockImplementationOnce(
+          async (...args) => {
+            writing.resolve()
+            await release.promise
+            return original(...args)
+          },
+        )
+        const thrown = new Error("boom")
+        const running = runTrackedOperation(
+          sendRow(),
+          async () => {
+            throw thrown
+          },
+          { ...opts, operationId: id },
+        )
+        await writing.promise
+        const answer = cancelOperation(id)
+        release.resolve()
+        const outcome = await running
+
+        expect(answer).toBe("none")
+        expect(outcome).toMatchObject({
+          success: false,
+          phase: "run",
+          aborted: false,
+          unconfirmed: false,
+          error: "boom",
+        })
+        if (outcome.success) return
+        expect(outcome.cause).toBe(thrown)
+        expect(await rowOf(id)).toMatchObject({ detailedStatus: QueueStatus.FAILED, error: "boom" })
+      },
+    )
+  })
+
+  describe("settlement: cancels", () => {
+    it.each([
+      ["send", sendRow],
+      ["paylink", paylinkRow],
+    ] as const)("%s: a cancel before signing removes the row", async (_, makeRow) => {
+      await setup()
+      const listeners = provingProgress.listenerCount("signing-end")
+      const outcome = await runTrackedOperation(
+        makeRow(),
+        async ({ operationId }) => {
+          cancelOperation(operationId)
+          throw makeAbortError()
+        },
+        settled(),
+      )
+
+      expect(outcome).toMatchObject({ success: false, phase: "run", aborted: true })
+      if (outcome.success || outcome.phase !== "run") return
+      expect(await rowOf(outcome.operationId)).toBeUndefined()
+      expect(TransactionTracker.getInstance().getQueueItem(outcome.queueId)?.status).toBe(
+        QueueStatus.CANCELLED,
+      )
+      expect(provingProgress.listenerCount("signing-end")).toBe(listeners)
+    })
+
+    it.each([
+      ["send", sendRow],
+      ["paylink", paylinkRow],
+    ] as const)("%s: a cancel after signing keeps a cancelled row", async (_, makeRow) => {
+      await setup()
+      const outcome = await runTrackedOperation(
+        makeRow(),
+        async ({ operationId }) => {
+          provingProgress.emitSigningEnd()
+          cancelOperation(operationId)
+          throw makeAbortError()
+        },
+        settled(),
+      )
+
+      expect(outcome).toMatchObject({ success: false, phase: "run", aborted: true })
+      if (outcome.success || outcome.phase !== "run") return
+      expect(await rowOf(outcome.operationId)).toMatchObject({
+        detailedStatus: QueueStatus.CANCELLED,
+        error: CANCELLED_BEFORE_SUBMIT,
+      })
+    })
+
+    it.each([
+      ["unsigned", false, undefined],
+      ["signed", true, QueueStatus.CANCELLED],
+    ] as const)(
+      "%s: an ordinary error after the cancel fired still settles as a cancel",
+      async (_, sign, status) => {
+        await setup()
+        const outcome = await runTrackedOperation(
+          sendRow(),
+          async ({ operationId }) => {
+            if (sign) provingProgress.emitSigningEnd()
+            cancelOperation(operationId)
+            throw new Error("prover crashed")
+          },
+          settled(),
+        )
+
+        expect(outcome).toMatchObject({ success: false, phase: "run", aborted: true })
+        if (outcome.success || outcome.phase !== "run") return
+        expect((await rowOf(outcome.operationId))?.detailedStatus).toBe(status)
+      },
+    )
+
+    it("a failed signing does not count as signed", async () => {
+      await setup()
+      const outcome = await runTrackedOperation(
+        sendRow(),
+        async ({ operationId }) => {
+          provingProgress.emitSigningEnd(undefined, true)
+          cancelOperation(operationId)
+          throw makeAbortError()
+        },
+        settled(),
+      )
+
+      expect(outcome).toMatchObject({ success: false, aborted: true })
+      if (outcome.success || outcome.phase !== "run") return
+      expect(await rowOf(outcome.operationId)).toBeUndefined()
+    })
+
+    it("a signing that ends after its operation does not mark the next one signed", async () => {
+      await setup()
+      const listeners = provingProgress.listenerCount("signing-end")
+      const first = await runTrackedOperation(sendRow(), async () => ({ txHash: HASH }), settled())
+      expect(first.success).toBe(true)
+      expect(provingProgress.listenerCount("signing-end")).toBe(listeners)
+      provingProgress.emitSigningEnd()
+
+      const second = await runTrackedOperation(
+        sendRow(),
+        async ({ operationId }) => {
+          cancelOperation(operationId)
+          throw makeAbortError()
+        },
+        settled(),
+      )
+
+      expect(second).toMatchObject({ success: false, aborted: true })
+      if (second.success || second.phase !== "run") return
+      expect(await rowOf(second.operationId)).toBeUndefined()
+    })
+
+    it("withdraw: a cancel after signing fails the record as cancelled before sending", async () => {
+      const { withdrawals } = await setup()
+      const outcome = await runTrackedOperation(
+        withdrawRow(),
+        async ({ operationId }) => {
+          provingProgress.emitSigningEnd()
+          cancelOperation(operationId)
+          throw makeAbortError()
+        },
+        settled(),
+      )
+
+      expect(outcome).toMatchObject({ success: false, aborted: true })
+      if (outcome.success || outcome.phase !== "run") return
+      expect(withdrawals.get(outcome.queueId)).toMatchObject({
+        phase: "failed",
+        cancelReason: "before-submit",
+        error: "Cancelled before sending",
+      })
+    })
+
+    it("withdraw: a cancel before signing removes the record", async () => {
+      const { withdrawals } = await setup()
+      const outcome = await runTrackedOperation(
+        withdrawRow(),
+        async ({ operationId }) => {
+          cancelOperation(operationId)
+          throw makeAbortError()
+        },
+        settled(),
+      )
+
+      expect(outcome).toMatchObject({ success: false, aborted: true })
+      if (outcome.success || outcome.phase !== "run") return
+      expect(withdrawals.get(outcome.queueId)).toBeNull()
+    })
+
+    it("a cancel during row creation removes the partly written row", async () => {
+      const { transactions } = await setup()
+      const id = nextOperationId("send")
+      const answers: string[] = []
+      const original = transactions.addPreSubmitTokenTransaction.bind(transactions)
+      vi.spyOn(transactions, "addPreSubmitTokenTransaction").mockImplementationOnce(
+        async (...args) => {
+          answers.push(cancelOperation(id))
+          await original(...args)
+          throw new Error("write failed after persist")
+        },
+      )
+      const run = vi.fn(async () => ({}))
+      const outcome = await runTrackedOperation(sendRow(), run, { ...settled(), operationId: id })
+
+      expect(answers).toEqual(["aborted"])
+      expect(outcome).toMatchObject({ success: false, phase: "setup", aborted: true })
+      if (outcome.success || outcome.phase !== "setup") return
+      expect(run).not.toHaveBeenCalled()
+      expect(await transactions.getTransactions()).toHaveLength(0)
+      expect(TransactionTracker.getInstance().getQueueItem(outcome.queueId!)?.status).toBe(
+        QueueStatus.CANCELLED,
+      )
+      expect(currentOperation()).toBeUndefined()
+    })
+
+    it("withdraw: a cancel during record creation removes the partly written record", async () => {
+      const { withdrawals } = await setup()
+      const id = nextOperationId("withdraw")
+      const original = withdrawals.create.bind(withdrawals)
+      vi.spyOn(withdrawals, "create").mockImplementationOnce(async (record) => {
+        cancelOperation(id)
+        await original(record)
+        throw new Error("write failed after persist")
+      })
+      const outcome = await runTrackedOperation(withdrawRow(), async () => ({}), {
+        ...settled(),
+        operationId: id,
+      })
+
+      expect(outcome).toMatchObject({ success: false, phase: "setup", aborted: true })
+      expect(withdrawals.list()).toHaveLength(0)
+    })
+
+    it("a closed passkey prompt without a cancel is discarded", async () => {
+      await setup()
+      const outcome = await runTrackedOperation(
+        sendRow(),
+        async () => {
+          throw new Error("user backed out")
+        },
+        { ...settled(), discardRowIf: (err) => (err as Error).message === "user backed out" },
+      )
+
+      expect(outcome).toMatchObject({ success: false, aborted: true, error: "user backed out" })
+      if (outcome.success || outcome.phase !== "run") return
+      expect(await rowOf(outcome.operationId)).toBeUndefined()
+    })
+
+    it("any other failure before sending is an ordinary failure", async () => {
+      await setup()
+      const readReceipt = vi.fn(async () => receipt(TxStatus.PENDING))
+      const outcome = await runTrackedOperation(
+        sendRow(),
+        async () => {
+          throw new Error("boom")
+        },
+        settled(readReceipt),
+      )
+
+      expect(outcome).toMatchObject({ success: false, aborted: false, unconfirmed: false })
+      if (outcome.success || outcome.phase !== "run") return
+      expect(readReceipt).not.toHaveBeenCalled()
+      expect(await rowOf(outcome.operationId)).toMatchObject({
+        detailedStatus: QueueStatus.FAILED,
+        error: "boom",
+      })
+    })
+  })
+
+  describe("settlement: send evidence", () => {
+    it("a sent tx whose receipt shows a reverted inclusion fails with its hash and can be retried", async () => {
+      await setup()
+      const readReceipt = vi.fn(async () =>
+        receipt(TxStatus.CHECKPOINTED, TxExecutionResult.REVERTED),
+      )
+      const outcome = await runTrackedOperation(
+        sendRow(),
+        async ({ operationId }) => {
+          await startSending(operationId)
+          currentOperation()!.submittedTxHash = HASH
+          throw new Error("Tx reverted")
+        },
+        settled(readReceipt),
+      )
+
+      expect(readReceipt).toHaveBeenCalledTimes(1)
+      expect(readReceipt).toHaveBeenCalledWith(HASH)
+      expect(outcome).toMatchObject({
+        success: false,
+        aborted: false,
+        unconfirmed: false,
+        submittedTrackingFailed: false,
+        txHash: HASH,
+        error: "Tx reverted",
+      })
+      if (outcome.success || outcome.phase !== "run") return
+      expect(await rowOf(outcome.operationId)).toMatchObject({
+        detailedStatus: QueueStatus.FAILED,
+        txHash: HASH,
+        error: "Tx reverted",
+      })
+    })
+
+    it.each<[string, TrackedSettlement["readReceipt"]]>([
+      ["dropped", async () => receipt(TxStatus.DROPPED)],
+      ["pending", async () => receipt(TxStatus.PENDING)],
+      ["included and succeeded", async () => receipt(TxStatus.PROPOSED, TxExecutionResult.SUCCESS)],
+      [
+        "unreadable",
+        async () => {
+          throw new Error("node down")
+        },
+      ],
+    ])("a sent tx whose receipt is %s fails as unconfirmed", async (_, read) => {
+      await setup()
+      const readReceipt = vi.fn(read)
+      const outcome = await runTrackedOperation(
+        sendRow(),
+        async ({ operationId }) => {
+          await startSending(operationId)
+          currentOperation()!.submittedTxHash = HASH
+          throw new Error("receipt wait failed")
+        },
+        settled(readReceipt),
+      )
+
+      expect(readReceipt).toHaveBeenCalledTimes(1)
+      expect(outcome).toMatchObject({
+        success: false,
+        aborted: false,
+        unconfirmed: true,
+        submittedTrackingFailed: false,
+        txHash: HASH,
+      })
+      if (outcome.success || outcome.phase !== "run") return
+      expect(await rowOf(outcome.operationId)).toMatchObject({
+        detailedStatus: QueueStatus.FAILED,
+        txHash: HASH,
+        error: SUBMITTED_UNCONFIRMED_ERROR,
+      })
+    })
+
+    it("a possibly-sent tx whose terminal write fails leaves the row open, stamped and flagged", async () => {
+      const { transactions } = await setup()
+      vi.spyOn(transactions, "updateTransactionCompletion").mockRejectedValueOnce(
+        new Error("disk full"),
+      )
+      const outcome = await runTrackedOperation(
+        sendRow(),
+        async ({ operationId }) => {
+          await startSending(operationId)
+          currentOperation()!.submittedTxHash = HASH
+          throw new Error("receipt wait failed")
+        },
+        settled(async () => receipt(TxStatus.DROPPED)),
+      )
+
+      expect(outcome).toMatchObject({
+        success: false,
+        aborted: false,
+        unconfirmed: true,
+        submittedTrackingFailed: true,
+        txHash: HASH,
+        error: "disk full",
+      })
+      if (outcome.success || outcome.phase !== "run") return
+      expect(await rowOf(outcome.operationId)).toMatchObject({
+        status: "pending",
+        txHash: HASH,
+        unconfirmedUntilClosed: true,
+      })
+    })
+
+    it("a send whose hash cannot be recorded before it leaves is not sent and fails as retryable", async () => {
+      const { transactions } = await setup()
+      vi.spyOn(transactions, "updateTransaction").mockRejectedValueOnce(new Error("disk full"))
+      const readReceipt = vi.fn(async () => receipt(TxStatus.PENDING))
+      const outcome = await runTrackedOperation(
+        sendRow(),
+        async ({ operationId }) => {
+          await startSending(operationId)
+          throw new Error("unreachable")
+        },
+        settled(readReceipt),
+      )
+
+      expect(readReceipt).not.toHaveBeenCalled()
+      expect(outcome).toMatchObject({
+        success: false,
+        aborted: false,
+        unconfirmed: false,
+        submittedTrackingFailed: false,
+        error: "disk full",
+      })
+      if (outcome.success || outcome.phase !== "run") return
+      expect(outcome.txHash).toBeUndefined()
+      const row = await rowOf(outcome.operationId)
+      expect(row).toMatchObject({ detailedStatus: QueueStatus.FAILED, error: "disk full" })
+      expect(row?.txHash).toBeFalsy()
+      expect(row?.unconfirmedUntilClosed).toBeUndefined()
+    })
+
+    it("one DROPPED read settles the row as unconfirmed even though the tx turns up later", async () => {
+      await setup()
+      const readReceipt = vi
+        .fn<TrackedSettlement["readReceipt"]>()
+        .mockResolvedValueOnce(receipt(TxStatus.DROPPED))
+        .mockResolvedValue(receipt(TxStatus.PENDING))
+      const outcome = await runTrackedOperation(
+        sendRow(),
+        async ({ operationId }) => {
+          await startSending(operationId)
+          throw new Error("fetch failed")
+        },
+        settled(readReceipt),
+      )
+
+      expect(readReceipt).toHaveBeenCalledTimes(1)
+      expect(outcome).toMatchObject({ success: false, aborted: false, unconfirmed: true })
+      if (outcome.success || outcome.phase !== "run") return
+      expect((await rowOf(outcome.operationId))?.error).toBe(SUBMITTED_UNCONFIRMED_ERROR)
+    })
+
+    it("a validation rejection after sending started is unconfirmed when the tx was included", async () => {
+      await setup()
+      const readReceipt = vi.fn(async () =>
+        receipt(TxStatus.CHECKPOINTED, TxExecutionResult.SUCCESS),
+      )
+      const outcome = await runTrackedOperation(
+        sendRow(),
+        async ({ operationId }) => {
+          await startSending(operationId)
+          throw new Error("Invalid tx: Existing nullifier")
+        },
+        settled(readReceipt),
+      )
+
+      expect(readReceipt).toHaveBeenCalledWith(HASH)
+      expect(outcome).toMatchObject({
+        success: false,
+        aborted: false,
+        unconfirmed: true,
+        txHash: HASH,
+      })
+      if (outcome.success || outcome.phase !== "run") return
+      expect(await rowOf(outcome.operationId)).toMatchObject({
+        detailedStatus: QueueStatus.FAILED,
+        txHash: HASH,
+        error: SUBMITTED_UNCONFIRMED_ERROR,
+      })
+    })
+
+    it("a transport error after sending started reads the receipt of the Mining hash", async () => {
+      await setup()
+      const mined = "0x" + "cd".repeat(32)
+      const readReceipt = vi.fn(async () => receipt(TxStatus.PENDING))
+      const outcome = await runTrackedOperation(
+        sendRow(),
+        async ({ operationId }) => {
+          await startSending(operationId, mined)
+          throw new TypeError("fetch failed")
+        },
+        settled(readReceipt),
+      )
+
+      expect(readReceipt).toHaveBeenCalledWith(mined)
+      expect(outcome).toMatchObject({ success: false, unconfirmed: true, txHash: mined })
+    })
+
+    it("withdraw: a burn whose dispatch response was lost stays open with its hash, marked unconfirmed", async () => {
+      const { withdrawals } = await setup()
+      const readReceipt = vi.fn(async () => receipt(TxStatus.PENDING))
+      const outcome = await runTrackedOperation(
+        withdrawRow(),
+        async ({ operationId }) => {
+          await startSending(operationId)
+          throw new TypeError("fetch failed")
+        },
+        settled(readReceipt),
+      )
+
+      expect(outcome).toMatchObject({
+        success: false,
+        phase: "run",
+        aborted: false,
+        unconfirmed: false,
+        submittedTrackingFailed: true,
+        txHash: HASH,
+      })
+      if (outcome.success || outcome.phase !== "run") return
+      expect(readReceipt).not.toHaveBeenCalled()
+      expect(withdrawals.get(outcome.queueId)).toMatchObject({
+        phase: "submitting",
+        l2TxHash: HASH,
+        dispatchUnconfirmed: true,
+      })
+    })
+  })
+
+  describe("without settlement", () => {
+    it("withdraw: a cancel after signing removes the record", async () => {
+      const { withdrawals } = await setup()
+      const outcome = await runTrackedOperation(withdrawRow(), async ({ operationId }) => {
+        provingProgress.emitSigningEnd()
+        cancelOperation(operationId)
+        throw makeAbortError()
+      })
+
+      expect(outcome).toMatchObject({ success: false, aborted: true })
+      if (outcome.success || outcome.phase !== "run") return
+      expect(withdrawals.get(outcome.queueId)).toBeNull()
+    })
+
+    it("an ordinary error after a cancel is FAILED", async () => {
+      await setup()
+      const outcome = await runTrackedOperation(sendRow(), async ({ operationId }) => {
+        cancelOperation(operationId)
+        throw new Error("prover crashed")
+      })
+
+      expect(outcome).toMatchObject({ success: false, aborted: false, error: "prover crashed" })
+      if (outcome.success || outcome.phase !== "run") return
+      expect((await rowOf(outcome.operationId))?.detailedStatus).toBe(QueueStatus.FAILED)
+    })
+
+    it("a dispatch rejection after sending started with no accepted hash is FAILED", async () => {
+      await setup()
+      const outcome = await runTrackedOperation(
+        sendRow(),
+        async ({ operationId }) => {
+          await startSending(operationId)
+          throw new Error("Invalid tx: Existing nullifier")
+        },
+        { completeOnReturn: true },
+      )
+
+      expect(outcome).toMatchObject({
+        success: false,
+        aborted: false,
+        unconfirmed: false,
+        submittedTrackingFailed: false,
+      })
+      if (outcome.success || outcome.phase !== "run") return
+      expect(outcome.txHash).toBeUndefined()
+      expect(await rowOf(outcome.operationId)).toMatchObject({
+        detailedStatus: QueueStatus.FAILED,
+        txHash: HASH,
+        error: "Invalid tx: Existing nullifier",
+      })
+    })
+
+    it("withdraw: a dispatch rejection after sending started fails the record", async () => {
+      const { withdrawals } = await setup()
+      const outcome = await runTrackedOperation(withdrawRow(), async ({ operationId }) => {
+        await startSending(operationId)
+        throw new Error("Invalid tx: Existing nullifier")
+      })
+
+      expect(outcome).toMatchObject({ success: false, aborted: false })
+      if (outcome.success || outcome.phase !== "run") return
+      const record = withdrawals.get(outcome.queueId)
+      expect(record).toMatchObject({ phase: "failed", error: "Invalid tx: Existing nullifier" })
+      expect(record?.dispatchUnconfirmed).toBeUndefined()
+    })
+
+    it.each([
+      ["completing on return", { completeOnReturn: true }, QueueStatus.FAILED, false],
+      ["left to the poller", {}, QueueStatus.PENDING, true],
+    ] as const)(
+      "a submitted tx failure %s keeps its outcome",
+      async (_, opts, status, trackingFailed) => {
+        await setup()
+        const outcome = await runTrackedOperation(
+          sendRow(),
+          async () => {
+            currentOperation()!.submittedTxHash = HASH
+            throw new Error("late")
+          },
+          opts,
+        )
+
+        expect(outcome).toMatchObject({
+          success: false,
+          aborted: false,
+          unconfirmed: false,
+          submittedTrackingFailed: trackingFailed,
+          txHash: HASH,
+          error: "late",
+        })
+        if (outcome.success || outcome.phase !== "run") return
+        expect(await rowOf(outcome.operationId)).toMatchObject({
+          detailedStatus: status,
+          txHash: HASH,
+        })
+      },
+    )
+
+    it("a cancel during row creation is a setup failure that leaves a FAILED row", async () => {
+      const { transactions } = await setup()
+      const original = transactions.addPreSubmitTokenTransaction.bind(transactions)
+      vi.spyOn(transactions, "addPreSubmitTokenTransaction").mockImplementationOnce(
+        async (...args) => {
+          cancelOperation(currentOperation()!.operationId)
+          await original(...args)
+          throw new Error("write failed after persist")
+        },
+      )
+      const outcome = await runTrackedOperation(sendRow(), async () => ({}))
+
+      expect(outcome).toMatchObject({
+        success: false,
+        phase: "setup",
+        aborted: false,
+        error: "write failed after persist",
+      })
+      if (outcome.success || outcome.phase !== "setup") return
+      expect(await rowOf(outcome.operationId!)).toMatchObject({
+        detailedStatus: QueueStatus.FAILED,
+      })
     })
   })
 })

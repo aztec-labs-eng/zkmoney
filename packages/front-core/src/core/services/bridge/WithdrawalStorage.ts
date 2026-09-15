@@ -26,6 +26,7 @@ import { getActiveNetworkId } from "../../activeNetworkId"
 
 const CANCEL_REASON_ERROR_MESSAGES: Record<WithdrawalCancelReason, string> = {
   "before-signing": "Cancelled before signing",
+  "before-submit": "Cancelled before sending",
 }
 
 const KEY_WITHDRAWALS = "@obsidion/withdrawals/records"

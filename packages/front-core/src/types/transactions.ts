@@ -56,6 +56,11 @@ export type BaseTransaction = {
   tier?: TxStatus
   /** Incremented on each reorg demote; stale forward writes carry an older epoch. */
   reorgEpoch?: number
+  /**
+   * Stamped with the hash before a receipt-settled send leaves. Until a terminal write closes the row
+   * (clearing `queueId`), its tx may have been sent, so only the chain may fail it.
+   */
+  unconfirmedUntilClosed?: boolean
 }
 
 // Token-related transaction.

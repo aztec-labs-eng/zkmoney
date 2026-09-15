@@ -21,8 +21,9 @@ import type { Address, Hash, Hex } from "viem"
  *
  * - `before-signing`     — user tapped Cancel before the L2 burn was submitted;
  *                          the local prove was aborted before signing.
+ * - `before-submit`      — the user cancelled after signing, before the burn was sent.
  */
-export type WithdrawalCancelReason = "before-signing"
+export type WithdrawalCancelReason = "before-signing" | "before-submit"
 
 // Defined in the DTO leaf so sdk services share the vocabulary.
 export type { WithdrawalPhase }
@@ -73,6 +74,9 @@ export interface WithdrawalRecord {
 
   /** L2 burn hash, persisted at broadcast when available; receipt recovery may still be pending. */
   l2TxHash?: Hash
+
+  /** The burn may have been sent, but its flow failed before confirming it. */
+  dispatchUnconfirmed?: boolean
 
   /** L2 block number containing the burn tx. */
   blockNumber?: number
