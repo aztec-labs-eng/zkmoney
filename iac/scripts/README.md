@@ -67,6 +67,8 @@ Or use SSM SendCommand from CI. Either way, the script:
      `/obsidion/<tier>/<service>/DATABASE_URL`.
 3. Skips work that's already done (idempotent).
 
+It also creates `account_service_name_ops_runtime`, grants it membership in the `account_service_name_ops` NOLOGIN group, and writes `/obsidion/<tier>/name-ops/DATABASE_URL`. Migration 021 owns that group's narrow table and column grants; run the bootstrap before the account-service migrations so the group exists when the migration is applied.
+
 Passwords are only generated on first creation. Re-running does not rotate.
 
 ### Adding a new DB-backed service

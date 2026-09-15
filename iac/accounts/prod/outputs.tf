@@ -17,3 +17,8 @@ output "dnssec_kms_key_arn" {
   description = "us-east-1 KMS key backing the KSK. Never delete while the DS record is published."
   value       = aws_kms_key.dnssec.arn
 }
+
+output "name_ops_role_arn" {
+  description = "Set as AWS_NAME_OPS_ROLE_ARN in the name-ops-production GitHub environment."
+  value       = module.name_ops.role_arn
+}

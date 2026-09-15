@@ -1,0 +1,152 @@
+name: Ops - Add name blocklist batch
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Deployment to update
+        required: true
+        type: choice
+        options: [staging, prod]
+      batch_path:
+        description: Tracked blocklist batch JSON under packages/backend/name-ops/batches/blocklist/
+        required: true
+        type: string
+        default: packages/backend/name-ops/batches/blocklist/2026-09-15-initial-pr1189.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: name-ops-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Validate and package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Require next
+        env:
+          BATCH_PATH: ${{ inputs.batch_path }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/next || {
+            echo "::error::name operations can run only from next"; exit 1; }
+          case "$BATCH_PATH" in
+            packages/backend/name-ops/batches/blocklist/*.json) ;;
+            *) echo "::error::batch must be under the tracked blocklist batch directory"; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@v4
+
+      - name: Require a tracked regular batch file
+        env:
+          BATCH_PATH: ${{ inputs.batch_path }}
+        run: |
+          batch_root=$(realpath packages/backend/name-ops/batches/blocklist)
+          batch_real=$(realpath -- "$BATCH_PATH")
+          case "$batch_real" in
+            "$batch_root"/*.json) ;;
+            *) echo "::error::resolved batch path escapes the blocklist directory"; exit 1 ;;
+          esac
+          git ls-files --error-unmatch -- "$BATCH_PATH" >/dev/null
+          test -f "$BATCH_PATH" && test ! -L "$BATCH_PATH" || {
+            echo "::error::batch must be a tracked regular file"; exit 1; }
+
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: ./.github/actions/setup-pnpm
+        with: { install: false }
+
+      - name: Install the isolated operator package
+        run: pnpm install --frozen-lockfile --filter @obsidion/name-ops...
+
+      - name: Build Lambda and prepare invocation
+        env:
+          BATCH_PATH: ${{ inputs.batch_path }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          pnpm --filter @obsidion/name-ops build
+          pnpm --filter @obsidion/name-ops build:lambda
+          pnpm --filter @obsidion/name-ops prepare:batch -- \
+            --batch "$BATCH_PATH" \
+            --target "$TARGET" \
+            --source-sha "$GITHUB_SHA" \
+            --run-id "$GITHUB_RUN_ID" \
+            --actor "$GITHUB_ACTOR" \
+            --expected-operation blocklist.add \
+            --output-dir packages/backend/name-ops/.artifacts/prepared
+          cp packages/backend/name-ops/.artifacts/name-ops-lambda.zip \
+            packages/backend/name-ops/.artifacts/prepared/name-ops-lambda.zip
+
+      - name: Summarize the batch without names
+        run: |
+          node - <<'NODE' >> "$GITHUB_STEP_SUMMARY"
+          const summary = require('./packages/backend/name-ops/.artifacts/prepared/summary.json')
+          console.log(`### ${summary.operation}`)
+          console.log(`- Batch: \`${summary.batchId}\``)
+          console.log(`- Target: \`${summary.target}\``)
+          console.log(`- Items: ${summary.itemCount}`)
+          console.log(`- Source SHA-256: \`${summary.sourceSha256}\``)
+          for (const [reason, count] of Object.entries(summary.reasonCounts ?? {})) {
+            console.log(`- ${reason}: ${count}`)
+          }
+          NODE
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: name-ops-blocklist-${{ github.run_id }}
+          path: packages/backend/name-ops/.artifacts/prepared/
+          retention-days: 7
+          if-no-files-found: error
+
+  apply:
+    name: Apply approved batch
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    environment:
+      name: ${{ inputs.target == 'prod' && 'name-ops-production' || 'name-ops-staging' }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: name-ops-blocklist-${{ github.run_id }}
+          path: prepared
+
+      - name: Configure the narrow name-ops role
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_NAME_OPS_ROLE_ARN }}
+          role-session-name: name-ops-${{ github.run_id }}
+          aws-region: eu-west-2
+
+      - name: Deploy the exact next code and invoke
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          function_name="obsidion-${TARGET}-name-ops"
+          expected_code_sha=$(openssl dgst -sha256 -binary prepared/name-ops-lambda.zip | base64)
+          updated_code_sha=$(aws lambda update-function-code \
+            --function-name "$function_name" \
+            --zip-file fileb://prepared/name-ops-lambda.zip \
+            --query CodeSha256 --output text)
+          test "$updated_code_sha" = "$expected_code_sha"
+          aws lambda wait function-updated --function-name "$function_name"
+          deployed_code_sha=$(aws lambda get-function-configuration \
+            --function-name "$function_name" --query CodeSha256 --output text)
+          test "$deployed_code_sha" = "$expected_code_sha"
+          aws lambda invoke \
+            --function-name "$function_name" \
+            --cli-binary-format raw-in-base64-out \
+            --payload fileb://prepared/invoke.json \
+            prepared/response.json > prepared/invocation-metadata.json
+          if jq -e '.FunctionError' prepared/invocation-metadata.json >/dev/null; then
+            jq '{StatusCode, FunctionError}' prepared/invocation-metadata.json
+            exit 1
+          fi
+          jq -e '.ok == true' prepared/response.json >/dev/null
+          jq '{batchId, operation, target, itemCount, inserted, alreadyPresent}' prepared/response.json

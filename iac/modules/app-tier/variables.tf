@@ -259,6 +259,11 @@ variable "web_wallet_proxy_lambda_zip_path" {
   default     = null
 }
 
+variable "name_ops_lambda_zip_path" {
+  description = "Pre-built private name-ops Lambda zip. CI replaces the bootstrap zip immediately before each approved invocation."
+  type        = string
+}
+
 # ─── config service ──────────────────────────────────────────────────────────
 
 variable "enable_config_service" {

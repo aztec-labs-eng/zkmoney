@@ -31,7 +31,13 @@
 # on Secrets Manager. App secrets (per-key SecureString parameters) live
 # in SSM Parameter Store.
 #
-# Idempotent: safe to re-run. New services are added by editing the SERVICES list.
+# The account_service database also gets a separate account_service_name_ops_runtime LOGIN role.
+# It inherits only the column-scoped grants in migration 021 and writes its DATABASE_URL under the
+# name-ops service path.
+#
+# Idempotent: safe to re-run. New services are added by editing the SERVICES list. The dedicated
+# name-ops password is rotated and its SSM URL overwritten on every run so any interrupted run is
+# recoverable by rerunning the script.
 
 set -euo pipefail
 
@@ -124,6 +130,9 @@ ensure_roles() {
   local db="$1"
   local roles=""
   case "$db" in
+    # account-service's 021 migration gives this group only the table/column privileges required
+    # by the private name-ops Lambda.
+    account_service) roles="account_service_name_ops" ;;
     # zkmoney-api's 004 migration grants SELECT on the k-anonymous paylink views
     # to this group; analysts get read access by being GRANTed into it.
     zkmoney_api) roles="zkmoney_reporting" ;;
@@ -185,5 +194,23 @@ for entry in "${SERVICES[@]}"; do
     put_database_url_parameter "$service_dashed" "$db_url"
   fi
 done
+
+# name-ops is deliberately not a service database: it operates on two account_service tables with
+# a separate LOGIN role inheriting the migration-managed, column-scoped NOLOGIN group.
+name_ops_role="account_service_name_ops_runtime"
+name_ops_pass=$(openssl rand -hex 32)
+if role_exists "$name_ops_role"; then
+  log "role ${name_ops_role} already exists; rotating password"
+  psql_master -c "ALTER ROLE \"${name_ops_role}\" PASSWORD '${name_ops_pass}'"
+else
+  log "creating role ${name_ops_role}"
+  psql_master -c "CREATE ROLE \"${name_ops_role}\" LOGIN PASSWORD '${name_ops_pass}'"
+fi
+
+psql_master -c "GRANT CONNECT ON DATABASE account_service TO \"${name_ops_role}\""
+psql_master -c "GRANT account_service_name_ops TO \"${name_ops_role}\""
+
+name_ops_url="postgresql://${name_ops_role}:${name_ops_pass}@${RDS_ENDPOINT}:${RDS_PORT}/account_service?sslmode=no-verify"
+put_database_url_parameter "name-ops" "$name_ops_url"
 
 log "done"

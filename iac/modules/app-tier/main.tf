@@ -8,7 +8,7 @@ locals {
   # iac/scripts/seed-secrets.sh writes those values. Task roles are scoped to /common/ plus their
   # own service path.
   secret_services = concat(
-    ["common", "account-service"],
+    ["common", "account-service", "name-ops"],
     var.enable_oidc_jwk_cron ? ["oidc-jwk-cron"] : [],
     var.enable_zkmoney_api ? ["zkmoney-api"] : [],
     var.enable_web_wallet ? ["web-wallet"] : [],

@@ -47,6 +47,15 @@ output "oidc_jwk_cron_log_group" {
   value       = module.app_tier.oidc_jwk_cron_log_group
 }
 
+output "name_ops_function_name" {
+  description = "Private operator Lambda invoked only by the approved name-ops workflows."
+  value       = module.app_tier.name_ops_function_name
+}
+
+output "name_ops_function_arn" {
+  value = module.app_tier.name_ops_function_arn
+}
+
 output "backend_waf_web_acl_arn" {
   description = "Shared backend CloudFront WAF ACL attached to account-service and zkmoney-api."
   value       = module.app_tier.backend_waf_web_acl_arn

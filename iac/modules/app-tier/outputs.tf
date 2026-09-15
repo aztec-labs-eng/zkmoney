@@ -131,6 +131,15 @@ output "oidc_jwk_cron_log_group" {
   value       = one(module.oidc_jwk_cron[*].log_group_name)
 }
 
+output "name_ops_function_name" {
+  description = "Private operator Lambda invoked only by the approved name-ops workflows."
+  value       = module.name_ops.function_name
+}
+
+output "name_ops_function_arn" {
+  value = module.name_ops.function_arn
+}
+
 output "config_service_bucket" {
   description = "Config-service S3 bucket — the publish CLI uploads profiles/*.json here."
   value       = one(module.config_service[*].bucket_id)

@@ -17,3 +17,8 @@ output "preview_zone_name_servers" {
   description = "NS set of the preview zone; must match the `preview` delegation pinned in iac/accounts/prod/dns.tf. Apply that root before iac/zkmoney-app as staging, whose preview certificate validates inside this zone."
   value       = aws_route53_zone.preview.name_servers
 }
+
+output "name_ops_role_arn" {
+  description = "Set as AWS_NAME_OPS_ROLE_ARN in the name-ops-staging GitHub environment."
+  value       = module.name_ops.role_arn
+}

@@ -10,6 +10,7 @@ packages:
   - packages/backend
   - packages/backend/account-service
   - packages/backend/config-service
+  - packages/backend/name-ops
   - packages/backend/oidc-jwk-cron
   - packages/backend/zkmoney-api
   - packages/cli/xmtp-bot

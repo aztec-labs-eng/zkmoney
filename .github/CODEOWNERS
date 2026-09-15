@@ -1,1 +1,5 @@
 /iac/ @randyquaye @michaelelliot @porco-rosso-j @madztheo
+/packages/backend/name-ops/ @randyquaye @michaelelliot @porco-rosso-j @madztheo
+/packages/backend/account-service/src/db/migrations/ @randyquaye @michaelelliot @porco-rosso-j @madztheo
+/.github/workflows/ops-name-blocklist.yml @randyquaye @michaelelliot @porco-rosso-j @madztheo
+/.github/workflows/ops-name-grants.yml @randyquaye @michaelelliot @porco-rosso-j @madztheo

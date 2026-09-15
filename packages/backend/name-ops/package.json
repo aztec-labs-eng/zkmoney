@@ -1,0 +1,30 @@
+{
+  "name": "@obsidion/name-ops",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "pnpm --filter @obsidion/config-client build && pnpm typecheck",
+    "build:lambda": "tsx scripts/build-lambda.ts",
+    "prepare:batch": "tsx src/prepare.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-ssm": "^3.620.0",
+    "@obsidion/config-client": "workspace:*",
+    "@obsidion/core": "workspace:*",
+    "pg": "^8.13.1",
+    "viem": "npm:@aztec/viem@2.38.2",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.6",
+    "@types/pg": "^8.11.11",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.19.3",
+    "typescript": "5.7.3"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}

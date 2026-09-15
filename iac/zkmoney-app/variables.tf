@@ -109,6 +109,12 @@ variable "web_wallet_proxy_lambda_zip_path" {
   default     = "../scripts/lambda-stub.zip"
 }
 
+variable "name_ops_lambda_zip_path" {
+  description = "Bootstrap zip for the private name-ops Lambda. Approved workflows own subsequent code updates."
+  type        = string
+  default     = "../scripts/lambda-stub.zip"
+}
+
 # ─── Config service ──────────────────────────────────────────────────────────
 
 variable "config_service_bucket_name" {
