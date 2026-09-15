@@ -325,7 +325,10 @@ for account-service and zkmoney-api, so `ecs-roll.sh` runs `src/db/migrate.ts` a
 a one-off Fargate task on the newly registered revision before it updates the
 service; a non-zero exit fails the deploy with the service still on its previous
 revision. The runner resolves `DATABASE_URL` from SSM exactly as the app does, so
-nothing needs it in the task definition.
+nothing needs it in the task definition. After the migrations it seeds `name_blocklist`
+from `src/db/seed/reservedNames.ts` under the wire domain the tier's profile pins, so a
+roll that adds names to the list also adds their rows; a tier whose profile pins no
+domain fails the migration task rather than seeding nothing.
 
 Nothing to do here on a normal deploy. Two cases still need the manual path —
 seeding a database before its first roll, and repairing a tier whose schema
@@ -343,7 +346,8 @@ aws ssm start-session --region eu-west-2 \
 DB=$(aws ssm get-parameter --region eu-west-2 --with-decryption \
   --name /obsidion/staging/account-service/DATABASE_URL --query Parameter.Value --output text)
 DATABASE_URL="$(echo "$DB" | sed -E 's#@[^/]+/#@localhost:5432/#')" \
-  pnpm --filter @obsidion/account-service db:migrate
+ENS_DOMAIN=oxidestaging.eth \
+  pnpm --filter @obsidion/account-service db:migrate    # ENS_DOMAIN: the blocklist seed's wire domain
 ```
 
 The migrations are idempotent — DDL is `CREATE … IF NOT EXISTS`, and `008`'s data

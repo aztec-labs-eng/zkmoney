@@ -11,12 +11,11 @@ the registration fee and minimum deposit for that name.
   `Registry` address, the `domainOwner` signer, and `buildNameClaimTypedData`. Includes the durable
   two-phase `domain_claims` ledger (per-device claim reservation with a lease + attempts cap).
 - ✅ **name-policy gate** (`src/stores/PgNamePolicyStore.ts`) — runs ahead of the per-device ledger
-  on every `/domain/sign` call: an operator-seeded blocklist (`name_blocklist`, filled per
-  deployment by `ENS_DOMAIN=<wire domain> pnpm db:seed:blocklist` from
-  `src/db/seed/reservedNames.ts`) refuses outright, and a global reservation lock
-  (`name_reservations`) refuses a name already held by a different credential subject, closing the
-  gap the per-device ledger cannot see (it only knows "did THIS device claim this name," never "does
-  ANY device hold it").
+  on every `/domain/sign` call: a blocklist (`name_blocklist`, seeded by every roll's `migrate.ts`
+  from `src/db/seed/reservedNames.ts` under the profile's wire domain) refuses outright, and a
+  global reservation lock (`name_reservations`) refuses a name already held by a different
+  credential subject, closing the gap the per-device ledger cannot see (it only knows "did THIS
+  device claim this name," never "does ANY device hold it").
 - ✅ **signed registration terms** (`src/services/domain/registrationTerms.ts`) — an EIP-712
   `SignedTerms(nameHash, owner, fee, minDeposit, nonce, deadline)` under the
   `Oxide RegistrationController` domain, pinned byte-for-byte against the RegistrationController
@@ -169,8 +168,7 @@ every replica, and has no default.
 
 ```sh
 docker compose up -d                 # postgres:16-alpine
-pnpm db:migrate
-ENS_DOMAIN=oxidestaging.eth pnpm db:seed:blocklist   # reserved / impersonation / profanity tags
+ENS_DOMAIN=oxidestaging.eth pnpm db:migrate   # also seeds name_blocklist; unset, the seed is skipped locally
 ENABLED_SERVICES=domain \
 IS_TEST_MODE=true \
 CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json \
