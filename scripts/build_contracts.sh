@@ -326,17 +326,21 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
       app_attest_chain) VK_PINNED_CIRCUIT=true ;;
     esac
 
-    if ! with_retry aztec-nargo compile; then
+    # NARGO_BIN names another nargo at the same Noir revision: the mail extension's circuits are
+    # archived from the patched compiler in packages/mail-extension/scripts/noir, whose bytecode
+    # matches aztec-nargo's and which compiles them in minutes rather than hours.
+    NARGO="${NARGO_BIN:-aztec-nargo}"
+    if ! with_retry "$NARGO" compile; then
       if [[ "$VK_PINNED_CIRCUIT" == true ]]; then
-        echo "ERROR: aztec-nargo compile failed for $CONTRACT_DIR — required for $CONTRACT_NAME VK SSoT"
+        echo "ERROR: $NARGO compile failed for $CONTRACT_DIR — required for $CONTRACT_NAME VK SSoT"
         exit 1
       fi
-      echo "WARNING: aztec-nargo compile failed for $CONTRACT_DIR (continuing)"
+      echo "WARNING: $NARGO compile failed for $CONTRACT_DIR (continuing)"
     fi
 
     if [[ "$VK_PINNED_CIRCUIT" == true ]]; then
       if [[ ! -f "./target/${CONTRACT_NAME}.json" ]]; then
-        echo "ERROR: ./target/${CONTRACT_NAME}.json missing after aztec-nargo compile — cannot derive VK"
+        echo "ERROR: ./target/${CONTRACT_NAME}.json missing after $NARGO compile — cannot derive VK"
         exit 1
       fi
       VKEY_GENERATOR="$REPO_ROOT/packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs"

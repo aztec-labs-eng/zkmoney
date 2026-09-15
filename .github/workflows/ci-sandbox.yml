@@ -152,9 +152,54 @@ jobs:
           NOIR_SCOPE: circuits
         run: echo "matrix=$(node .github/scripts/noir-cache.mjs matrix)" >> "$GITHUB_OUTPUT"
 
+  # The circuits are archived from the patched Noir compiler in packages/mail-extension/scripts/noir,
+  # which produces aztec-nargo's bytecode in minutes where the stock compiler runs past the objects
+  # font step's hour. Built once per patch and cached for the matrix below.
+  build-noir-compiler:
+    name: Build Noir Compiler
+    if: github.event_name == 'workflow_dispatch' || inputs.run_invoice_circuits
+    runs-on: [self-hosted, gantry-x64-16cpu]
+    timeout-minutes: 80
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: key
+        run: echo "key=noir-compiler-v1-x64-${{ hashFiles('packages/mail-extension/scripts/noir/build-compiler.mjs', 'packages/mail-extension/scripts/noir/constraint-ancestry-cache.patch') }}" >> "$GITHUB_OUTPUT"
+      - name: Cache the compiler
+        id: compiler
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/obsidion-noir/*/compiler.json
+            ~/.cache/obsidion-noir/*/source
+            !~/.cache/obsidion-noir/*/source/target
+            ~/.cache/obsidion-noir/*/source/target/*/release/nargo
+          key: ${{ steps.key.outputs.key }}
+      - name: Setup Node.js
+        if: steps.compiler.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      # The builder installs the Rust toolchain it pins through rustup; this class ships neither
+      # rustup nor a C compiler, and nargo's ring and blake3 crates build C.
+      - name: Install rustup and a C toolchain
+        if: steps.compiler.outputs.cache-hit != 'true'
+        run: |
+          if ! command -v cc >/dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq build-essential
+          fi
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Build the compiler
+        if: steps.compiler.outputs.cache-hit != 'true'
+        run: node packages/mail-extension/scripts/noir/build-compiler.mjs
+
   build-invoice-circuits:
     name: Build Invoice Circuit (${{ matrix.package.name }})
-    needs: invoice-circuits-plan
+    needs: [invoice-circuits-plan, build-noir-compiler]
     runs-on: [self-hosted, gantry-x64-16cpu]
     timeout-minutes: 90
     strategy:
@@ -192,6 +237,21 @@ jobs:
         uses: ./.github/actions/setup-nargo-deps
         with:
           aztec-version: ${{ env.AZTEC_VERSION }}
+      - name: Restore the compiler
+        if: steps.circuit.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/obsidion-noir/*/compiler.json
+            ~/.cache/obsidion-noir/*/source
+            !~/.cache/obsidion-noir/*/source/target
+            ~/.cache/obsidion-noir/*/source/target/*/release/nargo
+          key: ${{ needs.build-noir-compiler.outputs.key }}
+          fail-on-cache-miss: true
+      # The builder only checks the cached compiler's identity here and prints its path.
+      - name: Name the compiler
+        if: steps.circuit.outputs.cache-hit != 'true'
+        run: echo "NARGO_BIN=$(node packages/mail-extension/scripts/noir/build-compiler.mjs)" >> "$GITHUB_ENV"
       # A circuit is not part of the contracts package's dist, and this class has no pnpm.
       - name: Build the circuit
         if: steps.circuit.outputs.cache-hit != 'true'
