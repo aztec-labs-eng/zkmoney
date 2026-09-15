@@ -53,10 +53,10 @@ Two things to watch for:
 ### To someone who does not have a zk.money wallet
 
 Send a payment link. An open link pays whoever opens it; an email link pays only the person who
-signs in to Google or Apple with the address you name.
+signs in to Google or Apple with the address you enter.
 
 1. **Choose the amount and a claim window** of 1, 7 or 30 days, 30 by default. For an email link,
-   name the address too.
+   enter the address too.
 2. **Confirm with your passkey.** The funds move into an escrow on Aztec, and zk.money shows you
    the link once the transaction lands.
 3. **Send the link.** The other person opens it and claims. They do not need a zk.money account:
@@ -83,7 +83,7 @@ If a payment or a claim does not go through, one of these is usually the cause:
 - **Sponsored fees are unavailable.** zk.money pays the network fee on your payments. They stop
   while the contract that funds it is empty, and while the Aztec Network's fee is higher than that
   contract will pay. Try again later.
-- **A claimer signs in with a different address than the one you named on an email link.** zk.money
-  refuses the claim.
+- **A claimer signs in with a different address than the one you entered on an email link.**
+  zk.money refuses the claim.
 - **The proving file does not load on an email claim.** The claim cannot finish. Try again on a
   better connection.

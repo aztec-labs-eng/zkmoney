@@ -14,9 +14,11 @@ after that can be any of the three.
 
 ## How to get funds into zk.money
 
-1. **Open the deposit screen.** Your device computes a new deposit address on its own, without
-   asking any server for it. zk.money publishes the address on the Aztec Network so a relayer knows
-   to watch it, and shows you the deposit fee before you send anything.
+1. **Open the deposit screen.** Your device computes a new deposit address each time, on its own,
+   without asking any server for it. Do not save a deposit address, and do not reuse it. A second
+   payment to the same deposit address lowers your privacy. zk.money publishes the address on the
+   Aztec Network so a relayer knows to watch it, and shows you the deposit fee before you send
+   anything.
 2. **Send the funds from your Ethereum wallet.** Send USDC, USDT or DAI to the deposit address,
    and pay the L1 gas on this transaction.
 3. **A relayer picks the transaction up.** It deploys the address and moves the funds into the
@@ -54,7 +56,7 @@ If a deposit does not arrive, one of these is usually the cause:
   gas. The pool tip goes to you.
 - **The amount is at or below the deposit fee, or above the cap, or the address was used before.**
   zk.money marks the deposit recoverable, and you send the funds back out to an Ethereum address
-  that you name.
+  that you provide.
 - **The deposit is larger than the space left in the shared daily limit.** The Ethereum transaction
   fails and your funds stay at the deposit address. It is not lost: try again later, or send it
   back to an Ethereum address you control from the activity list.

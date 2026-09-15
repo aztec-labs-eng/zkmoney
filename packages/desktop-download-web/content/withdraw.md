@@ -1,6 +1,6 @@
 # Withdraw
 
-You can get funds out of zk.money by naming an Ethereum address. Your zk.money balance goes down,
+You can get funds out of zk.money by providing an Ethereum address. Your zk.money balance goes down,
 and that amount, less the fees below, arrives at that address on Ethereum.
 
 ## How to get funds out of zk.money
@@ -19,7 +19,7 @@ taking longer than that.
 
 ## What it costs
 
-Two amounts come out of what you withdraw, and the address you name receives what is left.
+Two amounts come out of what you withdraw, and the address you entered receives what is left.
 
 - **A tip of 0.10 DAI** pays whoever sends the last Ethereum transaction. Anybody may do that job,
   and nobody must.

@@ -23,10 +23,12 @@ the WebAuthn PRF extension: iCloud Keychain, Google Password Manager, 1Password,
 
 ## Your tag
 
-Your tag is a name you choose for your wallet. Some tags are reserved, so zk.money will refuse them
-if you attempt to claim them. Your tag and your account address are a public pair on Ethereum. Treat
-your tag as public, although no one can see the transfers, amounts, or participants in the zk.money
-transactions that occur on the Aztec Network. See [Privacy](/docs/privacy).
+Your tag is the name people pay you by, like `bob.zk.money`. You can pick any name that is not
+already taken; a small number of well-known names are reserved, and zk.money refuses those.
+
+Claiming a tag records it alongside your account address as a public pair on Ethereum, **although
+no one can see the transfers, amounts, or participants in the transactions that occur on the
+zk.money system, inside of the Aztec Network.** See [Privacy](/docs/privacy).
 
 ## What you need to get started
 
