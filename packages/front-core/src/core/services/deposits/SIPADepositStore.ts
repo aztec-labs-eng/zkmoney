@@ -58,6 +58,8 @@ export interface SIPADepositRecord {
   intent?: "registration"
   /** L1 token address of the funding transfer. */
   tokenAddress?: Address
+  /** Decimals of `tokenAddress` (6 for the mainnet USDC/USDT swap route, else 18). */
+  tokenDecimals?: number
   /** Sweep log values — the claim inputs. Strings for JSON-safe bigints. */
   inboxIndex?: string
   /**
