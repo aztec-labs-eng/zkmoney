@@ -24,8 +24,9 @@ export const XREF_ROW_MAX = 8
 /** `pdf_objects::dict`: `/W` widths and `/Index` numbers an XRef stream's dictionary yields. */
 export const XW_MAX = 3
 export const XINDEX_MAX = 8
-/** High bit in a pending object number: read the dictionary as `/Resources`. */
+/** Tags in a pending object number: read the dictionary as `/Resources`, or the array as `/Annots`. */
 export const PENDING_RESOURCE = 0x80000000
+export const PENDING_ANNOTS = 0x40000000
 /** `pdf_text::font::MAX_FONTS`. */
 export const FONTS_MAX = 24
 /** Page-tree nodes one `visit` leaf reads. */
@@ -66,12 +67,12 @@ export const CMAP_TOKENS = 384
 
 /** `pdf_objects::dict`: entries of a captured array, a `/Font` map, `/Differences`, `/XObject` and `/Annots`. */
 export const ARR_MAX = 4
-export const FONTMAP_MAX = 4
+export const FONTMAP_MAX = 16
 export const DIFF_MAX = 8
 export const XOBJMAP_MAX = 8
 export const ANNOTS_MAX = 8
 
-/** Dictionary windows the steps read, by what they read. */
+/** Dictionary windows the steps read, by what they read. `form` is the first draw slot's, the one that may hold a form XObject. */
 export const WINDOW = {
   trailer: 320,
   catalog: 256,
@@ -81,6 +82,7 @@ export const WINDOW = {
   stream: 64,
   stmDict: 128,
   draw: 256,
+  form: 384,
 } as const
 
 /** Blocks per region, by field of `XrefRegions`, `OpenRegions`, `VisitRegions`, `DrawRegions` and `FontRegions`. */
@@ -95,7 +97,7 @@ export const REGION_BLOCKS = {
   node: 4,
   streamHead: 2,
   streamTail: 2,
-  streamContent: 17,
+  streamContent: 49,
   object: 3,
   font: 3,
   enc: 2,

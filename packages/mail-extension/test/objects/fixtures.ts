@@ -208,3 +208,108 @@ export function xrefStreamPdf(
   )
   return new Uint8Array(Buffer.concat(parts))
 }
+
+/** A page whose `/Annots` is a reference to an array object holding two bare link annotations. */
+export const ANNOTS_REF_BODIES = [
+  "<</Type/Catalog/Pages 2 0 R>>",
+  "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+  "<</Type/Page/Parent 2 0 R/Resources<</Font<</F1 4 0 R>>>>/Annots 6 0 R/Contents 5 0 R>>",
+  "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+  contentStream("BT /F1 12 Tf (Total GBP 120.00) Tj ET"),
+  "[7 0 R 8 0 R]",
+  "<</Type/Annot/Subtype/Link/Rect[0 0 1 1]>>",
+  "<</Type/Annot/Subtype/Link/Rect[1 1 2 2]>>",
+] as const
+
+/** A form XObject stream: `content` under `resources`, inline. */
+export const formStream = (content: string, resources: string): Uint8Array =>
+  contentStream(
+    content,
+    `/Type/XObject/Subtype/Form/BBox[0 0 300 72]/Matrix[1 0 0 1 0 0]/Resources<<${resources}>>`,
+  )
+
+export const IMAGE_BODY =
+  "<</Type/XObject/Subtype/Image/Width 1/Height 1/ColorSpace/DeviceGray/BitsPerComponent 8>>"
+
+/**
+ * One page drawing form 5 beside its text; the form is `formStream(content, resources)` and object
+ * 6 an image. `more` objects follow, numbered from 8.
+ */
+export function formBodies(
+  content: string,
+  resources = "/XObject<</Im1 6 0 R>>",
+  more: readonly (string | Uint8Array)[] = [],
+): (string | Uint8Array)[] {
+  return [
+    "<</Type/Catalog/Pages 2 0 R>>",
+    "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+    "<</Type/Page/Parent 2 0 R/Resources<</Font<</F1 4 0 R>>/XObject<</Fx 5 0 R>>>>/Contents 7 0 R>>",
+    "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+    formStream(content, resources),
+    IMAGE_BODY,
+    contentStream("BT /F1 12 Tf (Total GBP 120.00) Tj ET q 300 0 0 72 0 0 cm /Fx Do Q"),
+    ...more,
+  ]
+}
+
+/** A form wrapping one image, the shape a logo takes. */
+export const TEXT_FREE_FORM_BODIES = formBodies("q 300 0 0 72 0 0 cm /Im1 Do Q")
+
+/** Form 5 draws form 8, which draws image 6. */
+export const NESTED_FORM_BODIES = formBodies("q /Fy Do Q", "/XObject<</Fy 8 0 R>>", [
+  formStream("q 300 0 0 72 0 0 cm /Im1 Do Q", "/XObject<</Im1 6 0 R>>"),
+])
+
+/** A form that shows text of its own. */
+export const TEXT_FORM_BODIES = formBodies("BT /F1 9 Tf (x) Tj ET", "/Font<</F1 4 0 R>>")
+
+/** Bytes no Flate block shortens, so the stream outruns the inflate bound. */
+export function incompressible(length: number): string {
+  let x = 0x2545f491
+  let out = ""
+  for (let i = 0; i < length; i++) {
+    x = (Math.imul(x, 1103515245) + 12345) >>> 0
+    out += String.fromCharCode((x >>> 16) & 0xff)
+  }
+  return out
+}
+
+/** One page whose `/Font` map names `count` Type1 fonts; the content draws through the first. */
+export function manyFontsBodies(count: number): (string | Uint8Array)[] {
+  const map = Array.from({ length: count }, (_, i) => `/F${i + 1} ${4 + i} 0 R`).join("")
+  return [
+    "<</Type/Catalog/Pages 2 0 R>>",
+    "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+    `<</Type/Page/Parent 2 0 R/Resources<</Font<<${map}>>>>/Contents ${4 + count} 0 R>>`,
+    ...Array.from(
+      { length: count },
+      () => "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+    ),
+    contentStream("BT /F1 12 Tf (Total GBP 120.00) Tj ET"),
+  ]
+}
+
+/** A two-byte `/ToUnicode` CMap that declares its lowest code last. */
+export const OUT_OF_ORDER_CMAP = [
+  "1 begincodespacerange",
+  "<0000> <FFFF>",
+  "endcodespacerange",
+  "1 beginbfrange",
+  "<0010> <0012> <0041>",
+  "endbfrange",
+  "1 beginbfchar",
+  "<0003> <0020>",
+  "endbfchar",
+  "",
+].join("\n")
+
+/** One page drawn through a Type0 font under `OUT_OF_ORDER_CMAP`. */
+export const TYPE0_BODIES = [
+  "<</Type/Catalog/Pages 2 0 R>>",
+  "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+  "<</Type/Page/Parent 2 0 R/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>",
+  "<</Type/Font/Subtype/Type0/BaseFont/Synthetic/Encoding/Identity-H/DescendantFonts[6 0 R]/ToUnicode 7 0 R>>",
+  contentStream("BT /F1 12 Tf <001000110012000300100011> Tj ET"),
+  "<</Type/Font/Subtype/CIDFontType2/BaseFont/Synthetic/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>>>",
+  contentStream(OUT_OF_ORDER_CMAP),
+] as const

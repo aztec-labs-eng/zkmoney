@@ -23,7 +23,7 @@ import {
   type PdfValue,
 } from "../../invoice/pdfObjects"
 import { parseDeflate } from "../inflate/parse"
-import { decodedCommit, STREAM_WINDOW } from "../inflate/claim"
+import { PAGE_STREAM_WINDOW, pageStreamCommit } from "../inflate/claim"
 import { inflateInputs, type InflateBounds, type InflateInputs } from "../inflate/witness"
 import { contentCommit } from "../page/commit"
 import { buildFontTable, packName, tableCommit, tableInputs, type FontTable } from "../page/font"
@@ -42,6 +42,7 @@ import {
   FILE_MAX,
   FILE_SEED,
   FONTMAP_MAX,
+  PENDING_ANNOTS,
   PENDING_MAX,
   PENDING_RESOURCE,
   REGION_BLOCKS,
@@ -107,14 +108,26 @@ export interface ObjectsPlan {
   /** Page-tree nodes and referenced resource dictionaries read by visit leaves. */
   nodes: number
   fonts: number
-  /** Objects the pages draw through, each read by a `draws` step. */
+  /** Objects the pages draw through, each read by a `draws` step, the ones text-free forms draw through included. */
   draws: number
   /** Object-stream members the walk reads. */
   members: number
 }
 
-/** Dictionary reads a hostile tree can make the planner visit. */
+/** Dictionary reads a hostile tree can make the planner visit, and draw reads a chain of forms can make it take. */
 const NODES_CAP = 256
+
+/** Bytes that refuse a form XObject's content: `'`, `"`, and the pairs `BT`, `Tj`, `TJ`, wherever they fall. */
+function showsText(p: Uint8Array): boolean {
+  for (let i = 0; i < p.length; i++) {
+    const b = p[i]!
+    const n = p[i + 1] ?? 0
+    if (b === 39 || b === 34) return true
+    if (b === 66 && n === 84) return true
+    if (b === 84 && (n === 106 || n === 74)) return true
+  }
+  return false
+}
 
 const SPACE = new Set([0, 9, 10, 12, 13, 32])
 const WS = "[\\x00\\t\\n\\f\\r ]"
@@ -668,9 +681,24 @@ class Walker {
 
   /** A dictionary at `pos` in `text`, and the bytes from `pos` to past its `>>`. */
   private dictAt(text: string, bytes: Uint8Array, pos: number, what: string, window: number) {
+    const { value, end } = this.valueAt(text, bytes, pos, what, window, "dict")
+    return { entries: value.entries, end }
+  }
+
+  /** The dictionary or array at `pos` in `text`, and the offset past its close. */
+  private valueAt<K extends "dict" | "array">(
+    text: string,
+    bytes: Uint8Array,
+    pos: number,
+    what: string,
+    window: number,
+    kind: K,
+  ): { value: Extract<PdfValue, { kind: K }>; end: number } {
     const lexer = new PdfLexer(text, bytes, pos)
     const value = lexer.readValue()
-    if (value?.kind !== "dict") throw new ObjectsRefused(`${what} is not a dictionary`)
+    if (value?.kind !== kind) {
+      throw new ObjectsRefused(`${what} is not ${kind === "dict" ? "a dictionary" : "an array"}`)
+    }
     if (lexer.pos - pos > window) {
       throw new ObjectsRefused(`${what} is ${lexer.pos - pos} bytes; the proof reads ${window}`)
     }
@@ -679,7 +707,7 @@ class Walker {
       throw new ObjectsRefused(`${what} contains an escaped PDF name`)
     if (/\b\d+\s+[1-9]\d*\s+R\b/.test(syntax))
       throw new ObjectsRefused(`${what} contains a nonzero-generation reference`)
-    return { entries: value.entries, end: lexer.pos }
+    return { value: value as Extract<PdfValue, { kind: K }>, end: lexer.pos }
   }
 
   /** A stream object in the file, framed as `header::stream_data_at` and `endstream_at` frame it. */
@@ -733,12 +761,21 @@ class Walker {
 
   /** The dictionary at `loc`. */
   dict(loc: Loc, window: number, what: string): Map<string, PdfValue> {
+    return this.at(loc, window, what, "dict").entries
+  }
+
+  /** The array object at `loc`. */
+  array(loc: Loc, window: number, what: string): PdfValue[] {
+    return this.at(loc, window, what, "array").items
+  }
+
+  private at<K extends "dict" | "array">(loc: Loc, window: number, what: string, kind: K) {
     if (!loc.inObjstm)
-      return this.dictAt(this.text, this.pdf, this.body(loc.at), what, window).entries
+      return this.valueAt(this.text, this.pdf, this.body(loc.at), what, window, kind).value
     const s = this.stm!
     const text = bytesToBinary(s.plain)
     const m = /^(\d+) (\d+)/.exec(text.slice(loc.at))!
-    return this.dictAt(text, s.plain, s.first + Number(m[2]), what, window).entries
+    return this.valueAt(text, s.plain, s.first + Number(m[2]), what, window, kind).value
   }
 }
 
@@ -794,11 +831,21 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
     if (visits.length >= NODES_CAP)
       throw new ObjectsRefused(`the objects walk has over ${NODES_CAP} dictionary reads`)
     const top = walk.pending.pop()!
-    const resource = top.num >= PENDING_RESOURCE
-    const num = top.num % PENDING_RESOURCE
+    const { resource, annots, num } = pendingKind(top.num)
     const inherited = top.res
-    const what = resource ? `resources object ${num}` : `page-tree node ${num}`
+    const what = resource
+      ? `resources object ${num}`
+      : annots
+      ? `annotation array ${num}`
+      : `page-tree node ${num}`
     const loc = w.locate(num, what)
+    if (annots) {
+      const drawn = located(w, num, annotEntries(num, w.array(loc, WINDOW.node, what)))
+      stackDraws(walk, drawn)
+      draws.push(...drawn)
+      visits.push({ loc, stream: null, content: 0n })
+      continue
+    }
     const node = w.dict(loc, WINDOW.node, what)
     const resources: PdfValue | undefined = resource
       ? { kind: "dict", entries: node }
@@ -813,14 +860,8 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
     if (resources?.kind === "dict" && resources.entries.has("Pattern")) {
       throw new ObjectsRefused(`node ${num}'s resources name a /Pattern, which no lane reads`)
     }
-    const drawn = drawEntries(num, resource ? new Map() : node, resources).map((entry) => ({
-      ...entry,
-      loc: w.locate(entry.num, `object ${entry.num}, which node ${num} draws through`),
-    }))
-    for (const entry of drawn) {
-      walk.drawsAcc = pushDraw(walk.drawsAcc, entry.num, entry.kind)
-      walk.drawsCount += 1
-    }
+    const drawn = located(w, num, drawEntries(num, resource ? new Map() : node, resources))
+    stackDraws(walk, drawn)
     draws.push(...drawn)
     const fonts = resources?.kind === "dict" ? resources.entries.get("Font") : undefined
     if (fonts && fonts.kind !== "dict")
@@ -856,6 +897,7 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
         walk.pending.push({ num: pendingRef(kid, `a kid of node ${num}`), res: own || inherited })
       }
       pushResources(walk, resources)
+      pushAnnots(walk, node)
       if (walk.pending.length > PENDING_MAX) {
         throw new ObjectsRefused(`the page tree keeps over ${PENDING_MAX} nodes pending`)
       }
@@ -872,8 +914,8 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
       WINDOW.stream,
       `page ${num}'s content`,
     )
-    if (stream.len > STREAM_WINDOW)
-      throw new ObjectsRefused(`page ${num}'s content stream exceeds STREAM_WINDOW`)
+    if (stream.len > PAGE_STREAM_WINDOW)
+      throw new ObjectsRefused(`page ${num}'s content stream exceeds PAGE_STREAM_WINDOW`)
     assertFits(
       stream.at - 1,
       stream.at + (stream.data - stream.at),
@@ -885,7 +927,7 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
     if (!bytes) throw new ObjectsRefused(`page ${num}'s content does not inflate`)
     const content = contentCommit(bytes)
     const authenticated = {
-      compressedCommit: decodedCommit(
+      compressedCommit: pageStreamCommit(
         pdf.subarray(stream.data, stream.data + stream.len),
         stream.len,
       ),
@@ -897,6 +939,7 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
     walk.pageCount++
     contents.push(content)
     pushResources(walk, resources)
+    pushAnnots(walk, node)
     visits.push({ loc, stream, content })
   }
   if (contents.length === 0) throw new ObjectsRefused("the page tree has no page")
@@ -1026,8 +1069,11 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
     const before = cloneState(state)
     const slots = visits.slice(from, from + VISITS).map((v) => {
       const top = state.pending.pop()!
-      const resource = top.num >= PENDING_RESOURCE
-      const num = top.num % PENDING_RESOURCE
+      const { resource, annots, num } = pendingKind(top.num)
+      if (annots) {
+        stackDraws(state, annotEntries(num, w.array(v.loc, WINDOW.node, `object ${num}`)))
+        return visitSlot(tree, v)
+      }
       const node = w.dict(v.loc, WINDOW.node, `object ${num}`)
       const resources: PdfValue | undefined = resource
         ? { kind: "dict", entries: node }
@@ -1042,10 +1088,7 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
           })),
         )
       }
-      for (const entry of drawEntries(num, resource ? new Map() : node, resources)) {
-        state.drawsAcc = pushDraw(state.drawsAcc, entry.num, entry.kind)
-        state.drawsCount += 1
-      }
+      stackDraws(state, drawEntries(num, resource ? new Map() : node, resources))
       const kids = node.get("Kids")
       if (!resource && kids?.kind === "array") {
         for (const kid of [...kids.items].reverse()) {
@@ -1058,30 +1101,11 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
         state.pagesAcc = foldPage(state.pagesAcc, v.content, fontsCommit, streams[state.pageCount]!)
         state.pageCount++
       }
-      if (!resource) pushResources(state, resources)
-      const s = v.stream
-      return {
-        at: {
-          live: true,
-          node: locInput(v.loc),
-          stream_at: s?.at ?? 0,
-          content_commit: toField(v.content),
-        },
-        regions: {
-          node: v.loc.inObjstm
-            ? idleRegion(REGION_BLOCKS.node)
-            : tree.region(v.loc.at - 1, REGION_BLOCKS.node),
-          head: s
-            ? tree.region(s.at - 1, REGION_BLOCKS.streamHead)
-            : idleRegion(REGION_BLOCKS.streamHead),
-          tail: s
-            ? tree.region(s.data + s.len, REGION_BLOCKS.streamTail)
-            : idleRegion(REGION_BLOCKS.streamTail),
-          content: s
-            ? tree.region(s.data, REGION_BLOCKS.streamContent)
-            : idleRegion(REGION_BLOCKS.streamContent),
-        },
+      if (!resource) {
+        pushResources(state, resources)
+        pushAnnots(state, node)
       }
+      return visitSlot(tree, v)
     })
     while (slots.length < VISITS) slots.push(idleVisit)
     leaves.push({
@@ -1097,19 +1121,44 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
     })
   }
 
-  // One `draws` leaf per `DRAWS` objects, unwinding the stack the visits built.
+  // One `draws` leaf per batch of up to `DRAWS` objects off the top of the stack the visits built.
+  // A form XObject is read in the first slot alone, so a batch starts at every form; a text-free
+  // form's own XObjects go onto the stack for the leaves after it.
   const idleDraw = {
     at: { live: false, num: 0, kind: DRAW_XOBJECT, at: locInput(NOWHERE) },
     regions: { object: idleRegion(REGION_BLOCKS.object) },
   }
-  for (let end = draws.length; end > 0; end -= DRAWS) {
-    const from = Math.max(0, end - DRAWS)
-    const batch = draws.slice(from, end)
+  const stack = [...draws]
+  let reads = 0
+  while (stack.length > 0) {
+    let from = Math.max(0, stack.length - DRAWS)
+    const forms = stack.slice(from).map((entry) => formOf(w, entry))
+    for (let j = forms.length - 1; j > 0; j--) {
+      if (forms[j]) {
+        from += j
+        forms.splice(0, j)
+        break
+      }
+    }
+    const batch = stack.splice(from)
+    const form = forms[0]
+    for (const [i, entry] of batch.entries()) {
+      if (i > 0) w.dict(entry.loc, WINDOW.draw, `object ${entry.num}, which a page draws through`)
+    }
+    reads += batch.length
+    if (reads > NODES_CAP) {
+      throw new ObjectsRefused(`the objects walk has over ${NODES_CAP} draw reads`)
+    }
     const before = cloneState(state)
     let prev = 0n
-    for (const entry of draws.slice(0, from)) prev = pushDraw(prev, entry.num, entry.kind)
+    for (const entry of stack) prev = pushDraw(prev, entry.num, entry.kind)
     state.drawsAcc = prev
     state.drawsCount -= batch.length
+    if (form) {
+      const nested = located(w, batch[0]!.num, form.nested)
+      stackDraws(state, nested)
+      stack.push(...nested)
+    }
     const slots = batch.map((entry) => ({
       at: { live: true, num: entry.num, kind: entry.kind, at: locInput(entry.loc) },
       regions: {
@@ -1127,6 +1176,7 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
         prev: toField(prev),
         at: slots.map((s) => s.at),
         regions: slots.map((s) => s.regions),
+        form: form?.inputs ?? idleInflate(STM_BOUNDS),
       },
       stateIn: stateCommit(before),
       stateOut: stateCommit(state),
@@ -1208,7 +1258,7 @@ export async function planObjects(pdf: Uint8Array): Promise<ObjectsPlan> {
     streams,
     nodes: visits.length,
     fonts: fontTable.fonts.length,
-    draws: draws.length,
+    draws: reads,
     members: w.members,
   }
 }
@@ -1219,23 +1269,137 @@ interface DrawPlan {
   loc: Loc
 }
 
+/** A text-free form XObject: the witness that inflates its stream, and the XObjects it draws through. */
+interface FormPlan {
+  inputs: InflateInputs
+  nested: { num: number; kind: number }[]
+}
+
+/**
+ * The form XObject a draw entry is, or null for an image or an annotation. A form is admitted when
+ * its stream is one Flate stream within the object-stream inflate bounds and its content shows no
+ * text, by the byte rule `steps::form_content` applies; its own `/XObject` map is what a later
+ * `draws` step reads, so a form drawn inside it is held to the same rule.
+ */
+function formOf(w: Walker, entry: DrawPlan): FormPlan | null {
+  if (entry.kind !== DRAW_XOBJECT) return null
+  const what = `form XObject ${entry.num}`
+  const dict = w.dict(entry.loc, WINDOW.form, `object ${entry.num}, which a page draws through`)
+  if (nameValue(dict.get("Subtype")) !== "Form") return null
+  if (entry.loc.inObjstm) {
+    throw new ObjectsRefused(`${what} is an object-stream member, which no stream is`)
+  }
+  const stream = w.stream(entry.num, WINDOW.form, what)
+  if (stream.len > STM_BOUNDS.compressed) {
+    throw new ObjectsRefused(
+      `${what} is ${stream.len} compressed bytes; the proof inflates ${STM_BOUNDS.compressed}`,
+    )
+  }
+  assertFits(stream.at - 1, stream.data + stream.len + 12, REGION_BLOCKS.object, what)
+  const inputs = traceOf(w.pdf.subarray(stream.data, stream.data + stream.len), STM_BOUNDS, what)
+  if (showsText(Uint8Array.from(inputs.p.slice(0, inputs.p_len)))) {
+    throw new ObjectsRefused(`${what} shows text, which no lane reads`)
+  }
+  const resources = stream.dict.get("Resources")
+  if (resources !== undefined && resources.kind !== "dict") {
+    throw new ObjectsRefused(`${what}'s /Resources is not an inline dictionary`)
+  }
+  if (resources?.entries.has("Pattern")) {
+    throw new ObjectsRefused(`${what}'s resources name a /Pattern, which no lane reads`)
+  }
+  return { inputs, nested: drawEntries(entry.num, new Map(), resources) }
+}
+
+/** One visit's witness: the object read and, for a page, its content stream. */
+function visitSlot(tree: BlockTree, v: VisitPlan) {
+  const s = v.stream
+  return {
+    at: {
+      live: true,
+      node: locInput(v.loc),
+      stream_at: s?.at ?? 0,
+      content_commit: toField(v.content),
+    },
+    regions: {
+      node: v.loc.inObjstm
+        ? idleRegion(REGION_BLOCKS.node)
+        : tree.region(v.loc.at - 1, REGION_BLOCKS.node),
+      head: s
+        ? tree.region(s.at - 1, REGION_BLOCKS.streamHead)
+        : idleRegion(REGION_BLOCKS.streamHead),
+      tail: s
+        ? tree.region(s.data + s.len, REGION_BLOCKS.streamTail)
+        : idleRegion(REGION_BLOCKS.streamTail),
+      content: s
+        ? tree.region(s.data, REGION_BLOCKS.streamContent)
+        : idleRegion(REGION_BLOCKS.streamContent),
+    },
+  }
+}
+
+/** What a pending entry's tag says it is, and the object number under the tag. */
+function pendingKind(tagged: number): { resource: boolean; annots: boolean; num: number } {
+  const resource = tagged >= PENDING_RESOURCE
+  return { resource, annots: !resource && tagged >= PENDING_ANNOTS, num: tagged % PENDING_ANNOTS }
+}
+
 function pendingRef(value: PdfValue | undefined, what: string): number {
   const num = ref(value, what)
-  if (num >= PENDING_RESOURCE) throw new ObjectsRefused(`${what}'s object number is too large`)
+  if (num >= PENDING_ANNOTS) throw new ObjectsRefused(`${what}'s object number is too large`)
   return num
+}
+
+function pushPending(state: ObjectsState, tagged: number): void {
+  if (state.pending.length >= PENDING_MAX)
+    throw new ObjectsRefused(`the page tree keeps over ${PENDING_MAX} nodes pending`)
+  state.pending.push({ num: tagged, res: false })
 }
 
 function pushResources(state: ObjectsState, resources: PdfValue | undefined): void {
   if (resources?.kind !== "ref") return
-  if (state.pending.length >= PENDING_MAX)
-    throw new ObjectsRefused(`the page tree keeps over ${PENDING_MAX} nodes pending`)
-  state.pending.push({ num: PENDING_RESOURCE + pendingRef(resources, "/Resources"), res: false })
+  pushPending(state, PENDING_RESOURCE + pendingRef(resources, "/Resources"))
+}
+
+/** A node's `/Annots` named by reference: the array is read by a later visit. */
+function pushAnnots(state: ObjectsState, node: Map<string, PdfValue>): void {
+  const annots = node.get("Annots")
+  if (annots?.kind !== "ref") return
+  pushPending(state, PENDING_ANNOTS + pendingRef(annots, "/Annots"))
+}
+
+function stackDraws(state: ObjectsState, entries: readonly { num: number; kind: number }[]): void {
+  for (const entry of entries) {
+    state.drawsAcc = pushDraw(state.drawsAcc, entry.num, entry.kind)
+    state.drawsCount += 1
+  }
+}
+
+function located(
+  w: Walker,
+  num: number,
+  entries: readonly { num: number; kind: number }[],
+): DrawPlan[] {
+  return entries.map((entry) => ({
+    ...entry,
+    loc: w.locate(entry.num, `object ${entry.num}, which node ${num} draws through`),
+  }))
+}
+
+/** The annotations an `/Annots` array carries, each one `draws` read. */
+function annotEntries(num: number, items: readonly PdfValue[]): { num: number; kind: number }[] {
+  if (items.length > ANNOTS_MAX) {
+    throw new ObjectsRefused(
+      `node ${num} carries ${items.length} annotations; the proof reads ${ANNOTS_MAX}`,
+    )
+  }
+  return items.map((item) => ({ num: ref(item, "an annotation"), kind: DRAW_ANNOT }))
 }
 
 /**
- * What a node draws through: every `/XObject` its resources name and every annotation it carries. A
- * `draws` step reads each and refuses a form XObject or an annotation with an appearance stream; an
- * image and a bare annotation cost only the read.
+ * What a node or a form draws through: every `/XObject` its resources name and every annotation it
+ * carries inline. A `draws` step reads each and refuses an annotation with an appearance stream or
+ * a form XObject that shows text; an image, a bare annotation and a text-free form cost only the
+ * read. An `/Annots` array named by reference is read by the visit `pushAnnots` schedules.
  */
 function drawEntries(
   num: number,
@@ -1258,17 +1422,10 @@ function drawEntries(
     }
   }
   const annots = node.get("Annots")
-  if (annots !== undefined && annots.kind !== "array") {
-    throw new ObjectsRefused(`node ${num}'s /Annots is not an inline array`)
+  if (annots !== undefined && annots.kind !== "array" && annots.kind !== "ref") {
+    throw new ObjectsRefused(`node ${num}'s /Annots is neither an array nor a reference`)
   }
-  if (annots?.kind === "array") {
-    if (annots.items.length > ANNOTS_MAX) {
-      throw new ObjectsRefused(
-        `node ${num} carries ${annots.items.length} annotations; the proof reads ${ANNOTS_MAX}`,
-      )
-    }
-    for (const item of annots.items) out.push({ num: ref(item, "an annotation"), kind: DRAW_ANNOT })
-  }
+  if (annots?.kind === "array") out.push(...annotEntries(num, annots.items))
   return out
 }
 

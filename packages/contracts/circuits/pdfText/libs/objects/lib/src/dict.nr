@@ -18,7 +18,8 @@
 //! Only a few nestings matter: `/Resources << /Font << ... >> >>`, `/Encoding << /Differences
 //! [ ... ] >>`, an XRef stream's `/W`, `/Index` and `/DecodeParms`, and the one array a caller asks
 //! for. Every other container is skipped whole, with its depth tracked and nothing recorded. A dictionary read through a reference starts with the
-//! focus its key would have given it.
+//! focus its key would have given it; an `/Annots` array read through a reference is the array
+//! itself, scanned at `F_ANNOTS`.
 
 use crate::bytes::pack;
 use crate::tokens::{
@@ -146,9 +147,10 @@ global E_VALUE: u8 = 1;
 /// A number has been read; a second number and `R` would make it a reference.
 global E_VALUE_NUM: u8 = 2;
 
-/// Entries one captured array, font map or `/Differences` array may hold.
+/// Entries one captured array may hold.
 pub global ARR_MAX: u32 = 4;
-pub global FONTMAP_MAX: u32 = 4;
+/// Fonts one `/Font` resource map may name; each is merged into the walk's `fold::FONTS_MAX` list.
+pub global FONTMAP_MAX: u32 = 16;
 /// `/XObject` entries and annotations one node may carry. Each is one read in a `draws` step.
 pub global XOBJMAP_MAX: u32 = 8;
 pub global ANNOTS_MAX: u32 = 8;
@@ -722,7 +724,8 @@ fn open_container(mut s: Walk, focus0: u8, arr_key: u32, is_array: bool) -> Walk
     let f = s.lvl.focus;
     let dict_level = is_dict_level(f);
     let top = s.depth == 0;
-    s.ok = s.ok & (!top | !is_array);
+    // An object read as `/Annots` is the array itself; every other object read is a dictionary.
+    s.ok = s.ok & (!top | (is_array == (focus0 == F_ANNOTS)));
     s.ok = s.ok & (!dict_level | (s.lvl.expect == E_VALUE));
     // The lists this reader captures hold scalars only.
     s.ok = s.ok & (top | dict_level | (f == F_SKIP));

@@ -4,7 +4,7 @@
 use crate::blocks::{block_hash, BLOCK, DEPTH, file_root, node_hash, open, Region};
 use crate::steps::{compressed_at, sponge};
 use crate::source::Source;
-use invoice_commit::{decoded_commit, FILE_SEED, STREAM_WINDOW};
+use invoice_commit::{FILE_SEED, page_stream_commit, PAGE_STREAM_WINDOW};
 use crate::fold::{close, commit, DRAW_ANNOT, empty, join, PAGES_TAG, PENDING_RESOURCE, push_draw, State, Step};
 use crate::xref::IN_OBJSTM;
 use poseidon::poseidon2::Poseidon2;
@@ -101,13 +101,13 @@ fn a_page_folds_as_the_escrow_folds_it() {
 #[test]
 fn compressed_window_uses_absolute_offsets_and_seals_the_pdf_tail() {
     let src = Source::new([90, 97, 98, 99, 89, 88], 6);
-    let mut sealed: [u8; STREAM_WINDOW] = [0; STREAM_WINDOW];
+    let mut sealed: [u8; PAGE_STREAM_WINDOW] = [0; PAGE_STREAM_WINDOW];
     sealed[0] = 97;
     sealed[1] = 98;
     sealed[2] = 99;
-    assert_eq(compressed_at(src, 1024, 1025, 3, true), decoded_commit(sealed, 3));
-    assert(compressed_at(src, 1024, 1026, 3, true) != decoded_commit(sealed, 3));
-    assert(compressed_at(src, 1024, 1025, 2, true) != decoded_commit(sealed, 3));
+    assert_eq(compressed_at(src, 1024, 1025, 3, true), page_stream_commit(sealed, 3));
+    assert(compressed_at(src, 1024, 1026, 3, true) != page_stream_commit(sealed, 3));
+    assert(compressed_at(src, 1024, 1025, 2, true) != page_stream_commit(sealed, 3));
 }
 
 #[test(should_fail_with = "content stream starts before its authenticated region")]
@@ -120,9 +120,9 @@ fn compressed_window_rejects_a_truncated_region() {
     let _ = compressed_at(Source::new([97, 98, 99], 3), 1024, 1025, 3, true);
 }
 
-#[test(should_fail_with = "content stream exceeds STREAM_WINDOW")]
+#[test(should_fail_with = "content stream exceeds PAGE_STREAM_WINDOW")]
 fn compressed_window_rejects_an_oversized_stream() {
-    let _ = compressed_at(Source::new([97, 98, 99], 3), 0, 0, STREAM_WINDOW + 1, true);
+    let _ = compressed_at(Source::new([97, 98, 99], 3), 0, 0, PAGE_STREAM_WINDOW + 1, true);
 }
 
 #[test(should_fail_with = "objects steps do not chain")]

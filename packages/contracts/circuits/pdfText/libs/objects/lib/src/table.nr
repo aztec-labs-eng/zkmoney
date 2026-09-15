@@ -168,6 +168,12 @@ pub fn justify(t: FontTable, f: u32, m: CMap, d: Dict, h: FontRows, live: bool) 
 
 // ------------------------------------------------------------------------ hints
 
+/// Whether the code before `j` sorts after `c`. `&` does not short-circuit, so `j == 0` is settled
+/// before `codes[j - 1]` is read.
+unconstrained fn shifts(codes: [u32; ROWS_PER_FONT_MAX], j: u32, c: u32) -> bool {
+    if j == 0 { false } else { codes[j - 1] > c }
+}
+
 /// One font's mapped codes in ascending order, with what each draws. A hint.
 unconstrained fn font_codes(
     m: CMap,
@@ -212,7 +218,7 @@ unconstrained fn font_codes(
             let o = outs[i];
             let l = lens[i];
             let mut j = i;
-            while (j > 0) & (codes[j - 1] > c) {
+            while shifts(codes, j, c) {
                 codes[j] = codes[j - 1];
                 outs[j] = outs[j - 1];
                 lens[j] = lens[j - 1];
@@ -316,7 +322,7 @@ pub unconstrained fn hints(t: FontTable, f: u32, m: CMap, d: Dict) -> FontRows {
             let r = h.cmap_r[i];
             let k = h.cmap_k[i];
             let mut j = i;
-            while (j > 0) & (codes[j - 1] > c) {
+            while shifts(codes, j, c) {
                 codes[j] = codes[j - 1];
                 h.cmap_r[j] = h.cmap_r[j - 1];
                 h.cmap_k[j] = h.cmap_k[j - 1];

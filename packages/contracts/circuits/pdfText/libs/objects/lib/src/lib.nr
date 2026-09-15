@@ -38,7 +38,9 @@
 //! profile has at most 512 objects, generation zero for live objects, no /XRefStm, /Encrypt,
 //! chained XRef streams or PDF prefix, and /DecodeParms only on the XRef stream, as a PNG None,
 //! Sub or Up predictor with default colors and depth. Every page has exactly one Flate stream;
-//! /Contents arrays, patterns, form XObjects, appearance streams and Type3 painting are refused.
+//! /Contents arrays, patterns, appearance streams and Type3 painting are refused. A form XObject
+//! is admitted when its inflated content carries no text-showing operator; what it draws through
+//! is read under the same rule.
 //! Name escapes are refused because the dictionary scanner deliberately does not interpret them.
 //!
 //! This proves text evidence, not rendered pixels: images are not OCRed, glyph outlines and

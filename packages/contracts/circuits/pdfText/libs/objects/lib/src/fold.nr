@@ -20,8 +20,10 @@ use crate::xref::XREF_MAX;
 
 /// Page-tree nodes waiting across every open node.
 pub global PENDING_MAX: u32 = 8;
-/// A pending dictionary read as `/Resources`; untagged entries are page-tree nodes.
+/// Tags in a pending entry's high bits: a dictionary read as `/Resources`, or an array read as a
+/// page's `/Annots`. Untagged entries are page-tree nodes; object numbers stay below `PENDING_ANNOTS`.
 pub global PENDING_RESOURCE: u32 = 0x80000000;
+pub global PENDING_ANNOTS: u32 = 0x40000000;
 pub global FONTS_MAX: u32 = MAX_FONTS;
 
 /// The first `state_in` of every chain. No state commits to it, so only `file` can start one.
@@ -55,7 +57,7 @@ pub struct State {
     pub fonts_commit: Field,
     pub table_fonts: u32,
     pub table_rows: u32,
-    /// Page-tree nodes or `PENDING_RESOURCE`-tagged resource dictionaries, top next.
+    /// Page-tree nodes, tagged resource dictionaries and tagged annotation arrays, top next.
     pub pending: [u32; PENDING_MAX],
     /// Whether an ancestor of a pending page-tree node carried `/Resources`.
     pub pending_res: [bool; PENDING_MAX],

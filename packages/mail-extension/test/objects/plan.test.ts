@@ -35,6 +35,7 @@ import {
   FILE_MAX,
   FONTS_MAX,
   PAGES_TAG,
+  PENDING_ANNOTS,
   PENDING_MAX,
   PENDING_RESOURCE,
   REGION_BLOCKS,
@@ -54,12 +55,20 @@ import {
   stateCommit,
 } from "../../src/prove/objects/state"
 import { OBJECTS_CLAIM_FIELDS } from "../../src/prove/tree/witness"
-import { decodedCommit } from "../../src/prove/inflate/claim"
+import { pageStreamCommit } from "../../src/prove/inflate/claim"
 import {
+  ANNOTS_REF_BODIES,
   classicPdf,
   contentStream,
+  formBodies,
+  incompressible,
   incrementalPdf,
+  manyFontsBodies,
+  NESTED_FORM_BODIES,
+  TEXT_FORM_BODIES,
+  TEXT_FREE_FORM_BODIES,
   TWO_PAGE_BODIES,
+  TYPE0_BODIES,
   xrefStreamPdf,
 } from "./fixtures"
 
@@ -161,6 +170,7 @@ describe("the objects mirrors", () => {
     expect(Number(global(steps, "CMAP_TOKENS"))).toBe(CMAP_TOKENS)
     expect(Number(global(fold, "PENDING_MAX"))).toBe(PENDING_MAX)
     expect(Number(global(fold, "PENDING_RESOURCE"))).toBe(PENDING_RESOURCE)
+    expect(Number(global(fold, "PENDING_ANNOTS"))).toBe(PENDING_ANNOTS)
     const xref = source(`${LIB}xref.nr`)
     expect(Number(global(xref, "XREF_MAX"))).toBe(XREF_MAX)
     expect(Number(global(xref, "SUBSECTIONS"))).toBe(XREF_SUBSECTIONS)
@@ -195,6 +205,7 @@ describe("the objects mirrors", () => {
       ["stream", "STREAM_W"],
       ["stmDict", "STM_DICT_W"],
       ["draw", "DRAW_W"],
+      ["form", "FORM_W"],
     ]
     for (const [key, name] of windows) expect(Number(global(steps, name)), name).toBe(WINDOW[key])
     const regions: [keyof typeof REGION_BLOCKS, string][] = [
@@ -241,7 +252,7 @@ describe("planObjects", () => {
         stream.compressedOffset,
         stream.compressedOffset + stream.compressedLen,
       )
-      expect(decodedCommit(bytes, bytes.length)).toBe(stream.compressedCommit)
+      expect(pageStreamCommit(bytes, bytes.length)).toBe(stream.compressedCommit)
     }
     const fonts = plan.contents.map(() => plan.fontsCommit)
     expect(plan.pagesCommit).toBe(pagesFold(plan.contents, fonts, plan.streams))
@@ -452,6 +463,118 @@ describe("planObjects", () => {
     const plan = await planObjects(drawn)
     expect(plan.draws).toBe(2)
     expect(plan.leaves.filter((l) => l.circuit === "objectsDraws")).toHaveLength(1)
+  })
+
+  describe("a form XObject", () => {
+    it("is read in a batch of its own, its image in the next", async () => {
+      const plan = await planObjects(classicPdf(TEXT_FREE_FORM_BODIES))
+      const batches = plan.leaves.filter((l) => l.circuit === "objectsDraws")
+      expect(batches).toHaveLength(2)
+      expect(plan.draws).toBe(2)
+      const first = batches[0]!.inputs as {
+        at: { num: number; live: boolean }[]
+        form: { p_len: number }
+      }
+      expect(first.at[0]).toMatchObject({ live: true, num: 5 })
+      expect(first.form.p_len).toBeGreaterThan(0)
+      expect(plan.leaves.at(-1)!.stateOut).toBe(stateCommit(plan.last))
+    })
+
+    it("starts a batch at every form, so a form never sits past the first slot", async () => {
+      // Two images, a form, then one more image under the form on the page's map.
+      const bodies = formBodies("q /Im1 Do Q", "/XObject<</Im1 6 0 R>>").map((b, i) =>
+        i === 2
+          ? "<</Type/Page/Parent 2 0 R/Resources<</Font<</F1 4 0 R>>/XObject<</A 6 0 R/B 6 0 R/Fx 5 0 R/C 6 0 R>>>>/Contents 7 0 R>>"
+          : b,
+      )
+      const plan = await planObjects(classicPdf(bodies))
+      const slots = plan.leaves
+        .filter((l) => l.circuit === "objectsDraws")
+        .map((l) =>
+          (l.inputs.at as { num: number; live: boolean }[]).filter((a) => a.live).map((a) => a.num),
+        )
+      expect(slots).toEqual([
+        [5, 6],
+        [6, 6, 6],
+      ])
+    })
+
+    it("reads a form drawn inside a form under the same rule", async () => {
+      const plan = await planObjects(classicPdf(NESTED_FORM_BODIES))
+      expect(plan.draws).toBe(3)
+      expect(plan.leaves.filter((l) => l.circuit === "objectsDraws")).toHaveLength(3)
+    })
+
+    it("refuses a form that shows text", async () => {
+      await expect(planObjects(classicPdf(TEXT_FORM_BODIES))).rejects.toThrow(
+        "form XObject 5 shows text, which no lane reads",
+      )
+    })
+
+    it("refuses a form longer than the inflate bound", async () => {
+      const bodies = formBodies(`q ${incompressible(3000)} Q`)
+      await expect(planObjects(classicPdf(bodies))).rejects.toThrow(
+        /form XObject 5 is \d+ compressed bytes; the proof inflates 2048/,
+      )
+    })
+
+    it("refuses a form naming a pattern or resources through a reference", async () => {
+      await expect(
+        planObjects(classicPdf(formBodies("q Q", "/Pattern<</P1 6 0 R>>"))),
+      ).rejects.toThrow("form XObject 5's resources name a /Pattern, which no lane reads")
+      const referenced = formBodies("q Q").map((b, i) =>
+        i === 4
+          ? contentStream("q Q", "/Type/XObject/Subtype/Form/BBox[0 0 1 1]/Resources 6 0 R")
+          : b,
+      )
+      await expect(planObjects(classicPdf(referenced))).rejects.toThrow(
+        "form XObject 5's /Resources is not an inline dictionary",
+      )
+    })
+  })
+
+  it("reads an /Annots array named by reference as one more visit", async () => {
+    const referenced = await planObjects(classicPdf(ANNOTS_REF_BODIES))
+    expect(referenced.nodes).toBe(3)
+    expect(referenced.draws).toBe(2)
+    expect(referenced.last.pending).toEqual([])
+    const bodies: (string | Uint8Array)[] = [...ANNOTS_REF_BODIES]
+    bodies[2] = (bodies[2] as string).replace("/Annots 6 0 R", "/Annots[7 0 R 8 0 R]")
+    const inline = await planObjects(classicPdf(bodies))
+    expect(inline.nodes).toBe(2)
+    const drawn = (plan: Awaited<ReturnType<typeof planObjects>>) =>
+      plan.leaves
+        .filter((l) => l.circuit === "objectsDraws")
+        .map((l) => (l.inputs.at as { num: number; kind: number }[]).map((a) => [a.num, a.kind]))
+    expect(drawn(referenced)).toEqual(drawn(inline))
+    expect(referenced.fontsCommit).toBe(inline.fontsCommit)
+    const visit = referenced.leaves[5]!.inputs.state as { pending: number[]; sp: number }
+    expect(visit.sp).toBe(1)
+    expect(visit.pending[0]).toBe(PENDING_ANNOTS + 6)
+  })
+
+  it("carries every font a map of thirteen names, and refuses one past the map's bound", async () => {
+    const plan = await planObjects(classicPdf(manyFontsBodies(13)))
+    expect(plan.fonts).toBe(13)
+    expect(plan.leaves.filter((l) => l.circuit === "objectsFont")).toHaveLength(13)
+    expect(plan.last.fonts).toHaveLength(13)
+    await expect(planObjects(classicPdf(manyFontsBodies(FONTMAP_MAX + 1)))).rejects.toThrow(
+      `names ${FONTMAP_MAX + 1} fonts; the proof reads ${FONTMAP_MAX}`,
+    )
+  })
+
+  it("plans a Type0 font whose two-byte CMap declares its lowest code last", async () => {
+    const plan = await planObjects(classicPdf(TYPE0_BODIES))
+    expect(plan.fonts).toBe(1)
+    const table = plan.leaves[2]!.inputs.table as {
+      font_count: number
+      row_count: number
+      fonts: { width: number }[]
+    }
+    expect(table.font_count).toBe(1)
+    expect(table.fonts[0]!.width).toBe(2)
+    expect(table.row_count).toBe(2)
+    expect(plan.leaves.at(-1)!.circuit).toBe("objectsFont")
   })
 
   it("refuses a file with no PDF in it", async () => {

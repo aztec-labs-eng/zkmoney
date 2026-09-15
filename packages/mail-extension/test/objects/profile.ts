@@ -19,7 +19,7 @@ import { planObjects } from "../../src/prove/objects/plan"
 import { FILE_MAX } from "../../src/prove/objects/constants"
 import { planBoundStreams, planPages } from "../../src/prove/attachment"
 import { parseDeflate } from "../../src/prove/inflate/parse"
-import { inflateInputs } from "../../src/prove/inflate/witness"
+import { planLinks } from "../../src/prove/inflate/chain"
 import { assertTableFits, tableCommit } from "../../src/prove/page/font"
 import { pdfPages, resourcesOf } from "../../src/prove/page/pdf"
 import { MAX_CANDIDATES } from "../../src/prove/tree/constants"
@@ -162,7 +162,7 @@ export async function inventory(pdf: Uint8Array, row: Row): Promise<void> {
       }
     }
   }
-  for (const [key, cap] of Object.entries({ content_compressed_bytes: 4096, content_decoded_bytes: 24576, cmap_compressed_bytes: 1024, cmap_decoded_bytes: 1536, difference_names: 8, fonts_per_page: 4 })) {
+  for (const [key, cap] of Object.entries({ content_compressed_bytes: 12288, content_decoded_bytes: 24576, cmap_compressed_bytes: 1024, cmap_decoded_bytes: 1536, difference_names: 8, fonts_per_page: 4 })) {
     if ((row.measures[key] ?? 0) > cap) traits.add(`over_${key}_bound`)
   }
   row.traits = [...traits].sort()
@@ -189,7 +189,7 @@ async function inspect(pdf: Uint8Array, hash: string, cohorts: number[]): Promis
     if (!streams.located.length) row.streamFailures.push("no_streams")
     if (streams.located.some(({ stream }, i) => stream.page !== i || stream.part !== 0)) row.streamFailures.push("multiple_or_missing_page_streams")
     for (const { stream } of streams.located) {
-      try { inflateInputs(parseDeflate(stream.bytes)) } catch (error) { row.streamFailures.push(refusal(why(error))); row.diagnostics.push(`inflate: ${why(error)}`) }
+      try { planLinks(parseDeflate(stream.bytes)) } catch (error) { row.streamFailures.push(refusal(why(error))); row.diagnostics.push(`inflate: ${why(error)}`) }
     }
   } catch (error) { row.streamFailures.push(refusal(why(error))); row.diagnostics.push(`streams: ${why(error)}`) }
   let pages: Awaited<ReturnType<typeof planPages>> | undefined

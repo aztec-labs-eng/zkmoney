@@ -1,4 +1,5 @@
 mod document;
+mod draws;
 mod fixture;
 mod fold;
 mod xref;
@@ -28,7 +29,7 @@ fn references_cannot_reinterpret_three_numbers() {
 }
 
 use crate::dict::{
-    Dict, F_FONTMAP, F_TOP, K_ANNOTS, K_COLUMNS, K_CONTENTS, K_DECODE_PARMS, K_DESCENDANT_FONTS,
+    Dict, F_ANNOTS, F_FONTMAP, F_TOP, K_ANNOTS, K_COLUMNS, K_CONTENTS, K_DECODE_PARMS, K_DESCENDANT_FONTS,
     K_DIFFERENCES, K_ENCODING, K_FILTER, K_FONT, K_INDEX, K_KIDS, K_LENGTH, K_OTHER, K_PATTERN,
     K_PREDICTOR, K_RESOURCES, K_SUBTYPE, K_TO_UNICODE, K_TYPE, K_W, K_XOBJECT, scan, V_ARR, V_DICT,
     V_NAME, V_NONE, V_NUM, V_REF,
@@ -174,6 +175,44 @@ fn a_font_map_object() {
     assert_eq(d.font_count, 2);
     assert_eq((d.font_name[0], d.font_obj[0]), (0x545432, 12));
     assert_eq((d.font_name[1], d.font_obj[1]), (0x4733, 14));
+}
+
+/// Sixteen fonts in one map, and a seventeenth has no proof.
+#[test]
+fn a_font_map_holds_sixteen_fonts() {
+    let w: [u8; 192] = window("<</F1 1 0 R/F2 2 0 R/F3 3 0 R/F4 4 0 R/F5 5 0 R/F6 6 0 R/F7 7 0 R/F8 8 0 R/F9 9 0 R/F10 10 0 R/F11 11 0 R/F12 12 0 R/F13 13 0 R/F14 14 0 R/F15 15 0 R/F16 16 0 R>>");
+    let (d, _) = scan::<192, 80>(w, F_FONTMAP, K_OTHER, true);
+    assert_eq(d.font_count, 16);
+    assert_eq((d.font_name[0], d.font_obj[0]), (0x4631, 1));
+    assert_eq((d.font_name[15], d.font_obj[15]), (0x463136, 16));
+}
+
+#[test(should_fail_with = "dictionary is not what was stated")]
+fn a_seventeenth_font_has_no_proof() {
+    let w: [u8; 192] = window("<</F1 1 0 R/F2 2 0 R/F3 3 0 R/F4 4 0 R/F5 5 0 R/F6 6 0 R/F7 7 0 R/F8 8 0 R/F9 9 0 R/F10 10 0 R/F11 11 0 R/F12 12 0 R/F13 13 0 R/F14 14 0 R/F15 15 0 R/F16 16 0 R/F17 17 0 R>>");
+    let _ = scan::<192, 80>(w, F_FONTMAP, K_OTHER, true);
+}
+
+/// An `/Annots` array read through a reference is the array object itself.
+#[test]
+fn an_annots_array_object_lists_its_annotations() {
+    let w: [u8; 64] = window("[11 0 R\n12 0 R]\nendobj");
+    let (d, _) = scan::<64, 16>(w, F_ANNOTS, K_OTHER, true);
+    assert_eq(d.annot_count, 2);
+    assert_eq((d.annot_obj[0], d.annot_obj[1]), (11, 12));
+    assert_eq(d.kind[K_ANNOTS], V_NONE);
+}
+
+#[test(should_fail_with = "dictionary is not what was stated")]
+fn a_dictionary_is_not_an_annots_array() {
+    let w: [u8; 64] = window("<</Annots [11 0 R]>>");
+    let _ = scan::<64, 16>(w, F_ANNOTS, K_OTHER, true);
+}
+
+#[test(should_fail_with = "dictionary is not what was stated")]
+fn an_array_is_not_a_dictionary() {
+    let w: [u8; 64] = window("[11 0 R]");
+    let _ = scan::<64, 16>(w, F_TOP, K_OTHER, true);
 }
 
 /// The facts are derived, so a lie has to be a lie about the bytes: the tokens the hint derives
@@ -402,6 +441,35 @@ fn a_bfrange_array_form_is_one_range_per_element() {
     assert_eq((m.lo[1], m.hi[1], m.dst[1], m.units[1]), (0x0010, 0x0010, 0x0041, 1));
     assert_eq((m.lo[2], m.hi[2], m.dst[2], m.units[2]), (0x0011, 0x0011, 0x00660069, 2));
     assert_eq((m.lo[3], m.hi[3], m.dst[3], m.units[3]), (0x0012, 0x0012, 0x20ac, 1));
+}
+
+use crate::table::{derive_rows, hints, justify};
+use pdf_text::font::{FontDef, FontTable, GlyphRow, MAX_FONTS, MAX_GLYPH_ROWS};
+
+/// The lowest code declared last: the row hint sorts it to the front, reading the slot before it
+/// only while there is one.
+#[test]
+fn a_two_byte_cmap_declared_out_of_order_justifies_its_rows() {
+    let src = "1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n1 beginbfrange\n<0010> <0012> <0041>\nendbfrange\n1 beginbfchar\n<0003> <0020>\nendbfchar\n";
+    let w: [u8; 160] = window(src);
+    let m = scan_cmap::<160, 32>(w, src.as_bytes().len(), true);
+    let blank = GlyphRow { key: 0, span: 0, out: [0; 3], out_len: 0, adv: 0, has_out: false, next_key: 0 };
+    let mut t = FontTable {
+        fonts: [FontDef { name: 0, width: 1 }; MAX_FONTS],
+        font_count: 1,
+        rows: [blank; MAX_GLYPH_ROWS],
+        row_count: 0,
+    };
+    t.fonts[0] = FontDef { name: 0x4631, width: 2 };
+    let d = crate::dict::empty();
+    // Safety: `justify` checks every row and citation below.
+    let t = unsafe { derive_rows::<1>(t, 1, [m], [d]) };
+    assert_eq(t.row_count, 2);
+    let h = unsafe { hints(t, 0, m, d) };
+    assert_eq(h.n_cmap, 4);
+    assert_eq((h.cmap_r[0], h.cmap_k[0]), (1, 0));
+    assert_eq((h.cmap_r[3], h.cmap_k[3]), (0, 2));
+    justify(t, 0, m, d, h, true);
 }
 
 #[test(should_fail_with = "CMap is not what was stated")]

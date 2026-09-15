@@ -3,25 +3,28 @@
 //! `file` hashes every byte into the block tree and absorbs it into the sponge the body's decoded
 //! bytes are held to. `xref` follows the last `startxref` through the cross-reference to every
 //! active object's location and the trailer's root. `open` reads the catalog, inflates the object
-//! stream when the file has one, and fixes the glyph table. `visit` pops one page-tree node and pushes its
-//! kids, or records its page, checks the page's content stream is one Flate stream the file frames,
-//! and pushes what the page draws through. `draws` reads those objects, one `/XObject` entry or
-//! annotation at a time. `font` justifies one table slot against its font's dictionary, `/Encoding`
-//! and `/ToUnicode`. Every position is a hint checked against the bytes, as in `document.nr`;
-//! `fold.nr` says how the steps chain.
+//! stream when the file has one, and fixes the glyph table. `visit` pops one pending read: a page-tree
+//! node, whose kids it pushes, or whose page it records once its content stream is one Flate stream
+//! the file frames; or a `/Resources` dictionary or `/Annots` array a node named by reference, which
+//! it pushed to read the same way. What a page draws through is pushed for `draws`, which reads those
+//! objects one `/XObject` entry or annotation at a time and inflates a text-free form XObject's
+//! content, stacking what the form draws through. `font` justifies one table slot against its
+//! font's dictionary, `/Encoding` and `/ToUnicode`. Every position is a hint checked against the
+//! bytes, as in `document.nr`; `fold.nr` says how the steps chain.
 
 use crate::blocks::{covers, file_root, open as region, Region};
 use crate::bytes::{DIGIT, pack, SPACE};
 use crate::cmap;
 use crate::dict::{
-    self, ANNOTS_MAX, Dict, F_ENC, F_RES, F_TOP, K_ANNOTS, K_AP, K_CONTENTS, K_DESCENDANT_FONTS,
+    self, ANNOTS_MAX, Dict, F_ANNOTS, F_ENC, F_RES, F_TOP, K_ANNOTS, K_AP, K_CONTENTS, K_DESCENDANT_FONTS,
     K_ENCODING, K_FILTER, K_FIRST, K_FONT, K_KIDS, K_LENGTH, K_N, K_OTHER, K_PAGES, K_PATTERN,
     K_RESOURCES, K_ROOT, K_SUBTYPE, K_TO_UNICODE, K_TYPE, K_XOBJECT, K_COLUMNS, K_DECODE_PARMS,
     K_ENCRYPT, K_INDEX, K_PREDICTOR, K_PREV, K_SIZE, K_W, K_XREF_STM, V_ARR, V_DICT, V_NAME, V_NONE,
     V_NUM, V_REF, XINDEX_MAX, XOBJMAP_MAX,
 };
 use crate::fold::{
-    DRAW_ANNOT, DRAW_XOBJECT, empty, FONTS_MAX, merge_fonts, PENDING_MAX, PENDING_RESOURCE, push_draw, State,
+    DRAW_ANNOT, DRAW_XOBJECT, empty, FONTS_MAX, merge_fonts, PENDING_ANNOTS, PENDING_MAX, PENDING_RESOURCE,
+    push_draw, State,
 };
 use crate::header::{endstream_at, keyword_at, number_at, object_at, stream_data_at};
 use crate::plan::Loc;
@@ -29,7 +32,7 @@ use crate::source::Source;
 use crate::xref::{self, StreamShape, XREF_MAX};
 use crate::table::{FontRows, hints, justify};
 use inflate::InflateWitness;
-use invoice_commit::{decoded_commit, file_flush, FILE_SEED, STREAM_WINDOW};
+use invoice_commit::{file_flush, FILE_SEED, page_stream_commit, PAGE_STREAM_WINDOW};
 use invoice_leaf_lib::absorb::file_absorb_aligned;
 use pdf_text::font::{assert_sorted, FontTable, MAX_FONTS, table_commit};
 use pdf_text::stream::window_commit;
@@ -87,6 +90,10 @@ pub global VISITS: u32 = 1;
 pub global DRAWS: u32 = 4;
 pub global DRAW_W: u32 = 256;
 pub global DRAW_T: u32 = 64;
+/// The first slot's window: a form XObject's dictionary carries `/BBox`, `/Matrix` and inline
+/// `/Resources`, and only that slot may hold a form. Its stream inflates at the `STM_*` bounds.
+pub global FORM_W: u32 = 384;
+pub global FORM_T: u32 = 96;
 
 global STM_TAG: Field = 0x73746d; // "stm"
 
@@ -145,8 +152,9 @@ fn pair_index(stm: Source<STM_P>, first: u32, at: u32) -> (bool, u32) {
 
 /// `W` bytes of object `num`'s body at `loc`: after its header in the file region (offset zero at
 /// file offset `base`), or at `First + offset` in the object stream. Either way the location is
-/// the one the cross-reference names for `num`.
-fn body_window<let N: u32, let W: u32>(file: Source<N>, base: u32, stm: Stm, loc: Loc, num: u32, live: bool) -> [u8; W] {
+/// the one the cross-reference names for `num`. The second value is the body's region offset,
+/// meaningful for a file object.
+fn body_window<let N: u32, let W: u32>(file: Source<N>, base: u32, stm: Stm, loc: Loc, num: u32, live: bool) -> ([u8; W], u32) {
     let in_stm = loc.in_objstm;
     let file_live = live & !in_stm;
     xref::assert_object(stm.xref_offsets, num, loc.at, file_live);
@@ -171,7 +179,7 @@ fn body_window<let N: u32, let W: u32>(file: Source<N>, base: u32, stm: Stm, loc
     for i in 0..W {
         win[i] = if in_stm { stm.src.at(body + i) } else { file.at(body + i) };
     }
-    win
+    (win, body_rel)
 }
 
 /// Object `num` at `loc`, read as a dictionary.
@@ -185,7 +193,7 @@ fn dict_at<let N: u32, let W: u32, let T: u32>(
     arr_key: u32,
     live: bool,
 ) -> Dict {
-    let win: [u8; W] = body_window(file, base, stm, loc, num, live);
+    let (win, _): ([u8; W], u32) = body_window(file, base, stm, loc, num, live);
     let (d, _) = dict::scan::<W, T>(win, focus0, arr_key, live);
     d
 }
@@ -505,7 +513,7 @@ pub fn open(
     let catalog = dict_at::<768, CATALOG_W, CATALOG_T>(cr, cb, stm, at.catalog, s.root_num, F_TOP, K_OTHER, true);
     assert((catalog.kind[K_TYPE] == V_NAME) & (catalog.name[K_TYPE] == N_CATALOG), "root is not the catalog");
     assert(catalog.kind[K_PAGES] == V_REF, "catalog names no page tree");
-    assert(catalog.num[K_PAGES] < PENDING_RESOURCE, "page-tree object number is too large");
+    assert(catalog.num[K_PAGES] < PENDING_ANNOTS, "page-tree object number is too large");
     s.pending[0] = catalog.num[K_PAGES];
     s.sp = 1;
 
@@ -533,34 +541,37 @@ pub struct VisitRegions {
     /// The content stream's header and dictionary, and the bytes after its data.
     pub head: Region<2>,
     pub tail: Region<2>,
-    /// All compressed bytes. One extra block covers an unaligned 4096-byte stream.
-    pub content: Region<17>,
+    /// All compressed bytes. One extra block covers an unaligned `PAGE_STREAM_WINDOW` stream.
+    pub content: Region<49>,
 }
 
 /// A sealed compressed window from authenticated file bytes, at an absolute file offset. The
 /// inflate lane commits to this same window; bytes after /Length are zero, not the following PDF.
 pub fn compressed_at<let N: u32>(src: Source<N>, base: u32, offset: u32, len: u32, live: bool) -> Field {
-    assert(!live | (len <= STREAM_WINDOW), "content stream exceeds STREAM_WINDOW");
+    assert(!live | (len <= PAGE_STREAM_WINDOW), "content stream exceeds PAGE_STREAM_WINDOW");
     assert(!live | (offset >= base), "content stream starts before its authenticated region");
     let rel = if live { offset - base } else { 0 };
     assert(!live | (rel + len <= src.len), "content stream runs outside its authenticated region");
-    let mut bytes: [u8; STREAM_WINDOW] = [0; STREAM_WINDOW];
+    let mut bytes: [u8; PAGE_STREAM_WINDOW] = [0; PAGE_STREAM_WINDOW];
     let source_bytes = src.bytes;
-    for i in 0..STREAM_WINDOW {
+    for i in 0..PAGE_STREAM_WINDOW {
         let on = live & (i < len);
         let index = if on { rel + i } else { 0 };
         bytes[i] = if on { source_bytes[index] } else { 0 };
     }
-    decoded_commit(bytes, if live { len } else { 0 })
+    page_stream_commit(bytes, if live { len } else { 0 })
 }
 
-/// Pop a page-tree node or its referenced resources; every dictionary is opened from the file.
+/// Pop a page-tree node, or the `/Resources` dictionary or `/Annots` array a node named by
+/// reference; every object is opened from the file.
 pub fn visit(mut s: State, stm: Stm, at: VisitAt, r: VisitRegions) -> State {
     let on = at.live;
     assert(!on | (s.sp > 0), "no node pending");
     let top = if s.sp > 0 { s.sp - 1 } else { 0 };
-    let resource = s.pending[top] >= PENDING_RESOURCE;
-    let num = s.pending[top] & (PENDING_RESOURCE - 1);
+    let tag = s.pending[top] / PENDING_ANNOTS;
+    let resource = tag == 2;
+    let annots = tag == 1;
+    let num = s.pending[top] % PENDING_ANNOTS;
     let inherited = s.pending_res[top];
     // Cleared, so a state commits to its stack and not to what was once on it.
     if on {
@@ -570,9 +581,10 @@ pub fn visit(mut s: State, stm: Stm, at: VisitAt, r: VisitRegions) -> State {
     }
 
     let (nr, nb) = region::<4, 1024>(r.node, s.file_root, s.file_len, on & !at.node.in_objstm);
-    let focus = if resource { F_RES } else { F_TOP };
+    let focus = if resource { F_RES } else if annots { F_ANNOTS } else { F_TOP };
     let d = dict_at::<1024, NODE_W, NODE_T>(nr, nb, stm, at.node, num, focus, K_KIDS, on);
-    let inner = !resource & (d.kind[K_KIDS] == V_ARR);
+    let node = !resource & !annots;
+    let inner = node & (d.kind[K_KIDS] == V_ARR);
     let res = d.kind[K_RESOURCES];
     let own_res = res != V_NONE;
     assert(!on | (res == V_NONE) | (res == V_DICT) | (res == V_REF), "resources is neither a dictionary nor a reference");
@@ -581,11 +593,11 @@ pub fn visit(mut s: State, stm: Stm, at: VisitAt, r: VisitRegions) -> State {
     // What a page draws has to be in the content stream the page lane reads. A tiling pattern's own
     // content stream draws text through an operator set nothing reads, and distinguishing it from a
     // shading pattern costs a read per entry that the corpus never needs, so any pattern is refused.
-    // An `/XObject` entry and an annotation are pushed instead: a `draws` step reads each and
-    // refuses the ones that paint, so an image and a bare annotation cost nothing.
+    // An `/XObject` entry and an annotation are pushed instead: a `draws` step reads each, admits
+    // an image, a bare annotation and a text-free form, and refuses the rest. An `/Annots` array
+    // named by reference is pushed as a pending read and its entries stacked by that visit.
     assert(!on | (d.kind[K_PATTERN] == V_NONE), "resources name a pattern, which no lane reads");
     assert(!on | (d.kind[K_XOBJECT] != V_REF), "resources name an XObject map through a reference");
-    assert(!on | (d.kind[K_ANNOTS] != V_REF), "the node names its annotations through a reference");
     for i in 0..XOBJMAP_MAX {
         let push = on & (i < d.xobj_count);
         if push {
@@ -609,7 +621,7 @@ pub fn visit(mut s: State, stm: Stm, at: VisitAt, r: VisitRegions) -> State {
         let k = dict::ARR_MAX - 1 - j;
         let kid = push & (k < d.arr_len);
         assert(!kid | (d.arr_kind[k] == V_REF), "kid is not a reference");
-        assert(!kid | (d.arr_val[k] as u32 < PENDING_RESOURCE), "page-tree object number is too large");
+        assert(!kid | (d.arr_val[k] as u32 < PENDING_ANNOTS), "page-tree object number is too large");
         assert(!kid | (s.sp < PENDING_MAX), "more pending nodes than the walk carries");
         let slot = if s.sp < PENDING_MAX { s.sp } else { 0 };
         if kid {
@@ -620,7 +632,7 @@ pub fn visit(mut s: State, stm: Stm, at: VisitAt, r: VisitRegions) -> State {
     }
 
     // A page: one Flate content stream, folded in with the table.
-    let page = on & !resource & !inner;
+    let page = on & node & !inner;
     let typed = (d.kind[K_TYPE] == V_NAME) & (d.name[K_TYPE] == N_PAGE);
     assert(!page | (d.kind[K_KIDS] == V_NONE), "page has /Kids that are not an array");
     assert(!page | typed, "page-tree leaf is not a Page");
@@ -632,18 +644,27 @@ pub fn visit(mut s: State, stm: Stm, at: VisitAt, r: VisitRegions) -> State {
     let (tr, tb) = region::<2, 512>(r.tail, s.file_root, s.file_len, page);
     stream_end(tr, tb, hb + data + len, page);
     let offset = hb + data;
-    let (cr, cb) = region::<17, 4352>(r.content, s.file_root, s.file_len, page);
+    let (cr, cb) = region::<49, 12544>(r.content, s.file_root, s.file_len, page);
     let compressed = compressed_at(cr, cb, offset, len, page);
     if page {
         s.pages_acc = Poseidon2::hash([s.pages_acc, compressed, offset as Field, len as Field, at.content_commit, s.fonts_commit], 6);
         s.page_count += 1;
     }
-    let res_ref = on & !resource & (res == V_REF);
-    assert(!res_ref | (d.num[K_RESOURCES] < PENDING_RESOURCE), "resources object number is too large");
+    let res_ref = on & node & (res == V_REF);
+    assert(!res_ref | (d.num[K_RESOURCES] < PENDING_ANNOTS), "resources object number is too large");
     assert(!res_ref | (s.sp < PENDING_MAX), "more pending nodes than the walk carries");
     let slot = if s.sp < PENDING_MAX { s.sp } else { 0 };
     if res_ref {
         s.pending[slot] = d.num[K_RESOURCES] + PENDING_RESOURCE;
+        s.pending_res[slot] = false;
+        s.sp += 1;
+    }
+    let annots_ref = on & node & (d.kind[K_ANNOTS] == V_REF);
+    assert(!annots_ref | (d.num[K_ANNOTS] < PENDING_ANNOTS), "annotation array object number is too large");
+    assert(!annots_ref | (s.sp < PENDING_MAX), "more pending nodes than the walk carries");
+    let slot = if s.sp < PENDING_MAX { s.sp } else { 0 };
+    if annots_ref {
+        s.pending[slot] = d.num[K_ANNOTS] + PENDING_ANNOTS;
         s.pending_res[slot] = false;
         s.sp += 1;
     }
@@ -665,29 +686,107 @@ pub struct DrawRegions {
     pub object: Region<3>,
 }
 
-/// Read the objects on top of the state's draw stack and refuse the ones that paint: a form
-/// XObject's content stream and an annotation's appearance stream both carry text the page lane
-/// never sees. An image XObject and an annotation with no `/AP` draw nothing it misses.
+/// One draw entry's dictionary against what it may be. A form XObject is admitted only in the
+/// first slot, where `form_content` reads its stream; an annotation may carry no `/AP`, since an
+/// appearance stream is painted over the page and read by no lane. Whether the entry is a form.
+fn draw_check(d: Dict, at: DrawAt, on: bool, form_slot: bool) -> bool {
+    let xobject = at.kind == DRAW_XOBJECT;
+    assert(!on | xobject | (at.kind == DRAW_ANNOT), "a draw entry is neither an XObject nor an annotation");
+    assert(!on | !xobject | (d.kind[K_SUBTYPE] == V_NAME), "an XObject has no subtype");
+    let form = on & xobject & (d.name[K_SUBTYPE] == N_FORM);
+    assert(!form | form_slot, "a page draws a form XObject in a slot that reads no content");
+    assert(
+        !on | xobject | (d.kind[K_AP] == V_NONE),
+        "a page carries an annotation that paints, whose text no lane reads",
+    );
+    form
+}
+
+/// A form XObject's content, framed by its dictionary at `dict_end` in the region and inflated by
+/// `w`: it may show no text, since the page lane reads only the page's own stream, and every
+/// XObject its own resources name is stacked for a later step, so a form drawn inside it is read
+/// under this same rule. Any `BT`, `Tj`, `TJ`, `'` or `"` byte sequence refuses, inside a string
+/// or inline image data as well; a text-free form is what this admits.
+fn form_content<let N: u32>(
+    mut s: State,
+    src: Source<N>,
+    base: u32,
+    dict_end: u32,
+    d: Dict,
+    w: InflateWitness<STM_C, STM_P, STM_T, STM_B>,
+    live: bool,
+) -> State {
+    assert(!live | (d.kind[K_LENGTH] == V_NUM), "stream length is not a direct number");
+    assert(!live | ((d.kind[K_FILTER] == V_NAME) & (d.name[K_FILTER] == N_FLATE)), "stream is not FlateDecode");
+    assert(!live | (d.kind[K_DECODE_PARMS] == V_NONE), "DecodeParms are outside the supported stream profile");
+    assert(!live | (d.kind[K_RESOURCES] != V_REF), "form resources through a reference are not read");
+    assert(!live | (d.kind[K_PATTERN] == V_NONE), "resources name a pattern, which no lane reads");
+    assert(!live | (d.kind[K_XOBJECT] != V_REF), "resources name an XObject map through a reference");
+    // Safety: both hints are checked byte for byte by `stream_data_at`.
+    let (ws, eol) = unsafe { framing(src, dict_end) };
+    covers(src, dict_end, 12, live);
+    let data = stream_data_at(src, dict_end, ws, eol, live);
+    let len = d.num[K_LENGTH];
+    inflate_at(src, data, len, w, live);
+    stream_end(src, base, base + data + len, live);
+
+    let mut text = false;
+    for i in 0..STM_P {
+        let b = w.p[i];
+        let n = if i + 1 < STM_P { w.p[i + 1] } else { 0 };
+        let quotes = (b == 39) | (b == 34);
+        let bt = (b == 66) & (n == 84);
+        let tj = (b == 84) & ((n == 106) | (n == 74));
+        text = text | ((i < w.p_len) & (quotes | bt | tj));
+    }
+    assert(!live | !text, "a form XObject shows text, which no lane reads");
+
+    for i in 0..XOBJMAP_MAX {
+        let push = live & (i < d.xobj_count);
+        if push {
+            s.draws_acc = push_draw(s.draws_acc, d.xobj_obj[i], DRAW_XOBJECT);
+            s.draws_count += 1;
+        }
+    }
+    s
+}
+
+/// Read the objects on top of the state's draw stack and refuse the ones that paint what the page
+/// lane never sees: an annotation's appearance stream, or a form XObject that shows text. An image
+/// XObject and an annotation with no `/AP` draw nothing it misses. A text-free form is admitted in
+/// the first slot alone, its stream inflated by `form`; a form elsewhere in the batch is refused, so
+/// the planner starts a batch at every form.
 ///
 /// `prev` is the stack under the entries this step reads; rebuilding the pushes from it is what
-/// makes a step unwind only entries a `visit` really made.
-pub fn draws(mut s: State, stm: Stm, prev: Field, at: [DrawAt; DRAWS], r: [DrawRegions; DRAWS]) -> State {
+/// makes a step unwind only entries a `visit` really made. The form's own XObjects are pushed
+/// above `prev` once the batch is unwound.
+pub fn draws(
+    mut s: State,
+    stm: Stm,
+    prev: Field,
+    at: [DrawAt; DRAWS],
+    r: [DrawRegions; DRAWS],
+    form: InflateWitness<STM_C, STM_P, STM_T, STM_B>,
+) -> State {
     let mut acc = prev;
     let mut count: u32 = 0;
-    for i in 0..DRAWS {
+
+    let on0 = at[0].live;
+    let (fr, fb) = region::<3, 768>(r[0].object, s.file_root, s.file_len, on0 & !at[0].at.in_objstm);
+    let (win, body): ([u8; FORM_W], u32) = body_window(fr, fb, stm, at[0].at, at[0].num, on0);
+    let (d0, end0) = dict::scan::<FORM_W, FORM_T>(win, F_TOP, K_OTHER, on0);
+    let is_form = draw_check(d0, at[0], on0, true);
+    assert(!is_form | !at[0].at.in_objstm, "a form XObject is an object-stream member, which no stream is");
+    if on0 {
+        acc = push_draw(acc, at[0].num, at[0].kind);
+        count += 1;
+    }
+
+    for i in 1..DRAWS {
         let on = at[i].live;
-        let (fr, fb) = region::<3, 768>(r[i].object, s.file_root, s.file_len, on & !at[i].at.in_objstm);
-        let d = dict_at::<768, DRAW_W, DRAW_T>(fr, fb, stm, at[i].at, at[i].num, F_TOP, K_OTHER, on);
-        let xobject = at[i].kind == DRAW_XOBJECT;
-        assert(!on | xobject | (at[i].kind == DRAW_ANNOT), "a draw entry is neither an XObject nor an annotation");
-        assert(
-            !on | !xobject | ((d.kind[K_SUBTYPE] == V_NAME) & (d.name[K_SUBTYPE] != N_FORM)),
-            "a page draws a form XObject, whose text no lane reads",
-        );
-        assert(
-            !on | xobject | (d.kind[K_AP] == V_NONE),
-            "a page carries an annotation that paints, whose text no lane reads",
-        );
+        let (dr, db) = region::<3, 768>(r[i].object, s.file_root, s.file_len, on & !at[i].at.in_objstm);
+        let d = dict_at::<768, DRAW_W, DRAW_T>(dr, db, stm, at[i].at, at[i].num, F_TOP, K_OTHER, on);
+        let _ = draw_check(d, at[i], on, false);
         if on {
             acc = push_draw(acc, at[i].num, at[i].kind);
             count += 1;
@@ -697,7 +796,7 @@ pub fn draws(mut s: State, stm: Stm, prev: Field, at: [DrawAt; DRAWS], r: [DrawR
     assert(count <= s.draws_count, "more entries read than the walk stacked");
     s.draws_acc = prev;
     s.draws_count -= count;
-    s
+    form_content(s, fr, fb, body + end0, d0, form, is_form)
 }
 
 // ------------------------------------------------------------------------ font
