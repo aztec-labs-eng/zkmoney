@@ -44,6 +44,9 @@ import "./shell.css"
 export function AppShell({ notice }: { notice?: ReactNode }) {
   return (
     <ZkMoneyRoot flush style={{ minHeight: "100dvh" }}>
+      <div className="ww-prod-preview-canary" aria-hidden="true">
+        <span>PROD PREVIEW CANARY</span>
+      </div>
       {notice}
       <Outlet />
     </ZkMoneyRoot>
