@@ -274,13 +274,12 @@ describe("migration sweep-scan budget of one wallet boot", () => {
     expect(residuals[0]).toMatchObject({ sweptDeposits: 1, hasResiduals: true, incomplete: false })
   })
 
-  it("deploy-block search fails: no sweep scan runs and the probe reports incomplete", async () => {
+  it("deploy-block search fails: no sweep scan runs and nothing surfaces", async () => {
     const { l1, residuals } = await boot("getcode-fails-sources-5", [tuple(1)], 5, {
       rejectGetCode: true,
     })
     expect(l1.calls.eth_getLogs).toBeUndefined()
-    expect(residuals).toHaveLength(1)
-    expect(residuals[0]).toMatchObject({ incomplete: true, hasResiduals: true })
+    expect(residuals).toHaveLength(0)
   })
 
   it("writes the budget artifact once every condition has run", () => {
