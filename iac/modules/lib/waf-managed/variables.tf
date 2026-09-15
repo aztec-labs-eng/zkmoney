@@ -106,22 +106,6 @@ variable "geo_blocked_countries" {
   }
 }
 
-variable "geo_blocked_country_response_override" {
-  description = "Optional blocked country with its own 403 response body. The country must also appear in geo_blocked_countries."
-  type = object({
-    country_code = string
-    content      = string
-  })
-  default = null
-  validation {
-    condition = var.geo_blocked_country_response_override == null ? true : (
-      can(regex("^[A-Z]{2}$", var.geo_blocked_country_response_override.country_code)) &&
-      length(trimspace(var.geo_blocked_country_response_override.content)) > 0
-    )
-    error_message = "geo_blocked_country_response_override requires an upper-case ISO 3166-1 alpha-2 country code and nonempty content."
-  }
-}
-
 variable "geo_blocked_regions" {
   description = "ISO 3166-2 region codes (<country>-<region>) refused with 403 (or counted, see geo_enforce). Needs geo_blocked_countries: WAF labels regions only while a country statement runs."
   type        = list(string)

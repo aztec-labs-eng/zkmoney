@@ -6,13 +6,12 @@ module "waf" {
   name      = "launch-campaign-${var.environment}-cloudfront"
   scope     = "CLOUDFRONT"
 
-  count_mode                            = var.waf_count_mode
-  geo_blocked_countries                 = module.geo_policy.countries
-  geo_blocked_country_response_override = module.geo_policy.country_response_override
-  geo_blocked_regions                   = module.geo_policy.regions
-  geo_enforce                           = var.environment == "prod"
-  rate_limit_per_5min                   = var.waf_rate_limit_per_5min
-  rate_limit_uri_regex                  = "^/(api/|invite/)"
+  count_mode            = var.waf_count_mode
+  geo_blocked_countries = module.geo_policy.countries
+  geo_blocked_regions   = module.geo_policy.regions
+  geo_enforce           = var.environment == "prod"
+  rate_limit_per_5min   = var.waf_rate_limit_per_5min
+  rate_limit_uri_regex  = "^/(api/|invite/)"
   rate_limit_additional_host_path = local.invite_enabled ? {
     host      = local.invite_domain
     uri_regex = "^/[bcdfghjkmnpqrstvwxz23456789]{7}$"

@@ -11,12 +11,3 @@ output "regions" {
     error_message = "A region's country is already in countries; the whole country is blocked, drop the region."
   }
 }
-
-output "country_response_override" {
-  description = "Country-specific WAF block response that replaces the default legal response."
-  value       = local.country_response_override
-  precondition {
-    condition     = contains(local.countries, local.country_response_override.country_code)
-    error_message = "The country response override must name a blocked country."
-  }
-}
