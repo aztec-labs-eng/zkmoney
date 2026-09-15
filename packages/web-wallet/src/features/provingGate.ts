@@ -13,9 +13,21 @@
  * block that calls `trackBackgroundProve` — no interleaving can slip between the two.
  */
 import { useSyncExternalStore } from "react"
+import { TxHash } from "@aztec/stdlib/tx"
+import type { AztecNode } from "@aztec/aztec.js/node"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { runTrackedOperation, type TrackedOperation, type TrackedRow } from "@obsidion/front-core"
+import {
+  runTrackedOperation,
+  type TrackedOperation,
+  type TrackedOutcome,
+  type TrackedRow,
+} from "@obsidion/front-core"
+import { claimOperation, makeAbortError, operationStatus, retireOperation } from "@obsidion/sdk"
 import { createExternalState } from "../lib/externalState"
+import { withTimeout } from "../lib/withTimeout"
+
+/** A stalled receipt read settles as unconfirmed instead of holding the flow open. */
+const RECEIPT_READ_TIMEOUT_MS = 20_000
 
 const userFlows = createExternalState(0)
 let backgroundProve: Promise<void> = Promise.resolve()
@@ -30,14 +42,32 @@ export function useUserFlowActive(): boolean {
   return useSyncExternalStore(userFlows.subscribe, userFlowActive)
 }
 
-/** Run a user-initiated tx flow: raise the flag, wait out any in-flight background proof. */
-export async function runUserFlow<T>(flow: () => Promise<T>): Promise<T> {
+/**
+ * Run a user-initiated tx flow: raise the flag, wait out any in-flight background proof. With an
+ * operation id the flow owns that id until it settles, so a cancel for it is honoured even before
+ * its runner opens, and a rejection after an accepted cancel reads as a cancel.
+ */
+export async function runUserFlow<T>(
+  flow: () => Promise<T>,
+  opts: { operationId?: string } = {},
+): Promise<T> {
+  const { operationId } = opts
+  if (operationId !== undefined) claimOperation(operationId)
   userFlows.set(userFlows.get() + 1)
   try {
     await backgroundProve
+    if (operationId !== undefined && operationStatus(operationId).cancelled) throw makeAbortError()
     return await flow()
+  } catch (err) {
+    // Once a runner opened, its outcome decides; before that, an accepted cancel does.
+    if (operationId !== undefined && !(err instanceof SubmittedTxError)) {
+      const status = operationStatus(operationId)
+      if (status.phase === "pending" && status.cancelled) throw makeAbortError()
+    }
+    throw err
   } finally {
     userFlows.set(userFlows.get() - 1)
+    if (operationId !== undefined) retireOperation(operationId)
   }
 }
 
@@ -56,19 +86,64 @@ export function isFlowCancelled(err: unknown): boolean {
   return isPasskeyCancelled(err) || (err instanceof Error && err.message === "Cancelled")
 }
 
+/** The tx may already be on its way to the network, so the flow must not offer a retry. */
+export class SubmittedTxError extends Error {
+  override readonly name = "SubmittedTxError"
+  constructor(readonly txHash: string, override readonly cause: unknown) {
+    super("This transaction may have been sent, but it couldn't be confirmed.")
+  }
+}
+
+export interface TrackedFlowOptions {
+  /** The id the screen minted, so its cancel controls reach this flow. */
+  operationId: string
+  /** Reads the receipt of a tx that may have been sent. */
+  node: Pick<AztecNode, "getTxReceipt">
+}
+
 /**
  * One tx flow's activity row, the web way: no lifecycle poller runs here, so the row completes when
- * `run` returns, and a flow the user backed out of leaves no row. Throws the failed outcome's cause:
- * what `run` threw, or the row write that failed after it.
+ * `run` returns, and a flow the user backed out of leaves no row. Without options, throws the failed
+ * outcome's cause. With them, the outcome decides what is thrown: a cancel as the sdk abort error, a
+ * tx that may have been sent as `SubmittedTxError`, anything else as an error that never looks like a
+ * cancel.
  */
 export async function runTrackedFlow<T extends { txHash?: string }>(
   row: TrackedRow,
   run: (op: TrackedOperation) => Promise<T>,
+  opts?: TrackedFlowOptions,
 ): Promise<T> {
+  if (!opts) {
+    const outcome = await runTrackedOperation(row, run, {
+      completeOnReturn: true,
+      discardRowIf: isFlowCancelled,
+    })
+    if (!outcome.success) throw outcome.cause
+    return outcome.value
+  }
+  const { node } = opts
   const outcome = await runTrackedOperation(row, run, {
     completeOnReturn: true,
     discardRowIf: isFlowCancelled,
+    operationId: opts.operationId,
+    settlement: {
+      readReceipt: (txHash) =>
+        withTimeout(node.getTxReceipt(TxHash.fromString(txHash)), RECEIPT_READ_TIMEOUT_MS),
+    },
   })
-  if (!outcome.success) throw outcome.cause
-  return outcome.value
+  if (outcome.success) return outcome.value
+  throw flowError(outcome)
+}
+
+function flowError(outcome: Extract<TrackedOutcome<unknown>, { success: false }>): unknown {
+  if (outcome.aborted) return makeAbortError()
+  if (
+    outcome.phase === "run" &&
+    outcome.txHash !== undefined &&
+    (outcome.unconfirmed || outcome.submittedTrackingFailed)
+  ) {
+    return new SubmittedTxError(outcome.txHash, outcome.cause)
+  }
+  if (!isPasskeyCancelled(outcome.cause)) return outcome.cause
+  return new Error(outcome.error, { cause: outcome.cause })
 }
