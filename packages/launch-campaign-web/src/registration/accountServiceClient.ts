@@ -28,7 +28,7 @@ export interface FeeWaiverResponse {
 /**
  * The operator-signed `SignedTerms` struct `RegistrationController.register()` verifies. It DEFINES
  * this name's registration fee and minimum deposit, so it is the only authority on whether the tag
- * is free (`fee === "0"`). Passed through untouched; uint256s are decimal strings, since JSON has
+ * is earned (`reduced`). Passed through untouched; uint256s are decimal strings, since JSON has
  * no bigint. Absent when the deployment configures no controller, leaving the contract's own
  * immutable schedule to apply.
  */
@@ -38,6 +38,8 @@ export interface SignedTermsResponse {
   nonce: string
   deadline: string
   signature: Hex
+  /** The reduced (earned) schedule: the tag price is waived and `fee` is the relayer's sweep fee. */
+  reduced?: boolean
 }
 
 export interface NameClaimResponse {

@@ -672,11 +672,11 @@ export function OnboardingScreen({
       ...(outcome.claim.terms
         ? { fee: outcome.claim.terms.fee, minDeposit: outcome.claim.terms.minDeposit }
         : {}),
-      feeWaived: outcome.claim.terms?.fee === "0",
+      feeWaived: outcome.claim.terms?.reduced === true,
     })
     setFreshClaim(outcome.claim)
     watchDeferredBroadcast(outcome.broadcastDone)
-    if (outcome.claim.terms?.fee === "0" && !depositIntentRef.current) {
+    if (outcome.claim.terms?.reduced === true && !depositIntentRef.current) {
       await finishSignup(handle)
       return
     }
@@ -876,7 +876,7 @@ export function OnboardingScreen({
                 ...(claim.terms
                   ? { fee: claim.terms.fee, minDeposit: claim.terms.minDeposit }
                   : {}),
-                feeWaived: claim.terms?.fee === "0",
+                feeWaived: claim.terms?.reduced === true,
                 depositAmount: loadRegistrationTerms(rec.account, rec.tag)?.depositAmount,
               })
               return claim
@@ -1104,7 +1104,7 @@ export function OnboardingScreen({
   // last thing standing, and a campaign link that promised a free tag still says so.
   const signedWaiver =
     freshClaim?.terms !== undefined
-      ? freshClaim.terms.fee === "0"
+      ? freshClaim.terms.reduced === true
       : terms !== null
       ? terms.feeWaived === true
       : undefined

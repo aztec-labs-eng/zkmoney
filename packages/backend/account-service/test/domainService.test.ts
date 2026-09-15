@@ -29,6 +29,7 @@ const CONFIG: DomainConfig = {
   maxClaimAttempts: 5,
   registrationFee: 2n * REGISTRATION_SWEEP_FEE,
   registrationMin: 10_000n,
+  registrationSweepFee: REGISTRATION_SWEEP_FEE,
   waivedFee: REGISTRATION_SWEEP_FEE,
   waivedMin: 10_000n,
   reducedTermsMax: 0,
@@ -373,7 +374,7 @@ describe("DomainService — signed registration terms", () => {
       { fee: TERMS_CONFIG.waivedFee, minDeposit: TERMS_CONFIG.waivedMin },
       TERMS_CONFIG.reducedTermsMax,
       false,
-      { fee: REGISTRATION_SWEEP_FEE, minDeposit: TERMS_CONFIG.waivedMin },
+      { fee: TERMS_CONFIG.registrationSweepFee, minDeposit: TERMS_CONFIG.waivedMin },
     )
   })
 

@@ -64,6 +64,7 @@ describe("accountServiceSandboxEnv", () => {
       BigInt(env.ACCOUNT_WAIVED_REGISTRATION_MIN) + BigInt(env.ACCOUNT_WAIVED_REGISTRATION_FEE),
     ).toBe(5_000_000_000_000_000_000n)
     expect(env.ACCOUNT_WAIVED_REGISTRATION_FEE).toBe("1")
+    expect(env.ACCOUNT_REGISTRATION_SWEEP_FEE).toBe("1")
     expect(env.ACCOUNT_FREE_WAIVER_MAX).toBe("500")
     expect(env.ACCOUNT_ENTITLEMENTS_TOKEN).toBe(SANDBOX_ENTITLEMENTS_TOKEN)
   })

@@ -66,8 +66,13 @@ export interface AccountServiceConfig {
    * unconfigured deployment cannot be written to. */
   entitlementsToken: string
   /**
+   * The relayer's cut every registration sweep pays, an immutable on the deployed RegistrationSIPA.
+   * Defaults to the SDK's `REGISTRATION_SWEEP_FEE`; a sandbox deployed with another fee sets it.
+   */
+  registrationSweepFee: bigint
+  /**
    * Reduced schedule for earned tags. The fee cannot sign away entirely: the registration sweep pays
-   * the relayer `REGISTRATION_SWEEP_FEE` out of it and the controller rejects a fee below that, so
+   * the relayer `registrationSweepFee` out of it and the controller rejects a fee below that, so
    * the fee defaults to exactly the sweep fee. The minimum keeps the standard opening balance.
    */
   waivedFee: bigint
@@ -184,10 +189,10 @@ function assertExactlyOneKey(
  * A signed fee below the relayer's cut is a registration that can never land:
  * `RegistrationController._checkPayment` reverts the sweep, after the user has deposited.
  */
-function assertFeeClearsSweep(envName: string, fee: bigint): void {
-  if (fee < REGISTRATION_SWEEP_FEE) {
+function assertFeeClearsSweep(envName: string, fee: bigint, sweepFee: bigint): void {
+  if (fee < sweepFee) {
     throw new Error(
-      `${envName}=${fee} is below the registration sweep fee ${REGISTRATION_SWEEP_FEE}; every ` +
+      `${envName}=${fee} is below the registration sweep fee ${sweepFee}; every ` +
         "registration sweep on that schedule would revert with RegistrationController__FeeBelowRelayerFee",
     )
   }
@@ -257,14 +262,18 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
   const standardFallback = registrationController ? undefined : 0n
   const registrationFee = parseBigIntEnv("ACCOUNT_REGISTRATION_FEE", standardFallback)
   const registrationMin = parseBigIntEnv("ACCOUNT_REGISTRATION_MIN", standardFallback)
-  const waivedFee = parseBigIntEnv("ACCOUNT_WAIVED_REGISTRATION_FEE", REGISTRATION_SWEEP_FEE)
+  const registrationSweepFee = parseBigIntEnv(
+    "ACCOUNT_REGISTRATION_SWEEP_FEE",
+    REGISTRATION_SWEEP_FEE,
+  )
+  const waivedFee = parseBigIntEnv("ACCOUNT_WAIVED_REGISTRATION_FEE", registrationSweepFee)
   const waivedMin = parseBigIntEnv(
     "ACCOUNT_WAIVED_REGISTRATION_MIN",
     registrationController ? REGISTRATION_EARNED_DEPOSIT_TOTAL - waivedFee : 0n,
   )
   if (registrationController) {
-    assertFeeClearsSweep("ACCOUNT_REGISTRATION_FEE", registrationFee)
-    assertFeeClearsSweep("ACCOUNT_WAIVED_REGISTRATION_FEE", waivedFee)
+    assertFeeClearsSweep("ACCOUNT_REGISTRATION_FEE", registrationFee, registrationSweepFee)
+    assertFeeClearsSweep("ACCOUNT_WAIVED_REGISTRATION_FEE", waivedFee, registrationSweepFee)
     if (waivedMin <= 0n) {
       throw new Error(
         "ACCOUNT_WAIVED_REGISTRATION_MIN must be positive so the deposit exceeds the fee",
@@ -301,6 +310,7 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     maxClaimAttempts: parseInt(process.env.ACCOUNT_MAX_CLAIM_ATTEMPTS ?? "5", 10),
     registrationFee,
     registrationMin,
+    registrationSweepFee,
     entitlementsToken: process.env.ACCOUNT_ENTITLEMENTS_TOKEN?.trim() ?? "",
     waivedFee,
     waivedMin,

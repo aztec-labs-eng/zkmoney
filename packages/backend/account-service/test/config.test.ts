@@ -151,6 +151,22 @@ describe("loadConfig — registration terms", () => {
     expect(loadConfig(withController()).waivedFee).toBe(REGISTRATION_SWEEP_FEE)
   })
 
+  it("validates against the deployed sweep fee when the deployment's differs from the SDK's", () => {
+    setDevLiveEnv()
+    const deployedSweepFee = 100_000_000_000_000_000n
+    process.env.ACCOUNT_REGISTRATION_FEE = "1000000000000000000"
+    process.env.ACCOUNT_REGISTRATION_MIN = "10000000000000000000"
+    process.env.ACCOUNT_REGISTRATION_SWEEP_FEE = String(deployedSweepFee)
+    const config = loadConfig(withController())
+    expect(config.registrationSweepFee).toBe(deployedSweepFee)
+    expect(config.waivedFee).toBe(deployedSweepFee)
+    expect(config.waivedMin + config.waivedFee).toBe(5_000_000_000_000_000_000n)
+    process.env.ACCOUNT_WAIVED_REGISTRATION_FEE = String(deployedSweepFee)
+    expect(loadConfig(withController()).waivedFee).toBe(deployedSweepFee)
+    process.env.ACCOUNT_WAIVED_REGISTRATION_FEE = String(deployedSweepFee - 1n)
+    expect(() => loadConfig(withController())).toThrow(/FeeBelowRelayerFee/)
+  })
+
   it("refuses a standard fee below the sweep fee for the same reason", () => {
     setDevLiveEnv()
     process.env.ACCOUNT_REGISTRATION_FEE = String(REGISTRATION_SWEEP_FEE - 1n)

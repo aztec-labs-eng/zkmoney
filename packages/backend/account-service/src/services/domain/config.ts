@@ -16,6 +16,8 @@ export interface DomainConfig {
   /** Standard schedule SignedTerms quotes once the reduced cap is spent. */
   registrationFee: bigint
   registrationMin: bigint
+  /** The deployed RegistrationSIPA's sweep fee: the floor every signed fee must clear. */
+  registrationSweepFee: bigint
   /** Reduced schedule: the relayer fee plus a positive opening balance, for entitled subjects. */
   waivedFee: bigint
   waivedMin: bigint
@@ -35,6 +37,7 @@ export function domainConfigFrom(config: AccountServiceConfig): DomainConfig {
     accountFactory: config.accountFactory,
     registrationFee: config.registrationFee,
     registrationMin: config.registrationMin,
+    registrationSweepFee: config.registrationSweepFee,
     waivedFee: config.waivedFee,
     waivedMin: config.waivedMin,
     reducedTermsMax: config.reducedTermsMax,

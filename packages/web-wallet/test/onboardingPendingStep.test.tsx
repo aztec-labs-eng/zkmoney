@@ -1513,6 +1513,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     nonce: "1",
     deadline: "9999999999",
     signature: "0x00",
+    reduced: true,
   }
 
   const claimWithWaiver = () =>

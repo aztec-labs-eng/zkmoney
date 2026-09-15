@@ -42,6 +42,7 @@ export function accountServiceSandboxEnv(values: {
       ? {
           ACCOUNT_REGISTRATION_MIN: values.registrationTerms.min,
           ACCOUNT_REGISTRATION_FEE: values.registrationTerms.fee,
+          ACCOUNT_REGISTRATION_SWEEP_FEE: values.registrationTerms.sweepFee,
           ACCOUNT_WAIVED_REGISTRATION_MIN: String(
             REGISTRATION_EARNED_DEPOSIT_TOTAL - BigInt(values.registrationTerms.sweepFee),
           ),

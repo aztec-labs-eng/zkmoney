@@ -11,11 +11,7 @@
  */
 
 import { createHash, randomBytes } from "crypto"
-import {
-  buildNameClaimTypedData,
-  predictAccountAddressLocally,
-  REGISTRATION_SWEEP_FEE,
-} from "@oxide/l1-contracts"
+import { buildNameClaimTypedData, predictAccountAddressLocally } from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
 
 import { HttpError } from "../../httpError.js"
@@ -342,9 +338,9 @@ export class DomainService {
         { fee: this.config.waivedFee, minDeposit: this.config.waivedMin },
         this.config.reducedTermsMax,
         earned,
-        { fee: REGISTRATION_SWEEP_FEE, minDeposit: this.config.waivedMin },
+        { fee: this.config.registrationSweepFee, minDeposit: this.config.waivedMin },
       )
-      if (grant.fee < REGISTRATION_SWEEP_FEE || grant.minDeposit <= 0n) {
+      if (grant.fee < this.config.registrationSweepFee || grant.minDeposit <= 0n) {
         throw new Error(
           "refusing to sign registration terms below the sweep fee or with no opening balance",
         )

@@ -47,6 +47,7 @@ function buildApp(): Express {
       maxClaimAttempts: 5,
       registrationFee: 0n,
       registrationMin: 0n,
+      registrationSweepFee: 0n,
       waivedFee: 0n,
       waivedMin: 0n,
       reducedTermsMax: 0,
