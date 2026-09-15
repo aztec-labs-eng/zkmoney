@@ -17,6 +17,7 @@
 pub mod boundary;
 pub mod bound;
 pub mod candidate;
+pub mod currency;
 pub mod inflate;
 pub mod refscan;
 mod tests;
@@ -24,6 +25,7 @@ pub mod recursion;
 pub mod reduce;
 
 use candidate::CAND_CHAIN_SEED;
+use currency::MASK_END;
 use inflate::INFLATE_BIT_START;
 use invoice_destination::{
     DEST_STATE_FIELDS, DestState, merge as merge_dest, pack as pack_dest, unpack as unpack_dest,
@@ -139,12 +141,9 @@ pub global MAX_CHUNK_CANDIDATES: u32 = 16;
 /// and does nothing about the per-candidate one. A body with more figures than this is unprovable
 /// rather than scored over a truncated set — `zkEmail`'s rule, at a lower number.
 ///
-/// ALREADY SHORT, AND MUCH SHORTER ONCE THE SWEEP CATCHES UP. As `sweep.nr` stands — a figure needs
-/// a symbol lead or a trailing ISO code — 8 of the 526 corpus bodies carry more than 32 figures and
-/// have no witness. `mail-core`'s classifier, which the sweep is being brought level with, also
-/// admits a bare figure against a document-level currency: over the 263 documents it reads a median
-/// of 6, a p90 of 24 and a maximum of 187, and 19 of them carry more than 32. This bound, not the
-/// per-chunk one, is what that work has to answer for.
+/// ALREADY SHORT. The sweep admits a bare figure, as `mail-core`'s classifier does against a
+/// document-level currency: over the 263 corpus documents it reads a median of 6, a p90 of 24 and
+/// a maximum of 187, and 19 of them carry more than 32 and have no witness.
 pub global MAX_CANDIDATES: u32 = 32;
 
 /// One more than the largest amount the classifier's parse can produce: nine whole digits and two
@@ -193,9 +192,10 @@ pub global DEST_START: u32 = 47;
 pub global INFLATE_START: u32 = DEST_START + DEST_STATE_FIELDS;
 pub global DECODED_START: u32 = INFLATE_START + 2;
 pub global SENDER_START: u32 = DECODED_START + 3;
+pub global CURRENCY_START: u32 = SENDER_START + 1;
 
 /// Public inputs of a `RangeClaim`, flattened. Keep in lockstep with `serialize`.
-pub global CLAIM_FIELDS: u32 = SENDER_START + 1;
+pub global CLAIM_FIELDS: u32 = CURRENCY_START + 1;
 
 /// What one contiguous range of the signed body claims.
 ///
@@ -267,6 +267,9 @@ pub struct RangeClaim {
     /// the range points at none. The escrow holds the whole body's to the DKIM From domain, so an
     /// invoice that does not name its own sender funds nothing.
     pub sender_commit: Field,
+    /// `currency::MASK_*` bits for every mark this range prints on a word boundary, beside a
+    /// figure or not. Folds as a union; the escrow reads a bare figure's currency from it.
+    pub currency_mask: u8,
 }
 
 /// The claim's public inputs in proof order.
@@ -313,6 +316,7 @@ pub fn serialize(c: RangeClaim) -> [Field; CLAIM_FIELDS] {
     out[DECODED_START + 1] = c.decoded_offset as Field;
     out[DECODED_START + 2] = c.decoded_len as Field;
     out[SENDER_START] = c.sender_commit;
+    out[CURRENCY_START] = c.currency_mask as Field;
     out
 }
 
@@ -345,6 +349,9 @@ pub fn deserialize(f: [Field; CLAIM_FIELDS]) -> RangeClaim {
     let kind = f[20] as u32;
     assert(kind as Field == f[20], "leaf kind is not a u32");
     assert(kind < LEAF_KINDS, "leaf kind names no leaf circuit");
+    let currency_mask = f[CURRENCY_START] as u8;
+    assert(currency_mask as Field == f[CURRENCY_START], "currency mask is not a u8");
+    assert(currency_mask < MASK_END, "currency mask names no currency");
 
     RangeClaim {
         first_index: f[0] as u32,
@@ -372,6 +379,7 @@ pub fn deserialize(f: [Field; CLAIM_FIELDS]) -> RangeClaim {
         decoded_offset: decoded_u32(f[DECODED_START + 1], "decoded offset"),
         decoded_len: decoded_u32(f[DECODED_START + 2], "decoded length"),
         sender_commit: f[SENDER_START],
+        currency_mask,
     }
 }
 
@@ -396,7 +404,8 @@ fn decoded_u32<let N: u32>(f: Field, what: str<N>) -> u32 {
 ///   candidates  `left.cand_chain_out == right.cand_chain_in`, so the candidate list concatenates
 ///               in offset order with nothing dropped or inserted between;
 ///   reference   the scanner state chains the same way, and so does the inflate bit cursor;
-///   payout      the two destinations merge, and disagree loudly when they are not the same.
+///   payout      the two destinations merge, and disagree loudly when they are not the same;
+///   currency    the two masks union, so the root names every currency the body prints.
 ///
 /// The result is indistinguishable from a leaf claim: the same fields, with every chained value
 /// taken from the end it belongs to.
@@ -467,6 +476,7 @@ pub fn fold(left: RangeClaim, right: RangeClaim) -> RangeClaim {
         // Any range's finding stands: each is a domain proved printed in signed bytes, and the
         // escrow holds the one carried to the From domain.
         sender_commit: if left.sender_commit != 0 { left.sender_commit } else { right.sender_commit },
+        currency_mask: left.currency_mask | right.currency_mask,
     }
 }
 

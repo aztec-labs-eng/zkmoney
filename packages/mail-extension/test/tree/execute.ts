@@ -12,6 +12,7 @@ import { readArtifact } from "./nodePort"
 import { fromPublicInputs, type RangeClaim } from "../../src/prove/tree/claim"
 import {
   CLAIM_FIELDS,
+  CURRENCY_START,
   DEST_START,
   HALO_BACK,
   INFLATE_START,
@@ -35,7 +36,8 @@ import type { CircuitId } from "../../src/prove/tree/port"
 export function claimFromAbi(value: unknown): RangeClaim {
   const s = value as Record<string, string | string[] | Record<string, string | boolean>>
   const flat = new Array<string>(CLAIM_FIELDS).fill(toField(0))
-  const put = (at: number, v: string | boolean) => (flat[at] = toField(v === true ? 1 : v === false ? 0 : v))
+  const put = (at: number, v: string | boolean) =>
+    (flat[at] = toField(v === true ? 1 : v === false ? 0 : v))
 
   put(0, s.first_index as string)
   put(1, s.chunk_count as string)
@@ -70,6 +72,7 @@ export function claimFromAbi(value: unknown): RangeClaim {
   put(INFLATE_START, s.inflate_bit_in as string)
   put(INFLATE_START + 1, s.inflate_bit_out as string)
   put(SENDER_START, s.sender_commit as string)
+  put(CURRENCY_START, s.currency_mask as string)
   return fromPublicInputs(flat)
 }
 

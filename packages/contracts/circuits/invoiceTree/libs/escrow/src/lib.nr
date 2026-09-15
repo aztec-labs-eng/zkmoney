@@ -111,7 +111,7 @@ pub fn finalize(
     InvoiceClaim {
         payee_domain_hash: verified.payee_domain_hash,
         amount: picked.amount,
-        currency: picked.currency,
+        currency: score::settle_currency(picked.currency, body.currency_mask),
         reference: refscan::finalize(body.ref_state_out),
         nullifier: verified.nullifier,
         signer_key_hash: verified.signer_key_hash,
@@ -208,7 +208,7 @@ fn finalize_page_records(
     InvoiceClaim {
         payee_domain_hash: verified.payee_domain_hash,
         amount: picked.amount,
-        currency: picked.currency,
+        currency: score::settle_currency(picked.currency, pages.currency_mask),
         // The reference is read in the clear for a PDF invoice; the body's scanner saw base64.
         reference: refscan::finalize(body.ref_state_out),
         nullifier: verified.nullifier,

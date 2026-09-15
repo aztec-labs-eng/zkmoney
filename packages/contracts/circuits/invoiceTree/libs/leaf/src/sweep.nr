@@ -17,10 +17,10 @@
 //! monolithic circuit's verdict at that offset, and it says so by construction rather than by
 //! testing.
 //!
-//! One thing the reference does that a leaf cannot: `document_currency` reads one currency off the
-//! whole body, so a bare figure is a candidate there. The currency is global to the body and a leaf
-//! sees a chunk, so here a figure must carry a mark of its own — `scan_at` says which — and a bare
-//! figure is none. `tests.nr` pins that gap, so it is executable rather than a note.
+//! The reference's `document_currency` reads one currency off the whole body and a bare figure
+//! takes it. A leaf sees a chunk, so it publishes the bare figure with no currency and, beside the
+//! list, a mask of every mark it sees on a word boundary; the folds union the masks and the escrow
+//! stamps a bare figure with the one currency the whole document names, or refuses it.
 //!
 //! `label` and `emph` are extracted here because their windows fit inside the leaf. The other four
 //! features are properties of the whole candidate set and belong to the root.
@@ -30,6 +30,7 @@ use invoice_claim::{
     boundary::{HALO_BACK, HALO_FWD, LEAF_WINDOW},
     candidate::{CandidateRecord, LABEL_BIAS, NO_CANDIDATE},
     CHUNK_BYTES,
+    currency::{CUR_EUR, CUR_GBP, CUR_USD},
     MAX_CHUNK_CANDIDATES,
     refscan::REF_STATE_FIELDS,
 };
@@ -42,9 +43,9 @@ global STUB_SENTINEL: Field = 0x53545542; // "STUB"
 /// runs.
 ///
 /// Three per admitted figure, the ratio `zkEmail` carries at whole-body scale (96 probes against 32
-/// figures). A start is a mark leading a number, or a digit run that nothing numeric touches with a
-/// mark within `CODE_HI` bytes ahead, so a figure costs one probe and a bare number ahead of another
-/// figure's mark costs one more. A chunk whose starts outrun this has no witness, so the body is
+/// figures). A start is a mark leading a number, or a digit run that nothing numeric touches with
+/// a decimal tail within `MAX_WHOLE_DIGITS` bytes ahead, so a figure costs one probe and a date or
+/// a version number costs one more. A chunk whose starts outrun this has no witness, so the body is
 /// refused rather than scanned in part — liveness, never soundness. A probe is much the cheapest of
 /// the three per-slot bounds to widen.
 pub global MAX_CHUNK_PROBES: u32 = 48;
@@ -53,33 +54,16 @@ pub global MAX_CHUNK_PROBES: u32 = 48;
 global MAX_WHOLE_DIGITS: u32 = 9;
 global MAX_GROUPS: u32 = 2;
 
-/// Bytes past a figure's first digit that `amount_in` can end at, at the widest and the narrowest.
-/// Derived, so widening either bound moves the trailing-mark window with it.
-global NUM_MAX_REACH: u32 = if MAX_WHOLE_DIGITS + 3 > 3 + 4 * MAX_GROUPS + 3 {
-    MAX_WHOLE_DIGITS + 3
-} else {
-    3 + 4 * MAX_GROUPS + 3
-};
-global NUM_MIN_REACH: u32 = 1 + 3;
+/// Window indices ahead of the byte under test at which a number's decimal tail may start:
+/// `1..=MAX_WHOLE_DIGITS`, the head lengths every shape admits.
+global DEC_N: u32 = MAX_WHOLE_DIGITS;
 
-/// Where a trailing code or symbol may sit, measured from the figure's first digit.
-global CODE_LO: u32 = NUM_MIN_REACH;
-global CODE_HI: u32 = NUM_MAX_REACH + 1;
-
-/// Marks the lockstep keeps ahead of the byte under test: window indices `0..=CODE_HI`.
-global MARK_N: u32 = CODE_HI + 1;
-
-/// Bytes ahead of the byte under test that the sweep reads.
-global PROBE_WIN: u32 = CODE_HI + 3;
+/// Bytes ahead of the byte under test that the lockstep reads: a decimal tail at its farthest.
+global PROBE_WIN: u32 = DEC_N + 3;
 
 /// Bytes a number match can reach from its first digit: a 1-3 digit head, its grouped runs, the
 /// separator, two decimals, and the two the trailing guard reads past them.
 global LOOK: u32 = 3 + 4 * MAX_GROUPS + 3 + 2;
-
-/// ISO-4217 codes packed big-endian.
-global CUR_GBP: Field = 0x474250;
-global CUR_USD: Field = 0x555344;
-global CUR_EUR: Field = 0x455552;
 
 /// Currency symbols as single bytes, the way the reference sees them: '£' and '€' are one byte in
 /// the eight-bit encoding the body is read under.
@@ -124,6 +108,21 @@ pub fn lower_byte(c: u8) -> u8 {
     }
 }
 
+/// Word characters by byte. One table read a byte, where the four compares cost more.
+global WORD: [bool; 256] = word_table();
+
+fn word_table() -> [bool; 256] {
+    let mut out: [bool; 256] = [false; 256];
+    for i in 0..256 {
+        out[i] = is_word(i as u8);
+    }
+    out
+}
+
+/// Per-currency counts packed in one field: GBP in the low limb, USD and EUR above it. A limb holds
+/// more bytes than a window has, so the limbs never carry into one another.
+global COUNT_LIMB: Field = 0x10000;
+
 /// The code a symbol names.
 fn symbol_code(c: u8) -> Field {
     if c == SYM_GBP {
@@ -154,12 +153,48 @@ struct Byte {
     space: bool,
     symbol: bool,
     sep: bool,
+    word: bool,
+    /// The symbol's currency as a packed count, zero for any other byte.
+    mark: Field,
 }
 
-global BLANK: Byte = Byte { digit: false, space: false, symbol: false, sep: false };
+global BLANK: Byte =
+    Byte { digit: false, space: false, symbol: false, sep: false, word: false, mark: 0 };
 
 fn classify(c: u8) -> Byte {
-    Byte { digit: is_digit(c), space: is_space(c), symbol: is_symbol(c), sep: is_sep(c) }
+    let gbp = c == SYM_GBP;
+    let usd = c == SYM_USD;
+    let eur = c == SYM_EUR;
+    Byte {
+        digit: is_digit(c),
+        space: is_space(c),
+        symbol: gbp | usd | eur,
+        sep: is_sep(c),
+        word: WORD[c as u32],
+        mark: packed_count(gbp, usd, eur),
+    }
+}
+
+fn packed_count(gbp: bool, usd: bool, eur: bool) -> Field {
+    gbp as Field + usd as Field * COUNT_LIMB + eur as Field * (COUNT_LIMB * COUNT_LIMB)
+}
+
+/// The three limbs of a packed count, and the mask bit of each that is non-zero.
+fn count_mask(packed: Field) -> u8 {
+    // Safety: the equality below rebuilds `packed` from the limbs, and a `u16` limb is range
+    // checked, so the split is the only one.
+    let (gbp, usd, eur) = unsafe { split_count(packed) };
+    assert(
+        gbp as Field + usd as Field * COUNT_LIMB + eur as Field * (COUNT_LIMB * COUNT_LIMB) == packed,
+        "packed count does not split",
+    );
+    ((gbp != 0) as Field + (usd != 0) as Field * 2 + (eur != 0) as Field * 4) as u8
+}
+
+unconstrained fn split_count(packed: Field) -> (u16, u16, u16) {
+    let limb = COUNT_LIMB as u64;
+    let whole = packed as u64;
+    ((whole % limb) as u16, ((whole / limb) % limb) as u16, (whole / (limb * limb)) as u16)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -168,7 +203,16 @@ fn classify(c: u8) -> Byte {
 
 /// One of the three ISO-4217 codes, packed big-endian.
 fn is_code(packed: Field) -> bool {
-    (packed == CUR_GBP) | (packed == CUR_USD) | (packed == CUR_EUR)
+    let (ok, _) = code_marks(packed);
+    ok
+}
+
+/// Whether three packed bytes are a code, and that code as a packed count.
+fn code_marks(packed: Field) -> (bool, Field) {
+    let gbp = packed == CUR_GBP;
+    let usd = packed == CUR_USD;
+    let eur = packed == CUR_EUR;
+    (gbp | usd | eur, packed_count(gbp, usd, eur))
 }
 
 /// Nothing numeric touches the front of a number starting after `prev`, and no mark does either.
@@ -188,22 +232,21 @@ fn clear_before(prev: Byte, prev2: Byte, code_before: bool) -> bool {
 /// Bytes a currency figure could start at, from the classified bytes around one offset.
 ///
 /// Necessary for `scan_at`, and nothing more. Every offset this refuses is one the parse would
-/// refuse, which is what lets the parse be skipped there without losing a figure. `near` is a code
-/// or symbol within `[CODE_LO, CODE_HI]` ahead, where a trailing mark would have to sit. The word
-/// boundary before a leading code is `scan_at`'s to check: a start admitted here and refused there
-/// costs a probe, not a figure, and the check is a byte class the lockstep would otherwise pay for
-/// at every offset.
+/// refuse, which is what lets the parse be skipped there without losing a figure. `decimal` is a
+/// decimal tail within `1..=MAX_WHOLE_DIGITS` ahead, where every number shape ends its head. The
+/// word boundary before a leading code is `scan_at`'s to check: a start admitted here and refused
+/// there costs a probe, not a figure.
 fn could_start(
     f: [Byte; PROBE_WIN],
     code_here: bool,
     prev: Byte,
     prev2: Byte,
     code_before: bool,
-    near: bool,
+    decimal: bool,
 ) -> bool {
     let symbol = f[0].symbol & (f[1].digit | (f[1].space & f[2].digit));
     let code = code_here & (f[3].digit | (f[3].space & f[4].digit));
-    let number = f[0].digit & clear_before(prev, prev2, code_before) & near;
+    let number = f[0].digit & clear_before(prev, prev2, code_before) & decimal;
     symbol | code | number
 }
 
@@ -212,9 +255,9 @@ fn win_pack3(w: [u8; PROBE_WIN], p: u32) -> Field {
     (w[p] as Field * 256 + w[p + 1] as Field) * 256 + w[p + 2] as Field
 }
 
-/// A code or symbol starting at window index `p`.
-fn mark_at(w: [u8; PROBE_WIN], f: [Byte; PROBE_WIN], p: u32) -> bool {
-    is_code(win_pack3(w, p)) | f[p].symbol
+/// A separator and two digits at window index `p`: what every number shape's head runs into.
+fn decimal_at(f: [Byte; PROBE_WIN], p: u32) -> bool {
+    f[p].sep & f[p + 1].digit & f[p + 2].digit
 }
 
 /// `\s?` then a `GBP`/`USD`/`EUR` code on a word boundary, starting at `i`.
@@ -358,7 +401,8 @@ fn amount_at<let N: u32>(b: [u8; N], start: u32) -> Num {
     amount_in(look_at(b, start), start)
 }
 
-/// One currency figure, before its local features are attached.
+/// One currency figure, before its local features are attached. A bare figure carries currency
+/// zero; the escrow reads the document's.
 struct Hit {
     found: bool,
     minor: Field,
@@ -367,12 +411,13 @@ struct Hit {
 
 /// Test one window index for the start of a currency figure.
 ///
-/// Two shapes. A mark LEADS: a symbol, or a code on a word boundary, then `\s?`, then the number,
+/// Three shapes. A mark LEADS: a symbol, or a code on a word boundary, then `\s?`, then the number,
 /// and the figure starts at the mark. A mark TRAILS: the number, then `\s?`, then a symbol or a
-/// code on a word boundary, and the figure starts at the number. The two are exclusive at a byte,
-/// and so are the two readings of `\s?`, since a space is never a digit, so a lead is one parse at
-/// the byte the number would start on. The trailing shape refuses a number a mark already leads,
-/// which is what keeps the every-offset scan from reporting one figure twice.
+/// code on a word boundary, and the figure starts at the number. A BARE number is the trailing
+/// shape without its mark. A lead and a number are exclusive at a byte, and so are the two readings
+/// of `\s?`, since a space is never a digit, so a lead is one parse at the byte the number would
+/// start on. The number shapes refuse a number a mark already leads, which is what keeps the
+/// every-offset scan from reporting one figure twice.
 ///
 /// `end` is the window index one past the chunk's last byte. For the final chunk that is the end of
 /// the body, and the comparison is the reference's `offset < body.len()`; for an interior chunk
@@ -401,18 +446,19 @@ fn scan_at<let N: u32>(b: [u8; N], offset: u32, end: u32) -> Hit {
     let symbol_after = is_symbol(tight) | (is_space(tight) & is_symbol(spaced));
     let code_before =
         is_code(pack3_at(b, offset - 3)) | (is_space(prev) & is_code(pack3_at(b, offset - 4)));
-    let trail = num.found
-        & clear_before(classify(prev), classify(prev2), code_before)
-        & (code_after | symbol_after);
+    let numbered = num.found & clear_before(classify(prev), classify(prev2), code_before);
+    let trail = numbered & (code_after | symbol_after);
     let trail_currency = if code_after {
         code
     } else if is_symbol(tight) {
         symbol_code(tight)
-    } else {
+    } else if symbol_after {
         symbol_code(spaced)
+    } else {
+        0
     };
 
-    let found = (lead | trail) & (offset < end);
+    let found = (lead | numbered) & (offset < end);
     let minor = if lead { led.minor } else { num.minor };
     let currency = if lead { lead_currency } else { trail_currency };
     Hit {
@@ -440,9 +486,9 @@ unconstrained fn probe_hint<let N: u32, let CHUNK: u32, let PROBES: u32>(
             w[k] = b[i + k];
             f[k] = classify(w[k]);
         }
-        let mut near = false;
-        for p in CODE_LO..MARK_N {
-            near = near | mark_at(w, f, p);
+        let mut decimal = false;
+        for p in 1..(DEC_N + 1) {
+            decimal = decimal | decimal_at(f, p);
         }
         let code_before =
             is_code(pack3_at(b, i - 3)) | (is_space(b[i - 1]) & is_code(pack3_at(b, i - 4)));
@@ -452,7 +498,7 @@ unconstrained fn probe_hint<let N: u32, let CHUNK: u32, let PROBES: u32>(
             classify(b[i - 1]),
             classify(b[i - 2]),
             code_before,
-            near,
+            decimal,
         )
             & (i < end);
         if could & (out.len() < PROBES) {
@@ -462,16 +508,17 @@ unconstrained fn probe_hint<let N: u32, let CHUNK: u32, let PROBES: u32>(
     out
 }
 
-/// Every currency figure starting in this chunk, in increasing body offset.
+/// Every currency figure starting in this chunk, in increasing body offset, and the mask of every
+/// currency mark the chunk prints on a word boundary.
 ///
 /// The returned list is EXACTLY the offsets in `[start_offset, start_offset + byte_len)` at which
-/// `classify.nr`'s `scan_candidate` reports a figure, in order, with the value, currency, label
-/// weight and emphasis it reports. Not a subset, not a superset.
+/// `mail-core`'s `FIGURE` matches, in order, with the value, the mark beside it or zero, and the
+/// label weight and emphasis the reference reports. Not a subset, not a superset.
 pub fn sweep_chunk(
     window: [u8; LEAF_WINDOW],
     start_offset: u32,
     byte_len: u32,
-) -> ([CandidateRecord; MAX_CHUNK_CANDIDATES], u32) {
+) -> ([CandidateRecord; MAX_CHUNK_CANDIDATES], u32, u8) {
     sweep_window::<LEAF_WINDOW, CHUNK_BYTES, MAX_CHUNK_PROBES, MAX_CHUNK_CANDIDATES>(
         window,
         start_offset,
@@ -486,7 +533,7 @@ pub fn sweep_window<let N: u32, let CHUNK: u32, let PROBES: u32, let CANDS: u32>
     window: [u8; N],
     start_offset: u32,
     byte_len: u32,
-) -> ([CandidateRecord; CANDS], u32) {
+) -> ([CandidateRecord; CANDS], u32, u8) {
     std::static_assert(N == HALO_BACK + CHUNK + HALO_FWD, "sweep window is a chunk and its halos");
     let end = HALO_BACK + byte_len;
 
@@ -505,15 +552,15 @@ pub fn sweep_window<let N: u32, let CHUNK: u32, let PROBES: u32, let CANDS: u32>
         w[k] = window[HALO_BACK + k];
         f[k] = classify(w[k]);
     }
-    let mut marks: [bool; MARK_N] = [false; MARK_N];
-    for p in 0..MARK_N {
-        marks[p] = mark_at(w, f, p);
+    // Decimal tails at `1..=DEC_N`, counted rather than OR-ed: a shift moves one in and one out.
+    let mut decs: [bool; DEC_N] = [false; DEC_N];
+    let mut dec_n: Field = 0;
+    for p in 0..DEC_N {
+        decs[p] = decimal_at(f, p + 1);
+        dec_n += decs[p] as Field;
     }
-    // Marks in `[CODE_LO, CODE_HI]`, counted rather than OR-ed: a shift moves one in and one out.
-    let mut near_n: Field = 0;
-    for p in CODE_LO..MARK_N {
-        near_n += marks[p] as Field;
-    }
+    // Every mark on a word boundary, as packed counts; `count_mask` reads the bits off at the end.
+    let mut marks: Field = 0;
     let mut cursor: u32 = 0;
     // The bytes behind the chunk's first owned offset are the back halo's last, which for the
     // body's first chunk are the zeros the monolithic `back_at` returns off the front.
@@ -527,19 +574,23 @@ pub fn sweep_window<let N: u32, let CHUNK: u32, let PROBES: u32, let CANDS: u32>
 
     for t in 0..CHUNK {
         let i = HALO_BACK + t;
-        let near = near_n != 0;
-        let code_here = marks[0] & !f[0].symbol;
-        let code_before = codes_behind[2] | (prev.space & codes_behind[3]);
         // Past the body's last byte every read is zero, so `could_start` is already false there;
         // the explicit bound is what makes that independent of the sealing rather than downstream
         // of it.
-        let could = could_start(f, code_here, prev, prev2, code_before, near) & (i < end);
+        let live = i < end;
+        let (code_here, code_mark) = code_marks(win_pack3(w, 0));
+        let code_before = codes_behind[2] | (prev.space & codes_behind[3]);
+        let could = could_start(f, code_here, prev, prev2, code_before, dec_n != 0) & live;
         let cued = probes[if cursor < PROBES { cursor } else { 0 }];
         assert(
             could == ((cursor < m) & (cued == i)),
             "chunk has more currency-figure starts than the scan admits",
         );
         cursor += could as u32;
+
+        // A code counts on a word boundary, as the reference's `\b` reads it; a symbol anywhere.
+        let bounded = live & !prev.word & !f[3].word;
+        marks += bounded as Field * code_mark + live as Field * f[0].mark;
 
         codes_behind = [code_here, codes_behind[0], codes_behind[1], codes_behind[2]];
         prev2 = prev;
@@ -550,12 +601,12 @@ pub fn sweep_window<let N: u32, let CHUNK: u32, let PROBES: u32, let CANDS: u32>
         }
         w[PROBE_WIN - 1] = window[i + PROBE_WIN];
         f[PROBE_WIN - 1] = classify(w[PROBE_WIN - 1]);
-        near_n -= marks[CODE_LO] as Field;
-        for p in 0..(MARK_N - 1) {
-            marks[p] = marks[p + 1];
+        dec_n -= decs[0] as Field;
+        for p in 0..(DEC_N - 1) {
+            decs[p] = decs[p + 1];
         }
-        marks[MARK_N - 1] = mark_at(w, f, CODE_HI);
-        near_n += marks[MARK_N - 1] as Field;
+        decs[DEC_N - 1] = decimal_at(f, DEC_N);
+        dec_n += decs[DEC_N - 1] as Field;
     }
     assert(cursor == m, "chunk has more currency-figure starts than the scan admits");
 
@@ -602,7 +653,7 @@ pub fn sweep_window<let N: u32, let CHUNK: u32, let PROBES: u32, let CANDS: u32>
         }
     }
 
-    (list, taken)
+    (list, taken, count_mask(marks))
 }
 
 /// The reference scanner's state after this chunk's bytes. NOT IMPLEMENTED.

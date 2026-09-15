@@ -9,10 +9,12 @@
 
 import {
   CLAIM_FIELDS,
+  CURRENCY_START,
   DECODED_START,
   DEST_START,
   INFLATE_START,
   KIND_FINAL,
+  MASK_END,
   REF_STATE_FIELDS,
   SENDER_START,
 } from "./constants"
@@ -50,6 +52,8 @@ export interface RangeClaim {
   decodedLen: number
   /** `invoice_dkim::payee_field` over a domain this range found printed after an '@', or zero. */
   senderCommit: string
+  /** `MASK_*` bits for every currency mark this range prints on a word boundary. Folds as a union. */
+  currencyMask: number
 }
 
 /** Where a range says to pay, one slot per label that names a destination. */
@@ -101,7 +105,14 @@ export function fromPublicInputs(fields: readonly string[]): RangeClaim {
     decodedOffset: fieldToU32(fields[DECODED_START + 1]),
     decodedLen: fieldToU32(fields[DECODED_START + 2]),
     senderCommit: toField(fields[SENDER_START]),
+    currencyMask: fieldToMask(fields[CURRENCY_START]!),
   }
+}
+
+function fieldToMask(field: string): number {
+  const mask = fieldToU32(field)
+  if (mask >= MASK_END) throw new Error(`currency mask names no currency: ${field}`)
+  return mask
 }
 
 /** `invoice_claim::serialize`, mirrored. The order the escrow verifies against. */
@@ -142,6 +153,7 @@ export function toPublicInputs(claim: RangeClaim): string[] {
   out[DECODED_START + 1] = toField(claim.decodedOffset)
   out[DECODED_START + 2] = toField(claim.decodedLen)
   out[SENDER_START] = claim.senderCommit
+  out[CURRENCY_START] = toField(claim.currencyMask)
   return out
 }
 
@@ -223,6 +235,7 @@ export function foldClaims(claims: readonly RangeClaim[]): RangeClaim {
       senderCommit: isZero(left.senderCommit ?? ZERO_FIELD)
         ? right.senderCommit ?? ZERO_FIELD
         : left.senderCommit,
+      currencyMask: left.currencyMask | right.currencyMask,
       ...(isZero(left.decodedCommit)
         ? {
             decodedCommit: right.decodedCommit,

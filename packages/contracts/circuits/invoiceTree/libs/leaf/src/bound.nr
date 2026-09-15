@@ -160,7 +160,7 @@ fn body_range<let N: u32>(witness: LeafWitness, kind: u32) -> (RangeClaim, [u8; 
         ref_state_in: witness.ref_state_in, ref_state_out: witness.ref_state_in,
         dest: invoice_destination::DEST_NONE,
         inflate_bit_in: witness.inflate_bit_in, inflate_bit_out: witness.inflate_bit_in,
-        decoded_commit: 0, decoded_offset: 0, decoded_len: 0, sender_commit: 0,
+        decoded_commit: 0, decoded_offset: 0, decoded_len: 0, sender_commit: 0, currency_mask: 0,
     }, chars)
 }
 

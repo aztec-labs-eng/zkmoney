@@ -17,7 +17,7 @@ use invoice_escrow::{assert_locked_to_payee, InvoiceClaim};
 /// Where the funds go: the deposit address Bridge named for this transfer.
 pub fn assert_settles(terms: InvoiceTerms, invoice: InvoiceClaim, payout: Payout) -> EthAddress {
     assert_locked_to_payee(terms.payee_domain_hash, invoice);
-    // A figure printed bare, its currency only in a heading, is refused rather than read as any.
+    // `settle_currency` names a currency or refuses; a zero here would equal zero terms below.
     assert(invoice.currency != 0, "the invoice names no currency");
     assert(invoice.amount == terms.invoice_minor, "the invoice total is not the terms'");
     assert(invoice.currency == terms.currency, "the invoice currency is not the terms'");

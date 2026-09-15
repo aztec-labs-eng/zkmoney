@@ -282,6 +282,17 @@ fn a_decoded_window_survives_serialisation() {
     assert_eq(back.decoded_len, 6);
 }
 
+/// The masks union: a currency named on either side is one the body names.
+#[test]
+fn fold_unions_the_currency_masks() {
+    let (mut left, mut right) = adjacent_pair();
+    left.currency_mask = 1;
+    right.currency_mask = 4;
+    assert_eq(fold(left, right).currency_mask, 5);
+    right.currency_mask = 1;
+    assert_eq(fold(left, right).currency_mask, 1);
+}
+
 /// A range that names no sender carries its neighbour's; the first named one is what the escrow
 /// reads.
 #[test]

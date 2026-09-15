@@ -120,6 +120,8 @@ pub struct LeafClaim {
     pub node_vk_hash: Field,
     /// `invoice_dkim::payee_field` over a domain printed after an '@' in the drawn text, or zero.
     pub sender_commit: Field,
+    /// `invoice_claim::currency::MASK_*` bits for every mark drawn on a word boundary.
+    pub currency_mask: u8,
 }
 
 fn main(
@@ -177,11 +179,12 @@ fn main(
     );
 
     // The body leaves' sweeps, over the drawn text as one chunk of a body of its own, sized to it.
-    let (records, cand_count) = sweep_window::<TEXT_WINDOW, TEXT_BYTES, MAX_LEAF_PROBES, MAX_LEAF_CANDIDATES>(
-        text,
-        text_offset_in,
-        witness.text_len,
-    );
+    let (records, cand_count, currency_mask) =
+        sweep_window::<TEXT_WINDOW, TEXT_BYTES, MAX_LEAF_PROBES, MAX_LEAF_CANDIDATES>(
+            text,
+            text_offset_in,
+            witness.text_len,
+        );
     let mut max: Field = 0;
     for i in 0..MAX_LEAF_CANDIDATES {
         if i < cand_count {
@@ -231,5 +234,6 @@ fn main(
         page_vk_hash,
         node_vk_hash,
         sender_commit,
+        currency_mask,
     }
 }

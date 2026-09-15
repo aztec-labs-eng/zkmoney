@@ -7,16 +7,25 @@
  * way to hold the list is to run the leaf's own scan over the leaf's own window.
  *
  * So this is a port and not an implementation. Every predicate below is `sweep.nr`'s, index for
- * index, including the one place that scan differs from `@obsidion/mail-core`'s classifier: a
- * figure must carry a currency mark of its own, where the classifier reads one currency off the
- * whole document. Where the two disagree, the leaf is right by definition here, because the leaf is
- * what the chain committed to.
+ * index. A bare figure is a record with currency zero beside a mask of every mark the chunk prints
+ * on a word boundary; the escrow reads the document's currency off the union of the masks, where
+ * `@obsidion/mail-core`'s classifier reads it off the whole text. Where the two disagree, the leaf
+ * is right by definition here, because the leaf is what the chain committed to.
  *
  * The check that it IS a port is `test/tree/candidates.node.test.ts`: it executes the compiled leaf
  * over a body and holds this file's chain against the one the circuit published.
  */
 
-import { CHUNK_BYTES, HALO_BACK } from "./constants"
+import {
+  CHUNK_BYTES,
+  CUR_EUR,
+  CUR_GBP,
+  CUR_USD,
+  HALO_BACK,
+  MASK_EUR,
+  MASK_GBP,
+  MASK_USD,
+} from "./constants"
 
 /** `invoice_claim::MAX_CHUNK_CANDIDATES` — figures one chunk may own. */
 export const MAX_CHUNK_CANDIDATES = 16
@@ -30,17 +39,11 @@ export const LABEL_BIAS = 8
 const MAX_WHOLE_DIGITS = 9
 const MAX_GROUPS = 2
 
-const NUM_MAX_REACH = Math.max(MAX_WHOLE_DIGITS + 3, 3 + 4 * MAX_GROUPS + 3)
-const NUM_MIN_REACH = 1 + 3
-const CODE_LO = NUM_MIN_REACH
-const CODE_HI = NUM_MAX_REACH + 1
-const MARK_N = CODE_HI + 1
+/** `sweep::DEC_N`: window indices ahead of a digit at which a number's decimal tail may start. */
+const DEC_N = MAX_WHOLE_DIGITS
 const LOOK = 3 + 4 * MAX_GROUPS + 3 + 2
 
-/** ISO-4217 codes packed big-endian, and the symbols as the eight-bit body carries them. */
-const CUR_GBP = 0x474250
-const CUR_USD = 0x555344
-const CUR_EUR = 0x455552
+/** The symbols as the eight-bit body carries them. */
 const SYM_GBP = 0xa3
 const SYM_USD = 0x24
 const SYM_EUR = 0x80
@@ -59,6 +62,16 @@ const symbolCode = (c: number): number =>
 const isCode = (packed: number): boolean =>
   packed === CUR_GBP || packed === CUR_USD || packed === CUR_EUR
 
+/** The mask bit a code or a symbol names, or zero. */
+const maskOf = (currency: number): number =>
+  currency === CUR_GBP
+    ? MASK_GBP
+    : currency === CUR_USD
+    ? MASK_USD
+    : currency === CUR_EUR
+    ? MASK_EUR
+    : 0
+
 /** Bytes packed big-endian from window index `i`. Reads past the window are zero. */
 function packAt(w: Uint8Array, i: number, n: number): number {
   let p = 0
@@ -74,6 +87,7 @@ interface Byte {
   space: boolean
   symbol: boolean
   sep: boolean
+  word: boolean
 }
 
 const classify = (c: number): Byte => ({
@@ -81,6 +95,7 @@ const classify = (c: number): Byte => ({
   space: isSpace(c),
   symbol: isSymbol(c),
   sep: isSep(c),
+  word: isWord(c),
 })
 
 /** `sweep::clear_before`: nothing numeric and no mark touches the front of a number after `prev`. */
@@ -217,8 +232,9 @@ export interface Hit {
  *
  * A mark LEADS: a symbol, or a code on a word boundary, then `\s?`, then the number, and the
  * figure starts at the mark. A mark TRAILS: the number, then `\s?`, then a symbol or a code on a
- * word boundary, and the figure starts at the number. The trailing shape refuses a number a mark
- * already leads, which is what stops one figure being reported twice.
+ * word boundary, and the figure starts at the number. A BARE number is the trailing shape without
+ * its mark, reported with currency zero. The number shapes refuse a number a mark already leads,
+ * which is what stops one figure being reported twice.
  */
 export function scanAt(b: Uint8Array, offset: number, end: number): Hit {
   const here = at(b, offset)
@@ -242,17 +258,16 @@ export function scanAt(b: Uint8Array, offset: number, end: number): Hit {
   const symbolAfter = isSymbol(tight) || (isSpace(tight) && isSymbol(spaced))
   const codeBefore =
     isCode(packAt(b, offset - 3, 3)) || (isSpace(prev) && isCode(packAt(b, offset - 4, 3)))
-  const trail =
-    num.found &&
-    clearBefore(classify(prev), classify(prev2), codeBefore) &&
-    (after.ok || symbolAfter)
+  const numbered = num.found && clearBefore(classify(prev), classify(prev2), codeBefore)
   const trailCurrency = after.ok
     ? after.currency
     : isSymbol(tight)
     ? symbolCode(tight)
-    : symbolCode(spaced)
+    : symbolAfter
+    ? symbolCode(spaced)
+    : 0
 
-  const found = (lead || trail) && offset < end
+  const found = (lead || numbered) && offset < end
   const minor = lead ? led.minor : num.minor
   const currency = lead ? leadCurrency : trailCurrency
   return { found, minor: found ? minor : 0n, currency: found ? currency : 0 }
@@ -260,20 +275,35 @@ export function scanAt(b: Uint8Array, offset: number, end: number): Hit {
 
 /**
  * Offsets the parse is allowed to run at. A leaf whose chunk outruns `MAX_CHUNK_PROBES` is
- * unprovable. The word boundary before a leading code is `scanAt`'s: a start admitted here and
- * refused there costs a probe, not a figure.
+ * unprovable. A number needs a decimal tail within `DEC_N` ahead, where every shape's head ends.
+ * The word boundary before a leading code is `scanAt`'s: a start admitted here and refused there
+ * costs a probe, not a figure.
  */
 export function couldStart(b: Uint8Array, i: number, end: number): boolean {
   const f = (k: number): Byte => classify(at(b, i + k))
-  let near = false
-  for (let p = CODE_LO; p < MARK_N; p++) near = near || isCode(packAt(b, i + p, 3)) || f(p).symbol
+  let decimal = false
+  for (let p = 1; p <= DEC_N; p++)
+    decimal = decimal || (f(p).sep && f(p + 1).digit && f(p + 2).digit)
   const prev = f(-1)
   const prev2 = f(-2)
   const codeBefore = isCode(packAt(b, i - 3, 3)) || (prev.space && isCode(packAt(b, i - 4, 3)))
   const symbol = f(0).symbol && (f(1).digit || (f(1).space && f(2).digit))
   const code = isCode(packAt(b, i, 3)) && (f(3).digit || (f(3).space && f(4).digit))
-  const number = f(0).digit && clearBefore(prev, prev2, codeBefore) && near
+  const number = f(0).digit && clearBefore(prev, prev2, codeBefore) && decimal
   return (symbol || code || number) && i < end
+}
+
+/**
+ * The mask bit of a mark starting at window index `i`: a symbol anywhere, or a code on a word
+ * boundary as the classifier's `\b` reads it. Only the chunk's own bytes count; a mark in the
+ * forward halo is the next chunk's.
+ */
+export function markAt(b: Uint8Array, i: number, end: number): number {
+  if (i >= end) return 0
+  const here = at(b, i)
+  if (isSymbol(here)) return maskOf(symbolCode(here))
+  const packed = packAt(b, i, 3)
+  return isCode(packed) && !isWord(at(b, i - 1)) && !isWord(at(b, i + 3)) ? maskOf(packed) : 0
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -440,24 +470,33 @@ export class ChunkOverflow extends Error {
   }
 }
 
+export interface ChunkSweep {
+  records: CandidateRecord[]
+  /** `MASK_*` bits for every mark the chunk's own bytes print on a word boundary. */
+  currencyMask: number
+}
+
 /**
- * Every currency figure starting in one chunk, in increasing body offset.
+ * Every currency figure starting in one chunk, in increasing body offset, and the mask of every
+ * currency mark it prints.
  *
  * `window` must be the bytes the leaf was given — sealed, for a final chunk, since the circuit
  * sweeps the sealed window and not the raw one.
  */
-export function sweepChunk(
+export function sweepWindow(
   window: Uint8Array,
   startOffset: number,
   byteLen: number,
   chunkIndex = 0,
-): CandidateRecord[] {
+): ChunkSweep {
   const end = HALO_BACK + byteLen
 
   let probes = 0
+  let currencyMask = 0
   const out: CandidateRecord[] = []
   for (let t = 0; t < CHUNK_BYTES; t++) {
     const i = HALO_BACK + t
+    currencyMask |= markAt(window, i, end)
     if (!couldStart(window, i, end)) continue
     probes += 1
     if (probes > MAX_CHUNK_PROBES) {
@@ -483,8 +522,16 @@ export function sweepChunk(
       emph,
     })
   }
-  return out
+  return { records: out, currencyMask }
 }
+
+/** `sweepWindow`'s records alone. */
+export const sweepChunk = (
+  window: Uint8Array,
+  startOffset: number,
+  byteLen: number,
+  chunkIndex = 0,
+): CandidateRecord[] => sweepWindow(window, startOffset, byteLen, chunkIndex).records
 
 /** Zero the window past the body's last byte, as `invoice_leaf_lib::seal` does for a final chunk. */
 export function seal(window: Uint8Array, byteLen: number): Uint8Array {

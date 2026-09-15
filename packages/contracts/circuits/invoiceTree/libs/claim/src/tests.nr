@@ -40,6 +40,7 @@ pub(crate) fn chunk(first_index: u32, start_offset: u32, byte_len: u32) -> Range
         decoded_offset: 0,
         decoded_len: 0,
         sender_commit: 0,
+        currency_mask: 0,
     }
 }
 

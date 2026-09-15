@@ -3,8 +3,14 @@
 //! Every expected score below is `classify.ts`'s weighted sum over the same features, so a weight
 //! moved on one side and not the other fails here.
 
-use crate::score::{pick, REPEATS_CAP, W_ALL_SUM, W_EMPH, W_IS_MAX, W_LABEL, W_PAIR_SUM, W_REPEATS};
-use invoice_claim::{candidate::{CandidateRecord, LABEL_BIAS, NO_CANDIDATE}, MAX_CANDIDATES};
+use crate::score::{
+    pick, REPEATS_CAP, settle_currency, W_ALL_SUM, W_EMPH, W_IS_MAX, W_LABEL, W_PAIR_SUM, W_REPEATS,
+};
+use invoice_claim::{
+    candidate::{CandidateRecord, LABEL_BIAS, NO_CANDIDATE},
+    currency::{CUR_EUR, CUR_USD, MASK_EUR, MASK_GBP, MASK_USD},
+    MAX_CANDIDATES,
+};
 
 /// One figure. `offset` only has to increase across the list; `replay` is what enforces that.
 fn figure(offset: u32, minor: u64, label: i8, emph: bool) -> CandidateRecord {
@@ -138,4 +144,32 @@ fn a_maximum_the_leaves_did_not_fold_is_rejected() {
 #[test(should_fail_with = "body carries no currency figure")]
 fn an_empty_set_is_rejected() {
     let _ = pick(list([figure(0, 7500, 0, false)]), 0, 7500);
+}
+
+/// A bare figure competes like any other and is picked with no currency of its own; the document's
+/// one currency is what it settles in.
+#[test]
+fn a_bare_pick_takes_the_one_document_currency() {
+    let mut bare = figure(20, 36000, 0, false);
+    bare.currency = 0;
+    let picked = pick(list([figure(0, 30000, 0, false), figure(10, 6000, 0, false), bare]), 3, 36000);
+    assert_eq(picked.amount, 36000);
+    assert_eq(picked.currency, 0);
+    assert_eq(settle_currency(picked.currency, MASK_EUR), CUR_EUR);
+}
+
+#[test]
+fn a_marked_pick_keeps_its_mark_under_another_document_currency() {
+    assert_eq(settle_currency(CUR_USD, MASK_EUR), CUR_USD);
+    assert_eq(settle_currency(CUR_USD, MASK_EUR | MASK_USD), CUR_USD);
+}
+
+#[test(should_fail_with = "bare figure under no single document currency")]
+fn a_bare_pick_under_two_currencies_is_refused() {
+    let _ = settle_currency(0, MASK_EUR | MASK_GBP);
+}
+
+#[test(should_fail_with = "bare figure under no single document currency")]
+fn a_bare_pick_under_no_currency_is_refused() {
+    let _ = settle_currency(0, 0);
 }

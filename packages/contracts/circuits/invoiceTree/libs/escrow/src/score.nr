@@ -18,7 +18,7 @@
 
 mod tests;
 
-use invoice_claim::{candidate::{CandidateRecord, LABEL_BIAS}, MAX_CANDIDATES};
+use invoice_claim::{candidate::{CandidateRecord, LABEL_BIAS}, currency::single_currency, MAX_CANDIDATES};
 
 /// `classify.ts`'s `WEIGHTS`, in the order it declares them, and `classify.nr`'s. Hundredths, so the
 /// score is an integer and a tie is a tie.
@@ -34,6 +34,7 @@ pub global REPEATS_CAP: u32 = 4;
 
 pub struct Picked {
     pub amount: Field,
+    /// The mark beside the figure, or zero for a bare one; `settle_currency` reads the document's.
     pub currency: Field,
     /// Score gap to the best DIFFERENT amount, in the same hundredths as the weights.
     pub margin: i32,
@@ -153,5 +154,18 @@ pub fn pick(candidates: [CandidateRecord; MAX_CANDIDATES], count: u32, max_minor
         amount: candidates[best_at].minor,
         currency: candidates[best_at].currency,
         margin: best - if found_rival { rival } else { 0 },
+    }
+}
+
+/// The currency a pick settles in: the figure's own mark, or for a bare figure the one currency
+/// the whole document names, as `mail-core`'s `documentCurrency` reads it. A bare figure under
+/// none or several has no witness.
+pub fn settle_currency(picked: Field, document_mask: u8) -> Field {
+    let document = single_currency(document_mask);
+    assert((picked != 0) | (document != 0), "bare figure under no single document currency");
+    if picked != 0 {
+        picked
+    } else {
+        document
     }
 }

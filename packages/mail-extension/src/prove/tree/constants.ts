@@ -42,14 +42,34 @@ export const KIND_BASE64 = 2
 /** `invoice_destination::DEST_STATE_FIELDS`. */
 export const DEST_STATE_FIELDS = 6
 
-/** `invoice_claim::DEST_START`, `INFLATE_START`, `DECODED_START`, `SENDER_START` — where each block of a claim begins. */
+/** `invoice_claim::DEST_START`, `INFLATE_START`, `DECODED_START`, `SENDER_START`, `CURRENCY_START` — where each block of a claim begins. */
 export const DEST_START = 47
 export const INFLATE_START = DEST_START + DEST_STATE_FIELDS
 export const DECODED_START = INFLATE_START + 2
 export const SENDER_START = DECODED_START + 3
+export const CURRENCY_START = SENDER_START + 1
 
 /** `invoice_claim::CLAIM_FIELDS` — a `RangeClaim` flattened. */
-export const CLAIM_FIELDS = SENDER_START + 1
+export const CLAIM_FIELDS = CURRENCY_START + 1
+
+/** `invoice_claim::currency::CUR_*`: the ISO codes packed big-endian. */
+export const CUR_GBP = 0x474250
+export const CUR_USD = 0x555344
+export const CUR_EUR = 0x455552
+
+/** `invoice_claim::currency::MASK_*`: one bit per currency a range prints a mark of. */
+export const MASK_GBP = 1
+export const MASK_USD = 2
+export const MASK_EUR = 4
+export const MASK_END = 8
+
+/** `invoice_claim::currency::single_currency`: the code one set bit names, else zero. */
+export function singleCurrency(mask: number): number {
+  if (mask === MASK_GBP) return CUR_GBP
+  if (mask === MASK_USD) return CUR_USD
+  if (mask === MASK_EUR) return CUR_EUR
+  return 0
+}
 
 /** `invoice_claim::refscan::REF_STATE_FIELDS`. */
 export const REF_STATE_FIELDS = 8

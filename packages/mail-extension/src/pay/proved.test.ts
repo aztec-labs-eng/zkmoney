@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest"
 
-import { bodyCandidates, flattenCandidates, replay } from "../prove/tree/candidates"
+import { bodyCandidates, bodySweep, flattenCandidates, replay } from "../prove/tree/candidates"
 import { fromPublicInputs, type RangeClaim } from "../prove/tree/claim"
 import { CAND_CHAIN_SEED, CLAIM_FIELDS } from "../prove/tree/constants"
 import { toField } from "../prove/tree/field"
@@ -26,7 +26,7 @@ const IBAN_HASH = 0xabcn
 
 /** A whole-body claim over `body`, as the leaves would fold to, with the account slot filled. */
 function bodyClaim(body: Uint8Array, over: Partial<RangeClaim> = {}): RangeClaim {
-  const records = bodyCandidates(body, planLeaves(body))
+  const { records, currencyMask } = bodySweep(body, planLeaves(body))
   const largest = records.reduce((a, r) => (r.minor > a ? r.minor : a), 0n)
   const claim = fromPublicInputs(Array(CLAIM_FIELDS).fill("0x0"))
   return {
@@ -34,6 +34,7 @@ function bodyClaim(body: Uint8Array, over: Partial<RangeClaim> = {}): RangeClaim
     candChainOut: toField(replay(CAND_CHAIN_SEED, records)),
     candCount: records.length,
     maxMinor: toField(largest),
+    currencyMask,
     dest: { ...claim.dest, iban: toField(IBAN_HASH) },
     ...over,
   }
@@ -53,6 +54,23 @@ describe("provedFigures over the signed text", () => {
       value: "101.95",
     })
     expect(figures.destination).toEqual({ named: true, hash: IBAN_HASH, via: "IBAN" })
+  })
+
+  it("settles a bare total in the one currency the body names", async () => {
+    const bare = bytes("Amounts in EUR\r\nConsulting 85.67\r\nVAT 16.28\r\nTotal due 101.95\r\n")
+    const figures = await provedFigures(textProof(bodyClaim(bare)), async () => bare)
+    expect(figures.amount).toMatchObject({ state: "picked", minor: 10195n, currency: "EUR" })
+  })
+
+  it("refuses a bare total where the body names two currencies", async () => {
+    const two = bytes(
+      "Amounts in EUR or USD\r\nConsulting 85.67\r\nVAT 16.28\r\nTotal due 101.95\r\n",
+    )
+    const figures = await provedFigures(textProof(bodyClaim(two)), async () => two)
+    expect(figures.amount).toMatchObject({
+      state: "refused",
+      refusal: "bare figure under no single document currency",
+    })
   })
 
   it("refuses a body whose records do not open the leaves' chain", async () => {

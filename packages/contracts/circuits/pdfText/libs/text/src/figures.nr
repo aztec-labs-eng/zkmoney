@@ -87,11 +87,12 @@ global OPS: u32 = 6;
 global OP_SLOT_BITS: u32 = 33;
 global OP_SLOT: Field = 0x200000000;
 
-/// Content bytes one leaf owns: whole 31-byte packs, so the content chain closes. Thirty-one packs
-/// is the widest leaf under the 1,800,718-gate browser wall with the sweeps sized to the text it
-/// draws: `page_figures` measures about 1,400 gates an owned byte over about 451,000 fixed with
-/// `bb gates` at bb 5.2.0-nightly.20260807, 1,799,158 at this width.
-pub global WINDOW_BYTES: u32 = 961;
+/// Content bytes one leaf owns: whole 31-byte packs, so the content chain closes. Thirty packs is
+/// the widest leaf under the 1,800,718-gate browser wall with the sweeps sized to the text it
+/// draws and the currency mask read off every byte: `page_figures` measures about 1,400 gates an
+/// owned byte over about 451,000 fixed with `bb gates` at bb 5.2.0-nightly.20260807,
+/// 1,757,312 at this width and 1,800,829 at thirty-one packs.
+pub global WINDOW_BYTES: u32 = 930;
 
 /// Bytes a leaf reads around its window: one behind, two ahead.
 pub global LEAF_BACK: u32 = 1;

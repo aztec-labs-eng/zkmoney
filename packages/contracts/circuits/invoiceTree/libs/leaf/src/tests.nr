@@ -17,6 +17,7 @@ use super::sweep::{MAX_CHUNK_PROBES, sweep_chunk};
 use invoice_claim::{
     boundary::{HALO_BACK, LEAF_WINDOW},
     candidate::LABEL_BIAS,
+    currency::{MASK_EUR, MASK_GBP, MASK_USD},
     MAX_CHUNK_CANDIDATES,
 };
 
@@ -125,7 +126,7 @@ unconstrained fn the_invoice_body_is_the_reference_vector() {
 #[test]
 unconstrained fn one_chunk_finds_every_figure_the_reference_finds() {
     let t = invoice();
-    let (list, count) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
+    let (list, count, _) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
 
     assert_eq(count, 9);
     let offsets: [u32; 9] = [229, 286, 337, 392, 435, 481, 551, 706, 922];
@@ -148,8 +149,8 @@ unconstrained fn splitting_the_body_moves_no_figure_and_loses_none() {
     let t = invoice();
     let cut = 500; // between the VAT figure at 481 and the total at 551
 
-    let (left, left_count) = sweep_chunk(window_of(t, 0, cut), 0, cut);
-    let (right, right_count) = sweep_chunk(window_of(t, cut, t.n - cut), cut, t.n - cut);
+    let (left, left_count, _) = sweep_chunk(window_of(t, 0, cut), 0, cut);
+    let (right, right_count, _) = sweep_chunk(window_of(t, cut, t.n - cut), cut, t.n - cut);
 
     assert_eq(left_count, 6);
     assert_eq(right_count, 3);
@@ -189,14 +190,14 @@ unconstrained fn a_straddling_figure_is_whole_and_belongs_to_the_chunk_that_star
     let cut = 256;
     assert_eq(t.b[cut - 1], POUND);
 
-    let (left, left_count) = sweep_chunk(window_of(t, 0, cut), 0, cut);
+    let (left, left_count, _) = sweep_chunk(window_of(t, 0, cut), 0, cut);
     assert_eq(left_count, 1);
     assert_eq(left[0].offset, cut - 1);
     assert_eq(left[0].minor, 123456789);
     assert(left[0].minor != 123456, "a truncated tail manufactured a smaller figure");
     assert_eq(left[0].currency, GBP);
 
-    let (_, right_count) = sweep_chunk(window_of(t, cut, t.n - cut), cut, t.n - cut);
+    let (_, right_count, _) = sweep_chunk(window_of(t, cut, t.n - cut), cut, t.n - cut);
     assert_eq(right_count, 0);
 }
 
@@ -211,7 +212,7 @@ unconstrained fn a_label_in_the_previous_chunk_still_applies() {
     t = add(t, "500.00 rest of the body");
 
     let cut = 256;
-    let (right, right_count) = sweep_chunk(window_of(t, cut, t.n - cut), cut, t.n - cut);
+    let (right, right_count, _) = sweep_chunk(window_of(t, cut, t.n - cut), cut, t.n - cut);
     assert_eq(right_count, 1);
     assert_eq(right[0].minor, 50000);
     assert_eq(right[0].label_biased as i32, LABEL_BIAS as i32 + 3);
@@ -221,18 +222,20 @@ unconstrained fn a_label_in_the_previous_chunk_still_applies() {
 #[test]
 unconstrained fn a_trailing_code_is_one_figure_and_not_seven() {
     let t = add(empty(), "Total due 1,234.56 USD today");
-    let (list, count) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
+    let (list, count, _) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
     assert_eq(count, 1);
     assert_eq(list[0].offset, 10);
     assert_eq(list[0].minor, 123456);
     assert_eq(list[0].currency, USD);
 }
 
+/// A digit run with no decimal tail, and a date, are no figure under the reference's shapes.
 #[test]
-unconstrained fn a_bare_number_is_not_a_figure() {
-    let t = add(empty(), "Invoice no. 12345 dated 12.04.2026");
-    let (_, count) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
+unconstrained fn a_bare_integer_or_date_is_not_a_figure() {
+    let t = add(empty(), "Invoice no. 12345 dated 12.04.2026 ref 2.10.3");
+    let (_, count, mask) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
     assert_eq(count, 0);
+    assert_eq(mask, 0);
 }
 
 /// More figures in one chunk than `MAX_CHUNK_CANDIDATES` is unprovable, not scored over a
@@ -255,7 +258,7 @@ unconstrained fn a_full_set_of_code_form_figures_is_provable() {
     for _ in 0..MAX_CHUNK_CANDIDATES {
         t = add(t, "12.34 GBP, ");
     }
-    let (_, count) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
+    let (_, count, _) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
     assert_eq(count, MAX_CHUNK_CANDIDATES);
 }
 
@@ -277,7 +280,7 @@ unconstrained fn too_many_starts_in_one_chunk_has_no_witness() {
 unconstrained fn a_figure_past_the_body_end_is_not_a_candidate() {
     let t = add(empty(), "Total due $12.00 and then $99.00 more");
     // Claim only the first 20 bytes; the second figure is off the end of the body.
-    let (list, count) = sweep_chunk(window_of(t, 0, 20), 0, 20);
+    let (list, count, _) = sweep_chunk(window_of(t, 0, 20), 0, 20);
     assert_eq(count, 1);
     assert_eq(list[0].minor, 1200);
 }
@@ -290,7 +293,7 @@ unconstrained fn emphasis_matches_the_reference() {
         empty(),
         "<div style=\"font-size:28px\">Total due $100.00</div> subtotal $40.00 tax $60.00",
     );
-    let (s, sn) = sweep_chunk(window_of(small, 0, small.n), 0, small.n);
+    let (s, sn, _) = sweep_chunk(window_of(small, 0, small.n), 0, small.n);
     assert_eq(sn, 3);
     assert_eq(s[0].emph, false);
 
@@ -298,12 +301,12 @@ unconstrained fn emphasis_matches_the_reference() {
         empty(),
         "<div style=\"font-size: 38px\">Total due $100.00</div> subtotal $40.00 tax $60.00",
     );
-    let (l, ln) = sweep_chunk(window_of(large, 0, large.n), 0, large.n);
+    let (l, ln, _) = sweep_chunk(window_of(large, 0, large.n), 0, large.n);
     assert_eq(ln, 3);
     assert_eq(l[0].emph, true);
 
     let mixed = add(empty(), "<b>Total due</b> $12.00 and font-size:1.5em $9.00");
-    let (m, mn) = sweep_chunk(window_of(mixed, 0, mixed.n), 0, mixed.n);
+    let (m, mn, _) = sweep_chunk(window_of(mixed, 0, mixed.n), 0, mixed.n);
     assert_eq(mn, 2);
     assert_eq(m[0].emph, true);
     assert_eq(m[1].emph, true);
@@ -316,7 +319,7 @@ unconstrained fn awkward_numbers_match_the_reference() {
     let mut grouped = add(empty(), "Grand Total: ");
     grouped = byte(grouped, POUND);
     grouped = add(grouped, "1,234.56 due");
-    let (g, gn) = sweep_chunk(window_of(grouped, 0, grouped.n), 0, grouped.n);
+    let (g, gn, _) = sweep_chunk(window_of(grouped, 0, grouped.n), 0, grouped.n);
     assert_eq(gn, 1);
     assert_eq(g[0].minor, 123456);
     assert_eq(g[0].currency, GBP);
@@ -324,7 +327,7 @@ unconstrained fn awkward_numbers_match_the_reference() {
 
     // Dot-grouped with a comma decimal, and the digits after the dot start no figure of their own.
     let comma = add(empty(), "Amount due 1.234,56 USD now");
-    let (c, cn) = sweep_chunk(window_of(comma, 0, comma.n), 0, comma.n);
+    let (c, cn, _) = sweep_chunk(window_of(comma, 0, comma.n), 0, comma.n);
     assert_eq(cn, 1);
     assert_eq(c[0].offset, 11);
     assert_eq(c[0].minor, 123456);
@@ -333,22 +336,92 @@ unconstrained fn awkward_numbers_match_the_reference() {
     let mut spaced = add(empty(), "Balance due ");
     spaced = byte(spaced, POUND);
     spaced = add(spaced, " 89.50 today");
-    let (s, sn) = sweep_chunk(window_of(spaced, 0, spaced.n), 0, spaced.n);
+    let (s, sn, _) = sweep_chunk(window_of(spaced, 0, spaced.n), 0, spaced.n);
     assert_eq(sn, 1);
     assert_eq(s[0].minor, 8950);
 }
 
-/// The one place this sweep and `classify.nr` disagree, pinned as this one behaves.
-///
-/// Not a statement of what is right. `classify.nr` reads this as GBP 2231.46 under a document that
-/// names one currency. Here a figure with no mark of its own is never probed at all, so the Xero
-/// shape — a total in a column whose heading carries the only currency mark — is invisible. Porting
-/// the reference's document currency breaks this, and that is the signal to delete it.
+/// A figure with no mark of its own is a candidate carrying no currency, as `classify.nr` reads
+/// it under a document that names one; which currency is the escrow's to read off the mask.
 #[test]
-unconstrained fn a_bare_figure_is_no_candidate_until_the_document_currency_lands() {
+unconstrained fn a_bare_figure_is_a_candidate_with_no_currency() {
     let t = add(empty(), "Total 2231.46 due on receipt");
-    let (_, count) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
+    let (list, count, mask) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
+    assert_eq(count, 1);
+    assert_eq(list[0].offset, 6);
+    assert_eq(list[0].minor, 223146);
+    assert_eq(list[0].currency, 0);
+    assert_eq(list[0].label_biased as i32, LABEL_BIAS as i32 + 2);
+    assert_eq(mask, 0);
+}
+
+/// A heading names the currency once and every figure under it is bare. The leaf publishes the
+/// figures with no currency and the heading's mark in the mask, whether the pen draws the rows as
+/// lines or as one; a mark beside a figure stays that figure's own.
+#[test]
+unconstrained fn a_mark_in_a_heading_is_the_document_currency_for_the_bare_figures_under_it() {
+    let seps: [u8; 2] = [10, 32];
+    for sep in seps {
+        let mut t = add(empty(), "Item Qty Price ");
+        t = byte(t, EURO);
+        t = add(t, " Amount ");
+        t = byte(t, EURO);
+        t = byte(t, sep);
+        t = add(t, "1 Widget 1.234,56 1.234,56");
+        t = byte(t, sep);
+        t = add(t, "Total: 1.234,56");
+        let (list, count, mask) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
+        assert_eq(count, 3);
+        assert_eq(mask, MASK_EUR);
+        let offsets: [u32; 3] = [35, 44, 60];
+        for j in 0..3 {
+            assert_eq(list[j].offset, offsets[j]);
+            assert_eq(list[j].minor, 123456);
+            assert_eq(list[j].currency, 0);
+        }
+
+        t = add(t, " EUR");
+        let (marked, bound, still) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
+        assert_eq(bound, 3);
+        assert_eq(still, MASK_EUR);
+        assert_eq(marked[1].currency, 0);
+        assert_eq(marked[2].offset, 60);
+        assert_eq(marked[2].currency, EUR);
+    }
+}
+
+/// The mask reads a code on a word boundary and a symbol anywhere, beside a figure or not.
+#[test]
+unconstrained fn the_mask_counts_marks_on_word_boundaries_wherever_they_stand() {
+    let mut t = add(empty(), "Prices in EUR. Paid in USDT, EURO, xGBP and GBPx; ");
+    t = byte(t, POUND);
+    t = add(t, " alone");
+    let (_, count, mask) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
     assert_eq(count, 0);
+    assert_eq(mask, MASK_EUR | MASK_GBP);
+}
+
+/// A figure marked in one currency under a document that names another keeps its own mark, and
+/// both marks reach the mask.
+#[test]
+unconstrained fn a_marked_figure_keeps_its_mark_under_another_document_currency() {
+    let t = add(empty(), "Prices in EUR. Total $5.00 today");
+    let (list, count, mask) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
+    assert_eq(count, 1);
+    assert_eq(list[0].currency, USD);
+    assert_eq(mask, MASK_EUR | MASK_USD);
+}
+
+/// A mark belongs to the chunk holding its first byte; one in the forward halo is the next chunk's.
+#[test]
+unconstrained fn a_mark_belongs_to_the_chunk_that_starts_it() {
+    let mut t = fill(empty(), 32, 253);
+    t = add(t, "EUR USD end");
+    let cut = 256;
+    let (_, _, left) = sweep_chunk(window_of(t, 0, cut), 0, cut);
+    let (_, _, right) = sweep_chunk(window_of(t, cut, t.n - cut), cut, t.n - cut);
+    assert_eq(left, MASK_EUR);
+    assert_eq(right, MASK_USD);
 }
 
 /// The three number shapes, each read as `@obsidion/mail-core`'s `FIGURE` reads it: the grouped
@@ -358,7 +431,7 @@ unconstrained fn continental_grouping_reads_whole() {
     let mut t = add(empty(), "Gesamtbetrag ");
     t = byte(t, POUND);
     t = add(t, "2.500,00 und 18.310,63 EUR und 1.234,56 EUR und 12,34 EUR und 1,234.56 EUR");
-    let (list, count) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
+    let (list, count, _) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
     assert_eq(count, 5);
     let minors: [Field; 5] = [250000, 1831063, 123456, 1234, 123456];
     let offsets: [u32; 5] = [13, 27, 45, 62, 76];
@@ -374,7 +447,7 @@ unconstrained fn continental_grouping_reads_whole() {
 #[test]
 unconstrained fn a_code_leads_a_figure() {
     let t = add(empty(), "TOTAL USD 9,999.99 due, EUR 101.95 net, GBP1,234.56 gross");
-    let (list, count) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
+    let (list, count, _) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
     assert_eq(count, 3);
     assert_eq(list[0].offset, 6);
     assert_eq(list[0].minor, 999999);
@@ -387,11 +460,19 @@ unconstrained fn a_code_leads_a_figure() {
     assert_eq(list[2].currency, GBP);
 }
 
+/// A number a code touches from behind is neither led nor bare; the other two are bare figures.
 #[test]
 unconstrained fn a_code_leads_only_on_a_word_boundary_with_one_space_at_most() {
     let t = add(empty(), "XUSD 9,999.99 and USD  8.88 and usd 7.77");
-    let (_, count) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
-    assert_eq(count, 0);
+    let (list, count, mask) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
+    assert_eq(count, 2);
+    assert_eq(list[0].offset, 23);
+    assert_eq(list[0].minor, 888);
+    assert_eq(list[0].currency, 0);
+    assert_eq(list[1].offset, 36);
+    assert_eq(list[1].minor, 777);
+    assert_eq(list[1].currency, 0);
+    assert_eq(mask, MASK_USD);
 }
 
 /// A symbol trails a figure with `\s?` between, and the figure starts at the number.
@@ -403,7 +484,7 @@ unconstrained fn a_symbol_trails_a_figure() {
     t = byte(t, POUND);
     t = add(t, " due 744.00");
     t = byte(t, POUND);
-    let (list, count) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
+    let (list, count, _) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
     assert_eq(count, 3);
     assert_eq(list[0].offset, 6);
     assert_eq(list[0].minor, 123456);
@@ -423,7 +504,7 @@ unconstrained fn a_figure_between_two_marks_is_reported_once() {
     t = byte(t, POUND);
     t = add(t, " 9.99 ");
     t = byte(t, POUND);
-    let (list, count) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
+    let (list, count, _) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
     assert_eq(count, 3);
     assert_eq(list[0].offset, 0);
     assert_eq(list[0].minor, 123456);
@@ -442,6 +523,6 @@ unconstrained fn a_number_touching_a_digit_at_either_end_is_no_figure() {
     t = add(t, "1,234.567 and ");
     t = byte(t, POUND);
     t = add(t, "1,234 and 12.345 EUR and USD 1,234,567,890.12");
-    let (_, count) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
+    let (_, count, _) = sweep_chunk(window_of(t, 0, t.n), 0, t.n);
     assert_eq(count, 0);
 }

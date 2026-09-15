@@ -10,8 +10,8 @@
 import { candidates } from "@obsidion/mail-core"
 import { describe, expect, it } from "vitest"
 
-import { HALO_BACK, LEAF_WINDOW } from "./constants"
-import { sweepChunk } from "./sweep"
+import { HALO_BACK, LEAF_WINDOW, MASK_EUR, MASK_GBP, MASK_USD } from "./constants"
+import { sweepChunk, sweepWindow } from "./sweep"
 
 const POUND = "£"
 const EURO = "€"
@@ -31,7 +31,13 @@ function windowOf(body: Uint8Array, start = 0, len = body.length): Uint8Array {
   return w
 }
 
-const NAME: Record<number, string> = { 0x474250: "GBP", 0x555344: "USD", 0x455552: "EUR" }
+/** A bare figure carries no currency; the escrow reads the document's. */
+const NAME: Record<number, string> = {
+  0: "",
+  0x474250: "GBP",
+  0x555344: "USD",
+  0x455552: "EUR",
+}
 
 const figures = (text: string): [number, bigint, string][] => {
   const body = bytes(text)
@@ -40,6 +46,11 @@ const figures = (text: string): [number, bigint, string][] => {
     r.minor,
     NAME[r.currency]!,
   ])
+}
+
+const mask = (text: string): number => {
+  const body = bytes(text)
+  return sweepWindow(windowOf(body), 0, body.length).currencyMask
 }
 
 describe("the number shapes", () => {
@@ -77,7 +88,11 @@ describe("the marks", () => {
       [24, 10195n, "EUR"],
       [40, 123456n, "GBP"],
     ])
-    expect(figures("XUSD 9,999.99 and USD  8.88 and usd 7.77")).toEqual([])
+    // A number a code touches from behind is neither led nor bare; the other two are bare.
+    expect(figures("XUSD 9,999.99 and USD  8.88 and usd 7.77")).toEqual([
+      [23, 888n, ""],
+      [36, 777n, ""],
+    ])
   })
 
   it("trail with a symbol, one space at most", () => {
@@ -100,7 +115,61 @@ describe("the marks", () => {
     expect(figures(`Grand Total: ${POUND}1,234.56 due`)).toEqual([[13, 123456n, "GBP"]])
     expect(figures(`Balance due ${POUND} 89.50 today`)).toEqual([[12, 8950n, "GBP"]])
     expect(figures("Total due 1,234.56 USD today")).toEqual([[10, 123456n, "USD"]])
-    expect(figures("Invoice no. 12345 dated 12.04.2026")).toEqual([])
+    expect(figures("Invoice no. 12345 dated 12.04.2026 ref 2.10.3")).toEqual([])
+  })
+})
+
+describe("the document currency", () => {
+  // A heading names the currency once and every figure under it is bare. The leaf publishes the
+  // figures with no currency and the heading's mark in the mask, whether the pen draws the rows as
+  // lines or as one; the escrow stamps a bare pick with the document's one currency.
+  const heading = `Item Qty Price ${EURO} Amount ${EURO}`
+  const row = "1 Widget 1.234,56 1.234,56"
+  const total = "Total: 1.234,56"
+  const bare: [number, bigint, string][] = [
+    [35, 123456n, ""],
+    [44, 123456n, ""],
+    [60, 123456n, ""],
+  ]
+
+  it("publishes the bare figures under a heading's mark, with the mark in the mask", () => {
+    for (const sep of ["\n", " "]) {
+      const text = [heading, row, total].join(sep)
+      expect(figures(text)).toEqual(bare)
+      expect(mask(text)).toBe(MASK_EUR)
+    }
+  })
+
+  it("keeps a mark beside a figure as that figure's own", () => {
+    const text = [heading, row, `${total} EUR`].join("\n")
+    expect(figures(text)).toEqual([bare[0]!, bare[1]!, [60, 123456n, "EUR"]])
+    expect(mask(text)).toBe(MASK_EUR)
+  })
+
+  it("reads a bare figure with no mark anywhere as a figure under no currency", () => {
+    expect(figures("Total 2231.46 due on receipt")).toEqual([[6, 223146n, ""]])
+    expect(mask("Total 2231.46 due on receipt")).toBe(0)
+  })
+
+  it("counts marks on word boundaries wherever they stand", () => {
+    const text = `Prices in EUR. Paid in USDT, EURO, xGBP and GBPx; ${POUND} alone`
+    expect(figures(text)).toEqual([])
+    expect(mask(text)).toBe(MASK_EUR | MASK_GBP)
+  })
+
+  it("names two currencies where a marked figure stands under another document currency", () => {
+    const text = "Prices in EUR. Total $5.00 today"
+    expect(figures(text)).toEqual([[21, 500n, "USD"]])
+    expect(mask(text)).toBe(MASK_EUR | MASK_USD)
+  })
+
+  it("gives a mark to the chunk that starts it, never to the one reading it as a halo", () => {
+    const body = bytes(`${" ".repeat(253)}EUR USD end`)
+    const cut = 256
+    expect(sweepWindow(windowOf(body, 0, cut), 0, cut).currencyMask).toBe(MASK_EUR)
+    expect(
+      sweepWindow(windowOf(body, cut, body.length - cut), cut, body.length - cut).currencyMask,
+    ).toBe(MASK_USD)
   })
 })
 

@@ -10,7 +10,7 @@
  */
 
 import { LABEL_BIAS, type CandidateRecord } from "./sweep"
-import { MAX_CANDIDATES } from "./constants"
+import { MAX_CANDIDATES, singleCurrency } from "./constants"
 
 export const W_REPEATS = 160
 export const W_LABEL = 140
@@ -27,7 +27,7 @@ export const MIN_MARGIN = 100
 
 export interface Picked {
   amount: bigint
-  /** ISO-4217 packed big-endian, as the record carries it. */
+  /** ISO-4217 packed big-endian, as the record carries it: zero for a bare figure. */
   currency: number
   /** Score gap to the best DIFFERENT amount, in hundredths. */
   margin: number
@@ -84,4 +84,24 @@ export function pick(records: readonly CandidateRecord[], maxMinor: bigint): Pic
     currency: records[bestAt]!.currency,
     margin: scores[bestAt]! - (rival ?? 0),
   }
+}
+
+/**
+ * `invoice_escrow::score::settle_currency`: the figure's own mark, or for a bare figure the one
+ * currency the whole document names. Throws where the escrow refuses.
+ */
+export function settleCurrency(picked: number, documentMask: number): number {
+  const document = singleCurrency(documentMask)
+  if (picked === 0 && document === 0)
+    throw new Error("bare figure under no single document currency")
+  return picked !== 0 ? picked : document
+}
+
+/** Every record with a bare currency stamped as `settleCurrency` would, where the mask allows. */
+export function stampCurrency(
+  records: readonly CandidateRecord[],
+  documentMask: number,
+): CandidateRecord[] {
+  const document = singleCurrency(documentMask)
+  return records.map((r) => (r.currency === 0 && document !== 0 ? { ...r, currency: document } : r))
 }

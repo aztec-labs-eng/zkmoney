@@ -130,13 +130,25 @@ export function readBoundClaim(fields: readonly string[]): BoundBodyClaim {
 export function assertTransportRange(range: RangeClaim): void {
   const none = (value: string) => BigInt(value) === 0n
   if (
-    range.candCount !== 0 || !none(range.maxMinor) ||
-    BigInt(range.candChainIn) !== CAND_CHAIN_SEED || BigInt(range.candChainOut) !== CAND_CHAIN_SEED ||
-    !range.refStateIn.every(none) || !range.refStateOut.every(none) ||
-    !none(range.dest.iban) || !none(range.dest.sort) || !none(range.dest.account) ||
-    range.dest.ibanSplit || range.dest.sortSplit || range.dest.accountSplit ||
-    range.inflateBitIn !== 0 || range.inflateBitOut !== 0 ||
-    !none(range.senderCommit) || !none(range.decodedCommit) || range.decodedOffset !== 0 || range.decodedLen !== 0
+    range.candCount !== 0 ||
+    !none(range.maxMinor) ||
+    BigInt(range.candChainIn) !== CAND_CHAIN_SEED ||
+    BigInt(range.candChainOut) !== CAND_CHAIN_SEED ||
+    !range.refStateIn.every(none) ||
+    !range.refStateOut.every(none) ||
+    !none(range.dest.iban) ||
+    !none(range.dest.sort) ||
+    !none(range.dest.account) ||
+    range.dest.ibanSplit ||
+    range.dest.sortSplit ||
+    range.dest.accountSplit ||
+    range.inflateBitIn !== 0 ||
+    range.inflateBitOut !== 0 ||
+    !none(range.senderCommit) ||
+    !none(range.decodedCommit) ||
+    range.decodedOffset !== 0 ||
+    range.decodedLen !== 0 ||
+    range.currencyMask !== 0
   )
     throw new Error("MIME transport publishes economic, sender or legacy decoded evidence")
 }

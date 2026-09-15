@@ -5,6 +5,7 @@ import type { SignedPreimage } from "@obsidion/mail-core"
 import { type RangeClaim, toPublicInputs } from "./claim"
 import { candidateList } from "./candidates"
 import { dkimWitnessFields } from "./dkim"
+import { INFLATE_CLAIM_FIELDS } from "../inflate/claim"
 import { PAGE_LEAF_FIELDS } from "../page/constants"
 import {
   CAND_CHAIN_SEED,
@@ -153,7 +154,7 @@ export const ATTACHMENT_CAPSULE_BASE = 0x10000
 /** `invoice_escrow::attachment::MAX_PAGE_ROOTS`: page roots the escrow verifies, every slot paid. */
 export const MAX_PAGE_ROOTS = 4
 /** The lanes' public-input widths, as `invoice_escrow::attachment` reads them. */
-export const INFLATE_CLAIM_FIELDS = 5
+export { INFLATE_CLAIM_FIELDS }
 export { PAGE_LEAF_FIELDS }
 export const OBJECTS_CLAIM_FIELDS = 2
 /** `invoice_escrow::attachment::BOUND_OBJECTS_CLAIM_FIELDS`: the objects root also publishes the file it walked, and its length. */

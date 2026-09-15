@@ -101,7 +101,7 @@ fn the_bait_is_all_admitted() {
 /// The load-bearing one for figures: the real sweep, over admitted bytes, finds none.
 #[test]
 fn a_base64_window_yields_no_candidate() {
-    let (_, count) = sweep_chunk(baited_window(), 0, CHUNK_BYTES);
+    let (_, count, _) = sweep_chunk(baited_window(), 0, CHUNK_BYTES);
     assert_eq(count, 0);
 }
 
@@ -130,7 +130,7 @@ fn one_separator_and_one_colon_are_all_it_takes() {
     }
     // `code_at` wants the code on a word boundary, and every alphabet byte is a word character.
     w[HALO_BACK + 1011] = 13;
-    let (records, count) = sweep_chunk(w, 0, CHUNK_BYTES);
+    let (records, count, _) = sweep_chunk(w, 0, CHUNK_BYTES);
     assert_eq(count, 1);
     assert_eq(records[0].offset, 1000);
     assert_eq(records[0].minor, 123456);

@@ -6,7 +6,7 @@ import { LEAF_PROOF_SIZE, VKEY_SIZE } from "./constants"
 import { toField } from "./field"
 import { PAGE_LEAF_FIELDS } from "../page/constants"
 import type { AttachmentKeys, AttachmentProofs, InvoiceCapsule, LaneProof } from "./witness"
-import { MAX_PAGE_ROOTS } from "./witness"
+import { INFLATE_CLAIM_FIELDS, MAX_PAGE_ROOTS } from "./witness"
 
 export const PDF_V3_KEYS_SLOT = 0x30000
 export const PDF_V3_BODY_SLOT = 0x30001
@@ -67,7 +67,9 @@ export function pdfV3Capsules(
   return [
     { slot: PDF_V3_KEYS_SLOT, fields: allKeys.flatMap((key) => key.fields) },
     capsule(PDF_V3_BODY_SLOT, root, BOUND_FIELDS, [toField(root.isNode ? 3 : claim.range.kind)]),
-    ...attachment.streams.map((stream, i) => capsule(PDF_V3_STREAM_BASE + i, stream, 5)),
+    ...attachment.streams.map((stream, i) =>
+      capsule(PDF_V3_STREAM_BASE + i, stream, INFLATE_CLAIM_FIELDS),
+    ),
     ...attachment.roots.map((page, i) =>
       capsule(PDF_V3_PAGE_BASE + i, page, PAGE_LEAF_FIELDS, [toField(page.isNode ? 1 : 0)]),
     ),

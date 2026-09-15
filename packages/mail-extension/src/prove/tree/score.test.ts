@@ -2,9 +2,11 @@
 
 import { describe, expect, it } from "vitest"
 
+import { CUR_EUR, CUR_USD, MASK_EUR, MASK_GBP, MASK_USD } from "./constants"
 import {
   pick,
   REPEATS_CAP,
+  settleCurrency,
   W_ALL_SUM,
   W_EMPH,
   W_IS_MAX,
@@ -89,5 +91,26 @@ describe("pick", () => {
 
   it("rejects an empty set", () => {
     expect(() => pick([], 0n)).toThrow("body carries no currency figure")
+  })
+})
+
+describe("settleCurrency", () => {
+  it("a bare pick takes the one document currency", () => {
+    const bare = { ...figure(20, 36000), currency: 0 }
+    const picked = pick([figure(0, 30000), figure(10, 6000), bare], 36000n)
+    expect(picked.amount).toBe(36000n)
+    expect(picked.currency).toBe(0)
+    expect(settleCurrency(picked.currency, MASK_EUR)).toBe(CUR_EUR)
+  })
+
+  it("a marked pick keeps its mark under another document currency", () => {
+    expect(settleCurrency(CUR_USD, MASK_EUR)).toBe(CUR_USD)
+    expect(settleCurrency(CUR_USD, MASK_EUR | MASK_USD)).toBe(CUR_USD)
+  })
+
+  it("refuses a bare pick under two currencies, or none", () => {
+    const refusal = "bare figure under no single document currency"
+    expect(() => settleCurrency(0, MASK_EUR | MASK_GBP)).toThrow(refusal)
+    expect(() => settleCurrency(0, 0)).toThrow(refusal)
   })
 })

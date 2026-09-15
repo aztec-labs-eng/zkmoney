@@ -127,6 +127,7 @@ pub fn assert_root(claim: BoundBodyClaim) -> (u32, Field, u32) {
     assert(claim.range.inflate_bit_in == claim.range.inflate_bit_out, "transport-only inflate placeholder changed");
     assert(invoice_destination::pack(claim.range.dest) == invoice_destination::pack(invoice_destination::DEST_NONE), "transport-only body publishes a destination");
     assert(claim.range.sender_commit == 0, "transport-only body publishes a sender");
+    assert(claim.range.currency_mask == 0, "transport-only body publishes a currency mask");
     assert((claim.range.decoded_commit == 0) & (claim.range.decoded_offset == 0) & (claim.range.decoded_len == 0), "bound body publishes a legacy decoded window");
     assert(claim.payload_start < claim.payload_end, "the attachment payload is empty");
     assert(claim.payload_start >= 4, "payload has no MIME header separator");

@@ -40,6 +40,8 @@
 //!   23,489 a slot    `label` and `emph`, at up to `MAX_CHUNK_CANDIDATES` figures
 //!   11,387 a slot    `invoice_destination`'s parse, at up to `MAX_CHUNK_LABELS` labels
 //!       47 g/byte    the rest of `invoice_destination::scan`, over the whole window
+//!      1.2 g/byte    the currency mask, read in the lockstep: the final leaf moved 1,761,044 to
+//!                    1,767,042 when it landed, and `page_figures` 1.7 a byte
 //!
 //! Whole-leaf, the chunk moves the final leaf 197.95 gates a byte and the interior leaf 187.84.
 //!
@@ -58,8 +60,8 @@
 //!
 //! WHAT IS NOT DONE. `sweep::scan_reference` is a placeholder: the state passes through untouched,
 //! so `refscan::finalize` publishes no reference. Everything else is real — the bytes are hashed,
-//! every owned offset is tested for a currency figure and for a payout label, and `label` and
-//! `emph` are extracted from the leaf's own window.
+//! every owned offset is tested for a currency figure, a currency mark and a payout label, and
+//! `label` and `emph` are extracted from the leaf's own window.
 
 pub mod absorb;
 pub mod base64;
@@ -160,7 +162,8 @@ fn claim(
     sha_state_out: [u32; 8],
     body_digest: [Field; 2],
 ) -> RangeClaim {
-    let (records, cand_count) = sweep::sweep_chunk(sealed, witness.start_offset, witness.byte_len);
+    let (records, cand_count, currency_mask) =
+        sweep::sweep_chunk(sealed, witness.start_offset, witness.byte_len);
     let ref_state_out = sweep::scan_reference(sealed, witness.byte_len, witness.ref_state_in);
     let inflate_bit_out = sweep::inflate_bits(sealed, witness.byte_len, witness.inflate_bit_in);
     // Owned by start offset, like a candidate: a label straddling the chunk edge is read whole by
@@ -220,6 +223,7 @@ fn claim(
         decoded_offset: 0,
         decoded_len: 0,
         sender_commit,
+        currency_mask,
     }
 }
 

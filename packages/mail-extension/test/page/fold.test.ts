@@ -53,10 +53,19 @@ function leaf(i: number, last: boolean): PageLeafClaim {
     pageVkHash: 77n,
     nodeVkHash: 78n,
     senderCommit: 0n,
+    currencyMask: 0,
   }
 }
 
 describe("foldClaims", () => {
+  it("unions the currency masks, as `invoice_page::join` does", () => {
+    const run = foldClaims(
+      { ...leaf(0, false), currencyMask: 4 },
+      { ...leaf(1, true), currencyMask: 1 },
+    )
+    expect(run.currencyMask).toBe(5)
+  })
+
   it("carries the first run's sender, as `invoice_page::join` does", () => {
     expect(foldClaims(leaf(0, false), { ...leaf(1, true), senderCommit: 9n }).senderCommit).toBe(9n)
     expect(

@@ -18,7 +18,7 @@ import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { CAND_CHAIN_SEED, CAND_RECORD_FIELDS, MAX_CANDIDATES } from "./constants"
 import { fieldToBool, fieldToU32, toField } from "./field"
 import type { ChunkPlan, LeafPlan } from "./plan"
-import { type CandidateRecord, seal, sweepChunk } from "./sweep"
+import { type CandidateRecord, seal, sweepWindow } from "./sweep"
 import { leafWindow } from "./window"
 
 export type { CandidateRecord } from "./sweep"
@@ -64,25 +64,38 @@ export function replay(seed: bigint, records: readonly CandidateRecord[]): bigin
   return chain
 }
 
+export interface BodySweep {
+  records: CandidateRecord[]
+  /** The union of every swept chunk's mask: the currencies the body names. */
+  currencyMask: number
+}
+
 /**
- * Every currency figure in the body, in the order the leaves absorbed them.
+ * Every currency figure in the body, in the order the leaves absorbed them, and the currencies the
+ * body names.
  *
  * A base64 chunk contributes nothing: that leaf proves its whole range is in the base64 alphabet,
  * which is what makes it sound for it to sweep nothing at all.
  */
-export function bodyCandidates(body: Uint8Array, plan: LeafPlan): CandidateRecord[] {
-  const out: CandidateRecord[] = []
+export function bodySweep(body: Uint8Array, plan: LeafPlan): BodySweep {
+  const records: CandidateRecord[] = []
+  let currencyMask = 0
   for (const chunk of plan.chunks) {
     if (chunk.kind === "base64") continue
-    out.push(...sweepChunk(windowFor(body, chunk), chunk.start, chunk.len, chunk.index))
+    const swept = sweepWindow(windowFor(body, chunk), chunk.start, chunk.len, chunk.index)
+    records.push(...swept.records)
+    currencyMask |= swept.currencyMask
   }
-  if (out.length > MAX_CANDIDATES) {
+  if (records.length > MAX_CANDIDATES) {
     throw new CandidatesRefused(
-      `body carries ${out.length} currency figures, over the escrow's ${MAX_CANDIDATES}`,
+      `body carries ${records.length} currency figures, over the escrow's ${MAX_CANDIDATES}`,
     )
   }
-  return out
+  return { records, currencyMask }
 }
+
+export const bodyCandidates = (body: Uint8Array, plan: LeafPlan): CandidateRecord[] =>
+  bodySweep(body, plan).records
 
 /** The window the leaf swept, which for a final chunk is the sealed one. */
 function windowFor(body: Uint8Array, chunk: ChunkPlan): Uint8Array {

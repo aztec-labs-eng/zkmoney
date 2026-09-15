@@ -12,7 +12,7 @@ import { readBoundClaim } from "../prove/tree/bound"
 import { candidateList, pageCandidateList, type CandidateRecord } from "../prove/tree/candidates"
 import { foldClaims } from "../prove/tree/claim"
 import { planLeaves } from "../prove/tree/plan"
-import { MIN_MARGIN, pick } from "../prove/tree/score"
+import { MIN_MARGIN, pick, settleCurrency } from "../prove/tree/score"
 import type { StoredProof } from "../prove/queue/store"
 import { finalizeDestination, type Destination } from "./destination"
 import { toDecimal, unpackCurrency } from "./money"
@@ -24,7 +24,7 @@ export type ProvedAmount =
   | { state: "none" }
   /** Two figures score too close for the escrow to pay either. */
   | { state: "ambiguous"; margin: number }
-  /** The records do not open the chain, or the pick names a currency the leaves never write. */
+  /** The records do not open the chain, the pick is bare under no single document currency, or it names a currency the leaves never write. */
   | { state: "refused"; refusal: string }
 
 /** A figure set the escrow would open: every state but a refused list. */
@@ -65,7 +65,12 @@ export async function provedFigures(
     return {
       source: "pdf",
       amount: flat
-        ? pickAmount(() => pageCandidateList(roots, flat), BigInt(pages.proof.largest))
+        ? pickAmount(
+            () => pageCandidateList(roots, flat),
+            BigInt(pages.proof.largest),
+            // A proof saved before the pages published a mask names no document currency.
+            pages.proof.currencyMask ?? 0,
+          )
         : { state: "refused", refusal: "the saved proof has no candidate records; prove it again" },
       destination: finalizeDestination(pages.proof.dest),
       senderCommits: [BigInt(whole.senderCommit), BigInt(pages.proof.senderCommit)],
@@ -78,6 +83,7 @@ export async function provedFigures(
     amount: pickAmount(
       () => candidateList(body, planLeaves(body), whole.candChainOut, whole.candCount).records,
       BigInt(whole.maxMinor),
+      whole.currencyMask,
     ),
     destination: finalizeDestination(whole.dest),
     senderCommits: [BigInt(whole.senderCommit)],
@@ -85,12 +91,16 @@ export async function provedFigures(
 }
 
 /** `records` rebuilds the list and throws where the escrow would refuse to open it. */
-function pickAmount(records: () => CandidateRecord[], maxMinor: bigint): ProvedAmount {
+function pickAmount(
+  records: () => CandidateRecord[],
+  maxMinor: bigint,
+  currencyMask: number,
+): ProvedAmount {
   try {
     const list = records()
     if (list.length === 0) return { state: "none" }
     const picked = pick(list, maxMinor)
-    const currency = unpackCurrency(BigInt(picked.currency))
+    const currency = unpackCurrency(BigInt(settleCurrency(picked.currency, currencyMask)))
     if (currency === null) {
       return { state: "refused", refusal: "the proof picks a currency the leaves never write" }
     }

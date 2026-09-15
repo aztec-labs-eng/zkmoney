@@ -408,6 +408,7 @@ fn assemble(witness: B64LeafWitness, decoded_commit: Field) -> RangeClaim {
         decoded_commit: if witness.decoded_len != 0 { decoded_commit } else { 0 },
         decoded_offset: witness.decoded_offset,
         decoded_len: witness.decoded_len,
+        currency_mask: 0,
     }
 }
 

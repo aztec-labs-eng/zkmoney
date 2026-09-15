@@ -70,7 +70,7 @@ mod tests;
 ///
 /// and `page_figures`, the leaf the page lane actually proves, with the body's two sweeps sized to
 /// the text it draws: about 1,400 gates an owned byte over about 451,000 fixed with the trimmed pen, which is
-/// thirty-one 31-byte packs under the 1,800,718-gate browser wall, `figures::WINDOW_BYTES`. The
+/// thirty 31-byte packs under the 1,800,718-gate browser wall, `figures::WINDOW_BYTES`. The
 /// corpus invoices carry 7,763, 10,536, 12,026, 22,536 and 49,575 content bytes, so a page is still
 /// tens of leaves and not one.
 ///

@@ -14,6 +14,7 @@ import {
   B64_LEAF_WINDOW,
   CHUNK_BYTES,
   CLAIM_FIELDS,
+  CURRENCY_START,
   HALO_BACK,
   HALO_FWD,
   FOLD_WIDTHS,
@@ -254,7 +255,7 @@ describe("attachment capsules", () => {
         roots: [{ ...proof(PAGE_LEAF_FIELDS, 2), isNode: false }],
         objects: proof(OBJECTS_CLAIM_FIELDS, 3),
       }),
-    ).toThrow(/inflate publishes 6 fields, not 5/)
+    ).toThrow(`inflate publishes ${INFLATE_CLAIM_FIELDS + 1} fields, not ${INFLATE_CLAIM_FIELDS}`)
     expect(() =>
       attachmentCapsules({
         inflate: proof(INFLATE_CLAIM_FIELDS, 1),
@@ -484,7 +485,8 @@ describe("claim codec", () => {
   const BOOLS = new Set([20, 48, 50, 52])
 
   it("round-trips every field position", () => {
-    const sample = fields.map((f, i) => (BOOLS.has(i) ? "0x1" : f))
+    // The currency mask is three bits, so it carries a set of them rather than the index.
+    const sample = fields.map((f, i) => (BOOLS.has(i) ? "0x1" : i === CURRENCY_START ? "0x5" : f))
     const claim = fromPublicInputs(sample)
     expect(toPublicInputs(claim).map(BigInt)).toEqual(sample.map(BigInt))
     expect(assertRoundTrip(sample)).toEqual(claim)

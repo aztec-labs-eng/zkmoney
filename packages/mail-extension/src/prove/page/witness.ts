@@ -13,9 +13,10 @@ import { replay } from "../tree/candidates"
 import { HALO_BACK, HALO_FWD } from "../tree/constants"
 import { findSender, NO_SENDER, payeeDomainHash, type SenderPointer } from "../tree/sender"
 import { fieldToBigInt, fieldToBool, fieldToU32, toField } from "../tree/field"
+import { MASK_END } from "../tree/constants"
 
 export { flattenReturn } from "../tree/field"
-import { type CandidateRecord, couldStart, sweepChunk } from "../tree/sweep"
+import { type CandidateRecord, couldStart, sweepWindow } from "../tree/sweep"
 import {
   backHaloCommit,
   contentAbsorb,
@@ -53,6 +54,8 @@ export interface PageLeafWitness {
   textOffsetOut: number
   /** What `sweep_window` finds in the leaf's own text, at page text offsets. */
   candidates: CandidateRecord[]
+  /** The currency marks the leaf's own text draws on word boundaries, as `MASK_*` bits. */
+  currencyMask: number
   contentStateIn: bigint
   contentStateOut: bigint
   candChainIn: bigint
@@ -121,7 +124,12 @@ export function planPageLeaves(
     const len = scan.text.length
     const window = textWindow(page.text, scan.textOffset, len)
     assertSweepFits(window, len, scan.index)
-    const candidates = sweepChunk(window, scan.textOffset, len, scan.index)
+    const { records: candidates, currencyMask } = sweepWindow(
+      window,
+      scan.textOffset,
+      len,
+      scan.index,
+    )
     if (candidates.length > MAX_LEAF_CANDIDATES) {
       throw new PageRefused(
         `leaf ${scan.index} draws ${candidates.length} figures, over ${MAX_LEAF_CANDIDATES}`,
@@ -135,6 +143,7 @@ export function planPageLeaves(
       textOffsetIn: scan.textOffset,
       textOffsetOut: scan.textOffset + len,
       candidates,
+      currencyMask,
       contentStateIn: content,
       contentStateOut: contentAbsorb(content, own, scan.len),
       candChainIn: chain,
@@ -264,6 +273,8 @@ export interface PageLeafClaim {
   nodeVkHash: bigint
   /** `invoice_dkim::payee_field` over a domain drawn after an '@' in this run, or zero. */
   senderCommit: bigint
+  /** `MASK_*` bits for every currency mark drawn on a word boundary in this run. */
+  currencyMask: number
 }
 
 const fieldToU8 = (field: string): number => {
@@ -312,7 +323,7 @@ function stateFromFields(f: readonly string[], at: number): ScanState {
   }
 }
 
-/** `invoice_page::KEYS_AT`: the two keys and the sender, after both states. */
+/** `invoice_page::KEYS_AT`: the two keys, the sender and the mask, after both states. */
 const KEYS_AT = 33 + 2 * SCAN_STATE_FIELDS
 
 /** `invoice_page::unpack`: a proof's public inputs read back as a claim. */
@@ -352,7 +363,14 @@ export function claimFromPublicInputs(f: readonly string[]): PageLeafClaim {
     pageVkHash: fieldToBigInt(f[KEYS_AT]!),
     nodeVkHash: fieldToBigInt(f[KEYS_AT + 1]!),
     senderCommit: fieldToBigInt(f[KEYS_AT + 2]!),
+    currencyMask: fieldToMask(f[KEYS_AT + 3]!),
   }
+}
+
+function fieldToMask(field: string): number {
+  const mask = fieldToU8(field)
+  if (mask >= MASK_END) throw new Error(`currency mask names no currency: ${field}`)
+  return mask
 }
 
 /** What the circuit publishes for a leaf, short of `dest`, which only the circuit computes. */
@@ -397,6 +415,7 @@ export function expectedClaim(
     pageVkHash: keys.pageVkHash,
     nodeVkHash: keys.nodeVkHash,
     senderCommit: leaf.sender ? payeeDomainHash(senderDomainOf(leaf)) : 0n,
+    currencyMask: leaf.currencyMask,
   }
 }
 

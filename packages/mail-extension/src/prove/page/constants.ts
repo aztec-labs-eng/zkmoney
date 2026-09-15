@@ -10,7 +10,7 @@
 import { HALO_BACK, HALO_FWD } from "../tree/constants"
 
 /** `figures::WINDOW_BYTES`: content bytes one leaf owns. Whole 31-byte packs. */
-export const WINDOW_BYTES = 961
+export const WINDOW_BYTES = 930
 
 /** `figures::LEAF_BACK` / `LEAF_FWD`: content bytes read around the window. */
 export const LEAF_BACK = 1
@@ -75,7 +75,7 @@ export const PACK_BYTES = 31
 
 /** `invoice_page::SCAN_STATE_FIELDS` and `PAGE_CLAIM_FIELDS`: a `ScanState` and a claim flat. */
 export const SCAN_STATE_FIELDS = 34
-export const PAGE_LEAF_FIELDS = 36 + 2 * SCAN_STATE_FIELDS
+export const PAGE_LEAF_FIELDS = 37 + 2 * SCAN_STATE_FIELDS
 
 // Tokeniser modes, `scan::M_*`.
 export const M_OUT = 0

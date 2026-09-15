@@ -100,7 +100,13 @@ fn pack_and_unpack_round_trip() {
     let mut f: [Field; PAGE_CLAIM_FIELDS] = [0; PAGE_CLAIM_FIELDS];
     for i in 0..PAGE_CLAIM_FIELDS {
         // Bools and u8s stay in range; everything else is distinct.
-        f[i] = if is_bool(i) { 1 } else { (i + 3) as Field };
+        f[i] = if is_bool(i) {
+            1
+        } else if i == PAGE_CLAIM_FIELDS - 1 {
+            5
+        } else {
+            (i + 3) as Field
+        };
     }
     assert_eq(pack(unpack(f)), f);
 }
@@ -150,6 +156,23 @@ fn refuses_a_scan_state_that_breaks() {
     let mut right = leaf(1, true);
     right.state_in.mode = 0;
     let _ = join(leaf(0, false), right);
+}
+
+/// The masks union: a currency drawn in either leaf is one the page names.
+#[test]
+fn a_run_unions_the_currency_masks() {
+    let mut first = leaf(0, false);
+    let mut second = leaf(1, true);
+    first.currency_mask = 4;
+    second.currency_mask = 1;
+    assert_eq(join(first, second).currency_mask, 5);
+}
+
+#[test(should_fail_with = "currency mask names no currency")]
+fn refuses_a_mask_outside_the_alphabet() {
+    let mut f = pack(leaf(0, true));
+    f[PAGE_CLAIM_FIELDS - 1] = 8;
+    let _ = unpack(f);
 }
 
 /// The first run to name a sender is the one the escrow reads.

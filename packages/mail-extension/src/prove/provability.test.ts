@@ -428,20 +428,19 @@ describe("full: every proof can close", () => {
 })
 
 describe("partial: the leaves prove the body, the reading stays a reading", () => {
-  it("a figure printed without a currency mark of its own", async () => {
+  it("a bare total takes the one currency the document names", async () => {
     const out = await text("Currency: GBP\r\nTotal due 744.00\r\n")
-    expect(out).toEqual({
-      level: "partial",
-      reasons: ["the figure is printed without a currency mark the leaves can read"],
-    })
+    expect(out).toEqual({ level: "full", reasons: [] })
   })
 
-  it("figures the leaves read, but not the total the reader picked", async () => {
+  it("a bare total under marked figures takes their currency", async () => {
     const out = await text("Subtotal \xa3600.00\r\nVAT \xa3120.00\r\nTotal due 720.00\r\n")
-    expect(out).toEqual({
-      level: "partial",
-      reasons: ["the leaves read 2 figures, but not the total the reader picked"],
-    })
+    expect(out).toEqual({ level: "full", reasons: [] })
+  })
+
+  it("a bare total under two named currencies is no total at all", async () => {
+    const out = await text("Prices in GBP or EUR\r\nTotal due 744.00\r\n")
+    expect(out).toEqual({ level: "none", reasons: ["the message names no payable total"] })
   })
 
   it("a short PDF is fully decoded by the final bound leaf", async () => {

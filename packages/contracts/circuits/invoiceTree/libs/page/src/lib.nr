@@ -15,6 +15,7 @@
 
 use invoice_claim::{
     boundary::{zero_back_halo, zero_fwd_halo},
+    currency::MASK_END,
     max_minor,
     recursion::{commit, HONK_IDENTIFIER, LEAF_PROOF_SIZE, VKEY_SIZE},
 };
@@ -26,11 +27,11 @@ use pdf_text::figures::{SCAN_START, ScanState};
 use pdf_text::font::MAX_FONTS;
 use std::verify_proof_with_type;
 
-/// `ScanState` flat, and a claim flat: 33 fixed fields, the state in and out, then the two keys
-/// and the sender.
+/// `ScanState` flat, and a claim flat: 33 fixed fields, the state in and out, then the two keys,
+/// the sender and the currency mask.
 pub global SCAN_STATE_FIELDS: u32 = 34;
-pub global PAGE_CLAIM_FIELDS: u32 = 36 + 2 * SCAN_STATE_FIELDS;
-/// Where the two keys and the sender sit, after both states.
+pub global PAGE_CLAIM_FIELDS: u32 = 37 + 2 * SCAN_STATE_FIELDS;
+/// Where the two keys, the sender and the mask sit, after both states.
 global KEYS_AT: u32 = 33 + 2 * SCAN_STATE_FIELDS;
 
 /// One leaf of one page, or a run of them. Declaration order is the public-input order; `pack`
@@ -72,6 +73,9 @@ pub struct PageClaim {
     /// `invoice_dkim::payee_field` over a domain printed after an '@' in this run's drawn text, or
     /// zero. What the body's `RangeClaim` carries under the same name.
     pub sender_commit: Field,
+    /// `invoice_claim::currency::MASK_*` bits for every mark drawn on a word boundary in this run.
+    /// Unions across a seam, as the body's does.
+    pub currency_mask: u8,
 }
 
 /// The two circuits a root or a child may come from, each held to its hash by the caller.
@@ -140,6 +144,7 @@ pub fn join(left: PageClaim, right: PageClaim) -> PageClaim {
         page_vk_hash: left.page_vk_hash,
         node_vk_hash: left.node_vk_hash,
         sender_commit: if left.sender_commit != 0 { left.sender_commit } else { right.sender_commit },
+        currency_mask: left.currency_mask | right.currency_mask,
     }
 }
 
@@ -221,6 +226,7 @@ pub fn pack(c: PageClaim) -> [Field; PAGE_CLAIM_FIELDS] {
     f[KEYS_AT] = c.page_vk_hash;
     f[KEYS_AT + 1] = c.node_vk_hash;
     f[KEYS_AT + 2] = c.sender_commit;
+    f[KEYS_AT + 3] = c.currency_mask as Field;
     f
 }
 
@@ -267,6 +273,7 @@ pub fn unpack(f: [Field; PAGE_CLAIM_FIELDS]) -> PageClaim {
         page_vk_hash: f[KEYS_AT],
         node_vk_hash: f[KEYS_AT + 1],
         sender_commit: f[KEYS_AT + 2],
+        currency_mask: as_mask(f[KEYS_AT + 3]),
     }
 }
 
@@ -458,7 +465,14 @@ pub fn empty() -> PageClaim {
         page_vk_hash: 0,
         node_vk_hash: 0,
         sender_commit: 0,
+        currency_mask: 0,
     }
+}
+
+fn as_mask(f: Field) -> u8 {
+    let v = as_u8(f, "currency mask");
+    assert(v < MASK_END, "currency mask names no currency");
+    v
 }
 
 fn as_u32<let N: u32>(f: Field, what: str<N>) -> u32 {
