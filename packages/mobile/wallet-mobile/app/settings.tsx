@@ -7,7 +7,6 @@ import { useAztecContext, useAssetContext, useBalance } from "@obsidion/front-co
 import { computeFeePayerBalanceStorageSlot } from "@aztec/protocol-contracts/fee-juice"
 import { ContractService, DEFAULT_CONTRACTS } from "@obsidion/sdk"
 
-import { TOKEN_DECIMALS } from "../src/wallet/config"
 import { useEnrollment } from "../src/contexts/EnrollmentContext"
 import { AppAttestStorage } from "../src/platform/appAttest/AppAttestStorage"
 import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
@@ -104,25 +103,7 @@ export default function SettingsScreen() {
     if (refreshingBalance) return
     setRefreshingBalance(true)
     try {
-      const contractService = ContractService.getInstance()
-      const tokenAddress = await contractService.getContractAddress("oxideToken")
-      if (!tokenAddress) {
-        logger.warn("[Settings] token address not found")
-        return
-      }
-      logger.log("[Settings] Refreshing balance at:", tokenAddress.toString())
-      await loadAssets({
-        bypassLoadingCheck: true,
-        skipLocal: true,
-        tokensToUpdateBalance: [
-          {
-            address: tokenAddress.toString(),
-            symbol: WALLET_TOKEN_SYMBOL,
-            decimals: TOKEN_DECIMALS,
-            name: WALLET_TOKEN_SYMBOL,
-          },
-        ],
-      })
+      await loadAssets()
       logger.log("[Settings] Balance refresh complete")
     } catch (e) {
       logger.warn("[Settings] Balance refresh failed:", e)

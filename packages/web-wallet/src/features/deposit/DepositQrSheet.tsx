@@ -1,3 +1,4 @@
+import { Modal } from "../../ui/Modal"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 import walletLineIcon from "../../assets/deposit/wallet-line.svg"
 import { shortAddr } from "../../ui/format"
@@ -21,25 +22,23 @@ export function DepositQrSheet({
   onClose: () => void
 }) {
   return (
-    <div className="ww-modal-overlay" onClick={onClose}>
-      <div className="ww-modal ww-deposit-warning" onClick={(e) => e.stopPropagation()}>
-        <div className="ww-deposit-warning__close">
-          <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
-        </div>
-        <span className="ww-deposit__connect-icon ww-deposit-warning__icon">
-          <img src={walletLineIcon} alt="" width={32} height={29} />
-        </span>
-        <GradientText size={24} weight={700}>
-          {title}
-        </GradientText>
-        <GradientQrCard
-          payload={paymentUri}
-          label={shortAddr(address)}
-          ariaLabel={`${title} QR code`}
-          copied={copied}
-          onCopy={onCopy}
-        />
+    <Modal variant="bare" label={title} className="ww-deposit-warning" onClose={onClose}>
+      <div className="ww-deposit-warning__close">
+        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
       </div>
-    </div>
+      <span className="ww-deposit__connect-icon ww-deposit-warning__icon">
+        <img src={walletLineIcon} alt="" width={32} height={29} />
+      </span>
+      <GradientText size={24} weight={700}>
+        {title}
+      </GradientText>
+      <GradientQrCard
+        payload={paymentUri}
+        label={shortAddr(address)}
+        ariaLabel={`${title} QR code`}
+        copied={copied}
+        onCopy={onCopy}
+      />
+    </Modal>
   )
 }

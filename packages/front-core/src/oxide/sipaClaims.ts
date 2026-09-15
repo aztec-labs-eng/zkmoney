@@ -44,11 +44,15 @@ import { formatUnits, type Address, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   fetchSipaNotes,
+  readBlockTimeMs,
   readDepositFee,
   readDepositMessageKey,
+  readFpcFundingCut,
   readFundingTransfers,
+  readRecoveredEvents,
   readSipaFundingStatus,
   readSweepEvents,
+  type SipaFundingTransfer,
   type SipaNote,
   type SIPABroadcasterContract,
   type TokenService,
@@ -56,6 +60,7 @@ import {
 import { logger } from "src/utils/logger"
 
 import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
+import { depositSipaImplementation, registrationSipaImplementation } from "./sipaImplementations"
 import {
   computeStealthRecipientHash,
   deriveRecoveryAddress,
@@ -66,6 +71,7 @@ import {
   type SIPADepositRecord,
   type SIPADepositStore,
 } from "../core/services/deposits/SIPADepositStore"
+import { globalEventEmitter } from "../core/services/GlobalEventEmitter"
 
 /** Node surface for the settlement check — the union of the v4 (`getBlock`) and
  * v5 (`getBlockData`) readiness reads; only the generation's own pair is called. */
@@ -116,6 +122,21 @@ async function isSweepMessageReady(node: SipaClaimsNode, messageHash: Fr): Promi
   return isL1ToL2MessageReady(node as never, messageHash as never)
 }
 
+/** An L1 ERC-20 a SIPA can be funded with. */
+export interface SipaFundingToken {
+  address: Address
+  symbol: string
+  decimals: number
+}
+
+/**
+ * Balance multiplier normalizing a sent token into the fee token's denomination for the sweep
+ * window check (mainnet stables swap ~1:1 into DAI). Identity when decimals already match.
+ */
+function feeScale(feeToken: SipaFundingToken, sent: SipaFundingToken): bigint {
+  return 10n ** BigInt(Math.max(feeToken.decimals - sent.decimals, 0))
+}
+
 /** The funder proven by the on-chain funding transfer — the legacy gateway hook's shape. */
 export interface SipaFundingWalletDetected {
   address: Address
@@ -138,8 +159,14 @@ export interface SipaDepositSyncDeps {
   recipient: AztecAddress
   /** The user's stealth public key (`deriveStealthKey(masterSecret).publicKey`). */
   stealthPublicKey: SipaK1Point
-  /** L1 token the deposits arrive in (display metadata for the record). */
-  token: { address: Address; symbol: string; decimals: number }
+  /** L1 token the deposits are credited in (the fee's denomination; display metadata for the record). */
+  token: SipaFundingToken
+  /**
+   * Every L1 token a SIPA may be FUNDED with, when the pool accepts more than `token` (mainnet
+   * swaps USDC/USDT into DAI). Funding attribution and the pre-sweep probe scan all of them.
+   * Defaults to `[token]`.
+   */
+  fundingTokens?: SipaFundingToken[]
   l1ChainId: number
   /**
    * Fired once per SIPA when funding attribution first lands — the app-level
@@ -192,40 +219,11 @@ function isAlreadyClaimedError(err: unknown): boolean {
   )
 }
 
-const DEPOSIT_SIPA_IMPLEMENTATION_ABI = [
-  {
-    type: "function",
-    name: "depositSIPAImplementation",
-    stateMutability: "view",
-    inputs: [],
-    outputs: [{ type: "address" }],
-  },
-] as const
-
-// The deposit intent-type implementation every discovered-deposit clone delegates to is an
-// immutable of the SIPAFactory, so it never changes for a given factory — memoize the read
-// across syncs, keyed by address.
-const depositImplementationCache = new Map<string, Promise<Address>>()
-
-function readDepositSIPAImplementation(publicClient: PublicClient, sipaFactory: Address): Promise<Address> {
-  const key = sipaFactory.toLowerCase()
-  let cached = depositImplementationCache.get(key)
-  if (!cached) {
-    cached = publicClient.readContract({
-      address: sipaFactory,
-      abi: DEPOSIT_SIPA_IMPLEMENTATION_ABI,
-      functionName: "depositSIPAImplementation",
-    })
-    depositImplementationCache.set(key, cached)
-  }
-  return cached
-}
-
 export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaDepositSyncResult> {
   const { tuple } = deps
-  if (!tuple.sipaFactory || !tuple.pool || !tuple.depositFeeStore || !tuple.portal) {
+  if (!tuple.sipaFactory || !tuple.pool || !tuple.portal) {
     throw new Error(
-      "oxide manifest lacks the SIPA surface (sipaFactory / pool / depositFeeStore / portal) — " +
+      "oxide manifest lacks the SIPA surface (sipaFactory / pool / portal) — " +
         "SIPA deposit sync requires a dev.json-shaped deployment",
     )
   }
@@ -247,19 +245,24 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     failed: 0,
   }
 
-  // A received deposit is the deposit intent, so its clone delegates to the factory's
-  // deposit implementation; the offline address derivation needs it, read once per sync
-  // (memoized across syncs).
+  // A received deposit is the deposit intent, so its clone delegates to the factory's deposit
+  // implementation; the offline address derivation needs it. The pool pointer is read rather than
+  // the tuple's `depositSIPAImplementation` on purpose: this rail follows the live generation, and
+  // the pointer is what the deposit-address side sent the payer to. Retired generations are the
+  // historic probe's job, and it must not read this pointer at all.
   const depositImplementation = EthAddress.fromString(
-    await readDepositSIPAImplementation(deps.publicClient, tuple.sipaFactory as Address),
+    await depositSipaImplementation(
+      deps.publicClient,
+      tuple.sipaFactory as Address,
+      tuple.pool as Address,
+    ),
   )
 
   const notes = await fetchSipaNotes(deps.broadcaster, deps.recipient)
   const seen = new Set<string>()
 
-  // A self-initiated intent (e.g. registration) commits to intentData the note does not carry, so
-  // its address cannot be re-derived note-side; the wallet recorded it at derivation. Index those
-  // records by salt so their notes claim at the recorded address, not a deposit-intent phantom.
+  // A self-initiated SIPA's record was written at derivation, before its note existed. Index those
+  // records by salt so a note and its record never disagree on the address.
   const localBySalt = new Map<string, Address>()
   for (const r of deps.store.list()) {
     if (r.messageSecret) localBySalt.set(r.messageSecret.toLowerCase(), r.sipaAddress)
@@ -272,48 +275,81 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
   const head = await deps.publicClient.getBlockNumber({ cacheTime: 0 })
   const now = Date.now()
 
-  // Per-token, so one read serves the whole run — and none at all if no SIPA reaches the probe.
-  let feeRead: Promise<bigint> | undefined
-  const depositFee = () =>
-    (feeRead ??= readDepositFee(
+  // Priced off the implementation the address derives from, one read per implementation per run —
+  // and none at all if no SIPA reaches the probe.
+  const fees = new Map<string, Promise<bigint>>()
+  const feeFor = (implementation: EthAddress) => {
+    const key = implementation.toString() as Address
+    let fee = fees.get(key)
+    if (!fee) fees.set(key, (fee = readDepositFee(deps.publicClient, key)))
+    return fee
+  }
+  const registrationImplementation = () =>
+    registrationSipaImplementation(
       deps.publicClient,
-      tuple.depositFeeStore as Address,
-      deps.token.address,
-    ))
-
-  for (const note of notes) {
-    const secretHex = note.sharedSecretSalt.toString()
-    if (seen.has(secretHex)) continue
-    seen.add(secretHex)
-    try {
-      await syncOneNote(deps, note, depositImplementation, result, { head, now, depositFee, localBySalt })
-    } catch (err) {
-      result.failed += 1
-      logger.warn("[sipaClaims] note sync failed (will retry next sync):", err)
-    }
+      tuple.sipaFactory as Address,
+      tuple.pool as Address,
+    ).then((address) => EthAddress.fromString(address))
+  const fundingTokens = deps.fundingTokens?.length ? deps.fundingTokens : [deps.token]
+  let cut: Promise<bigint> | undefined
+  const fpcCut = () => (cut ??= readFpcFundingCut(deps.publicClient, tuple.portal as Address))
+  const run: SyncRunContext = {
+    head,
+    now,
+    feeFor,
+    fpcCut,
+    registrationImplementation,
+    localBySalt,
+    fundingTokens,
   }
 
-  // Records are the authoritative list of self-initiated SIPAs, so one whose note is absent
-  // (discovery raced the broadcast, PXE reset) still syncs — synthesized into the same pipeline,
-  // where `localBySalt` pins it to its recorded address.
-  for (const r of deps.store.list()) {
-    if (!r.messageSecret || isSettledSipaPhase(r.phase)) continue
-    if (r.recipientL2Address?.toLowerCase() !== deps.recipient.toString().toLowerCase()) continue
-    const secretHex = r.messageSecret.toLowerCase()
-    if (seen.has(secretHex)) continue
-    seen.add(secretHex)
-    try {
-      const pseudo: SipaNote = {
-        sharedSecretSalt: Fr.fromString(r.messageSecret),
-        resweepable: false,
-        intentHash: "0x0",
+  // Records written here join an in-progress chain catch-up so they land behind the activity skeleton.
+  const end = globalEventEmitter.isSyncCatchingUp()
+    ? globalEventEmitter.beginSyncCatchUp()
+    : undefined
+  try {
+    for (const note of notes) {
+      const secretHex = note.sharedSecretSalt.toString()
+      if (seen.has(secretHex)) continue
+      seen.add(secretHex)
+      try {
+        await syncOneNote(deps, note, depositImplementation, result, run)
+      } catch (err) {
+        result.failed += 1
+        logger.warn("[sipaClaims] note sync failed (will retry next sync):", err)
       }
-      await syncOneNote(deps, pseudo, depositImplementation, result, { head, now, depositFee, localBySalt })
-    } catch (err) {
-      result.failed += 1
-      logger.warn("[sipaClaims] record sync failed (will retry next sync):", err)
     }
+
+    // Records are the authoritative list of self-initiated SIPAs, so one whose note is absent
+    // (discovery raced the broadcast, PXE reset) still syncs — synthesized into the same pipeline,
+    // where `localBySalt` pins it to its recorded address.
+    for (const r of deps.store.list()) {
+      if (!r.messageSecret || isSettledSipaPhase(r.phase)) continue
+      if (r.recipientL2Address?.toLowerCase() !== deps.recipient.toString().toLowerCase()) continue
+      const secretHex = r.messageSecret.toLowerCase()
+      if (seen.has(secretHex)) continue
+      seen.add(secretHex)
+      try {
+        const pseudo: SipaNote = {
+          sharedSecretSalt: Fr.fromString(r.messageSecret),
+          resweepable: false,
+          intentHash: NO_NOTE_INTENT,
+        }
+        await syncOneNote(deps, pseudo, depositImplementation, result, run)
+      } catch (err) {
+        result.failed += 1
+        logger.warn("[sipaClaims] record sync failed (will retry next sync):", err)
+      }
+    }
+  } finally {
+    end?.()
   }
+
+  // TODO: a deposit whose discovery note never arrives (resolver or broadcaster failed) has no
+  // record here and no exit; its address and salt are both unknown to the wallet. Recovering it
+  // means brute-forcing the resolver salt over (day, nonce) with the user's key and the registry's
+  // resolver key, deriving each SIPA address, and checking its L1 balance.
+
   return result
 }
 
@@ -324,21 +360,38 @@ async function attributeFunding(
   fallback: Omit<SIPADepositRecord, "sipaAddress" | "phase">,
   fromBlock: bigint | undefined,
   toBlock: bigint,
-): Promise<void> {
-  const transfers = await readFundingTransfers(
-    deps.publicClient as never,
-    deps.token.address as never,
-    sipaAddress as never,
-    fromBlock,
-    toBlock,
-  )
-  if (transfers.length === 0) return
-  const first = transfers[0]
+  fundingTokens: SipaFundingToken[],
+): Promise<bigint | undefined> {
+  // Earliest transfer across every accepted funding token — a SIPA is single-use, so the first
+  // transfer in is the deposit whatever token carried it.
+  let first: SipaFundingTransfer | undefined
+  let fundedWith: SipaFundingToken | undefined
+  for (const fundingToken of fundingTokens) {
+    const transfers = await readFundingTransfers(
+      deps.publicClient as never,
+      fundingToken.address as never,
+      sipaAddress as never,
+      fromBlock,
+      toBlock,
+    )
+    const candidate = transfers[0]
+    if (candidate && (!first || candidate.blockNumber < first.blockNumber)) {
+      first = candidate
+      fundedWith = fundingToken
+    }
+  }
+  if (!first || !fundedWith) return undefined
 
   const current = deps.store.get(sipaAddress)
   const patch: Partial<SIPADepositRecord> = {
     fundingTxHash: first.txHash,
     fundingFromAddress: first.from,
+  }
+  // Attribution can arrive after a sweep or claim; keep the credited token in that case.
+  if (current?.netAmount == null) {
+    patch.tokenAddress = fundedWith.address
+    patch.tokenSymbol = fundedWith.symbol
+    patch.tokenDecimals = fundedWith.decimals
   }
   // Backfill the display identity so third-party deposits thread under a
   // contact; a connected-session identity is never overwritten.
@@ -355,15 +408,40 @@ async function attributeFunding(
       lastUsedAt: Date.now(),
     })
   }
+  return first.blockNumber
 }
 
-/** Values shared by every note in one run: the scan's upper bound, its clock, its fee floor. */
+/** The intentHash of a record's synthesized note: no note was discovered, so it carries no intent. */
+const NO_NOTE_INTENT = "0x0"
+
+/**
+ * The intent a note was minted for. A deposit commits to the recipient, so its hash re-derives here;
+ * any other hash is a registration — the only other intent the wallet mints notes to itself for —
+ * and its address commits to registrationData only the note carries.
+ */
+function noteIntent(
+  note: SipaNote,
+  recipientCommitment: Fr,
+): { intent?: SIPADepositRecord["intent"]; intentHash: Buffer } {
+  const deposit = keccak256(recipientCommitment.toBuffer())
+  const carried = Buffer.from(note.intentHash.slice(2).padStart(64, "0"), "hex")
+  return carried.equals(deposit)
+    ? { intentHash: deposit }
+    : { intent: "registration", intentHash: carried }
+}
+
+/** Values shared by every note in one run: the scan's upper bound, its clock, its fee floors. */
 interface SyncRunContext {
   head: bigint
   now: number
-  depositFee: () => Promise<bigint>
+  feeFor: (implementation: EthAddress) => Promise<bigint>
+  /** `OxidePortal.FPC_FUNDING_CUT` taken off every credited deposit. */
+  fpcCut: () => Promise<bigint>
+  registrationImplementation: () => Promise<EthAddress>
   /** salt -> recorded address of locally-initiated SIPAs; overrides the deposit-intent derivation. */
   localBySalt: Map<string, Address>
+  /** Non-empty; `[deps.token]` when the caller passed no wider list. */
+  fundingTokens: SipaFundingToken[]
 }
 
 async function syncOneNote(
@@ -377,20 +455,21 @@ async function syncOneNote(
   const sharedSecretSalt = note.sharedSecretSalt
   const recipientCommitment = await computeStealthRecipientHash(sharedSecretSalt, deps.recipient)
   const recoveryAddress = deriveRecoveryAddress(deps.stealthPublicKey, sharedSecretSalt)
-  // A received deposit is the deposit intent: intentData is the 32-byte recipient commitment,
-  // so intentHash = keccak256 of it. Self-derived here rather than trusting the note's limbs.
-  const intentHash = keccak256(recipientCommitment.toBuffer())
+  // A recorded address wins (a self-initiated SIPA written at derivation); otherwise the note
+  // decides the committed hash. The intent comes from the record when it holds one, else the note.
   const local = run.localBySalt.get(sharedSecretSalt.toString().toLowerCase())
+  const fromNote = note.intentHash === NO_NOTE_INTENT ? null : noteIntent(note, recipientCommitment)
+  const intent = (local && deps.store.get(local)?.intent) || fromNote?.intent
+  const implementation =
+    intent === "registration" ? await run.registrationImplementation() : depositImplementation
   const sipaAddress =
     local ??
     (computeSIPAAddress({
       sipaFactory: EthAddress.fromString(tuple.sipaFactory!),
-      implementation: depositImplementation,
-      intentHash,
+      implementation,
+      intentHash: fromNote!.intentHash,
       recoveryAddress,
       rollupVersion: BigInt(tuple.rollupVersion),
-      depositPool: EthAddress.fromString(tuple.pool!),
-      depositFeeStore: EthAddress.fromString(tuple.depositFeeStore!),
       resweepable: note.resweepable,
     }).toString() as Address)
   result.discovered += 1
@@ -405,9 +484,13 @@ async function syncOneNote(
     tokenSymbol: deps.token.symbol,
     startTime: Date.now(),
     tokenAddress: deps.token.address,
+    ...(intent ? { intent } : {}),
   }
   const existing = deps.store.get(sipaAddress)
-  if (!existing) {
+  // A record first seen this run (a fresh device replaying history) carries no real start time
+  // until its funding or sweep block is read below.
+  const discovered = !existing
+  if (discovered) {
     await deps.store.upsert(sipaAddress, { phase: "broadcast" }, fallback)
   } else {
     // Self-initiated records are created pre-discovery with empty derived
@@ -417,6 +500,7 @@ async function syncOneNote(
     if (!existing.messageSecret) backfill.messageSecret = fallback.messageSecret
     if (!existing.recipientHash) backfill.recipientHash = fallback.recipientHash
     if (!existing.recoveryAddress) backfill.recoveryAddress = fallback.recoveryAddress
+    if (intent && !existing.intent) backfill.intent = intent
     if (Object.keys(backfill).length > 0) {
       await deps.store.upsert(sipaAddress, { phase: existing.phase, ...backfill })
     }
@@ -445,9 +529,17 @@ async function syncOneNote(
   // the sweep scan's window and stops reading once stamped, so it costs one
   // extra getLogs per unattributed SIPA and nothing at steady state. Isolated:
   // attribution is auxiliary and must not fail the claim path.
+  let fundingBlock: bigint | undefined
   if (!record?.fundingFromAddress) {
     try {
-      await attributeFunding(deps, sipaAddress, fallback, fromBlock, run.head)
+      fundingBlock = await attributeFunding(
+        deps,
+        sipaAddress,
+        fallback,
+        fromBlock,
+        run.head,
+        run.fundingTokens,
+      )
     } catch (err) {
       logger.warn("[sipaClaims] funding attribution failed (will retry next sync):", err)
     }
@@ -459,6 +551,16 @@ async function syncOneNote(
     fromBlock,
     run.head,
   )
+
+  if (discovered) {
+    const block = fundingBlock ?? sweeps[0]?.blockNumber
+    const startTime =
+      block === undefined ? undefined : await readBlockTimeMs(deps.publicClient, block)
+    if (startTime !== undefined) {
+      const current = deps.store.get(sipaAddress)
+      await deps.store.upsert(sipaAddress, { phase: current?.phase ?? phase, startTime }, fallback)
+    }
+  }
 
   if (sweeps.length === 0) {
     // A note means the resolver broadcast, so a sweep should follow within
@@ -473,18 +575,46 @@ async function syncOneNote(
         )}… has no sweeps on L1 yet (sweep in flight, or derived address mismatch)`,
       )
     }
-    const funding = await readSipaFundingStatus(deps.publicClient as never, {
+    // Prefer a sweepable token, otherwise the largest normalized balance for recovery.
+    // Dust in an earlier token must not hide funding in another accepted token.
+    const fee = await run.feeFor(implementation)
+    let fundedWith = deps.token
+    let funding = await readSipaFundingStatus(deps.publicClient as never, {
       sipa: sipaAddress as never,
       token: deps.token.address as never,
-      depositFeeStore: tuple.depositFeeStore as never,
-      fee: await run.depositFee(),
+      implementation: implementation.toString() as never,
+      fee,
     })
+    for (const fundingToken of run.fundingTokens) {
+      if (funding.sweepable) break
+      if (fundingToken.address.toLowerCase() === deps.token.address.toLowerCase()) continue
+      const status = await readSipaFundingStatus(deps.publicClient as never, {
+        sipa: sipaAddress as never,
+        token: fundingToken.address as never,
+        implementation: implementation.toString() as never,
+        fee,
+        balanceScale: feeScale(deps.token, fundingToken),
+      })
+      if (
+        status.sweepable ||
+        status.balance * feeScale(deps.token, fundingToken) >
+          funding.balance * feeScale(deps.token, fundedWith)
+      ) {
+        funding = status
+        fundedWith = fundingToken
+      }
+    }
     // Capture the gross funding + fee here — the third-party flow has no hook
     // to stamp them, and this is the only point both are in hand before a
     // sweep overwrites `amount` with the net.
     const funded = {
-      amount: formatUnits(funding.balance, deps.token.decimals),
-      fee: funding.fee.toString(),
+      amount: formatUnits(funding.balance, fundedWith.decimals),
+      fee: (
+        bigMax(funding.fee, BigInt(record?.registrationFee ?? 0)) + (await run.fpcCut())
+      ).toString(),
+      tokenAddress: fundedWith.address,
+      tokenSymbol: fundedWith.symbol,
+      tokenDecimals: fundedWith.decimals,
     }
     const scanned = { lastScannedBlock: run.head.toString(), lastScanAt: run.now }
     if (funding.balance > 0n && !funding.sweepable) {
@@ -499,6 +629,22 @@ async function syncOneNote(
     } else if (funding.balance > 0n) {
       await deps.store.upsert(sipaAddress, { phase: "sweeping", ...funded, ...scanned }, fallback)
     } else {
+      const recovery = (
+        await readRecoveredEvents(
+          deps.publicClient as never,
+          sipaAddress as never,
+          fromBlock,
+          run.head,
+        )
+      ).at(-1)
+      if (recovery) {
+        await deps.store.upsert(
+          sipaAddress,
+          { phase: "recovered", recoveryTxHash: recovery.txHash, ...scanned },
+          fallback,
+        )
+        return
+      }
       // Re-read: two awaits sit between the phase snapshot and this write, and a concurrent
       // `runSipaRecovery` may have settled the record as `recovered` inside them. Echoing the
       // snapshot would undo it, and a zero-balance SIPA is scanned forever, so it never heals.
@@ -533,14 +679,25 @@ async function syncOneNote(
     const indexKey = sweep.index.toString()
     if (claimedIndexes.has(indexKey)) continue
 
+    // A replayed deposit settles at its sweep block whether this device claims it or an earlier one
+    // did; a deposit already on record settles when its claim lands.
+    const settledAt = discovered
+      ? await readBlockTimeMs(deps.publicClient, sweep.blockNumber)
+      : undefined
     const markClaimed = async () => {
       claimedIndexes.add(indexKey)
       await deps.store.upsert(sipaAddress, {
         phase: "claimed",
+        ...(settledAt === undefined ? {} : { endTime: settledAt }),
         inboxIndex: indexKey,
         claimedInboxIndexes: Array.from(claimedIndexes),
         netAmount: sweep.amount.toString(),
         amount: formatUnits(sweep.amount, deps.token.decimals),
+        // The sweep swapped-and-credited in `deps.token`; a record funded with another token
+        // (mainnet USDC/USDT) now holds that, and the net amount is in its units.
+        tokenAddress: deps.token.address,
+        tokenSymbol: deps.token.symbol,
+        tokenDecimals: deps.token.decimals,
         sweepTxHash: sweep.txHash,
         // Thread the current epoch so a re-claim after a reorg demote isn't fenced as stale.
         reorgEpoch: deps.store.get(sipaAddress)?.reorgEpoch,
@@ -572,6 +729,9 @@ async function syncOneNote(
           inboxIndex: indexKey,
           netAmount: sweep.amount.toString(),
           amount: formatUnits(sweep.amount, deps.token.decimals),
+          tokenAddress: deps.token.address,
+          tokenSymbol: deps.token.symbol,
+          tokenDecimals: deps.token.decimals,
           sweepTxHash: sweep.txHash,
         })
         result.pendingSettlement += 1
@@ -612,4 +772,8 @@ async function syncOneNote(
     lastScannedBlock: (cursor < 0n ? 0n : cursor).toString(),
     lastScanAt: run.now,
   })
+}
+
+function bigMax(a: bigint, b: bigint): bigint {
+  return a > b ? a : b
 }

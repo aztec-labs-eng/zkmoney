@@ -1,7 +1,7 @@
 # The campaign API: one Node 22 Lambda serving the whole backend
 # (packages/launch-campaign-web/src/api/lambda.ts) behind an API Gateway HTTP API (payload v2,
-# $default route and stage). Vercel hosts only the static front end and rewrites /api/:path* and
-# /invite/:code to this API's custom domain. The Lambda's static secrets live in one Secrets
+# $default route and stage). CloudFront and the remaining Vercel dev host stamp API-bound
+# requests; authorizer.tf rejects unstamped origin calls. Static secrets live in one Secrets
 # Manager JSON document, and its CryptoAdapter encrypts OAuth tokens at rest against a rotated
 # customer-managed KMS key.
 #
@@ -13,7 +13,7 @@ locals {
   api_function_name = "launch-campaign-api-${var.environment}"
   # Written out by hand (not referenced off the resource) so the role policy can allow the
   # function to async-invoke itself without a resource cycle.
-  api_function_arn = "arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:${local.api_function_name}"
+  api_function_arn = "arn:aws:lambda:${local.region}:${data.aws_caller_identity.current.account_id}:function:${local.api_function_name}"
 }
 
 # Rotated CMK backing the API's CryptoAdapter (src/api/aws/kms.ts; X OAuth tokens at rest).
@@ -28,7 +28,7 @@ resource "aws_kms_alias" "api_crypto" {
 }
 
 # Static production secrets as one JSON document (BETTER_AUTH_SECRET, X_CLIENT_ID/SECRET,
-# DATABASE_URL, BETTER_AUTH_URL, INVITE_LINK_BASE_URL, INVITE_COOKIE_DOMAIN, XAI_API_KEY,
+# DATABASE_URL, BETTER_AUTH_URL, invite settings, XAI_API_KEY,
 # VAPID_PUBLIC_KEY, BASIC_AUTH_*, CAMPAIGN_ORIGIN_SECRET, ...). The Lambda merges it into process.env on cold start
 # (src/api/aws/secrets.ts). The value is set out-of-band so no secret enters TF state:
 #   aws secretsmanager put-secret-value \
@@ -112,18 +112,33 @@ resource "aws_lambda_function" "api" {
   # Under API Gateway's hard 29s integration timeout. Proof verification (bb.js wasm) is the
   # slowest request and CPU scales with memory.
   timeout     = 28
-  memory_size = 1024
+  memory_size = 2048
 
   environment {
     # Infrastructure-derived config lives here, not in the secret; function env wins over
     # same-named secret keys (src/api/aws/secrets.ts).
     variables = merge(
       {
-        CAMPAIGN_SECRETS_ARN = aws_secretsmanager_secret.api.arn
-        CAMPAIGN_KMS_KEY_ID  = aws_kms_key.api_crypto.arn
-        OG_IMAGE_BUCKET      = aws_s3_bucket.og_images.bucket
-        OG_IMAGE_S3_REGION   = var.aws_region
+        CAMPAIGN_SECRETS_ARN     = aws_secretsmanager_secret.api.arn
+        CAMPAIGN_ENV             = var.environment
+        CAMPAIGN_KMS_KEY_ID      = aws_kms_key.api_crypto.arn
+        DATABASE_CONNECTION_MODE = local.database_connection_mode
+        OG_IMAGE_BUCKET          = aws_s3_bucket.og_images.bucket
+        OG_IMAGE_S3_REGION       = local.region
+        # Must equal the bundle's VITE_ENS_DOMAIN: the API hashes `<handle>.<this>` for the
+        # availability proxy. secrets:push drops every VITE_ key, so it can only arrive here.
+        VITE_ENS_DOMAIN = var.environment == "prod" ? "zk.money" : "oxidestaging.eth"
       },
+      local.rds_proxy_enabled ? {
+        DATABASE_APPLICATION_NAME = "launch-campaign-api-${var.environment}"
+        DATABASE_PROXY_AWS_REGION = local.region
+        DATABASE_PROXY_DATABASE   = aws_db_instance.campaign[0].db_name
+        DATABASE_PROXY_HOST       = aws_db_proxy.campaign[0].endpoint
+        DATABASE_PROXY_PORT       = tostring(aws_db_instance.campaign[0].port)
+        DATABASE_PROXY_USER       = local.db_application_user
+        NODE_EXTRA_CA_CERTS       = "/var/runtime/ca-cert.pem"
+      } : {},
+      var.environment == "prod" ? { CAMPAIGN_PREVIEW_HOST_SUFFIX = "preview.zk.money" } : {},
       local.cdn_domain != null ? { OG_IMAGE_PUBLIC_BASE_URL = "https://${local.cdn_domain}" } : {},
     )
   }
@@ -136,6 +151,13 @@ resource "aws_lambda_function" "api" {
       subnet_ids         = aws_subnet.private[*].id
       security_group_ids = [aws_security_group.lambda[0].id]
     }
+  }
+
+  # deploy-launch-campaign.yml's update-function-code owns the code; Terraform owns the rest.
+  # Ignoring the zip attrs means applies never regress to a stale zip — the first apply still
+  # ships the built one. Same split as iac/modules/lib/lambda-function.
+  lifecycle {
+    ignore_changes = [filename, source_code_hash]
   }
 
   depends_on = [aws_cloudwatch_log_group.api_lambda]
@@ -155,6 +177,8 @@ resource "aws_cloudwatch_log_group" "api_gateway" {
 resource "aws_apigatewayv2_api" "api" {
   name          = local.api_function_name
   protocol_type = "HTTP"
+  # Without a custom domain CloudFront still uses execute-api as its stamped origin.
+  disable_execute_api_endpoint = local.api_domain != null
 }
 
 resource "aws_apigatewayv2_integration" "api" {
@@ -165,9 +189,12 @@ resource "aws_apigatewayv2_integration" "api" {
 }
 
 resource "aws_apigatewayv2_route" "api_default" {
-  api_id    = aws_apigatewayv2_api.api.id
-  route_key = "$default"
-  target    = "integrations/${aws_apigatewayv2_integration.api.id}"
+  api_id             = aws_apigatewayv2_api.api.id
+  route_key          = "$default"
+  target             = "integrations/${aws_apigatewayv2_integration.api.id}"
+  authorization_type = "CUSTOM"
+  authorizer_id      = aws_apigatewayv2_authorizer.edge_stamp.id
+  depends_on         = [aws_lambda_permission.authorizer]
 }
 
 resource "aws_apigatewayv2_stage" "api_default" {
@@ -175,7 +202,7 @@ resource "aws_apigatewayv2_stage" "api_default" {
   name        = "$default"
   auto_deploy = true
 
-  # The API is ungated (basic auth is Vercel-edge only), so unthrottled floods still invoke and bill.
+  # The stamp gate rejects direct requests; the stage throttle also bounds authorizer traffic.
   default_route_settings {
     throttling_burst_limit = 200
     throttling_rate_limit  = 100
@@ -192,6 +219,7 @@ resource "aws_apigatewayv2_stage" "api_default" {
       status           = "$context.status"
       responseLength   = "$context.responseLength"
       integrationError = "$context.integrationErrorMessage"
+      authorizerError  = "$context.authorizer.error"
     })
   }
 }
@@ -204,37 +232,19 @@ resource "aws_lambda_permission" "api_gateway" {
   source_arn    = "${aws_apigatewayv2_api.api.execution_arn}/*/*"
 }
 
-# Custom domain the Vercel rewrite targets. The ACM certificate comes from iac/dns (dev and
-# staging) or is requested and DNS-validated out-of-band (prod, until its domains are decided).
-# Dev/staging need no -var flags: the domain below is fixed, and the certificate and zone are
-# looked up.
-# -var api_domain overrides; an empty string disables the custom domain entirely (e.g. a fresh
-# account where iac/dns hasn't applied yet). Without a zone, point the domain's CNAME at the
-# api_custom_domain_target output.
+# Custom domain the Vercel rewrite targets; certificate and alias record live in the account root's
+# zone (dns.tf). -var api_domain overrides the per-env default; an empty string disables it.
 locals {
-  default_api_domains = { dev = "api.launch.dev.zk.money", staging = "api.launch.staging.zk.money" }
-  managed_zone_names  = { dev = "dev.zk.money", staging = "staging.zk.money" }
+  # Prod is the same name without the environment segment: its zone is the zk.money apex.
+  default_api_domains = {
+    dev     = "api.launch.dev.zk.money"
+    staging = "api.launch.staging.zk.money"
+    prod    = "api.launch.zk.money"
+  }
 
   api_domain = var.api_domain == "" ? null : (
     var.api_domain != null ? var.api_domain : lookup(local.default_api_domains, var.environment, null)
   )
-}
-
-data "aws_acm_certificate" "api" {
-  count       = local.api_domain != null && var.api_certificate_arn == null ? 1 : 0
-  domain      = local.api_domain
-  statuses    = ["ISSUED"]
-  most_recent = true
-}
-
-data "aws_route53_zone" "env" {
-  count = (local.api_domain != null || local.cdn_domain != null) && var.dns_zone_id == null && lookup(local.managed_zone_names, var.environment, null) != null ? 1 : 0
-  name  = local.managed_zone_names[var.environment]
-}
-
-locals {
-  api_certificate_arn = var.api_certificate_arn != null ? var.api_certificate_arn : one(data.aws_acm_certificate.api[*].arn)
-  route53_zone_id     = var.dns_zone_id != null ? var.dns_zone_id : one(data.aws_route53_zone.env[*].zone_id)
 }
 
 resource "aws_apigatewayv2_domain_name" "api" {
@@ -242,16 +252,9 @@ resource "aws_apigatewayv2_domain_name" "api" {
   domain_name = local.api_domain
 
   domain_name_configuration {
-    certificate_arn = local.api_certificate_arn
+    certificate_arn = aws_acm_certificate_validation.api[0].certificate_arn
     endpoint_type   = "REGIONAL"
     security_policy = "TLS_1_2"
-  }
-
-  lifecycle {
-    precondition {
-      condition     = local.api_certificate_arn != null
-      error_message = "No certificate for api_domain: pass api_certificate_arn (or apply iac/dns first for dev)."
-    }
   }
 }
 
@@ -263,8 +266,8 @@ resource "aws_apigatewayv2_api_mapping" "api" {
 }
 
 resource "aws_route53_record" "api" {
-  count   = local.api_domain != null && local.route53_zone_id != null ? 1 : 0
-  zone_id = local.route53_zone_id
+  count   = local.api_domain != null ? 1 : 0
+  zone_id = local.zone_id
   name    = local.api_domain
   type    = "A"
 

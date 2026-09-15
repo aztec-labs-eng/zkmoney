@@ -3,13 +3,13 @@ import type { PaylinkTransaction } from "../../../types/transactions"
 /** Coarse claim-lifecycle state for a stored paylink row's status pill. */
 export type PaylinkStatusKind = "awaitingClaim" | "claimed" | "refunded" | "migrated" | "expired"
 
-export const PAYLINK_STATUS_LABEL: Record<PaylinkStatusKind, string> = {
+export const PAYLINK_STATUS_LABEL = {
   awaitingClaim: "Unclaimed",
   claimed: "Claimed",
   refunded: "Refunded",
   migrated: "Migrated",
   expired: "Expired",
-}
+} as const satisfies Record<PaylinkStatusKind, string>
 
 /**
  * Derive the paylink's display state from persisted row fields + the local clock

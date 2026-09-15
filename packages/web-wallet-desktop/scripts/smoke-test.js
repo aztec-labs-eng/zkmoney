@@ -113,7 +113,13 @@ async function main() {
     assert.throws(() => validateHostname("not a hostname"))
 
     // the committed default config is the coherent sandbox pairing
-    const committed = loadConfig(path.resolve(__dirname, ".."))
+    const configFixture = path.join(temporaryDirectory, "defaults")
+    fs.mkdirSync(path.join(configFixture, "config"), { recursive: true })
+    fs.copyFileSync(
+      path.resolve(__dirname, "../config/default.json"),
+      path.join(configFixture, "config/default.json"),
+    )
+    const committed = loadConfig(configFixture)
     assert.equal(committed.hostname, "localhost")
     assert.equal(committed.localPort, 5173)
     assert.ok(committed.proxies["/svc/enclave"])

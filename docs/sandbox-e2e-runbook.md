@@ -12,6 +12,14 @@ The mobile equivalent of this stack is [`mobile/sandbox.md`](mobile/sandbox.md),
 
 ## 1. Prerequisites
 
+### Email paylink withdrawals
+
+Run `CLAIMFPC_GAS_REPORT=1 pnpm test test/fpc/claimFpcPaylinkExit.test.ts` from `packages/sdk` to exercise direct/email voucher creation, account-free email cash-out and registered email withdrawal. Both email burns are finalized through the production finalization builder and real Pool, with exact recipient ERC20 balance deltas asserted. The gas recorder updates the measured table from actual sponsored sends. Run `pnpm test test/paylink/email/l1-claim.test.ts` separately: its recipient PXE enables real proving and tests a genuine proof for address A against destination B through a low-level interaction that bypasses the SDK guard.
+
+For the browser smoke, use a permitted Google account and a client ID accepted by the link's bound registry. Create a vouchered email link, open it in a browser without a zk.money account, enter an Ethereum address, verify with Google and confirm. Observe the withdrawal reach `done` and compare the recipient's ERC20 balance before/after: the delta must equal escrow amount minus tips. Repeat with a signed-in recipient and an unvouchered email link. A mocked OAuth result, successful unit test or L2 burn log alone does not establish Ethereum delivery.
+
+Also check wrong email, popup cancellation, editing the address after verification, closing during proof generation, and reopening the link after mining. Before final confirmation these must not consume the escrow/voucher; after mining the reopened link must show the saved withdrawal. Keep JWTs and proof material out of logs and screenshots. The existing `pnpm test:e2e:payments` suite covers the surrounding direct-paylink and email-refund flows, but does not automate Google login.
+
 | Tool | Why | Check |
 | --- | --- | --- |
 | Foundry (`anvil`, `cast`) | L1, with the P256 precompile at `0x100` — onboarding reverts `AA23` without it | `anvil --version` |
@@ -120,7 +128,7 @@ Expect roughly, in order: the resolver logs `broadcast sipa 0x…`, the relayer 
 Verify the credit:
 
 ```shell
-TOKEN=$(jq -r '.shared.token' packages/backend/address-registry/sandbox.json)
+TOKEN=$(jq -r '.deployments[-1].token' packages/backend/config-service/generated/oxide/sandbox.json)
 cast call "$TOKEN" 'balanceOf(address)(uint256)' <SIPA_ADDRESS> --rpc-url http://127.0.0.1:8545  # 0 once swept
 ```
 
@@ -134,34 +142,34 @@ Sandbox rates, applied to the **swap input** — not the amount you typed:
 
 | Receive as | Rate |
 | --- | --- |
-| USDC, USDT | swap input × 0.99 |
-| ETH | swap input × 1/3000 |
+| USDC, USDT | swap input × 0.99 (the mock 3pool) |
+| ETH | swap input × 0.99 × 1/3000 (the mock 3pool, then the mock router at the $3,000 feed stub) |
 | DAI | 1:1, direct withdrawal, no escrow |
 
-The typed amount is not what gets swapped. The wallet burns the typed amount **plus** the 0.1 DAI processor tip, the portal takes that tip on release, and the escrow then holds back its 5 DAI relayer tip — so `swap input = amount − SWAP_ON_WITHDRAW_RELAYER_TIP (5 DAI)`, both tips being flat wallet constants in `packages/core/src/constants/index.ts`. A 100 DAI withdrawal therefore burns 100.1, funds the escrow with 100.0, swaps **95.0**, and quotes 94.05 USDC or 0.0316667 ETH. The estimate is already net of fees, which is why it looks about 5% light at this amount and proportionally less on larger ones. 5 DAI is also the route's minimum: below it there is nothing left to swap and the form refuses the amount.
+The typed amount is not what gets swapped. The wallet withdraws the typed amount **plus** the 0.1 DAI processor tip, the portal takes that tip on release, and the escrow then holds back its relayer tip — so `swap input = amount − relayer tip`. The processor tip is a flat wallet constant (`WITHDRAW_PROCESSOR_TIP` in `packages/core/src/constants/index.ts`); the relayer tip is **simulated per withdrawal**: the wallet runs the exact `OperationExecutor.execute` the relayer will send (escrow funded by a state override), prices its gas the way the relayer does (`eth_estimateGas` +20% +384, base fee ×1.125 + priority fee ×1.2, through the escrow's ETH/USD feed) and commits to 1.5× that break-even (`SWAP_ON_WITHDRAW_TIP_MARGIN_BPS`). The form's fee row shows the resulting floor and the tip inside it ("Includes X DAI relayer tip for L1 gas"), re-simulated every 30 s while a swap route is selected. The escrow's feed on the sandbox answers $3,000, so at anvil gas prices the tip comes to a few DAI; the estimate is already net of every fee, which is why it looks light on small amounts and proportionally less on larger ones. The floor (processor tip + FPC cut + relayer tip) is also the route's minimum: below it there is nothing left to swap and the form refuses the amount, and above it the form warns once the tip exceeds 20% of the amount.
 
-The burn pays a counterfactual `SwapEscrow`; deploying that escrow is what runs the swap and pays out on L1.
+The burn pays a counterfactual `SwapEscrow`; deploying that escrow is what runs the swap and pays out on L1. The record's `swapRelayerTip` is the committed tip and `swapEstimatedOut` the simulated output; the e2e (`e2e/bridge/withdraw-swap.spec.ts`) holds L1 to both — the escrow's DAI transfer to the tip recipient must equal the tip, and the recipient's output gain the estimate.
 
 ### Finishing the swap by hand (fallback)
 
-Expect the relayer to complete the swap on its own: at the current pin it deployed and executed both escrows of a two-withdrawal run within a few L1 blocks of each release, taking the 5 DAI tip. Confirm that first — `SwapEscrowExecuted` on the factory, per **Verify the L1 payout** below — and only reach for the script if it has not fired.
+Expect the relayer to complete the swap on its own within a couple of L1-operation polls (30s each) of the release, taking the committed tip. Confirm that first — `SwapEscrowExecuted` on the factory, per **Verify the L1 payout** below — and only reach for the script if it has not fired.
 
-The failure it guards against is real but was not observed. The sandbox relayer runs `--allow-unprofitable`, which removes the payout floor for `l1-operations` too, so its submitter can accept a zero-payout quote and fire `SwapEscrowFactory.deploy` while the escrow is still unfunded. That call is a balance-gated no-op that mines successfully, and the operation can then be marked `executed` for good, stranding the swap. Deferring a zero-payout operation under every policy would be an upstream oxide change (OX-1458, closed as accepted); until then the escape hatch below is how a stuck escrow gets finished.
+The relayer can only do that because the sandbox deploy etches a mock ETH/USD feed at the mainnet Chainlink proxy address answering $1 (`etchRelayerPriceFeed` in `deploySandboxOxide.ts`). `l1-operations` enforce a USD gas floor with **no** `--allow-unprofitable` bypass, and the relayer's ChainlinkPriceOracle prices any devnet chain with that mainnet address: without code there every swap operation defers with `evaluation_error`. The wallet prices the tip off the escrow's own feed ($3,000 on the sandbox), so its tip clears the relayer's $1 floor by a wide margin here; on mainnet both read the same Chainlink proxy. A tip below the relayer's floor is deferred as `unprofitable` and re-quoted every poll — it delays the swap, it never fails it, and a self-run (below) still pays out. On a stack deployed before the etch existed, the escape hatch below is how a stuck escrow gets finished.
 
-`deploy` is permissionless and pays its caller the tip, so this is the same self-execution path a user has in production — nothing is stranded, because anyone can run it and keep the tip.
+`deployAndExecute` is permissionless and pays its caller the tip, so this is the same self-execution path a user has in production — nothing is stranded, because anyone can run it and keep the tip. In the wallet the same path is the **Run swap manually** button a swap withdrawal's row offers once its escrow has waited five minutes; an escrow whose swap can never fill offers **Recover** instead (see `docs/bridge/withdrawals.md`). The script below is for a sandbox whose browser has no injected L1 wallet.
 
 A no-op tells you the escrow was not funded when you called: `ESCROW_DAI: 0`, no swap, and on the ETH route a negative `SWAP_OUTPUT_DELTA` that is just the gas you spent. Either the release has not landed yet, or the relayer already swept it.
 
-Read the escrow arguments the wallet committed to — DevTools → Application → Local Storage → `obsidion.<id>.@obsidion/withdrawals/records` — and take `recipient`, `swapNonce`, `swapRelayerTip` and `swapOutput` from the record. Then:
+Read the escrow arguments the wallet committed to — DevTools → Application → Local Storage → `obsidion.<id>.@obsidion/withdrawals/records` — and take `recipient`, `swapRecoveryAddress`, `swapNonce`, `swapRelayerTip` and `swapOutput` from the record. The tip is the record's, not a constant: the escrow address commits to it, so any other value derives a different, unfunded escrow. Then:
 
 ```shell
 cd packages/backend
-pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRelayerTip> <swapNonce>
+pnpm exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryAddress> <swapRelayerTip> <swapNonce>
 ```
 
 The arguments are the record's fields under their own names, so they transcribe straight across — `swapOutput` is `USDC`, `USDT` or `ETH`. Run it through `pnpm exec`: `tsx` is a `packages/backend` dependency, not a global binary.
 
-It prints `SWAP_OUTPUT_DELTA: <raw units>` — the recipient's output-token gain. Point `recipient` at an address you are not also signing from: the script sends from Anvil account #0, so on the ETH route naming that same account makes the delta read low by the gas it just spent.
+It prints `SWAP_OUTPUT_DELTA: <raw units>` — the recipient's output-token gain — and `RELAYER_TIP_PAID: <raw units>`, the DAI the escrow paid the sending account, which is the record's `swapRelayerTip` exactly. Point `recipient` at an address you are not also signing from: the script sends from Anvil account #0, so on the ETH route naming that same account makes the delta read low by the gas it just spent.
 
 ### Verify the L1 payout independently
 
@@ -173,7 +181,7 @@ The authoritative check is the execution itself, and it holds for any recipient:
 
 ```shell
 RPC=http://127.0.0.1:8545
-FACTORY=$(jq -r '.versions.v4.current.swapEscrowFactory' packages/backend/address-registry/sandbox.json)
+FACTORY=$(jq -r '.deployments[-1].swapEscrowFactory' packages/backend/config-service/generated/oxide/sandbox.json)
 
 # Did the swap run at all, and against which escrow?
 cast logs --from-block 0 --address "$FACTORY" 'SwapEscrowExecuted(address,address)' --rpc-url $RPC
@@ -182,7 +190,7 @@ cast logs --from-block 0 --address "$FACTORY" 'SwapEscrowExecuted(address,addres
 cast run <EXECUTION_TX> --rpc-url $RPC | grep -E 'fallback\{value|transfer\('
 ```
 
-The ETH route pays with a plain call, so it emits no log and shows up only in the trace, as `<RECIPIENT>::fallback{value: …}`. The stables show a `Transfer` to the recipient. Either way the DAI leg of the same trace tells you the swap input, which should be your typed amount minus the 5 DAI relayer tip.
+The ETH route pays with a plain call, so it emits no log and shows up only in the trace, as `<RECIPIENT>::fallback{value: …}`. The stables show a `Transfer` to the recipient. Either way the DAI leg of the same trace tells you the swap input, which should be your typed amount minus the record's `swapRelayerTip`, and the DAI `Transfer` from the escrow to the tip recipient is that tip to the wei.
 
 With an idle recipient, the balance reads are then a valid cross-check:
 
@@ -214,9 +222,10 @@ pnpm sandbox:down --wipe     # drops the manifest, generated .env.sandbox files,
 | `servers.log` says `error: unknown option '--env-registry'` | `oxide-relayer/run.sh` has drifted from the vendored relayer CLI | flag rename in `run.sh`; check `runtime/yarn-project/oxide-relayer/src/cli/options.ts` for the current names |
 | `fund:sipa` errors `at/below deposit fee` | amount under the 0.25 DAI floor | raise `--amount`, or pass `--allowBelowFee` to test the floor |
 | `no wallet is registered as "<tag>.sandbox.oxide"` | tag never claimed, or a different handle | re-check the handle from §4, or pass `--sipa <address>` directly |
-| Withdrawal burns but nothing lands on L1 | the swap needs manual execution at this pin | §6 |
+| Withdrawal burns but nothing lands on L1; relayer logs `l1_operation_deferred` with `evaluation_error` or `unprofitable` | stack deployed before the relayer price-feed etch (`etchRelayerPriceFeed`) | redeploy (`pnpm sandbox:down --wipe && pnpm sandbox:up`), or execute the escrow by hand per §6 |
 | Deposits and messages hang with no error | nothing is producing L2 blocks | `cd packages/backend && pnpm sandbox:drive-blocks` |
 | Onboarding reverts `AA23` | anvil without the P256 precompile at `0x100` | restart anvil with `--odyssey` (Foundry ≤1.3) or `--hardfork osaka` |
 | Services point at dead contracts after a chain restart | stale `sandbox.json` | `pnpm sandbox:down --wipe && pnpm sandbox:up` |
+| Registration deposit stuck "Waiting to be swept"; relayer logs `deposit_sweep_deferred` / `gas_estimate_failed` every 30s | the sweep reverts with `RegistrationController__TermsExpired()`: claim deadlines are signed against the chain clock, which the ticker warps ~7x wall speed, so the claim expires minutes after onboarding | the launcher now signs claims with a 24h window (`OXIDE_ACCOUNT_DOMAIN_VALIDITY_WINDOW_SECONDS`, ≈3.4h wall); on an older stack, restart it and re-onboard — an expired claim's SIPA cannot be swept |
 
 Sandbox caveat worth knowing before you chase a phantom bug: `aztec start --local-network` warps the chain clock about 72s per block, so a long-running block ticker drifts past UTC midnight within minutes and trips the App-Attest FPC's day-freshness check. `pnpm sandbox:up --no-ticker` avoids it for flows that mine their own blocks.

@@ -247,6 +247,19 @@ struct PaymentLinkAmountView: View {
 
     // MARK: - Note
 
+    /// The funding transfer's meta holds 46 UTF-8 bytes of memo beside the link's own lanes (sdk
+    /// `PAYLINK_MEMO_MAX_BYTES`). Cut at a character boundary so typing can never overfill it.
+    static func clampNote(_ text: String, maxBytes: Int = 46) -> String {
+        var out = ""
+        var bytes = 0
+        for ch in text {
+            bytes += ch.utf8.count
+            if bytes > maxBytes { break }
+            out.append(ch)
+        }
+        return out
+    }
+
     private var noteField: some View {
         VStack(alignment: .leading, spacing: 4) {
             fieldLabel("Add note (optional)")
@@ -263,6 +276,7 @@ struct PaymentLinkAmountView: View {
                     .focused($noteFocused)
                     .submitLabel(.done)
                     .onSubmit { noteFocused = false }
+                    .onChange(of: note) { note = Self.clampNote($0) }
             }
             .padding(.horizontal, 12)
             .frame(height: 48)

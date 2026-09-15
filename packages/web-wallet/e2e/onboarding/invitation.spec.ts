@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test"
+import { continuePastPhoneSteps } from "../support/browser"
+import { expectRegistrationSheet } from "../support/onboarding"
 
 // Invitation-page states (ULT-667) that the full onboarding flow doesn't exercise:
 // validation gating, the error state, the log-in route, and the no-passkey branch.
@@ -16,7 +18,8 @@ test("invitation page gates Unlock access on a valid handle", async ({ page }) =
 
   // Invalid handle: inline error, no silent failure, still gated.
   await input.fill("not a handle!")
-  await expect(page.getByText(/That handle can't be used/)).toBeVisible()
+  // tagError names the one rule the tag broke; a space and a "!" break the charset rule.
+  await expect(page.getByText("Letters, numbers and hyphens only")).toBeVisible()
   await expect(unlock).toBeDisabled()
 
   // Valid handle: green check, enabled CTA, typed-state subhead.
@@ -38,6 +41,7 @@ test("Log in opens the passkey prompt on /enter; cancelling returns to /claim", 
   await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
   await page.getByRole("button", { name: "Log in" }).click()
   await expect(page).toHaveURL(/\/enter$/)
+  await continuePastPhoneSteps(page, 120_000)
   await expect(page.getByTestId("enter-passkey")).toBeVisible({ timeout: 120_000 })
   await page.getByRole("button", { name: "Cancel sign-in" }).click()
   await expect(page).toHaveURL(/\/claim$/)
@@ -55,9 +59,7 @@ test("a browser without passkey support is detected and explained", async ({ pag
   // Unlock access adopts the typed handle directly and opens the deposit terms, where the
   // ceremony would start — so that is where the capability check has to bite.
   await page.getByTestId("unlock-access").click()
-  await expect(page.getByRole("heading", { name: `Register @${handle}` })).toBeVisible({
-    timeout: 30_000,
-  })
+  await expectRegistrationSheet(page, handle)
   await expect(page.getByText(/This browser doesn't support passkeys/)).toBeVisible()
   await expect(page.getByRole("button", { name: /^Deposit/ })).toBeDisabled()
 })

@@ -21,6 +21,7 @@ export function InvitationStep({
   notice,
   header,
   checkAvailability = false,
+  resuming = false,
   onUnlock,
   onLogIn,
   onCancelSignIn,
@@ -33,6 +34,11 @@ export function InvitationStep({
   header?: ReactNode
   /** Probe account-service for the typed tag. Off where the step renders as inert chrome. */
   checkAvailability?: boolean
+  /**
+   * The user is picking a signup back up rather than starting one, so an existing reservation is
+   * no longer a reason to stop them: it may well be their own, and only the claim server can say.
+   */
+  resuming?: boolean
   onUnlock: (handle: string) => void
   /** Returning-user footer link; omitted on the post-passkey "type your handle" pass. */
   onLogIn?: () => void
@@ -42,7 +48,9 @@ export function InvitationStep({
   const [typed, setTyped] = useState(normalizeTag(initialHandle ?? "") ?? "")
   const valid = normalizeTag(typed) !== null
   const { status: availability, checking } = useNameAvailability(typed, checkAvailability)
-  const taken = availability === "reserved" || availability === "blocked"
+  // The probe answers anonymously: it knows a name is held, never by whom. Resuming, that is not
+  // enough to refuse — a blocked name is, because no key can take it.
+  const taken = availability === "blocked" || (availability === "reserved" && !resuming)
   const submittable = valid && !taken
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -60,6 +68,11 @@ export function InvitationStep({
           {availability === "reserved"
             ? `@${typed} is being claimed by someone else.`
             : `@${typed} isn't available.`}
+        </p>
+      )}
+      {!notice && resuming && availability === "reserved" && (
+        <p className="ww-invite__checking">
+          @{typed} is reserved. Continue with your passkey to pick it back up.
         </p>
       )}
       {!notice && availability === "available" && (

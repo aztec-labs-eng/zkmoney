@@ -1,7 +1,10 @@
 /**
- * D3a: publish a registration SIPA to relayers (registration-fee.md §Relayers). It rides the same
- * ClaimFPC-sponsored rail as a plain self-broadcast — one tx that, first-ever on a fresh account, also
- * initializes and subscribes it against the NameClaim, so the broadcast pays for itself.
+ * D3a: publish a registration SIPA to relayers (registration-fee.md §Relayers). It rides the
+ * one-shot `registration-broadcast` rail, so the tx that subscribes against the NameClaim also pays
+ * for itself and spends the rail's only use.
+ *
+ * The batch carries no account call and needs no signature: the account has no setup step, and
+ * the subscribe leg's eligibility is the NameClaim.
  *
  * The plain-SIPA analogue is `sipaGateway.broadcastSipa`; registration rides the same generic
  * `broadcast_sipa` — it is just one more intent (the registration record + its consent/domain/waiver
@@ -13,12 +16,10 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
-  buildAccountBatchCall,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   buildSipaBroadcast,
   claimFpcSponsoredFee,
-  computeIntentsOnlySignatureHash,
   encodeRegistrationProofs,
   getSipaBroadcasterArtifact,
   ContractService,
@@ -34,8 +35,8 @@ import {
   type RegistrationBroadcastPayload,
 } from "@obsidion/front-core"
 
-import { claimSponsorContext } from "./accountSetup"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { claimSponsorContext } from "./claimSponsorship"
+import { RAIL_REGISTRATION_BROADCAST } from "./rails"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
 
@@ -84,16 +85,11 @@ export function createWebRegistrationBroadcaster(
         : {}),
     })
 
-    const { fpcAddress, fpcArtifact, policy, subscribe } = await claimSponsorContext({
-      wallet,
-      account,
-      contractService,
-    })
-
-    // First-ever broadcast on an uninitialized account folds its setup call; later ones ride sponsor.
-    const setup = subscribe?.setupPubkey
-      ? await buildSetupLeg(wallet, contractService, account, subscribe.setupPubkey)
-      : undefined
+    const sponsor = await claimSponsorContext(
+      { wallet, account, contractService },
+      RAIL_REGISTRATION_BROADCAST,
+    )
+    const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
 
     // The PXE only simulates calls into contracts it holds an instance + artifact for, and at
     // onboarding nothing else has registered the broadcaster yet (the deposit-discovery mount does,
@@ -116,16 +112,15 @@ export function createWebRegistrationBroadcaster(
     }
     const broadcaster = SIPABroadcasterContract.at(broadcasterAddress, artifact, wallet as never)
     // The registration intent: intentData is the record encoding (`registrationData`), proofs are the
-    // consent/domain/waiver the intent's `_execute` consumes. It publishes over the one generic
-    // `broadcast_sipa`, exactly like a deposit.
+    // consent/domain/waiver the intent's `_execute` consumes. It publishes over the same tiered
+    // `broadcast_sipa_*` entrypoints as a deposit, on whichever tier its payload fits.
     const broadcastCall = (
       await buildSipaBroadcast(broadcaster, {
         recipient: AztecAddress.fromStringUnsafe(payload.recipient),
         sharedSecretSalt: Fr.fromString(payload.sharedSecretSalt),
         implementation: EthAddress.fromString(payload.sipaArgs.implementation),
         recoveryAddress: EthAddress.fromString(payload.sipaArgs.recoveryAddress),
-        depositPool: EthAddress.fromString(payload.sipaArgs.depositPool),
-        depositFeeStore: EthAddress.fromString(payload.sipaArgs.depositFeeStore),
+        depositPool: EthAddress.fromString(requireTupleField(tuple, "pool")),
         resweepable: payload.sipaArgs.resweepable,
         intent: {
           intentHash: payload.sipaArgs.intentHash,
@@ -134,6 +129,7 @@ export function createWebRegistrationBroadcaster(
             consentSig: payload.consentSig,
             domainAuth: payload.domainAuth,
             signedTerms: payload.signedTerms,
+            r1Install: payload.r1Install,
           }),
         },
       }).request()
@@ -142,47 +138,23 @@ export function createWebRegistrationBroadcaster(
     const common = {
       fpcAddress,
       fpcArtifact,
+      railId,
       policy,
       user: address,
-      innerCalls: [...(setup ? [setup.call] : []), broadcastCall],
-      classWitnesses: setup ? [setup.classWitness] : [],
-      combinedAuthWitness: setup?.authWitness,
+      innerCalls: [broadcastCall],
+      classWitnesses: [],
     }
     const txPayload = subscribe
-      ? await buildClaimSubscribePayload({ ...common, claim: subscribe.claim })
+      ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
       : await buildClaimSponsorPayload(common)
 
     // NO_FROM: eligibility is the entrypoint's subscription, not a user signature over the broadcast.
-    // The event is public (no self-tagged note), but the subscribe/setup legs read this account's notes.
+    // The event is public (no self-tagged note), but the subscribe leg reads this account's notes.
     await wallet.sendTx(txPayload, {
       from: NO_FROM,
       sendMessagesAs: address,
       additionalScopes: [address],
       fee: claimFpcSponsoredFee(policy, common.innerCalls),
     })
-  }
-}
-
-/** The account's `entrypoint_setup_intents_only` leg — its passkey authorizes its own init, over the
- *  empty intents-only hash (no execution intents ride the broadcast batch). Mirror of the gateway's. */
-async function buildSetupLeg(
-  wallet: ObsidionWallet,
-  contractService: ContractService,
-  account: ObsidionAccount,
-  setupPubkey: { x: number[]; y: number[] },
-) {
-  const authProvider = await getAuthService().getAuthProvider()
-  if (!authProvider) throw new Error("wallet is locked — cannot set the account up")
-  const { call, classWitness } = await buildAccountBatchCall(
-    wallet,
-    contractService,
-    account.getAddress(),
-    [],
-    setupPubkey,
-  )
-  return {
-    call,
-    classWitness,
-    authWitness: await authProvider.createAuthWit(await computeIntentsOnlySignatureHash([])),
   }
 }

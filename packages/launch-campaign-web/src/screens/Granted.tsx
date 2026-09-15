@@ -3,8 +3,9 @@ import { Backdrop, GradientButton, UserHeader } from "../components/Chrome"
 import { ConfettiBurst } from "../components/ConfettiBurst"
 import { ping, pingOncePerVisit } from "../lib/metrics"
 import { DEV_TOOLS_ENABLED, devKnobs } from "../mocks"
-import { reservationIsFree, reservationTerms, walletHandoffUrl } from "../registration/handoff"
+import { reservationIsFree, reservationTerms } from "../registration/handoff"
 import { depositAmountLabel, signedTermsLabel } from "../registration/registrationFee"
+import { mountWalletBridge, openWalletHandoff } from "../registration/walletBridge"
 import { useApp } from "../state/app"
 
 /** "You're in!" — replaces the queue hub once the backend grants access. */
@@ -12,6 +13,7 @@ export function Granted() {
   const { user } = useApp()
   useEffect(() => {
     pingOncePerVisit("campaign_granted_seen")
+    mountWalletBridge()
   }, [])
   if (!user) return null
 
@@ -40,13 +42,14 @@ export function Granted() {
             </p>
           )}
         </div>
-        {/* Same handoff as the deposit row: name + passkey hints; the wallet re-checks admission
-         * itself with a bootstrap-key signature (/api/admission/verify). */}
+        {/* Same handoff as the deposit row: name + passkey hints, and the key material over the
+         * bridge when this page derived it; the wallet re-checks admission itself with a
+         * bootstrap-key signature (/api/admission/verify). */}
         <GradientButton
           className="lcw-granted__launch"
           onClick={() => {
             ping("campaign_launch_app_clicked")
-            window.open(walletHandoffUrl(user.handle), "_blank", "noopener")
+            openWalletHandoff(user.handle)
           }}
         >
           Launch app

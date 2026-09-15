@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite"
 import type { Context } from "hono"
 import { describe, expect, it } from "vitest"
+import { EDGE_VIEWER_IP_HEADER } from "../lib/originTrust"
 import type { Db } from "../src/api/db"
 import { migrate } from "../src/api/migrate"
 import { createRateLimiter } from "../src/api/rateLimit"
@@ -149,14 +150,87 @@ describe("origin trust", () => {
     ).toBe("20")
   })
 
-  it("ignores a forwarded address dialled straight at the origin", async () => {
-    expect(await limitHeader(STAMP, { "x-real-ip": "203.0.113.5" })).toBeNull()
+  it("rejects direct origin requests before DB counters, even on routes without a limiter", async () => {
+    const backend = await createTestBackend("http://localhost:3000", {
+      campaign: { originSecret: STAMP },
+    })
+    for (const path of [
+      "/api/eligibility/root",
+      "/api/eligibility/claims",
+      "/api/registration/account",
+      "/api/push/receipts",
+      "/invite/bcdfghj",
+      "/unknown",
+    ]) {
+      for (const stamp of [undefined, "wrong"]) {
+        const headers: Record<string, string> = { "x-real-ip": "203.0.113.5" }
+        if (stamp) headers["x-campaign-origin-verify"] = stamp
+        const res = await backend.handler(new Request(`${backend.baseURL}${path}`, { headers }))
+        expect(res.status).toBe(403)
+        expect(res.headers.get("RateLimit-Limit")).toBeNull()
+      }
+    }
     expect(
-      await limitHeader(STAMP, { "x-real-ip": "203.0.113.5", "x-campaign-origin-verify": "wrong" }),
-    ).toBeNull()
+      backend.db.database.prepare('select count(*) as total from "rate_limit_counters"').get()
+        ?.total,
+    ).toBe(0)
+  })
+
+  it("accepts the previous stamp and preserves the viewer's rate budget across rotation", async () => {
+    const backend = await createTestBackend("http://localhost:3000", {
+      campaign: { originSecret: STAMP, originSecretPrevious: "previous" },
+    })
+    const remaining = []
+    for (const stamp of ["previous", STAMP]) {
+      const res = await backend.handler(
+        new Request(`${backend.baseURL}/api/eligibility/root`, {
+          headers: { "x-campaign-origin-verify": stamp, [EDGE_VIEWER_IP_HEADER]: "203.0.113.5" },
+        }),
+      )
+      expect(res.status).toBe(200)
+      remaining.push(res.headers.get("RateLimit-Remaining"))
+    }
+    expect(remaining).toEqual(["19", "18"])
   })
 
   it("reads forwarded addresses on their own when no secret is configured", async () => {
     expect(await limitHeader("", { "x-real-ip": "203.0.113.5" })).toBe("20")
+  })
+
+  /** RateLimit-Remaining falls once per hit on one address, so two requests sharing a value is the
+   * tell for which header keyed them. */
+  async function remaining(requests: Record<string, string>[]) {
+    const backend = await createTestBackend("http://localhost:3000", {
+      campaign: { originSecret: STAMP },
+    })
+    const seen: (string | null)[] = []
+    for (const headers of requests) {
+      const res = await backend.handler(
+        new Request(`${backend.baseURL}/api/eligibility/root`, {
+          headers: { "x-campaign-origin-verify": STAMP, ...headers },
+        }),
+      )
+      seen.push(res.headers.get("RateLimit-Remaining"))
+    }
+    return seen
+  }
+
+  it("keys on the CloudFront function's viewer address, not the appendable x-forwarded-for", async () => {
+    expect(
+      await remaining([
+        { [EDGE_VIEWER_IP_HEADER]: "203.0.113.5", "x-forwarded-for": "198.51.100.1, 203.0.113.5" },
+        { [EDGE_VIEWER_IP_HEADER]: "203.0.113.5", "x-forwarded-for": "198.51.100.2, 203.0.113.5" },
+        { [EDGE_VIEWER_IP_HEADER]: "203.0.113.6", "x-forwarded-for": "198.51.100.1, 203.0.113.6" },
+      ]),
+    ).toEqual(["19", "18", "19"])
+  })
+
+  it("keeps Vercel's x-real-ip ahead of the edge viewer address", async () => {
+    expect(
+      await remaining([
+        { "x-real-ip": "203.0.113.5", [EDGE_VIEWER_IP_HEADER]: "198.51.100.1" },
+        { "x-real-ip": "203.0.113.5", [EDGE_VIEWER_IP_HEADER]: "198.51.100.2" },
+      ]),
+    ).toEqual(["19", "18"])
   })
 })

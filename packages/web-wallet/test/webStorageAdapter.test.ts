@@ -6,13 +6,16 @@ import {
 } from "../src/platform/storage/WebStorageAdapter"
 import { clearActiveStorage, setActiveStorageId } from "../src/platform/storage/activeStorage"
 
+const bind = (storageId: string | null) =>
+  storageId ? setActiveStorageId(storageId) : clearActiveStorage()
+
 describe("WebStorageAdapter", () => {
   const adapter = new WebStorageAdapter()
 
-  // Tests run as an entered account; the global-key and no-account cases set their own id.
+  // Tests run as an entered account; the global-key and no-account cases bind their own session.
   beforeEach(() => {
     localStorage.clear()
-    setActiveStorageId("t")
+    bind("t")
   })
 
   it("round-trips values", async () => {
@@ -44,31 +47,42 @@ describe("WebStorageAdapter", () => {
   })
 
   it("keeps each account's keys apart and global keys shared", async () => {
-    setActiveStorageId("aaa")
+    bind("aaa")
     await adapter.setItem("obsidion_contacts", "A")
     await adapter.setItem(PASSKEY_IDENTITY_MAP_KEY, "shared")
     await adapter.setItem("obsidion_config:analyticsAsked", "true")
-    setActiveStorageId("bbb")
+    bind("bbb")
     expect(await adapter.getItem("obsidion_contacts")).toBeNull()
     expect(await adapter.getItem(PASSKEY_IDENTITY_MAP_KEY)).toBe("shared")
     expect(await adapter.getItem("obsidion_config:analyticsAsked")).toBe("true")
     await adapter.setItem("obsidion_contacts", "B")
     await adapter.clear()
-    setActiveStorageId("aaa")
+    bind("aaa")
     expect(await adapter.getItem("obsidion_contacts")).toBe("A")
-    clearActiveStorage()
+    bind(null)
     expect(localStorage.getItem("obsidion.aaa.obsidion_contacts")).toBe("A")
     expect(await adapter.getItem("obsidion_contacts")).toBeNull()
   })
 
-  it("clear() without an active account touches nothing", async () => {
-    setActiveStorageId("aaa")
+  it("clear() without a bound account touches nothing", async () => {
+    bind("aaa")
     await adapter.setItem("obsidion_contacts", "A")
     await adapter.setItem(PASSKEY_IDENTITY_MAP_KEY, "shared")
-    clearActiveStorage()
+    bind(null)
     await adapter.clear()
     expect(localStorage.getItem("obsidion.aaa.obsidion_contacts")).toBe("A")
     expect(await adapter.getItem(PASSKEY_IDENTITY_MAP_KEY)).toBe("shared")
+  })
+
+  it("a pointer change moves every instance at once", async () => {
+    const other = new WebStorageAdapter()
+    bind("aaa")
+    await adapter.setItem("k", "a")
+    bind("bbb")
+    await other.setItem("k", "b")
+    expect(await adapter.getItem("k")).toBe("b")
+    expect(localStorage.getItem("obsidion.aaa.k")).toBe("a")
+    expect(localStorage.getItem("obsidion.bbb.k")).toBe("b")
   })
 
   describe("watch", () => {

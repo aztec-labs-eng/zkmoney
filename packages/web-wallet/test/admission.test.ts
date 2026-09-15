@@ -20,6 +20,40 @@ const { clearWalletIdentity, saveWalletIdentity } = await import(
 )
 
 const EOA = "0xE0A0000000000000000000000000000000000001"
+
+/** A tier with a campaign; the gate arms on its own flag, not on the URL. */
+const campaign = (admissionGate = true) => ({
+  campaignUrl: "https://launch.test.invalid",
+  campaignOrigin: "https://launch.test.invalid",
+  admissionGate,
+  rpId: "localhost",
+})
+
+/** The gate is a flag of its own: a campaign URL alone admits everyone, as with no campaign. */
+describe("admissionGateEnabled", () => {
+  beforeEach(() => {
+    localStorage.clear()
+    current.mockReturnValue(null)
+    list.mockReturnValue([])
+  })
+
+  it("is off with a campaign URL and no flag: entry needs no grant", async () => {
+    getConfig.mockReturnValue(campaign(false))
+    const { admissionGateEnabled } = await import("../src/features/identity/admission")
+    expect(admissionGateEnabled()).toBe(false)
+    saveWalletIdentity({ address: L2_A, claimedAt: 1 })
+    expect(hasWalletEntry()).toBe(true)
+    expect(registrationAdmits("awaiting_deposit", L2_A)).toBe(true)
+  })
+
+  it("is on only with the flag", async () => {
+    getConfig.mockReturnValue(campaign(true))
+    const { admissionGateEnabled } = await import("../src/features/identity/admission")
+    expect(admissionGateEnabled()).toBe(true)
+    saveWalletIdentity({ address: L2_A, claimedAt: 1 })
+    expect(hasWalletEntry()).toBe(false)
+  })
+})
 const L2_A = `0x${"aa".repeat(32)}`
 const L2_B = `0x${"bb".repeat(32)}`
 
@@ -27,7 +61,7 @@ const L2_B = `0x${"bb".repeat(32)}`
 describe("admission cache identity pin", () => {
   beforeEach(() => {
     localStorage.clear()
-    getConfig.mockReturnValue({ campaignUrl: "https://launch.test.invalid", rpId: "localhost" })
+    getConfig.mockReturnValue(campaign())
     current.mockReturnValue(null)
     list.mockReturnValue([])
   })
@@ -103,7 +137,7 @@ describe("admission_checked instrumentation", () => {
     localStorage.clear()
     fireEvent.mockClear()
     showReportableError.mockClear()
-    getConfig.mockReturnValue({ campaignUrl: "https://launch.test.invalid", rpId: "localhost" })
+    getConfig.mockReturnValue(campaign())
     current.mockReturnValue(null)
     list.mockReturnValue([])
   })
@@ -126,6 +160,27 @@ describe("admission_checked instrumentation", () => {
     vi.unstubAllGlobals()
   })
 
+  it("a body that never arrives is cut off at the deadline, not waited on", async () => {
+    vi.useFakeTimers()
+    // Headers land at once and the body stalls: the abort has to reach the read, or the caller
+    // waits with nothing left to stop it.
+    vi.stubGlobal("fetch", async (_url: string, init: { signal: AbortSignal }) => ({
+      status: 200,
+      ok: true,
+      json: () =>
+        new Promise((_resolve, reject) => {
+          init.signal.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          )
+        }),
+    }))
+    const pending = checkAdmission(bootstrap, L2_A, "enter")
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect((await pending).status).toBe("unavailable")
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
   it("a transport failure reports unreachable, the failure event, and the admission:verify context", async () => {
     vi.stubGlobal("fetch", async () => {
       throw new Error("offline")
@@ -145,5 +200,50 @@ describe("admission_checked instrumentation", () => {
     cacheAdmission(EOA, L2_A)
     expect((await checkAdmission(bootstrap, L2_A, "enter")).status).toBe("granted")
     expect(fireEvent).not.toHaveBeenCalled()
+  })
+
+  /** A caller whose operation ended while the verify was pending gets nothing cached, emitted or shown. */
+  describe("under a caller's ownership guard", () => {
+    // The verify signs before it fetches, so the deferred fetch exists only after a tick.
+    const tick = () => new Promise((r) => setTimeout(r, 0))
+
+    it("a grant arriving after the operation ended is neither cached nor emitted", async () => {
+      let owns = true
+      let release!: (value: Response) => void
+      vi.stubGlobal("fetch", () => new Promise<Response>((r) => (release = r)))
+      const pending = checkAdmission(bootstrap, L2_A, "enter", () => owns)
+      await tick()
+      owns = false
+      release(new Response(JSON.stringify({ status: "granted" }), { status: 200 }))
+      expect((await pending).status).toBe("cancelled")
+      expect(hasCachedAdmission()).toBe(false)
+      expect(fireEvent).not.toHaveBeenCalled()
+      vi.unstubAllGlobals()
+    })
+
+    it("a failure arriving after the operation ended opens no modal and emits nothing", async () => {
+      let owns = true
+      let fail!: (err: unknown) => void
+      vi.stubGlobal("fetch", () => new Promise<Response>((_r, reject) => (fail = reject)))
+      const pending = checkAdmission(bootstrap, L2_A, "enter", () => owns)
+      await tick()
+      owns = false
+      fail(new Error("offline"))
+      expect((await pending).status).toBe("cancelled")
+      expect(showReportableError).not.toHaveBeenCalled()
+      expect(fireEvent).not.toHaveBeenCalled()
+      vi.unstubAllGlobals()
+    })
+
+    it("a caller that still owns the operation gets the answer, cached and emitted", async () => {
+      respond(200, { status: "granted" })
+      expect((await checkAdmission(bootstrap, L2_A, "enter", () => true)).status).toBe("granted")
+      expect(hasCachedAdmission(EOA)).toBe(true)
+      expect(fireEvent).toHaveBeenCalledWith("admission_checked", {
+        outcome: "granted",
+        surface: "enter",
+      })
+      vi.unstubAllGlobals()
+    })
   })
 })

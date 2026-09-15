@@ -5,11 +5,9 @@
  * shape `PaylinkService.createSponsoredPaylink` produces when
  * `sponsor.subscribe` is set (post-#776 deferred onboarding).
  *
- * ONE tx: subscribe_with_name_claim → [entrypoint_setup_intents_only(pull),
- * deposit, publish_da]. The account is uninitialized and unsubscribed until
- * this very tx.
+ * ONE tx: subscribe → [authorize_intents(pull), deposit, publish_da]. The
+ * account is unsubscribed until this very tx.
  */
-import { emptyTransferMeta } from "@obsidion/core/constants"
 import { beforeAll, describe, expect, it } from "vitest"
 import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { NO_FROM } from "@aztec/aztec.js/account"
@@ -20,6 +18,7 @@ import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contra
 import { keccak256, toBytes, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
+  type ClaimFpcRailPolicy,
   type ClassWitnessInput,
   computeIntentsOnlySignatureHash,
   padIntentHashes,
@@ -40,7 +39,10 @@ import {
   classWitnessFor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
-  byAnyEntry,
+  fixtureRail,
+  nameClaimGate,
+  openRailSpec,
+  TEST_RAIL_REGISTERED,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
@@ -48,9 +50,10 @@ import { emptyTransferMeta } from "@obsidion/core/constants"
 const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
 const NAME_HASH = toBytes(keccak256(toBytes("grego-onetx")))
 
-describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () => {
+describe("ClaimFPC one-tx first send (subscribe + TEE op folded)", () => {
   let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
   let fpc: ClaimFPCFixture
+  let rail: ClaimFpcRailPolicy
   let user: ObsidionAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
   let accountArtifact: ContractArtifact
@@ -92,29 +95,26 @@ describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () =>
 
     paylinkArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect)
 
-    const config = await makeTestClaimFpcConfig([byAnyEntry()], { maxDailyTx: 5 })
+    const config = await makeTestClaimFpcConfig([openRailSpec({ maxTx: 5 })])
     fpc = await setupClaimFPC(
       wallet,
       sandbox.accounts[0]!,
       sandbox.sponsoredFeePaymentMethod,
       config,
     )
+    rail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
   }, TIMEOUT)
 
   it(
-    "subscribe_with_name_claim carrying [setup(pull), deposit, publish_da] in ONE tx",
+    "subscribe carrying [authorize_intents(pull), deposit, publish_da] in ONE tx",
     async () => {
       const { wallet, node, tokenContract, teeSigner } = sandbox
       const userAddr = user.getAddress()
 
       const { witness } = await makeNameClaimWitness(userAddr, NAME_HASH, BOOTSTRAP_PK)
-      const [pubKeyX, pubKeyY] = await userAuthProvider.getPubkeys()
 
       const untilClaimable = BigInt((await getChainTimestamp(node)) + 86400)
-      const paylinkKeys = await derivePaylinkKeys({
-        secretKey: Fr.random(),
-        taggingSecret: Fr.random(),
-      })
+      const paylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), fallbackSecret: Fr.random() })
       const depositArgs = [
         PAYLINK_AMOUNT,
         0n,
@@ -149,16 +149,9 @@ describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () =>
         { caller: instance.address, action: pull },
         { chainId: user.getChainId(), version: user.getVersion() },
       )
-      // The setup variant takes the account-call slot: same intents-only hash,
-      // so the single assertion covers init + intent + subscribe.
-      const setupAuthCall = (
-        await accountContract.methods
-          .entrypoint_setup_intents_only(
-            padIntentHashes([pullIntent]),
-            Array.from(pubKeyX),
-            Array.from(pubKeyY),
-          )
-          .request()
+      // The account call authorizes the pull; the single assertion covers intent + subscribe.
+      const authorizeCall = (
+        await accountContract.methods.authorize_intents(padIntentHashes([pullIntent])).request()
       ).calls[0]!
       const combinedWitness = await userAuthProvider.createAuthWit(
         await computeIntentsOnlySignatureHash([pullIntent]),
@@ -169,7 +162,8 @@ describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () =>
         {
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
-          policy: fpc.policy,
+          railId: rail.railId,
+          policy: rail.policy,
           user: userAddr,
           tokenContract: tokenContract as unknown as Contract,
           signer: teeSigner,
@@ -184,10 +178,10 @@ describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () =>
           resolveSpendMetadata: userSpendResolver,
           resolveDepositSpendMetadata: await user.makeDepositSpendMetadataResolver(),
           operationClassWitnesses: [paylinkWitness],
-          accountCall: { call: setupAuthCall, classWitness: accountWitness },
+          accountCall: { call: authorizeCall, classWitness: accountWitness },
           intentHashes: [pullIntent],
           combinedAuthWitness: combinedWitness,
-          claim: witness,
+          gate: nameClaimGate(witness),
         },
       )
       const created = await wallet.sendTx(createOp.payload, {

@@ -14,12 +14,10 @@ const delayFlags = vi.hoisted(() => ({ delayed: false }))
 vi.mock("@obsidion/front-core", async () => {
   // Pull the real (pure) derivation helper directly — importing the whole
   // module would drag in the sdk-backed tracker this test stubs out.
-  const { depositAmounts } = await import(
-    "../../../../../front-core/src/core/services/deposits/depositAmounts"
-  )
-  const { WITHDRAWAL_STEPS, withdrawalStepIndex } = await import(
-    "../../../../../front-core/src/core/services/bridge/withdrawalSteps"
-  )
+  const { depositAmounts } =
+    await import("../../../../../front-core/src/core/services/deposits/depositAmounts")
+  const { WITHDRAWAL_STEPS, withdrawalStepIndex } =
+    await import("../../../../../front-core/src/core/services/bridge/withdrawalSteps")
   return {
     isWithdrawalDelayed: () => delayFlags.delayed,
     depositAmounts,
@@ -236,6 +234,31 @@ describe("buildBridgeTxDetailDTO — withdrawals", () => {
     expect(detail.infoRows?.find((r) => r.label === "Transaction ID")?.url).toBe(
       `https://l1.example/tx/${l1TxHash}`,
     )
+  })
+
+  it("shows a recovered swap withdrawal as settled but cancelled, every rung done", () => {
+    const detail = buildBridgeTxDetailDTO({
+      kind: "withdrawal",
+      record: {
+        ...baseWithdrawal,
+        phase: "recovered",
+        swapOutput: "USDC",
+        endTime: Date.UTC(2026, 1, 15, 11, 40),
+      },
+    })
+
+    expect(detail.state).toEqual({ kind: "cancelled" })
+    expect(detail.highLevelStatus).toBe("cancelled")
+    expect(detail.steps?.every((step) => step.status === "done")).toBe(true)
+  })
+
+  it("keeps a swapping withdrawal pending on the last rung", () => {
+    const detail = buildBridgeTxDetailDTO({
+      kind: "withdrawal",
+      record: { ...baseWithdrawal, phase: "swapping", swapOutput: "USDC" },
+    })
+    expect(detail.state.kind).toBe("pending")
+    expect(detail.steps?.find((step) => step.label === "Completed")?.status).toBe("active")
   })
 
   it("links the Transaction ID row to the L2 explorer when the record is done without an L1 hash", () => {

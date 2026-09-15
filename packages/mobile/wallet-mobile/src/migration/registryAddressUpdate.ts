@@ -1,7 +1,7 @@
 /**
  * The migration's pre-exit registry self-heal. Builds a `updateRegistryAddress()` thunk from the
  * migration wiring site's already-resolved context and lands a gasless, r1-signed
- * `updateUserL2Address` through the account-service so the resolver record names the v5 L2 address
+ * `updateL2Address` through the account-service so the resolver record names the v5 L2 address
  * + canonical rollup. Runs from `resolveOwnSipaAddress` BEFORE the exit resolves its SIPA
  * recipient — the record's l2Address is what the refund's SIPA binds to.
  *
@@ -11,7 +11,12 @@
  * is testable without live HTTP/RPC.
  */
 import { http, createPublicClient, type Address, type Hex, type PublicClient } from "viem"
-import { extractOxideEnvTuple, requireNonZeroL1Address } from "@obsidion/core/oxide"
+import type { Network } from "@obsidion/core/constants"
+import {
+  extractPinnedOxideEnvTuple,
+  pinnedEntryPolicy,
+  requireNonZeroL1Address,
+} from "@obsidion/core/oxide"
 import {
   AccountServiceClient,
   AccountStorage,
@@ -33,7 +38,9 @@ import { logger } from "@/utils/logger"
 
 export interface RegistryAddressUpdateDeps {
   manifestUrl: string
-  manifestVersion: string
+  portal: string
+  network: Network
+  expectedGitSha?: string
   accountServiceUrl: string
   accountServiceTestMode: boolean
   isTestAccount: boolean
@@ -54,7 +61,9 @@ export interface RegistryAddressUpdateDeps {
 export function makeRegistryAddressUpdate(deps: RegistryAddressUpdateDeps): () => Promise<void> {
   const {
     manifestUrl,
-    manifestVersion,
+    portal,
+    network,
+    expectedGitSha,
     accountServiceUrl,
     accountServiceTestMode,
     isTestAccount,
@@ -80,9 +89,15 @@ export function makeRegistryAddressUpdate(deps: RegistryAddressUpdateDeps): () =
     }
     if (!accountServiceUrl) throw new Error("registry address update requires ACCOUNT_SERVICE_URL")
 
-    const { tuple } = extractOxideEnvTuple(await fetchManifest(manifestUrl), manifestVersion)
-    if (!tuple.registry || !tuple.entryPoint) {
-      throw new Error("registry address update: oxide manifest lacks registry/entryPoint")
+    const { tuple } = extractPinnedOxideEnvTuple(
+      await fetchManifest(manifestUrl),
+      { portal },
+      pinnedEntryPolicy({ network, expectedGitSha }),
+    )
+    if (!tuple.accountMetadataRegistry || !tuple.entryPoint) {
+      throw new Error(
+        "registry address update: oxide manifest lacks accountMetadataRegistry/entryPoint",
+      )
     }
     // Mainnet ships a zero accountFactory until oxide's ERC-4337 stack lands there — a zero is
     // truthy, so it must be rejected here or the prediction below is silently wrong.
@@ -113,7 +128,7 @@ export function makeRegistryAddressUpdate(deps: RegistryAddressUpdateDeps): () =
     )
 
     await runUpdate({
-      registry: tuple.registry as Address,
+      accountMetadataRegistry: tuple.accountMetadataRegistry as Address,
       entryPoint: tuple.entryPoint as Address,
       oxideAccount,
       l2Address: l2Address as Hex,

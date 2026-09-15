@@ -20,13 +20,19 @@
 
 import { request as httpRequest } from "node:http"
 import { request as httpsRequest } from "node:https"
+import {
+  BOOTSTRAP_SIGNATURE_HEADER,
+  PROXY_TOKEN_HEADER,
+  VIEWER_IP_HEADER,
+} from "@obsidion/core/constants"
 import { namehash } from "viem"
 import { isBareTag } from "../tagShape"
+
+export { BOOTSTRAP_SIGNATURE_HEADER, PROXY_TOKEN_HEADER, VIEWER_IP_HEADER }
 
 const HEX32 = /^0x[0-9a-fA-F]{64}$/
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const ACCOUNT_SERVICE_USER_AGENT = "obsidion-launch-campaign"
-export const BOOTSTRAP_SIGNATURE_HEADER = "x-obsidion-bootstrap-signature"
 
 /**
  * Retry policy for both account-service hops, mirroring account-service's own `retryingFetch`:
@@ -73,10 +79,6 @@ export interface ReserveNameDeps {
    */
   trustedProxyToken: string
 }
-
-/** Mirrors account-service's `gating/rateLimiting.ts`; kept literal, this app takes no workspace deps. */
-export const VIEWER_IP_HEADER = "x-obsidion-viewer-ip"
-export const PROXY_TOKEN_HEADER = "x-obsidion-proxy-token"
 
 /**
  * Names the viewer to account-service's limiter. `x-forwarded-for` cannot do this job: CloudFront

@@ -33,6 +33,7 @@ export const SEED_TAG = "seeded"
  * forwarder's `campaign_*` fact names); the test suite holds this list and the spec together.
  */
 export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
+  "error_reported",
   // Wallet /events passthrough.
   "pxe_boot_completed",
   "pxe_boot_failed",
@@ -107,8 +108,17 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "paylink_funnel",
 ])
 
-/** Every event property a seeded panel may break down or filter on (FORWARDED_PROPS keys). */
+/** Event properties referenced by seeded analytics and error-report panels. */
 export const KNOWN_PROPS: ReadonlySet<string> = new Set([
+  "report_id",
+  "platform",
+  "app_version",
+  "title",
+  "message",
+  "diagnostic_detail",
+  "context",
+  "error_category",
+  "error_type",
   "action",
   "amount_bucket",
   "claim_status",
@@ -233,9 +243,13 @@ const funnel = (
   },
 })
 
-const hogql = (query: string): Record<string, unknown> => ({
+const hogql = (query: string, dateFrom?: string): Record<string, unknown> => ({
   kind: "DataVisualizationNode",
-  source: { kind: "HogQLQuery", query: query.trim() },
+  source: {
+    kind: "HogQLQuery",
+    query: query.trim(),
+    ...(dateFrom ? { filters: { dateRange: { date_from: dateFrom, date_to: null } } } : {}),
+  },
 })
 
 const retention = (event: string): Record<string, unknown> => ({
@@ -264,7 +278,66 @@ const ONBOARDING_FAILURE_ACTIONS = [
   "identity:unlock",
 ]
 
+export const ERROR_REPORT_DASHBOARD: DashboardSpec = {
+  name: "Error reports",
+  description:
+    "Team diagnostics from submitted reports. Filter by date, platform, app_version or context. Raw free text is omitted. Refresh to see new deliveries; target freshness is two minutes without backlog.",
+  insights: [
+    {
+      name: "Latest error reports",
+      description:
+        "Newest first, up to 200 reports. Open this insight to read title, message and diagnostic_detail in the table. Narrow the date or property filters to find older reports. report_id identifies one submission; it is not a person or analytics identity.",
+      query: {
+        kind: "DataTableNode",
+        full: true,
+        source: {
+          kind: "HogQLQuery",
+          filters: { dateRange: { date_from: "-7d", date_to: null } },
+          query: `select distinct timestamp, properties.report_id as report_id,
+  properties.platform as platform, properties.app_version as app_version, properties.context as context,
+  properties.error_category as category, properties.title as title, properties.message as message,
+  properties.diagnostic_detail as diagnostic_detail
+from events where event = 'error_reported' and {filters}
+order by timestamp desc, report_id desc limit 200`,
+        },
+      },
+    },
+    {
+      name: "Error reports per day",
+      description:
+        "Unique submitted reports per day. Counts remain stable while PostHog merges delivery retries. Dashboard date and property filters apply.",
+      query: {
+        display: "ActionsLineGraph",
+        chartSettings: { xAxis: { column: "day" }, yAxis: [{ column: "reports" }] },
+        ...hogql(
+          `select toStartOfDay(timestamp) as day, count(distinct properties.report_id) as reports
+from events where event = 'error_reported' and {filters}
+group by day order by day`,
+          "-30d",
+        ),
+      },
+    },
+    {
+      name: "Common reported error categories",
+      description:
+        "Unique reports grouped by sanitized category and error type. Unknown means the export policy did not recognize the diagnostic content.",
+      query: {
+        kind: "DataTableNode",
+        source: {
+          kind: "HogQLQuery",
+          filters: { dateRange: { date_from: "-30d", date_to: null } },
+          query: `select properties.error_category as category, properties.error_type as error_type,
+  count(distinct properties.report_id) as reports
+from events where event = 'error_reported' and {filters}
+group by category, error_type order by reports desc`,
+        },
+      },
+    },
+  ],
+}
+
 export const DASHBOARDS: DashboardSpec[] = [
+  ERROR_REPORT_DASHBOARD,
   {
     name: "Onboarding",
     description:
@@ -284,6 +357,19 @@ export const DASHBOARDS: DashboardSpec[] = [
         description:
           "campaign hand-offs vs shared claim links vs direct arrivals. entry=campaign comes from the hand-off's constant src=campaign label — a cohort split, never per-user.",
         query: trends([ev("onboarding_started")], { breakdown: ["entry"] }),
+      },
+      {
+        name: "Campaign-to-first-payment funnel",
+        description:
+          "Campaign entrants (entry=campaign) through completion to their first send. Per-device via the persistent device id; 30-day window since the first payment can lag onboarding.",
+        query: funnel(
+          [
+            ev("onboarding_started", { filters: [where("entry", "campaign")] }),
+            ev("onboarding_completed"),
+            ev("send_submitted"),
+          ],
+          { windowDays: 30 },
+        ),
       },
       {
         name: "Admission outcomes",
@@ -644,6 +730,94 @@ group by week order by week desc`),
     ],
   },
   {
+    name: "Activation",
+    description:
+      "Cross-flow activation spine (docs/analytics/dashboards.md §6): does a booted device reach funding and a first send, and how fast. Real per-device reads over the persistent anonymous device id; week-active devices anchor on pxe_boot_completed, which keeps the identifier-free campaign/paylink streams out of the denominator.",
+    insights: [
+      {
+        name: "Session funnel",
+        description:
+          "Started → deposit → payment per device. 30-day window — funding and the first send can lag the boot by days.",
+        query: funnel([ev("pxe_boot_completed"), ev("deposit_swept"), ev("send_submitted")], {
+          windowDays: 30,
+        }),
+      },
+      {
+        name: "First-send share",
+        description:
+          "Devices that booted that week whose first-ever send also lands that week, as a share of that week's booted devices. Numerator is a subset of the denominator by construction.",
+        query: hogql(`
+select b.week as week,
+  uniq(b.distinct_id) as active_devices,
+  uniqIf(b.distinct_id, f.first_week = b.week) as first_senders,
+  round(uniqIf(b.distinct_id, f.first_week = b.week) / nullIf(uniq(b.distinct_id), 0), 3) as first_send_share
+from (
+  select distinct toStartOfWeek(timestamp) as week, distinct_id
+  from events
+  where event = 'pxe_boot_completed' and timestamp > now() - interval 90 day
+) b
+left join (
+  select distinct_id, toStartOfWeek(min(timestamp)) as first_week
+  from events
+  where event = 'send_submitted'
+  group by distinct_id
+) f on f.distinct_id = b.distinct_id
+group by b.week
+order by week desc`),
+      },
+      {
+        name: "Time-to-first-funding",
+        description:
+          "Per device, first onboarding_completed to first deposit_funded (web has no install, so onboarding is the start), with the swept lap alongside. Hours; devices funded before completing onboarding are excluded.",
+        query: hogql(`
+select toStartOfWeek(f.at) as week,
+  count() as newly_funded_devices,
+  round(median(toUnixTimestamp(f.at) - toUnixTimestamp(o.at)) / 3600, 1) as onboard_to_funded_p50_hours,
+  round(quantile(0.9)(toUnixTimestamp(f.at) - toUnixTimestamp(o.at)) / 3600, 1) as onboard_to_funded_p90_hours,
+  round(medianIf(toUnixTimestamp(s.at) - toUnixTimestamp(o.at), s.at >= o.at) / 3600, 1) as onboard_to_swept_p50_hours,
+  round(quantileIf(0.9)(toUnixTimestamp(s.at) - toUnixTimestamp(o.at), s.at >= o.at) / 3600, 1) as onboard_to_swept_p90_hours
+from (
+  select distinct_id, min(timestamp) as at
+  from events where event = 'deposit_funded' group by distinct_id
+) f
+join (
+  select distinct_id, min(timestamp) as at
+  from events where event = 'onboarding_completed' group by distinct_id
+) o on o.distinct_id = f.distinct_id
+left join (
+  select distinct_id, min(timestamp) as at
+  from events where event = 'deposit_swept' group by distinct_id
+) s on s.distinct_id = f.distinct_id
+where f.at >= o.at and f.at > now() - interval 90 day
+group by week
+order by week desc`),
+      },
+      {
+        name: "First-receive approximation",
+        description:
+          "Devices that booted that week whose first-ever deposit_swept also lands that week, as a share of that week's booted devices. An approximation on purpose: no dedicated first-receive event exists, and incoming payments are invisible on the recipient device by design.",
+        query: hogql(`
+select b.week as week,
+  uniq(b.distinct_id) as active_devices,
+  uniqIf(b.distinct_id, f.first_week = b.week) as first_receivers,
+  round(uniqIf(b.distinct_id, f.first_week = b.week) / nullIf(uniq(b.distinct_id), 0), 3) as first_receive_share
+from (
+  select distinct toStartOfWeek(timestamp) as week, distinct_id
+  from events
+  where event = 'pxe_boot_completed' and timestamp > now() - interval 90 day
+) b
+left join (
+  select distinct_id, toStartOfWeek(min(timestamp)) as first_week
+  from events
+  where event = 'deposit_swept'
+  group by distinct_id
+) f on f.distinct_id = b.distinct_id
+group by b.week
+order by week desc`),
+      },
+    ],
+  },
+  {
     name: "Cross-cutting",
     description:
       "Health panels spanning every flow (docs/analytics/dashboards.md, cross-cutting) — pin these to the flow dashboards.",
@@ -651,7 +825,7 @@ group by week order by week desc`),
       {
         name: "Proving health",
         description:
-          "Filter stage=proving for true mid-prove exits vs building/submitting/sign-in; success baseline from tx_timing status.",
+          "Cancellation or page exit before background handoff; stage is coarse and can include signing. Success baseline from tx_timing status.",
         query: trends([ev("proving_cancelled"), ev("proving_abandoned"), ev("retry_clicked")], {
           breakdown: ["flow", "stage"],
         }),

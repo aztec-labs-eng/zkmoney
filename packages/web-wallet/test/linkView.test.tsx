@@ -51,9 +51,19 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
   loadOnboardedIdentity: () => identity,
 }))
 vi.mock("../src/features/paylink/PaylinkVisitorScreen", () => ({
-  PaylinkVisitorScreen: ({ link }: { link: { status: string } }) => {
+  PaylinkVisitorScreen: ({
+    link,
+    statusSettled,
+  }: {
+    link: { status: string; amount?: string }
+    statusSettled: boolean
+  }) => {
     visitorStatus(link.status)
-    return <div data-testid="visitor" />
+    return (
+      <div data-testid="visitor" data-settled={statusSettled}>
+        {link.amount}
+      </div>
+    )
   },
 }))
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
@@ -161,6 +171,28 @@ describe("LinkViewScreen", () => {
     expect(visitorStatus).toHaveBeenLastCalledWith("unclaimed")
     await act(async () => resolveViewLink?.(linkShape(FRAGMENT, "claimed")))
     expect(visitorStatus).toHaveBeenLastCalledWith("claimed")
+  })
+
+  it("retries an unreadable escrow note before enabling the visitor voucher read", async () => {
+    vi.useFakeTimers()
+    try {
+      identity = null
+      await render()
+      await act(async () => resolveViewLink?.({ ...linkShape(FRAGMENT), amount: undefined }))
+      expect(visitor()?.textContent).toBe("")
+      expect(visitor()?.getAttribute("data-settled")).toBe("false")
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000)
+      })
+      expect(viewLinkMock).toHaveBeenCalledTimes(2)
+      await act(async () =>
+        resolveViewLink?.({ ...linkShape(FRAGMENT), amount: "20", claimableFrom: 1 }),
+      )
+      expect(visitor()?.textContent).toBe("20")
+      expect(visitor()?.getAttribute("data-settled")).toBe("true")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   // Claim-funnel top for the visitor page: exactly one link_opened per mounted fragment, as soon

@@ -8,7 +8,10 @@ import { AccountManager, ContractInitializationStatus } from "@aztec/aztec.js/wa
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { Account, BaseAccount, type Salt } from "@aztec/aztec.js/account"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
-import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
+import {
+  deriveMasterIncomingViewingSecretKey,
+  deriveMasterMessageSigningSecretKey,
+} from "@aztec/stdlib/keys"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { ObsidionWallet, type ObsidionWalletOptions } from "./ObsidionWallet.js"
 import type { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
@@ -283,4 +286,23 @@ export class ObsidionWalletBackend extends ObsidionWallet {
         "Use createAdminAccount() for deployer/admin accounts instead.",
     )
   }
+}
+
+/**
+ * Recover the initializerless Schnorr account used by deployment tooling and backend operators.
+ * Keeping this beside ObsidionWalletBackend gives every packaged backend consumer one public SDK
+ * entrypoint instead of reaching into packages/backend/src.
+ */
+export async function getDeployAdminAccount(
+  wallet: ObsidionWalletBackend,
+  secret: Fr,
+): Promise<Account> {
+  const { account } = await wallet.createAdminAccount(
+    secret,
+    Fr.ZERO,
+    deriveMasterMessageSigningSecretKey(secret),
+    undefined,
+    true,
+  )
+  return account
 }

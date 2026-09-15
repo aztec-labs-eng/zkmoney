@@ -42,7 +42,11 @@ const requestFromContact = vi.fn(async () => {})
 vi.mock("../src/features/contacts/contactPay", () => ({
   requestFromContact: (...args: unknown[]) => requestFromContact(...(args as [])),
 }))
-vi.mock("@obsidion/front-core", () => ({ useAssetContext: () => ({ tokenService: {} }) }))
+vi.mock("@obsidion/front-core", async () => ({
+  ...(await import("../../front-core/src/utils/validate")),
+  ...(await import("../../front-core/src/utils/amountInput")),
+  useAssetContext: () => ({ tokenService: {} }),
+}))
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => ({ handle: "me" }),
 }))
@@ -103,6 +107,31 @@ describe("RequestContactModal", () => {
     await fill("Amount", "$45")
     expect(button("Request money")?.disabled).toBe(false)
   })
+
+  it.each(["1,000", "1,234", "1,23e3", "١٫٢٣٤", "9007199254740993"])(
+    "blocks unsafe pasted amount %s",
+    async (input) => {
+      await render()
+      await fill("Amount", input)
+      expect(button("Request money")?.disabled).toBe(true)
+      expect(requestFromContact).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each(["12,34", "١٢٫٣٤", "۱۲٫۳۴", "१२.३४", "１２．３４"])(
+    "submits the exact canonical amount for %s",
+    async (input) => {
+      await render()
+      await fill("Amount", input)
+      await act(async () => button("Request money")?.click())
+      expect(container.textContent).toContain("$12.34")
+      await act(async () => button("Confirm request")?.click())
+      expect(requestFromContact).toHaveBeenCalledWith(
+        { tokenService: {} },
+        expect.objectContaining({ amountDisplay: "12.34" }),
+      )
+    },
+  )
 
   it("reviews then delivers the request with the trimmed note", async () => {
     const onRequested = vi.fn()

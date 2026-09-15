@@ -54,8 +54,12 @@ export interface SIPADepositRecord {
   reorgEpoch?: number
   /** The resolved name (self-initiated flow), e.g. "alice.oxidestaging.eth". */
   resolvedName?: string
+  /** Set when the SIPA is a registration, not a plain deposit — the intent its address commits to. */
+  intent?: "registration"
   /** L1 token address of the funding transfer. */
   tokenAddress?: Address
+  /** Decimals of `tokenAddress` (6 for the mainnet USDC/USDT swap route, else 18). */
+  tokenDecimals?: number
   /** Sweep log values — the claim inputs. Strings for JSON-safe bigints. */
   inboxIndex?: string
   /**
@@ -66,8 +70,10 @@ export interface SIPADepositRecord {
   claimedInboxIndexes?: string[]
   /** Net amount forwarded to the portal (gross − fee), raw token units. */
   netAmount?: string
-  /** Protocol deposit fee at funding time, raw token units. Stamped alongside the gross `amount`. */
+  /** Deductions between the gross and L2 credit, raw token units. */
   fee?: string
+  /** Registration fee paid to the beneficiary, raw token units. */
+  registrationFee?: string
   /** L1 deploy-and-sweep tx hash. */
   sweepTxHash?: Hash
   /** L2 claim (store_deposit consumer) tx hash, once one exists. */

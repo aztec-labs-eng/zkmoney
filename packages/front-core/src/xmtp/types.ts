@@ -97,11 +97,11 @@ export interface XmtpClientManagerLike {
     onClose?: () => void,
   ): Promise<() => void>
   /**
-   * Resolve the authenticated DM peer's XMTP (Ethereum-format) address. May
-   * return null when the peer isn't resolvable. Used by the connect-back
-   * dispatch branch to attribute the inbound handshake to a sender.
+   * Every Ethereum-format address associated with the authenticated DM peer's inbox; empty when
+   * the peer isn't resolvable. Receivers accept a claimed tag when the tag's bootstrap address
+   * is among them.
    */
-  getDmPeerAddress(conversation: InboxConversation): Promise<string | null>
+  getDmPeerAddresses(conversation: InboxConversation): Promise<string[]>
 }
 
 /** Why the broadcaster declined to call the adapter at all. */

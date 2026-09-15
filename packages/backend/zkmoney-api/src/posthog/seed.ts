@@ -40,6 +40,7 @@ export interface SeedAction {
 export interface SeedSummary {
   actions: SeedAction[]
   dry: boolean
+  dashboardUrls: { name: string; url: string }[]
 }
 
 interface RemoteDashboard {
@@ -223,5 +224,12 @@ export async function runSeed(target: SeedTarget, options: SeedOptions = {}): Pr
     }
   }
 
-  return { actions, dry }
+  return {
+    actions,
+    dry,
+    dashboardUrls: [...dashboardIds].map(([name, id]) => ({
+      name,
+      url: `${target.host.replace(/\/$/, "")}/project/${target.projectId}/dashboard/${id}`,
+    })),
+  }
 }

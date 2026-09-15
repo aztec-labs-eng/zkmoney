@@ -8,15 +8,21 @@ export interface PaymentLink {
   url: string
   /** The self-contained reconstruction payload (base64url CBOR, rides the URL fragment). */
   fragment: string
-  /** Display amount, zkUSD. */
-  amount: string
+  /**
+   * Display amount, zkUSD, read from the escrow note: absent until that lands and once the note is
+   * spent. The link's own figure is unsigned text and never shown. A creator's copy carries the
+   * amount it was made with.
+   */
+  amount?: string
   status: LinkStatus
   flavor: LinkFlavor
-  /** Email the claim is locked to (email flavor only; display hint from the fragment). */
+  /** Email the claim is locked to (email flavor only), off the funding transfer's created lane. */
   email?: string
+  /** The claim commitment the escrow note binds (email flavor only), hex. */
+  commitment?: string
   /** Unix seconds the claim window opens (`from_claimable`). From the escrow note or this device's create row. */
   claimableFrom?: number
-  /** L2 tx that funded the escrow — set on create, carried in the fragment. */
+  /** L2 tx that funded the escrow. Known once the create lands; a link minted before that carries none. */
   txHash?: string
   /** Creator's memo, read from the escrow note (signed-in view) or set on create. */
   memo?: string

@@ -1,8 +1,6 @@
 /**
- * ActivityFeed + grouping over the SIPA-only union (the legacy deposit and
- * withdrawal stores were removed with the ens-gateway/bridge decommission).
- * SIPA items group under the recipient's own identity (`sipa:<recipientL2>`),
- * labeled by the newest resolved name when one exists.
+ * ActivityFeed over the SIPA-only union (the legacy deposit and withdrawal
+ * stores were removed with the ens-gateway/bridge decommission).
  */
 
 import { beforeEach, describe, expect, it } from "vitest"
@@ -14,10 +12,6 @@ import {
   type SIPADepositRecord,
 } from "../../../src/core/services/deposits/SIPADepositStore"
 import { ActivityFeed } from "../../../src/core/services/bridge/BridgeActivityFeed"
-import {
-  bridgeGroupKey,
-  groupBridgeHistory,
-} from "../../../src/core/services/bridge/groupBridgeHistory"
 
 const RECIPIENT = "0x2589c51355cabd0722def6dabd818a309c4a8fc2d4cbc3ce2bf2eaaf59318456"
 
@@ -74,35 +68,5 @@ describe("ActivityFeed (SIPA-only union)", () => {
   it("requires the SIPA store on first construction", () => {
     resetAll()
     expect(() => ActivityFeed.get()).toThrow(/requires the SIPADepositStore/)
-  })
-})
-
-describe("groupBridgeHistory (SIPA-only)", () => {
-  beforeEach(resetAll)
-
-  it("groups SIPA deposits under sipa:<recipient>, labeled by the newest resolved name", async () => {
-    const sipaDeposits = makeStore()
-    const feed = ActivityFeed.get(sipaDeposits)
-
-    await sipaDeposits.upsert(
-      "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as Address,
-      { phase: "claimed" },
-      sipaFallback(300),
-    )
-    await sipaDeposits.upsert(
-      "0xcccccccccccccccccccccccccccccccccccccccc" as Address,
-      { phase: "broadcast", resolvedName: "alice.oxidestaging.eth" },
-      sipaFallback(400),
-    )
-
-    const groups = groupBridgeHistory(feed.list())
-    expect(groups).toHaveLength(1)
-
-    const sipaGroup = groups.find((g) => g.key === bridgeGroupKey("sipa", RECIPIENT))
-    expect(sipaGroup).toBeDefined()
-    expect(sipaGroup?.items).toHaveLength(2)
-    expect(sipaGroup?.provider).toBe("sipa")
-    expect(sipaGroup?.provenance).toBe("sipa-recipient")
-    expect(sipaGroup?.label).toBe("alice.oxidestaging.eth")
   })
 })

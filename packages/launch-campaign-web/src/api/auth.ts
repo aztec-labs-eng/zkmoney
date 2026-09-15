@@ -280,6 +280,9 @@ export function createAuth(config: AuthConfig) {
 export interface CampaignContext {
   /** Where the invite landing page sends humans (the main site). */
   siteUrl: string
+  /** Other origins the site is served from (a parallel host). A visit arriving through one of them,
+   * per the edge's x-forwarded-host, stays there instead of going to siteUrl. */
+  siteOrigins: string[]
   inviteBaseUrl: string
   inviteCookieDomain: string | undefined
   og: OgImageService | null
@@ -293,10 +296,16 @@ export interface CampaignContext {
   accountServiceUrl: string
   /** Wire domain the `/api/registration/available` proxy hashes handles against (env.ts). */
   ensDomain: string
-  /** Edge-stamped secret (lib/originTrust.ts) proving a request came through Vercel rather than
+  /** Edge-stamped secret (lib/originTrust.ts) proving a request came through CloudFront or Vercel rather than
    * straight at the public API origin. Required in deployed environments; "" trusts forwarded
    * addresses on their own, which only local dev may do. */
   originSecret: string
+  /** Accepted only during the documented overlap rotation. */
+  originSecretPrevious: string | undefined
+  /** Distinct stamp used by staging-hosted prod-backed previews. */
+  originPreviewSecret: string | undefined
+  /** Host suffix under which the preview stamp is accepted. */
+  originPreviewHostSuffix: string | undefined
   /** Shared with account-service so proxied calls can name the viewer they are made for. */
   trustedProxyToken: string
   /** HMAC key for stored rate-limit keys, derived from the auth secret. */
@@ -349,6 +358,9 @@ export async function createServerContext(deps: ServerContextDeps): Promise<Serv
   })
   const campaign: CampaignContext = {
     siteUrl: env.baseURL,
+    // Exact origins only: the wildcard preview patterns are Better Auth's concern, not somewhere to
+    // send a visitor.
+    siteOrigins: env.trustedOrigins.filter((origin) => !origin.includes("*")),
     inviteBaseUrl: env.inviteBaseUrl,
     inviteCookieDomain: env.inviteCookieDomain,
     og,
@@ -358,6 +370,9 @@ export async function createServerContext(deps: ServerContextDeps): Promise<Serv
     accountServiceUrl: env.accountServiceUrl,
     ensDomain: env.ensDomain,
     originSecret: env.originSecret,
+    originSecretPrevious: env.originSecretPrevious,
+    originPreviewSecret: env.originPreviewSecret,
+    originPreviewHostSuffix: env.originPreviewHostSuffix,
     trustedProxyToken: env.trustedProxyToken,
     rateLimitPepper: env.authSecret,
     entitlementsToken: env.entitlementsToken,

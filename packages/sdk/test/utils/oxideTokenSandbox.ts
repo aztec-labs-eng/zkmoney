@@ -49,7 +49,6 @@ import {
   mintTestTokens,
   type RegistrationDeployOpts,
 } from "./tee/oxidePortalHarness.js"
-import { ensurePublicChecksPublished } from "./standardContracts.js"
 
 /** Anvil account #0 — the sandbox portal admin/relayer key. */
 export const OXIDE_SANDBOX_RELAYER_PRIVATE_KEY =
@@ -453,8 +452,6 @@ export async function setupOxideTokenSandbox(
   }
 
   await fundPrivateBalance({ amount: parseUnits(initialFundHuman, tokenDecimals) })
-
-  await ensurePublicChecksPublished(wallet, relayerAccount.getAddress())
 
   return {
     wallet,

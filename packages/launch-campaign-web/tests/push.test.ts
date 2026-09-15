@@ -12,7 +12,7 @@ import {
   processSqsRecords,
   type PushQueue,
 } from "../src/api/push-dispatch"
-import { createTestBackend, signInWithSiwe, type TestBackend } from "./helpers"
+import { createTestBackend, pickName, signInWithSiwe, testSigner, type TestBackend } from "./helpers"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -24,10 +24,16 @@ const SUBSCRIPTION = {
 
 async function signedInBackend(
   campaign?: Parameters<typeof createTestBackend>[1],
-): Promise<{ backend: TestBackend; cookie: string; db: Db }> {
+): Promise<{ backend: TestBackend; cookie: string; db: Db; address: string }> {
   const backend = await createTestBackend("http://localhost:3000", campaign)
-  const jar = await signInWithSiwe(backend)
-  return { backend, cookie: jar.header(), db: { kind: "sqlite", database: backend.db.database } }
+  const signer = testSigner()
+  const jar = await signInWithSiwe(backend, signer)
+  return {
+    backend,
+    cookie: jar.header(),
+    db: { kind: "sqlite", database: backend.db.database },
+    address: signer.address,
+  }
 }
 
 function subscribe(backend: TestBackend, cookie: string, body: unknown = SUBSCRIPTION) {
@@ -131,16 +137,10 @@ describe("POST /api/push/subscriptions", () => {
 
 describe("resolveUsers", () => {
   it("matches ids and handle/tag spellings case-insensitively", async () => {
-    const { backend, cookie, db } = await signedInBackend()
+    const { backend, cookie, db, address } = await signedInBackend()
     const id = userId(backend)
     // A siwe sign-up carries no handle yet; the reserve flow sets it via update-user.
-    const picked = await backend.handler(
-      new Request(`${backend.baseURL}/api/auth/update-user`, {
-        method: "POST",
-        headers: { cookie, "content-type": "application/json" },
-        body: JSON.stringify({ handle: "goosetavo" }),
-      }),
-    )
+    const picked = await pickName(backend, cookie, "goosetavo", address)
     expect(picked.status).toBe(200)
     expect(await resolveUsers(db, { ids: [id] })).toEqual([{ id, handle: "goosetavo" }])
     for (const spelling of ["goosetavo", "@GooseTavo", "GOOSETAVO.zk.money"]) {

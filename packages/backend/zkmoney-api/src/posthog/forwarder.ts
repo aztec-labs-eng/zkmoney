@@ -2,8 +2,12 @@
  * Server-side PostHog forwarder. Postgres stays the source of truth; PostHog is a dual-write fed
  * from this process only — the clients keep taking no third-party trackers. Fire-and-forget by
  * contract: capture() never throws and never blocks a request, a PostHog outage costs at most the
- * buffered copies, and `POSTHOG_API_KEY` unset means no forwarder exists at all.
+ * buffered copies, and an absent key for the selected environment disables forwarding.
  */
+
+import { structuredLogRecord } from "@obsidion/service-runtime/logging"
+
+import { posthogDestination } from "./environment.js"
 
 export interface PosthogEvent {
   event: string
@@ -14,6 +18,7 @@ export interface PosthogEvent {
 }
 
 export interface PosthogConfig {
+  environment: "staging" | "production"
   apiKey: string
   host: string
   flushIntervalMs: number
@@ -21,13 +26,12 @@ export interface PosthogConfig {
   maxQueue: number
 }
 
-/** Null when POSTHOG_API_KEY is absent — forwarding silently off (dev/sandbox default). */
+/** An absent key for the selected environment disables forwarding. */
 export function resolvePosthogConfig(env: NodeJS.ProcessEnv = process.env): PosthogConfig | null {
-  const apiKey = env.POSTHOG_API_KEY
-  if (!apiKey) return null
+  const destination = posthogDestination(env)
+  if (!destination) return null
   return {
-    apiKey,
-    host: (env.POSTHOG_HOST || "https://us.i.posthog.com").replace(/\/$/, ""),
+    ...destination,
     flushIntervalMs: 5_000,
     maxBatch: 100,
     maxQueue: 10_000,
@@ -44,20 +48,48 @@ interface Queued {
   pinned: boolean
 }
 
+export type PosthogDropReason = "queue_full" | "retry_exhausted" | "shutdown_send_failed"
+export type PosthogDropReporter = (count: number, reason: PosthogDropReason) => void
+
+function logPosthogDrop(environment: PosthogConfig["environment"]): PosthogDropReporter {
+  return (count, reason) => {
+    console.error(
+      JSON.stringify(
+        structuredLogRecord({
+          level: "error",
+          service: "zkmoney-api",
+          environment,
+          event: "posthog.forward.dropped",
+          count,
+          reason,
+        }),
+      ),
+    )
+  }
+}
+
 export class PosthogForwarder {
   private queue: Queued[] = []
   private timer?: ReturnType<typeof setInterval>
   private activeFlush?: Promise<void>
+  private stopping = false
   /** Entries spliced out for an in-flight send — still occupying capacity until it settles,
    *  because a failed batch is re-queued. Counting them keeps available() from over-reporting. */
   private inFlight = 0
-  /** Events lost to a full queue or a failed retry — surfaced in logs, never an error. */
+  /** Events lost to a full queue, failed retry, or shutdown send — surfaced in logs, never an error. */
   dropped = 0
 
   constructor(
     private readonly config: PosthogConfig,
     private readonly fetchFn: FetchLike = fetch,
+    private readonly reportDrop: PosthogDropReporter = logPosthogDrop(config.environment),
   ) {}
+
+  private recordDrop(count: number, reason: PosthogDropReason): void {
+    if (count <= 0) return
+    this.dropped += count
+    this.reportDrop(count, reason)
+  }
 
   /**
    * Enqueue; at capacity, evicts the oldest UNPINNED entry — pinned (cursor-tracked) entries are
@@ -67,7 +99,7 @@ export class PosthogForwarder {
   capture(event: PosthogEvent): void {
     if (this.queue.length + this.inFlight >= this.config.maxQueue) {
       const evictable = this.queue.findIndex((q) => !q.pinned)
-      this.dropped++
+      this.recordDrop(1, "queue_full")
       if (evictable === -1) return // all pinned: drop the new event, not an admitted one
       this.queue.splice(evictable, 1)
     }
@@ -101,6 +133,7 @@ export class PosthogForwarder {
   async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer)
     this.timer = undefined
+    this.stopping = true
     // Settle any in-flight flush first, then drain what was enqueued while it ran — otherwise a
     // shutdown arriving mid-fetch would return without sending the tail of the queue.
     await this.activeFlush?.catch(() => {})
@@ -124,9 +157,17 @@ export class PosthogForwarder {
       this.inFlight = batch.length
       try {
         if (await this.send(batch.map((q) => q.event))) continue
+        if (this.stopping) {
+          // There is no future timer to consume a re-queued batch. One failed final send is enough
+          // to stop attempting the endpoint; account for both that batch and the unsent tail.
+          const unsent = batch.length + this.queue.length
+          this.queue.length = 0
+          this.recordDrop(unsent, "shutdown_send_failed")
+          break
+        }
         const retry = batch.filter((q) => !q.retried)
         for (const q of retry) q.retried = true
-        this.dropped += batch.length - retry.length
+        this.recordDrop(batch.length - retry.length, "retry_exhausted")
         this.queue.unshift(...retry)
         break // back off until the next interval
       } finally {
@@ -150,6 +191,7 @@ export class PosthogForwarder {
             ...(e.timestamp ? { timestamp: e.timestamp } : {}),
             properties: {
               ...e.properties,
+              metrics_environment: this.config.environment,
               // Anonymous events only: no person profiles, and PostHog must not attach GeoIP —
               // the ingest deliberately stores no IP, and the copy must not be richer. Both
               // person-profile spellings ship: the capture API documents the singular, parts of

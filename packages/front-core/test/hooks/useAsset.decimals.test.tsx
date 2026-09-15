@@ -78,10 +78,13 @@ vi.mock("src/core", async () => {
         }),
       }),
     },
+    // The store is the only balance source: seed the active token's row for this scope.
     BalanceStorage: {
       get: () => ({
         load: vi.fn(async () => {}),
-        list: vi.fn(() => []),
+        list: vi.fn(() => [
+          { scope: "testnet:0xcomplete", tokenAddress: ACTIVE_ADDR, balance: BALANCE.toString() },
+        ]),
         onListChanged: vi.fn(() => () => {}),
         updateBalance: vi.fn(async () => {}),
       }),
@@ -156,9 +159,9 @@ describe("useAsset persisted token-row refresh", () => {
     expect(repaired?.symbol).toBe("USDC")
     expect(repaired?.name).toBe("USD Coin")
 
-    await waitFor(() => expect(result.current.assets?.length).toBeGreaterThan(0))
-    const asset = result.current.assets?.find((a) => a.address === ACTIVE_ADDR)
-    expect(asset?.decimals).toBe(18)
+    await waitFor(() =>
+      expect(result.current.assets?.find((a) => a.address === ACTIVE_ADDR)?.decimals).toBe(18),
+    )
     unmount()
   })
 

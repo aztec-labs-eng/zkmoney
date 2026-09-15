@@ -11,7 +11,7 @@ const row = (overrides: Partial<PaylinkTransaction> = {}): PaylinkTransaction =>
     status: "success",
     txHash: "0xrow",
     paylink: "https://x/#frag",
-    taggingSecret: "0xtag",
+    fallbackSecret: "0xtag",
     fromClaimable: 1000,
     untilClaimable: 2000,
     ...overrides,

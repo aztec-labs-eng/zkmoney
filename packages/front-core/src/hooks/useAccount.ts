@@ -210,10 +210,11 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       // R10 verify-before-commit: pick the candidate whose derived account
       // address matches the stored one (fail closed otherwise), then commit —
       // the ONLY Keychain reseed point. `deriveAccountAddress` is the pure,
-      // side-effect-free derivation, so it never registers a wrong account.
+      // side-effect-free derivation from the master key and the recovered
+      // signing key, so it never registers a wrong account.
       updateStatus(`Verifying recovered key...`)
       const secretKey = await selectRecoveredMsk(recovered, async (msk) =>
-        (await obsidionWallet.deriveAccountAddress(msk)).toString(),
+        (await obsidionWallet.deriveAccountAddress(msk, recovered.pubkey)).toString(),
       )
 
       // No-anchor guard: a security-key recover with no expected address commits
@@ -262,6 +263,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
           prfSlot,
           prfAaguid,
           authenticatorType,
+          transports,
         } = await authService.createPasskey(accountName, updateStatus, {
           mode: opts?.mode,
         })
@@ -300,6 +302,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
           prfAaguid,
           isMskRoot: true,
           authenticatorType,
+          transports,
         })
         updateStatus("Securing your master key...")
         await authService.commitSecret({ secretKey, authProvider })

@@ -1,8 +1,9 @@
 /**
  * WebXmtpClient — browser-sdk implementation of front-core's `XmtpClientManagerLike` port.
  *
- * Identity mirrors mobile: signer derived from the in-memory MSK via the shared
- * `deriveXmtpSigner(msk.toBigInt())` + `signEip191`; the OPFS DB is encrypted under the shared
+ * Identity mirrors mobile: the inbox signer is the wallet's bootstrap EOA (`deriveBootstrapKey(msk)`),
+ * the address the oxide account publishes as `bootstrapOwner()`, so senders reach the inbox by
+ * name and the inbox has exactly one identity; the OPFS DB is encrypted under the shared
  * `deriveKeyFromSecret(msk, "xmtp-store")` key (never persisted). Warm start (`Client.build`) is
  * keyed by a per-account cached inboxId (`xmtp.v2.inboxId.<xmtpAddress>`); cold start
  * (`Client.create`) registers a fresh installation; a warm start that throws or whose local DB
@@ -26,20 +27,18 @@ import {
   type Signer,
 } from "@xmtp/browser-sdk"
 import { hexToBytes } from "viem"
-import type {
-  IStorageAdapter,
-  IXmtpSender,
-  InboxConversation,
-  InboxMessage,
-  XmtpClientManagerLike,
-} from "@obsidion/front-core"
+import type { PrivateKeyAccount } from "viem/accounts"
 import {
-  buildConnectBack,
-  deriveXmtpSigner,
-  signEip191,
-  type AztecPaymentRequestContent,
-  type XmtpSignerMaterial,
-} from "@obsidion/sdk"
+  deriveBootstrapKey,
+  type FieldLike,
+  type IStorageAdapter,
+  type HistorySyncPort,
+  type IXmtpSender,
+  type InboxConversation,
+  type InboxMessage,
+  type XmtpClientManagerLike,
+} from "@obsidion/front-core"
+import { buildConnectBack, type AztecPaymentRequestContent } from "@obsidion/sdk"
 import { webConnectBackCodec, webPaymentRequestCodec, webXmtpCodecs } from "./codecs"
 
 /** Legacy unkeyed cache; ignored for warm start, dropped after a successful create. */
@@ -64,29 +63,28 @@ interface WrappedConversation extends InboxConversation {
 
 export interface WebXmtpClientOptions {
   /** In-memory master secret (aztec `Fr`, structural). */
-  msk: { toBigInt(): bigint }
+  msk: FieldLike
   /** The shared `deriveKeyFromSecret(msk, "xmtp-store")` key. */
   dbEncryptionKey: Uint8Array
   env: WebXmtpEnv
   storage: IStorageAdapter
 }
 
-export function createWebXmtpSigner(msk: { toBigInt(): bigint }): {
+/** The wallet's bootstrap EOA as an XMTP signer: the inbox's only identity. */
+export function bootstrapXmtpSigner(bootstrap: PrivateKeyAccount): {
   signer: Signer
-  material: XmtpSignerMaterial
   identifier: Identifier
 } {
-  const material = deriveXmtpSigner(msk.toBigInt())
   const identifier: Identifier = {
-    identifier: material.address,
+    identifier: bootstrap.address,
     identifierKind: IdentifierKind.Ethereum,
   }
   const signer: Signer = {
     type: "EOA",
     getIdentifier: () => identifier,
-    signMessage: (message: string) => hexToBytes(signEip191(material.privateKey, message)),
+    signMessage: async (message: string) => hexToBytes(await bootstrap.signMessage({ message })),
   }
-  return { signer, material, identifier }
+  return { signer, identifier }
 }
 
 /**
@@ -113,12 +111,12 @@ async function warmStart(
   return undefined
 }
 
-export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
+export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, HistorySyncPort {
   private constructor(
     private readonly client: NativeClient,
-    /** This identity's XMTP (Ethereum-format) address. */
+    /** This wallet's messaging address: the bootstrap EOA, the inbox's only identity. */
     readonly xmtpAddress: string,
-    /** True on the cold `Client.create` path — the mount runs history sync then (KTD-10). */
+    /** True on the cold `Client.create` path — the mount imports history then (KTD-10). */
     readonly isFirstInstallation: boolean,
   ) {}
 
@@ -126,7 +124,8 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
     if (options.dbEncryptionKey.length !== 32) {
       throw new Error("dbEncryptionKey must be the 32-byte derived xmtp-store key")
     }
-    const { signer, material, identifier } = createWebXmtpSigner(options.msk)
+    const bootstrap = deriveBootstrapKey(options.msk)
+    const { signer, identifier } = bootstrapXmtpSigner(bootstrap)
     const clientOptions = {
       env: options.env,
       dbEncryptionKey: options.dbEncryptionKey,
@@ -135,7 +134,7 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
       // Raise to LogLevel.Debug to get either back.
       loggingLevel: LogLevel.Off,
     } as unknown as ClientOptions
-    const cacheKey = xmtpInboxIdStorageKey(material.address)
+    const cacheKey = xmtpInboxIdStorageKey(bootstrap.address)
     const cachedInboxId = await options.storage.getItem(cacheKey)
     const warm = cachedInboxId ? await warmStart(identifier, clientOptions) : undefined
     const client = warm ?? ((await Client.create(signer, clientOptions)) as NativeClient)
@@ -144,7 +143,7 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
       await options.storage.setItem(cacheKey, client.inboxId)
       await options.storage.removeItem(XMTP_INBOX_ID_STORAGE_KEY)
     }
-    return new WebXmtpClient(client, material.address, isFirstInstallation)
+    return new WebXmtpClient(client, bootstrap.address, isFirstInstallation)
   }
 
   close(): void {
@@ -211,19 +210,19 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
     }
   }
 
-  async getDmPeerAddress(conversation: InboxConversation): Promise<string | null> {
+  async getDmPeerAddresses(conversation: InboxConversation): Promise<string[]> {
     try {
       const native = this.nativeOf(conversation) as Partial<Dm<unknown>>
-      if (typeof native.peerInboxId !== "function") return null
+      if (typeof native.peerInboxId !== "function") return []
       const peerInboxId = await native.peerInboxId()
-      if (!peerInboxId) return null
-      const states = await this.client.preferences.getInboxStates([peerInboxId])
-      const eth = states?.[0]?.accountIdentifiers?.find(
-        (identity) => identity.identifierKind === IdentifierKind.Ethereum,
-      )
-      return eth?.identifier ?? null
+      if (!peerInboxId) return []
+      // Sender verification must see identities linked or revoked since the inbox was cached.
+      const states = await this.client.preferences.fetchInboxStates([peerInboxId])
+      return (states?.[0]?.accountIdentifiers ?? [])
+        .filter((identity) => identity.identifierKind === IdentifierKind.Ethereum)
+        .map((identity) => identity.identifier)
     } catch {
-      return null
+      return []
     }
   }
 
@@ -280,10 +279,26 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
     if (bytes) await this.client.revokeInstallations([bytes])
   }
 
-  /** Best-effort first-installation history sync (KTD-10). */
-  async requestHistorySync(): Promise<void> {
+  // ── Device sync (front-core `DeviceSyncPort`) ─────────────────────────────
+
+  async sendSyncRequest(): Promise<void> {
     await this.client.sendSyncRequest()
-    await this.client.syncAllDeviceSyncGroups()
+  }
+
+  async sendSyncArchive(pin: string): Promise<void> {
+    await this.client.sendSyncArchive(pin)
+  }
+
+  async processSyncArchive(pin?: string): Promise<void> {
+    await this.client.processSyncArchive(pin)
+  }
+
+  async listSyncArchivePins(): Promise<string[]> {
+    return (await this.client.listAvailableArchives(7)).map((archive) => archive.pin)
+  }
+
+  async syncAllDeviceSyncGroups(): Promise<unknown> {
+    return this.client.syncAllDeviceSyncGroups()
   }
 
   // ── Internal ──────────────────────────────────────────────────────────────

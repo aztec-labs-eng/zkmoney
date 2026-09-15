@@ -1,8 +1,6 @@
 /**
- * ActivityFeed + grouping over the withdrawal arm, merged with SIPA deposits.
- * Withdrawals thread under `${walletProvider}:${recipientLower}`; SIPA deposits
- * keep their reserved `sipa:<recipientL2>` namespace. The two sources interleave
- * newest-first in one feed.
+ * ActivityFeed over the withdrawal arm, merged with SIPA deposits: the two
+ * sources interleave newest-first in one feed.
  */
 
 import { beforeEach, describe, expect, it } from "vitest"
@@ -18,10 +16,6 @@ import {
   ActivityFeed,
   isBridgeActivityItem,
 } from "../../../src/core/services/bridge/BridgeActivityFeed"
-import {
-  bridgeGroupKey,
-  groupBridgeHistory,
-} from "../../../src/core/services/bridge/groupBridgeHistory"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 
 const SIPA_RECIPIENT = "0x2589c51355cabd0722def6dabd818a309c4a8fc2d4cbc3ce2bf2eaaf59318456"
@@ -103,69 +97,5 @@ describe("ActivityFeed (withdrawal + SIPA union)", () => {
       sipaFallback(200),
     )
     expect(feed.list().map((i) => i.kind)).toEqual(["bridge.sipaDeposit"])
-  })
-})
-
-describe("groupBridgeHistory (withdrawal arm)", () => {
-  beforeEach(resetAll)
-
-  it("groups withdrawals by (walletProvider, recipient), labels by alias, promotes deposit-attested provenance", async () => {
-    const { sipa, withdrawals } = await stores()
-    const feed = ActivityFeed.get(sipa, withdrawals)
-
-    await withdrawals.create(
-      withdrawalRecord({
-        localId: "w1",
-        startTime: 100,
-        walletProvider: "rainbow",
-        recipientProvenance: "deposit-attested",
-      }),
-    )
-    await withdrawals.create(
-      withdrawalRecord({
-        localId: "w2",
-        startTime: 200,
-        walletProvider: "rainbow",
-        recipientAlias: "My Rainbow",
-      }),
-    )
-
-    const groups = groupBridgeHistory(feed.list())
-    const group = groups.find((g) => g.key === bridgeGroupKey("rainbow", L1_RECIPIENT))
-    expect(group).toBeDefined()
-    expect(group?.items).toHaveLength(2)
-    expect(group?.provider).toBe("rainbow")
-    expect(group?.label).toBe("My Rainbow")
-    expect(group?.provenance).toBe("deposit-attested")
-  })
-
-  it("splits the same recipient across two providers into distinct threads", async () => {
-    const { sipa, withdrawals } = await stores()
-    const feed = ActivityFeed.get(sipa, withdrawals)
-
-    await withdrawals.create(
-      withdrawalRecord({ localId: "w1", startTime: 100, walletProvider: "rainbow" }),
-    )
-    await withdrawals.create(
-      withdrawalRecord({ localId: "w2", startTime: 200, walletProvider: "metamask" }),
-    )
-
-    const groups = groupBridgeHistory(feed.list())
-    expect(groups).toHaveLength(2)
-    expect(groups.some((g) => g.key === bridgeGroupKey("rainbow", L1_RECIPIENT))).toBe(true)
-    expect(groups.some((g) => g.key === bridgeGroupKey("metamask", L1_RECIPIENT))).toBe(true)
-  })
-
-  it("falls back to unknown provider + truncated-hex label for a provider-less pasted recipient", async () => {
-    const { sipa, withdrawals } = await stores()
-    const feed = ActivityFeed.get(sipa, withdrawals)
-
-    await withdrawals.create(withdrawalRecord({ localId: "w1", startTime: 100 }))
-
-    const groups = groupBridgeHistory(feed.list())
-    const group = groups.find((g) => g.key === bridgeGroupKey("unknown", L1_RECIPIENT))
-    expect(group).toBeDefined()
-    expect(group?.provenance).toBe("saved-recipient")
-    expect(group?.label).toBe("0x1234…5678")
   })
 })

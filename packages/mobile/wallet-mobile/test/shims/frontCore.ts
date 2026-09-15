@@ -249,6 +249,7 @@ export {
 } from "../../../../front-core/src/oxide/oxideAccountKeys"
 
 export {
+  NO_NAME_PORTAL_RECIPIENT,
   createOxideL1Reader,
   createRegistrationDepositReader,
   fetchSignupResolverOperator,
@@ -330,8 +331,6 @@ export {
   isBridgeActivityItem,
   itemEndTime,
   itemStartTime,
-  itemWalletAddress,
-  itemWalletProvider,
 } from "../../../../front-core/src/core/services/bridge/BridgeActivityFeed"
 export type {
   ActivityItem,
@@ -339,15 +338,6 @@ export type {
   BridgeItem,
   TransferActivityItem,
 } from "../../../../front-core/src/core/services/bridge/BridgeActivityFeed"
-
-export {
-  bridgeGroupKey,
-  groupBridgeHistory,
-} from "../../../../front-core/src/core/services/bridge/groupBridgeHistory"
-export type {
-  BridgeGroup,
-  GroupProvenance,
-} from "../../../../front-core/src/core/services/bridge/groupBridgeHistory"
 
 export { ZkJwtStorage } from "../../../../front-core/src/core/services/zkJwt/ZkJwtStorage"
 export type {

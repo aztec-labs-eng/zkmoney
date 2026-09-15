@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
 import { renderSVG } from "uqr"
 
@@ -8,12 +9,15 @@ export function GradientQrCard({
   ariaLabel,
   copied,
   onCopy,
+  copyIcon,
 }: {
   payload: string
   label: string
   ariaLabel: string
   copied: boolean
   onCopy: () => void
+  /** Optional copy glyph; copied feedback keeps its checkmark. */
+  copyIcon?: ReactNode
 }) {
   return (
     <div className="ww-qr-card">
@@ -26,7 +30,7 @@ export function GradientQrCard({
       />
       <button type="button" className="zkm-btn-reset ww-qr-card__label" onClick={onCopy}>
         <span>{label}</span>
-        <Icon name={copied ? "check" : "copy"} size={16} />
+        {copied ? <Icon name="check" size={16} /> : (copyIcon ?? <Icon name="copy" size={16} />)}
       </button>
     </div>
   )

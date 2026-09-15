@@ -1,3 +1,5 @@
+import { floorToCents, parseAmount } from "../../ui/format"
+import { Modal } from "../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
@@ -10,6 +12,7 @@ import {
   type Contact,
 } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { Icon } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import {
@@ -26,17 +29,19 @@ import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { openNotificationsPanel } from "../../ui/NotificationsPanel"
 import { trackSendProgress } from "../notifications/txProgress"
 import { runContactPay, type PayStage } from "./contactPay"
+import { useUserFlowActive } from "../provingGate"
 import { findContactEntry } from "./contactsView"
 import { PayAmountForm } from "./PayAmountForm"
 import { PayConfirmForm } from "./PayConfirmForm"
 import { PayWorking, type PayWorkingBeat } from "./PayWorking"
+import { ContactDetailScreen } from "./ContactDetailScreen"
 import { SendScreen } from "./SendScreen"
 
 /** Router state: a fulfilling send carries the request (activity-row Send, or a decoded request
- *  link via `/request`); `from` marks entry from the contact detail so the success exit pops
- *  instead of pushing a duplicate. Link requests add: `source:"link"` (no local row — the fulfilled
- *  signal must not require one), the packet's `requesterAddress` pin, and the note. amount 0 =
- *  any-amount link (starts on the amount phase). */
+ *  link via `/request`); `from` marks entry from the contact detail, which stays as the backdrop
+ *  and is popped back to on success instead of pushed again. Link requests add: `source:"link"`
+ *  (no local row — the fulfilled signal must not require one), the packet's `requesterAddress`
+ *  pin, and the note. amount 0 = any-amount link (starts on the amount phase). */
 interface PayScreenState {
   request?: {
     id: string
@@ -51,8 +56,8 @@ interface PayScreenState {
 
 type Phase = "amount" | "confirm" | "working" | "sent"
 
-/** Send to / request from a saved contact as a modal over the Send page: amount → confirm →
- *  progress, then straight into the contact chat. A fulfilling send (activity-row Send on an
+/** Send to / request from a saved contact as a modal over the page it was opened from: amount →
+ *  confirm → progress, then straight into the contact chat. A fulfilling send (activity-row Send on an
  *  incoming request) also works for an unsaved requester tag — the send rail registry-resolves the
  *  tag itself — starts on confirm with the requested amount, and on success fulfills the request
  *  and saves the requester as a contact (mobile parity). */
@@ -99,9 +104,9 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only funnel entry
   }, [])
 
-  useProvingOutcome(phase === "working" && mode === "send", "send", stage)
+  const outcome = useProvingOutcome("send")
 
-  const parsed = Number.parseFloat(amount)
+  const parsed = parseAmount(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
   const isSend = mode === "send"
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
@@ -110,6 +115,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const ready = isSend
     ? !!(obsidionWallet && obsidionAccount && tokenService && contractService)
     : !!tokenService
+  const busy = useUserFlowActive()
   // Abandoning the flow: pop history so the close returns wherever the user came from.
   const back = useBack(entry ? `/contacts/${idOrTag}` : "/send")
   // Finishing the flow: replace so the next back reaches the true origin, not the finished flow.
@@ -125,18 +131,20 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const handOff = useCallback(() => {
     if (handedOff.current) return
     handedOff.current = true
+    outcome.finish()
     openNotificationsPanel()
     finish()
-  }, [finish])
+  }, [finish, outcome])
 
   useEffect(() => {
     if (phase !== "working" || !isSend) return
     const onSigning = () => setBeat("signing")
+    const onSigned = (e: { failed?: boolean }) => !e.failed && handOff()
     provingProgress.on("signing-start", onSigning)
-    provingProgress.on("signing-end", handOff)
+    provingProgress.on("signing-end", onSigned)
     return () => {
       provingProgress.off("signing-start", onSigning)
-      provingProgress.off("signing-end", handOff)
+      provingProgress.off("signing-end", onSigned)
     }
   }, [phase, isSend, handOff])
 
@@ -156,9 +164,11 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
 
   const submit = async () => {
     if (failedOnce) fireEvent("retry_clicked", { flow: isSend ? "send" : "request" })
+    if (isSend) outcome.start("resolving")
     setPhase("working")
     setStage("resolving")
     setBeat("preparing")
+    const cancellation = new Error("Cancelled")
     cancelled.current = false
     handedOff.current = false
     const elapsed = lapTimer()
@@ -197,11 +207,13 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
               note: note.trim() || undefined,
             },
         (s) => {
-          if (s === "proving" && cancelled.current) throw new Error("Cancelled")
+          if (s === "proving" && cancelled.current) throw cancellation
+          outcome.updateStage(s)
           setStage(s)
           progress?.stage(s)
         },
       )
+      outcome.finish()
       // sendToContact waits for the mine, so duration spans confirm → mine; the per-phase
       // split rides tx_timing (flow "send"). Range only — never the exact amount or tag.
       if (result.txHash) {
@@ -229,11 +241,13 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
       if (isSend) handOff()
       else setPhase("sent")
     } catch (e) {
-      if (cancelled.current) {
-        progress?.fail("Cancelled")
+      if (e === cancellation || isPasskeyCancelled(e)) {
+        outcome.cancel()
+        progress?.cancel()
         setPhase("confirm")
         return
       }
+      outcome.finish()
       progress?.fail(e instanceof Error ? e.message : "Something went wrong")
       fireEvent("action_failed", {
         action: isSend ? "contact:send" : "contact:request",
@@ -253,64 +267,71 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
 
   return (
     <>
-      <SendScreen />
-      <div className="ww-modal-overlay">
-        <div className="ww-modal ww-pay" onClick={(e) => e.stopPropagation()}>
-          {phase === "sent" ? (
-            <div className="ww-pay__working">
-              <Icon name="check" size={36} color="var(--accent-green)" strokeWidth={2.5} />
-              <span className="ww-pay__title">Request sent</span>
-            </div>
-          ) : phase === "working" ? (
-            <PayWorking
-              beat={beat}
-              onCancel={() => {
-                cancelled.current = true
-              }}
+      {routerState?.from === "detail" ? <ContactDetailScreen /> : <SendScreen />}
+      <Modal variant="bare" label={title} className="ww-pay" onClose={phase === "working" || phase === "sent" ? undefined : () => (phase === "confirm" && !request ? setPhase("amount") : back())}>
+        {phase === "sent" ? (
+          <div className="ww-pay__working">
+            <Icon name="check" size={36} color="var(--accent-green)" strokeWidth={2.5} />
+            <span className="ww-pay__title">Request sent</span>
+          </div>
+        ) : phase === "working" ? (
+          <PayWorking
+            beat={beat}
+            onCancel={
+              stage === "resolving"
+                ? () => {
+                    cancelled.current = true
+                  }
+                : undefined
+            }
+          />
+        ) : (
+          <>
+            <PayModalChrome
+              title={title}
+              subtitle={`@${handle}.zk.money`}
+              name={handle}
+              onClose={() => (phase === "confirm" && !request ? setPhase("amount") : back())}
             />
-          ) : (
-            <>
-              <PayModalChrome
-                title={title}
-                subtitle={`@${handle}.zk.money`}
-                name={handle}
-                onClose={() => (phase === "confirm" && !request ? setPhase("amount") : back())}
+            {/* Requests hard-fail without a live XMTP leader; surface the state before submit. */}
+            {!isSend && <MessagingBanner />}
+
+            {notFound && <div className="ww-pay__handle">Contact not found.</div>}
+
+            {!notFound && phase === "amount" && (
+              <PayAmountForm
+                amount={amount}
+                note={note}
+                isSend={isSend}
+                walletBalance={walletBalance}
+                maxAmount={
+                  walletAsset
+                    ? floorToCents(walletAsset.balanceAtomic, walletAsset.decimals)
+                    : undefined
+                }
+                overspent={overspent}
+                validAmount={validAmount}
+                onAmount={setAmount}
+                onNote={setNote}
+                onContinue={toConfirm}
               />
-              {/* Requests hard-fail without a live XMTP leader; surface the state before submit. */}
-              {!isSend && <MessagingBanner />}
+            )}
 
-              {notFound && <div className="ww-pay__handle">Contact not found.</div>}
-
-              {!notFound && phase === "amount" && (
-                <PayAmountForm
-                  amount={amount}
-                  note={note}
-                  isSend={isSend}
-                  walletBalance={walletBalance}
-                  maxBalance={walletAsset?.balance}
-                  overspent={overspent}
-                  validAmount={validAmount}
-                  onAmount={setAmount}
-                  onNote={setNote}
-                  onContinue={toConfirm}
-                />
-              )}
-
-              {!notFound && phase === "confirm" && (
-                <PayConfirmForm
-                  title={title}
-                  amount={parsed}
-                  note={note}
-                  ready={ready}
-                  overspent={overspent}
-                  isSend={isSend}
-                  onConfirm={submit}
-                />
-              )}
-            </>
-          )}
-        </div>
-      </div>
+            {!notFound && phase === "confirm" && (
+              <PayConfirmForm
+                title={title}
+                amount={parsed}
+                note={note}
+                ready={ready}
+                busy={busy}
+                overspent={overspent}
+                isSend={isSend}
+                onConfirm={submit}
+              />
+            )}
+          </>
+        )}
+      </Modal>
     </>
   )
 }

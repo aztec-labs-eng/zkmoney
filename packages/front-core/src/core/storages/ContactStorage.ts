@@ -165,13 +165,13 @@ export const isUserLabel = (name: string | null | undefined): boolean =>
  * whose target provider came from the source record still hits the collapsed
  * row even after its provider upgraded to a real slug.
  */
-const l1ProvidersMatch = (a: string | undefined, b: string | undefined): boolean =>
+export const l1WalletProvidersMatch = (a: string | undefined, b: string | undefined): boolean =>
   isGenericProvider(a) || isGenericProvider(b) || a === b
 
 const sameL1WalletIdentity = (a: Contact, b: Contact): boolean => {
   if (addressKindOf(a) !== "ethereum-l1" || addressKindOf(b) !== "ethereum-l1") return false
   if (normalizeAddress(a.address) !== normalizeAddress(b.address)) return false
-  return l1ProvidersMatch(a.l1Wallet?.provider, b.l1Wallet?.provider)
+  return l1WalletProvidersMatch(a.l1Wallet?.provider, b.l1Wallet?.provider)
 }
 
 /**
@@ -306,7 +306,7 @@ const matchesIdentity = (entry: Contact, target: ContactIdentity): boolean => {
   const targetKind = target.addressKind ?? "aztec-l2"
   if (addressKindOf(entry) !== targetKind) return false
   if (targetKind === "ethereum-l1") {
-    if (!l1ProvidersMatch(entry.l1Wallet?.provider, target.provider)) return false
+    if (!l1WalletProvidersMatch(entry.l1Wallet?.provider, target.provider)) return false
   }
   return normalizeAddress(entry.address) === normalizeAddress(target.address)
 }

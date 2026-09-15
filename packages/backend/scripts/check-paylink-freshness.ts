@@ -1,26 +1,17 @@
 /**
- * Paylink freshness drift guard. Checks over the paylink pipeline
- * (core constants → committed vk → live oxide manifest):
+ * Paylink freshness drift guard over the paylink pipeline (core constants → committed vk):
  *
  *   D. ZKJWT_VKEY_HASH constant matches the Poseidon2 hash of the committed
  *      zkJWT verification key (the email deposit binds vkey_hash from this
  *      constant). Both sides are committed, so D runs in a clean checkout.
- *   E. (--oxide-manifest) The live oxide entry still carries the publish-stamp the pinned
- *      version recorded as `oxide.expectedEntryTimestamp` — the redeploy-under-the-same-stack
- *      change a git sha cannot see. The pointer resolves from the committed staging profile's
- *      live version; oxide addresses are never compared field-by-field, since any entry change
- *      moves the stamp E pins.
  *
  * No paylink address is baked into bytecode — the token, OIDC key registry,
  * and zkJWT vkey hash are all per-deposit note bindings read at claim — so a
  * token redeploy never moves a paylink class id and there is no hardcoded
  * Noir address to check.
  *
- * Default mode runs D (repo-internal, deterministic). E is enforced by the
- * scheduled `--oxide-manifest` job (network fetch).
- *
  * Run from packages/backend:
- *   pnpm exec tsx scripts/check-paylink-freshness.ts [--oxide-manifest]
+ *   pnpm exec tsx scripts/check-paylink-freshness.ts
  */
 import { readFileSync, existsSync } from "fs"
 import { resolve } from "path"
@@ -30,25 +21,12 @@ import { Fr } from "@aztec/aztec.js/fields"
 // the TS source directly works under tsx without building any package —
 // required in CI, where no workspace dist/ exists after a bare install.
 import { ZKJWT_VKEY_HASH, ZKJWT_VK_BASE64 } from "../../core/src/constants/index.js"
-import { isEntryTimestampSentinel } from "../config-service/src/oxideEntryPin.js"
 
 const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
 
 const RECOMPILE_FIX = "cd packages/backend && pnpm recompile:paylinks"
 
 export class DriftError extends Error {}
-
-/** Mirrors the `versionId` grammar in @obsidion/config-client's schema. */
-const VERSION_ID = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
-
-/** Mirrors the schema's pin grammar: zone-explicit (a zoneless string parses differently per
- *  machine timezone) and at most millisecond precision. */
-const ISO_INSTANT_MS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/
-
-const ENTRY_PIN_FIX =
-  "Compare the live entry's content against the deployment this build was validated for. A\n" +
-  "  content-identical republish: record the live timestamp as the version's\n" +
-  "  `oxide.expectedEntryTimestamp`. A changed deployment: revalidate before re-pinning."
 
 /** Reject malformed values BEFORE any comparison — a malformed value is its
  *  own loud failure, never a comparison input. Strict 64-nibble form, matching
@@ -137,146 +115,6 @@ export async function checkVkeyHash(args: {
   return drifts
 }
 
-/** Check E's manifest pointer, read as plain JSON (no @obsidion/config-client dependency): a
- *  malformed committed profile must be a loud DriftError, never an incidental TypeError — a
- *  malformed value silently reaching a comparison is what this guard exists to prevent. */
-export function resolveStagingOxidePointer(profileDoc: any): {
-  liveId: string
-  manifestUrl: string
-  stack: string
-  expectedEntryTimestamp?: string
-} {
-  const versions = profileDoc?.versions
-  if (!versions || typeof versions !== "object" || Array.isArray(versions)) {
-    throw new DriftError("staging profile carries no `versions` map")
-  }
-  const ids = Object.keys(versions)
-  if (ids.length === 0) {
-    throw new DriftError("staging profile carries no versions")
-  }
-  // Same id grammar the schema enforces.
-  const malformed = ids.filter((id) => !VERSION_ID.test(id))
-  if (malformed.length > 0) {
-    throw new DriftError(`staging profile has malformed version ids: ${malformed.join(", ")}`)
-  }
-  const liveId = profileDoc?.current
-  if (typeof liveId !== "string" || liveId.length === 0) {
-    throw new DriftError("staging profile carries no `current` naming its live version")
-  }
-  if (!Object.hasOwn(versions, liveId)) {
-    throw new DriftError(
-      `staging profile current "${liveId}" names no version in the document (${ids.join(", ")})`,
-    )
-  }
-  const version = versions[liveId]
-  if (!version || typeof version !== "object") {
-    throw new DriftError(`staging profile versions["${liveId}"] is not an object`)
-  }
-  // A shape this checker cannot read must fail loud — half-reading old-looking fields is exactly
-  // the false-green E must prevent.
-  if (version.schemaVersion !== "1") {
-    throw new DriftError(
-      `staging profile versions["${liveId}"] is entry schema "${String(version.schemaVersion)}" ` +
-        `but this checker reads "1" — update the checker before trusting Check E`,
-    )
-  }
-  const { manifestUrl, stack, expectedEntryTimestamp } = version.oxide ?? {}
-  if (typeof manifestUrl !== "string" || manifestUrl.length === 0) {
-    throw new DriftError(`staging profile versions["${liveId}"].oxide.manifestUrl is missing or empty`)
-  }
-  if (typeof stack !== "string" || stack.length === 0) {
-    throw new DriftError(`staging profile versions["${liveId}"].oxide.stack is missing or empty`)
-  }
-  return {
-    liveId,
-    manifestUrl,
-    stack,
-    ...(typeof expectedEntryTimestamp === "string" && expectedEntryTimestamp.length > 0
-      ? { expectedEntryTimestamp }
-      : {}),
-  }
-}
-
-/** Check E: the live entry's publish-stamp vs the pinned one — a mismatch means oxide has
- *  published under this stack since the pin. The epoch sentinel means unrecorded; the live stamp
- *  is printed for an operator to adopt rather than turned into a red. */
-export function checkOxideEntryTimestamp(args: {
-  manifest: any
-  stream: string
-  expected: string | undefined
-  liveId: string
-}): Drift[] {
-  const current = args.manifest?.versions?.[args.stream]?.current
-  if (!current || typeof current !== "object") {
-    throw new DriftError(`Oxide manifest has no versions["${args.stream}"].current entry`)
-  }
-  const live = (current as Record<string, unknown>).timestamp
-  if (typeof live !== "string" || Number.isNaN(Date.parse(live))) {
-    throw new DriftError(
-      `Oxide manifest versions["${args.stream}"].current carries no parseable timestamp ` +
-        `(got ${JSON.stringify(live)})`,
-    )
-  }
-  const expected = args.expected
-  if (typeof expected !== "string" || expected.length === 0) {
-    throw new DriftError(
-      `staging profile versions["${args.liveId}"].oxide.expectedEntryTimestamp is missing — the ` +
-        "schema requires it (the epoch sentinel marks an unrecorded one)",
-    )
-  }
-  // The script reads raw JSON, so a hand-edited value can be malformed — and malformed input is
-  // its own loud failure, never a comparison input (the assertHexAddress rule).
-  if (!ISO_INSTANT_MS.test(expected)) {
-    throw new DriftError(
-      `staging profile versions["${args.liveId}"].oxide.expectedEntryTimestamp is not a ` +
-        `zone-explicit ISO instant (got ${JSON.stringify(expected)})`,
-    )
-  }
-  if (isEntryTimestampSentinel(expected)) {
-    console.log(
-      `ℹ️  versions["${args.liveId}"].oxide.expectedEntryTimestamp is the unrecorded sentinel — ` +
-        `the live ${args.stream}.current entry was published ${live}`,
-    )
-    return []
-  }
-  if (Date.parse(expected) === Date.parse(live)) return []
-  return [
-    {
-      check: "E",
-      message:
-        `oxide ${args.stream}.current has been published since version "${args.liveId}" pinned ` +
-        `it: recorded ${expected}, live ${live}`,
-      fix: ENTRY_PIN_FIX,
-    },
-  ]
-}
-
-/** Three attempts with backoff and a per-attempt timeout. The final failure
- *  message says "unreachable" explicitly so a red scheduled run is triageable
- *  from the log line alone (infra blip vs real drift). */
-async function fetchManifestWithRetry(url: string, attempts = 3): Promise<unknown> {
-  let lastError: unknown
-  for (let i = 0; i < attempts; i++) {
-    try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(10_000) })
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`)
-      }
-      return await response.json()
-    } catch (err) {
-      lastError = err
-      if (i < attempts - 1) {
-        await new Promise((r) => setTimeout(r, 2_000 * (i + 1)))
-      }
-    }
-  }
-  throw new DriftError(
-    `Oxide manifest unreachable after ${attempts} attempts (${url}): ` +
-      `${lastError instanceof Error ? lastError.message : lastError} — ` +
-      "likely infra, not drift; retry or check CloudFront",
-  )
-}
-
 function report(drifts: Drift[]): void {
   if (drifts.length === 0) {
     console.log("✅ paylink freshness checks passed")
@@ -290,49 +128,6 @@ function report(drifts: Drift[]): void {
 }
 
 async function main(): Promise<void> {
-  const oxideManifestMode = process.argv.includes("--oxide-manifest")
-
-  if (oxideManifestMode) {
-    // A rollup migration is a NEW document, so the caller names the current one. No default — a
-    // stale default would sit green against a retired deployment forever.
-    const profileId = process.env.STAGING_PROFILE_ID
-    if (!profileId) {
-      throw new DriftError(
-        "STAGING_PROFILE_ID is required — name the staging profile document to check " +
-          "(the same id the deployed wallets pin, e.g. staging-v5)",
-      )
-    }
-    const profilePath = resolve(
-      repoRoot,
-      `packages/backend/config-service/profiles/${profileId}.json`,
-    )
-    if (!existsSync(profilePath)) {
-      throw new DriftError(
-        `no committed profile at ${profilePath} — set STAGING_PROFILE_ID to the current staging document`,
-      )
-    }
-    const profileDoc = JSON.parse(readFileSync(profilePath, "utf-8"))
-    if (profileDoc?.profileId !== profileId) {
-      throw new DriftError(
-        `profile ${profileId}.json declares profileId "${profileDoc?.profileId}" — the committed ` +
-          "document and its filename disagree",
-      )
-    }
-    const pointer = resolveStagingOxidePointer(profileDoc)
-    // Retry transient fetch failures so an infra blip reads as "manifest
-    // unreachable", not a drift-shaped red that trains people to ignore E.
-    const manifest = await fetchManifestWithRetry(pointer.manifestUrl)
-    report([
-      ...checkOxideEntryTimestamp({
-        manifest,
-        stream: pointer.stack,
-        expected: pointer.expectedEntryTimestamp,
-        liveId: pointer.liveId,
-      }),
-    ])
-    return
-  }
-
   // The zkJWT vk is committed, so a missing file is a broken checkout — a
   // loud error, never a skip.
   const vkPath = resolve(repoRoot, "packages/contracts/circuits/zkJWT/target/vk/vk")

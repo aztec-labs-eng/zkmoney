@@ -31,15 +31,15 @@ export function createTagForwardResolver(
 }
 
 /**
- * Accept a scanner-claimed tag only when a fresh Registry read publishes this
- * sender's XMTP address. Invalid / unpublished / mismatched tags return null
- * (handle-only). A transport throw is rethrown so the receiver defers rather
- * than persisting a handle-only row that can never upgrade.
+ * Accept a scanner-claimed tag only when a fresh Registry read puts the tag's
+ * bootstrap address on the sender's inbox. Invalid / unregistered / mismatched
+ * tags return null (handle-only). A transport throw is rethrown so the receiver
+ * defers rather than persisting a handle-only row that can never upgrade.
  */
 export function createClaimedTagVerifier(
   resolveTag: (tag: string) => Promise<RegistryTagResolution>,
 ): ClaimedTagVerifier {
-  return async (tag, senderXmtp) => {
+  return async (tag, senderXmtpAddresses) => {
     const bare = normalizeTag(tag)
     if (bare === null) return null
     let resolution: RegistryTagResolution
@@ -49,8 +49,14 @@ export function createClaimedTagVerifier(
       if (cause instanceof TagValidationError) return null
       throw cause
     }
-    if (resolution.status !== "resolved" || !resolution.xmtpAddress) return null
-    if (resolution.xmtpAddress.toLowerCase() !== senderXmtp.toLowerCase()) return null
+    if (resolution.status !== "resolved") return null
+    if (!hasAddress(senderXmtpAddresses, resolution.xmtpAddress)) return null
     return { tag: bare, l2: resolution.l2Address }
   }
+}
+
+/** Case-insensitive membership of an Ethereum-format address. */
+export function hasAddress(addresses: readonly string[], address: string): boolean {
+  const needle = address.toLowerCase()
+  return addresses.some((a) => a.toLowerCase() === needle)
 }

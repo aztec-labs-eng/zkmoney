@@ -7,6 +7,7 @@
  */
 
 import type { TokenTransaction } from "../types/transactions.js"
+import { hasAddress } from "./tagForwardResolver.js"
 import type {
   RequestReceiveInput,
   RequestReceiveStatus,
@@ -55,7 +56,7 @@ export class RequestReceiver {
   constructor(
     private readonly store: RequestStoreWrites,
     private readonly logger: RequestReceiverLogger = noopLogger,
-    /** Optional: accept only if DM peer owns the Registry XMTP binding for the claimed tag. */
+    /** Optional: accept only if the claimed tag's bootstrap address is on the DM peer's inbox. */
     private readonly binding?: RequestTagBindingResolver,
   ) {}
 
@@ -70,12 +71,12 @@ export class RequestReceiver {
 
   private async run({
     content,
-    senderXmtpAddress,
+    senderXmtpAddresses,
   }: RequestReceiveInput): Promise<RequestReceiveStatus> {
     switch (content.kind) {
       case "request": {
         if (this.binding) {
-          const gate = await this.bindingGate(content.requesterTag, senderXmtpAddress)
+          const gate = await this.bindingGate(content.requesterTag, senderXmtpAddresses)
           if (gate) return gate
         }
         const { inserted } = await this.store.addIncomingRequest({
@@ -92,7 +93,7 @@ export class RequestReceiver {
         return inserted ? { status: "accepted", kind: "request" } : { status: "duplicate" }
       }
       case "request-declined": {
-        const gate = await this.flipGate(content.requestId, senderXmtpAddress)
+        const gate = await this.flipGate(content.requestId, senderXmtpAddresses)
         if (gate) return gate
         const { applied } = await this.store.applyStatus(content.requestId, "declined")
         return applied
@@ -102,21 +103,21 @@ export class RequestReceiver {
     }
   }
 
-  /** Binding check for a declined flip: the peer must own the row's `contactTag`. */
+  /** Tag check for a declined flip: the peer must own the row's `contactTag`. */
   private async flipGate(
     requestId: string,
-    peer: string | null | undefined,
+    peers: readonly string[] | undefined,
   ): Promise<RequestReceiveStatus | null> {
     if (!this.binding || !this.store.findById) return null
     const row = await this.store.findById(requestId)
     if (!row) return { status: "ignored", reason: "no-matching-request" }
-    return this.bindingGate(row.contactTag, peer)
+    return this.bindingGate(row.contactTag, peers)
   }
 
-  /** Null when the peer owns `tag`'s published XMTP binding; a skip/defer status otherwise. */
+  /** Null when `tag`'s bootstrap address is on the peer's inbox; a skip/defer status otherwise. */
   private async bindingGate(
     tag: string,
-    peer: string | null | undefined,
+    peers: readonly string[] | undefined,
   ): Promise<RequestReceiveStatus | null> {
     let published: string | null
     try {
@@ -128,10 +129,10 @@ export class RequestReceiver {
       })
       return { status: "deferred", reason: "binding-resolver-unavailable" }
     }
-    if (!peer || !published || published.toLowerCase() !== peer.toLowerCase()) {
+    if (!published || !hasAddress(peers ?? [], published)) {
       this.logger.warn("[RequestReceiver] sender binding mismatch — message skipped", {
         tag,
-        peer: peer ?? null,
+        peers: peers ?? [],
         published,
       })
       return { status: "ignored", reason: "sender-binding-mismatch" }

@@ -11,6 +11,7 @@
     "pretest:ts": "node ../../../scripts/build-oxide-tee.mjs",
     "test:ts": "vitest run",
     "db:migrate": "tsx src/db/migrate.ts",
+    "db:seed:blocklist": "tsx src/db/seed.ts",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down"
   },
@@ -18,6 +19,7 @@
     "@aws-sdk/client-kms": "^3.658.0",
     "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",
+    "@obsidion/service-runtime": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",

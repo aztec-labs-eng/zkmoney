@@ -14,6 +14,7 @@ import {
   createOxideL1Reader,
   createRegistrationDepositReader,
   isRegistrationEscalated,
+  registrationSipaImplementation,
   registrationUiState,
   resumeOxideRegistration,
   type NameClaimRecord,
@@ -48,6 +49,21 @@ import {
 
 export function getPendingStore(): PendingRegistrationStore {
   return PendingRegistrationStore.get(webStorage)
+}
+
+/**
+ * The pending registration behind a rail-tracked SIPA, if this deposit funds a name claim. The
+ * deposit rail's exit surface routes on this: a registration SIPA's create2 binds the registration
+ * intent (registration implementation, non-resweepable), so only the registration sweep can ever
+ * move it — the plain deposit sweep fails its address parity check by construction.
+ */
+export function registrationRecordForSipa(sipaAddress: string): PendingRegistrationRecord | null {
+  const needle = sipaAddress.toLowerCase()
+  return (
+    getPendingStore()
+      .list()
+      .find((r) => r.sipaAddress.toLowerCase() === needle) ?? null
+  )
 }
 
 function getNameClaimStore(): NameClaimStore {
@@ -93,7 +109,7 @@ export interface WebDetectionDeps extends OxideResumeDeps {
 
 export async function buildWebDetectionDeps(
   config: WebWalletConfig,
-  extras: Pick<OxideResumeDeps, "getSignDeps"> = {},
+  extras: Pick<OxideResumeDeps, "getSignDeps" | "broadcastSeen"> = {},
 ): Promise<WebDetectionDeps> {
   const { tuple, env, publicClient } = await oxideEnvFor(config)
   return {
@@ -102,7 +118,11 @@ export async function buildWebDetectionDeps(
     publicClient,
     deposits: createRegistrationDepositReader({
       publicClient,
-      depositFeeStore: requireTupleField(tuple, "depositFeeStore") as `0x${string}`,
+      registrationImplementation: await registrationSipaImplementation(
+        publicClient,
+        requireTupleField(tuple, "sipaFactory") as `0x${string}`,
+        requireTupleField(tuple, "pool") as `0x${string}`,
+      ),
       registry: requireTupleField(tuple, "registry") as `0x${string}`,
       // Resolved from the registry, not the manifest: an absent or stale pin makes front-core
       // fall back to the registry, whose controller-era build has no schedule immutables.
@@ -118,8 +138,9 @@ export async function buildWebDetectionDeps(
     }),
     pendingStore: getPendingStore(),
     resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config),
-    // Boot and loop ticks pass no getSignDeps and stay unlock-free (registry + deposit reads only);
-    // the pending step's forced retry supplies one so the tick can reach the re-broadcast branch.
+    // The boot tick passes no extras and stays unlock-free (registry + deposit reads only); the
+    // wallet-bound loop and the pending step's forced retry supply the sign deps and the note read
+    // the re-broadcast branch needs.
     ...extras,
   }
 }
@@ -298,8 +319,8 @@ const GRACE_MS = FAST_POLL_MS
  * whose only path forward is a user action. Idles when no record is open and re-arms via the
  * store listener when one appears — that listener also fires the first tick, so custody →
  * confirmed is observed within the fast cadence rather than one interval late. A hidden tab arms
- * nothing; returning to visible ticks and restarts the cadence. Detection-only (never acquires sign
- * deps); each tick is single-flight. The boot tick stays separate — it owns the no-record settle. A
+ * nothing; returning to visible ticks and restarts the cadence. Sign deps come only through
+ * `buildDeps`; each tick is single-flight. The boot tick stays separate — it owns the no-record settle. A
  * record younger than the grace window is left alone: its own foreground session is still settling
  * the bundle POST.
  */

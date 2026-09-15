@@ -16,7 +16,6 @@ import type { RegistrationBroadcastPayload } from "./oxideRegistration"
 export interface RegistrationSweepManifest {
   sipaFactory: Address
   token: Address
-  subsidyManager: Address
   /** Overrides the canonical cross-chain Multicall3 deployment for an undeployed-SIPA deploy-and-sweep. */
   multicall3?: Address
 }
@@ -29,7 +28,13 @@ export interface RegistrationSweepManifest {
 export function buildRegistrationSelfSweepCall(
   payload: Pick<
     RegistrationBroadcastPayload,
-    "sipaAddress" | "sipaArgs" | "registrationData" | "consentSig" | "domainAuth" | "signedTerms"
+    | "sipaAddress"
+    | "sipaArgs"
+    | "registrationData"
+    | "consentSig"
+    | "domainAuth"
+    | "signedTerms"
+    | "r1Install"
   >,
   params: { deployed: boolean; relayer: Address; manifest: RegistrationSweepManifest },
 ): SipaSweepCall {
@@ -42,9 +47,9 @@ export function buildRegistrationSelfSweepCall(
     consentSig: payload.consentSig,
     domainAuth: payload.domainAuth,
     signedTerms: payload.signedTerms,
+    r1Install: payload.r1Install,
     token: params.manifest.token,
     relayer: params.relayer,
-    subsidyManager: params.manifest.subsidyManager,
     multicall3: params.manifest.multicall3,
   })
 }

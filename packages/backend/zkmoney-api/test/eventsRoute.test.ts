@@ -138,6 +138,23 @@ describe("POST /events", () => {
         },
       })
 
+      // Claim outcomes retain their flow for the Proving health breakdown.
+      capture.mockClear()
+      for (const event of ["proving_cancelled", "proving_abandoned"]) {
+        const res = await post2({
+          event,
+          session_id: sid,
+          platform: "web",
+          props: { flow: "paylink-claim-l1", stage: "building" },
+        })
+        expect(res.status).toBe(204)
+        expect(capture).toHaveBeenLastCalledWith({
+          event,
+          distinctId: sid,
+          properties: { flow: "paylink-claim-l1", stage: "building", platform: "web" },
+        })
+      }
+
       // Hostile envelope: forged identifiers degrade to anonymous / drop, never smuggle content.
       // A 0x address is not a UUID; "paylink-web/1"-style versions and free-text platforms drop.
       capture.mockClear()
@@ -330,6 +347,43 @@ describe("POST /events", () => {
         { phase: "awaiting_deposit" },
         { total_duration_ms: 10, named: true, fee_waived: false },
         { action: "admission_check", code: "admission_unreachable" },
+      ])
+
+      // Find my passkey by tag: the resolved lookup, the by-tag action and every outcome code
+      // forward intact; a tag, credential id or address riding along is stripped.
+      capture.mockClear()
+      await post2({
+        event: "passkey_by_tag_lookup_resolved",
+        session_id: sid,
+        props: { more_keys: true, tag: "alice", l2Address: "0x" + "ac".repeat(32) },
+      })
+      const byTagCodes = [
+        "passkey_wrong_device",
+        "passkey_device_bound",
+        "passkey_no_wallet",
+        "passkey_unsupported_provider",
+        "passkey_phone_unreachable",
+        "passkey_prompt_closed",
+        "bytag_tag_not_found",
+        "bytag_stale_rollup",
+        "bytag_no_key_installed",
+        "bytag_key_unreadable",
+        "bytag_lookup_failed",
+        "passkey_not_on_device",
+        "passkey_wrong_credential",
+        "registry_unanchored",
+        "passkey_key_mismatch",
+      ]
+      for (const code of byTagCodes) {
+        await post2({
+          event: "action_failed",
+          session_id: sid,
+          props: { action: "enter:by-tag", code, credentialId: "cred-alice" },
+        })
+      }
+      expect(capture.mock.calls.map((c) => c[0].properties)).toEqual([
+        { more_keys: true },
+        ...byTagCodes.map((code) => ({ action: "enter:by-tag", code })),
       ])
 
       // Retired names never leave: replaced/removed events and pruned enum values stay in Postgres.

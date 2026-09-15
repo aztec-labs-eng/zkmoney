@@ -450,6 +450,46 @@ describe("ReorgMonitor.runPass", () => {
     })
   })
 
+  it("holds an in-flight row's first dropped reading for 10 seconds before failing it", async () => {
+    const { chain, outcomes, deps } = setup()
+    // Pending with a hash: stamped before the node received the tx, so the node reads it as dropped.
+    await seedRow(TX)
+    chain.script(TX, { status: "dropped" })
+    let clock = 1_000_000
+    const monitor = new ReorgMonitor({ ...deps, now: () => clock })
+
+    await monitor.runPass({ sideEffects: true })
+    expect((await rowByHash(TX)).status).toBe("pending")
+    clock += 9_999
+    await monitor.runPass({ sideEffects: true })
+    expect((await rowByHash(TX)).status).toBe("pending")
+    expect(outcomes).toEqual([])
+
+    clock += 1
+    await monitor.runPass({ sideEffects: true })
+    expect((await rowByHash(TX)).status).toBe("failed")
+    expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1 }])
+  })
+
+  it("an in-flight row the node includes inside the settle window confirms and drops the window", async () => {
+    const { chain, deps } = setup()
+    await seedRow(TX)
+    chain.script(TX, { status: "dropped" })
+    let clock = 1_000_000
+    const monitor = new ReorgMonitor({ ...deps, now: () => clock })
+    await monitor.runPass({ sideEffects: true })
+
+    chain.script(TX, { status: "proposed", blockNumber: 42, blockHash: "0xb42" })
+    clock += 5_000
+    await monitor.runPass({ sideEffects: true })
+    expect((await rowByHash(TX)).status).toBe("success")
+    // A later dropped reading is a fresh episode, not the tail of the settled one.
+    chain.script(TX, { status: "dropped" })
+    clock += 200_000
+    await monitor.runPass({ sideEffects: true })
+    expect((await rowByHash(TX)).status).toBe("failed")
+  })
+
   it("a demoted row whose receipt reads dropped terminal-fails with the alert", async () => {
     const { chain, outcomes, deps } = setup()
     const monitor = new ReorgMonitor(deps)
@@ -606,7 +646,6 @@ describe("ReorgMonitor.runPass", () => {
     await races.create({
       originalTxHash: TX3,
       replacementTxHash: "0x" + "33".repeat(32),
-      kind: "speedup",
       feeMultiplier: 2,
       status: "racing",
       submittedAt: 1,

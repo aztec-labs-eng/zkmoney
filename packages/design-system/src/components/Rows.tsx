@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import type { CSSProperties, ReactNode } from "react"
 import { GradientInitialAvatar } from "./Avatars"
 import { IconCircle, RowChevron } from "./GlassCircle"
 import { GradientText } from "./GradientText"
@@ -59,18 +59,22 @@ export interface ContactRowProps {
   isL1?: boolean
   colors?: readonly [string, string]
   onClick?: () => void
+  /** Optional avatar presentation; the default size and style remain unchanged. */
+  avatarStyle?: CSSProperties
+  /** Custom trailing content; defaults to the row chevron. */
+  trailing?: ReactNode
   className?: string
 }
 
 /** Contact list row: gradient initial avatar, gradient handle, muted subtitle, trailing chevron. */
-export function ContactRow({ tag, name, isL1 = false, colors, onClick, className }: ContactRowProps) {
+export function ContactRow({ tag, name, isL1 = false, colors, onClick, avatarStyle, trailing, className }: ContactRowProps) {
   const hasLabel = isL1 && !!name && name.trim() !== "" && name !== "External Wallet"
   const title = isL1 ? (hasLabel ? name! : tag) : `@${tag.replace(/^@/, "").split(".")[0]}`
   const subtitle = isL1 ? (hasLabel ? tag : "Ethereum wallet") : "zk.money"
   const initialSource = hasLabel ? name! : tag.replace(/^@/, "")
   return (
     <button type="button" className={["zkm-btn-reset zkm-contact-row", className].filter(Boolean).join(" ")} onClick={onClick}>
-      <GradientInitialAvatar name={initialSource} colors={colors} size={44} />
+      <GradientInitialAvatar name={initialSource} colors={colors} size={44} style={avatarStyle} />
       <span className="zkm-contact-row__text">
         <GradientText size={16} weight={500}>
           {title}
@@ -78,7 +82,7 @@ export function ContactRow({ tag, name, isL1 = false, colors, onClick, className
         <span className="zkm-contact-row__subtitle">{subtitle}</span>
       </span>
       <span className="zkm-row-spacer" />
-      <RowChevron />
+      {trailing ?? <RowChevron />}
     </button>
   )
 }

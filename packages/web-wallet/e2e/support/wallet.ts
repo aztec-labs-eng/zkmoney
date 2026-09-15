@@ -3,7 +3,7 @@
  * deposit rail that puts a real one there.
  */
 import { expect, type Page } from "@playwright/test"
-import { CHAIN_POLL, mineBlocks } from "./chain"
+import { CHAIN_MINE_INTERVAL_MS, CHAIN_POLL, mineBlocks } from "./chain"
 import { readAccountStorage } from "./browser"
 import { fundSipaAddress } from "./l1"
 
@@ -28,6 +28,23 @@ export async function navigateTo(page: Page, label: string) {
   await page.getByRole("navigation").getByRole("button", { name: label, exact: true }).click()
 }
 
+/** Wait through the registration gate, then dismiss the optional first-deposit introduction. */
+export async function waitForDepositAddress(page: Page) {
+  const address = page.getByTestId("deposit-address")
+  await expect(address).toBeVisible({ timeout: 60_000 })
+  // The address and disclaimer mount together. Include the closed dialog while its passive
+  // effect is still pending; click waits for showModal instead of skipping it as invisible.
+  const disclaimer = page.getByRole("dialog", {
+    name: "Deposits are private by default",
+    includeHidden: true,
+  })
+  if (await disclaimer.count()) {
+    await disclaimer.getByRole("button", { name: "Got it!" }).click({ timeout: 15_000 })
+    await expect(disclaimer).toHaveCount(0)
+  }
+  return address
+}
+
 /** The home screen's balance, in whole dollars. Home is where it renders, so go there first. */
 export async function walletBalance(page: Page): Promise<number> {
   const text = await page.getByTestId("wallet-balance").innerText()
@@ -40,12 +57,20 @@ export async function walletBalance(page: Page): Promise<number> {
  * a credit ripens in a block and nothing mines on its own under `--no-ticker`.
  */
 export function pollBalance(page: Page, timeout = CHAIN_POLL.timeout) {
+  // Mining and reading are paced separately. A block costs chain time, so it keeps CHAIN_POLL's
+  // cadence; reading the balance costs nothing, so it runs often enough to notice a credit when
+  // it lands rather than up to a full interval later. Same blocks per minute, less waiting.
+  const mineEvery = CHAIN_MINE_INTERVAL_MS
+  let lastMined = 0
   return expect.poll(
     async () => {
-      await mineBlocks(1)
+      if (Date.now() - lastMined >= mineEvery) {
+        lastMined = Date.now()
+        await mineBlocks(1)
+      }
       return walletBalance(page)
     },
-    { ...CHAIN_POLL, timeout },
+    { timeout, intervals: [1_000] },
   )
 }
 
@@ -68,10 +93,21 @@ export const SIPA_POOL_TARGET = 5
  * so nothing of its own is in flight.
  */
 export async function waitForDepositPool(page: Page, depth = 1) {
+  // Mines between reads, on the same split cadence as {@link pollBalance}. A refill publishes on
+  // the registered rail, whose gate consumes the NamePortal's L1->L2 message, and that message is
+  // consumable only once a block has imported it. Under `--no-ticker` a caller that reaches here
+  // without having mined — straight off `onboard()` — has nothing else producing blocks, so the
+  // refill keeps failing on a pending registration and the pool never fills.
+  const mineEvery = CHAIN_MINE_INTERVAL_MS
+  let lastMined = 0
   await expect
     .poll(
-      () =>
-        page.evaluate(
+      async () => {
+        if (Date.now() - lastMined >= mineEvery) {
+          lastMined = Date.now()
+          await mineBlocks(1)
+        }
+        return page.evaluate(
           (want) =>
             Object.keys(localStorage)
               .filter((k) => k.startsWith("webwallet.sipa.address.") && k.endsWith(".pool"))
@@ -79,8 +115,9 @@ export async function waitForDepositPool(page: Page, depth = 1) {
                 (k) => (JSON.parse(localStorage.getItem(k) ?? "[]") as unknown[]).length >= want,
               ),
           depth,
-        ),
-      { timeout: 300_000, intervals: [3_000] },
+        )
+      },
+      { timeout: 300_000, intervals: [1_000] },
     )
     .toBe(true)
 }
@@ -107,13 +144,7 @@ export async function depositIntoWallet(page: Page, tokens: bigint): Promise<str
   const before = await walletBalance(page)
   await waitForDepositPool(page)
   await navigateTo(page, "Deposit")
-  // The privacy disclaimer fronts the screen on first arrival, with "Don't show this again" already
-  // ticked — so it appears once per wallet, and a second deposit goes straight to the address.
-  const gotIt = page.getByRole("button", { name: "Got it!" })
-  if (await gotIt.isVisible({ timeout: 15_000 }).catch(() => false)) await gotIt.click()
-
-  const address = page.getByTestId("deposit-address")
-  await expect(address).toBeVisible({ timeout: 60_000 })
+  const address = await waitForDepositAddress(page)
   const sipa = (await address.getAttribute("title"))!
   expect(sipa).toMatch(/^0x[0-9a-fA-F]{40}$/)
 

@@ -10,7 +10,7 @@ import type { Fr } from "@aztec/aztec.js/fields"
 import type { TxReceipt } from "@aztec/stdlib/tx"
 import type { FieldLike } from "@aztec/aztec.js/abi"
 import type { TxSendResultImmediate } from "@aztec/aztec.js/contracts"
-import type { DEFAULT_CONTRACTS_NAME } from "../constants/index.js"
+import type { DEFAULT_CONTRACTS_NAME, SWAP_ON_WITHDRAW_OUTPUTS } from "../constants/index.js"
 // ── Network ──────────────────────────────────────────────────────────
 
 // Re-export the runtime Network enum so its TYPE is reachable from the
@@ -22,6 +22,11 @@ import type { Network } from "../constants/index.js"
 export type NetworkType = Network
 
 export type NetworkMap<T> = Record<Network, Record<string, T>>
+
+// ── Swap-on-withdraw ─────────────────────────────────────────────────
+
+/** What a swap-on-withdraw delivers on L1 in place of the withdrawn DAI. */
+export type SwapOnWithdrawOutput = (typeof SWAP_ON_WITHDRAW_OUTPUTS)[number]
 
 // ── Contracts ────────────────────────────────────────────────────────
 
@@ -59,24 +64,21 @@ export interface ContractServiceOptions {
    * compilation (the dual-stack mobile app supplies its vendored v4 set).
    */
   resolveGenerationArtifact?: (contract: ContractName) => unknown | null
-  onL1AddressesLoaded?: (addresses: {
-    token: string
-    portal: string
-  }) => void
+  onL1AddressesLoaded?: (addresses: { token: string; portal: string }) => void
 }
 
 // ── Oxide env-registry ───────────────────────────────────────────────
 
 /**
- * Pointer to oxide's hosted env-registry manifest. This is the ONLY part of
- * the oxide environment that builds bake in — the values behind it roll at
- * runtime. `version` is a pinned stream key (e.g. "v4"), never "latest".
+ * Pointer to oxide's hosted deployment-env manifest. This is the ONLY part of the oxide
+ * environment that builds bake in — the values behind it roll at runtime. `portal` is a pinned
+ * deployment, never "latest".
  */
 export interface OxideEnvProfile {
-  /** HTTPS URL of oxide's `<env>.json` manifest (env-registry schema v2). */
+  /** HTTPS URL of oxide's `<env>.v4.json` manifest. */
   manifestUrl: string
-  /** Pinned key inside the manifest's `versions` map. */
-  version: string
+  /** The pinned deployment's `portal`: one entry in the manifest's `deployments[]`. */
+  portal: string
   /**
    * Full 40-char git SHA of the deployment this profile is pinned to. When set,
    * the boot-time apply path logs a drift WARN if the live `tuple.gitSha` is
@@ -105,32 +107,31 @@ export interface ContractServiceConfigEntry {
 export interface ContractServiceConfig {
   /** Must agree with the network the service was constructed for; a mismatch is rejected. */
   network: Network
+  /** The profile version these contracts came from. A paylink stamps it into its link. */
+  configVersion: string
   /** Keyed by ContractName, so profile keys are translated on the way in, never passed through raw. */
   contracts: Partial<Record<ContractName, ContractServiceConfigEntry>>
   oxide: OxideEnvProfile | null
 }
 
 /**
- * The resolved env-registry tuple. The attestation-coupled
- * `enclaveUrl` ↔ `portal` ↔ `pcr0` triple is ATOMIC and is always sourced from
- * `versions.<pinned>.current` (the enclave's identity is verified against the
- * on-chain portal binding), so consumers must never mix it across tuples or
- * sources. Schema v2's `dev.json` relocated `token` / `certManager` /
- * `nitroValidator` into a top-level `shared` block; the parser sources those
- * three `shared ?? current` (the `current` fallback covers `staging.json`'s
- * flat layout). `token` stays required.
+ * The resolved deployment tuple. The attestation-coupled `enclaveUrl` ↔ `portal` ↔ `pcr0`
+ * triple is ATOMIC and always comes from one manifest entry (the enclave's identity is verified
+ * against the on-chain portal binding), so consumers must never mix it across entries.
  */
 export interface OxideEnvTuple {
-  /** Stream key this tuple belongs to (echoes the pinned version). */
+  /** The deployment's `label` (its SSM scope and fleet name). */
   version: string
   gitSha: string
   /**
-   * ISO publish timestamp. Parsed to epoch ms at validation time; drives the
-   * monotonic-apply guard (an older tuple is never applied over a newer one).
+   * The entry's `updatedAt`. Parsed to epoch ms at validation time; drives the monotonic-apply
+   * guard (an older tuple is never applied over a newer one).
    */
   timestamp: string
   /** L1 TEE portal address (20-byte hex). */
   portal: string
+  /** L1 chain id as a decimal string. */
+  chainId?: string
   /** L1 ERC-20 token address (20-byte hex). */
   token: string
   /** L2 oxide-token address (32-byte hex). */
@@ -141,34 +142,41 @@ export interface OxideEnvTuple {
   rollupVersion: string
   certManager?: string
   nitroValidator?: string
-  /**
-   * Schema-v2 `shared` account-abstraction + ENS block — present on `dev.json`,
-   * absent on `staging.json`, sourced `shared ?? current` (so `undefined` when
-   * the block is absent). The a1 gasless-onboarding path is the first consumer;
-   * `entryPoint` echoes the canonical ERC-4337 EntryPoint.
-   */
+  /** Account-abstraction + ENS handles. `registry` is the entry's `nameRegistry`. */
   registry?: string
+  /** L1 AccountMetadataRegistry — the replaceable per-user metadata and resolver-operator store the
+   *  NameRegistry points at. */
+  accountMetadataRegistry?: string
   accountFactory?: string
   paymaster?: string
   entryPoint?: string
   ensDomain?: string
-  /**
-   * SIPA stealth-deposit surface. The first four live in the `shared` block
-   * (dev.json), sourced `shared ?? current`; `pool` / `subsidyManager` /
-   * `l2SipaBroadcaster` are deployment-coupled — they roll with every
-   * redeploy — and are read from `current` only.
-   */
+  /** SIPA stealth-deposit surface; `pool`, `subsidyManager`, `l2SipaBroadcaster` roll per deployment. */
   sipaFactory?: string
-  /** The latest CCIP resolution module (`AccountRegistry.latestResolver`) — the `resolve` target. */
+  /** The latest CCIP resolution module (`NameRegistry.resolver`) — the `resolve` target. */
   sipaResolver?: string
-  depositFeeStore?: string
   /** The blessed RegistrationController — the payment-policy contract holding the registration
    *  schedule immutables and verifying SignedTerms; absent on pre-split pins, where the schedule
    *  lives on the registry itself. */
   registrationController?: string
+  /** The NamePortal — sends the L1->L2 message attesting that an account holds a name. ClaimFPC's
+   *  registration rail pins it as the only sender it accepts; absent on pins that predate it, where
+   *  no such message is ever emitted. */
+  namePortal?: string
   resolverProofVerifier?: string
   resolverGatewayUrl?: string
   pool?: string
+  /**
+   * The generation's blessed SIPA implementations, one per intent family. Deployment-coupled
+   * (`current` only), and the word every SIPA address commits to: each bakes in this generation's
+   * pool and its own `depositFee()`, which is why a registration sweep prices higher than a plain
+   * deposit's. `SIPAFactory` keeps only one forward pointer per rollup version, and every
+   * generation deployed against that version overwrites it, so a retired generation's SIPAs are
+   * derivable from these alone. Absent on generations that predate version-scoped implementations —
+   * their SIPAs used a different address preimage and are not derivable here at all.
+   */
+  depositSIPAImplementation?: string
+  registrationSIPAImplementation?: string
   subsidyManager?: string
   withdrawalSubsidyManager?: string
   l2SipaBroadcaster?: string
@@ -180,13 +188,15 @@ export interface OxideEnvTuple {
   /** L1 SwapEscrowFactory for swap-on-withdraw. Deployment-coupled (`current` only); a swap
    *  withdrawal fails loudly at submit where the manifest hasn't published one yet. */
   swapEscrowFactory?: string
+  /** L1 OperationExecutor oxide's relayers run broadcast L1 operations through. The swap-on-withdraw
+   *  tip is priced by simulating the relayer's exact `execute` call against it. */
+  operationExecutor?: string
   /** The ClaimFPC counterfactual oxide's FPCFunder deposits to, and the deploy salt it was derived
    *  with. Oxide derives both from the seeded ClaimFPC inputs at its L1 deploy; our deploy rederives
    *  the address from the salt and refuses to land anywhere else. */
   fpcBeneficiary?: string
   fpcBeneficiarySalt?: string
 }
-
 
 /**
  * What a ContractService needs from storage in every mode: a per-process memo for artifact
@@ -210,7 +220,6 @@ export interface ILocalLedgerStorage extends IContractServiceStorage {
   getContractAddress(name: ContractName): Promise<AztecAddress | null>
   setContractAddress(name: ContractName, address: AztecAddress): Promise<void>
 }
-
 
 // ── Auth ─────────────────────────────────────────────────────────────
 
@@ -369,36 +378,6 @@ export interface BaseClaimInput {
 }
 
 /**
- * Google email claim input — JWT from Google Sign-In.
- */
-export interface GoogleEmailClaimInput {
-  jwt: string
-  provider: "google"
-  /** Random preimage r such that poseidon2(r, address) equals the JWT nonce claim. */
-  nonce_preimage: bigint
-}
-
-/**
- * Apple email claim input — JWT from Apple Sign-In plus authorization code
- * (required for c_hash verification).
- */
-export interface AppleEmailClaimInput {
-  jwt: string
-  provider: "apple"
-  authorizationCode: string
-  /** Random preimage r such that poseidon2(r, address) equals the JWT nonce claim. */
-  nonce_preimage: bigint
-}
-
-/**
- * Email claim input — supports Google and Apple Sign-In.
- * Plain string is kept for backwards compat (treated as Google).
- * Parsing via prepareJwtFromProvider and encoding into
- * EncodedJwtInput both happen inside EmailPaylinkProcessor.
- */
-export type EmailClaimInput = string | GoogleEmailClaimInput | AppleEmailClaimInput
-
-/**
  * Direct paylink claim input — no proof needed.
  */
 export interface DirectClaimInput extends BaseClaimInput {}
@@ -481,7 +460,10 @@ export type WithdrawalPhase =
   | "l2_mined" // Burn `withdraw` tx included on L2. l2TxHash + blockNumber known.
   | "awaiting_proven" // Watching the L2 tx receipt until it is proven (or finalized).
   | "finalizing_l1" // L2 proven; polling the portal's `$isWithdrawalSpent` for L1 release.
-  | "done" // L1 release observed. l1TxHash set best-effort. Never demotable.
+  | "swapping" // Swap-on-withdraw only: DAI released to the escrow; waiting for a relayer to run the swap.
+  | "recoverable" // Swap-on-withdraw only: the escrow holds DAI its route cannot deliver — recoverERC20 is the exit.
+  | "recovered" // Swap-on-withdraw only: recoverERC20 confirmed. Terminal.
+  | "done" // L1 payout observed (the release on a direct withdrawal, the swap on a swap). Never demotable.
   | "failed" // Terminal — pre-mine local error, or a reorg-dropped burn.
 
 /** SIPA deposit lifecycle (L1→L2). */

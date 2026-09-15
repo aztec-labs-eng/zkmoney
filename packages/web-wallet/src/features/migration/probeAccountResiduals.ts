@@ -1,14 +1,19 @@
 /**
- * Session wiring for historic residual detection: fetch `versions.<v>.history[]`, bind the
- * unlocked wallet's stealth key / PXE / L1 client, and run `probeHistoricResiduals`. Returns
- * null when there is no history or the wallet is locked.
+ * Session wiring for historic residual detection: read the manifest's other same-rollup entries,
+ * bind the unlocked wallet's stealth key / PXE / L1 client, and run `probeHistoricResiduals`.
+ * Returns null when there is no history or the wallet is locked. Every still-escrowed historic
+ * paylink it finds is recorded for `reconcilePendingPaylinks`.
  */
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  AppNotificationStore,
+  type CheckSpent,
   deriveRefundableSipaSources,
   deriveStealthKey,
+  PendingPaylinkMigrationService,
+  PendingPaylinkMigrationStore,
   setupSipaDiscovery,
   TransactionStorage,
   WithdrawalStorage,
@@ -18,7 +23,6 @@ import {
   getSipaBroadcasterArtifact,
   IntraRollupMigrationService,
   isSipaDepositClaimed,
-  readDepositSIPAImplementation,
   SIPABroadcasterContract,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -28,11 +32,36 @@ import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { latestChainSeconds } from "../paylink/chainTime"
+import { findDeployBlock } from "./findDeployBlock"
 import {
   countPendingWithdrawals,
   probeHistoricResiduals,
   type HistoricResidualSummary,
 } from "./historicResiduals"
+
+function pendingPaylinkService(checkSpent?: CheckSpent) {
+  const transactions = TransactionStorage.get(webStorage)
+  return {
+    transactions,
+    pendingPaylinks: new PendingPaylinkMigrationService({
+      store: PendingPaylinkMigrationStore.get(webStorage),
+      notificationStore: AppNotificationStore.get(webStorage),
+      accountTransactions: () => transactions.getTransactions(),
+      checkSpent,
+    }),
+  }
+}
+
+const chainSeconds = (wallet: ObsidionWallet) => latestChainSeconds(wallet.node).catch(() => null)
+
+export async function reconcilePendingPaylinks(
+  wallet: ObsidionWallet,
+  checkSpent?: CheckSpent,
+): Promise<void> {
+  const sec = await chainSeconds(wallet)
+  if (sec != null) await pendingPaylinkService(checkSpent).pendingPaylinks.reconcile(sec)
+}
 
 export async function probeAccountResiduals(
   wallet: ObsidionWallet,
@@ -44,14 +73,17 @@ export async function probeAccountResiduals(
   pendingWithdrawals: number
 } | null> {
   const config = getConfig()
-  const { current, historic } = await IntraRollupMigrationService.detectHistoricDeployments(
-    config.oxideProfile,
-  )
+  const { current, historic } = await IntraRollupMigrationService.detectHistoricDeployments({
+    ...config.oxideProfile,
+    network: config.network,
+  })
   if (historic.length === 0) {
     console.info("[migration] no historic deployments in manifest")
     return null
   }
 
+  const { transactions, pendingPaylinks } = pendingPaylinkService()
+  const chainSec = await chainSeconds(wallet)
   const publicClient = l1PublicClient(config)
   const msk = await getAuthService().getSecretKey()
   if (!msk) {
@@ -71,9 +103,13 @@ export async function probeAccountResiduals(
     publicClient,
     current,
     historic,
-    rows: await TransactionStorage.get(webStorage).getTransactions(),
+    rows: await transactions.getTransactions(),
+    nowSec: chainSec,
     sipaDiscovery: {
-      scanRange: { fromBlock: 0n, toBlock: scanHead },
+      scanRange: async (tuple) => ({
+        fromBlock: await findDeployBlock(publicClient, tuple.portal, scanHead),
+        toBlock: scanHead,
+      }),
       sources: async (tuple) => {
         const { broadcaster } = await setupSipaDiscovery({
           pxe: wallet.pxe as never,
@@ -97,8 +133,6 @@ export async function probeAccountResiduals(
           recipientL2Address: recipient.toString(),
           stealthPublicKey,
           tuple,
-          readSipaImplementation: (factory) =>
-            readDepositSIPAImplementation(publicClient, factory as Address),
         })
       },
       balance: (tuple, sipaAddress) =>
@@ -124,6 +158,7 @@ export async function probeAccountResiduals(
   })
   const withdrawals = WithdrawalStorage.get(webStorage)
   await withdrawals.load()
+  await pendingPaylinks.recordPending(found.flatMap((r) => r.paylinkCandidates))
   return {
     current,
     residuals: found.filter((r) => r.hasResiduals),

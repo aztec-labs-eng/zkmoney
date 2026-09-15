@@ -102,7 +102,7 @@ export function createReorgMonitor({
     transactionStorage: TransactionStorage.get(storage),
     withdrawalStorage: WithdrawalStorage.get(storage),
     sipaDepositStore: SIPADepositStore.get(storage),
-    // Encrypted at rest (replacement hash + cancel/speedup kind). A plain adapter is refused —
+    // Encrypted at rest (replacement tx hash). A plain adapter is refused —
     // the client must already have constructed the singleton (mobile: PXE init; web: NotificationsMount).
     raceStorage: EncryptedStorageAdapter.isEncrypted(storage)
       ? TxRaceStorage.get(storage)

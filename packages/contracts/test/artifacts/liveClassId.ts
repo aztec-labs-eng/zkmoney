@@ -1,38 +1,32 @@
 /**
- * The contract class the live staging deployment runs for one oxide manifest field.
+ * The contract class a live oxide deployment runs for one manifest field.
  *
  * The instance address comes from the manifest rather than a pin: oxide moves every instance on
  * each deploy while the class only moves when their contract source does, so resolving the address
- * leaves the sentinels asserting the one thing that must not drift. A redeploy of unchanged source
- * needs no edit here.
+ * leaves the sentinels asserting the one thing that must not drift. `OXIDE_MANIFEST_URL` names
+ * the v4 document and `OXIDE_PORTAL` the entry, the same pair every deploy pins.
  */
-import {
-  AZTEC_API_KEY_HEADER,
-  AZTEC_NODE_API_KEY,
-  OXIDE_ENV_PROFILES,
-} from "@obsidion/core/constants"
-import { Network } from "@obsidion/core/types"
+import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
+import { AZTEC_API_KEY_HEADER, AZTEC_NODE_API_KEY } from "@obsidion/core/constants"
 
-// The manifest carries no Aztec node, so the band's node stays a constant.
 const TESTNET_NODE_URL = "https://v5.testnet.rpc.aztec-labs.com"
 
 type OxideField = "l2Token" | "l2SipaBroadcaster"
 
+function requireEnv(name: string): string {
+  const value = process.env[name]
+  if (!value) throw new Error(`${name} is required to resolve the live instance`)
+  return value
+}
+
 export async function liveInstanceClassId(
   field: OxideField,
 ): Promise<{ address: string; classId: string }> {
-  const profile = OXIDE_ENV_PROFILES[Network.TESTNET]
-  if (!profile) throw new Error("no baked testnet oxide profile to resolve the live instance from")
-
-  const manifest = (await (await fetch(profile.manifestUrl)).json()) as {
-    versions?: Record<string, { current?: Partial<Record<OxideField, string>> }>
-  }
-  const address = manifest.versions?.[profile.version]?.current?.[field]
-  if (!address) {
-    throw new Error(
-      `manifest ${profile.manifestUrl} has no versions.${profile.version}.current.${field}`,
-    )
-  }
+  const manifestUrl = requireEnv("OXIDE_MANIFEST_URL")
+  const portal = requireEnv("OXIDE_PORTAL")
+  const manifest = await (await fetch(manifestUrl)).json()
+  const address = extractPinnedOxideEnvTuple(manifest, { portal }).tuple[field]
+  if (!address) throw new Error(`deployment ${portal} in ${manifestUrl} carries no ${field}`)
 
   const response = await fetch(TESTNET_NODE_URL, {
     method: "POST",

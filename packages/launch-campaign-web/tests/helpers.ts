@@ -74,6 +74,25 @@ export class CookieJar {
   }
 }
 
+/**
+ * Sets the signed-in user's handle the way the reserve flow does: the write names the key it was
+ * reserved under, which is the session's own walletAddress.
+ */
+export function pickName(
+  backend: TestBackend,
+  cookie: string,
+  handle: string,
+  bootstrapAddress: string,
+): Promise<Response> {
+  return backend.handler(
+    new Request(`${backend.baseURL}/api/auth/update-user`, {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ handle, bootstrapAddress }),
+    }),
+  )
+}
+
 /** A locally-generated key standing in for `campaignAccount.ts`'s passkey-derived one. */
 export function testSigner(privateKey = generatePrivateKey()) {
   return privateKeyToAccount(privateKey)

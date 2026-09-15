@@ -13,8 +13,14 @@
 
 set -euo pipefail
 
+# launch-campaign validates Lambda artifact hashes; this checks configuration shape without
+# building application code.
+# shellcheck source=.github/scripts/campaign-lambda-placeholders.sh
+source "$(dirname "${BASH_SOURCE[0]}")/campaign-lambda-placeholders.sh"
+campaign_lambda_placeholders
+
 terraform fmt -check -diff -recursive iac/
 
-for root in iac/deployment iac/accounts/staging iac/accounts/prod; do
+for root in iac/zkmoney-app iac/accounts/dev iac/accounts/staging iac/accounts/prod iac/launch-campaign; do
   (cd "${root}" && terraform init -backend=false -input=false && terraform validate)
 done

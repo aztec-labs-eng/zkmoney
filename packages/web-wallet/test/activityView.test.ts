@@ -5,6 +5,7 @@ import {
   type ContactRow,
   type SIPADepositRecord,
   type Transaction,
+  INTERRUPTED_SEND_ERROR,
 } from "@obsidion/front-core"
 import {
   buildActivityRows,
@@ -202,6 +203,25 @@ describe("buildActivityRows — row projection", () => {
     expect(failed.statusLabel).toBe("Failed")
   })
 
+  it("carries a reason only for the interruption sweep's own message", () => {
+    const [interrupted] = buildActivityRows(
+      [send(L2_ADDR, { status: "failed", error: INTERRUPTED_SEND_ERROR })],
+      directory([]),
+    )
+    expect(interrupted.error).toBe(INTERRUPTED_SEND_ERROR)
+    // A raw throw stays off the screen, as does any error on a row that did not fail.
+    const [raw] = buildActivityRows(
+      [send(L2_ADDR, { status: "failed", error: "Assertion failed: Balance too low" })],
+      directory([]),
+    )
+    expect(raw.error).toBeUndefined()
+    const [succeeded] = buildActivityRows(
+      [send(L2_ADDR, { status: "success", error: INTERRUPTED_SEND_ERROR })],
+      directory([]),
+    )
+    expect(succeeded.error).toBeUndefined()
+  })
+
   it("exposes the claim URL and row-derived status on creator paylink rows only", () => {
     const nowSec = 1_800_000_000
     const rows = buildActivityRows(
@@ -264,7 +284,7 @@ const builtPayRow = (over: object) => buildActivityRows([payRow(over)], director
 
 /** A creator row with its refund material intact — what `paylinkRefundEligibility` reads. */
 const escrowRow = (flavor: "email" | "direct", untilClaimable: number): Transaction =>
-  payRow({ flavor, taggingSecret: `0x${"55".repeat(32)}`, fromClaimable: 0, untilClaimable })
+  payRow({ flavor, fallbackSecret: `0x${"55".repeat(32)}`, fromClaimable: 0, untilClaimable })
 
 describe("buildActivityRows — the recovery a creator link row offers", () => {
   it("offers the reclaim on a link past its window", () => {
@@ -280,7 +300,7 @@ describe("buildActivityRows — the recovery a creator link row offers", () => {
   it("offers cancel while the refund window is still open", () => {
     const row = payRow({
       flavor: "direct",
-      taggingSecret: `0x${"55".repeat(32)}`,
+      fallbackSecret: `0x${"55".repeat(32)}`,
       fromClaimable: 0,
       untilClaimable: NOW_SEC + 86_400,
       refundableUntil: NOW_SEC + 60,

@@ -1,0 +1,283 @@
+# Compile the Noir contracts once, build one image per runner, push to ECR, then register a
+# task-def revision per service and roll it.
+#
+# This layer-specific workflow deploys staging from next and refuses every other ref. Production
+# backend deployments run only through Deploy zkMoney from a protected release tag. The staging
+# path is dispatch-only for now: #1178's push trigger fired on most merges and each run held the
+# tier mutex for 13+ minutes. It comes back once the build and roll are fast. Until then the wallet
+# auto-publishes to staging and the backend does not, so dispatch this alongside a wallet change
+# that moves a route.
+#
+# ECR is immutable (iac/modules/lib/ecr-repo/main.tf), so every push carries a unique
+# <service>-<sha> tag and "latest" can never be re-tagged.
+#
+# Contract compile and image builds run on gantry spot runners; the install steps keep
+# hosted-runner fallbacks so the pipeline survives gantry being unavailable.
+
+name: CD — Backend APIs
+
+on:
+  workflow_dispatch:
+    inputs:
+      # No `ref` input and no `target`: the build checks out the ref the workflow was triggered on
+      # (gh workflow run --ref next / the UI branch picker), and the guard requires next.
+      services:
+        description: "Comma-separated services to roll (empty = all)"
+        required: false
+        type: string
+      build_only:
+        description: "Build + push images only; skip the roll"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+# Backend-layer mutex shared with deploy-new-version's staging roll job; wallet publishes hold their
+# own. Never cancel-in-progress: the group holds runs from OTHER workflows, and an incoming run's
+# cancel setting would kill those mid-roll, not just this workflow's predecessor.
+concurrency:
+  group: deploy-backend-staging
+  cancel-in-progress: false
+
+# Pin must match the @aztec/* deps in pnpm-lock.yaml. Bumping requires a
+# coordinated change across both.
+env:
+  AZTEC_VERSION: 5.2.0
+  AWS_REGION: eu-west-2
+
+jobs:
+  # Credential-free, so an invalid ref is refused before staging environment access.
+  guard:
+    name: Guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require next
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != refs/heads/next ]; then
+            echo "::error::$REF deploys nothing — this workflow runs on next for staging only"
+            exit 1
+          fi
+
+  # ── Stage 1: resolve the source commit and service set ──────────────────────
+  # Split out of the image build because a matrix job cannot own job outputs (last writer wins) and
+  # every later stage needs one authoritative commit. Holds the deploy role because the service set
+  # comes from the tier's own facts rather than a list kept here — which puts this job inside the
+  # tier's environment, like everything downstream of it.
+  preflight:
+    name: Preflight
+    needs: guard
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 10
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+      services: ${{ steps.services.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: source
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # One matrix for both fan-outs: a service and its image are the same name.
+      - id: services
+        env:
+          TARGET: staging
+          REQUESTED: ${{ inputs.services }}
+        run: .github/scripts/resolve-backend-matrix.sh
+
+  # ── Stage 2: compile the Noir contracts once for the whole run ──────────────
+  # Every image needs src/artifacts/target because the contracts package statically imports
+  # the compiled circuit JSON. Compiling once and shipping an artifact keeps nargo and the
+  # Aztec/Foundry install out of the image jobs entirely.
+  contracts:
+    name: Compile contracts
+    needs: guard
+    # gantry-aztec-8cpu bakes ~/.aztec and /opt/foundry at the repo's pins;
+    # the install steps below fall through to a fresh install on any other
+    # runner, so hosted runners remain a working escape hatch.
+    runs-on: gantry-aztec-8cpu
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # pnpm install walks pnpm-workspace.yaml, which lists
+      # vendor/oxide/yarn-project/* as workspace members.
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      # 24, not 22: the fallback aztec installer refuses node < 24.12, and the
+      # gantry AMI's system node is 24.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: false
+
+      # The Aztec toolchain shells out to forge/anvil, so this precedes it.
+      - name: Install Foundry (pinned nightly)
+        run: .github/scripts/install-foundry.sh
+
+      # ~/.aztec/current is a symlink to versions/<version>, so the basename is
+      # the installed version. Mismatch (an AZTEC_VERSION bump before the AMI
+      # is rebaked) warns and installs rather than failing the deploy.
+      - name: Ensure Aztec toolchain
+        run: .github/scripts/install-aztec.sh
+
+      - name: Add Aztec binaries to PATH
+        run: .github/scripts/add-aztec-to-path.sh
+
+      - name: Compute Noir package store key
+        id: store-key
+        run: echo "key=$(node .github/scripts/noir-cache.mjs store-key)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Noir package store
+        uses: actions/cache@v4
+        with:
+          path: .noir-store
+          key: ${{ steps.store-key.outputs.key }}
+          restore-keys: noir-store-v2-
+
+      - name: Restore compiled packages
+        id: noir
+        run: node .github/scripts/noir-cache.mjs restore
+
+      # --ignore-scripts: @obsidion/contracts' tsc -b would fail here, before
+      # the artifacts it compiles against exist. Nothing in this job needs the
+      # workspace built — the image's build stage does its own compile.
+      - name: Install deps (no scripts)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Seed nargo dependencies
+        if: steps.noir.outputs.all-hit != 'true'
+        uses: ./.github/actions/setup-nargo-deps
+        with:
+          aztec-version: ${{ env.AZTEC_VERSION }}
+
+      - name: Build Noir contracts
+        if: steps.noir.outputs.all-hit != 'true'
+        run: pnpm build-contracts ${{ steps.noir.outputs.exclude-args }}
+
+      - name: Save compiled packages
+        run: node .github/scripts/noir-cache.mjs save
+
+      - name: Codegen TS artifacts
+        run: pnpm codegen
+
+      # Both target/*.json and the generated *.ts wrappers: the image jobs
+      # unpack this over their checkout and never run aztec themselves.
+      - name: Upload contract artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts
+          retention-days: 1
+          if-no-files-found: error
+
+  # ── Stage 3: requested images on one runner ──────────────────────────────────
+  # One gantry spot runner (8 vCPU / 100 GB gp3) and one buildx instance. Requested images share
+  # the manifests, fetch, deps and compile stages byte for byte, so sequential builds hit the
+  # builder's local cache; the registry cache carries those same stages across runs.
+  build-images:
+    name: Build images
+    needs: [guard, preflight, contracts]
+    runs-on: gantry-x64-8cpu
+    environment: staging
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # The Dockerfile COPYs vendor/ and .dockerignore admits the oxide subtree.
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      - name: Download contract artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # Fail fast if any SSM parameter under the tier's /obsidion/<tier>/* prefix still holds the
+      # `REPLACE` sentinel —
+      # without this, deploys against an unseeded tier crash later at task boot with confusing
+      # Fr.fromString errors.
+      - name: Validate tier secrets
+        run: TIER=staging iac/scripts/validate-secrets.sh
+
+      - uses: docker/setup-buildx-action@v3
+
+      # The same script a workstation runs: it resolves the ECR repo and the buildcache from the
+      # facts bus, logs in, and builds one image per service. deployctl reads `--services` as
+      # `${2:?}`, so a blank input must omit the flag rather than pass an empty value — omitted is
+      # already how it spells "every service staging runs".
+      - name: Build + push
+        env:
+          REQUESTED_SERVICES: ${{ inputs.services }}
+        run: |
+          scripts/deployctl backend deploy \
+            --target staging \
+            ${REQUESTED_SERVICES:+--services "${REQUESTED_SERVICES}"} \
+            --build-only
+
+      # Absence of this annotation on a failed run means the runner died during the build itself.
+      - name: Disk after build
+        if: always()
+        run: |
+          echo "::notice title=Disk after build::$(df -h -P / | awk 'NR>1 {printf "%s free of %s", $4, $2}')"
+
+  # ── Stage 4: roll each ECS service ──────────────────────────────────────────
+  # Per service: verify the tag is in ECR, patch + register a task-def revision, update the service,
+  # wait for stability. The deployment_circuit_breaker on each ECS service auto-rolls back on
+  # failure (set in the modules).
+  roll-services:
+    name: Roll ${{ matrix.service.name }}
+    needs: [guard, preflight, build-images]
+    # Skipped by a build_only dispatch; a push event has no inputs, so it runs.
+    if: ${{ !inputs.build_only }}
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJson(needs.preflight.outputs.services) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Roll
+        run: scripts/deployctl backend deploy --target staging --services "${{ matrix.service.name }}" --roll-only
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## ${{ matrix.service.name }}"
+            echo "- image: \`${{ matrix.service.name }}-${{ needs.preflight.outputs.commit }}\`"
+            echo "- service: \`obsidion-staging-${{ matrix.service.name }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

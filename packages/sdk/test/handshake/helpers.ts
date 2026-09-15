@@ -40,8 +40,8 @@ export async function ensureHandshakeRegistryPublished(
 
 /**
  * Creates a fresh (non-genesis-funded) Obsidion account on the given wallet's PXE. The account is
- * initializerless: it deploys/initializes itself via `entrypoint_setup` inside its first
- * (sponsored) transaction. Mirrors alpha_account.test.ts `createAlphaTestAccount`.
+ * initializerless: nothing deploys it, its first (sponsored) transaction is an ordinary
+ * `entrypoint`. Mirrors alpha_account.test.ts `createAlphaTestAccount`.
  *
  * Pass `reuse` to rebuild an existing identity on another PXE — the address derives from
  * `secretKey`, so the same keys on an empty store are a device restore.

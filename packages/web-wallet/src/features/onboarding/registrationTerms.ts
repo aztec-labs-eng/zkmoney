@@ -2,7 +2,8 @@ import { useEffect, useState, useSyncExternalStore } from "react"
 import { parseAbi, zeroAddress, type Address, type PublicClient } from "viem"
 import { Network, REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
 import type { WebWalletConfig } from "../../config/env"
-import { readDepositFee } from "@obsidion/sdk"
+import { readDepositFee, readFpcFundingCut } from "@obsidion/sdk"
+import { registrationSipaImplementation } from "@obsidion/front-core"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 
 /**
@@ -199,16 +200,18 @@ const BENEFICIARY_ABI = parseAbi([
 ])
 
 /**
- * The fee beneficiary a registration commits to. The id is per-deployment: `RegistrationTerms`
- * seeds only id 0 at construction and every later one needs an explicit `addBeneficiary`, so a
- * baked-in id silently commits to a beneficiary a given deployment may never have allowlisted —
- * and the sweep then reverts permanently, after the user has already deposited. Prefer the
- * configured id when the chain says it is allowlisted, else fall back to the newest one that is.
+ * The fee beneficiary a registration commits to, by address: the intent commits the funder itself
+ * and the sweep pays exactly that funder. The configured id is per-deployment:
+ * `RegistrationController` seeds only id 0 at construction and every later one needs an explicit
+ * `addBeneficiary`, so a baked-in id can name an entry a given deployment never allowlisted — and
+ * the sweep then reverts permanently, after the user has already deposited. Prefer the configured
+ * id's address when the chain has it, else the newest allowlisted one; with none the registration
+ * cannot be priced.
  */
-export async function resolveBeneficiaryId(
+export async function resolveBeneficiary(
   config: WebWalletConfig,
   preferred: number,
-): Promise<number> {
+): Promise<Address> {
   const client = l1PublicClient(config)
   const source = await scheduleSource(config, client)
   const read = (fn: "beneficiaries" | "nextBeneficiaryId", args?: readonly [bigint]) =>
@@ -218,15 +221,16 @@ export async function resolveBeneficiaryId(
       functionName: fn,
       args: args as never,
     })
-  try {
-    const at = (await read("beneficiaries", [BigInt(preferred)])) as Address
-    if (at && at !== zeroAddress) return preferred
-    const next = (await read("nextBeneficiaryId")) as bigint
-    return next > 0n ? Number(next - 1n) : preferred
-  } catch {
-    // Pre-split deployments expose no allowlist; the configured id is all there is.
-    return preferred
+  const at = (await read("beneficiaries", [BigInt(preferred)])) as Address
+  if (at && at !== zeroAddress) return at
+  const next = (await read("nextBeneficiaryId")) as bigint
+  if (next > 0n) {
+    const newest = (await read("beneficiaries", [next - 1n])) as Address
+    if (newest && newest !== zeroAddress) return newest
   }
+  throw new Error(
+    "the registration controller allowlists no fee beneficiary, so a registration cannot be priced",
+  )
 }
 
 /** The deployment's on-chain default schedule, the amounts a terms-less deposit must cover. */
@@ -277,32 +281,60 @@ export function useRegistrationAmounts(
   return amounts
 }
 
-/**
- * The bridge's per-token deposit fee (the sweep skim), read from the DepositFeeStore; 0n until the
- * read lands. What a registration deposit credits is gross minus the registration fee minus this.
- */
-export function useDepositSkim(config: WebWalletConfig, token: string | undefined): bigint {
-  const [skim, setSkim] = useState(0n)
+/** Sweep costs besides the registration fee. */
+export interface SweepDeductions {
+  /** Registration SIPA deposit fee. Only applies when larger than the registration fee. */
+  skim: bigint
+  /** `OxidePortal.FPC_FUNDING_CUT` taken off every credited deposit. */
+  fpcCut: bigint
+}
+
+/** Projected L2 credit. Undefined until deductions are known so the row never shrinks as reads land. */
+export function registrationDepositCredit(input: {
+  gross: bigint
+  quotedTotal: bigint
+  feeOwed: bigint
+  deductions: SweepDeductions | undefined
+}): bigint | undefined {
+  const { gross, quotedTotal, feeOwed, deductions } = input
+  if (quotedTotal <= 0n || gross < quotedTotal) return gross
+  if (deductions === undefined) return undefined
+  const { skim, fpcCut } = deductions
+  const total = (feeOwed > skim ? feeOwed : skim) + fpcCut
+  return gross > total ? gross - total : gross
+}
+
+/** Registration SIPA deposit fee and portal FPC cut for this deployment. */
+export function useSweepDeductions(
+  config: WebWalletConfig,
+  token: string | undefined,
+): SweepDeductions | undefined {
+  const [deductions, setDeductions] = useState<SweepDeductions>()
   useEffect(() => {
+    // Gated on the token only because there is nothing to price before the record names one.
     if (!token) return
     let live = true
+    const publicClient = l1PublicClient(config)
     getOxideTuple(config)
       .then((tuple) =>
-        readDepositFee(
-          l1PublicClient(config),
-          requireTupleField(tuple, "depositFeeStore") as Address,
-          token as Address,
-        ),
+        Promise.all([
+          registrationSipaImplementation(
+            publicClient,
+            requireTupleField(tuple, "sipaFactory") as Address,
+            requireTupleField(tuple, "pool") as Address,
+          ).then((implementation) => readDepositFee(publicClient, implementation)),
+          readFpcFundingCut(publicClient, requireTupleField(tuple, "portal") as Address),
+        ]),
       )
-      .then((fee) => {
-        if (live) setSkim(fee)
+      .then(([skim, fpcCut]) => {
+        if (live) setDeductions({ skim, fpcCut })
       })
-      .catch((err) => console.warn("deposit skim read failed", err))
+      .catch((err) => console.warn("sweep deductions read failed", err))
     return () => {
       live = false
     }
   }, [token, config.network, config.l1RpcUrl])
-  return skim
+  return deductions
 }
 
 /** "3 days", "5 hours", "40 minutes" left until `deadlineMs`, or "" once it has passed. */

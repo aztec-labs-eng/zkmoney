@@ -6,6 +6,7 @@ import {
   buildPaidLinkRows,
   buildRequestRows,
   payerForPaidLink,
+  withoutInFlightRequests,
   withoutPaidLinkReceives,
   type PaidLinkSipaDeposit,
 } from "../../src/utils/requestRows"
@@ -318,6 +319,26 @@ describe("withoutPaidLinkReceives", () => {
   it("is a no-op when no request fulfills anything", () => {
     const txs = [receive("alice")]
     expect(withoutPaidLinkReceives(txs, [])).toEqual(txs)
+  })
+})
+
+describe("withoutInFlightRequests", () => {
+  const send = (status: "pending" | "success", requestId?: string) =>
+    ({ action: "send", status, requestId } as const)
+
+  it("hides a pending incoming request while its send is pending", () => {
+    expect(withoutInFlightRequests([req({})], [send("pending", "REQ-A")])).toEqual([])
+  })
+
+  it("keeps the request once the send is no longer pending, and ignores other sends", () => {
+    const rows = [req({})]
+    expect(withoutInFlightRequests(rows, [send("success", "req-a")])).toEqual(rows)
+    expect(withoutInFlightRequests(rows, [send("pending", "req-b"), send("pending")])).toEqual(rows)
+  })
+
+  it("never hides outgoing rows", () => {
+    const rows = [req({ direction: "outgoing" })]
+    expect(withoutInFlightRequests(rows, [send("pending", "req-a")])).toEqual(rows)
   })
 })
 

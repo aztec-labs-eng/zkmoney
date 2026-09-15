@@ -36,16 +36,18 @@ export type AnalyticsEvent =
   | "paylink_create_opened"
   | "paylink_create_amount_confirmed"
   | "paylink_create_submitted"
+  // A visitor with no account, on a link that can pay its own way out: which way they took it.
+  | "paylink_visitor_chose"
   // ── Pay-a-request funnel (ULT-734) ── `source` prop separates contact requests (XMTP row) from
   // request links. Amount ranges only; an any-amount link reports "any".
   | "request_created"
   | "request_opened"
   | "request_paid"
   | "request_declined"
-  // ── Proving outcomes (ULT-734) ── `proving_cancelled` = the user navigated away in-app while a
-  // prove ran; `proving_abandoned` = the tab/page went away mid-prove; `retry_clicked` = a flow
-  // re-submitted after a failed attempt. All carry `flow`; the cancelled/abandoned pair adds the
-  // coarse `stage` label.
+  // ── Proving outcomes ── `proving_cancelled` = an accepted user cancellation or leaving an
+  // unfinished attempt before handoff; `proving_abandoned` = page teardown during that attempt.
+  // Normal background handoffs, completion, and failures end tracking without either event.
+  // Both carry `flow` and the coarse `stage`; `retry_clicked` carries `flow`.
   | "proving_cancelled"
   | "proving_abandoned"
   | "retry_clicked"
@@ -59,6 +61,8 @@ export type AnalyticsEvent =
   | "withdraw_finalized"
   // Self-finalize: the user broadcast the portal call themselves instead of waiting on the relayer.
   | "withdrawal_self_finalized"
+  | "withdrawal_swap_executed"
+  | "withdrawal_swap_recovered"
   // ── SIPA deposit funnel (ULT-502) ── `deposit_address_shown` fires when an address becomes
   // visible (`pooled` separates the instant pool hit from the Generate fallback); the resolve pair
   // times the fallback's derivation and the publish pair the sponsored broadcast behind it. Stage
@@ -89,11 +93,18 @@ export type AnalyticsEvent =
   | "registration_deposit_funded"
   | "registration_deposit_swept"
   | "registration_lapsed"
+  // ── Find my passkey by tag ── The L1 read found the tag's credential (`more_keys`: the account
+  // holds more than the one pinned). Every other by-tag outcome is an action_failed with its own
+  // code under action `enter:by-tag`.
+  | "passkey_by_tag_lookup_resolved"
 
 export type AnalyticsProps = Record<string, string | number | boolean | undefined>
 
 /** Absent URL (dev/e2e) disables analytics entirely: fireEvent no-ops. */
-export const analyticsUrl = import.meta.env.VITE_ZKMONEY_API_URL as string | undefined
+export const analyticsUrl = (import.meta.env.VITE_ZKMONEY_API_URL as string | undefined)?.replace(
+  /\/$/,
+  "",
+)
 
 /** Build identity, so a funnel regression can be pinned to a deploy. "dev" for un-baked builds. */
 export const appVersion = (import.meta.env.VITE_APP_VERSION as string | undefined) ?? "dev"
@@ -280,35 +291,34 @@ export function requestAmountBucket(amount: number): string {
   return amountBucket(BigInt(Math.floor(amount)), 0)
 }
 
-const PAYLINK_PH_DOMAIN = "zkm/paylink-analytics/v2\0"
+const PAYLINK_PH_DOMAIN = "zkm/paylink-analytics/v3\0"
 
 export type PaylinkFlavor = "direct" | "email" | "zk"
 
 const ROLLUP_ADDRESS_BYTES = 20
-const TAGGING_PUBLIC_KEY_BYTES = 64
+const SECRET_BYTES = 32
 
 /**
- * Funnel join key, client stage. Creator and claimant both hold the link's tagging public key (it
- * rides the bearer fragment and never appears on-chain), so both derive the same value — and only
- * link holders can. The key already separates flavors, since flavor is an input to the
- * deterministic derivation; the rollup address is mixed in because the same key material recurs
- * across networks. This stage keeps the raw key off the wire; the server's pepper breaks the
- * stored pid back to this hash.
+ * Funnel join key, client stage. Creator and claimant both hold the link's secret (it rides the
+ * bearer fragment and never appears on-chain), so both derive the same value — and only link
+ * holders can. The secret already separates flavors, since flavor is an input to its derivation;
+ * the rollup address is mixed in because the same secret could recur across networks. This stage
+ * keeps the secret off the wire; the server's pepper breaks the stored pid back to this hash.
  */
 export async function paylinkPh(input: {
   /** Active network's rollup address, `0x` + 40 hex. */
   rollupAddress: string
-  /** The paylink inline codec's 64-byte (x ‖ y) point encoding. */
-  taggingPublicKey: { toBuffer(): Uint8Array }
+  /** The link's escrow secret, a 32-byte field. */
+  secret: { toBuffer(): Uint8Array }
 }): Promise<string> {
   const addr = input.rollupAddress.toLowerCase()
   if (!/^0x[0-9a-f]{40}$/.test(addr)) throw new Error("malformed rollup address")
-  const keyBytes = input.taggingPublicKey.toBuffer()
-  if (keyBytes.length !== TAGGING_PUBLIC_KEY_BYTES) {
-    throw new Error("tagging public key must be the 64-byte inline-codec point")
+  const keyBytes = input.secret.toBuffer()
+  if (keyBytes.length !== SECRET_BYTES) {
+    throw new Error("paylink secret must be a 32-byte field")
   }
   const prefix = new TextEncoder().encode(PAYLINK_PH_DOMAIN)
-  const bytes = new Uint8Array(prefix.length + ROLLUP_ADDRESS_BYTES + TAGGING_PUBLIC_KEY_BYTES)
+  const bytes = new Uint8Array(prefix.length + ROLLUP_ADDRESS_BYTES + SECRET_BYTES)
   bytes.set(prefix)
   for (let i = 0; i < ROLLUP_ADDRESS_BYTES; i++) {
     bytes[prefix.length + i] = parseInt(addr.slice(2 + 2 * i, 4 + 2 * i), 16)
@@ -377,7 +387,42 @@ export type FailureCode =
   | "reservation_lapsed"
   | "deposit_below_minimum"
   | "admission_unreachable"
+  | "passkey_wrong_device"
+  | "passkey_device_bound"
+  | "passkey_no_wallet"
+  | "passkey_unsupported_provider"
+  | "passkey_phone_unreachable"
+  // The sign-in prompt closed without a passkey: a deliberate cancel and a "no passkeys" sheet
+  // are counted together, since the wallet cannot tell them apart.
+  | "passkey_prompt_closed"
+  // Find my passkey by tag, one per terminal outcome (findPasskeyByTag.ts BY_TAG_FAILURE_CODES).
+  | "bytag_tag_not_found"
+  | "bytag_stale_rollup"
+  | "bytag_no_key_installed"
+  | "bytag_key_unreadable"
+  | "bytag_lookup_failed"
+  | "passkey_not_on_device"
+  | "passkey_wrong_credential"
+  | "registry_unanchored"
+  | "passkey_key_mismatch"
   | "unknown"
+
+/** The passkey policy's refusals, by their stable error names. */
+const POLICY_REFUSAL_CODES: Record<string, FailureCode> = {
+  PhoneRequiredError: "passkey_wrong_device",
+  LocalPasskeyRequiredError: "passkey_wrong_device",
+  SecurityKeyRequiredError: "passkey_wrong_device",
+  DeviceBoundPasskeyError: "passkey_device_bound",
+  NoPrfError: "passkey_no_key_material",
+  SecurityKeyNoPrfError: "passkey_no_key_material",
+  SingleSaltProviderError: "passkey_no_key_material",
+  UnsupportedProviderError: "passkey_unsupported_provider",
+  PhoneUnreachableError: "passkey_phone_unreachable",
+  RotatedCredentialError: "passkey_no_wallet",
+  NoWalletForPasskeyError: "passkey_no_wallet",
+  AmbiguousPasskeyError: "passkey_no_wallet",
+  PasskeyMismatchError: "passkey_no_wallet",
+}
 
 const FAILURE_PATTERNS: [RegExp, FailureCode][] = [
   [/is already taken/, "tag_taken"],
@@ -402,6 +447,9 @@ const FAILURE_PATTERNS: [RegExp, FailureCode][] = [
 ]
 
 export function failureCode(error: unknown): FailureCode {
+  if (error instanceof Error && POLICY_REFUSAL_CODES[error.name]) {
+    return POLICY_REFUSAL_CODES[error.name]!
+  }
   const message = error instanceof Error ? error.message : String(error)
   for (const [pattern, code] of FAILURE_PATTERNS) if (pattern.test(message)) return code
   return "unknown"

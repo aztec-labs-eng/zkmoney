@@ -1,4 +1,15 @@
 import { isClaimAttemptsExhausted, isClaimConflict } from "@obsidion/front-core"
+import { NameTakenError } from "./oxideOnboarding"
+
+/** Each refusal leads somewhere different, so each says what it is rather than "couldn't claim". */
+const nameTakenMessage = (err: NameTakenError): string => {
+  const tag = `@${err.handle}`
+  if (err.reason === "registered")
+    return `${tag} already belongs to an account. Pick a different tag, or sign in with the passkey that holds it.`
+  if (err.reason === "reserved")
+    return `${tag} is held by another account's signup. Check the spelling, or pick a different tag.`
+  return `${tag} can't be used. Pick a different tag.`
+}
 
 const errorSummary = (err: unknown): string => {
   if (!(err instanceof Error)) return ""
@@ -38,6 +49,9 @@ export const claimErrorMessage = (
   hints: { tag?: string; until?: number; nowMs?: number } = {},
 ): string => {
   const { tag, until, nowMs = Date.now() } = hints
+  // The name gate refused, and which refusal it was decides where the user goes: retrying the same
+  // tag reaches the same answer, so the copy sends them to the field rather than to a retry.
+  if (err instanceof NameTakenError) return nameTakenMessage(err)
   // The attempts budget is per (device, name) and outlives the reservation, so retrying is futile.
   if (isClaimAttemptsExhausted(err)) {
     const on = tag ? ` on @${tag}` : ""

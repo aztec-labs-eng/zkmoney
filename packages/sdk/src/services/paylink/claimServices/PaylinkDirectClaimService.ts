@@ -1,3 +1,4 @@
+import { emptyTransferMeta } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
 import { MethodOptions, ServiceBase } from "../../ServiceBase.js"
 import type { ClaimService, ClaimSubmitContext, ClaimTransactionResult } from "../types.js"
@@ -42,7 +43,7 @@ export class PaylinkDirectClaimService extends ServiceBase implements ClaimServi
     const interaction = contractInstance.methods.claim!(
       recipient.getAddress(),
       new Fr(0),
-      submitContext.transferMeta,
+      submitContext.transferMeta ?? emptyTransferMeta(),
     )
 
     const { initFn, buildResult, sendOptions } = await preparePaylinkClaimSubmit({

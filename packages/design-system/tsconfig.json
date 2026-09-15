@@ -13,5 +13,5 @@
       "@obsidion/web-ds": ["./src/index.ts"]
     }
   },
-  "include": ["src", ".storybook"]
+  "include": ["src", ".storybook", "test", "vitest.config.ts"]
 }

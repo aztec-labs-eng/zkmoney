@@ -156,11 +156,15 @@ vi.mock("@obsidion/front-core", async () => {
 
 vi.mock("@obsidion/sdk", () => ({
   AUTH_TYPE: { WEB_AUTHN: "WEB_AUTHN" },
+  readDepositSIPAImplementation: vi.fn(),
+  readRegistrationSIPAImplementation: vi.fn(),
   Network: { TESTNET: "testnet" },
   OtherActionEnum: { CONTRACT_CALL: "CONTRACT_CALL", FAUCET: "FAUCET" },
   QueueStatus: { FAILED: "FAILED", PENDING: "PENDING", SUCCESS: "SUCCESS" },
   TokenActionEnum: { RECEIVE: "RECEIVE", SEND: "SEND" },
   TransactionStatusEnum: { FAILED: "FAILED", PENDING: "PENDING", SUCCESS: "SUCCESS" },
+  readDepositSIPAImplementation: vi.fn(),
+  readRegistrationSIPAImplementation: vi.fn(),
 }))
 
 vi.mock("../../modules/native-ui", () => ({

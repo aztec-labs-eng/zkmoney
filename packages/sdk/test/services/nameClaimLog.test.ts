@@ -1,5 +1,5 @@
 /**
- * Witness recovery from the Registry's `NameClaimed` log — unit tests against a stub client. Two
+ * Witness recovery from the NameRegistry's `NameClaimed` log — unit tests against a stub client. Two
  * things are ours and load-bearing: the selection (the event also fires on name CHANGES, so an
  * account can carry several logs and handing a superseded one to `subscribe_with_name_claim` would
  * present a signature over a name the account no longer owns), and the result contract — `null`
@@ -11,14 +11,14 @@ import { describe, expect, it } from "vitest"
 import type { Address, Hex, PublicClient } from "viem"
 import { NameClaimScanExhaustedError, readNameClaimLog } from "../../src/services/nameClaimLog.js"
 
-const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
+const NAME_REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address
 const OLD_NAME = `0x${"11".repeat(32)}` as Hex
 const LIVE_NAME = `0x${"22".repeat(32)}` as Hex
 const ZERO_NAME = `0x${"00".repeat(32)}` as Hex
 
 const log = (nameHash: Hex, nonce: bigint, signature: Hex) => ({
-  args: { userAddress: ACCOUNT, nameHash, nonce, deadline: 1893456000n, signature },
+  args: { owner: ACCOUNT, nameHash, nonce, deadline: 1893456000n, signature },
 })
 
 function stubClient(opts: {
@@ -33,7 +33,7 @@ function stubClient(opts: {
 } {
   const calls: { fromBlock?: bigint | string; toBlock?: bigint | string; args?: unknown }[] = []
   const client = {
-    readContract: async () => ({ nameHash: opts.nameHash }),
+    readContract: async () => opts.nameHash,
     getBlockNumber: async () => opts.head ?? 5_000n,
     getLogs: async (params: { fromBlock?: bigint; toBlock?: bigint; args?: unknown }) => {
       calls.push(params)
@@ -54,7 +54,7 @@ describe("readNameClaimLog", () => {
       nameHash: LIVE_NAME,
       logs: [log(LIVE_NAME, 7n, "0xabcd")],
     })
-    const record = await readNameClaimLog(client, REGISTRY, ACCOUNT)
+    const record = await readNameClaimLog(client, NAME_REGISTRY, ACCOUNT)
 
     expect(record).toEqual({
       nameHash: LIVE_NAME,
@@ -63,7 +63,7 @@ describe("readNameClaimLog", () => {
       signature: "0xabcd",
     })
     // Scoped to both indexed topics — the account alone would also match superseded names.
-    expect(calls[0]?.args).toEqual({ userAddress: ACCOUNT, nameHash: LIVE_NAME })
+    expect(calls[0]?.args).toEqual({ owner: ACCOUNT, nameHash: LIVE_NAME })
   })
 
   it("takes the newest log, so a name change supersedes the claim that preceded it", async () => {
@@ -71,12 +71,15 @@ describe("readNameClaimLog", () => {
       nameHash: LIVE_NAME,
       logs: [log(LIVE_NAME, 1n, "0x1111"), log(LIVE_NAME, 2n, "0x2222")],
     })
-    expect((await readNameClaimLog(client, REGISTRY, ACCOUNT))?.nonce).toBe("2")
+    expect((await readNameClaimLog(client, NAME_REGISTRY, ACCOUNT))?.nonce).toBe("2")
   })
 
   it("is null for an account that never claimed — the live read decides, no scan runs", async () => {
-    const { client, calls } = stubClient({ nameHash: ZERO_NAME, logs: [log(OLD_NAME, 1n, "0x1111")] })
-    expect(await readNameClaimLog(client, REGISTRY, ACCOUNT)).toBeNull()
+    const { client, calls } = stubClient({
+      nameHash: ZERO_NAME,
+      logs: [log(OLD_NAME, 1n, "0x1111")],
+    })
+    expect(await readNameClaimLog(client, NAME_REGISTRY, ACCOUNT)).toBeNull()
     expect(calls).toHaveLength(0)
   })
 
@@ -88,7 +91,7 @@ describe("readNameClaimLog", () => {
       head: 25_000n,
       logsAtBlock: 100n,
     })
-    expect((await readNameClaimLog(client, REGISTRY, ACCOUNT))?.nonce).toBe("3")
+    expect((await readNameClaimLog(client, NAME_REGISTRY, ACCOUNT))?.nonce).toBe("3")
     expect(calls.length).toBeGreaterThan(1)
     for (const c of calls) {
       const from = c.fromBlock as bigint
@@ -99,7 +102,7 @@ describe("readNameClaimLog", () => {
 
   it("throws (integrity), never null, when a live binding has no log in the full history", async () => {
     const { client } = stubClient({ nameHash: LIVE_NAME, logs: [], head: 20_000n })
-    await expect(readNameClaimLog(client, REGISTRY, ACCOUNT)).rejects.toThrow(
+    await expect(readNameClaimLog(client, NAME_REGISTRY, ACCOUNT)).rejects.toThrow(
       /no NameClaimed log exists/,
     )
   })
@@ -107,14 +110,14 @@ describe("readNameClaimLog", () => {
   it("throws NameClaimScanExhaustedError when the chunk budget runs out before genesis", async () => {
     // Head deep enough that 200 chunks of 9k blocks cannot reach block 0.
     const { client } = stubClient({ nameHash: LIVE_NAME, logs: [], head: 9_000n * 250n })
-    await expect(readNameClaimLog(client, REGISTRY, ACCOUNT)).rejects.toThrow(
+    await expect(readNameClaimLog(client, NAME_REGISTRY, ACCOUNT)).rejects.toThrow(
       NameClaimScanExhaustedError,
     )
   })
 
   it("with an explicit fromBlock: one ranged query; a miss throws rather than lying null", async () => {
     const { client, calls } = stubClient({ nameHash: LIVE_NAME, logs: [], head: 20_000n })
-    await expect(readNameClaimLog(client, REGISTRY, ACCOUNT, 1_000n)).rejects.toThrow(
+    await expect(readNameClaimLog(client, NAME_REGISTRY, ACCOUNT, 1_000n)).rejects.toThrow(
       NameClaimScanExhaustedError,
     )
     expect(calls).toHaveLength(1)
@@ -123,12 +126,12 @@ describe("readNameClaimLog", () => {
 
   it("propagates a mid-scan RPC failure — never converts it to null", async () => {
     const client = {
-      readContract: async () => ({ nameHash: LIVE_NAME }),
+      readContract: async () => LIVE_NAME,
       getBlockNumber: async () => 5_000n,
       getLogs: async () => {
         throw new Error("rpc range cap")
       },
     } as unknown as PublicClient
-    await expect(readNameClaimLog(client, REGISTRY, ACCOUNT)).rejects.toThrow("rpc range cap")
+    await expect(readNameClaimLog(client, NAME_REGISTRY, ACCOUNT)).rejects.toThrow("rpc range cap")
   })
 })

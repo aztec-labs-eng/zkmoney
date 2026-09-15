@@ -14,6 +14,10 @@ import {
 import { resetDemoFlagForTests } from "../src/dev/demoFlag"
 import { sendErrorReport } from "../src/errors/shareErrorReport"
 
+// Report identifier tests do not need the wallet runtime or contract artifacts.
+vi.mock("../src/ui/hooks", () => ({ writeClipboard: vi.fn() }))
+vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
+
 /** Latches ?demo=<scenario> for the callback, then restores a clean flag. */
 async function inDemoMode(run: () => void | Promise<void>): Promise<void> {
   window.history.replaceState({}, "", "/?demo=activity")
@@ -104,35 +108,38 @@ describe("base metrics identifier", () => {
     expect(sid).not.toBe("legacy-sid")
   })
 
-  it("never sends the base id — events and reports carry only their own derived id", async () => {
-    vi.resetModules()
-    vi.stubEnv("VITE_ZKMONEY_API_URL", "http://api.test")
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
-    localStorage.setItem("zkm_bid", KNOWN_BASE)
-    try {
-      const analytics = await import("../src/lib/analytics")
-      analytics.bindAnalyticsConsent(() => true)
-      analytics.fireEvent("send_submitted", { flow: "send" })
-      const { sendErrorReport: freshSendErrorReport } = await import(
-        "../src/errors/shareErrorReport"
-      )
-      await expect(freshSendErrorReport({ title: "t", message: "m" })).resolves.toBe(true)
-      expect(fetchSpy).toHaveBeenCalledTimes(2)
-      const bodies = fetchSpy.mock.calls.map(
-        ([url, init]) => `${String(url)} ${String((init as RequestInit).body)}`,
-      )
-      for (const body of bodies) expect(body).not.toContain(KNOWN_BASE)
-      expect(bodies[0]).toContain(KNOWN_SID)
-      expect(bodies[0]).not.toContain(KNOWN_RID)
-      expect(bodies[1]).toContain(KNOWN_RID)
-      expect(bodies[1]).not.toContain(KNOWN_SID)
-    } finally {
-      fetchSpy.mockRestore()
-      vi.unstubAllEnvs()
+  it.each(["http://api.test", "/svc/usage"])(
+    "events and reports to %s send only their own derived id",
+    async (endpoint) => {
       vi.resetModules()
-      localStorage.removeItem("zkm_bid")
-    }
-  })
+      vi.stubEnv("VITE_ZKMONEY_API_URL", endpoint)
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
+      localStorage.setItem("zkm_bid", KNOWN_BASE)
+      try {
+        const analytics = await import("../src/lib/analytics")
+        analytics.bindAnalyticsConsent(() => true)
+        analytics.fireEvent("send_submitted", { flow: "send" })
+        const { sendErrorReport: freshSendErrorReport } = await import(
+          "../src/errors/shareErrorReport"
+        )
+        await expect(freshSendErrorReport({ title: "t", message: "m" })).resolves.toBe(true)
+        expect(fetchSpy).toHaveBeenCalledTimes(2)
+        const bodies = fetchSpy.mock.calls.map(
+          ([url, init]) => `${String(url)} ${String((init as RequestInit).body)}`,
+        )
+        for (const body of bodies) expect(body).not.toContain(KNOWN_BASE)
+        expect(bodies[0]).toContain(KNOWN_SID)
+        expect(bodies[0]).not.toContain(KNOWN_RID)
+        expect(bodies[1]).toContain(KNOWN_RID)
+        expect(bodies[1]).not.toContain(KNOWN_SID)
+      } finally {
+        fetchSpy.mockRestore()
+        vi.unstubAllEnvs()
+        vi.resetModules()
+        localStorage.removeItem("zkm_bid")
+      }
+    },
+  )
 })
 
 // Private mode / quota exhaustion / disabled storage: the id helpers must degrade to a stable
@@ -281,6 +288,19 @@ describe("failureCode", () => {
 
   it("accepts non-Error throws", () => {
     expect(failureCode("Google sign-in was cancelled")).toBe("signin_cancelled")
+  })
+
+  it("maps a refused passkey manager by the error's name", () => {
+    const err = new Error("Fixture Vault passkeys can't protect a wallet yet.")
+    err.name = "UnsupportedProviderError"
+    expect(failureCode(err)).toBe("passkey_unsupported_provider")
+  })
+
+  it("maps a security key that returned no key material alongside the other empty-material cases", () => {
+    // Without its own row this reads as "unknown", and the failures it explains stop being countable.
+    const err = new Error("Your security key answered, but this device couldn't get the key material")
+    err.name = "SecurityKeyNoPrfError"
+    expect(failureCode(err)).toBe("passkey_no_key_material")
   })
 })
 

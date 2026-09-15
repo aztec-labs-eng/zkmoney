@@ -3,7 +3,7 @@ import type { Address } from "viem"
 import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
 import { OnboardingCard } from "./OnboardingCard"
-import { DepositAddressRow, DepositQrBlock } from "./steps/DepositAddress"
+import { DepositAddressRow, DepositPayBlock } from "./steps/DepositAddress"
 import { DepositTermsRows, depositTotal, formatTokenAmount } from "./steps/DepositTermsRows"
 
 export interface RegistrationSheetProps {
@@ -154,7 +154,7 @@ function RegistrationSheetPayment({
           <DepositTermsRows {...terms} networkLabel={chainLabel} />
         </div>
         {address && token && chainId !== undefined ? (
-          <DepositQrBlock
+          <DepositPayBlock
             address={address}
             token={token}
             chainId={chainId}

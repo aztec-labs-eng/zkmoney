@@ -94,14 +94,14 @@ Simulator vs device is auto-detected via `expo-device` (`Device.isDevice`).
 
 ### Alpha Account Contract
 
-Non-modular account contract with inline signature verification:
+Non-modular account contract with inline signature verification against the passkey key committed
+into its address (`immutables_hash`); no initializer, no key state:
 
 | Entrypoint | Description |
 |---|---|
 | `entrypoint` | Normal tx |
 | `entrypoint_with_intent` | Tx with authwit |
-| `entrypoint_setup` | First tx (initializes account) |
-| `entrypoint_setup_with_intent` | First tx with authwit |
+| `authorize_intents` | Authorize an intent batch without app calls (the account call in a sponsored batch) |
 | `entrypoint_cancel` | Cancel an in-flight tx by master-key knowledge — no signing key needed |
 
 ## Backend Services
@@ -121,7 +121,7 @@ cd packages/backend
 pnpm run:deploy:testnet
 ```
 
-The run always covers the whole contract graph: sponsorFPC, passwordFPC,
-oidcKeyRegistry, claimFpc, and the canonical PublicChecks publication. The deploy emits its
-manifest-slice envelope, from which the config profiles are built (point services at
+The run always covers the whole contract graph: sponsorFPC, passwordFPC, oidcKeyRegistry, and
+claimFpc. The deploy emits its manifest-slice envelope, from which the config profiles are built
+(point services at
 `CONFIG_PROFILE_URL=http://localhost:8083/profiles/<id>.json`).

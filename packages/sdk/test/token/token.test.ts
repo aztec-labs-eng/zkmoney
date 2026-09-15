@@ -11,6 +11,7 @@ import { TxHash } from "@aztec/stdlib/tx"
 import type { TxSimulationResultWithAppOffset } from "@aztec/aztec.js/wallet"
 import type { Capsule } from "@aztec/stdlib/tx"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import { buildTokenOperationCall } from "../../src/services/tokenOperationCall.js"
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 import type { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import {
@@ -265,30 +266,8 @@ describe("TokenService (OxideToken)", () => {
     /** Builds the staged op exactly like TokenService does, exposing the sidecar. */
     async function prepareStagedOp(operations: Operation[], sender: BaseAccount) {
       const tokenC = await tokenService.getTokenContract()
-      const buildOperationCall = (
-        op: Operation,
-        capsules: Capsule[],
-      ): ContractFunctionInteraction => {
-        switch (op.kind) {
-          case "transfer":
-            return tokenC.methods.transfer!(op.from, op.to, op.amount, emptyTransferMeta(), 0).with(
-              {
-                capsules,
-              },
-            )
-          case "withdraw":
-            return tokenC.methods.withdraw!(
-              op.from,
-              op.l1Recipient,
-              op.amount,
-              op.processorTip,
-              op.proverTip,
-              0,
-            ).with({ capsules })
-          default:
-            throw new Error(`unsupported op kind in staged gas test: ${op.kind}`)
-        }
-      }
+      const buildOperationCall = (op: Operation, capsules: Capsule[]) =>
+        buildTokenOperationCall(tokenC, op, capsules)
       return await buildTeeOperation(
         { wallet, node: wallet.node, paymentMethod: sponsoredFeePaymentMethod },
         sender.getAddress(),

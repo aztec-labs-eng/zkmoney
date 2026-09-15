@@ -73,6 +73,8 @@ export interface ResolvedProfileConfig {
   registrationController?: Address
   /** Absent (or zero — oxide's placeholder) where oxide's ERC-4337 stack is not deployed. */
   accountFactory?: Address
+  /** The wire domain names register under (`namehash(<tag>.<ensDomain>)`); absent on a sandbox manifest. */
+  ensDomain?: string
   provenance: ProfileProvenance
 }
 
@@ -112,20 +114,14 @@ export async function resolveProfileConfig(
   const network = required(env, "NETWORK") as Network
 
   const fetchImpl = createRetryingFetch({ fetchImpl: deps.fetchImpl })
-  // The advisory probe rides the retrying fetch — one probe more than loadOxideManifest's own
-  // load, accepted for one fetch seam.
-  const profile = await fetchConfigProfile(profileUrl, {
-    fetchImpl,
-    expectedProfileId: env.CONFIG_EXPECTED_PROFILE_ID,
-    expectedNetwork: network,
-  })
+  const profile = await fetchConfigProfile(profileUrl, { fetchImpl })
   assertIdentity(profile, env, profileUrl)
 
   const { versionId, version } = resolveVersion(profile, env.CONFIG_VERSION)
 
   const { tuple, chainId: manifestChainId } = await loadOxideManifest({
     manifestUrl: version.oxide.manifestUrl,
-    version: version.oxide.stack,
+    portal: version.oxide.portal,
     network,
     expectedGitSha: version.oxide.expectedGitSha,
     fetchImpl,
@@ -184,6 +180,7 @@ export async function resolveProfileConfig(
     registry,
     registrationController,
     accountFactory,
+    ensDomain: tuple.ensDomain?.trim() || undefined,
     provenance: Object.freeze({
       profileId: profile.profileId,
       versionId,

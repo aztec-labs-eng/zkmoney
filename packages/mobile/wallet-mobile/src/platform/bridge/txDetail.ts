@@ -191,8 +191,8 @@ function buildSipaDepositDetail(record: SIPADepositRecord): NativeTxDetailDTO {
   const explorerUrl = record.sweepTxHash
     ? l1ExplorerTxUrl(record.sweepTxHash)
     : record.recoveryTxHash
-    ? l1ExplorerTxUrl(record.recoveryTxHash)
-    : undefined
+      ? l1ExplorerTxUrl(record.recoveryTxHash)
+      : undefined
   // The Transaction ID row links to the explorer of the layer the DISPLAYED
   // hash lives on — the claim tx is L2 (Aztec Scan), sweep/recovery are L1
   // (Etherscan). Distinct from `explorerUrl`, which feeds the L1-only
@@ -264,7 +264,9 @@ function withdrawalExplorerUrl(record: WithdrawalRecord): string | undefined {
 }
 
 function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
-  const isPending = record.phase !== "done" && record.phase !== "failed"
+  // A swap withdrawal whose DAI the user signed back out: settled, but nothing was paid.
+  const isRecovered = record.phase === "recovered"
+  const isPending = record.phase !== "done" && record.phase !== "failed" && !isRecovered
   // A post-mine, non-terminal record that has sat in its phase past the
   // delayed threshold shows a "taking longer than usual" sub-label on its
   // current rung — NOT an error and NOT a distinct phase (`isWithdrawalDelayed`
@@ -281,7 +283,8 @@ function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
   // surfaces the Retry affordance at the row level. Pre-submit cancel
   // ("before-signing") also routes here once the cancel router patches
   // phase=failed + cancelReason on the WithdrawalStorage record.
-  const isCancelled = record.phase === "failed" && record.cancelReason !== undefined
+  const isCancelled =
+    (record.phase === "failed" && record.cancelReason !== undefined) || isRecovered
   const state: NativeTxDetailDTO["state"] = isPending
     ? {
         kind: "pending",
@@ -289,8 +292,8 @@ function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
         timeRemaining,
       }
     : isCancelled
-    ? { kind: "cancelled" }
-    : { kind: "completed" }
+      ? { kind: "cancelled" }
+      : { kind: "completed" }
 
   // the detail-sheet Cancel button is
   // post-submit-only after the hook collapse — pre-submit Cancel is
@@ -307,10 +310,10 @@ function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
   const highLevelStatus: NativeTxDetailDTO["highLevelStatus"] = isPending
     ? "pending"
     : record.phase === "done"
-    ? "successful"
-    : isCancelled
-    ? "cancelled"
-    : "failed"
+      ? "successful"
+      : isCancelled
+        ? "cancelled"
+        : "failed"
 
   return {
     id: record.l2TxHash ?? record.localId,
@@ -337,7 +340,7 @@ function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
     steps: buildSteps(
       WITHDRAWAL_STEPS.map((step) => step.label),
       withdrawalStepIndex(record.phase),
-      record.phase === "done",
+      record.phase === "done" || isRecovered,
       timeRemaining,
       record.endTime,
     ),

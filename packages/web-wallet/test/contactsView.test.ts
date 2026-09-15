@@ -164,10 +164,11 @@ describe("freshResolutionConfirms", () => {
   const resolved = (l2Address: string) =>
     ({
       status: "resolved",
+      account: "0x00000000000000000000000000000000000000aa",
       l2Address,
       rollupId: "r1",
       sipaStealthPublicKey: { x: 1n, y: 2n },
-      xmtpAddress: null,
+      xmtpAddress: "0x00000000000000000000000000000000000000b0",
     } as const)
 
   const cached = { tag: "alice", status: "found", address: "0xabc" } as const

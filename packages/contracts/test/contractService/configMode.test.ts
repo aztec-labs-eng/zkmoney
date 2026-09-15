@@ -16,10 +16,11 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 
 const MANIFEST_URL = "https://manifest.invalid/dev.json"
 const manifestFixture = JSON.parse(
-  readFileSync(resolve(__dirname, "../oxide/fixtures/manifest.json"), "utf-8"),
+  readFileSync(resolve(__dirname, "../oxide/fixtures/manifest.v4.json"), "utf-8"),
 )
-const MANIFEST_L2_TOKEN = manifestFixture.versions.v4.current.l2Token as string
-const OXIDE: OxideEnvProfile = { manifestUrl: MANIFEST_URL, version: "v4" }
+const PINNED = manifestFixture.deployments.find((d: { label: string }) => d.label === "v1")
+const MANIFEST_L2_TOKEN = PINNED.l2Token as string
+const OXIDE: OxideEnvProfile = { manifestUrl: MANIFEST_URL, portal: PINNED.portal }
 
 const hex = (n: number, bytes: number) => "0x" + n.toString(16).padStart(bytes * 2, "0")
 const l2 = (n: number) => hex(n, 32)
@@ -44,6 +45,7 @@ const noFetch: FetchFunction = async (url) => {
 function makeConfig(overrides: Partial<ContractServiceConfig> = {}): ContractServiceConfig {
   return {
     network: Network.TESTNET,
+    configVersion: "0.5.0",
     contracts: {
       [DEFAULT_CONTRACTS.sponsorFPC]: { address: SPONSOR, classId: l2(1) },
       [DEFAULT_CONTRACTS.claimFpc]: {
@@ -95,6 +97,11 @@ describe("ContractService profile mode — reads", () => {
   it("leaves a class-only contract addressless rather than inventing one", async () => {
     const { service } = makeService(makeConfig())
     expect(await service.getContractAddress(DEFAULT_CONTRACTS.paylinkDirect)).toBeUndefined()
+  })
+
+  it("names the version its snapshot was resolved from", () => {
+    const { service } = makeService(makeConfig({ configVersion: "1.2.3" }))
+    expect(service.getConfigVersion()).toBe("1.2.3")
   })
 
   it("serves per-contract metadata from the snapshot, paired with its address", async () => {
@@ -211,6 +218,16 @@ describe("ContractService.getConfiguredClassId", () => {
     })
 
     expect(service.getConfiguredClassId(DEFAULT_CONTRACTS.paylinkDirect)).toBeUndefined()
+  })
+
+  it("names no version in local-ledger mode", () => {
+    const storage = new NodeContractServiceStorage(Network.TESTNET)
+    const service = ContractService.getInstance(storage, undefined, undefined, Network.TESTNET, {
+      fetchFunction: noFetch,
+      source: "local-ledger",
+    })
+
+    expect(service.getConfigVersion()).toBeUndefined()
   })
 })
 

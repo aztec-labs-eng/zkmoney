@@ -50,7 +50,7 @@ export function fakeIncomingTokenTx(input: NewIncomingTokenTx): TokenTransaction
     txHash: input.txHash,
     timestamp: input.timestamp,
     status: "success",
-    action: "receive",
+    action: input.action ?? "receive",
     token: input.token,
     from: input.from,
     senderL2Address: input.senderL2Address,
