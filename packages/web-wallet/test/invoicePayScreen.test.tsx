@@ -7,7 +7,7 @@ const state = vi.hoisted(() => ({
   account: { obsidionAccount: undefined as unknown, accountExists: true as boolean | undefined, retryUnlock: vi.fn() },
   deps: undefined as unknown,
   unlock: vi.fn(),
-  wallet: { deriveAccountAddress: vi.fn(async () => ({ toString: () => "payer" })) },
+  wallet: { deriveAccountAddress: vi.fn(async (): Promise<{ toString(): string }> => ({ toString: () => "payer" })) },
   read: vi.fn(),
   check: vi.fn(),
   pay: vi.fn(),
