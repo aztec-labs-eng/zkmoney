@@ -1,6 +1,8 @@
 ---
-title: Paylink golden ticket description:
-  How a paylink gets a stranger an account, their funds and a registered tag with no L1 deposit status: current
+title: Paylink golden ticket
+description:
+  How a paylink gets a stranger an account, their funds and a registered tag with no L1 deposit
+status: current
 ---
 
 # Paylink golden ticket
@@ -31,9 +33,10 @@ flow). Prerequisite reading: [`paylinks.md`](./paylinks.md) for the escrow lifec
    the NameClaim, which comes back on the reduced schedule.
 4. The SIPA broadcast lands. The wallet holds the signup modal until the relayer can see the
    registration SIPA.
-5. One voucher batch: claim the link, withdraw the slice to the SIPA, publish. The fresh account
-   authorizes it with its passkey; its address commits to that key, so no setup call is needed. An
-   email link proves its claimer-bound zkJWT here. The stash is cleared and the wallet opens.
+5. One voucher batch of four calls: the account authorizes the two intents, the escrow claims, the
+   token withdraws the slice to the SIPA, and the batch publishes. The account's address commits to
+   its passkey, so it authorizes with that key and needs no setup call. An email link proves its
+   claimer-bound zkJWT here. The stash is cleared and the wallet opens.
 6. The withdrawal is proven and finalized on L1, the relayer sweeps the SIPA and `register` runs
    with the reduced terms. The remainder bridges back to the recipient as a small L2 deposit.
 
@@ -47,10 +50,11 @@ link cannot fund.
 `RegistrationController._checkPayment` needs the SIPA to hold `minDeposit + fee` with
 `fee >= relayerFee`, and the relayer fee is `RegistrationSIPA`'s sweep fee, 0.5 token. Signed terms
 can lower both figures for an entitled subject but a fee below the floor reverts with
-`FeeBelowRelayerFee`, so the cheapest registration is a SIPA holding 0.5 token that all goes to the
-relayer. Two further strict checks sit behind the sweep: the pool sweeps only above the fee, and the
-portal credits only what exceeds its FPC funding cut. A SIPA holding exactly the floor therefore
-never registers.
+`RegistrationController__FeeBelowRelayerFee`, so the cheapest registration is a SIPA holding 0.5
+token that all goes to the relayer. The balance check beside it is `balance >= minDeposit + fee`.
+Two further strict checks sit behind the sweep: the pool sweeps only above the fee, and the portal
+credits only what exceeds its FPC funding cut. A SIPA holding exactly the floor therefore never
+registers.
 
 The reduced schedule for a ticket is `fee = 0.5` (the sweep fee) and `minDeposit = 0`. The service
 quotes it while `ACCOUNT_FREE_WAIVER_MAX` has room, and the standard schedule (`fee 10`, `min 5`)
@@ -60,14 +64,14 @@ otherwise.
 
 The burn to the SIPA is `registrationSliceGross(minimum, fee, fundingCut)`:
 
-| Part               | Amount                                                        | Goes to                                                        |
-| ------------------ | ------------------------------------------------------------- | -------------------------------------------------------------- |
-| Signed minimum     | 0 under the reduced schedule                                  | Stays on the SIPA, bridged back                                |
-| Signed fee         | 0.5                                                           | Oxide's relayer, on sweep                                      |
-| Portal funding cut | `OxidePortal.FPC_FUNDING_CUT` (0 on sandbox, 0.25 on staging) | The FPC funder, on release                                     |
-| Bridge remainder   | 0.01 (`GOLDEN_TICKET_BRIDGE_REMAINDER`)                       | The recipient, as the L2 deposit the sweep bridges             |
-| Processor tip      | 0.1 (`WITHDRAW_PROCESSOR_TIP`)                                | The withdrawal processor, deducted at release                  |
-| Prover tip         | 1 (`GOLDEN_TICKET_PROVER_TIP`)                                | Whichever prover proves the partial epoch, deducted at release |
+| Part               | Amount                                                                | Goes to                                                        |
+| ------------------ | --------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Signed minimum     | 0 under the reduced schedule                                          | Stays on the SIPA, bridged back                                |
+| Signed fee         | 0.5                                                                   | Oxide's relayer, on sweep                                      |
+| Portal funding cut | `OxidePortal.FPC_FUNDING_CUT`, read on chain (0 on the sandbox stack) | The FPC funder, on release                                     |
+| Bridge remainder   | 0.01 (`GOLDEN_TICKET_BRIDGE_REMAINDER`)                               | The recipient, as the L2 deposit the sweep bridges             |
+| Processor tip      | 0.1 (`WITHDRAW_PROCESSOR_TIP`)                                        | The withdrawal processor, deducted at release                  |
+| Prover tip         | 1 (`GOLDEN_TICKET_PROVER_TIP`)                                        | Whichever prover proves the partial epoch, deducted at release |
 
 On the sandbox that is 1.61 token out of the note; the SIPA receives 0.51 after tips, the relayer
 takes 0.5, and 0.01 comes back to L2. The rest of the note stays with the new account as its opening
@@ -81,11 +85,15 @@ claim time with "this payment cannot cover the account deposit".
 ### 4.1 The claim batch
 
 `claimSponsoredPaylink(params, sponsor, { voucher: { withdraw }, withdraw })` runs
-`[claim, withdraw, publish_da]` on the voucher rail with the escrow as the ClaimFPC user; the
-recipient account authorizes both intents with its passkey. The rail's policy is open, so no policy
-leaf changes. The claim's note is spent in the same transaction and oxide's collector squashes it as
-transient, so the TEE attests the escrow spend and the burn. `withdraw` may also ride a non-voucher
-claim, though a paylink signup always has a voucher because the account is fresh.
+`[account.authorize_intents, escrow.claim, token.withdraw, token.publish_da]` on the voucher rail
+with the escrow as the ClaimFPC user. That is four calls, which is `MAX_SPONSORED_CALLS`, so the
+batch is full. The recipient's account contributes the first call, authorizing both intents under
+one passkey signature: its address commits to that key, so it can sign before it is initialized and
+the separate setup call the batch once carried is gone. The rail's policy is open (a single `ByAny`
+entry), so no policy leaf changes. The claim's note is spent in the same transaction and oxide's
+collector squashes it as transient, so the TEE attests the escrow spend and the burn. `withdraw` may
+also ride a non-voucher claim, though a paylink signup always has a voucher because the account is
+fresh.
 
 The web flow asks for the burn explicitly through
 `claimSponsoredLink(..., { fundRegistration: true })`. In that mode a missing reservation, an
@@ -147,8 +155,11 @@ name granted under a misconfigured schedule keeps it until the row is removed.
 
 Config is all-or-none: `ACCOUNT_GOLDEN_TICKET_THRESHOLD`, `ACCOUNT_GOLDEN_TICKET_TOKEN`,
 `ACCOUNT_GOLDEN_TICKET_CLASS_IDS` (direct then email) and `ACCOUNT_AZTEC_NODE_URL`.
-`GET /domain/info` advertises the threshold. Class ids come from the same hardcoded artifacts
-`paylinkClassIds` reads in the sdk, so the deploy script and the wallet cannot disagree.
+`GET /domain/info` advertises the threshold. The deploy script computes the two ids from the
+artifacts its own binary bundles; the wallet's `paylinkClassIds` derives them from whatever
+artifacts its contract service serves. A deployment whose profile serves different paylink artifacts
+than the configuring binary bundled therefore quotes ids the proof cannot match, and every ticket is
+refused as `ticket_invalid` until the config is regenerated.
 
 ### 4.5 Wallet
 
