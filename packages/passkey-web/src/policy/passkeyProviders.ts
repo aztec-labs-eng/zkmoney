@@ -10,6 +10,7 @@ import {
   YUBIKEY_5_USB_C_AAGUID,
   ZERO_AAGUID,
 } from "@obsidion/core/constants"
+import type { PasskeyProvider } from "./passkeyTelemetryVocabulary.js"
 
 /**
  * Which passkey providers may create a wallet, and what to call the ones that may not.
@@ -35,30 +36,33 @@ export const PASSKEY_MANAGER_AAGUIDS: ReadonlySet<string> = new Set([
 export const CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID = "01020304-0506-0708-0102-030405060708"
 
 /**
- * Display names for the providers a refusal might have to name. Best-effort: an id absent here
- * yields generic copy rather than an invented name. The mobile app keeps its own copy of this
- * table until the two are merged.
+ * The providers a refusal might have to name, and the slug telemetry counts each under.
+ * Best-effort: an id absent here yields generic copy rather than an invented name. The mobile app
+ * keeps its own copy of the names until the two are merged.
  */
-const PROVIDER_NAMES: Readonly<Record<string, string>> = {
-  "adce0002-35bc-c60a-648b-0b25f1f05503": "Chrome",
-  [APPLE_ICLOUD_AAGUID]: "iCloud Keychain",
-  "dd4ec289-e01d-41c9-bb89-70fa845d4bf2": "iCloud Keychain (managed)",
-  [GPM_AAGUID]: "Google Password Manager",
-  "08987058-cadc-4b81-b6e1-30de50dcbe96": "Windows Hello",
-  "9ddd1817-af5a-4672-a2b9-3e3dd95000a9": "Windows Hello",
-  "6028b017-b1d4-4c02-b4b3-afcdafc96bb2": "Windows Hello",
-  [ONEPASSWORD_AAGUID]: "1Password",
-  "d548826e-79b4-db40-a3d8-11116f7e8349": "Bitwarden",
-  "b84e4048-15dc-4dd0-8640-f4f60813c8af": "NordPass",
-  [YUBIKEY_5_USB_A_AAGUID]: "YubiKey 5 USB-A",
-  [YUBIKEY_5_USB_C_AAGUID]: "YubiKey 5 USB-C",
-  [YUBIKEY_5_NFC_AAGUID]: "YubiKey 5 NFC",
-  [YUBIKEY_5_SERIES_NFC_AAGUID]: "YubiKey 5 NFC",
-  [YUBIKEY_5_SERIES_AAGUID]: "YubiKey 5 series",
-  "f8a011f3-8c0a-4d15-8006-17111f9edc7d": "Security Key by Yubico",
-  "531126d6-e717-415c-9320-3d9aa6981239": "Dashlane",
-  "50726f74-6f6e-5061-7373-50726f746f6e": "Proton Pass",
-  "53414d53-554e-4700-0000-000000000000": "Samsung Pass",
+const PROVIDERS: Readonly<Record<string, { name: string; slug: PasskeyProvider }>> = {
+  "adce0002-35bc-c60a-648b-0b25f1f05503": { name: "Chrome", slug: "chrome_profile" },
+  [APPLE_ICLOUD_AAGUID]: { name: "iCloud Keychain", slug: "icloud_keychain" },
+  "dd4ec289-e01d-41c9-bb89-70fa845d4bf2": {
+    name: "iCloud Keychain (managed)",
+    slug: "icloud_keychain",
+  },
+  [GPM_AAGUID]: { name: "Google Password Manager", slug: "google_password_manager" },
+  "08987058-cadc-4b81-b6e1-30de50dcbe96": { name: "Windows Hello", slug: "windows_hello" },
+  "9ddd1817-af5a-4672-a2b9-3e3dd95000a9": { name: "Windows Hello", slug: "windows_hello" },
+  "6028b017-b1d4-4c02-b4b3-afcdafc96bb2": { name: "Windows Hello", slug: "windows_hello" },
+  [ONEPASSWORD_AAGUID]: { name: "1Password", slug: "1password" },
+  "d548826e-79b4-db40-a3d8-11116f7e8349": { name: "Bitwarden", slug: "bitwarden" },
+  "b84e4048-15dc-4dd0-8640-f4f60813c8af": { name: "NordPass", slug: "nordpass" },
+  [YUBIKEY_5_USB_A_AAGUID]: { name: "YubiKey 5 USB-A", slug: "yubikey" },
+  [YUBIKEY_5_USB_C_AAGUID]: { name: "YubiKey 5 USB-C", slug: "yubikey" },
+  [YUBIKEY_5_NFC_AAGUID]: { name: "YubiKey 5 NFC", slug: "yubikey" },
+  [YUBIKEY_5_SERIES_NFC_AAGUID]: { name: "YubiKey 5 NFC", slug: "yubikey" },
+  [YUBIKEY_5_SERIES_AAGUID]: { name: "YubiKey 5 series", slug: "yubikey" },
+  "f8a011f3-8c0a-4d15-8006-17111f9edc7d": { name: "Security Key by Yubico", slug: "yubikey" },
+  "531126d6-e717-415c-9320-3d9aa6981239": { name: "Dashlane", slug: "dashlane" },
+  "50726f74-6f6e-5061-7373-50726f746f6e": { name: "Proton Pass", slug: "proton_pass" },
+  "53414d53-554e-4700-0000-000000000000": { name: "Samsung Pass", slug: "samsung_pass" },
 }
 
 /** A provider's name for a refusal message; undefined where naming one would be a guess. */
@@ -66,7 +70,22 @@ export function providerNameFor(aaguid: string | undefined): string | undefined 
   if (!aaguid) return undefined
   const id = aaguid.toLowerCase()
   if (id === ZERO_AAGUID) return undefined
-  return PROVIDER_NAMES[id]
+  return PROVIDERS[id]?.name
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+/**
+ * The telemetry slug for a reported AAGUID. All zeros is a provider that did not report itself;
+ * no id, the stored `unknown` sentinel, or anything that is not a UUID says nothing at all.
+ */
+export function providerSlugFor(aaguid: string | undefined): PasskeyProvider {
+  if (typeof aaguid !== "string") return "unknown"
+  const id = aaguid.toLowerCase()
+  if (id === ZERO_AAGUID) return "not_reported"
+  if (!UUID.test(id)) return "unknown"
+  if (SECURITY_KEY_AAGUIDS.has(id)) return "yubikey"
+  return Object.hasOwn(PROVIDERS, id) ? PROVIDERS[id]!.slug : "other"
 }
 
 /**
