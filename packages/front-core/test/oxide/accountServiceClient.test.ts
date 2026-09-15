@@ -1,13 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 
+import { sha256 } from "@aztec/foundation/crypto/sha256"
+
 import {
   AccountServiceClient,
   AccountServiceError,
+  AccountServiceTimeoutError,
   ATTEST_KEY_PREIMAGE,
+  BOOTSTRAP_SIGNATURE_HEADER,
   BUNDLER_BUNDLE_PREIMAGE,
   claimRefusalReason,
+  DOMAIN_RESERVATION_PREIMAGE,
   DOMAIN_SIGN_PREIMAGE,
+  ReadOnlyClientError,
   isClaimConflict,
   PAYMASTER_SPONSOR_PREIMAGE,
   withClaimRetry,
@@ -57,6 +63,15 @@ describe("account-service preimages", () => {
 })
 
 describe("account-service preimage parity (pinned)", () => {
+  // Pinned in BOTH this test and the account-service route test.
+  it("the reservation lookup preimage matches the pinned vector", () => {
+    expect(
+      DOMAIN_RESERVATION_PREIMAGE("0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf", 1_789_500_000),
+    ).toBe(
+      "OBSIDION_ACCT_AUTH_V1:DOMAIN_RESERVATION:0x7e5f4552091a69125d5dfcb7b8c2659029395bdf:1789500000",
+    )
+  })
+
   it("sponsorRequestFingerprint matches the pinned vector", () => {
     expect(sponsorRequestFingerprint(FIXED_OP)).toBe(EXPECTED_SPONSOR_FINGERPRINT)
   })
@@ -290,5 +305,148 @@ describe("AccountServiceClient HTTP", () => {
     const err = await client.sponsor({ keyId: "k1", userOp: FIXED_OP }).catch((e) => e)
     expect(err).toBeInstanceOf(AccountServiceError)
     expect(err).toMatchObject({ status: 409, name: "AccountServiceError" })
+  })
+})
+
+describe("AccountServiceClient.claimedNames", () => {
+  const SUBJECT = "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf"
+  const H1 = `0x${"ab".repeat(32)}` as Hex
+  const H2 = `0x${"cd".repeat(32)}` as Hex
+  const fetchMock = vi.fn()
+  const signClientDataHash = vi.fn(async (_hash: Uint8Array) => `0x${"ee".repeat(65)}` as Hex)
+  const bootstrapProvider = { subject: SUBJECT, signClientDataHash }
+  const client = (opts: { grantToken?: string } = {}) =>
+    new AccountServiceClient("https://as.example.com", { bootstrapProvider, ...opts })
+
+  beforeEach(() => {
+    vi.stubGlobal("fetch", fetchMock)
+    fetchMock.mockReset()
+    signClientDataHash.mockClear()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })
+
+  /** Headers arrive at once; the body never finishes until the request is aborted. */
+  const stalledBody = (status: number) => (_url: string, init: RequestInit) => {
+    const body = new ReadableStream({
+      start(controller) {
+        init.signal?.addEventListener("abort", () =>
+          controller.error(new DOMException("aborted", "AbortError")),
+        )
+      },
+    })
+    return Promise.resolve(new Response(body, { status }))
+  }
+
+  it("signs the timestamped preimage with the bootstrap key and returns the hashes", async () => {
+    vi.useFakeTimers({ now: 1_789_500_000_000, toFake: ["Date"] })
+    fetchMock.mockResolvedValueOnce(json({ nameHashes: [H1, H2] }))
+
+    expect(await client({ grantToken: "tok" }).claimedNames({ timeoutMs: 15_000 })).toEqual([
+      H1,
+      H2,
+    ])
+
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe("https://as.example.com/domain/reservation")
+    expect(init.method).toBe("POST")
+    expect(init.headers[BOOTSTRAP_SIGNATURE_HEADER]).toBe(`0x${"ee".repeat(65)}`)
+    // The grant token is only ever spent at /domain/sign.
+    expect(JSON.parse(init.body)).toEqual({ keyId: SUBJECT, timestamp: 1_789_500_000 })
+    expect(signClientDataHash).toHaveBeenCalledWith(
+      sha256(Buffer.from(DOMAIN_RESERVATION_PREIMAGE(SUBJECT, 1_789_500_000), "utf-8")),
+    )
+  })
+
+  it("returns an empty list as an answer", async () => {
+    fetchMock.mockResolvedValueOnce(json({ nameHashes: [] }))
+    expect(await client().claimedNames({ timeoutMs: 15_000 })).toEqual([])
+  })
+
+  it.each([401, 404, 429, 503])("throws AccountServiceError on %i", async (status) => {
+    fetchMock.mockResolvedValueOnce(json({ error: "no" }, status))
+    const err = await client()
+      .claimedNames({ timeoutMs: 15_000 })
+      .catch((e) => e)
+    expect(err).toBeInstanceOf(AccountServiceError)
+    expect(err.status).toBe(status)
+  })
+
+  it.each([
+    ["an empty object", {}],
+    ["a string", { nameHashes: `0x${"ab".repeat(32)}` }],
+    ["a short hash", { nameHashes: [H1, "0xabcd"] }],
+    ["a non-hex hash", { nameHashes: [`0x${"zz".repeat(32)}`] }],
+    ["null", null],
+  ])("throws on %s", async (_label, body) => {
+    fetchMock.mockResolvedValueOnce(json(body))
+    await expect(client().claimedNames({ timeoutMs: 15_000 })).rejects.toThrow()
+  })
+
+  it("throws on a body that is not JSON", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("<html>", { status: 200 }))
+    await expect(client().claimedNames({ timeoutMs: 15_000 })).rejects.toThrow()
+  })
+
+  it.each([200, 503])(
+    "ends a %i whose body stalls at the deadline with the timeout error",
+    async (status) => {
+      fetchMock.mockImplementationOnce(stalledBody(status))
+      const err = await client()
+        .claimedNames({ timeoutMs: 20 })
+        .catch((e) => e)
+      expect(err).toBeInstanceOf(AccountServiceTimeoutError)
+      expect(err.name).not.toBe("AbortError")
+      expect(err.name).not.toBe("NotAllowedError")
+    },
+  )
+
+  it("ends a request with no response at the deadline with the timeout error", async () => {
+    fetchMock.mockImplementationOnce(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) =>
+          init.signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          ),
+        ),
+    )
+    await expect(client().claimedNames({ timeoutMs: 20 })).rejects.toBeInstanceOf(
+      AccountServiceTimeoutError,
+    )
+  })
+
+  it("sends a request on every call", async () => {
+    fetchMock.mockImplementation(async () => json({ nameHashes: [H1] }))
+    await client().claimedNames({ timeoutMs: 15_000 })
+    await client().claimedNames({ timeoutMs: 15_000 })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it("never retries a rejected request", async () => {
+    fetchMock.mockRejectedValue(new TypeError("network down"))
+    await expect(client().claimedNames({ timeoutMs: 15_000 })).rejects.toThrow("network down")
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("refuses on a read-only client", async () => {
+    const readOnly = new AccountServiceClient("https://as.example.com", { readOnly: true })
+    await expect(readOnly.claimedNames({ timeoutMs: 15_000 })).rejects.toBeInstanceOf(
+      ReadOnlyClientError,
+    )
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("sends the synthetic keyId unsigned in test mode", async () => {
+    fetchMock.mockResolvedValueOnce(json({ nameHashes: [H1] }))
+    const testClient = new AccountServiceClient("https://as.example.com", { testMode: true })
+    await testClient.claimedNames({ timeoutMs: 15_000, keyId: "k" })
+    const [, init] = fetchMock.mock.calls[0]
+    expect(init.headers[BOOTSTRAP_SIGNATURE_HEADER]).toBeUndefined()
+    expect(JSON.parse(init.body).keyId).toBe("k")
   })
 })
