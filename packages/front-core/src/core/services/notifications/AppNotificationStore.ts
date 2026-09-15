@@ -22,6 +22,8 @@ export type BridgeNotificationTarget =
       bridgeKind: "withdrawal"
       sourceId: string
       l2TxHash?: string
+      /** On the live row of a withdrawal that can still be cancelled by this id. */
+      operationId?: string
     }
 
 export type TransferNotificationTarget = {

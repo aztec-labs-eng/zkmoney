@@ -228,6 +228,105 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     ])
   })
 
+  it.each([
+    [undefined, "Withdrawal cancelled"],
+    ["paylink" as const, "Paylink withdrawal cancelled"],
+  ])(
+    "a withdrawal cancelled by the user reads cancelled, not failed (source %s)",
+    async (source, title) => {
+      producer.start()
+
+      feed.emit([
+        withdrawal({
+          phase: "failed",
+          cancelReason: "before-submit",
+          error: "Cancelled before sending",
+          source,
+        }),
+      ])
+      await producer.flush()
+
+      expect(notifications.list()).toEqual([
+        expect.objectContaining({
+          id: "bridge:withdrawal:withdraw-local-id:failed",
+          title,
+          description: "4 DAI · Nothing was sent",
+          severity: "info",
+          systemIcon: "arrow.up.right",
+        }),
+      ])
+    },
+  )
+
+  it("a failed withdrawal without a cancel reason still reads failed with its error", async () => {
+    producer.start()
+
+    feed.emit([withdrawal({ phase: "failed", error: "The burn reverted" })])
+    await producer.flush()
+
+    expect(notifications.list()).toEqual([
+      expect.objectContaining({
+        title: "Withdrawal failed",
+        description: "The burn reverted",
+        severity: "error",
+      }),
+    ])
+  })
+
+  it("the live row of a balance withdrawal carries its operation id", async () => {
+    producer.start()
+
+    feed.emit([
+      withdrawal({ phase: "submitting", endTime: undefined, operationId: "withdraw_7_1" }),
+    ])
+    await producer.flush()
+
+    expect(notifications.list()).toMatchObject([
+      {
+        pending: true,
+        description: "4 DAI · Proving privately",
+        target: {
+          type: "bridge.txDetail",
+          bridgeKind: "withdrawal",
+          sourceId: "withdraw-local-id",
+          operationId: "withdraw_7_1",
+        },
+      },
+    ])
+  })
+
+  it.each([
+    ["a link cash-out", { operationId: "paylink-claim_3_1", source: "paylink" as const }],
+    ["a record without an operation id", {}],
+  ])("the live row of %s carries no operation id", async (_, overrides) => {
+    producer.start()
+
+    feed.emit([withdrawal({ phase: "submitting", endTime: undefined, ...overrides })])
+    await producer.flush()
+
+    const [row] = notifications.list()
+    expect(row.pending).toBe(true)
+    expect(row.target).not.toHaveProperty("operationId")
+  })
+
+  it("a submitting withdrawal whose burn could not be confirmed reads not confirmed", async () => {
+    producer.start()
+
+    feed.emit([
+      withdrawal({
+        phase: "submitting",
+        endTime: undefined,
+        operationId: "withdraw_8_1",
+        dispatchUnconfirmed: true,
+      }),
+    ])
+    await producer.flush()
+
+    expect(notifications.list()).toMatchObject([
+      { title: "Withdrawal in progress", description: "4 DAI · Not confirmed", pending: true },
+    ])
+  })
+
   it("fires no TERMINAL notification for a post-mine non-terminal (delayed) withdrawal", async () => {
     producer.start()
 
@@ -272,7 +371,10 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
   it("retires the live row when its record disappears from a loaded feed", async () => {
     producer.start()
 
-    feed.emit([sipaDeposit({ phase: "claimed" }), withdrawal({ phase: "submitting", endTime: undefined })])
+    feed.emit([
+      sipaDeposit({ phase: "claimed" }),
+      withdrawal({ phase: "submitting", endTime: undefined }),
+    ])
     await producer.flush()
     expect(notifications.list().filter((e) => e.pending && !e.dismissedAt)).toHaveLength(1)
 

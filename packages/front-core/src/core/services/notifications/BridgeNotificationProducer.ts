@@ -72,7 +72,11 @@ const WITHDRAWAL_INFLIGHT: Partial<Record<WithdrawalPhase, string>> = {
 }
 
 function inflightLabel(item: BridgeActivityItem): string | undefined {
-  if (item.kind === "bridge.withdrawal") return WITHDRAWAL_INFLIGHT[item.record.phase]
+  if (item.kind === "bridge.withdrawal") {
+    const { record } = item
+    if (record.phase === "submitting" && record.dispatchUnconfirmed) return "Not confirmed"
+    return WITHDRAWAL_INFLIGHT[record.phase]
+  }
   return isUnfundedSipaDeposit(item.record) ? undefined : SIPA_INFLIGHT[item.record.phase]
 }
 
@@ -104,8 +108,25 @@ function inflightInput(item: BridgeActivityItem, label: string): CreateAppNotifi
     systemIcon: withdrawal ? "arrow.up.right" : "arrow.down.left",
     severity: "info",
     pending: true,
-    target: targetForItem(item),
+    target: liveTargetForItem(item),
   }
+}
+
+/** A balance withdrawal's live row carries its operation id; a link cash-out runs outside the runner. */
+function liveTargetForItem(item: BridgeActivityItem): BridgeNotificationTarget {
+  if (item.kind !== "bridge.withdrawal") return targetForItem(item)
+  const { localId, l2TxHash, operationId, source } = item.record
+  return {
+    type: "bridge.txDetail",
+    bridgeKind: "withdrawal",
+    sourceId: localId,
+    l2TxHash,
+    ...(operationId && source !== "paylink" ? { operationId } : {}),
+  }
+}
+
+function isCancelledWithdrawal(item: BridgeActivityItem): boolean {
+  return item.kind === "bridge.withdrawal" && item.record.cancelReason !== undefined
 }
 
 function bridgeNotificationSourceId(item: BridgeActivityItem, phase: TerminalBridgePhase): string {
@@ -161,6 +182,7 @@ function titleForItem(item: BridgeActivityItem, phase: TerminalBridgePhase): str
   if (item.kind === "bridge.withdrawal") {
     const what = item.record.source === "paylink" ? "Paylink withdrawal" : "Withdrawal"
     if (item.record.phase === "recovered") return `${what} recovered`
+    if (phase === "failed" && isCancelledWithdrawal(item)) return `${what} cancelled`
     return phase === "done" ? `${what} complete` : `${what} failed`
   }
   if (item.record.phase === "recovered") return "Deposit recovered"
@@ -177,6 +199,7 @@ function descriptionForItem(item: BridgeActivityItem, phase: TerminalBridgePhase
       ? `${amountDisplay} sent to L1`
       : `${amountDisplay} arrived`
   }
+  if (isCancelledWithdrawal(item)) return `${amountLabel(item)} · Nothing was sent`
   return item.record.error ?? "Tap to view details"
 }
 
@@ -201,8 +224,8 @@ function inputForItem(
     title: titleForItem(item, phase),
     description: descriptionForItem(item, phase),
     timestampMs: notificationTimestamp(item)!,
-    systemIcon: iconForPhase(phase),
-    severity: severityForPhase(phase),
+    systemIcon: isCancelledWithdrawal(item) ? "arrow.up.right" : iconForPhase(phase),
+    severity: isCancelledWithdrawal(item) ? "info" : severityForPhase(phase),
     target: targetForItem(item),
   }
 }
