@@ -15,12 +15,10 @@ import { it } from "vitest"
 import { createDeflateRaw, constants, deflateRawSync, deflateSync } from "node:zlib"
 import { writeFileSync } from "node:fs"
 import { parseDeflate } from "./parse"
-import { inflateInputs, proverToml } from "./witness"
 import type { InflateTrace } from "./trace"
 
 const CRATE = new URL("../../../../contracts/circuits/inflate/", import.meta.url).pathname
 const VECTORS = `${CRATE}lib/src/tests/vectors.nr`
-const PROVER = `${CRATE}bin/Prover.toml`
 
 /** Deflate `chunks` with zlib's sync-flush marker between them, which is an empty stored block. */
 function flushed(chunks: Buffer[]): Promise<Buffer> {
@@ -215,13 +213,4 @@ fn idle() -> BlockWitness {
     .join("\n")
   writeFileSync(VECTORS, `${head}\n${bodies}\n${tests}`)
   console.log("wrote", VECTORS)
-
-  // The harness's own input, so `nargo execute` in bin/ runs without a witness having to be built
-  // first. Synthetic, like everything else committed here.
-  const harness = parseDeflate(
-    new Uint8Array(deflateSync(Buffer.from(lines.join("\n")), { level: 9 })),
-  )
-  // The bin's span: the stream at the attachment's first byte, header, DEFLATE data and adler32.
-  writeFileSync(PROVER, proverToml(inflateInputs(harness), { offset: 0, len: harness.endByte + 4 }))
-  console.log("wrote", PROVER, "for", harness.output.length, "plaintext bytes")
 })

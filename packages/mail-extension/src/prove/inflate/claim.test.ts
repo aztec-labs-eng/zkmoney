@@ -8,6 +8,8 @@ import {
   fromPublicInputs,
   INFLATE_CLAIM_FIELDS,
   PACK_BYTES,
+  PAGE_STREAM_WINDOW,
+  pageStreamCommit,
   toPublicInputs,
   windowCommit,
 } from "./claim"
@@ -40,11 +42,10 @@ const EXECUTED = {
     "",
   ].join("\n"),
   claim: {
-    compressedCommit: "0x09ea6a02a140fbc683eb620b7ca4228982d2d16b1aed56ebf51e175be38efac4",
+    compressedCommit: "0x284e789c8f036b34ee91d8a71ee6d16f58c40d70764c42b42cfbaff40c98127a",
     compressedOffset: 1005,
     compressedLen: 132,
     contentCommit: "0x15742eb410796bd742beb9f355435bc0ae740905dd0c788c6652c549c67cbfed",
-    closed: true,
   },
 }
 
@@ -56,7 +57,7 @@ describe("the commitments", () => {
     const { stream, plaintext, claim } = EXECUTED
     expect(stream).toHaveLength(claim.compressedLen)
     expect(inflateSync(stream).toString("latin1")).toBe(plaintext)
-    expect(toField(decodedCommit(new Uint8Array(stream), stream.length))).toBe(
+    expect(toField(pageStreamCommit(new Uint8Array(stream), stream.length))).toBe(
       claim.compressedCommit,
     )
     expect(toField(contentCommit(Buffer.from(plaintext, "latin1")))).toBe(claim.contentCommit)
@@ -73,6 +74,13 @@ describe("the commitments", () => {
     const bytes = ramp(4096)
     expect(windowCommit(1n, bytes, 4096, 900)).not.toBe(windowCommit(1n, bytes, 4096, 901))
     expect(windowCommit(1n, bytes, 4096, 900)).not.toBe(windowCommit(2n, bytes, 4096, 900))
+  })
+
+  it("hold a page stream in its own window, not the base64 leaf's", () => {
+    const bytes = ramp(PAGE_STREAM_WINDOW)
+    expect(pageStreamCommit(bytes, 11_959)).not.toBe(pageStreamCommit(bytes, 11_960))
+    expect(pageStreamCommit(bytes, 900)).not.toBe(decodedCommit(bytes.subarray(0, 4096), 900))
+    expect(() => pageStreamCommit(ramp(PAGE_STREAM_WINDOW + 1), 1)).toThrow(/window/)
   })
 
   it("chain content_absorb across a cut on a pack boundary", () => {
@@ -107,7 +115,17 @@ describe("the commitments", () => {
 })
 
 describe("the claim codec", () => {
-  const fields = [toField(7n), toField(1005), toField(1380), toField(9n), toField(1)]
+  const fields = [
+    toField(7n),
+    toField(1005),
+    toField(1380),
+    toField(9n),
+    toField(1),
+    toField(11n),
+    toField(49575),
+    toField(95672),
+    toField(16),
+  ]
 
   it("reads the escrow's order and writes it back", () => {
     const claim = fromPublicInputs(fields)
@@ -117,12 +135,14 @@ describe("the claim codec", () => {
       compressedLen: 1380,
       contentCommit: toField(9n),
       closed: true,
+      linkKey: toField(11n),
+      exit: { pOff: 49575, bit: 95672, headerBit: 16 },
     })
     expect(toPublicInputs(claim)).toEqual(fields)
   })
 
   it("refuses any other width", () => {
-    expect(INFLATE_CLAIM_FIELDS).toBe(5)
+    expect(INFLATE_CLAIM_FIELDS).toBe(9)
     expect(() => fromPublicInputs(fields.slice(1))).toThrow(/public inputs/)
   })
 })

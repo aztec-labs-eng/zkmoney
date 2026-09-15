@@ -5,6 +5,7 @@ import { boundFixture, keyFixture, proofFields } from "../../test/tree/boundFixt
 import { fileFlush } from "../prove/objects/state"
 import { toField } from "../prove/tree/field"
 import { PAGE_LEAF_FIELDS } from "../prove/tree/witness"
+import { INFLATE_CLAIM_FIELDS } from "../prove/inflate/claim"
 import {
   PDF_V3_KEYS_SLOT,
   PDF_V3_BODY_SLOT,
@@ -25,7 +26,9 @@ vi.mock("@obsidion/mail-core", async (original) => ({
   }),
 }))
 vi.mock("../prove/tree/dkim", () => ({
-  HEADER_MAX_LEN: 1024, dkimKeyHashOf: () => 42n, modulusOf: async () => 1n,
+  HEADER_MAX_LEN: 1024,
+  dkimKeyHashOf: () => 42n,
+  modulusOf: async () => 1n,
   dkimWitnessFields: async () => ["1"],
 }))
 vi.mock("../prove/tree/sender", async (original) => ({
@@ -48,7 +51,7 @@ beforeEach(() => {
   seams.signedBody = fixture.bodyText
   seams.signedHeader = fixture.headers
   raw = btoa(`${fixture.headers}\r\n\r\n${fixture.bodyText}`)
-  const lane = { publicInputs: Array(5).fill("1"), proofFields: proofFields() }
+  const lane = { publicInputs: Array(INFLATE_CLAIM_FIELDS).fill("1"), proofFields: proofFields() }
   seams.pdf = {
     inflate: lane,
     streams: [lane],
@@ -132,7 +135,9 @@ describe("complete client PDF witness", () => {
   it("refuses v2 data even if all attachment fields are present", async () => {
     Object.assign(proof, { format: "pdf-bound-v2" })
     expect(pdfProofOpen(proof).join("; ")).toContain("Regenerate the PDF proof")
-    await expect(browserInvoiceWitness(input())).rejects.toThrow(/regenerated with complete file binding/)
+    await expect(browserInvoiceWitness(input())).rejects.toThrow(
+      /regenerated with complete file binding/,
+    )
   })
   it("refuses a PDF whose MIME boundary is absent from the authenticated headers", async () => {
     seams.signedHeader = "from:billing@supplier.example"

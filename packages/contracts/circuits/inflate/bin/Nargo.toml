@@ -7,3 +7,4 @@ compiler_version = ">=1.0.0"
 [dependencies]
 inflate = { path = "../lib" }
 invoice_commit = { path = "../../libs/commit" }
+invoice_claim = { path = "../../invoiceTree/libs/claim" }

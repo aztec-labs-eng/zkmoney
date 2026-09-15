@@ -5,16 +5,19 @@
 //! is those functions and the two seams they close:
 //!
 //!     decoded_commit    a window of the decoded attachment, `STREAM_WINDOW` wide
-//!                       b64.decoded_commit == inflate.compressed_commit
+//!                       b64.decoded_commit, the body-window join
+//!     page_stream_commit
+//!                       a page's compressed content stream, `PAGE_STREAM_WINDOW` wide
+//!                       objects visit's compressed_at == inflate.compressed_commit
 //!     content_absorb    a page's inflated content, absorbed a pack at a time
 //!                       page chain's final state == inflate.content_commit
 //!     file_absorb       every byte of the decoded attachment, across leaves that decode
 //!                       unequal numbers of them
 //!                       flushed body chain == objects root's file_commit
 //!
-//! The first is one hash over a fixed window: the stream is at most `STREAM_WINDOW` bytes and one
-//! base64 leaf holds it whole. The second is a chain, because one page is many page leaves and no
-//! fixed window is what a leaf sees.
+//! The first two are one hash over a fixed window each: a base64 leaf holds a `STREAM_WINDOW`
+//! whole, and the objects visit and every inflate link hold a `PAGE_STREAM_WINDOW` whole. The
+//! third is a chain, because one page is many page leaves and no fixed window is what a leaf sees.
 //!
 //! `window_commit` is `pdf_text::stream::window_commit` byte for byte; `pdf_text` still carries its
 //! own copy, and `tests::agrees_with_pdf_text` pins this one to a value that copy produced.
@@ -30,12 +33,18 @@ pub global DECODED_TAG: Field = 0x62363464; // "b64d"
 /// window commitment are never the same value over the same bytes.
 pub global CONTENT_SEED: Field = 0x7064666373; // "pdfcs"
 
-/// Bytes a stream window holds, on both sides of the base64/inflate seam.
+/// Bytes the base64 leaf's decoded window holds.
 ///
-/// One width rather than a generic: the base64 leaf commits to this many bytes at its window and
-/// the inflate proof over the same, and a width chosen twice is a seam that closes by luck.
-/// Covers every content stream in the invoice corpus but the 11,959-byte one, which is refused.
+/// One width rather than a generic: a width chosen twice is a seam that closes by luck.
 pub global STREAM_WINDOW: u32 = 4096;
+
+/// Bytes a page's compressed content stream window holds, on both sides of the objects/inflate
+/// seam: the objects visit commits to this many bytes of the file at the stream and every inflate
+/// link over the same. Covers every content stream in the invoice corpus, the 11,959-byte one
+/// included.
+pub global PAGE_STREAM_WINDOW: u32 = 12288;
+
+pub global PAGE_STREAM_TAG: Field = 0x7067737472; // "pgstr"
 
 /// Commit to a byte window and the length that is live in it.
 ///
@@ -70,14 +79,19 @@ pub fn window_commit_fields<let N: u32>(tag: Field, bytes: [Field; N], len: u32)
     Poseidon2::hash(packed, fields + 2)
 }
 
-/// A window of the decoded attachment, as the base64 leaf publishes it and the inflate proof
-/// consumes it.
+/// A window of the decoded attachment, as the base64 leaf publishes it.
 pub fn decoded_commit(bytes: [u8; STREAM_WINDOW], len: u32) -> Field {
     window_commit(DECODED_TAG, bytes, len)
 }
 
 pub fn decoded_commit_fields(bytes: [Field; STREAM_WINDOW], len: u32) -> Field {
     window_commit_fields(DECODED_TAG, bytes, len)
+}
+
+/// A page's compressed content stream, as the objects visit publishes it out of the file and the
+/// inflate proof over the bytes it walked.
+pub fn page_stream_commit(bytes: [u8; PAGE_STREAM_WINDOW], len: u32) -> Field {
+    window_commit(PAGE_STREAM_TAG, bytes, len)
 }
 
 /// Absorb `window[0 .. len)` into a running content state, a pack at a time.
@@ -184,7 +198,8 @@ pub fn seal<let N: u32>(mut bytes: [u8; N], len: u32) -> [u8; N] {
 mod tests {
     use super::{
         Carry, content_absorb, CONTENT_SEED, decoded_commit, decoded_commit_fields, file_absorb,
-        file_flush, FILE_SEED, NO_CARRY, seal, STREAM_WINDOW, window_commit, window_commit_fields,
+        file_flush, FILE_SEED, NO_CARRY, page_stream_commit, PAGE_STREAM_WINDOW, seal,
+        STREAM_WINDOW, window_commit, window_commit_fields,
     };
 
     global CONTENT_TAG: Field = 0x70646663; // "pdfc", pdf_text's content tag
@@ -224,6 +239,13 @@ mod tests {
         assert_eq(decoded_commit(bytes, 900), decoded_commit_fields(fields, 900));
         assert(decoded_commit(bytes, 900) != decoded_commit(bytes, 901));
         assert(decoded_commit(bytes, 900) != window_commit(CONTENT_TAG, bytes, 900));
+    }
+
+    #[test]
+    fn a_page_stream_window_binds_its_length_and_tag() {
+        let bytes: [u8; PAGE_STREAM_WINDOW] = ramp();
+        assert(page_stream_commit(bytes, 11959) != page_stream_commit(bytes, 11960));
+        assert(page_stream_commit(bytes, 11959) != window_commit(CONTENT_TAG, bytes, 11959));
     }
 
     #[test]

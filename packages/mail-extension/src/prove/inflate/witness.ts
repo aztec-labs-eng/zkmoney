@@ -7,32 +7,19 @@
 
 import type { StreamSpan } from "./claim"
 import { outputLength } from "./expand"
-import type { InflateTrace } from "./trace"
+import type { Block, InflateTrace } from "./trace"
 
 export interface InflateBounds {
-  /** `C_MAX`: compressed bytes. */
+  /** `C`: compressed bytes. */
   compressed: number
-  /** `P_MAX`: plaintext bytes. */
+  /** `P`: plaintext bytes. */
   plaintext: number
-  /** `MAX_TOKENS`: literals and back-references. One more than the stream needs. */
+  /** `T`: literals and back-references. One more than the stream needs. */
   tokens: number
-  /** `MAX_BLOCKS`. */
+  /** `B`. */
   blocks: number
   /** `MAX_CL_TOKENS`: code-length tokens one header can spend. */
   codeLengthTokens: number
-}
-
-/**
- * What `packages/contracts/circuits/inflate/bin/src/main.nr` is compiled at: its four globals, and
- * `header::MAX_CL_TOKENS` from the library. `test/circuitArchive.test.ts` holds each to the compiled
- * artifact's ABI.
- */
-export const CIRCUIT_BOUNDS: InflateBounds = {
-  compressed: 4096,
-  plaintext: 24576,
-  tokens: 4096,
-  blocks: 2,
-  codeLengthTokens: 316,
 }
 
 export interface InflateInputs {
@@ -42,26 +29,50 @@ export interface InflateInputs {
   p: number[]
   p_len: number
   n_blocks: number
-  blocks: {
-    eob_bit: number
-    token_count: number
-    cl_token_count: number
-    cl_sym: number[]
-  }[]
+  blocks: BlockInputs[]
   n_tokens: number
   tok_sym: number[]
   tok_dist_sym: number[]
   tok_block: number[]
 }
 
+export interface BlockInputs {
+  eob_bit: number
+  token_count: number
+  cl_token_count: number
+  cl_sym: number[]
+}
+
 export class TooLargeError extends Error {}
 
-function fit(values: readonly number[], size: number, what: string): number[] {
+/** `values` padded with zero to `size`, refusing rather than truncating. */
+export function fit(values: readonly number[], size: number, what: string): number[] {
   if (values.length > size) throw new TooLargeError(`${what}: ${values.length} exceeds ${size}`)
   return [...values, ...new Array<number>(size - values.length).fill(0)]
 }
 
-export function inflateInputs(trace: InflateTrace, bounds = CIRCUIT_BOUNDS): InflateInputs {
+/** `header::BlockWitness` for a block, or the idle slot a dead one holds. */
+export function blockInputs(block: Block | undefined, codeLengthTokens: number): BlockInputs {
+  if (!block)
+    return {
+      eob_bit: 0,
+      token_count: 0,
+      cl_token_count: 0,
+      cl_sym: fit([], codeLengthTokens, "code lengths"),
+    }
+  return {
+    eob_bit: block.eobBit,
+    token_count: block.tokenCount,
+    cl_token_count: block.clTokens.length,
+    cl_sym: fit(
+      block.clTokens.map((token) => token.sym),
+      codeLengthTokens,
+      "code-length tokens",
+    ),
+  }
+}
+
+export function inflateInputs(trace: InflateTrace, bounds: InflateBounds): InflateInputs {
   const plaintext = outputLength(trace.tokens)
   if (trace.tokens.length >= bounds.tokens) {
     throw new TooLargeError(`tokens: ${trace.tokens.length} leaves no padding slot`)
@@ -74,26 +85,9 @@ export function inflateInputs(trace: InflateTrace, bounds = CIRCUIT_BOUNDS): Inf
     p: fit(Array.from(trace.output), bounds.plaintext, "plaintext"),
     p_len: plaintext,
     n_blocks: trace.blocks.length,
-    blocks: fit(new Array(trace.blocks.length).fill(0), bounds.blocks, "blocks").map((_, index) => {
-      const block = trace.blocks[index]
-      if (!block)
-        return {
-          eob_bit: 0,
-          token_count: 0,
-          cl_token_count: 0,
-          cl_sym: fit([], bounds.codeLengthTokens, "code lengths"),
-        }
-      return {
-        eob_bit: block.eobBit,
-        token_count: block.tokenCount,
-        cl_token_count: block.clTokens.length,
-        cl_sym: fit(
-          block.clTokens.map((token) => token.sym),
-          bounds.codeLengthTokens,
-          "code-length tokens",
-        ),
-      }
-    }),
+    blocks: fit(new Array(trace.blocks.length).fill(0), bounds.blocks, "blocks").map((_, index) =>
+      blockInputs(trace.blocks[index], bounds.codeLengthTokens),
+    ),
     n_tokens: trace.tokens.length,
     tok_sym: fit(
       trace.tokens.map((t) => t.sym),
@@ -113,7 +107,7 @@ export function inflateInputs(trace: InflateTrace, bounds = CIRCUIT_BOUNDS): Inf
   }
 }
 
-/** Render the inputs as the `Prover.toml` `nargo execute` reads. The bin takes a `span` beside them. */
+/** Render the inputs as a `Prover.toml` for a bin taking `witness` and, given, a `span` beside it. */
 export function proverToml(inputs: InflateInputs, span?: StreamSpan): string {
   const lines = ["[witness]"]
   const scalar = (name: string, value: number) => lines.push(`${name} = "${value}"`)

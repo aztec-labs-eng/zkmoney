@@ -8,11 +8,24 @@
  * anything. A prefix code is injective, so the only token stream that re-encodes to the stream is
  * the one an inflater would have decoded, which makes the checks equivalent to decompression.
  *
- * This module is the prover's half: it parses the stream once, in TypeScript, and packs the result
- * into the circuit's witness. A bug here can only fail to produce a proof, never forge one.
+ * This module is the prover's half: it parses the stream once, in TypeScript, cuts the tokens into
+ * the links one circuit holds, and packs each into the circuit's witness. A bug here can only fail
+ * to produce a proof, never forge one.
  */
 
 export { BitReader, BitWriter } from "./bits"
+export {
+  claimInputs,
+  expectedClaim,
+  LINK_BOUNDS,
+  linkInputs,
+  linkWitness,
+  planLinks,
+  proveChain,
+  type ChainProof,
+  type Link,
+  type LinkBounds,
+} from "./chain"
 export { encodeTrace } from "./encode"
 export { expandTokens, expandTrace, outputLength } from "./expand"
 export { InflateError, parseDeflate } from "./parse"
@@ -27,7 +40,6 @@ export {
 } from "./tables"
 export type { Block, BlockKind, CodeLengthToken, InflateTrace, Token } from "./trace"
 export {
-  CIRCUIT_BOUNDS,
   inflateInputs,
   proverToml,
   TooLargeError,

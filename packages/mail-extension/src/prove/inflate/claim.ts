@@ -1,11 +1,12 @@
 /**
  * `InflateClaim`, on this side of the ABI, and the two commitments it carries.
  *
- * `fromPublicInputs` reads the inflate proof's public inputs back in the order
+ * `fromPublicInputs` reads a link's public inputs back in the order
  * `invoice_escrow::attachment::unpack_inflate` reads them; `toPublicInputs` writes them back, and the
- * two must stay inverse for the same reason the body claim's must. `decodedCommit` and
- * `contentCommit` are `invoice_commit::decoded_commit` and `content_absorb` from `CONTENT_SEED`, so
- * both seams a proof publishes can be held against the bytes before the escrow is asked to.
+ * two must stay inverse for the same reason the body claim's must. `pageStreamCommit` and
+ * `contentCommit` are `invoice_commit::page_stream_commit` and `content_absorb` from `CONTENT_SEED`,
+ * so both seams a proof publishes can be held against the bytes before the escrow is asked to.
+ * `decodedCommit` is the base64 leaf's `decoded_commit`, the body-window join.
  */
 
 import { poseidon2Hash } from "@zkpassport/poseidon2"
@@ -15,17 +16,26 @@ import { fieldToBool, fieldToU32, toField } from "../tree/field"
 /** `invoice_commit::PACK_BYTES`: bytes one field carries. */
 export const PACK_BYTES = 31
 
-/** `invoice_commit::STREAM_WINDOW`: the decoded window's width, on both sides of the seam. */
+/** `invoice_commit::STREAM_WINDOW`: the base64 leaf's decoded window. */
 export const STREAM_WINDOW = 4096
 
 /** `invoice_commit::DECODED_TAG`, "b64d". */
 export const DECODED_TAG = 0x62363464n
 
+/**
+ * `invoice_commit::PAGE_STREAM_WINDOW`: a page's compressed content stream, on both sides of the
+ * objects/inflate seam.
+ */
+export const PAGE_STREAM_WINDOW = 12288
+
+/** `invoice_commit::PAGE_STREAM_TAG`, "pgstr". */
+export const PAGE_STREAM_TAG = 0x7067737472n
+
 /** `invoice_commit::CONTENT_SEED`, "pdfcs": the state a page's content chain starts from. */
 export const CONTENT_SEED = 0x7064666373n
 
 /** `invoice_escrow::attachment::INFLATE_CLAIM_FIELDS`. */
-export const INFLATE_CLAIM_FIELDS = 5
+export const INFLATE_CLAIM_FIELDS = 9
 
 /** `inflate_bin::StreamSpan`: where the zlib stream sits in the decoded attachment. */
 export interface StreamSpan {
@@ -35,15 +45,28 @@ export interface StreamSpan {
   len: number
 }
 
+/** `inflate_bin::chain::Cursor`: where a link leaves the walk. */
+export interface Cursor {
+  /** Plaintext bytes spelled so far. */
+  pOff: number
+  /** Bit the next token's code starts at; once a block's tokens are done, its end-of-block bit. */
+  bit: number
+  /** Header bit of the block the cursor stands in. */
+  headerBit: number
+}
+
 export interface InflateClaim {
-  /** `decodedCommit` over the compressed bytes at the span. */
+  /** `pageStreamCommit` over the compressed bytes at the span. */
   compressedCommit: string
   compressedOffset: number
   compressedLen: number
   /** `contentCommit` over the plaintext. */
   contentCommit: string
-  /** The walk consumed the stream to its final end-of-block code. Always true of a proof. */
+  /** The walk consumed the stream to its final end-of-block code. True of a chain's last link. */
   closed: boolean
+  /** `keyCommitment` of the key the chain's links verify one another against. */
+  linkKey: string
+  exit: Cursor
 }
 
 export function fromPublicInputs(fields: readonly string[]): InflateClaim {
@@ -58,6 +81,12 @@ export function fromPublicInputs(fields: readonly string[]): InflateClaim {
     compressedLen: fieldToU32(fields[2]!),
     contentCommit: toField(fields[3]!),
     closed: fieldToBool(fields[4]!),
+    linkKey: toField(fields[5]!),
+    exit: {
+      pOff: fieldToU32(fields[6]!),
+      bit: fieldToU32(fields[7]!),
+      headerBit: fieldToU32(fields[8]!),
+    },
   }
 }
 
@@ -68,6 +97,10 @@ export function toPublicInputs(claim: InflateClaim): string[] {
     toField(claim.compressedLen),
     toField(claim.contentCommit),
     toField(claim.closed ? 1 : 0),
+    toField(claim.linkKey),
+    toField(claim.exit.pOff),
+    toField(claim.exit.bit),
+    toField(claim.exit.headerBit),
   ]
 }
 
@@ -85,9 +118,14 @@ export function windowCommit(tag: bigint, bytes: Uint8Array, width: number, len:
   return poseidon2Hash(packed)
 }
 
-/** `invoice_commit::decoded_commit` over `bytes`, zero past its end, as `c` is in the witness. */
+/** `invoice_commit::decoded_commit` over `bytes`, zero past its end. */
 export function decodedCommit(bytes: Uint8Array, len: number): bigint {
   return windowCommit(DECODED_TAG, bytes, STREAM_WINDOW, len)
+}
+
+/** `invoice_commit::page_stream_commit` over `bytes`, zero past its end, as `c` is in the witness. */
+export function pageStreamCommit(bytes: Uint8Array, len: number): bigint {
+  return windowCommit(PAGE_STREAM_TAG, bytes, PAGE_STREAM_WINDOW, len)
 }
 
 /**
