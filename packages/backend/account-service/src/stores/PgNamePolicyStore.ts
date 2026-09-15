@@ -117,6 +117,7 @@ export class PgNamePolicyStore {
       `UPDATE name_grants
        SET used_at = COALESCE(used_at, now()), used_by = COALESCE(used_by, $3)
        WHERE token_hash = $1 AND name_hash = $2
+         AND revoked_at IS NULL
          AND $3 <> ''
          AND ((used_at IS NULL AND used_by IS NULL)
            OR (used_at IS NOT NULL AND used_by = $3))`,
