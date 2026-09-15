@@ -12,10 +12,10 @@
 
 import { expandObjectStreams, parsePdfObjects } from "../invoice/pdfObjects"
 import { toField } from "./tree/field"
-import { fromPublicInputs as inflateClaim, type InflateClaim } from "./inflate/claim"
+import { proveChain } from "./inflate/chain"
+import type { InflateClaim } from "./inflate/claim"
 import { parseDeflate } from "./inflate/parse"
 import { contentStreams, type ContentStream } from "./inflate/span"
-import { inflateInputs } from "./inflate/witness"
 import { scanPage } from "./page/figures"
 import { buildFontTable, type FontTable } from "./page/font"
 import { pageContentBytes, pdfPages } from "./page/pdf"
@@ -97,8 +97,10 @@ export interface StreamProof {
   compressedLen: number
   inflatedLen: number
   tokens: number
+  /** Links the stream was walked in; each verified the one before. */
+  links: number
   claim: InflateClaim
-  /** The proof as the escrow's inflate slot takes it. */
+  /** The chain's last link, as the escrow's inflate slot takes it. */
   lane: { publicInputs: string[]; proofFields: string[] }
   /** Each seam by name, true where it closes. */
   seams: { verifies: boolean; decodedBytes: boolean; window: boolean; closed: boolean }
@@ -141,13 +143,8 @@ export async function proveStream(
   }
   const { stream, at } = found
   const trace = parseDeflate(stream.bytes)
-  const started = Date.now()
-  const proof = await port.prove("inflate", {
-    witness: inflateInputs(trace),
-    span: { offset: at.decodedOffset, len: at.decodedLen },
-  })
-  const verified = await port.verify("inflate", proof)
-  const claim = inflateClaim(proof.publicInputs)
+  const chain = await proveChain(port, trace, { offset: at.decodedOffset, len: at.decodedLen })
+  const { claim } = chain
   const leaf = (await leaves)[at.chunk.index]!
   const same = (a: string, b: string) => BigInt(a) === BigInt(b)
   return {
@@ -157,16 +154,17 @@ export async function proveStream(
       compressedLen: stream.span.len,
       inflatedLen: trace.output.length,
       tokens: trace.tokens.length,
+      links: chain.links.length,
       claim,
-      lane: { publicInputs: proof.publicInputs, proofFields: proof.proofFields },
+      lane: { publicInputs: chain.lane.publicInputs, proofFields: chain.lane.proofFields },
       seams: {
-        verifies: verified,
+        verifies: chain.verifies,
         decodedBytes: same(claim.compressedCommit, leaf.decodedCommit),
         window:
           claim.compressedOffset === leaf.decodedOffset && claim.compressedLen === leaf.decodedLen,
         closed: claim.closed,
       },
-      ms: Date.now() - started,
+      ms: chain.ms,
     },
   }
 }
@@ -205,13 +203,8 @@ export async function proveStreams(
     source.located.map(({ stream }) =>
       limit(async () => {
         const trace = parseDeflate(stream.bytes)
-        const started = Date.now()
-        const lane = await port.prove("inflate", {
-          witness: inflateInputs(trace),
-          span: stream.span,
-        })
-        const verifies = await port.verify("inflate", lane)
-        const claim = inflateClaim(lane.publicInputs)
+        const chain = await proveChain(port, trace, stream.span)
+        const { claim, lane, verifies } = chain
         const proof: PageStreamProof = {
           binding: "file",
           page: stream.page,
@@ -219,6 +212,7 @@ export async function proveStreams(
           compressedLen: stream.span.len,
           inflatedLen: trace.output.length,
           tokens: trace.tokens.length,
+          links: chain.links.length,
           claim,
           lane: { publicInputs: lane.publicInputs, proofFields: lane.proofFields },
           seams: {
@@ -229,7 +223,7 @@ export async function proveStreams(
               claim.compressedLen === stream.span.len,
             closed: claim.closed,
           },
-          ms: Date.now() - started,
+          ms: chain.ms,
         }
         if (!verifies || !proof.seams.window || !claim.closed)
           throw new Error(`page ${stream.page}'s inflate proof did not close`)
@@ -295,6 +289,8 @@ export interface PagesProof {
   dest: DestState
   /** The first root's non-zero `senderCommit`, as a field: a domain a page draws after an '@'. */
   senderCommit: string
+  /** The union of every root's mask: the currencies the pages name. Absent on older saved proofs. */
+  currencyMask?: number
   /** Every page closes at the content commitment its authenticated inflate proof publishes. */
   streamSeam: boolean
   /** Seams that did not close. Empty means every leaf chains and the first page read the stream. */
@@ -369,6 +365,7 @@ export async function provePages(
   let leafCount = 0
   let dest: bigint[] = [0n, 0n, 0n, 0n, 0n, 0n]
   let senderCommit = 0n
+  let currencyMask = 0
   const started = Date.now()
 
   const [pageKey, nodeKey] = await Promise.all([port.vk("pageFigures"), port.vk("pageNode")])
@@ -423,6 +420,7 @@ export async function provePages(
       if (claim.maxMinor > largest) largest = claim.maxMinor
       dest = mergePackedDest(dest, claim.dest)
       if (senderCommit === 0n) senderCommit = claim.senderCommit
+      currencyMask |= claim.currencyMask
       roots.push({
         claim,
         publicInputs: proof.publicInputs,
@@ -540,6 +538,7 @@ export async function provePages(
     largest: largest.toString(),
     dest: unpackDest(dest),
     senderCommit: toField(senderCommit),
+    currencyMask,
     streamSeam,
     open,
     ms: Date.now() - started,
@@ -614,7 +613,12 @@ function claimToFields(c: PageLeafClaim): bigint[] {
     c.textBackHaloCommit,
   ]
     .map((v) => BigInt(v))
-    .concat(state(c.stateIn), state(c.stateOut), [c.pageVkHash, c.nodeVkHash, c.senderCommit])
+    .concat(state(c.stateIn), state(c.stateOut), [
+      c.pageVkHash,
+      c.nodeVkHash,
+      c.senderCommit,
+      BigInt(c.currencyMask),
+    ])
 }
 
 function unpackDest(packed: bigint[]): DestState {

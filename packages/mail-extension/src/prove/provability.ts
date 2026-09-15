@@ -26,16 +26,17 @@ import { planPages, planBoundStreams, type PagePlan } from "./attachment"
 import { planObjects } from "./objects/plan"
 import { levelsToFit, rootsAfter } from "./page/fold"
 import { assertTableFits, tableCommit } from "./page/font"
-import { bodyCandidates } from "./tree/candidates"
+import { bodySweep } from "./tree/candidates"
 import { MAX_CANDIDATES, MAX_INVOICE_LEAVES } from "./tree/constants"
 import { modulusOf } from "./tree/dkim"
 import { planLeaves, type LeafPlan } from "./tree/plan"
 import { planBoundLeaves } from "./tree/boundOrchestrate"
 import { pdfPayload, pdfEnvelope, type PdfPayload } from "./tree/payload"
 import { assertSignedPdfMime } from "./tree/mimeAnchor"
+import { planLinks } from "./inflate/chain"
 import { parseDeflate } from "./inflate/parse"
-import { inflateInputs } from "./inflate/witness"
 import { findSender, senderDomainOf } from "./tree/sender"
+import { stampCurrency } from "./tree/score"
 import type { CandidateRecord } from "./tree/sweep"
 import { MAX_PAGE_ROOTS } from "./tree/witness"
 import { leafWindow } from "./tree/window"
@@ -247,10 +248,14 @@ async function whyNoTotal(headers: string, body: string): Promise<string> {
   return fromText && ambiguous(fromText) ? rival : reason
 }
 
-/** The leaves' own sweep over the signed bytes, or why they have no witness. */
+/**
+ * The leaves' own sweep over the signed bytes, bare figures stamped with the body's one currency
+ * as the escrow stamps them, or why they have no witness.
+ */
 function leafFigures(body: Uint8Array, plan: LeafPlan, out: Triage): CandidateRecord[] | null {
   try {
-    return bodyCandidates(body, plan)
+    const swept = bodySweep(body, plan)
+    return stampCurrency(swept.records, swept.currencyMask)
   } catch (error) {
     const message = text(error)
     if (/over the escrow's/.test(message)) {
@@ -273,7 +278,7 @@ function checkTextFigure(body: Uint8Array, plan: LeafPlan, total: Total, out: Tr
   out.say(
     "partial",
     found.length === 0
-      ? "the figure is printed without a currency mark the leaves can read"
+      ? "the leaves read no currency figure"
       : `the leaves read ${found.length} figures, but not the total the reader picked`,
   )
 }
@@ -304,7 +309,7 @@ async function checkPdf(
     if (stream.page !== i || stream.part !== 0)
       out.say("partial", "every proved PDF page requires exactly one authenticated stream")
     try {
-      inflateInputs(parseDeflate(stream.bytes))
+      planLinks(parseDeflate(stream.bytes))
     } catch (error) {
       out.say(
         "partial",
@@ -359,7 +364,15 @@ async function checkPdf(
     out.say("partial", `the page draws ${unmapped} glyphs the font table cannot read`)
   }
 
-  const found = pages.pages.flatMap((p) => p.leaves.flatMap((leaf) => leaf.candidates))
+  // The pages' marks together are the document's, as the escrow reads a bare figure's currency.
+  const documentMask = pages.pages.reduce(
+    (mask, p) => p.leaves.reduce((m, leaf) => m | leaf.currencyMask, mask),
+    0,
+  )
+  const found = stampCurrency(
+    pages.pages.flatMap((p) => p.leaves.flatMap((leaf) => leaf.candidates)),
+    documentMask,
+  )
   if (found.length === 0) {
     const read = candidates((await readPdfText(pdf)).text)
     out.say(

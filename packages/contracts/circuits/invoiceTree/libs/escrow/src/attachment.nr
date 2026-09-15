@@ -42,7 +42,7 @@ use poseidon::poseidon2::Poseidon2;
 pub global MAX_PAGE_ROOTS: u32 = 4;
 
 /// `inflate` bin public inputs, in order.
-pub global INFLATE_CLAIM_FIELDS: u32 = 5;
+pub global INFLATE_CLAIM_FIELDS: u32 = 9;
 /// `objects` bin public inputs, in order.
 pub global OBJECTS_CLAIM_FIELDS: u32 = 2;
 /// The objects root's public inputs where it also publishes the file it walked and its length.
@@ -59,6 +59,13 @@ pub struct InflateClaim {
     pub content_commit: Field,
     /// The walk consumed the stream to its final end-of-block code, with the padding bits zero.
     pub closed: bool,
+    /// Commitment of the key the chain's links verified one another against. The escrow holds it
+    /// to the inflate key it admits, which is what makes every link behind this one its own.
+    pub link_key: Field,
+    /// Where this link left the walk: plaintext offset, bit, and the block header it stands in.
+    pub p_out: u32,
+    pub bit_out: u32,
+    pub header_bit_out: u32,
 }
 
 pub struct ObjectsClaim {
@@ -74,7 +81,17 @@ pub fn unpack_inflate(f: [Field; INFLATE_CLAIM_FIELDS]) -> InflateClaim {
         compressed_len: as_u32(f[2], "inflate length"),
         content_commit: f[3],
         closed: as_bool(f[4], "inflate closed"),
+        link_key: f[5],
+        p_out: as_u32(f[6], "inflate plaintext offset"),
+        bit_out: as_u32(f[7], "inflate bit"),
+        header_bit_out: as_u32(f[8], "inflate header bit"),
     }
+}
+
+/// The chain behind a link is this circuit's only if the link verified its predecessor against
+/// the admitted key.
+pub fn assert_chain_key(claim: InflateClaim, inflate_hash: Field) {
+    assert(claim.link_key == inflate_hash, "inflate chain names another key");
 }
 
 pub fn unpack_objects(f: [Field; OBJECTS_CLAIM_FIELDS]) -> ObjectsClaim {
@@ -139,12 +156,9 @@ pub fn verify_attachment_proofs(
         }
     }
 
-    Attachment {
-        inflate: unpack_inflate(inflate),
-        roots: read,
-        root_count,
-        objects: unpack_objects(objects),
-    }
+    let stream = unpack_inflate(inflate);
+    assert_chain_key(stream, keys.inflate_hash);
+    Attachment { inflate: stream, roots: read, root_count, objects: unpack_objects(objects) }
 }
 
 /// `verify_attachment_proofs`, where the objects proof publishes the file it walked as well.
@@ -181,12 +195,9 @@ pub fn verify_attachment_proofs_bound(
     }
 
     let bound = unpack_bound_objects(objects);
-    let attachment = Attachment {
-        inflate: unpack_inflate(inflate),
-        roots: read,
-        root_count,
-        objects: bound.objects,
-    };
+    let stream = unpack_inflate(inflate);
+    assert_chain_key(stream, keys.inflate_hash);
+    let attachment = Attachment { inflate: stream, roots: read, root_count, objects: bound.objects };
     (attachment, bound.file_commit)
 }
 
@@ -198,6 +209,8 @@ pub struct PagesClaim {
     pub dest: DestState,
     /// The first root's non-zero `sender_commit`, or zero when no page names a sender.
     pub sender_commit: Field,
+    /// Every currency mark the pages draw, as the union of the roots' masks.
+    pub currency_mask: u8,
 }
 
 /// What the objects lane folds the pages into: per page in document order, the content sponge's
@@ -235,6 +248,7 @@ pub fn join_attachment(
     let mut max: Field = 0;
     let mut dest = invoice_destination::DEST_NONE;
     let mut sender: Field = 0;
+    let mut currency_mask: u8 = 0;
 
     // Per page, the sponge's final state, for the fold the objects lane published.
     let mut content_finals: [Field; MAX_PAGE_ROOTS] = [0; MAX_PAGE_ROOTS];
@@ -266,6 +280,7 @@ pub fn join_attachment(
             if sender == 0 {
                 sender = root.sender_commit;
             }
+            currency_mask = currency_mask | root.currency_mask;
 
             if root.last {
                 assert_page_end(root);
@@ -290,7 +305,14 @@ pub fn join_attachment(
         "page set is not the file's",
     );
 
-    PagesClaim { cand_chain_out: chain, cand_count: count, max_minor: max, dest, sender_commit: sender }
+    PagesClaim {
+        cand_chain_out: chain,
+        cand_count: count,
+        max_minor: max,
+        dest,
+        sender_commit: sender,
+        currency_mask,
+    }
 }
 
 /// `join_attachment`, with the objects walk held to the bytes the body decoded: `decoded_state`
@@ -423,6 +445,10 @@ mod tests {
                 compressed_len: 512,
                 content_commit: pair[1].content_state_out,
                 closed: true,
+                link_key: 0,
+                p_out: 0,
+                bit_out: 0,
+                header_bit_out: 0,
             },
             roots,
             root_count: 2,
@@ -450,6 +476,16 @@ mod tests {
         assert_eq(out.cand_chain_out, CAND_CHAIN_SEED + 2);
         assert_eq(out.cand_count, 2);
         assert_eq(out.max_minor, 99_999);
+    }
+
+    /// Every root's marks are the document's, so a bare figure on one page reads a heading on
+    /// another.
+    #[test]
+    fn the_currency_mask_is_the_union_over_every_root() {
+        let mut a = one_page();
+        a.roots[0].currency_mask = 4;
+        a.roots[1].currency_mask = 1;
+        assert_eq(join_attachment(a, 9, 40, 512, CAND_CHAIN_SEED).currency_mask, 5);
     }
 
     /// The first root to name a sender is the one the escrow holds to the From domain.

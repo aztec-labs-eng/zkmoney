@@ -1,8 +1,8 @@
 //! Complete pages joined to authenticated streams and the signed attachment's file commitment.
 
 use crate::attachment::{
-    BOUND_OBJECTS_CLAIM_FIELDS, BoundObjects, INFLATE_CLAIM_FIELDS, InflateClaim, MAX_PAGE_ROOTS,
-    PagesClaim, unpack_bound_objects, unpack_inflate,
+    assert_chain_key, BOUND_OBJECTS_CLAIM_FIELDS, BoundObjects, INFLATE_CLAIM_FIELDS, InflateClaim,
+    MAX_PAGE_ROOTS, PagesClaim, unpack_bound_objects, unpack_inflate,
 };
 use invoice_claim::{
     MAX_CANDIDATES, max_minor,
@@ -51,9 +51,11 @@ pub fn verify(
     for i in 0..MAX_PDF_PAGES {
         if i < page_count {
             verify_attachment(streams[i], stream_proofs[i], keys.inflate, keys.inflate_hash);
+            let stream = unpack_inflate(streams[i]);
+            assert_chain_key(stream, keys.inflate_hash);
             let page = unpack(pages[i]);
             verify_page(page, page_proofs[i], page_is_node[i], page_keys);
-            read_streams[i] = unpack_inflate(streams[i]);
+            read_streams[i] = stream;
             read_pages[i] = page;
         }
     }
@@ -89,6 +91,7 @@ pub fn join(a: PdfAttachment, file_commit: Field, file_len: u32) -> PagesClaim {
     let mut maximum: Field = 0;
     let mut dest = DEST_NONE;
     let mut sender: Field = 0;
+    let mut currency_mask: u8 = 0;
     for i in 0..MAX_PDF_PAGES {
         if i < a.page_count {
             let page = a.pages[i];
@@ -114,10 +117,18 @@ pub fn join(a: PdfAttachment, file_commit: Field, file_len: u32) -> PagesClaim {
             if sender == 0 {
                 sender = page.sender_commit;
             }
+            currency_mask = currency_mask | page.currency_mask;
         }
     }
     assert(pages_commit == a.objects.objects.pages_commit, "PDF streams or pages differ from the file");
-    PagesClaim { cand_chain_out: chain, cand_count: count, max_minor: maximum, dest, sender_commit: sender }
+    PagesClaim {
+        cand_chain_out: chain,
+        cand_count: count,
+        max_minor: maximum,
+        dest,
+        sender_commit: sender,
+        currency_mask,
+    }
 }
 
 fn assert_page_count(count: u32) {
@@ -170,6 +181,7 @@ mod tests {
         assert_eq(result.cand_count, 2);
         assert_eq(result.cand_chain_out, CAND_CHAIN_SEED + 2);
         assert_eq(result.max_minor, 200);
+        assert_eq(result.currency_mask, 5);
     }
 
     #[test(should_fail_with = "objects walked another attachment")]
@@ -354,12 +366,17 @@ mod tests {
             pages[i].cand_chain_out = CAND_CHAIN_SEED + i as Field + 1;
             pages[i].cand_count = 1;
             pages[i].max_minor = (i as Field + 1) * 100;
+            pages[i].currency_mask = if i == 0 { 1 } else { 4 };
             streams[i] = InflateClaim {
                 compressed_commit: 500 + i as Field,
                 compressed_offset: 100 + i * 500,
                 compressed_len: 80,
                 content_commit: pages[i].content_state_out,
                 closed: true,
+                link_key: 0,
+                p_out: 0,
+                bit_out: 0,
+                header_bit_out: 0,
             };
             pages_commit = page_commit(pages_commit, streams[i], 55);
         }

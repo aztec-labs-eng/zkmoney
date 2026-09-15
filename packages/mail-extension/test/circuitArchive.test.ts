@@ -21,9 +21,9 @@ import {
   type TreeCircuit,
 } from "../circuitSource"
 import { INFLATE_CLAIM_FIELDS } from "../src/prove/inflate/claim"
-import { CIRCUIT_BOUNDS } from "../src/prove/inflate/witness"
+import { LINK_BOUNDS } from "../src/prove/inflate/chain"
 import { PAGE_LEAF_FIELDS } from "../src/prove/page/constants"
-import { CLAIM_FIELDS } from "../src/prove/tree/constants"
+import { CLAIM_FIELDS, LEAF_PROOF_SIZE, VKEY_SIZE } from "../src/prove/tree/constants"
 import { BOUND_CIRCUITS, BOUND_FIELDS } from "../src/prove/tree/bound"
 import {
   CMAP_BOUNDS,
@@ -164,25 +164,37 @@ describe("the committed circuits", () => {
     }
   })
 
-  it("hold the inflate witness at the bounds this package pads to", () => {
+  it("hold the inflate link witness at the bounds this package pads to", () => {
     // The drift this closes: `P_MAX` moved to 24,576 in the bin and the mirror stayed at 16,384, so
-    // every witness was padded to a shape the circuit refused.
+    // every witness was padded to a shape the circuit refused. `LINK_BYTES` is a loop bound with no
+    // array of its own; the fixture in `test/inflate` is what holds it.
     const abi = archived("inflate").abi as {
       parameters: { name: string; type: AbiType }[]
       return_type: { abi_type: AbiType }
     }
-    expect(abi.parameters.map((p) => p.name)).toEqual(["witness", "span"])
+    expect(abi.parameters.map((p) => p.name)).toEqual([
+      "witness",
+      "span",
+      "has_prev",
+      "prev",
+      "prev_proof",
+      "link_vk",
+    ])
     const witness = abi.parameters[0]!.type
     const blocks = field(witness, "blocks")
+    const { bytes: _bytes, ...arrays } = LINK_BOUNDS
     expect({
       compressed: field(witness, "c").length,
       plaintext: field(witness, "p").length,
       tokens: field(witness, "tok_sym").length,
       blocks: blocks.length,
       codeLengthTokens: field(blocks.type!, "cl_sym").length,
-    }).toEqual(CIRCUIT_BOUNDS)
-    expect(field(witness, "tok_dist_sym").length).toBe(CIRCUIT_BOUNDS.tokens)
-    expect(field(witness, "tok_block").length).toBe(CIRCUIT_BOUNDS.tokens)
+    }).toEqual(arrays)
+    expect(field(witness, "tok_dist_sym").length).toBe(LINK_BOUNDS.tokens)
+    expect(field(witness, "tok_block").length).toBe(LINK_BOUNDS.tokens)
+    expect(flatWidth(abi.parameters[3]!.type)).toBe(INFLATE_CLAIM_FIELDS)
+    expect(abi.parameters[4]!.type.length).toBe(LEAF_PROOF_SIZE)
+    expect(abi.parameters[5]!.type.length).toBe(VKEY_SIZE)
     expect(flatWidth(abi.return_type.abi_type)).toBe(INFLATE_CLAIM_FIELDS)
   })
 
