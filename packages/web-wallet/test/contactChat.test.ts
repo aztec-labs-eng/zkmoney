@@ -8,10 +8,14 @@ import type {
   Transaction,
   WithdrawalRecord,
 } from "@obsidion/front-core"
+import { SUBMITTED_UNCONFIRMED_ERROR } from "@obsidion/front-core"
 import {
   bubbleViewOf,
   buildContactChat,
   chatMessageSource,
+  chatTxRow,
+  liveChatTxDetail,
+  liveChatWithdrawal,
   selectedContactOf,
 } from "../src/features/contacts/contactChat"
 
@@ -253,6 +257,56 @@ describe("chatMessageSource", () => {
     expect(chatMessageSource(first, sources)?.kind).toBe("transaction")
     expect(chatMessageSource(second, sources)?.kind).toBe("transaction")
     expect(chatMessageSource({ ...first, id: "nope" }, sources)).toBeUndefined()
+  })
+})
+
+describe("open chat details follow their source", () => {
+  const noContacts = { contacts: [], lookup: () => undefined, lookupByAddress: () => undefined }
+
+  it("an open send detail settles as unconfirmed when its source does", () => {
+    const proving = {
+      ...tokenTx({ action: "send", to: L2_ADDR, status: "pending", txHash: "" }),
+      queueId: "q-1",
+      operationId: "send_1_1",
+    } as Transaction
+    const open = chatTxRow(proving, l2Entry, noContacts)!
+    expect(open.statusLabel).toBe("Pending")
+
+    // The terminal write clears the queue id and stamps the hash the tx may have been sent under.
+    const unconfirmed = {
+      ...proving,
+      status: "failed",
+      txHash: "0xmaybe",
+      queueId: undefined,
+      error: SUBMITTED_UNCONFIRMED_ERROR,
+    } as Transaction
+    const live = liveChatTxDetail(open, l2Entry, { transactions: [unconfirmed] }, noContacts)
+    expect(live).toMatchObject({ statusLabel: "Unconfirmed", txHash: "0xmaybe" })
+    expect(live !== "close" && live.contact?.name).toBe("Maria")
+  })
+
+  it("closes an open pending send detail whose row was removed", () => {
+    const proving = tokenTx({ action: "send", to: L2_ADDR, status: "pending", txHash: "" })
+    const open = chatTxRow(proving, l2Entry, noContacts)!
+    expect(liveChatTxDetail(open, l2Entry, { transactions: [] }, noContacts)).toBe("close")
+  })
+
+  it("an open withdrawal detail reads the current record for its local id", () => {
+    const open = withdrawal({ phase: "submitting", l2TxHash: undefined })
+    const cancelled = withdrawal({
+      phase: "failed",
+      l2TxHash: undefined,
+      cancelReason: "before-submit",
+    })
+    expect(liveChatWithdrawal(open, { withdrawals: [cancelled] })).toBe(cancelled)
+  })
+
+  it("closes an open submitting withdrawal whose record was removed, and keeps a later phase's snapshot", () => {
+    const submitting = withdrawal({ phase: "submitting", l2TxHash: undefined })
+    expect(liveChatWithdrawal(submitting, { withdrawals: [] })).toBe("close")
+    expect(liveChatWithdrawal(submitting, {})).toBe(submitting)
+    const mined = withdrawal({ phase: "awaiting_proven" })
+    expect(liveChatWithdrawal(mined, { withdrawals: [] })).toBe(mined)
   })
 })
 

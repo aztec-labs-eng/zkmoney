@@ -7,7 +7,6 @@ import {
   RequestStorage,
   getActiveNetworkId,
   globalEventEmitter,
-  contactRowFromEntry,
   isPaymentContactEntry,
   resolveAssetConstants,
   updateSavedL1WalletContact,
@@ -49,10 +48,13 @@ import { ChatBubble } from "./ChatBubble"
 import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
 import { TxDetailModal } from "../../ui/screens/TxDetailModal"
 import { WithdrawalDetailModal } from "../../ui/screens/WithdrawalDetailModal"
-import { buildActivityRows, txNoteFor, type ActivityRowView } from "../../ui/screens/activityView"
+import { txNoteFor, type ActivityRowView } from "../../ui/screens/activityView"
 import {
   buildContactChat,
   chatMessageSource,
+  chatTxRow,
+  liveChatTxDetail,
+  liveChatWithdrawal,
   selectedContactOf,
   type ContactChatSources,
 } from "./contactChat"
@@ -260,13 +262,20 @@ export function ContactDetailScreen() {
     if (source.kind === "withdrawal")
       return setWithdrawalDetail({ record: source.record, amount: m.amount })
     if (!entry || !isPaymentContactEntry(entry)) return
-    const row = buildActivityRows([source.transaction], directory)[0]
+    const row = chatTxRow(source.transaction, entry, directory)
     if (!row) return
-    setTxDetail({
-      row: { ...row, contact: row.contact ?? contactRowFromEntry(entry) },
-      note: txNoteFor(row, sources.requests ?? []),
-    })
+    setTxDetail({ row, note: txNoteFor(row, sources.requests ?? []) })
   }
+  // Open sheets follow their source, so a pending send settles, fails or is cancelled under them.
+  const liveTx =
+    txDetail && entry ? liveChatTxDetail(txDetail.row, entry, sources, directory) : undefined
+  useEffect(() => {
+    if (liveTx === "close") setTxDetail(undefined)
+  }, [liveTx])
+  const liveWithdrawal = withdrawalDetail && liveChatWithdrawal(withdrawalDetail.record, sources)
+  useEffect(() => {
+    if (liveWithdrawal === "close") setWithdrawalDetail(undefined)
+  }, [liveWithdrawal])
 
   // Open-request buttons: incoming → Decline / Send, outgoing → Cancel / Remind. Cancel runs
   // through the detail modal's confirm step.
@@ -553,12 +562,8 @@ export function ContactDetailScreen() {
           onClose={() => setRequestDetail(undefined)}
         />
       )}
-      {txDetail && (
-        <TxDetailModal
-          row={txDetail.row}
-          note={txDetail.note}
-          onClose={() => setTxDetail(undefined)}
-        />
+      {txDetail && liveTx && liveTx !== "close" && (
+        <TxDetailModal row={liveTx} note={txDetail.note} onClose={() => setTxDetail(undefined)} />
       )}
       {depositDetail && (
         <DepositDetailModal
@@ -566,9 +571,9 @@ export function ContactDetailScreen() {
           onClose={() => setDepositDetail(undefined)}
         />
       )}
-      {withdrawalDetail && (
+      {withdrawalDetail && liveWithdrawal && liveWithdrawal !== "close" && (
         <WithdrawalDetailModal
-          record={withdrawalDetail.record}
+          record={liveWithdrawal}
           amount={withdrawalDetail.amount}
           onClose={() => setWithdrawalDetail(undefined)}
         />

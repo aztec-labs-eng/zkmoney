@@ -69,6 +69,8 @@ export interface ActivityRowView {
   error?: string
   /** On-chain hash — drives the detail modal's explorer link. Unset for pre-submit synth rows. */
   txHash?: string
+  /** The operation that wrote the row; unlike its id and link, it survives a cancel. */
+  operationId?: string
   /** Sender-attached memo, when the stored row carries one. */
   note?: string
   /** Stored claim URL — creator paylink rows only; drives the detail modal's share section. */
@@ -249,6 +251,25 @@ function receiveLabel(from: string | undefined, contact: ContactRow | undefined)
   return from
 }
 
+/**
+ * The current row for an open tx detail. A row's id moves from queue id to tx hash as it lands, and
+ * a cancel clears its queue id and link, so it is matched by id, link secret or operation id. A
+ * pending detail whose row is gone closes ("close"); a settled one keeps its snapshot.
+ */
+export function liveDetailRow(
+  open: ActivityRowView,
+  rows: readonly ActivityRowView[],
+): ActivityRowView | "close" {
+  const secret = open.paylinkRow?.payToEmailSecret
+  const match = rows.find(
+    (r) =>
+      r.id === open.id ||
+      (!!secret && r.paylinkRow?.payToEmailSecret === secret) ||
+      (!!open.operationId && r.operationId === open.operationId),
+  )
+  return match ?? (open.status === "pending" ? "close" : open)
+}
+
 /** The note a transaction's detail shows: the transfer's own memo, else the note of the request it paid. */
 export function txNoteFor(row: ActivityRowView, requests: PaymentRequest[]): string | undefined {
   if (row.note) return row.note
@@ -333,6 +354,7 @@ export function buildActivityRows(
             ? tx.error
             : undefined,
         txHash: tx.txHash || undefined,
+        operationId: tx.operationId,
         note: "memo" in tx && typeof tx.memo === "string" && tx.memo ? tx.memo : undefined,
         paylink,
         paylinkStatus,

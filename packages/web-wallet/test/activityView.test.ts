@@ -15,6 +15,7 @@ import {
   depositHeadline,
   depositRowAmount,
   linkFragmentOf,
+  liveDetailRow,
   txNoteFor,
 } from "../src/ui/screens/activityView"
 
@@ -409,6 +410,51 @@ describe("buildActivityRows — the badge on a creator link row", () => {
   it("says nothing about the amount", () => {
     expect(builtPayRow({ isRefunded: true }).amount).toBe("-$25.00")
     expect(builtPayRow({ untilClaimable: NOW_SEC - 1 }).amount).toBe("-$25.00")
+  })
+})
+
+describe("liveDetailRow", () => {
+  const SECRET = `0x${"44".repeat(32)}`
+  const LANDED = `0x${"9".repeat(64)}`
+  const pendingCreate = payRow({
+    status: "pending",
+    txHash: "",
+    queueId: "q-1",
+    operationId: "paylink-create_1_1",
+    payToEmailSecret: SECRET,
+    untilClaimable: NOW_SEC + 60,
+  })
+  const build = (tx: Transaction) => buildActivityRows([tx], directory([]), NOW_SEC)
+
+  it("follows a pending create to its cancelled row, which carries no link", () => {
+    const [open] = build(pendingCreate)
+    // A cancel clears the queue id and scrubs the link, so only the operation id still matches.
+    const cancelled = {
+      ...pendingCreate,
+      status: "failed",
+      detailedStatus: QueueStatus.CANCELLED,
+      queueId: undefined,
+      paylink: undefined,
+      payToEmailSecret: undefined,
+    } as Transaction
+    const live = liveDetailRow(open, build(cancelled))
+    expect(live).not.toBe("close")
+    expect(live).toMatchObject({ statusLabel: "Cancelled", paylink: undefined })
+  })
+
+  it("closes a pending detail whose row was removed", () => {
+    const [open] = build(pendingCreate)
+    expect(liveDetailRow(open, [])).toBe("close")
+  })
+
+  it("follows a row that lands by its link secret, and keeps a settled detail with no match", () => {
+    const [open] = build({ ...pendingCreate, operationId: undefined } as Transaction)
+    const landed = { ...pendingCreate, operationId: undefined, status: "success", txHash: LANDED }
+    const live = liveDetailRow(open, build(landed as Transaction))
+    expect(live).toMatchObject({ id: LANDED, status: "success" })
+
+    const [settled] = build(send(L2_ADDR))
+    expect(liveDetailRow(settled, [])).toBe(settled)
   })
 })
 

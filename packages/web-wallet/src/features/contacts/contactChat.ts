@@ -14,8 +14,14 @@ import {
   type SIPADepositRecord,
   type SelectedContact,
   type Transaction,
+  type TxContactDirectory,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
+import {
+  buildActivityRows,
+  liveDetailRow,
+  type ActivityRowView,
+} from "../../ui/screens/activityView"
 
 /** Chat identity for a stored contact. Pending-handshake rows have no payable address — they
  *  select tag-only, so the chat stays empty until the handshake completes. */
@@ -86,6 +92,41 @@ export function chatMessageSource(
   const withdrawal = sources.withdrawals?.find((w) => (w.l2TxHash ?? w.localId) === id)
   if (withdrawal) return { kind: "withdrawal", record: withdrawal }
   return undefined
+}
+
+/** The tx row a chat bubble's detail shows, with the contact filled in when the row has none. */
+export function chatTxRow(
+  transaction: Transaction,
+  entry: Contact,
+  directory: TxContactDirectory,
+): ActivityRowView | undefined {
+  const row = buildActivityRows([transaction], directory)[0]
+  if (!row || !isPaymentContactEntry(entry)) return row
+  return { ...row, contact: row.contact ?? contactRowFromEntry(entry) }
+}
+
+/** An open tx detail rebuilt from the chat's current sources, so it settles with its row. */
+export function liveChatTxDetail(
+  open: ActivityRowView,
+  entry: Contact,
+  sources: ContactChatSources,
+  directory: TxContactDirectory,
+): ActivityRowView | "close" {
+  const rows = (sources.transactions ?? []).flatMap((tx) => chatTxRow(tx, entry, directory) ?? [])
+  return liveDetailRow(open, rows)
+}
+
+/**
+ * An open withdrawal detail re-read from the chat's current sources by its local id. A submitting
+ * one whose record is gone closes ("close"); a later phase keeps its snapshot.
+ */
+export function liveChatWithdrawal(
+  open: WithdrawalRecord,
+  sources: ContactChatSources,
+): WithdrawalRecord | "close" {
+  const record = sources.withdrawals?.find((w) => w.localId === open.localId)
+  if (record) return record
+  return sources.withdrawals && open.phase === "submitting" ? "close" : open
 }
 
 /** Bubble presentation for a chat role, mirroring mobile's `ContactChatBubble` treatments. */

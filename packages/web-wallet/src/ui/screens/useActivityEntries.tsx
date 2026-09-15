@@ -71,6 +71,7 @@ import {
   depositRowAmount,
   depositRowStatusLabel,
   linkFragmentOf,
+  liveDetailRow,
   sipaDepositIntentRow,
   txNoteFor,
   type ActivityRowView,
@@ -530,16 +531,12 @@ export function useActivityEntries(): ActivityEntriesState {
     setNotice(routerNotice)
     navigate(".", { replace: true, state: null })
   }, [openTxHash, openPaylink, routerNotice, rows, navigate])
-  // The open sheet follows its row, so a pending create settles or fails under it. A row's id
-  // moves from queue id to tx hash when it lands, and a creator paylink row's URL gains the tx;
-  // the link's secret is what stays put.
-  const secretOf = (r: ActivityRowView) => r.paylinkRow?.payToEmailSecret
-  const liveDetail =
-    detail &&
-    (rows.find(
-      (r) => r.id === detail.id || (!!secretOf(detail) && secretOf(r) === secretOf(detail)),
-    ) ??
-      detail)
+  // The open sheet follows its row, so a pending tx settles, fails or is cancelled under it.
+  const live = detail && liveDetailRow(detail, rows)
+  useEffect(() => {
+    if (live === "close") setDetail(null)
+  }, [live])
+  const liveDetail = live === "close" ? null : live
   useEffect(() => {
     const hit = findBridgeItem(items, { openWithdrawalId, openDepositAddress, openTxHash })
     if (!hit) return
