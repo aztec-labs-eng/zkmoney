@@ -49,9 +49,8 @@ const CONTRACTS: Record<string, { instance: boolean; boot: boolean }> = {
   paylinkDirect: { instance: false, boot: true },
   paylinkEmail: { instance: false, boot: true },
   // Counterfactual like the other escrows, and resolved when an invoice is paid rather than at
-  // boot: the address derives from the payment's own terms, so only the class is stated. Without
-  // the entry `assertEscrowClass` refuses every invoice payment, because a profile that omits a
-  // class cannot be used to check one.
+  // boot: the address derives from the payment's own terms, so only the class is stated, for the
+  // service and tooling that read it; the wallet funds and claims from its bundled artifact.
   paylinkInvoice: { instance: false, boot: false },
   // Initializerless and never deployed: every invoice escrow spends its invoice at the salt-0
   // address of this class.

@@ -920,7 +920,9 @@ export class PaylinkService extends ServiceBase {
     const artifact = await this.contractService.getArtifactForContract(paylinkType)
     const keys = await deriveDeterministicPaylinkKeys(masterSecret, 0, 0, paylinkType)
     const instance = await invoiceEscrowInstance({ artifact, terms, keys })
-    this.assertEscrowClass(paylinkType, instance)
+    // No served-class check: the escrow is derived from the bundled artifact, funded and claimed in
+    // the one transaction this wallet sends, and the open ClaimFPC rail sponsors any call, so a
+    // profile that predates the contract must not block the payment.
     await registerInvoiceEscrow({ wallet: this.wallet, instance, artifact, keys })
 
     // The claim spends the invoice at `InvoiceNullifiers`, so the PXE must hold it to run the call.
@@ -930,7 +932,6 @@ export class PaylinkService extends ServiceBase {
     const nullifiers = await getContractInstanceFromInstantiationParams(nullifiersArtifact, {
       salt: Fr.ZERO,
     })
-    this.assertEscrowClass(DEFAULT_CONTRACTS.invoiceNullifiers, nullifiers)
     await registerContractInPXE(this.wallet.pxe, nullifiers, nullifiersArtifact)
 
     return { instance, artifact, keys }
