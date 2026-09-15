@@ -1,8 +1,9 @@
 /**
- * The withdraw modal's money path: the typed amount is what lands, so the burn is charged that
- * plus the processor tip, MAX leaves room for the tip in exact token units, and only amounts the
- * decimal-safe parse accepts can reach the gateway. Plus the hand-off: the modal holds the user
- * through the prepare and sign beats, then closes and lets the burn finish without it.
+ * The withdraw modal's money path: the typed amount is what lands, so the burn is charged that plus
+ * the whole fee (the processor tip and the portal's cut), MAX leaves room for that fee in exact
+ * token units, and only amounts the decimal-safe parse accepts can reach the gateway. Plus the
+ * hand-off: the modal holds the user through the prepare and sign beats, then closes and lets the
+ * burn finish without it.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -13,7 +14,17 @@ import { fireEvent } from "../src/lib/analytics"
 import { provingProgress } from "@obsidion/proving-progress"
 
 const submit = vi.fn()
+// What the mocked portal reads back as FPC_FUNDING_CUT, so the fee is the tip plus a quarter.
+const CUT = vi.hoisted(() => 250_000_000_000_000_000n)
+const FEE = "0.35"
 const balance = { walletAsset: null as { balance: number; balanceAtomic: bigint } | null }
+// The cut is cached per portal, so a case wanting a different read names its own portal.
+const DEFAULT_PORTAL = `0x${"70".repeat(20)}`
+const portalControl = vi.hoisted(() => ({
+  address: `0x${"70".repeat(20)}`,
+  cut: 250_000_000_000_000_000n,
+  fail: false,
+}))
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -27,12 +38,18 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({ submitSponsoredWithdrawal: submit }))
 // Config resolves only after boot; the sandbox network is what the quote path below expects.
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
-// The swap simulation resolves the manifest tuple; an empty one makes the real `requireTupleField`
-// throw, so a swap route is deterministically unavailable with no network fetch.
+// A tuple with the portal alone prices the direct route off the mocked FPC_FUNDING_CUT read and
+// leaves the swap simulation's own fields missing, so a swap route is deterministically unavailable
+// with no network fetch.
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
-  getOxideTuple: async () => ({}),
-  l1PublicClient: () => ({}),
+  getOxideTuple: async () => ({ portal: portalControl.address }),
+  l1PublicClient: () => ({
+    readContract: async () => {
+      if (portalControl.fail) throw new Error("portal read refused")
+      return portalControl.cut
+    },
+  }),
 }))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
@@ -76,6 +93,7 @@ vi.mock("../src/features/withdraw/withdrawQuote", async (importOriginal) => {
   }
 })
 
+const { FEE_UNAVAILABLE_COPY } = await import("../src/features/withdraw/withdrawQuote")
 const { WithdrawToWalletModal } = await import("../src/features/withdraw/WithdrawToWalletModal")
 
 declare global {
@@ -101,6 +119,20 @@ describe("WithdrawToWalletModal", () => {
     Array.from(container.querySelectorAll("button")).find((b) => b.textContent === text)!
   const type = (value: string) => act(async () => typeInto(input(), value))
   const click = (text: string) => act(async () => button(text).click())
+  const renderSwapRoute = () =>
+    act(async () => {
+      root.render(
+        <ScreeningProvider screener={passThroughScreener}>
+          <WithdrawToWalletModal
+            recipient={RECIPIENT}
+            walletName="Rainbow"
+            receiveAsset="USDC"
+            onClose={onClose}
+            onDone={onDone}
+          />
+        </ScreeningProvider>,
+      )
+    })
 
   beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -111,6 +143,9 @@ describe("WithdrawToWalletModal", () => {
     onDone.mockReset()
     openPanel.mockReset()
     balance.walletAsset = { balance: 4.11, balanceAtomic: parseUnits("4.11", 18) }
+    portalControl.address = DEFAULT_PORTAL
+    portalControl.cut = CUT
+    portalControl.fail = false
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -138,43 +173,76 @@ describe("WithdrawToWalletModal", () => {
     container.remove()
   })
 
-  it("burns the typed amount plus the tip and carries the wallet name", async () => {
+  it("burns the typed amount plus the whole fee and carries the wallet name", async () => {
     await type("2")
-    expect(container.textContent).toContain("$2.10")
+    expect(container.textContent).toContain("$2.35")
     await click("Withdraw money")
     await click("Confirm Withdrawal")
     expect(submit).toHaveBeenCalledTimes(1)
     const [, recipient, charged, , alias] = submit.mock.calls[0]
     expect(recipient).toBe(RECIPIENT)
-    expect(charged).toBe("2.1")
+    expect(charged).toBe("2.35")
     expect(alias).toBe("Rainbow")
   })
 
-  // The burn is the typed amount plus the tip, and the simulation nets that tip off its own input.
-  // Simulate the typed amount instead and the tip comes off twice, under-stating every swap estimate.
+  it("charges the fee on top of the typed amount and hands the recipient what was typed", async () => {
+    await type("2")
+    const row = (label: string) =>
+      Array.from(container.querySelectorAll(".ww-deposit__fact"))
+        .find((f) => f.querySelector("span")?.textContent === label)
+        ?.querySelector("b")?.textContent
+    expect(row("Fee")).toBe(`+$${FEE}`)
+    await click("Withdraw money")
+    expect(row("You receive")).toBe("$2.00")
+    expect(row("Total")).toBe("$2.35")
+  })
+
+  // A swap escrow's simulation nets the processor tip off its own input, so it is handed the burn.
+  // Simulate the typed amount instead and the tip comes off twice, under-stating every estimate.
   it("simulates the amount that is burned, not the amount typed", async () => {
+    await renderSwapRoute()
     quotedAmounts.length = 0
     await type("2")
     expect(quotedAmounts.at(-1)).toBe(parseUnits("2.1", 18))
   })
 
-  it("closes a swap route whose fee cannot be simulated instead of guessing one", async () => {
+  it("keeps the direct route's minimum at the flat $1 whatever the portal's cut", async () => {
+    // A cut above a dollar would otherwise raise the placeholder above the route's real minimum:
+    // the direct route charges its fee on top of the typed amount.
+    portalControl.address = `0x${"72".repeat(20)}`
+    portalControl.cut = parseUnits("2", 18)
+    await type("1.5")
     await act(async () => {
-      root.render(
-        <ScreeningProvider screener={passThroughScreener}>
-          <WithdrawToWalletModal
-            recipient={RECIPIENT}
-            walletName="Rainbow"
-            receiveAsset="USDC"
-            onClose={onClose}
-            onDone={onDone}
-          />
-        </ScreeningProvider>,
-      )
+      await new Promise((r) => setTimeout(r, 50))
     })
+
+    expect(input().placeholder).toBe("Minimum $1")
+    expect(button("Withdraw money").disabled).toBe(false)
+  })
+
+  it("says why the direct route has no figure when the portal's cut cannot be read", async () => {
+    portalControl.address = `0x${"73".repeat(20)}`
+    portalControl.fail = true
+    await type("2")
+    // The read is retried twice more before it is reported.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1_800))
+    })
+
+    const row = (label: string) =>
+      Array.from(container.querySelectorAll(".ww-deposit__fact"))
+        .find((f) => f.querySelector("span")?.textContent === label)
+        ?.querySelector("b")?.textContent
+    expect(row("Fee")).toBe("$--")
+    expect(container.textContent).toContain(FEE_UNAVAILABLE_COPY)
+    expect(button("Withdraw money").disabled).toBe(true)
+  })
+
+  it("closes a swap route whose fee cannot be simulated instead of guessing one", async () => {
+    await renderSwapRoute()
     await type("2")
     expect(container.textContent).toContain("Receive asUSDC")
-    // Unavailability (the empty tuple above) lands only after the debounce.
+    // Unavailability (the swap fields missing from the tuple above) lands only after the debounce.
     await act(async () => {
       await new Promise((r) => setTimeout(r, 350))
     })
@@ -195,16 +263,16 @@ describe("WithdrawToWalletModal", () => {
     expect(container.textContent).toContain("$2.00")
   })
 
-  it("MAX leaves room for the tip in exact token units and is not overspent", async () => {
+  it("MAX leaves room for the whole fee in exact token units and is not overspent", async () => {
     await click("MAX")
-    expect(input().value).toBe("4.01")
+    expect(input().value).toBe("3.76")
     expect(container.textContent).not.toContain("Balance not enough")
     expect(button("Withdraw money").disabled).toBe(false)
   })
 
   it("blocks a charged total above the balance by one atomic unit", async () => {
     balance.walletAsset = { balance: 4.11, balanceAtomic: parseUnits("4.11", 18) - 1n }
-    await type("4.01")
+    await type("3.76")
     expect(button("Withdraw money").disabled).toBe(true)
   })
 

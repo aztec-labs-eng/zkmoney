@@ -29,6 +29,7 @@ import {
   SipaSelfResolver,
   fetchSipaResolverOperators,
   readDepositFee,
+  readFpcFundingCut,
   readFundingTransfers,
   readSipaFundingStatus,
   readRegistrationSIPAImplementation,
@@ -279,10 +280,11 @@ const REGISTRATION_IMMUTABLES_ABI = [
 
 /**
  * L1 deposit/sweep reads for the detection tick. The `floor` prices the registry's own requirement
- * (the signed terms when held, else `REGISTRATION_MIN` + `REGISTRATION_FEE`), never below
- * the token's bridge skim so a fee-less deployment's dust deposit still doesn't read funded. The
- * immutables come from the chain (read once, cached); the mirrored constants only answer a failed
- * read. The floor is a progress signal — the Registry read is the authoritative confirmation.
+ * (the signed terms when held, else `REGISTRATION_MIN` + `REGISTRATION_FEE`), never below the least
+ * balance the sweep accepts — one unit over the implementation's `depositFee()` plus the portal's
+ * funding cut — so a deposit the sweep would refuse never reads funded. The immutables come from the chain
+ * (read once, cached); the mirrored constants only answer a failed read. The floor is a progress
+ * signal — the Registry read is the authoritative confirmation.
  */
 export function createRegistrationDepositReader(deps: {
   publicClient: PublicClient
@@ -291,6 +293,8 @@ export function createRegistrationDepositReader(deps: {
   registrationImplementation: Address
   /** NameRegistry — holds the schedule immutables on pre-controller-split pins. */
   registry: Address
+  /** OxidePortal, for the funding cut the sweep pays on top of `depositFee()`. */
+  portal: Address
   /** The blessed RegistrationController; when present its immutables price the default floor
    *  (the schedule moved off the registry at the controller split). */
   registrationController?: Address
@@ -334,20 +338,26 @@ export function createRegistrationDepositReader(deps: {
           sipa,
           token,
           implementation: deps.registrationImplementation,
+          // Only the balance is taken here; the sweep verdict this would feed is never read.
+          fpcFundingCut: 0n,
         })
       ).balance,
     readSweeps: async (sipa) =>
       (await readSweepEvents(deps.publicClient, sipa)).map((s) => ({ txHash: s.txHash })),
     floor: async (token, account) => {
       const terms = deps.termsFor?.(account)
-      const [schedule, skim] = await Promise.all([
+      const [schedule, sweepFee, cut] = await Promise.all([
         terms
           ? Promise.resolve({ min: terms.minDeposit, fee: terms.fee })
           : registrationImmutables(),
         readDepositFee(deps.publicClient, deps.registrationImplementation),
+        readFpcFundingCut(deps.publicClient, deps.portal),
       ])
       const owed = schedule.min + schedule.fee
-      return owed > skim ? owed : skim
+      // A sweep needs strictly more than its own take, so the least balance it accepts is one unit
+      // above the skim.
+      const sweepable = sweepFee + cut + 1n
+      return owed > sweepable ? owed : sweepable
     },
     scheduleFee: () => registrationImmutables().then((schedule) => schedule.fee),
   }

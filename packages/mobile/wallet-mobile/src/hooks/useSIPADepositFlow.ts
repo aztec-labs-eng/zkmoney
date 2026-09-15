@@ -65,6 +65,7 @@ import {
   predictSIPA,
   readDepositFee,
   readDepositSIPAImplementation,
+  readFpcFundingCut,
   readSipaFundingStatus,
   resolveSipaAddress,
   SIPABroadcasterContract,
@@ -142,9 +143,11 @@ export function useSIPADepositFlow({
   const [resolvedName, setResolvedName] = useState<string | null>(null)
   const [tuple, setTuple] = useState<OxideEnvTuple | null>(null)
   const [depositFeeFloor, setDepositFeeFloor] = useState<bigint | null>(null)
-  // Mirror of depositFeeFloor for stamping the fee onto the record at each
-  // gross-`amount` write, without taking it as a callback dep (it resolves late).
+  const [fpcFundingCut, setFpcFundingCut] = useState<bigint | null>(null)
+  // Mirrors of the two fee halves for stamping them onto the record at each
+  // gross-`amount` write, without taking them as callback deps (they resolve late).
   const depositFeeFloorRef = useRef<bigint | null>(null)
+  const fpcFundingCutRef = useRef<bigint | null>(null)
   const [selectedExternalWallet, setSelectedExternalWallet] = useState<ListedWallet | null>(null)
   const [viewingSipaAddress, setViewingSipaAddress] = useState<string | null>(null)
   const [sipaRecords, setSipaRecords] = useState<SIPADepositRecord[]>(() =>
@@ -201,10 +204,15 @@ export function useSIPADepositFlow({
             resolved.sipaFactory as Address,
             resolved.pool as Address,
           )
-          const fee = await readDepositFee(publicClient as never, implementation)
+          const [fee, cut] = await Promise.all([
+            readDepositFee(publicClient as never, implementation),
+            readFpcFundingCut(publicClient as never, resolved.portal as Address),
+          ])
           if (!cancelled) {
             setDepositFeeFloor(fee)
             depositFeeFloorRef.current = fee
+            setFpcFundingCut(cut)
+            fpcFundingCutRef.current = cut
           }
         }
       } catch (err) {
@@ -216,14 +224,21 @@ export function useSIPADepositFlow({
     }
   }, [enabled, publicClient])
 
-  /** The whole cost of depositing, for display and the send gate. Null until the read lands. */
-  const quotedFee = depositFeeFloor != null ? quotedDepositFee(depositFeeFloor, NETWORK) : null
+  /** The whole cost of depositing, for display and the send gate. Null until both reads land. */
+  const quotedFee =
+    depositFeeFloor != null && fpcFundingCut != null
+      ? quotedDepositFee(depositFeeFloor, fpcFundingCut)
+      : null
 
-  // Fee patch stamped onto the record wherever the gross `amount` is written; the relayer half
-  // alone, since it feeds `gross = netAmount + fee` and the pool only ever took that. Omitted
-  // (not cleared) while the fee read is still pending.
-  const depositFeePatch = (): { fee?: string } =>
-    depositFeeFloorRef.current != null ? { fee: depositFeeFloorRef.current.toString() } : {}
+  // Fee patch stamped onto the record wherever the gross `amount` is written: the whole fee, with
+  // the portal's cut alongside. Omitted, not cleared, while either read is still pending.
+  const depositFeePatch = (): { fee?: string; fpcFundingCut?: string } => {
+    const sweepFee = depositFeeFloorRef.current
+    const cut = fpcFundingCutRef.current
+    return sweepFee != null && cut != null
+      ? { fee: quotedDepositFee(sweepFee, cut).toString(), fpcFundingCut: cut.toString() }
+      : {}
+  }
 
   // ────────────────────────────────────────────────────────────────────────
   // Discovery setup + claim sync loop
@@ -515,15 +530,16 @@ export function useSIPADepositFlow({
   /** Enforce the protocol fee floor before any send. Returns true when ok. */
   const checkFeeFloor = useCallback(
     (amount: string): boolean => {
-      if (depositFeeFloor === null) return true // floor unknown — let the chain arbitrate
+      // The floor is unknown until both halves land — let the chain arbitrate until then.
+      if (depositFeeFloor === null || fpcFundingCut === null) return true
       try {
         const raw = BigInt(Math.round(Number(amount) * 10 ** TOKEN_DECIMALS))
-        const quoted = quotedDepositFee(depositFeeFloor, NETWORK)
+        const quoted = quotedDepositFee(depositFeeFloor, fpcFundingCut)
         if (raw > quoted) return true
         const floorHuman = formatUnits(quoted, TOKEN_DECIMALS)
         showErrorModal({
           title: "Amount too small",
-          message: `Deposits must exceed the ${floorHuman} ${WALLET_TOKEN_SYMBOL} deposit fee — smaller amounts leave nothing to credit and would need manual recovery.`,
+          message: `Deposits must exceed the ${floorHuman} ${WALLET_TOKEN_SYMBOL} deposit fee. Smaller amounts leave nothing to credit and would need manual recovery.`,
           context: "deposit:fee-floor",
         })
         return false
@@ -531,7 +547,7 @@ export function useSIPADepositFlow({
         return true
       }
     },
-    [depositFeeFloor],
+    [depositFeeFloor, fpcFundingCut],
   )
 
   const handleDepositAddFunds = useCallback(
@@ -650,6 +666,9 @@ export function useSIPADepositFlow({
     if (!enabled || !depositFlowVisible || !sipaAddress) return
     if (depositStep !== "manual" && depositStep !== "detail") return
     if (!tuple?.token || !tuple.sipaFactory || !tuple.pool) return
+    // The sweepable window prices against the portal's cut; wait for it.
+    const cut = fpcFundingCut
+    if (cut === null) return
 
     const interval = setInterval(() => {
       void (async () => {
@@ -663,12 +682,14 @@ export function useSIPADepositFlow({
             sipa: sipaAddress as never,
             token: tuple.token as never,
             implementation: implementation as never,
+            fpcFundingCut: cut,
           })
           if (funding.balance > 0n) {
             await SIPADepositStore.get(asyncStorageAdapter).upsert(sipaAddress, {
               phase: funding.sweepable ? "funded" : "recoverable",
               amount: formatUnits(funding.balance, TOKEN_DECIMALS),
-              fee: funding.fee.toString(),
+              fee: (funding.fee + funding.fpcFundingCut).toString(),
+              fpcFundingCut: funding.fpcFundingCut.toString(),
             })
             setDepositStep("history")
           }
@@ -678,7 +699,7 @@ export function useSIPADepositFlow({
       })()
     }, FUNDING_POLL_MS)
     return () => clearInterval(interval)
-  }, [enabled, depositFlowVisible, depositStep, sipaAddress, tuple, publicClient])
+  }, [enabled, depositFlowVisible, depositStep, sipaAddress, tuple, publicClient, fpcFundingCut])
 
   // Auto-navigate connect → detail on WalletConnect handshake (transition
   // only — returning to the connect step while still connected must not

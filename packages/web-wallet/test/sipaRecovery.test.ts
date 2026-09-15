@@ -361,11 +361,14 @@ describe("desktopBridgeChannel", () => {
 
 describe("unsweepableCopy", () => {
   const ONE_DAI = "1000000000000000000"
+  const QUARTER_DAI = "250000000000000000"
+  // A record whose whole deduction is 1.25 DAI, a quarter of it the portal's cut.
+  const FEE_WITH_CUT = "1250000000000000000"
   const copy = (patch: Partial<SIPADepositRecord>) => unsweepableCopy(record(patch))
 
   it("names the fee when the deposit is at or below the floor", () => {
     for (const amount of ["0.4", "1"]) {
-      const text = copy({ amount, fee: ONE_DAI })
+      const text = copy({ amount, fee: ONE_DAI, fpcFundingCut: "0" })
       expect(text).toContain("at or below the network's deposit fee (1 DAI)")
       expect(text).toContain("holds more than 1 DAI in total")
       // Two ways out, read as a choice.
@@ -374,21 +377,32 @@ describe("unsweepableCopy", () => {
   })
 
   it("names the cap only where the amount the pool would forward exceeds it", () => {
-    const over = copy({ amount: "4200", fee: ONE_DAI })
+    const over = copy({ amount: "4200", fee: ONE_DAI, fpcFundingCut: "0" })
     expect(over).toContain("over the network's per-transaction deposit cap (2583 DAI)")
     expect(over).not.toContain("deposit fee (")
     expect(over).not.toContain("same deposit address")
     expect(over).toContain("You can recover the funds")
     // The pool keeps the fee, so a gross of exactly cap + fee forwards exactly the cap.
-    expect(copy({ amount: "2584", fee: ONE_DAI })).not.toContain("per-transaction deposit cap")
-    expect(copy({ amount: "2585", fee: ONE_DAI })).toContain("per-transaction deposit cap")
+    expect(copy({ amount: "2584", fee: ONE_DAI, fpcFundingCut: "0" })).not.toContain(
+      "per-transaction deposit cap",
+    )
+    expect(copy({ amount: "2585", fee: ONE_DAI, fpcFundingCut: "0" })).toContain(
+      "per-transaction deposit cap",
+    )
     // With no fee on the record the gross is all there is to measure against.
     expect(copy({ amount: "2583" })).not.toContain("per-transaction deposit cap")
     expect(copy({ amount: "2584" })).toContain("per-transaction deposit cap")
   })
 
+  it("names the whole deduction, not the sweep fee alone", () => {
+    // 1.2 DAI clears the 1 DAI sweep fee and still cannot move: the record's fee is the 1.25 total.
+    const text = copy({ amount: "1.2", fee: FEE_WITH_CUT, fpcFundingCut: QUARTER_DAI })
+    expect(text).toContain("at or below the network's deposit fee (1.25 DAI)")
+    expect(text).toContain("holds more than 1.25 DAI in total")
+  })
+
   it("claims no cause it cannot prove between the fee and the cap", () => {
-    const text = copy({ amount: "95", fee: ONE_DAI })
+    const text = copy({ amount: "95", fee: ONE_DAI, fpcFundingCut: "0" })
     expect(text).toContain("can't be moved into your private balance")
     expect(text).not.toContain("deposit fee (")
     expect(text).not.toContain("per-transaction deposit cap")
@@ -400,7 +414,7 @@ describe("unsweepableCopy", () => {
   })
 
   it("promises no recovery to a deposit discovered without its note secret", () => {
-    const text = copy({ amount: "0.4", fee: ONE_DAI, messageSecret: "" })
+    const text = copy({ amount: "0.4", fee: ONE_DAI, fpcFundingCut: "0", messageSecret: "" })
     expect(text).toContain("at or below the network's deposit fee")
     expect(text).toContain("hasn't discovered yet")
   })

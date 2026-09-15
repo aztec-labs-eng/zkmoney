@@ -12,11 +12,16 @@ import { encodeAbiParameters, toFunctionSelector, type Address, type Hex } from 
 /** The demo's L1 EOA — connected wallet, transaction sender, recovery destination and tip target. */
 export const DEMO_L1_ACCOUNT = "0x7c4a1b9d2ef3a5b60c81de4f72a93b5c6d0e8f14" as Hex
 
-/** What `balanceOf` reports for a deposit address, so both exits' balance guards pass. */
+/** What `balanceOf` reports for a deposit address: clears the fee and the cut below by enough that
+ *  both exits' balance guards pass. */
 export const DEMO_SIPA_BALANCE = 2_500_000_000_000_000_000n
 
-/** The implementation's `depositFee()` — under the balance above, so a demo deposit reads sweepable. */
-export const DEMO_DEPOSIT_FEE = 1_000_000_000_000_000n
+/** The implementation's `depositFee()` — the relayer's sweep fee, at the deployed figure. */
+export const DEMO_DEPOSIT_FEE = 250_000_000_000_000_000n
+
+/** The portal's `FPC_FUNDING_CUT()`, at the dev/staging/prod figure. Skimmed beside the sweep fee,
+ *  so a deposit has to clear both to be sweepable. */
+export const DEMO_FPC_FUNDING_CUT = 250_000_000_000_000_000n
 
 /** What `SIPAFactory.{deposit,registration}ImplementationFor` answers; only its shape matters here. */
 const DEMO_SIPA_IMPLEMENTATION = 0x5117a0000000000000000000000000000000119en
@@ -36,6 +41,7 @@ const BLOCK_TIME_MS = 2_000
 
 const SELECTOR = {
   depositFee: toFunctionSelector("depositFee()"),
+  fpcFundingCut: toFunctionSelector("FPC_FUNDING_CUT()"),
   implementationFor: toFunctionSelector("implementationFor(address,uint8)"),
   predictSIPA: toFunctionSelector("predictSIPA(address,bytes32,address,uint256,bool)"),
   isWithdrawalSpent: toFunctionSelector("$isWithdrawalSpent(bytes32)"),
@@ -77,6 +83,7 @@ function randomHex(bytes: number): Hex {
 function contractRead(data?: Hex): Hex {
   const selector = data?.slice(0, 10)
   if (selector === SELECTOR.depositFee) return word(DEMO_DEPOSIT_FEE)
+  if (selector === SELECTOR.fpcFundingCut) return word(DEMO_FPC_FUNDING_CUT)
   // The demo serves one implementation for every intent, so the intent argument is not read.
   if (selector === SELECTOR.implementationFor) return word(DEMO_SIPA_IMPLEMENTATION)
   if (selector === SELECTOR.decimals) return word(BigInt(DEMO_TOKEN_DECIMALS))

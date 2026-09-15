@@ -455,7 +455,12 @@ describe("buildChatMessages", () => {
     const result = buildChatMessages(l1Wallet, {
       bridge: {
         sipaDeposits: [
-          sipaDeposit({ phase: "recovered", amount: "100", fee: "250000000000000000" }),
+          sipaDeposit({
+            phase: "recovered",
+            amount: "100",
+            fee: "250000000000000000",
+            fpcFundingCut: "0",
+          }),
         ],
       },
     })
@@ -468,7 +473,12 @@ describe("buildChatMessages", () => {
     const result = buildChatMessages(l1Wallet, {
       bridge: {
         sipaDeposits: [
-          sipaDeposit({ phase: "recoverable", amount: "5000", fee: "250000000000000000" }),
+          sipaDeposit({
+            phase: "recoverable",
+            amount: "5000",
+            fee: "250000000000000000",
+            fpcFundingCut: "0",
+          }),
         ],
       },
     })
@@ -485,7 +495,12 @@ describe("buildChatMessages", () => {
     const result = buildChatMessages(l1Wallet, {
       bridge: {
         sipaDeposits: [
-          sipaDeposit({ phase: "recoverable", amount: "0.1", fee: "250000000000000000" }),
+          sipaDeposit({
+            phase: "recoverable",
+            amount: "0.1",
+            fee: "250000000000000000",
+            fpcFundingCut: "0",
+          }),
         ],
       },
     })
@@ -501,6 +516,7 @@ describe("buildChatMessages", () => {
             phase: "funded",
             amount: "100",
             fee: "250000000000000000",
+            fpcFundingCut: "0",
           }),
         ],
       },

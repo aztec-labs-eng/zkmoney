@@ -42,6 +42,7 @@ import { withTimeout } from "../../lib/withTimeout"
 import { claimSponsorRail } from "../onboarding/accountSetup"
 import { RAIL_VOUCHER } from "../onboarding/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
+import { currentFpcFundingCut } from "../fees/fpcFundingCut"
 import { runUserFlow } from "../provingGate"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
@@ -98,9 +99,9 @@ export function linkWithdrawalIdentity(fragment: string) {
   return { id: paylinkIdentity(decodePaylinkInline(fragment)) }
 }
 
-/** What the recipient is left with after the tip the portal pays whoever finalizes on L1. */
-export function cashOutNet(amountAtomic: bigint): bigint {
-  const net = amountAtomic - WITHDRAW_PROCESSOR_TIP
+/** What the recipient is left with after the portal's fee: the finalizer's tip and its funding cut. */
+export function cashOutNet(amountAtomic: bigint, fpcFundingCut: bigint): bigint {
+  const net = amountAtomic - WITHDRAW_PROCESSOR_TIP - fpcFundingCut
   return net > 0n ? net : 0n
 }
 
@@ -172,7 +173,8 @@ async function cashOutLinkFlow(
 
   const { params, ...voucher } = await voucherDeps(deps, fragment)
   const { amount } = await readPaylinkEscrowNote(voucher, params)
-  if (amount <= WITHDRAW_PROCESSOR_TIP) {
+  const fpcFundingCut = await currentFpcFundingCut()
+  if (amount <= WITHDRAW_PROCESSOR_TIP + fpcFundingCut) {
     throw new Error("This link holds too little to cover the withdrawal fee")
   }
   const tokenAddress = await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
@@ -192,7 +194,10 @@ async function cashOutLinkFlow(
     recipientProvenance: "saved-recipient",
     source: "paylink",
     paylinkId: paylinkIdentity(params),
-    amount: formatUnits(cashOutNet(amount), decimals),
+    amount: formatUnits(cashOutNet(amount, fpcFundingCut), decimals),
+    rawAmount: amount.toString(),
+    processorTip: WITHDRAW_PROCESSOR_TIP.toString(),
+    fpcFundingCut: fpcFundingCut.toString(),
     tokenSymbol: WALLET_TOKEN_SYMBOL,
     phase: "submitting",
     startTime: Date.now(),

@@ -37,6 +37,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
+import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import {
   desktopBridgeChannel,
@@ -138,9 +139,9 @@ export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDep
     throw new Error("This deposit has already been swept. It will appear in your balance shortly.")
   }
   if (!funding.sweepable) {
-    // The pool keeps the fee and forwards the rest, and the cap measures what it forwards.
+    // The fee and the portal's cut come off first, and the cap measures what is forwarded after them.
     const reason =
-      funding.balance - funding.fee > TX_AMOUNT_CAP
+      funding.balance - funding.fee - funding.fpcFundingCut > TX_AMOUNT_CAP
         ? "is over the network's per-transaction deposit cap"
         : "is at or below the network's deposit fee"
     throw new Error(
@@ -263,12 +264,12 @@ export async function selfSweep(
 ): Promise<Hex> {
   const config = getConfig()
   const publicClient = createPublicClient({ transport: l1Transport(config) })
-  const manifest = sweepManifestFrom(await getOxideTuple(config))
-  const implementation = await readDepositSIPAImplementation(
-    publicClient,
-    manifest.sipaFactory,
-    manifest.pool,
-  )
+  const tuple = await getOxideTuple(config)
+  const manifest = sweepManifestFrom(tuple)
+  const [implementation, cut] = await Promise.all([
+    readDepositSIPAImplementation(publicClient, manifest.sipaFactory, manifest.pool),
+    fpcFundingCut(publicClient, requireTupleField(tuple, "portal") as Address),
+  ])
   const channel = await sweepChannel({ config, record, publicClient, opts })
 
   return await selfSweepDeposit(record, {
@@ -277,7 +278,7 @@ export async function selfSweep(
     implementation,
     readDeployed: (sipa) => readSipaDeployed(publicClient, sipa),
     readFunding: (sipa, token) =>
-      readSipaFundingStatus(publicClient, { sipa, token, implementation }),
+      readSipaFundingStatus(publicClient, { sipa, token, implementation, fpcFundingCut: cut }),
     predict: (args) => Promise.resolve(sipaAddressFromArgs(manifest.sipaFactory, args)),
     store: SIPADepositStore.get(new WebStorageAdapter()),
   })

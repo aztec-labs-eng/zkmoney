@@ -293,9 +293,9 @@ export interface WithdrawalFinalizationReader {
   /** Authoritative done-signal: `OxidePortal.$isWithdrawalSpent(withdrawalId)`. */
   isSpent(withdrawalId: Hex): Promise<boolean>
   /**
-   * Best-effort L1 release tx for the Etherscan link. `amount` is the NET recipient
-   * amount from `WithdrawFromAztec` (== the withdrawal amount for zero-tip v1).
-   * Returns `undefined` on ambiguity, an exhausted window, or no proof of release.
+   * Best-effort L1 release tx for the Etherscan link. `amount` is the recipient amount
+   * `WithdrawFromAztec` carries: the withdrawal amount minus both tips minus the portal's funding
+   * cut. Returns `undefined` on ambiguity, an exhausted window, or no proof of release.
    * Never throws.
    */
   resolveL1TxHash(
