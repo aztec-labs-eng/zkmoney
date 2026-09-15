@@ -104,9 +104,6 @@ yourself, so fixed contracts do not help. Read what you sign.
 at any Aztec node, Ethereum endpoint or enclave you name. Every Ethereum step is open to you too:
 register your own enclave, sweep your own deposit, finish your own withdrawal.
 
-<!-- TODO: link the published code, the contract addresses, the approved enclave measurement, and
-any audit here. The argument rests on "the published code". -->
-
 **A theft would need two failures at once.** A hostile enclave operator on its own cannot spend your
 funds, because your spending key never leaves your device. Taking funds out of the portal needs a
 soundness fault in the Aztec Network *and* a compromised enclave at the same time.
