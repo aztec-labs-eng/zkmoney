@@ -1,6 +1,6 @@
 import { p256 } from "@noble/curves/p256"
 import { provingProgress } from "@obsidion/proving-progress"
-import type { WebAuthnSignResult } from "@obsidion/sdk"
+import { currentOperation, type WebAuthnSignResult } from "@obsidion/sdk"
 import { signedDigest, type PasskeyAssertResult, type PasskeyCeremony } from "@obsidion/passkey-web"
 
 /**
@@ -34,9 +34,9 @@ export interface SigningSteering {
   /** The assertion that answered. */
   learned(assertion: PasskeyAssertResult): void
   /**
-   * A request steered by an inference ended without an answer. Nothing here can cancel a
-   * signature on purpose, so every failure counts: the steer is only a hint, dropping it costs
-   * one picker, and a browser that rejects the hint outright must not be asked the same way again.
+   * A request steered by an inference ended without an answer, and not because the user cancelled
+   * it: the steer is only a hint, dropping it costs one picker, and a browser that rejects the hint
+   * outright must not be asked the same way again.
    */
   refused(): void
 }
@@ -54,7 +54,8 @@ export interface SigningSteering {
  * native sheet): it is a user-paced system modal, and it is the last beat a send or withdrawal
  * needs the user for. The pay and withdraw modals hand off to the notification bar on `signing-end`
  * and let the proof finish in the background. A cancelled or failed assertion ends the bracket with
- * `failed`, so those modals stay for the error.
+ * `failed`, so those modals stay for the error. The ceremony follows the live operation's abort
+ * signal, so a cancel closes a queued or open prompt instead of letting it appear later.
  */
 export function makeWebauthnSignFn(
   ceremony: PasskeyCeremony,
@@ -68,6 +69,7 @@ export function makeWebauthnSignFn(
     let result: WebAuthnSignResult
     try {
       const steer = await steering?.transports()
+      const signal = currentOperation()?.abortController.signal
       let assertion: PasskeyAssertResult
       try {
         assertion = await ceremony.assert({
@@ -75,9 +77,11 @@ export function makeWebauthnSignFn(
           challenge: new Uint8Array(challenge),
           credentialIds: [credentialId],
           ...(steer ? { transports: steer.transports } : {}),
+          signal,
         })
       } catch (e) {
-        if (steer?.inferred) steering?.refused()
+        // A cancel ends the request on purpose, so it teaches the steer nothing.
+        if (steer?.inferred && !signal?.aborted) steering?.refused()
         throw e
       }
       steering?.learned(assertion)

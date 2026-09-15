@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { provingProgress } from "@obsidion/proving-progress"
-import type { PasskeyCeremony } from "@obsidion/passkey-web"
+import { cancelOperation, startOperation } from "@obsidion/sdk"
+import type { PasskeyAssertRequest, PasskeyCeremony } from "@obsidion/passkey-web"
 import { describe, expect, it, vi } from "vitest"
 import {
   SignerKeyMismatchError,
@@ -9,6 +10,25 @@ import {
   signatureMatchesKey,
 } from "../src/platform/auth/webauthnSigning"
 import { FakePasskeyCeremony } from "./support/fakePasskeyCeremony"
+
+/** A ceremony that waits in a queue before it issues the credential request. */
+function queuedCeremony(inner: FakePasskeyCeremony) {
+  let release!: () => void
+  const queued = new Promise<void>((resolve) => (release = resolve))
+  const requests: PasskeyAssertRequest[] = []
+  const issued: PasskeyAssertRequest[] = []
+  const ceremony: PasskeyCeremony = {
+    create: (request) => inner.create(request),
+    assert: async (request) => {
+      requests.push(request)
+      await queued
+      request.signal?.throwIfAborted()
+      issued.push(request)
+      return inner.assert(request)
+    },
+  }
+  return { ceremony, release, requests, issued }
+}
 
 const createRequest = {
   rpId: "localhost",
@@ -55,6 +75,69 @@ describe("makeWebauthnSignFn", () => {
     await expect(sign(Buffer.alloc(32, 7))).rejects.toBeInstanceOf(SignerKeyMismatchError)
     events.stop()
     expect(events.seen).toEqual(["start", "end:failed"])
+  })
+
+  it("signing inside a live operation hands its abort signal to the ceremony", async () => {
+    const fake = new FakePasskeyCeremony()
+    const created = await fake.create(createRequest)
+    const queue = queuedCeremony(fake)
+    const sign = makeWebauthnSignFn(
+      queue.ceremony,
+      "localhost",
+      created.credentialId,
+      created.pubkey,
+    )
+    const operation = startOperation("send")
+    try {
+      const signing = sign(Buffer.alloc(32, 7))
+      queue.release()
+      await signing
+      expect(queue.requests[0]?.signal).toBe(operation.context.abortController.signal)
+    } finally {
+      operation.end()
+    }
+  })
+
+  it("a cancel while the ceremony is still queued ends signing as failed and issues no request", async () => {
+    const fake = new FakePasskeyCeremony()
+    const created = await fake.create(createRequest)
+    const queue = queuedCeremony(fake)
+    const sign = makeWebauthnSignFn(
+      queue.ceremony,
+      "localhost",
+      created.credentialId,
+      created.pubkey,
+    )
+    const operation = startOperation("send")
+    const events = signingEvents()
+    try {
+      const signing = sign(Buffer.alloc(32, 7))
+      expect(cancelOperation(operation.operationId)).toBe("aborted")
+      queue.release()
+      const err = await signing.catch((e: unknown) => e)
+      expect((err as Error).name).toBe("AbortError")
+      expect(queue.issued).toEqual([])
+      expect(events.seen).toEqual(["start", "end:failed"])
+    } finally {
+      events.stop()
+      operation.end()
+    }
+  })
+
+  it("signing with no live operation passes no signal", async () => {
+    const fake = new FakePasskeyCeremony()
+    const created = await fake.create(createRequest)
+    const queue = queuedCeremony(fake)
+    const sign = makeWebauthnSignFn(
+      queue.ceremony,
+      "localhost",
+      created.credentialId,
+      created.pubkey,
+    )
+    const signing = sign(Buffer.alloc(32, 7))
+    queue.release()
+    await signing
+    expect(queue.requests[0]?.signal).toBeUndefined()
   })
 })
 
