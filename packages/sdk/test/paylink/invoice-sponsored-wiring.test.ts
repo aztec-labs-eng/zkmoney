@@ -8,7 +8,21 @@ vi.mock("../../src/services/claimSponsor.js", () => ({
   chainInfoFields: vi.fn(async () => ({ chainId: new Fr(1), version: new Fr(1) })),
   contractClassWitness: vi.fn(async () => ({ artifactHash: Fr.ZERO })),
   registerSponsorFpc: vi.fn(async () => ({})),
-  buildAccountBatchCall: vi.fn(async () => ({ call: "account authorization" })),
+  // The one passkey signature the batch carries, taken through the fixture's auth provider.
+  authorizeSponsoredBatch: vi.fn(
+    async (
+      _wallet: unknown,
+      _contracts: unknown,
+      _sponsor: unknown,
+      _user: unknown,
+      auth: { createAuthWit: (hash: Fr) => Promise<unknown> },
+      intents: Fr[],
+    ) => ({
+      accountCall: { call: "account authorization" },
+      intentHashes: intents,
+      combinedAuthWitness: await auth.createAuthWit(new Fr(456)),
+    }),
+  ),
 }))
 vi.mock("../../src/services/sponsoredTeeOperation.js", () => ({
   buildSponsoredTeeOperation: vi.fn(async () => ({
@@ -134,12 +148,12 @@ beforeEach(() => vi.clearAllMocks())
 
 describe("invoice payment sponsorship", () => {
   it.each([
-    [{ pageRootCount: 1 }, /complete pdf-bound-v2/],
-    [{ format: "pdf-bound-v1", pageRootCount: 1 }, /complete pdf-bound-v2/],
-    [{ format: "pdf-bound-v2", pageRootCount: 0 }, /one to four/],
-    [{ format: "pdf-bound-v2", pageRootCount: 5 }, /one to four/],
-    [{ format: "pdf-bound-v2", pageRootCount: 1.5 }, /one to four/],
-    [{ format: "pdf-bound-v2" }, /specify its page count/],
+    [{ pageRootCount: 1 }, /complete pdf-bound-v3/],
+    [{ format: "pdf-bound-v2", pageRootCount: 1 }, /complete pdf-bound-v3/],
+    [{ format: "pdf-bound-v3", pageRootCount: 0 }, /one to four/],
+    [{ format: "pdf-bound-v3", pageRootCount: 5 }, /one to four/],
+    [{ format: "pdf-bound-v3", pageRootCount: 1.5 }, /one to four/],
+    [{ format: "pdf-bound-v3" }, /specify its page count/],
   ] as const)(
     "refuses incomplete PDF formats before constructing a claim (case %#)",
     (change, message) => {
@@ -171,7 +185,7 @@ describe("invoice payment sponsorship", () => {
         ...request,
         invoice: {
           ...request.invoice,
-          ...(pdf ? { format: "pdf-bound-v2" as const, pageRootCount: 1 } : {}),
+          ...(pdf ? { format: "pdf-bound-v3" as const, pageRootCount: 1 } : {}),
         },
       }
       const result = await f.service.payInvoiceEscrowSponsored(input, sponsor, {

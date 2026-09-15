@@ -114,7 +114,7 @@ describe.skipIf(process.env.INVOICE_PDF_SANDBOX !== "1")("PDF invoice LOCAL sett
     // use the sandbox's current chain clock instead of the generator's earlier wall-clock sample.
     const chainTime = BigInt(await getChainTimestamp(sandbox.node))
     const invoice = { ...saved.invoice, now: chainTime }
-    expect(invoice.format).toBe("pdf-bound-v2")
+    expect(invoice.format).toBe("pdf-bound-v3")
     expect(invoice.pageRootCount).toBe(count)
     const payout = payouts[count - 1]!
     expect(payout.proof.sourceAmount).toBe(LOCAL_PAYOUT_SOURCE)

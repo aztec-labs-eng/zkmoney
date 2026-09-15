@@ -38,7 +38,7 @@ export interface PayoutProofArgs {
 
 /** The invoice's own arguments and capsules, as `prove/tree/witness` builds them. */
 export interface InvoiceClaimWitness {
-  format?: "pdf-bound-v2"
+  format?: "pdf-bound-v3"
   now: bigint
   leafCount: number
   /** Set for `claim_pdf`. */
@@ -97,7 +97,7 @@ export function claimInvoiceEscrow(args: {
   const { escrow, terms, invoice, payout } = args
   const pdf = invoice.pageRootCount !== undefined
   if (pdf) {
-    if (invoice.format !== "pdf-bound-v2") throw new Error("PDF claims require the complete pdf-bound-v2 proof")
+    if (invoice.format !== "pdf-bound-v3") throw new Error("PDF claims require the complete pdf-bound-v3 proof")
     if (!Number.isInteger(invoice.pageRootCount) || invoice.pageRootCount! < 1 || invoice.pageRootCount! > 4)
       throw new Error("PDF claims require one to four complete page proofs")
   } else if (invoice.format !== undefined) {

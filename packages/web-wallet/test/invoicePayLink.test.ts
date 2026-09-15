@@ -159,9 +159,9 @@ describe("reading a local extension handoff", () => {
   })
   it.each([
     [{ pageRootCount: 1 }, /full-file binding/],
-    [{ format: "pdf-bound-v2" }, /one to four/],
-    [{ format: "pdf-bound-v2", pageRootCount: 0 }, /one to four/],
-    [{ format: "pdf-bound-v2", pageRootCount: 5 }, /one to four/],
+    [{ format: "pdf-bound-v3" }, /one to four/],
+    [{ format: "pdf-bound-v3", pageRootCount: 0 }, /one to four/],
+    [{ format: "pdf-bound-v3", pageRootCount: 5 }, /one to four/],
   ])("refuses an incomplete PDF handoff before network reads (case %#)", async (invoice, message) => {
     await expect(resolveHandoff(client(), { invoice } as ServedHandoff)).rejects.toThrow(message)
     expect(payment.node).not.toHaveBeenCalled()
@@ -191,7 +191,7 @@ describe("paying the handoff", () => {
     invoice: {
       now: "100",
       leafCount: 1,
-      format: "pdf-bound-v2",
+      format: "pdf-bound-v3",
       pageRootCount: 2,
       dkim: ["dkim"],
       candidates: ["candidate"],

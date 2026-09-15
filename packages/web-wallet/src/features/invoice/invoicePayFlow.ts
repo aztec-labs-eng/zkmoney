@@ -62,7 +62,7 @@ const PORTAL_CUT_ABI = parseAbi([
 export interface ServedHandoff {
   fragment?: string
   invoice: {
-    format?: "pdf-bound-v1" | "pdf-bound-v2"
+    format?: "pdf-bound-v1" | "pdf-bound-v2" | "pdf-bound-v3"
     now: string | number
     leafCount: number
     pageRootCount?: number
@@ -146,15 +146,15 @@ function assertSupportedInvoice(served: ServedHandoff): void {
   if (!invoice) return
   const pdf = invoice.pageRootCount !== undefined
   if (
-    (pdf && invoice.format !== "pdf-bound-v2") ||
-    (invoice.format !== undefined && invoice.format !== "pdf-bound-v2")
+    (pdf && invoice.format !== "pdf-bound-v3") ||
+    (invoice.format !== undefined && invoice.format !== "pdf-bound-v3")
   ) {
     throw new InvoiceLinkRefused(
       "This PDF proof lacks the current full-file binding. Prove the invoice again with the updated extension.",
     )
   }
   if (
-    invoice.format === "pdf-bound-v2" &&
+    invoice.format === "pdf-bound-v3" &&
     (!Number.isInteger(invoice.pageRootCount) ||
       invoice.pageRootCount! < 1 ||
       invoice.pageRootCount! > 4)
@@ -215,7 +215,7 @@ export async function checkHandoffLocally(
 }
 
 const witnessOf = (served: ServedHandoff): InvoiceClaimWitness => ({
-  ...(served.invoice.format === "pdf-bound-v2" ? { format: served.invoice.format } : {}),
+  ...(served.invoice.format === "pdf-bound-v3" ? { format: served.invoice.format } : {}),
   now: BigInt(served.invoice.now),
   leafCount: served.invoice.leafCount,
   ...(served.invoice.pageRootCount !== undefined

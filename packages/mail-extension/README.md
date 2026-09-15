@@ -65,7 +65,7 @@ The wallet must use the same network and hold the settlement token. Its deployme
 
 An incomplete PDF proof shows the saved content-stream, page or objects failure before payout proving begins. A completed email-body proof alone does not mark the PDF invoice as proved. Re-proving cannot resolve an unsupported PDF structure or an unfinished proof join.
 
-PDF handoffs use `pdf-bound-v2`: continuous base64 leaves bind every decoded PDF byte, the browser folds the body to one root, and one authenticated stream and complete text root cover each page. The objects root publishes four fields and the new `claim_pdf` caller consumes that statement. The SDK and wallet refuse older PDF formats before payment construction. The legacy backend payment route directs bound PDFs to the browser-wallet handoff. See [the PDF proof status and supported profile](../../docs/paylink/pdf-invoice-proof.md) for validation results and remaining release checks.
+PDF handoffs use `pdf-bound-v3`: the bound leaves parse the MIME envelope so the PDF proves inside an ordinary email, continuous base64 leaves bind every decoded PDF byte, the browser folds the body to one root, and one authenticated stream and complete text root cover each page. The objects root publishes four fields and the new `claim_pdf` caller consumes that statement. The SDK and wallet refuse older PDF formats before payment construction. The legacy backend payment route directs bound PDFs to the browser-wallet handoff. See [the PDF proof status and supported profile](../../docs/paylink/pdf-invoice-proof.md) for validation results and remaining release checks.
 
 ### Mainnet contracts
 
