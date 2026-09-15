@@ -120,12 +120,14 @@ export function TxDetailModal({
   // The status is the feed row's badge, derived through the same function off the same words — the
   // refresh only sharpens which link status goes in, so the two can never read differently. An
   // expired link is awaiting its reclaim, and says so here as it does in the feed.
-  const statusLabel = activityStatusLabel(row.status, linkStatus) ?? "Completed"
+  const statusLabel = activityStatusLabel(row.status, linkStatus, row.failedAs) ?? "Completed"
   const paylinkBadgeStyle: StatusBadgeStyle =
     statusLabel === "Failed"
       ? "failed"
-      : statusLabel === "Pending"
+      : statusLabel === "Pending" || statusLabel === "Unconfirmed"
       ? "pending"
+      : statusLabel === "Cancelled"
+      ? "cancelled"
       : linkStatus
       ? PAYLINK_BADGE_STYLE[linkStatus]
       : "awaitingClaim"
@@ -191,7 +193,7 @@ export function TxDetailModal({
   ) : pending ? (
     <StatusBadge label={outgoing ? "Sending" : "Receiving"} badgeStyle="pending" />
   ) : row.status === "failed" ? (
-    <StatusBadge label="Failed" badgeStyle="failed" />
+    <StatusBadge label={statusLabel} badgeStyle={paylinkBadgeStyle} />
   ) : (
     <StatusBadge label="Completed" badgeStyle="paid" />
   )

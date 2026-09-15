@@ -41,12 +41,23 @@ const PHASE_STATUS: Record<WithdrawalRecord["phase"], { label: string; badge: St
 export function withdrawalStatus(
   record: Pick<
     WithdrawalRecord,
-    "phase" | "finalizeTxHash" | "swapExecuteTxHash" | "recoveryTxHash"
+    | "phase"
+    | "finalizeTxHash"
+    | "swapExecuteTxHash"
+    | "recoveryTxHash"
+    | "cancelReason"
+    | "dispatchUnconfirmed"
   >,
 ): {
   label: string
   badge: StatusBadgeStyle
 } {
+  if (record.phase === "failed" && record.cancelReason !== undefined) {
+    return { label: "Cancelled", badge: "cancelled" }
+  }
+  if (record.phase === "submitting" && record.dispatchUnconfirmed) {
+    return { label: "Unconfirmed", badge: "pending" }
+  }
   const status = PHASE_STATUS[record.phase]
   if (record.phase === "finalizing_l1" && record.finalizeTxHash) {
     return { ...status, label: "Waiting for your finalization" }

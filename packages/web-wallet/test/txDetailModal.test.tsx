@@ -172,6 +172,60 @@ describe("TxDetailModal", () => {
     expect(value("Status")).toBe("Failed")
   })
 
+  it("a send cancelled after signing reads Cancelled", async () => {
+    await show(
+      <TxDetailModal
+        row={{
+          ...fromContact,
+          amount: "-$5.00",
+          status: "failed",
+          failedAs: "cancelled",
+          txHash: undefined,
+        }}
+        onClose={vi.fn()}
+      />,
+    )
+    expect(value("Status")).toBe("Cancelled")
+  })
+
+  it("a send that may have been sent reads Unconfirmed and says why", async () => {
+    const reason = "This transaction may have been sent, but it couldn't be confirmed."
+    await show(
+      <TxDetailModal
+        row={{
+          ...fromContact,
+          amount: "-$5.00",
+          status: "failed",
+          failedAs: "unconfirmed",
+          error: reason,
+        }}
+        onClose={vi.fn()}
+      />,
+    )
+    expect(value("Status")).toBe("Unconfirmed")
+    expect(value("Reason")).toBe(reason)
+    expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Send")
+  })
+
+  it("a cancelled creator paylink reads Cancelled over its link status", async () => {
+    await show(
+      <TxDetailModal
+        row={{
+          ...plain,
+          counterparty: "Sent via paylink",
+          amount: "-$25.00",
+          status: "failed",
+          failedAs: "cancelled",
+          txHash: undefined,
+          paylink: "https://wallet/link#frag",
+          paylinkStatus: "awaitingClaim",
+        }}
+        onClose={vi.fn()}
+      />,
+    )
+    expect(value("Status")).toBe("Cancelled")
+  })
+
   it("pending send: -- date and hash, Sending badge, no See all", async () => {
     await show(
       <TxDetailModal

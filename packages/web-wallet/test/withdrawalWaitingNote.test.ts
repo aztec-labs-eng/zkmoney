@@ -34,6 +34,15 @@ describe("waitingNote", () => {
     expect(note).toMatch(/still in your balance/)
   })
 
+  it("never promises the balance is untouched for a burn that may have been sent", () => {
+    const note = waitingNote(
+      record({ phase: "submitting", l2TxHash: L2_TX, dispatchUnconfirmed: true }),
+    )!
+    expect(note).toMatch(/couldn't confirm/)
+    expect(note).toMatch(/may already have left your balance/)
+    expect(note).not.toMatch(/still in your balance/)
+  })
+
   it("names the proof, and the release it unlocks, on both pre-proof phases", () => {
     const mined = waitingNote(record({ phase: "l2_mined", l2TxHash: L2_TX }))!
     const proving = waitingNote(record({ phase: "awaiting_proven", l2TxHash: L2_TX }))!

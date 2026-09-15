@@ -44,6 +44,8 @@ export const STATUS_STYLE = {
   "Owes you": "request",
   "You owe": "request",
   "Pending": "pending",
+  // A tx that may have been sent: it can still land, so it wears the in-flight orange, not failure.
+  "Unconfirmed": "pending",
   // A withdrawal's legs between the burn and the release: still in flight, so the pending orange.
   "Mined": "pending",
   "Proving": "pending",

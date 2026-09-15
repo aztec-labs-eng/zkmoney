@@ -5,12 +5,16 @@
  * (Needs recovery / Recovered / Canceled), plus the withdrawal legs that wait on the same thing.
  */
 import { describe, expect, it } from "vitest"
-import type { Hex } from "viem"
-import type { SIPADepositPhase, SIPADepositRecord } from "@obsidion/front-core"
+import type { Address, Hex } from "viem"
+import type { SIPADepositPhase, SIPADepositRecord, WithdrawalRecord } from "@obsidion/front-core"
 import { depositRowStatusLabel } from "../src/ui/screens/activityView"
 import { depositStatus } from "../src/ui/screens/DepositDetailModal"
 import { statusBadgeStyle } from "@obsidion/web-ds"
-import { WITHDRAWAL_PHASE_LABEL } from "../src/ui/screens/useActivityEntries"
+import {
+  WITHDRAWAL_PHASE_LABEL,
+  withdrawalRowStatusLabel,
+} from "../src/ui/screens/useActivityEntries"
+import { withdrawalStatus } from "../src/ui/screens/WithdrawalDetailModal"
 
 const SWEEP_TX = `0x${"5e".repeat(32)}` as Hex
 
@@ -121,5 +125,36 @@ describe("WITHDRAWAL_PHASE_LABEL", () => {
     expect(WITHDRAWAL_PHASE_LABEL.done).toBeUndefined()
     expect(WITHDRAWAL_PHASE_LABEL.submitting).toBe("Pending")
     expect(WITHDRAWAL_PHASE_LABEL.failed).toBe("Failed")
+  })
+})
+
+describe("a cancelled or unconfirmed withdrawal", () => {
+  const withdrawal = (patch: Partial<WithdrawalRecord>): WithdrawalRecord => ({
+    localId: "wdraw_1",
+    recipient: `0x${"dd".repeat(20)}` as Address,
+    recipientProvenance: "saved-recipient",
+    amount: "4",
+    tokenSymbol: "DAI",
+    phase: "submitting",
+    startTime: 1,
+    ...patch,
+  })
+
+  it("reads Cancelled on the row and in the sheet, and Failed without a cancel reason", () => {
+    const cancelled = withdrawal({ phase: "failed", cancelReason: "before-submit" })
+    expect(withdrawalRowStatusLabel(cancelled)).toBe("Cancelled")
+    expect(withdrawalStatus(cancelled)).toEqual({ label: "Cancelled", badge: "cancelled" })
+    const failed = withdrawal({ phase: "failed" })
+    expect(withdrawalRowStatusLabel(failed)).toBe("Failed")
+    expect(withdrawalStatus(failed).label).toBe("Failed")
+  })
+
+  it("reads Unconfirmed while a possibly-sent burn is unmined, and its phase once it mines", () => {
+    const unconfirmed = withdrawal({ l2TxHash: `0x${"0a".repeat(32)}`, dispatchUnconfirmed: true })
+    expect(withdrawalRowStatusLabel(unconfirmed)).toBe("Unconfirmed")
+    expect(withdrawalStatus(unconfirmed)).toEqual({ label: "Unconfirmed", badge: "pending" })
+    expect(statusBadgeStyle("Unconfirmed")).toBe("pending")
+    expect(withdrawalRowStatusLabel(withdrawal({}))).toBe("Pending")
+    expect(withdrawalRowStatusLabel({ ...unconfirmed, phase: "l2_mined" })).toBe("Mined")
   })
 })

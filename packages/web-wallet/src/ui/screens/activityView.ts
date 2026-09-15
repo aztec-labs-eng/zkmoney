@@ -3,13 +3,14 @@
  * (address-first, then bare-tag, then raw — front-core's shared resolver), and mobile-parity
  * fallback labels. Kept UI-free so vitest covers it.
  */
-import { PaylinkActionEnum } from "@obsidion/core/constants"
+import { PaylinkActionEnum, QueueStatus } from "@obsidion/core/constants"
 import type { StatusLabel } from "@obsidion/web-ds"
 import {
   depositAmounts,
   formatDateLabel,
   formatTimeLabel,
   isSettledSipaPhase,
+  isSubmittedUnconfirmed,
   isZeroAddress,
   PAYLINK_STATUS_LABEL,
   paylinkStatusFor,
@@ -49,16 +50,21 @@ export interface ActivityRowView {
   timestampMs: number
   /** Signed fiat, e.g. "+$25.00" / "-$25.00". */
   amount: string
-  /** "Pending" / "Failed", or a settled creator paylink row's link status (`activityStatusLabel`). */
+  /**
+   * A pending or failed tx's state ("Pending", "Failed", "Cancelled", "Unconfirmed"), or a settled
+   * creator paylink row's link status (`activityStatusLabel`).
+   */
   statusLabel?: StatusLabel
   /**
    * The transaction's own state. Carried so the detail modal can re-derive the badge through
    * `activityStatusLabel` off a refreshed link status instead of parsing the row's wording.
    */
   status: TransactionStatus
+  /** How a failed row ended, when it was not an ordinary failure. */
+  failedAs?: FailedAs
   /**
-   * What the detail sheet says about a failed row. Only the interruption sweep's own message is
-   * carried; other stored errors are raw throws and stay off the screen.
+   * What the detail sheet says about a failed row. Only the wallet's own messages are carried (an
+   * interrupted send, a tx that may have been sent); other stored errors are raw throws.
    */
   error?: string
   /** On-chain hash — drives the detail modal's explorer link. Unset for pre-submit synth rows. */
@@ -82,6 +88,21 @@ export interface ActivityRowView {
    * fields no view row carries (flavor, claim window, creator, refund material).
    */
   paylinkRow?: PaylinkTransaction
+}
+
+/** A failed row cancelled before it was sent, or one whose tx may have been sent. */
+export type FailedAs = "cancelled" | "unconfirmed"
+
+function failedAs(tx: Transaction): FailedAs | undefined {
+  if (tx.status !== "failed") return undefined
+  if (tx.detailedStatus === QueueStatus.CANCELLED) return "cancelled"
+  return isSubmittedUnconfirmed(tx) ? "unconfirmed" : undefined
+}
+
+const FAILED_LABEL: Record<FailedAs | "failed", StatusLabel> = {
+  failed: "Failed",
+  cancelled: "Cancelled",
+  unconfirmed: "Unconfirmed",
 }
 
 /** Reconstruction fragment of a stored claim URL; null when the URL carries none. */
@@ -183,9 +204,10 @@ export function sipaDepositIntentRow(
 export function activityStatusLabel(
   status: TransactionStatus,
   paylinkStatus: PaylinkStatusKind | undefined,
+  failedAs?: FailedAs,
 ): StatusLabel | undefined {
   if (status === "pending") return "Pending"
-  if (status === "failed") return "Failed"
+  if (status === "failed") return FAILED_LABEL[failedAs ?? "failed"]
   return paylinkStatus && PAYLINK_STATUS_LABEL[paylinkStatus]
 }
 
@@ -287,6 +309,7 @@ export function buildActivityRows(
           ? creatorLinkAction(tx as PaylinkTransaction, { nowSec, liveStatus: paylinkStatus })
           : null
       const outgoing = isSend || tx.action === PaylinkActionEnum.PAY
+      const ended = failedAs(tx)
       return {
         id: tx.txHash || tx.queueId || String(tx.timestamp),
         counterparty,
@@ -302,9 +325,13 @@ export function buildActivityRows(
         timestampMs: tx.timestamp,
         // Scanned rows carry no price; the wallet's assets are USD-pegged, so 1:1.
         amount: formatFiat(tx.token?.amount ?? 0, tx.token?.price || 1, outgoing ? "-" : "+"),
-        statusLabel: activityStatusLabel(tx.status, paylinkStatus),
+        statusLabel: activityStatusLabel(tx.status, paylinkStatus, ended),
         status: tx.status,
-        error: tx.status === "failed" && tx.error === INTERRUPTED_SEND_ERROR ? tx.error : undefined,
+        failedAs: ended,
+        error:
+          tx.status === "failed" && (tx.error === INTERRUPTED_SEND_ERROR || ended === "unconfirmed")
+            ? tx.error
+            : undefined,
         txHash: tx.txHash || undefined,
         note: "memo" in tx && typeof tx.memo === "string" && tx.memo ? tx.memo : undefined,
         paylink,

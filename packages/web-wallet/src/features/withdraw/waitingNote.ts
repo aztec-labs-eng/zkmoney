@@ -15,6 +15,9 @@ import { unswappableCopy } from "./unswappableCopy"
 const SUBMITTING =
   "Waiting for the Aztec transaction to be mined. The amount is still in your balance until then."
 
+const SUBMITTING_UNCONFIRMED =
+  "We couldn't confirm this withdrawal. It may already have left your balance, so wait for it to settle before withdrawing again."
+
 const AWAITING_PROOF =
   "The amount has been deducted from your balance. This withdrawal is waiting to be proven, and once it is, the funds can be released to the recipient."
 
@@ -38,7 +41,7 @@ const AWAITING_OWN_SWAP =
 export function waitingNote(record: WithdrawalRecord): string | undefined {
   switch (record.phase) {
     case "submitting":
-      return SUBMITTING
+      return record.dispatchUnconfirmed ? SUBMITTING_UNCONFIRMED : SUBMITTING
     case "l2_mined":
     case "awaiting_proven":
       return withSwapLeg(AWAITING_PROOF, record)

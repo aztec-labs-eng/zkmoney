@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest"
-import { PaylinkActionEnum } from "@obsidion/core/constants"
+import { PaylinkActionEnum, QueueStatus } from "@obsidion/core/constants"
 import {
   PAYLINK_STATUS_LABEL,
+  SUBMITTED_UNCONFIRMED_ERROR,
   type ContactRow,
   type SIPADepositRecord,
   type Transaction,
   INTERRUPTED_SEND_ERROR,
 } from "@obsidion/front-core"
+import { statusBadgeStyle } from "@obsidion/web-ds"
 import {
   buildActivityRows,
   depositAttribution,
@@ -220,6 +222,43 @@ describe("buildActivityRows — row projection", () => {
       directory([]),
     )
     expect(succeeded.error).toBeUndefined()
+  })
+
+  it("reads a send cancelled after signing and a cancelled paylink create as Cancelled", () => {
+    const cancelled = { status: "failed", detailedStatus: QueueStatus.CANCELLED } as const
+    const [sendRow] = buildActivityRows([send(L2_ADDR, cancelled)], directory([]))
+    expect(sendRow).toMatchObject({ statusLabel: "Cancelled", failedAs: "cancelled" })
+    expect(builtPayRow({ ...cancelled, untilClaimable: NOW_SEC + 60 }).statusLabel).toBe(
+      "Cancelled",
+    )
+  })
+
+  it("reads a failed row carrying the unconfirmed marker as Unconfirmed, with its reason", () => {
+    const [row] = buildActivityRows(
+      [send(L2_ADDR, { status: "failed", error: SUBMITTED_UNCONFIRMED_ERROR })],
+      directory([]),
+    )
+    expect(row).toMatchObject({
+      statusLabel: "Unconfirmed",
+      failedAs: "unconfirmed",
+      error: SUBMITTED_UNCONFIRMED_ERROR,
+    })
+    expect(statusBadgeStyle("Unconfirmed")).toBe("pending")
+  })
+
+  it("judges the marker by status: a promoted row that kept it reads as a success", () => {
+    const [promoted] = buildActivityRows(
+      [send(L2_ADDR, { status: "success", error: SUBMITTED_UNCONFIRMED_ERROR })],
+      directory([]),
+    )
+    expect(promoted.statusLabel).toBeUndefined()
+    expect(promoted.failedAs).toBeUndefined()
+    expect(promoted.error).toBeUndefined()
+    const [pending] = buildActivityRows(
+      [send(L2_ADDR, { status: "pending", error: SUBMITTED_UNCONFIRMED_ERROR })],
+      directory([]),
+    )
+    expect(pending.statusLabel).toBe("Pending")
   })
 
   it("exposes the claim URL and row-derived status on creator paylink rows only", () => {

@@ -93,6 +93,15 @@ export const WITHDRAWAL_PHASE_LABEL: Record<WithdrawalRecord["phase"], StatusLab
   failed: "Failed",
 }
 
+/** A withdrawal's feed badge: a cancelled or not-yet-confirmed record says so instead of its phase. */
+export function withdrawalRowStatusLabel(
+  record: Pick<WithdrawalRecord, "phase" | "cancelReason" | "dispatchUnconfirmed">,
+): StatusLabel | undefined {
+  if (record.phase === "failed" && record.cancelReason !== undefined) return "Cancelled"
+  if (record.phase === "submitting" && record.dispatchUnconfirmed) return "Unconfirmed"
+  return WITHDRAWAL_PHASE_LABEL[record.phase]
+}
+
 /** One feed instance per page load, unioning SIPA deposits + withdrawals. */
 function getActivityFeed(): ActivityFeed {
   return ActivityFeed.get(SIPADepositStore.get(webStorage), getWithdrawalStore())
@@ -175,7 +184,7 @@ function WithdrawalRow({
       counterpartyBadge={record.source === "paylink" ? "Paylink → Ethereum" : "Withdrawal"}
       timestamp={delayed ? STUCK_SUBLINE : rowTimestamp(record.endTime ?? record.startTime)}
       amount={`-${record.amount} ${record.tokenSymbol}`}
-      statusLabel={WITHDRAWAL_PHASE_LABEL[record.phase]}
+      statusLabel={withdrawalRowStatusLabel(record)}
       avatarIcon="wallet"
       onClick={onOpen}
       ariaLabel="Open withdrawal details"
