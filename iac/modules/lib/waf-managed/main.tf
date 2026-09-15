@@ -11,9 +11,11 @@ terraform {
 }
 
 locals {
-  geo_count         = !var.geo_enforce
-  rate_count        = var.rate_limit_enforce == null ? var.count_mode : !var.rate_limit_enforce
-  geo_region_labels = [for r in var.geo_blocked_regions : "awswaf:clientip:geo:region:${r}"]
+  geo_count                 = !var.geo_enforce
+  rate_count                = var.rate_limit_enforce == null ? var.count_mode : !var.rate_limit_enforce
+  geo_region_labels         = [for r in var.geo_blocked_regions : "awswaf:clientip:geo:region:${r}"]
+  geo_country_override_code = var.geo_blocked_country_response_override == null ? null : var.geo_blocked_country_response_override.country_code
+  geo_default_country_codes = [for c in var.geo_blocked_countries : c if c != local.geo_country_override_code]
   managed_groups = merge({
     AWSManagedRulesCommonRuleSet          = { priority = 10, metric = "common-rules" }
     AWSManagedRulesKnownBadInputsRuleSet  = { priority = 20, metric = "bad-inputs" }
@@ -46,10 +48,18 @@ resource "aws_wafv2_web_acl" "this" {
     allow {}
   }
   dynamic "custom_response_body" {
-    for_each = length(var.geo_blocked_countries) > 0 ? [1] : []
+    for_each = length(local.geo_default_country_codes) > 0 || length(var.geo_blocked_regions) > 0 ? [1] : []
     content {
       key          = "geo-blocked"
       content      = "This application is not available in your country or region. Please note that access from certain jurisdictions, including those subject to sanctions or other legal restrictions, is prohibited."
+      content_type = "TEXT_PLAIN"
+    }
+  }
+  dynamic "custom_response_body" {
+    for_each = var.geo_blocked_country_response_override == null ? [] : [var.geo_blocked_country_response_override]
+    content {
+      key          = "geo-blocked-country-override"
+      content      = custom_response_body.value.content
       content_type = "TEXT_PLAIN"
     }
   }
@@ -75,11 +85,45 @@ resource "aws_wafv2_web_acl" "this" {
       }
     }
   }
+  # WAF attaches a custom response to a rule action, so a country with different copy needs its
+  # own terminal rule while remaining part of geo_blocked_countries.
   dynamic "rule" {
-    for_each = length(var.geo_blocked_countries) > 0 ? [1] : []
+    for_each = var.geo_blocked_country_response_override == null ? [] : [var.geo_blocked_country_response_override]
+    content {
+      name     = "GeoBlockCountryOverride"
+      priority = 1
+      action {
+        dynamic "count" {
+          for_each = local.geo_count ? [1] : []
+          content {}
+        }
+        dynamic "block" {
+          for_each = local.geo_count ? [] : [1]
+          content {
+            custom_response {
+              response_code            = 403
+              custom_response_body_key = "geo-blocked-country-override"
+            }
+          }
+        }
+      }
+      statement {
+        geo_match_statement {
+          country_codes = [rule.value.country_code]
+        }
+      }
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "${var.name}-geo-country-${lower(rule.value.country_code)}"
+        sampled_requests_enabled   = var.sampled_requests_enabled
+      }
+    }
+  }
+  dynamic "rule" {
+    for_each = length(local.geo_default_country_codes) > 0 ? [1] : []
     content {
       name     = "GeoBlockCountry"
-      priority = 1
+      priority = 2
       action {
         dynamic "count" {
           for_each = local.geo_count ? [1] : []
@@ -97,7 +141,7 @@ resource "aws_wafv2_web_acl" "this" {
       }
       statement {
         geo_match_statement {
-          country_codes = var.geo_blocked_countries
+          country_codes = local.geo_default_country_codes
         }
       }
       visibility_config {
@@ -112,7 +156,7 @@ resource "aws_wafv2_web_acl" "this" {
     for_each = length(var.geo_blocked_regions) > 0 ? [1] : []
     content {
       name     = "GeoBlockRegion"
-      priority = 2
+      priority = 3
       action {
         dynamic "count" {
           for_each = local.geo_count ? [1] : []
@@ -296,6 +340,10 @@ resource "aws_wafv2_web_acl" "this" {
     precondition {
       condition     = length(var.geo_blocked_regions) == 0 || length(var.geo_blocked_countries) > 0
       error_message = "geo_blocked_regions requires geo_blocked_countries: WAF adds region labels only while a country statement runs."
+    }
+    precondition {
+      condition     = var.geo_blocked_country_response_override == null ? true : contains(var.geo_blocked_countries, var.geo_blocked_country_response_override.country_code)
+      error_message = "geo_blocked_country_response_override must name a country in geo_blocked_countries."
     }
     precondition {
       condition     = var.rate_limit_additional_host_path == null || var.rate_limit_uri_regex != null

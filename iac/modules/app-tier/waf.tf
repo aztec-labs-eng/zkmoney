@@ -14,10 +14,11 @@ module "waf_cloudfront" {
   count_mode               = var.backend_waf_count_mode
   trusted_proxy_ip_set_arn = aws_wafv2_ip_set.tier_egress.arn
   # CCIP-Read traffic is heavier per IP than direct ALB.
-  rate_limit_per_5min   = var.backend_waf_rate_limit_per_5min
-  geo_blocked_countries = module.geo_policy.countries
-  geo_blocked_regions   = module.geo_policy.regions
-  geo_enforce           = var.backend_geo_enforce
+  rate_limit_per_5min                   = var.backend_waf_rate_limit_per_5min
+  geo_blocked_countries                 = module.geo_policy.countries
+  geo_blocked_country_response_override = module.geo_policy.country_response_override
+  geo_blocked_regions                   = module.geo_policy.regions
+  geo_enforce                           = var.backend_geo_enforce
   # Off deliberately: this is a privacy wallet, and the AnonymousIpList blocks Tor/VPN — exactly
   # the users the product serves. Revisit only with a concrete abuse signal.
   block_anonymous_ips = false
@@ -66,9 +67,10 @@ module "waf_web_wallet" {
   rate_limit_per_5min  = var.web_wallet_waf_rate_limit_per_5min
   rate_limit_uri_regex = "^/svc/"
 
-  geo_blocked_countries = module.geo_policy.countries
-  geo_blocked_regions   = module.geo_policy.regions
-  geo_enforce           = var.web_wallet_geo_enforce
+  geo_blocked_countries                 = module.geo_policy.countries
+  geo_blocked_country_response_override = module.geo_policy.country_response_override
+  geo_blocked_regions                   = module.geo_policy.regions
+  geo_enforce                           = var.web_wallet_geo_enforce
 
   # Off deliberately: a privacy wallet must remain usable through Tor, VPNs and corporate proxies.
   block_anonymous_ips = false
@@ -94,9 +96,10 @@ module "waf_web_wallet_prod_previews" {
   rate_limit_per_5min  = var.web_wallet_waf_rate_limit_per_5min
   rate_limit_uri_regex = "^/(svc|api|invite)/"
 
-  geo_blocked_countries = module.geo_policy.countries
-  geo_blocked_regions   = module.geo_policy.regions
-  geo_enforce           = false
+  geo_blocked_countries                 = module.geo_policy.countries
+  geo_blocked_country_response_override = module.geo_policy.country_response_override
+  geo_blocked_regions                   = module.geo_policy.regions
+  geo_enforce                           = false
 
   block_anonymous_ips = false
 
