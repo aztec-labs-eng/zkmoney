@@ -183,7 +183,9 @@ jobs:
           VITE_NETWORK: ${{ vars.WEB_WALLET_PREVIEW_NETWORK }}
           VITE_NODE_URL: ${{ vars.WEB_WALLET_PREVIEW_NODE_URL }}
           VITE_NODE_API_KEY: ${{ vars.WEB_WALLET_PREVIEW_NODE_API_KEY }}
-          VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL }}
+          # A staging preview with a manifest overlay on the branch boots from the profile copy the
+          # overlay step writes into dist, served from the preview's own origin.
+          VITE_CONFIG_PROFILE_URL: ${{ (env.TARGET != 'prod-preview' && hashFiles('packages/web-wallet/preview/oxide-manifest-overlay.json') != '') && format('https://wallet-pr-{0}.{1}/preview/profile.json', github.event.pull_request.number, vars.WEB_WALLET_PREVIEW_HOST_ZONE) || vars.WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL }}
           VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL }}
           # Staging requires real credentials; test mode is only valid against a local service.
@@ -218,6 +220,15 @@ jobs:
           cd packages/web-wallet
           check() { grep -rqF -- "$1" dist/assets || { echo "::error::$2 missing from bundle"; exit 1; }; }
           check "$V_GOOGLE_CLIENT_ID" "Google client ID"
+
+      - name: Overlay the oxide manifest for the preview
+        if: env.TARGET != 'prod-preview' && hashFiles('packages/web-wallet/preview/oxide-manifest-overlay.json') != ''
+        env:
+          PROFILE_URL: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL }}
+          PREVIEW_ORIGIN: https://wallet-pr-${{ github.event.pull_request.number }}.${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
+        run: |
+          node .github/scripts/preview-oxide-overlay.mjs "$PROFILE_URL" \
+            packages/web-wallet/preview/oxide-manifest-overlay.json "$PREVIEW_ORIGIN" packages/web-wallet/dist
 
       # The deploy gate cross-checks both against the PR's labels.
       - name: Record preview mode and target
