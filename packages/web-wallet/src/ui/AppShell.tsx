@@ -8,6 +8,7 @@ import { logout } from "../features/identity/logout"
 import { hasWalletEntry } from "../features/identity/admission"
 import { getAuthService } from "../platform/auth/useAuthenticator"
 import { getDesktopL1Bridge } from "../platform/desktopBridge"
+import { OperationCancelHost } from "../features/operationCancel"
 import { ScannerModal } from "../features/scan/ScannerModal"
 import { scanPayload } from "../features/scan/scanPayload"
 import { useScanNavigation } from "../features/scan/ScanNavigation"
@@ -383,6 +384,7 @@ export function SidebarLayout({
           </div>
         </main>
         {logoutPrompt && <LogoutModal onClose={() => setLogoutPrompt(false)} onConfirm={logout} />}
+        <OperationCancelHost />
         {scanShare.session?.surface === "share" && (
           <ShareTagModal key={scanShare.session.id} onClose={() => scanShare.close(scanShare.session!.id)}
             onScan={scannerAvailable ? () => scanShare.switchTo(scanShare.session!.id, "scan") : undefined} />

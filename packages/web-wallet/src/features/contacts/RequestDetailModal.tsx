@@ -11,6 +11,7 @@ import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { l2TxUrl } from "../../lib/explorer"
+import { ConfirmCancelModal } from "../../ui/ConfirmCancelModal"
 import { rowTimestamp, shortAddr, usdBalance } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { cancelRequestById } from "./requestActions"
@@ -36,25 +37,15 @@ export function CancelRequestConfirmModal({
   onClose: () => void
 }) {
   return (
-    <Modal variant="create" label="Cancel request?" onClose={onClose}>
-      <div className="ww-create-modal__body">
-        <div className="ww-cancel-confirm">
-          <img src={cancelArt} alt="" width={139} height={140} />
-          <span className="ww-cancel-confirm__title">Cancel request?</span>
-          <span className="ww-cancel-confirm__sub">
-            The user will no longer see this request if you cancel it
-          </span>
-        </div>
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable ww-danger-btn"
-          disabled={busy}
-          onClick={onConfirm}
-        >
-          {busy ? "Cancelling…" : "Cancel request"}
-        </button>
-      </div>
-    </Modal>
+    <ConfirmCancelModal
+      title="Cancel request?"
+      body="The user will no longer see this request if you cancel it"
+      confirmLabel="Cancel request"
+      busy={busy}
+      art={<img src={cancelArt} alt="" width={139} height={140} />}
+      onConfirm={onConfirm}
+      onClose={onClose}
+    />
   )
 }
 
