@@ -53,12 +53,17 @@ def verify(tier, schedule, expected_sha):
     config = worker_config(tier, expected_sha)
     actual = aws(["scheduler", "get-schedule", "--name", schedule["name"], "--group-name", schedule["group"]])
     target = actual.get("Target", {})
+    queue_prefix = config["FunctionArn"].replace(":lambda:", ":sqs:").replace(":function:", ":")
     if (actual.get("State") != "ENABLED" or actual.get("ScheduleExpression") != "rate(1 hour)" or
             target.get("Arn") != config["FunctionArn"] or
             json.loads(target.get("Input", "{}")) != {"lcwTask": "lcw.facts-forward", "argv": []} or
-            not target.get("DeadLetterConfig", {}).get("Arn") or
+            target.get("DeadLetterConfig", {}).get("Arn") != queue_prefix + "-delivery-failures" or
             target.get("RetryPolicy", {}).get("MaximumRetryAttempts") != 2):
         raise RuntimeError("Facts schedule does not match the enabled Terraform contract")
+    execution = aws(["lambda", "get-function-event-invoke-config", "--function-name", config["FunctionName"]])
+    if (execution.get("MaximumRetryAttempts") != 2 or execution.get("MaximumEventAgeInSeconds") != 1800 or
+            execution.get("DestinationConfig", {}).get("OnFailure", {}).get("Destination") != queue_prefix + "-execution-failures"):
+        raise RuntimeError("Facts asynchronous execution retries or failure destination do not match Terraform")
     print(f"Verified hourly schedule {schedule['group']}/{schedule['name']} targeting {config['FunctionName']}")
 
 

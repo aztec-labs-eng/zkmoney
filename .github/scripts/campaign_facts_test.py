@@ -160,3 +160,57 @@ class WorkflowOrderTest(unittest.TestCase):
         self.assertIn('"$EVENT_NAME" != push', workflow)
         self.assertIn("^refs/tags/v[0-9]+\\.[0-9]+\\.[0-9]+$", workflow)
         self.assertIn("options: [staging]", workflow)
+
+
+class AdoptionExecutionTest(unittest.TestCase):
+    def test_switching_environment_clears_generated_schedule_name(self):
+        import os
+        import tempfile
+        from unittest.mock import patch
+        previous = Path.cwd()
+        with tempfile.TemporaryDirectory() as directory:
+            try:
+                os.chdir(directory)
+                Path("facts-adopt.auto.tfvars.json").write_text('{"facts_schedule_name":"staging-name"}')
+                responses = [{"Account": "123456789012"}, {"Schedules": []}, {"RuleNames": []}, {"RuleNames": []}]
+                with patch.object(adopt, "aws", side_effect=responses):
+                    adopt.main("prod")
+                self.assertFalse(Path("facts-adopt.auto.tfvars.json").exists())
+            finally:
+                os.chdir(previous)
+
+    def test_imports_an_existing_default_group_schedule_before_migration(self):
+        import json
+        import os
+        import tempfile
+        from unittest.mock import patch
+        worker = "arn:aws:lambda:us-east-1:123456789012:function:launch-campaign-facts-staging"
+        schedule = {"Name": "existing-facts", "GroupName": "default", "State": "ENABLED", "Target": {"Arn": worker}}
+        responses = [{"Account": "123456789012"}, {"Schedules": [schedule]}, schedule, {"RuleNames": []}, {"RuleNames": []}]
+        previous = Path.cwd()
+        with tempfile.TemporaryDirectory() as directory:
+            try:
+                os.chdir(directory)
+                with patch.object(adopt, "aws", side_effect=responses), patch.object(adopt, "command", side_effect=["{}", ""]) as command, patch.dict(os.environ, {"AWS_REGION": "us-east-1"}):
+                    adopt.main("staging")
+                self.assertEqual(json.loads(Path("facts-adopt.auto.tfvars.json").read_text()), {"facts_schedule_name": "existing-facts"})
+                self.assertEqual(command.call_args_list[-1].args[0][-2:], ["aws_scheduler_schedule.facts[0]", "default/existing-facts"])
+                self.assertEqual(command.call_count, 2)
+            finally:
+                os.chdir(previous)
+
+
+class ExecutionDestinationTest(unittest.TestCase):
+    def test_wrong_execution_destination_fails_schedule_verification(self):
+        import json
+        from unittest.mock import patch
+        config = ReadinessTest().config()
+        schedule = {"State": "ENABLED", "ScheduleExpression": "rate(1 hour)", "Target": {
+            "Arn": config["FunctionArn"], "Input": json.dumps({"lcwTask": "lcw.facts-forward", "argv": []}),
+            "RetryPolicy": {"MaximumRetryAttempts": 2}, "DeadLetterConfig": {"Arn": "worker-arn-delivery-failures"},
+        }}
+        execution = {"MaximumRetryAttempts": 2, "MaximumEventAgeInSeconds": 1800,
+                     "DestinationConfig": {"OnFailure": {"Destination": "wrong-queue"}}}
+        with patch.object(rollout, "aws", side_effect=[config, schedule, execution]):
+            with self.assertRaisesRegex(RuntimeError, "execution retries or failure destination"):
+                rollout.verify("staging", {"name": "facts", "group": "facts"}, "expected")
