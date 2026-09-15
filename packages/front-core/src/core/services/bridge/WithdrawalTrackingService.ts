@@ -62,6 +62,7 @@ import { withdrawalAmounts } from "./withdrawalAmounts"
 import { withdrawalRecipients } from "./withdrawalRecipients"
 import type { WithdrawalDeployment, WithdrawalPhase, WithdrawalRecord } from "./types"
 import { logger } from "src/utils/logger"
+import { isRevertedInclusion } from "../chain/receiptTypes"
 import {
   isFailedPaylinkSubmission,
   isPaylinkSubmissionActive,
@@ -457,7 +458,10 @@ export class WithdrawalTrackingService {
         (record.operationId !== undefined && currentOperation()?.operationId === record.operationId)
       if (live) return
       const receipt = await this.node.getTxReceipt(txHash)
-      if (isFailedPaylinkSubmission(receipt)) {
+      // A possibly-sent burn fails only on a reverted inclusion; one dropped read is not proof.
+      const unconfirmed = record.dispatchUnconfirmed === true
+      if (unconfirmed && [TxStatus.DROPPED, TxStatus.PENDING].includes(receipt.status)) return
+      if (unconfirmed ? isRevertedInclusion(receipt) : isFailedPaylinkSubmission(receipt)) {
         await this.store.patch(record.localId, {
           phase: "failed",
           error:

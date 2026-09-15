@@ -234,18 +234,22 @@ export class ReorgMonitor {
     // --- Secondary stores share one shape: a tx hash whose receipt regressing undoes the phase
     // it advanced. `gone` covers dropped AND included-but-reverted — either way the tx's effect
     // is definitively not on chain. Only the undo differs per store.
-    const checkRegression = (txHash: string, undo: (gone: boolean) => Promise<void>) =>
+    const checkRegression = (
+      txHash: string,
+      undo: (gone: boolean, receipt: ReorgTxReceiptLike) => Promise<void>,
+    ) =>
       push(async () => {
         const receipt = await fetchReceipt(txHash)
         if (!receipt) return
         const gone = receipt.status === TxStatus.DROPPED || isRevertedInclusion(receipt)
         if (gone || receipt.status === TxStatus.PENDING) {
-          await undo(gone)
+          await undo(gone, receipt)
         }
       })
 
     // Withdrawals: post-mine phases re-verify the burn receipt. Phase advancement stays owned by
-    // WithdrawalTrackingService; the pass only demotes. A dropped burn is the terminal exception.
+    // WithdrawalTrackingService; the pass only demotes. A dropped burn is the terminal exception;
+    // a possibly-sent burn (`dispatchUnconfirmed`) fails only on a reverted inclusion.
     const withdrawalStore = this.deps.withdrawalStorage
     if (withdrawalStore) {
       await withdrawalStore.load()
@@ -260,8 +264,8 @@ export class ReorgMonitor {
             isActiveNetwork(r.networkId),
         )
       for (const row of rows) {
-        checkRegression(row.l2TxHash as string, async (gone) => {
-          if (gone) {
+        checkRegression(row.l2TxHash as string, async (gone, receipt) => {
+          if (row.dispatchUnconfirmed ? isRevertedInclusion(receipt) : gone) {
             const demoted = await withdrawalStore.demote(row.localId, { droppedBurn: true })
             summary.failed++
             this.emit({

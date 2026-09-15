@@ -182,6 +182,15 @@ describe("WithdrawalStorage", () => {
       expect(mined.processorTip).toBeUndefined()
     })
 
+    it("keeps the marker of a burn whose dispatch was not confirmed", async () => {
+      const store = await newStore()
+      await store.create(makeRecord({ l2TxHash: VALID_TX, dispatchUnconfirmed: true }))
+
+      await store.markMined("local-1", VALID_TX, 100, "1000000")
+
+      expect(store.get("local-1")).toMatchObject({ phase: "l2_mined", dispatchUnconfirmed: true })
+    })
+
     it("throws when called with an unknown localId, does not mutate storage", async () => {
       const store = await newStore()
       await store.create(makeRecord())

@@ -23,7 +23,9 @@ export const INCLUDED_TIERS: ReadonlySet<TxStatus> = new Set([
 ])
 
 /** Included/finalized but the tx itself failed on-chain — terminal regardless of tier. */
-export function isRevertedInclusion(receipt: ReorgTxReceiptLike): boolean {
+export function isRevertedInclusion(
+  receipt: Pick<ReorgTxReceiptLike, "status" | "executionResult">,
+): boolean {
   const status = receipt.status
   return (
     receipt.executionResult === TxExecutionResult.REVERTED &&

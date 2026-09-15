@@ -110,6 +110,23 @@ async function rowByHash(txHash: string) {
   return txs.find((t) => (t.txHash ?? "").toLowerCase() === txHash.toLowerCase())!
 }
 
+/** A withdrawal whose burn `TX` has mined. */
+async function seedMinedBurn(fields: { dispatchUnconfirmed?: boolean } = {}) {
+  const withdrawals = WithdrawalStorage.get(new InMemoryStorageAdapter())
+  await withdrawals.create({
+    localId: "wdraw_1",
+    recipient: "0x" + "11".repeat(20),
+    recipientProvenance: "saved-recipient",
+    amount: "1",
+    tokenSymbol: "DAI",
+    phase: "submitting",
+    startTime: 1,
+    ...fields,
+  } as Parameters<typeof withdrawals.create>[0])
+  await withdrawals.markMined("wdraw_1", TX as `0x${string}`, 42, "1000")
+  return withdrawals
+}
+
 function setup() {
   resetSingletons()
   stubTracker()
@@ -638,5 +655,47 @@ describe("ReorgMonitor.runPass", () => {
     expect(sipa.get(("0x" + "22".repeat(20)) as `0x${string}`)?.phase).toBe("pendingClaim")
     expect(summary.failed).toBe(1) // the burn
     expect(summary.demoted).toBe(1) // SIPA
+  })
+
+  it("a mined burn read as dropped fails as a dropped burn", async () => {
+    const { chain, outcomes, deps } = setup()
+    const withdrawals = await seedMinedBurn()
+    chain.script(TX, { status: "dropped" })
+
+    const summary = await runPass({ ...deps, withdrawalStorage: withdrawals })
+
+    expect(withdrawals.get("wdraw_1")).toMatchObject({
+      phase: "failed",
+      droppedBurn: true,
+      reorgEpoch: 1,
+    })
+    expect(summary).toMatchObject({ failed: 1, demoted: 0 })
+    expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1 }])
+  })
+
+  it("a mined burn whose dispatch was not confirmed is demoted, not failed, when read as dropped", async () => {
+    const { chain, outcomes, deps } = setup()
+    const withdrawals = await seedMinedBurn({ dispatchUnconfirmed: true })
+    chain.script(TX, { status: "dropped" })
+
+    const summary = await runPass({ ...deps, withdrawalStorage: withdrawals })
+
+    const record = withdrawals.get("wdraw_1")
+    expect(record).toMatchObject({ phase: "l2_mined", reorgEpoch: 1, dispatchUnconfirmed: true })
+    expect(record?.droppedBurn).toBeUndefined()
+    expect(summary).toMatchObject({ failed: 0, demoted: 1 })
+    expect(outcomes).toEqual([{ type: "demoted", txHash: TX }])
+  })
+
+  it("a mined burn whose dispatch was not confirmed fails on a reverted inclusion", async () => {
+    const { chain, outcomes, deps } = setup()
+    const withdrawals = await seedMinedBurn({ dispatchUnconfirmed: true })
+    chain.script(TX, { status: "proposed", blockNumber: 42, executionResult: "reverted" })
+
+    const summary = await runPass({ ...deps, withdrawalStorage: withdrawals })
+
+    expect(withdrawals.get("wdraw_1")).toMatchObject({ phase: "failed", droppedBurn: true })
+    expect(summary).toMatchObject({ failed: 1, demoted: 0 })
+    expect(outcomes).toEqual([{ type: "failed", txHash: TX, reorgEpoch: 1 }])
   })
 })

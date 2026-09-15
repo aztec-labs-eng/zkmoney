@@ -34,6 +34,10 @@ import {
   type WithdrawalTrackerNode,
 } from "../../../src/core/services/bridge/WithdrawalTrackingService"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import {
+  ReorgMonitor,
+  type ConfirmationOutcome,
+} from "../../../src/core/services/coordination/ReorgMonitor"
 
 const mockFetch = vi.hoisted(() => vi.fn())
 vi.mock("@obsidion/sdk", async () => {
@@ -411,6 +415,109 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       await tracker.syncOnce()
 
       expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1, RECIPIENT, 1000000n)
+    })
+  })
+
+  describe("a burn whose dispatch was not confirmed", () => {
+    const INCLUDED = {
+      status: TxStatus.PROPOSED,
+      blockNumber: 100,
+      executionResult: TxExecutionResult.SUCCESS,
+    }
+    const INDEXED_BURN = {
+      withdrawals: [
+        { withdrawalId: { toString: () => WID_1 }, amount: 1000000n, processorTip: 100n },
+      ],
+    }
+
+    /** A submitting burn whose operation has ended, kept open with its hash and the marker. */
+    async function trackUnconfirmedBurn() {
+      const store = await seedStore()
+      await store.create({
+        ...submittingRecord("w1"),
+        operationId: "withdraw_op",
+        l2TxHash: L2TX_1,
+        dispatchUnconfirmed: true,
+      })
+      const getTxReceipt = vi.fn()
+      const tracker = WithdrawalTrackingService.get({
+        store,
+        node: { getTxReceipt } as unknown as WithdrawalTrackerNode,
+        finalizationReader: makeReader(),
+        portalContext: PORTAL_CONTEXT,
+        scheduler: NOOP_SCHEDULER,
+      })
+      return { store, getTxReceipt, tracker }
+    }
+
+    it.each([TxStatus.DROPPED, TxStatus.PENDING])(
+      "stays submitting on a %s receipt, then mines once the burn is indexed",
+      async (status) => {
+        const { store, getTxReceipt, tracker } = await trackUnconfirmedBurn()
+        getTxReceipt.mockResolvedValue({ status })
+
+        await tracker.syncOnce()
+        expect(getTxReceipt).toHaveBeenCalled()
+        expect(store.get("w1")?.phase).toBe("submitting")
+        expect(mockFetch).not.toHaveBeenCalled()
+
+        getTxReceipt.mockResolvedValue(INCLUDED)
+        mockFetch.mockResolvedValue(INDEXED_BURN)
+        const written: WithdrawalRecord[] = []
+        store.onUpdated((record) => written.push(record))
+        await tracker.syncOnce()
+
+        expect(written[0]).toMatchObject({
+          phase: "l2_mined",
+          blockNumber: 100,
+          rawAmount: "1000000",
+          dispatchUnconfirmed: true,
+        })
+        expect(store.get("w1")).toMatchObject({
+          phase: "awaiting_proven",
+          withdrawalId: WID_1,
+          dispatchUnconfirmed: true,
+        })
+      },
+    )
+
+    it("fails on a reverted inclusion", async () => {
+      const { store, getTxReceipt, tracker } = await trackUnconfirmedBurn()
+      getTxReceipt.mockResolvedValue({ ...INCLUDED, executionResult: TxExecutionResult.REVERTED })
+
+      await tracker.syncOnce()
+
+      expect(store.get("w1")).toMatchObject({
+        phase: "failed",
+        error: "The withdrawal transaction was dropped or reverted.",
+      })
+      expect(mockFetch).not.toHaveBeenCalled()
+    })
+
+    it("a mined burn the reorg monitor reads as dropped is demoted, not failed, and advances again", async () => {
+      const { store, getTxReceipt, tracker } = await trackUnconfirmedBurn()
+      getTxReceipt.mockResolvedValue(INCLUDED)
+      mockFetch.mockResolvedValue(INDEXED_BURN)
+      await tracker.syncOnce()
+      expect(store.get("w1")?.phase).toBe("awaiting_proven")
+
+      const outcomes: ConfirmationOutcome[] = []
+      const monitor = new ReorgMonitor({
+        node: { getTxReceipt },
+        withdrawalStorage: store,
+        onOutcome: (outcome) => outcomes.push(outcome),
+      })
+      getTxReceipt.mockResolvedValue({ status: TxStatus.DROPPED })
+      await monitor.runPass()
+
+      const demoted = store.get("w1")
+      expect(demoted).toMatchObject({ phase: "l2_mined", reorgEpoch: 1, dispatchUnconfirmed: true })
+      expect(demoted?.droppedBurn).toBeUndefined()
+      expect(outcomes).toEqual([{ type: "demoted", txHash: L2TX_1 }])
+
+      getTxReceipt.mockResolvedValue(INCLUDED)
+      await tracker.syncOnce()
+      expect(store.get("w1")).toMatchObject({ phase: "awaiting_proven", reorgEpoch: 1 })
     })
   })
 
