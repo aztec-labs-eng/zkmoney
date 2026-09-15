@@ -5,6 +5,8 @@ import {
   creationHintsFor,
   offerableTransports,
   hintsFor,
+  impliedKeyTransports,
+  isPhysicalOnly,
   isSecurityKey,
   requestedAttachment,
   signInHintsFor,
@@ -49,6 +51,40 @@ describe("telling a security key from a phone", () => {
     ).toBe(false)
     expect(isSecurityKey({ authenticatorAttachment: "platform", transports: ["usb"] })).toBe(false)
     expect(isSecurityKey({ transports: ["usb"] })).toBe(false)
+  })
+
+  it("a recorded list is physical only when every entry is a physical transport", () => {
+    expect(isPhysicalOnly(["usb"])).toBe(true)
+    expect(isPhysicalOnly(["usb", "nfc"])).toBe(true)
+    for (const list of [
+      ["hybrid"],
+      ["hybrid", "internal"],
+      ["internal"],
+      ["usb", "something-new"],
+      [],
+    ]) {
+      expect(isPhysicalOnly(list)).toBe(false)
+    }
+    expect(isPhysicalOnly(undefined)).toBe(false)
+  })
+})
+
+describe("what an assertion implies about its authenticator", () => {
+  it("another device that cannot be backed up is a key, asked over every physical route but ble", () => {
+    expect(
+      impliedKeyTransports({ authenticatorAttachment: "cross-platform", backupEligible: false }),
+    ).toEqual(["usb", "nfc", "smart-card"])
+  })
+
+  it("implies nothing for a synced passkey, a local answer, or an unreadable flag", () => {
+    expect(
+      impliedKeyTransports({ authenticatorAttachment: "cross-platform", backupEligible: true }),
+    ).toBeUndefined()
+    expect(
+      impliedKeyTransports({ authenticatorAttachment: "platform", backupEligible: false }),
+    ).toBeUndefined()
+    expect(impliedKeyTransports({ authenticatorAttachment: "cross-platform" })).toBeUndefined()
+    expect(impliedKeyTransports({ backupEligible: false })).toBeUndefined()
   })
 })
 

@@ -113,11 +113,39 @@ export class WebPasskeyIdentityMap {
       // the usertag hint written after the claim.
       const stored = map.entries[meta.credentialId]
       const previous = stored?.rpId === this.rpId ? stored : undefined
+      // An inference is only ever written by `setInferredTransports`; a stored one survives here.
+      const { inferredTransports: _, ...record } = meta
       map.entries[meta.credentialId] = {
         ...previous,
-        ...meta,
+        ...record,
         rpId: this.rpId,
         createdAt: Date.now(),
+      }
+      await this.storage.setItem(STORAGE_KEY, JSON.stringify(map))
+    })
+  }
+
+  /**
+   * Set the transports this browser's assertions implied, on an entry that exists for this RP and
+   * carries neither a creation list nor an inference yet; `undefined` removes the inference. Judged
+   * under the lock, so a racing creation-list write wins and a queued clear lands before a later
+   * set. Nothing else on the entry changes.
+   */
+  async setInferredTransports(
+    credentialId: string,
+    transports: readonly string[] | undefined,
+  ): Promise<void> {
+    await withMapLock(async () => {
+      const map = await this.load()
+      const entry = map.entries[credentialId]
+      if (entry?.rpId !== this.rpId) return
+      if (transports) {
+        if (entry.transports || entry.inferredTransports) return
+        map.entries[credentialId] = { ...entry, inferredTransports: transports }
+      } else {
+        if (!entry.inferredTransports) return
+        const { inferredTransports: _, ...rest } = entry
+        map.entries[credentialId] = rest
       }
       await this.storage.setItem(STORAGE_KEY, JSON.stringify(map))
     })
@@ -139,7 +167,9 @@ export class WebPasskeyIdentityMap {
   async discardOtherRps(): Promise<void> {
     await withMapLock(async () => {
       const map = await this.load()
-      const entries = Object.fromEntries(Object.entries(map.entries).filter(([, entry]) => entry?.rpId === this.rpId))
+      const entries = Object.fromEntries(
+        Object.entries(map.entries).filter(([, entry]) => entry?.rpId === this.rpId),
+      )
       if (Object.keys(entries).length !== Object.keys(map.entries).length) {
         await this.storage.setItem(STORAGE_KEY, JSON.stringify({ ...map, entries }))
       }

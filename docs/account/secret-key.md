@@ -305,7 +305,18 @@ it holds the only copy by design, must still return PRF, and binds `first` like 
 answer. Anything less certain — a transport the wallet does not know, an empty list, no list at all
 — counts as a phone and meets the gate. An assertion carries no transports, so at sign-in a passkey
 from another device that cannot be backed up is accepted when PRF works and the anchors below decide
-what, if anything, it opens; the device's own answer is still refused. Creation refuses a passkey
+what, if anything, it opens; the device's own answer is still refused. That same answer shape
+(another device, no backup) is what a browser that never created the key has to go on, so every
+sign-in, unlock and signature that sees it keeps USB, NFC and smart card as the credential's
+transports and, where this browser's record for it carries no list from creation, writes them
+beside the record as a best-effort hint. Never `ble`: Chrome reads it as the phone route and opens
+its picker again. A signature sends a hardware key's transports so the browser's sheet opens on the
+key instead of asking where the passkey is; a synced passkey's signature sends nothing, so the copy
+on this device can answer. A signature steered by that inference that ends without an answer, for
+any reason, drops the inference, so the next attempt shows the picker again; a steer from a
+creation list is never dropped.
+The first sign-in on a fresh browser is discoverable and shows the picker regardless. Creation
+refuses a passkey
 whose backup flag is unreadable, a provider outside the measured set (naming it where the id is
 known), a provider that returns no PRF at all, and a provider that evaluates only one salt and left
 the bound slot empty.
