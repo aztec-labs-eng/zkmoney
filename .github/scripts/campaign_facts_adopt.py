@@ -37,6 +37,7 @@ def select_schedule(schedules):
 def main(tier, plan_only=False):
     if tier not in ("staging", "prod"):
         raise RuntimeError("Schedule adoption requires staging or prod")
+    Path("facts-adopt.auto.tfvars.json").unlink(missing_ok=True)
     account = aws(["sts", "get-caller-identity"])["Account"]
     region = os.environ.get("AWS_REGION", "us-east-1")
     root = f"arn:aws:lambda:{region}:{account}:function:launch-campaign-"

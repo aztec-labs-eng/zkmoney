@@ -127,6 +127,10 @@ resource "aws_lambda_function" "facts" {
   memory_size                    = 1024
   reserved_concurrent_executions = 1
 
+  logging_config {
+    log_format = "Text"
+  }
+
   environment {
     variables = merge({
       CAMPAIGN_ENV             = var.environment
