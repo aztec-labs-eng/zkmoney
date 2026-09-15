@@ -152,9 +152,6 @@ export class PgNamePolicyStore {
    * issuance, and every later call returns the SAME persisted values (even against a changed
    * schedule config) — the deadline may refresh on a re-sign, the quote must not, and the contract
    * burns a terms nonce only on a successful `register()`, so reusing it across re-signs is safe.
-   * When supplied, `repairFloor` repairs historical below-fee or zero-minimum quotes on read;
-   * it also lowers existing earned minimums to the current reduced schedule. Nonces and earned
-   * status stay unchanged; valid minimums never increase.
    * The reduced schedule needs BOTH: `earned` (the subject holds an entitlement) and room under
    * `reducedMax`. Without one a name is quoted the standard schedule, so a free tag can never be
    * issued to someone who has not reached a qualifying state.
@@ -179,12 +176,11 @@ export class PgNamePolicyStore {
     reduced: TermsSchedule,
     reducedMax: number,
     earned: boolean,
-    repairFloor?: TermsSchedule,
   ): Promise<TermsGrant> {
     const buf = hexToBuf(nameHash)
 
     // An existing row settles it unless the caller has since earned the reduced schedule.
-    const existing = await this.readTerms(buf, repairFloor)
+    const existing = await this.readTerms(buf)
     if (existing && (existing.reduced || !earned)) return existing
 
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -224,44 +220,19 @@ export class PgNamePolicyStore {
       if ((inserted.rowCount ?? 0) > 0) return rowToGrant(inserted.rows[0])
 
       // Lost the race for the SAME name — the winner's row is the durable truth.
-      const winner = await this.readTerms(buf, repairFloor)
+      const winner = await this.readTerms(buf)
       if (winner) return winner
       throw new Error("terms row missing after a same-name insert conflict")
     }
     throw new Error("terms nonce collided twice across different names")
   }
 
-  private async readTerms(
-    nameHashBuf: Buffer,
-    repairFloor?: TermsSchedule,
-  ): Promise<TermsGrant | undefined> {
+  private async readTerms(nameHashBuf: Buffer): Promise<TermsGrant | undefined> {
     const result = await this.pool.query(
       `SELECT nonce, fee, min_deposit, reduced FROM terms_grants WHERE name_hash = $1`,
       [nameHashBuf],
     )
-    if (result.rows.length === 0) return undefined
-    const grant = rowToGrant(result.rows[0] as TermsRow)
-    if (
-      repairFloor &&
-      (grant.fee < repairFloor.fee ||
-        grant.minDeposit === 0n ||
-        (grant.reduced && grant.minDeposit > repairFloor.minDeposit))
-    ) {
-      // Repair unusable quotes and lower earned minimums to the current schedule. Preserve nonce
-      // and earned status; SQL uses the
-      // current row so a concurrent repair or earned upgrade cannot be overwritten by this read.
-      const repaired = await this.pool.query(
-        `UPDATE terms_grants
-            SET fee = GREATEST(fee, $2::numeric),
-                min_deposit = CASE WHEN min_deposit = 0 OR (reduced AND min_deposit > $3::numeric) THEN $3::numeric ELSE min_deposit END
-          WHERE name_hash = $1
-          RETURNING nonce, fee, min_deposit, reduced`,
-        [nameHashBuf, repairFloor.fee.toString(), repairFloor.minDeposit.toString()],
-      )
-      if (repaired.rows.length === 0) throw new Error("terms row missing during schedule repair")
-      return rowToGrant(repaired.rows[0] as TermsRow)
-    }
-    return grant
+    return result.rows.length > 0 ? rowToGrant(result.rows[0] as TermsRow) : undefined
   }
 
   /**

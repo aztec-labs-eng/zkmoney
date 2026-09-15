@@ -374,7 +374,6 @@ describe("DomainService — signed registration terms", () => {
       { fee: TERMS_CONFIG.waivedFee, minDeposit: TERMS_CONFIG.waivedMin },
       TERMS_CONFIG.reducedTermsMax,
       false,
-      { fee: TERMS_CONFIG.registrationSweepFee, minDeposit: TERMS_CONFIG.waivedMin },
     )
   })
 
