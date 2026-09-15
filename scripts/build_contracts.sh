@@ -56,7 +56,7 @@ echo "Using version: $VERSION"
 TARGET_CONTRACT=""
 TARGET_PACKAGE=""
 EXCLUDE_CONTRACTS=()
-EXTENSION_CIRCUIT_DIRS=("invoiceTree" "pdfText" "inflate" "payoutAttest" "duePayoutAttest")
+EXTENSION_CIRCUIT_DIRS=("invoiceTree" "pdfText" "inflate" "payoutAttest" "duePayoutAttest" "zkEmail")
 
 # Contracts a default (untargeted) build skips. Applied only when no -contract target is set, so
 # an explicit `-c <name>` still builds them. See docs/fees/fpc.md section 1 for obsidion_fpc.

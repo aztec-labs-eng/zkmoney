@@ -49,7 +49,7 @@ const NEVER_BUILT = new Set(['obsidion_fpc', 'app_attest_chain']);
 // Mirrors build_contracts.sh EXTENSION_CIRCUIT_DIRS: the mail extension's proving circuits take
 // ~30 GB each to compile, so a default build leaves them out and NOIR_SCOPE=circuits inventories
 // only them, for the per-package jobs that have the memory (each caches its own target/ by key).
-const EXTENSION_CIRCUIT_DIRS = ['invoiceTree', 'pdfText', 'inflate', 'payoutAttest', 'duePayoutAttest'];
+const EXTENSION_CIRCUIT_DIRS = ['invoiceTree', 'pdfText', 'inflate', 'payoutAttest', 'duePayoutAttest', 'zkEmail'];
 const CIRCUITS_SCOPE = process.env.NOIR_SCOPE === 'circuits';
 const isExtensionCircuit = (p) => EXTENSION_CIRCUIT_DIRS.some((d) => `${p}/`.includes(`/${d}/`));
 
