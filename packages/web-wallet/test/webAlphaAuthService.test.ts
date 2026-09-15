@@ -2,7 +2,12 @@ import { Fr } from "@aztec/aztec.js/fields"
 // @vitest-environment node
 import { deriveMskFromPrfOutput } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
-import type { DevicePosture, PasskeyCeremony } from "@obsidion/passkey-web"
+import {
+  type DevicePosture,
+  NoPrfError,
+  type PasskeyAssertRequest,
+  type PasskeyCeremony,
+} from "@obsidion/passkey-web"
 import { WebAlphaAuthService, isUnsettled } from "../src/platform/auth/WebAlphaAuthService"
 import type { HandoffMaterial } from "../src/platform/storage/handoffMaterial"
 import {
@@ -102,6 +107,410 @@ describe("WebAlphaAuthService transports", () => {
     expect(ceremony.assertRequests[0]!.transports).not.toContain("internal")
     // The pubkey-recovery assertion that follows is left unsteered on purpose.
     expect(ceremony.assertRequests.at(-1)!.transports).toBeUndefined()
+  })
+})
+
+/** A YubiKey: answers from another device, over USB, and cannot be backed up. */
+const KEY: FakeCeremonyOptions = {
+  manager: "security-key",
+  transports: ["usb"],
+  backupEligible: false,
+}
+/** What a sign-in browser infers for a key: every physical route but `ble`. */
+const PHYSICAL = ["usb", "nfc", "smart-card"]
+const MAP_KEY = "obsidion_web_passkey_identity_map"
+
+/** Another browser holding the same authenticators: a service over its own storage. */
+const freshOver = (
+  ceremony: PasskeyCeremony,
+  storage: MemoryStorage = new MemoryStorage(),
+  posture: DevicePosture = "laptop",
+) => new WebAlphaAuthService({ storage, rpId: "localhost", ceremony, posture: () => posture })
+
+const storedEntry = async (storage: MemoryStorage, credentialId: string) =>
+  JSON.parse((await storage.getItem(MAP_KEY)) ?? '{"entries":{}}').entries[credentialId]
+
+const signWith = (provider: { createAuthWit: (m: Fr) => Promise<unknown> }) =>
+  provider.createAuthWit(Fr.random())
+
+/** A ceremony that can be told to refuse the next assertion the way a browser does. */
+function refusable(opts: FakeCeremonyOptions) {
+  const inner = new FakePasskeyCeremony({ route: "cross-device", ...opts })
+  const state = { refuse: false }
+  const requests: PasskeyAssertRequest[] = []
+  const ceremony: PasskeyCeremony = {
+    create: (request) => inner.create(request),
+    assert: async (request) => {
+      requests.push(request)
+      if (state.refuse)
+        throw Object.assign(new Error("no authenticator"), { name: "NotAllowedError" })
+      return inner.assert(request)
+    },
+  }
+  return { ceremony, state, last: () => requests.at(-1)! }
+}
+
+/** Storage whose identity-map writes can be held or refused. */
+class GatedStorage extends MemoryStorage {
+  gate?: () => Promise<void>
+  override async setItem(key: string, value: string) {
+    if (key === MAP_KEY && this.gate) await this.gate()
+    return super.setItem(key, value)
+  }
+}
+
+describe("WebAlphaAuthService signing steering", () => {
+  it("the browser that created a security key signs straight to it, on either posture", async () => {
+    for (const make of [
+      () => laptop(KEY),
+      () => makeService({ posture: "phone", route: "cross-device", ...KEY }),
+    ]) {
+      const { service, ceremony } = make()
+      const created = await service.createPasskey("@alice")
+      await record(service, created, "0xacct")
+      await signWith(created.authProvider)
+      expect(ceremony.assertRequests.at(-1)!.transports).toEqual(["usb"])
+    }
+  })
+
+  it("a browser that signed in with a key is steered in the same session; a recorded list wins", async () => {
+    const { service, ceremony } = laptop(KEY)
+    const created = await service.createPasskey("@alice")
+    const fresh = freshOver(ceremony)
+    const recovered = await fresh.recoverPasskey(created.credentialId)
+    await signWith(recovered.authProvider)
+    expect(ceremony.assertRequests.at(-1)!.transports).toEqual(PHYSICAL)
+
+    await fresh.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xacct",
+      pubkey: created.pubkey,
+      isMskRoot: true,
+      transports: ["usb"],
+    })
+    await signWith(recovered.authProvider)
+    expect(ceremony.assertRequests.at(-1)!.transports).toEqual(["usb"])
+  })
+
+  it("a signature teaches the record, and a later instance is steered with no memo", async () => {
+    const { service, ceremony } = laptop(KEY)
+    const created = await service.createPasskey("@alice")
+    const storage = new MemoryStorage()
+    const fresh = freshOver(ceremony, storage)
+    await fresh.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xacct",
+      pubkey: created.pubkey,
+      isMskRoot: true,
+    })
+    const passkey = { credentialId: created.credentialId, pubkeyHex: created.pubkey }
+    await signWith(fresh.providerFor(passkey))
+    expect(ceremony.assertRequests.at(-1)!).not.toHaveProperty("transports")
+    await flush()
+    expect((await storedEntry(storage, created.credentialId)).inferredTransports).toEqual(PHYSICAL)
+
+    const later = freshOver(ceremony, storage)
+    await signWith(later.providerFor(passkey))
+    expect(ceremony.assertRequests.at(-1)!.transports).toEqual(PHYSICAL)
+  })
+
+  it("a synced passkey is never steered at signing", async () => {
+    for (const transports of [["hybrid", "internal"], ["hybrid"]]) {
+      const { service, ceremony } = laptop({ transports })
+      const created = await service.createPasskey("@alice")
+      await record(service, created, "0xacct")
+      await signWith(created.authProvider)
+      expect(ceremony.assertRequests.at(-1)!).not.toHaveProperty("transports")
+    }
+    const { service, ceremony } = laptop()
+    const created = await service.createPasskey("@alice")
+    await signWith(created.authProvider)
+    expect(ceremony.assertRequests.at(-1)!).not.toHaveProperty("transports")
+  })
+
+  it("a synced creation list vetoes a fresh inference, from a signature or a sign-in", async () => {
+    const { service, ceremony, storage } = laptop({ transports: ["hybrid"] })
+    const created = await service.createPasskey("@alice")
+    await record(service, created, "0xacct")
+    await signWith(created.authProvider)
+    expect(ceremony.assertRequests.at(-1)!).not.toHaveProperty("transports")
+
+    // Answers shaped like a key's, as a provider from before the backup gate might give.
+    ceremony.opts.backupEligible = false
+    await signWith(created.authProvider)
+    await flush()
+    await signWith(created.authProvider)
+    expect(ceremony.assertRequests.at(-1)!).not.toHaveProperty("transports")
+    await service.recoverPasskey(created.credentialId)
+    await flush()
+    expect((await storedEntry(storage, created.credentialId)).inferredTransports).toBeUndefined()
+  })
+
+  it("a heal the store refuses never fails the signature; the memo still steers", async () => {
+    const { service, ceremony } = laptop(KEY)
+    const created = await service.createPasskey("@alice")
+    const storage = new GatedStorage()
+    const fresh = freshOver(ceremony, storage)
+    await fresh.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xacct",
+      pubkey: created.pubkey,
+      isMskRoot: true,
+    })
+    storage.gate = () => Promise.reject(new Error("QuotaExceededError"))
+    const provider = fresh.providerFor({
+      credentialId: created.credentialId,
+      pubkeyHex: created.pubkey,
+    })
+    await signWith(provider)
+    await flush()
+    expect((await storedEntry(storage, created.credentialId)).inferredTransports).toBeUndefined()
+    await signWith(provider)
+    expect(ceremony.assertRequests.at(-1)!.transports).toEqual(PHYSICAL)
+  })
+
+  it("a refused inference is dropped, the next attempt is unsteered, and a later answer teaches again", async () => {
+    const { ceremony, state, last } = refusable(KEY)
+    const created = await freshOver(ceremony).createPasskey("@alice")
+    const storage = new MemoryStorage()
+    const fresh = freshOver(ceremony, storage)
+    await fresh.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xacct",
+      pubkey: created.pubkey,
+      isMskRoot: true,
+    })
+    const provider = fresh.providerFor({
+      credentialId: created.credentialId,
+      pubkeyHex: created.pubkey,
+    })
+
+    await signWith(provider)
+    await flush()
+    await signWith(provider)
+    expect(last().transports).toEqual(PHYSICAL)
+
+    state.refuse = true
+    await expect(signWith(provider)).rejects.toMatchObject({ name: "NotAllowedError" })
+    await flush()
+    expect((await storedEntry(storage, created.credentialId)).inferredTransports).toBeUndefined()
+
+    state.refuse = false
+    await signWith(provider)
+    expect(last()).not.toHaveProperty("transports")
+    await flush()
+    await signWith(provider)
+    expect(last().transports).toEqual(PHYSICAL)
+    expect((await storedEntry(storage, created.credentialId)).inferredTransports).toEqual(PHYSICAL)
+  })
+
+  it("a clear the store holds or refuses still leaves the next attempt unsteered", async () => {
+    const { ceremony, state, last } = refusable(KEY)
+    const created = await freshOver(ceremony).createPasskey("@alice")
+    const passkey = { credentialId: created.credentialId, pubkeyHex: created.pubkey }
+
+    // Refused: the clear never lands, so the stored inference outlives this session.
+    const storage = new GatedStorage()
+    const fresh = freshOver(ceremony, storage)
+    await fresh.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xacct",
+      pubkey: created.pubkey,
+      isMskRoot: true,
+    })
+    const provider = fresh.providerFor(passkey)
+    await signWith(provider)
+    await flush()
+    storage.gate = () => Promise.reject(new Error("QuotaExceededError"))
+    state.refuse = true
+    await expect(signWith(provider)).rejects.toMatchObject({ name: "NotAllowedError" })
+    await flush()
+    state.refuse = false
+    await signWith(provider)
+    expect(last()).not.toHaveProperty("transports")
+    expect((await storedEntry(storage, created.credentialId)).inferredTransports).toEqual(PHYSICAL)
+    // A later session steers on the stale inference once, then suppresses on its own refusal.
+    storage.gate = undefined
+    const later = freshOver(ceremony, storage)
+    const laterProvider = later.providerFor(passkey)
+    state.refuse = true
+    await expect(signWith(laterProvider)).rejects.toMatchObject({ name: "NotAllowedError" })
+    expect(last().transports).toEqual(PHYSICAL)
+    state.refuse = false
+    await signWith(laterProvider)
+    expect(last()).not.toHaveProperty("transports")
+
+    // Held: the attempt issued before the clear lands is already unsteered.
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const slow = new GatedStorage()
+    const slowService = freshOver(ceremony, slow)
+    await slowService.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xacct",
+      pubkey: created.pubkey,
+      isMskRoot: true,
+    })
+    const slowProvider = slowService.providerFor(passkey)
+    await signWith(slowProvider)
+    await flush()
+    slow.gate = () => held
+    state.refuse = true
+    await expect(signWith(slowProvider)).rejects.toMatchObject({ name: "NotAllowedError" })
+    expect(last().transports).toEqual(PHYSICAL)
+    await expect(signWith(slowProvider)).rejects.toMatchObject({ name: "NotAllowedError" })
+    expect(last()).not.toHaveProperty("transports")
+    release()
+    await flush()
+    expect((await storedEntry(slow, created.credentialId)).inferredTransports).toBeUndefined()
+    // An answer after the clear teaches again, in order behind it.
+    state.refuse = false
+    await signWith(slowProvider)
+    await flush()
+    expect((await storedEntry(slow, created.credentialId)).inferredTransports).toEqual(PHYSICAL)
+  })
+})
+
+describe("WebAlphaAuthService learns transports from sign-in", () => {
+  const recordWithout = (
+    service: WebAlphaAuthService,
+    created: Awaited<ReturnType<WebAlphaAuthService["createPasskey"]>>,
+  ) =>
+    service.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xacct",
+      pubkey: created.pubkey,
+      isMskRoot: true,
+    })
+
+  it("unlock heals a record without transports, and a signature after it is steered", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service, ceremony, storage } = laptop(KEY)
+      const created = await service.createPasskey("@alice")
+      await recordWithout(service, created)
+      await service.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: created.authProvider,
+      })
+      service.clear()
+      await service.unlock(deriveFor(created, "0xacct"))
+      await flush()
+      expect((await storedEntry(storage, created.credentialId)).inferredTransports).toEqual(
+        PHYSICAL,
+      )
+      await signWith(
+        service.providerFor({ credentialId: created.credentialId, pubkeyHex: created.pubkey }),
+      )
+      expect(ceremony.assertRequests.at(-1)!.transports).toEqual(PHYSICAL)
+    } finally {
+      restore()
+    }
+  })
+
+  it("a sign-in the PRF gate then refuses still teaches", async () => {
+    const { service, ceremony, storage } = laptop(KEY)
+    const created = await service.createPasskey("@alice")
+    await recordWithout(service, created)
+    ceremony.opts.prfAtAssert = false
+    await expect(service.recoverPasskey(created.credentialId)).rejects.toBeInstanceOf(NoPrfError)
+    await flush()
+    expect((await storedEntry(storage, created.credentialId)).inferredTransports).toEqual(PHYSICAL)
+  })
+
+  it("a record written after a key sign-in on a fresh browser carries the inference", async () => {
+    const { service, ceremony } = laptop(KEY)
+    const created = await service.createPasskey("@alice")
+    const storage = new MemoryStorage()
+    const fresh = freshOver(ceremony, storage)
+    await fresh.recoverPasskey(created.credentialId)
+    await recordWithout(fresh, created)
+    expect((await storedEntry(storage, created.credentialId)).inferredTransports).toEqual(PHYSICAL)
+  })
+
+  it("a record with a creation list never takes an inference", async () => {
+    const { service, ceremony, storage } = laptop(KEY)
+    const created = await service.createPasskey("@alice")
+    await record(service, created, "0xacct")
+    await service.recoverPasskey(created.credentialId)
+    await recordWithout(service, created)
+    const entry = await storedEntry(storage, created.credentialId)
+    expect(entry.transports).toEqual(["usb"])
+    expect(entry.inferredTransports).toBeUndefined()
+    await signWith(created.authProvider)
+    expect(ceremony.assertRequests.at(-1)!.transports).toEqual(["usb"])
+  })
+
+  it("a synced passkey leaves no inference behind", async () => {
+    const { service, storage } = laptop()
+    const created = await service.createPasskey("@alice")
+    await recordWithout(service, created)
+    await service.recoverPasskey(created.credentialId)
+    expect((await storedEntry(storage, created.credentialId)).inferredTransports).toBeUndefined()
+  })
+
+  it("a heal the store refuses never fails the unlock; a refused record write still throws", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const ceremony = new FakePasskeyCeremony({ route: "cross-device", ...KEY })
+      const storage = new GatedStorage()
+      const service = freshOver(ceremony, storage)
+      const created = await service.createPasskey("@alice")
+      await recordWithout(service, created)
+      await service.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: created.authProvider,
+      })
+      service.clear()
+      storage.gate = () => Promise.reject(new Error("QuotaExceededError"))
+      await service.unlock(deriveFor(created, "0xacct"))
+      expect(service.isUnlocked()).toBe(true)
+      expect((await storedEntry(storage, created.credentialId)).inferredTransports).toBeUndefined()
+      await expect(recordWithout(service, created)).rejects.toThrow(/Quota/)
+    } finally {
+      restore()
+    }
+  })
+
+  it("a clear still in flight does not lose what the unlock after it learns", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { ceremony, state, last } = refusable(KEY)
+      const storage = new GatedStorage()
+      const service = freshOver(ceremony, storage)
+      const created = await service.createPasskey("@alice")
+      await recordWithout(service, created)
+      await service.commitSecret({
+        secretKey: created.secretKey,
+        authProvider: created.authProvider,
+      })
+      const passkey = { credentialId: created.credentialId, pubkeyHex: created.pubkey }
+      const provider = service.providerFor(passkey)
+      await signWith(provider)
+      await flush()
+
+      let release!: () => void
+      const held = new Promise<void>((resolve) => (release = resolve))
+      storage.gate = () => held
+      state.refuse = true
+      await expect(signWith(provider)).rejects.toMatchObject({ name: "NotAllowedError" })
+      state.refuse = false
+      service.clear()
+      // The unlock completes while the clear still holds the map: its heal is queued, not awaited.
+      await service.unlock(deriveFor(created, "0xacct"))
+      expect(service.isUnlocked()).toBe(true)
+      release()
+      await flush()
+      expect((await storedEntry(storage, created.credentialId)).inferredTransports).toEqual(
+        PHYSICAL,
+      )
+
+      const later = freshOver(ceremony, storage)
+      await signWith(later.providerFor(passkey))
+      expect(last().transports).toEqual(PHYSICAL)
+    } finally {
+      restore()
+    }
   })
 })
 

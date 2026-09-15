@@ -1,8 +1,10 @@
 // @vitest-environment node
 import { provingProgress } from "@obsidion/proving-progress"
-import { describe, expect, it } from "vitest"
+import type { PasskeyCeremony } from "@obsidion/passkey-web"
+import { describe, expect, it, vi } from "vitest"
 import {
   SignerKeyMismatchError,
+  type SigningSteering,
   makeWebauthnSignFn,
   signatureMatchesKey,
 } from "../src/platform/auth/webauthnSigning"
@@ -53,5 +55,102 @@ describe("makeWebauthnSignFn", () => {
     await expect(sign(Buffer.alloc(32, 7))).rejects.toBeInstanceOf(SignerKeyMismatchError)
     events.stop()
     expect(events.seen).toEqual(["start", "end:failed"])
+  })
+})
+
+describe("makeWebauthnSignFn steering", () => {
+  const steering = (
+    steer: { transports: readonly string[]; inferred: boolean } | undefined,
+  ): SigningSteering & {
+    learned: ReturnType<typeof vi.fn>
+    refused: ReturnType<typeof vi.fn>
+  } => ({
+    transports: async () => steer,
+    learned: vi.fn(),
+    refused: vi.fn(),
+  })
+
+  it("sends the transports it is given and reports the assertion that answered", async () => {
+    const ceremony = new FakePasskeyCeremony()
+    const created = await ceremony.create(createRequest)
+    const steer = steering({ transports: ["usb"], inferred: false })
+    const sign = makeWebauthnSignFn(
+      ceremony,
+      "localhost",
+      created.credentialId,
+      created.pubkey,
+      steer,
+    )
+    await sign(Buffer.alloc(32, 7))
+    expect(ceremony.assertRequests.at(-1)!.transports).toEqual(["usb"])
+    expect(steer.learned).toHaveBeenCalledWith(
+      expect.objectContaining({ credentialId: created.credentialId }),
+    )
+  })
+
+  it("sends no transports when it is given none", async () => {
+    const ceremony = new FakePasskeyCeremony()
+    const created = await ceremony.create(createRequest)
+    const sign = makeWebauthnSignFn(
+      ceremony,
+      "localhost",
+      created.credentialId,
+      created.pubkey,
+      steering(undefined),
+    )
+    await sign(Buffer.alloc(32, 7))
+    expect(ceremony.assertRequests.at(-1)!).not.toHaveProperty("transports")
+  })
+
+  it("a refused inference is reported; a refused creation list is not", async () => {
+    const inner = new FakePasskeyCeremony()
+    const created = await inner.create(createRequest)
+    const ceremony: PasskeyCeremony = {
+      create: (request) => inner.create(request),
+      assert: async () => {
+        throw Object.assign(new Error("no authenticator"), { name: "NotAllowedError" })
+      },
+    }
+    for (const inferred of [true, false]) {
+      const steer = steering({ transports: ["usb"], inferred })
+      const sign = makeWebauthnSignFn(
+        ceremony,
+        "localhost",
+        created.credentialId,
+        created.pubkey,
+        steer,
+      )
+      await expect(sign(Buffer.alloc(32, 7))).rejects.toMatchObject({ name: "NotAllowedError" })
+      expect(steer.refused).toHaveBeenCalledTimes(inferred ? 1 : 0)
+      expect(steer.learned).not.toHaveBeenCalled()
+    }
+  })
+
+  it("any failure of an inferred attempt is a refusal, an abort included", async () => {
+    const inner = new FakePasskeyCeremony()
+    const created = await inner.create(createRequest)
+    for (const [name, refusals] of [
+      ["AbortError", 1],
+      ["NotSupportedError", 1],
+      ["TypeError", 1],
+      ["Error", 1],
+    ] as const) {
+      const ceremony: PasskeyCeremony = {
+        create: (request) => inner.create(request),
+        assert: async () => {
+          throw Object.assign(new Error("ended"), { name })
+        },
+      }
+      const steer = steering({ transports: ["usb"], inferred: true })
+      const sign = makeWebauthnSignFn(
+        ceremony,
+        "localhost",
+        created.credentialId,
+        created.pubkey,
+        steer,
+      )
+      await expect(sign(Buffer.alloc(32, 7))).rejects.toMatchObject({ name })
+      expect(steer.refused).toHaveBeenCalledTimes(refusals)
+    }
   })
 })
