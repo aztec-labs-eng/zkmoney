@@ -64,7 +64,9 @@ Verify any EventBridge facts-forwarding schedules invoke their own `launch-campa
 The edge fix requires a staging infrastructure apply through `iac/zkmoney-app`; publishing a campaign or wallet bundle does not update the CloudFront function. Keep `basic_auth_required` enabled and keep both KVS credentials. After the apply, run this check from an operator shell. It sends the campaign's credential-free, CORS-simple POST shape with an intentionally invalid body. The expected API validation errors prove that both requests passed the edge and proxy authentication without adding analytics rows or error reports. They do not prove database writes or PostHog ingestion.
 
 ```sh
-# Repeat with CAMPAIGN_ORIGIN=https://launch-pr-<PR-number>.preview.zk.money.
+# Repeat for the preview flavor under test:
+# Standard staging: CAMPAIGN_ORIGIN=https://pr-<PR-number>.launch.staging.zk.money
+# Prod-backed: CAMPAIGN_ORIGIN=https://launch-pr-<PR-number>.preview.zk.money
 CAMPAIGN_ORIGIN=https://launch.staging.zk.money node --input-type=module <<'JS'
 const origin = process.env.CAMPAIGN_ORIGIN
 const wallet = "https://wallet.staging.zk.money"
@@ -97,7 +99,7 @@ A `401` with `WWW-Authenticate: Basic realm="zk.money wallet"` on either POST re
 
 ### Verify stored and forwarded campaign events
 
-Use two separate, short UTC windows: one for the canonical staging campaign and one for an actual campaign preview. Record each URL, deployed commit, start/end times, and actions in the rollout evidence. In a browser, authenticate to the selected campaign page, reload once, and perform a name-availability check. Inspect the actual requests: destination `wallet.staging.zk.money`, method `POST`, content type `text/plain`, no cookies or authorization headers, and no `session_id` in event bodies. The source page's basic-auth session must not supply credentials to metrics requests. Do not add a run identifier, tag, address, or URL to an event to correlate the check.
+Use separate, short UTC windows for the canonical staging campaign and the preview flavor under test: a standard staging preview at `https://pr-<PR-number>.launch.staging.zk.money`, or a prod-backed preview at `https://launch-pr-<PR-number>.preview.zk.money`. Both preview flavors send browser metrics to the canonical staging wallet proxy. If validating both, give each preview its own window. Record each URL, deployed commit, start/end times, and actions in the rollout evidence. In a browser, authenticate to the selected campaign page, reload once, and perform a name-availability check. Inspect the actual requests: destination `wallet.staging.zk.money`, method `POST`, content type `text/plain`, no cookies or authorization headers, and no `session_id` in event bodies. The source page's basic-auth session must not supply credentials to metrics requests. Do not add a run identifier, tag, address, or URL to an event to correlate the check.
 
 For each window, query staging analytics Postgres with read-only access. Set `start` and `end` to the recorded UTC times in psql. Confirm the expected event counts increased and the event bodies contain only their existing closed properties. Check an explicit Report submission separately in `error_reports` if exercising that path; reports have their own identifier and export policy.
 
