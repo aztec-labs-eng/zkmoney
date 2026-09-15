@@ -214,6 +214,50 @@ export async function readSweepEvents(
   })
 }
 
+/** A SIPA `Recovered(token, target, amount)` event plus the tx that emitted it. */
+export interface SipaRecoveredEvent {
+  /** The recovered token; `0x0` for the ETH path. */
+  token: Address
+  /** Where the funds went — the address the signature named, not the submitter. */
+  target: Address
+  amount: bigint
+  blockNumber: bigint
+  txHash: Hex
+}
+
+/**
+ * Read a SIPA's `Recovered` events — the exit that pulls funds back out to L1 instead of crediting
+ * them. Same window semantics as `readSweepEvents`, and likewise returns every one in the window.
+ */
+export async function readRecoveredEvents(
+  publicClient: PublicClient,
+  sipa: Address,
+  fromBlock?: bigint,
+  toBlock?: bigint,
+): Promise<SipaRecoveredEvent[]> {
+  const logs = await chunkedContractEvents(
+    publicClient,
+    { address: sipa, abi: SIPAAbi, eventName: "Recovered" },
+    fromBlock,
+    toBlock,
+  )
+
+  return logs.map((log) => {
+    const { args, blockNumber, transactionHash } = log as {
+      args: { token: Address; target: Address; amount: bigint }
+      blockNumber: bigint
+      transactionHash: Hex
+    }
+    return {
+      token: args.token,
+      target: args.target,
+      amount: args.amount,
+      blockNumber,
+      txHash: transactionHash,
+    }
+  })
+}
+
 /** An ERC-20 `Transfer` into a SIPA — the funding-attribution source. */
 export interface SipaFundingTransfer {
   /** Token-level sender. A contract-mediated transfer attributes the intermediary, not the wallet. */
