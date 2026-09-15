@@ -70,8 +70,8 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   readPaylinkNote: async () => ({ amount: escrowAmount }),
 }))
 
-// The burn is the sdk's; here it only reports a mined tx. The broadcast tier returns a sentinel the
-// flow must hand to the burn UNTOUCHED, and planSwapOnWithdraw / swapBroadcastCall stay real.
+// The burn is the sdk's; here it only reports a mined tx. The broadcast builder returns a sentinel
+// the flow must hand to the burn UNTOUCHED, and planSwapOnWithdraw stays real.
 const BROADCAST_INTERACTION = { kind: "broadcast-interaction" }
 const broadcastTier = vi.fn(() => BROADCAST_INTERACTION)
 const claimToL1 = vi.fn(async () => ({ txHash: L2_TX, blockNumber: 42 }))
@@ -81,11 +81,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     claimSponsoredPaylinkToL1 = claimToL1
   },
   decodePaylinkInline: () => linkParams,
-  ensureContractRegisteredInPXE: vi.fn(async () => {}),
-  getSipaBroadcasterArtifact: vi.fn(async () => ({})),
-  SIPABroadcasterContract: {
-    at: vi.fn(() => ({ methods: { broadcast_l1_operation_2k: broadcastTier } })),
-  },
+  buildSwapBroadcast: vi.fn(async () => broadcastTier()),
 }))
 
 const { claimLinkToL1 } = await import("../src/features/paylink/sponsoredPaylink")

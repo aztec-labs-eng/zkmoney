@@ -50,21 +50,17 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: mockSecretKey }),
 }))
 
-// The swap leg's sdk seams: PXE registration is side-effectful against a real PXE, so it is
-// stubbed; planSwapOnWithdraw / swapBroadcastCall stay real, which is what makes the
-// escrow/calldata assertions below meaningful. The tier method returns a sentinel the gateway
-// must hand to the burn UNTOUCHED — the broadcast rides the burn tx as a TEE-unsigned call.
+// The swap leg's sdk seams: the broadcast builder registers the broadcaster in a real PXE, so it
+// is stubbed with a sentinel the gateway must hand to the burn UNTOUCHED (the broadcast rides the
+// burn tx as a TEE-unsigned call); planSwapOnWithdraw stays real, which is what makes the escrow
+// assertions below meaningful.
 const BROADCAST_INTERACTION = { kind: "broadcast-interaction" }
 const broadcastTier = vi.fn(() => BROADCAST_INTERACTION)
 // The rescan's event source reads PXE; the test hands it the events directly.
 const scannedEvents = vi.fn<() => ScannedWithdrawEvent[]>(() => [])
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  ensureContractRegisteredInPXE: vi.fn(async () => {}),
-  getSipaBroadcasterArtifact: vi.fn(async () => ({})),
-  SIPABroadcasterContract: {
-    at: vi.fn(() => ({ methods: { broadcast_l1_operation_2k: broadcastTier } })),
-  },
+  buildSwapBroadcast: vi.fn(async () => broadcastTier()),
   createWithdrawEventSource: vi.fn(() => ({
     headBlock: async () => 100,
     listWithdrawals: async () => scannedEvents(),
