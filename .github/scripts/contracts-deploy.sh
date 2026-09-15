@@ -45,6 +45,10 @@ export AWS_REGION
 [ -d packages/contracts/src/artifacts/target ] ||
   { echo "no compiled contract artifacts — run scripts/build_contracts.sh first" >&2; exit 1; }
 
+# deploy.ts imports the dist-only service-runtime package before it reads any deploy configuration.
+# Build it here so both CI and direct deployctl calls work from a clean checkout.
+pnpm --filter @obsidion/service-runtime build
+
 # The deploy-state bucket holds only the bridge-claim resume state; no CDN serves it, and object
 # reads stay in-account.
 { read -r STATE_BUCKET; } < <(
@@ -105,7 +109,7 @@ if [ "${dry_run}" != true ]; then
   # `s3 cp` HeadObjects first, and a missing BUCKET is the same 404 as a missing key — assert the
   # bucket so only a genuinely absent key can read as a fresh tier.
   aws s3api head-bucket --bucket "${STATE_BUCKET}" >/dev/null ||
-    { echo "Deploy-state bucket s3://${STATE_BUCKET} is unreadable — iac/deployment not applied?" >&2; exit 1; }
+    { echo "Deploy-state bucket s3://${STATE_BUCKET} is unreadable — iac/zkmoney-app not applied?" >&2; exit 1; }
   for f in "${STATE_FILES[@]}"; do
     key="${STATE_PREFIX}/${f}"
     # Only a confirmed absence may continue. Treating a 403, an expired credential or a transient

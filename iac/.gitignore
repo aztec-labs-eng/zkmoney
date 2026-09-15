@@ -1,6 +1,6 @@
 # Local-only Terraform artifacts. Do not commit.
 .terraform/
-# Per-env TF_DATA_DIRs for the joint deployment root (.terraform-staging / .terraform-prod).
+# Per-env TF_DATA_DIRs for the joint zkmoney-app root (.terraform-staging / .terraform-prod).
 .terraform-*/
 .terraform.lock.hcl
 *.tfstate

@@ -58,5 +58,4 @@ root's `config_service_profiles_base_url` output plus `staging-v5.json`, and the
 profile id the tier accepts. That id is authoritative rather than derived: deriving both from one
 input would make the runtime comparison confirm itself.
 
-This package also exports `OidcKeyRegistryServer`, the admin-side contract wrapper used by
-`packages/backend`'s `deploy.ts` and the sdk integration tests.
+`OidcKeyRegistryServer` is owned by the SDK contract-interaction layer and published through `@obsidion/sdk/backend`; this worker consumes that public backend entry point and never loads the broad SDK root.

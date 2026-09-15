@@ -6,11 +6,11 @@
 // caller-supplied per-rep runners) and feeds the front-core accumulator.
 //
 // Single-flight discipline (the registry + proving scope assume one tx in
-// flight): the caller's `beforeRun` hook does the wallet-specific prep
-// (`discardParkedProve()`, suspend disabled); each `runRep` MUST await the
-// POST-SUBMIT inner promise (`sentTx` for send/withdraw/refund, `txHash` for
-// claim; `createPaylinkContract` resolves post-submit) — NOT the synchronously
-// returned `sendAndWait` wrapper, and NOT `txPromise` (which blocks on mining).
+// flight): the caller's `beforeRun` hook does any wallet-specific prep; each
+// `runRep` MUST await the POST-SUBMIT inner promise (`sentTx` for send,
+// withdraw and refund; `txHash` for claim; `createPaylinkContract` resolves
+// post-submit) — NOT the synchronously returned `sendAndWait` wrapper, and
+// NOT `txPromise` (which blocks on mining).
 // Awaiting that promise both guarantees the prove leg contributed and clears
 // the proving context before the next rep.
 
@@ -49,8 +49,8 @@ export interface BenchmarkFlowSpec {
    * Dispatch ONE rep keyed by `operationId` (threaded into the send so the
    * TEE + prove legs correlate). Resolve with the submitted txHash
    * (post-`aztecNode.sendTx`, pre-mining), or `null` when the rep yielded no
-   * valid tx (parked / no txHash). MUST await the post-submit inner promise,
-   * never the sync wrapper or `txPromise` (see module header).
+   * valid tx (no txHash). MUST await the post-submit inner promise, never
+   * the sync wrapper or `txPromise` (see module header).
    */
   runRep: (operationId: string) => Promise<string | null>
 }
@@ -59,9 +59,8 @@ export interface RunTimingBenchmarkOptions {
   /** Run-level provenance stamped onto the report. */
   provenance: BenchmarkProvenance
   /**
-   * Wallet single-flight prep, run once before the loop: `discardParkedProve()`,
-   * assert no parked slot, suspend disabled. Caller-supplied so the driver
-   * stays decoupled from the wallet (front-core layering).
+   * Wallet single-flight prep, run once before the loop. Caller-supplied so
+   * the driver stays decoupled from the wallet (front-core layering).
    */
   beforeRun?: () => void | Promise<void>
   /** Op-id minter (default: `${flow}-bench-${repIndex}`). */
@@ -75,11 +74,11 @@ export interface RunTimingBenchmarkOptions {
  *
  * Per rep: mint an op id, dispatch via `runRep`, then `abandon` the op id
  * (a finalized rep already cleared its registry entry → no-op; a single-leg
- * orphan from a parked/aborted rep is surfaced as `incomplete`). The sample
+ * orphan from an aborted rep is surfaced as `incomplete`). The sample
  * emitted during the rep window (single-flight ⇒ at most one) is fed to the
  * accumulator, which drops the first `ok` sample per flow (cold) and computes
  * p50/p90. A rep that emitted no sample is recorded as `failed` (threw) or
- * `incomplete` (parked / no txHash) so it never silently becomes zeros.
+ * `incomplete` (no txHash) so it never silently becomes zeros.
  *
  * Fail-loud: more than one non-`ok` sample aborts the whole run rather than
  * emit a misleading report.
@@ -112,8 +111,8 @@ export async function runTimingBenchmark(
           threw = true
         }
 
-        // Evict any single-leg orphan (parked / pre-submit error). A finalized
-        // rep already deleted its entry (no-op); an orphan emits `incomplete`
+        // Evict any single-leg orphan (pre-submit error). A finalized rep
+        // already deleted its entry (no-op); an orphan emits `incomplete`
         // into `pending`.
         benchmarkRegistry.abandon(operationId)
 
@@ -122,7 +121,7 @@ export async function runTimingBenchmark(
           placeholderSample(
             spec.flow,
             threw ? "failed" : "incomplete",
-            threw ? "rep threw" : "no sample (parked / no txHash)",
+            threw ? "rep threw" : "no sample (no txHash)",
           )
 
         if (options.readThermalState) {

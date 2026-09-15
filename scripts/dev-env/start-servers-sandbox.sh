@@ -154,6 +154,9 @@ clear_enclave_ports() {
     lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
   done
 }
+if [ "$WITH_ENCLAVE" = "1" ]; then
+  "$REPO_ROOT/scripts/dev-env/seed-bb-crs.sh"
+fi
 if [ "$WITH_ENCLAVE" = "1" ] && [ "${SANDBOX_UP_SERIAL:-0}" != "1" ]; then
   echo "Starting mock TEE/enclave (registers once the chain is ready)..."
   clear_enclave_ports

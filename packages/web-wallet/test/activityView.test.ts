@@ -284,7 +284,7 @@ const builtPayRow = (over: object) => buildActivityRows([payRow(over)], director
 
 /** A creator row with its refund material intact — what `paylinkRefundEligibility` reads. */
 const escrowRow = (flavor: "email" | "direct", untilClaimable: number): Transaction =>
-  payRow({ flavor, taggingSecret: `0x${"55".repeat(32)}`, fromClaimable: 0, untilClaimable })
+  payRow({ flavor, fallbackSecret: `0x${"55".repeat(32)}`, fromClaimable: 0, untilClaimable })
 
 describe("buildActivityRows — the recovery a creator link row offers", () => {
   it("offers the reclaim on a link past its window", () => {
@@ -300,7 +300,7 @@ describe("buildActivityRows — the recovery a creator link row offers", () => {
   it("offers cancel while the refund window is still open", () => {
     const row = payRow({
       flavor: "direct",
-      taggingSecret: `0x${"55".repeat(32)}`,
+      fallbackSecret: `0x${"55".repeat(32)}`,
       fromClaimable: 0,
       untilClaimable: NOW_SEC + 86_400,
       refundableUntil: NOW_SEC + 60,

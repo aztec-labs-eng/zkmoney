@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { EthAddress } from "@aztec/aztec.js/addresses"
-import type { PaylinkParams } from "@obsidion/sdk"
 
 const mocks = vi.hoisted(() => ({
   login: vi.fn(),
@@ -32,7 +31,7 @@ vi.mock("@obsidion/front-core", () => ({
 const { obtainEmailL1Proof } = await import("../src/features/paylink/emailClaim")
 const recipient = "0x2222222222222222222222222222222222222222"
 const caller = EthAddress.fromString(recipient).toField()
-const params = { commitment: new Fr(3), email: "a@example.com" } as PaylinkParams
+const params = { paylinkType: "paylinkEmail", commitment: new Fr(3).toString(), email: "a@example.com" }
 const bundle = () => ({
   proof: ["proof"],
   vkey: ["key"],

@@ -255,35 +255,18 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
               )}`),
       )
 
-      // The build path SHOULD reach entrypoint_cancel simulation. A fresh
-      // account hasn't been initialized on-chain yet, so the simulator
-      // fails on the init-nullifier read inside `assert_is_initialized_private`
-      // — that's the expected failure mode for the smoke test.
+      // The build path SHOULD reach entrypoint_cancel simulation and, with no
+      // initializer to gate on, resolve to the canonical proveCancel return.
       //
       // Validates:
       //   1. The cancel selector exists in the deployed test artifact
       //      (regression for ObsidionAccountAlphaTest regen).
       //   2. The fee envelope decodes correctly (regression for the
       //      GasFees.mul shape requirement on persisted records).
-      //   3. PXE actually entered private execution for entrypoint_cancel
-      //      (the failure must come from the nullifier-leaf lookup, not
-      //      earlier wiring).
-      //
-      // Once an operator wires the full flow (deploy account via setup
-      // tx, wait for mine, then proveCancel), the same path resolves to
-      // { provenCancelTx, cancelTxHash } — see the "tightened race"
-      // test below for the full path.
-      if (rejection) {
-        expect(rejection.message).toMatch(
-          /Cannot find the leaf for nullifier|nullifier.*not.*found/i,
-        )
-      } else {
-        // If the smoke unexpectedly succeeds (e.g. testnet recycled an
-        // address with a prior init-nullifier), the resolved shape must
-        // be the canonical proveCancel return.
-        expect(resolved).toHaveProperty("provenCancelTx")
-        expect(resolved).toHaveProperty("cancelTxHash")
-      }
+      //   3. PXE actually entered private execution for entrypoint_cancel.
+      if (rejection) throw rejection
+      expect(resolved).toHaveProperty("provenCancelTx")
+      expect(resolved).toHaveProperty("cancelTxHash")
     },
     TWENTY_MINUTES,
   )
@@ -298,10 +281,9 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
       const emptyPayload = new ExecutionPayload([], [], [], [])
       const sponsoredFee = { paymentMethod: setup.sponsoredFeePaymentMethod }
 
-      // ─── Step 1: setup tx (init account) ─────────────────────────────
-      // entrypoint_cancel asserts the account is initialized and has no
-      // setup variant — wait for the init nullifier to land before
-      // proving anything that reuses the account.
+      // ─── Step 1: a plain tx first ─────────────────────────────────────
+      // The race below reuses the account; let one tx settle before proving
+      // against it.
       const t_setup_start = Date.now()
       const setupSend = await setup.wallet.sendTx(emptyPayload, {
         from: setup.fromAddress,
@@ -330,7 +312,7 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
       })
       const txNonce = Fr.random()
       const t_orig_prove_start = Date.now()
-      const { txRequest } = await wallet.buildSendRequest(
+      const txRequest = await wallet.buildSendRequest(
         emptyPayload,
         setup.fromAddress,
         feeOptions,

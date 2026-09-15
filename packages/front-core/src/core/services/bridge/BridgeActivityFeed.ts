@@ -21,13 +21,6 @@ export type BridgeActivityItem =
   | { kind: "bridge.sipaDeposit"; record: SIPADepositRecord }
   | { kind: "bridge.withdrawal"; record: WithdrawalRecord }
 
-/**
- * Reserved provider namespace for SIPA deposit items: their counterparty is
- * not a linked L1 wallet, so they group under the recipient's own identity
- * (`sipa:<recipientL2AddressLower>`) instead of a `provider:address` thread.
- */
-export const SIPA_GROUP_PROVIDER = "sipa"
-
 export type TransferActivityItem = {
   kind: "p2p" | "paylink" | "request"
   startTime: number
@@ -143,25 +136,4 @@ export function bridgeItemStartTime(item: BridgeActivityItem): number {
 
 export function bridgeItemEndTime(item: BridgeActivityItem): number | undefined {
   return item.record.endTime
-}
-
-/**
- * Normalize the identity-address component of the record kind. SIPA deposits
- * key off the recipient's own L2 account (their counterparty is not a linked
- * wallet); withdrawals key off the destination L1 recipient.
- */
-export function itemWalletAddress(item: BridgeActivityItem): string {
-  const raw =
-    item.kind === "bridge.sipaDeposit" ? item.record.recipientL2Address : item.record.recipient
-  return raw?.toLowerCase() ?? ""
-}
-
-/**
- * Provider slug for the bridge item. SIPA deposits live in the reserved `sipa`
- * namespace; withdrawals read `record.walletProvider` and default to
- * `"unknown"` (user-pasted recipients have no counterparty context).
- */
-export function itemWalletProvider(item: BridgeActivityItem): string {
-  if (item.kind === "bridge.sipaDeposit") return SIPA_GROUP_PROVIDER
-  return item.record.walletProvider ?? "unknown"
 }

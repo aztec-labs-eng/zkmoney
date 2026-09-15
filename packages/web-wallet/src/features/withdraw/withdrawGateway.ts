@@ -58,8 +58,9 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
+import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { runUserFlow } from "../provingGate"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 
@@ -414,7 +415,8 @@ async function submitSponsoredWithdrawalFlow(
     const message = err instanceof Error ? err.message : "Withdrawal failed"
     // A cancel thrown from the "proving" stage callback lands before the burn: drop the seed
     // rather than leaving a failed row behind.
-    if (message === "Cancelled") await store.remove(localId).catch(() => {})
+    if (message === "Cancelled" || isPasskeyCancelled(err))
+      await store.remove(localId).catch(() => {})
     else await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
     throw err
   }

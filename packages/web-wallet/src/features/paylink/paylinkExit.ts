@@ -17,6 +17,7 @@ import {
   exitPaylinkWithVoucher,
   nextOperationId,
   paylinkVoucherUses,
+  readPaylinkEscrowNote,
   type ContractService,
   type ObsidionWallet,
   type TeeSigner,
@@ -38,8 +39,9 @@ import {
 import { getConfig } from "../../config/env"
 import { trackPaylinkSubmission } from "@obsidion/front-core"
 import { withTimeout } from "../../lib/withTimeout"
-import { claimSponsorRail } from "../onboarding/accountSetup"
+import { claimSponsorRail } from "../onboarding/claimSponsorship"
 import { RAIL_VOUCHER } from "../onboarding/rails"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { runUserFlow } from "../provingGate"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
@@ -50,6 +52,7 @@ import {
   publishedBurn,
   swapRecordFields,
   type SwapCommit,
+  type SwapLeg,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
 
@@ -90,10 +93,9 @@ export async function linkVoucherUses(
   return withTimeout(paylinkVoucherUses(rest, params), VOUCHER_READ_TIMEOUT_MS)
 }
 
-/** Stable recovery identity plus the legacy field for older nonzero-initializer records. */
+/** Stable recovery identity of a link's withdrawal record. */
 export function linkWithdrawalIdentity(fragment: string) {
-  const params = decodePaylinkInline(fragment)
-  return { id: paylinkIdentity(params), initHash: params.initHash.toString() }
+  return { id: paylinkIdentity(decodePaylinkInline(fragment)) }
 }
 
 /** What the recipient is left with after the tip the portal pays whoever finalizes on L1. */
@@ -119,14 +121,30 @@ export function cashOutLink(
   /** Live quote at confirm time; persisted so the detail sheet can show the output estimate. */
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
+  /** A leg planned ahead of the burn (an email proof binds to its escrow); planned here otherwise. */
+  swap?: SwapLeg,
 ): Promise<WithdrawalRecord> {
   const live = inFlight.get(fragment)
   if (live) return live
   const run = runUserFlow(() =>
-    cashOutLinkFlow(deps, fragment, recipient, onStage, receiveAsset, quote, zkProof),
+    cashOutLinkFlow(deps, fragment, recipient, onStage, receiveAsset, quote, zkProof, swap),
   ).finally(() => inFlight.delete(fragment))
   inFlight.set(fragment, run)
   return run
+}
+
+/**
+ * The swap leg of a bearer cash-out, sized off the escrow note's `amount` (the link carries none).
+ * A bearer has no passkey secret; its destination wallet owns escrow recovery.
+ */
+export function planCashOutSwap(
+  deps: Pick<PaylinkExitDeps, "wallet">,
+  amount: bigint,
+  recipient: Address,
+  receiveAsset: WithdrawalReceiveAsset,
+  quote?: SwapCommit,
+): Promise<SwapLeg | undefined> {
+  return planSwapLeg(deps.wallet, receiveAsset, recipient, amount, quote, recipient)
 }
 
 async function cashOutLinkFlow(
@@ -137,6 +155,7 @@ async function cashOutLinkFlow(
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
+  planned?: SwapLeg,
 ): Promise<WithdrawalRecord> {
   onStage?.("building")
   const network = getConfig().network
@@ -152,22 +171,15 @@ async function cashOutLinkFlow(
   }
 
   const { params, ...voucher } = await voucherDeps(deps, fragment)
-  if (params.amount <= WITHDRAW_PROCESSOR_TIP) {
+  const { amount } = await readPaylinkEscrowNote(voucher, params)
+  if (amount <= WITHDRAW_PROCESSOR_TIP) {
     throw new Error("This link holds too little to cover the withdrawal fee")
   }
   const tokenAddress = await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
   if (!tokenAddress) throw new Error("The token isn't available on this network")
-  // The escrow is sized off the link's advertised amount; the burn refuses to sign if the note
-  // holds anything else, so a tampered link can never strand DAI in an escrow that never executes.
+  // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
   // A bearer has no passkey secret; its destination wallet owns escrow recovery.
-  const swap = await planSwapLeg(
-    deps.wallet,
-    receiveAsset,
-    recipient,
-    params.amount,
-    quote,
-    recipient,
-  )
+  const swap = planned ?? (await planCashOutSwap(deps, amount, recipient, receiveAsset, quote))
 
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const operationId = nextOperationId("paylink-claim")
@@ -179,9 +191,8 @@ async function cashOutLinkFlow(
     // Whoever held the link typed this address; no contact in this browser stands behind it.
     recipientProvenance: "saved-recipient",
     source: "paylink",
-    paylinkInitHash: params.initHash.toString(),
     paylinkId: paylinkIdentity(params),
-    amount: formatUnits(cashOutNet(params.amount), decimals),
+    amount: formatUnits(cashOutNet(amount), decimals),
     tokenSymbol: WALLET_TOKEN_SYMBOL,
     phase: "submitting",
     startTime: Date.now(),
@@ -214,7 +225,9 @@ async function cashOutLinkFlow(
       return pending
     }
     const message = err instanceof Error ? err.message : "Cash-out failed"
-    await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
+    // A closed passkey prompt lands before the burn: drop the seed rather than fail it.
+    if (isPasskeyCancelled(err)) await store.remove(localId).catch(() => {})
+    else await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
     throw err
   } finally {
     await submission.stop()

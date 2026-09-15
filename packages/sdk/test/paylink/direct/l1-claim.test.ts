@@ -153,11 +153,7 @@ describe("PaylinkDirect: claim_to_l1", () => {
     l1Recipient: EthAddress,
     tips: L1ClaimTips = ZERO_TIPS,
   ): Promise<{ txHash: TxHash; instance: ContractInstanceWithAddress }> {
-    const instance = await escrowInstance(
-      receiverPaylinkService,
-      DEFAULT_CONTRACTS.paylinkDirect,
-      params,
-    )
+    const instance = await escrowInstance(receiverPaylinkService, params)
     const result = await receiverPaylinkService.claimPaylinkToL1(params, {
       l1Recipient,
       ...tips,
@@ -167,22 +163,11 @@ describe("PaylinkDirect: claim_to_l1", () => {
   }
 
   async function isClaimed(params: PaylinkParams) {
-    return receiverPaylinkService.isPaylinkClaimed(
-      DEFAULT_CONTRACTS.paylinkDirect,
-      params.initHash,
-      params.secret,
-      params.taggingPublicKey,
-    )
+    return receiverPaylinkService.isPaylinkClaimed(params)
   }
 
   async function refund(params: PaylinkParams) {
-    const result = await paylinkService.refundPaylink(
-      DEFAULT_CONTRACTS.paylinkDirect,
-      params.secret,
-      params.initHash,
-      params.taggingSecret!,
-      new TxHash(Fr.fromString(params.txHash)),
-    )
+    const result = await paylinkService.refundPaylink(params)
     await result.txHash
     await result.txPromise
   }

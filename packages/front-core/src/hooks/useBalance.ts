@@ -1,6 +1,7 @@
 import { useMemo } from "react"
 import { useAssetContext } from "src/contexts"
 import { selectWalletAsset } from "../utils/tokenIdentity"
+import { useSyncCatchingUp } from "./useSyncCatchingUp"
 
 /**
  * Derives balance from asset context.
@@ -8,6 +9,7 @@ import { selectWalletAsset } from "../utils/tokenIdentity"
  */
 export function useBalance() {
   const { assets, liveAssetsLoaded, activeTokenAddress } = useAssetContext()
+  const catchingUp = useSyncCatchingUp()
 
   return useMemo(() => {
     const walletAsset = selectWalletAsset(assets, activeTokenAddress)
@@ -28,8 +30,10 @@ export function useBalance() {
       // hydrated balance the cache exists to show. A resolved asset is enough,
       // and so is a completed live fetch that legitimately found none — but an
       // ambiguous cache the selector declined to guess at is NOT, or the
-      // placeholder gives way to a confident $0 that may not be the truth.
-      balanceKnown: liveAssetsLoaded || walletAsset !== null,
+      // placeholder gives way to a confident $0 that may not be the truth. A fresh device's first
+      // chain pass rewrites the balance chunk by chunk as its deposits replay, so the placeholder
+      // also holds until that pass ends rather than show each intermediate figure.
+      balanceKnown: !catchingUp && (liveAssetsLoaded || walletAsset !== null),
     }
-  }, [assets, liveAssetsLoaded, activeTokenAddress])
+  }, [assets, liveAssetsLoaded, activeTokenAddress, catchingUp])
 }

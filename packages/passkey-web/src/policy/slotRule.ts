@@ -14,7 +14,11 @@ export const slotForAttachment = (attachment: PasskeyAttachment): PrfSlot =>
   attachment === "platform" ? "second" : "first"
 
 /** How a roaming hardware key is reached. A phone over QR reports `hybrid` instead. */
-const PHYSICAL_TRANSPORTS: ReadonlySet<string> = new Set(["usb", "nfc", "ble", "smart-card"])
+const PHYSICAL_TRANSPORTS: readonly string[] = ["usb", "nfc", "ble", "smart-card"]
+
+/** A non-empty list naming only physical transports: the shape a hardware key's creation reports. */
+export const isPhysicalOnly = (transports: readonly string[] | undefined): boolean =>
+  Boolean(transports?.length) && transports!.every((t) => PHYSICAL_TRANSPORTS.includes(t))
 
 /**
  * A security key: another device's authenticator that the browser says is reached only over a
@@ -28,10 +32,29 @@ export function isSecurityKey(response: {
   // assertion passed here would silently answer "not a key" on a route that holds one.
   transports: readonly string[] | undefined
 }): boolean {
-  if (response.authenticatorAttachment !== "cross-platform") return false
-  const { transports } = response
-  if (!transports?.length) return false
-  return transports.every((transport) => PHYSICAL_TRANSPORTS.has(transport))
+  return (
+    response.authenticatorAttachment === "cross-platform" && isPhysicalOnly(response.transports)
+  )
+}
+
+/**
+ * What a consumer key is asked over when nothing was recorded for it. Never `ble`: Chrome reads
+ * it as the phone route and opens its picker again.
+ */
+const IMPLIED_KEY_TRANSPORTS: readonly string[] = ["usb", "nfc", "smart-card"]
+
+/**
+ * The transports an assertion implies for its authenticator, when it implies any. An assertion
+ * names none, but creation admits only a synced passkey or a security key, so another device's
+ * answer that cannot be backed up is a key.
+ */
+export function impliedKeyTransports(evidence: {
+  authenticatorAttachment?: PasskeyAttachment
+  backupEligible?: boolean
+}): readonly string[] | undefined {
+  const key =
+    evidence.authenticatorAttachment === "cross-platform" && evidence.backupEligible === false
+  return key ? IMPLIED_KEY_TRANSPORTS : undefined
 }
 
 /**
@@ -102,6 +125,16 @@ export function offerableTransports(
 }
 
 /**
+ * Every hint list a laptop sends names a security key, after the route the consumer asked for. A
+ * password manager's browser extension reads a request's hints to decide whether to take it over,
+ * and 1Password's stands aside only when a security key is named; otherwise it answers a laptop's
+ * QR route from its synced copy, which the route rule then refuses. The browser opens its sheet on
+ * the first hint, so the consumer's route still comes first.
+ */
+const namingSecurityKey = (hints: readonly PasskeyHint[]): readonly PasskeyHint[] =>
+  hints.includes("security-key") ? hints : [...hints, "security-key"]
+
+/**
  * Steering for the browser sheet on a sign-in, sent only where a consumer asks for it. A laptop may
  * use a phone over QR or a security key, and a hint leans the sheet towards the route it names, as
  * a preference the browser may overrule. None is sent by default, so the browser offers both.
@@ -113,7 +146,7 @@ export function hintsFor(
   laptopHints?: readonly PasskeyHint[] | null,
 ): readonly PasskeyHint[] | undefined {
   if (posture !== "laptop" || !laptopHints?.length) return undefined
-  return laptopHints
+  return namingSecurityKey(laptopHints)
 }
 
 /** The two classes a phone creation admits, named so its sheet opens on them rather than on QR. */
@@ -149,5 +182,5 @@ export function signInHintsFor(
   laptopHints?: readonly PasskeyHint[] | null,
 ): readonly PasskeyHint[] | undefined {
   if (posture !== "laptop" || laptopHints === null) return undefined
-  return laptopHints?.length ? laptopHints : LAPTOP_SIGN_IN_HINTS
+  return laptopHints?.length ? namingSecurityKey(laptopHints) : LAPTOP_SIGN_IN_HINTS
 }

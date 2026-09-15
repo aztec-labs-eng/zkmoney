@@ -32,10 +32,12 @@ const NOT_SHARDED = [/^preflight\//, /^handoff-bridge\//]
 
 const specs = specsUnder(root).filter((s) => !NOT_SHARDED.some((re) => re.test(s)))
 
-// A shard's `specs` are Playwright path filters — substrings matched against the spec path.
+// A shard's `specs` are Playwright path filters — substrings matched against the spec path. A
+// shard with none runs only its `sdk` suite.
 const claims = new Map(specs.map((s) => [s, []]))
 for (const shard of shards) {
-  for (const filter of shard.specs.split(/\s+/)) {
+  if (!shard.specs && !shard.sdk) throw new Error(`shard "${shard.name}": nothing to run`)
+  for (const filter of shard.specs.split(/\s+/).filter(Boolean)) {
     const hit = specs.filter((s) => s.includes(filter))
     if (hit.length === 0)
       throw new Error(`shard "${shard.name}": filter "${filter}" matches no spec`)

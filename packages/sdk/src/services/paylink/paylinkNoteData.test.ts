@@ -3,7 +3,6 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { buildPaylinkNoteView, unpackPaylinkData } from "./paylinkNoteData.js"
 import type { RawPaylinkNote } from "./paylinkNoteData.js"
-import { buildPaylinkMemo } from "../transferMeta.js"
 
 /** Test-only mirror of `paylink_note::pack_data` for round-trip checks. */
 function packPaylinkData(amount: bigint, from_claimable: bigint, until_claimable: bigint): Fr {
@@ -23,7 +22,7 @@ function packPaylinkData(amount: bigint, from_claimable: bigint, until_claimable
   return new Fr(result)
 }
 
-function rawNote(data: Fr, refundable_until: Fr = Fr.ZERO, memo?: string): RawPaylinkNote {
+function rawNote(data: Fr, refundable_until: Fr = Fr.ZERO): RawPaylinkNote {
   return {
     hash: Fr.ZERO,
     sender_hash: Fr.ZERO,
@@ -32,20 +31,8 @@ function rawNote(data: Fr, refundable_until: Fr = Fr.ZERO, memo?: string): RawPa
     oidc_key_registry: AztecAddress.ZERO,
     vkey_hash: Fr.ZERO,
     token_address: AztecAddress.fromBigIntUnsafe(42n),
-    memo: buildPaylinkMemo(memo),
   }
 }
-
-describe("buildPaylinkNoteView memo", () => {
-  const packed = packPaylinkData(500n, 1_000n, 2_000n)
-
-  it("decodes the escrowed memo; absent when the note has none", () => {
-    expect(buildPaylinkNoteView(rawNote(packed), 1_500).memo).toBeUndefined()
-    expect(buildPaylinkNoteView(rawNote(packed, Fr.ZERO, "for the tickets"), 1_500).memo).toBe(
-      "for the tickets",
-    )
-  })
-})
 
 describe("unpackPaylinkData", () => {
   it("matches paylink_note::test_pack_unpack_timestamp_like_values", () => {

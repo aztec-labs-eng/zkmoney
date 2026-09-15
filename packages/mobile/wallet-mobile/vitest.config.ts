@@ -91,6 +91,10 @@ export default defineConfig({
         __dirname,
         "../../../vendor/oxide/yarn-project/oxide-lib/dest/l1_operation_calldata.js",
       ),
+      "@oxide/oxide-lib/field_bytes.js": path.resolve(
+        __dirname,
+        "../../../vendor/oxide/yarn-project/oxide-lib/dest/field_bytes.js",
+      ),
       "@oxide/oxide-client/broadcaster_calls.js": path.resolve(
         __dirname,
         "../../../vendor/oxide/yarn-project/oxide-client/dest/broadcaster_calls.js",

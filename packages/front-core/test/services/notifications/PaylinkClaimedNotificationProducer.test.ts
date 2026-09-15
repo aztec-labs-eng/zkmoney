@@ -43,7 +43,7 @@ function paylinkRow(overrides: Partial<PaylinkTransaction> = {}): PaylinkTransac
     txHash: "0xpay-1",
     to: "alice@x.com",
     paylink: "https://x/#frag",
-    taggingSecret: "0xtag",
+    fallbackSecret: "0xtag",
     fromClaimable: 1000,
     untilClaimable: 2000,
     isClaimed: true,

@@ -9,8 +9,9 @@
  * boot until drained, so there is no persisted "seen" state to go stale.
  *
  * Each probe runs in its own try/catch: one failing deployment or probe must not hide residuals
- * the other probes found. A failed SIPA scan is reported as `incomplete`, so the modal still shows
- * and offers a retry instead of reading as "nothing to migrate".
+ * the other probes found. A failed SIPA scan is reported as `incomplete`; it never opens the modal
+ * on its own (a retired broadcaster class this build cannot simulate would nag every boot), but
+ * when the modal is open for another reason it shows the failure and offers a retry.
  */
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -177,7 +178,6 @@ export async function probeHistoricResiduals(
         paylinkCandidates,
         incomplete,
         hasResiduals:
-          incomplete ||
           balance > 0n ||
           sweptDeposits > 0 ||
           inTransitDeposits > 0 ||

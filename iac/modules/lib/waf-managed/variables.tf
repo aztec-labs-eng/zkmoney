@@ -35,6 +35,12 @@ variable "count_mode" {
   nullable    = false
 }
 
+variable "trusted_proxy_ip_set_arn" {
+  description = "IP set of our own callers, allowed before every other rule. They are not viewers, so geo, managed groups and the per-IP rate rule would all misfire on them."
+  type        = string
+  default     = null
+}
+
 variable "managed_rule_overrides" {
   description = "Managed group name to rule names permanently forced to Count, including after count_mode is disabled."
   type        = map(list(string))
@@ -132,4 +138,10 @@ variable "alb_arn" {
 variable "tags" {
   type    = map(string)
   default = {}
+}
+
+variable "rate_limit_enforce" {
+  description = "Block on RateLimitPerIp regardless of count_mode (managed groups keep following count_mode). null = follow count_mode."
+  type        = bool
+  default     = null
 }

@@ -4,7 +4,7 @@
  * Drives N reps per flow against the real sdk `benchmarkRegistry` singleton
  * (each mock `runRep` simulates a flow's TEE + prove leg contributions for its
  * operationId, the way `buildTeeOperation` + `sendTx` would on device). Pins:
- * cold-drop + per-flow accumulation, `beforeRun` single-flight prep, parked
+ * cold-drop + per-flow accumulation, `beforeRun` single-flight prep, no-submit
  * reps surfaced as incomplete (not zeros), thermal attachment, and the
  * fail-loud abort when more than one rep is non-ok.
  */
@@ -66,12 +66,12 @@ describe("runTimingBenchmark", () => {
     expect(beforeRun).toHaveBeenCalledTimes(1)
   })
 
-  it("surfaces a parked rep (TEE-only, no txHash) as incomplete, not zeros", async () => {
+  it("surfaces a no-submit rep (TEE-only, no txHash) as incomplete, not zeros", async () => {
     let call = 0
     const mixed = async (operationId: string) => {
       call++
       if (call === 1) return okRunner("send")(operationId) // ok (cold)
-      // Parked: only the TEE leg contributes, no submit → null.
+      // Only the TEE leg contributes, no submit → null.
       benchmarkRegistry.contributeTee(operationId, { flow: "send", enclave: 8 })
       return null
     }
@@ -79,7 +79,7 @@ describe("runTimingBenchmark", () => {
       provenance: PROVENANCE,
     })
     expect(report.samples).toHaveLength(2)
-    expect(report.samples[1]!.status).toBe("incomplete") // parked rep, not silent zeros
+    expect(report.samples[1]!.status).toBe("incomplete") // no-submit rep, not silent zeros
     // Only the cold ok sample remains; nothing eligible → n = 0, no divide-by-zero.
     expect(report.summaries.find((s) => s.flow === "send")!.n).toBe(0)
   })

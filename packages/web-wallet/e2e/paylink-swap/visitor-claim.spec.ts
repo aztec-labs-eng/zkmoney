@@ -47,15 +47,17 @@ test("visitor with no account withdraws a direct paylink as USDC through the rel
     const visitor = await visitorContext.newPage()
     forwardBrowserProblems(visitor, "visitor")
     await visitor.goto(link)
-    await visitor.getByRole("button", { name: "Withdraw to Ethereum" }).click({ timeout: 120_000 })
-    await visitor.getByPlaceholder("Enter or paste address").fill(payout)
-    await visitor.getByRole("button", { name: "Continue", exact: true }).click()
-    await visitor.getByRole("button", { name: "Receive as" }).click()
+    await visitor
+      .getByRole("button", { name: "Claim to an external wallet" })
+      .click({ timeout: 120_000 })
+    await visitor.getByPlaceholder("Paste an address").fill(payout)
+    await visitor.getByRole("button", { name: "Token" }).click()
     await visitor.getByRole("option", { name: /USDC/ }).click()
     await expect(visitor.locator('[data-quote-state="ready"]')).toContainText("USDC", {
       timeout: 60_000,
     })
-    await visitor.getByRole("button", { name: "Confirm Withdrawal" }).click({ timeout: 180_000 })
+    await visitor.getByRole("button", { name: /^Claim \$/ }).click()
+    await visitor.getByRole("button", { name: /^Confirm and claim/ }).click({ timeout: 180_000 })
 
     const readSwap = () =>
       visitor.evaluate((address) => {

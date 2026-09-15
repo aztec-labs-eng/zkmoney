@@ -64,7 +64,7 @@ function isCandidate(row: PaylinkTransaction): boolean {
     !row.isRefunded &&
     !row.isMigrated &&
     !!row.paylink &&
-    !!row.taggingSecret &&
+    !!row.fallbackSecret &&
     !!row.payToEmailSecret &&
     !!row.txHash &&
     !isRefundInFlight(row.payToEmailSecret)
@@ -84,7 +84,7 @@ function isClaimedRecheckCandidate(row: PaylinkTransaction): boolean {
     !row.isRefunded &&
     !row.isMigrated &&
     !!row.paylink &&
-    !!row.taggingSecret &&
+    !!row.fallbackSecret &&
     !!row.txHash &&
     (activeNetworkId === undefined || row.networkId === activeNetworkId)
   )
@@ -252,13 +252,8 @@ export function checkSpentViaPaylinkService(
     for (const row of rows) {
       try {
         const params = await refundParamsFromRow(row)
-        if (!params?.taggingPublicKey) continue
-        const spent = await paylinkService.isPaylinkClaimed(
-          params.paylinkType as ContractName,
-          params.initHash,
-          params.secret,
-          params.taggingPublicKey,
-        )
+        if (!params) continue
+        const spent = await paylinkService.isPaylinkClaimed(params)
         result.set(row.txHash, spent)
       } catch (err) {
         logger.warn("[PaylinkClaimReconciler] checkSpent row failed:", row.txHash, err)

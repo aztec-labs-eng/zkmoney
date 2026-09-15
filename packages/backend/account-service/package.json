@@ -18,6 +18,7 @@
     "@aws-sdk/client-kms": "^3.658.0",
     "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",
+    "@obsidion/service-runtime": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",

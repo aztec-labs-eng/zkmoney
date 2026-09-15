@@ -17,8 +17,8 @@ usage() {
 Usage: scripts/deployctl <layer> <action> --target <target>
 
   infra deploy      --target staging|prod [--dry-run]
-                    terraform apply of iac/deployment (--dry-run plans only)
-  infra plan        --target staging|prod [--root deployment|launch-campaign] [--pr <number>]
+                    terraform apply of iac/zkmoney-app (--dry-run plans only)
+  infra plan        --target staging|prod [--root zkmoney-app|launch-campaign] [--pr <number>]
                     terraform plan; --pr also upserts the plan comment (one per root)
   backend deploy    --target staging|prod [--services <csv>] [--build-only|--roll-only]
   contracts deploy  --target staging|prod [--slot <version>] [--dry-run]
@@ -45,7 +45,7 @@ need() { command -v "$1" >/dev/null 2>&1 || die "required tool not found: $1"; }
 [ $# -ge 2 ] || { usage >&2; exit 1; }
 layer="$1" action="$2"; shift 2
 
-target="" pr="" root=deployment dry_run=false services="" slot="" build_only=false roll_only=false
+target="" pr="" root=zkmoney-app dry_run=false services="" slot="" build_only=false roll_only=false
 skip_infra=false skip_contracts=false skip_backend=false promote=false web=false
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -69,7 +69,7 @@ done
 
 [ -n "${target}" ] || die "--target is required"
 # Only 'infra plan' has a root to choose; anywhere else --root would be silently ignored.
-[ "${root}" = deployment ] || [ "${layer} ${action}" = "infra plan" ] ||
+[ "${root}" = zkmoney-app ] || [ "${layer} ${action}" = "infra plan" ] ||
   die "--root applies to 'infra plan', not '${layer} ${action}'"
 target_file="targets/${target}.json"
 [ -f "${target_file}" ] || die "unknown target '${target}' (no ${target_file})"
@@ -106,11 +106,11 @@ case "${layer} ${action}" in
       [ -z "${pr}" ] || die "--pr applies to 'infra plan', not 'infra deploy'"
     else
       allowed_args="--target, --root and --pr"
-      case "${root}" in deployment | launch-campaign) ;; *) die "unknown root '${root}'" ;; esac
+      case "${root}" in zkmoney-app | launch-campaign) ;; *) die "unknown root '${root}'" ;; esac
       # Without --pr a plan falls through to tf-apply.sh's PLAN_ONLY path, which would run the
       # campaign root's plan without the built ZIPs this CLI never produces. Refuse instead.
-      [ "${root}" = deployment ] || [ -n "${pr}" ] ||
-        die "'infra plan --root ${root}' needs --pr; only iac/deployment plans without one"
+      [ "${root}" = zkmoney-app ] || [ -n "${pr}" ] ||
+        die "'infra plan --root ${root}' needs --pr; only iac/zkmoney-app plans without one"
       [ "${dry_run}" = false ] || die "'infra plan' does not take --dry-run"
       [ -z "${pr}" ] || [[ "${pr}" =~ ^[1-9][0-9]*$ ]] || die "--pr must be a positive integer"
     fi
@@ -236,9 +236,9 @@ case "${layer} ${action}" in
       TIER="${target}" iac/scripts/validate-secrets.sh
     fi
 
-    # Infra first: iac/deployment publishes the facts bus the other layers resolve names from.
+    # Infra first: iac/zkmoney-app publishes the facts bus the other layers resolve names from.
     if [ "${skip_infra}" != true ]; then
-      phase "1/3 infra — iac/deployment (${target})"
+      phase "1/3 infra — iac/zkmoney-app (${target})"
       i_args=(infra deploy --target "${target}")
       [ "${dry_run}" != true ] || i_args+=(--dry-run)
       "${self}" "${i_args[@]}"

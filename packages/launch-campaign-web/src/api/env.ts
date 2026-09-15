@@ -62,6 +62,9 @@ export interface ServerEnv {
    * CloudFront function); "" disables the check. */
   originSecret: string
   originSecretPrevious: string | undefined
+  /** Distinct stamp accepted only for a host under originPreviewHostSuffix. */
+  originPreviewSecret: string | undefined
+  originPreviewHostSuffix: string | undefined
   /** Shared with account-service, letting this app name the viewer a proxied call is made for so
    * its limiter budgets per visitor rather than per Lambda; "" leaves that keying to the peer. */
   trustedProxyToken: string
@@ -162,6 +165,8 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
   // request that skipped the edge from being believed.
   const originSecret = env.CAMPAIGN_ORIGIN_SECRET?.trim() ?? ""
   const originSecretPrevious = env.CAMPAIGN_ORIGIN_SECRET_PREVIOUS?.trim() || undefined
+  const originPreviewSecret = env.CAMPAIGN_PREVIEW_ORIGIN_SECRET?.trim() || undefined
+  const originPreviewHostSuffix = env.CAMPAIGN_PREVIEW_HOST_SUFFIX?.trim() || undefined
   if (deployed && !originSecret) {
     problems.push("CAMPAIGN_ORIGIN_SECRET is required in deployed environments")
   }
@@ -235,6 +240,8 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
     accountServiceUrl,
     originSecret,
     originSecretPrevious,
+    originPreviewSecret,
+    originPreviewHostSuffix,
     trustedProxyToken,
     entitlementsToken,
     ensDomain,

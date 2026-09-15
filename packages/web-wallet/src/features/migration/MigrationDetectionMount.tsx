@@ -147,7 +147,7 @@ export function MigrationDetectionMount() {
         historic: migratable.tuple,
         current,
       })
-      await loadAssets({ bypassLoadingCheck: true })
+      await loadAssets()
       await refresh()
       setPhase("")
     } catch (error) {
@@ -183,7 +183,11 @@ export function MigrationDetectionMount() {
   if (dismissed || residuals.length === 0) return null
 
   return (
-    <Modal variant="bare" label="Migration detected" onClose={migrating ? undefined : () => setDismissed(true)}>
+    <Modal
+      variant="bare"
+      label="Migration detected"
+      onClose={migrating ? undefined : () => setDismissed(true)}
+    >
       <div data-testid="migration-detected-modal">
         <h2>Migration detected</h2>
         <p>

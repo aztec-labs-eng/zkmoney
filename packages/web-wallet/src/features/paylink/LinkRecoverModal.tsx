@@ -24,6 +24,7 @@ import {
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { whenLabel } from "../../ui/detailRows"
+import { useUserFlowActive } from "../provingGate"
 import { PAYLINK_WINDOW_MESSAGE } from "./claimWindow"
 import type { CreatorLinkAction } from "./creatorLinkActions"
 import { recoverSponsoredLink, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
@@ -86,6 +87,7 @@ export function LinkRecoverModal({
   onClose: () => void
 }) {
   const copy = COPY[action]
+  const busy = useUserFlowActive()
   const windowSec = action === "cancel" ? refundableUntilSec : untilClaimableSec
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
   const [stage, setStage] = useState<CreateStage>()
@@ -155,7 +157,11 @@ export function LinkRecoverModal({
               />
             )}
           </div>
-          <PrimaryGradientButton title={copy.cta} onClick={() => void submit()} />
+          <PrimaryGradientButton
+            title={busy ? "Another transaction in progress…" : copy.cta}
+            isDisabled={busy}
+            onClick={() => void submit()}
+          />
         </div>
       )}
 

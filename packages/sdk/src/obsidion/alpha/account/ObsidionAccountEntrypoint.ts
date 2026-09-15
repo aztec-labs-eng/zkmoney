@@ -24,25 +24,14 @@ export const DEFAULT_VERSION = 1
 
 const INTENT_HASHES_LEN = 4
 
-type EntrypointType =
-  | "entrypoint"
-  | "entrypoint_with_intent"
-  | "entrypoint_setup"
-  | "entrypoint_setup_with_intent"
-
-export interface AlphaSetupParams {
-  pubkeyX: Buffer
-  pubkeyY: Buffer
-}
+type EntrypointType = "entrypoint" | "entrypoint_with_intent"
 
 export interface AlphaEntrypointOptions extends DefaultAccountEntrypointOptions {
-  isSetup: boolean
-  setupParams?: AlphaSetupParams
   /**
    * Cancel predicate, threaded from `ObsidionWallet.sendTx` via `executionOptions`.
    * Checked immediately before the passkey sign so an off-chain cancel in the
    * confirm→sign window aborts before the OS sheet. Undefined for callers that
-   * don't wire cancellation (setup, speed-up, cancel) — the guard is then a no-op.
+   * don't wire cancellation (cancel) — the guard is then a no-op.
    */
   isCancelled?: () => boolean
 }
@@ -65,7 +54,6 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     chainInfo: ChainInfo,
     options: AlphaEntrypointOptions,
   ): Promise<TxExecutionRequest> {
-    const { isSetup, setupParams } = options
     const { calls, authWitnesses, capsules, extraHashedArgs } = exec
     const { cancellable, txNonce, feePaymentMethodOptions } = options
 
@@ -79,18 +67,13 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     // lookup fails.
     let requestCapsules: Capsule[] = [...capsules]
 
-    // Defensive: setup txs (entrypoint_setup / entrypoint_setup_with_intent)
-    // MUST NOT be cancellable — the cancel nullifier path is not wired into
-    // the setup branch, and the wallet caller should never set both flags.
-    // Force the bit off here so a future caller bug cannot smuggle
-    // `cancellable=true` into a setup entrypoint ABI arg list.
-    const effectiveCancellable = isSetup ? false : !!cancellable
+    const effectiveCancellable = !!cancellable
 
     const appEncodedCalls = await EncodedAppEntrypointCalls.create(calls, txNonce)
     const appEncodedCallsHash = await appEncodedCalls.hash()
 
     const hasIntents = authWitnesses.length > 0
-    const entrypointType = this.getEntrypointType(hasIntents, isSetup)
+    const entrypointType = this.getEntrypointType(hasIntents)
 
     let payloadHash: Fr
     let entrypointHashedArgs: HashedValues
@@ -109,8 +92,6 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
         feePaymentMethodOptions,
         intentHashes,
         effectiveCancellable,
-        isSetup,
-        setupParams,
       )
 
       const encodedArgs = encodeArguments(abi, abiArgs)
@@ -127,13 +108,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
       )
     } else {
       abi = this.getEntrypointAbi(entrypointType)
-      const abiArgs = this.buildArgs(
-        appEncodedCalls,
-        feePaymentMethodOptions,
-        effectiveCancellable,
-        isSetup,
-        setupParams,
-      )
+      const abiArgs = this.buildArgs(appEncodedCalls, feePaymentMethodOptions, effectiveCancellable)
       const encodedArgs = encodeArguments(abi, abiArgs)
       entrypointHashedArgs = await HashedValues.fromArgs(encodedArgs)
       payloadHash = appEncodedCallsHash
@@ -167,19 +142,8 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     appEncodedCalls: EncodedAppEntrypointCalls,
     feePaymentMethodOptions: any,
     cancellable: boolean,
-    isSetup: boolean,
-    setupParams?: AlphaSetupParams,
   ): any[] {
-    const baseArgs = [appEncodedCalls, feePaymentMethodOptions, cancellable]
-
-    if (isSetup) {
-      if (!setupParams) {
-        throw new Error("Setup params required for setup tx but not provided.")
-      }
-      return [...baseArgs, Array.from(setupParams.pubkeyX), Array.from(setupParams.pubkeyY)]
-    }
-
-    return baseArgs
+    return [appEncodedCalls, feePaymentMethodOptions, cancellable]
   }
 
   private buildArgsWithIntent(
@@ -187,19 +151,8 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     feePaymentMethodOptions: any,
     intentHashes: Fr[],
     cancellable: boolean,
-    isSetup: boolean,
-    setupParams?: AlphaSetupParams,
   ): any[] {
-    const baseArgs = [appEncodedCalls, feePaymentMethodOptions, intentHashes, cancellable]
-
-    if (isSetup) {
-      if (!setupParams) {
-        throw new Error("Setup params required for setup tx but not provided.")
-      }
-      return [...baseArgs, Array.from(setupParams.pubkeyX), Array.from(setupParams.pubkeyY)]
-    }
-
-    return baseArgs
+    return [appEncodedCalls, feePaymentMethodOptions, intentHashes, cancellable]
   }
 
   async wrapExecutionPayload(
@@ -242,8 +195,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     const appEncodedCallsHash = await encodedCalls.hash()
 
     const hasIntents = authWitnesses.length > 0
-    const isSetup = false
-    const entrypointType = this.getEntrypointType(hasIntents, isSetup)
+    const entrypointType = this.getEntrypointType(hasIntents)
 
     let abi: FunctionAbi
     let args: any[]
@@ -258,7 +210,12 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
       ]
 
       abi = this.getEntrypointWithIntentAbi(entrypointType)
-      args = this.buildArgsWithIntent(encodedCalls, feePaymentMethodOptions, intentHashes, !!cancellable, false)
+      args = this.buildArgsWithIntent(
+        encodedCalls,
+        feePaymentMethodOptions,
+        intentHashes,
+        !!cancellable,
+      )
 
       payloadHash = await poseidon2HashWithSeparator(
         [appEncodedCallsHash, ...intentHashes],
@@ -271,7 +228,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
       )
     } else {
       abi = this.getEntrypointAbi(entrypointType)
-      args = this.buildArgs(encodedCalls, feePaymentMethodOptions, !!cancellable, false)
+      args = this.buildArgs(encodedCalls, feePaymentMethodOptions, !!cancellable)
       payloadHash = appEncodedCallsHash
     }
 
@@ -318,28 +275,22 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     return [...filtered, intentCapsule]
   }
 
-  private getEntrypointType(hasIntents: boolean, isSetup: boolean): EntrypointType {
-    if (isSetup) {
-      return hasIntents ? "entrypoint_setup_with_intent" : "entrypoint_setup"
-    }
+  private getEntrypointType(hasIntents: boolean): EntrypointType {
     return hasIntents ? "entrypoint_with_intent" : "entrypoint"
   }
 
   private getEntrypointAbi(entrypointType: EntrypointType): FunctionAbi {
-    const isSetup = entrypointType === "entrypoint_setup"
-    const parameters = isSetup
-      ? [APP_PAYLOAD_PARAM, FEE_PAYMENT_METHOD_PARAM, CANCELLABLE_PARAM, PUB_KEY_X_PARAM, PUB_KEY_Y_PARAM]
-      : [APP_PAYLOAD_PARAM, FEE_PAYMENT_METHOD_PARAM, CANCELLABLE_PARAM]
-
+    const parameters = [APP_PAYLOAD_PARAM, FEE_PAYMENT_METHOD_PARAM, CANCELLABLE_PARAM]
     return { name: entrypointType, ...BASE_ABI_PROPS, parameters } as unknown as FunctionAbi
   }
 
   private getEntrypointWithIntentAbi(entrypointType: EntrypointType): FunctionAbi {
-    const isSetup = entrypointType === "entrypoint_setup_with_intent"
-    const parameters = isSetup
-      ? [APP_PAYLOAD_PARAM, FEE_PAYMENT_METHOD_PARAM, INTENT_HASHES_PARAM, CANCELLABLE_PARAM, PUB_KEY_X_PARAM, PUB_KEY_Y_PARAM]
-      : [APP_PAYLOAD_PARAM, FEE_PAYMENT_METHOD_PARAM, INTENT_HASHES_PARAM, CANCELLABLE_PARAM]
-
+    const parameters = [
+      APP_PAYLOAD_PARAM,
+      FEE_PAYMENT_METHOD_PARAM,
+      INTENT_HASHES_PARAM,
+      CANCELLABLE_PARAM,
+    ]
     return { name: entrypointType, ...BASE_ABI_PROPS, parameters } as unknown as FunctionAbi
   }
 }
@@ -397,16 +348,6 @@ const INTENT_HASHES_PARAM = {
 const CANCELLABLE_PARAM = {
   name: "cancellable",
   type: { kind: "boolean" },
-} as const
-
-const PUB_KEY_X_PARAM = {
-  name: "pub_key_x",
-  type: { kind: "array", length: 32, type: { kind: "integer", sign: "unsigned", width: 8 } },
-} as const
-
-const PUB_KEY_Y_PARAM = {
-  name: "pub_key_y",
-  type: { kind: "array", length: 32, type: { kind: "integer", sign: "unsigned", width: 8 } },
 } as const
 
 const BASE_ABI_PROPS = {

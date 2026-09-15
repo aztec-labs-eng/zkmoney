@@ -42,7 +42,7 @@ function mainnetProfile() {
 /** Mainnet refuses to build without screening; the oxide pointer comes from the document alone. */
 const MAINNET_ENV = {
   VITE_NETWORK: "mainnet",
-  VITE_PASSKEY_RP_ID: "zk.money",
+  VITE_PASSKEY_ENVIRONMENT: "production",
   VITE_PREDICATE_API_KEY: "key",
   VITE_PREDICATE_VERIFICATION_HASH: "x-managed-policy-abc",
   VITE_PREDICATE_CHAIN: "ethereum",

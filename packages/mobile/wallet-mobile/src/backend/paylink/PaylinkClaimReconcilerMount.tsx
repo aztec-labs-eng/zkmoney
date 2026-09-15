@@ -1,6 +1,7 @@
 /**
  * PaylinkClaimReconcilerMount — side-effect-only component that runs creator-side
- * paylink claim detection.
+ * paylink upkeep: the rescan that rebuilds sent paylink rows this device never
+ * had from the account's own funding `Transfer` copies, then claim detection.
  *
  * It constructs a generation-correct `PaylinkService` and hands front-core's
  * `PaylinkClaimReconciler` the shared `checkSpentViaPaylinkService` sweep. The
@@ -18,8 +19,11 @@ import { AppState, type AppStateStatus } from "react-native"
 
 import {
   PaylinkClaimReconciler,
+  TransactionStorage,
   checkSpentViaPaylinkService,
+  createTransferEventSource,
   getPaylinkServiceFactory,
+  rebuildPaylinks,
   useAccountContext,
   useAssetContext,
   useAztecContext,
@@ -27,6 +31,7 @@ import {
 import { PaylinkService, ContractService } from "@obsidion/sdk"
 
 import { registerReceiveCatchUp } from "../receiveCatchUp"
+import { asyncStorageAdapter } from "@/platform/adapters/AsyncStorageAdapter"
 import {
   isCanonicalToolchainActive,
   withCanonicalToolchainLease,
@@ -47,7 +52,7 @@ export function recheckPaylinkClaim(txHash: string): void {
 
 export function PaylinkClaimReconcilerMount(): null {
   const { tokenService } = useAssetContext()
-  const { obsidionAccount } = useAccountContext()
+  const { obsidionAccount, getSecretKey } = useAccountContext()
   const { obsidionWallet } = useAztecContext()
 
   const accountRef = useRef(obsidionAccount)
@@ -58,6 +63,7 @@ export function PaylinkClaimReconcilerMount(): null {
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount || !tokenService) return
 
+    const controller = new AbortController()
     let disposed = false
     let cleanup: (() => void) | undefined
 
@@ -91,9 +97,41 @@ export function PaylinkClaimReconcilerMount(): null {
       // let a v4 exit flip the binding mid-reconcile, and VK hashing on the frozen fork fails
       // ("wrong size"). A lease that cannot be acquired means an exit is running; skip and let
       // the next trigger re-run rather than queueing behind it.
+      const accountAddress = obsidionAccount.getAddress().toString()
+      const rescan = async () => {
+        if (controller.signal.aborted) return
+        // Cached once the account is unlocked; a locked wallet skips this pass.
+        const masterSecret = await getSecretKey()
+        if (!masterSecret || controller.signal.aborted) return
+        const [token, nodeInfo] = await Promise.all([
+          tokenService.fetchTokenInformation(),
+          obsidionWallet.node.getNodeInfo(),
+        ])
+        await rebuildPaylinks({
+          source: createTransferEventSource({
+            wallet: obsidionWallet,
+            tokenAddress: token.address,
+            accountAddress,
+          }),
+          accountAddress,
+          masterSecret,
+          networkId: nodeInfo.l1ContractAddresses.rollupAddress.toString(),
+          signal: controller.signal,
+          paylinkService,
+          linkFor: (params) => paylinkService.generatePaymentLink(params),
+          store: TransactionStorage.get(),
+          storage: asyncStorageAdapter,
+          token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
+        })
+      }
       const run = async () => {
-        if (!isCanonicalToolchainActive()) return
-        await withCanonicalToolchainLease(() => reconciler.reconcile())
+        if (controller.signal.aborted || !isCanonicalToolchainActive()) return
+        await withCanonicalToolchainLease(async () => {
+          await rescan().catch((err) =>
+            logger.warn("[PaylinkClaimReconcilerMount] paylink rescan failed:", err),
+          )
+          if (!controller.signal.aborted) await reconciler.reconcile()
+        })
       }
       void run()
       const unregisterCatchUp = registerReceiveCatchUp(run, 2)
@@ -109,6 +147,7 @@ export function PaylinkClaimReconcilerMount(): null {
     })()
 
     return () => {
+      controller.abort()
       disposed = true
       cleanup?.()
     }

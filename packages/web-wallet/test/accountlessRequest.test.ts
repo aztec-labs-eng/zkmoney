@@ -45,6 +45,7 @@ const tuple = {
 
 const resolved: RegistryTagResolution = {
   status: "resolved",
+  account: "0x00000000000000000000000000000000000000aa",
   l2Address: L2,
   rollupId: "1",
   sipaStealthPublicKey: { x: 1n, y: 2n },

@@ -41,9 +41,10 @@ vi.mock("../src/features/withdraw/withdrawFunnel", () => ({ reportWithdrawFunnel
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../src/features/paylink/paylinkExit", () => ({
   cashOutLink: m.cashOut,
-  linkWithdrawalIdentity: () => ({ id: "paylink-id", initHash: "1" }),
+  linkWithdrawalIdentity: () => ({ id: "paylink-id" }),
 }))
 vi.mock("../src/features/paylink/claimStash", () => ({ stashClaimLink: vi.fn() }))
+vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: m.fireEvent }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: m.error }))
 vi.mock("../src/ui/screens/WithdrawalDetailModal", () => ({
@@ -84,6 +85,7 @@ vi.mock("../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
 vi.mock("../src/features/withdraw/WithdrawScreen", () => ({ useSavedL1Wallets: () => [] }))
 vi.mock("../src/features/withdraw/withdrawQuote", () => ({
   WITHDRAW_TIP_DISPLAY: "0.1",
+  withdrawalFeeDisplay: () => "0.1",
   useSwapSimulation: () => ({ status: "idle" }),
   swapFloorAtomic: () => 0n,
   WithdrawalEstimate: () => null,
@@ -118,7 +120,7 @@ const publish = (records: WithdrawalRecord[]) => {
 }
 const button = (label: string) =>
   [...container.querySelectorAll("button")].find(
-    (b) => b.textContent === label || b.getAttribute("aria-label") === label,
+    (b) => b.textContent?.startsWith(label) || b.getAttribute("aria-label") === label,
   )
 const click = async (label: string) => {
   expect(button(label)).toBeDefined()
@@ -130,8 +132,8 @@ const outcomes = () =>
   )
 async function startCashOut() {
   await act(async () => root.render(<PaylinkVisitorScreen link={link} />))
-  await click("Withdraw to Ethereum")
-  const input = container.querySelector('input[placeholder="Enter or paste address"]')!
+  await click("Claim to an external wallet")
+  const input = container.querySelector('input[placeholder="Paste an address"]')!
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
       input,
@@ -139,8 +141,8 @@ async function startCashOut() {
     )
     input.dispatchEvent(new Event("input", { bubbles: true }))
   })
-  await click("Continue")
-  await click("Confirm Withdrawal")
+  await click("Claim 25")
+  await click("Confirm and claim 25")
   expect(m.cashOut).toHaveBeenCalledOnce()
 }
 
@@ -207,7 +209,7 @@ describe("visitor cash-out outcome tracking", () => {
       rejectCashOut(error)
     })
     expect(m.error).toHaveBeenCalledWith(error, "paylink:claim-l1")
-    expect(button("Confirm Withdrawal")).toBeDefined()
+    expect(button("Confirm and claim 25")).toBeDefined()
     await act(async () => root.render(null))
     expect(outcomes()).toEqual([])
   })

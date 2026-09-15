@@ -59,6 +59,10 @@ else
     echo "@obsidion/config-client build failed (see $LOG_DIR/config-build.log)"; exit 1; }
 fi
 
+say "seeding the bb.js CRS cache"
+"$HERE/seed-bb-crs.sh" > "$LOG_DIR/bb-crs-seed.log" 2>&1 || {
+  echo "bb.js CRS seed failed (see $LOG_DIR/bb-crs-seed.log)"; exit 1; }
+
 # --no-ticker is consumed here; everything else is forwarded to the launcher.
 # Seed --with-enclave (web paylinks need the TEE co-signer) so the array is never
 # empty — "${arr[@]}" on an empty array trips `set -u` on macOS bash 3.2.

@@ -18,7 +18,7 @@ import cors from "cors"
 import dotenv from "dotenv"
 import { pathToFileURL } from "url"
 import { SERVICE_PORTS } from "@obsidion/core/constants"
-import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
+import { loadSecretsIntoEnv, type SecretsEnvironment } from "@obsidion/service-runtime/secrets"
 
 import { resolveAnalyticsPepper, resolvePepperVersion } from "./src/analyticsPepper.js"
 import { requireMetricsKey, resolveMetricsKey } from "./src/metricsKey.js"

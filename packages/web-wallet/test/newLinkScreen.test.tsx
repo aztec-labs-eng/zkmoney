@@ -53,7 +53,7 @@ const showReportableError = vi.fn()
 vi.mock("../src/errors/errorModal", () => ({
   showReportableError: (...a: unknown[]) => showReportableError(...a),
 }))
-const progress = { stage: vi.fn(), done: vi.fn(), fail: vi.fn() }
+const progress = { stage: vi.fn(), done: vi.fn(), fail: vi.fn(), cancel: vi.fn() }
 const trackCreateProgress = vi.fn((_summary: string) => progress)
 vi.mock("../src/features/notifications/txProgress", () => ({
   trackCreateProgress: (summary: string) => trackCreateProgress(summary),
@@ -262,7 +262,7 @@ describe("NewLinkScreen", () => {
     expect(button("Cancel")?.disabled).toBe(false)
     await act(async () => button("Cancel")?.click())
     await act(async () => continueCreate())
-    expect(progress.fail).toHaveBeenCalledWith("Cancelled")
+    expect(progress.cancel).toHaveBeenCalled()
     expect(button("Create paylink")).toBeDefined()
     await act(async () => root.render(null))
     expect(

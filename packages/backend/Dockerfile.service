@@ -3,7 +3,7 @@
 #   docker build -f packages/backend/Dockerfile.service \
 #     --build-arg SERVICE_DIR=packages/backend/<svc> --build-arg ENTRY=app.ts -t obsidion/<svc> .
 #
-# Four stages, each cached on a different cache key:
+# Six stages, each cached on a different cache key:
 #   0. `manifests` — extract lockfile + every package.json from the context.
 #                   Re-runs on any context change, but is cheap; its OUTPUT is
 #                   content-addressed, which is what the deps cache keys on.
@@ -16,11 +16,14 @@
 #                   `manifests` is checksum-keyed, so identical manifests hit
 #                   even though `manifests` itself re-ran. (A bind-mount RUN
 #                   was tried for this and keys on the WHOLE context.)
-#   3. `build`    — TypeScript compile of the @obsidion/sdk chain. Invalidates
-#                   when any source under packages/{core,contracts,sdk,
-#                   front-core,proving-progress} changes.
-#   4. `runtime`  — minimal final image. tsx executes the service entry
-#                   point directly; no transpile step at container boot.
+#   3. `build`    — TypeScript compile of the @obsidion/sdk chain plus the two
+#                   leaves beside it. Invalidates only when one of those
+#                   packages changes, never on a service-only commit.
+#   4. `deploy`   — `pnpm deploy --prod` for this ONE service: a self-contained
+#                   tree holding only the packages it declares. MAX_BYTES caps
+#                   it so a stray dependency cannot silently refatten the image.
+#   5. `runtime`  — the deploy tree on the bare base. tsx executes the service
+#                   entry point directly; no transpile step at container boot.
 #
 # Base: node:22-trixie-slim. Node 22 ships Set.prototype.intersection (required
 # by @aztec/pxe). Alpine is out — musl can't load bb.js's glibc-linked
@@ -58,6 +61,12 @@ RUN mkdir -p /repo \
 # The pnpm store as an image layer, keyed on the lockfile family alone. A
 # cache mount was used before: buildkit cache mounts are daemon-local state,
 # so ephemeral CI runners re-downloaded the entire store from npm every build.
+#
+# --ignore-scripts because `pnpm fetch` runs them: bufferutil's node-gyp `install` fails in this
+# base image (no python, no compiler) on every build, and pnpm swallows the ELIFECYCLE so the step
+# still reports success. Under --reporter=silent the same run wedges indefinitely — frozen IO, no
+# network, no CPU. The stages after this one install with --ignore-scripts too, so nothing
+# downstream expects a built native module.
 FROM ${NODE_IMAGE} AS fetch
 
 ENV PNPM_HOME=/pnpm
@@ -69,7 +78,7 @@ WORKDIR /repo
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY patches patches
 RUN pnpm config set store-dir /pnpm/store \
- && pnpm fetch --reporter=silent
+ && pnpm fetch --ignore-scripts --reporter=silent
 
 # ── Stage 2: deps ────────────────────────────────────────────────────────────
 # --prefer-offline resolves from the fetched store and only touches the
@@ -81,14 +90,13 @@ COPY --from=manifests /repo /repo
 RUN pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --reporter=silent
 
 # ── Stage 3: build ───────────────────────────────────────────────────────────
-# Compile the SDK chain (@obsidion/core → contracts → sdk → front-core →
-# proving-progress). Each service's runtime stage just COPYs the resulting
-# dist/ trees — they don't re-compile.
+# Compile @obsidion/{core, contracts, proving-progress, sdk} plus the two leaves beside that chain,
+# config-client and service-runtime. `deploy` below resolves each service against the resulting
+# dist/ trees; nothing re-compiles later.
 #
-# Inputs: node_modules from `deps` + the actual source tree from the context.
-# Invalidates when any .ts under packages/{core,contracts,sdk,front-core,
-# proving-progress} changes, OR when a package.json changes
-# (transitively through `deps`).
+# Inputs: node_modules from `deps` + those packages' sources. Invalidates when one of them or a
+# package.json changes (the latter transitively through `deps`) — a service-only commit does not
+# reach it.
 FROM ${NODE_IMAGE} AS build
 
 ENV PNPM_HOME=/pnpm
@@ -135,15 +143,11 @@ COPY --from=deps /repo/packages ./packages
 # delete existing files at paths not present in src, so node_modules persists.
 COPY --from=deps /repo/vendor ./vendor
 
-# Now the real source tree on top. node_modules layer above stays cached
-# regardless of source edits — only this COPY's hash changes.
-#
 # tsconfig.json at the workspace root is referenced via `"extends": "../../tsconfig.json"`
 # in every package tsconfig (proving-progress, sdk, contracts, …);
 # without it, `tsc -b` errors with TS5083 on the first package it walks.
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.json ./
 COPY patches patches
-COPY packages packages
 # scripts/build-oxide-tee.mjs is exec'd by the in-container @obsidion/sdk build.
 COPY scripts scripts
 # vendor/oxide ships @oxide/* workspace packages (TS sources under
@@ -155,78 +159,96 @@ COPY scripts scripts
 # stage above survives this overlay (COPY merges, doesn't delete).
 COPY vendor vendor
 
-# Build the SDK chain. pnpm walks workspace topology to compile in the right
-# order. tsbuildinfo is captured in each dist/ so an incremental rebuild on
-# the same cache hit can short-circuit unchanged packages. node_modules is
-# fully materialized by the deps stage, so no store is needed here.
+# Only the packages the compile below reads, so a commit that touches nothing but a service
+# directory keeps the compile CACHED. None of these declare tsc project references — each is built
+# by its own script resolving the others' dist through node_modules — so the set is exactly the
+# @obsidion/sdk build chain plus the two leaves beside it.
+COPY packages/core packages/core
+COPY packages/contracts packages/contracts
+COPY packages/proving-progress packages/proving-progress
+COPY packages/sdk packages/sdk
+COPY packages/config-client packages/config-client
+COPY packages/service-runtime packages/service-runtime
+
+# tsbuildinfo is captured in each dist/ so an incremental rebuild on the same cache hit can
+# short-circuit unchanged packages. node_modules is fully materialized by the deps stage, so no
+# store is needed here.
 RUN pnpm --filter @obsidion/sdk build
 
 # The config contract is a leaf outside the SDK chain, so it needs its own build:
 # services that resolve their addresses from a served profile import its dist.
 RUN pnpm --filter @obsidion/config-client build
 
-# ── Stage 4: runtime ─────────────────────────────────────────────────────────
-# Minimal final image. Same node base + tsx (already in node_modules); no
-# additional toolchain.
-FROM ${NODE_IMAGE} AS runtime
+# Second leaf outside the SDK chain. Every entrypoint imports its dist before it serves, so
+# leaving it unbuilt is a boot crash, not a typecheck failure.
+RUN pnpm --filter @obsidion/service-runtime build
+
+# The service sources, last: this is the only layer a backend-only commit invalidates. Nothing under
+# packages/ outside the chain above and packages/backend is a dependency of any service image —
+# every workspace member's package.json already arrived from `deps` so pnpm can still walk the
+# workspace.
+COPY packages/backend packages/backend
+
+# ── Stage 4: deploy ──────────────────────────────────────────────────────────
+# One service's own dependency closure, resolved from the built workspace. The whole-workspace
+# install that used to ship in the runtime stage carried every package the monorepo has —
+# web-wallet, mobile, design-system, vite, vitest — because pnpm resolves the workspace, not the
+# service. This resolves the service.
+#
+# The filter is the service's directory, not its package name: oidc-jwk-cron is unscoped and the
+# rest are @obsidion/*, so the name cannot be derived from SERVICE_DIR.
+#
+# --ignore-scripts matches every other install in this file. It also stops the workspace root's
+# `prepare` hook, which runs `git submodule update` and would move vendor/oxide out from under the
+# build.
+FROM build AS deploy
 
 ARG SERVICE_DIR
+ARG MAX_BYTES
+
+RUN pnpm deploy --prod --ignore-scripts --reporter=silent --filter "./${SERVICE_DIR}" /out
+
+# Fail the build, not the roll: an unnoticed dependency that drags the aztec stack back in costs
+# ~70s of Fargate image pull on every task start, which is invisible in a green deploy. The
+# ceilings sit above the measured trees — 47, 408 and 867 MiB — with room for the amd64 native
+# binaries and ordinary drift; a regression of the kind this catches is an order of magnitude up.
+RUN size=$(du -sb /out | cut -f1) \
+ && echo "deploy tree: $((size / 1048576)) MiB (ceiling $((MAX_BYTES / 1048576)) MiB)" \
+ && if [ "${size}" -gt "${MAX_BYTES}" ]; then \
+      echo "ERROR: ${SERVICE_DIR} deploy tree is ${size} bytes, over the ${MAX_BYTES} ceiling in packages/backend/images.json" >&2; \
+      du -sh /out/node_modules/* 2>/dev/null | sort -rh | head -20 >&2; \
+      exit 1; \
+    fi
+
+# ── Stage 5: runtime ─────────────────────────────────────────────────────────
+# The deploy tree on the bare base. No corepack, no pnpm, no relink: `pnpm deploy` already
+# produced a resolved node_modules, so nothing is left to wire up at image-build or boot time.
+FROM ${NODE_IMAGE} AS runtime
+
 ARG ENTRY=app.ts
-ENV SERVICE_DIR=${SERVICE_DIR}
 ENV ENTRY=${ENTRY}
 
-ENV PNPM_HOME=/pnpm
-ENV PATH=$PNPM_HOME:$PATH
-RUN corepack enable && corepack prepare pnpm@9.14.4 --activate
-
-WORKDIR /repo
-
-# wget for the ECS container healthcheck (iac/modules/ecs-service's CMD-SHELL
-# probe); not in node:*-slim by default.
+# wget for the ECS container healthcheck (iac/modules/ecs-service's CMD-SHELL probe); not in
+# node:*-slim by default.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends wget \
  && rm -rf /var/lib/apt/lists/*
 
-# Create app user + chown /repo before COPY to avoid pathological recursive
-# chown over ~200k files. --create-home is required so corepack can cache
-# under $HOME.
 RUN groupadd --system app \
- && useradd --system --gid app --home-dir /home/app --create-home --shell /usr/sbin/nologin app \
- && chown app:app /repo
+ && useradd --system --gid app --home-dir /home/app --create-home --shell /usr/sbin/nologin app
 
-# Bring in node_modules + source+dist from build stage. node_modules COPY
-# layer is cached as long as `deps` didn't rebuild; packages COPY only
-# invalidates when source changed.
-COPY --from=build --chown=app:app /repo/node_modules ./node_modules
-COPY --from=build --chown=app:app /repo/packages ./packages
-# pnpm-workspace.yaml links @oxide/* to vendor/oxide/yarn-project/*. Without
-# vendor/ at runtime, the offline relink below either fails or leaves
-# dangling workspace symlinks that crash at first @oxide/* import. Copy from
-# the build stage so we ship the same dest/ artifacts the SDK was compiled
-# against.
-COPY --from=build --chown=app:app /repo/vendor ./vendor
+WORKDIR /app
+COPY --from=deploy --chown=app:app /out /app
 
-# Workspace root manifests for the offline relink below. patches/ must ride
-# along: the offline `pnpm install` reads pnpm.patchedDependencies and ENOENTs
-# without the referenced .patch present.
-COPY --chown=app:app pnpm-lock.yaml pnpm-workspace.yaml package.json ./
-COPY --chown=app:app patches patches
-
-# Pre-create data/ inside the service's dir and make sure both are app-owned.
-# Without this, a service that writes to ${pwd}/data/<network> hits EACCES on
-# first request: the parent dir's mode bits don't grant write to the
-# unprivileged `app` user, so fs.mkdirSync(...) fails.
-RUN chown app:app /repo/${SERVICE_DIR} \
- && mkdir -p /repo/${SERVICE_DIR}/data \
- && chown app:app /repo/${SERVICE_DIR}/data
+# A service that writes to ${pwd}/data/<network> hits EACCES on first request without this: the
+# parent's mode bits do not grant write to the unprivileged `app` user.
+RUN mkdir -p /app/data && chown app:app /app /app/data
 
 USER app
 
-# Offline relink fixes up workspace symlinks against the local sources. No
-# network, no resolution — just structural housekeeping. No cache mount
-# needed; offline mode doesn't touch the global store.
-RUN pnpm install --frozen-lockfile --offline --ignore-scripts --reporter=silent
-
-WORKDIR /repo/${SERVICE_DIR}
-
-CMD ["sh", "-c", "node --import tsx ${ENTRY}"]
+# `exec` so node is PID 1 and receives ECS's SIGTERM: dash skips its exec optimisation for a
+# command carrying a variable expansion, and as PID 1 it forwards nothing, so without this the
+# service is always SIGKILLed after stopTimeout and its shutdown handler never runs.
+#
+# db-migrate.sh overrides this with the migration entry, relative to the same WORKDIR.
+CMD ["sh", "-c", "exec node --import tsx ${ENTRY}"]

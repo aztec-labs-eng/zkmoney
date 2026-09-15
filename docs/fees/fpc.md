@@ -27,7 +27,7 @@ the scope of this document. See the
 
 These files show how each mechanism is used:
 [mobile fee-service setup](../../packages/mobile/wallet-mobile/src/contexts/FeeServiceContext.tsx),
-[web ClaimFPC onboarding](../../packages/web-wallet/src/features/onboarding/accountSetup.ts), the
+[web ClaimFPC onboarding](../../packages/web-wallet/src/features/onboarding/claimSponsorship.ts), the
 [account-service paymaster](../../packages/backend/account-service/src/services/paymaster/paymaster_service.ts),
 and the
 [SponsorFPC contract](../../packages/contracts/contracts/fee_paying/sponsor_fpc/src/main.nr).
@@ -243,8 +243,10 @@ The shipped gate verifies two signatures. The configured domain owner must have 
 specific L2 user address. The identity it reports is that L1 account — not the L2 address (a leaked
 bootstrap key must not mint unlimited subscriptions across fresh L2 addresses) and not the claim
 digest (retries differ only in deadline). Because the whole witness set is reconstructible from the
-master secret plus public L1 data, it survives a rollup migration. ClaimFPC does not initialize the
-account itself; the client may include the account's whitelisted setup call in the same batch. See
+master secret plus public L1 data, it survives a rollup migration. ClaimFPC knows nothing about
+accounts: when the sponsored operation needs the account's authorization, the client includes the
+account's `authorize_intents` call in the same batch, built client-side — a fresh user needs no
+funds and no prior tx. See
 [`_gate_name_claim`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L251).
 
 ### 2.4 The registration gate
@@ -278,7 +280,8 @@ Every witness except the binding signature is public — the leaf index comes fr
 `MessageSent` logs, the spending secret is a published constant, and the owner and name are read
 from L1 — and the signature re-derives from the master secret. So a wallet restored from the master
 secret alone rebuilds the whole set by scanning, and the gate needs no account call at all: a
-subscribe on this rail carries one only when the batch also initializes the account. See
+subscribe on this rail carries `authorize_intents` only when the operation it dispatches needs the
+account's intent authorization. See
 [`_gate_registration`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L332),
 [`name_ownership_content_hash`](../../packages/contracts/contracts/fee_paying/claim_fpc/src/registration.nr#L14),
 and [`findRegistrationMessage`](../../packages/sdk/src/services/registrationMessage.ts).
@@ -379,8 +382,9 @@ ClaimFPC contains no SIPA code. The self-broadcast is a plain whitelisted call t
 `SIPABroadcaster` contract's `broadcast_sipa` — a `BY_ADDRESS` policy leaf targeting the broadcaster
 address, exactly like the token's `transfer`. The broadcaster's function is permissionless (no
 msg_sender gate, no authwit, no nullifier), so the leaf needs no class witness and no signature; the
-ClaimFPC entrypoint only pays. A first web receive can include account setup, `subscribe`, and the
-SIPA broadcast in one transaction; later broadcasts use `sponsor`. The web implementation is in
+ClaimFPC entrypoint only pays. A first web receive rides `subscribe` with the SIPA broadcast as
+its one dispatched call — the account itself makes no call, since nothing in the batch needs its
+authorization; later broadcasts use `sponsor`. The web implementation is in
 [`sipaGateway.ts`](../../packages/web-wallet/src/features/deposit/sipaGateway.ts#L10); the call is
 built through the ordinary typed contract-call path.
 
@@ -388,8 +392,9 @@ built through the ordinary typed contract-call path.
 priced the way any tx with public calls is: the per-tx public overhead plus every side effect at the
 AVM's prices, unlike the other fixed-shape calls, which have no public calls. A per-call policy's
 `broadcast_sipa` leaf is therefore budgeted from the measured whole broadcast tx. The public call's
-own execution gas is read off that measurement, and the first-deposit shape (registration gate,
-account setup and broadcast in one tx) must reproduce it exactly — see `broadcastMarginal` in
+own execution gas is read off that measurement, and the first-deposit shape (registration gate
+and broadcast in one tx, `subscribe[registration,sipa_broadcaster.broadcast_sipa]`) must reproduce
+it exactly — see `broadcastMarginal` in
 [`claimFpcGasModel.ts`](../../packages/sdk/src/feePaymentMethod/claimFpcGasModel.ts) and the rows
 `claimFpcSipaBroadcast.test.ts` records.
 

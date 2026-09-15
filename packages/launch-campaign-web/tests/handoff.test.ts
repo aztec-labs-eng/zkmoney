@@ -13,7 +13,7 @@ const BASE = "http://localhost:5173"
 describe("buildWalletHandoffUrl", () => {
   it("always marks the passkey entry and encodes the handle", () => {
     expect(buildWalletHandoffUrl(BASE, "al ice", null, null, false)).toBe(
-      `${BASE}/claim/al%20ice?entry=passkey&src=campaign`,
+      `${BASE}/claim/al%20ice?entry=passkey&src=campaign&rp=localhost`,
     )
   })
 
@@ -30,6 +30,7 @@ describe("buildWalletHandoffUrl", () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({
       entry: "passkey",
       src: "campaign",
+      rp: "localhost",
       fee: "waived",
       until: "1756000000",
       cred: "AbC_-",
@@ -44,7 +45,7 @@ describe("buildWalletHandoffUrl", () => {
       terms: { fee: "0", minDeposit: "0", nonce: "1", deadline: "2", signature: "0xabc" },
     } as const
     const paid = new URL(buildWalletHandoffUrl(BASE, "alice", reservation, null, false))
-    expect(Object.fromEntries(paid.searchParams)).toEqual({ entry: "passkey", src: "campaign" })
+    expect(Object.fromEntries(paid.searchParams)).toEqual({ entry: "passkey", src: "campaign", rp: "localhost" })
     // The same reservation, taken through an earned route, keeps both hints.
     const earned = new URL(buildWalletHandoffUrl(BASE, "alice", reservation, null, true))
     expect(earned.searchParams.get("fee")).toBe("waived")
@@ -58,6 +59,7 @@ describe("buildWalletHandoffUrl", () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({
       entry: "passkey",
       src: "campaign",
+      rp: "localhost",
       cred: "x",
     })
   })

@@ -7,7 +7,6 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { TxHash } from "@aztec/stdlib/tx"
 import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
-import type { ContractName } from "@obsidion/contracts"
 import {
   extractRequiredNullifiers,
   extractTeeNotes,
@@ -21,7 +20,6 @@ import type { K1NoteSignature } from "@oxide/oxide-lib/types.js"
 
 import type { PaylinkService, PaylinkParams } from "../../src/services/PaylinkService.js"
 import type { TokenService } from "../../src/services/TokenService.js"
-import { reconstructPaylinkPublicKeys } from "../../src/services/paylink/paylinkKeys.js"
 
 export type L1ClaimTips = { processorTip: bigint; proverTip: bigint }
 export const ZERO_TIPS: L1ClaimTips = { processorTip: 0n, proverTip: 0n }
@@ -29,16 +27,9 @@ export const ZERO_TIPS: L1ClaimTips = { processorTip: 0n, proverTip: 0n }
 /** The escrow's instance as rebuilt in the claimer's PXE. */
 export async function escrowInstance(
   paylinkService: PaylinkService,
-  paylinkType: ContractName,
   params: PaylinkParams,
 ): Promise<ContractInstanceWithAddress> {
-  const publicKeys = await reconstructPaylinkPublicKeys(params.secret, params.taggingPublicKey)
-  const { instance } = await paylinkService.reconstructPaylinkContract(
-    paylinkType,
-    params.secret,
-    params.initHash,
-    publicKeys,
-  )
+  const { instance } = await paylinkService.reconstructPaylinkContract(params)
   return instance
 }
 

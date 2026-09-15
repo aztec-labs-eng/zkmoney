@@ -5,6 +5,8 @@ import {
   creationHintsFor,
   offerableTransports,
   hintsFor,
+  impliedKeyTransports,
+  isPhysicalOnly,
   isSecurityKey,
   requestedAttachment,
   signInHintsFor,
@@ -49,6 +51,40 @@ describe("telling a security key from a phone", () => {
     ).toBe(false)
     expect(isSecurityKey({ authenticatorAttachment: "platform", transports: ["usb"] })).toBe(false)
     expect(isSecurityKey({ transports: ["usb"] })).toBe(false)
+  })
+
+  it("a recorded list is physical only when every entry is a physical transport", () => {
+    expect(isPhysicalOnly(["usb"])).toBe(true)
+    expect(isPhysicalOnly(["usb", "nfc"])).toBe(true)
+    for (const list of [
+      ["hybrid"],
+      ["hybrid", "internal"],
+      ["internal"],
+      ["usb", "something-new"],
+      [],
+    ]) {
+      expect(isPhysicalOnly(list)).toBe(false)
+    }
+    expect(isPhysicalOnly(undefined)).toBe(false)
+  })
+})
+
+describe("what an assertion implies about its authenticator", () => {
+  it("another device that cannot be backed up is a key, asked over every physical route but ble", () => {
+    expect(
+      impliedKeyTransports({ authenticatorAttachment: "cross-platform", backupEligible: false }),
+    ).toEqual(["usb", "nfc", "smart-card"])
+  })
+
+  it("implies nothing for a synced passkey, a local answer, or an unreadable flag", () => {
+    expect(
+      impliedKeyTransports({ authenticatorAttachment: "cross-platform", backupEligible: true }),
+    ).toBeUndefined()
+    expect(
+      impliedKeyTransports({ authenticatorAttachment: "platform", backupEligible: false }),
+    ).toBeUndefined()
+    expect(impliedKeyTransports({ authenticatorAttachment: "cross-platform" })).toBeUndefined()
+    expect(impliedKeyTransports({ backupEligible: false })).toBeUndefined()
   })
 })
 
@@ -149,7 +185,7 @@ describe("hints", () => {
     expect(hintsFor("laptop", undefined)).toBeUndefined()
     expect(hintsFor("laptop", null)).toBeUndefined()
     expect(hintsFor("laptop", ["security-key"])).toEqual(["security-key"])
-    expect(hintsFor("laptop", ["hybrid"])).toEqual(["hybrid"])
+    expect(hintsFor("laptop", ["hybrid"])).toEqual(["hybrid", "security-key"])
     // A phone sign-in legitimately accepts another phone over QR, so it is never steered.
     expect(hintsFor("phone")).toBeUndefined()
     expect(hintsFor("phone", ["hybrid"])).toBeUndefined()
@@ -162,7 +198,18 @@ describe("hints", () => {
     expect(creationHintsFor("phone", ["hybrid"])).toEqual(["client-device", "security-key"])
     expect(creationHintsFor("laptop")).toBeUndefined()
     expect(creationHintsFor("laptop", null)).toBeUndefined()
-    expect(creationHintsFor("laptop", ["hybrid"])).toEqual(["hybrid"])
+    expect(creationHintsFor("laptop", ["hybrid"])).toEqual(["hybrid", "security-key"])
+  })
+
+  it("a laptop always names a security key, after the route it was asked for", () => {
+    // A password manager's extension takes the request over unless a security key is named.
+    expect(hintsFor("laptop", ["hybrid"])).toEqual(["hybrid", "security-key"])
+    expect(hintsFor("laptop", ["security-key", "hybrid"])).toEqual(["security-key", "hybrid"])
+    expect(creationHintsFor("laptop", ["hybrid"])).toEqual(["hybrid", "security-key"])
+    expect(signInHintsFor("laptop", ["hybrid"])).toEqual(["hybrid", "security-key"])
+    expect(signInHintsFor("laptop", ["security-key"])).toEqual(["security-key"])
+    // Phones are never steered, so nothing is added there either.
+    expect(hintsFor("phone", ["hybrid"])).toBeUndefined()
   })
 
   it("a laptop sign-in names both routes it accepts, since a local answer is refused anyway", () => {

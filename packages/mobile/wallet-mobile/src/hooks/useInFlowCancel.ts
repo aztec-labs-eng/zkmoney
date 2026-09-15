@@ -1,5 +1,5 @@
 /**
- * useInFlowCancel — shared 4-branch state machine for the in-flow Cancel UX
+ * useInFlowCancel — shared 3-branch state machine for the in-flow Cancel UX
  * across send / withdraw / paylink-create.
  *
  * Owns the synchronous-before-async ordering invariant when the same
@@ -15,8 +15,8 @@
  *
  * The hook also owns a synchronous double-tap latch + ownership token in
  * one ref — `cancelAttemptRef`. `wallet.requestLocalCancel` does NOT clear
- * `ctx.state` after firing `abortController.abort()` (`ObsidionWallet.
- * requestLocalCancel` returns synchronously without touching state), so a
+ * the operation context after firing `abortController.abort()` (`ObsidionWallet.
+ * requestLocalCancel` returns synchronously without touching it), so a
  * same-tick second call would observe the same active context, fire abort
  * again, and return 'aborted-local' again. Without the latch, that would
  * schedule a duplicate writeback. The ref is also a per-attempt OWNER:
@@ -160,7 +160,7 @@ export interface UseInFlowCancelInputs {
 
 export interface UseInFlowCancelResult {
   /**
-   * The user-tap entry point. Runs the full 4-branch state machine on
+   * The user-tap entry point. Runs the full 3-branch state machine on
    * `wallet.requestLocalCancel()`. Synchronous-before-async ordering is
    * enforced internally.
    */
@@ -290,8 +290,8 @@ export function useInFlowCancel({
     const result = wallet.requestLocalCancel()
 
     if (result.phase === "aborted-local") {
-      // Double-tap latch (synchronous, in-tick). The wallet doesn't clear
-      // ctx.state after abort, so a same-tick second call returns
+      // Double-tap latch (synchronous, in-tick). The wallet doesn't clear the
+      // operation context after abort, so a same-tick second call returns
       // 'aborted-local' again. Without this guard, both calls would schedule
       // writebacks for the same queueId.
       if (cancelAttemptRef.current !== null) return
@@ -408,7 +408,7 @@ export function useInFlowCancel({
       return
     }
 
-    // 'no-active-prove' / 'suspended-no-op' → defensive no-op.
+    // 'no-active-prove' → defensive no-op.
   }, [
     wallet,
     kind,

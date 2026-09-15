@@ -79,7 +79,6 @@ struct ActivityListRow: View {
             switch label {
             case "Failed": return ("Failed", .failed)
             case "Cancelled": return ("Cancelled", .cancelled)
-            case "Replaced": return ("Replaced", .replaced)
             case "Owes you", "You owe": return (label, .request)
             case "Pending": return ("Pending", .pending)
             case "Unclaimed": return ("Unclaimed", .awaitingClaim)
@@ -203,7 +202,6 @@ extension ActivityListRow {
         case request
         case failed
         case cancelled
-        case replaced
         case paid
     }
 }
@@ -234,7 +232,7 @@ struct StatusBadgeView: View {
     private var showsClock: Bool {
         switch style {
         case .pending, .awaitingClaim, .request: return true
-        case .failed, .cancelled, .replaced, .paid: return false
+        case .failed, .cancelled, .paid: return false
         }
     }
 
@@ -243,9 +241,35 @@ struct StatusBadgeView: View {
         case .pending: return Color(hex: "#EE9B4E")
         case .awaitingClaim, .request: return AppTheme.accentGold
         case .failed: return AppTheme.accentPink
-        case .cancelled, .replaced: return AppTheme.secondaryText
+        case .cancelled: return AppTheme.secondaryText
         case .paid: return AppTheme.accentGreen
         }
+    }
+}
+
+/// Placeholder shaped like `ActivityListRow`, shown while rows are still loading.
+struct ActivityListRowSkeleton: View {
+    var body: some View {
+        HStack(spacing: 16) {
+            Circle()
+                .fill(Color.white.opacity(0.1))
+                .frame(width: 40, height: 40)
+            VStack(alignment: .leading, spacing: 7) {
+                Capsule().fill(Color.white.opacity(0.1)).frame(width: 101, height: 13)
+                Capsule().fill(Color.white.opacity(0.1)).frame(width: 82, height: 13)
+            }
+            Spacer()
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color.white.opacity(0.05))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
+                )
+        )
     }
 }
 

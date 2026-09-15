@@ -506,46 +506,18 @@ struct ContactAmountFlowContentView: View {
 
     private var bottomBar: some View {
         VStack(spacing: 12) {
-            // when the parked-prove hook has surfaced a button state
-            // (held / failed), it overrides the standard CTA. Otherwise
-            // we render the legacy Send / Try again button.
-            if let parkedState = viewModel.parkedSendButtonState {
-                if let reason = parkedState.failedReason, !reason.isEmpty {
-                    Text("Last attempt failed: \(reason)")
-                        .font(.appBodySmall)
-                        .foregroundColor(AppTheme.accentPink)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+            PrimaryGradientButton(
+                title: ctaTitle,
+                isDisabled: !((canSubmit && !sendBlocked) || viewModel.step == "failed")
+            ) {
+                if viewModel.step == "failed" {
+                    onRetry()
+                    return
                 }
-                // `isDisabled` renders the faint state opaquely — a
-                // translucent `.opacity` dim would let the form show through
-                // the capsule on this transparent bottom bar.
-                PrimaryGradientButton(title: parkedState.label, isDisabled: parkedState.disabled) {
-                    guard !parkedState.disabled else { return }
-                    guard canSubmit else { return }
-                    guard !sendBlocked else { return }
-                    isAmountFocused = false
-                    onAmountEntered(amountValue)
-                }
-                .overlay {
-                    if parkedState.spinner {
-                        RotatingSpinnerIcon(size: 18, color: .white)
-                    }
-                }
-                .disabled(!canSubmit || sendBlocked)
-            } else {
-                PrimaryGradientButton(
-                    title: ctaTitle,
-                    isDisabled: !((canSubmit && !sendBlocked) || viewModel.step == "failed")
-                ) {
-                    if viewModel.step == "failed" {
-                        onRetry()
-                        return
-                    }
-                    guard canSubmit else { return }
-                    guard !sendBlocked else { return }
-                    isAmountFocused = false
-                    onAmountEntered(amountValue)
-                }
+                guard canSubmit else { return }
+                guard !sendBlocked else { return }
+                isAmountFocused = false
+                onAmountEntered(amountValue)
             }
 
             // The quick-fill chips are a numpad companion — they only make
@@ -632,16 +604,6 @@ struct ContactAmountFlowContentView: View {
     // failed-state CTAs inline via its `sheetState` prop.
 }
 
-/// matches the hook's `parkedSendButtonState` shape one-for-one.
-/// Optional `failedReason` carries the parked-prove failure message that
-/// renders above the Send button when a prior attempt failed.
-struct ParkedSendButtonState: Equatable {
-    let label: String
-    let disabled: Bool
-    let spinner: Bool
-    let failedReason: String?
-}
-
 class ContactAmountFlowViewModel: ObservableObject {
     @Published var visible: Bool = false
     @Published var modeKey: String = "send"  // "send" | "request"
@@ -675,10 +637,6 @@ class ContactAmountFlowViewModel: ObservableObject {
     /// → "View in Activity"; "cancel-failed" → "Retry cancel". React drives
     /// this from `usePaymentFlow` based on the catch-classified error.
     @Published var failureKind: String = "generic"
-    /// optional override for the Send-button rendering on the
-    /// user-input view. Nil → standard CTA; non-nil → parked-prove
-    /// rendering (held / failed states). Mirrors the hook surface.
-    @Published var parkedSendButtonState: ParkedSendButtonState? = nil
 }
 
 // MARK: - Preview

@@ -17,7 +17,7 @@ vi.mock("../src/features/withdraw/useWithdrawals", () => ({
   useWithdrawals: () => ({ records: records.list }),
 }))
 vi.mock("../src/features/paylink/paylinkExit", () => ({
-  linkWithdrawalIdentity: (fragment: string) => ({ id: `hash:${fragment}`, initHash: "0x00" }),
+  linkWithdrawalIdentity: (fragment: string) => ({ id: `hash:${fragment}` }),
   linkVoucherUses: (...args: unknown[]) => linkVoucherUses(...args),
 }))
 // Stable identities: `useLinkExitDeps` memoises on these, and a fresh object per render would
@@ -127,13 +127,6 @@ describe("this browser's own cash-out of a link", () => {
     const h = harness((f) => useLinkWithdrawal(link(f)))
     h.render("frag-a")
 
-    expect(h.seen.at(-1)).toBeUndefined()
-  })
-
-  it("never matches an ambiguous legacy zero initialization hash", () => {
-    records.list = [{ paylinkInitHash: "0x00", phase: "l2_mined" }]
-    const h = harness((f) => useLinkWithdrawal(link(f)))
-    h.render("frag-a")
     expect(h.seen.at(-1)).toBeUndefined()
   })
 })

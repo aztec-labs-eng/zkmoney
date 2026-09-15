@@ -112,10 +112,12 @@ function stampIsLive(derivedAt: number, now: number): boolean {
  * Remove material no hand-off can take any more, so a post nobody followed does not sit in
  * storage. Run once at boot; live material is left for the hand-off it belongs to.
  */
-export function sweepExpiredHandoffMaterial(now: number = Date.now()): Promise<void> {
+export function sweepExpiredHandoffMaterial(now: number = Date.now(), rpId?: string): Promise<void> {
   return withWebLock(HANDOFF_KEY, async () => {
     const material = readHandoffMaterial()
-    if (material && !stampIsLive(material.derivedAt, now)) clearHandoffMaterial()
+    if (material && (!stampIsLive(material.derivedAt, now) || (rpId !== undefined && material.rpId !== rpId))) {
+      clearHandoffMaterial()
+    }
   })
 }
 
