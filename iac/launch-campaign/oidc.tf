@@ -70,6 +70,7 @@ resource "aws_iam_role_policy" "ci_deploy" {
         Action = ["lambda:UpdateFunctionCode", "lambda:GetFunction", "lambda:GetFunctionConfiguration"]
         Resource = [
           local.api_function_arn,
+          local.facts_function_arn,
           aws_lambda_function.push_worker.arn,
           aws_lambda_function.authorizer.arn,
         ]
@@ -78,7 +79,7 @@ resource "aws_iam_role_policy" "ci_deploy" {
         # The post-deploy migrate invoke task (lcw.db-migrate).
         Effect   = "Allow"
         Action   = "lambda:InvokeFunction"
-        Resource = local.api_function_arn
+        Resource = [local.api_function_arn, local.facts_function_arn]
       },
       {
         # publish-frontend.ts: the bundle into the front-end bucket. No delete: older hashed assets

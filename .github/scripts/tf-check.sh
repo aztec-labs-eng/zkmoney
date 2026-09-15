@@ -24,3 +24,6 @@ terraform fmt -check -diff -recursive iac/
 for root in iac/zkmoney-app iac/accounts/dev iac/accounts/staging iac/accounts/prod iac/launch-campaign; do
   (cd "${root}" && terraform init -backend=false -input=false && terraform validate)
 done
+
+terraform -chdir=iac/launch-campaign test
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -p "campaign_facts_test.py"

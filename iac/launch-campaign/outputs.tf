@@ -161,3 +161,33 @@ output "observability_dashboard_name" {
   description = "CloudWatch campaign operations dashboard; null on dev."
   value       = one(module.campaign_observability[*].dashboard_name)
 }
+
+output "facts_worker_name" {
+  value = try(aws_lambda_function.facts[0].function_name, null)
+}
+
+output "facts_worker_arn" {
+  value = try(aws_lambda_function.facts[0].arn, null)
+}
+
+output "facts_log_group" {
+  value = try(aws_cloudwatch_log_group.facts[0].name, null)
+}
+
+output "facts_schedule" {
+  value = local.facts_enabled ? {
+    name  = aws_scheduler_schedule.facts[0].name
+    group = local.facts_group_name
+    arn   = aws_scheduler_schedule.facts[0].arn
+    state = aws_scheduler_schedule.facts[0].state
+  } : null
+}
+
+output "facts_failure_queues" {
+  value = { for kind, queue in aws_sqs_queue.facts_failure : kind => queue.url }
+}
+
+output "facts_alarm_actions" {
+  value       = var.facts_alarm_actions
+  description = "Empty means detection only. Nonempty destinations still require subscription delivery verification."
+}

@@ -30,6 +30,9 @@ terraform init \
   -input=false \
   -backend-config="bucket=obsidion-tfstate-${ENV}" \
   -backend-config="key=${KEY}"
+if [ "$ROOT" = launch-campaign ]; then
+  python3 ../../.github/scripts/campaign_facts_adopt.py "$ENV"
+fi
 terraform plan -input=false -lock-timeout=120s -var "environment=${ENV}" -out=tfplan
 
 terraform show -json tfplan > plan.json

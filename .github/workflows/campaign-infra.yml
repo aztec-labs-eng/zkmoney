@@ -60,6 +60,7 @@ jobs:
         run: |
           pnpm --filter @obsidion/launch-campaign-web build:api-lambda
           pnpm --filter @obsidion/launch-campaign-web build:push-lambda
+          pnpm --filter @obsidion/launch-campaign-web build:facts-lambda
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:

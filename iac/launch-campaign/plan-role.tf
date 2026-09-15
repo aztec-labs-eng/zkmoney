@@ -38,6 +38,12 @@ data "aws_iam_policy_document" "ci_plan" {
   # The lock is a sibling key, so the state grant is a prefix: an exact-key resource means plan
   # cannot even acquire it.
   statement {
+    sid       = "FactsSchedulerRead"
+    actions   = ["scheduler:GetSchedule", "scheduler:GetScheduleGroup", "scheduler:ListTagsForResource"]
+    resources = ["arn:aws:scheduler:${local.region}:${data.aws_caller_identity.current.account_id}:schedule/launch-campaign-facts-*/*", "arn:aws:scheduler:${local.region}:${data.aws_caller_identity.current.account_id}:schedule-group/launch-campaign-facts-*"]
+  }
+
+  statement {
     sid       = "StateObject"
     actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
     resources = ["arn:aws:s3:::obsidion-tfstate-${var.environment}/iac/envs/${var.environment}/launch-campaign/terraform.tfstate*"]
@@ -163,7 +169,7 @@ data "aws_iam_policy_document" "ci_plan" {
   # us-east-1 holds the CloudFront-scoped WAF log group.
   statement {
     sid     = "LogsRead"
-    actions = ["logs:ListTagsForResource"]
+    actions = ["logs:ListTagsForResource", "logs:DescribeMetricFilters"]
     resources = [
       "arn:aws:logs:${local.region}:${data.aws_caller_identity.current.account_id}:log-group:*launch-campaign*",
       "arn:aws:logs:${local.region}:${data.aws_caller_identity.current.account_id}:log-group:*launch-campaign*:*",
