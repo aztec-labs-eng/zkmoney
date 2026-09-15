@@ -44,17 +44,17 @@ export async function handler(event: unknown) {
       projectId: config.projectId,
       ...summary,
     }
-    console.log(JSON.stringify(result))
+    process.stdout.write(`${JSON.stringify(result)}\n`)
     return result
   } catch {
-    console.error(
+    process.stderr.write(
       JSON.stringify({
         job: "lcw.facts-forward",
         status: "failure",
         stage,
         dry,
         durationMs: Date.now() - started,
-      }),
+      }) + "\n",
     )
     // AWS and database errors can contain credentials or row values.
     throw new Error(

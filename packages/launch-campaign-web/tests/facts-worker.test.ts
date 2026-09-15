@@ -54,8 +54,8 @@ beforeEach(() => {
   createDb.mockResolvedValue({ kind: "postgres" })
   closeDb.mockResolvedValue(undefined)
   forward.mockResolvedValue({ dry: false, sent: { signup: 0 } })
-  vi.spyOn(console, "log").mockImplementation(() => {})
-  vi.spyOn(console, "error").mockImplementation(() => {})
+  vi.spyOn(process.stdout, "write").mockImplementation(() => true)
+  vi.spyOn(process.stderr, "write").mockImplementation(() => true)
 })
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -134,14 +134,14 @@ describe("facts handler outcomes", () => {
   )
   it("emits success for an empty live run only after forwarding and closing finish", async () => {
     closeDb.mockImplementation(async () => {
-      expect(console.log).not.toHaveBeenCalled()
+      expect(process.stdout.write).not.toHaveBeenCalled()
     })
     expect(await handler({ lcwTask: "lcw.facts-forward", argv: [] })).toMatchObject({
       status: "success",
       dry: false,
       sent: { signup: 0 },
     })
-    expect(JSON.parse(vi.mocked(console.log).mock.calls[0][0])).toMatchObject({
+    expect(JSON.parse(String(vi.mocked(process.stdout.write).mock.calls[0][0]))).toMatchObject({
       status: "success",
       durationMs: expect.any(Number),
     })
@@ -165,9 +165,11 @@ describe("facts handler outcomes", () => {
       await expect(handler({ lcwTask: "lcw.facts-forward", argv: [] })).rejects.toThrow(
         "Facts forwarding failed at",
       )
-      expect(console.log).not.toHaveBeenCalled()
-      expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(error.message)
-      expect(JSON.parse(vi.mocked(console.error).mock.calls[0][0]).status).toBe("failure")
+      expect(process.stdout.write).not.toHaveBeenCalled()
+      expect(JSON.stringify(vi.mocked(process.stderr.write).mock.calls)).not.toContain(
+        error.message,
+      )
+      expect(JSON.parse(String(vi.mocked(process.stderr.write).mock.calls[0][0])).status).toBe("failure")
     },
   )
 })
