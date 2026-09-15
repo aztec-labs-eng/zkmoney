@@ -16,7 +16,7 @@ pub contract PaylinkDirect {
 
     use paylink_note::{
         assert_windows, execute_claim, execute_claim_to_l1, execute_refund,
-        get_note_and_unpack_data, pack_data, PaylinkNote, TIER_BEARER, transfer, TRANSFER_META_LEN,
+        get_note_and_unpack_data, pack_data, PaylinkNote, transfer, TRANSFER_META_LEN,
     };
     use poseidon::poseidon2::Poseidon2;
 
@@ -56,10 +56,9 @@ pub contract PaylinkDirect {
             hash: DIRECT_HASH,
             sender_hash,
             data,
-            proof_registry: AztecAddress::zero(),
             refundable_until: refundable_until as Field,
             oidc_key_registry: AztecAddress::zero(),
-            tier: TIER_BEARER,
+            vkey_hash: 0,
             token_address,
         };
 

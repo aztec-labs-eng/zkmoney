@@ -9,7 +9,6 @@ use aztec::{
         traits::{Deserialize, FromField, Packable, Serialize, ToField},
     },
 };
-use paylink_proof_registry::PaylinkProofTierRegistry;
 use poseidon::poseidon2::Poseidon2;
 
 /// `Transfer.meta` width. Every paylink transfer takes a caller-supplied meta: the deposit's carries
@@ -17,112 +16,23 @@ use poseidon::poseidon2::Poseidon2;
 /// claim and refund legs forward whatever the caller read there, so the payout event carries it too.
 pub global TRANSFER_META_LEN: u32 = OxideToken::TRANSFER_META_LEN;
 
-/// Proof tiers. The note stores one; PaylinkProofTierRegistry says which circuits it admits, so a
-/// tier gains a proof type or rotates a circuit by a registry write rather than a redeploy.
-pub global TIER_BEARER: Field = 0; // the link is the credential; no proof, no registry
-pub global TIER_EMAIL: Field = 1; // zkJWT identity proof at claim
-pub global TIER_INVOICE: Field = 2; // zkEmail invoice proof at deposit, zkJWT identity at claim
-
-/// Proof slots within a tier. Which proof fills which slot is fixed by the escrow's code; the
-/// registry only decides which circuit may fill it.
-pub global ROLE_IDENTITY: Field = 0;
-/// The interior-leaf circuit an invoice's chunks are proved by.
-pub global ROLE_INVOICE: Field = 1;
-/// Admits the payout provider's webhook-signing key, by `bridge_key_hash`. The proof at this slot
-/// says a transfer exists to the IBAN the invoice printed and names the deposit address that funds
-/// it, so the escrow can pin its recipient to that address. A rotated provider key is a separate
-/// admission, not a silent substitution.
-pub global ROLE_PAYOUT: Field = 2;
-/// The final-leaf circuit, which is the one that finishes the body hash. A separate admission
-/// because it is a separate circuit, and the escrow chooses between the leaf circuits by the claim's
-/// own `kind`.
-pub global ROLE_INVOICE_FINAL: Field = 3;
-/// The base64-leaf circuit, which hashes a chunk and proves it holds no currency figure rather than
-/// searching it for one. Its own admission because admitting it where `ROLE_INVOICE` belongs would
-/// let a range that swept no offset stand in for one that swept every offset.
-pub global ROLE_INVOICE_B64: Field = 4;
-/// The attachment lanes of an invoice whose figures live in a PDF: one proof that a content stream
-/// inflates to the bytes the page lane read, one per page that reads figures and an account out of
-/// those bytes, and one that the font table and the page tree are the file's own.
-pub global ROLE_INVOICE_INFLATE: Field = 5;
-pub global ROLE_INVOICE_PAGE: Field = 6;
-pub global ROLE_INVOICE_OBJECTS: Field = 7;
-/// The page node, which folds a page's leaves pairwise in the browser so the escrow verifies a few
-/// roots. A root is a leaf's proof or a node's, and the escrow admits both.
-pub global ROLE_INVOICE_PAGE_NODE: Field = 8;
-
 /// Note for a Paylink
 /// - hash: the committed data (the email hash); direct paylinks use a fixed DIRECT_HASH
 /// - sender_hash: so the initiator can reclaim in the appropriate time range
 /// - data: packed amount and claim window
 /// - refundable_until: end of the creator refund window, which opens at creation
-/// - proof_registry/tier: which circuits this escrow accepts, looked up at proof time. Bearer
-///   paylinks set the registry to zero and the tier to TIER_BEARER, and never consult either.
-/// - oidc_key_registry: the identity oracle a tier carrying a zkJWT proof checks against. Held
-///   here rather than behind the tier because a private call cannot read public state to learn
-///   which contract to enqueue against.
+/// - oidc_key_registry/vkey_hash: optional email-zk binding fields; non-email
+///   paylinks set these to zero.
 #[derive(Eq, Packable, Serialize, Deserialize)]
 #[note]
 pub struct PaylinkNote {
     pub hash: Field,
     pub sender_hash: Field,
     pub data: Field,
-    pub proof_registry: AztecAddress,
     pub refundable_until: Field,
     pub oidc_key_registry: AztecAddress,
-    pub tier: Field,
+    pub vkey_hash: Field,
     pub token_address: AztecAddress,
-}
-
-// =============================================
-// PROOF TIER
-// =============================================
-
-/// Hold a proof's verification key to what `tier` admits at `role`. The caller has already verified
-/// its proof against `vkey_hash`; this is what makes that key one the tier accepts rather than one
-/// the prover chose. The enqueued view reverts the whole transaction, so an inadmissible key fails
-/// the claim it was presented for.
-pub fn assert_tier_admits(
-    proof_registry: AztecAddress,
-    tier: Field,
-    role: Field,
-    vkey_hash: Field,
-    context: &mut PrivateContext,
-) {
-    PaylinkProofTierRegistry::at(proof_registry).assert_vkey(tier, role, vkey_hash).enqueue_view_incognito(
-        context,
-    );
-}
-
-/// The invoice-tier funding check: the key is admitted at `role`, the invoice's DKIM key is admitted
-/// for its `d=`, and the escrow holds exactly the invoiced total in the settlement token's base
-/// units. Replaces `assert_tier_admits` at deposit; the token's scale and the DKIM keys live in the
-/// registry because a private call cannot read public state.
-pub fn assert_invoice_funding(
-    proof_registry: AztecAddress,
-    tier: Field,
-    role: Field,
-    vkey_hash: Field,
-    token_address: AztecAddress,
-    amount: u128,
-    invoice_minor: Field,
-    dkim_key_hash: Field,
-    context: &mut PrivateContext,
-) {
-    PaylinkProofTierRegistry::at(proof_registry)
-        .assert_invoice_funding(tier, role, vkey_hash, token_address, amount, invoice_minor, dkim_key_hash)
-        .enqueue_view_incognito(context);
-}
-
-/// Burn an invoice so it funds at most one escrow. Escrow addresses are counterfactual and one per
-/// link, so a nullifier pushed inside an escrow silos to that escrow and constrains nothing; the
-/// registry is the only state every escrow shares.
-pub fn consume_invoice(
-    proof_registry: AztecAddress,
-    invoice_nullifier: Field,
-    context: &mut PrivateContext,
-) {
-    PaylinkProofTierRegistry::at(proof_registry).consume_invoice(invoice_nullifier).enqueue(context);
 }
 
 // =============================================
