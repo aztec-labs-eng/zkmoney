@@ -37,8 +37,12 @@ export interface TxProgressNotification<Stage extends string> {
   stage: (stage: Stage) => void
   done: (txHash: string) => void
   fail: (message: string) => void
-  /** Nothing was sent: hide the row instead of failing it. */
+  /** Nothing was sent and the user is still on the screen: hide the row instead of failing it. */
   cancel: () => void
+  /** The user cancelled after leaving the screen: settle the row as cancelled. */
+  cancelled: () => void
+  /** The tx may have been sent but could not be confirmed. */
+  unconfirmed: (txHash: string) => void
 }
 
 interface RowCopy<Stage extends string> {
@@ -47,6 +51,8 @@ interface RowCopy<Stage extends string> {
   live: string
   settled: string
   failed: string
+  cancelled: string
+  unconfirmed: string
   icon: string
 }
 
@@ -56,6 +62,8 @@ const SEND: RowCopy<PayStage> = {
   live: "Sending",
   settled: "Sent",
   failed: "Send failed",
+  cancelled: "Send cancelled",
+  unconfirmed: "Send not confirmed",
   icon: "arrow.up.right",
 }
 
@@ -65,6 +73,8 @@ const CREATE: RowCopy<CreateStage> = {
   live: "Creating paylink",
   settled: "Paylink created",
   failed: "Paylink failed",
+  cancelled: "Paylink cancelled",
+  unconfirmed: "Paylink not confirmed",
   icon: "link",
 }
 
@@ -74,12 +84,15 @@ const CLAIM: RowCopy<ClaimStage> = {
   live: "Receiving",
   settled: "Received",
   failed: "Claim failed",
+  cancelled: "Claim cancelled",
+  unconfirmed: "Claim not confirmed",
   icon: "arrow.down.left",
 }
 
 function track<Stage extends string>(
   copy: RowCopy<Stage>,
   summary: string,
+  operationId?: string,
 ): TxProgressNotification<Stage> {
   const store = AppNotificationStore.get(webStorage)
   const id = `${copy.producer}:${crypto.randomUUID()}`
@@ -109,7 +122,7 @@ function track<Stage extends string>(
         systemIcon: copy.icon,
         severity: "info",
         pending: true,
-        target: { type: "transfer.pending" },
+        target: { type: "transfer.pending", ...(operationId ? { operationId } : {}) },
       }),
     done: (txHash) =>
       write({
@@ -128,20 +141,45 @@ function track<Stage extends string>(
         target: { type: "transfer.pending" },
       }),
     cancel: () => void store.dismiss(id).catch(console.warn),
+    cancelled: () =>
+      write({
+        title: copy.cancelled,
+        description: summary,
+        systemIcon: copy.icon,
+        severity: "info",
+        target: { type: "transfer.pending" },
+      }),
+    unconfirmed: (txHash) =>
+      write({
+        title: copy.unconfirmed,
+        description: "Check before sending again",
+        systemIcon: "exclamationmark.triangle.fill",
+        severity: "error",
+        target: { type: "transfer.txDetail", txHash },
+      }),
   }
 }
 
 /** `summary` is the row's second line once sent — e.g. "$25 to @alice". */
-export function trackSendProgress(summary: string): TxProgressNotification<PayStage> {
-  return track(SEND, summary)
+export function trackSendProgress(
+  summary: string,
+  operationId?: string,
+): TxProgressNotification<PayStage> {
+  return track(SEND, summary, operationId)
 }
 
 /** `summary` is the row's second line once received — e.g. "$25 via paylink". */
-export function trackClaimProgress(summary: string): TxProgressNotification<ClaimStage> {
-  return track(CLAIM, summary)
+export function trackClaimProgress(
+  summary: string,
+  operationId?: string,
+): TxProgressNotification<ClaimStage> {
+  return track(CLAIM, summary, operationId)
 }
 
 /** `summary` is the row's second line once created — e.g. "$25 paylink". */
-export function trackCreateProgress(summary: string): TxProgressNotification<CreateStage> {
-  return track(CREATE, summary)
+export function trackCreateProgress(
+  summary: string,
+  operationId?: string,
+): TxProgressNotification<CreateStage> {
+  return track(CREATE, summary, operationId)
 }

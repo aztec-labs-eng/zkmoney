@@ -4112,6 +4112,37 @@
   background: rgba(255, 255, 255, 0.12);
   color: var(--text-primary);
 }
+/* Always visible, unlike dismiss: a live row's only way to stop its transaction. */
+.ww-shell .ww-notifications__stop {
+  flex: none;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  color: var(--text-secondary);
+}
+.ww-shell .ww-notifications__stop:hover,
+.ww-shell .ww-notifications__stop:focus-visible {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text-primary);
+}
+.ww-shell .ww-stop-spinner {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--text-secondary);
+}
+.ww-shell .ww-notifications__stop .ww-stop-spinner {
+  color: inherit;
+}
+.ww-shell .ww-stop-spinner__square {
+  position: absolute;
+  border-radius: 2px;
+  background: currentColor;
+}
 .ww-shell .ww-notifications__head-actions {
   display: flex;
   align-items: center;

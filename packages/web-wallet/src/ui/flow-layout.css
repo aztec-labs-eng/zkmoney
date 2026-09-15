@@ -191,4 +191,8 @@ body:has(dialog.ww-modal-overlay[open]) {
     height: 44px;
     opacity: 1;
   }
+  .ww-shell .ww-modal.ww-notifications .ww-notifications__stop {
+    width: 32px;
+    height: 44px;
+  }
 }
