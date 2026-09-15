@@ -510,15 +510,15 @@ async function createSponsoredLinkFlow(
       },
     )
     if (!prepared) throw new Error("sponsored paylink create never prepared its link")
-    // The row now carries the tx-bearing link: later copies let a claimer read the memo.
+    // The row now carries the tx-bearing link: later copies let a claimer read the memo. The escrow
+    // is already funded and the row holds the prepared link, so a failed save never fails the create.
     const landed: PaymentLink = {
       ...linkShape(encodePaylinkInline(created), amount, decimals, flavor, email),
       memo,
     }
-    await TxLifecycleService.getInstance().patchPaylinkSynthRow(
-      queueId,
-      rowFields(created, landed.url),
-    )
+    await TxLifecycleService.getInstance()
+      .patchPaylinkSynthRow(queueId, rowFields(created, landed.url))
+      .catch((e) => console.warn("paylink create: landed link not saved:", e))
     return { txHash: created.txHash, params: created, link: landed }
   })
   if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)

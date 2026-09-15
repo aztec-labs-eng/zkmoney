@@ -613,7 +613,7 @@ describe("runTrackedOperation", () => {
       })
     })
 
-    it("withdraw throw after submit with completeOnReturn keeps the burn hash on the failed record", async () => {
+    it("withdraw throw after submit with completeOnReturn keeps the burn open with its hash for the tracker", async () => {
       const { withdrawals } = await setup()
       const outcome = await runTrackedOperation(
         withdrawRow(),
@@ -624,12 +624,46 @@ describe("runTrackedOperation", () => {
         { completeOnReturn: true },
       )
 
-      expect(outcome).toMatchObject({ success: false, txHash: HASH })
+      expect(outcome).toMatchObject({ success: false, txHash: HASH, submittedTrackingFailed: true })
       if (outcome.success || outcome.phase !== "run") return
       expect(withdrawals.get(outcome.queueId)).toMatchObject({
-        phase: "failed",
+        phase: "submitting",
         l2TxHash: HASH,
-        error: "late",
+      })
+    })
+
+    it("a row that fails to close after the flow finished keeps the success when completing on return", async () => {
+      const { transactions } = await setup()
+      vi.spyOn(transactions, "updateTransactionCompletion").mockRejectedValueOnce(
+        new Error("disk full"),
+      )
+      const outcome = await runTrackedOperation(
+        paylinkRow(),
+        async () => ({ txHash: HASH, paylink: "https://p" }),
+        { completeOnReturn: true },
+      )
+
+      expect(outcome).toMatchObject({
+        success: true,
+        txHash: HASH,
+        value: { paylink: "https://p" },
+      })
+      if (!outcome.success) return
+      expect((outcome.trackingError as Error).message).toBe("disk full")
+      expect(currentOperation()).toBeUndefined()
+    })
+
+    it("a hash that fails to stamp after the flow finished is non-retryable when a poller owns the row", async () => {
+      const { transactions } = await setup()
+      vi.spyOn(transactions, "patchTxHashForQueue").mockRejectedValueOnce(new Error("disk full"))
+      const outcome = await runTrackedOperation(sendRow(), async () => ({ txHash: HASH }))
+
+      expect(outcome).toMatchObject({
+        success: false,
+        phase: "run",
+        submittedTrackingFailed: true,
+        txHash: HASH,
+        error: "disk full",
       })
     })
 

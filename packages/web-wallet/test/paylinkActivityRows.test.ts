@@ -232,6 +232,28 @@ describe("paylink activity rows", () => {
     expect(view.amount).toBe("+$25.00")
   })
 
+  it("create: a landed link or a row that fail to save never fail the create", async () => {
+    const patch = vi
+      .spyOn(TxLifecycleService.getInstance(), "patchPaylinkSynthRow")
+      .mockImplementation(async (_queueId, fields) => {
+        // The prepared link saves; the landed link after funding does not.
+        if ((fields as { paylink?: string }).paylink && patch.mock.calls.length > 1) {
+          throw new Error("disk full")
+        }
+      })
+    const completion = vi
+      .spyOn(TransactionStorage.get(), "updateTransactionCompletion")
+      .mockRejectedValueOnce(new Error("disk full"))
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+
+    const link = await createLink()
+
+    expect(link.txHash).toBe(TX_HASH)
+    expect(completion).toHaveBeenCalled()
+    expect(h.refuel).toHaveBeenCalledTimes(1)
+    warn.mockRestore()
+  })
+
   it("claim: a memo that fails to save never fails the claim", async () => {
     await createLink()
     h.readDepositMeta.mockResolvedValueOnce({ memo: "thanks" })

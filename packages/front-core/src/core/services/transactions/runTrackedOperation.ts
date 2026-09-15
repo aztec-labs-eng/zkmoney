@@ -44,7 +44,15 @@ export interface RunTrackedOperationOptions {
 }
 
 export type TrackedOutcome<T> =
-  | { success: true; queueId: string; operationId: string; txHash?: string; value: T }
+  | {
+      success: true
+      queueId: string
+      operationId: string
+      txHash?: string
+      value: T
+      /** The flow finished but its row could not be closed; the flow's result still stands. */
+      trackingError?: unknown
+    }
   | {
       success: false
       phase: "setup"
@@ -167,6 +175,12 @@ export async function runTrackedOperation<T extends { txHash?: string }>(
         }
       }
     } catch (err) {
+      if (opts.completeOnReturn) {
+        // The tx landed and the flow has its result. Reporting it as failed invites a retry that
+        // sends it twice, so a row that will not close is logged and the success stands.
+        logger.warn("[runTrackedOperation] row not closed after the flow finished:", err)
+        return { success: true, queueId, operationId, txHash, value, trackingError: err }
+      }
       return {
         success: false,
         phase: "run",
@@ -266,15 +280,14 @@ async function settleFailure<T>(
       submittedTrackingFailed: fields.txHash !== undefined,
     })
   }
-  // A withdraw the node accepted keeps its burn hash; `close` also ends the record.
-  const stampWithdrawHash = async (hash: string, close: boolean) => {
+  // A burn the node accepted stays open with its hash: the withdrawal tracker reads the chain to
+  // tell mined from dropped, and a rescan never rebuilds a hash already on a record.
+  const stampWithdrawHash = async (hash: string) => {
     const store = WithdrawalStorage.get()
-    const l2TxHash = hash as WithdrawalRecord["l2TxHash"]
-    if (close) {
-      await store.patch(queueId, { phase: "failed", l2TxHash, error: messageOf(err) })
-    } else {
-      await store.patch(queueId, { phase: store.get(queueId)?.phase ?? "submitting", l2TxHash })
-    }
+    await store.patch(queueId, {
+      phase: store.get(queueId)?.phase ?? "submitting",
+      l2TxHash: hash as WithdrawalRecord["l2TxHash"],
+    })
   }
 
   const submittedTxHash =
@@ -283,7 +296,7 @@ async function settleFailure<T>(
   if (err instanceof SubmittedPendingRecordPersistError) {
     const fields = { txHash: err.txHash, submittedTrackingFailed: true } as const
     try {
-      if (isWithdraw) await stampWithdrawHash(err.txHash, false)
+      if (isWithdraw) await stampWithdrawHash(err.txHash)
       else await lifecycle.patchTxHashForQueue(queueId, err.txHash)
       return failure({ ...fields, error: `Submitted; tracking failed: ${err.cause.message}` })
     } catch (writeErr) {
@@ -292,10 +305,13 @@ async function settleFailure<T>(
   }
 
   if (submittedTxHash !== undefined) {
-    const fields = { txHash: submittedTxHash, submittedTrackingFailed: !opts.completeOnReturn }
+    const fields = {
+      txHash: submittedTxHash,
+      submittedTrackingFailed: isWithdraw || !opts.completeOnReturn,
+    }
     try {
       if (isWithdraw) {
-        await stampWithdrawHash(submittedTxHash, opts.completeOnReturn === true)
+        await stampWithdrawHash(submittedTxHash)
       } else if (opts.completeOnReturn) {
         await lifecycle.completeTransaction(
           queueId,

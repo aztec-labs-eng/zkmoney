@@ -167,7 +167,7 @@ describe("submitSponsoredWithdrawal", () => {
     }
   })
 
-  it("keeps the burn hash on a record that failed after the node accepted the burn", async () => {
+  it("keeps a burn the node accepted open with its hash, for the tracker to settle", async () => {
     const failing = deps()
     failing.tokenService.exitToL1PrivateSponsored = (async () => {
       currentOperation()!.submittedTxHash = L2_TX
@@ -179,11 +179,8 @@ describe("submitSponsoredWithdrawal", () => {
     )
 
     const [record] = getWithdrawalStore().list()
-    expect(record).toMatchObject({
-      phase: "failed",
-      l2TxHash: L2_TX,
-      error: "receipt lookup failed",
-    })
+    expect(record).toMatchObject({ phase: "submitting", l2TxHash: L2_TX })
+    expect(record?.error).toBeUndefined()
   })
 
   it("closes a passkey prompt without leaving a record behind", async () => {

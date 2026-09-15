@@ -28,7 +28,7 @@
  *     while it stays funded.
  *
  * `failed` is reachable from a pre-mine local error (owned by the hook /
- * `cancelByLocalId`), from a rejected/reverted paylink submission verified by its receipt,
+ * `cancelByLocalId`), from a dropped or reverted submission verified by its receipt,
  * or from a reorg-dropped burn (`WithdrawalStorage.demote`
  * with `droppedBurn`, owned by the reorg layer). A post-mine stall (relayer not running, dry subsidy reserve,
  * gas spike) surfaces as the derived, non-terminal `delayed` presentation (see
@@ -47,6 +47,7 @@ import { TxHash, TxStatus } from "@aztec/stdlib/tx"
 import type { AztecNode } from "@aztec/stdlib/interfaces/client"
 
 import {
+  currentOperation,
   fetchWithdrawalsWithIds,
   type SwapEscrowReader,
   type WithdrawalFinalizationReader,
@@ -449,16 +450,21 @@ export class WithdrawalTrackingService {
     const txHash = TxHash.fromString(l2TxHash)
     const { reader, portalContext } = this.bindingsFor(record)
 
-    if (record.phase === "submitting" && record.source === "paylink") {
-      // Mining publishes the hash before sendTx; don't race the live submission.
-      if (isPaylinkSubmissionActive(record.localId)) return
+    if (record.phase === "submitting") {
+      // A hash can land before the node answers; don't race a submission still in flight.
+      const live =
+        isPaylinkSubmissionActive(record.localId) ||
+        (record.operationId !== undefined && currentOperation()?.operationId === record.operationId)
+      if (live) return
       const receipt = await this.node.getTxReceipt(txHash)
       if (isFailedPaylinkSubmission(receipt)) {
         await this.store.patch(record.localId, {
           phase: "failed",
           error:
             receipt.error ||
-            "The withdrawal transaction was dropped or reverted. You can retry the link.",
+            (record.source === "paylink"
+              ? "The withdrawal transaction was dropped or reverted. You can retry the link."
+              : "The withdrawal transaction was dropped or reverted."),
         })
         return
       }

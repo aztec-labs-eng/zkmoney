@@ -11,6 +11,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TxStatus, TxExecutionResult } from "@aztec/stdlib/tx"
+import { provingProgress } from "@obsidion/proving-progress"
 import { trackPaylinkSubmission } from "../../../src/core/services/paylink/trackPaylinkSubmission"
 import type { Address, Hex } from "viem"
 import type {
@@ -35,10 +36,14 @@ import {
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 
 const mockFetch = vi.hoisted(() => vi.fn())
-vi.mock("@obsidion/sdk", () => ({
-  fetchWithdrawalsWithIds: mockFetch,
-  swapRouteForOutput: (output: string) => ({ USDC: 0, USDT: 1, ETH: 2 }[output]),
-}))
+vi.mock("@obsidion/sdk", async () => {
+  const { provingProgress } = await import("@obsidion/proving-progress")
+  return {
+    fetchWithdrawalsWithIds: mockFetch,
+    swapRouteForOutput: (output: string) => ({ USDC: 0, USDT: 1, ETH: 2 }[output]),
+    currentOperation: () => provingProgress.getCurrentOperationContext(),
+  }
+})
 
 const RECIPIENT = "0x1234567890abcdef1234567890abcdef12345678" as Address
 const L2TX_1 = ("0x" + "11".repeat(32)) as Hex
@@ -211,6 +216,49 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
         }
         await tracker.syncOnce()
         expect(store.get("w1")?.phase).toBe("failed")
+        expect(mockFetch).not.toHaveBeenCalled()
+      },
+    )
+
+    it.each([TxStatus.DROPPED, TxStatus.PROVEN])(
+      "fails an account burn whose receipt is %s once its operation has ended",
+      async (status) => {
+        const store = await seedStore()
+        await store.create({
+          ...submittingRecord("w1"),
+          operationId: "withdraw_op",
+          l2TxHash: L2TX_1,
+        })
+        const node = makeNode(status)
+        vi.mocked(node.getTxReceipt).mockResolvedValue({
+          status,
+          executionResult: TxExecutionResult.REVERTED,
+        } as never)
+        const tracker = WithdrawalTrackingService.get({
+          store,
+          node,
+          finalizationReader: makeReader(),
+          portalContext: PORTAL_CONTEXT,
+          scheduler: NOOP_SCHEDULER,
+        })
+        provingProgress.registerOperationContext({
+          abortController: new AbortController(),
+          operationId: "withdraw_op",
+          kind: "withdraw",
+          submitStarted: true,
+        })
+        try {
+          await tracker.syncOnce()
+          expect(node.getTxReceipt).not.toHaveBeenCalled()
+          expect(store.get("w1")?.phase).toBe("submitting")
+        } finally {
+          provingProgress.clearOperationContext()
+        }
+        await tracker.syncOnce()
+        expect(store.get("w1")).toMatchObject({
+          phase: "failed",
+          error: "The withdrawal transaction was dropped or reverted.",
+        })
         expect(mockFetch).not.toHaveBeenCalled()
       },
     )
