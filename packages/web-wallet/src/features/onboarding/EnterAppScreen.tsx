@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
+import type { Hex } from "viem"
 import {
   normalizeTag,
   useAccountContext,
@@ -17,7 +18,7 @@ import {
 } from "@obsidion/passkey-web"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
-import { checkAdmission } from "../identity/admission"
+import { checkAdmission, type AdmissionCheck } from "../identity/admission"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import {
@@ -46,9 +47,11 @@ import {
   PasskeyMismatchError,
   confirmTag,
   enterWithPasskey,
+  reservedTagMatch,
   type EnteredClaim,
   type EnterResult,
 } from "./oxideOnboarding"
+import { reservedNameHashes } from "./recoveryProbes"
 import { InvitationChrome } from "./InvitationChrome"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
 import { ConfirmTagModal } from "./steps/ConfirmTagModal"
@@ -58,11 +61,7 @@ import { InvitationStep } from "./steps/InvitationStep"
 /** The tag's passkey as L1 records it, held from the read until the "Sign in" tap pins it. */
 type Found = { tag: string; candidate: PasskeyCredentialCandidate; l2Address: string }
 
-/** What the refusal card's retry re-runs: whichever of the three actions ran last. */
-type LastAction = { kind: "enter" } | { kind: "lookup"; tag: string } | ({ kind: "pinned" } & Found)
-
-/** `byTag` marks a refusal raised on the by-tag path, whose card offers "Try a different tag". */
-type Refusal = RefusalState & { byTag?: boolean }
+type Unclaimed = Extract<EnterResult, { reason: "unclaimed" }>
 
 /** Which sign-in a result came from, and the tag it selected, for the branches shared by both. */
 type Entry = {
@@ -72,6 +71,26 @@ type Entry = {
   /** The tag's account, on the pinned path only. */
   l2Address?: string
 }
+
+/** The campaign's answer for a nameless account, once the caller's operation is still running. */
+type CampaignAnswer = Exclude<AdmissionCheck, { status: "cancelled" }>
+
+/** What the refusal card's retry re-runs: whichever action ran last. */
+type LastAction =
+  | { kind: "enter" }
+  | { kind: "lookup"; tag: string }
+  | ({ kind: "pinned" } & Found)
+  | { kind: "nameless"; result: Unclaimed; entry: Omit<Entry, "op">; check: CampaignAnswer }
+
+/**
+ * `byTag` marks a refusal raised on the by-tag path, whose card offers "Try a different tag";
+ * `committed`, one raised after an account was committed, whose only ways on are its retry and the
+ * signup it continues.
+ */
+type Refusal = RefusalState & { byTag?: boolean; committed?: boolean }
+
+/** A nameless account's claims as account-service holds them, and the tag the attempt carried. */
+type Reserved = { nameHashes: Hex[]; ensDomain: string; tag: string }
 
 /** The refusal row (by error name) each reading of a pinned `unknown` shows. */
 const DIAGNOSIS_ROWS: Record<UnknownDiagnosis, string> = {
@@ -155,6 +174,8 @@ export function EnterAppScreen() {
   // A recovered-but-unnamed claim + its rebuilt account, threaded to the confirm step.
   const claimRef = useRef<EnteredClaim | undefined>(undefined)
   const accountRef = useRef<ObsidionAccount | undefined>(undefined)
+  // Set instead of the two above when the confirm step names a reservation rather than a claim.
+  const [reserved, setReserved] = useState<Reserved>()
   const lastAction = useRef<LastAction>({ kind: "enter" })
 
   // The running action. Starting another aborts it; so do the user's cancel and unmount. Every
@@ -231,6 +252,66 @@ export function EnterAppScreen() {
    */
   const chooserRef = useRef(chooser)
 
+  /**
+   * Account-service's claims for a nameless account: any claim continues that signup under the tag
+   * naming it — the attempt's own, or the one the user confirms. False when it holds none, for the
+   * caller's usual outcome.
+   */
+  const resumeReservation = async (
+    result: Unclaimed,
+    entry: Entry,
+    check: CampaignAnswer,
+  ): Promise<boolean> => {
+    let nameHashes: Hex[]
+    try {
+      nameHashes = await reservedNameHashes(result.bootstrap)
+    } catch (e) {
+      if (entry.op.signal.aborted) return true
+      const { tag, action, l2Address } = entry
+      lastAction.current = { kind: "nameless", result, entry: { tag, action, l2Address }, check }
+      setRefusal({ name: "error", message: NETWORK_MESSAGE, committed: true })
+      throw e
+    }
+    if (entry.op.signal.aborted) return true
+    if (nameHashes.length === 0) return false
+    const matched = entry.tag ? reservedTagMatch(nameHashes, result.ensDomain, entry.tag) : null
+    if (matched) {
+      claimRoute(`/${matched}?resume=1`)
+      return true
+    }
+    claimRef.current = undefined
+    accountRef.current = undefined
+    setReserved({ nameHashes, ensDomain: result.ensDomain, tag: entry.tag })
+    setByTag({ kind: "off" })
+    setConfirming(true)
+    return true
+  }
+
+  /** A nameless account's way on, once the campaign has answered. */
+  const settleNameless = async (result: Unclaimed, entry: Entry, check: CampaignAnswer) => {
+    // A campaign that knows the key decides. Otherwise — a key it never saw, or the gate off, where
+    // "granted" is not its answer — account-service may hold the signup's claim. Test mode files
+    // every claim under one shared keyId, so there it names no one.
+    const campaignDecides = config.admissionGate && check.status !== "unknown"
+    if (!campaignDecides && !config.accountServiceTestMode) {
+      if (await resumeReservation(result, entry, check)) return
+    }
+    if (check.status === "unknown") {
+      // A key the waitlist has never seen: an ordinary signup, not a resumption.
+      toClaim()
+    } else if (check.status === "unavailable") {
+      setRefusal({ name: ADMISSION_UNAVAILABLE, message: "" })
+    } else {
+      // Through the queue or still in it: either way a tag is held, and the exit picks that
+      // reservation back up rather than starting a signup from nothing.
+      setRefusal(
+        check.status === "granted"
+          ? { name: GRANTED_REGISTRATION, message: "" }
+          : { name: QUEUED_REGISTRATION, message: queuedMessage(check.queuePosition) },
+      )
+    }
+  }
+
   /** The branches every sign-in result takes, whichever prompt produced it. */
   const settle = async (result: EnterResult, entry: Entry) => {
     // Recovery commits the account it found, which moves the storage pointer under record stores
@@ -268,6 +349,7 @@ export function EnterAppScreen() {
     } else if (result.reason === "confirm") {
       claimRef.current = result.claim
       accountRef.current = result.account
+      setReserved(undefined)
       setByTag({ kind: "off" })
       setConfirming(true)
     } else {
@@ -282,20 +364,7 @@ export function EnterAppScreen() {
         live,
       )
       if (!live() || check.status === "cancelled") return
-      if (check.status === "unknown") {
-        // A key the waitlist has never seen: an ordinary signup, not a resumption.
-        toClaim()
-      } else if (check.status === "unavailable") {
-        setRefusal({ name: ADMISSION_UNAVAILABLE, message: "" })
-      } else {
-        // Through the queue or still in it: either way a tag is held, and the exit picks that
-        // reservation back up rather than starting a signup from nothing.
-        setRefusal(
-          check.status === "granted"
-            ? { name: GRANTED_REGISTRATION, message: "" }
-            : { name: QUEUED_REGISTRATION, message: queuedMessage(check.queuePosition) },
-        )
-      }
+      await settleNameless(result, entry, check)
     }
   }
 
@@ -433,10 +502,25 @@ export function EnterAppScreen() {
     )
   }
 
+  /**
+   * A committed account's way on again, after its reservation lookup failed: no passkey prompt (the
+   * sign-in's chooser flag would ask again) and no second campaign verify.
+   */
+  const settleNamelessAgain = (last: Extract<LastAction, { kind: "nameless" }>) => {
+    const op = startOp()
+    setRefusal(undefined)
+    void run(
+      () => settleNameless(last.result, { ...last.entry, op }, last.check),
+      last.entry.action,
+      "enter",
+    )
+  }
+
   const rerun = () => {
     const last = lastAction.current
     if (last.kind === "enter") enter()
     else if (last.kind === "lookup") lookup(last.tag)
+    else if (last.kind === "nameless") settleNamelessAgain(last)
     else pinned(last)
   }
 
@@ -463,6 +547,12 @@ export function EnterAppScreen() {
 
   const confirm = (typedTag: string) => {
     setError(undefined)
+    if (reserved) {
+      const matched = reservedTagMatch(reserved.nameHashes, reserved.ensDomain, typedTag)
+      if (matched) claimRoute(`/${matched}?resume=1`)
+      else setError(`Couldn't match that tag — @${typedTag} is not the tag this passkey reserved.`)
+      return
+    }
     let entered: ReturnType<typeof confirmTag>
     try {
       entered = confirmTag(claimRef.current!, typedTag)
@@ -481,6 +571,12 @@ export function EnterAppScreen() {
     abortOp()
     cancelGate()
     toClaim()
+  }
+  // The same for a committed account whose signup may hold a tag, where the signup picks it back up.
+  const continueSignup = () => {
+    abortOp()
+    cancelGate()
+    claimRoute("?resume=1")
   }
   // Back to an empty field; whatever was running for the last tag ends first.
   const differentTag = () => {
@@ -532,9 +628,15 @@ export function EnterAppScreen() {
             exits={
               resuming ? (
                 pill("Continue signing up", "enter-cancel", () => claimRoute("?resume=1"))
+              ) : refusal.committed ? (
+                <>
+                  {pill("Continue signing up", "enter-continue", continueSignup)}
+                  {pill("Cancel sign-in", "enter-cancel", cancelSignIn)}
+                </>
               ) : (
                 <>
-                  {refusal.name === "NoWalletForPasskeyError" &&
+                  {(refusal.name === "NoWalletForPasskeyError" ||
+                    (refusal.name === "error" && !refusal.byTag)) &&
                     pill("Find my passkey by tag", "enter-by-tag", findByTag)}
                   {refusal.byTag &&
                     pill("Try a different tag", "enter-different-tag", differentTag)}
@@ -611,15 +713,19 @@ export function EnterAppScreen() {
       />
       <>
         <ConfirmTagModal
-          initialHandle={selectedTag}
+          key={reserved ? "reserved" : "claimed"}
+          initialHandle={reserved ? reserved.tag : selectedTag}
+          submitTitle={reserved ? "Continue signing up" : undefined}
           error={error}
           onConfirm={confirm}
           onShowPasskeys={() => {
             setConfirming(false)
+            setReserved(undefined)
+            setError(undefined)
             chooserRef.current = true
             enter()
           }}
-          onClose={cancelSignIn}
+          onClose={reserved ? continueSignup : cancelSignIn}
         />
       </>
     </InvitationChrome>

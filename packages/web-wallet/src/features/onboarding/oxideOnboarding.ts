@@ -77,7 +77,7 @@ import {
 } from "../../platform/auth/WebAlphaAuthService"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { awaitHandoffMaterial } from "../../platform/storage/handoffMaterial"
-import { anchorTiers, requireResolved } from "./recoveryProbes"
+import { anchorTiers, bootstrapKeyProvider, enterTiers, requireResolved } from "./recoveryProbes"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 
 const NAME_GRANT_KEY = "obsidion.name-grant"
@@ -120,6 +120,8 @@ export type EnterResult =
       reason: "unclaimed"
       account: ObsidionAccount
       bootstrap: PrivateKeyAccount
+      /** The wire domain a claimed tag hashes under, to name a reservation the caller finds. */
+      ensDomain: string
     }
   /** Claim found; the plaintext tag is needed to name it (hash-only on-chain). */
   | { entered: false; reason: "confirm"; claim: EnteredClaim; account: ObsidionAccount }
@@ -737,12 +739,7 @@ export type ClaimTagOutcome =
  * PR #1174): the wallet's own bootstrap key signs the request's `clientDataHash` directly.
  */
 function bootstrapProviderFor(masterSecret: OnboardingKeys["secretKey"]): BootstrapKeyProvider {
-  const bootstrap = deriveBootstrapKey(masterSecret)
-  return {
-    subject: bootstrap.address.toLowerCase(),
-    signClientDataHash: (hash) =>
-      bootstrap.sign({ hash: `0x${Buffer.from(hash).toString("hex")}` as Hex }),
-  }
+  return bootstrapKeyProvider(deriveBootstrapKey(masterSecret))
 }
 
 export function accountServiceFor(
@@ -966,8 +963,7 @@ export async function buildClaimSubscribeWitness(
  * Returning user, passkey-first: assert the passkey, settle its signing key (the key the L1 account
  * installed at registration, when it names one; otherwise a second assertion), derive both
  * candidate master keys, and let the anchors say which one is the account — this browser's record
- * if it has one, else the L1 Registry record for the OxideAccount each candidate's bootstrap key
- * predicts. A resolved claim
+ * if it has one, else the outside records in `enterTiers`. A resolved claim
  * re-registers the account and rebuilds the local records a browser-data wipe destroyed. Only the
  * tag's HASH lives on-chain, so the plaintext still needs a source: a `handle` from the claim
  * link enters directly when its hash matches; otherwise the caller confirms. No anchor →
@@ -1023,7 +1019,7 @@ export async function enterWithPasskey(
     resolved = await resolveRecoveredMsk(
       recovered,
       deriver.derive,
-      options.tiers ?? (await anchorTiers(config)),
+      options.tiers ?? (await enterTiers(config)),
     )
   } catch (err) {
     // This browser's own record for the pinned credential no longer reproduces from the passkey.
@@ -1049,7 +1045,7 @@ export async function enterWithPasskey(
 
   // The Registry record names the claim: the MSK's bootstrap key CREATE2-predicts the
   // OxideAccount, and `nameOf[account]` carries the tag's hash. A resolved candidate with a zero
-  // record is a nameless account this browser already knew.
+  // record is an account without a registered name.
   const predicted = await l1.predictAccountAddress(accountFactory, deriveBootstrapKey(msk).address)
   const nameHash = await l1.readNameOf(registry, predicted)
   throwIfEnded()
@@ -1060,6 +1056,7 @@ export async function enterWithPasskey(
       reason: "unclaimed",
       account: unclaimed,
       bootstrap: deriveBootstrapKey(msk),
+      ensDomain,
     }
   }
 
@@ -1083,6 +1080,19 @@ export async function enterWithPasskey(
 /** The bare form of `handle` that hashes to the entered claim's node; null when none does. */
 export function tagMatches(entered: EnteredClaim, handle: string): string | null {
   return matchWireNameHash(handle, entered.ensDomain, entered.nameHash as Hex)
+}
+
+/** The bare form of `handle` that hashes to any of `nameHashes`; null when none does. */
+export function reservedTagMatch(
+  nameHashes: readonly Hex[],
+  ensDomain: string,
+  handle: string,
+): string | null {
+  for (const nameHash of nameHashes) {
+    const matched = matchWireNameHash(handle, ensDomain, nameHash)
+    if (matched) return matched
+  }
+  return null
 }
 
 export function confirmTag(

@@ -445,6 +445,27 @@ export function OnboardingScreen({
     const namelessAddress = identity && !identity.handle ? identity.address : undefined
     retryRef.current = createAccountStep
     return acquireAndClaim(async (gen) => {
+      // The cache is proved against the account it names before it is handed back.
+      const fromCache = async () => {
+        const cached = await getAuthService()?.recoverFromCache?.()
+        if (!cached?.expectedAddress) return undefined
+        if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
+        const keys = await reusePasskeyAccount(
+          obsidionWallet,
+          cached.expectedAddress,
+          { credentialId: cached.credentialId },
+          gate,
+        )
+        if (gen === opGen.current) setObsidionAccount(keys.account)
+        return keys
+      }
+      // Resuming continues the signup this session committed, so its own key goes first: an
+      // identity left behind by another account, named or not, must not pin the passkey to that
+      // account's address.
+      if (resuming) {
+        const keys = await fromCache()
+        if (keys) return keys
+      }
       if (namelessAddress) {
         if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
         // The identity's own passkey is the one the session pointers name; a browser with several
@@ -461,25 +482,10 @@ export function OnboardingScreen({
         return keys
       }
       // A stored identity normally means this browser has an account already, so a fresh signup
-      // must not adopt a cached key instead. Resuming is the exception: the signup being continued
-      // is the session's own, and an identity left behind by a previous account must not suppress
-      // it. The cache is proved against the account it names before it is handed back.
-      // A stored identity normally means this browser has an account already, so a fresh signup
-      // must not adopt a cached key instead. Resuming is the exception: the signup being continued
-      // is the session's own, and an identity left behind by a previous account must not suppress
-      // it. The cache is proved against the account it names before it is handed back.
-      const cached =
-        identity && !resuming ? undefined : await getAuthService()?.recoverFromCache?.()
-      if (cached?.expectedAddress) {
-        if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
-        const keys = await reusePasskeyAccount(
-          obsidionWallet,
-          cached.expectedAddress,
-          { credentialId: cached.credentialId },
-          gate,
-        )
-        if (gen === opGen.current) setObsidionAccount(keys.account)
-        return keys
+      // must not adopt a cached key instead.
+      if (!identity && !resuming) {
+        const keys = await fromCache()
+        if (keys) return keys
       }
       // Resuming a signup means the passkey exists; with nothing here naming its account, the
       // recovery screen is where it is found again. Creating one would mint a second credential

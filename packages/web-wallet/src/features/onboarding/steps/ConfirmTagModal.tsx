@@ -4,18 +4,21 @@ import { normalizeTag } from "@obsidion/front-core"
 import { OnboardingCard } from "../OnboardingCard"
 
 /**
- * Login / Confirm tag: the passkey resolved an account whose claim the chain only stores by hash,
- * so the user names it. "Show passkeys" re-opens the native prompt for a different passkey.
+ * Login / Confirm tag: the passkey resolved an account whose claim is only known by hash — on the
+ * chain, or in a signup's reservation — so the user names it. "Show passkeys" re-opens the native
+ * prompt for a different passkey.
  */
 export function ConfirmTagModal({
   initialHandle = "",
   error,
+  submitTitle = "Login",
   onConfirm,
   onShowPasskeys,
   onClose,
 }: {
   initialHandle?: string
   error?: string
+  submitTitle?: string
   onConfirm: (handle: string) => void
   onShowPasskeys: () => void
   onClose: () => void
@@ -60,7 +63,7 @@ export function ConfirmTagModal({
           </p>
         )}
         <PrimaryGradientButton
-          title="Login"
+          title={submitTitle}
           isDisabled={!valid}
           onClick={() => valid && onConfirm(typed)}
         />
