@@ -7,6 +7,7 @@ The deployment environment selects the browser passkey RP. Changing the wallet's
 | `production`               | `auth.zk.money`    | `https://wallet.zk.money`, `https://launch.zk.money`                               |
 | `staging`                  | `staging.zk.money` | `https://wallet.staging.zk.money`, `https://launch.staging.zk.money`               |
 | `preview`                  | `staging.zk.money` | `https://wallet-pr-123.staging.zk.money`, `https://pr-123.launch.staging.zk.money` |
+| `prod-preview`             | `preview.zk.money` | `https://wallet-pr-123.preview.zk.money`, `https://launch-pr-123.preview.zk.money`; the campaign keeps the production site origin `https://launch.zk.money` for sign-in |
 | `local` (default)          | `localhost`        | Local browser and desktop development, including different ports                   |
 
 Hosted workflows set `VITE_PASSKEY_ENVIRONMENT` directly. They no longer consume the redundant `WEB_WALLET_PASSKEY_RP_ID`, campaign `VITE_PASSKEY_RP_ID`, or `LAUNCH_CAMPAIGN_PREVIEW_PASSKEY_RP_ID` GitHub variables. Existing repository, staging and Preview settings can remain; they do not select the RP. A manually supplied `VITE_PASSKEY_RP_ID` must match the selected environment or the build fails. Both front ends emit `passkey-target.json`, checked by `scripts/passkeys/assert-target.mjs` before publication. Production deploy/release workflows also use its `--live` check to require the approved related-origins document before publishing. The build also rejects handoff origins from another environment.

@@ -62,7 +62,7 @@ provider "aws" {
 }
 
 # The interlock: `-var environment=<x>` against another environment's credentials must die before
-# anything is planned (same pattern as iac/deployment/environment.tf). A null expected id skips
+# anything is planned (same pattern as iac/zkmoney-app/environment.tf). A null expected id skips
 # the check.
 data "aws_caller_identity" "current" {
   lifecycle {

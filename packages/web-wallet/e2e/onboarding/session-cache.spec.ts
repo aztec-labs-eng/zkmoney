@@ -33,8 +33,9 @@ test("a committed session reopens without a prompt, and a logout removes it", as
     await page.evaluate(() => JSON.parse(localStorage.getItem("webwallet.msk")!).credentialId),
   ).toEqual(await page.evaluate(() => localStorage.getItem("webwallet.credentialId")))
 
-  // A later tab shares the origin's cache and opens the same way once the first has let go.
-  await page.goto("about:blank")
+  // Close the first tab so its PXE storage lock is released before the next tab boots. Navigating
+  // away does not guarantee the old document's worker and its OPFS handles are gone in time.
+  await page.close()
   const other = await context.newPage()
   forwardBrowserProblems(other, "other tab")
   await other.goto("/")

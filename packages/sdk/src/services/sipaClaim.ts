@@ -28,6 +28,7 @@ import {
   encodeRegistrationProofs,
   encodeSweep,
   type DomainAuthArg,
+  type R1InstallArg,
   type SignedTermsArg,
   type SipaDeployArgs,
   type SweepArgs,
@@ -215,6 +216,45 @@ export async function readSweepEvents(
   })
 }
 
+export interface SipaRecoveredEvent {
+  /** The recovered token; `0x0` for the ETH path. */
+  token: Address
+  /** Where the funds went — the address the signature named, not the submitter. */
+  target: Address
+  amount: bigint
+  blockNumber: bigint
+  txHash: Hex
+}
+
+export async function readRecoveredEvents(
+  publicClient: PublicClient,
+  sipa: Address,
+  fromBlock?: bigint,
+  toBlock?: bigint,
+): Promise<SipaRecoveredEvent[]> {
+  const logs = await chunkedContractEvents(
+    publicClient,
+    { address: sipa, abi: SIPAAbi, eventName: "Recovered" },
+    fromBlock,
+    toBlock,
+  )
+
+  return logs.map((log) => {
+    const { args, blockNumber, transactionHash } = log as {
+      args: { token: Address; target: Address; amount: bigint }
+      blockNumber: bigint
+      transactionHash: Hex
+    }
+    return {
+      token: args.token,
+      target: args.target,
+      amount: args.amount,
+      blockNumber,
+      txHash: transactionHash,
+    }
+  })
+}
+
 /** An ERC-20 `Transfer` into a SIPA — the funding-attribution source. */
 export interface SipaFundingTransfer {
   /** Token-level sender. A contract-mediated transfer attributes the intermediary, not the wallet. */
@@ -229,6 +269,18 @@ export interface SipaFundingTransfer {
  * tx. Client-side replacement for the data the retired ens-gateway's on-chain
  * Transfer scan used to report. Same window semantics as `readSweepEvents`.
  */
+/** L1 block time in ms; undefined when the read fails so a wall-clock stamp can stand in. */
+export async function readBlockTimeMs(
+  publicClient: PublicClient,
+  blockNumber: bigint,
+): Promise<number | undefined> {
+  try {
+    return Number((await publicClient.getBlock({ blockNumber })).timestamp) * 1000
+  } catch {
+    return undefined
+  }
+}
+
 export async function readFundingTransfers(
   publicClient: PublicClient,
   token: Address,
@@ -309,9 +361,13 @@ export interface SipaFundingStatus {
  * window. `balance = 0` after a sweep is normal.
  *
  * `implementation` is the SIPA's intent implementation — the one the address commits to, whose
- * `depositFee()` the sweep charges. `params.fee` supplies that half when the caller already holds
+ * `depositFee()` the sweep charges. `params.fee` supplies the floor when the caller already holds
  * it, so one read serves every SIPA of that implementation; the cut is a per-deployment immutable
  * the caller reads once with `readFpcFundingCut`.
+ *
+ * `params.balanceScale` normalizes the balance into the fee's denomination when the sent token's
+ * decimals differ (mainnet: the pool swaps USDC/USDT ~1:1 into 18-dec DAI, which the fee and the
+ * cap are measured in — pass `10^(18 - sentDecimals)`). The returned `balance` stays raw.
  */
 export async function readSipaFundingStatus(
   publicClient: PublicClient,
@@ -321,6 +377,7 @@ export async function readSipaFundingStatus(
     implementation: Address
     fee?: bigint
     fpcFundingCut: bigint
+    balanceScale?: bigint
   },
 ): Promise<SipaFundingStatus> {
   const [balance, fee] = await Promise.all([
@@ -332,12 +389,13 @@ export async function readSipaFundingStatus(
     } as never) as Promise<bigint>,
     params.fee ?? readDepositFee(publicClient, params.implementation),
   ])
+  const scaled = balance * (params.balanceScale ?? 1n)
   const floor = fee + params.fpcFundingCut
   return {
     balance,
     fee,
     fpcFundingCut: params.fpcFundingCut,
-    sweepable: balance > floor && balance - floor <= TX_AMOUNT_CAP,
+    sweepable: scaled > floor && scaled - floor <= TX_AMOUNT_CAP,
   }
 }
 
@@ -486,6 +544,8 @@ export function buildRegistrationSweepCall(params: {
   domainAuth: DomainAuthArg
   /** {@link EMPTY_SIGNED_TERMS} to register on the contract's immutable schedule. */
   signedTerms: SignedTermsArg
+  /** The passkey install the sweep bundles through the EntryPoint. */
+  r1Install: R1InstallArg
   token: Address
   /** Credited the pool tip — the user's own L1 address for a self-sweep. */
   relayer: Address
@@ -504,6 +564,7 @@ export function buildRegistrationSweepCall(params: {
         consentSig: params.consentSig,
         domainAuth: params.domainAuth,
         signedTerms: params.signedTerms,
+        r1Install: params.r1Install,
       }),
     },
     multicall3: params.multicall3,

@@ -46,7 +46,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   getOxideTuple: async () => mockTuple(),
   l1PublicClient: () => ({ readContract: async () => CUT }),
 }))
-vi.mock("../src/features/onboarding/accountSetup", () => ({
+vi.mock("../src/features/onboarding/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
   noteSubscribed: vi.fn(),
 }))
@@ -87,7 +87,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ensureContractRegisteredInPXE: vi.fn(async () => {}),
   getSipaBroadcasterArtifact: vi.fn(async () => ({})),
   SIPABroadcasterContract: {
-    at: vi.fn(() => ({ methods: { broadcast_l1_operation_16k: broadcastTier } })),
+    at: vi.fn(() => ({ methods: { broadcast_l1_operation_2k: broadcastTier } })),
   },
 }))
 

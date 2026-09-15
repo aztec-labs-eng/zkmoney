@@ -45,6 +45,14 @@ describe("frontend publish plan", () => {
     expect(() => previewKeyPrefix("../../root", "staging")).toThrow(/pr-<number>/)
   })
 
+  it("maps prod-backed previews — prod bundles, launch-pr handles — into the campaign subtree", () => {
+    expect(previewKeyPrefix("launch-pr-1482", "prod", true)).toBe("campaign/previews/launch-pr-1482/")
+    expect(() => previewKeyPrefix("launch-pr-1482", "staging", true)).toThrow(/publish them as prod/)
+    expect(() => previewKeyPrefix("pr-1482", "prod", true)).toThrow(/launch-pr-<number>/)
+    expect(() => previewKeyPrefix("launch-pr-1482", "staging")).toThrow(/pr-<number>/)
+    expect(() => previewKeyPrefix(undefined, "prod", true)).toThrow(/needs a preview handle/)
+  })
+
   it("uploads assets, then the root, then index.html alone, and invalidates only the root", () => {
     const plan = planPublish(["index.html", "push-sw.js", "assets/b.js", "og.png", "assets/a.wasm"])
     expect(plan.phases).toEqual([

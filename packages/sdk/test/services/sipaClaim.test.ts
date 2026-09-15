@@ -397,6 +397,12 @@ describe("buildRegistrationSweepCall", () => {
   const relayer = "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b" as Address
   const consentSig = `0x${"cd".repeat(65)}` as Hex
   const domainAuth = { nonce: 7n, deadline: 1893456000n, signature: `0x${"ee".repeat(65)}` as Hex }
+  const r1Install = {
+    qx: `0x${"a1".repeat(32)}` as Hex,
+    qy: `0x${"a2".repeat(32)}` as Hex,
+    metadata: `0x${"cc".repeat(20)}` as Hex,
+    signature: `0x${"dd".repeat(65)}` as Hex,
+  }
   const args = {
     sipaFactory,
     sipa: SIPA,
@@ -405,6 +411,7 @@ describe("buildRegistrationSweepCall", () => {
     consentSig,
     domainAuth,
     signedTerms: EMPTY_SIGNED_TERMS,
+    r1Install,
     token,
     relayer,
   }
@@ -413,7 +420,12 @@ describe("buildRegistrationSweepCall", () => {
     token,
     relayer,
     intentData: registrationData,
-    proofs: encodeRegistrationProofs({ consentSig, domainAuth, signedTerms: EMPTY_SIGNED_TERMS }),
+    proofs: encodeRegistrationProofs({
+      consentSig,
+      domainAuth,
+      signedTerms: EMPTY_SIGNED_TERMS,
+      r1Install,
+    }),
   })
 
   it("sweeps a deployed registration SIPA directly, revealing the intent and its proofs", () => {

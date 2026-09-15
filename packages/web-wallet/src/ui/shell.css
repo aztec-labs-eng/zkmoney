@@ -2086,7 +2086,7 @@
   font-weight: 600;
 }
 
-/* Contacts: the single centred glass panel (list, chat). */
+/* Contacts: the single glass panel (list, chat). It sits at the left edge of the content column, not centred. */
 .ww-panel {
   width: 560px;
   max-width: 100%;
@@ -2094,7 +2094,8 @@
   min-height: 0;
   /* Content padding + top bar + gap: the panel fills the viewport and scrolls inside. */
   max-height: calc(100dvh - 210px);
-  align-self: center;
+  /* .ww-content is a column flex, so this is the horizontal axis: left-align, not centre. */
+  align-self: flex-start;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
@@ -2745,7 +2746,6 @@
   gap: 24px;
   padding: 24px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
 }
 .ww-deposit__fields {
   width: 100%;
@@ -2938,7 +2938,7 @@
   font-weight: 500;
   color: var(--text-secondary);
 }
-.ww-deposit__connect {
+.zkm-btn-reset.ww-deposit__connect {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -3631,6 +3631,50 @@
   text-align: center;
 }
 
+/* The likely reasons a prompt offered nothing, grouped so they read as one set of possibilities. */
+.ww-passkey-causes {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  width: 100%;
+  padding: var(--space-16);
+  border-radius: var(--radius-16);
+  background: rgba(255, 255, 255, 0.04);
+  text-align: left;
+}
+.ww-passkey-causes__heading {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.ww-passkey-causes__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ww-passkey-causes__list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ww-passkey-causes__title {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.ww-passkey-causes__detail {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
 /* Activity panel: filter chips over day-grouped rows. */
 .ww-chip-row .ww-activity__chip {
   padding: 10px 32px;
@@ -3868,9 +3912,6 @@
   font-size: 16px;
   font-weight: 600;
   color: var(--text-primary);
-}
-.ww-pay__cancel:disabled {
-  opacity: 0.4;
 }
 .ww-pay__warn {
   font-size: 11px;

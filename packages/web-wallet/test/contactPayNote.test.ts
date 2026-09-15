@@ -54,7 +54,7 @@ vi.mock("../src/platform/xmtp/xmtpLifecycle", () => ({
   xmtpUnavailableMessage: () => "unavailable",
 }))
 vi.mock("../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: () => {} }))
-vi.mock("../src/features/onboarding/accountSetup", () => ({
+vi.mock("../src/features/onboarding/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ subscribe: false }),
   noteSubscribed: () => {},
 }))

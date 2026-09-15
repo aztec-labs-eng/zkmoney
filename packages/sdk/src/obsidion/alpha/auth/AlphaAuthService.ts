@@ -56,6 +56,12 @@ export type RecoveryMetadata = {
    * the credential so the browser offers the devices the passkey actually lives on.
    */
   transports?: readonly string[]
+  /**
+   * Transports this browser's own assertions implied for the authenticator (a hardware key's
+   * physical set), kept apart from what creation reported. A reader prefers `transports` when
+   * both are present.
+   */
+  inferredTransports?: readonly string[]
 }
 
 /** Input to the commit step — reseeds the Keychain and seeds the caches. */

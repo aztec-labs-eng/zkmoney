@@ -104,8 +104,8 @@ pub fn compute_intents_hash_from_inner_hash(context: &mut PrivateContext, inner_
 
 /// Pay for a cancel through an FPC fee call. The account never nominates itself as fee payer here,
 /// so the callee must: a call that only spends leaves the tx with no fee payer, which the kernel
-/// rejects. The call runs as the
-/// account, so it must never target the account itself: that would satisfy `enable_key`'s sender check.
+/// rejects. The call runs as the account, so it must never target the account itself: a self-call
+/// would pass any sender check the account's own functions make.
 pub fn handle_cancel_fee(context: &mut PrivateContext, address: AztecAddress, fee_call: FunctionCall) {
     assert(fee_call.target_address != address, "cancel: fee call cannot target the account");
     AppPayload::execute_call(context, fee_call);

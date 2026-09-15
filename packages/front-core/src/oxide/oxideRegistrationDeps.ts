@@ -7,8 +7,10 @@
 import { type Address, type Hex, type PublicClient } from "viem"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
+  type AuthKeyEntry,
   type R1PublicKeyArg,
   type SipaDeployArgs,
+  OxideAccountAbi,
   getAccountNonce,
   getAuthKeys,
   getUserOpHash,
@@ -200,7 +202,11 @@ export function createRegistrationSipaDeriver(deps: {
     const stealth = deriveStealthKey(input.masterSecret)
     const { day, nonce } = registrationDayNonce(input.nameHash)
     const selfResolver = new SipaSelfResolver(stealth.scalar, operator.resolverPublicKey)
-    const resolution = await selfResolver.resolve(AztecAddress.fromStringUnsafe(input.l2Address), day, nonce)
+    const resolution = await selfResolver.resolve(
+      AztecAddress.fromStringUnsafe(input.l2Address),
+      day,
+      nonce,
+    )
     const intent: RegistrationIntent = {
       owner: input.owner,
       nameHash: input.nameHash,
@@ -381,8 +387,36 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
     getUserOpHash: (entryPoint, op) =>
       getUserOpHash(client, entryPoint, op as Parameters<typeof getUserOpHash>[2]),
     getAuthKeys: (account) => getAuthKeys(client, account),
+    readAuthKeys: (account, max) => readAuthKeysBounded(publicClient, account, max),
     getCode: (address) => publicClient.getCode({ address }),
   }
+}
+
+/** `OxideAccount.authKeyCount`, then either the whole array (when it fits) or the first `max` by index. */
+async function readAuthKeysBounded(
+  publicClient: PublicClient,
+  account: Address,
+  max: number,
+): Promise<readonly AuthKeyEntry[]> {
+  const count = Number(
+    await publicClient.readContract({
+      address: account,
+      abi: OxideAccountAbi,
+      functionName: "authKeyCount",
+    }),
+  )
+  if (count === 0) return []
+  if (count <= max) return getAuthKeys(publicClient as Parameters<typeof getAuthKeys>[0], account)
+  return Promise.all(
+    Array.from({ length: max }, (_, index) =>
+      publicClient.readContract({
+        address: account,
+        abi: OxideAccountAbi,
+        functionName: "getAuthKey",
+        args: [BigInt(index)],
+      }),
+    ),
+  )
 }
 
 /**
@@ -393,4 +427,13 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
 export async function resolveStoredR1Key(): Promise<R1PublicKeyArg | undefined> {
   const data = await AccountStorage.get().getWebAuthnDataForCurrentAccount()
   return data ? pubkeyToR1KeyArg(data.pubkey) : undefined
+}
+
+/**
+ * The current account's passkey credential id — the install's `addAuthKey` metadata. Reads the
+ * STORED value only, so registration installs the first r1 key popup-free.
+ */
+export async function resolveStoredCredentialId(): Promise<string | undefined> {
+  const data = await AccountStorage.get().getWebAuthnDataForCurrentAccount()
+  return data?.credentialId
 }

@@ -17,6 +17,7 @@
  */
 import { createPublicClient, isAddress, type Address, type Hex, type PublicClient } from "viem"
 import { EthAddress } from "@aztec/foundation/eth-address"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   buildDepositIntent,
   buildSipaSweepCall,
@@ -277,8 +278,16 @@ export async function selfSweep(
     manifest,
     implementation,
     readDeployed: (sipa) => readSipaDeployed(publicClient, sipa),
+    // A 6-dec stable on the SIPA is measured against the 18-dec DAI fee it swaps into.
     readFunding: (sipa, token) =>
-      readSipaFundingStatus(publicClient, { sipa, token, implementation, fpcFundingCut: cut }),
+      readSipaFundingStatus(publicClient, {
+        sipa,
+        token,
+        implementation,
+        fpcFundingCut: cut,
+        balanceScale:
+          10n ** BigInt(Math.max(DEFAULT_DECIMALS - (record.tokenDecimals ?? DEFAULT_DECIMALS), 0)),
+      }),
     predict: (args) => Promise.resolve(sipaAddressFromArgs(manifest.sipaFactory, args)),
     store: SIPADepositStore.get(new WebStorageAdapter()),
   })

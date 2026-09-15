@@ -31,6 +31,8 @@ export type AdmissionCheck =
   | { status: "unknown" }
   /** Campaign unreachable or answering garbage — the caller decides how hard to fail. */
   | { status: "unavailable" }
+  /** The caller's operation ended while the verify was pending: nothing cached, reported or emitted. */
+  | { status: "cancelled" }
 
 function loadCache(): AdmissionCache | null {
   try {
@@ -186,25 +188,30 @@ export async function verifyAdmission(bootstrap: PrivateKeyAccount): Promise<Adm
  * the grant is admitting. Call with the unlocked bootstrap account wherever entry is about to be
  * decided (onboarding completion, /enter). Every resolution of the network verify — and only the
  * verify: the gate-off and cached fast paths answered without asking — emits one
- * `admission_checked` with the caller's surface.
+ * `admission_checked` with the caller's surface. `stillOwns` is asked once the verify settles: a
+ * caller whose operation ended meanwhile gets `cancelled`, with nothing cached, emitted or shown.
  */
 export async function checkAdmission(
   bootstrap: PrivateKeyAccount,
   l2Address: string,
   surface: AdmissionSurface,
+  stillOwns?: () => boolean,
 ): Promise<AdmissionCheck> {
   if (!admissionGateEnabled()) return { status: "granted" }
   if (hasCachedAdmission(bootstrap.address) && cacheAdmits(l2Address)) return { status: "granted" }
 
+  const ended = () => stillOwns !== undefined && !stillOwns()
   const resolve = (check: AdmissionCheck): AdmissionCheck => {
     fireEvent("admission_checked", { outcome: admissionOutcome(check.status), surface })
     return check
   }
   try {
     const check = await verifyAdmission(bootstrap)
+    if (ended()) return { status: "cancelled" }
     if (check.status === "granted") cacheAdmission(bootstrap.address, l2Address)
     return resolve(check)
   } catch (err) {
+    if (ended()) return { status: "cancelled" }
     // The flow still fails closed (queued-style copy), but a transport failure is an operational
     // error, not a clean "queued" — reportable so launch-week triage can tell them apart.
     fireEvent("action_failed", { action: "admission_check", code: "admission_unreachable" })
