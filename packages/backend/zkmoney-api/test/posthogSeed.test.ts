@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest"
 
+import {
+  PASSKEY_CEREMONY_ENUM_PROPS,
+  PASSKEY_TELEMETRY_PLATFORMS,
+} from "../../../passkey-web/src/policy/passkeyTelemetryVocabulary.ts"
 import { isSubset, runSeed, type SeedTarget } from "../src/posthog/seed.js"
 import {
   ERROR_REPORT_DASHBOARD,
   DASHBOARDS,
   KNOWN_EVENTS,
   KNOWN_PROPS,
+  KNOWN_VALUES,
+  LABEL_SEPARATORS,
   SEED_TAG,
 } from "../src/posthog/seedSpec.js"
 
@@ -21,6 +27,17 @@ function walk(node: unknown, visit: (obj: Json) => void): void {
     for (const value of Object.values(node)) walk(value, visit)
   }
 }
+
+/** Single-quoted HogQL literals that are not a known event, a known prop value or a label separator. */
+const unknownLiterals = (query: string): string[] =>
+  [...query.matchAll(/'([^']+)'/g)]
+    .map(([, token]) => token)
+    .filter(
+      (token) =>
+        !KNOWN_EVENTS.has(token) && !KNOWN_VALUES.has(token) && !LABEL_SEPARATORS.has(token),
+    )
+
+const hogqlText = (query: Json): string => (query.source as Json).query as string
 
 describe("seed spec", () => {
   it("has unique dashboard and insight names", () => {
@@ -38,14 +55,27 @@ describe("seed spec", () => {
             expect(KNOWN_EVENTS.has(String(obj.event)), `${insight.name}: ${obj.event}`).toBe(true)
           }
           if (obj.kind === "HogQLQuery") {
-            // The HogQL panels quote nothing but event names; every literal must be a known event.
-            for (const [, token] of String(obj.query).matchAll(/'([^']+)'/g)) {
-              expect(KNOWN_EVENTS.has(token), `${insight.name}: '${token}'`).toBe(true)
-            }
+            expect(unknownLiterals(String(obj.query)), insight.name).toEqual([])
           }
         })
       }
     }
+  })
+
+  it("rejects a HogQL literal that is not a known event, value or label separator", () => {
+    const query = `select concat(properties.os, ' · ', properties.browser), concat(properties.os, ' / ')
+from events
+where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastpass')
+  and properties.platform = 'campaign_web'`
+    expect(unknownLiterals(query)).toEqual([" / ", "lastpass", "campaign_web"])
+  })
+
+  it("knows only passkey vocabulary values", () => {
+    const vocabulary = new Set<string>([
+      ...PASSKEY_TELEMETRY_PLATFORMS,
+      ...Object.values(PASSKEY_CEREMONY_ENUM_PROPS).flat(),
+    ])
+    for (const value of KNOWN_VALUES) expect(vocabulary.has(value), value).toBe(true)
   })
 
   it("references only known event properties", () => {
@@ -80,6 +110,32 @@ describe("seed spec", () => {
             expect((obj.series as unknown[]).length, insight.name).toBeGreaterThanOrEqual(2)
           }
         })
+      }
+    }
+  })
+
+  it("draws at most seven series per chart", () => {
+    // A breakdown chart draws the top values its query keeps plus the values it never folds away.
+    const breakdownSeries: Record<string, { top: number; extra: string[] }> = {
+      "Creation share by provider, weekly": { top: 4, extra: ["other", "not_reported", "unknown"] },
+      "Success rate by OS and browser, weekly": { top: 7, extra: [] },
+    }
+    for (const dashboard of DASHBOARDS) {
+      for (const insight of dashboard.insights) {
+        const settings = insight.query.chartSettings as Json | undefined
+        if (!settings) continue
+        const yAxis = settings.yAxis as unknown[]
+        let series = yAxis.length
+        if (settings.seriesBreakdownColumn) {
+          const bound = breakdownSeries[insight.name]
+          expect(bound, `${insight.name}: breakdown chart with no series bound`).toBeDefined()
+          const query = hogqlText(insight.query)
+          expect(query, insight.name).toMatch(new RegExp(`\\blimit ${bound.top}\\b`))
+          for (const value of bound.extra) expect(query, insight.name).toContain(`'${value}'`)
+          expect(yAxis, insight.name).toHaveLength(1)
+          series = bound.top + bound.extra.length
+        }
+        expect(series, insight.name).toBeLessThanOrEqual(7)
       }
     }
   })
@@ -323,5 +379,64 @@ describe("error report dashboard", () => {
     ]) {
       expect(query).toContain(`properties.${prop}`)
     }
+  })
+})
+
+describe("passkeys dashboard", () => {
+  const dashboard = DASHBOARDS.find((d) => d.name === "Passkeys")!
+  const queryOf = (name: string) =>
+    hogqlText(dashboard.insights.find((insight) => insight.name === name)!.query)
+
+  it("seeds one dashboard with every panel", async () => {
+    const server = fakeServer()
+    const summary = await runSeed(target(server.fetchFn), { dashboards: [dashboard], dry: true })
+    expect(summary.actions.filter((a) => a.kind === "create")).toHaveLength(
+      dashboard.insights.length + 1,
+    )
+    expect(summary.actions.find((a) => a.type === "dashboard")?.name).toBe("Passkeys")
+  })
+
+  it("hides a rate panel's groups under 5 events after aggregating them", () => {
+    const countPanels = new Set([
+      "Passkey attempts, last 7 days",
+      "Credentials created, last 7 days",
+      "Refusals by reason and provider",
+      "Error reports by provider and browser",
+    ])
+    for (const insight of dashboard.insights) {
+      if (countPanels.has(insight.name)) continue
+      const query = queryOf(insight.name)
+      const floor = query.match(/\b(having|where)\s+(\w+)\s*>=\s*5\b/)
+      expect(floor, insight.name).not.toBeNull()
+      const [, clause, column] = floor!
+      const before = query.slice(0, floor!.index)
+      expect(before, insight.name).toMatch(new RegExp(`\\b(count|sum)\\([^\\n]*\\bas ${column}\\b`))
+      // A having clause follows its group by; a where clause filters the aggregating subquery.
+      if (clause === "having") expect(before, insight.name).toMatch(/\bgroup by\b/)
+      else expect(before.trimEnd().endsWith(")"), insight.name).toBe(true)
+    }
+  })
+
+  it("builds creation share from created credentials, whatever the outcome", () => {
+    for (const name of [
+      "Creation share by provider, weekly",
+      "Creation share by provider, complete",
+    ]) {
+      const query = queryOf(name)
+      expect(query).toContain("properties.credential_created = 'yes'")
+      expect(query).not.toContain("properties.outcome")
+    }
+  })
+
+  it("keeps not_reported and unknown as their own creation-share series", () => {
+    const query = queryOf("Creation share by provider, weekly")
+    expect(query).toContain("multiIf(c.provider in ('not_reported', 'unknown'), c.provider,")
+    expect(query).toContain("properties.provider not in ('not_reported', 'other', 'unknown')")
+  })
+
+  it("counts error reports once per report among reports with device fields", () => {
+    const query = queryOf("Error reports by provider and browser")
+    expect(query).toContain("count(distinct properties.report_id)")
+    expect(query).toContain("toInt(properties.export_version) = 2")
   })
 })

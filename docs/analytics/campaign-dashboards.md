@@ -57,6 +57,14 @@ says otherwise.
 | Push funnel                | HogQL — `campaign_push_clicked / campaign_push_delivered` per broadcast day (CTR); delivered counts are self-reported by service workers, so a missing delivery means unknown, not failed                                               | `campaign_push_delivered`, `campaign_push_clicked`                            |
 | Reserve → granted → launch | Funnel over day-level counts — `campaign_reserved` (ping) → `campaign_access_granted` (fact) → `campaign_launch_app_clicked` (ping); counts joined by date, not by person (no shared id exists, on purpose)                             | `campaign_reserved`, `campaign_access_granted`, `campaign_launch_app_clicked` |
 
+### Passkey results
+
+The campaign's passkey step (create and sign-in, including the laptop phone-reach check) sends one
+`passkey_ceremony` ping per attempt. Its panels share the **Passkeys** dashboard with the wallet's
+passkey events; panels, rate definitions and caveats are in
+[dashboards.md §7](./dashboards.md#7-passkeys), and the campaign-only panels filter
+`platform = campaign-web`.
+
 ## Data-quality caveats (write these into panel descriptions)
 
 - **Share-on-X is client-asserted.** `campaign_reward_awarded · type=share-tag-on-x` and the
@@ -71,6 +79,17 @@ says otherwise.
   belong in campaign Postgres (below).
 - **Day truncation.** Fact timestamps are truncated to the day; intra-day ordering questions are
   Postgres questions.
+- **Passkey pings count attempts, not people.** `passkey_ceremony` pings carry no identifier, and
+  the API stores them at hour precision with no id of any kind; the distinct id `anonymous` is
+  attached when they are sent. A visitor who retries counts once per attempt. Shuffling and the
+  shared hour stamp keep one visitor's pings from being ordered against another's, but `attempt`
+  (1 / 2 / 3+) orders the tries inside one visit, so in a sparse hour two pings from the same visit
+  can be told apart.
+- **Passkey pings arrive in hourly batches.** Each closed UTC hour reaches PostHog whole and
+  shuffled, every ping at that hour, up to about 80 minutes after it was sent when nothing is
+  waiting — a run sends at most 24 hours, so a backlog drains over several runs. Campaign passkey
+  panels never include the current hour, and a resent ping keeps its event id. The wallet's passkey
+  events forward in real time. Details in [dashboards.md §7](./dashboards.md#7-passkeys).
 
 ## Postgres precision queries (authoritative store)
 

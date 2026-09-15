@@ -11,10 +11,10 @@ Postgres views remain the precision path. The launch campaign's funnel and queue
 
 ## Two read paths
 
-| Path               | Data                                                                                                       | Access                        |
-| ------------------ | ---------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| PostHog dashboards | `/events` passthrough (near-realtime) + degraded paylink copy (~24h delay, day-truncated, HMAC'd link ids) | PostHog project members       |
-| Postgres k=5 views | `paylink_events` weekly aggregates, k=5 floor                                                              | `zkmoney_reporting` role only |
+| Path               | Data                                                                                                                                      | Access                        |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| PostHog dashboards | `/events` passthrough (near-realtime; campaign passkey pings hourly) + degraded paylink copy (~24h delay, day-truncated, HMAC'd link ids) | PostHog project members       |
+| Postgres k=5 views | `paylink_events` weekly aggregates, k=5 floor                                                                                             | `zkmoney_reporting` role only |
 
 PostHog event names: `/events` rows arrive under their wallet event name (`distinct_id` = the
 wallet's persistent anonymous device id). Cohort caveat: on 2026-08-28 (ULT-740) the device id
@@ -26,8 +26,8 @@ space, never joinable to a device.
 
 ## Dashboards
 
-Six dashboards — one per funnel, plus the cross-flow activation spine. Panels are Trends/Funnel
-insights over the named events unless a HogQL note says otherwise.
+Seven dashboards — one per funnel, the cross-flow activation spine, and passkey results. Panels are
+Trends/Funnel insights over the named events unless a HogQL note says otherwise.
 
 ### 1. Onboarding
 
@@ -124,6 +124,117 @@ streams out of the denominator.
 | First-send share            | HogQL: devices that booted that week whose first-ever send also lands that week / that week's booted devices — the numerator is a subset of the denominator by construction                              | `send_submitted`, `pxe_boot_completed`                    |
 | Time-to-first-funding       | HogQL: per device, first `onboarding_completed` → first `deposit_funded` (p50/p90 hours), with the swept lap alongside — ULT-354's headline metric, reframed onboard→funded since the web has no install | `onboarding_completed`, `deposit_funded`, `deposit_swept` |
 | First-receive approximation | HogQL: devices that booted that week whose first-ever `deposit_swept` also lands that week / that week's booted devices — an approximation on purpose: no dedicated first-receive event exists           | `deposit_swept`, `pxe_boot_completed`                     |
+
+### 7. Passkeys
+
+Every passkey action in the launch campaign and the web wallet ends in at most one
+`passkey_ceremony` event: ceremony, outcome and reason, provider, whether a credential was created,
+route, request count (`prompts`), attempt number, last request duration (`elapsed`), device class,
+and OS and browser families with majors. The values are the closed list in
+`packages/passkey-web/src/policy/passkeyTelemetryVocabulary.ts`. The campaign sends identifier-free
+pings, which the API stores at hour precision and sends to PostHog in hourly batches under the
+distinct id `anonymous`; the wallet sends through its consent-gated channel with the device id, and
+its events reach PostHog in real time. Every panel is HogQL and applies the dashboard's date and
+property filters, so filtering `platform` (`campaign-web` or `web`) separates the two fronts; panels
+marked campaign or wallet below filter it already. Rate panels compute a numerator and a denominator
+per group, then hide groups whose denominator is under 5 events. A chart draws at most seven series;
+complete results are in a table.
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Passkey attempts, last 7 days | Big number, headline: actions that showed at least one passkey request (`prompts` `1` or `2+`) | `passkey_ceremony` |
+| Passkey success rate, last 7 days | Big number, headline: `succeeded` / actions with `prompts` ≥ 1, excluding `abandoned` | `passkey_ceremony` |
+| First passkey attempt success, last 7 days | Big number, headline and launch loss: `succeeded` / `attempt = 1` | `passkey_ceremony` |
+| Credentials created, last 7 days | Big number, headline: `credential_created = yes`, whatever the final outcome | `passkey_ceremony` |
+| Creation share by provider, weekly | 100% stacked bar per week, provider policy: campaign `create` actions with `credential_created = yes` (any final outcome) per provider / all providers that week. Seven series: the top four named providers, `other` (every remaining named provider), `not_reported` and `unknown`, which are never folded | `passkey_ceremony` (campaign) |
+| Creation share by provider, complete | Table, provider policy: every provider, including `not_reported` and `unknown`, with count and share per week | `passkey_ceremony` (campaign) |
+| Refusals by reason and provider | Table, provider policy: `refused` counts, reason rows × provider columns | `passkey_ceremony` |
+| Phone-reach refusals by browser version | Table sorted by rate, browser floors: `reason = phone_unreachable` / laptop `create` and `sign_in` actions per OS × browser × browser major | `passkey_ceremony` |
+| Laptop route share by browser | 100% stacked bar per browser, segmented by route, laptop routes: laptop actions with `prompts` ≥ 1 per route / per browser | `passkey_ceremony` |
+| Laptop outcome by browser and route | Table, laptop routes: success, cancel, refusal and failure rates with counts per browser × route / laptop actions with `prompts` ≥ 1 | `passkey_ceremony` |
+| Success rate by OS and browser, weekly | Line per OS × browser pair for the seven pairs with the most actions, breakage detection: `succeeded` / actions with `prompts` ≥ 1, excluding `abandoned` | `passkey_ceremony` |
+| Success rate by OS and browser, current week | Table, breakage detection: the same rate for every pair this week | `passkey_ceremony` |
+| Campaign passkey step outcome split | Stacked bar per day by outcome, launch loss: campaign `create` and `sign_in` actions, including those that ended before a request | `passkey_ceremony` (campaign) |
+| First passkey attempt success, weekly | Line, launch loss: `succeeded` / `attempt = 1` | `passkey_ceremony` |
+| Sign-in second-request rate | Weekly line, launch loss: `sign_in` with `prompts = 2+` / `sign_in` with `prompts` ≥ 1 | `passkey_ceremony` |
+| Last request duration by route | Stacked bar of `elapsed` buckets per route × outcome, breakage detection: `prompts = 1` actions only, because `route` describes the first answered request and `elapsed` the last | `passkey_ceremony` |
+| Wallet approve_tx outcomes by flow | Stacked bar per flow by outcome, breakage detection: wallet `approve_tx` actions | `passkey_ceremony` (wallet) |
+| Error reports by provider and browser | Table, error-report triage: distinct `report_id` per provider × browser | `error_reported` with `export_version = 2` |
+
+PostHog SQL charts stack bars only vertically, so the route share is a vertical bar per browser.
+Chart groups that pair two fields join them into one label, such as `macos · safari` or
+`phone_qr · succeeded`.
+
+Caveats:
+
+- **Campaign pings arrive in hourly batches.** The API sends a campaign ping to PostHog only after
+  its UTC hour has closed, on the first 15-minute run at least five minutes later, so it arrives up
+  to about 80 minutes after it was sent when nothing is waiting. A run sends at most 24 hours, so a
+  backlog drains over several runs, and an hour PostHog refuses holds up every hour behind it (see
+  the recovery note below). Each closed hour goes out whole and shuffled, every ping at the hour
+  with an event id that does not follow arrival order, so the order in which different visitors'
+  pings arrived is not recoverable — but `attempt` still says which try each ping was inside one
+  visit, which matters most in a sparse hour. Campaign panels do not include the current hour. A
+  ping sent again after an unacknowledged delivery keeps its event id, hour, event name and distinct
+  id; PostHog treats such copies as duplicates but merges them only eventually, so a count can
+  include both for a while. Wallet events arrive in real time.
+- **Only `in_app_cancel` is certainly the user's choice.** `prompt_closed` is the browser's
+  `NotAllowedError`, which covers a user dismissal, a timeout and "no eligible passkey" alike.
+- **Provider is reported only on creation.** Assertions carry no AAGUID, so sign-in, unlock and
+  approval events report `unknown`.
+- **`not_reported` readings are hypotheses.** An all-zero AAGUID names no provider (security keys
+  under `attestation: "none"` report one); panels always show its raw share.
+- **OS versions are as reported.** iOS versions come from the user agent, where iOS 26 Safari
+  reports 18; macOS, Windows and Android majors come only from client hints.
+- **Browser families are as detected.** Brave is counted only when its brand is exposed, so Brave
+  counts are incomplete, and Brave's majors are Chromium's.
+- **Attempts are per page load.** `attempt = 1` is the first action in a page load that showed a
+  request, and a reload counts from 1 again. A refusal before any request is sent once per page
+  load per ceremony and reason.
+- **An attempt number can be spent on an event that never arrives.** An action that showed a
+  prompt takes its number even when it sends nothing — a screen replacing a running attempt
+  suppresses it — so the first event of a page load can report `attempt = 2`. Read `attempt = 1`
+  as "nothing counted before it", not as "the user's first try".
+- **Wallet data covers opted-in browsers only.** Consent is asked at the end of onboarding, so
+  first-time creations, sign-ins on a new browser and campaign hand-offs send nothing; creation
+  share is effectively campaign-only.
+- **The 5-event floor is display-only.** Rate panels hide small groups, but the raw events stay
+  queryable by PostHog project members.
+
+Staging check (operator, not CI): after seeding (`pnpm posthog:seed --env staging`, see
+[Metrics environments](./environments.md#dashboards)), send a fixture set to the staging `/events`
+endpoint that includes a `SecurityError` creation, a created credential followed by a cancelled
+chained assertion, a failed create followed by a successful sign-in in one page load, a group under
+5 events, more than seven provider groups, and deliberately unequal route volumes (for example 990
+`phone_qr` and 10 `security_key` actions on one browser). Run each panel's query with its date
+filter, then open the seeded dashboard and compare the rendered values with the query results,
+including series count, percentage formatting, axis assignment, and the values after a date-filter
+change. Campaign fixtures reach PostHog only after their hour has closed; wait for them first.
+
+Apply migration `010_posthog_passkey_cursor.sql` before deploying the API. It adds the cursor and
+index the hourly campaign send reads; without them the send logs `[posthog-passkey] forward failed`
+every run and sends nothing, while ingest is unaffected.
+
+Recovery (campaign send): the job keeps its state in the single `posthog_passkey_cursor` row —
+`next_hour`, the oldest hour not yet sent, plus `attempts` and `last_error`. Its structured logs
+name the service and the metrics environment:
+
+| Log `event` | Meaning |
+| --- | --- |
+| `posthog.passkey.hour_blocked` | PostHog did not acknowledge that hour. It is retried every run and every later hour waits behind it; `hours_waiting` counts them. Alert on repeated attempts. |
+| `posthog.passkey.rows_behind` | Rows arrived in an hour already sent. They are never sent; Postgres keeps them. |
+| `posthog.passkey.hour_truncated` | The hour held more rows than the job ships (200,000). The rest stay in Postgres only. |
+| `posthog.passkey.cursor_stale` | Another writer moved the cursor mid-run; the run stops and the next one resumes. |
+
+Postgres holds every row either way, so a block is recoverable: fix the cause (usually the capture
+key or a quota) and the next run drains the backlog. To step over an hour that can never be
+accepted, move the cursor past it by hand — its rows are then never sent:
+
+```sql
+UPDATE posthog_passkey_cursor
+SET next_hour = timestamptz '2026-09-16T10:00:00Z' + interval '1 hour',
+    attempts = 0, last_error = 'skipped by operator';
+```
 
 ### Cross-cutting (pinned to every dashboard)
 
