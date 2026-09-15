@@ -333,8 +333,9 @@ ceremony sequence and every decision in it from the package.
 ### Anchors on the web
 
 The passkey's public key is settled before any candidate is derived, because the address depends
-on it: the key comes from this browser's record for the credential, a hand-off's `pk`, a key the
-caller names, or a second assertion that recovers it from the two signatures. Every candidate
+on it: the key comes from this browser's record for the credential, a hand-off's `pk`, the key
+registration installed on a candidate's L1 OxideAccount (when exactly one of the signature's two
+candidates is installed there), or a second assertion that recovers it from the two signatures. Every candidate
 address below is then `deriveAccountAddress(msk, key)` with that one key. A candidate is committed
 only when exactly one candidate is named by the first anchor tier that
 answers. A browser that already holds the account has its own record (the local identity map:
@@ -343,7 +344,7 @@ has one chain anchor: the L1 Registry record registration wrote for the OxideAcc
 candidate's bootstrap key predicts, which carries the account's L2 address. The account contract is
 private and never publicly deployed, so nothing on L2 can be looked up. The L1 account's enrolled
 passkey list (the r1 key registration installs, with the credential id as its metadata) names a
-credential, not an L2 address, so it cannot anchor either. Two candidates named is an ambiguity error; none is "no wallet found"; a probe that cannot
+credential, not an L2 address, so it cannot anchor either; it only picks the signing key. Two candidates named is an ambiguity error; none is "no wallet found"; a probe that cannot
 answer aborts. In every non-answer nothing is committed and nothing is written. A nameless account
 has no Registry record and therefore opens only on a browser that already holds its record, or,
 where a campaign is configured, through the campaign's record below.
@@ -580,8 +581,8 @@ Layer-2 divergence can yield a _wrong_ PRF, recovery does **not** trust the re-d
 1. One PRF-reading assertion returns **both** slot candidates (`candidatesFrom`): each slot is
    judged on its own, a malformed slot is dropped and a valid sibling kept, and an answer with
    neither is a hard stop.
-2. The passkey's **public key is settled** — from the record, a hand-off's `pk`, a caller-named
-   key, or a second assertion ([above](#anchors-on-the-web)). The address depends on it, so this
+2. The passkey's **public key is settled** — from the record, a hand-off's `pk`, the key installed
+   on a candidate's L1 account, or a second assertion ([above](#anchors-on-the-web)). The address depends on it, so this
    happens before any candidate is judged.
 3. The wallet derives the **account address** for each candidate (the pure, side-effect-free
    `deriveAccountAddress(msk, key)`, bound to the settled key). When this browser holds a record
