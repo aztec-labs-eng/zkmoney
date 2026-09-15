@@ -388,9 +388,6 @@ locals {
     ["AWS/ECS", "MemoryUtilization", "ClusterName", module.core.ecs_cluster_name, "ServiceName", service.service_name, { label = "${key} memory", stat = "Average" }],
   ]]...)
 
-  backend_waf_metric_name    = "${local.name_prefix}-cloudfront-overall"
-  web_wallet_waf_metric_name = "${local.name_prefix}-web-wallet-overall"
-
   backend_dashboard_widgets = concat([
     {
       type = "metric", width = 12, height = 7,
@@ -446,9 +443,9 @@ locals {
       properties = {
         title = "Backend WAF", region = "us-east-1", period = 300, view = "timeSeries", stacked = false,
         metrics = [
-          ["AWS/WAFV2", "AllowedRequests", "WebACL", local.backend_waf_metric_name, "Rule", "ALL", { label = "Allowed", stat = "Sum" }],
-          ["AWS/WAFV2", "BlockedRequests", "WebACL", local.backend_waf_metric_name, "Rule", "ALL", { label = "Blocked", stat = "Sum" }],
-          ["AWS/WAFV2", "CountedRequests", "WebACL", local.backend_waf_metric_name, "Rule", "ALL", { label = "Counted", stat = "Sum" }],
+          ["AWS/WAFV2", "AllowedRequests", "WebACL", module.waf_cloudfront.web_acl_name, "Rule", "ALL", { label = "Allowed", stat = "Sum" }],
+          ["AWS/WAFV2", "BlockedRequests", "WebACL", module.waf_cloudfront.web_acl_name, "Rule", "ALL", { label = "Blocked", stat = "Sum" }],
+          ["AWS/WAFV2", "CountedRequests", "WebACL", module.waf_cloudfront.web_acl_name, "Rule", "ALL", { label = "Counted", stat = "Sum" }],
         ]
       }
     },
@@ -498,9 +495,9 @@ locals {
         properties = {
           title = "Web-wallet WAF", region = "us-east-1", period = 300, view = "timeSeries", stacked = false,
           metrics = [
-            ["AWS/WAFV2", "AllowedRequests", "WebACL", local.web_wallet_waf_metric_name, "Rule", "ALL", { label = "Allowed", stat = "Sum" }],
-            ["AWS/WAFV2", "BlockedRequests", "WebACL", local.web_wallet_waf_metric_name, "Rule", "ALL", { label = "Blocked", stat = "Sum" }],
-            ["AWS/WAFV2", "CountedRequests", "WebACL", local.web_wallet_waf_metric_name, "Rule", "ALL", { label = "Counted", stat = "Sum" }],
+            ["AWS/WAFV2", "AllowedRequests", "WebACL", one(module.waf_web_wallet[*].web_acl_name), "Rule", "ALL", { label = "Allowed", stat = "Sum" }],
+            ["AWS/WAFV2", "BlockedRequests", "WebACL", one(module.waf_web_wallet[*].web_acl_name), "Rule", "ALL", { label = "Blocked", stat = "Sum" }],
+            ["AWS/WAFV2", "CountedRequests", "WebACL", one(module.waf_web_wallet[*].web_acl_name), "Rule", "ALL", { label = "Counted", stat = "Sum" }],
           ]
         }
       },
