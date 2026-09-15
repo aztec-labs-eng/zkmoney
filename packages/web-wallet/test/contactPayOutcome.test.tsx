@@ -2,12 +2,23 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { provingProgress } from "@obsidion/proving-progress"
+import { makeAbortError, markSending, operationStatus, startOperation } from "@obsidion/sdk"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const m = vi.hoisted(() => ({
   pay: vi.fn(),
+  track: vi.fn(),
   fireEvent: vi.fn(),
-  progress: { stage: vi.fn(), done: vi.fn(), fail: vi.fn(), cancel: vi.fn() },
+  showErrorModal: vi.fn(),
+  openPanel: vi.fn(),
+  progress: {
+    stage: vi.fn(),
+    done: vi.fn(),
+    fail: vi.fn(),
+    cancel: vi.fn(),
+    cancelled: vi.fn(),
+    unconfirmed: vi.fn(),
+  },
 }))
 vi.mock("@obsidion/front-core", () => ({
   ContactStorage: { get: () => ({ getEntries: async () => [] }) },
@@ -25,10 +36,13 @@ vi.mock("../src/lib/analytics", () => ({
   amountBucket: () => "<50",
   requestAmountBucket: () => "<50",
 }))
-vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+vi.mock("../src/errors/errorModal", () => ({
+  showReportableError: vi.fn(),
+  showErrorModal: m.showErrorModal,
+}))
 vi.mock("../src/ui/format", () => ({ parseAmount: Number, floorToCents: () => "100" }))
 vi.mock("../src/ui/PayModalChrome", () => ({ PayModalChrome: () => null }))
-vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: vi.fn() }))
+vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: m.openPanel }))
 vi.mock("../src/platform/xmtp/MessagingBanner", () => ({ MessagingBanner: () => null }))
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => ({ handle: "me" }),
@@ -43,16 +57,33 @@ vi.mock("../src/features/contacts/PayConfirmForm", () => ({
     <button onClick={onConfirm}>Send</button>
   ),
 }))
-vi.mock("../src/features/notifications/txProgress", () => ({ trackSendProgress: () => m.progress }))
+vi.mock("../src/features/notifications/txProgress", () => ({
+  trackSendProgress: (...args: unknown[]) => {
+    m.track(...args)
+    return m.progress
+  },
+}))
 
 import { ContactPayScreen } from "../src/features/contacts/ContactPayScreen"
+import { SubmittedTxError, runUserFlow } from "../src/features/provingGate"
+
+type PayArgs = { operationId?: string }
 
 let container: HTMLDivElement
 let root: Root
+const button = (label: string) =>
+  [...container.querySelectorAll("button")].find((b) => b.textContent === label)
 const click = async (label: string) => {
-  const button = [...container.querySelectorAll("button")].find((b) => b.textContent === label)!
-  expect(button).toBeDefined()
-  await act(async () => button.click())
+  const target = button(label)!
+  expect(target).toBeDefined()
+  await act(async () => target.click())
+}
+
+/** Runs `body` as the send flow does: it owns the screen's id until it settles. */
+function asFlow(body: (operationId: string) => Promise<unknown>) {
+  m.pay.mockImplementation((args: PayArgs) =>
+    runUserFlow(() => body(args.operationId!), { operationId: args.operationId }),
+  )
 }
 
 beforeEach(async () => {
@@ -108,23 +139,89 @@ describe("send outcome tracking", () => {
     },
   )
 
-  it("reports an accepted pre-prove cancellation exactly once", async () => {
-    let continueSend!: () => void
-    m.pay.mockImplementation(async (_args, onStage) => {
+  it("gives the row and the flow the same operation id", async () => {
+    m.pay.mockImplementation(() => new Promise(() => {}))
+    await click("Send")
+    const [{ operationId }] = m.pay.mock.calls[0] as [PayArgs]
+    expect(operationId).toMatch(/^send_/)
+    expect(m.track).toHaveBeenCalledWith("$25 to @alice", operationId)
+  })
+
+  it("cancels by the screen's id, then returns to confirm and reports it once", async () => {
+    let finishPrework!: () => void
+    asFlow(async (operationId) => {
       await new Promise<void>((resolve) => {
-        continueSend = resolve
+        finishPrework = resolve
       })
-      onStage("proving")
+      // The runner refuses an operation cancelled before it opens.
+      if (operationStatus(operationId).cancelled) throw new Error("refused")
       return { txHash: "0xsend" }
     })
     await click("Send")
     await click("Cancel")
-    await act(async () => continueSend())
+    expect(button("Cancelling…")?.disabled).toBe(true)
+
+    await act(async () => finishPrework())
     expect(m.progress.cancel).toHaveBeenCalled()
+    expect(button("Send")).toBeDefined()
     await act(async () => root.render(null))
     expect(m.fireEvent.mock.calls.filter(([name]) => name === "proving_cancelled")).toEqual([
       ["proving_cancelled", { flow: "send", stage: "resolving" }],
     ])
+  })
+
+  it("keeps Cancel through the passkey beat, and a cancel there ends as a cancel", async () => {
+    asFlow(async (operationId) => {
+      const op = startOperation("send", operationId)
+      try {
+        await new Promise((_, reject) =>
+          op.context.abortController.signal.addEventListener("abort", () =>
+            reject(makeAbortError()),
+          ),
+        )
+      } finally {
+        op.end()
+      }
+    })
+    await click("Send")
+    await act(async () => provingProgress.emitSigningStart())
+    expect(container.textContent).toContain("Confirm with passkey")
+
+    await click("Cancel")
+    expect(m.progress.cancel).toHaveBeenCalled()
+    expect(m.progress.cancelled).not.toHaveBeenCalled()
+    expect(button("Send")).toBeDefined()
+  })
+
+  it("settles the row as cancelled when the abort lands after the hand-off", async () => {
+    let fail!: (e: unknown) => void
+    m.pay.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject
+        }),
+    )
+    await click("Send")
+    await act(async () => provingProgress.emitSigningEnd())
+    expect(container.textContent).toBe("Activity")
+
+    await act(async () => fail(makeAbortError()))
+    expect(m.progress.cancelled).toHaveBeenCalled()
+    expect(m.progress.cancel).not.toHaveBeenCalled()
+    expect(container.textContent).toBe("Activity")
+  })
+
+  it("a send that may have been sent settles unconfirmed and leaves as a success would", async () => {
+    const hash = `0x${"ab".repeat(32)}`
+    m.pay.mockRejectedValue(new SubmittedTxError(hash, new Error("timeout")))
+    await click("Send")
+    expect(m.progress.unconfirmed).toHaveBeenCalledWith(hash)
+    expect(m.progress.fail).not.toHaveBeenCalled()
+    expect(m.showErrorModal).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Not confirmed" }),
+    )
+    expect(m.openPanel).toHaveBeenCalled()
+    expect(container.textContent).toBe("Activity")
   })
 
   it("reports a failed attempt without also reporting cancellation on exit", async () => {
@@ -134,26 +231,32 @@ describe("send outcome tracking", () => {
     expect(m.fireEvent).toHaveBeenCalledWith("action_failed", expect.anything())
     expect(m.fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
   })
-  it("preserves a failure after a Cancel click that was too late to abort", async () => {
-    let advance!: (stage: string) => void
-    let rejectSend!: (error: Error) => void
-    m.pay.mockImplementation((_args, onStage) => {
-      advance = onStage
-      return new Promise((_, reject) => {
-        rejectSend = reject
-      })
+
+  it("an ordinary error with an abort-shaped cause is a failure, not a cancel", async () => {
+    m.pay.mockRejectedValue(new Error("Send failed", { cause: makeAbortError() }))
+    await click("Send")
+    expect(m.progress.fail).toHaveBeenCalledWith("Send failed")
+    expect(m.progress.cancel).not.toHaveBeenCalled()
+    expect(button("Send")).toBeDefined()
+  })
+
+  it("offers no Cancel once the send is being sent, and its failure stays a failure", async () => {
+    let fail!: (error: Error) => void
+    asFlow(async (operationId) => {
+      const op = startOperation("send", operationId)
+      markSending(op.context)
+      try {
+        await new Promise((_, reject) => {
+          fail = reject
+        })
+      } finally {
+        op.end()
+      }
     })
     await click("Send")
-    const cancel = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === "Cancel",
-    )!
-    expect(cancel.disabled).toBe(false)
-    await act(async () => {
-      advance("proving")
-      // React has not yet removed the Cancel handler for the new stage.
-      cancel.click()
-      rejectSend(new Error("Send failed"))
-    })
+    expect(button("Cancel")?.disabled).toBe(true)
+
+    await act(async () => fail(new Error("Send failed")))
     expect(m.progress.fail).toHaveBeenCalledWith("Send failed")
     expect(m.fireEvent).toHaveBeenCalledWith("action_failed", expect.anything())
     await act(async () => root.render(null))

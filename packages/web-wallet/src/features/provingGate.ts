@@ -81,9 +81,9 @@ export function trackBackgroundProve(start: () => Promise<void>): Promise<void> 
   return run
 }
 
-/** The user backed out before signing: a closed passkey prompt, or a screen's "Cancelled" sentinel. */
+/** The flow ended as a cancel: the sdk abort error, or a passkey prompt the user closed. */
 export function isFlowCancelled(err: unknown): boolean {
-  return isPasskeyCancelled(err) || (err instanceof Error && err.message === "Cancelled")
+  return isPasskeyCancelled(err)
 }
 
 /** The tx may already be on its way to the network, so the flow must not offer a retry. */
@@ -94,26 +94,32 @@ export class SubmittedTxError extends Error {
   }
 }
 
+/** What a screen still on show tells the user about a `SubmittedTxError`. */
+export const UNCONFIRMED_NOTICE = {
+  title: "Not confirmed",
+  message: "We couldn't confirm whether this went through. Check Activity before sending again.",
+}
+
 export interface TrackedFlowOptions {
   /** The id the screen minted, so its cancel controls reach this flow. */
-  operationId: string
+  operationId?: string
   /** Reads the receipt of a tx that may have been sent. */
   node: Pick<AztecNode, "getTxReceipt">
 }
 
 /**
  * One tx flow's activity row, the web way: no lifecycle poller runs here, so the row completes when
- * `run` returns, and a flow the user backed out of leaves no row. Without options, throws the failed
- * outcome's cause. With them, the outcome decides what is thrown: a cancel as the sdk abort error, a
- * tx that may have been sent as `SubmittedTxError`, anything else as an error that never looks like a
- * cancel.
+ * `run` returns, and a flow the user backed out of leaves no row. Without an operation id, throws the
+ * failed outcome's cause. With one, the outcome decides what is thrown: a cancel as the sdk abort
+ * error, a tx that may have been sent as `SubmittedTxError`, anything else as an error that never
+ * looks like a cancel.
  */
 export async function runTrackedFlow<T extends { txHash?: string }>(
   row: TrackedRow,
   run: (op: TrackedOperation) => Promise<T>,
   opts?: TrackedFlowOptions,
 ): Promise<T> {
-  if (!opts) {
+  if (opts?.operationId === undefined) {
     const outcome = await runTrackedOperation(row, run, {
       completeOnReturn: true,
       discardRowIf: isFlowCancelled,

@@ -65,6 +65,18 @@ export function useOperationStatus(operationId: string | undefined): OperationSt
   return useSyncExternalStore(subscribeOperationStatus, () => operationStatus(operationId ?? ""))
 }
 
+/** A working sheet's Cancel for `operationId`: no confirm, and offered until the tx is being sent. */
+export function useSheetCancel(operationId: string | undefined): {
+  onCancel?: () => void
+  cancelling: boolean
+} {
+  const status = useOperationStatus(operationId)
+  const live = status.phase === "pending" || status.phase === "running"
+  if (!operationId || !live) return { cancelling: false }
+  if (status.cancelled) return { cancelling: true }
+  return { onCancel: () => void cancelOperation(operationId), cancelling: false }
+}
+
 /** Mounted once inside the shell; renders the confirm for the latest request. */
 export function OperationCancelHost() {
   const request = useSyncExternalStore(pending.subscribe, pending.get)

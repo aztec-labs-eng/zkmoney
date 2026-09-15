@@ -145,6 +145,8 @@ export type PaylinkTransaction = BaseTransaction & {
    */
   refundTxHash?: string
   isClaimed?: boolean
+  /** On a claim row: the secret of the link it claims. */
+  claimLinkSecret?: string
   // Escrow exited by the v4->v5 migration and landed on L1. No chain signal ever reaches this row
   // post-cutover (the reconciler polls the canonical node), so this local flip is the only truth.
   isMigrated?: boolean

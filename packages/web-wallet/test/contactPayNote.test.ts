@@ -6,7 +6,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { QueueStatus } from "@obsidion/core/constants"
-import { currentOperation } from "@obsidion/sdk"
+import { cancelOperation, currentOperation, nextOperationId } from "@obsidion/sdk"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 
 const h = vi.hoisted(() => ({
@@ -54,7 +54,9 @@ vi.mock("../src/features/contacts/requestActions", () => ({
   markRequestPaidById: h.markRequestPaidById,
 }))
 
-const { TransactionStorage, TxLifecycleService } = await import("@obsidion/front-core")
+const { SUBMITTED_UNCONFIRMED_ERROR, TransactionStorage, TxLifecycleService } = await import(
+  "@obsidion/front-core"
+)
 const { runContactPay } = await import("../src/features/contacts/contactPay")
 
 type Row = { queueId?: string; status: string; detailedStatus?: string; txHash?: string } & Record<
@@ -281,6 +283,54 @@ describe("contact send row lifecycle", () => {
     expect(await rows()).toHaveLength(0)
     expect(h.sendTokenSponsored).not.toHaveBeenCalled()
     expect(currentOperation()?.operationId).toBe("other-flow")
+  })
+
+  it("the sponsored call runs under the id the screen gave", async () => {
+    const operationId = nextOperationId("send")
+    let passed: string | undefined
+    h.sendTokenSponsored.mockImplementation(async (...args: unknown[]) => {
+      passed = (args[3] as { operationId: string }).operationId
+      return { txHash: "0xhash", amount: 5n }
+    })
+    await runContactPay({ ...send, operationId }, () => {})
+    expect(passed).toBe(operationId)
+    expect((await rows())[0]).toMatchObject({ operationId, status: "success" })
+  })
+
+  it("a cancel for the send's id before the runner opens leaves no row and never signs", async () => {
+    const operationId = nextOperationId("send")
+    let answer: string | undefined
+    await expect(
+      runContactPay({ ...send, operationId }, (stage) => {
+        if (stage === "resolving") answer = cancelOperation(operationId)
+      }),
+    ).rejects.toMatchObject({ name: "AbortError" })
+    expect(answer).toBe("aborted")
+    expect(await rows()).toHaveLength(0)
+    expect(h.sendTokenSponsored).not.toHaveBeenCalled()
+    expect(h.refuel).not.toHaveBeenCalled()
+  })
+
+  it("with the screen's id, a send that may have been sent is kept unconfirmed, not retryable", async () => {
+    const hash = `0x${"0a".repeat(32)}`
+    const operationId = nextOperationId("send")
+    const getTxReceipt = vi.fn(async () => ({ status: "dropped" }))
+    h.sendTokenSponsored.mockImplementation(async () => {
+      currentOperation()!.submittedTxHash = hash
+      throw new Error("Tx dropped")
+    })
+    const wallet = { node: { getTxReceipt } } as never
+    await expect(
+      runContactPay({ ...send, deps: { ...send.deps, wallet }, operationId }, () => {}),
+    ).rejects.toMatchObject({ name: "SubmittedTxError", txHash: hash })
+
+    expect(getTxReceipt).toHaveBeenCalledTimes(1)
+    const [row] = await rows()
+    expect(row).toMatchObject({
+      status: "failed",
+      txHash: hash,
+      error: SUBMITTED_UNCONFIRMED_ERROR,
+    })
   })
 
   it("an early Cancel exits before allocating or failing a transaction row", async () => {

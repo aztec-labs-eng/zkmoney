@@ -12,20 +12,33 @@ const LABEL: Record<PayWorkingBeat, string> = {
 }
 
 /**
- * `onCancel` is offered only while the caller can still honour it — each flow checks its cancel flag
- * once, at its first stage boundary — so a caller withholds it once that gate has passed.
+ * `onCancel` is offered only while the caller can still honour it. `cancelling` shows a cancel the
+ * flow has accepted and not yet settled. Without `cancelWhileSigning`, past the first beat the
+ * passkey sheet's own dismiss is the way out.
  */
-export function PayWorking({ beat, onCancel }: { beat: PayWorkingBeat; onCancel?: () => void }) {
+export function PayWorking({
+  beat,
+  onCancel,
+  cancelling = false,
+  cancelWhileSigning = false,
+}: {
+  beat: PayWorkingBeat
+  onCancel?: () => void
+  cancelling?: boolean
+  cancelWhileSigning?: boolean
+}) {
   return (
     <div className="ww-pay__working">
       <GradientSpinner size={32} />
       <span className="ww-pay__stage">{LABEL[beat]}</span>
-      {/* Past the first beat the passkey sheet's own dismiss is the way out. */}
-      {onCancel && beat === "preparing" && (
-        <button type="button" className="zkm-btn-reset ww-pay__cancel" onClick={onCancel}>
-          Cancel
-        </button>
-      )}
+      <button
+        type="button"
+        className="zkm-btn-reset ww-pay__cancel"
+        disabled={!onCancel || cancelling || (beat !== "preparing" && !cancelWhileSigning)}
+        onClick={onCancel}
+      >
+        {cancelling ? "Cancelling…" : "Cancel"}
+      </button>
       <span className="ww-pay__warn">
         Don't close this screen,
         <br />

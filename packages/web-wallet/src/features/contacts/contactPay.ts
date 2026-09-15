@@ -89,10 +89,14 @@ export function sendToContact(
     requestId?: string
     /** Save the resolved tag as a contact before the row is written, so the send shows its name. */
     saveContact?: boolean
+    /** The screen's id for this send, so its cancel controls reach it. */
+    operationId?: string
   },
   onStage: (stage: PayStage) => void,
 ): Promise<{ txHash: string }> {
-  return runUserFlow(() => sendToContactFlow(deps, args, onStage))
+  return runUserFlow(() => sendToContactFlow(deps, args, onStage), {
+    operationId: args.operationId,
+  })
 }
 
 async function sendToContactFlow(
@@ -106,6 +110,7 @@ async function sendToContactFlow(
     /** Payment request this send fulfils; rides the on-chain `Transfer.meta`. */
     requestId?: string
     saveContact?: boolean
+    operationId?: string
   },
   onStage: (stage: PayStage) => void,
 ): Promise<{ txHash: string }> {
@@ -173,6 +178,7 @@ async function sendToContactFlow(
       )
       return { txHash: result.txHash }
     },
+    { operationId: args.operationId, node: deps.wallet.node },
   )
   if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
   maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
@@ -245,6 +251,7 @@ type RunContactPayArgs =
       note?: string
       request?: ContactPayRequest
       saveUnsavedRequester?: boolean
+      operationId?: string
     }
   | {
       mode: "request"
@@ -271,6 +278,7 @@ export async function runContactPay(
         note: args.note,
         requestId: args.request?.id,
         saveContact: !!args.request && args.saveUnsavedRequester,
+        operationId: args.operationId,
       },
       onStage,
     )

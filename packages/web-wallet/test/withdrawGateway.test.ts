@@ -6,7 +6,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { getAddress, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
-import { currentOperation, decodeWithdrawMeta, type ScannedWithdrawEvent } from "@obsidion/sdk"
+import {
+  cancelOperation,
+  currentOperation,
+  decodeWithdrawMeta,
+  nextOperationId,
+  type ScannedWithdrawEvent,
+} from "@obsidion/sdk"
 import { deriveSwapEscrowRecoveryKey } from "@obsidion/front-core"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
@@ -24,11 +30,19 @@ const SWAP_TUPLE = {
   l2SipaBroadcaster: `0x${"1b".repeat(32)}`,
 }
 
-vi.mock("../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/config/env")>()),
-  getConfig: () => ({ l1ChainId: 11155111 }),
-  l1Transport: () => ({}),
-}))
+vi.mock("../src/config/env", async (importOriginal) => {
+  const { custom } = await import("viem")
+  return {
+    ...(await importOriginal<typeof import("../src/config/env")>()),
+    getConfig: () => ({ l1ChainId: 11155111 }),
+    l1Transport: () =>
+      custom({
+        request: async () => {
+          throw new Error("no L1 in tests")
+        },
+      }),
+  }
+})
 // The portal alone resolves no withdrawal wiring, so the chain watcher is skipped, and it is what
 // every route's FPC-cut read needs. Swap tests override the tuple per-test via mockTuple.
 const PORTAL_ONLY = { portal: `0x${"70".repeat(20)}` }
@@ -195,14 +209,45 @@ describe("submitSponsoredWithdrawal", () => {
     expect(getWithdrawalStore().list()).toHaveLength(0)
   })
 
-  it("drops the seeded record when the stage callback cancels before the burn", async () => {
-    const cancel = (stage: string) => {
-      if (stage === "proving") throw new Error("Cancelled")
+  it("a cancel for the withdrawal's id before the runner opens leaves no record", async () => {
+    const operationId = nextOperationId("withdraw")
+    const d = deps()
+    const cancelWhileBuilding = (stage: string) => {
+      if (stage === "building") cancelOperation(operationId)
     }
-    await expect(submitSponsoredWithdrawal(deps(), RECIPIENT, "120", cancel)).rejects.toThrow(
-      /Cancelled/,
-    )
+    await expect(
+      submitSponsoredWithdrawal(
+        d,
+        RECIPIENT,
+        "120",
+        cancelWhileBuilding,
+        undefined,
+        "DAI",
+        undefined,
+        operationId,
+      ),
+    ).rejects.toMatchObject({ name: "AbortError" })
     expect(getWithdrawalStore().list()).toHaveLength(0)
+    expect(d.tokenService.exitToL1PrivateSponsored).not.toHaveBeenCalled()
+  })
+
+  it("burns under the id the screen gave", async () => {
+    const operationId = nextOperationId("withdraw")
+    const d = deps()
+    const record = await submitSponsoredWithdrawal(
+      d,
+      RECIPIENT,
+      "120",
+      vi.fn(),
+      undefined,
+      "DAI",
+      undefined,
+      operationId,
+    )
+    expect(record.operationId).toBe(operationId)
+    const exitOpts = (d.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>).mock
+      .calls[0]![3] as { operationId?: string }
+    expect(exitOpts.operationId).toBe(operationId)
   })
 
   it("sends no withdraw meta on the direct DAI path", async () => {
@@ -389,5 +434,82 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), undefined, "USDT", SWAP_COMMIT),
     ).rejects.toThrow(/l2SipaBroadcaster/)
     expect(getWithdrawalStore().list()).toHaveLength(0)
+  })
+})
+
+describe("submitSponsoredWithdrawal — a burn that may have been sent", () => {
+  // Enough for the watcher to boot: withdrawal wiring plus the DAI the swap reader needs.
+  const WIRED_TUPLE = {
+    portal: `0x${"70".repeat(20)}`,
+    pool: `0x${"71".repeat(20)}`,
+    l2Token: `0x${"1c".repeat(32)}`,
+    rollupVersion: "1",
+    token: `0x${"da".repeat(20)}`,
+  }
+
+  // The watcher boot is memoized per module, so each case boots a fresh copy.
+  async function fresh() {
+    vi.resetModules()
+    const gateway = await import("../src/features/withdraw/withdrawGateway")
+    const sdk = await import("@obsidion/sdk")
+    const frontCore = await import("@obsidion/front-core")
+    localStorage.clear()
+    await gateway.getWithdrawalStore().clearAll()
+    const sentThenFailed = deps()
+    sentThenFailed.tokenService.exitToL1PrivateSponsored = (async () => {
+      sdk.currentOperation()!.submittedTxHash = L2_TX
+      throw new Error("receipt lookup failed")
+    }) as never
+    const submit = () =>
+      gateway.submitSponsoredWithdrawal(
+        sentThenFailed,
+        RECIPIENT,
+        "120",
+        vi.fn(),
+        undefined,
+        "DAI",
+        undefined,
+        sdk.nextOperationId("withdraw"),
+      )
+    return { gateway, frontCore, submit }
+  }
+
+  it("arms the watcher on the record the runner kept open, then rethrows", async () => {
+    const { gateway, frontCore, submit } = await fresh()
+    mockTuple.mockReturnValue(WIRED_TUPLE)
+    const tracker = { resumeAll: vi.fn(async () => {}), watch: vi.fn(async () => {}) }
+    vi.spyOn(frontCore.WithdrawalTrackingService, "get").mockReturnValue(tracker as never)
+
+    await expect(submit()).rejects.toMatchObject({ name: "SubmittedTxError", txHash: L2_TX })
+
+    const [kept] = gateway.getWithdrawalStore().list()
+    expect(kept).toMatchObject({ phase: "submitting", l2TxHash: L2_TX, dispatchUnconfirmed: true })
+    expect(tracker.watch).toHaveBeenCalledWith(expect.objectContaining({ localId: kept!.localId }))
+  })
+
+  it("a watcher that fails to boot does not change the error", async () => {
+    const { gateway, submit } = await fresh()
+    // The first two reads price the fee cut and stamp the deployment; the third is the watcher
+    // boot, and only that one may throw — the point of the test is that its failure is swallowed.
+    mockTuple
+      .mockReturnValueOnce({ ...PORTAL_ONLY })
+      .mockReturnValueOnce({ ...PORTAL_ONLY })
+      .mockImplementation(() => {
+        throw new Error("manifest 503")
+      })
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      await expect(submit()).rejects.toMatchObject({ name: "SubmittedTxError", txHash: L2_TX })
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("watcher arm failed"),
+        expect.any(Error),
+      )
+      expect(gateway.getWithdrawalStore().list()[0]).toMatchObject({
+        phase: "submitting",
+        l2TxHash: L2_TX,
+      })
+    } finally {
+      warn.mockRestore()
+    }
   })
 })

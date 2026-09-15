@@ -58,7 +58,7 @@ import { currentFpcFundingCut } from "../fees/fpcFundingCut"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
-import { runTrackedFlow, runUserFlow } from "../provingGate"
+import { SubmittedTxError, runTrackedFlow, runUserFlow } from "../provingGate"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 
 /** Progress stages the modal's proving view renders. */
@@ -200,8 +200,8 @@ export interface WithdrawDeps {
  * `failed` only ever reflects a burn that never reached `markMined`: the sponsored
  * send resolves only after the L2 receipt, and arming the watcher after
  * `markMined` is fenced off from the failure path, so a mined burn is never
- * rewritten as `failed`. A burn the node accepted keeps its hash on the failed
- * record; the error message is preserved for the activity row.
+ * rewritten as `failed`. A burn that may have been sent stays open with its hash
+ * for the watcher to settle.
  */
 export function submitSponsoredWithdrawal(
   deps: WithdrawDeps,
@@ -211,17 +211,22 @@ export function submitSponsoredWithdrawal(
   recipientAlias?: string,
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   swap?: SwapCommit,
+  /** The screen's id for this withdrawal, so its cancel controls reach it. */
+  operationId?: string,
 ): Promise<WithdrawalRecord> {
-  return runUserFlow(() =>
-    submitSponsoredWithdrawalFlow(
-      deps,
-      recipient,
-      amountDisplay,
-      onStage,
-      recipientAlias,
-      receiveAsset,
-      swap,
-    ),
+  return runUserFlow(
+    () =>
+      submitSponsoredWithdrawalFlow(
+        deps,
+        recipient,
+        amountDisplay,
+        onStage,
+        recipientAlias,
+        receiveAsset,
+        swap,
+        operationId,
+      ),
+    { operationId },
   )
 }
 
@@ -326,6 +331,7 @@ async function submitSponsoredWithdrawalFlow(
    * the relayer.
    */
   swapCommit?: SwapCommit,
+  operationId?: string,
 ): Promise<WithdrawalRecord> {
   const store = getWithdrawalStore()
   await store.load()
@@ -353,7 +359,8 @@ async function submitSponsoredWithdrawalFlow(
   )
   const fpcFundingCut = await currentFpcFundingCut()
 
-  const { record } = await runTrackedFlow(
+  let seededId: string | undefined
+  const tracked = runTrackedFlow(
     {
       kind: "withdraw",
       record: {
@@ -372,6 +379,7 @@ async function submitSponsoredWithdrawalFlow(
       },
     },
     async ({ queueId: localId, operationId }) => {
+      seededId = localId
       onStage("proving")
       const seeded = store.get(localId)
       if (!seeded) throw new Error("withdrawal record missing before the burn")
@@ -406,7 +414,20 @@ async function submitSponsoredWithdrawalFlow(
       }
       return { txHash: result.txHash, record: mined }
     },
+    { operationId, node: deps.wallet.node },
   )
+  const { record } = await tracked.catch(async (err: unknown) => {
+    // The burn may still land: the tracker settles the record the runner kept open.
+    const kept = err instanceof SubmittedTxError && seededId ? store.get(seededId) : undefined
+    if (kept) {
+      await ensureWithdrawalTracker(deps.wallet)
+        .then((tracker) => tracker?.watch(kept))
+        .catch((armErr) =>
+          console.warn("[withdrawGateway] watcher arm failed (re-armed on next mount):", armErr),
+        )
+    }
+    throw err
+  })
   if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
   maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
   onStage("submitting")

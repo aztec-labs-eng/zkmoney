@@ -12,10 +12,10 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
+import { nextOperationId } from "@obsidion/sdk"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { chargedAmount } from "../deposit/DepositFromWalletModal"
-import { showReportableError } from "../../errors/errorModal"
+import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import {
   amountError,
@@ -27,11 +27,17 @@ import {
   usdFigure,
 } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
-import { useUserFlowActive } from "../provingGate"
+import { useSheetCancel } from "../operationCancel"
+import {
+  SubmittedTxError,
+  UNCONFIRMED_NOTICE,
+  isFlowCancelled,
+  useUserFlowActive,
+} from "../provingGate"
 import { openNotificationsPanel } from "../../ui/NotificationsPanel"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
-import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
+import { submitSponsoredWithdrawal } from "./withdrawGateway"
 import { getConfig } from "../../config/env"
 import {
   FEE_UNAVAILABLE_COPY,
@@ -51,10 +57,9 @@ const bigIntMax = (a: bigint, b: bigint) => (a > b ? a : b)
  *
  * The passkey ceremony is the last beat needing the user: the modal holds them through the prepare
  * and sign beats, then closes and pops the notification panel, where the withdrawal record's own
- * live row (minted by `BridgeNotificationProducer` off its phase) carries the proof. Cancel is only
- * honoured before the burn starts; past that the passkey sheet's own dismiss is the way out, and it
- * fails the withdrawal pre-mine. `onDone` — and with it the tracking sheet the screen opens — is
- * therefore only reached by a burn that mines before the hand-off.
+ * live row (minted by `BridgeNotificationProducer` off its phase) carries the proof. Cancel works
+ * until the hand-off; the row offers it after. `onDone` — and with it the tracking sheet the screen
+ * opens — is therefore only reached by a burn that mines before the hand-off.
  */
 export function WithdrawToWalletModal({
   recipient,
@@ -80,11 +85,11 @@ export function WithdrawToWalletModal({
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(recipient, "withdraw")
 
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
-  const [stage, setStage] = useState<WithdrawStage>("building")
   const [beat, setBeat] = useState<PayWorkingBeat>("preparing")
   const [amount, setAmount] = useState("")
   const [failedOnce, setFailedOnce] = useState(false)
-  const cancelled = useRef(false)
+  const [operationId, setOperationId] = useState<string>()
+  const sheetCancel = useSheetCancel(operationId)
   const handedOff = useRef(false)
 
   const outcome = useProvingOutcome("withdraw")
@@ -174,11 +179,10 @@ export function WithdrawToWalletModal({
     if (failedOnce) fireEvent("retry_clicked", { flow: "withdraw" })
     outcome.start("building")
     setPhase("working")
-    setStage("building")
     setBeat("preparing")
-    const cancellation = new Error("Cancelled")
-    cancelled.current = false
     handedOff.current = false
+    const id = nextOperationId("withdraw")
+    setOperationId(id)
     fireEvent("withdraw_confirmed")
     const elapsed = lapTimer()
     try {
@@ -193,14 +197,11 @@ export function WithdrawToWalletModal({
         },
         recipient,
         charged,
-        (s) => {
-          if (s === "proving" && cancelled.current) throw cancellation
-          outcome.updateStage(s)
-          setStage(s)
-        },
+        (s) => outcome.updateStage(s),
         walletName,
         receiveAsset,
         swapCommit,
+        id,
       )
       outcome.finish()
       // The sponsored send resolves only after the L2 receipt, so submitted == L2 mined here;
@@ -213,12 +214,20 @@ export function WithdrawToWalletModal({
       if (handedOff.current) return
       onDone(record)
     } catch (e) {
-      if (e === cancellation || isPasskeyCancelled(e)) {
+      // After the hand-off the record's own row reports a cancel or an unconfirmed burn.
+      if (isFlowCancelled(e)) {
         outcome.cancel()
-        setPhase("confirm")
+        if (!handedOff.current) setPhase("confirm")
         return
       }
       outcome.finish()
+      if (e instanceof SubmittedTxError) {
+        if (!handedOff.current) {
+          showErrorModal({ ...UNCONFIRMED_NOTICE, context: "withdraw:submit" })
+          handOff()
+        }
+        return
+      }
       fireEvent("action_failed", { action: "withdraw:submit", code: failureCode(e) })
       showReportableError(e, "withdraw:submit")
       setFailedOnce(true)
@@ -391,13 +400,9 @@ export function WithdrawToWalletModal({
       {phase === "working" && (
         <PayWorking
           beat={beat}
-          onCancel={
-            stage === "building"
-              ? () => {
-                  cancelled.current = true
-                }
-              : undefined
-          }
+          onCancel={sheetCancel.onCancel}
+          cancelling={sheetCancel.cancelling}
+          cancelWhileSigning
         />
       )}
     </Modal>

@@ -257,6 +257,23 @@ describe("claimLinkToL1", () => {
     expect(claimToL1).not.toHaveBeenCalled()
   })
 
+  it("refuses a second cash-out while the first may still land, and allows one once it failed", async () => {
+    await claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn())
+    claimToL1.mockClear()
+
+    await expect(
+      claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn()),
+    ).rejects.toMatchObject({ name: "ClaimAlreadySentError" })
+    expect(claimToL1).not.toHaveBeenCalled()
+    expect(getWithdrawalStore().list()).toHaveLength(1)
+
+    const [first] = getWithdrawalStore().list()
+    await getWithdrawalStore().patch(first.localId, { phase: "failed", error: "dropped" })
+    await claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn())
+    expect(claimToL1).toHaveBeenCalledTimes(1)
+    expect(getWithdrawalStore().list()).toHaveLength(2)
+  })
+
   it("fails before any record exists when the manifest names no factory", async () => {
     await expect(
       claimLinkToL1(

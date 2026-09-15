@@ -4,6 +4,7 @@ import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent } from "../src/lib/analytics"
 import { provingProgress } from "@obsidion/proving-progress"
+import { makeAbortError, markSending, operationStatus, startOperation } from "@obsidion/sdk"
 
 let location: ReturnType<typeof useLocation>
 function LocationProbe() {
@@ -50,17 +51,27 @@ const deps = {}
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => deps }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
 const showReportableError = vi.fn()
+const showErrorModal = vi.fn()
 vi.mock("../src/errors/errorModal", () => ({
   showReportableError: (...a: unknown[]) => showReportableError(...a),
+  showErrorModal: (...a: unknown[]) => showErrorModal(...a),
 }))
-const progress = { stage: vi.fn(), done: vi.fn(), fail: vi.fn(), cancel: vi.fn() }
-const trackCreateProgress = vi.fn((_summary: string) => progress)
+const progress = {
+  stage: vi.fn(),
+  done: vi.fn(),
+  fail: vi.fn(),
+  cancel: vi.fn(),
+  cancelled: vi.fn(),
+  unconfirmed: vi.fn(),
+}
+const trackCreateProgress = vi.fn((_summary: string, _operationId?: string) => progress)
 vi.mock("../src/features/notifications/txProgress", () => ({
-  trackCreateProgress: (summary: string) => trackCreateProgress(summary),
+  trackCreateProgress: (summary: string, operationId?: string) =>
+    trackCreateProgress(summary, operationId),
 }))
 
 type Stage = (s: string) => void
-type Opts = { onLink?: (l: unknown) => void; voucher?: boolean }
+type Opts = { onLink?: (l: unknown) => void; voucher?: boolean; operationId?: string }
 const link = {
   url: "https://wallet/link#frag",
   fragment: "frag",
@@ -82,6 +93,17 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
 }))
 
 const { NewLinkScreen } = await import("../src/features/paylink/NewLinkScreen")
+const { SubmittedTxError, runUserFlow } = await import("../src/features/provingGate")
+
+/** Runs `body` as the create flow does: it owns the screen's id until it settles. */
+function asFlow(body: (opts: Opts & { operationId: string }) => Promise<unknown>) {
+  createSponsoredLink.mockImplementation(
+    (_deps: unknown, _amount: string, _onStage: Stage, opts: Opts) =>
+      runUserFlow(() => body(opts as Opts & { operationId: string }), {
+        operationId: opts.operationId,
+      }) as never,
+  )
+}
 
 declare global {
   // eslint-disable-next-line no-var
@@ -153,7 +175,12 @@ describe("NewLinkScreen", () => {
     )
     await reachCreate()
     await act(async () => button("Create paylink")?.click())
-    expect(trackCreateProgress).toHaveBeenCalledWith(expect.stringContaining("paylink"))
+    const operationId = trackCreateProgress.mock.calls[0][1]
+    expect(trackCreateProgress).toHaveBeenCalledWith(
+      expect.stringContaining("paylink"),
+      expect.stringMatching(/^paylink-create_/),
+    )
+    expect(createSponsoredLink.mock.calls[0][3]).toMatchObject({ operationId })
     expect(progress.stage.mock.calls.map(([s]) => s)).toEqual(["building", "proving"])
     expect(location.pathname).toBe("/create")
 
@@ -248,47 +275,110 @@ describe("NewLinkScreen", () => {
   })
 
   it("reports an accepted Cancel once while returning to confirmation", async () => {
-    let continueCreate!: () => void
-    createSponsoredLink.mockImplementation(async (_deps, _amount, onStage) => {
-      onStage("building")
+    let finishPrework!: () => void
+    asFlow(async ({ operationId }) => {
       await new Promise<void>((resolve) => {
-        continueCreate = resolve
+        finishPrework = resolve
       })
-      onStage("proving")
+      // The runner refuses an operation cancelled before it opens.
+      if (operationStatus(operationId).cancelled) throw new Error("refused")
       return { ...link, txHash: "0xcreate" }
     })
     await reachCreate()
     await act(async () => button("Create paylink")?.click())
     expect(button("Cancel")?.disabled).toBe(false)
     await act(async () => button("Cancel")?.click())
-    await act(async () => continueCreate())
+    expect(button("Cancelling…")?.disabled).toBe(true)
+    await act(async () => finishPrework())
     expect(progress.cancel).toHaveBeenCalled()
+    expect(showReportableError).not.toHaveBeenCalled()
     expect(button("Create paylink")).toBeDefined()
     await act(async () => root.render(null))
     expect(
       vi.mocked(fireEvent).mock.calls.filter(([name]) => name === "proving_cancelled"),
     ).toEqual([["proving_cancelled", { flow: "paylink-create", stage: "building" }]])
   })
-  it("preserves a failure after a Cancel click that was too late to abort", async () => {
-    let advance!: Stage
-    let rejectCreate!: (error: Error) => void
-    createSponsoredLink.mockImplementation((_deps, _amount, onStage) => {
-      advance = onStage
+
+  it("keeps Cancel through the passkey beat, and a cancel there keeps the review", async () => {
+    asFlow(async ({ operationId, onLink }) => {
+      onLink?.(link)
+      const op = startOperation("paylink-create", operationId)
+      try {
+        await new Promise((_, reject) =>
+          op.context.abortController.signal.addEventListener("abort", () =>
+            reject(makeAbortError()),
+          ),
+        )
+      } finally {
+        op.end()
+      }
+    })
+    await reachCreate()
+    await act(async () => button("Create paylink")?.click())
+    await act(async () => provingProgress.emitSigningStart())
+    expect(container.textContent).toContain("Confirm with passkey")
+
+    await act(async () => button("Cancel")?.click())
+    expect(progress.cancel).toHaveBeenCalled()
+    expect(location.pathname).toBe("/create")
+    expect(button("Create paylink")).toBeDefined()
+  })
+
+  it("settles the row as cancelled when the abort lands after the hand-off", async () => {
+    let rejectCreate!: (e: unknown) => void
+    createSponsoredLink.mockImplementation((_d: unknown, _a: string, _s: Stage, opts: Opts) => {
+      opts.onLink?.(link)
       return new Promise((_, reject) => {
         rejectCreate = reject
       }) as never
     })
     await reachCreate()
-    await act(async () => button("Create paylink")!.click())
-    const cancel = button("Cancel")!
-    expect(cancel.disabled).toBe(false)
-    const error = new Error("Create failed")
-    await act(async () => {
-      advance("proving")
-      // React has not yet removed the Cancel handler for the new stage.
-      cancel.click()
-      rejectCreate(error)
+    await act(async () => button("Create paylink")?.click())
+    await act(async () => provingProgress.emitSigningEnd())
+    expect(location.pathname).toBe("/activity")
+
+    await act(async () => rejectCreate(makeAbortError()))
+    expect(progress.cancelled).toHaveBeenCalled()
+    expect(progress.cancel).not.toHaveBeenCalled()
+    expect(location.pathname).toBe("/activity")
+  })
+
+  it("a create that may have been sent settles unconfirmed and opens the link, never the review", async () => {
+    const hash = `0x${"ab".repeat(32)}`
+    createSponsoredLink.mockImplementation(
+      async (_d: unknown, _a: string, _s: Stage, opts: Opts) => {
+        opts.onLink?.(link)
+        throw new SubmittedTxError(hash, new Error("timeout"))
+      },
+    )
+    await reachCreate()
+    await act(async () => button("Create paylink")?.click())
+    expect(progress.unconfirmed).toHaveBeenCalledWith(hash)
+    expect(showErrorModal).toHaveBeenCalledWith(expect.objectContaining({ title: "Not confirmed" }))
+    expect(showReportableError).not.toHaveBeenCalled()
+    expect(location.pathname).toBe("/activity")
+    expect(location.state).toEqual({ openPaylink: link.url })
+  })
+
+  it("offers no Cancel once the create is being sent, and its failure stays a failure", async () => {
+    let rejectCreate!: (error: Error) => void
+    asFlow(async ({ operationId }) => {
+      const op = startOperation("paylink-create", operationId)
+      markSending(op.context)
+      try {
+        await new Promise((_, reject) => {
+          rejectCreate = reject
+        })
+      } finally {
+        op.end()
+      }
     })
+    await reachCreate()
+    await act(async () => button("Create paylink")!.click())
+    expect(button("Cancel")?.disabled).toBe(true)
+
+    const error = new Error("Create failed")
+    await act(async () => rejectCreate(error))
     expect(progress.fail).toHaveBeenCalledWith("Create failed")
     expect(showReportableError).toHaveBeenCalledWith(error, "paylink:create")
     await act(async () => root.render(null))

@@ -84,6 +84,8 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   }),
   claimSponsoredLink: (...args: Parameters<typeof claimSponsoredLink>) =>
     claimSponsoredLink(...args),
+  refuseClaimedLink: async () => {},
+  ClaimAlreadySentError: class ClaimAlreadySentError extends Error {},
 }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   usePaylinkDeps: () => ({ account: { getAddress: () => "0xme" } }),
@@ -95,6 +97,7 @@ vi.mock("../src/features/paylink/emailClaim", () => ({ obtainEmailClaimProof: vi
 vi.mock("@obsidion/sdk", () => ({
   decodePaylinkInline: vi.fn(),
   EmailMismatchError: class EmailMismatchError extends Error {},
+  nextOperationId: (kind: string) => `${kind}_1_1`,
 }))
 vi.mock("../src/lib/explorer", () => ({ l2TxUrl: vi.fn() }))
 vi.mock("../src/errors/errorModal", () => ({
@@ -105,9 +108,10 @@ vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => 
 vi.mock("../src/ui/NotificationsPanel", () => ({
   openNotificationsPanel: () => state.openNotificationsPanel(),
 }))
-const trackClaimProgress = vi.fn((_summary: string) => state.progress)
+const trackClaimProgress = vi.fn((_summary: string, _operationId?: string) => state.progress)
 vi.mock("../src/features/notifications/txProgress", () => ({
-  trackClaimProgress: (summary: string) => trackClaimProgress(summary),
+  trackClaimProgress: (summary: string, operationId?: string) =>
+    trackClaimProgress(summary, operationId),
 }))
 vi.mock("../src/ui/prefs", () => ({ useHideBalances: () => [false, vi.fn()] }))
 vi.mock("../src/ui/hooks", () => ({ writeClipboard: vi.fn() }))
@@ -222,9 +226,11 @@ describe("phone Home rail alternatives", () => {
       })
       await renderHome(phone)
       click("Accept")
+      // The claim starts once the link's earlier claims are checked.
+      await act(async () => {})
       expect(host.querySelector('[role="dialog"][aria-label="Claiming payment"]')).not.toBeNull()
       expect(trackClaimProgress).toHaveBeenCalledTimes(1)
-      expect(trackClaimProgress).toHaveBeenCalledWith("$100 via paylink")
+      expect(trackClaimProgress).toHaveBeenCalledWith("$100 via paylink", "paylink-claim_1_1")
       expect(state.progress.stage).toHaveBeenNthCalledWith(1, "building")
       expect(state.progress.stage).toHaveBeenNthCalledWith(2, "proving")
       expectNoLegacyClaim()

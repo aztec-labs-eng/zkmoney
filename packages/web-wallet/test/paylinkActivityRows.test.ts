@@ -5,7 +5,12 @@
  * storage; the sponsored `PaylinkService` calls are stubs that assert the operation they run under.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { PaylinkActionEnum, currentOperation } from "@obsidion/sdk"
+import {
+  PaylinkActionEnum,
+  cancelOperation,
+  currentOperation,
+  nextOperationId,
+} from "@obsidion/sdk"
 import { provingProgress } from "@obsidion/proving-progress"
 
 const TX_HASH = `0x${"ab".repeat(32)}`
@@ -66,11 +71,17 @@ vi.mock("../src/features/onboarding/claimSponsorship", () => ({
   noteSubscribed: vi.fn(),
 }))
 
-const { TransactionStorage, TxLifecycleService } = await import("@obsidion/front-core")
-const { creatorLinkAction } = await import("../src/features/paylink/creatorLinkActions")
-const { claimSponsoredLink, createSponsoredLink, recoverSponsoredLink } = await import(
-  "../src/features/paylink/sponsoredPaylink"
+const { SUBMITTED_UNCONFIRMED_ERROR, TransactionStorage, TxLifecycleService } = await import(
+  "@obsidion/front-core"
 )
+const { creatorLinkAction } = await import("../src/features/paylink/creatorLinkActions")
+const {
+  ClaimAlreadySentError,
+  claimSponsoredLink,
+  createSponsoredLink,
+  recoverSponsoredLink,
+  refuseClaimedLink,
+} = await import("../src/features/paylink/sponsoredPaylink")
 type SponsoredPaylinkDeps = import("../src/features/paylink/sponsoredPaylink").SponsoredPaylinkDeps
 const { buildActivityRows } = await import("../src/ui/screens/activityView")
 
@@ -221,6 +232,8 @@ describe("paylink activity rows", () => {
     expect(claim.operationId).toBe(seenOperations[1].passed)
     expect(claim.txHash).toBe(CLAIM_HASH)
     expect(claim.kind).toBe("paylink-claim")
+    expect(claim.claimLinkSecret).toBe(SECRET)
+    expect(claim.payToEmailSecret).toBeUndefined()
     expect(claim.token?.amount).toBe(25)
     // The creator's memo lands on the row before the runner completes it.
     expect(claim.memo).toBe("thanks")
@@ -230,6 +243,36 @@ describe("paylink activity rows", () => {
     const [view] = buildActivityRows([claim], emptyDirectory)
     expect(view.counterparty).toBe("Received via paylink")
     expect(view.amount).toBe("+$25.00")
+  })
+
+  it("claim: a link refuses another claim while its claim is pending, landed or unconfirmed", async () => {
+    const refusal = () =>
+      refuseClaimedLink("frag").then(
+        () => "allowed",
+        (e: Error) => e.name,
+      )
+    await expect(refusal()).resolves.toBe("allowed")
+
+    let whileRunning: string | undefined
+    h.claim.mockImplementationOnce(async (_params, _sponsor, opts) => {
+      underLiveOperation(opts)
+      whileRunning = await refusal()
+      return CLAIM_HASH
+    })
+    await claimSponsoredLink(deps, "frag")
+    expect(whileRunning).toBe("ClaimAlreadySentError")
+    await expect(refusal()).resolves.toBe("ClaimAlreadySentError")
+    await expect(refuseClaimedLink("frag")).rejects.toBeInstanceOf(ClaimAlreadySentError)
+
+    const setClaim = (fields: Partial<PaylinkRow>) =>
+      TransactionStorage.get().updateTransaction(
+        (tx) => (tx as PaylinkRow).claimLinkSecret === SECRET,
+        (tx) => Object.assign(tx, fields),
+      )
+    await setClaim({ status: "failed", error: SUBMITTED_UNCONFIRMED_ERROR })
+    await expect(refusal()).resolves.toBe("ClaimAlreadySentError")
+    await setClaim({ error: "Tx reverted" })
+    await expect(refusal()).resolves.toBe("allowed")
   })
 
   it("create: a landed link or a row that fail to save never fail the create", async () => {
@@ -319,16 +362,52 @@ describe("paylink activity rows", () => {
     expect(h.refuel).not.toHaveBeenCalled()
   })
 
-  it("a Cancelled sentinel thrown at the proving stage removes the pending row", async () => {
+  it("a cancel for the create's id before the runner opens leaves no row", async () => {
+    const operationId = nextOperationId("paylink-create")
+    const cancelWhileBuilding = (stage: string) => {
+      if (stage === "building") cancelOperation(operationId)
+    }
     await expect(
-      createLink((stage) => {
-        if (stage === "proving") throw new Error("Cancelled")
-      }),
-    ).rejects.toThrow("Cancelled")
+      createSponsoredLink(deps, "25", cancelWhileBuilding, { operationId }),
+    ).rejects.toMatchObject({ name: "AbortError" })
     expect(await rows()).toHaveLength(0)
     expect(h.create).not.toHaveBeenCalled()
     expect(h.refuel).not.toHaveBeenCalled()
     expect(currentOperation()).toBeUndefined()
+  })
+
+  it("a cancel for the claim's id before the runner opens leaves no claim row", async () => {
+    await createLink()
+    const operationId = nextOperationId("paylink-claim")
+    const cancelWhileBuilding = (stage: string) => {
+      if (stage === "building") cancelOperation(operationId)
+    }
+    await expect(
+      claimSponsoredLink(deps, "frag", cancelWhileBuilding, undefined, operationId),
+    ).rejects.toMatchObject({ name: "AbortError" })
+    const all = await rows()
+    expect(all.filter((r) => r.emailPaymentAction === PaylinkActionEnum.CLAIM)).toHaveLength(0)
+    expect(h.claim).not.toHaveBeenCalled()
+    expect(currentOperation()).toBeUndefined()
+  })
+
+  it("create and claim run under the ids their screens gave", async () => {
+    const createId = nextOperationId("paylink-create")
+    const claimId = nextOperationId("paylink-claim")
+    await createSponsoredLink(deps, "25", undefined, { operationId: createId })
+    await claimSponsoredLink(deps, "frag", undefined, undefined, claimId)
+
+    expect(seenOperations).toEqual([
+      { passed: createId, live: createId },
+      { passed: claimId, live: claimId },
+    ])
+    const all = await rows()
+    expect(all.find((r) => r.emailPaymentAction === PaylinkActionEnum.PAY)?.operationId).toBe(
+      createId,
+    )
+    expect(all.find((r) => r.emailPaymentAction === PaylinkActionEnum.CLAIM)?.operationId).toBe(
+      claimId,
+    )
   })
 
   it.each(["NotAllowedError", "AbortError"])(

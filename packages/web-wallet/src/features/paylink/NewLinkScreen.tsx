@@ -3,8 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useBalance, parseEscrowAmount } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { PAYLINK_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
+import { PAYLINK_MEMO_MAX_BYTES, nextOperationId, truncateUtf8 } from "@obsidion/sdk"
 import {
   ConfirmationSheetDetailRow,
   GradientToggle,
@@ -12,12 +11,13 @@ import {
   PrimaryGradientButton,
   TextField,
 } from "@obsidion/web-ds"
-import { showReportableError } from "../../errors/errorModal"
+import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { SendScreen } from "../contacts/SendScreen"
 import { PayWorking } from "../contacts/PayWorking"
 import { trackCreateProgress } from "../notifications/txProgress"
-import type { CreateStage, PaymentLink } from "./types"
+import { useSheetCancel } from "../operationCancel"
+import type { PaymentLink } from "./types"
 import {
   DEFAULT_CLAIM_WINDOW_DAYS,
   createSponsoredLink,
@@ -27,7 +27,12 @@ import {
 import { usePaylinkDeps } from "./usePaylinkDeps"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
-import { useUserFlowActive } from "../provingGate"
+import {
+  SubmittedTxError,
+  UNCONFIRMED_NOTICE,
+  isFlowCancelled,
+  useUserFlowActive,
+} from "../provingGate"
 import { amountError, decimalInput, floorToCents, parseAmount, usd } from "../../ui/format"
 
 type Phase = "amount" | "options" | "confirm" | "working"
@@ -54,13 +59,12 @@ export function NewLinkScreen() {
   const [expiryDays, setExpiryDays] = useState(DEFAULT_CLAIM_WINDOW_DAYS)
   const [protectEnabled, setProtectEnabled] = useState(false)
   const [email, setEmail] = useState("")
-  const [stage, setStage] = useState<CreateStage>("building")
   const [signing, setSigning] = useState(false)
   const [failedOnce, setFailedOnce] = useState(false)
   // Whether the link will carry a cash-out voucher; undefined while the allowance read is in flight.
   const [voucher, setVoucher] = useState<boolean>()
-  // Cancel is honoured only before proving starts; the sponsored rail can't abort a proof.
-  const cancelled = useRef(false)
+  const [operationId, setOperationId] = useState<string>()
+  const sheetCancel = useSheetCancel(operationId)
   const handedOff = useRef(false)
   const link = useRef<PaymentLink | null>(null)
 
@@ -133,15 +137,14 @@ export function NewLinkScreen() {
     if (failedOnce) fireEvent("retry_clicked", { flow: "paylink-create" })
     outcome.start("building")
     setPhase("working")
-    setStage("building")
     setSigning(false)
-    const cancellation = new Error("Cancelled")
-    cancelled.current = false
     handedOff.current = false
     link.current = null
+    const id = nextOperationId("paylink-create")
+    setOperationId(id)
     // Past the hand-off the create outlives this screen; every branch below has to reach the user
     // through the notification row, not component state.
-    const progress = trackCreateProgress(`${usd(parsed)} paylink`)
+    const progress = trackCreateProgress(`${usd(parsed)} paylink`, id)
     try {
       // The raw string goes through — parseEscrowAmount keeps full precision
       // at the token's decimals. The CTA gates on `ready`, so deps is present here.
@@ -149,9 +152,7 @@ export function NewLinkScreen() {
         deps!,
         amount,
         (s) => {
-          if (s === "proving" && cancelled.current) throw cancellation
           outcome.updateStage(s)
-          setStage(s)
           progress.stage(s)
         },
         {
@@ -162,6 +163,7 @@ export function NewLinkScreen() {
             link.current = l
           },
           voucher: voucher === true,
+          operationId: id,
         },
       )
       outcome.finish()
@@ -169,13 +171,25 @@ export function NewLinkScreen() {
       link.current ??= created
       handOff()
     } catch (e) {
-      if (e === cancellation || isPasskeyCancelled(e)) {
+      if (isFlowCancelled(e)) {
         outcome.cancel()
+        if (handedOff.current) {
+          progress.cancelled()
+          return
+        }
         progress.cancel()
         setPhase("confirm")
         return
       }
       outcome.finish()
+      if (e instanceof SubmittedTxError) {
+        progress.unconfirmed(e.txHash)
+        if (!handedOff.current) {
+          showErrorModal({ ...UNCONFIRMED_NOTICE, context: "paylink:create" })
+          handOff()
+        }
+        return
+      }
       progress.fail(e instanceof Error ? e.message : "Something went wrong")
       fireEvent("action_failed", { action: "paylink:create", code: failureCode(e) })
       if (handedOff.current) return
@@ -208,13 +222,9 @@ export function NewLinkScreen() {
         {phase === "working" ? (
           <PayWorking
             beat={signing ? "signing" : "preparing"}
-            onCancel={
-              stage === "building"
-                ? () => {
-                    cancelled.current = true
-                  }
-                : undefined
-            }
+            onCancel={sheetCancel.onCancel}
+            cancelling={sheetCancel.cancelling}
+            cancelWhileSigning
           />
         ) : (
           <>

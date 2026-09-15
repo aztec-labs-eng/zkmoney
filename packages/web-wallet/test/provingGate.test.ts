@@ -4,7 +4,7 @@
  * user flow must wait out a proof already in flight rather than collide with it.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { cancelOperation, nextOperationId, operationStatus } from "@obsidion/sdk"
+import { cancelOperation, makeAbortError, nextOperationId, operationStatus } from "@obsidion/sdk"
 import {
   SubmittedTxError,
   type TrackedFlowOptions,
@@ -169,6 +169,14 @@ describe("runTrackedFlow", () => {
     expect(opts).toEqual({ completeOnReturn: true, discardRowIf: isFlowCancelled })
   })
 
+  it("without an operation id runs as before even when given the node", async () => {
+    const cause = new Error("prove failed")
+    tracked.run.mockResolvedValue(failed({ cause, unconfirmed: true, txHash: HASH }))
+    await expect(runTrackedFlow(SEND_ROW, async () => ({}), { node })).rejects.toBe(cause)
+    const [, , opts] = tracked.run.mock.calls[0]
+    expect(opts).toEqual({ completeOnReturn: true, discardRowIf: isFlowCancelled })
+  })
+
   it("with options names the operation and reads receipts through the node", async () => {
     tracked.run.mockResolvedValue({ success: true, value: { txHash: HASH } })
     await expect(
@@ -256,8 +264,8 @@ describe("runTrackedFlow", () => {
 })
 
 describe("isFlowCancelled", () => {
-  it("is true for a screen's Cancelled sentinel", () => {
-    expect(isFlowCancelled(new Error("Cancelled"))).toBe(true)
+  it("is true for the sdk abort error", () => {
+    expect(isFlowCancelled(makeAbortError())).toBe(true)
   })
 
   it("is true for a closed passkey prompt", () => {
@@ -267,7 +275,8 @@ describe("isFlowCancelled", () => {
 
   it("is false for any other error", () => {
     expect(isFlowCancelled(new Error("prove failed"))).toBe(false)
-    expect(isFlowCancelled("Cancelled")).toBe(false)
+    expect(isFlowCancelled(new Error("Cancelled"))).toBe(false)
+    expect(isFlowCancelled(new SubmittedTxError(HASH, makeAbortError()))).toBe(false)
     expect(isFlowCancelled(undefined)).toBe(false)
   })
 })

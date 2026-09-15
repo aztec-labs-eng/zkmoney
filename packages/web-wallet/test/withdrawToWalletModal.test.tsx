@@ -10,7 +10,9 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits } from "viem"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
+import { makeAbortError, markSending, operationStatus, startOperation } from "@obsidion/sdk"
 import { fireEvent } from "../src/lib/analytics"
+import { showErrorModal, showReportableError } from "../src/errors/errorModal"
 import { provingProgress } from "@obsidion/proving-progress"
 
 const submit = vi.fn()
@@ -57,7 +59,10 @@ vi.mock("../src/lib/analytics", () => ({
   lapTimer: () => () => 0,
   amountBucket: () => "under_50",
 }))
-vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+vi.mock("../src/errors/errorModal", () => ({
+  showReportableError: vi.fn(),
+  showErrorModal: vi.fn(),
+}))
 const openPanel = vi.fn()
 vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: () => openPanel() }))
 vi.mock("@obsidion/web-ds", () => ({
@@ -95,6 +100,15 @@ vi.mock("../src/features/withdraw/withdrawQuote", async (importOriginal) => {
 
 const { FEE_UNAVAILABLE_COPY } = await import("../src/features/withdraw/withdrawQuote")
 const { WithdrawToWalletModal } = await import("../src/features/withdraw/WithdrawToWalletModal")
+const { SubmittedTxError, runUserFlow } = await import("../src/features/provingGate")
+
+/** Runs `body` as the withdrawal flow does: it owns the screen's id until it settles. */
+function asFlow(body: (operationId: string) => Promise<unknown>) {
+  submit.mockImplementation((...args: unknown[]) => {
+    const operationId = args[7] as string
+    return runUserFlow(() => body(operationId), { operationId })
+  })
+}
 
 declare global {
   // eslint-disable-next-line no-var
@@ -137,6 +151,8 @@ describe("WithdrawToWalletModal", () => {
   beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     vi.mocked(fireEvent).mockClear()
+    vi.mocked(showErrorModal).mockClear()
+    vi.mocked(showReportableError).mockClear()
     submit.mockReset()
     submit.mockImplementation(() => new Promise(() => {}))
     onClose.mockReset()
@@ -179,10 +195,11 @@ describe("WithdrawToWalletModal", () => {
     await click("Withdraw money")
     await click("Confirm Withdrawal")
     expect(submit).toHaveBeenCalledTimes(1)
-    const [, recipient, charged, , alias] = submit.mock.calls[0]
+    const [, recipient, charged, , alias, , , operationId] = submit.mock.calls[0]
     expect(recipient).toBe(RECIPIENT)
     expect(charged).toBe("2.35")
     expect(alias).toBe("Rainbow")
+    expect(operationId).toMatch(/^withdraw_/)
   })
 
   it("charges the fee on top of the typed amount and hands the recipient what was typed", async () => {
@@ -328,47 +345,85 @@ describe("WithdrawToWalletModal", () => {
     expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
   })
   it("reports an accepted pre-prove cancellation exactly once", async () => {
-    let continueWithdrawal!: () => void
-    submit.mockImplementation(async (_deps, _recipient, _amount, onStage) => {
+    let finishPrework!: () => void
+    asFlow(async (operationId) => {
       await new Promise<void>((resolve) => {
-        continueWithdrawal = resolve
+        finishPrework = resolve
       })
-      onStage("proving")
+      // The runner refuses an operation cancelled before it opens.
+      if (operationStatus(operationId).cancelled) throw new Error("refused")
       return { localId: "w1" }
     })
     await type("2")
     await click("Withdraw money")
     await click("Confirm Withdrawal")
     await click("Cancel")
-    await act(async () => continueWithdrawal())
+    expect(button("Cancelling…").disabled).toBe(true)
+    await act(async () => finishPrework())
     expect(button("Confirm Withdrawal")).toBeDefined()
     expect(onDone).not.toHaveBeenCalled()
+    expect(showReportableError).not.toHaveBeenCalled()
     await act(async () => root.render(null))
     expect(
       vi.mocked(fireEvent).mock.calls.filter(([name]) => name === "proving_cancelled"),
     ).toEqual([["proving_cancelled", { flow: "withdraw", stage: "building" }]])
   })
 
-  it("preserves a failure after a Cancel click that was too late to abort", async () => {
-    let advance!: (stage: string) => void
-    let rejectWithdrawal!: (error: Error) => void
-    submit.mockImplementation((_deps, _recipient, _amount, onStage) => {
-      advance = onStage
-      return new Promise((_, reject) => {
-        rejectWithdrawal = reject
-      })
+  it("keeps Cancel through the passkey beat, and a cancel there returns to confirmation", async () => {
+    asFlow(async (operationId) => {
+      const op = startOperation("withdraw", operationId)
+      try {
+        await new Promise((_, reject) =>
+          op.context.abortController.signal.addEventListener("abort", () =>
+            reject(makeAbortError()),
+          ),
+        )
+      } finally {
+        op.end()
+      }
     })
     await type("2")
     await click("Withdraw money")
     await click("Confirm Withdrawal")
-    const cancel = button("Cancel")
-    expect(cancel.disabled).toBe(false)
-    await act(async () => {
-      advance("proving")
-      // React has not yet removed the Cancel handler for the new stage.
-      cancel.click()
-      rejectWithdrawal(new Error("Withdrawal failed"))
+    await act(async () => provingProgress.emitSigningStart())
+    expect(container.textContent).toContain("Confirm with passkey…")
+
+    await click("Cancel")
+    expect(button("Confirm Withdrawal")).toBeDefined()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("a burn that may have been sent shows the notice and hands off, never the confirmation", async () => {
+    onClose.mockImplementation(() => root.render(null))
+    submit.mockRejectedValue(new SubmittedTxError(`0x${"0a".repeat(32)}`, new Error("timeout")))
+    await type("2")
+    await click("Withdraw money")
+    await click("Confirm Withdrawal")
+    expect(showErrorModal).toHaveBeenCalledWith(expect.objectContaining({ title: "Not confirmed" }))
+    expect(showReportableError).not.toHaveBeenCalled()
+    expect(openPanel).toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalled()
+    expect(container.textContent).toBe("")
+  })
+
+  it("offers no Cancel once the burn is being sent, and its failure stays a failure", async () => {
+    let rejectWithdrawal!: (error: Error) => void
+    asFlow(async (operationId) => {
+      const op = startOperation("withdraw", operationId)
+      markSending(op.context)
+      try {
+        await new Promise((_, reject) => {
+          rejectWithdrawal = reject
+        })
+      } finally {
+        op.end()
+      }
     })
+    await type("2")
+    await click("Withdraw money")
+    await click("Confirm Withdrawal")
+    expect(button("Cancel").disabled).toBe(true)
+    await act(async () => rejectWithdrawal(new Error("Withdrawal failed")))
     expect(fireEvent).toHaveBeenCalledWith("action_failed", {
       action: "withdraw:submit",
       code: "x",

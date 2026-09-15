@@ -12,9 +12,9 @@ import {
   type Contact,
 } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
+import { nextOperationId } from "@obsidion/sdk"
 import { Icon } from "@obsidion/web-ds"
-import { showReportableError } from "../../errors/errorModal"
+import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import {
   amountBucket,
   failureCode,
@@ -28,8 +28,14 @@ import { PayModalChrome } from "../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { openNotificationsPanel } from "../../ui/NotificationsPanel"
 import { trackSendProgress } from "../notifications/txProgress"
-import { runContactPay, type PayStage } from "./contactPay"
-import { useUserFlowActive } from "../provingGate"
+import { runContactPay } from "./contactPay"
+import { useSheetCancel } from "../operationCancel"
+import {
+  SubmittedTxError,
+  UNCONFIRMED_NOTICE,
+  isFlowCancelled,
+  useUserFlowActive,
+} from "../provingGate"
 import { findContactEntry } from "./contactsView"
 import { PayAmountForm } from "./PayAmountForm"
 import { PayConfirmForm } from "./PayConfirmForm"
@@ -76,11 +82,10 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const [phase, setPhase] = useState<Phase>(request && request.amount > 0 ? "confirm" : "amount")
   const [amount, setAmount] = useState(request && request.amount > 0 ? String(request.amount) : "")
   const [note, setNote] = useState(request?.note ?? "")
-  const [stage, setStage] = useState<PayStage>("resolving")
   const [beat, setBeat] = useState<PayWorkingBeat>("preparing")
   const [failedOnce, setFailedOnce] = useState(false)
-  // Cancel is honoured only before proving starts; the sponsored rail can't abort a proof.
-  const cancelled = useRef(false)
+  const [operationId, setOperationId] = useState<string>()
+  const sheetCancel = useSheetCancel(operationId)
   const handedOff = useRef(false)
 
   useEffect(() => {
@@ -166,15 +171,14 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
     if (failedOnce) fireEvent("retry_clicked", { flow: isSend ? "send" : "request" })
     if (isSend) outcome.start("resolving")
     setPhase("working")
-    setStage("resolving")
     setBeat("preparing")
-    const cancellation = new Error("Cancelled")
-    cancelled.current = false
     handedOff.current = false
+    const id = isSend ? nextOperationId("send") : undefined
+    setOperationId(id)
     const elapsed = lapTimer()
     // Handing off at signing-end means the rest of the send outlives this screen; every branch
     // below has to reach the user through the notification row, not component state.
-    const progress = isSend ? trackSendProgress(`$${parsed} to @${targetTag ?? ""}`) : undefined
+    const progress = isSend ? trackSendProgress(`$${parsed} to @${targetTag ?? ""}`, id) : undefined
     try {
       const tag = targetTag
       // Behind WalletGate, which already applied the stricter onboarded-identity read.
@@ -197,6 +201,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
               note: note.trim() || undefined,
               request,
               saveUnsavedRequester: !entry,
+              operationId: id,
             }
           : {
               mode: "request",
@@ -207,9 +212,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
               note: note.trim() || undefined,
             },
         (s) => {
-          if (s === "proving" && cancelled.current) throw cancellation
           outcome.updateStage(s)
-          setStage(s)
           progress?.stage(s)
         },
       )
@@ -241,13 +244,25 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
       if (isSend) handOff()
       else setPhase("sent")
     } catch (e) {
-      if (e === cancellation || isPasskeyCancelled(e)) {
+      if (isFlowCancelled(e)) {
         outcome.cancel()
+        if (handedOff.current) {
+          progress?.cancelled()
+          return
+        }
         progress?.cancel()
         setPhase("confirm")
         return
       }
       outcome.finish()
+      if (e instanceof SubmittedTxError) {
+        progress?.unconfirmed(e.txHash)
+        if (!handedOff.current) {
+          showErrorModal({ ...UNCONFIRMED_NOTICE, context: "contact:send" })
+          handOff()
+        }
+        return
+      }
       progress?.fail(e instanceof Error ? e.message : "Something went wrong")
       fireEvent("action_failed", {
         action: isSend ? "contact:send" : "contact:request",
@@ -277,13 +292,9 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
         ) : phase === "working" ? (
           <PayWorking
             beat={beat}
-            onCancel={
-              stage === "resolving"
-                ? () => {
-                    cancelled.current = true
-                  }
-                : undefined
-            }
+            onCancel={sheetCancel.onCancel}
+            cancelling={sheetCancel.cancelling}
+            cancelWhileSigning
           />
         ) : (
           <>

@@ -10,6 +10,7 @@ import {
   claimOperation,
   markSending,
   nextOperationId,
+  operationStatus,
   retireOperation,
   startOperation,
   type OperationHandle,
@@ -25,9 +26,8 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { OperationCancelHost, requestOperationCancel, useOperationStatus } = await import(
-  "../src/features/operationCancel"
-)
+const { OperationCancelHost, requestOperationCancel, useOperationStatus, useSheetCancel } =
+  await import("../src/features/operationCancel")
 
 declare global {
   // eslint-disable-next-line no-var
@@ -216,5 +216,73 @@ describe("useOperationStatus", () => {
     await act(async () => markSending(handle!.context))
     expect(container.textContent).toBe("sending:false")
     await act(async () => handle!.end())
+  })
+})
+
+describe("useSheetCancel", () => {
+  let container: HTMLDivElement
+  let root: Root
+
+  function Sheet({ operationId }: { operationId?: string }) {
+    const { onCancel, cancelling } = useSheetCancel(operationId)
+    return (
+      <button disabled={!onCancel} onClick={onCancel}>
+        {cancelling ? "Cancelling…" : "Cancel"}
+      </button>
+    )
+  }
+  const sheetButton = () => container.querySelector("button")!
+
+  beforeEach(() => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+  })
+
+  it("offers nothing without an id, or before the flow claims it", async () => {
+    await act(async () => root.render(<Sheet />))
+    expect(sheetButton().disabled).toBe(true)
+    await act(async () => root.render(<Sheet operationId={nextOperationId("send")} />))
+    expect(sheetButton().disabled).toBe(true)
+  })
+
+  it("cancels on tap with no confirm, then reads Cancelling until the flow settles", async () => {
+    const operationId = nextOperationId("paylink-create")
+    await act(async () => root.render(<Sheet operationId={operationId} />))
+    await act(async () => claimOperation(operationId))
+    expect(sheetButton().disabled).toBe(false)
+
+    await act(async () => sheetButton().click())
+    expect(sheetButton().textContent).toBe("Cancelling…")
+    expect(sheetButton().disabled).toBe(true)
+    expect(operationStatus(operationId).cancelled).toBe(true)
+
+    await act(async () => retireOperation(operationId))
+    expect(sheetButton().textContent).toBe("Cancel")
+  })
+
+  it("stays offered while the operation runs and goes once the tx is being sent", async () => {
+    const operationId = nextOperationId("withdraw")
+    await act(async () => root.render(<Sheet operationId={operationId} />))
+    let handle: OperationHandle | undefined
+    await act(async () => {
+      claimOperation(operationId)
+      handle = startOperation("withdraw", operationId)
+    })
+    expect(sheetButton().disabled).toBe(false)
+
+    await act(async () => markSending(handle!.context))
+    expect(sheetButton().disabled).toBe(true)
+    expect(sheetButton().textContent).toBe("Cancel")
+    await act(async () => {
+      handle!.end()
+      retireOperation(operationId)
+    })
   })
 })
