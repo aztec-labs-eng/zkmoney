@@ -864,8 +864,12 @@ export function recoverSponsoredLink(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
+  /** The modal's id for this refund, so its Stop reaches it. */
+  operationId?: string,
 ): Promise<void> {
-  return runUserFlow(() => recoverSponsoredLinkFlow(deps, fragment, onStage))
+  return runUserFlow(() => recoverSponsoredLinkFlow(deps, fragment, onStage, operationId), {
+    operationId,
+  })
 }
 
 /**
@@ -898,6 +902,7 @@ async function recoverSponsoredLinkFlow(
   liveDeps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
+  operationId?: string,
 ): Promise<void> {
   onStage?.("building")
   const params = decodePaylinkInline(fragment)
@@ -929,11 +934,15 @@ async function recoverSponsoredLinkFlow(
       flavor,
     },
   )
-  const { txHash } = await runTrackedFlow(pending, async ({ operationId }) => {
-    onStage?.("proving")
-    const txHash = await svc.refundSponsoredPaylink(params, sponsor, { operationId })
-    return { txHash }
-  })
+  const { txHash } = await runTrackedFlow(
+    pending,
+    async ({ operationId }) => {
+      onStage?.("proving")
+      const txHash = await svc.refundSponsoredPaylink(params, sponsor, { operationId })
+      return { txHash }
+    },
+    { operationId, node: liveDeps.wallet.node },
+  )
   if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
   maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
   onStage?.("submitting")

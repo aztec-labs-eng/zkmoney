@@ -6,7 +6,8 @@ import { Modal } from "../../ui/Modal"
  * facts, and a button.
  *
  * A claim that lands first spends the escrow's nullifier and makes the submit revert; that revert is
- * the one mapped to friendly copy, everything else stays reportable.
+ * the one mapped to friendly copy, everything else stays reportable. A stopped refund returns to the
+ * form, and one that may have been sent says so; a repeat refund can never pay twice.
  */
 import { useState } from "react"
 import {
@@ -14,6 +15,7 @@ import {
   isPaylinkWindowRevert,
   PAYLINK_ALREADY_SPENT_MESSAGE,
 } from "@obsidion/front-core"
+import { nextOperationId } from "@obsidion/sdk"
 import {
   ConfirmationSheetDetailRow,
   DoubleCheckIcon,
@@ -24,7 +26,8 @@ import {
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { whenLabel } from "../../ui/detailRows"
-import { useUserFlowActive } from "../provingGate"
+import { requestOperationCancel, useOperationStatus } from "../operationCancel"
+import { SubmittedTxError, isFlowCancelled, useUserFlowActive } from "../provingGate"
 import { PAYLINK_WINDOW_MESSAGE } from "./claimWindow"
 import type { CreatorLinkAction } from "./creatorLinkActions"
 import { recoverSponsoredLink, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
@@ -89,8 +92,11 @@ export function LinkRecoverModal({
   const copy = COPY[action]
   const busy = useUserFlowActive()
   const windowSec = action === "cancel" ? refundableUntilSec : untilClaimableSec
-  const [phase, setPhase] = useState<"form" | "working" | "done">("form")
+  const [phase, setPhase] = useState<"form" | "working" | "unconfirmed" | "done">("form")
   const [stage, setStage] = useState<CreateStage>()
+  const [operationId, setOperationId] = useState<string>()
+  const operation = useOperationStatus(operationId)
+  const stoppable = operation.phase === "pending" || operation.phase === "running"
 
   const submit = async () => {
     if (!deps) {
@@ -100,12 +106,22 @@ export function LinkRecoverModal({
       )
       return
     }
+    const id = nextOperationId("paylink-refund")
+    setOperationId(id)
     setPhase("working")
     setStage(undefined)
     try {
-      await recoverSponsoredLink(deps, fragment, setStage)
+      await recoverSponsoredLink(deps, fragment, setStage, id)
       setPhase("done")
     } catch (e) {
+      if (isFlowCancelled(e)) {
+        setPhase("form")
+        return
+      }
+      if (e instanceof SubmittedTxError) {
+        setPhase("unconfirmed")
+        return
+      }
       setPhase("form")
       fireEvent("action_failed", { action: ACTION_TAG[action], code: failureCode(e) })
       if (isPaylinkAlreadySpentRevert(e)) {
@@ -137,7 +153,11 @@ export function LinkRecoverModal({
         }}
       >
         <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
-          {phase === "done" ? copy.doneTitle : copy.title}
+          {phase === "done"
+            ? copy.doneTitle
+            : phase === "unconfirmed"
+            ? "Not confirmed"
+            : copy.title}
         </span>
         {phase !== "working" && <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />}
       </div>
@@ -169,6 +189,27 @@ export function LinkRecoverModal({
         <div style={{ padding: "24px 0", display: "flex", alignItems: "center", gap: 12 }}>
           <Spinner size={20} />
           <span style={{ fontSize: 15 }}>{stage ? STAGE_LABEL[stage] : "Preparing…"}</span>
+        </div>
+      )}
+      {/* "Stop", not "Cancel": this modal's own action already cancels the link. */}
+      {phase === "working" && operationId && stoppable && (
+        <button
+          type="button"
+          className="zkm-btn-reset ww-pay__cancel"
+          disabled={operation.cancelled}
+          onClick={() => requestOperationCancel({ operationId, noun: "reclaim" })}
+        >
+          {operation.cancelled ? "Stopping…" : "Stop"}
+        </button>
+      )}
+
+      {phase === "unconfirmed" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <p style={{ color: "var(--text-secondary)", fontSize: 14, lineHeight: 1.45, margin: 0 }}>
+            We couldn't confirm the refund. If it went through, the funds are back in your balance.
+            Trying again is safe.
+          </p>
+          <PrimaryGradientButton title="Done" onClick={onClose} />
         </div>
       )}
 

@@ -1,15 +1,24 @@
 /**
  * The creator-recovery confirm sheet: it names the recovery, says what to expect of the race, runs
  * the matching submit leg, and maps a lost race to the shared already-spent copy instead of a
- * reportable stack.
+ * reportable stack. While the refund runs it offers Stop, and a refund that may have been sent
+ * says so instead of offering a retry.
  */
 import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
 import { PAYLINK_ALREADY_SPENT_MESSAGE } from "@obsidion/front-core"
+import {
+  cancelOperation,
+  makeAbortError,
+  markSending,
+  operationStatus,
+  startOperation,
+} from "@obsidion/sdk"
 
 const h = vi.hoisted(() => ({
   recoverSponsoredLink: vi.fn(),
+  requestOperationCancel: vi.fn(),
   showErrorModal: vi.fn(),
   showReportableError: vi.fn(),
   fireEvent: vi.fn(),
@@ -17,6 +26,10 @@ const h = vi.hoisted(() => ({
 
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   recoverSponsoredLink: h.recoverSponsoredLink,
+}))
+vi.mock("../src/features/operationCancel", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/operationCancel")>()),
+  requestOperationCancel: h.requestOperationCancel,
 }))
 vi.mock("../src/errors/errorModal", () => ({
   showErrorModal: h.showErrorModal,
@@ -50,6 +63,15 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { LinkRecoverModal } = await import("../src/features/paylink/LinkRecoverModal")
+const { SubmittedTxError, runUserFlow } = await import("../src/features/provingGate")
+
+/** Runs `body` as the refund flow does: it owns the modal's id until it settles. */
+function asFlow(body: (operationId: string) => Promise<unknown>) {
+  h.recoverSponsoredLink.mockImplementation(
+    (_deps: unknown, _fragment: string, _onStage: unknown, operationId: string) =>
+      runUserFlow(() => body(operationId), { operationId }),
+  )
+}
 
 declare global {
   // eslint-disable-next-line no-var
@@ -116,8 +138,113 @@ describe("LinkRecoverModal", () => {
   it("runs the refund leg for a reclaim and reports the funds are back", async () => {
     await render("reclaim")
     await act(async () => button("Reclaim funds")!.click())
-    expect(h.recoverSponsoredLink).toHaveBeenCalledOnce()
+    expect(h.recoverSponsoredLink).toHaveBeenCalledWith(
+      DEPS,
+      "frag",
+      expect.any(Function),
+      expect.stringMatching(/^paylink-refund_/),
+    )
     expect(container.textContent).toContain("30 DAI is back in your balance.")
+  })
+
+  it("Stop asks to cancel the modal's own refund, and a stopped refund returns to the form quietly", async () => {
+    asFlow(async (operationId) => {
+      const op = startOperation("paylink-refund", operationId)
+      try {
+        await new Promise((_, reject) =>
+          op.context.abortController.signal.addEventListener("abort", () =>
+            reject(makeAbortError()),
+          ),
+        )
+      } finally {
+        op.end()
+      }
+    })
+    await render("reclaim")
+    await act(async () => button("Reclaim funds")!.click())
+    await act(async () => button("Stop")!.click())
+
+    const operationId = h.recoverSponsoredLink.mock.calls[0][3]
+    expect(h.requestOperationCancel).toHaveBeenCalledWith({ operationId, noun: "reclaim" })
+    // The confirm host cancels on the user's say-so.
+    await act(async () => void cancelOperation(operationId))
+    expect(button("Reclaim funds")).toBeTruthy()
+    expect(h.showErrorModal).not.toHaveBeenCalled()
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(h.fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
+  })
+
+  it("reads Stopping as soon as a Stop is confirmed before the refund opens", async () => {
+    let finishPrework!: () => void
+    asFlow(async (operationId) => {
+      await new Promise<void>((resolve) => {
+        finishPrework = resolve
+      })
+      // The runner refuses an operation cancelled before it opens.
+      if (operationStatus(operationId).cancelled) throw new Error("refused")
+    })
+    await render("cancel")
+    await act(async () => button("Cancel link")!.click())
+    expect(button("Stop")?.disabled).toBe(false)
+
+    await act(async () => void cancelOperation(h.recoverSponsoredLink.mock.calls[0][3]))
+    expect(button("Stopping…")?.disabled).toBe(true)
+    await act(async () => finishPrework())
+    expect(button("Cancel link")).toBeTruthy()
+    expect(h.showReportableError).not.toHaveBeenCalled()
+  })
+
+  it("offers no Stop once the refund is being sent", async () => {
+    let release!: () => void
+    asFlow(async (operationId) => {
+      const op = startOperation("paylink-refund", operationId)
+      markSending(op.context)
+      try {
+        await new Promise<void>((resolve) => {
+          release = resolve
+        })
+      } finally {
+        op.end()
+      }
+    })
+    await render("reclaim")
+    await act(async () => button("Reclaim funds")!.click())
+    expect(container.textContent).toContain("Preparing…")
+    expect(button("Stop")).toBeUndefined()
+    await act(async () => release())
+  })
+
+  it("a Stop confirmed after the refund already failed changes nothing, and the error stands", async () => {
+    let fail!: (e: Error) => void
+    asFlow(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject
+        }),
+    )
+    await render("reclaim")
+    await act(async () => button("Reclaim funds")!.click())
+    await act(async () => button("Stop")!.click())
+    await act(async () => fail(new Error("network unreachable")))
+
+    expect(h.showReportableError).toHaveBeenCalledOnce()
+    expect(button("Reclaim funds")).toBeTruthy()
+    const [{ operationId }] = h.requestOperationCancel.mock.calls[0]
+    expect(cancelOperation(operationId)).toBe("none")
+  })
+
+  it("a refund that may have been sent says so with Done, and offers no retry", async () => {
+    h.recoverSponsoredLink.mockRejectedValue(
+      new SubmittedTxError(`0x${"0a".repeat(32)}`, new Error("timeout")),
+    )
+    await render("cancel")
+    await act(async () => button("Cancel link")!.click())
+    expect(container.textContent).toContain("Not confirmed")
+    expect(container.textContent).toContain("We couldn't confirm the refund.")
+    expect(button("Done")).toBeTruthy()
+    expect(button("Cancel link")).toBeUndefined()
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(h.showErrorModal).not.toHaveBeenCalled()
   })
 
   it("runs the cancel leg for a cancel", async () => {

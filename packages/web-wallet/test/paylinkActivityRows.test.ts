@@ -391,6 +391,15 @@ describe("paylink activity rows", () => {
     expect(currentOperation()).toBeUndefined()
   })
 
+  it("a refund runs under the id its modal gave", async () => {
+    await createLink()
+    const operationId = nextOperationId("paylink-refund")
+    await recoverSponsoredLink(deps, "frag", undefined, operationId)
+    expect(seenOperations[1]).toEqual({ passed: operationId, live: operationId })
+    const back = (await rows()).find((r) => r.emailPaymentAction === PaylinkActionEnum.CLAIM_BACK)
+    expect(back?.operationId).toBe(operationId)
+  })
+
   it("create and claim run under the ids their screens gave", async () => {
     const createId = nextOperationId("paylink-create")
     const claimId = nextOperationId("paylink-claim")
