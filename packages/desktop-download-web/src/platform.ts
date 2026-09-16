@@ -27,7 +27,7 @@ export function detectPlatform(): PlatformKey | null {
 export function verifyCommand(platform: PlatformKey, installer = ""): string {
   const name = installer || ASSETS[platform].name
   switch (platform) {
-    // Kept byte-identical with USER-GUIDE.md's "Verifying your download" —
+    // Kept byte-identical with content/desktop.md's "Verifying your download" —
     // the guide is canonical; update both together.
     case "mac":
       return "shasum -a 256 --check --ignore-missing SHA256SUMS"

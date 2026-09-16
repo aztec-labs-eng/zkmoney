@@ -80,6 +80,11 @@ export interface OxideL1Reader {
   getUserOpHash(entryPoint: Address, op: PackedUserOperation): Promise<Hex>
   /** The account's installed r1 keys — the enter flow's passkey match. */
   getAuthKeys(account: Address): Promise<readonly AuthKeyEntry[]>
+  /**
+   * At most `max` installed r1 keys in storage order, read by count and index so an account with
+   * many keys never sends the whole array.
+   */
+  readAuthKeys(account: Address, max: number): Promise<readonly AuthKeyEntry[]>
   /** Deployed bytecode at `address`, or undefined/"0x" when absent. */
   getCode(address: Address): Promise<Hex | undefined>
 }

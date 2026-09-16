@@ -305,7 +305,18 @@ it holds the only copy by design, must still return PRF, and binds `first` like 
 answer. Anything less certain — a transport the wallet does not know, an empty list, no list at all
 — counts as a phone and meets the gate. An assertion carries no transports, so at sign-in a passkey
 from another device that cannot be backed up is accepted when PRF works and the anchors below decide
-what, if anything, it opens; the device's own answer is still refused. Creation refuses a passkey
+what, if anything, it opens; the device's own answer is still refused. That same answer shape
+(another device, no backup) is what a browser that never created the key has to go on, so every
+sign-in, unlock and signature that sees it keeps USB, NFC and smart card as the credential's
+transports and, where this browser's record for it carries no list from creation, writes them
+beside the record as a best-effort hint. Never `ble`: Chrome reads it as the phone route and opens
+its picker again. A signature sends a hardware key's transports so the browser's sheet opens on the
+key instead of asking where the passkey is; a synced passkey's signature sends nothing, so the copy
+on this device can answer. A signature steered by that inference that ends without an answer, for
+any reason, drops the inference, so the next attempt shows the picker again; a steer from a
+creation list is never dropped.
+The first sign-in on a fresh browser is discoverable and shows the picker regardless. Creation
+refuses a passkey
 whose backup flag is unreadable, a provider outside the measured set (naming it where the id is
 known), a provider that returns no PRF at all, and a provider that evaluates only one salt and left
 the bound slot empty.
@@ -322,17 +333,18 @@ ceremony sequence and every decision in it from the package.
 ### Anchors on the web
 
 The passkey's public key is settled before any candidate is derived, because the address depends
-on it: the key comes from this browser's record for the credential, a hand-off's `pk`, a key the
-caller names, or a second assertion that recovers it from the two signatures. Every candidate
+on it: the key comes from this browser's record for the credential, a hand-off's `pk`, the key
+registration installed on a candidate's L1 OxideAccount (when exactly one of the signature's two
+candidates is installed there), or a second assertion that recovers it from the two signatures. Every candidate
 address below is then `deriveAccountAddress(msk, key)` with that one key. A candidate is committed
 only when exactly one candidate is named by the first anchor tier that
 answers. A browser that already holds the account has its own record (the local identity map:
 credential → L2 address, slot), and that address is authoritative. A browser that has never held it
 has one chain anchor: the L1 Registry record registration wrote for the OxideAccount the
 candidate's bootstrap key predicts, which carries the account's L2 address. The account contract is
-private and never publicly deployed, so nothing on L2 can be looked up, and the L1 account's enrolled
-passkey list is empty for a normally registered account (nothing installs one), so it cannot anchor
-either. Two candidates named is an ambiguity error; none is "no wallet found"; a probe that cannot
+private and never publicly deployed, so nothing on L2 can be looked up. The L1 account's enrolled
+passkey list (the r1 key registration installs, with the credential id as its metadata) names a
+credential, not an L2 address, so it cannot anchor either; it only picks the signing key. Two candidates named is an ambiguity error; none is "no wallet found"; a probe that cannot
 answer aborts. In every non-answer nothing is committed and nothing is written. A nameless account
 has no Registry record and therefore opens only on a browser that already holds its record, or,
 where a campaign is configured, through the campaign's record below.
@@ -359,6 +371,17 @@ version of this slot rule). When `pv` matches and `l2` names one candidate, that
 neither, or a browser that already holds its own record for the passkey, leaves the set whole, and a
 narrowed pass that anchors nothing is retried over both candidates. The hint orders and narrows; it
 never anchors on its own.
+
+"Find my passkey by tag" (`/enter`) is the same contract with a public hint. A sign-in prompt that
+closed without a passkey, or a passkey no anchor names, offers the tag; the wallet reads the tag's
+account on L1, takes the credential id from the metadata of its enrolled r1 key, and asks the browser
+for that one credential (`allowCredentials`) with its on-chain public key as the `pk` hint. Anyone
+can install any bytes as metadata on their own account, so the hint is checked like the hand-off's
+(the key must be one the assertion's signature recovers to, and must match this browser's own
+record when one exists) and then the usual anchors decide which account the passkey opens; the
+tag's own L2 address only words the refusal. The lookup and the prompt each run under the user's
+cancel, and the account commit is the point of no return: an entry reported after a late cancel
+still completes.
 
 ### Real-device results
 
@@ -558,8 +581,8 @@ Layer-2 divergence can yield a _wrong_ PRF, recovery does **not** trust the re-d
 1. One PRF-reading assertion returns **both** slot candidates (`candidatesFrom`): each slot is
    judged on its own, a malformed slot is dropped and a valid sibling kept, and an answer with
    neither is a hard stop.
-2. The passkey's **public key is settled** — from the record, a hand-off's `pk`, a caller-named
-   key, or a second assertion ([above](#anchors-on-the-web)). The address depends on it, so this
+2. The passkey's **public key is settled** — from the record, a hand-off's `pk`, the key installed
+   on a candidate's L1 account, or a second assertion ([above](#anchors-on-the-web)). The address depends on it, so this
    happens before any candidate is judged.
 3. The wallet derives the **account address** for each candidate (the pure, side-effect-free
    `deriveAccountAddress(msk, key)`, bound to the settled key). When this browser holds a record

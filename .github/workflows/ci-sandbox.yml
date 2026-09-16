@@ -931,8 +931,8 @@ jobs:
         working-directory: packages/web-wallet
         timeout-minutes: 15
 
-      - name: Check sandbox publisher isolation
-        run: node --test scripts/dev-env/sandbox-publisher.test.mjs
+      - name: Test the dev-env scripts
+        run: node --test scripts/dev-env/*.test.mjs
 
       # --no-ticker because the specs self-drive whatever blocks they need: the continuous
       # ticker only adds ~72s/block warps that run the chain clock ~9× wall speed and drift
@@ -947,6 +947,14 @@ jobs:
         run: pnpm sandbox:up --no-ticker
         working-directory: packages/web-wallet
         timeout-minutes: 60
+
+      # The bb.js CRS cache every bring-up process shares. Listed into the artifact so a CRS
+      # failure in servers.log can be read against what was on disk.
+      - name: List the CRS cache
+        if: always()
+        run: |
+          { ls -la --time-style=full-iso ~/.bb-crs; sha256sum ~/.bb-crs/*; } > /tmp/webwallet-sandbox-logs/bb-crs.log 2>&1 || true
+          cat /tmp/webwallet-sandbox-logs/bb-crs.log
 
       - name: SDK paylink swap through relayer
         if: matrix.shard.sdk

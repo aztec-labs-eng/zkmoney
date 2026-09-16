@@ -2,9 +2,10 @@ import { useEffect, useState, useSyncExternalStore } from "react"
 import { parseAbi, zeroAddress, type Address, type PublicClient } from "viem"
 import { Network, REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
 import type { WebWalletConfig } from "../../config/env"
-import { readDepositFee, readFpcFundingCut } from "@obsidion/sdk"
+import { readDepositFee } from "@obsidion/sdk"
 import { registrationSipaImplementation } from "@obsidion/front-core"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { fpcFundingCut } from "../fees/fpcFundingCut"
 
 /**
  * What a fresh NameClaim told the user about their reservation: the deadline and the signed
@@ -323,7 +324,7 @@ export function useSweepDeductions(
             requireTupleField(tuple, "sipaFactory") as Address,
             requireTupleField(tuple, "pool") as Address,
           ).then((implementation) => readDepositFee(publicClient, implementation)),
-          readFpcFundingCut(publicClient, requireTupleField(tuple, "portal") as Address),
+          fpcFundingCut(publicClient, requireTupleField(tuple, "portal") as Address),
         ]),
       )
       .then(([skim, fpcCut]) => {

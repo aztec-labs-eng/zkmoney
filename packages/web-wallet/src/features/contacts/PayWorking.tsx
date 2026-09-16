@@ -21,14 +21,11 @@ export function PayWorking({ beat, onCancel }: { beat: PayWorkingBeat; onCancel?
       <GradientSpinner size={32} />
       <span className="ww-pay__stage">{LABEL[beat]}</span>
       {/* Past the first beat the passkey sheet's own dismiss is the way out. */}
-      <button
-        type="button"
-        className="zkm-btn-reset ww-pay__cancel"
-        disabled={!onCancel || beat !== "preparing"}
-        onClick={onCancel}
-      >
-        Cancel
-      </button>
+      {onCancel && beat === "preparing" && (
+        <button type="button" className="zkm-btn-reset ww-pay__cancel" onClick={onCancel}>
+          Cancel
+        </button>
+      )}
       <span className="ww-pay__warn">
         Don't close this screen,
         <br />

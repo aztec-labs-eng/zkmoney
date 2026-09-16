@@ -149,7 +149,7 @@ describe("buildBridgeTxDetailDTO (SIPA — the only bridge source)", () => {
   it("shows the net as the header with a gross/fee breakdown when a fee is set", () => {
     const detail = buildBridgeTxDetailDTO({
       kind: "sipaDeposit",
-      record: { ...baseSipaDeposit, amount: "100", fee: "250000000000000000" },
+      record: { ...baseSipaDeposit, amount: "100", fee: "250000000000000000", fpcFundingCut: "0" },
     })
     expect(detail.amountFormatted).toBe("+$99.75")
     expect(detail.infoRows?.slice(0, 2)).toEqual([
@@ -167,6 +167,7 @@ describe("buildBridgeTxDetailDTO (SIPA — the only bridge source)", () => {
         amount: "99.75",
         netAmount: "99750000000000000000",
         fee: "250000000000000000",
+        fpcFundingCut: "0",
       },
     })
     expect(detail.amountFormatted).toBe("+$99.75")
@@ -190,6 +191,7 @@ describe("buildBridgeTxDetailDTO (SIPA — the only bridge source)", () => {
         phase: "recoverable",
         amount: "0.10",
         fee: "250000000000000000",
+        fpcFundingCut: "0",
       },
     })
     expect(detail.amountFormatted).toBe("+$0.00")

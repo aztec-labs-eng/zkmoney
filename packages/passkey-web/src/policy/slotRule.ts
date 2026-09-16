@@ -14,7 +14,11 @@ export const slotForAttachment = (attachment: PasskeyAttachment): PrfSlot =>
   attachment === "platform" ? "second" : "first"
 
 /** How a roaming hardware key is reached. A phone over QR reports `hybrid` instead. */
-const PHYSICAL_TRANSPORTS: ReadonlySet<string> = new Set(["usb", "nfc", "ble", "smart-card"])
+const PHYSICAL_TRANSPORTS: readonly string[] = ["usb", "nfc", "ble", "smart-card"]
+
+/** A non-empty list naming only physical transports: the shape a hardware key's creation reports. */
+export const isPhysicalOnly = (transports: readonly string[] | undefined): boolean =>
+  Boolean(transports?.length) && transports!.every((t) => PHYSICAL_TRANSPORTS.includes(t))
 
 /**
  * A security key: another device's authenticator that the browser says is reached only over a
@@ -28,10 +32,29 @@ export function isSecurityKey(response: {
   // assertion passed here would silently answer "not a key" on a route that holds one.
   transports: readonly string[] | undefined
 }): boolean {
-  if (response.authenticatorAttachment !== "cross-platform") return false
-  const { transports } = response
-  if (!transports?.length) return false
-  return transports.every((transport) => PHYSICAL_TRANSPORTS.has(transport))
+  return (
+    response.authenticatorAttachment === "cross-platform" && isPhysicalOnly(response.transports)
+  )
+}
+
+/**
+ * What a consumer key is asked over when nothing was recorded for it. Never `ble`: Chrome reads
+ * it as the phone route and opens its picker again.
+ */
+const IMPLIED_KEY_TRANSPORTS: readonly string[] = ["usb", "nfc", "smart-card"]
+
+/**
+ * The transports an assertion implies for its authenticator, when it implies any. An assertion
+ * names none, but creation admits only a synced passkey or a security key, so another device's
+ * answer that cannot be backed up is a key.
+ */
+export function impliedKeyTransports(evidence: {
+  authenticatorAttachment?: PasskeyAttachment
+  backupEligible?: boolean
+}): readonly string[] | undefined {
+  const key =
+    evidence.authenticatorAttachment === "cross-platform" && evidence.backupEligible === false
+  return key ? IMPLIED_KEY_TRANSPORTS : undefined
 }
 
 /**

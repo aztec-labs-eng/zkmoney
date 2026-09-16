@@ -50,8 +50,6 @@ export interface SentDeposit {
   txHash: Hex
   /** Charged amount, display units. */
   amount: string
-  /** Fee, display units. */
-  fee: string
   tokenSymbol: string
   walletName?: string
   walletAddress?: Hex
@@ -130,7 +128,6 @@ export function DepositFromWalletModal({
             address: deposit.address,
             txHash,
             amount: charged!,
-            fee: fee!,
             tokenSymbol: token.symbol,
             walletName: l1.walletName ?? undefined,
             walletAddress: l1.account ?? undefined,

@@ -17,6 +17,7 @@
  */
 import { createPublicClient, isAddress, type Address, type Hex, type PublicClient } from "viem"
 import { EthAddress } from "@aztec/foundation/eth-address"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   buildDepositIntent,
   buildSipaSweepCall,
@@ -37,6 +38,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
+import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import {
   desktopBridgeChannel,
@@ -138,9 +140,9 @@ export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDep
     throw new Error("This deposit has already been swept. It will appear in your balance shortly.")
   }
   if (!funding.sweepable) {
-    // The pool keeps the fee and forwards the rest, and the cap measures what it forwards.
+    // The fee and the portal's cut come off first, and the cap measures what is forwarded after them.
     const reason =
-      funding.balance - funding.fee > TX_AMOUNT_CAP
+      funding.balance - funding.fee - funding.fpcFundingCut > TX_AMOUNT_CAP
         ? "is over the network's per-transaction deposit cap"
         : "is at or below the network's deposit fee"
     throw new Error(
@@ -263,12 +265,12 @@ export async function selfSweep(
 ): Promise<Hex> {
   const config = getConfig()
   const publicClient = createPublicClient({ transport: l1Transport(config) })
-  const manifest = sweepManifestFrom(await getOxideTuple(config))
-  const implementation = await readDepositSIPAImplementation(
-    publicClient,
-    manifest.sipaFactory,
-    manifest.pool,
-  )
+  const tuple = await getOxideTuple(config)
+  const manifest = sweepManifestFrom(tuple)
+  const [implementation, cut] = await Promise.all([
+    readDepositSIPAImplementation(publicClient, manifest.sipaFactory, manifest.pool),
+    fpcFundingCut(publicClient, requireTupleField(tuple, "portal") as Address),
+  ])
   const channel = await sweepChannel({ config, record, publicClient, opts })
 
   return await selfSweepDeposit(record, {
@@ -276,8 +278,16 @@ export async function selfSweep(
     manifest,
     implementation,
     readDeployed: (sipa) => readSipaDeployed(publicClient, sipa),
+    // A 6-dec stable on the SIPA is measured against the 18-dec DAI fee it swaps into.
     readFunding: (sipa, token) =>
-      readSipaFundingStatus(publicClient, { sipa, token, implementation }),
+      readSipaFundingStatus(publicClient, {
+        sipa,
+        token,
+        implementation,
+        fpcFundingCut: cut,
+        balanceScale:
+          10n ** BigInt(Math.max(DEFAULT_DECIMALS - (record.tokenDecimals ?? DEFAULT_DECIMALS), 0)),
+      }),
     predict: (args) => Promise.resolve(sipaAddressFromArgs(manifest.sipaFactory, args)),
     store: SIPADepositStore.get(new WebStorageAdapter()),
   })

@@ -79,6 +79,7 @@ function mergeWithdrawalRecords(
     blockNumber: incoming.blockNumber ?? existing.blockNumber,
     rawAmount: incoming.rawAmount ?? existing.rawAmount,
     processorTip: incoming.processorTip ?? existing.processorTip,
+    fpcFundingCut: incoming.fpcFundingCut ?? existing.fpcFundingCut,
     withdrawalId: incoming.withdrawalId ?? existing.withdrawalId,
     l1TxHash: incoming.l1TxHash ?? existing.l1TxHash,
     finalizeTxHash: incoming.finalizeTxHash ?? existing.finalizeTxHash,
@@ -217,9 +218,9 @@ export class WithdrawalStorage {
   /**
    * Persist the mined L2 burn data while keeping the record keyed by localId.
    *
-   * `processorTip` is the tip the burn offered, in raw token units — the portal pays it out of
-   * `rawAmount`, so recording it alongside is what lets the UI name what the recipient receives. A
-   * caller that does not know it leaves it out and the record carries no breakdown.
+   * `processorTip` is the tip the burn offered, in raw token units. It is the deduction only the
+   * burn knows; the portal's `fpcFundingCut` sits on the record from creation. A caller that does
+   * not know the tip leaves it out and the record carries no breakdown.
    */
   async markMined(
     localId: string,

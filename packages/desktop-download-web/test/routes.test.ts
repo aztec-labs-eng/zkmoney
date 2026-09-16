@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest"
-import { DOC_PAGES, docNav, downloadPageHref, resolveRoute } from "../src/docs"
+import faqJson from "../content/faq.json?raw"
+import {
+  DOC_PAGES,
+  buildDocPages,
+  currentHostname,
+  docNav,
+  downloadPageHref,
+  resolveRoute,
+} from "../src/docs"
+import { SHOW_DRAFTS } from "../src/env"
+import { type FaqEntry, parseFaq, visibleFaq } from "../src/faq"
+
+/** The FAQ route and its sidebar entry exist only while this build renders at least one entry. */
+const FAQ_LIVE = visibleFaq(parseFaq(faqJson), { showDrafts: SHOW_DRAFTS }).length > 0
 
 const DOWNLOAD_HOST = "download.zk.money"
 const DOCS_HOST = "docs.zk.money"
@@ -11,27 +24,42 @@ const ENVIRONMENTS = [
 
 const EXPECTED_ROUTES = [
   "/docs",
-  "/docs/how-it-works",
-  "/docs/guides",
+  ...(FAQ_LIVE ? ["/docs/faq"] : []),
+  "/docs/get-started",
+  "/docs/deposit",
+  "/docs/receive-and-send",
+  "/docs/withdraw",
   "/docs/limits",
-  "/docs/security-and-exit",
-  "/guide",
-  "/how-it-works",
+  "/docs/trust",
+  "/docs/privacy",
+  "/docs/exit",
+  "/docs/glossary",
+  "/docs/desktop",
+  "/docs/how-it-works",
 ]
 
 const EXPECTED_NAV = [
+  { group: "Overview", labels: ["Overview", ...(FAQ_LIVE ? ["FAQ"] : [])] },
   {
-    group: "zk.money",
-    labels: [
-      "Start here",
-      "How it works",
-      "Using zk.money",
-      "Limits and availability",
-      "Security and exit",
-    ],
+    group: "Using zk.money",
+    labels: ["Get started", "Deposit", "Receive and send", "Withdraw"],
   },
-  { group: "Desktop app", labels: ["User guide", "How the desktop app works"] },
+  {
+    group: "About the system",
+    labels: ["Limits", "Trust model", "Privacy", "Exiting zk.money", "Glossary"],
+  },
+  {
+    group: "Run zk.money locally",
+    labels: ["Using the desktop app", "How the local app works"],
+  },
 ]
+
+const DRAFT: FaqEntry = { id: "a", status: "draft", question: "Draft?", answer: "Hidden." }
+const PUBLISHED: FaqEntry = { id: "b", status: "published", question: "Live?", answer: "Shown." }
+
+function labels(pages: Record<string, { nav: { label: string } }>): string[] {
+  return Object.values(pages).map((page) => page.nav.label)
+}
 
 describe("the route table", () => {
   it("serves exactly the published routes, in order", () => {
@@ -43,6 +71,52 @@ describe("the route table", () => {
       expect(DOC_PAGES[path].title.length).toBeGreaterThan(0)
       expect(DOC_PAGES[path].markdown.length).toBeGreaterThan(0)
     }
+  })
+})
+
+const PRODUCTION = { showDrafts: false }
+const PREVIEW = { showDrafts: true }
+
+describe("the FAQ route on a production build", () => {
+  it("does not exist while no entry is published", () => {
+    const pages = buildDocPages([DRAFT], PRODUCTION)
+    expect(Object.keys(pages)).not.toContain("/docs/faq")
+    expect(labels(pages)).not.toContain("FAQ")
+  })
+
+  it("appears under Overview, with a sidebar link, once an entry is published", () => {
+    const pages = buildDocPages([DRAFT, PUBLISHED], PRODUCTION)
+    const keys = Object.keys(pages)
+    expect(keys.indexOf("/docs/faq")).toBe(keys.indexOf("/docs") + 1)
+    expect(pages["/docs/faq"].nav.group).toBe(pages["/docs"].nav.group)
+    expect(labels(pages)).toContain("FAQ")
+  })
+
+  it("renders only the published entries, with no draft label", () => {
+    const md = buildDocPages([DRAFT, PUBLISHED], PRODUCTION)["/docs/faq"].markdown
+    expect(md).toContain("## Live?")
+    expect(md).not.toContain("Draft?")
+    expect(md).not.toContain("Hidden.")
+    expect(md).not.toContain("dlw-doc-draft")
+  })
+})
+
+describe("the FAQ route on a preview build", () => {
+  it("exists with a sidebar link while any entry exists, even all drafts", () => {
+    const pages = buildDocPages([DRAFT], PREVIEW)
+    expect(Object.keys(pages)).toContain("/docs/faq")
+    expect(labels(pages)).toContain("FAQ")
+  })
+
+  it("renders drafts under a label and published entries without one", () => {
+    const md = buildDocPages([DRAFT, PUBLISHED], PREVIEW)["/docs/faq"].markdown
+    expect(md).toContain('## Draft? <span class="dlw-doc-draft">Draft</span>')
+    expect(md).toContain("Hidden.")
+    expect(md).toContain("## Live?\n")
+  })
+
+  it("does not exist when there are no entries at all", () => {
+    expect(Object.keys(buildDocPages([], PREVIEW))).not.toContain("/docs/faq")
   })
 })
 
@@ -79,10 +153,10 @@ describe("resolveRoute", () => {
   })
 
   it("ignores trailing slashes", () => {
-    expect(resolveRoute("/guide/", DOWNLOAD_HOST)).toEqual({
+    expect(resolveRoute("/docs/desktop/", DOWNLOAD_HOST)).toEqual({
       kind: "doc",
-      path: "/guide",
-      page: DOC_PAGES["/guide"],
+      path: "/docs/desktop",
+      page: DOC_PAGES["/docs/desktop"],
     })
     expect(resolveRoute("///", DOWNLOAD_HOST)).toEqual({ kind: "download" })
     expect(resolveRoute("///", DOCS_HOST)).toEqual(docsIndex)
@@ -145,6 +219,20 @@ describe("bundled markdown", () => {
       for (const link of links) {
         expect(resolveRoute(link, DOCS_HOST).kind, `${path} links to ${link}`).not.toBe("not-found")
       }
+    }
+  })
+})
+
+describe("currentHostname", () => {
+  it("is empty where there is no location, as under the prerender", () => {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, "location")
+    Object.defineProperty(globalThis, "location", { value: undefined, configurable: true })
+    try {
+      expect(currentHostname()).toBe("")
+      expect(downloadPageHref(currentHostname())).toBe("/")
+    } finally {
+      if (saved) Object.defineProperty(globalThis, "location", saved)
+      else delete (globalThis as { location?: unknown }).location
     }
   })
 })

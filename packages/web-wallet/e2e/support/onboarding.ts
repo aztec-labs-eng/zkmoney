@@ -12,6 +12,8 @@ const RECORDS_KEY = "@obsidion/pending-registration/records"
 
 /** The durable registration record's fields the e2e asserts on. */
 export interface StoredRegistrationRecord {
+  /** The predicted L1 OxideAccount the record is keyed by. */
+  account: string
   tag: string
   phase: string
   sipaAddress: string

@@ -4,6 +4,7 @@ import { Network, readDepositFee } from "@obsidion/sdk"
 import { depositSipaImplementation } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { fpcFundingCut } from "../fees/fpcFundingCut"
 import daiIcon from "../../assets/deposit/dai.svg"
 import usdcIcon from "../../assets/deposit/USDCToken.svg"
 import usdtIcon from "../../assets/deposit/USDTToken.svg"
@@ -46,19 +47,40 @@ export function depositTokensFor(network: Network): DepositTokenOption[] {
   }
 }
 
-/** The quoted deposit fee (display units) and the manifest token address. */
-export async function loadDepositDisplayFacts(): Promise<{ fee: string; token: Address }> {
+/** What the deposit screen quotes: the fee, its two halves, and the manifest token address. */
+export interface DepositDisplayFacts {
+  /** The whole quoted fee, display units. */
+  fee: string
+  token: Address
+  /** The relayer's sweep fee, base units. */
+  sweepFeeAtomic: bigint
+  /** The portal's funding cut, base units. */
+  fpcFundingCutAtomic: bigint
+}
+
+/**
+ * Quote a deposit: both halves of what it costs, read live off the pool's deposit implementation
+ * and off the portal. The halves are stamped separately on the record a deposit creates, so the
+ * detail sheet can reproduce this same total.
+ */
+export async function loadDepositDisplayFacts(): Promise<DepositDisplayFacts> {
   const config = getConfig()
   const publicClient = l1PublicClient(config)
   const tuple = await getOxideTuple(config)
   const token = requireTupleField(tuple, "token") as Address
-  const [decimals, fee] = await Promise.all([
+  const [decimals, sweepFeeAtomic, fpcFundingCutAtomic] = await Promise.all([
     publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
     depositSipaImplementation(
       publicClient,
       requireTupleField(tuple, "sipaFactory") as Address,
       requireTupleField(tuple, "pool") as Address,
     ).then((implementation) => readDepositFee(publicClient, implementation)),
+    fpcFundingCut(publicClient, requireTupleField(tuple, "portal") as Address),
   ])
-  return { fee: formatUnits(quotedDepositFee(fee, config.network), decimals), token }
+  return {
+    fee: formatUnits(quotedDepositFee(sweepFeeAtomic, fpcFundingCutAtomic), decimals),
+    token,
+    sweepFeeAtomic,
+    fpcFundingCutAtomic,
+  }
 }

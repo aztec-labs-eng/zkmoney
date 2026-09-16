@@ -28,7 +28,6 @@ import {
   L1WithdrawalFinalizationReader,
   nextOperationId,
   planSwapOnWithdraw,
-  readFpcFundingCut,
   type ObsidionAccount,
   type ObsidionWallet,
   type SwapOnWithdrawOutput,
@@ -49,10 +48,11 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { getConfig, l1Transport } from "../../config/env"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
+import { currentFpcFundingCut } from "../fees/fpcFundingCut"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
@@ -223,15 +223,14 @@ export function submitSponsoredWithdrawal(
   )
 }
 
-/** The swap leg, fully built during planning: the plan the record persists, the broadcast riding
- *  the burn tx, and the portal cut the record persists beside the tips. */
+/** The swap leg, fully built during planning: the plan the record persists and the broadcast riding
+ *  the burn tx. */
 export interface SwapLeg {
   output: SwapOnWithdrawOutput
   plan: SwapOnWithdrawPlan
   /** The factory the escrow address was derived from; stored so a later exit targets the same one. */
   factory: Address
   broadcast: ContractFunctionInteraction
-  fpcFundingCut: bigint
   /** Recovery metadata carried by account withdrawals. */
   meta: Fr[]
 }
@@ -255,10 +254,7 @@ export async function planSwapLeg(
   if (!commit) throw new Error("Swap fee unavailable, withdraw DAI instead.")
   const tuple = await getOxideTuple(getConfig())
   const swapEscrowFactory = requireTupleField(tuple, "swapEscrowFactory") as Address
-  const fpcFundingCut = await readFpcFundingCut(
-    l1PublicClient(getConfig()),
-    requireTupleField(tuple, "portal") as Address,
-  )
+  const fpcFundingCut = await currentFpcFundingCut()
   const nonce = Fr.random().toString() as Hex
   const recovery = recoveryAddress ?? (await swapRecoveryAddress(nonce))
   const plan = planSwapOnWithdraw({
@@ -282,7 +278,6 @@ export async function planSwapLeg(
     output: receiveAsset,
     plan,
     broadcast,
-    fpcFundingCut,
     factory: swapEscrowFactory,
     meta: buildWithdrawMeta({
       swap: {
@@ -310,7 +305,6 @@ export function swapRecordFields(
     swapRecoveryAddress: swap.plan.escrowArgs.recoveryAddress,
     swapNonce: swap.plan.escrowArgs.nonce,
     swapRelayerTip: swap.plan.escrowArgs.relayerTip.toString(),
-    swapFpcFundingCut: swap.fpcFundingCut.toString(),
     swapEstimatedOut: quote?.amountOut.toString(),
     swapOutputDecimals: quote?.decimals,
   }
@@ -357,6 +351,7 @@ async function submitSponsoredWithdrawalFlow(
     parseUnits(amountDisplay, DEFAULT_DECIMALS),
     swapCommit,
   )
+  const fpcFundingCut = await currentFpcFundingCut()
 
   const record = await store.create({
     localId,
@@ -365,6 +360,9 @@ async function submitSponsoredWithdrawalFlow(
     recipientProvenance: "saved-recipient",
     recipientAlias: recipientAlias?.trim() || undefined,
     amount: amountDisplay,
+    rawAmount: parseUnits(amountDisplay, DEFAULT_DECIMALS).toString(),
+    processorTip: WITHDRAW_PROCESSOR_TIP.toString(),
+    fpcFundingCut: fpcFundingCut.toString(),
     tokenSymbol: token.symbol,
     phase: "submitting",
     startTime: Date.now(),

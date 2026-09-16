@@ -78,6 +78,7 @@ import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/o
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RegistrationPendingError } from "../onboarding/registrationRail"
@@ -85,6 +86,7 @@ import { RAIL_REGISTERED } from "../onboarding/rails"
 import { trackBackgroundProve, userFlowActive } from "../provingGate"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
+import { depositTokensFor } from "./loadDepositFacts"
 
 /** TestERC20 mint is minter-gated (sandbox faucet convenience; a real sender already holds funds). */
 const TEST_ERC20_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])
@@ -405,8 +407,18 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
   async depositFee(): Promise<string> {
     const [meta, tuple] = await Promise.all([this.tokenMeta(), getOxideTuple(this.config)])
-    const fee = await readDepositFee(this.publicClient, await this.depositImplementation(tuple))
-    return formatUnits(quotedDepositFee(fee, this.config.network), meta.decimals)
+    return formatUnits(await this.quotedFee(tuple), meta.decimals)
+  }
+
+  /** Both halves of what a deposit costs: the sweep fee this pool charges and the portal's cut. */
+  private async quotedFee(tuple: OxideEnvTuple): Promise<bigint> {
+    const [fee, cut] = await Promise.all([
+      this.depositImplementation(tuple).then((implementation) =>
+        readDepositFee(this.publicClient, implementation),
+      ),
+      fpcFundingCut(this.publicClient, requireTupleField(tuple, "portal") as Address),
+    ])
+    return quotedDepositFee(fee, cut)
   }
 
   /**
@@ -897,10 +909,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // Below the quoted fee there is nothing left to credit, and below the relayer half the sweep
     // itself hard-reverts (`Pool.relayedDeposit`) and the funds strand. The quote is the stricter
     // of the two and the only number the user saw, so gate on it.
-    const fee = quotedDepositFee(
-      await readDepositFee(this.publicClient, await this.depositImplementation(tuple)),
-      this.config.network,
-    )
+    const fee = await this.quotedFee(tuple)
     // Fee is quoted in the manifest token; every picker token is a dollar stable, so compare 1:1.
     const feeDisplay = formatUnits(fee, meta.decimals)
     if (amount <= parseUnits(feeDisplay, decimals)) {
@@ -1031,6 +1040,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
     const meta = await this.tokenMeta()
     const broadcaster = await this.broadcasterFor(wallet, tuple)
+    const token = {
+      address: requireTupleField(tuple, "token") as Address,
+      symbol: meta.symbol,
+      decimals: meta.decimals,
+    }
 
     const result = await syncSipaDeposits({
       publicClient: this.publicClient,
@@ -1041,11 +1055,14 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       tuple,
       recipient: keys.account.getAddress(),
       stealthPublicKey: deriveStealthKey(keys.msk).publicKey,
-      token: {
-        address: requireTupleField(tuple, "token") as Address,
-        symbol: meta.symbol,
-        decimals: meta.decimals,
-      },
+      token,
+      // The picker's non-manifest entries (mainnet USDC/USDT) fund the same SIPA in another ERC-20.
+      fundingTokens: [
+        token,
+        ...depositTokensFor(this.config.network)
+          .filter((t): t is typeof t & { address: Address } => !!t.address)
+          .map(({ address, symbol, decimals }) => ({ address, symbol, decimals })),
+      ],
       l1ChainId: this.config.l1ChainId,
       onFundingWalletDetected: upsertDepositL1WalletContact,
     })

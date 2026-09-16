@@ -51,6 +51,7 @@ import {
   readPaylinkNote,
   patchClaimRowMemo,
   paylinkWindows,
+  withdrawalAmounts,
   withdrawalRecipients,
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -65,6 +66,7 @@ import { latestChainSeconds } from "./chainTime"
 import { canCancelAt } from "./claimWindow"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
+import { currentFpcFundingCut } from "../fees/fpcFundingCut"
 import { runUserFlow } from "../provingGate"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
@@ -703,13 +705,15 @@ async function claimLinkToL1Flow(
   const flavor: LinkFlavor =
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
   const svc = service(deps)
-  // The burn spends the escrow note and the tip comes off it. A note that cannot clear the tip
-  // would revert, or pay it all to the processor — refuse up front, and take the mined burn's
+  // The burn spends the escrow note and the fee comes off it. A note that cannot clear the fee
+  // would revert, or leave the recipient nothing — refuse up front, and take the mined burn's
   // figures as the truth below.
   const note = await readPaylinkNote(svc, params)
   if (!note) throw new Error("Couldn't read this link's balance — try again")
   const amount = note.amount
-  if (amount <= WITHDRAW_PROCESSOR_TIP) {
+  const fpcFundingCut = await currentFpcFundingCut()
+  const fee = WITHDRAW_PROCESSOR_TIP + fpcFundingCut
+  if (amount <= fee) {
     throw new Error("This link holds too little to cover the withdrawal fee")
   }
   // Same commit-point screen as a balance withdrawal: oxide's relayer enforces the policy at
@@ -735,7 +739,10 @@ async function claimLinkToL1Flow(
     recipientAlias: recipientAlias?.trim() || undefined,
     source: "paylink",
     paylinkId: paylinkIdentity(params),
-    amount: formatUnits(amount - WITHDRAW_PROCESSOR_TIP, decimals),
+    amount: formatUnits(amount - fee, decimals),
+    rawAmount: amount.toString(),
+    processorTip: WITHDRAW_PROCESSOR_TIP.toString(),
+    fpcFundingCut: fpcFundingCut.toString(),
     tokenSymbol: token.symbol,
     phase: "submitting",
     startTime: Date.now(),
@@ -792,10 +799,7 @@ async function claimLinkToL1Flow(
     if (published && published.amount !== amount) {
       await store.patch(localId, {
         phase: mined.phase,
-        amount: formatUnits(
-          published.amount - published.processorTip - published.proverTip,
-          decimals,
-        ),
+        amount: withdrawalAmounts(mined).netDisplay,
       })
     }
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
