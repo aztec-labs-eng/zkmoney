@@ -10,6 +10,11 @@ name: CI — Sandbox Tests
 # any branch after, use `gh workflow run ci-sandbox.yml --ref <branch>`.
 on:
   workflow_dispatch:
+    inputs:
+      connectivity_probe:
+        description: "Run only the two-runner private Gantry transport probe (no sandbox)"
+        type: boolean
+        default: false
   workflow_call:
     # One input per job. build-contracts has none — it produces the artifact every other job
     # downloads, so it runs whenever this workflow is called and dependents skip via `needs`.
@@ -48,8 +53,16 @@ env:
   AZTEC_VERSION: 5.2.0
 
 jobs:
+  e2e-connectivity:
+    if: github.event_name == 'workflow_dispatch' && inputs.connectivity_probe
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/ci-e2e-connectivity.yml
+
   build-contracts:
     name: Build Contracts
+    if: inputs.connectivity_probe != true
     # Noir compilation is CPU-bound and nine jobs wait on it, so this is the one place in the
     # workflow where cores buy wall clock. The e2e shards stay hosted: these AMIs carry Node 22
     # and the bring-up needs 24.12.0.
@@ -607,7 +620,7 @@ jobs:
   e2e-shards:
     name: E2E Shard Map
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' || inputs.run_e2e
+    if: inputs.connectivity_probe != true && (github.event_name == 'workflow_dispatch' || inputs.run_e2e)
     outputs:
       matrix: ${{ steps.map.outputs.matrix }}
     steps:
