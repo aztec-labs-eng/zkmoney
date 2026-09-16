@@ -271,6 +271,38 @@ describe("WalletSyncCoordinator", () => {
     h.coordinator.stop()
   })
 
+  it("stopActive() stops the mounted coordinator and waits for its pass in flight", async () => {
+    const h = harness()
+    const late = deferred<bigint>()
+    const entered = deferred<void>()
+    await h.coordinator.start(h.ctx)
+    h.readBalance.mockImplementationOnce(() => {
+      entered.resolve()
+      return late.promise
+    })
+    const tick = h.coordinator.tickNow()
+    await entered.promise
+    let stopped = false
+    const stopping = WalletSyncCoordinator.stopActive().then(() => {
+      stopped = true
+    })
+    await Promise.resolve()
+    expect(stopped).toBe(false)
+    late.resolve(1n)
+    await tick
+    await stopping
+    expect(stopped).toBe(true)
+    // Nothing is mounted any more: a refresh waits for the next start instead of ticking.
+    expect(h.readBalance).toHaveBeenCalledTimes(2)
+    globalEventEmitter.emitTransactionsUpdated()
+    await flushRefresh()
+    expect(h.readBalance).toHaveBeenCalledTimes(2)
+  })
+
+  it("stopActive() is a no-op with no coordinator mounted", async () => {
+    await expect(WalletSyncCoordinator.stopActive()).resolves.toBeUndefined()
+  })
+
   it("stop() drops the store watches and the pending refresh", async () => {
     const h = harness()
     await h.coordinator.start(h.ctx)

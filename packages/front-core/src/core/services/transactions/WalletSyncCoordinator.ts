@@ -119,6 +119,17 @@ export class WalletSyncCoordinator {
     return WalletSyncCoordinator.pending.promise
   }
 
+  /**
+   * Stop the running coordinator and wait for its pass in flight, so nothing touches PXE while the
+   * caller closes or wipes its store. No-op with none mounted.
+   */
+  static async stopActive(): Promise<void> {
+    const active = WalletSyncCoordinator.active
+    if (!active) return
+    active.stop()
+    await active.scanner.drain()
+  }
+
   private static settlePending(): void {
     const pending = WalletSyncCoordinator.pending
     WalletSyncCoordinator.pending = null

@@ -146,6 +146,15 @@ export class BalanceStorage {
     })
   }
 
+  /** Drop every cached row of one scope; the next synced tick writes it fresh. Other scopes stay. */
+  public async clearScope(scope: string): Promise<void> {
+    await this.load()
+    for (const record of this.store.list()) {
+      if (record.scope === scope)
+        await this.store.removeByKey(recordKey(scope, record.tokenAddress))
+    }
+  }
+
   public async clear(): Promise<void> {
     await this.store.clearAll()
     await this.storage.removeItem(BALANCE_STORAGE_KEY)
