@@ -43,6 +43,7 @@ it("account holder claims a direct paylink as USDC through the running relayer",
   const { wallet, node, accounts, contractService, sponsoredFeePaymentMethod } = await setupTest()
   try {
     const tokenAddress = AztecAddress.fromStringUnsafe(tuple.l2Token)
+    const broadcasterAddress = AztecAddress.fromStringUnsafe(tuple.l2SipaBroadcaster!)
     await contractService.setContractAddress(DEFAULT_CONTRACTS.oxideToken, tokenAddress)
     const signerClient = createPublicClient({
       chain: foundry,
