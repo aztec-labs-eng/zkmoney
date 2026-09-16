@@ -386,6 +386,17 @@ describe("POST /events", () => {
         ...byTagCodes.map((code) => ({ action: "enter:by-tag", code })),
       ])
 
+      // A creation the browser mislabelled and left incomplete keeps its own code.
+      capture.mockClear()
+      await post2({
+        event: "action_failed",
+        session_id: sid,
+        props: { action: "create_account", code: "passkey_incomplete_creation" },
+      })
+      expect(capture.mock.calls.map((c) => c[0].properties)).toEqual([
+        { action: "create_account", code: "passkey_incomplete_creation" },
+      ])
+
       // Retired names never leave: replaced/removed events and pruned enum values stay in Postgres.
       capture.mockClear()
       await post2({ event: "onboarding_signin_completed", session_id: sid })

@@ -161,6 +161,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "wallet_locked",
     "wallet_not_ready",
     "passkey_no_key_material",
+    "passkey_incomplete_creation",
     "state_lost",
     "userop_timeout",
     "userop_reverted",

@@ -40,12 +40,39 @@ describe("passkey environment collection in the auth service", () => {
     expect(created.prfAaguid).toBe(ICLOUD)
     expect(last()).toEqual({
       aaguid: ICLOUD,
+      attachment: "cross-platform",
       osFamily: "macos",
       osVersionReported: "10.15.7",
       browserFamily: "safari",
       browserVersionReported: "26.0",
       posture: "laptop",
     })
+  })
+
+  it("keeps the label the browser reported even when the driver corrects it", async () => {
+    stubBrowser()
+    const ceremony = new FakePasskeyCeremony({
+      route: "cross-device",
+      aaguid: ICLOUD,
+      transports: ["hybrid", "internal"],
+      attachment: "platform",
+    })
+    const service = new WebAlphaAuthService({
+      storage: new MemoryStorage(),
+      rpId: "localhost",
+      ceremony,
+      posture: () => "laptop",
+      misreportsCrossDevice: () => true,
+    })
+    const created = await service.createPasskey("@alice")
+    await flush()
+    expect(created.prfSlot).toBe("first")
+    expect(last()?.attachment).toBe("platform")
+    expect(last()?.transports).toEqual(["hybrid", "internal"])
+    // A sign-in that follows keeps what the creation reported.
+    await service.recoverPasskey(created.credentialId)
+    await flush()
+    expect(last()?.attachment).toBe("platform")
   })
 
   it("a creation that needs the chained assertion still records the creation's manager id", async () => {

@@ -25,9 +25,16 @@ import {
   MemoryStorage,
 } from "./support/fakePasskeyCeremony"
 
-type ServiceOptions = FakeCeremonyOptions & { posture?: DevicePosture }
+type ServiceOptions = FakeCeremonyOptions & {
+  posture?: DevicePosture
+  misreportsCrossDevice?: boolean
+}
 
-function makeService({ posture = "laptop", ...fake }: ServiceOptions = {}) {
+function makeService({
+  posture = "laptop",
+  misreportsCrossDevice = false,
+  ...fake
+}: ServiceOptions = {}) {
   const ceremony = new FakePasskeyCeremony(fake)
   const storage = new MemoryStorage()
   const service = new WebAlphaAuthService({
@@ -35,6 +42,7 @@ function makeService({ posture = "laptop", ...fake }: ServiceOptions = {}) {
     rpId: "localhost",
     ceremony,
     posture: () => posture,
+    misreportsCrossDevice: () => misreportsCrossDevice,
   })
   return { service, ceremony, storage }
 }
@@ -662,6 +670,111 @@ describe("WebAlphaAuthService.createPasskey", () => {
     expect(second.secretKey.toString()).toBe(msk(ceremony.prfFor(second.credentialId, "first")))
     expect((await service.getSecretKey())?.toString()).toBe(first.secretKey.toString())
     expect(await service.getAuthProvider()).toBe(first.authProvider)
+  })
+})
+
+describe("WebAlphaAuthService on a browser that mislabels a cross-device answer", () => {
+  const ICLOUD = "fbfc3007-154e-4ecc-8c0b-6e020557d7bd"
+  /** iCloud Keychain on the phone, reached over QR, labelled as the laptop's own. */
+  const mislabelled = (opts: ServiceOptions = {}) =>
+    makeService({
+      posture: "laptop",
+      route: "cross-device",
+      manager: "icloud",
+      aaguid: ICLOUD,
+      transports: ["hybrid", "internal"],
+      attachment: "platform",
+      misreportsCrossDevice: true,
+      ...opts,
+    })
+
+  it("reads the live user agent when the option is omitted", async () => {
+    const safari18 =
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15"
+    const chrome =
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+    const live = (userAgent: string) => {
+      vi.stubGlobal("navigator", { userAgent })
+      const ceremony = new FakePasskeyCeremony({
+        route: "cross-device",
+        manager: "icloud",
+        aaguid: ICLOUD,
+        transports: ["hybrid", "internal"],
+        attachment: "platform",
+      })
+      const service = new WebAlphaAuthService({
+        storage: new MemoryStorage(),
+        rpId: "localhost",
+        ceremony,
+        posture: () => "laptop",
+      })
+      return service.createPasskey("@alice")
+    }
+    try {
+      expect((await live(safari18)).prfSlot).toBe("first")
+      await expect(live(chrome)).rejects.toMatchObject({ name: "PhoneRequiredError" })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("creates from the mislabelled answer and binds slot first", async () => {
+    const { service, ceremony } = mislabelled()
+    const result = await service.createPasskey("@alice")
+    expect(result.prfSlot).toBe("first")
+    expect(result.prfAaguid).toBe(ICLOUD)
+    expect(result.secretKey.toString()).toBe(msk(ceremony.prfFor(result.credentialId, "first")))
+    expect(ceremony.assertRequests).toHaveLength(0)
+  })
+
+  it("refuses the same answer when the browser is not said to mislabel", async () => {
+    const { service } = mislabelled({ misreportsCrossDevice: false })
+    await expect(service.createPasskey("@alice")).rejects.toMatchObject({
+      name: "PhoneRequiredError",
+    })
+  })
+
+  it("refuses a corrected creation that lacks key material, with no follow-up prompt", async () => {
+    const { service, ceremony } = mislabelled({ prfAtCreate: false })
+    await expect(service.createPasskey("@alice")).rejects.toMatchObject({
+      name: "IncompleteCreationError",
+    })
+    expect(ceremony.assertRequests).toHaveLength(0)
+  })
+
+  it("sign-in returns both candidates from a mislabelled answer, and the settle prompt is still unchecked", async () => {
+    const { service, ceremony } = mislabelled({ attachment: "cross-platform" })
+    const created = await service.createPasskey("@alice")
+    ceremony.opts.attachment = "platform"
+    const fresh = new WebAlphaAuthService({
+      storage: new MemoryStorage(),
+      rpId: "localhost",
+      ceremony,
+      posture: () => "laptop",
+      misreportsCrossDevice: () => true,
+    })
+    ceremony.assertRequests = []
+    const begun = await fresh.beginRecovery()
+    if (!isUnsettled(begun)) throw new Error("expected an unsettled recovery")
+    expect(begun.candidates.first?.toString()).toBe(created.secretKey.toString())
+    expect(begun.candidates.second).toBeDefined()
+    const settled = await begun.settle()
+    expect(settled.pubkey).toBe(created.pubkey)
+    expect(ceremony.assertRequests).toHaveLength(2)
+  })
+
+  it("sign-in still refuses a mislabelled answer when the browser is not said to mislabel", async () => {
+    const { service, ceremony } = mislabelled({ attachment: "cross-platform" })
+    await service.createPasskey("@alice")
+    ceremony.opts.attachment = "platform"
+    const fresh = new WebAlphaAuthService({
+      storage: new MemoryStorage(),
+      rpId: "localhost",
+      ceremony,
+      posture: () => "laptop",
+      misreportsCrossDevice: () => false,
+    })
+    await expect(fresh.beginRecovery()).rejects.toMatchObject({ name: "PhoneRequiredError" })
   })
 })
 
