@@ -36,6 +36,7 @@ import {
   type PayloadFinalizer,
 } from "../obsidion/stagedExecution.js"
 import { benchmarkRegistry } from "../obsidion/benchmark/benchmarkRegistry.js"
+import { assertTeeSignerApproved } from "./teeSignerApproval.js"
 import { benchNow } from "../obsidion/benchmark/proveTimingExtract.js"
 import { readTimingBenchFlag } from "../obsidion/proving-progress-helpers.js"
 
@@ -282,6 +283,9 @@ export function requireSpendMetadataResolver(
  *     objects: kept local to the finalizer closure and never returned.
  *     Callers must not log, persist, or propagate them beyond the immediate
  *     dispatch site.
+ *   - The finalizer rejects with `TeeSignerNotApprovedError` when the key that
+ *     signed is not in the token's `approved_signers` at the anchor block; no
+ *     capsule or batch is built and nothing reaches `send`.
  */
 export async function buildTeeOperation(
   ctx: L2SubmitContext,
@@ -488,6 +492,17 @@ export async function buildTeeOperation(
     const { createdNotes, withdrawals } = tokenOperation
     const opAnchorBlockHeader = tokenOperation.anchorBlockHeader
 
+    // The key that signed, read once: `signTokenOperation` can re-pin to another enclave, so the
+    // approval check and the TEE metadata capsule must see the same key. Refuse before any capsule
+    // or batch exists; the recipient's PXE would drop every note signed by an unapproved key.
+    const signerPublicKey = signer.publicKey
+    await assertTeeSignerApproved({
+      node,
+      tokenAddress: tokenContract.address,
+      publicKey: signerPublicKey,
+      blockHash: anchorBlockHash,
+    })
+
     // 2c. Assemble the production batch.
     // Real signature capsules cover post-squash insertions; dummies cover transient pairs.
     const sigCapsules = await Promise.all(
@@ -532,10 +547,7 @@ export async function buildTeeOperation(
       ...withdrawalSigCapsules,
     ]
 
-    const teeMetadata = TEEMetadata.fromPublicKey(
-      signer.publicKey,
-      await opAnchorBlockHeader.hash(),
-    )
+    const teeMetadata = TEEMetadata.fromPublicKey(signerPublicKey, await opAnchorBlockHeader.hash())
     const realBatchCalls: ContractFunctionInteraction[] = []
     for (const op of operations) {
       realBatchCalls.push(buildOperationCall(op, realCallCapsules))
