@@ -1749,11 +1749,11 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
         sipaAddress: newAddress,
         fee: TERMS.fee,
         broadcast: false,
+        replaced: { sipaAddress: original.sipaAddress, refunded: true, broadcastSpent: true },
       })
       return {
         kind: "pending",
         oxideAccount: ACCOUNT,
-        refundedFrom: original.sipaAddress,
         claim: { ...CLAIM, terms: { ...TERMS, minDeposit: "4500000000000000000" } },
       }
     })
@@ -1779,7 +1779,6 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(loadRegistrationTerms(ACCOUNT)).toMatchObject({
       fee: TERMS.fee,
       minDeposit: "4500000000000000000",
-      refundedFrom: original.sipaAddress,
     })
     expect(container.textContent).toContain("Total to send5 DAI")
     expect(button("Sweep manually")).toBeDefined()
@@ -1846,11 +1845,11 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
         sipaAddress: newAddress,
         fee: TERMS.fee,
         broadcast: false,
+        replaced: { sipaAddress: original.sipaAddress, refunded: true, broadcastSpent: true },
       })
       return {
         kind: "pending",
         oxideAccount: ACCOUNT,
-        refundedFrom: original.sipaAddress,
         claim: { ...CLAIM, terms: { ...TERMS, minDeposit: "4500000000000000000" } },
       }
     })
@@ -1873,8 +1872,9 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       expect.objectContaining({ sipaAddress: original.sipaAddress }),
     )
     expect(getPendingStore().current()?.sipaAddress).toBe(newAddress)
-    expect(loadRegistrationTerms(ACCOUNT)?.refundedFrom).toBe(original.sipaAddress)
     expect(container.textContent).toContain("Total to send5 DAI")
+    expect(container.textContent).toContain("The original deposit was refunded")
+    expect(button("Sweep manually")).toBeDefined()
     expect(button("Back to wallet")).toBeDefined()
   })
 
@@ -1893,16 +1893,16 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     })
     const newAddress = "0x00000000000000000000000000000000000000c9"
     h.claimTag.mockImplementation(async () => {
+      // The old address was broadcast, so the rail's one use is gone.
       await getPendingStore().upsert(ACCOUNT, {
         sipaAddress: newAddress,
         fee: TERMS.fee,
         broadcast: false,
+        replaced: { sipaAddress: original.sipaAddress, refunded: false, broadcastSpent: true },
       })
-      // The old address was broadcast, so the rail's one use is gone.
       return {
         kind: "pending",
         oxideAccount: ACCOUNT,
-        broadcastSpent: true,
         claim: { ...CLAIM, terms: { ...TERMS, minDeposit: "4500000000000000000" } },
       }
     })
@@ -1925,8 +1925,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     )
     expect(h.runDetectionTick).not.toHaveBeenCalled()
     expect(getPendingStore().current()?.sipaAddress).toBe(newAddress)
-    expect(loadRegistrationTerms(ACCOUNT)).toMatchObject({ fee: TERMS.fee, broadcastSpent: true })
-    expect(loadRegistrationTerms(ACCOUNT)?.refundedFrom).toBeUndefined()
+    expect(loadRegistrationTerms(ACCOUNT)).toMatchObject({ fee: TERMS.fee })
     expect(container.textContent).toContain("Total to send5 DAI")
     expect(container.textContent).toContain(
       "Fund this new address with the earned 5 DAI total, then choose Sweep manually",
@@ -1937,6 +1936,37 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     // No deposit was refunded, so nothing bought wallet entry.
     expect(button("Back to wallet")).toBeUndefined()
     expect(button("Enter now, deposit later")).toBeDefined()
+  })
+
+  it("a replacement whose session died past its checkpoint still completes manually after a reload", async () => {
+    const original = "0x00000000000000000000000000000000000000c3"
+    // What the checkpoint left behind: the record and its quote, no session result.
+    await seedRecord({
+      fee: REDUCED_FEE,
+      broadcast: false,
+      replaced: { sipaAddress: original, refunded: false, broadcastSpent: true },
+    })
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 1 })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: 4102444800,
+      fee: REDUCED_FEE,
+      minDeposit: "4500000000000000000",
+      feeWaived: true,
+      earnedExpected: true,
+    })
+    await render("/claim/taga")
+    await settleReads()
+    expect(container.textContent).toContain("Total to send5 DAI")
+    expect(container.textContent).not.toContain("request a new one")
+    expect(container.textContent).toContain(
+      "Fund this new address with the earned 5 DAI total, then choose Sweep manually",
+    )
+    expect(button("Sweep manually")).toBeDefined()
+    expect(button("Retry")).toBeUndefined()
+    expect(button("Register at earned price")).toBeUndefined()
+    expect(button("Back to wallet")).toBeUndefined()
   })
 
   it("offers recovery for a deposit short of admission at an old-price address", async () => {

@@ -147,6 +147,33 @@ describe("earned registration refund", () => {
     expect(registrationRefunded(record)).toBe(true)
     expect(registrationNeedsRefund(record, terms, registrationRefunded(record))).toBe(true)
   })
+  it("keeps the confirmed refund once the rail rewrites the address for another token", async () => {
+    await markRefunded()
+    expect(registrationRefunded(record)).toBe(true)
+    const other = `0x${"77".repeat(32)}` as Hex
+    h.receipt.mockImplementation(async ({ hash: wanted }: { hash: Hex }) => ({
+      status: "success",
+      logs: wanted === hash ? [transfer] : [],
+    }))
+    await rail().upsert(sipa, {
+      phase: "recoverable",
+      tokenAddress: target,
+      tokenSymbol: "USDC",
+      recoveryTxHash: other,
+    })
+    expect(registrationRefunded(record)).toBe(true)
+    await expect(assertRegistrationRefunded(record, config)).resolves.toEqual({
+      amount: 5n * dai,
+      txHash: hash,
+    })
+    expect(h.receipt).toHaveBeenCalledWith({ hash })
+    h.balance.mockResolvedValue(5n * dai)
+    expect(await prepareRegistrationRefund(record, config)).toMatchObject({
+      tokenAddress: token,
+      tokenSymbol: "DAI",
+      amount: "5",
+    })
+  })
   it.each(["l2Address", "depositToken", "l1ChainId"])(
     "does not read another registration's recovered deposit as this one's: %s",
     async (field) => {

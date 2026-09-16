@@ -28,10 +28,6 @@ export interface RegistrationTerms {
   feeWaived: boolean
   /** Campaign expectation, distinct from the signer's authoritative waiver. Survives reopening. */
   earnedExpected?: boolean
-  /** A refunded registration may have spent its one-use broadcast; offer an L1 manual sweep. */
-  refundedFrom?: string
-  /** The replaced address spent the one-use broadcast for certain; same manual sweep, no entry. */
-  broadcastSpent?: boolean
   /** The deposit seen at the SIPA, base units as a decimal string; the sweep empties the address
    *  so the feed keeps the number from here. */
   depositAmount?: string

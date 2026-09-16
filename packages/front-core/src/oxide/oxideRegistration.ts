@@ -425,6 +425,10 @@ export interface OxideRegistrationSessionDeps extends OxideRegistrationDeps {
   deferBroadcast?: boolean
   /** Written with the record at its checkpoint: the entry a verified refund of the prior address bought. */
   refundedEntry?: PendingRegistrationRecord["refundedEntry"]
+  /** Written with the record at its checkpoint: the address this session replaces. */
+  replaced?: PendingRegistrationRecord["replaced"]
+  /** Runs once the record is durable, before the L1 reads that can still fail the session. */
+  onCheckpoint?: (record: PendingRegistrationRecord) => Promise<void>
 }
 
 export interface OxideResumeDeps {
@@ -596,6 +600,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     !isTerminalRegistrationPhase(prior.phase) &&
     prior.nameHash.toLowerCase() === nameHash.toLowerCase() &&
     eqAddr(prior.sipaAddress, derivation.sipaAddress)
+  let checkpoint = prior
   if (!reentry) {
     const base: Omit<PendingRegistrationRecord, "account"> = {
       tag: deps.tag,
@@ -620,8 +625,14 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
       nextAttemptAt: undefined,
       endTime: undefined,
       ...(deps.refundedEntry ? { refundedEntry: deps.refundedEntry } : {}),
+      ...(deps.replaced ? { replaced: deps.replaced } : {}),
     }
-    await pendingStore.upsert(oxideAccount, base, base)
+    checkpoint = await pendingStore.upsert(oxideAccount, base, base)
+  }
+  try {
+    if (checkpoint) await deps.onCheckpoint?.(checkpoint)
+  } catch (err) {
+    logger.warn("[oxideRegistration] onCheckpoint failed:", err)
   }
   try {
     await deps.persistStealthScalar?.(derivation.stealthScalar)
@@ -643,12 +654,23 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   deps.onStage?.("broadcast")
   // A failed broadcast is resumable, not fatal: the deposit address is valid (funds wait at the
   // counterfactual address), and a later tick re-broadcasts. Never fails the session.
+  // A deferred broadcast can land after the account moved to another address: the rail's one use
+  // then went to this address, which the current one records instead of claiming the broadcast.
   const runBroadcast = () =>
     deps.broadcast(payload).then(
       async () => {
-        await pendingStore
-          .upsert(oxideAccount, { broadcast: true, lastBroadcastAt: Date.now() })
-          .catch(() => {})
+        const current = pendingStore.get(oxideAccount)
+        const patch: Partial<PendingRegistrationRecord> =
+          !current || eqAddr(current.sipaAddress, derivation.sipaAddress)
+            ? { broadcast: true, lastBroadcastAt: Date.now() }
+            : {
+                replaced: {
+                  sipaAddress: current.replaced?.sipaAddress ?? derivation.sipaAddress,
+                  refunded: current.replaced?.refunded ?? false,
+                  broadcastSpent: true,
+                },
+              }
+        await pendingStore.upsert(oxideAccount, patch).catch(() => {})
         return true
       },
       (err) => {
@@ -656,8 +678,10 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
         return false
       },
     )
-  const broadcastDone = deps.deferBroadcast ? runBroadcast() : undefined
-  if (!broadcastDone) await runBroadcast()
+  // A predecessor that spent the account's one-shot rail leaves nothing to broadcast.
+  const spent = deps.replaced?.broadcastSpent === true
+  const broadcastDone = deps.deferBroadcast && !spent ? runBroadcast() : undefined
+  if (!broadcastDone && !spent) await runBroadcast()
 
   logger.info(
     "[oxideRegistration] awaiting deposit at",
@@ -817,9 +841,11 @@ async function resumeTickBody(
   // read, a funded record is nudged on the window as before.
   // Paced off the last broadcast, not off `fundedAt`: `fundedAt` never moves, so keying the nudge
   // on it re-broadcasts on EVERY poll once the window has passed — a client proof each time.
+  // A record whose predecessor spent the rail has nothing to re-broadcast: only a manual sweep
+  // registers it.
   const lastNudge = record.lastBroadcastAt ?? record.fundedAt
   const windowPassed = lastNudge !== undefined && now() - lastNudge > AWAITING_SWEEP_WINDOW_MS
-  let needsBroadcast = !record.broadcast
+  let needsBroadcast = !record.broadcast && !record.replaced?.broadcastSpent
   if (!needsBroadcast && windowPassed && !swept) {
     needsBroadcast = deps.broadcastSeen
       ? !(await deps.broadcastSeen(record).catch(() => true))

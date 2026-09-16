@@ -318,6 +318,28 @@ describe("startOxideRegistrationSession", () => {
     expect(store.get(OWNER)).toMatchObject({ sipaAddress: SIPA, refundedEntry: entry })
   })
 
+  it("checkpoints the replaced address with the replacement, before the consent read", async () => {
+    const replaced = { sipaAddress: OTHER_SIPA, refunded: false, broadcastSpent: true }
+    const onCheckpoint = vi.fn(async () => {})
+    const { deps, store, l1 } = sessionDeps({ replaced, onCheckpoint })
+    l1.readAccountMetadataRegistry.mockRejectedValueOnce(new Error("rpc down"))
+    await expect(startOxideRegistrationSession(deps)).rejects.toThrow("rpc down")
+    expect(store.get(OWNER)).toMatchObject({ sipaAddress: SIPA, replaced })
+    expect(onCheckpoint).toHaveBeenCalledWith(
+      expect.objectContaining({ sipaAddress: SIPA, replaced }),
+    )
+  })
+
+  it("does not broadcast when the replaced address spent the account's one-shot rail", async () => {
+    const replaced = { sipaAddress: OTHER_SIPA, refunded: true, broadcastSpent: true }
+    const { deps, store, broadcast } = sessionDeps({ replaced, deferBroadcast: true })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    expect(out.broadcastDone).toBeUndefined()
+    expect(broadcast).not.toHaveBeenCalled()
+    expect(store.get(OWNER)).toMatchObject({ sipaAddress: SIPA, broadcast: false, replaced })
+  })
+
   it("derives the SIPA, claims, broadcasts, and returns the deposit address", async () => {
     const { deps, store, broadcast, signDomain } = sessionDeps()
     const out = await startOxideRegistrationSession(deps)
@@ -355,6 +377,30 @@ describe("startOxideRegistrationSession", () => {
     release()
     expect(await out.broadcastDone).toBe(true)
     expect(store.get(OWNER)!.broadcast).toBe(true)
+  })
+
+  it("deferred: a broadcast landing after the account moved on marks the replacement spent, not broadcast", async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const { deps, store } = sessionDeps({
+      deferBroadcast: true,
+      broadcast: vi.fn(() => gate),
+    })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    // The earned quote replaced the address while the first broadcast was still proving.
+    await store.upsert(OWNER, {
+      sipaAddress: OTHER_SIPA,
+      broadcast: false,
+      replaced: { sipaAddress: SIPA, refunded: false, broadcastSpent: false },
+    })
+    release()
+    expect(await out.broadcastDone).toBe(true)
+    expect(store.get(OWNER)).toMatchObject({
+      sipaAddress: OTHER_SIPA,
+      broadcast: false,
+      replaced: { sipaAddress: SIPA, refunded: false, broadcastSpent: true },
+    })
   })
 
   it("deferred: a failed broadcast resolves broadcastDone false and leaves the record resumable", async () => {
@@ -488,6 +534,20 @@ describe("resumeOxideRegistration", () => {
     await resumeOxideRegistration(deps)
     expect(broadcast).toHaveBeenCalledOnce()
     expect(store.get(OWNER)!.broadcast).toBe(true)
+  })
+
+  it("does not re-broadcast a record whose predecessor spent the account's one-shot rail", async () => {
+    const broadcast = vi.fn(async () => {})
+    const { deps, store } = resumeDeps(
+      {
+        broadcast: false,
+        replaced: { sipaAddress: OTHER_SIPA, refunded: false, broadcastSpent: true },
+      },
+      { getSignDeps: signDepsWith(broadcast) },
+    )
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    expect(broadcast).not.toHaveBeenCalled()
+    expect(store.get(OWNER)!.broadcast).toBe(false)
   })
 
   // The nudge is paced off the last broadcast, not `fundedAt`: `fundedAt` never moves, so keying

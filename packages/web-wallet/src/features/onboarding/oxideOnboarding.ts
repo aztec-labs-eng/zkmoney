@@ -51,8 +51,12 @@ import {
 } from "@obsidion/front-core"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
-import { readRegistrationAmounts, resolveBeneficiary } from "./registrationTerms"
-import { getPendingStore } from "./webRegistration"
+import {
+  readRegistrationAmounts,
+  resolveBeneficiary,
+  saveRegistrationTerms,
+} from "./registrationTerms"
+import { archiveReplacedRegistration, getPendingStore } from "./webRegistration"
 import { createWebRegistrationBroadcaster } from "./webRegistrationBroadcast"
 import {
   ContractService,
@@ -737,10 +741,6 @@ export type ClaimTagOutcome =
       oxideAccount: string
       claim: NameClaimResponse
       broadcastDone?: Promise<boolean>
-      refundedFrom?: string
-      /** The replaced address spent the account's one-shot broadcast rail: only a manual sweep
-       *  finishes this registration. */
-      broadcastSpent?: boolean
     }
 
 /**
@@ -874,6 +874,19 @@ export async function claimTag(
   // be rebuilt from an address that holds nothing, and a session that dies after the checkpoint
   // must not lose it.
   if (entry) deps.refundedEntry = entry
+  const prior = refundedRecord ?? replacedRecord
+  if (prior) {
+    // The checkpoint overwrites the old record; a deposit reaching its address later is recovered
+    // off this copy. A refunded address is taken to have used the account's one-shot broadcast; an
+    // unfunded one only when it recorded that, or inherited it.
+    archiveReplacedRegistration(prior)
+    deps.replaced = {
+      sipaAddress: prior.sipaAddress,
+      refunded: refundedRecord !== undefined,
+      broadcastSpent:
+        refundedRecord !== undefined || prior.broadcast || prior.replaced?.broadcastSpent === true,
+    }
+  }
   if (refundedRecord) {
     const derive = deps.deriveRegistrationSipa
     deps.deriveRegistrationSipa = async (args) => {
@@ -899,15 +912,28 @@ export async function claimTag(
       return result
     }
   }
-  if (requireEarnedQuote || refundedRecord) {
-    const accountService = deps.accountService
-    deps.accountService = {
-      signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
-        const claim = await accountService.signDomain(...args)
-        assertEarnedQuote(claim.terms)
-        return claim
-      },
-    }
+  let quoted: NameClaimResponse | undefined
+  const accountService = deps.accountService
+  deps.accountService = {
+    signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
+      const claim = await accountService.signDomain(...args)
+      if (requireEarnedQuote || refundedRecord) assertEarnedQuote(claim.terms)
+      quoted = claim
+      return claim
+    },
+  }
+  // The quote goes durable with the record: a session that dies past its checkpoint leaves a
+  // record whose stored terms would otherwise still price the address it replaced.
+  deps.onCheckpoint = async (record) => {
+    if (!quoted) return
+    saveRegistrationTerms({
+      account: record.account,
+      tag: handle,
+      deadline: Number(quoted.deadline),
+      ...(quoted.terms ? { fee: quoted.terms.fee, minDeposit: quoted.terms.minDeposit } : {}),
+      feeWaived: quoted.terms?.reduced === true,
+      ...(requireEarnedQuote ? { earnedExpected: true } : {}),
+    })
   }
   const result = await startOxideRegistrationSession(deps)
   switch (result.status) {
@@ -926,7 +952,6 @@ export async function claimTag(
     // shows the address + claim, and the detection loop confirms once the relayer sweeps.
     case "awaiting_deposit": {
       // A manual sweep needs the claim cached, and this session's own broadcast may never cache it.
-      const prior = refundedRecord ?? replacedRecord
       if (prior) {
         await NameClaimStore.get().put({
           address: prior.l2Address,
@@ -940,8 +965,6 @@ export async function claimTag(
       }
       return {
         kind: "pending",
-        ...(refundedRecord ? { refundedFrom: refundedRecord.sipaAddress } : {}),
-        ...(replacedRecord?.broadcast ? { broadcastSpent: true } : {}),
         oxideAccount: result.oxideAccount,
         claim: result.claim,
         broadcastDone: result.broadcastDone,

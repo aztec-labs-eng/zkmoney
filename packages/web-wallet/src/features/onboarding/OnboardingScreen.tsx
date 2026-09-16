@@ -705,13 +705,9 @@ export function OnboardingScreen({
         : {}),
       feeWaived: outcome.claim.terms?.reduced === true,
       earnedExpected: expectedEarned,
-      ...(outcome.refundedFrom ? { refundedFrom: outcome.refundedFrom } : {}),
-      ...(outcome.broadcastSpent ? { broadcastSpent: true } : {}),
     })
     setFreshClaim(outcome.claim)
-    if (!outcome.refundedFrom && !outcome.broadcastSpent) {
-      watchDeferredBroadcast(outcome.broadcastDone)
-    }
+    watchDeferredBroadcast(outcome.broadcastDone)
     if (outcome.claim.terms?.reduced === true && !depositIntentRef.current) {
       await finishSignup(handle)
       return
@@ -724,10 +720,13 @@ export function OnboardingScreen({
    * lands, and one silent in-session retry (keys are still in memory, no prompt) covers a
    * transient failure before the manual pill takes over.
    */
+  const broadcastDoneRef = useRef<Promise<boolean> | undefined>(undefined)
   const watchDeferredBroadcast = (done?: Promise<boolean>) => {
     if (!done) return
+    broadcastDoneRef.current = done
     setBroadcastInFlight(true)
     void done.then((ok) => {
+      if (broadcastDoneRef.current === done) broadcastDoneRef.current = undefined
       setBroadcastInFlight(false)
       if (ok || !keysRef.current || autoRebroadcastRef.current) return
       autoRebroadcastRef.current = true
@@ -923,8 +922,6 @@ export function OnboardingScreen({
                   : {}),
                 feeWaived: claim.terms?.reduced === true,
                 depositAmount: loadRegistrationTerms(rec.account, rec.tag)?.depositAmount,
-                refundedFrom: loadRegistrationTerms(rec.account, rec.tag)?.refundedFrom,
-                broadcastSpent: loadRegistrationTerms(rec.account, rec.tag)?.broadcastSpent,
               })
               return claim
             },
@@ -1036,8 +1033,7 @@ export function OnboardingScreen({
   const shouldStayInRecovery = (pending: PendingRegistrationRecord) =>
     recoveryVisit &&
     pending.phase === "funded" &&
-    (hasDepositAdmission(pending) ||
-      !!loadRegistrationTerms(pending.account, pending.tag)?.refundedFrom)
+    (hasDepositAdmission(pending) || pending.replaced?.refunded === true)
 
   const checkPendingStatus = () => {
     // The pin is captured at click time — deps construction awaits network work, and a record
@@ -1156,8 +1152,10 @@ export function OnboardingScreen({
   const terms = useRegistrationTerms(record?.account, record?.tag)
   const depositAdmitted = useDepositAdmission(record)
   const refunded = useRegistrationRefunded(record)
-  // A prior address took the account's one-shot broadcast: only a manual sweep finishes this one.
-  const broadcastSpent = !!terms?.refundedFrom || terms?.broadcastSpent === true
+  // What this address replaced, off its own record: a refunded predecessor, and whether one took
+  // the account's one-shot broadcast, in which case only a manual sweep finishes this one.
+  const refundedFrom = record?.replaced?.refunded ? record.replaced.sipaAddress : undefined
+  const broadcastSpent = record?.replaced?.broadcastSpent === true
   const readChain = (step === "terms" || step === "pending") && !mock
   // The relayer's cut on a sweep: the floor a committed fee must clear, and what a free tag costs.
   const relayerFee = useDepositSkim(config, readChain)
@@ -1174,20 +1172,34 @@ export function OnboardingScreen({
   }
   const replaceAtEarnedPrice = async (keys: OnboardingKeys) => {
     if (!record) return
-    await assertRegistrationUnfunded(record, config)
+    // A broadcast still proving may yet take the rail; whether it did decides how the replacement
+    // registers, so it settles first and the record is re-read.
+    await broadcastDoneRef.current
+    const current = getPendingStore().get(record.account)
+    if (!current) return
+    await assertRegistrationUnfunded(current, config)
     keysRef.current = keys
-    addressRef.current = record.l2Address
+    addressRef.current = current.l2Address
     recoveredRef.current = true
     setObsidionAccount(keys.account)
     depositIntentRef.current = true
     try {
       await applyClaimOutcome(
-        await claimTag(record.tag, keys, config, obsidionWallet, undefined, true, undefined, record),
+        await claimTag(
+          current.tag,
+          keys,
+          config,
+          obsidionWallet,
+          undefined,
+          true,
+          undefined,
+          current,
+        ),
       )
     } catch (err) {
       if (!(err instanceof NameTakenError)) throw err
-      await getPendingStore().close(record.account, "failed_taken")
-      restartAfterLoss(record.tag)
+      await getPendingStore().close(current.account, "failed_taken")
+      restartAfterLoss(current.tag)
     }
   }
   const expectedEarned = freeHint || terms?.earnedExpected === true || depositAdmitted
@@ -1577,7 +1589,7 @@ export function OnboardingScreen({
           deadline={claimDeadline}
           note={pendingBody}
           onClose={
-            depositAdmitted || terms?.refundedFrom
+            depositAdmitted || refundedFrom
               ? intoWallet
               : gateDismissible
               ? () => steerToInvite()
@@ -1652,7 +1664,7 @@ export function OnboardingScreen({
                     <p>
                       {custodyHeld || depositReceived || depositAdmitted
                         ? "The new address has received your deposit. Choose Sweep manually to finish registration."
-                        : terms?.refundedFrom
+                        : refundedFrom
                         ? "The original deposit was refunded. Fund this new address with the earned 5 DAI total, then choose Sweep manually to finish registration."
                         : "Fund this new address with the earned 5 DAI total, then choose Sweep manually to finish registration."}{" "}
                       The connected Ethereum wallet pays gas.
@@ -1697,7 +1709,7 @@ export function OnboardingScreen({
                       onClick={reregisterAfterExpiry}
                     />
                   )}
-                  {(depositAdmitted || terms?.refundedFrom) && (
+                  {(depositAdmitted || refundedFrom) && (
                     <PrimaryGradientButton title="Back to wallet" onClick={intoWallet} />
                   )}
                   {!reservationExpired &&

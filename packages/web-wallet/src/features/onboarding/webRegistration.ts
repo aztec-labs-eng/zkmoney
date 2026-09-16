@@ -59,11 +59,36 @@ export function getPendingStore(): PendingRegistrationStore {
  */
 export function registrationRecordForSipa(sipaAddress: string): PendingRegistrationRecord | null {
   const needle = sipaAddress.toLowerCase()
-  return (
-    getPendingStore()
-      .list()
-      .find((r) => r.sipaAddress.toLowerCase() === needle) ?? null
-  )
+  const match = (r: PendingRegistrationRecord) => r.sipaAddress.toLowerCase() === needle
+  return getPendingStore().list().find(match) ?? replacedRegistrations().find(match) ?? null
+}
+
+const REPLACED_KEY = "webwallet.registration.replaced"
+
+/**
+ * Registrations the earned quote replaced. A deposit reaching a replaced address can only be
+ * recovered, and recovery re-derives the address from the record the replacement overwrote, so
+ * that record is kept here, closed: its claim cannot be re-issued at the fee its address commits
+ * to, so no sweep registers it.
+ */
+export function archiveReplacedRegistration(record: PendingRegistrationRecord): void {
+  const key = record.sipaAddress.toLowerCase()
+  const kept = replacedRegistrations().filter((r) => r.sipaAddress.toLowerCase() !== key)
+  const closed: PendingRegistrationRecord = {
+    ...record,
+    phase: "failed_terminal",
+    endTime: Date.now(),
+  }
+  localStorage.setItem(REPLACED_KEY, JSON.stringify([closed, ...kept]))
+}
+
+function replacedRegistrations(): PendingRegistrationRecord[] {
+  try {
+    const raw = localStorage.getItem(REPLACED_KEY)
+    return raw ? (JSON.parse(raw) as PendingRegistrationRecord[]) : []
+  } catch {
+    return []
+  }
 }
 
 function getNameClaimStore(): NameClaimStore {

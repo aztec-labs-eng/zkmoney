@@ -16,7 +16,12 @@ import {
 } from "@obsidion/front-core"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
 import type { WebWalletConfig } from "../src/config/env"
-import { getPendingStore } from "../src/features/onboarding/webRegistration"
+import {
+  getPendingStore,
+  registrationRecordForSipa,
+} from "../src/features/onboarding/webRegistration"
+import { loadRegistrationTerms } from "../src/features/onboarding/registrationTerms"
+import { canManualRegistrationSweep } from "../src/features/onboarding/registrationSweep"
 import {
   recordDepositAdmission,
   hasWalletEntry,
@@ -216,14 +221,15 @@ describe("refund then restart the earned registration", () => {
     const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
     expect(result.kind).toBe("pending")
     if (result.kind !== "pending") throw new Error("expected new deposit")
-    expect(result.refundedFrom).toBe(OLD)
-    await expect(result.broadcastDone).resolves.toBe(false)
+    expect(result.broadcastDone).toBeUndefined()
+    expect(h.broadcast).not.toHaveBeenCalled()
     const replacement = getPendingStore().get(OWNER)!
     expect(replacement).toMatchObject({
       sipaAddress: NEW,
       fee: String(DAI / 2n),
       phase: "awaiting_deposit",
       broadcast: false,
+      replaced: { sipaAddress: OLD, refunded: true, broadcastSpent: true },
     })
     expect(hasWalletEntry()).toBe(true)
     expect(hasDepositAdmission(replacement)).toBe(false)
@@ -328,14 +334,27 @@ describe("refund then restart the earned registration", () => {
     const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, undefined, old)
     expect(result.kind).toBe("pending")
     if (result.kind !== "pending") throw new Error("expected new deposit")
-    // The old address was broadcast: the rail's one use is gone, so only a manual sweep finishes.
-    expect(result.broadcastSpent).toBe(true)
-    expect(result.refundedFrom).toBeUndefined()
-    await expect(result.broadcastDone).resolves.toBe(false)
+    expect(result.broadcastDone).toBeUndefined()
+    expect(h.broadcast).not.toHaveBeenCalled()
     const replacement = getPendingStore().get(OWNER)!
     expect(replacement.sipaAddress).toBe(NEW)
     expect(replacement.fee).toBe(String(DAI / 2n))
     expect(replacement.refundedEntry).toBeUndefined()
+    // The old address was broadcast: the rail's one use is gone, so only a manual sweep finishes.
+    expect(replacement.replaced).toEqual({
+      sipaAddress: OLD,
+      refunded: false,
+      broadcastSpent: true,
+    })
+    // The old record stays behind, closed, so a deposit reaching it later can still be recovered.
+    const archived = registrationRecordForSipa(OLD)!
+    expect(archived).toMatchObject({
+      tag: "demo",
+      fee: String(10n * DAI),
+      phase: "failed_terminal",
+    })
+    expect(canManualRegistrationSweep(archived)).toBe(false)
+    expect(registrationRecordForSipa(NEW)?.sipaAddress).toBe(NEW)
     expect((await NameClaimStore.get().get(L2))?.terms?.fee).toBe(String(DAI / 2n))
     h.balance.mockResolvedValue(5n * DAI)
     await expect(manualRegistrationSweep(replacement, { keys })).resolves.toBe(HASH)
@@ -358,10 +377,47 @@ describe("refund then restart the earned registration", () => {
       unbroadcast,
     )
     if (result.kind !== "pending") throw new Error("expected new deposit")
-    expect(result.broadcastSpent).toBeUndefined()
     await result.broadcastDone
     expect(h.broadcast).toHaveBeenCalledTimes(1)
-    expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(NEW)
+    expect(getPendingStore().get(OWNER)).toMatchObject({
+      sipaAddress: NEW,
+      replaced: { sipaAddress: OLD, refunded: false, broadcastSpent: false },
+    })
+  })
+  it("inherits a spent broadcast through a chain of replacements", async () => {
+    const spent = { sipaAddress: TOKEN, refunded: false, broadcastSpent: true }
+    await getPendingStore().upsert(OWNER, { broadcast: false, replaced: spent })
+    const result = await claimTag(
+      "demo",
+      keys,
+      h.config,
+      {} as never,
+      undefined,
+      true,
+      undefined,
+      getPendingStore().get(OWNER)!,
+    )
+    if (result.kind !== "pending") throw new Error("expected new deposit")
+    expect(h.broadcast).not.toHaveBeenCalled()
+    expect(getPendingStore().get(OWNER)?.replaced).toEqual({ ...spent, sipaAddress: OLD })
+  })
+  it("keeps the replacement's quote and marker when a session dies past its checkpoint", async () => {
+    h.metadataRegistry.mockRejectedValueOnce(new Error("rpc down"))
+    await expect(
+      claimTag("demo", keys, h.config, {} as never, undefined, true, undefined, old),
+    ).rejects.toThrow("rpc down")
+    expect(getPendingStore().get(OWNER)).toMatchObject({
+      sipaAddress: NEW,
+      fee: String(DAI / 2n),
+      replaced: { sipaAddress: OLD, refunded: false, broadcastSpent: true },
+    })
+    expect(loadRegistrationTerms(OWNER, "demo")).toMatchObject({
+      fee: String(DAI / 2n),
+      minDeposit: String((45n * DAI) / 10n),
+      feeWaived: true,
+      earnedExpected: true,
+    })
+    expect(registrationRecordForSipa(OLD)?.phase).toBe("failed_terminal")
   })
   it("aborts the replace and keeps the old record when a deposit reaches it during the quote fetch", async () => {
     // Empty when the screen checked, funded by the time the checkpoint would overwrite it.

@@ -1,6 +1,17 @@
 import { useEffect, useSyncExternalStore } from "react"
-import { decodeEventLog, erc20Abi, formatUnits, type Address, type Hash } from "viem"
-import { DEFAULT_DECIMALS, REGISTRATION_EARNED_DEPOSIT_TOTAL } from "@obsidion/core/constants"
+import {
+  decodeEventLog,
+  erc20Abi,
+  formatUnits,
+  type Address,
+  type Hash,
+  type TransactionReceipt,
+} from "viem"
+import {
+  DEFAULT_DECIMALS,
+  REGISTRATION_EARNED_DEPOSIT_TOTAL,
+  WALLET_TOKEN_SYMBOL,
+} from "@obsidion/core/constants"
 import {
   SIPADepositStore,
   type PendingRegistrationRecord,
@@ -75,9 +86,70 @@ function assertCurrent(record: PendingRegistrationRecord, config: WebWalletConfi
 function depositMatches(record: PendingRegistrationRecord, deposit: SIPADepositRecord): boolean {
   return (
     deposit.l1ChainId === record.l1ChainId &&
-    deposit.recipientL2Address?.toLowerCase() === record.l2Address.toLowerCase() &&
-    deposit.tokenAddress?.toLowerCase() === record.depositToken.toLowerCase()
+    deposit.recipientL2Address?.toLowerCase() === record.l2Address.toLowerCase()
   )
+}
+
+/** What the transaction moved out of the address in the registration token. */
+function refundedAmount(receipt: TransactionReceipt, record: PendingRegistrationRecord): bigint {
+  let refunded = 0n
+  if (receipt.status !== "success") return refunded
+  for (const log of receipt.logs) {
+    if (log.address.toLowerCase() !== record.depositToken.toLowerCase()) continue
+    try {
+      const event = decodeEventLog({
+        abi: erc20Abi,
+        eventName: "Transfer",
+        data: log.data,
+        topics: log.topics,
+      })
+      if (event.args.from.toLowerCase() === record.sipaAddress.toLowerCase())
+        refunded += event.args.value
+    } catch {
+      /* Not a Transfer. */
+    }
+  }
+  return refunded
+}
+
+interface RefundEvidence {
+  txHash: Hash
+  token: string
+  l1ChainId: number
+}
+
+const REFUNDS_KEY = "webwallet.registration.refunds"
+const refundListeners = new Set<() => void>()
+
+/**
+ * Confirmed refunds by address, apart from the rail's record: the rail rewrites that record's
+ * token, phase and recovery hash for whatever token reaches the address next, and the registration
+ * token's refund must outlive that.
+ */
+function loadRefunds(): Record<string, RefundEvidence> {
+  try {
+    return JSON.parse(localStorage.getItem(REFUNDS_KEY) ?? "{}") as Record<string, RefundEvidence>
+  } catch {
+    return {}
+  }
+}
+
+function refundEvidence(record: PendingRegistrationRecord): Hash | undefined {
+  const evidence = loadRefunds()[record.sipaAddress.toLowerCase()]
+  return evidence !== undefined &&
+    evidence.l1ChainId === record.l1ChainId &&
+    evidence.token.toLowerCase() === record.depositToken.toLowerCase()
+    ? evidence.txHash
+    : undefined
+}
+
+function rememberRefund(record: PendingRegistrationRecord, txHash: Hash, notify = true): void {
+  const key = record.sipaAddress.toLowerCase()
+  const refunds = loadRefunds()
+  if (refunds[key]?.txHash === txHash) return
+  refunds[key] = { txHash, token: record.depositToken, l1ChainId: record.l1ChainId }
+  localStorage.setItem(REFUNDS_KEY, JSON.stringify(refunds))
+  if (notify) refundListeners.forEach((fn) => fn())
 }
 
 function assertDeposit(
@@ -91,15 +163,24 @@ function assertDeposit(
   }
 }
 
-/** The record's deposit was recovered in a confirmed L1 transaction, per the persisted deposit record. */
+/**
+ * The record's deposit was recovered in a confirmed L1 transaction: remembered here, or on the
+ * rail's record while it still speaks for the registration token, which is kept the first time
+ * it is read.
+ */
 export function registrationRefunded(record: PendingRegistrationRecord): boolean {
+  if (refundEvidence(record) !== undefined) return true
   const deposit = SIPADepositStore.get(webStorage).get(record.sipaAddress as Address)
-  return (
-    deposit !== null &&
-    depositMatches(record, deposit) &&
-    deposit.phase === "recovered" &&
-    !!deposit.recoveryTxHash
+  if (
+    deposit === null ||
+    !depositMatches(record, deposit) ||
+    deposit.phase !== "recovered" ||
+    !deposit.recoveryTxHash ||
+    deposit.tokenAddress?.toLowerCase() !== record.depositToken.toLowerCase()
   )
+    return false
+  rememberRefund(record, deposit.recoveryTxHash, false)
+  return true
 }
 
 const reconciling = new Map<string, Promise<void>>()
@@ -130,9 +211,10 @@ export function reconcileRegistrationRefund(
     inflight = l1PublicClient(config)
       .getTransactionReceipt({ hash })
       .then(async (receipt) => {
-        if (receipt.status === "success")
+        if (receipt.status === "success") {
           await store.upsert(deposit.sipaAddress, { phase: "recovered", recoveryTxHash: hash })
-        else
+          if (refundedAmount(receipt, record) > 0n) rememberRefund(record, hash)
+        } else
           await store.upsert(deposit.sipaAddress, {
             phase: deposit.phase,
             recoveryTxHash: undefined,
@@ -152,7 +234,14 @@ export function useRegistrationRefunded(record: PendingRegistrationRecord | null
     void store.load().then(() => reconcileRegistrationRefund(record, getConfig()))
   }, [store, record])
   return useSyncExternalStore(
-    (notify) => store.onListChanged(notify),
+    (notify) => {
+      const off = store.onListChanged(notify)
+      refundListeners.add(notify)
+      return () => {
+        off()
+        refundListeners.delete(notify)
+      }
+    },
     () => record !== null && registrationRefunded(record),
   )
 }
@@ -201,7 +290,15 @@ export async function prepareRegistrationRefund(
   if (balance === 0n)
     throw new Error("No funds remain at this address. Check its recovery or registration status.")
   assertCurrent(record, config)
-  return { ...deposit, amount: formatUnits(balance, DEFAULT_DECIMALS) }
+  // The rail's record names whatever token reached the address last; the refund moves the
+  // registration token.
+  return {
+    ...deposit,
+    amount: formatUnits(balance, DEFAULT_DECIMALS),
+    tokenAddress: record.depositToken as Address,
+    tokenSymbol: WALLET_TOKEN_SYMBOL,
+    tokenDecimals: DEFAULT_DECIMALS,
+  }
 }
 
 /** Only a confirmed token refund and an empty old address allow a new registration address. */
@@ -213,13 +310,17 @@ export async function assertRegistrationRefunded(
   const store = SIPADepositStore.get(webStorage)
   await store.load()
   await reconcileRegistrationRefund(record, config)
-  const deposit = store.get(record.sipaAddress as Address)
-  assertDeposit(record, deposit)
-  if (deposit.phase !== "recovered" || !deposit.recoveryTxHash)
-    throw new Error("Recover the original deposit before requesting a new address.")
+  let hash = refundEvidence(record)
+  if (hash === undefined) {
+    const deposit = store.get(record.sipaAddress as Address)
+    assertDeposit(record, deposit)
+    if (deposit.phase !== "recovered" || !deposit.recoveryTxHash)
+      throw new Error("Recover the original deposit before requesting a new address.")
+    hash = deposit.recoveryTxHash
+  }
   const client = l1PublicClient(config)
   const [receipt, balance] = await Promise.all([
-    client.getTransactionReceipt({ hash: deposit.recoveryTxHash }),
+    client.getTransactionReceipt({ hash }),
     client.readContract({
       address: record.depositToken,
       abi: erc20Abi,
@@ -227,28 +328,12 @@ export async function assertRegistrationRefunded(
       args: [record.sipaAddress as Address],
     }),
   ])
-  let refunded = 0n
-  if (receipt.status === "success") {
-    for (const log of receipt.logs) {
-      if (log.address.toLowerCase() !== record.depositToken.toLowerCase()) continue
-      try {
-        const event = decodeEventLog({
-          abi: erc20Abi,
-          eventName: "Transfer",
-          data: log.data,
-          topics: log.topics,
-        })
-        if (event.args.from.toLowerCase() === record.sipaAddress.toLowerCase())
-          refunded += event.args.value
-      } catch {
-        /* Not a Transfer. */
-      }
-    }
-  }
+  const refunded = refundedAmount(receipt, record)
   if (refunded === 0n || balance !== 0n)
     throw new Error(
       "The original refund is not complete. Check it before requesting a new address.",
     )
   assertCurrent(record, config)
-  return { amount: refunded, txHash: deposit.recoveryTxHash }
+  rememberRefund(record, hash)
+  return { amount: refunded, txHash: hash }
 }
