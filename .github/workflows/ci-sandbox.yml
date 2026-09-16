@@ -55,8 +55,9 @@ jobs:
     name: Build Contracts
     # Noir compilation is CPU-bound and nine jobs wait on it, so this is the one place in the
     # workflow where cores buy wall clock. The e2e shards stay hosted: these AMIs carry Node 22
-    # and the bring-up needs 24.12.0.
-    runs-on: gantry-aztec-8cpu
+    # and the bring-up needs 24.12.0. On-demand, not spot: a reclaim mid-compile ends the job
+    # with no log and nine jobs behind it; the class wants its full label set.
+    runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
 
     steps:
       - uses: actions/checkout@v4
