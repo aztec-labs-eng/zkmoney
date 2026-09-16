@@ -324,6 +324,23 @@ describe("refund then restart the earned registration", () => {
     expect(replacement.refundedEntry).toBeUndefined()
     expect(hasWalletEntry()).toBe(false)
   })
+  it("replaces an unfunded old address at the earned price while it stays empty", async () => {
+    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, undefined, old)
+    expect(result.kind).toBe("pending")
+    const replacement = getPendingStore().get(OWNER)!
+    expect(replacement.sipaAddress).toBe(NEW)
+    expect(replacement.fee).toBe(String(DAI / 2n))
+    expect(replacement.refundedEntry).toBeUndefined()
+  })
+  it("aborts the replace and keeps the old record when a deposit reaches it during the quote fetch", async () => {
+    // Empty when the screen checked, funded by the time the checkpoint would overwrite it.
+    h.balance.mockResolvedValue(5n * DAI)
+    await expect(
+      claimTag("demo", keys, h.config, {} as never, undefined, true, undefined, old),
+    ).rejects.toThrow("A deposit reached this address")
+    expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(OLD)
+    expect(h.broadcast).not.toHaveBeenCalled()
+  })
   it.each(["underfunded", "incompatible quote"])(
     "does not submit a manual sweep when %s",
     async (reason) => {

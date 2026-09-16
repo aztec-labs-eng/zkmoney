@@ -1176,7 +1176,7 @@ export function OnboardingScreen({
     depositIntentRef.current = true
     try {
       await applyClaimOutcome(
-        await claimTag(record.tag, keys, config, obsidionWallet, undefined, true),
+        await claimTag(record.tag, keys, config, obsidionWallet, undefined, true, undefined, record),
       )
     } catch (err) {
       if (!(err instanceof NameTakenError)) throw err

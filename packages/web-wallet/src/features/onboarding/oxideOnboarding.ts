@@ -13,7 +13,7 @@
  */
 import { refundedEntry } from "../identity/admission"
 import { assertEarnedQuote } from "./earnedQuote"
-import { assertRegistrationRefunded } from "./registrationQuoteRecovery"
+import { assertRegistrationRefunded, assertRegistrationUnfunded } from "./registrationQuoteRecovery"
 import { Fr } from "@aztec/aztec.js/fields"
 import { keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
@@ -854,6 +854,7 @@ export async function claimTag(
   onStage?: (stage: OxideRegistrationStage) => void,
   requireEarnedQuote = false,
   refundedRecord?: PendingRegistrationRecord,
+  replacedRecord?: PendingRegistrationRecord,
 ): Promise<ClaimTagOutcome> {
   let entry: PendingRegistrationRecord["refundedEntry"]
   if (refundedRecord) {
@@ -881,6 +882,17 @@ export async function claimTag(
       ) {
         throw new Error("The earned quote did not produce a new address for this wallet.")
       }
+      return result
+    }
+  }
+  if (replacedRecord && !refundedRecord) {
+    const derive = deps.deriveRegistrationSipa
+    deps.deriveRegistrationSipa = async (args) => {
+      const result = await derive(args)
+      // A deposit landing at the old address during the quote fetch would be stranded once the
+      // checkpoint overwrites its record. Re-check emptiness here, right before that write: a
+      // funded old address aborts the replace and keeps its recoverable record instead.
+      await assertRegistrationUnfunded(replacedRecord, config)
       return result
     }
   }
