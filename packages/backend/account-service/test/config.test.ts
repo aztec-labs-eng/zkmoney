@@ -126,11 +126,12 @@ describe("loadConfig — registration terms", () => {
     expect(config.waivedMin + config.waivedFee).toBe(5_000_000_000_000_000_000n)
   })
 
-  it("rejects an explicit zero reduced minimum, and supplies an opening balance when the standard minimum is zero", () => {
+  it("rejects a zero minimum on either schedule: the signer would refuse those terms", () => {
     setDevLiveEnv()
     process.env.ACCOUNT_REGISTRATION_FEE = String(REGISTRATION_SWEEP_FEE)
     process.env.ACCOUNT_REGISTRATION_MIN = "0"
-    expect(loadConfig(withController()).waivedMin).toBeGreaterThan(0n)
+    expect(() => loadConfig(withController())).toThrow(/ACCOUNT_REGISTRATION_MIN must be positive/)
+    process.env.ACCOUNT_REGISTRATION_MIN = "10000000000000000000"
     process.env.ACCOUNT_WAIVED_REGISTRATION_MIN = "0"
     expect(() => loadConfig(withController())).toThrow(
       /ACCOUNT_WAIVED_REGISTRATION_MIN must be positive/,

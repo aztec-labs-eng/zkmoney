@@ -274,6 +274,12 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
   if (registrationController) {
     assertFeeClearsSweep("ACCOUNT_REGISTRATION_FEE", registrationFee, registrationSweepFee)
     assertFeeClearsSweep("ACCOUNT_WAIVED_REGISTRATION_FEE", waivedFee, registrationSweepFee)
+    // Both schedules need a positive opening balance: maybeSignTerms refuses to sign a zero
+    // minimum, so a zero standard min boots cleanly then hands every standard claim no terms — the
+    // caller silently falls back to the controller's immutable schedule and can be overcharged.
+    if (registrationMin <= 0n) {
+      throw new Error("ACCOUNT_REGISTRATION_MIN must be positive so the deposit exceeds the fee")
+    }
     if (waivedMin <= 0n) {
       throw new Error(
         "ACCOUNT_WAIVED_REGISTRATION_MIN must be positive so the deposit exceeds the fee",
