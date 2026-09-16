@@ -9,6 +9,7 @@ import { useFundingTransfer } from "./registrationFunding"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp, usdFigure } from "../../ui/format"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { useDepositAdmission } from "../identity/admission"
 import {
   recordRegistrationDeposit,
   registrationDepositCredit,
@@ -91,6 +92,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     },
   )
   const record = key === null ? null : registrationForFeed()
+  const depositAdmitted = useDepositAdmission(record)
   // Cross-session funnel laps observed from the durable record (the onboarding tab may be gone);
   // the reporters latch per address/account, so re-renders and reloads never double-count.
   useEffect(() => {
@@ -129,6 +131,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     terms?.depositAmount ? BigInt(terms.depositAmount) : 0n,
   )
   const seen =
+    depositAdmitted ||
     record.phase === "confirmed" ||
     gross > 0n ||
     record.fundedAt !== undefined ||
@@ -155,7 +158,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   // Only a deposit the machine has not credited yet still needs the pay QR + address; once funded
   // the modal's facts take over.
   const pay =
-    record.phase === "awaiting_deposit" && record.fundedAt === undefined
+    record.phase === "awaiting_deposit" && record.fundedAt === undefined && !depositAdmitted
       ? {
           token: record.depositToken as Address,
           chainId: record.l1ChainId,

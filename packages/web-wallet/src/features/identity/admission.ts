@@ -13,6 +13,7 @@ import {
 } from "@obsidion/core/constants"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import type { PrivateKeyAccount } from "viem/accounts"
+import { useSyncExternalStore } from "react"
 import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
 import { showReportableError } from "../../errors/errorModal"
@@ -26,6 +27,7 @@ export function admissionVerifyPreimage(address: string, timestamp: number): str
 
 const STORAGE_KEY = "webwallet.admission"
 const DEPOSIT_ENTRY_KEY = "webwallet.depositAdmission"
+const DEPOSIT_ENTRY_CHANGED = "webwallet:deposit-admission-changed"
 
 type DepositEntryRecord = Pick<
   PendingRegistrationRecord,
@@ -40,7 +42,24 @@ export function recordDepositAdmission(record: DepositEntryRecord, observed: big
     DEPOSIT_ENTRY_KEY,
     JSON.stringify({ account, nameHash, sipaAddress, depositToken, l1ChainId, l2Address }),
   )
+  window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
   return true
+}
+
+function subscribeDepositAdmission(onChange: () => void): () => void {
+  window.addEventListener(DEPOSIT_ENTRY_CHANGED, onChange)
+  window.addEventListener("storage", onChange)
+  return () => {
+    window.removeEventListener(DEPOSIT_ENTRY_CHANGED, onChange)
+    window.removeEventListener("storage", onChange)
+  }
+}
+
+export function useDepositAdmission(record: PendingRegistrationRecord | null): boolean {
+  return useSyncExternalStore(
+    subscribeDepositAdmission,
+    () => record !== null && hasDepositAdmission(record),
+  )
 }
 
 export function hasDepositAdmission(record: PendingRegistrationRecord): boolean {
@@ -113,6 +132,7 @@ export function cacheAdmission(address: string, l2Address: string): void {
 export function clearAdmission(): void {
   localStorage.removeItem(STORAGE_KEY)
   localStorage.removeItem(DEPOSIT_ENTRY_KEY)
+  window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
 }
 
 /** The admission gate arms on its own flag; the config refuses the flag without a campaign to ask. */

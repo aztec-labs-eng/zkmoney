@@ -1602,6 +1602,64 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     },
   )
 
+  it("reopens admitted registration recovery through real navigation and preserves retry", async () => {
+    h.realNavigation = true
+    h.config.admissionGate = true
+    await seedRecord({ broadcast: false, retries: 3, startTime: Date.now() - 30 * 60_000 })
+    const original = getPendingStore().current()!
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: 1,
+      fee: "10000000000000000000",
+      minDeposit: "5000000000000000000",
+      feeWaived: false,
+    })
+    const savedTerms = loadRegistrationTerms(ACCOUNT)
+    const { recordDepositAdmission, hasWalletEntry } = await import(
+      "../src/features/identity/admission"
+    )
+    const { SecureNameNoticeCard } = await import("../src/features/onboarding/SecureNameNoticeCard")
+    recordDepositAdmission(original, 5n * 10n ** 18n)
+    await act(async () =>
+      root.render(
+        <MemoryRouter initialEntries={["/"]}>
+          <Routes>
+            <Route path="/" element={<SecureNameNoticeCard />} />
+            <Route path="/claim/:handle?" element={<OnboardingScreen />} />
+          </Routes>
+        </MemoryRouter>,
+      ),
+    )
+    const openRecovery = () =>
+      act(async () =>
+        container
+          .querySelector<HTMLButtonElement>("[data-testid='registration-pending-notice']")!
+          .click(),
+      )
+    await openRecovery()
+    await settleReads()
+    expect(container.textContent).toContain("Deposit received for @taga")
+    expect(container.textContent).toContain(original.sipaAddress)
+    expect(container.textContent).not.toContain("Total to send")
+    expect(button("Retry")).toBeDefined()
+    expect(button("Register @taga again")).toBeUndefined()
+    await click("Retry")
+    expect(h.runDetectionTick).toHaveBeenCalled()
+    expect(getPendingStore().current()?.sipaAddress).toBe(original.sipaAddress)
+    expect(loadRegistrationTerms(ACCOUNT)).toEqual(savedTerms)
+    expect(hasWalletEntry()).toBe(true)
+    await click("Back to wallet")
+    expect(container.querySelector("[data-testid='registration-pending-notice']")).not.toBeNull()
+    await openRecovery()
+    expect(button("Retry")).toBeDefined()
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click(),
+    )
+    expect(container.querySelector("[data-testid='registration-pending-notice']")).not.toBeNull()
+  })
+
   it.each(["expected-price", "deposit-access"])(
     "reopening without campaign parameters preserves %s and does not ask for another deposit",
     async (savedState) => {

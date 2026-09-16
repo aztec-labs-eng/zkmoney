@@ -6,6 +6,7 @@ import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import { getConfig } from "../../config/env"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { useDepositAdmission } from "../identity/admission"
 import {
   getPendingStore,
   useRegistrationEscalated,
@@ -58,6 +59,7 @@ export function SecureNameNoticeCard() {
   )
   const account = key === null ? null : awaitingDepositRecord()?.account ?? null
   const record = account === null ? null : awaitingDepositRecord()
+  const depositAdmitted = useDepositAdmission(record)
   const terms = useRegistrationTerms(record?.account, record?.tag)
   const amounts = useRegistrationAmounts(config, record !== null)
   const [nowMs, setNowMs] = useState(() => Date.now())
@@ -96,6 +98,29 @@ export function SecureNameNoticeCard() {
   }
 
   if (!record) return null
+  if (depositAdmitted) {
+    return (
+      <button
+        type="button"
+        className="zkm-btn-reset ww-banner ww-banner--activate"
+        data-testid="registration-pending-notice"
+        aria-label={`Check registration for @${record.tag}`}
+        onClick={() => navigate(`/claim/${record.tag}?recovery=1`)}
+      >
+        <span className="ww-banner__text">
+          <span className="ww-banner__title">Deposit received</span>
+          <span className="ww-banner__body">
+            Your wallet is open. Registration for @{record.tag} is still pending. Check its status.
+            Do not send another deposit.
+          </span>
+        </span>
+        <img src={paylinkCoins} alt="" />
+        <span className="ww-banner__chevron">
+          <Icon name="chevron-right" size={12} color="#fff" />
+        </span>
+      </button>
+    )
+  }
   // An unpriced quote cannot waive a fee it never priced, and cannot price this hero either.
   const feeWaived = !termsUnpriced(terms) && terms?.feeWaived === true
   const signed = signedRegistrationAmounts(terms)

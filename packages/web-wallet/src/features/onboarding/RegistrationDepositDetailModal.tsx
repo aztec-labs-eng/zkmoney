@@ -1,5 +1,7 @@
 import { Modal } from "../../ui/Modal"
 import { useEffect, useState } from "react"
+import { Link } from "react-router-dom"
+import { useDepositAdmission } from "../identity/admission"
 import type { Address } from "viem"
 import { useAztecContext, useScreener, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { readSweepEvents } from "@obsidion/sdk"
@@ -102,6 +104,7 @@ export function RegistrationDepositDetailModal({
   pay?: { token: Address; chainId: number; total: bigint; tokenSymbol: string }
   onClose: () => void
 }) {
+  const depositAdmitted = useDepositAdmission(record)
   const status = registrationDepositStatus(record)
   const fundingTxHash = record.fundingTxHash ?? funding?.txHash
   const sweepTxHash = useSweepTx(record)
@@ -166,7 +169,7 @@ export function RegistrationDepositDetailModal({
       {sweepTxHash && (
         <HashRow label="Sweep transaction" hash={sweepTxHash} url={l1TxUrl(sweepTxHash)} />
       )}
-      {pay && (
+      {pay && !depositAdmitted && (
         <div style={{ marginTop: 16 }}>
           <DepositAddressRow address={record.sipaAddress as Address} />
           <DepositPayBlock
@@ -180,6 +183,15 @@ export function RegistrationDepositDetailModal({
       <p className="zkm-type-body-sm" style={{ color: "var(--text-secondary)", marginTop: 12 }}>
         The sweep registers the name and bridges what is left after the fee into this wallet.
       </p>
+      {depositAdmitted && record.phase === "awaiting_deposit" && (
+        <p className="zkm-type-body-sm" style={{ color: "var(--text-secondary)", marginTop: 12 }}>
+          Your deposit opened the wallet. Registration is still pending. Do not send another
+          deposit.{" "}
+          <Link to={`/claim/${record.tag}?recovery=1`} onClick={onClose}>
+            Check registration status
+          </Link>
+        </p>
+      )}
       {canManualRegistrationSweep(record) && <ManualSweepAction record={record} />}
     </Modal>
   )

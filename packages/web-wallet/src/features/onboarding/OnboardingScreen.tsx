@@ -31,6 +31,7 @@ import {
   registrationAdmits,
   recordDepositAdmission,
   hasDepositAdmission,
+  useDepositAdmission,
 } from "../identity/admission"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
@@ -173,6 +174,7 @@ export function OnboardingScreen({
   // about to type may be their own reservation. It proves nothing on its own — the claim server
   // still decides — it only stops the anonymous availability probe from refusing them first.
   const resuming = params.get("resume") === "1"
+  const recoveryVisit = params.get("recovery") === "1"
   // The rest of the hand-off contract, all optional: `fee=waived` (the campaign's reservation
   // carried a fee waiver; a hint for the terms step, the claim after the passkey decides),
   // `until=<unix s>` (the reservation deadline), and `cred`/`pk` (the credential id and its raw
@@ -1066,6 +1068,7 @@ export function OnboardingScreen({
       return
     }
     if (record.phase !== "confirmed" && record.phase !== "funded") return
+    if (recoveryVisit && hasDepositAdmission(record)) return
     if (keysRef.current && !recoveredRef.current) {
       completeSignup(handle)
       return
@@ -1080,7 +1083,7 @@ export function OnboardingScreen({
       else go("/enter")
     }, CONFIRM_SETTLE_MS)
     return () => clearTimeout(timer)
-  }, [step, record, navigate, next, mock])
+  }, [step, record, navigate, next, mock, recoveryVisit])
 
   // Coarse clock behind the urgency copy and the feedback line's relative timestamp.
   useEffect(() => {
@@ -1124,8 +1127,8 @@ export function OnboardingScreen({
   // The deadline and signed schedule outlive the in-memory claim through the persisted terms, so a
   // reload still shows them. A fresh claim outranks the stored copy of one.
   const terms = useRegistrationTerms(record?.account, record?.tag)
-  const expectedEarned =
-    freeHint || terms?.earnedExpected === true || Boolean(record && hasDepositAdmission(record))
+  const depositAdmitted = useDepositAdmission(record)
+  const expectedEarned = freeHint || terms?.earnedExpected === true || depositAdmitted
   useEffect(() => {
     if (!freeHint || !record) return
     const saved = loadRegistrationTerms(record.account, record.tag)
@@ -1196,9 +1199,10 @@ export function OnboardingScreen({
   useEffect(() => {
     if (step !== "pending" || !expectedEarned || !record || wrongChain || mock) return
     if (!hasDepositAdmission(record) && !recordDepositAdmission(record, depositSeen)) return
+    if (recoveryVisit) return
     if (keysRef.current && !recoveredRef.current) completeSignup(record.tag)
     else enterWithRecordIdentity(record)
-  }, [step, expectedEarned, record, wrongChain, mock, depositSeen])
+  }, [step, expectedEarned, record, wrongChain, mock, depositSeen, recoveryVisit])
 
   // The step checks itself: the same tick the Check status pill runs, every AUTO_CHECK_MS while
   // nothing else is running, so a sweep or confirmation is noticed without a click.
@@ -1216,6 +1220,7 @@ export function OnboardingScreen({
   // Wall clock against the claim's chain-time deadline; custody keeps the machine's own recovery.
   const reservationExpired =
     awaitingDeposit &&
+    !depositAdmitted &&
     !custodyHeld &&
     !depositSeenAny &&
     claimDeadline !== undefined &&
@@ -1236,6 +1241,7 @@ export function OnboardingScreen({
     fireEvent("registration_lapsed", { phase: record?.phase ?? "none" })
   }, [reservationExpired, record, mock])
   const pendingTitle = (() => {
+    if (depositAdmitted && !wrongChain) return `Deposit received for @${pendingTag}`
     if ((custodyHeld || depositReceived) && !wrongChain)
       return `Deposit received for @${pendingTag}`
     if (reservationExpired && !wrongChain) return "Reservation expired"
@@ -1246,6 +1252,9 @@ export function OnboardingScreen({
   const pendingBody = (() => {
     if (wrongChain) {
       return "This claim was started on a different network. Open the wallet on that network to finish it."
+    }
+    if (depositAdmitted) {
+      return "Your deposit opened the wallet. Registration is still pending. Check its status or retry if needed. Do not send another deposit."
     }
     if (pendingUrgent) {
       return `@${pendingTag} is taking longer than usual. It is still reserved and still being confirmed.`
@@ -1473,12 +1482,15 @@ export function OnboardingScreen({
           title={pendingTitle}
           deadline={claimDeadline}
           note={pendingBody}
-          onClose={gateDismissible ? () => steerToInvite() : undefined}
+          onClose={
+            depositAdmitted ? intoWallet : gateDismissible ? () => steerToInvite() : undefined
+          }
           payment={
             // One "scan this code" at a time: the deposit address steps aside for the phone steps.
             openPending &&
             !wrongChain &&
             !reservationExpired &&
+            !depositAdmitted &&
             !quoteMismatch &&
             record &&
             gateState.kind !== "awaiting-action"
@@ -1504,7 +1516,7 @@ export function OnboardingScreen({
               {gateState.kind === "awaiting-action" && (
                 <GateStep state={gateState} onCancel={cancelGate} />
               )}
-              {quoteMismatch && record && !wrongChain && (
+              {(quoteMismatch || depositAdmitted) && record && !wrongChain && (
                 <section aria-label="Existing deposit status">
                   <p>Original deposit address</p>
                   <code>{record.sipaAddress}</code>
@@ -1559,13 +1571,20 @@ export function OnboardingScreen({
                       onClick={reregisterAfterExpiry}
                     />
                   )}
-                  {!reservationExpired && awaitingDeposit && feeWaived && !quoteMismatch && (
-                    <PrimaryGradientButton
-                      title="Enter now, deposit later"
-                      isDisabled={busy}
-                      onClick={enterDepositLater}
-                    />
+                  {depositAdmitted && (
+                    <PrimaryGradientButton title="Back to wallet" onClick={intoWallet} />
                   )}
+                  {!reservationExpired &&
+                    awaitingDeposit &&
+                    feeWaived &&
+                    !quoteMismatch &&
+                    !depositAdmitted && (
+                      <PrimaryGradientButton
+                        title="Enter now, deposit later"
+                        isDisabled={busy}
+                        onClick={enterDepositLater}
+                      />
+                    )}
                 </>
               )}
               {/* A paid tag is mid-purchase: leaving strands it. A free one can walk away. */}
