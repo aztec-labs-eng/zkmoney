@@ -14,6 +14,7 @@
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
 import { createPublicClient, parseUnits } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
@@ -46,11 +47,11 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { getConfig, l1Transport } from "../../config/env"
-import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
+import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
-import { currentFpcFundingCut } from "../fees/fpcFundingCut"
+import { currentFpcFundingCut, fpcFundingCut } from "../fees/fpcFundingCut"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
@@ -76,9 +77,11 @@ function l1Client() {
 }
 
 /** The live deployment's withdrawal coordinates, stamped on every new record. */
-export async function currentDeployment(): Promise<WithdrawalDeployment | undefined> {
+export async function currentDeployment(
+  source?: OxideEnvTuple,
+): Promise<WithdrawalDeployment | undefined> {
   const config = getConfig()
-  const tuple = await getOxideTuple(config)
+  const tuple = source ?? (await getOxideTuple(config))
   const wiring = resolveWithdrawalWiring(tuple, BigInt(config.l1ChainId))
   return wiring ? { portal: wiring.portal, pool: wiring.pool, l2Token: tuple.l2Token } : undefined
 }
@@ -87,9 +90,16 @@ export async function currentDeployment(): Promise<WithdrawalDeployment | undefi
  * The withdrawal a burn tx published, read from its tx effect — the authoritative amount and tip,
  * as opposed to whatever the caller believed it was burning. Undefined off the oxide rails.
  */
-export async function publishedBurn(node: ObsidionWallet["node"], l2TxHash: string) {
+export async function publishedBurn(
+  node: ObsidionWallet["node"],
+  l2TxHash: string,
+  source?: OxideEnvTuple,
+) {
   const config = getConfig()
-  const wiring = resolveWithdrawalWiring(await getOxideTuple(config), BigInt(config.l1ChainId))
+  const wiring = resolveWithdrawalWiring(
+    source ?? (await getOxideTuple(config)),
+    BigInt(config.l1ChainId),
+  )
   if (!wiring) return undefined
   const { withdrawals } = await fetchWithdrawalsWithIds(
     node,
@@ -224,6 +234,7 @@ export function submitSponsoredWithdrawal(
 /** The swap leg, fully built during planning: the plan the record persists and the broadcast riding
  *  the burn tx. */
 export interface SwapLeg {
+  source: { portal: string; l2Token: string }
   output: SwapOnWithdrawOutput
   plan: SwapOnWithdrawPlan
   /** The factory the escrow address was derived from; stored so a later exit targets the same one. */
@@ -246,12 +257,14 @@ export async function planSwapLeg(
   amount: bigint,
   commit?: SwapCommit,
   recoveryAddress?: Address,
+  source?: OxideEnvTuple,
 ): Promise<SwapLeg | undefined> {
   if (receiveAsset === "DAI") return undefined
   if (!commit) throw new Error("Swap fee unavailable, withdraw DAI instead.")
-  const tuple = await getOxideTuple(getConfig())
+  const tuple = source ?? (await getOxideTuple(getConfig()))
+  requireTupleField(tuple, "l2SipaBroadcaster")
   const swapEscrowFactory = requireTupleField(tuple, "swapEscrowFactory") as Address
-  const fpcFundingCut = await currentFpcFundingCut()
+  const cut = await fpcFundingCut(l1PublicClient(getConfig()), tuple.portal as Address)
   const nonce = Fr.random().toString() as Hex
   const recovery = recoveryAddress ?? (await swapRecoveryAddress(nonce))
   const plan = planSwapOnWithdraw({
@@ -261,7 +274,7 @@ export async function planSwapLeg(
     amount,
     processorTip: WITHDRAW_PROCESSOR_TIP,
     proverTip: 0n,
-    fpcFundingCut,
+    fpcFundingCut: cut,
     relayerTip: commit.relayerTip,
     recoveryAddress: recovery,
     nonce,
@@ -269,6 +282,7 @@ export async function planSwapLeg(
 
   return {
     output: receiveAsset,
+    source: { portal: tuple.portal, l2Token: tuple.l2Token },
     plan,
     factory: swapEscrowFactory,
     meta: buildWithdrawMeta({

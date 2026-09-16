@@ -155,7 +155,10 @@ export async function exitPaylinkWithVoucher(
     args.zkProof,
   )
   const { instance, keys, artifact } = await registerEscrow(args, params)
-  const { amount } = await readPaylinkEscrowNote(args, params)
+  const { amount, tokenAddress } = await readPaylinkEscrowNote(args, params)
+  if (!tokenAddress.equals(args.tokenAddress)) {
+    throw new Error("The paylink note token differs from its withdrawal source")
+  }
   if (amount <= processorTip + proverTip) {
     throw new Error(`the escrow's ${amount} does not cover the ${processorTip + proverTip} in tips`)
   }
