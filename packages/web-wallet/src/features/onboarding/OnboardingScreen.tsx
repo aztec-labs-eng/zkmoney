@@ -1519,7 +1519,7 @@ export function OnboardingScreen({
               {(quoteMismatch || depositAdmitted) && record && !wrongChain && (
                 <section aria-label="Existing deposit status">
                   <p>Original deposit address</p>
-                  <code>{record.sipaAddress}</code>
+                  <code style={{ overflowWrap: "anywhere" }}>{record.sipaAddress}</code>
                   {depositSeenAny && (
                     <p>
                       Deposit detected:{" "}
@@ -1531,7 +1531,9 @@ export function OnboardingScreen({
                     </p>
                   )}
                   {custodyHeld && <p>Your deposit is being processed.</p>}
-                  <div>{checkNote}</div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 8 }}>
+                    {checkNote}
+                  </div>
                 </section>
               )}
               {pendingRefusal && (

@@ -45,6 +45,10 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
+vi.mock("../src/features/onboarding/registrationTerms", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/onboarding/registrationTerms")>()),
+  useSweepDeductions: () => undefined,
+}))
 vi.mock("../src/features/onboarding/registrationFunding", () => ({
   useFundingTransfer: () => undefined,
 }))
