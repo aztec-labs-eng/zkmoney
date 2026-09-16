@@ -2,6 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
   canonical,
+  releaseObjects,
   hash,
   lockKey,
   mutableFiles,
@@ -71,7 +72,11 @@ function fixture() {
     passkeyRpId: "staging.zk.money",
     admissionGate: true,
     proxy: { mode: "retain" },
-    accountService: { url: "https://account.staging.zk.money", identitySha256: "b".repeat(64), testMode: false },
+    accountService: {
+      url: "https://account.staging.zk.money",
+      identitySha256: "b".repeat(64),
+      testMode: false,
+    },
     storage: {
       walletBucket: "wallet",
       profileBucket: "profile",
@@ -104,7 +109,8 @@ function fixture() {
     assertEnvironment: async () => {},
     invalidate: async () => {},
     assertDelivery: async (_request, objects) => {
-      for (const object of objects) assert.equal(db.get(key(object.bucket, object.key)).sha256, hash(object.bytes))
+      for (const object of objects)
+        assert.equal(db.get(key(object.bucket, object.key)).sha256, hash(object.bytes))
     },
   }
   return {
@@ -126,11 +132,17 @@ function fixture() {
 test("canonical release retains history, the proxy and runtime pair, and converges on retry", async () => {
   const f = fixture()
   const id = await f.run()
-  assert.deepEqual(JSON.parse(f.db.get(`wallet/${lockKey}`).bytes), { requestId: id, state: "complete" })
+  assert.deepEqual(JSON.parse(f.db.get(`wallet/${lockKey}`).bytes), {
+    requestId: id,
+    state: "complete",
+  })
   const before = f.writes()
   await f.run()
   assert.equal(f.writes(), before)
-  assert.equal(f.db.get(`wallet/releases/rollback/${id}/wallet/index.html`).bytes.toString(), "old index.html")
+  assert.equal(
+    f.db.get(`wallet/releases/rollback/${id}/wallet/index.html`).bytes.toString(),
+    "old index.html",
+  )
 })
 
 for (let interruption = 1; interruption <= 24; interruption++) {
@@ -195,7 +207,10 @@ test("profile history is preserved during rollback too", async () => {
 
 test("another passkey RP is rejected before publication", async () => {
   const f = fixture()
-  f.files.set("passkey-target.json", Buffer.from(JSON.stringify({ environment: "staging", rpId: "zk.money" })))
+  f.files.set(
+    "passkey-target.json",
+    Buffer.from(JSON.stringify({ environment: "staging", rpId: "zk.money" })),
+  )
   await assert.rejects(f.run(), /passkey target/)
   assert.equal(f.writes(), 0)
 })
@@ -247,5 +262,19 @@ test("only an explicit residual plan with the exact observed lock can supersede 
   await f.run()
   assert.equal(JSON.parse(f.db.get(`wallet/${lockKey}`).bytes).requestId, requestId(f.request))
   const saved = await loadCanonicalRelease(oldRequest, f.store)
-  await assert.rejects(publishCanonical(oldRequest, saved.files, saved.profileBytes, f.store), /owns publication/)
+  await assert.rejects(
+    publishCanonical(oldRequest, saved.files, saved.profileBytes, f.store),
+    /owns publication/,
+  )
+})
+
+test("generated density asset names are valid but URL and traversal syntax are rejected", () => {
+  const f = fixture()
+  f.files.set("assets/wallet-logo@3x-abc.svg", Buffer.from("svg"))
+  assert.doesNotThrow(() => releaseObjects(f.request, f.files, f.profileBytes))
+  for (const key of ["assets/../index.html", "assets/a?x=1", "assets/a#x", "assets/%2e%2e/a"]) {
+    f.files.set(key, Buffer.from("invalid"))
+    assert.throws(() => releaseObjects(f.request, f.files, f.profileBytes), /Unreviewed/)
+    f.files.delete(key)
+  }
 })
