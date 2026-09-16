@@ -126,16 +126,30 @@ export class RecordStorage<TRecord> {
   }
 
   private async doPersist(): Promise<void> {
-    const obj: Record<string, TRecord> = {}
-    for (const [k, record] of this.records.entries()) {
-      obj[k] = record
-    }
     try {
-      await this.storage.setItem(this.storageKey, JSON.stringify(obj))
+      await this.write()
     } catch (err) {
       logger.warn(`[${this.label}] Failed to persist:`, err)
       if (this.strict) throw err
     }
+  }
+
+  /**
+   * Writes the records to storage and rejects on failure whatever `strict` says: for a caller that
+   * must know its mutations are on disk before it acts on them. Serialized like every other write.
+   */
+  flush(): Promise<void> {
+    const next = this.persistChain.catch(() => {}).then(() => this.write())
+    this.persistChain = next
+    return next
+  }
+
+  private async write(): Promise<void> {
+    const obj: Record<string, TRecord> = {}
+    for (const [k, record] of this.records.entries()) {
+      obj[k] = record
+    }
+    await this.storage.setItem(this.storageKey, JSON.stringify(obj))
   }
 
   // ============================================================================

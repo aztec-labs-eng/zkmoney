@@ -250,6 +250,29 @@ describe("RecordStorage", () => {
     })
   })
 
+  describe("flush", () => {
+    it("rejects when the write fails, even on a non-strict store, and resolves once storage recovers", async () => {
+      const adapter = new InMemoryStorageAdapter()
+      const store = makeStore(adapter)
+      const setItem = adapter.setItem.bind(adapter)
+      let failing = true
+      adapter.setItem = async (key, value) => {
+        if (failing) throw new Error("quota exceeded")
+        await setItem(key, value)
+      }
+
+      await store.setRecord("a", { id: "a", value: 1 })
+      await expect(store.flush()).rejects.toThrow("quota exceeded")
+      expect(await adapter.getItem(STORAGE_KEY)).toBeNull()
+
+      failing = false
+      await expect(store.flush()).resolves.toBeUndefined()
+      expect(JSON.parse((await adapter.getItem(STORAGE_KEY))!)).toEqual({
+        a: { id: "a", value: 1 },
+      })
+    })
+  })
+
   describe("persist round trip", () => {
     it("when records are written and a fresh instance loads the same adapter, hydrates identically", async () => {
       const adapter = new InMemoryStorageAdapter()
