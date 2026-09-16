@@ -287,6 +287,18 @@ describe("generation profile identity", () => {
     )
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
+  it("rejects a generation seed-domain override that differs from the profile deployment", async () => {
+    await expect(
+      resolveProfileConfig(env({ ...generation, ENS_DOMAIN: "other.eth" }), {
+        fetchImpl: bothDocuments(),
+      }),
+    ).rejects.toThrow("seed domain")
+    const resolved = await resolveProfileConfig(
+      env({ ...generation, ENS_DOMAIN: MANIFEST_ENTRY.ensDomain }),
+      { fetchImpl: bothDocuments() },
+    )
+    expect(resolved.provenance.ensDomain).toBe(MANIFEST_ENTRY.ensDomain)
+  })
   it("reports the pin while exposing independently resolved manifest targets", async () => {
     const registry = `0x${"45".repeat(20)}`
     const resolved = await resolveProfileConfig(env(generation), {

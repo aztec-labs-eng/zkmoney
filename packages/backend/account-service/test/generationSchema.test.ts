@@ -5,7 +5,7 @@ import { domainOnlyConfig } from "./harness/config.js"
 import { withServer } from "./harness/withServer.js"
 import type { ProfileProvenance } from "../src/profileBoot.js"
 import { createPool, createLimiterPool } from "../src/db/pool.js"
-import { migrateGeneration } from "../src/db/migrateGeneration.js"
+import { assertGenerationReady, migrateGeneration } from "../src/db/migrateGeneration.js"
 import { readFileSync } from "node:fs"
 import { PgClaimStore, type ReserveParams } from "../src/stores/PgClaimStore.js"
 import { IdentityHasher } from "../src/stores/identityHash.js"
@@ -36,6 +36,7 @@ afterAll(async () => {
   delete process.env.ACCOUNT_DATABASE_SCHEMA
   await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`)
   await admin.query("DROP TABLE public.generation_preservation_probe")
+  delete process.env.ACCOUNT_API_IMAGE
   await admin.end()
 })
 
@@ -209,6 +210,7 @@ it("rolls back a migration and its journal entry, then retries", async () => {
 it("serves verified boot identity only after the application pools select the generation", async () => {
   process.env.ACCOUNT_DATABASE_SCHEMA = schema
   const provenance: ProfileProvenance = {
+    ensDomain: "fresh.eth",
     profileId: "fresh",
     profileSha256: "a".repeat(64),
     versionId: "0.0.3",
@@ -220,11 +222,28 @@ it("serves verified boot identity only after the application pools select the ge
   }
   const config = domainOnlyConfig({ enabledServices: [], freeze: true })
   await expect(createApp(config)).rejects.toThrow("verified profile")
+  process.env.ACCOUNT_API_IMAGE = `482881544723.dkr.ecr.eu-west-2.amazonaws.com/backend@sha256:${"c".repeat(
+    64,
+  )}`
+  const migrationPool = createPool()
+  try {
+    await migrateGeneration(migrationPool, schema, {
+      image: process.env.ACCOUNT_API_IMAGE,
+      profileSha256: provenance.profileSha256!,
+      versionId: provenance.versionId,
+      ensDomain: provenance.ensDomain!,
+      seed: async () => {},
+    })
+  } finally {
+    await migrationPool.end()
+  }
   const { app, shutdown } = await createApp(config, provenance)
   try {
     await withServer(app, async (base) => {
       const health = await (await fetch(`${base}/health`)).json()
       expect(health.deployment).toEqual({
+        image: process.env.ACCOUNT_API_IMAGE,
+        ensDomain: provenance.ensDomain,
         profileId: provenance.profileId,
         profileSha256: provenance.profileSha256,
         versionId: provenance.versionId,
@@ -234,6 +253,23 @@ it("serves verified boot identity only after the application pools select the ge
         accountFactory: config.accountFactory,
         chainId: config.chainId.toString(),
       })
+      const failed = createPool()
+      try {
+        await expect(
+          migrateGeneration(failed, schema, {
+            image: process.env.ACCOUNT_API_IMAGE!,
+            profileSha256: provenance.profileSha256!,
+            versionId: provenance.versionId,
+            ensDomain: provenance.ensDomain!,
+            seed: async () => {
+              throw new Error("seed failed after boot")
+            },
+          }),
+        ).rejects.toThrow("seed failed")
+        expect((await fetch(`${base}/health`)).status).toBe(503)
+      } finally {
+        await failed.end()
+      }
     })
   } finally {
     await shutdown()
@@ -243,6 +279,80 @@ it("serves verified boot identity only after the application pools select the ge
   try {
     await expect(createApp(config, provenance)).rejects.toThrow("schema is absent or differs")
   } finally {
+    delete process.env.ACCOUNT_DATABASE_SCHEMA
+  }
+})
+
+it("requires completed migrations and seed for the exact image and profile", async () => {
+  process.env.ACCOUNT_DATABASE_SCHEMA = schema
+  const pool = createPool()
+  const image = `482881544723.dkr.ecr.eu-west-2.amazonaws.com/backend@sha256:${"d".repeat(64)}`
+  const profileSha256 = "e".repeat(64)
+  const seed = async () => {
+    await pool.query(
+      "INSERT INTO generation_preservation_probe VALUES (2, 'seeded') ON CONFLICT DO NOTHING",
+    )
+  }
+  try {
+    await expect(
+      assertGenerationReady(pool, image, profileSha256, "0.12.0", "fresh.eth"),
+    ).rejects.toThrow()
+    await expect(
+      migrateGeneration(pool, schema, {
+        image,
+        profileSha256,
+        versionId: "0.12.0",
+        ensDomain: "fresh.eth",
+        seed: async () => {
+          throw new Error("seed failed")
+        },
+      }),
+    ).rejects.toThrow("seed failed")
+    await expect(
+      assertGenerationReady(pool, image, profileSha256, "0.12.0", "fresh.eth"),
+    ).rejects.toThrow("have not completed")
+    await migrateGeneration(pool, schema, {
+      image,
+      profileSha256,
+      versionId: "0.12.0",
+      ensDomain: "fresh.eth",
+      seed,
+    })
+    await expect(
+      assertGenerationReady(pool, image, profileSha256, "0.12.0", "fresh.eth"),
+    ).resolves.toBeUndefined()
+    expect(
+      (await pool.query("SELECT value FROM generation_preservation_probe WHERE id = 2")).rows[0]
+        .value,
+    ).toBe("seeded")
+    await expect(
+      assertGenerationReady(pool, image, "f".repeat(64), "0.12.0", "fresh.eth"),
+    ).rejects.toThrow("have not completed")
+    await expect(
+      assertGenerationReady(
+        pool,
+        image.replace("d".repeat(64), "f".repeat(64)),
+        profileSha256,
+        "0.12.0",
+        "fresh.eth",
+      ),
+    ).rejects.toThrow("have not completed")
+    await migrateGeneration(pool, schema, {
+      image,
+      profileSha256,
+      versionId: "0.12.0",
+      ensDomain: "fresh.eth",
+      seed,
+    })
+    expect((await pool.query("SELECT * FROM generation_readiness")).rows).toHaveLength(1)
+    await expect(
+      assertGenerationReady(pool, image, profileSha256, "0.13.0", "fresh.eth"),
+    ).rejects.toThrow("have not completed")
+    await expect(
+      assertGenerationReady(pool, image, profileSha256, "0.12.0", "other.eth"),
+    ).rejects.toThrow("have not completed")
+  } finally {
+    await pool.end()
     delete process.env.ACCOUNT_DATABASE_SCHEMA
   }
 })
