@@ -14,6 +14,8 @@ export interface PaymentLink {
    * amount it was made with.
    */
   amount?: string
+  /** Source token read from the escrow note. */
+  tokenAddress?: string
   status: LinkStatus
   flavor: LinkFlavor
   /** Email the claim is locked to (email flavor only), off the funding transfer's created lane. */

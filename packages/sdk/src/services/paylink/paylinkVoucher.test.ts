@@ -66,9 +66,11 @@ vi.mock("./paylinkSpendMetadata.js", () => ({
 const { exitPaylinkWithVoucher } = await import("./paylinkVoucher.js")
 
 const params = { paylinkType: "paylinkDirect", classId: {}, chainId: 31337, rollupVersion: 1 }
-const exit = (processorTip = 0n) =>
+const exit = (processorTip = 0n, tokenAddress = AztecAddress.ZERO) =>
   exitPaylinkWithVoucher({
     params,
+    tokenAddress,
+    withdrawal: { tuple: { l2Token: tokenAddress.toString(), withdrawalProtocol: "legacy" } },
     processorTip,
     wallet: {
       registerSender: vi.fn(),
@@ -95,6 +97,14 @@ describe("voucher exit", () => {
       expect(args).toMatchObject({ expectedWithdrawalAmount: 100n })
     },
   )
+
+  it("refuses a token that differs from the escrow note before constructing a burn", async () => {
+    buildSponsoredTeeOperation.mockClear()
+    await expect(exit(0n, AztecAddress.fromStringUnsafe(new Fr(123).toString()))).rejects.toThrow(
+      "note token differs",
+    )
+    expect(buildSponsoredTeeOperation).not.toHaveBeenCalled()
+  })
 
   it("refuses tips the escrow note cannot cover", async () => {
     findEscrowDepositTx.mockResolvedValue(undefined)

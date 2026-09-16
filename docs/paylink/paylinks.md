@@ -236,3 +236,9 @@ Per-flavour claim orchestration lives in
 | Noir contracts        | `packages/contracts/contracts/paylink/paylink_{direct,email}`             |
 | Voucher + bearer exit | `packages/sdk/src/services/paylink/paylinkVoucher.ts`                     |
 | Web cash-out          | `packages/web-wallet/src/features/paylink/paylinkExit.ts`                 |
+
+## Withdrawal source
+
+A link withdrawal reads its token from the escrow note. That token selects the source deployment for the TEE signer, ClaimFPC rail, portal fee, swap factory and withdrawal record. A token that is absent from the current and historical manifests blocks the withdrawal. A saved swap plan must name the same source portal and token. Quotes discard the previous source's fee and tip when the link source changes.
+
+The voucher exit also checks that its supplied token equals the escrow note token before it constructs the burn. Existing funded links keep their source identity when a new staging generation becomes active.
