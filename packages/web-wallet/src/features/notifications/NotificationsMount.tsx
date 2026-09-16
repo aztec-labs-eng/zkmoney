@@ -1,6 +1,7 @@
 /**
  * Side-effect-only mount for in-app notifications: registers the shared producers (bridge,
- * transfer-receive, paylink-claimed, reorg) and runs the reorg monitor while the tab is visible.
+ * transfer-receive, paylink-claimed, reorg, sync-integrity) and runs the reorg monitor while the
+ * tab is visible.
  */
 
 import { useEffect } from "react"
@@ -13,6 +14,7 @@ import {
   PaylinkClaimedNotificationProducer,
   ReorgNotificationProducer,
   SIPADepositStore,
+  SyncIntegrityNotificationProducer,
   TransactionStorage,
   TransferReceiveNotificationProducer,
   TxRaceStorage,
@@ -48,6 +50,7 @@ export function NotificationsMount(): null {
       PaylinkClaimedNotificationProducer.getOrCreate({ notificationStore, accountTransactions }),
     )
     producers.register(ReorgNotificationProducer.getOrCreate({ notificationStore }))
+    producers.register(SyncIntegrityNotificationProducer.getOrCreate({ notificationStore }))
     producers.start()
     return () => producers.stop()
   }, [])

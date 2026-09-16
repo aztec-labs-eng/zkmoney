@@ -38,6 +38,10 @@ export const STATUS_STYLE = {
   "Failed": "failed",
   "Expired": "failed",
   "Needs recovery": "failed",
+  // The wallet rejected this transfer's notes: a receive that never credited, a send whose change
+  // is gone. Recovered by a resync once the signing enclave is approved.
+  "Not received": "failed",
+  "Change lost": "failed",
   "Cancelled": "cancelled",
   "Recovered": "cancelled",
   "Refunded": "cancelled",

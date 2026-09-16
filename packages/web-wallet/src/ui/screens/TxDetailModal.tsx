@@ -41,7 +41,13 @@ import { recheckPaylinkClaim } from "../../features/notifications/PaylinkClaimMo
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
 import { HashRow } from "../detailRows"
 import { useCopy } from "../hooks"
-import { activityStatusLabel, linkFragmentOf, type ActivityRowView } from "./activityView"
+import {
+  NOTE_DROPPED_EXPLANATION,
+  activityStatusLabel,
+  linkFragmentOf,
+  noteDroppedLabel,
+  type ActivityRowView,
+} from "./activityView"
 
 // Styles match the feed row's STATUS_STYLE for the same labels, so one state never wears two colors.
 const PAYLINK_BADGE_STYLE: Record<PaylinkStatusKind, StatusBadgeStyle> = {
@@ -192,9 +198,12 @@ export function TxDetailModal({
     <StatusBadge label={outgoing ? "Sending" : "Receiving"} badgeStyle="pending" />
   ) : row.status === "failed" ? (
     <StatusBadge label="Failed" badgeStyle="failed" />
+  ) : row.noteDropped ? (
+    <StatusBadge label={noteDroppedLabel(outgoing)} badgeStyle="failed" />
   ) : (
     <StatusBadge label="Completed" badgeStyle="paid" />
   )
+  const reason = row.error ?? (row.noteDropped ? NOTE_DROPPED_EXPLANATION : undefined)
 
   return (
     <Modal
@@ -283,7 +292,7 @@ export function TxDetailModal({
           )}
           <hr className="ww-divider" />
           <ConfirmationSheetDetailRow label="Status" value={status} />
-          {row.error && <ConfirmationSheetDetailRow label="Reason" value={row.error} />}
+          {reason && <ConfirmationSheetDetailRow label="Reason" value={reason} />}
         </div>
       )}
 

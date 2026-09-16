@@ -51,11 +51,16 @@ export function notificationRoute(entry: AppNotificationEntry): NotificationRout
     bridgeKind?: string
     sourceId?: string
     contactId?: string
+    txHashes?: string[]
   }
   if (t.type === "contact.added") {
     return t.contactId ? { to: `/contacts/${encodeURIComponent(t.contactId)}` } : null
   }
   const notice = `${entry.title} — ${entry.description}`
+  if (t.type === "sync.integrity") {
+    const txHash = t.txHashes?.[0]
+    return { to: "/activity", state: txHash ? { openTxHash: txHash, notice } : { notice } }
+  }
   if (t.type === "bridge.txDetail" && t.sourceId) {
     return {
       to: "/activity",
@@ -161,6 +166,8 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
       {content}
     </Modal>
   ) : (
-    <div className="ww-notifications" role="dialog" aria-label="Notifications">{content}</div>
+    <div className="ww-notifications" role="dialog" aria-label="Notifications">
+      {content}
+    </div>
   )
 }
