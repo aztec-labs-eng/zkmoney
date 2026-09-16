@@ -103,11 +103,11 @@ const deriveAccountAddress = vi.fn(async (msk: Fr, pubkeyHex: string) => ({
 }))
 const wallet = { deriveAccountAddress } as never
 const config = {} as never
-const gate = async () => undefined
+const gate = async () => ({ signal: new AbortController().signal, reach: "unknown" as const })
 /** A gate whose first call starts `controller`'s attempt; an "again" call refuses a cancelled one. */
 const gateOf = (controller: AbortController) => async (options?: { again?: AbortSignal }) => {
   if (options?.again?.aborted) throw new GateCancelledError()
-  return options?.again ?? controller.signal
+  return { signal: options?.again ?? controller.signal, reach: "unknown" as const }
 }
 const hints = { credentialId: "cred", pubkeyHex: KEY }
 /** The signing keys the wallet was asked to derive under. */
@@ -156,7 +156,7 @@ describe("resolveHandoff", () => {
     expect(resolved.msk.toString()).toBe(second.toString())
     expect(resolved.slot).toBe("second")
     expect(registry).toHaveBeenCalledTimes(2)
-    expect(h.adoptKnownPasskey).toHaveBeenCalledWith(hints)
+    expect(h.adoptKnownPasskey).toHaveBeenCalledWith(expect.objectContaining(hints))
     // Both candidates are derived under the hinted key, the one the signature confirmed.
     expect(keysDerivedUnder()).toEqual(new Set([KEY]))
     // Resolving decides only: nothing is committed or recorded until adoption.
@@ -291,7 +291,7 @@ describe("resolveHandoff", () => {
     expect(resolved.slot).toBe("first")
     expect(h.awaitHandoffMaterial).toHaveBeenCalledTimes(1)
     expect(h.adoptKnownPasskey).toHaveBeenCalledTimes(1)
-    expect(h.adoptKnownPasskey).toHaveBeenCalledWith(hints)
+    expect(h.adoptKnownPasskey).toHaveBeenCalledWith(expect.objectContaining(hints))
   })
 
   it("a discoverable hand-off falls back to a discoverable ceremony, not a pinned one", async () => {
@@ -313,7 +313,7 @@ describe("resolveHandoff", () => {
     )
     expect(resolved.slot).toBe("first")
     // The fallback carries `discover` through, so it asks openly instead of pinning the credential.
-    expect(h.beginRecovery).toHaveBeenCalledWith({ discover: true })
+    expect(h.beginRecovery).toHaveBeenCalledWith(expect.objectContaining({ discover: true }))
     expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
   })
 
@@ -351,7 +351,7 @@ describe("resolveHandoff", () => {
     h.beginRecovery.mockResolvedValue(recovered())
     h.tiers = [tier("registry", anchoring(FIRST_ADDR))]
     await resolveHandoff(wallet, {} as never, config, { credentialId: "cred" }, gate)
-    expect(h.beginRecovery).toHaveBeenCalledWith({ credentialId: "cred" })
+    expect(h.beginRecovery).toHaveBeenCalledWith(expect.objectContaining({ credentialId: "cred" }))
     expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
   })
 
@@ -380,7 +380,7 @@ describe("resolveHandoff", () => {
     })
     const again = vi.fn(async (options?: { again?: AbortSignal }) => {
       order.push(options?.again ? "gate-again" : "gate")
-      return undefined
+      return { signal: new AbortController().signal, reach: "unknown" as const }
     })
     h.tiers = [
       tier("registry", async (_msk, address) => {
@@ -482,7 +482,7 @@ describe("resolveHandoff", () => {
     expect(create).toHaveBeenCalledWith(first, resolved.recovered.authProvider)
     expect(h.recordRecoveryMetadata).toHaveBeenCalledWith(
       expect.objectContaining({ l2Address: FIRST_ADDR, pubkey: CEREMONY_KEY, prfSlot: "first" }),
-      undefined,
+      expect.any(Function),
     )
     expect(h.addWebauthnAccount).toHaveBeenCalledWith(
       "Account 1",
@@ -492,7 +492,7 @@ describe("resolveHandoff", () => {
   })
 
   it("a hint, material or the session's key is settled already and asks no second assertion", async () => {
-    const again = vi.fn(async () => undefined)
+    const again = vi.fn(async () => ({ signal: new AbortController().signal, reach: "unknown" as const }))
     h.recoverFromCache.mockResolvedValue(recovered())
     h.tiers = [tier("registry", anchoring(FIRST_ADDR))]
     await resolveHandoff(wallet, {} as never, config, hints, again)
@@ -549,7 +549,7 @@ describe("adoptHandoff", () => {
     expect(order).toEqual(["record", "before", "commit", "persist"])
     expect(h.recordRecoveryMetadata).toHaveBeenCalledWith(
       expect.objectContaining({ l2Address: SECOND_ADDR, prfSlot: "second", isMskRoot: true }),
-      undefined,
+      expect.any(Function),
     )
     expect(h.addWebauthnAccount).toHaveBeenCalledWith(
       "Account 1",

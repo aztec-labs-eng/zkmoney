@@ -172,7 +172,7 @@ async function render(path: string | Entry = "/enter") {
   await flush()
 }
 
-type EnterOptions = { gate: () => Promise<AbortSignal | undefined>; chooser?: boolean }
+type EnterOptions = { gate: () => Promise<{ signal: AbortSignal; route?: string; reach: string }>; chooser?: boolean }
 /** An entry that waits at the gate the way the real one does, then answers `result`. */
 const gatedEntry = (result: unknown) =>
   h.enterWithPasskey.mockImplementationOnce(
@@ -387,13 +387,13 @@ describe("EnterAppScreen refusals", () => {
   it("on a laptop the phone steps hold the prompt until Continue", async () => {
     gatedEntry({ entered: false, reason: "unknown" })
     await render()
-    expect(byTestId("phone-steps")).not.toBeNull()
-    expect(container.textContent).toContain("Get the passkey you signed up with")
+    expect(byTestId("route-picker")).not.toBeNull()
+    expect(container.textContent).toContain("How do you want to sign in")
     expect(refused()).toBeNull()
 
-    await act(async () => byTestId("phone-steps-continue")!.click())
+    await act(async () => byTestId("route-this-device")!.click())
     await flush()
-    expect(byTestId("phone-steps")).toBeNull()
+    expect(byTestId("route-picker")).toBeNull()
     expect(refused()?.dataset.reason).toBe("NoWalletForPasskeyError")
     expect(navigatedToClaim()).toBe(false)
   })
@@ -401,7 +401,7 @@ describe("EnterAppScreen refusals", () => {
   it("Cancel at the phone steps returns to /claim with nothing reported", async () => {
     gatedEntry({ entered: false, reason: "unknown" })
     await render()
-    await act(async () => byTestId("phone-steps-cancel")!.click())
+    await act(async () => byTestId("route-picker-cancel")!.click())
     await flush()
     expect(h.showReportableError).not.toHaveBeenCalled()
     expect(h.fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
@@ -412,7 +412,7 @@ describe("EnterAppScreen refusals", () => {
   it("leaving the screen at the phone steps navigates nowhere", async () => {
     gatedEntry({ entered: false, reason: "unknown" })
     await render()
-    expect(byTestId("phone-steps")).not.toBeNull()
+    expect(byTestId("route-picker")).not.toBeNull()
     await act(async () => root.unmount())
     root = createRoot(container)
     await flush()
@@ -479,12 +479,12 @@ describe("EnterAppScreen refusals", () => {
     let attempt: AbortSignal | undefined
     h.enterWithPasskey.mockImplementationOnce(
       async (_w: unknown, _c: unknown, _h: unknown, options: EnterOptions) => {
-        attempt = await options.gate()
+        attempt = (await options.gate()).signal
         await new Promise(() => {})
       },
     )
     await render()
-    await act(async () => byTestId("phone-steps-continue")!.click())
+    await act(async () => byTestId("route-this-device")!.click())
     await flush()
     expect(attempt?.aborted).toBe(false)
     await act(async () => byTestId("spinner-cancel")!.click())

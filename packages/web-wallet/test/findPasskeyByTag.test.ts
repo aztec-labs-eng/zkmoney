@@ -183,7 +183,7 @@ function remember(created: Created, usertag: string) {
 /** A gate that starts one attempt, as the real hook does on a phone. */
 function gateFor() {
   const controller = new AbortController()
-  const gate = vi.fn(async () => controller.signal)
+  const gate = vi.fn(async () => ({ signal: controller.signal, reach: "unknown" as const }))
   return { gate, controller }
 }
 
@@ -408,7 +408,9 @@ describe("enterWithPasskey under a credential hint", () => {
       entered: false,
       reason: "unknown",
       credentialId: a.credentialId,
+      pubkey: a.pubkey,
       addresses: expect.arrayContaining([ADDR, OTHER]),
+      observed: expect.objectContaining({ credentialId: a.credentialId }),
       storedAddressMismatch: false,
     })
     if (result.entered || result.reason !== "unknown") throw new Error("unreachable")
@@ -462,7 +464,7 @@ describe("enterWithPasskey under a credential hint", () => {
     ).rejects.toThrow(/pxe down/)
   })
 
-  it("without a hint the unknown result carries nothing extra", async () => {
+  it("a plain enter's unknown carries the answering credential and its evidence, no verdict", async () => {
     const { service } = phone()
     const a = await service.createPasskey("@alice")
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
@@ -472,7 +474,16 @@ describe("enterWithPasskey under a credential hint", () => {
       tiers: [],
       chooser: true,
     })
-    expect(result).toEqual({ entered: false, reason: "unknown" })
+    expect(result).toMatchObject({
+      entered: false,
+      reason: "unknown",
+      credentialId: a.credentialId,
+      pubkey: a.pubkey,
+    })
+    if (result.entered || result.reason !== "unknown") throw new Error("unreachable")
+    // No record was mismatched, so there is no verdict — the tag path diagnoses it instead.
+    expect(result.verdict).toBeUndefined()
+    expect(result.observed).toBeDefined()
     expect(h.getCode).toHaveBeenCalled()
     expect(warn).not.toHaveBeenCalled()
     warn.mockRestore()
@@ -678,7 +689,7 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     }
     const name = deferred<string>()
     h.readNameOf.mockImplementationOnce(() => name.promise)
-    const gate = vi.fn(async () => undefined)
+    const gate = vi.fn(async () => ({ signal: new AbortController().signal, reach: "unknown" as const }))
     const cancel = new AbortController()
     const wallet = walletFor(a.secretKey)
     const entering = enterWithPasskey(wallet, config, "alice", {

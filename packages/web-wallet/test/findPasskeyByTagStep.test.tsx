@@ -157,7 +157,7 @@ async function render(path = "/enter", strictMode = false) {
 }
 
 type EnterOptions = {
-  gate: () => Promise<AbortSignal | undefined>
+  gate: () => Promise<{ signal: AbortSignal; route?: string; reach: string }>
   hints?: { credentialId: string; pubkeyHex: string }
   strictTag?: boolean
   signal?: AbortSignal
@@ -570,9 +570,9 @@ describe("the pinned sign-in", () => {
       throw new PhoneRequiredError()
     })
     await click("by-tag-sign-in")
-    expect(byTestId("phone-steps")).not.toBeNull()
+    expect(byTestId("route-picker")).not.toBeNull()
     expect(refused()).toBeNull()
-    await click("phone-steps-continue")
+    await click("route-this-device")
     expect(lastOptions().hints).toEqual(CANDIDATE)
     expect(refused()?.dataset.reason).toBe("PhoneRequiredError")
     expect(failures().at(-1)).toEqual(["enter:by-tag", "passkey_wrong_device"])
@@ -692,11 +692,11 @@ describe("the pinned sign-in", () => {
     await reachFound()
     let attempt: AbortSignal | undefined
     h.enterWithPasskey.mockImplementationOnce(async (_w, _c, _h, options: EnterOptions) => {
-      attempt = await options.gate()
+      attempt = (await options.gate()).signal
       throw closed()
     })
     await click("by-tag-sign-in")
-    await click("phone-steps-continue")
+    await click("route-this-device")
     expect(refused()?.dataset.reason).toBe("PasskeyNotOnDeviceError")
     await click("enter-different-tag")
     expect(attempt?.aborted).toBe(true)
@@ -716,11 +716,11 @@ describe("the pinned sign-in", () => {
     await reachFound()
     let attempt: AbortSignal | undefined
     h.enterWithPasskey.mockImplementationOnce(async (_w, _c, _h, options: EnterOptions) => {
-      attempt = await options.gate()
+      attempt = (await options.gate()).signal
       await new Promise(() => {})
     })
     await click("by-tag-sign-in")
-    await click("phone-steps-continue")
+    await click("route-this-device")
     const signal = lastOptions().signal!
     expect(attempt?.aborted).toBe(false)
     await click("by-tag-cancel")

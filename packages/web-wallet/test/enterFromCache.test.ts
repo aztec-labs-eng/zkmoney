@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   recoverFromCache: vi.fn(),
   commitSecret: vi.fn(async () => true),
   recordRecoveryMetadata: vi.fn(),
+  rootCredentialId: vi.fn(),
   addWebauthnAccount: vi.fn(),
   readNameOf: vi.fn(),
   previousName: vi.fn(),
@@ -27,6 +28,10 @@ vi.mock("../src/platform/auth/useAuthenticator", () => ({
     recoverFromCache: h.recoverFromCache,
     commitSecret: h.commitSecret,
     recordRecoveryMetadata: h.recordRecoveryMetadata,
+    rootCredentialId: h.rootCredentialId,
+    answeredLocally: () => false,
+    // A held key answered no route, so a record mismatch is never the certain wrong key.
+    mismatchVerdict: () => "not-reproduced",
   }),
 }))
 vi.mock("../src/config/oxideTuple", () => ({
@@ -82,7 +87,10 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   createOxideL1Reader: () => reader,
 }))
 
-const { enterWithPasskey } = await import("../src/features/onboarding/oxideOnboarding")
+const { enterWithPasskey, reusePasskeyAccount } = await import(
+  "../src/features/onboarding/oxideOnboarding"
+)
+const { isGateCancelled } = await import("../src/features/identity/ceremonyGate")
 
 const msk = Fr.random()
 const ADDR = `0x${"aa".repeat(32)}`
@@ -98,7 +106,10 @@ const deriveAccountAddress = vi.fn(async (candidate: Fr, pubkeyHex: string) => (
 }))
 const wallet = { deriveAccountAddress, createObsidionAccount: async () => account } as never
 const config = { rpId: "localhost" } as never
-const gate = vi.fn(async () => undefined)
+const gate = vi.fn(async () => ({
+  signal: new AbortController().signal,
+  reach: "unknown" as const,
+}))
 
 const held: RecoverPasskeyResult = {
   authProvider: { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] } as never,
@@ -143,6 +154,40 @@ describe("enterWithPasskey from the session's key", () => {
     expect(deriveAccountAddress).toHaveBeenCalledWith(msk, PUBKEY)
   })
 
+  it("a ceremony's reuse runs under the caller's cancel past the prompt: closed, nothing is written", async () => {
+    // No held key, so the gate opens and a ceremony answers; the gate's own attempt stays live, and
+    // only the caller's signal is aborted — during the address check, after the prompt.
+    h.recoverFromCache.mockResolvedValue(undefined)
+    h.beginRecovery.mockResolvedValue(held)
+    const op = new AbortController()
+    deriveAccountAddress.mockImplementationOnce(async () => {
+      op.abort()
+      return { toString: () => ADDR }
+    })
+    await expect(
+      reusePasskeyAccount(wallet, ADDR, undefined, gate, op.signal),
+    ).rejects.toSatisfy(isGateCancelled)
+    expect(gate).toHaveBeenCalledTimes(1)
+    expect(h.recordRecoveryMetadata).not.toHaveBeenCalled()
+    expect(h.commitSecret).not.toHaveBeenCalled()
+    expect(h.addWebauthnAccount).not.toHaveBeenCalled()
+  })
+
+  it("a held key reused for a known account runs under the caller's cancel: closed, nothing is written", async () => {
+    const op = new AbortController()
+    deriveAccountAddress.mockImplementationOnce(async () => {
+      op.abort()
+      return { toString: () => ADDR }
+    })
+    await expect(reusePasskeyAccount(wallet, ADDR, undefined, gate, op.signal)).rejects.toSatisfy(
+      isGateCancelled,
+    )
+    expect(gate).not.toHaveBeenCalled()
+    expect(h.recordRecoveryMetadata).not.toHaveBeenCalled()
+    expect(h.commitSecret).not.toHaveBeenCalled()
+    expect(h.addWebauthnAccount).not.toHaveBeenCalled()
+  })
+
   it("a held key recorded under another signing key derives no matching address: refused", async () => {
     h.recoverFromCache.mockResolvedValue({ ...held, pubkey: "cd".repeat(64) })
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
@@ -180,7 +225,7 @@ describe("enterWithPasskey from the session's key", () => {
       chooser: true,
     })
     expect(gate).toHaveBeenCalledTimes(1)
-    expect(h.beginRecovery).toHaveBeenCalledWith({ discover: true })
+    expect(h.beginRecovery).toHaveBeenCalledWith(expect.objectContaining({ discover: true }))
     expect(h.recoverFromCache).not.toHaveBeenCalled()
   })
 
@@ -189,12 +234,23 @@ describe("enterWithPasskey from the session's key", () => {
     h.recoverFromCache.mockResolvedValue(undefined)
     h.beginRecovery.mockResolvedValue(held)
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
-    await enterWithPasskey(wallet, config, undefined, {
-      contractService: {} as never,
-      gate,
-      tiers: [],
-    })
-    expect(h.beginRecovery).toHaveBeenCalledWith({ discover: true })
+    await enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [] })
+    expect(h.beginRecovery).toHaveBeenCalledWith(expect.objectContaining({ discover: true }))
+  })
+
+  it("a laptop enter on a browser with a record still stays discoverable", async () => {
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" })
+    h.recoverFromCache.mockResolvedValue(undefined)
+    h.rootCredentialId.mockResolvedValue("root-a")
+    h.beginRecovery.mockResolvedValue(held)
+    h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
+    await enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [] })
+    // The record is never pinned from the screen: the browser's own chooser lists whatever holds
+    // the passkey, and the anchors decide.
+    expect(h.beginRecovery).toHaveBeenCalledWith(expect.objectContaining({ discover: true }))
+    expect(h.beginRecovery).not.toHaveBeenCalledWith(
+      expect.objectContaining({ credentialId: "root-a" }),
+    )
   })
 
   it("a phone plain enter keeps the pin when the cache is empty", async () => {
@@ -202,12 +258,99 @@ describe("enterWithPasskey from the session's key", () => {
     h.recoverFromCache.mockResolvedValue(undefined)
     h.beginRecovery.mockResolvedValue(held)
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
-    await enterWithPasskey(wallet, config, undefined, {
+    await enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [] })
+    expect(h.beginRecovery).toHaveBeenCalledWith(
+      expect.objectContaining({ credentialId: undefined }),
+    )
+  })
+})
+
+describe("enterWithPasskey as the arrival probe", () => {
+  const LAPTOP = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"
+  const PHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4) Mobile"
+  const nameless = `0x${"0".repeat(64)}`
+
+  // A once-queued answer left by an earlier test must not leak into the next.
+  beforeEach(() => h.recoverFromCache.mockReset().mockResolvedValue(held))
+
+  it("a held key enters exactly as a plain entry does, with no gate call", async () => {
+    h.readNameOf.mockResolvedValue(nameless)
+    const result = await enterWithPasskey(wallet, config, undefined, {
       contractService: {} as never,
       gate,
       tiers: [],
+      cacheOnly: true,
     })
-    expect(h.beginRecovery).toHaveBeenCalledWith({ credentialId: undefined })
+    expect(result).toMatchObject({ entered: false, reason: "unclaimed", account })
+    expect(gate).not.toHaveBeenCalled()
+    expect(h.commitSecret).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ["laptop", LAPTOP],
+    ["phone", PHONE],
+  ])("with no held key on a %s it reports ceremony-required before any gate or prompt", async (_p, ua) => {
+    vi.stubGlobal("navigator", { userAgent: ua })
+    h.recoverFromCache.mockResolvedValue(undefined)
+    const result = await enterWithPasskey(wallet, config, undefined, {
+      contractService: {} as never,
+      gate,
+      tiers: [],
+      cacheOnly: true,
+    })
+    expect(result).toEqual({ entered: false, reason: "ceremony-required" })
+    expect(gate).not.toHaveBeenCalled()
+    expect(h.beginRecovery).not.toHaveBeenCalled()
+    expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
+    expect(h.commitSecret).not.toHaveBeenCalled()
+  })
+
+  it("the key source is resolved once: a source that answers first and not again still never reaches the gate", async () => {
+    vi.stubGlobal("navigator", { userAgent: LAPTOP })
+    h.recoverFromCache.mockResolvedValueOnce(held).mockResolvedValueOnce(undefined)
+    h.readNameOf.mockResolvedValue(nameless)
+    const result = await enterWithPasskey(wallet, config, undefined, {
+      contractService: {} as never,
+      gate,
+      tiers: [],
+      cacheOnly: true,
+    })
+    expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
+    expect(h.recoverFromCache).toHaveBeenCalledTimes(1)
+    expect(gate).not.toHaveBeenCalled()
+    expect(h.beginRecovery).not.toHaveBeenCalled()
+  })
+
+  it("restoreCache:false asks the cache for the key in memory only; a miss runs the ceremony", async () => {
+    vi.stubGlobal("navigator", { userAgent: LAPTOP })
+    h.readNameOf.mockResolvedValue(nameless)
+    await enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [], restoreCache: false })
+    expect(h.recoverFromCache).toHaveBeenCalledWith({ restore: false })
+    expect(gate).not.toHaveBeenCalled()
+
+    vi.clearAllMocks()
+    h.recoverFromCache.mockResolvedValue(undefined)
+    h.beginRecovery.mockResolvedValue(held)
+    h.readNameOf.mockResolvedValue(nameless)
+    await enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [], restoreCache: false })
+    expect(h.recoverFromCache).toHaveBeenCalledWith({ restore: false })
+    expect(gate).toHaveBeenCalledTimes(1)
+    expect(h.beginRecovery).toHaveBeenCalledTimes(1)
+  })
+
+  it("a failure before the commit is untagged; one after it carries the commit", async () => {
+    h.readNameOf.mockRejectedValueOnce(new Error("rpc down"))
+    await expect(
+      enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [], cacheOnly: true }),
+    ).rejects.not.toHaveProperty("committed")
+    expect(h.commitSecret).not.toHaveBeenCalled()
+
+    h.readNameOf.mockResolvedValue(nameless)
+    h.addWebauthnAccount.mockRejectedValueOnce(new Error("disk full"))
+    await expect(
+      enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [], cacheOnly: true }),
+    ).rejects.toMatchObject({ message: "disk full", committed: true })
+    expect(h.commitSecret).toHaveBeenCalledTimes(1)
   })
 })
 
