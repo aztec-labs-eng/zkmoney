@@ -44,16 +44,14 @@ const tuple = {
   withdrawalProtocol: "l1-operation",
 } as OxideEnvTuple
 const wallet = { pxe: {}, node: {} } as never
-const service = { getOxideClient: () => null } as never
+const service = { getOxideClient: () => null, getArtifactForInstance: async () => ({}) } as never
 beforeEach(() => {
   f.calls.length = 0
   f.register.mockClear()
 })
 
 it("refuses an unknown source instead of silently emitting a legacy burn", async () => {
-  await expect(withdrawalBroadcasts(wallet, service, token, recipient)).rejects.toThrow(
-    "source deployment tuple",
-  )
+  await expect(withdrawalBroadcasts(wallet, service, token, recipient)).rejects.toThrow("source deployment tuple")
   expect(f.register).not.toHaveBeenCalled()
 })
 
@@ -98,18 +96,11 @@ it("derives the swap and withdrawal together in one paired call", async () => {
     relayerTip: 1n,
     nonce: `0x${"77".repeat(32)}` as const,
   }
-  const escrow = EthAddress.fromString(
-    predictSwapEscrowAddressLocally(tuple.swapEscrowFactory as `0x${string}`, swap),
-  )
-  expect(await withdrawalBroadcasts(wallet, service, token, escrow, { tuple, swap })).toHaveLength(
-    1,
-  )
+  const escrow = EthAddress.fromString(predictSwapEscrowAddressLocally(tuple.swapEscrowFactory as `0x${string}`, swap))
+  expect(await withdrawalBroadcasts(wallet, service, token, escrow, { tuple, swap })).toHaveLength(1)
   const call = f.calls[0]!
   expect(call.method).toBe("broadcast_l1_operation_pair_2k")
-  expect(call.args[0].map((a: EthAddress) => a.toString())).toEqual([
-    tuple.pool,
-    tuple.swapEscrowFactory,
-  ])
+  expect(call.args[0].map((a: EthAddress) => a.toString())).toEqual([tuple.pool, tuple.swapEscrowFactory])
   expect(call.args[4].map((condition: { kind: number }) => condition.kind)).toEqual([
     L1OperationConditionKind.MessageInOutbox,
     L1OperationConditionKind.Balance,
@@ -121,9 +112,9 @@ it("refuses a mismatched token, swap recipient or old unsigned-call override bef
   await expect(
     withdrawalBroadcasts(wallet, service, AztecAddress.fromBigIntUnsafe(12n), recipient, { tuple }),
   ).rejects.toThrow("source deployment")
-  await expect(
-    withdrawalBroadcasts(wallet, service, token, recipient, { tuple }, [{} as never]),
-  ).rejects.toThrow("structured swap")
+  await expect(withdrawalBroadcasts(wallet, service, token, recipient, { tuple }, [{} as never])).rejects.toThrow(
+    "structured swap",
+  )
   await expect(
     withdrawalBroadcasts(wallet, service, token, recipient, {
       tuple,

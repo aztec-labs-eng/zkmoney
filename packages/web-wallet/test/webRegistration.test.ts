@@ -64,9 +64,7 @@ function resetStore(): PendingRegistrationStore {
 const SIPA = "0x00000000000000000000000000000000000000c3" as Address
 const FEE_TOKEN = "0x00000000000000000000000000000000000000d4" as Address
 
-function record(
-  over: Partial<PendingRegistrationRecord> = {},
-): Omit<PendingRegistrationRecord, "account"> {
+function record(over: Partial<PendingRegistrationRecord> = {}): Omit<PendingRegistrationRecord, "account"> {
   return {
     tag: "alice",
     nameHash: NAME_HASH,
@@ -96,6 +94,7 @@ function detectionDeps(store: PendingRegistrationStore, l1Over: Record<string, u
       l1ChainId: 11155111,
     },
     l1: {
+      getCode: vi.fn(async () => "0x"),
       predictAccountAddress: vi.fn(async () => ACCOUNT),
       readUserAddress: vi.fn(async () => zeroAddress),
       readNameOf: vi.fn(async () => `0x${"00".repeat(32)}`),
@@ -327,9 +326,7 @@ describe("runBootDetection", () => {
     await store.upsert(ACCOUNT, {}, record())
     const settled = settleSpy()
     const { runBootDetection } = await import("../src/features/onboarding/webRegistration")
-    await expect(
-      runBootDetection({ l1RpcUrl: "http://127.0.0.1:1" } as never),
-    ).rejects.toBeDefined()
+    await expect(runBootDetection({ l1RpcUrl: "http://127.0.0.1:1" } as never)).rejects.toBeDefined()
     expect(settled).toHaveBeenCalled()
   })
 
@@ -583,11 +580,7 @@ describe("startDetectionLoop", () => {
     const store = resetStore()
     const tick = vi.fn(async () => "pending" as const)
     const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
-    await store.upsert(
-      ACCOUNT,
-      {},
-      record({ fundedAt: Date.now(), startTime: Date.now() - 10 * 60_000 }),
-    )
+    await store.upsert(ACCOUNT, {}, record({ fundedAt: Date.now(), startTime: Date.now() - 10 * 60_000 }))
     await vi.advanceTimersByTimeAsync(60_000)
     expect(tick.mock.calls.length).toBeGreaterThanOrEqual(10)
     stop()
@@ -613,11 +606,7 @@ describe("startDetectionLoop", () => {
     const store = resetStore()
     const tick = vi.fn(async () => "pending" as const)
     const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
-    await store.upsert(
-      ACCOUNT,
-      {},
-      record({ fundedAt: Date.now(), l1ChainId: 1, startTime: Date.now() - 60_000 }),
-    )
+    await store.upsert(ACCOUNT, {}, record({ fundedAt: Date.now(), l1ChainId: 1, startTime: Date.now() - 60_000 }))
     await vi.advanceTimersByTimeAsync(0)
     expect(tick).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(44_000)
@@ -629,11 +618,7 @@ describe("startDetectionLoop", () => {
     const store = resetStore()
     const tick = vi.fn(async () => "pending" as const)
     const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
-    await store.upsert(
-      ACCOUNT,
-      {},
-      record({ fundedAt: Date.now(), retries: 3, startTime: Date.now() - 60_000 }),
-    )
+    await store.upsert(ACCOUNT, {}, record({ fundedAt: Date.now(), retries: 3, startTime: Date.now() - 60_000 }))
     await vi.advanceTimersByTimeAsync(0)
     expect(tick).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(44_000)
@@ -680,11 +665,7 @@ describe("startDetectionLoop", () => {
     const store = resetStore()
     const tick = vi.fn(async () => "pending" as const)
     const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
-    await store.upsert(
-      ACCOUNT,
-      {},
-      record({ fundedAt: Date.now(), startTime: Date.now() - 60_000 }),
-    )
+    await store.upsert(ACCOUNT, {}, record({ fundedAt: Date.now(), startTime: Date.now() - 60_000 }))
     await vi.advanceTimersByTimeAsync(0)
     expect(tick).toHaveBeenCalledTimes(1)
     stop()
@@ -693,15 +674,9 @@ describe("startDetectionLoop", () => {
   it("a tick that lands after the tab hides must not re-arm behind the handler", async () => {
     const store = resetStore()
     let release: () => void = () => {}
-    const tick = vi.fn(
-      () => new Promise<"pending">((resolve) => (release = () => resolve("pending"))),
-    )
+    const tick = vi.fn(() => new Promise<"pending">((resolve) => (release = () => resolve("pending"))))
     const stop = startDetectionLoop(config, { buildDeps: async () => detectionDeps(store), tick })
-    await store.upsert(
-      ACCOUNT,
-      {},
-      record({ fundedAt: Date.now(), startTime: Date.now() - 60_000 }),
-    )
+    await store.upsert(ACCOUNT, {}, record({ fundedAt: Date.now(), startTime: Date.now() - 60_000 }))
     await vi.advanceTimersByTimeAsync(0)
     expect(tick).toHaveBeenCalledTimes(1)
 
@@ -786,10 +761,7 @@ describe("forced resume tick — re-broadcast wiring (the pending step's retry p
     }
   }
 
-  function signingDeps(
-    store: PendingRegistrationStore,
-    sign: ReturnType<typeof makeSignDeps>["sign"],
-  ) {
+  function signingDeps(store: PendingRegistrationStore, sign: ReturnType<typeof makeSignDeps>["sign"]) {
     const getSignDeps = vi.fn(async () => sign as unknown as OxideSignDeps)
     return { deps: { ...detectionDeps(store), getSignDeps } as WebDetectionDeps, getSignDeps }
   }
@@ -811,11 +783,7 @@ describe("forced resume tick — re-broadcast wiring (the pending step's retry p
 
   it("an escalated record reaches the re-broadcast branch only on a forced tick", async () => {
     const store = resetStore()
-    await store.upsert(
-      ACCOUNT,
-      {},
-      record({ broadcast: false, retries: 3, startTime: Date.now() - 60_000 }),
-    )
+    await store.upsert(ACCOUNT, {}, record({ broadcast: false, retries: 3, startTime: Date.now() - 60_000 }))
     const sign = makeSignDeps()
     const { deps } = signingDeps(store, sign.sign)
 

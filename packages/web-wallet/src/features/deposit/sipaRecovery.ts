@@ -438,11 +438,10 @@ async function registrationCandidate(
     beneficiary: pending.beneficiary,
     masterSecret: msk,
   })
-  return {
-    protocol: "account",
-    sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
-    args: derivation.sipaArgs,
-  }
+  const sipaFactory = requireTupleField(tuple, "sipaFactory") as Address
+  return "recoveryAddress" in derivation.sipaArgs
+    ? { protocol: "legacy-eoa", sipaFactory, args: derivation.sipaArgs }
+    : { protocol: "account", sipaFactory, args: derivation.sipaArgs }
 }
 
 /** The SIPA's current token balance. */

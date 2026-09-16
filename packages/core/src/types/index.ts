@@ -64,6 +64,7 @@ export interface ContractServiceOptions {
    * compilation (the dual-stack mobile app supplies its vendored v4 set).
    */
   resolveGenerationArtifact?: (contract: ContractName) => unknown | null
+  resolveClassArtifact?: (classId: string) => Promise<ContractArtifact>
   onL1AddressesLoaded?: (addresses: { token: string; portal: string }) => void
 }
 

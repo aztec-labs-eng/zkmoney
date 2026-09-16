@@ -1,3 +1,4 @@
+import { getWebSipaBroadcasterArtifact } from "../../config/classArtifacts"
 /**
  * D3a: publish a registration SIPA to relayers (registration-fee.md §Relayers). It rides the
  * one-shot `registration-broadcast` rail, so the tx that subscribes against the NameClaim also pays
@@ -21,7 +22,7 @@ import {
   buildSipaSweepBroadcasts,
   claimFpcSponsoredFee,
   encodeRegistrationProofs,
-  getSipaBroadcasterArtifact,
+  encodeLegacyRegistrationProofs,
   ContractService,
   SIPABroadcasterContract,
   type ObsidionAccount,
@@ -54,9 +55,7 @@ export interface WebRegistrationBroadcasterDeps {
  * broadcast tx is submitted; the session machine treats a throw as resumable (the deposit address
  * stays valid and a later tick re-broadcasts), so this never swallows failures.
  */
-export function createWebRegistrationBroadcaster(
-  deps: WebRegistrationBroadcasterDeps,
-): RegistrationBroadcaster {
+export function createWebRegistrationBroadcaster(deps: WebRegistrationBroadcasterDeps): RegistrationBroadcaster {
   const { wallet, account, contractService, config, handle } = deps
   return async (payload: RegistrationBroadcastPayload) => {
     const tuple = await getOxideTuple(config)
@@ -85,19 +84,14 @@ export function createWebRegistrationBroadcaster(
         : {}),
     })
 
-    const sponsor = await claimSponsorContext(
-      { wallet, account, contractService },
-      RAIL_REGISTRATION_BROADCAST,
-    )
+    const sponsor = await claimSponsorContext({ wallet, account, contractService }, RAIL_REGISTRATION_BROADCAST)
     const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
 
     // The PXE only simulates calls into contracts it holds an instance + artifact for, and at
     // onboarding nothing else has registered the broadcaster yet (the deposit-discovery mount does,
     // but only once the wallet is open). Upserts, so a repeat is free.
-    const broadcasterAddress = AztecAddress.fromStringUnsafe(
-      requireTupleField(tuple, "l2SipaBroadcaster"),
-    )
-    const artifact = await getSipaBroadcasterArtifact()
+    const broadcasterAddress = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2SipaBroadcaster"))
+    const artifact = await getWebSipaBroadcasterArtifact(wallet, requireTupleField(tuple, "l2SipaBroadcaster"))
     const instance = await wallet.node.getContract(broadcasterAddress)
     if (!instance) throw new Error(`SIPABroadcaster instance not found at ${broadcasterAddress}`)
     const pxe = wallet.pxe as never as {
@@ -112,6 +106,7 @@ export function createWebRegistrationBroadcaster(
     }
     const broadcaster = SIPABroadcasterContract.at(broadcasterAddress, artifact, wallet as never)
     const interactions = buildSipaSweepBroadcasts(broadcaster, {
+      broadcasterProtocol: tuple.withdrawalProtocol === "l1-operation" ? "conditional" : "legacy",
       recipient: AztecAddress.fromStringUnsafe(payload.recipient),
       sharedSecretSalt: Fr.fromString(payload.sharedSecretSalt),
       resweepable: payload.sipaArgs.resweepable,
@@ -120,7 +115,7 @@ export function createWebRegistrationBroadcaster(
       sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
       deployArgs: payload.sipaArgs,
       intentData: payload.registrationData,
-      proofs: encodeRegistrationProofs({
+      proofs: ("recoveryAddress" in payload.sipaArgs ? encodeLegacyRegistrationProofs : encodeRegistrationProofs)({
         consentSig: payload.consentSig,
         bootstrap: payload.bootstrap,
         domainAuth: payload.domainAuth,

@@ -1,3 +1,4 @@
+import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
 /**
  * Deposit-gated name registration (registration-fee.md: registration by deposit). The name is
  * registered by funding a registration SIPA whose address commits to the record and the owner's
@@ -90,6 +91,8 @@ export interface OxideL1Reader {
   readAuthKeys(account: Address, max: number): Promise<readonly AuthKeyEntry[]>
   /** Deployed bytecode at `address`, or undefined/"0x" when absent. */
   getCode(address: Address): Promise<Hex | undefined>
+  readNamePortalRegistry(namePortal: Address): Promise<Address>
+  readFactoryImplementation(accountFactory: Address): Promise<Address>
 }
 
 /** The registry reads the registration machine actually calls — a narrow slice of the shared reader. */
@@ -148,7 +151,7 @@ export interface RegistrationDerivationInput {
 export interface RegistrationDerivation {
   sipaAddress: Address
   /** CREATE2 args (incl. the nonzero `registration`) a relayer deploys the clone with. */
-  sipaArgs: SipaDeployArgs
+  sipaArgs: SipaDeployArgs | LegacySipaDeployArgs
   origin: SipaOrigin
   /** ABI-encoded registration intent — the `registrationData` the sweep passes to `register`. */
   registrationData: Hex
@@ -194,7 +197,7 @@ export type RegistrationSipaDeriver = (
  *  SIPANote from. */
 export interface RegistrationBroadcastPayload {
   sipaAddress: Address
-  sipaArgs: SipaDeployArgs
+  sipaArgs: SipaDeployArgs | LegacySipaDeployArgs
   registrationData: Hex
   consentSig: Hex
   bootstrap: Address
@@ -324,6 +327,11 @@ async function consentFor(
   passkey?: AccountPasskey,
 ): Promise<Hex> {
   const metadata = await l1.readAccountMetadataRegistry(env.registry)
+  if ("recoveryAddress" in derivation.sipaArgs) {
+    return deriveBootstrapKey(masterSecret).sign({
+      hash: consentDigest(derivation.recordData, env.l1ChainId, metadata, derivation.sipaAddress),
+    })
+  }
   return signAccountDigest({
     account,
     chainId: env.l1ChainId,
