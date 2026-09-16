@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const m = vi.hoisted(() => ({
   resyncWallet: vi.fn(async () => {}),
   showReportableError: vi.fn(),
+  resume: vi.fn(),
 }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
@@ -44,6 +45,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 vi.mock("@obsidion/front-core", () => ({
+  WalletSyncCoordinator: { resume: m.resume },
   balanceScope: (network: string, addr: string) => `${network}:${addr}`,
   getActiveNetworkId: () => "net",
   useAccountContext: () => ({
@@ -74,6 +76,7 @@ let root: Root
 beforeEach(() => {
   m.resyncWallet.mockReset().mockResolvedValue(undefined)
   m.showReportableError.mockReset()
+  m.resume.mockReset()
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -120,18 +123,18 @@ describe("ResyncWalletRow", () => {
     expect(dialog()).not.toBeNull()
   })
 
-  it("reports a failed resync and lets the user try again", async () => {
+  it("a failed resync lifts the quiescence and asks for a reload", async () => {
     m.resyncWallet.mockRejectedValueOnce(new Error("pool busy"))
     await render({ openResync: true })
 
     await act(async () => button("Resync")!.click())
 
-    expect(m.showReportableError).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "pool busy" }),
-      "settings:resync",
-      expect.objectContaining({ title: "Resync failed" }),
-    )
-    expect(button("Resync")?.disabled).toBe(false)
+    expect(m.resume).toHaveBeenCalledTimes(1)
+    const alert = container.querySelector('[role="alert"]')
+    expect(alert?.textContent).toContain("Resync failed: pool busy")
+    expect(alert?.textContent).toContain("Reload the page")
+    expect(button("Reload")).toBeDefined()
+    expect(button("Resync")).toBeUndefined()
   })
 
   it("refuses while a payment is proving", async () => {
