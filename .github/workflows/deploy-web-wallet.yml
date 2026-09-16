@@ -18,9 +18,19 @@
 # path here; the desktop release bakes the absolute URL instead (its loopback server has no
 # analytics proxy).
 name: CD — Web Wallet
+run-name: "Web wallet ${{ inputs.desired_request_id || github.sha }}"
 
 on:
   workflow_dispatch:
+    inputs:
+      desired_request:
+        description: Reviewed desired frontend request JSON
+        type: string
+        required: false
+      desired_request_id:
+        description: SHA-256 of the request JSON
+        type: string
+        required: false
   push:
     branches: [next]
     # Only the sources that reach the bundle. A backend, iac or docs merge must not queue behind
@@ -116,7 +126,9 @@ jobs:
 
       # A poisoned artifact cache would otherwise surface downstream as a wrong-class-id bundle.
       - name: Assert codegen matches the commit
-        run: .github/scripts/assert-no-drift.sh "pnpm build-contracts && pnpm codegen" packages/contracts/src/artifacts
+        run:
+          .github/scripts/assert-no-drift.sh "pnpm build-contracts && pnpm codegen"
+          packages/contracts/src/artifacts
 
       - uses: actions/upload-artifact@v4
         with:
@@ -136,6 +148,7 @@ jobs:
       # to build until the environment's config is complete. Mainnet-only requirements
       # (Predicate pair, oxide profile, expectedGitSha) are enforced by the build itself.
       - name: Check deploy configuration presence
+        if: inputs.desired_request == ''
         env:
           V_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
           V_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
@@ -189,6 +202,20 @@ jobs:
 
       # Vite exposes ambient VITE_*-prefixed process env with priority over .env files, so the
       # step env IS the baked config.
+      - name: Configure credentials for generation observations
+        if: inputs.desired_request != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Prepare reviewed profile
+        if: inputs.desired_request != ''
+        env:
+          DESIRED_REQUEST: ${{ inputs.desired_request }}
+          DESIRED_REQUEST_ID: ${{ inputs.desired_request_id }}
+        run: node .github/scripts/desired-web-wallet.mjs prepare
+
       - name: Build web wallet
         env:
           VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
@@ -218,11 +245,15 @@ jobs:
           VITE_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
           VITE_ADMISSION_GATE: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
         run: |
-          [ -n "$VITE_CAMPAIGN_URL" ] || { echo "::error::VITE_CAMPAIGN_URL is empty"; exit 1; }
-          [ "$VITE_ADMISSION_GATE" = true ] || {
-            echo "::error::VITE_ADMISSION_GATE must be true"
-            exit 1
-          }
+          if [ -n "${VITE_DESIRED_REQUEST:-}" ]; then
+            unset VITE_NODE_URL VITE_ACCOUNT_SERVICE_URL VITE_L1_RPC_URL
+            export VITE_CONFIG_PROFILE_URL="https://cdn.staging.zk.money/profiles/staging-gen-${DESIRED_FRONTEND_HANDLE#wallet-gen-}.json"
+            export VITE_CONFIG_EXPECTED_PROFILE_ID="staging-gen-${DESIRED_FRONTEND_HANDLE#wallet-gen-}"
+            export VITE_CAMPAIGN_URL="" VITE_ADMISSION_GATE=false VITE_ACCOUNT_SERVICE_TEST_MODE=true
+          else
+            [ -n "$VITE_CAMPAIGN_URL" ] || { echo "::error::VITE_CAMPAIGN_URL is empty"; exit 1; }
+            [ "$VITE_ADMISSION_GATE" = true ] || { echo "::error::VITE_ADMISSION_GATE must be true"; exit 1; }
+          fi
           pnpm --filter @obsidion/web-wallet build
           node scripts/passkeys/assert-target.mjs packages/web-wallet/dist "$VITE_PASSKEY_ENVIRONMENT" --live
 
@@ -234,16 +265,31 @@ jobs:
           WEB_WALLET_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
           WEB_WALLET_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
         run: |
+          if [ -n "${VITE_DESIRED_REQUEST:-}" ]; then
+            WEB_WALLET_NODE_URL="$(node -e 'const p=require(process.argv[1]); process.stdout.write(p.versions[p.current].nodeUrl)' "$VITE_CONFIG_PROFILE_SNAPSHOT")"
+            WEB_WALLET_L1_RPC_URL="$(node -e 'const p=require(process.argv[1]); process.stdout.write(p.versions[p.current].l1RpcUrl)' "$VITE_CONFIG_PROFILE_SNAPSHOT")"
+            unset WEB_WALLET_CAMPAIGN_URL
+            export WEB_WALLET_NODE_URL WEB_WALLET_L1_RPC_URL
+          fi
           .github/scripts/assert-bundle-baked.sh packages/web-wallet/dist
           # The bridge page is its own file, so its origin is asserted there, normalised as the
           # page bakes it.
-          origin="$(node -e 'console.log(new URL(process.argv[1]).origin)' "$WEB_WALLET_CAMPAIGN_URL")"
-          grep -qF "$origin" packages/web-wallet/dist/bridge.html || { echo "::error::campaign origin missing from bridge.html"; exit 1; }
+          if [ -z "${VITE_DESIRED_REQUEST:-}" ]; then
+            origin="$(node -e 'console.log(new URL(process.argv[1]).origin)' "$WEB_WALLET_CAMPAIGN_URL")"
+            grep -qF "$origin" packages/web-wallet/dist/bridge.html || { echo "::error::campaign origin missing from bridge.html"; exit 1; }
+          fi
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
+      - name: Publish reviewed profile
+        if: inputs.desired_request != ''
+        env:
+          DESIRED_REQUEST: ${{ inputs.desired_request }}
+          DESIRED_REQUEST_ID: ${{ inputs.desired_request_id }}
+        run: node .github/scripts/desired-web-wallet.mjs publish-profile
+
       - name: Publish to CDN
-        run: .github/scripts/web-wallet-publish.sh staging
+        run: .github/scripts/web-wallet-publish.sh staging "${DESIRED_FRONTEND_HANDLE:-}"
