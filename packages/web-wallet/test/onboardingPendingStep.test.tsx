@@ -1923,6 +1923,53 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     }
   })
 
+  it("offers recovery again for a funded legacy-fee address that holds funds after its refund", async () => {
+    await seedRecord({ fee: "0", phase: "funded", fundedAt: 1, broadcast: true, retries: 3 })
+    const original = getPendingStore().current()!
+    const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
+    const { recordDepositAdmission } = await import("../src/features/identity/admission")
+    const rail = SIPADepositStore.get(webStorage)
+    await rail.load()
+    await rail.upsert(
+      original.sipaAddress as Hex,
+      { phase: "recovered", recoveryTxHash: NAME_HASH },
+      {
+        recipientL2Address: L2_ADDRESS,
+        tokenAddress: original.depositToken,
+        tokenSymbol: "DAI",
+        l1ChainId: original.l1ChainId,
+        messageSecret: NAME_HASH,
+        recoveryAddress: ACCOUNT,
+        recipientHash: NAME_HASH,
+        amount: "5",
+        startTime: 1,
+      },
+    )
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 1 })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: 4102444800,
+      fee: "0",
+      minDeposit: "5000000000000000000",
+      feeWaived: true,
+      earnedExpected: true,
+    })
+    recordDepositAdmission(original, 5n * 10n ** 18n)
+    h.skim = 5n * 10n ** 17n
+    h.balance = 2n * 10n ** 17n
+    try {
+      await render("/claim/taga?recovery=1")
+      await settleReads()
+      expect(button("Recover deposit")).toBeDefined()
+      expect(button("Register at earned price")).toBeUndefined()
+      expect(h.claimTag).not.toHaveBeenCalled()
+    } finally {
+      h.skim = 0n
+      h.balance = 0n
+    }
+  })
+
   it("replaces an old-price address nothing was sent to with one at the earned price, with a manual completion action", async () => {
     await seedRecord({ fee: "10000000000000000000", broadcast: true, retries: 3 })
     const original = getPendingStore().current()!

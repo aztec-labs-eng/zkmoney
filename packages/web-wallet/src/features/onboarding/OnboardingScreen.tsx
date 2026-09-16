@@ -1245,10 +1245,11 @@ export function OnboardingScreen({
   const sweepDeductions = useSweepDeductions(config, record?.depositToken, readChain)
   const chainLabel = depositChainLabel(config)
   // Fast L1 feedback: the deposit shows as received the moment it lands, and one forced tick
-  // promotes the record right away instead of waiting for the detection cadence.
+  // promotes the record right away instead of waiting for the detection cadence. A funded record
+  // is watched too, while unswept: its refund action reads what the address holds now.
   const depositSeen = useDepositWatch(
     config,
-    awaitingDeposit && !wrongChain && !mock && record
+    openPending && !wrongChain && !mock && record && canManualRegistrationSweep(record)
       ? { token: record.depositToken as Address, address: record.sipaAddress as Address }
       : null,
   )

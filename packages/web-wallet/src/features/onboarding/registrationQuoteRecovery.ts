@@ -347,8 +347,10 @@ export async function assertRegistrationRefunded(
     throw new Error("Recover the original deposit before requesting a new address.")
   }
   const client = l1PublicClient(config)
+  // A receipt the chain no longer serves (a refund reorganised away) counts for nothing; the
+  // others still do.
   const [receipts, balance] = await Promise.all([
-    Promise.all(hashes.map((hash) => client.getTransactionReceipt({ hash }))),
+    Promise.allSettled(hashes.map((hash) => client.getTransactionReceipt({ hash }))),
     client.readContract({
       address: record.depositToken,
       abi: erc20Abi,
@@ -358,7 +360,8 @@ export async function assertRegistrationRefunded(
   ])
   let largest: RegistrationRefund | undefined
   receipts.forEach((receipt, i) => {
-    const amount = refundedAmount(receipt, record)
+    if (receipt.status !== "fulfilled") return
+    const amount = refundedAmount(receipt.value, record)
     if (amount > 0n && (largest === undefined || amount >= largest.amount))
       largest = { amount, txHash: hashes[i] }
   })

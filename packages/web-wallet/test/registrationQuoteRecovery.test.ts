@@ -210,6 +210,21 @@ describe("earned registration refund", () => {
       txHash: hash,
     })
   })
+  it("restarts on a later qualifying refund when an older receipt is no longer served", async () => {
+    await markRefunded()
+    expect(registrationRefunded(record)).toBe(true)
+    const later = `0x${"88".repeat(32)}` as Hex
+    h.receipt.mockImplementation(async ({ hash: wanted }: { hash: Hex }) => {
+      if (wanted === hash) throw new Error("Transaction receipt with hash could not be found")
+      return { status: "success", logs: [transfer] }
+    })
+    await rail().upsert(sipa, { phase: "recoverable" })
+    await rail().upsert(sipa, { phase: "recovered", recoveryTxHash: later })
+    await expect(assertRegistrationRefunded(record, config)).resolves.toEqual({
+      amount: 5n * dai,
+      txHash: later,
+    })
+  })
   it("attributes a confirmed hash the rail holds under another token's name", async () => {
     await rail().upsert(sipa, {
       phase: "recovered",
