@@ -76,6 +76,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     setObsidionAccount: h.setObsidionAccount,
   }),
   useAztecContext: () => h.aztec,
+  useContractServiceContext: () => ({ contractService: { service: true } }),
   useConfigValue: () => ({ value: h.asked, setValue: vi.fn() }),
 }))
 vi.mock("../src/config/env", async (importOriginal) => ({
@@ -1981,6 +1982,7 @@ describe("deposit terms step — before any passkey prompt", () => {
     await clickDeposit()
     expect(h.resolveHandoff).toHaveBeenCalledWith(
       h.aztec.obsidionWallet,
+      { service: true },
       h.config,
       { credentialId: "cred-1", pubkeyHex: "ab12" },
       expect.any(Function),
@@ -2004,6 +2006,7 @@ describe("deposit terms step — before any passkey prompt", () => {
     // The campaign already made the passkey: assert it, never mint a second one.
     expect(h.resolveHandoff).toHaveBeenCalledWith(
       h.aztec.obsidionWallet,
+      { service: true },
       h.config,
       { credentialId: "cred-1", pubkeyHex: "ab12" },
       expect.any(Function),

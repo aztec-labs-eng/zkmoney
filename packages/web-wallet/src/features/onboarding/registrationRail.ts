@@ -11,7 +11,6 @@
  * the Inbox but the rollup has not imported it, or this FPC already consumed the only one with the
  * note still syncing; the route gate holds sponsored flows on those states.
  */
-import { useEffect, useState } from "react"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -19,21 +18,13 @@ import {
   findRegistrationMessage,
   registrationInbox,
   REGISTRATION_MESSAGE_SECRET,
-  waitForRegistrationMessage,
   type ClaimFpcGateWitness,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import {
-  useAccountContext,
-  useAztecContext,
-  useContractServiceContext,
-  type VerifiedOxideIdentity,
-} from "@obsidion/front-core"
+import type { VerifiedOxideIdentity } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { claimSponsorContext } from "./claimSponsorship"
 import { buildOxideAccountBinding, type OnboardingKeys } from "./oxideOnboarding"
-import { RAIL_REGISTERED } from "./rails"
 
 export interface RegistrationRailDeps {
   wallet: ObsidionWallet
@@ -106,66 +97,4 @@ export async function registrationGateWitness(
       leafIndex: new Fr(message.leafIndex),
     },
   }
-}
-
-/**
- * Why the sponsored rail cannot bill this account, or false when it can: it holds a subscription
- * note, or its registration message is ready. A read that cannot answer is `read-error`, which
- * blocks the route and is re-asked on the same timer, so an outage never reads as billable.
- */
-export async function sponsoredRailPending(
-  deps: Parameters<typeof claimSponsorContext>[0],
-): Promise<RegistrationPending | false> {
-  try {
-    await claimSponsorContext(deps, RAIL_REGISTERED)
-    return false
-  } catch (error) {
-    if (error instanceof RegistrationPendingError) return error.state
-    return { pending: "read-error" }
-  }
-}
-
-/** How long the gate waits before re-asking L1 or the PXE; the sweep takes a few L1 blocks. */
-const RECHECK_INTERVAL_MS = 12_000
-
-/**
- * {@link sponsoredRailPending} for the route gate: `undefined` until the wallet services exist and
- * the reads answer (a registered account is not pending in that window, only unknown), then
- * re-asked while pending so the held screen opens on its own. A message the rollup has yet to
- * import is waited on through the node rather than re-scanned from L1.
- */
-export function useSponsoredRailPending(): boolean | undefined {
-  const { obsidionWallet } = useAztecContext()
-  const { obsidionAccount } = useAccountContext()
-  const { contractService } = useContractServiceContext()
-  const [pending, setPending] = useState<boolean>()
-  useEffect(() => {
-    if (!obsidionWallet || !obsidionAccount || !contractService) return
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let live = true
-    const check = async () => {
-      const waiting = await sponsoredRailPending({
-        wallet: obsidionWallet,
-        account: obsidionAccount,
-        contractService,
-      })
-      if (!live) return
-      setPending(Boolean(waiting))
-      if (!waiting) return
-      if (waiting.pending === "import") {
-        await waitForRegistrationMessage(obsidionWallet.node, waiting.messageHash, {
-          timeoutSeconds: RECHECK_INTERVAL_MS / 1000,
-        }).catch(() => undefined)
-        if (live) void check()
-      } else {
-        timer = setTimeout(() => void check(), RECHECK_INTERVAL_MS)
-      }
-    }
-    void check()
-    return () => {
-      live = false
-      clearTimeout(timer)
-    }
-  }, [obsidionWallet, obsidionAccount, contractService])
-  return pending
 }

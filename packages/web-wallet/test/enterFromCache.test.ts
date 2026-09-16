@@ -66,12 +66,13 @@ const reader = {
   readNamePortalRegistry: async () => REGISTRY,
   readFactoryImplementation: async (factory: string) => `${factory.slice(0, 40)}dd`,
 }
+const published = { catalog: CATALOG as unknown[] }
 vi.mock("../src/features/onboarding/oxideGenerations", () => ({
   loadOxideGenerations: async () => ({
     reader,
     registry: REGISTRY,
     rollupVersion: "1",
-    catalog: CATALOG,
+    catalog: published.catalog,
   }),
   generationFactories: () => [ACTIVE_FACTORY, PREVIOUS_FACTORY],
 }))
@@ -116,6 +117,7 @@ beforeEach(() => {
   h.recoverFromCache.mockResolvedValue(held)
   h.recordedL2.mockReturnValue(ADDR)
   h.previousName.mockResolvedValue(`0x${"0".repeat(64)}`)
+  published.catalog = CATALOG
 })
 
 afterEach(() => vi.unstubAllGlobals())
@@ -230,5 +232,47 @@ describe("an account the previous factory holds, after the factory roll", () => 
       }),
     ).rejects.toThrow(/cannot confirm/)
     expect(h.addWebauthnAccount).not.toHaveBeenCalled()
+  })
+})
+
+describe("evidence the wallet cannot read is never read as a new user", () => {
+  it("the stored session refuses when the profile publishes no generation, and adopts nothing", async () => {
+    published.catalog = []
+
+    await expect(
+      enterWithPasskey(wallet, config, undefined, {
+        contractService: {} as never,
+        gate,
+        tiers: [],
+      }),
+    ).rejects.toThrow(/cannot say which account/)
+    expect(h.commitSecret).not.toHaveBeenCalled()
+    expect(h.addWebauthnAccount).not.toHaveBeenCalled()
+  })
+
+  it("a cold sign-in refuses when every published generation binds another registry", async () => {
+    published.catalog = CATALOG.map((entry) => ({ ...entry, rollupVersion: "6" }))
+    h.recoverFromCache.mockResolvedValue({ ...held, expectedAddress: undefined })
+
+    await expect(
+      enterWithPasskey(wallet, config, undefined, {
+        contractService: {} as never,
+        gate,
+        tiers: [{ name: "registry", probes: [async () => "anchored" as const] }],
+      }),
+    ).rejects.toThrow(/cannot say which account/)
+    expect(h.commitSecret).not.toHaveBeenCalled()
+    expect(h.addWebauthnAccount).not.toHaveBeenCalled()
+  })
+
+  it("an admitted generation holding no name is a real new user, and is adopted", async () => {
+    const result = await enterWithPasskey(wallet, config, undefined, {
+      contractService: {} as never,
+      gate,
+      tiers: [],
+    })
+
+    expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
+    expect(h.addWebauthnAccount).toHaveBeenCalledTimes(1)
   })
 })

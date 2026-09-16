@@ -40,13 +40,30 @@ vi.mock("../src/config/oxideTuple", () => ({
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   l1PublicClient: () => ({}),
 }))
+/** One published generation that admits, holding no name: the legitimate new-user control. */
+const unnamedGenerations = {
+  reader: {
+    predictAccountAddress: async () => `0x${"33".repeat(20)}`,
+    readNameOf: async () => `0x${"0".repeat(64)}`,
+    readAccountMetadataRegistry: async () => `0x${"23".repeat(20)}`,
+    readUserRecord: async () => null,
+    readNamePortalRegistry: async () => `0x${"22".repeat(20)}`,
+    readFactoryImplementation: async () => `0x${"11".repeat(19)}dd`,
+  },
+  registry: `0x${"22".repeat(20)}`,
+  rollupVersion: "1",
+  catalog: [
+    {
+      fpcAddress: `0x${"0b".repeat(32)}`,
+      accountFactory: `0x${"11".repeat(20)}`,
+      implementation: `0x${"11".repeat(19)}dd`,
+      namePortal: `0x${"11".repeat(19)}ee`,
+      rollupVersion: "1",
+    },
+  ],
+}
 vi.mock("../src/features/onboarding/oxideGenerations", () => ({
-  loadOxideGenerations: async () => ({
-    reader: {},
-    registry: `0x${"22".repeat(20)}`,
-    rollupVersion: "1",
-    catalog: [],
-  }),
+  loadOxideGenerations: async () => unnamedGenerations,
   generationFactories: () => [`0x${"11".repeat(20)}`],
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({

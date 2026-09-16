@@ -19,12 +19,20 @@ export interface VerifiedOxideIdentity {
 export type OxideIdentityOutcome =
   | { kind: "verified"; identity: VerifiedOxideIdentity }
   | { kind: "unverified"; accounts: Address[] }
+  | { kind: "no-generation" }
   | { kind: "none" }
 
 export class AmbiguousOxideIdentityError extends Error {
   constructor(readonly accounts: readonly Address[]) {
     super(`this key owns more than one registered account: ${accounts.join(", ")}`)
     this.name = "AmbiguousOxideIdentityError"
+  }
+}
+
+export class OxideIdentityUnavailableError extends Error {
+  constructor(reason: string) {
+    super(`this device cannot say which account this passkey owns: ${reason}`)
+    this.name = "OxideIdentityUnavailableError"
   }
 }
 
@@ -94,8 +102,10 @@ export async function resolveOxideIdentity(
 
   const verifiedByAccount = new Map<string, VerifiedOxideIdentity>()
   const named = new Map<string, Address>()
+  let admitted = 0
   for (const generation of deps.catalog) {
     if (!(await bindsThisRegistry(generation))) continue
+    admitted += 1
     const account = await deps.reader.predictAccountAddress(generation.accountFactory, bootstrap)
     const key = account.toLowerCase()
     const verified = verifiedByAccount.get(key)
@@ -113,6 +123,7 @@ export async function resolveOxideIdentity(
     verifiedByAccount.set(key, { account, nameHash, generations: [generation] })
   }
 
+  if (admitted === 0) return { kind: "no-generation" }
   const accounts = [...named.values()]
   if (accounts.length > 1) throw new AmbiguousOxideIdentityError(accounts)
   const identity = [...verifiedByAccount.values()][0]
@@ -123,6 +134,11 @@ export async function resolveOxideIdentity(
 export function requireVerifiedIdentity(
   outcome: OxideIdentityOutcome,
 ): VerifiedOxideIdentity | undefined {
+  if (outcome.kind === "no-generation") {
+    throw new OxideIdentityUnavailableError(
+      "no published generation binds this deployment's name registry on this rollup",
+    )
+  }
   if (outcome.kind === "unverified") throw new UnverifiedOxideIdentityError(outcome.accounts)
   return outcome.kind === "verified" ? outcome.identity : undefined
 }

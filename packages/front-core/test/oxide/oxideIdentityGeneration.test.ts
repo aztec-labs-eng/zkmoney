@@ -150,6 +150,11 @@ describe("resolveOxideIdentity", () => {
     await expect(resolve(chain, [CURRENT, OLD])).rejects.toThrow(AmbiguousOxideIdentityError)
   })
 
+  it("separates an empty catalog from a catalog whose accounts hold no name", async () => {
+    expect(await kindOf({}, [])).toBe("no-generation")
+    expect(await kindOf({}, [CURRENT])).toBe("none")
+  })
+
   it("names no account when no generation holds a name for this key", async () => {
     expect(await kindOf({}, [CURRENT, OLD])).toBe("none")
   })
@@ -184,7 +189,7 @@ describe("resolveOxideIdentity", () => {
       BOOTSTRAP,
       L2,
     )
-    expect(outcome.kind).toBe("none")
+    expect(outcome.kind).toBe("no-generation")
     expect(reader.predictAccountAddress).not.toHaveBeenCalled()
     expect(reader.readNamePortalRegistry).not.toHaveBeenCalled()
   })

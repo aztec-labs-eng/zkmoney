@@ -54,7 +54,7 @@ vi.mock("../src/features/onboarding/recoveryProbes", async (importOriginal) => (
 }))
 const identityReader = {
   predictAccountAddress: async () => `0x${"33".repeat(20)}`,
-  readNameOf: h.readNameOf,
+  readNameOf: (...args: unknown[]) => h.readNameOf(...(args as [])),
   readAccountMetadataRegistry: async () => `0x${"23".repeat(20)}`,
   readUserRecord: async () => ({ l2Address: ADDR, rollupVersion: 1n }),
   readNamePortalRegistry: async () => `0x${"22".repeat(20)}`,
@@ -91,7 +91,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
       readAuthKeys: h.readAuthKeys,
     }),
     readInstalledPasskeyKey: h.readInstalledPasskeyKey,
-    resolveOxideIdentity: async () => ({ kind: "none" }),
   }
 })
 

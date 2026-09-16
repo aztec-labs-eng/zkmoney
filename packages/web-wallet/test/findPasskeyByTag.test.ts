@@ -33,7 +33,7 @@ const h = vi.hoisted(() => ({
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.service }))
 const identityReader = {
   predictAccountAddress: async () => `0x${"33".repeat(20)}`,
-  readNameOf: h.readNameOf,
+  readNameOf: (...args: unknown[]) => h.readNameOf(...(args as [])),
   readAccountMetadataRegistry: async () => `0x${"23".repeat(20)}`,
   readUserRecord: async () => ({ l2Address: ADDR, rollupVersion: 1n }),
   readNamePortalRegistry: async () => `0x${"22".repeat(20)}`,
@@ -84,15 +84,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   createOxideL1Reader: () => ({
     predictAccountAddress: async () => `0x${"33".repeat(20)}`,
     readNameOf: h.readNameOf,
-    resolveOxideIdentity: async () => {
-      const nameHash = await h.readNameOf()
-      return /^0x0*$/.test(nameHash)
-        ? { kind: "none" }
-        : {
-            kind: "verified",
-            identity: { account: `0x${"33".repeat(20)}`, nameHash, generations: [] },
-          }
-    },
 
     readAuthKeys: h.readAuthKeys,
     getCode: h.getCode,

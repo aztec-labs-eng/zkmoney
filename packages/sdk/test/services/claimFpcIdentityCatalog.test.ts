@@ -86,6 +86,16 @@ describe("claimFpcCatalogAddresses", () => {
     )
   })
 
+  it("refuses a profile that publishes no ClaimFPC at all, rather than reporting none", () => {
+    expect(() => claimFpcCatalogAddresses(undefined, undefined)).toThrow(
+      ClaimFpcCatalogUnavailableError,
+    )
+    expect(() => claimFpcCatalogAddresses(undefined, {})).toThrow(ClaimFpcCatalogUnavailableError)
+    expect(() => claimFpcCatalogAddresses(undefined, { retired: [] })).toThrow(
+      ClaimFpcCatalogUnavailableError,
+    )
+  })
+
   it("is the current instance alone when the profile publishes no retired list", () => {
     expect(claimFpcCatalogAddresses(current, undefined)).toEqual([CURRENT])
     expect(claimFpcCatalogAddresses(current, {})).toEqual([CURRENT])

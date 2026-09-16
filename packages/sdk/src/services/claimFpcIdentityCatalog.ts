@@ -78,12 +78,18 @@ export function claimFpcCatalogAddresses(
     ...retiredAddresses,
   ]
   const seen = new Set<string>()
-  return addresses.filter((address) => {
+  const distinct = addresses.filter((address) => {
     const key = address.toLowerCase()
     if (seen.has(key)) return false
     seen.add(key)
     return true
   })
+  if (distinct.length === 0) {
+    throw new ClaimFpcCatalogUnavailableError(
+      "this profile publishes no ClaimFPC, so no generation can say which account this key owns",
+    )
+  }
+  return distinct
 }
 
 export async function readClaimFpcIdentityBinding(
@@ -120,7 +126,12 @@ export async function readClaimFpcIdentityCatalog(
   wallet: ObsidionWallet,
   contractService: ContractService,
 ): Promise<ClaimFpcIdentityBinding[]> {
-  const { address, meta } = await contractService.getContractRecord(DEFAULT_CONTRACTS.claimFpc)
+  const { address, meta } = await contractService
+    .getContractRecord(DEFAULT_CONTRACTS.claimFpc)
+    .catch((error: unknown) => {
+      const reason = error instanceof Error ? error.message : String(error)
+      throw new ClaimFpcCatalogUnavailableError(`the profile's ClaimFPC record: ${reason}`)
+    })
   const addresses = claimFpcCatalogAddresses(address, meta)
   return Promise.all(
     addresses.map((fpcAddress) => readClaimFpcIdentityBinding(wallet, contractService, fpcAddress)),

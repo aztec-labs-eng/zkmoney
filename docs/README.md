@@ -30,6 +30,7 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | --- | --- | --- |
 | `current` | [`account/README.md`](account/README.md) | Unified `ObsidionAccountAlpha` reference: the passkey key committed into the address (`immutables_hash` preimage), MSK derivation, entrypoints, authwits, cancellation, and security boundaries. |
 | `ops`     | [`account/web-passkey-rps.md`](account/web-passkey-rps.md)               | Browser and desktop RP selection, deployment order, disposable state and validation.                                                                  |
+| `current` | [`account/identity-generations.md`](account/identity-generations.md) | Which L1 account a passkey owns after oxide replaces its account factory: the ClaimFPC Config triple, catalog admission, the four discovery outcomes, and which instance pays. |
 | `current` | [`account/secret-key.md`](account/secret-key.md) | Passkey WebAuthn-PRF derivation of the MSK, provider compatibility, persistence, recovery, and failure modes. |
 | `current` | [`account/cancel-retry.md`](account/cancel-retry.md) | Same-nonce transaction races: the cancel entrypoint, the SDK cancel primitive, persistence, and lifecycle resolution. No wallet surface uses it today. |
 
