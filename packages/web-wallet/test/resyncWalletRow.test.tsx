@@ -1,0 +1,151 @@
+import React, { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+const m = vi.hoisted(() => ({
+  resyncWallet: vi.fn(async () => {}),
+  showReportableError: vi.fn(),
+  busy: false,
+}))
+vi.mock("@obsidion/web-ds", () => ({
+  GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
+  Icon: () => null,
+  RowChevron: () => null,
+  TopNavIconButton: ({ onClick, ariaLabel }: { onClick: () => void; ariaLabel: string }) => (
+    <button aria-label={ariaLabel} onClick={onClick} />
+  ),
+  PrimaryGradientButton: ({
+    title,
+    onClick,
+    isDisabled,
+    isLoading,
+  }: {
+    title: string
+    onClick: () => void
+    isDisabled?: boolean
+    isLoading?: boolean
+  }) => (
+    <button onClick={onClick} disabled={isDisabled || isLoading}>
+      {title}
+    </button>
+  ),
+  SettingsRow: ({
+    label,
+    onClick,
+    disabled,
+  }: {
+    label: string
+    onClick?: () => void
+    disabled?: boolean
+  }) => (
+    <button onClick={onClick} disabled={disabled}>
+      {label}
+    </button>
+  ),
+}))
+vi.mock("@obsidion/front-core", () => ({
+  balanceScope: (network: string, addr: string) => `${network}:${addr}`,
+  getActiveNetworkId: () => "net",
+  useAccountContext: () => ({
+    obsidionAccount: { getCompleteAddress: () => ({ toString: () => "0xcomplete" }) },
+  }),
+  useAztecContext: () => ({ currentNetwork: { type: "sandbox" } }),
+}))
+vi.mock("../src/ui/Modal", () => ({
+  Modal: ({ children, label }: { children: React.ReactNode; label: string }) => (
+    <div role="dialog" aria-label={label}>
+      {children}
+    </div>
+  ),
+}))
+vi.mock("../src/errors/errorModal", () => ({ showReportableError: m.showReportableError }))
+vi.mock("../src/features/identity/walletIdentity", () => ({
+  loadWalletIdentity: () => ({ address: "0xme", handle: "me" }),
+}))
+vi.mock("../src/features/provingGate", () => ({ userFlowActive: () => m.busy }))
+vi.mock("../src/features/settings/resyncWallet", () => ({ resyncWallet: m.resyncWallet }))
+
+import { ResyncWalletRow } from "../src/features/settings/ResyncWalletRow"
+
+let container: HTMLDivElement
+let root: Root
+
+beforeEach(() => {
+  m.resyncWallet.mockReset().mockResolvedValue(undefined)
+  m.showReportableError.mockReset()
+  m.busy = false
+  container = document.createElement("div")
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+
+afterEach(async () => {
+  await act(async () => root.unmount())
+  container.remove()
+})
+
+const render = (state?: unknown) =>
+  act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={[{ pathname: "/settings", state }]}>
+        <Routes>
+          <Route path="settings" element={<ResyncWalletRow />} />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  )
+const button = (label: string) =>
+  [...container.querySelectorAll("button")].find((b) => b.textContent === label)
+const dialog = () => container.querySelector('[role="dialog"][aria-label="Resync wallet"]')
+
+describe("ResyncWalletRow", () => {
+  it("renders the row and opens the confirm sheet, whose confirm runs the resync for the active scope", async () => {
+    await render()
+    expect(button("Resync wallet")).toBeDefined()
+    expect(dialog()).toBeNull()
+
+    await act(async () => button("Resync wallet")!.click())
+    expect(dialog()?.textContent).toContain("passkey, identity and contacts are kept")
+
+    await act(async () => button("Resync")!.click())
+    expect(m.resyncWallet).toHaveBeenCalledWith({
+      scope: "sandbox:0xcomplete",
+      networkId: "net",
+      accountAddress: "0xme",
+    })
+  })
+
+  it("opens the sheet straight from the notification's router state", async () => {
+    await render({ openResync: true })
+    expect(dialog()).not.toBeNull()
+  })
+
+  it("reports a failed resync and lets the user try again", async () => {
+    m.resyncWallet.mockRejectedValueOnce(new Error("pool busy"))
+    await render({ openResync: true })
+
+    await act(async () => button("Resync")!.click())
+
+    expect(m.showReportableError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "pool busy" }),
+      "settings:resync",
+      expect.objectContaining({ title: "Resync failed" }),
+    )
+    expect(button("Resync")?.disabled).toBe(false)
+  })
+
+  it("refuses while a payment is proving", async () => {
+    m.busy = true
+    await render({ openResync: true })
+
+    await act(async () => button("Resync")!.click())
+
+    expect(m.resyncWallet).not.toHaveBeenCalled()
+    expect(m.showReportableError).toHaveBeenCalledWith(
+      expect.any(Error),
+      "settings:resync",
+      expect.objectContaining({ title: "Resync unavailable" }),
+    )
+  })
+})

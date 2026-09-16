@@ -34,6 +34,12 @@ export function usePxeBoot() {
  * FAILED boot clears it so a retry can re-attempt.
  */
 let bootPromise: Promise<void> | undefined
+let bootedStore: Awaited<ReturnType<typeof createPxeStore>> | undefined
+
+/** The PXE store this tab booted, for the resync action that closes and deletes it. */
+export function getBootedPxeStore(): Awaited<ReturnType<typeof createPxeStore>> | undefined {
+  return bootedStore
+}
 
 function bootOnce(initializePXE: (opts: InitializePXEOptions) => Promise<unknown>) {
   bootPromise ??= (async () => {
@@ -49,11 +55,13 @@ function bootOnce(initializePXE: (opts: InitializePXEOptions) => Promise<unknown
       ).getL1ContractAddresses()
       store = await createPxeStore(rollupAddress.toString())
       await initializePXE({ proverEnabled: config.proverEnabled, store })
+      bootedStore = store
       fireEvent("pxe_boot_completed", { duration_ms: elapsed() })
     } catch (e) {
       // Release the OPFS pool lock, or every retry after a post-open failure
       // collides with our own leaked store.
       await store?.close().catch(() => {})
+      bootedStore = undefined
       bootPromise = undefined
       fireEvent("pxe_boot_failed", { duration_ms: elapsed(), code: failureCode(e) })
       throw e

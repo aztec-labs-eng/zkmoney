@@ -39,8 +39,8 @@ const ICON: Record<string, string> = {
 
 export interface NotificationRoute {
   to: string
-  /** Router state the activity feed opens a detail modal from. */
-  state?: Record<string, string>
+  /** Router state the landing screen opens a detail modal or an action from. */
+  state?: Record<string, string | boolean>
 }
 
 /** Where a row tap lands: a mutual add opens the contact, everything else the matching activity detail. */
@@ -57,10 +57,8 @@ export function notificationRoute(entry: AppNotificationEntry): NotificationRout
     return t.contactId ? { to: `/contacts/${encodeURIComponent(t.contactId)}` } : null
   }
   const notice = `${entry.title} — ${entry.description}`
-  if (t.type === "sync.integrity") {
-    const txHash = t.txHashes?.[0]
-    return { to: "/activity", state: txHash ? { openTxHash: txHash, notice } : { notice } }
-  }
+  // Dropped notes are recovered by a resync, so the alert opens that entry rather than the row.
+  if (t.type === "sync.integrity") return { to: "/settings", state: { openResync: true, notice } }
   if (t.type === "bridge.txDetail" && t.sourceId) {
     return {
       to: "/activity",

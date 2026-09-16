@@ -17,6 +17,7 @@ import { BugReportModal, FeedbackModal } from "../FeedbackModals"
 import { SupportIdModal } from "../SupportIdModal"
 import { ContractAddressesModal } from "../ContractAddressesModal"
 import { useHideBalances } from "../prefs"
+import { ResyncWalletRow } from "../../features/settings/ResyncWalletRow"
 
 // ponytail: mirrors wallet-mobile PROFILE_EXTERNAL_URLS; hoist to config once a FAQ page exists.
 const FAQ_URL = "https://obsidion.xyz/support"
@@ -124,6 +125,7 @@ export function SettingsScreen() {
             onClick={() => setModal("supportId")}
             trailing={<RowChevron />}
           />
+          <ResyncWalletRow />
           <ExternalLink icon="info-circle" label="FAQs" href={FAQ_URL} />
         </Section>
 
