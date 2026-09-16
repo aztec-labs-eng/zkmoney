@@ -18,7 +18,7 @@ The wallet detects the drop per synced chunk (`WalletSyncCoordinator`): when the
 
 1. Runs as a user flow on the proving gate: it refuses while a payment is proving, waits out a background proof (the SIPA pool refill) and keeps a new one from starting until the reload.
 2. Quiesces the chain sync (`WalletSyncCoordinator.quiesce`): stops the running coordinator and any start still waiting on its baseline read, waits for every scanner still working (including one a tab-visibility change stopped earlier, and source calls whose timeout already failed the tick) and refuses any restart until the reload, so nothing touches PXE afterwards. A failure after this point lifts the quiescence and asks the user to reload, since the sync does not restart on its own.
-3. `resyncLocalChainState` in front-core removes the transfer-scan cursor for the active network and account, the cached balance rows of the active scope and every `noteDropped` flag (including hashes still pending a row).
+3. `resyncLocalChainState` in front-core removes the transfer-scan cursor for the active network and account, the cached balance rows of the active scope, every `noteDropped` flag (including hashes still pending a row) and the claim tracking of the account's SIPA deposit records on the network: which sweep indexes were stored into PXE and how far L1 was scanned. The deposit capsules `store_deposit` wrote live in the PXE store and go with the wipe, so after the reload the deposit sync re-reads every sweep of every known SIPA from its full look-back and stores each deposit again. The token contract refuses a deposit already stored or already spent, which the sync records as reconciled, so the replay cannot double-count. A store attempt made before PXE has synced past the sweep's block fails and is retried on the deposit sync's slow lane.
 4. Deletes the OPFS PXE store this tab booted (`pxe_data_<rollup>`) through `AztecSQLiteOPFSStore.delete()` on the open store. `delete()` drains the queue, removes the database, terminates the worker and releases the pool lock; a store that was closed first ignores `delete()`, so the store is never closed beforehand.
 5. Reloads the page. `PxeBoot` opens a fresh store, PXE syncs from the deploy block, and the transfer scanner rescans because its cursor is gone. The balance shows as loading until the first synced tick writes it.
 
@@ -30,12 +30,13 @@ The wallet detects the drop per synced chunk (`WalletSyncCoordinator`): when the
 | Transfer-scan cursor of the active network and account | Wallet identity and the active-account pointers |
 | Cached balance rows of the active scope | Contacts, payment requests, issued connect codes |
 | `noteDropped` flags | Notifications, settings, transaction history rows |
+| SIPA deposit claim tracking (stored sweep indexes, L1 scan cursors) | Deposit records themselves (history, amounts, recovery secrets) and withdrawal records |
 
-Transaction history rows stay; the rescan re-attributes them by hash and inserts nothing twice. Withdrawal and deposit records live in their own stores and are not touched.
+Transaction history rows stay; the rescan re-attributes them by hash and inserts nothing twice. Deposit records keep their history and recovery secrets; only their claim tracking is reset, because a deposit's balance lives in a PXE capsule until it is spent and the wipe removes the capsule. Withdrawal records are not touched.
 
 ## Single-tab constraint
 
-The OPFS pool holds an origin-wide Web Lock, so exactly one tab can boot a PXE store. The resync only ever deletes the store this tab opened; a tab that failed to boot because another tab holds the lock has no store handle, and the action reports that nothing was reset. If the delete fails after the local rows were cleared, the page is not reloaded and the next boot rescans against the old store, which is harmless: the scanner deduplicates by hash and the balance is re-read on the first synced tick.
+The OPFS pool holds an origin-wide Web Lock, so exactly one tab can boot a PXE store. The resync only ever deletes the store this tab opened; a tab that failed to boot because another tab holds the lock has no store handle, and the action reports that nothing was reset. If the delete fails after the local rows were cleared, the page is not reloaded and the next boot rescans against the old store, which is harmless: the scanner deduplicates by hash, the balance is re-read on the first synced tick, and the deposit replay finds every deposit already stored.
 
 ## Operator note
 

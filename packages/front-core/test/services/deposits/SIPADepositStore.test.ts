@@ -175,6 +175,88 @@ describe("SIPADepositStore", () => {
   })
 })
 
+describe("SIPADepositStore.resetClaimTracking", () => {
+  const OTHER_RECIPIENT = ("0x" + "cc".repeat(20)) as Address
+  const OTHER_NETWORK = ("0x" + "dd".repeat(20)) as Address
+  const PRE_BOOT = ("0x" + "ee".repeat(20)) as Address
+  const UNTRACKED = ("0x" + "ff".repeat(20)) as Address
+  const tracked = {
+    claimedInboxIndexes: ["41", "42"],
+    lastScannedBlock: "11390000",
+    lastScanAt: 5_000,
+  }
+
+  function storeOver(adapter: InMemoryStorageAdapter): SIPADepositStore {
+    resetSingleton(SIPADepositStore as unknown as { instance: SIPADepositStore | null })
+    return SIPADepositStore.get(adapter)
+  }
+
+  it("forgets the stored sweeps and scan cursors of the recipient's records on the network, keeps everything else, and persists", async () => {
+    const adapter = new InMemoryStorageAdapter()
+    const store = storeOver(adapter)
+    await store.upsert(
+      SIPA_ADDR,
+      { phase: "claimed", inboxIndex: "42", netAmount: "100", networkId: "net", ...tracked },
+      makeFallback(),
+    )
+    await store.upsert(PRE_BOOT, { phase: "claimed", ...tracked }, makeFallback())
+    await store.upsert(
+      OTHER_RECIPIENT,
+      { phase: "claimed", networkId: "net", ...tracked },
+      { ...makeFallback(), recipientL2Address: "0x" + "99".repeat(32) },
+    )
+    await store.upsert(
+      OTHER_NETWORK,
+      { phase: "claimed", networkId: "elsewhere", ...tracked },
+      makeFallback(),
+    )
+    await store.upsert(UNTRACKED, { phase: "sweeping", networkId: "net" }, makeFallback())
+    const updated: string[] = []
+    store.onUpdated((r) => updated.push(r.sipaAddress.toLowerCase()))
+
+    const reset = await store.resetClaimTracking({
+      recipientL2Address: RECIPIENT.toUpperCase(),
+      networkId: "net",
+    })
+
+    expect(reset).toBe(2)
+    for (const address of [SIPA_ADDR, PRE_BOOT]) {
+      const record = store.get(address)!
+      expect(record.claimedInboxIndexes).toBeUndefined()
+      expect(record.lastScannedBlock).toBeUndefined()
+      expect(record.lastScanAt).toBeUndefined()
+      expect(record.phase).toBe("claimed")
+      expect(record.endTime).toEqual(expect.any(Number))
+    }
+    expect(store.get(SIPA_ADDR)).toMatchObject({
+      inboxIndex: "42",
+      netAmount: "100",
+      messageSecret: makeFallback().messageSecret,
+    })
+    expect(store.get(OTHER_RECIPIENT)).toMatchObject(tracked)
+    expect(store.get(OTHER_NETWORK)).toMatchObject(tracked)
+    expect(store.get(UNTRACKED)).toMatchObject({ phase: "sweeping" })
+    expect(updated.sort()).toEqual([SIPA_ADDR.toLowerCase(), PRE_BOOT.toLowerCase()].sort())
+
+    const reloaded = storeOver(adapter)
+    await reloaded.load()
+    expect(reloaded.get(SIPA_ADDR)?.claimedInboxIndexes).toBeUndefined()
+    expect(reloaded.get(OTHER_RECIPIENT)?.claimedInboxIndexes).toEqual(["41", "42"])
+  })
+
+  it("writes nothing when no record of the recipient tracks a claim", async () => {
+    const store = storeOver(new InMemoryStorageAdapter())
+    await store.upsert(UNTRACKED, { phase: "broadcast", networkId: "net" }, makeFallback())
+    const updated: string[] = []
+    store.onUpdated((r) => updated.push(r.sipaAddress))
+
+    expect(
+      await store.resetClaimTracking({ recipientL2Address: RECIPIENT, networkId: "net" }),
+    ).toBe(0)
+    expect(updated).toEqual([])
+  })
+})
+
 describe("isUnfundedSipaDeposit", () => {
   const record = (patch: Partial<SIPADepositRecord>): SIPADepositRecord =>
     ({
