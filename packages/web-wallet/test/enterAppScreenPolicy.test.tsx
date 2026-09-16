@@ -27,6 +27,8 @@ const h = vi.hoisted(() => ({
   confirmTag: vi.fn(),
   /** What the confirm modal stand-in submits; its seed when unset. */
   typedTag: undefined as string | undefined,
+  /** What the auth service reports; `undefined` stands for no service built yet. */
+  recordsStale: false as boolean | undefined,
 }))
 
 vi.mock("react-router-dom", async (importOriginal) => ({
@@ -61,6 +63,8 @@ vi.mock("../src/features/onboarding/recoveryProbes", () => ({
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ probePhoneReach: async () => "unknown", useLaptopRoute: () => {} }),
+  peekAuthService: () =>
+    h.recordsStale === undefined ? undefined : { recordsStale: () => h.recordsStale },
 }))
 vi.mock("../src/features/identity/walletIdentity", () => ({
   saveWalletIdentity: h.saveWalletIdentity,
@@ -215,6 +219,7 @@ beforeEach(() => {
   h.reservedNameHashes.mockReset().mockResolvedValue([])
   h.confirmTag.mockReset()
   h.typedTag = undefined
+  h.recordsStale = false
   h.getConfig.mockReturnValue({
     rpId: "localhost",
     campaignUrl: "https://launch.test.invalid",
@@ -841,9 +846,11 @@ describe("EnterAppScreen chooser", () => {
  */
 describe("EnterAppScreen account switch", () => {
   const assign = vi.fn()
-  const commits = (id: string, result: unknown = nameless()) =>
+  /** A recovery that commits `id`; `stale` is what the auth service then reports. */
+  const commits = (id: string, result: unknown = nameless(), stale = false) =>
     h.enterWithPasskey.mockImplementationOnce(async () => {
       localStorage.setItem("webwallet.storageId", id)
+      h.recordsStale = stale
       return result
     })
   /** A recovery that names its account, the one outcome that reaches the wallet. */
@@ -937,5 +944,95 @@ describe("EnterAppScreen account switch", () => {
     commits("storage-b", named)
     await render({ pathname: "/enter", search: "?next=https%3A%2F%2Fevil.test%2Fsteal" })
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
+  describe("signed out, as after a logout", () => {
+    beforeEach(() => localStorage.removeItem("webwallet.storageId"))
+
+    it("replaces the document before asking the waitlist when the account's records are stale", async () => {
+      commits("storage-b", nameless(), true)
+      answers({ status: "granted" })
+      await render()
+      expect(assign).toHaveBeenCalledWith("/enter")
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(refused()).toBeNull()
+      expect(navigatedToClaim()).toBe(false)
+    })
+
+    it("replaces the document before a named account reaches the wallet", async () => {
+      commits("storage-b", named, true)
+      await render()
+      expect(assign).toHaveBeenCalledWith("/enter")
+      expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+    })
+
+    it("replaces the document before asking which tag to confirm", async () => {
+      commits(
+        "storage-b",
+        {
+          entered: false,
+          reason: "confirm",
+          claim: {},
+          account: { getAddress: () => ({ toString: () => L2 }) },
+        },
+        true,
+      )
+      await render()
+      expect(assign).toHaveBeenCalledWith("/enter")
+      expect(byTestId("show-passkeys")).toBeNull()
+    })
+
+    it("still replaces the document when the result lands after the user cancelled", async () => {
+      let land!: () => void
+      h.enterWithPasskey.mockImplementationOnce(async () => {
+        await new Promise<void>((resolve) => (land = resolve))
+        localStorage.setItem("webwallet.storageId", "storage-b")
+        h.recordsStale = true
+        return named
+      })
+      await render()
+      await act(async () => byTestId("spinner-cancel")!.click())
+      await flush()
+      await act(async () => land())
+      await flush()
+      expect(assign).toHaveBeenCalledWith("/enter")
+      expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+    })
+
+    it("continues in place on a browser that never held the account", async () => {
+      commits("storage-b", named)
+      await render()
+      expect(assign).not.toHaveBeenCalled()
+      expect(h.saveWalletIdentity).toHaveBeenCalledTimes(1)
+      expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    })
+
+    it("sends a key the waitlist has never seen to sign up, in place", async () => {
+      commits("storage-b")
+      answers({}, 404)
+      await render()
+      expect(assign).not.toHaveBeenCalled()
+      expect(navigatedToClaim()).toBe(true)
+    })
+
+    it("treats a page with no auth service as fresh", async () => {
+      h.recordsStale = undefined
+      h.enterWithPasskey.mockImplementationOnce(async () => {
+        localStorage.setItem("webwallet.storageId", "storage-b")
+        return named
+      })
+      await render()
+      expect(assign).not.toHaveBeenCalled()
+      expect(h.saveWalletIdentity).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  it("replaces the document when an earlier commit on this page left the records stale", async () => {
+    // A remount after an attempt that committed and then failed: the same account, already active.
+    localStorage.setItem("webwallet.storageId", "storage-b")
+    commits("storage-b", named, true)
+    await render()
+    expect(assign).toHaveBeenCalledWith("/enter")
+    expect(h.saveWalletIdentity).not.toHaveBeenCalled()
   })
 })

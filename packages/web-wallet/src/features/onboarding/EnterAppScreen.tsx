@@ -16,6 +16,7 @@ import {
   isPasskeyCancelled,
   isPasskeyPolicyError,
 } from "@obsidion/passkey-web"
+import { peekAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission, type AdmissionCheck } from "../identity/admission"
@@ -210,9 +211,13 @@ export function EnterAppScreen() {
       position === null ? "" : `. You're number ${position.toLocaleString()} in line`
     }. Pick it back up below to deposit and skip the queue.`
 
-  // The account active when this screen opened. Entering a different one must reload, like
-  // logout(): the front-core store singletons still cache the previous account's state.
+  // The account active when this screen opened.
   const previousStorageId = useRef(getActiveStorageId())
+  // The account changed while this screen was open, or a commit on this page (possibly before it
+  // opened, e.g. a signed-out page entering an account this browser holds) left the stores stale.
+  const storesStale = () =>
+    peekAuthService()?.recordsStale() === true ||
+    (previousStorageId.current !== null && previousStorageId.current !== getActiveStorageId())
 
   /**
    * This screen again, for the account recovery just committed. The selected tag and the
@@ -314,11 +319,11 @@ export function EnterAppScreen() {
 
   /** The branches every sign-in result takes, whichever prompt produced it. */
   const settle = async (result: EnterResult, entry: Entry) => {
-    // Recovery commits the account it found, which moves the storage pointer under record stores
+    // Recovery commits the account it found, which can move the storage pointer under record stores
     // this document has already loaded. There is no way to release them in place, so the document
-    // is replaced as soon as the switch is known — before anything reads a record, and whether or
-    // not the user cancelled meanwhile.
-    if (previousStorageId.current && previousStorageId.current !== getActiveStorageId()) {
+    // is replaced as soon as that is known — before anything reads a record, and whether or not the
+    // user cancelled meanwhile.
+    if (storesStale()) {
       const hinted = entry.action === "enter:by-tag"
       location.assign(enterAgain({ tag: entry.tag, strict: hinted || strict }))
       return
