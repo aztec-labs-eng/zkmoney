@@ -254,6 +254,8 @@ export function parseDeployment(entry: Record<string, unknown>): {
     entryPoint: optionalString(entry.entryPoint),
     ensDomain: optionalString(entry.ensDomain),
     sipaFactory: optionalString(entry.sipaFactory),
+    sipaRecoveryProtocol: sipaRecoveryProtocol(entry.sipaRecoveryProtocol),
+    withdrawalProtocol: withdrawalProtocol(entry.withdrawalProtocol),
     sipaResolver: optionalString(entry.sipaResolver),
     resolverProofVerifier: optionalString(entry.resolverProofVerifier),
     resolverGatewayUrl: optionalString(entry.resolverGatewayUrl),
@@ -274,6 +276,18 @@ export function parseDeployment(entry: Record<string, unknown>): {
     fpcBeneficiarySalt: optionalString(entry.fpcBeneficiarySalt),
   }
   return { tuple: Object.freeze(tuple), timestampMs }
+}
+
+function withdrawalProtocol(value: unknown): "legacy" | "l1-operation" {
+  if (value === undefined || value === "legacy") return "legacy"
+  if (value === "l1-operation") return "l1-operation"
+  throw new Error("Unknown withdrawal protocol")
+}
+
+function sipaRecoveryProtocol(value: unknown): "legacy-eoa" | "account" {
+  if (value === undefined || value === "legacy-eoa") return "legacy-eoa"
+  if (value === "account") return "account"
+  throw new Error("Unknown SIPA recovery protocol")
 }
 
 /** Every other entry on the pinned deployment's rollup: the deployments a user of the pin may still hold funds on. A malformed entry throws. */

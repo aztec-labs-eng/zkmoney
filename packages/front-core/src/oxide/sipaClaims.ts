@@ -40,7 +40,7 @@ import { EthAddress } from "@aztec/foundation/eth-address"
 import { keccak256 } from "@aztec/foundation/crypto/keccak"
 import { Fr } from "@aztec/aztec.js/fields"
 import { canonicalGenerationStack } from "src/core"
-import { formatUnits, type Address, type PublicClient } from "viem"
+import { formatUnits, type Address, type Hex, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   fetchSipaNotes,
@@ -59,6 +59,8 @@ import {
 } from "@obsidion/sdk"
 import { logger } from "src/utils/logger"
 
+import { computeSIPAAddress as computeAccountSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
+import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
 import { depositSipaImplementation, registrationSipaImplementation } from "./sipaImplementations"
 import {
@@ -159,6 +161,7 @@ export interface SipaDepositSyncDeps {
   recipient: AztecAddress
   /** The user's stealth public key (`deriveStealthKey(masterSecret).publicKey`). */
   stealthPublicKey: SipaK1Point
+  recoveryAccount?: Address
   /** L1 token the deposits are credited in (the fee's denomination; display metadata for the record). */
   token: SipaFundingToken
   /**
@@ -464,23 +467,63 @@ async function syncOneNote(
   const intent = (local && deps.store.get(local)?.intent) || fromNote?.intent
   const implementation =
     intent === "registration" ? await run.registrationImplementation() : depositImplementation
-  const sipaAddress =
-    local ??
-    (computeSIPAAddress({
-      sipaFactory: EthAddress.fromString(tuple.sipaFactory!),
-      implementation,
-      intentHash: fromNote!.intentHash,
-      recoveryAddress,
-      rollupVersion: BigInt(tuple.rollupVersion),
-      resweepable: note.resweepable,
-    }).toString() as Address)
+  const addressInputs = {
+    sipaFactory: EthAddress.fromString(tuple.sipaFactory!),
+    implementation,
+    intentHash: fromNote?.intentHash,
+    rollupVersion: BigInt(tuple.rollupVersion),
+    resweepable: note.resweepable,
+  }
+  const accountProtocol = tuple.sipaRecoveryProtocol === "account"
+  if (accountProtocol && (!deps.recoveryAccount || !tuple.accountFactory))
+    throw new Error("SIPA discovery needs the recovery account")
+  const recoveryCommitment = accountProtocol
+    ? deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(deps.recoveryAccount!))
+    : undefined
+  const predicted = addressInputs.intentHash
+    ? accountProtocol
+      ? computeAccountSIPAAddress({
+          ...addressInputs,
+          intentHash: addressInputs.intentHash,
+          recoveryCommitment: recoveryCommitment!,
+        })
+      : computeSIPAAddress({
+          ...addressInputs,
+          intentHash: addressInputs.intentHash,
+          recoveryAddress,
+        })
+    : undefined
+  const sipaAddress = local ?? (predicted?.toString() as Address)
+  if (!sipaAddress) throw new Error("SIPA note has no address origin")
+  const origin =
+    predicted?.toString().toLowerCase() === sipaAddress.toLowerCase()
+      ? {
+          sipaFactory: tuple.sipaFactory! as Address,
+          implementation: implementation.toString() as Address,
+          intentHash: note.intentHash,
+          rollupVersion: tuple.rollupVersion,
+          resweepable: note.resweepable,
+          ...(accountProtocol
+            ? {
+                protocol: "account" as const,
+                accountFactory: tuple.accountFactory! as Address,
+                recoveryAccount: deps.recoveryAccount!,
+                recoveryCommitment: recoveryCommitment!.toString() as Hex,
+              }
+            : {
+                protocol: "legacy-eoa" as const,
+                recoveryAddress: recoveryAddress.toString() as Address,
+              }),
+        }
+      : undefined
   result.discovered += 1
 
   const fallback: Omit<SIPADepositRecord, "sipaAddress" | "phase"> = {
     recipientL2Address: deps.recipient.toString(),
     messageSecret: sharedSecretSalt.toString(),
     recipientHash: recipientCommitment.toString(),
-    recoveryAddress: recoveryAddress.toString(),
+    recoveryAddress: accountProtocol ? "" : recoveryAddress.toString(),
+    origin,
     l1ChainId: deps.l1ChainId,
     amount: "0",
     tokenSymbol: deps.token.symbol,
@@ -502,6 +545,7 @@ async function syncOneNote(
     if (!existing.messageSecret) backfill.messageSecret = fallback.messageSecret
     if (!existing.recipientHash) backfill.recipientHash = fallback.recipientHash
     if (!existing.recoveryAddress) backfill.recoveryAddress = fallback.recoveryAddress
+    if (!existing.origin && origin) backfill.origin = origin
     if (intent && !existing.intent) backfill.intent = intent
     if (Object.keys(backfill).length > 0) {
       await deps.store.upsert(sipaAddress, { phase: existing.phase, ...backfill })

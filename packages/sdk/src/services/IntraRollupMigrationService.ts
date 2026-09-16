@@ -43,6 +43,7 @@ export interface IntraRollupMigrationDeps {
    * standard deposit-tracking rail.
    */
   selfResolver: SipaSelfResolver
+  recoveryAccount: Address
   /** New deployment's SIPA wiring (the sweep itself is the relayer's job, so no subsidy manager). */
   to: {
     portal: Hex
@@ -280,6 +281,7 @@ export class IntraRollupMigrationService {
     const day = epochDay(block.header.globalVariables.timestamp)
     const resolved = await selfResolver.resolveAddress({
       user: args.account.getAddress(),
+      recoveryAccount: this.deps.recoveryAccount,
       day,
       nonce: await args.nonceForDay(day),
       publicClient,

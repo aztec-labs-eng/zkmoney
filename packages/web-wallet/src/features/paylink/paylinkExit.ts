@@ -217,7 +217,7 @@ async function cashOutLinkFlow(
       signer: deps.teeSigner,
       // Off the persisted record, so what the burn pays can never drift from what was written.
       l1Recipient: EthAddress.fromString(withdrawalRecipients(record).release),
-      ...(swap ? { teeUnsignedInteractions: [swap.broadcast] } : {}),
+      ...(swap ? { withdrawal: { swap: swap.plan.escrowArgs } } : {}),
       operationId,
       zkProof,
     })

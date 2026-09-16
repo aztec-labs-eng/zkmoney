@@ -18,7 +18,7 @@ import {
   registrationCommitment,
   consentDigest,
 } from "../../src/oxide/oxideRegistrationData"
-import { deriveBootstrapKey, signRegistrationConsent } from "../../src/oxide/oxideAccountKeys"
+import { deriveBootstrapKey } from "../../src/oxide/oxideAccountKeys"
 import { AccountServiceError } from "../../src/oxide/accountServiceClient"
 import {
   startOxideRegistrationSession,
@@ -145,17 +145,6 @@ describe("registrationData encoding", () => {
   })
 })
 
-describe("signRegistrationConsent", () => {
-  it("is a raw ECDSA over the consent digest, recovering to the bootstrap key", async () => {
-    const sig = await signRegistrationConsent(MSK, RECORD_DATA, 31337, AMR, SIPA)
-    const recovered = await recoverAddress({
-      hash: consentDigest(RECORD_DATA, 31337, AMR, SIPA),
-      signature: sig,
-    })
-    expect(recovered.toLowerCase()).toBe(deriveBootstrapKey(MSK).address.toLowerCase())
-  })
-})
-
 // ── Fakes ─────────────────────────────────────────────────────────────────────
 
 class FakeStore implements PendingRegistrationStoreLike {
@@ -197,13 +186,26 @@ class FakeStore implements PendingRegistrationStoreLike {
 const DERIVATION: RegistrationDerivation = {
   sipaAddress: SIPA,
   sipaArgs: {
-    recipientCommitment: `0x${"00".repeat(32)}`,
-    recoveryAddress: zeroAddress,
+    implementation: zeroAddress,
+    intentHash: registrationCommitment(RECORD),
+    recoveryCommitment: `0x${"00".repeat(32)}`,
     rollupVersion: ENV.rollupVersion,
-    depositPool: zeroAddress,
     resweepable: false,
-    registration: registrationCommitment(RECORD),
   },
+  origin: {
+    protocol: "account",
+    sipaFactory: zeroAddress,
+    implementation: zeroAddress,
+    intentHash: registrationCommitment(RECORD),
+    recoveryCommitment: `0x${"00".repeat(32)}`,
+    recoveryAccount: OWNER,
+    accountFactory: ENV.factory,
+    rollupVersion: String(ENV.rollupVersion),
+    resweepable: false,
+  },
+  recipient: L2,
+  sharedSecretSalt: `0x${"01".repeat(32)}`,
+  recipientCommitment: `0x${"02".repeat(32)}`,
   registrationData: encodeRegistrationData(RECORD),
   recordData: RECORD_DATA,
   registration: registrationCommitment(RECORD),
@@ -223,6 +225,8 @@ function sessionDeps(over: Partial<Record<string, unknown>> = {}) {
     readAccountMetadataRegistry: vi.fn(async () => AMR),
     readUserRecord: vi.fn(async () => ({ ...RECORD.record, l2Address: L2 })),
     getUserOpHash: vi.fn(async () => USER_OP_HASH),
+    getCode: vi.fn(async () => "0x"),
+    readAuthKeys: vi.fn(async () => []),
   }
   const deps = {
     tag: "alice",
@@ -395,6 +399,8 @@ function resumeDeps(
     readAccountMetadataRegistry: vi.fn(async () => AMR),
     readUserRecord: vi.fn(async () => ({ ...RECORD.record, l2Address: L2 })),
     getUserOpHash: vi.fn(async () => USER_OP_HASH),
+    getCode: vi.fn(async () => "0x"),
+    readAuthKeys: vi.fn(async () => []),
   }
   const deps = { env: ENV, l1, deposits, pendingStore: store, now: () => 5_000, ...over }
   return { deps: deps as never, store, deposits, l1 }
@@ -410,6 +416,8 @@ function signDepsWith(broadcast: ReturnType<typeof vi.fn>) {
     l1: {
       readAccountMetadataRegistry: vi.fn(async () => AMR),
       getUserOpHash: vi.fn(async () => USER_OP_HASH),
+      getCode: vi.fn(async () => "0x"),
+      readAuthKeys: vi.fn(async () => []),
     },
     deriveRegistrationSipa: vi.fn(async () => DERIVATION),
     broadcast,
