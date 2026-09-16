@@ -20,6 +20,7 @@ export class FactsConfigError extends Error {
 
 const exceptionTypes = new Set([
   "Error",
+  "TypeError",
   "AccessDeniedException",
   "KMSAccessDeniedException",
   "KMSInvalidStateException",
@@ -40,7 +41,7 @@ export function factsErrorDetails(error: unknown) {
   if (error instanceof FactsConfigError) {
     return { errorType: error.name, reason: error.reason }
   }
-  const errorType =
-    error instanceof Error && exceptionTypes.has(error.name) ? error.name : "UnknownError"
+  const candidates = error instanceof Error ? [error.name, error.constructor?.name] : []
+  const errorType = candidates.find((name) => exceptionTypes.has(name)) ?? "UnknownError"
   return { errorType, reason: "operation-failed" }
 }

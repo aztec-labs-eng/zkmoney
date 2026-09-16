@@ -240,7 +240,7 @@ describe("sanitized facts diagnostics", () => {
     "classifies %s without logging foreign content",
     async (name) => {
       send.mockRejectedValueOnce(Object.assign(new Error("private-secret-message"), { name }))
-      const expected = name === "private-secret-as-name" ? "UnknownError" : name
+      const expected = name === "private-secret-as-name" ? "Error" : name
       await expect(handler({ lcwTask: "lcw.facts-forward", argv: [] })).rejects.toThrow(expected)
       const output = String(vi.mocked(process.stderr.write).mock.calls[0][0])
       expect(JSON.parse(output)).toMatchObject({ errorType: expected, stage: "ssm-config" })
@@ -253,5 +253,41 @@ describe("sanitized facts diagnostics", () => {
       "invalid-posthog-host",
     )
     expect(String(vi.mocked(process.stderr.write).mock.calls[0][0])).not.toContain("private-secret")
+  })
+})
+
+describe("database and network error categories", () => {
+  it("recognizes a database error whose protocol name is lowercase error", async () => {
+    class DatabaseError extends Error {
+      constructor() {
+        super("private-database-message")
+        this.name = "error"
+      }
+    }
+    forward.mockRejectedValueOnce(new DatabaseError())
+    await expect(handler({ lcwTask: "lcw.facts-forward", argv: [] })).rejects.toThrow(
+      "DatabaseError",
+    )
+    const output = String(vi.mocked(process.stderr.write).mock.calls[0][0])
+    expect(JSON.parse(output)).toMatchObject({ errorType: "DatabaseError", stage: "forward" })
+    expect(output).not.toContain("private-database-message")
+  })
+  it("retains the type of a fetch network failure without its message", async () => {
+    forward.mockRejectedValueOnce(new TypeError("private-fetch-message"))
+    await expect(handler({ lcwTask: "lcw.facts-forward", argv: [] })).rejects.toThrow("TypeError")
+    const output = String(vi.mocked(process.stderr.write).mock.calls[0][0])
+    expect(JSON.parse(output)).toMatchObject({ errorType: "TypeError", stage: "forward" })
+    expect(output).not.toContain("private-fetch-message")
+  })
+  it("rejects unrecognized names and constructors", async () => {
+    class PrivateSecretConstructor extends Error {}
+    forward.mockRejectedValueOnce(
+      Object.assign(new PrivateSecretConstructor("private-message"), { name: "private-name" }),
+    )
+    await expect(handler({ lcwTask: "lcw.facts-forward", argv: [] })).rejects.toThrow(
+      "UnknownError",
+    )
+    const output = String(vi.mocked(process.stderr.write).mock.calls[0][0])
+    expect(output).not.toMatch(/private-|PrivateSecretConstructor/)
   })
 })
