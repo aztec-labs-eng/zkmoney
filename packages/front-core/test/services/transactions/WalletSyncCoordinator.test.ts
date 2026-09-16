@@ -52,6 +52,7 @@ function harness(
     chainIdentity?: boolean
     /** Defaults to on; a front that does not render the flag leaves it off. */
     flagDroppedNotes?: boolean
+    sourceTimeoutMs?: number
   } = {},
 ) {
   const writes: { scope: string; token: string; balance: bigint; anchor?: number }[] = []
@@ -115,6 +116,7 @@ function harness(
     },
     scheduler,
     flagDroppedNotes: opts.flagDroppedNotes ?? true,
+    ...(opts.sourceTimeoutMs !== undefined ? { sourceTimeoutMs: opts.sourceTimeoutMs } : {}),
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
   return {
@@ -297,6 +299,25 @@ describe("WalletSyncCoordinator", () => {
     globalEventEmitter.emitTransactionsUpdated()
     await flushRefresh()
     expect(h.readBalance).toHaveBeenCalledTimes(2)
+  })
+
+  it("stopActive() waits for a source read whose timeout already failed the tick", async () => {
+    const h = harness({ sourceTimeoutMs: 50 })
+    await h.coordinator.start(h.ctx)
+    const late = deferred<bigint>()
+    h.readBalance.mockImplementationOnce(() => late.promise)
+    const tick = h.coordinator.tickNow()
+    await vi.advanceTimersByTimeAsync(60) // the bounded read timed out; PXE work is still running
+    await tick
+    let stopped = false
+    const stopping = WalletSyncCoordinator.stopActive().then(() => {
+      stopped = true
+    })
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(stopped).toBe(false)
+    late.resolve(1n)
+    await stopping
+    expect(stopped).toBe(true)
   })
 
   it("stopActive() is a no-op with no coordinator mounted", async () => {

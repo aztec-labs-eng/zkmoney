@@ -8,6 +8,7 @@ vi.mock("@obsidion/front-core", () => ({
 vi.mock("../src/ui/PxeBoot", () => ({ getBootedPxeStore: () => undefined }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 
+import { AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
 import {
   NO_STORE_MESSAGE,
   resyncWallet,
@@ -18,10 +19,7 @@ const TARGET = { scope: "net:me", networkId: "net", accountAddress: "0xme" }
 
 function deps(overrides: Partial<ResyncWalletDeps> = {}) {
   const calls: string[] = []
-  const store = {
-    close: vi.fn(async () => void calls.push("close")),
-    delete: vi.fn(async () => void calls.push("delete")),
-  }
+  const store = { delete: vi.fn(async () => void calls.push("delete")) }
   const d: ResyncWalletDeps = {
     store,
     stopSync: vi.fn(async () => void calls.push("stop")),
@@ -35,7 +33,7 @@ function deps(overrides: Partial<ResyncWalletDeps> = {}) {
 describe("resyncWallet", () => {
   beforeEach(() => m.resyncLocalChainState.mockReset())
 
-  it("stops the sync, resets the local view, closes then deletes the store, then reloads", async () => {
+  it("stops the sync, resets the local view, deletes the open store, then reloads", async () => {
     const { d, store, calls } = deps()
     m.resyncLocalChainState.mockImplementationOnce(async (args) => {
       calls.push("local")
@@ -47,9 +45,49 @@ describe("resyncWallet", () => {
     expect(m.resyncLocalChainState).toHaveBeenCalledWith(
       expect.objectContaining({ ...TARGET, storage: d.storage }),
     )
-    expect(store.close).toHaveBeenCalledTimes(1)
     expect(store.delete).toHaveBeenCalledTimes(1)
-    expect(calls).toEqual(["stop", "local", "close", "delete", "reload"])
+    expect(calls).toEqual(["stop", "local", "delete", "reload"])
+  })
+
+  it("deletes the database of a real store; a store closed first would ignore delete()", async () => {
+    const sent: string[] = []
+    const terminated: number[] = []
+    class WorkerStub {
+      onmessage: ((ev: { data: unknown }) => void) | null = null
+      onerror: ((ev: { message: string }) => void) | null = null
+      postMessage(req: { type: string; id: number }) {
+        sent.push(req.type)
+        queueMicrotask(() => this.onmessage?.({ data: { id: req.id, type: "ok" } }))
+      }
+      terminate() {
+        terminated.push(1)
+      }
+    }
+    vi.stubGlobal("Worker", WorkerStub)
+    try {
+      const log = { debug() {}, info() {}, warn() {}, error() {} } as never
+      // Ephemeral: no OPFS pool lock, so the lifecycle runs entirely against the worker stub.
+      const store = await AztecSQLiteOPFSStore.open(log, undefined, true)
+      const { d, calls } = deps({ store })
+      m.resyncLocalChainState.mockImplementationOnce(async (args) => {
+        await args.wipePxeStore()
+      })
+
+      await resyncWallet(TARGET, d)
+
+      expect(sent).toEqual(["init", "deleteDb"])
+      expect(terminated).toHaveLength(1)
+      expect(calls).toEqual(["stop", "reload"])
+
+      // Closing first, as the issue text prescribed, loses the database.
+      sent.length = 0
+      const closedFirst = await AztecSQLiteOPFSStore.open(log, undefined, true)
+      await closedFirst.close()
+      await closedFirst.delete()
+      expect(sent).toEqual(["init", "close"])
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it("refuses without an open store: nothing is stopped, cleared or wiped", async () => {
@@ -60,7 +98,7 @@ describe("resyncWallet", () => {
     expect(calls).toEqual([])
   })
 
-  it("surfaces a pool-lock conflict and does not reload", async () => {
+  it("surfaces a failed delete and does not reload", async () => {
     const { d, store, calls } = deps()
     const busy = Object.assign(new Error("pool busy"), { name: "SqlitePoolBusyError" })
     store.delete.mockRejectedValueOnce(busy)
@@ -70,6 +108,6 @@ describe("resyncWallet", () => {
 
     await expect(resyncWallet(TARGET, d)).rejects.toBe(busy)
     expect(d.reload).not.toHaveBeenCalled()
-    expect(calls).toEqual(["stop", "close"])
+    expect(calls).toEqual(["stop"])
   })
 })

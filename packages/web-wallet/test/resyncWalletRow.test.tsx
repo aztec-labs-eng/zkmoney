@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const m = vi.hoisted(() => ({
   resyncWallet: vi.fn(async () => {}),
   showReportableError: vi.fn(),
-  busy: false,
 }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
@@ -63,7 +62,8 @@ vi.mock("../src/errors/errorModal", () => ({ showReportableError: m.showReportab
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => ({ address: "0xme", handle: "me" }),
 }))
-vi.mock("../src/features/provingGate", () => ({ userFlowActive: () => m.busy }))
+// The real proving gate: the resync must wait out a background proof and run as a user flow.
+import { runUserFlow, trackBackgroundProve } from "../src/features/provingGate"
 vi.mock("../src/features/settings/resyncWallet", () => ({ resyncWallet: m.resyncWallet }))
 
 import { ResyncWalletRow } from "../src/features/settings/ResyncWalletRow"
@@ -74,7 +74,6 @@ let root: Root
 beforeEach(() => {
   m.resyncWallet.mockReset().mockResolvedValue(undefined)
   m.showReportableError.mockReset()
-  m.busy = false
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -136,7 +135,8 @@ describe("ResyncWalletRow", () => {
   })
 
   it("refuses while a payment is proving", async () => {
-    m.busy = true
+    let release!: () => void
+    const flow = runUserFlow(() => new Promise<void>((r) => (release = r)))
     await render({ openResync: true })
 
     await act(async () => button("Resync")!.click())
@@ -147,5 +147,22 @@ describe("ResyncWalletRow", () => {
       "settings:resync",
       expect.objectContaining({ title: "Resync unavailable" }),
     )
+    release()
+    await flow
+  })
+
+  it("waits out a background proof before resetting and hides the close control meanwhile", async () => {
+    let finishProof!: () => void
+    void trackBackgroundProve(() => new Promise<void>((r) => (finishProof = r)))
+    await render({ openResync: true })
+
+    await act(async () => button("Resync")!.click())
+    expect(m.resyncWallet).not.toHaveBeenCalled()
+    expect(container.querySelector('[aria-label="Close"]')).toBeNull()
+
+    await act(async () => {
+      finishProof()
+    })
+    expect(m.resyncWallet).toHaveBeenCalledTimes(1)
   })
 })
