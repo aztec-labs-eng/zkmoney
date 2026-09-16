@@ -1468,6 +1468,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       account: ACCOUNT,
       tag: "taga",
       deadline: 4102444800,
+      reservedUntil: 4102444800,
       fee: "0",
       minDeposit: "10000000000000000000",
       feeWaived: true,

@@ -313,12 +313,13 @@ describe("refusals and cancels", () => {
     )
   })
 
-  it("the sign-up sheet promises no backup a security key cannot keep", async () => {
+  it("the sign-up sheet keeps the passkey pitch short and skips the backup promise", async () => {
     await render()
     await toExplain()
     const sheet = container.textContent ?? ""
     expect(sheet).not.toContain("Backed up automatically")
-    expect(sheet).toMatch(/security key keeps the only copy/i)
+    expect(sheet).toMatch(/no password, no seed phrase/i)
+    expect(sheet).toMatch(/log in with your passkey manager/i)
   })
 
   it("the no-account refusal uses the campaign's body and Back returns to name entry", async () => {
