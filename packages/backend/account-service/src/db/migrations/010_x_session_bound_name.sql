@@ -14,7 +14,7 @@ DO $$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.columns
-    WHERE table_name = 'x_sessions' AND column_name = 'bound_name'
+    WHERE table_schema = current_schema() AND table_name = 'x_sessions' AND column_name = 'bound_name'
   ) THEN
     DELETE FROM x_sessions;
     ALTER TABLE x_sessions ADD COLUMN bound_name BYTEA NOT NULL;
