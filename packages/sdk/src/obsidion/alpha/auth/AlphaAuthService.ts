@@ -1,5 +1,5 @@
 import { Fr } from "@aztec/aztec.js/fields"
-import type { PrfSlot } from "@obsidion/core/types"
+import type { PrfSlot, SignInRoute } from "@obsidion/core/types"
 import { AlphaAuthProvider } from "./AlphaAuthProvider.js"
 
 /** Both candidate MSKs from a dual-salt recovery, one per PRF slot. */
@@ -121,7 +121,7 @@ export interface AlphaAuthService {
   createPasskey(
     accountName: string,
     updateStatus?: (status: string) => void,
-    opts?: { mode?: "combined" | "platform" | "security-key" },
+    opts?: { mode?: "combined" | "platform" | "security-key"; route?: SignInRoute },
   ): Promise<{
     authProvider: AlphaAuthProvider
     credentialId: string

@@ -1,7 +1,9 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import { PASSKEY_RP_NAME } from "@obsidion/core/constants"
+import type { SignInRoute } from "@obsidion/core/types"
 import {
   DOMAIN_SEPARATORS,
+  StoredAddressMismatchError,
   deriveKeyFromSecret,
   selectRecoveredMsk,
   type IStorageAdapter,
@@ -9,6 +11,7 @@ import {
 } from "@obsidion/front-core"
 import {
   BrowserPasskeyCeremony,
+  DeviceBoundPasskeyError,
   type DevicePosture,
   NoPrfError,
   type PasskeyAssertResult,
@@ -59,7 +62,7 @@ import {
 import { PASSKEY_ENVIRONMENT_KEY } from "./passkeyEnvironmentKey"
 import { NoPasskeySessionError, SessionChangedError } from "./sessionErrors"
 import { type SigningSteering, makeWebauthnSignFn } from "./webauthnSigning"
-import { WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"
+import { type LocalMissCause, WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"
 
 /** The package's PRF candidates as the field elements the wallet's anchors compare. */
 const toFrCandidates = (prf: PrfCandidates): RecoverPasskeyResult["candidates"] => ({
@@ -69,13 +72,35 @@ const toFrCandidates = (prf: PrfCandidates): RecoverPasskeyResult["candidates"] 
 
 /**
  * Which passkey a recovery ceremony asks for; `discover` leaves the browser's list open. `signal`
- * ends the assertion — sheet, queue and retries — wherever it is.
+ * ends the assertion — sheet, queue and retries — wherever it is. `route` is which device the user
+ * picked; a laptop request must carry one (the screens always pick), a phone ignores it.
  */
 export type RecoverPasskeyRequest = {
   credentialId?: string
   discover?: boolean
+  route?: SignInRoute
   signal?: AbortSignal
 }
+
+/** Which device answered and its class, kept beside a recovery result the plain result drops. */
+export type Observation = { credentialId: string; attachment?: PasskeyAttachment }
+
+/** A recovery result plus the observation the screens read to diagnose a miss. */
+export type WebRecoverResult = RecoverPasskeyResult & { observed?: Observation }
+
+/**
+ * What a record-anchored mismatch means for the UI. `wrong-key` is a certain wrong key on this
+ * computer — a `this-device` answer whose bound slot was evaluated and still did not derive the
+ * recorded address; `not-reproduced` is the weaker "this attempt didn't open it", the copy a re-run
+ * or another device may still fix.
+ */
+export type MismatchVerdict = "wrong-key" | "not-reproduced"
+
+/** A `StoredAddressMismatchError` the wallet tagged with which verdict the screens should render. */
+export const mismatchVerdictOf = (err: unknown): MismatchVerdict | undefined =>
+  err instanceof StoredAddressMismatchError
+    ? (err as { verdict?: MismatchVerdict }).verdict
+    : undefined
 
 /**
  * A recovery whose public key is still one of two. It carries what the anchors need to name the
@@ -87,10 +112,12 @@ export type UnsettledRecovery = RecoveredCandidates & {
   credentialId: string
   /** The two keys the sign-in signature recovers to, as 64-byte `x||y` hex. Exactly one is the passkey's. */
   pubkeyCandidates: readonly string[]
-  settle: (pubkey?: string, attempt?: AbortSignal) => Promise<RecoverPasskeyResult>
+  /** Which device answered the first assertion; a key-settling second one never overwrites it. */
+  observed?: Observation
+  settle: (pubkey?: string, attempt?: AbortSignal) => Promise<WebRecoverResult>
 }
 
-export type BeginRecoveryResult = RecoverPasskeyResult | UnsettledRecovery
+export type BeginRecoveryResult = WebRecoverResult | UnsettledRecovery
 
 export const isUnsettled = (result: BeginRecoveryResult): result is UnsettledRecovery =>
   "settle" in result
@@ -177,12 +204,12 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private readonly laptopHints: readonly PasskeyHint[] | null | undefined
   private readonly extraProviders: readonly string[] | undefined
   private readonly probeEnabled: boolean
-  /** The route the user picked on the steps sheet; every ceremony until the next pick uses it. */
-  private laptopRoute: readonly PasskeyHint[] | undefined
 
   private msk?: Fr
   private authProvider?: AlphaAuthProvider
-  private unlocking?: Promise<void>
+  /** The in-flight unlock and what it is for: a later call joins only when the route matches and the
+   *  owner's signal is still live, otherwise it starts its own. */
+  private unlocking?: { promise: Promise<void>; signal?: AbortSignal; route?: SignInRoute }
   private restoring?: Promise<void>
   /** Set by a sign-out's fence: no restore until the next commit, whatever the store still holds. */
   private restoreSuppressed = false
@@ -207,23 +234,20 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * Which authenticator the user said would answer, from the steps sheet. Sent as the browser's UI
-   * hint so its own sheet opens on that device instead of the one it prefers; the route, backup and
-   * provider checks still decide what the answer is worth. A configuration that sends no hints
-   * (the browser tests) keeps sending none.
+   * The UI hints for a picked route: a security key is named so a manager's extension stands aside,
+   * the other routes let `signInHintsFor` steer. A configuration that sends no hints (the browser
+   * tests) keeps sending none, whatever the route. Creation uses the same mapping.
    */
-  useLaptopRoute(hints: readonly PasskeyHint[]): void {
-    if (this.laptopHints === null) return
-    this.laptopRoute = hints
-  }
-
-  /** The hints a ceremony sends: the picked route, else whatever the caller configured. */
-  private get hints(): readonly PasskeyHint[] | null | undefined {
-    return this.laptopHints === null ? null : this.laptopRoute ?? this.laptopHints
+  private laptopHintsForRoute(route?: SignInRoute): readonly PasskeyHint[] | null | undefined {
+    if (this.laptopHints === null) return null
+    return route === "security-key" ? ["security-key"] : undefined
   }
 
   /** Credential behind each provider, persisted as the session's passkey only once its MSK commits. */
   private readonly providerCredential = new WeakMap<AlphaAuthProvider, string>()
+
+  /** A `this-device` sign-in that missed, by credential, until a success clears it or the tab closes. */
+  private readonly localMisses = new Map<string, LocalMissCause>()
 
   /**
    * What this session's assertions implied about each credential's authenticator: a hardware
@@ -293,22 +317,31 @@ export class WebAlphaAuthService implements AlphaAuthService {
     return this.buildProvider(hexBytes(passkey.pubkeyHex), passkey.credentialId)
   }
 
-  /** One PRF-reading assertion over `challenge`, checked against the route; `signal` can end it. */
+  /**
+   * One PRF-reading assertion over `challenge`, on the device the user picked. A laptop must name a
+   * route — the screens always pick — and `this-device` is the only one that admits the browser's
+   * own copy; the others send today's cross-device steering. A phone ignores the route. `signal` can
+   * end it.
+   */
   private async assertForRecovery(
     posture: DevicePosture,
     challenge: Buffer,
     credentialIds?: string[],
     transports?: readonly string[],
     signal?: AbortSignal,
+    route?: SignInRoute,
   ): Promise<PasskeyAssertResult> {
+    if (posture === "laptop" && !route) throw new Error("a laptop sign-in needs a route")
+    const localAllowed = posture === "laptop" && route === "this-device"
     return runPasskeyAssertion(this.ceremony, {
       posture,
       rpId: this.rpId,
       challenge: new Uint8Array(challenge),
       credentialIds,
       transports,
-      laptopHints: this.hints,
+      laptopHints: this.laptopHintsForRoute(route),
       misreportsCrossDevice: this.misreportsCrossDevice(),
+      localAllowed,
       ...(signal ? { signal } : {}),
       observe: async ({ result }) => {
         void this.learn(result)
@@ -321,6 +354,59 @@ export class WebAlphaAuthService implements AlphaAuthService {
         )
       },
     })
+  }
+
+  /** Which device answered and its class, for a screen diagnosing a miss. */
+  private observationOf(assertion: PasskeyAssertResult): Observation {
+    return { credentialId: assertion.credentialId, attachment: assertion.authenticatorAttachment }
+  }
+
+  /**
+   * Remember, or clear, that a `this-device` sign-in for this credential missed, so the picker can
+   * suggest the phone next time. `owns` is the operation-ownership predicate: it is asked before the
+   * in-session write and again under the map lock, so an attempt that ended late cannot restore
+   * advice a newer success already cleared. Advisory — a storage failure costs the hint, not the
+   * sign-in.
+   */
+  async markLocalMiss(
+    credentialId: string,
+    cause: LocalMissCause,
+    owns?: () => boolean,
+  ): Promise<void> {
+    if (owns && !owns()) return
+    this.localMisses.set(credentialId, cause)
+    await this.identityMap
+      .setLocalRouteMissed(credentialId, cause, owns)
+      .catch((err) => console.warn("local-route miss not recorded", err))
+  }
+
+  async clearLocalMiss(credentialId: string, owns?: () => boolean): Promise<void> {
+    if (owns && !owns()) return
+    this.localMisses.delete(credentialId)
+    await this.identityMap
+      .setLocalRouteMissed(credentialId, undefined, owns)
+      .catch((err) => console.warn("local-route miss not cleared", err))
+  }
+
+  /**
+   * Which route to pre-select on the laptop picker, from what the wallet knows about the credential,
+   * in the same precedence signing steers by: a hardware key (creation list or this browser's
+   * inference physical-only) → the security key; else a diagnosed miss → the phone; else this
+   * computer. A synced creation list vetoes an inference, as `steeringFor` does. Phones get none.
+   */
+  async suggestedRoute(credentialId?: string): Promise<SignInRoute | undefined> {
+    if (this.posture() !== "laptop") return undefined
+    if (!credentialId) return "this-device"
+    const record = await this.identityMap.get(credentialId)
+    if (record?.transports) {
+      if (isPhysicalOnly(record.transports)) return "security-key"
+    } else {
+      const implied = this.implied.get(credentialId)
+      const inferred = record?.inferredTransports ?? (implied === "refused" ? undefined : implied)
+      if (implied !== "refused" && inferred && isPhysicalOnly(inferred)) return "security-key"
+    }
+    if (record?.localRouteFailedCause || this.localMisses.has(credentialId)) return "phone"
+    return "this-device"
   }
 
   /** This browser's record for the credential. A rotated signing credential never derives the key. */
@@ -345,7 +431,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     candidates: RecoverPasskeyResult["candidates"],
     pubkey: Uint8Array,
     record: RecoveryMetadata | undefined,
-  ): RecoverPasskeyResult {
+  ): WebRecoverResult {
     return {
       authProvider: this.buildProvider(pubkey, assertion.credentialId),
       credentialId: assertion.credentialId,
@@ -356,6 +442,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
       candidateSource: "webauthn",
       expectedAddress: record?.l2Address,
       authenticatorType: record?.authenticatorType ?? "platform",
+      // The device that answered, which the result otherwise drops; a screen reads it to diagnose a
+      // miss. On a settled key it names the first assertion, never the salt-free second one.
+      observed: this.observationOf(assertion),
     }
   }
 
@@ -508,6 +597,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   async createPasskey(
     accountName: string,
     updateStatus?: (status: string) => void,
+    opts?: { mode?: "combined" | "platform" | "security-key"; route?: SignInRoute },
   ): Promise<{
     authProvider: AlphaAuthProvider
     credentialId: string
@@ -528,7 +618,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       rpId: this.rpId,
       rpName: this.rpName,
       userName: accountName,
-      laptopHints: this.hints,
+      laptopHints: this.laptopHintsForRoute(opts?.route),
       extraProviders: this.extraProviders,
       misreportsCrossDevice: this.misreportsCrossDevice(),
       challengeForChained: async () => {
@@ -577,6 +667,15 @@ export class WebAlphaAuthService implements AlphaAuthService {
   /** `stillOwns` is checked under the map's lock, so a cancel that landed while waiting writes nothing. */
   async recordRecoveryMetadata(meta: RecoveryMetadata, stillOwns?: () => boolean): Promise<void> {
     await this.identityMap.upsert(meta, stillOwns)
+    // A miss marked before any record existed lived only in the session map; now the record exists,
+    // persist it so the picker still suggests the phone after a reload. Its own step, before the
+    // transports early-return below.
+    const miss = this.localMisses.get(meta.credentialId)
+    if (miss) {
+      await this.identityMap
+        .setLocalRouteMissed(meta.credentialId, miss, stillOwns)
+        .catch((err) => console.warn("local-route miss not recorded", err))
+    }
     const implied = this.implied.get(meta.credentialId)
     if (!implied || implied === "refused") return
     await this.identityMap
@@ -684,35 +783,119 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * (a commit or sign-out here, a logout or account switch elsewhere) keeps the result out:
    * `SessionChangedError`, and whoever changed it owns the tab.
    */
-  async unlock(deriveAddress: (msk: Fr, pubkeyHex: string) => Promise<string>): Promise<void> {
+  async unlock(
+    deriveAddress: (msk: Fr, pubkeyHex: string) => Promise<string>,
+    options?: { route?: SignInRoute; signal?: AbortSignal },
+  ): Promise<void> {
     await this.restoreFromCache()
     if (this.msk) return
     // Concurrent callers share one ceremony. The unlock gate, a `/link` claim and a re-tapped
-    // button can all land within the same window, and a second passkey request while the first
-    // is up is exactly what the browser rejects with "A request is already pending."
-    this.unlocking ??= this.runUnlock(deriveAddress).finally(() => {
-      this.unlocking = undefined
+    // button can all land within the same window, and a second passkey request while the first is up
+    // is exactly what the browser rejects with "A request is already pending." A later call joins
+    // only when the flight's route matches and its owner's signal is still live; a different route,
+    // or an owner that has gone away, starts its own.
+    const { route, signal } = options ?? {}
+    const current = this.unlocking
+    if (current && current.route === route && !current.signal?.aborted) return current.promise
+    const flight: { promise: Promise<void>; signal?: AbortSignal; route?: SignInRoute } = {
+      signal,
+      route,
+      promise: undefined as unknown as Promise<void>,
+    }
+    flight.promise = this.runUnlock(deriveAddress, route, signal).finally(() => {
+      if (this.unlocking === flight) this.unlocking = undefined
     })
-    return this.unlocking
+    this.unlocking = flight
+    return flight.promise
   }
 
   private async runUnlock(
     deriveAddress: (msk: Fr, pubkeyHex: string) => Promise<string>,
+    route?: SignInRoute,
+    signal?: AbortSignal,
   ): Promise<void> {
     const storageId = getActiveStorageId()
     const credentialId = getActiveCredentialId()
     const epoch = this.epoch
     const record = credentialId ? await this.identityMap.get(credentialId) : undefined
     if (!storageId || !credentialId || !record?.l2Address) throw new NoPasskeySessionError()
-    const recovered = await this.recoverPasskey(credentialId)
-    const msk = await selectRecoveredMsk(recovered, (candidate) =>
-      deriveAddress(candidate, recovered.pubkey),
-    )
+    const stillOwns = () => this.epoch === epoch && !signal?.aborted
+    signal?.throwIfAborted()
+    const recovered = await this.recoverPasskey({ credentialId, route, signal })
+    let msk: Fr
+    try {
+      msk = await selectRecoveredMsk(recovered, (candidate) =>
+        deriveAddress(candidate, recovered.pubkey),
+      )
+    } catch (err) {
+      throw await this.tagRecordMismatch(err, recovered, route, credentialId, stillOwns)
+    }
+    signal?.throwIfAborted()
     const committed = await this.commit(
       { secretKey: msk, authProvider: recovered.authProvider },
-      () => this.epoch === epoch,
+      stillOwns,
     )
     if (!committed) throw new SessionChangedError()
+    // The commit anchored this credential on this computer, so a stored local miss is stale. The
+    // commit advanced the epoch that `stillOwns` reads, so the clear is unconditional: a confirmed
+    // success owns the session.
+    if (route === "this-device") await this.clearLocalMiss(credentialId)
+  }
+
+  /**
+   * A mismatch against a record we hold: decide whether it is a certain wrong key on this computer
+   * or the weaker "not reproduced here", record the certain case, and tag the error so the screen
+   * renders the right card. Any other error passes through untouched.
+   */
+  private async tagRecordMismatch(
+    err: unknown,
+    recovered: WebRecoverResult,
+    route: SignInRoute | undefined,
+    credentialId: string,
+    owns: () => boolean,
+  ): Promise<unknown> {
+    if (!(err instanceof StoredAddressMismatchError)) return err
+    const attachment = recovered.observed?.attachment
+    const answeredLocally =
+      route === "this-device" && (attachment === "platform" || attachment === undefined)
+    // A one-slot answer that never evaluated the record's bound slot is not proof of a wrong key:
+    // `selectRecoveredMsk` skips an absent candidate and throws the same mismatch.
+    const boundSlotEvaluated =
+      recovered.hasPersistedSlot && recovered.candidates[recovered.preferredSlot] !== undefined
+    const verdict: MismatchVerdict =
+      answeredLocally && boundSlotEvaluated ? "wrong-key" : "not-reproduced"
+    if (verdict === "wrong-key") await this.markLocalMiss(credentialId, "wrong-key", owns)
+    return Object.assign(err, { verdict })
+  }
+
+  /**
+   * A ceremony-time refusal (no PRF, device-bound) on the this-device route is a local miss the
+   * picker should remember; every early refusal carries the observation so the screen can diagnose
+   * it. Only a local answer records — another device's refusal is not this computer's fault.
+   */
+  private async tagEarlyLocalMiss(
+    err: unknown,
+    assertion: PasskeyAssertResult,
+    posture: DevicePosture,
+    route: SignInRoute | undefined,
+    signal: AbortSignal | undefined,
+  ): Promise<unknown> {
+    const observed = this.observationOf(assertion)
+    const attachment = assertion.authenticatorAttachment
+    const answeredLocally =
+      posture === "laptop" &&
+      route === "this-device" &&
+      (attachment === "platform" || attachment === undefined)
+    if (answeredLocally) {
+      const cause: LocalMissCause | undefined =
+        err instanceof NoPrfError
+          ? "no-prf"
+          : err instanceof DeviceBoundPasskeyError
+            ? "device-bound"
+            : undefined
+      if (cause) await this.markLocalMiss(assertion.credentialId, cause, () => !signal?.aborted)
+    }
+    return typeof err === "object" && err ? Object.assign(err, { observed }) : err
   }
 
   /**
@@ -744,12 +927,20 @@ export class WebAlphaAuthService implements AlphaAuthService {
       rootId ? [rootId] : undefined,
       known?.transports,
       asked?.signal,
+      asked?.route,
     )
     const record = await this.rootRecord(assertion.credentialId)
     // The sheet was held to the recorded credential; an answer from any other is not the session's.
     if (known && !record)
       throw new Error("The passkey that answered is not the one this browser asked for")
-    const candidates = toFrCandidates(candidatesFrom(assertion))
+    let candidates: RecoverPasskeyResult["candidates"]
+    try {
+      candidates = toFrCandidates(candidatesFrom(assertion))
+    } catch (err) {
+      // A total-PRF or device-bound refusal on the this-device route is a local miss to remember;
+      // either way the observation rides the error so the screen can diagnose it.
+      throw await this.tagEarlyLocalMiss(err, assertion, posture, asked?.route, asked?.signal)
+    }
 
     const pubkeyCandidates = await candidatePubkeys(assertion)
     if (record) {
@@ -767,6 +958,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       authenticatorType: "platform",
       credentialId: assertion.credentialId,
       pubkeyCandidates,
+      observed: this.observationOf(assertion),
       settle: async (pubkey?: string, attempt?: AbortSignal) => {
         if (pubkey !== undefined) {
           const wanted = pubkey.toLowerCase().replace(/^0x/, "")
@@ -792,7 +984,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /** `beginRecovery`, settled by the second assertion when the key is not known. */
-  async recoverPasskey(request?: string | RecoverPasskeyRequest): Promise<RecoverPasskeyResult> {
+  async recoverPasskey(request?: string | RecoverPasskeyRequest): Promise<WebRecoverResult> {
     const begun = await this.beginRecovery(request)
     return isUnsettled(begun) ? begun.settle() : begun
   }
@@ -806,8 +998,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
   async adoptKnownPasskey(hint: {
     credentialId: string
     pubkeyHex: string
+    route?: SignInRoute
     signal?: AbortSignal
-  }): Promise<RecoverPasskeyResult> {
+  }): Promise<WebRecoverResult> {
     const posture = this.posture()
     const assertion = await this.assertForRecovery(
       posture,
@@ -815,6 +1008,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       [hint.credentialId],
       undefined,
       hint.signal,
+      hint.route,
     )
     const record = await this.rootRecord(assertion.credentialId)
     const candidates = toFrCandidates(candidatesFrom(assertion))
