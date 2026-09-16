@@ -44,7 +44,9 @@ const OXIDE_FLAG_PKGS = new Set(['oxide_token_contract', 'sipa_broadcaster_contr
 
 // build_contracts.sh's DEFAULT_EXCLUDE_CONTRACTS: an untargeted build never compiles these, so
 // inventorying them would miss on every restore and hold all-hit false forever.
-const NEVER_BUILT = new Set(['obsidion_fpc', 'app_attest_chain']);
+// zkEmail is the invoice prover's own circuit: nothing in CI reads its output, and its compile runs
+// near an hour on a spot runner, so the prover builds it where it runs.
+const NEVER_BUILT = new Set(['obsidion_fpc', 'app_attest_chain', 'zkEmail']);
 
 // Mirrors build_contracts.sh EXTENSION_CIRCUIT_DIRS: the mail extension's proving circuits take
 // ~30 GB each to compile, so a default build leaves them out and NOIR_SCOPE=circuits inventories
