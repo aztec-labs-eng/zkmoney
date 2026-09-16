@@ -26,7 +26,17 @@ import { swapL1Operation } from "../oxide/swapOnWithdraw.js"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 
 export interface WithdrawalBroadcastOptions {
-  tuple?: OxideEnvTuple
+  tuple?: Pick<
+    OxideEnvTuple,
+    | "portal"
+    | "token"
+    | "l2Token"
+    | "pool"
+    | "withdrawalProtocol"
+    | "l2SipaBroadcaster"
+    | "withdrawalSubsidyManager"
+    | "swapEscrowFactory"
+  >
   swap?: SwapEscrowArgs
 }
 

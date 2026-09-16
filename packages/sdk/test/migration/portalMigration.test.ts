@@ -447,6 +447,7 @@ describe("same-rollup portal migration: A → B → C", () => {
           EthAddress.fromString(WITHDRAW_EOA),
           IN_FLIGHT_WITHDRAWAL.toString(),
           {
+            withdrawal: sandbox.withdrawal,
             userAccount: holder,
             useRawAmount: true,
             resolveSpendMetadata,

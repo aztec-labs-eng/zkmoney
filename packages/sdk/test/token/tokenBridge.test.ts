@@ -5,7 +5,7 @@ import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 
 import { TokenService } from "../../src/index.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 
 // A non-zero L1 recipient. The OxideToken `withdraw` circuit rejects a zero
 // recipient; these tests only assert the recipient round-trips through the SDK
@@ -13,6 +13,7 @@ import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 const L1_RECIPIENT = EthAddress.fromString(`0x${"11".repeat(20)}`)
 
 describe("TokenService — exitToL1Private", () => {
+  let withdrawal: OxideTokenSandbox["withdrawal"]
   let tokenService: TokenService
   let deployerAccount: BaseAccount
   let resolveSpendMetadata: SpendMetadataResolver
@@ -20,6 +21,7 @@ describe("TokenService — exitToL1Private", () => {
 
   beforeAll(async () => {
     const sandbox = await setupOxideTokenSandbox({ initialFundHuman: "500" })
+    withdrawal = sandbox.withdrawal
     tokenService = sandbox.tokenService
     resolveSpendMetadata = sandbox.resolveSpendMetadata
     resolveDepositSpendMetadata = sandbox.resolveDepositSpendMetadata
@@ -35,6 +37,7 @@ describe("TokenService — exitToL1Private", () => {
     expect(balanceBefore).toBeGreaterThanOrEqual(exitRawAmount)
 
     const result = await tokenService.exitToL1Private(L1_RECIPIENT, exitRawAmount.toString(), {
+      withdrawal,
       userAccount: deployerAccount,
       useRawAmount: true,
       resolveSpendMetadata,
@@ -70,6 +73,7 @@ describe("TokenService — exitToL1Private", () => {
     expect(balanceBefore).toBeGreaterThan(0n)
 
     const result = await tokenService.exitToL1Private(L1_RECIPIENT, balanceBefore.toString(), {
+      withdrawal,
       userAccount: deployerAccount,
       useRawAmount: true,
       resolveSpendMetadata,
@@ -84,6 +88,7 @@ describe("TokenService — exitToL1Private", () => {
   it("should fail when exiting more than available balance", async () => {
     // Balance is 0 after previous test — any amount should fail
     const result = await tokenService.exitToL1Private(L1_RECIPIENT, "1", {
+      withdrawal,
       userAccount: deployerAccount,
       useRawAmount: true,
       resolveSpendMetadata,

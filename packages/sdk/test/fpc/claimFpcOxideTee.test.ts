@@ -1039,7 +1039,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
           await paylinkService.claimSponsoredPaylinkToL1(
             params,
             EthAddress.fromString(plan.escrow),
-            { ...tips, teeUnsignedInteractions: [broadcast] },
+            { ...tips, teeUnsignedInteractions: [broadcast], withdrawal: sandbox.withdrawal },
             sponsor,
           )
         ).txHash,
