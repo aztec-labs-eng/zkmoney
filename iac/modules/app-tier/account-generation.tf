@@ -16,16 +16,22 @@ output "account_generation_bootstrap" {
   } : null
 }
 
+resource "random_password" "account_generation_origin" {
+  count   = var.env == "staging" ? 1 : 0
+  length  = 48
+  special = false
+}
+
 resource "aws_ssm_parameter" "account_generation_origin" {
   count = var.env == "staging" ? 1 : 0
   name  = "/obsidion/staging/account-generations/origin-secret"
   type  = "SecureString"
-  value = local.origin_verify_secret
+  value = random_password.account_generation_origin[0].result
 
   lifecycle {
     precondition {
-      condition     = var.origin_verify_enabled && var.domain_owner_key_mode == "kms"
-      error_message = "Account generations require the shared origin gate and KMS signer."
+      condition     = var.domain_owner_key_mode == "kms"
+      error_message = "Account generations require the KMS signer."
     }
   }
 }
