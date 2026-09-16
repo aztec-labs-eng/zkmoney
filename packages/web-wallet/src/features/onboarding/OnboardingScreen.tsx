@@ -1653,6 +1653,7 @@ export function OnboardingScreen({
                 <RegistrationRefundAction
                   record={record}
                   unfunded={!needsRefund}
+                  holdsFunds={depositSeen > 0n}
                   onRestart={needsRefund ? restartAfterRefund : replaceAtEarnedPrice}
                 />
               )}

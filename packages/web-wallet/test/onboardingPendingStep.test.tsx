@@ -1878,6 +1878,51 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(button("Back to wallet")).toBeDefined()
   })
 
+  it("offers recovery, not the restart, when funds reach a refunded address on the claim route", async () => {
+    await seedRecord({ fee: "10000000000000000000", broadcast: true, retries: 3 })
+    const original = getPendingStore().current()!
+    const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
+    const rail = SIPADepositStore.get(webStorage)
+    await rail.load()
+    await rail.upsert(
+      original.sipaAddress as Hex,
+      { phase: "recovered", recoveryTxHash: NAME_HASH },
+      {
+        recipientL2Address: L2_ADDRESS,
+        tokenAddress: original.depositToken,
+        tokenSymbol: "DAI",
+        l1ChainId: original.l1ChainId,
+        messageSecret: NAME_HASH,
+        recoveryAddress: ACCOUNT,
+        recipientHash: NAME_HASH,
+        amount: "5",
+        startTime: 1,
+      },
+    )
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 1 })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: 4102444800,
+      fee: original.fee,
+      minDeposit: "5000000000000000000",
+      feeWaived: false,
+      earnedExpected: true,
+    })
+    // Nothing on this route syncs the rail's record; the live balance is what says funds are back.
+    h.balance = 2n * 10n ** 17n
+    try {
+      await render("/claim/taga?recovery=1")
+      await settleReads()
+      expect(button("Recover deposit")).toBeDefined()
+      expect(button("Register at earned price")).toBeUndefined()
+      expect(container.textContent).toContain("Recover it to your Ethereum wallet first")
+      expect(h.claimTag).not.toHaveBeenCalled()
+    } finally {
+      h.balance = 0n
+    }
+  })
+
   it("replaces an old-price address nothing was sent to with one at the earned price, with a manual completion action", async () => {
     await seedRecord({ fee: "10000000000000000000", broadcast: true, retries: 3 })
     const original = getPendingStore().current()!

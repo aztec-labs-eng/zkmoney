@@ -16,21 +16,25 @@ import { prepareRegistrationRefund, useRegistrationRefunded } from "./registrati
 
 /**
  * The way off an address the earned quote cannot use. A funded one is recovered first, then
- * restarted; an `unfunded` one (nothing ever reached it) is replaced outright.
+ * restarted; an `unfunded` one (nothing ever reached it) is replaced outright. One that
+ * `holdsFunds` again is recovered again, whatever was refunded before.
  */
 export function RegistrationRefundAction({
   record,
   onRestart,
   unfunded = false,
+  holdsFunds = false,
 }: {
   record: PendingRegistrationRecord
   onRestart: (keys: OnboardingKeys) => Promise<void>
   unfunded?: boolean
+  /** The live registration-token balance is not zero. */
+  holdsFunds?: boolean
 }) {
   const { obsidionWallet } = useAztecContext()
   const { gate, state, cancel } = useCeremonyGate()
   const recovered = useRegistrationRefunded(record)
-  const restart = recovered || unfunded
+  const restart = !holdsFunds && (recovered || unfunded)
   useEffect(() => cancel, [cancel])
   const [deposit, setDeposit] = useState<SIPADepositRecord>()
   const [busy, setBusy] = useState(false)
@@ -69,7 +73,7 @@ export function RegistrationRefundAction({
       <p>
         {unfunded
           ? "Nothing was sent to this address, and its price is not the earned one. Request a new address at the earned 5 DAI price, then fund that new address."
-          : recovered
+          : restart
           ? "Your deposit was recovered. Request a new address at the earned 5 DAI price, then fund that new address. Your wallet access is unchanged."
           : "This deposit cannot complete the old registration price. Recover it to your Ethereum wallet first, then register at the earned 5 DAI price. Do not send more to this address. Recovery requires ETH for gas."}
       </p>

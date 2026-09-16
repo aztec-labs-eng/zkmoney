@@ -190,6 +190,26 @@ describe("earned registration refund", () => {
       txHash: again,
     })
   })
+  it("keeps the entry a refund bought when a later, smaller refund follows", async () => {
+    await markRefunded()
+    expect(registrationRefunded(record)).toBe(true)
+    const later = `0x${"88".repeat(32)}` as Hex
+    h.receipt.mockImplementation(async ({ hash: wanted }: { hash: Hex }) => ({
+      status: "success",
+      logs: [
+        wanted === later
+          ? { ...transfer, data: encodeAbiParameters([{ type: "uint256" }], [dai / 5n]) }
+          : transfer,
+      ],
+    }))
+    await rail().upsert(sipa, { phase: "recoverable" })
+    await rail().upsert(sipa, { phase: "recovered", recoveryTxHash: later })
+    expect(registrationRefunded(record)).toBe(true)
+    await expect(assertRegistrationRefunded(record, config)).resolves.toEqual({
+      amount: 5n * dai,
+      txHash: hash,
+    })
+  })
   it("attributes a confirmed hash the rail holds under another token's name", async () => {
     await rail().upsert(sipa, {
       phase: "recovered",
@@ -286,6 +306,17 @@ describe("a refund submitted in an earlier session", () => {
     expect(registrationRefunded(record)).toBe(false)
     await reconcileRegistrationRefund(record, config)
     expect(h.receipt).toHaveBeenCalledWith({ hash })
+    expect(rail().get(sipa)).toMatchObject({ phase: "recovered", recoveryTxHash: hash })
+    expect(registrationRefunded(record)).toBe(true)
+  })
+  it("settles on a later pass when the balance read failed after the receipt was remembered", async () => {
+    await stamped()
+    h.balance.mockRejectedValueOnce(new Error("rpc down"))
+    await reconcileRegistrationRefund(record, config)
+    expect(rail().get(sipa)?.phase).toBe("recoverable")
+    expect(registrationRefunded(record)).toBe(false)
+    await reconcileRegistrationRefund(record, config)
+    expect(h.receipt).toHaveBeenCalledTimes(1)
     expect(rail().get(sipa)).toMatchObject({ phase: "recovered", recoveryTxHash: hash })
     expect(registrationRefunded(record)).toBe(true)
   })
