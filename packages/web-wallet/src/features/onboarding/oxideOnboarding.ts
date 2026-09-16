@@ -877,14 +877,13 @@ export async function claimTag(
   const prior = refundedRecord ?? replacedRecord
   if (prior) {
     // The checkpoint overwrites the old record; a deposit reaching its address later is recovered
-    // off this copy. A refunded address is taken to have used the account's one-shot broadcast; an
-    // unfunded one only when it recorded that, or inherited it.
+    // off this copy. The old address spent the account's one-shot broadcast only if it recorded
+    // one, or inherited that: a refund moves L1 funds and says nothing about it.
     archiveReplacedRegistration(prior)
     deps.replaced = {
       sipaAddress: prior.sipaAddress,
       refunded: refundedRecord !== undefined,
-      broadcastSpent:
-        refundedRecord !== undefined || prior.broadcast || prior.replaced?.broadcastSpent === true,
+      broadcastSpent: prior.broadcast || prior.replaced?.broadcastSpent === true,
     }
   }
   if (refundedRecord) {

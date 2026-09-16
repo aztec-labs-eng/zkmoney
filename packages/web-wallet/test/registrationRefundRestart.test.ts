@@ -445,6 +445,26 @@ describe("refund then restart the earned registration", () => {
       replaced: { sipaAddress: OLD, refunded: false, broadcastSpent: false },
     })
   })
+  it("leaves the broadcast to the relayer rail when the refunded address never used it", async () => {
+    await getPendingStore().upsert(OWNER, { broadcast: false })
+    const result = await claimTag(
+      "demo",
+      keys,
+      h.config,
+      {} as never,
+      undefined,
+      true,
+      getPendingStore().get(OWNER)!,
+    )
+    if (result.kind !== "pending") throw new Error("expected new deposit")
+    await result.broadcastDone
+    expect(h.broadcast).toHaveBeenCalledTimes(1)
+    expect(getPendingStore().get(OWNER)).toMatchObject({
+      sipaAddress: NEW,
+      replaced: { sipaAddress: OLD, refunded: true, broadcastSpent: false },
+    })
+    expect(hasWalletEntry()).toBe(true)
+  })
   it("inherits a spent broadcast through a chain of replacements", async () => {
     const spent = { sipaAddress: TOKEN, refunded: false, broadcastSpent: true }
     await getPendingStore().upsert(OWNER, { broadcast: false, replaced: spent })

@@ -22,7 +22,7 @@ import { l1PublicClient } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { healRegistrationDeposits } from "./registrationDepositSeed"
 import type { RegistrationTerms } from "./registrationTerms"
-import { getPendingStore } from "./webRegistration"
+import { getPendingStore, registrationRecordForSipa } from "./webRegistration"
 
 /**
  * A deposit whose committed fee cannot use the earned quote needs a refund first, then a restart.
@@ -191,6 +191,41 @@ export function registrationRefunded(record: PendingRegistrationRecord): boolean
     return true
   }
   return refundEvidence(record).length > 0
+}
+
+/**
+ * A recovery confirmed off `sipa` from any surface, the activity list included. One that moved a
+ * registration's token is remembered as its refund, and the registration is funded no longer.
+ */
+export async function registrationRefundConfirmed(
+  sipa: string,
+  token: string,
+  l1ChainId: number,
+  txHash: Hash,
+): Promise<void> {
+  const record = registrationRecordForSipa(sipa)
+  if (
+    !record ||
+    record.l1ChainId !== l1ChainId ||
+    record.depositToken.toLowerCase() !== token.toLowerCase()
+  )
+    return
+  rememberRefund(record, txHash)
+  const live = getPendingStore().get(record.account)
+  if (
+    live?.sipaAddress.toLowerCase() === sipa.toLowerCase() &&
+    (live.fundedAt !== undefined || live.phase === "funded") &&
+    live.sweptAt === undefined &&
+    !live.sweepTxHash
+  ) {
+    await getPendingStore()
+      .upsert(record.account, {
+        fundedAt: undefined,
+        fundingTxHash: undefined,
+        phase: "awaiting_deposit",
+      })
+      .catch(() => {})
+  }
 }
 
 const reconciling = new Map<string, Promise<void>>()

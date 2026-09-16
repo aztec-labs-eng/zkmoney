@@ -350,10 +350,9 @@ export interface PendingRegistrationStoreLike {
 
 /** L1 deposit/sweep reads for a registration SIPA — the progress signal behind the registry read. */
 export interface RegistrationDepositReader {
-  /** ERC-20 transfers of `token` into `sipa` (bounded window). */
+  /** ERC-20 transfers of `token` into `sipa` (bounded window): names the funding tx. */
   readFunding(sipa: Address, token: Address): Promise<{ amount: bigint; txHash: Hex }[]>
-  /** `sipa`'s held `token` balance. Transfers are a bounded log scan and miss a deposit whose log
-   *  falls outside the window or is dropped by the RPC; the balance cannot be missed that way. */
+  /** `sipa`'s held `token` balance — the funded signal, the read the relayer sweeps on. */
   readBalance(sipa: Address, token: Address): Promise<bigint>
   /** `Sweep` events on `sipa`. */
   readSweeps(sipa: Address): Promise<{ txHash: Hex }[]>
@@ -801,21 +800,15 @@ async function resumeTickBody(
   }
 
   // ── Deposit / sweep observation — progress, not confirmation. ──
-  const [funding, sweeps, floor] = await Promise.all([
-    deposits.readFunding(sipa, record.depositToken as Address),
+  const depositToken = record.depositToken as Address
+  const [balance, sweeps, floor] = await Promise.all([
+    deposits.readBalance(sipa, depositToken).catch(() => undefined),
     deposits.readSweeps(sipa),
-    deposits.floor(record.depositToken as Address, record.account),
+    deposits.floor(depositToken, record.account),
   ])
-  const observed = funding.reduce((sum, f) => sum + f.amount, 0n)
-  // Transfers are a bounded, chunked log scan, so a deposit whose log falls outside the window or
-  // is dropped by the RPC leaves `observed` at zero while the SIPA plainly holds the money. The
-  // balance cannot be missed that way, so it backstops the scan — the same read the relayer sweeps
-  // on. A swept SIPA reads zero either way and correctly stays unfunded.
-  const total =
-    observed > 0n
-      ? observed
-      : await deposits.readBalance(sipa, record.depositToken as Address).catch(() => 0n)
-  const funded = total > 0n && total >= floor
+  // Funded is what the address holds now: a recovery leaves the incoming transfers behind, so
+  // their sum overstates a refunded address. An unreadable balance decides nothing this tick.
+  const funded = balance !== undefined && balance > 0n && balance >= floor
   const swept = sweeps.length > 0
 
   if (swept && record.sweptAt === undefined) {
@@ -827,6 +820,7 @@ async function resumeTickBody(
     return backoff(RESUME_DETECT_POLL_MS)
   }
   if (funded && record.fundedAt === undefined) {
+    const funding = await deposits.readFunding(sipa, depositToken).catch(() => [])
     await pendingStore
       .upsert(account, { fundedAt: now(), fundingTxHash: funding[0]?.txHash, phase: "funded" })
       .catch(() => {})

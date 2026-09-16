@@ -31,6 +31,7 @@ import {
   oxideEnvFor,
   requireTupleField,
 } from "../../config/oxideTuple"
+import { registrationRefundConfirmed } from "../onboarding/registrationQuoteRecovery"
 import { registrationRecordForSipa } from "../onboarding/webRegistration"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
@@ -127,7 +128,7 @@ export async function recoverSipaDeposit(
         : "This deposit reads as already swept, but it predates token tracking — if it was made on an older deployment, contact support before assuming the funds moved.",
     )
   }
-  return await (deps.run ?? runSipaRecovery)({
+  const hash = await (deps.run ?? runSipaRecovery)({
     record,
     stealthKey: await deps.stealthKey(),
     target: deps.channel.target,
@@ -138,6 +139,8 @@ export async function recoverSipaDeposit(
     waitForReceipt: deps.channel.waitForReceipt,
     store: deps.store,
   })
+  await registrationRefundConfirmed(record.sipaAddress, token, deps.chainId, hash).catch(() => {})
+  return hash
 }
 
 /**

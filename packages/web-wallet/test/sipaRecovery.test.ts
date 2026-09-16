@@ -205,6 +205,47 @@ describe("recoverSipaDeposit", () => {
     expect(readBalance).toHaveBeenCalledWith(SIPA, TUPLE_TOKEN)
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ token: TUPLE_TOKEN }))
   })
+
+  it("remembers a registration deposit's recovery as its refund, whatever surface ran it", async () => {
+    const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
+    const { registrationRefunded } = await import(
+      "../src/features/onboarding/registrationQuoteRecovery"
+    )
+    localStorage.clear()
+    const pending = await getPendingStore().upsert(
+      WALLET,
+      {},
+      {
+        tag: "demo",
+        nameHash: HASH,
+        l2Address: "0xaa",
+        l1ChainId: 11155111,
+        sipaAddress: SIPA,
+        fee: "1",
+        beneficiary: WALLET,
+        depositToken: RECORD_TOKEN,
+        broadcast: true,
+        phase: "funded",
+        fundedAt: NOW,
+        retries: 0,
+        startTime: NOW,
+      },
+    )
+    expect(registrationRefunded(pending)).toBe(false)
+    // Another token recovered off the address is not the registration's refund.
+    await recoverSipaDeposit(
+      record(),
+      deps(async () => 5n),
+    )
+    expect(registrationRefunded(pending)).toBe(false)
+    expect(getPendingStore().get(WALLET)?.phase).toBe("funded")
+    await recoverSipaDeposit(
+      record({ tokenAddress: RECORD_TOKEN }),
+      deps(async () => 5n),
+    )
+    expect(registrationRefunded(pending)).toBe(true)
+    expect(getPendingStore().get(WALLET)).toMatchObject({ phase: "awaiting_deposit" })
+  })
 })
 
 describe("injectedWalletChannel", () => {

@@ -515,6 +515,7 @@ describe("resumeOxideRegistration", () => {
 
   it("marks the record funded when a deposit at/above the floor lands", async () => {
     const { deps, store, deposits } = resumeDeps({})
+    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockResolvedValue(50n)
     ;(deposits.readFunding as ReturnType<typeof vi.fn>).mockResolvedValue([
       { amount: 50n, txHash: `0x${"ee".repeat(32)}` },
     ])
@@ -523,6 +524,30 @@ describe("resumeOxideRegistration", () => {
     const rec = store.get(OWNER)!
     expect(rec.phase).toBe("funded")
     expect(rec.fundedAt).toBeDefined()
+    expect(rec.fundingTxHash).toBe(`0x${"ee".repeat(32)}`)
+  })
+
+  it("reads funding off the balance, not the sum of transfers a refund left behind", async () => {
+    const { deps, store, deposits } = resumeDeps({})
+    // 13 in, refunded, 2 in: the transfers still sum past the floor of 10.
+    ;(deposits.readFunding as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { amount: 13n, txHash: `0x${"ee".repeat(32)}` },
+      { amount: 2n, txHash: `0x${"ef".repeat(32)}` },
+    ])
+    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockResolvedValue(2n)
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    expect(store.get(OWNER)!.phase).toBe("awaiting_deposit")
+    expect(store.get(OWNER)!.fundedAt).toBeUndefined()
+  })
+
+  it("decides nothing about funding when the balance cannot be read", async () => {
+    const { deps, store, deposits } = resumeDeps({})
+    ;(deposits.readFunding as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { amount: 50n, txHash: `0x${"ee".repeat(32)}` },
+    ])
+    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("rpc"))
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    expect(store.get(OWNER)!.fundedAt).toBeUndefined()
   })
 
   it("re-broadcasts an un-broadcast record when sign deps are available", async () => {
@@ -578,9 +603,7 @@ describe("resumeOxideRegistration", () => {
       { fundedAt: 0, lastBroadcastAt: 1_000 },
       { getSignDeps: signDepsWith(broadcast), now: () => 1_000 + AWAITING_SWEEP_WINDOW_MS },
     )
-    ;(deposits.readFunding as ReturnType<typeof vi.fn>).mockResolvedValue([
-      { amount: 50n, txHash: `0x${"ee".repeat(32)}` },
-    ])
+    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockResolvedValue(50n)
     expect(await resumeOxideRegistration(deps)).toBe("pending")
     expect(broadcast).not.toHaveBeenCalled()
   })
@@ -592,9 +615,7 @@ describe("resumeOxideRegistration", () => {
       { fundedAt: 0, lastBroadcastAt: 1_000 },
       { getSignDeps: signDepsWith(broadcast), now: () => nudgedAt },
     )
-    ;(deposits.readFunding as ReturnType<typeof vi.fn>).mockResolvedValue([
-      { amount: 50n, txHash: `0x${"ee".repeat(32)}` },
-    ])
+    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockResolvedValue(50n)
     await resumeOxideRegistration(deps)
     expect(broadcast).toHaveBeenCalledOnce()
     expect(store.get(OWNER)!.lastBroadcastAt).toBe(nudgedAt)
@@ -625,9 +646,7 @@ describe("resumeOxideRegistration", () => {
         now: () => 1_000 + AWAITING_SWEEP_WINDOW_MS + 1,
       },
     )
-    ;(deposits.readFunding as ReturnType<typeof vi.fn>).mockResolvedValue([
-      { amount: 50n, txHash: `0x${"ee".repeat(32)}` },
-    ])
+    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockResolvedValue(50n)
     expect(await resumeOxideRegistration(deps)).toBe("pending")
     expect(broadcast).not.toHaveBeenCalled()
   })

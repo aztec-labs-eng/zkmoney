@@ -14,6 +14,7 @@ import {
   prepareRegistrationRefund,
   reconcileRegistrationRefund,
   registrationNeedsRefund,
+  registrationRefundConfirmed,
   registrationRefunded,
 } from "../src/features/onboarding/registrationQuoteRecovery"
 
@@ -173,6 +174,42 @@ describe("earned registration refund", () => {
       tokenSymbol: "DAI",
       amount: "5",
     })
+  })
+  it("keeps a refund confirmed off any surface through a later recovery of another token", async () => {
+    // Nothing of the registration was mounted for either recovery: the rail's record ends up
+    // naming the second token and hash only.
+    await registrationRefundConfirmed(sipa, token, 11155111, hash)
+    expect(registrationRefunded(record)).toBe(true)
+    const other = `0x${"77".repeat(32)}` as Hex
+    await registrationRefundConfirmed(sipa, target, 11155111, other)
+    await rail().upsert(sipa, {
+      phase: "recovered",
+      tokenAddress: target,
+      tokenSymbol: "USDC",
+      recoveryTxHash: other,
+    })
+    h.receipt.mockImplementation(async ({ hash: wanted }: { hash: Hex }) => ({
+      status: "success",
+      logs: wanted === hash ? [transfer] : [],
+    }))
+    expect(registrationRefunded(record)).toBe(true)
+    await expect(assertRegistrationRefunded(record, config)).resolves.toEqual({
+      amount: 5n * dai,
+      txHash: hash,
+    })
+  })
+  it("takes the funded stamp off a registration whose token was recovered", async () => {
+    await getPendingStore().upsert(account, { phase: "funded", fundedAt: 5, fundingTxHash: hash })
+    await registrationRefundConfirmed(sipa, target, 11155111, `0x${"77".repeat(32)}` as Hex)
+    expect(getPendingStore().get(account)).toMatchObject({ phase: "funded", fundedAt: 5 })
+    await registrationRefundConfirmed(sipa, token, 1, hash)
+    expect(getPendingStore().get(account)).toMatchObject({ phase: "funded", fundedAt: 5 })
+    await registrationRefundConfirmed(sipa, token, 11155111, hash)
+    const live = getPendingStore().get(account)!
+    expect(live.phase).toBe("awaiting_deposit")
+    expect(live.fundedAt).toBeUndefined()
+    expect(live.fundingTxHash).toBeUndefined()
+    expect(registrationRefunded(record)).toBe(true)
   })
   it("offers recovery again when registration-token funds return to a refunded address", async () => {
     await markRefunded()
