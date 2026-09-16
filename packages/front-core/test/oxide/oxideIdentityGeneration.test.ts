@@ -199,6 +199,22 @@ describe("resolveOxideIdentity", () => {
     expect(identity?.account).toBe(OLD_ACCOUNT)
   })
 
+  it("refuses two named accounts even when only one carries a usable record, in either order", async () => {
+    const chain: Chain = {
+      accounts: {
+        [OLD.accountFactory.toLowerCase()]: OLD_ACCOUNT,
+        [CURRENT.accountFactory.toLowerCase()]: NEW_ACCOUNT,
+      },
+      names: { [OLD_ACCOUNT.toLowerCase()]: NAME_HASH, [NEW_ACCOUNT.toLowerCase()]: NAME_HASH },
+      records: {
+        [OLD_ACCOUNT.toLowerCase()]: { l2Address: L2 },
+        [NEW_ACCOUNT.toLowerCase()]: { l2Address: L2, rollupVersion: 6n },
+      },
+    }
+    await expect(resolve(chain, [OLD, CURRENT])).rejects.toThrow(AmbiguousOxideIdentityError)
+    await expect(resolve(chain, [CURRENT, OLD])).rejects.toThrow(AmbiguousOxideIdentityError)
+  })
+
   it("reports a record written for another rollup as unverified, never as this rollup's account", async () => {
     const chain: Chain = {
       ...registeredUnderOld,

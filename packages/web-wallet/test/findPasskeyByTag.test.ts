@@ -31,6 +31,15 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.service }))
+vi.mock("../src/features/onboarding/oxideGenerations", () => ({
+  loadOxideGenerations: async () => ({
+    reader: {},
+    registry: `0x${"22".repeat(20)}`,
+    rollupVersion: "1",
+    catalog: [],
+  }),
+  generationFactories: () => [`0x${"11".repeat(20)}`],
+}))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ rpId: "localhost" }) }))
 vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({
@@ -59,6 +68,16 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   createOxideL1Reader: () => ({
     predictAccountAddress: async () => `0x${"33".repeat(20)}`,
     readNameOf: h.readNameOf,
+    resolveOxideIdentity: async () => {
+      const nameHash = await h.readNameOf()
+      return /^0x0*$/.test(nameHash)
+        ? { kind: "none" }
+        : {
+            kind: "verified",
+            identity: { account: `0x${"33".repeat(20)}`, nameHash, generations: [] },
+          }
+    },
+
     readAuthKeys: h.readAuthKeys,
     getCode: h.getCode,
   }),
@@ -203,6 +222,7 @@ describe("enterWithPasskey under a credential hint", () => {
     ceremony.asserts.length = 0
     const wallet = walletFor(a.secretKey)
     const result = await enterWithPasskey(wallet, config, "alice", {
+      contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
       hints: hint(a),
@@ -226,6 +246,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const a = await service.createPasskey("@alice")
     ceremony.asserts.length = 0
     await enterWithPasskey(walletFor(a.secretKey), config, "alice", {
+      contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
       hints: hint(a),
@@ -240,6 +261,7 @@ describe("enterWithPasskey under a credential hint", () => {
     ceremony.asserts.length = 0
     const { gate } = gateFor()
     const result = await enterWithPasskey(walletFor(a.secretKey), config, "alice", {
+      contractService: {} as never,
       gate,
       tiers: registry,
       hints: hint(a),
@@ -256,6 +278,7 @@ describe("enterWithPasskey under a credential hint", () => {
     await committed(service, c)
     ceremony.asserts.length = 0
     const result = await enterWithPasskey(walletFor(a.secretKey), config, "alice", {
+      contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
       hints: hint(a),
@@ -273,6 +296,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const wallet = walletFor(a.secretKey)
     await expect(
       enterWithPasskey(wallet, config, "alice", {
+        contractService: {} as never,
         gate: gateFor().gate,
         tiers: registry,
         hints: hint(a),
@@ -296,6 +320,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const wallet = walletFor(a.secretKey)
     await expect(
       enterWithPasskey(wallet, config, "alice", {
+        contractService: {} as never,
         gate: gateFor().gate,
         tiers: registry,
         hints: hint(a),
@@ -314,6 +339,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const wallet = walletFor(a.secretKey)
     await expect(
       enterWithPasskey(wallet, config, "alice", {
+        contractService: {} as never,
         gate: gateFor().gate,
         tiers: registry,
         hints: hint(a),
@@ -328,6 +354,7 @@ describe("enterWithPasskey under a credential hint", () => {
     ceremony.opts.prfAtAssert = false
     await expect(
       enterWithPasskey(walletFor(a.secretKey), config, "alice", {
+        contractService: {} as never,
         gate: gateFor().gate,
         tiers: registry,
         hints: hint(a),
@@ -338,6 +365,7 @@ describe("enterWithPasskey under a credential hint", () => {
     controller.abort()
     await expect(
       enterWithPasskey(walletFor(a.secretKey), config, "alice", {
+        contractService: {} as never,
         gate,
         tiers: registry,
         hints: hint(a),
@@ -351,6 +379,7 @@ describe("enterWithPasskey under a credential hint", () => {
     h.readNameOf.mockResolvedValue(nameOf("bob"))
     remember(a, "bob")
     const result = await enterWithPasskey(walletFor(a.secretKey), config, "alice", {
+      contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
       hints: hint(a),
@@ -363,6 +392,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const a = await service.createPasskey("@alice")
     const wallet = walletFor(a.secretKey)
     const result = await enterWithPasskey(wallet, config, "alice", {
+      contractService: {} as never,
       gate: gateFor().gate,
       tiers: [],
       hints: hint(a),
@@ -389,6 +419,7 @@ describe("enterWithPasskey under a credential hint", () => {
     await record(service, a, ELSEWHERE)
     const wallet = walletFor(a.secretKey)
     const result = await enterWithPasskey(wallet, config, "alice", {
+      contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
       hints: hint(a),
@@ -416,6 +447,7 @@ describe("enterWithPasskey under a credential hint", () => {
     })
     await expect(
       enterWithPasskey(wallet, config, "alice", {
+        contractService: {} as never,
         gate: gateFor().gate,
         tiers: registry,
         hints: hint(a),
@@ -428,6 +460,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const a = await service.createPasskey("@alice")
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const result = await enterWithPasskey(walletFor(a.secretKey), config, undefined, {
+      contractService: {} as never,
       gate: gateFor().gate,
       tiers: [],
       chooser: true,
@@ -448,6 +481,7 @@ describe("strictTag on the session's own key", () => {
     remember(a, "bob")
     const wallet = walletFor(a.secretKey)
     const strict = await enterWithPasskey(wallet, config, "alice", {
+      contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
       strictTag: true,
@@ -455,6 +489,7 @@ describe("strictTag on the session's own key", () => {
     })
     expect(strict).toMatchObject({ entered: false, reason: "confirm" })
     const plain = await enterWithPasskey(wallet, config, "alice", {
+      contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
     })
@@ -474,6 +509,7 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     const { gate } = gateFor()
     const wallet = walletFor(a.secretKey)
     const entering = enterWithPasskey(wallet, config, "alice", {
+      contractService: {} as never,
       gate,
       tiers: registry,
       hints: hint(a),
@@ -507,6 +543,7 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     const cancel = new AbortController()
     const wallet = walletFor(a.secretKey)
     const entering = enterWithPasskey(wallet, config, "alice", {
+      contractService: {} as never,
       gate: gateFor().gate,
       tiers: tier,
       hints: hint(a),
@@ -529,6 +566,7 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     const cancel = new AbortController()
     const wallet = walletFor(a.secretKey)
     const entering = enterWithPasskey(wallet, config, "alice", {
+      contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
       hints: hint(a),
@@ -550,6 +588,7 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     const wallet = walletFor(a.secretKey, { createObsidionAccount })
     const cancel = new AbortController()
     const entering = enterWithPasskey(wallet, config, "alice", {
+      contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
       hints: hint(a),
@@ -580,6 +619,7 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     })
     const cancel = new AbortController()
     const entering = enterWithPasskey(walletFor(a.secretKey), config, "alice", {
+      contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
       hints: hint(a),
@@ -602,6 +642,7 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     h.storageIdFromSecret.mockImplementationOnce(() => deriving.promise)
     const cancel = new AbortController()
     const entering = enterWithPasskey(walletFor(a.secretKey), config, "alice", {
+      contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
       hints: hint(a),
@@ -634,6 +675,7 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     const cancel = new AbortController()
     const wallet = walletFor(a.secretKey)
     const entering = enterWithPasskey(wallet, config, "alice", {
+      contractService: {} as never,
       gate,
       tiers: registry,
       hints: hint(a),
@@ -658,6 +700,7 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     const { gate, controller } = gateFor()
     const wallet = walletFor(a.secretKey)
     const entering = enterWithPasskey(wallet, config, "alice", {
+      contractService: {} as never,
       gate,
       tiers: registry,
       hints: hint(a),

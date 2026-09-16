@@ -113,12 +113,10 @@ export async function resolveOxideIdentity(
     verifiedByAccount.set(key, { account, nameHash, generations: [generation] })
   }
 
-  const identities = [...verifiedByAccount.values()]
-  if (identities.length > 1) {
-    throw new AmbiguousOxideIdentityError(identities.map((identity) => identity.account))
-  }
-  if (identities[0]) return { kind: "verified", identity: identities[0] }
   const accounts = [...named.values()]
+  if (accounts.length > 1) throw new AmbiguousOxideIdentityError(accounts)
+  const identity = [...verifiedByAccount.values()][0]
+  if (identity) return { kind: "verified", identity }
   return accounts.length > 0 ? { kind: "unverified", accounts } : { kind: "none" }
 }
 

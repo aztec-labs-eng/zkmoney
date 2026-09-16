@@ -37,9 +37,34 @@ vi.mock("../src/features/onboarding/oxideOnboarding", () => ({
   buildClaimSubscribeWitness,
 }))
 const { nameClaimRecord } = vi.hoisted(() => ({ nameClaimRecord: vi.fn() }))
+const generationFpcs: string[] = []
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   NameClaimStore: { get: () => ({ get: nameClaimRecord }) },
+  deriveBootstrapKey: () => ({ address: `0x${"b0".repeat(20)}` }),
+  resolveOxideIdentity: async () => ({
+    kind: "verified",
+    identity: {
+      account: `0x${"a1".repeat(20)}`,
+      nameHash: `0x${"ab".repeat(32)}`,
+      generations: generationFpcs.map((fpcAddress) => ({
+        fpcAddress,
+        accountFactory: `0x${"c1".repeat(20)}`,
+        implementation: `0x${"d1".repeat(20)}`,
+        namePortal: `0x${"e1".repeat(20)}`,
+        rollupVersion: "1",
+      })),
+    },
+  }),
+}))
+vi.mock("../src/features/onboarding/oxideGenerations", () => ({
+  loadOxideGenerations: async () => ({
+    reader: {},
+    registry: `0x${"22".repeat(20)}`,
+    rollupVersion: "1",
+    catalog: [],
+  }),
+  generationFactories: () => [],
 }))
 
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -48,10 +73,11 @@ import { claimSponsorContext } from "../src/features/onboarding/claimSponsorship
 import { RAIL_REGISTRATION_BROADCAST, RAIL_REGISTERED } from "../src/features/onboarding/rails"
 
 const tuple = (version: string, fpcBeneficiary: string) =>
-  ({ version, fpcBeneficiary } as unknown as OxideEnvTuple)
+  ({ version, fpcBeneficiary, l2Token: `0x${"07".repeat(32)}` } as unknown as OxideEnvTuple)
 const CURRENT_TUPLE = tuple("v7", `0x${"a2".repeat(32)}`)
 const HISTORIC_TUPLE = tuple("v6", `0x${"a1".repeat(32)}`)
-const POLICY = { root: "0xpolicy" }
+const OPEN_WITNESSES = [{ entry: { kind: 4 } }]
+const POLICY = { root: "0xpolicy", witnesses: OPEN_WITNESSES }
 const BUNDLED = { name: "ClaimFPC:bundled" }
 const REGISTERED = { name: "ClaimFPC:registered" }
 /** The deployment's second rail: what the wallet's declared name resolves to. */
@@ -126,7 +152,7 @@ describe("claimSponsorContext", () => {
   })
 })
 
-const STRICT_POLICY = { root: "0xstrict" }
+const STRICT_POLICY = { root: "0xstrict", witnesses: OPEN_WITNESSES }
 /** The shipped deployment: the one-shot broadcast rail first, then the refilling product rail. */
 const DEPLOYED_RAILS = [
   { railId: 0, name: RAIL_REGISTRATION_BROADCAST, gate: "nameClaim", policy: STRICT_POLICY },
@@ -154,6 +180,8 @@ function manifestDeps(fpc: string, account: string) {
   collectOnboardingKeys.mockResolvedValue({ secretKey: "0xmsk", pubkeyHex: "0xpub" })
   buildClaimSubscribeWitness.mockResolvedValue(NAME_CLAIM)
   registrationGateWitness.mockResolvedValue({ gate: REGISTRATION_GATE })
+  generationFpcs.length = 0
+  generationFpcs.push(fpc, "0xfpcRetired")
   return {
     wallet: { pxe: {}, node: {} },
     account: { getAddress: () => address(account) },
@@ -203,14 +231,14 @@ describe("the deployment generation a flow names decides which ClaimFPC it rides
 
     expect(loadClaimFpcPolicyAt.mock.calls[0][2]).toBe(HISTORIC_TUPLE.fpcBeneficiary)
     expect(sponsor.fpcAddress.toString()).toBe("0xfpcRetired")
-    expect(await registrationGateWitness.mock.calls[0][0].readTuple()).toBe(HISTORIC_TUPLE)
+    expect(registrationGateWitness.mock.calls[0][0].generation.fpcAddress).toBe("0xfpcRetired")
   })
 
   it("hands the current tuple to the gate when no generation is named", async () => {
     await claimSponsorContext(manifestDeps("0xfpc9", "0xacc9"), RAIL_REGISTERED)
 
     expect(loadClaimFpcPolicyAt).not.toHaveBeenCalled()
-    expect(await registrationGateWitness.mock.calls[0][0].readTuple()).toBe(CURRENT_TUPLE)
+    expect(registrationGateWitness.mock.calls[0][0].generation.fpcAddress).toBe("0xfpc9")
   })
 
   it("refuses a generation whose manifest entry names no ClaimFPC", async () => {

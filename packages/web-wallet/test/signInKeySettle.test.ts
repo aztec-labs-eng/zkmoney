@@ -66,6 +66,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
       readAuthKeys: h.readAuthKeys,
     }),
     readInstalledPasskeyKey: h.readInstalledPasskeyKey,
+    resolveOxideIdentity: async () => ({ kind: "none" }),
   }
 })
 
@@ -169,6 +170,7 @@ const enter = (
   options: { chooser?: boolean; signal?: AbortSignal; tiers?: AnchorTier[] } = {},
 ) =>
   enterWithPasskey(wallet, config, undefined, {
+    contractService: {} as never,
     gate,
     tiers: options.tiers ?? registry,
     chooser: options.chooser ?? true,
@@ -275,7 +277,7 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
     installs(REAL)
     h.enterTiers.mockResolvedValue(registry)
     const { gate } = gateFor()
-    await enterWithPasskey(wallet, config, "alice", { gate, chooser: true })
+    await enterWithPasskey(wallet, config, "alice", { contractService: {} as never, gate, chooser: true })
     expect(h.enterTiers).toHaveBeenCalledWith(config)
   })
 

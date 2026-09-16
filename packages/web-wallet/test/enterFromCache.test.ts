@@ -36,8 +36,18 @@ vi.mock("../src/config/oxideTuple", () => ({
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   l1PublicClient: () => ({}),
 }))
+vi.mock("../src/features/onboarding/oxideGenerations", () => ({
+  loadOxideGenerations: async () => ({
+    reader: {},
+    registry: `0x${"22".repeat(20)}`,
+    rollupVersion: "1",
+    catalog: [],
+  }),
+  generationFactories: () => [`0x${"11".repeat(20)}`],
+}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  resolveOxideIdentity: async () => ({ kind: "none" }),
   AccountStorage: { get: () => ({ addWebauthnAccount: h.addWebauthnAccount }) },
   createOxideL1Reader: () => ({
     predictAccountAddress: async () => `0x${"33".repeat(20)}`,
@@ -85,7 +95,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe("enterWithPasskey from the session's key", () => {
   it("a zero Registry record is a nameless account, adopted with no ceremony and no gate", async () => {
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
-    const result = await enterWithPasskey(wallet, config, undefined, { gate, tiers: [] })
+    const result = await enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [] })
     expect(result).toMatchObject({ entered: false, reason: "unclaimed", account })
     expect(gate).not.toHaveBeenCalled()
     expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
@@ -102,7 +112,7 @@ describe("enterWithPasskey from the session's key", () => {
   it("a held key recorded under another signing key derives no matching address: refused", async () => {
     h.recoverFromCache.mockResolvedValue({ ...held, pubkey: "cd".repeat(64) })
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
-    await expect(enterWithPasskey(wallet, config, undefined, { gate, tiers: [] })).rejects.toThrow(
+    await expect(enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [] })).rejects.toThrow(
       /does not match/,
     )
     expect(deriveAccountAddress).toHaveBeenCalledWith(msk, "cd".repeat(64))
@@ -113,7 +123,7 @@ describe("enterWithPasskey from the session's key", () => {
   it("a Registry record whose name the claim link carries enters at once", async () => {
     const { composeWireNameHash } = await import("@obsidion/front-core")
     h.readNameOf.mockResolvedValue(composeWireNameHash("alice", "zkmoney.eth"))
-    const result = await enterWithPasskey(wallet, config, "alice", { gate, tiers: [] })
+    const result = await enterWithPasskey(wallet, config, "alice", { contractService: {} as never, gate, tiers: [] })
     expect(result).toMatchObject({ entered: true, handle: "alice", address: ADDR })
     expect(gate).not.toHaveBeenCalled()
   })
@@ -121,7 +131,7 @@ describe("enterWithPasskey from the session's key", () => {
   it("the chooser ignores the held key and runs the ceremony behind the gate", async () => {
     h.beginRecovery.mockResolvedValue(held)
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
-    await enterWithPasskey(wallet, config, undefined, { gate, tiers: [], chooser: true })
+    await enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [], chooser: true })
     expect(gate).toHaveBeenCalledTimes(1)
     expect(h.beginRecovery).toHaveBeenCalledWith({ discover: true })
     expect(h.recoverFromCache).not.toHaveBeenCalled()
@@ -132,7 +142,7 @@ describe("enterWithPasskey from the session's key", () => {
     h.recoverFromCache.mockResolvedValue(undefined)
     h.beginRecovery.mockResolvedValue(held)
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
-    await enterWithPasskey(wallet, config, undefined, { gate, tiers: [] })
+    await enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [] })
     expect(h.beginRecovery).toHaveBeenCalledWith({ discover: true })
   })
 
@@ -141,7 +151,7 @@ describe("enterWithPasskey from the session's key", () => {
     h.recoverFromCache.mockResolvedValue(undefined)
     h.beginRecovery.mockResolvedValue(held)
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
-    await enterWithPasskey(wallet, config, undefined, { gate, tiers: [] })
+    await enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [] })
     expect(h.beginRecovery).toHaveBeenCalledWith({ credentialId: undefined })
   })
 })

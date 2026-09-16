@@ -41,7 +41,7 @@ import {
 } from "@obsidion/sdk"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
@@ -176,17 +176,23 @@ export async function claimSponsorContext(
   }
 }
 
-// One utility call per (account, FPC, rail), not per transaction. Keying on the FPC address is what
-// makes a redeploy re-ask instead of trusting an answer about a contract that no longer serves us;
-// keying on the rail is what keeps one rail's answer from standing in for another's.
+// One utility call per (network, account, FPC, rail), not per transaction. Keying on the FPC address
+// is what makes a redeploy re-ask instead of trusting an answer about a contract that no longer
+// serves us; keying on the rail keeps one rail's answer from standing in for another's; keying on
+// the network keeps one network's answer from standing in for another's, because an L2 address and
+// an FPC address can repeat across networks.
 const subscriptionChecks = new Map<string, Promise<boolean>>()
 
-const subscriptionKey = (account: ObsidionAccount, fpcAddress: AztecAddress, railId: number) =>
-  `${account.getAddress().toString()}|${fpcAddress.toString()}|${railId}`
+const subscriptionKey = (
+  network: string,
+  account: ObsidionAccount,
+  fpcAddress: AztecAddress,
+  railId: number,
+) => `${network}|${account.getAddress().toString()}|${fpcAddress.toString()}|${railId}`
 
 /** True when this account has no subscription note for this rail of the live ClaimFPC. */
 async function needsSubscription(deps: SponsorLegDeps): Promise<boolean> {
-  const key = subscriptionKey(deps.account, deps.fpcAddress, deps.rail.railId)
+  const key = subscriptionKey(deps.config.network, deps.account, deps.fpcAddress, deps.rail.railId)
   const cached = subscriptionChecks.get(key)
   if (cached) return cached
   const check = hasClaimFpcSubscription(
@@ -215,7 +221,11 @@ export function noteSubscribed(
   fpcAddress: AztecAddress,
   railId: number,
 ): void {
-  subscriptionChecks.set(subscriptionKey(account, fpcAddress, railId), Promise.resolve(false))
+  const { network } = getConfig()
+  subscriptionChecks.set(
+    subscriptionKey(network, account, fpcAddress, railId),
+    Promise.resolve(false),
+  )
 }
 
 /**
@@ -321,8 +331,9 @@ function railCovers(rail: ClaimFpcRailPolicy, target: AztecAddress): boolean {
 
 /**
  * The instances this account's registration can ride, the one the profile names current first. A
- * ClaimFPC only accepts the portal message its own Config pins, so an existing user rides the
- * instance of the generation that registered them until oxide re-notifies the current one. Only
+ * ClaimFPC only accepts the portal message its own Config pins, and its gate re-derives the owner
+ * from its own factory, so an existing user rides the instance of the generation that registered
+ * them. A fresh portal message to the current instance does not make it compatible. Only
  * generations that bind the verified identity are listed: an instance of any other generation
  * cannot gate this account, and a batch that rides it is refused on chain. Several compatible
  * instances are not an ambiguity; the first that answers is taken.
@@ -357,11 +368,23 @@ async function registrationSponsor(
     tuple?: OxideEnvTuple
   },
 ): Promise<ClaimSponsorContext> {
-  const keys = await collectOnboardingKeys(deps.account)
-  const identity = await verifiedIdentityFor(deps, keys, ctx.config)
   const token = AztecAddress.fromStringUnsafe(
     ctx.tuple?.l2Token ?? (await getOxideTuple(ctx.config)).l2Token,
   )
+  const held: SponsorLegDeps = {
+    wallet: deps.wallet,
+    account: deps.account,
+    config: ctx.config,
+    fpcAddress: ctx.sponsor.fpcAddress,
+    fpcArtifact: ctx.sponsor.fpcArtifact,
+    rail: ctx.rail,
+  }
+  // A note this account already holds rides as it is. Only minting one needs the key, the identity
+  // and a generation, so a subscribed account never unlocks the wallet to pay a fee.
+  if (railCovers(ctx.rail, token) && !(await needsSubscription(held))) return ctx.sponsor
+
+  const keys = await collectOnboardingKeys(deps.account)
+  const identity = await verifiedIdentityFor(deps, keys, ctx.config)
   const pinned = ctx.tuple ? ctx.sponsor.fpcAddress.toString() : undefined
   const targets = registrationTargets(ctx.sponsor, identity).filter(
     (generation) => !pinned || sameFpc(generation.fpcAddress, pinned),
@@ -375,10 +398,9 @@ async function registrationSponsor(
 
   let waiting: RegistrationPending | undefined
   for (const generation of targets) {
-    const address = AztecAddress.fromStringUnsafe(generation.fpcAddress)
     const sponsor = sameFpc(generation.fpcAddress, ctx.sponsor.fpcAddress.toString())
       ? { sponsor: ctx.sponsor, rail: ctx.rail }
-      : await sponsorAt(deps, ctx.railName, address)
+      : await sponsorAt(deps, ctx.railName, generation.fpcAddress)
     if (!railCovers(sponsor.rail, token)) continue
     const leg: SponsorLegDeps = {
       wallet: deps.wallet,
@@ -408,8 +430,12 @@ async function registrationSponsor(
 async function sponsorAt(
   deps: ClaimSponsorDeps,
   railName: string,
-  address: AztecAddress,
+  fpcAddress: string,
 ): Promise<{ sponsor: ClaimSponsorContext; rail: ClaimFpcRailPolicy }> {
-  const { rail } = await loadClaimFpcPolicyAt(deps.contractService, railName, address.toString())
-  return { sponsor: await sponsorFor(deps, rail, address), rail }
+  const { rail, fpcAddress: named } = await loadClaimFpcPolicyAt(
+    deps.contractService,
+    railName,
+    fpcAddress,
+  )
+  return { sponsor: await sponsorFor(deps, rail, named!), rail }
 }

@@ -40,8 +40,18 @@ vi.mock("../src/config/oxideTuple", () => ({
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   l1PublicClient: () => ({}),
 }))
+vi.mock("../src/features/onboarding/oxideGenerations", () => ({
+  loadOxideGenerations: async () => ({
+    reader: {},
+    registry: `0x${"22".repeat(20)}`,
+    rollupVersion: "1",
+    catalog: [],
+  }),
+  generationFactories: () => [`0x${"11".repeat(20)}`],
+}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  resolveOxideIdentity: async () => ({ kind: "none" }),
   AccountStorage: { get: () => ({ addWebauthnAccount: h.addWebauthnAccount }) },
   createOxideL1Reader: () => ({
     predictAccountAddress: async () => `0x${"33".repeat(20)}`,
@@ -145,6 +155,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     ])
     const { gate } = gateFor()
     const result = await enterWithPasskey(wallet as never, config, undefined, {
+      contractService: {} as never,
       gate,
       tiers: masterKeyOnly(created.secretKey),
       chooser: true,
@@ -168,6 +179,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     const { ceremony, created, wallet, deriveAccountAddress } = await freshBrowserWithPasskey()
     const { gate } = gateFor()
     const result = await enterWithPasskey(wallet as never, config, undefined, {
+      contractService: {} as never,
       gate,
       tiers: masterKeyOnly(created.secretKey),
       chooser: true,
@@ -200,6 +212,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     }
     const signIn = (wallet: unknown, tiers: AnchorTier[]) =>
       enterWithPasskey(wallet as never, config, undefined, {
+        contractService: {} as never,
         gate: gateFor().gate,
         tiers,
         chooser: true,
@@ -308,6 +321,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
         h.tiers = masterKeyOnly(created.secretKey)
         const resolved = await resolveHandoff(
           wallet as never,
+          {} as never,
           config,
           hintsFor(created),
           gateFor().gate,
@@ -325,7 +339,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
         h.tiers = [{ name: "campaign", probes: [async () => "absent"] }]
         const before = held()
         await expect(
-          resolveHandoff(wallet as never, config, hintsFor(created), gateFor().gate),
+          resolveHandoff(wallet as never, {} as never, config, hintsFor(created), gateFor().gate),
         ).rejects.toMatchObject({ name: "NoWalletForPasskeyError" })
         committedNothing(createObsidionAccount, before)
       })
