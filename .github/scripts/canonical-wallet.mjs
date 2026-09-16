@@ -37,13 +37,18 @@ try {
           artifacts: request.artifacts,
           portal: request.portal,
           manifestUrl: request.manifestUrl,
+          nodeUrl: request.nodeAuthorization?.url,
         }),
         { mode: 0o600 },
       )
       const result = execFileSync(
         "pnpm",
         ["--filter", "@obsidion/backend", "exec", "tsx", "scripts/canonical-preflight.ts", file],
-        { encoding: "utf8", maxBuffer: 1024 * 1024 },
+        {
+          encoding: "utf8",
+          maxBuffer: 1024 * 1024,
+          env: { ...process.env, DESIRED_AZTEC_API_KEY: store.nodeAuthorization() ?? "" },
+        },
       )
       const line = result.split("\n").find((line) => line.startsWith("CANONICAL_PREFLIGHT="))
       if (!line) throw new Error("Missing canonical compatibility result")
@@ -130,6 +135,12 @@ try {
         DESIRED_FRONTEND_TARGET: "canonical-staging",
         VITE_CLASS_ARTIFACT_CATALOG: canonical(request.artifacts ?? {}),
         DESIRED_ACCOUNT_TEST_MODE: String(request.accountService.testMode),
+      }
+      const nodeKey = store.nodeAuthorization()
+      if (nodeKey) {
+        if (process.env.GITHUB_ACTIONS === "true") console.log(`::add-mask::${nodeKey}`)
+        if (/[\r\n]/.test(nodeKey)) throw new Error("Invalid node credential")
+        values.VITE_NODE_API_KEY = nodeKey
       }
       appendFileSync(
         process.env.GITHUB_ENV,

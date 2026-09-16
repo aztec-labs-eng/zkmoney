@@ -55,6 +55,7 @@ function fixture() {
     registry: request.authority.registry,
     taskTier: "staging",
     schema: undefined,
+    kvsEtag: "reviewed-etag",
   }
   const calls = [],
     requests = []
@@ -62,6 +63,16 @@ function fixture() {
     calls.push(args)
     const command = args.slice(0, 2).join(" ")
     const value = (key) => args[args.indexOf(key) + 1]
+    if (command === "cloudfront-keyvaluestore describe-key-value-store") return { ETag: state.kvsEtag }
+    if (command === "cloudfront-keyvaluestore get-key") return { Value: "Basic reviewed-secret" }
+    if (command === "cloudfront describe-function")
+      return {
+        FunctionSummary: {
+          FunctionConfig: {
+            KeyValueStoreAssociations: { Items: [{ KeyValueStoreARN: request.viewerAuthorization.arn }] },
+          },
+        },
+      }
     if (command === "sts get-caller-identity") return { Account: state.account }
     if (command === "ssm get-parameter") {
       const name = value("--name")
@@ -210,3 +221,28 @@ test("uses versioned viewer authorization only for the wallet origin and fails o
     f.store.close()
   }
 })
+
+for (const changed of [false, true])
+  test(`uses the existing viewer store only at its reviewed revision (changed=${changed})`, async () => {
+    const f = fixture()
+    f.request.viewerAuthorization = {
+      service: "cloudfront-kvs",
+      arn: "arn:aws:cloudfront::482881544723:key-value-store/7cbfb117-6604-4b06-8fc2-95397487565b",
+      key: "basic-auth",
+      etag: "reviewed-etag",
+      functionName: "obsidion-staging-web-wallet-viewer-request",
+    }
+    if (changed) f.state.kvsEtag = "changed"
+    try {
+      if (changed) {
+        await assert.rejects(f.store.http("https://wallet.staging.zk.money/build-target.json"), /authorization changed/)
+        assert.equal(f.requests.length, 0)
+      } else {
+        await f.store.http("https://wallet.staging.zk.money/build-target.json")
+        assert.equal(f.requests[0].options.headers.Authorization, "Basic reviewed-secret")
+        assert.equal(f.calls.filter((args) => args[1] === "describe-key-value-store").length, 2)
+      }
+    } finally {
+      f.store.close()
+    }
+  })

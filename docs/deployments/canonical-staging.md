@@ -6,13 +6,17 @@ The desired deployment workflow supports `target: canonical-staging`. This targe
 
 Oxide builds the request from a saved plan. The request pins the wallet Git revision, profile bytes and checksum, source portal and manifest, artifact catalog, storage destinations, AWS account and region. It also records the previous S3 checksums, ETags and version IDs, CloudFront configuration, proxy revision and code, running account task definition and image digests, database parameter version and public registration authority.
 
-Set `viewerAuthorization` to a version of `/obsidion/staging/web-wallet/CANONICAL_VIEWER_AUTHORIZATION`. Store the complete Authorization header value in this SecureString parameter. The publisher reads that version and sends the value only to the wallet origin. A 401 response fails the check. The request contains the parameter reference, not its value.
+The existing CloudFront viewer store can be used without creating a new secret. Set `viewerAuthorization.service` to `cloudfront-kvs`, pin its ARN, `basic-auth` key, ETag and canonical viewer-function name. The publisher checks the live function association and checks the ETag before and after reading the credential. Alternatively, set `viewerAuthorization` to a version of `/obsidion/staging/web-wallet/CANONICAL_VIEWER_AUTHORIZATION`. Store the complete Authorization header value in this SecureString parameter. The publisher reads that version and sends the value only to the wallet origin. A 401 response fails the check. The request contains the parameter reference, not its value.
+
+Pin `nodeAuthorization` to the staging node URL and a version of `/obsidion/staging/common/AZTEC_NODE_API_KEY`. Compatibility checks and the wallet build use that credential. It does not enter the saved request as a value and is never sent to a different node URL.
 
 The account service must retain its staging tier database at `/obsidion/staging/account-service/DATABASE_URL`. The publisher checks the task configuration and parameter version without reading the database secret value. It does not run migrations, create a schema, change test mode or roll the account service. A service or database change requires a separate plan and compatibility review.
 
 ## Historical contracts
 
 `artifacts` maps each historical Aztec class ID to an HTTPS URL and SHA256 checksum. Use immutable public artifact objects. The resolver verifies both the bytes and computed class ID before registration. It selects artifacts by the source instance, including tokens, ClaimFPCs and SIPA broadcasters. A missing artifact fails; it does not substitute the current class.
+
+The deployment admin account is private and may have no public instance. Its standard initializerless class is still checked; it is not a user-facing contract. All user-facing instances require matching on-chain classes.
 
 The compatibility preflight checks every profile version and each same-rollup manifest tuple. It checks the retained account factory and the current ClaimFPC's existing configuration hash and fee balance. It does not reconfigure the ClaimFPC with the current builder. Sign-in reads historical factories and verifies the registered L1 account and L2 metadata before adoption. Source operations select the ClaimFPC that the source deployment names.
 

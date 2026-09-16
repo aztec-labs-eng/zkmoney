@@ -87,14 +87,38 @@ export function canonicalStore(request, dependencies = {}) {
     if (parsed.origin === "https://wallet.staging.zk.money") {
       if (!authorization) {
         const ref = request.viewerAuthorization
-        if (
-          ref?.name !== "/obsidion/staging/web-wallet/CANONICAL_VIEWER_AUTHORIZATION" ||
-          !Number.isSafeInteger(ref.version) ||
-          ref.version < 1
-        )
-          throw new Error("Pin the canonical viewer authorization parameter version")
-        authorization = aws(["ssm", "get-parameter", "--name", `${ref.name}:${ref.version}`, "--with-decryption"])
-          .Parameter.Value
+        if (ref?.service === "cloudfront-kvs") {
+          if (
+            !/^arn:aws:cloudfront::482881544723:key-value-store\/[a-f0-9-]+$/.test(ref.arn) ||
+            ref.key !== "basic-auth" ||
+            !ref.etag ||
+            ref.functionName !== "obsidion-staging-web-wallet-viewer-request"
+          )
+            throw new Error("Pin the canonical viewer authorization store")
+          const fn = aws(["cloudfront", "describe-function", "--name", ref.functionName, "--stage", "LIVE"])
+          if (
+            !fn.FunctionSummary?.FunctionConfig?.KeyValueStoreAssociations?.Items?.some(
+              (entry) => entry.KeyValueStoreARN === ref.arn,
+            )
+          )
+            throw new Error("Canonical viewer function uses another authorization store")
+          const check = () => {
+            if (aws(["cloudfront-keyvaluestore", "describe-key-value-store", "--kvs-arn", ref.arn]).ETag !== ref.etag)
+              throw new Error("Canonical viewer authorization changed after planning")
+          }
+          check()
+          authorization = aws(["cloudfront-keyvaluestore", "get-key", "--kvs-arn", ref.arn, "--key", ref.key]).Value
+          check()
+        } else {
+          if (
+            ref?.name !== "/obsidion/staging/web-wallet/CANONICAL_VIEWER_AUTHORIZATION" ||
+            !Number.isSafeInteger(ref.version) ||
+            ref.version < 1
+          )
+            throw new Error("Pin the canonical viewer authorization parameter version")
+          authorization = aws(["ssm", "get-parameter", "--name", `${ref.name}:${ref.version}`, "--with-decryption"])
+            .Parameter.Value
+        }
       }
       headers.Authorization = authorization
     }
@@ -106,6 +130,20 @@ export function canonicalStore(request, dependencies = {}) {
     })
     if (!response.ok) throw new Error(`Canonical delivery HTTP ${response.status} at ${parsed.pathname}`)
     return Buffer.from(await response.arrayBuffer())
+  }
+  const nodeAuthorization = () => {
+    const ref = request.nodeAuthorization
+    if (!ref) return undefined
+    if (
+      ref.name !== "/obsidion/staging/common/AZTEC_NODE_API_KEY" ||
+      !Number.isSafeInteger(ref.version) ||
+      ref.version < 1 ||
+      !ref.url.startsWith("https://") ||
+      new URL(ref.url).username ||
+      new URL(ref.url).password
+    )
+      throw new Error("Pin the staging node authorization URL and parameter version")
+    return aws(["ssm", "get-parameter", "--name", `${ref.name}:${ref.version}`, "--with-decryption"]).Parameter.Value
   }
   const fact = (key) => aws(["ssm", "get-parameter", "--name", `/obsidion/staging/facts/${key}`]).Parameter.Value
   const environment = async () => {
@@ -249,6 +287,7 @@ export function canonicalStore(request, dependencies = {}) {
   return {
     get,
     put,
+    nodeAuthorization,
     http,
     observe,
     assertEnvironment,
