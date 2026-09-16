@@ -21,8 +21,8 @@ locals {
   }
   # Staging and prod use their canonical names; the staging record and CloudFront alias win over the
   # wallet previews' *.staging.zk.money in the same account. Dev still runs beside Vercel, so it
-  # keeps the -aws suffix. The invite host has no basic-auth curtain (the function's invite mode
-  # never reads the key), so it is public as soon as origin-secret exists.
+  # keeps the -aws suffix. The invite host shares the site's KeyValueStore basic-auth curtain, so a
+  # flagless apply can provision it before the curtain is deliberately removed at launch.
   default_invite_domains = {
     dev     = "invite-aws.dev.zk.money"
     staging = "invite.staging.zk.money"
