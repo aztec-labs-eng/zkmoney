@@ -97,6 +97,30 @@ describe("runSipaRecovery", () => {
     expect(store.upsert).toHaveBeenLastCalledWith(SIPA, {
       phase: "recovered",
       recoveryTxHash: HASH,
+      tokenAddress: TOKEN,
+    })
+  })
+
+  it("names the token it moved on the recovered record, with the display the caller pinned", async () => {
+    const recordToken = "0x1111111111111111111111111111111111111111"
+    const { deps, store } = makeDeps({
+      record: {
+        sipaAddress: SIPA,
+        phase: "recoverable",
+        messageSecret: `0x${"11".repeat(32)}`,
+        recoveryAddress: RECOVERY,
+        tokenAddress: recordToken,
+        tokenSymbol: "DAI",
+        tokenDecimals: 18,
+      },
+    })
+    await runSipaRecovery(deps)
+    expect(store.upsert).toHaveBeenLastCalledWith(SIPA, {
+      phase: "recovered",
+      recoveryTxHash: HASH,
+      tokenAddress: recordToken,
+      tokenSymbol: "DAI",
+      tokenDecimals: 18,
     })
   })
 

@@ -163,32 +163,39 @@ function assertDeposit(
   }
 }
 
+/** The rail's record, while it speaks for the registration token. */
+function railRecord(record: PendingRegistrationRecord): SIPADepositRecord | null {
+  const deposit = SIPADepositStore.get(webStorage).get(record.sipaAddress as Address)
+  return deposit !== null &&
+    depositMatches(record, deposit) &&
+    deposit.tokenAddress?.toLowerCase() === record.depositToken.toLowerCase()
+    ? deposit
+    : null
+}
+
 /**
- * The record's deposit was recovered in a confirmed L1 transaction: remembered here, or on the
- * rail's record while it still speaks for the registration token, which is kept the first time
- * it is read.
+ * The record's deposit was recovered in a confirmed L1 transaction and nothing came back since:
+ * funds the rail sees at the address again want another recovery, whatever was refunded before.
+ * A refund is remembered the first time the rail's record shows it.
  */
 export function registrationRefunded(record: PendingRegistrationRecord): boolean {
-  if (refundEvidence(record) !== undefined) return true
-  const deposit = SIPADepositStore.get(webStorage).get(record.sipaAddress as Address)
-  if (
-    deposit === null ||
-    !depositMatches(record, deposit) ||
-    deposit.phase !== "recovered" ||
-    !deposit.recoveryTxHash ||
-    deposit.tokenAddress?.toLowerCase() !== record.depositToken.toLowerCase()
-  )
-    return false
-  rememberRefund(record, deposit.recoveryTxHash, false)
-  return true
+  const deposit = railRecord(record)
+  if (deposit?.phase === "recoverable" || deposit?.phase === "sweeping") return false
+  if (deposit?.phase === "recovered" && deposit.recoveryTxHash) {
+    rememberRefund(record, deposit.recoveryTxHash, false)
+    return true
+  }
+  return refundEvidence(record) !== undefined
 }
 
 const reconciling = new Map<string, Promise<void>>()
 
 /**
  * Settle a refund whose receipt wait did not finish: the hash is stamped at submission, the
- * `recovered` phase only on confirmation. Reads the receipt once per hash; a reverted one is
- * unstamped so the address can be recovered again.
+ * `recovered` phase only on confirmation, and only while the address holds nothing, since funds
+ * can reach it again after the refund. Reads the receipt once per hash; a reverted one is
+ * unstamped so the address can be recovered again. A confirmed hash the rail's record holds under
+ * another token's name is read the same way, to learn whether it moved the registration token.
  */
 export function reconcileRegistrationRefund(
   record: PendingRegistrationRecord,
@@ -201,24 +208,37 @@ export function reconcileRegistrationRefund(
     !deposit ||
     !hash ||
     !depositMatches(record, deposit) ||
-    deposit.phase === "recovered" ||
     config.l1ChainId !== record.l1ChainId
   )
     return Promise.resolve()
+  const settled = deposit.phase === "recovered"
+  const named = deposit.tokenAddress?.toLowerCase() === record.depositToken.toLowerCase()
+  if ((settled && named) || refundEvidence(record) === hash) return Promise.resolve()
   const key = `${deposit.sipaAddress.toLowerCase()}:${hash}`
   let inflight = reconciling.get(key)
   if (!inflight) {
-    inflight = l1PublicClient(config)
+    const client = l1PublicClient(config)
+    inflight = client
       .getTransactionReceipt({ hash })
       .then(async (receipt) => {
-        if (receipt.status === "success") {
+        if (receipt.status !== "success") {
+          if (!settled)
+            await store.upsert(deposit.sipaAddress, {
+              phase: deposit.phase,
+              recoveryTxHash: undefined,
+            })
+          return
+        }
+        if (refundedAmount(receipt, record) > 0n) rememberRefund(record, hash)
+        if (settled) return
+        const balance = await client.readContract({
+          address: record.depositToken,
+          abi: erc20Abi,
+          functionName: "balanceOf",
+          args: [record.sipaAddress as Address],
+        })
+        if (balance === 0n)
           await store.upsert(deposit.sipaAddress, { phase: "recovered", recoveryTxHash: hash })
-          if (refundedAmount(receipt, record) > 0n) rememberRefund(record, hash)
-        } else
-          await store.upsert(deposit.sipaAddress, {
-            phase: deposit.phase,
-            recoveryTxHash: undefined,
-          })
       })
       .catch(() => undefined)
       .finally(() => reconciling.delete(key))
@@ -310,13 +330,10 @@ export async function assertRegistrationRefunded(
   const store = SIPADepositStore.get(webStorage)
   await store.load()
   await reconcileRegistrationRefund(record, config)
-  let hash = refundEvidence(record)
+  const hash = registrationRefunded(record) ? refundEvidence(record) : undefined
   if (hash === undefined) {
-    const deposit = store.get(record.sipaAddress as Address)
-    assertDeposit(record, deposit)
-    if (deposit.phase !== "recovered" || !deposit.recoveryTxHash)
-      throw new Error("Recover the original deposit before requesting a new address.")
-    hash = deposit.recoveryTxHash
+    assertDeposit(record, store.get(record.sipaAddress as Address))
+    throw new Error("Recover the original deposit before requesting a new address.")
   }
   const client = l1PublicClient(config)
   const [receipt, balance] = await Promise.all([

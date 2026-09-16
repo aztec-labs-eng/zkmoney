@@ -43,7 +43,8 @@ export interface SipaRecoveryDeps {
   record: Pick<
     SIPADepositRecord,
     "sipaAddress" | "phase" | "messageSecret" | "recoveryAddress" | "tokenAddress"
-  >
+  > &
+    Partial<Pick<SIPADepositRecord, "tokenSymbol" | "tokenDecimals">>
   /** The user's stealth keypair (`deriveStealthKey(masterSecret)`). */
   stealthKey: { scalar: bigint; publicKey: SipaK1Point }
   /** Where the recovered funds go — the connected wallet's address. */
@@ -196,7 +197,15 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
   if (!confirmed) {
     throw new Error(`recovery transaction ${hash} reverted`)
   }
-  await deps.store.upsert(record.sipaAddress, { phase: "recovered", recoveryTxHash: hash })
+  // The record names the token the recovery moved; what it displayed may have been another token
+  // that reached the address.
+  await deps.store.upsert(record.sipaAddress, {
+    phase: "recovered",
+    recoveryTxHash: hash,
+    tokenAddress: token,
+    ...(record.tokenSymbol !== undefined ? { tokenSymbol: record.tokenSymbol } : {}),
+    ...(record.tokenDecimals !== undefined ? { tokenDecimals: record.tokenDecimals } : {}),
+  })
   logger.log(`[sipaRecovery] recovered ${record.sipaAddress.slice(0, 10)}… in tx ${hash}`)
   return hash
 }

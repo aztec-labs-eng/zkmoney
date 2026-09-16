@@ -841,11 +841,12 @@ async function resumeTickBody(
   // read, a funded record is nudged on the window as before.
   // Paced off the last broadcast, not off `fundedAt`: `fundedAt` never moves, so keying the nudge
   // on it re-broadcasts on EVERY poll once the window has passed — a client proof each time.
-  // A record whose predecessor spent the rail has nothing to re-broadcast: only a manual sweep
-  // registers it.
+  // A record whose predecessor spent the rail has nothing to re-broadcast, whatever the note
+  // read says: only a manual sweep registers it.
+  if (record.replaced?.broadcastSpent) return backoff(RESUME_DETECT_POLL_MS)
   const lastNudge = record.lastBroadcastAt ?? record.fundedAt
   const windowPassed = lastNudge !== undefined && now() - lastNudge > AWAITING_SWEEP_WINDOW_MS
-  let needsBroadcast = !record.broadcast && !record.replaced?.broadcastSpent
+  let needsBroadcast = !record.broadcast
   if (!needsBroadcast && windowPassed && !swept) {
     needsBroadcast = deps.broadcastSeen
       ? !(await deps.broadcastSeen(record).catch(() => true))

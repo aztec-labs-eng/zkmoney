@@ -550,6 +550,24 @@ describe("resumeOxideRegistration", () => {
     expect(store.get(OWNER)!.broadcast).toBe(false)
   })
 
+  it("keeps a spent-rail record off the re-broadcast branch past the window, note or no note", async () => {
+    const broadcast = vi.fn(async () => {})
+    const getSignDeps = vi.fn(signDepsWith(broadcast))
+    const { deps, store } = resumeDeps(
+      {
+        broadcast: false,
+        phase: "funded",
+        fundedAt: 1,
+        replaced: { sipaAddress: OTHER_SIPA, refunded: true, broadcastSpent: true },
+      },
+      { getSignDeps, broadcastSeen: vi.fn(async () => false), now: () => 400_000 },
+    )
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    expect(getSignDeps).not.toHaveBeenCalled()
+    expect(broadcast).not.toHaveBeenCalled()
+    expect(store.get(OWNER)).toMatchObject({ retries: 0, broadcast: false, phase: "funded" })
+  })
+
   // The nudge is paced off the last broadcast, not `fundedAt`: `fundedAt` never moves, so keying
   // on it re-broadcasts on every poll once the window passes, a client proof each time, for as
   // long as the sweep keeps failing.
