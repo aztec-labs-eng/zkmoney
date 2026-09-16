@@ -34,6 +34,7 @@ const h = vi.hoisted(() => ({
   broadcast: vi.fn(),
   balance: vi.fn(),
   receipt: vi.fn(),
+  metadataRegistry: vi.fn(),
   config: {} as WebWalletConfig,
 }))
 vi.mock("@obsidion/front-core", async (original) => ({
@@ -48,7 +49,7 @@ vi.mock("@obsidion/front-core", async (original) => ({
     predictAccountAddress: async () => OWNER,
     readUserAddress: async () => zeroAddress,
     readNameOf: async () => `0x${"00".repeat(32)}`,
-    readAccountMetadataRegistry: async () => OWNER,
+    readAccountMetadataRegistry: h.metadataRegistry,
     getUserOpHash: async () => `0x${"77".repeat(32)}`,
   }),
 }))
@@ -181,6 +182,7 @@ beforeEach(async () => {
   await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 1 })
   recordDepositAdmission(old, 5n * DAI)
   h.sign.mockResolvedValue(claim())
+  h.metadataRegistry.mockResolvedValue(OWNER)
   h.balance.mockResolvedValue(0n)
   h.receipt.mockResolvedValue({
     status: "success",
@@ -273,7 +275,31 @@ describe("refund then restart the earned registration", () => {
     expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(NEW)
     expect(hasWalletEntry()).toBe(true)
   })
-  it("does not restart on a refund that moved less than the earned total", async () => {
+  it("keeps the verified refund on the replacement when the session dies after its checkpoint", async () => {
+    h.metadataRegistry.mockRejectedValueOnce(new Error("rpc down"))
+    await expect(
+      claimTag("demo", keys, h.config, {} as never, undefined, true, old),
+    ).rejects.toThrow("rpc down")
+    const replacement = getPendingStore().get(OWNER)!
+    expect(replacement.sipaAddress).toBe(NEW)
+    expect(replacement.refundedEntry).toEqual({
+      sipaAddress: OLD,
+      recoveryTxHash: HASH,
+      amount: String(5n * DAI),
+    })
+    signOutNow()
+    await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 2 })
+    expect(hasWalletEntry()).toBe(true)
+    // The record no longer names the refunded address, so the plain earned claim resumes it.
+    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true)
+    expect(result.kind).toBe("pending")
+    expect(getPendingStore().get(OWNER)).toMatchObject({
+      sipaAddress: NEW,
+      refundedEntry: { sipaAddress: OLD },
+    })
+    expect(hasWalletEntry()).toBe(true)
+  })
+  it("restarts on a refund below the earned total without buying wallet entry", async () => {
     signOutNow()
     await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 2 })
     h.receipt.mockResolvedValue({
@@ -290,10 +316,12 @@ describe("refund then restart the earned registration", () => {
         },
       ],
     })
-    await expect(
-      claimTag("demo", keys, h.config, {} as never, undefined, true, old),
-    ).rejects.toThrow("did not cover the earned price")
-    expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(OLD)
+    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+    expect(result.kind).toBe("pending")
+    const replacement = getPendingStore().get(OWNER)!
+    expect(replacement.sipaAddress).toBe(NEW)
+    expect(replacement.fee).toBe(String(DAI / 2n))
+    expect(replacement.refundedEntry).toBeUndefined()
     expect(hasWalletEntry()).toBe(false)
   })
   it.each(["underfunded", "incompatible quote"])(

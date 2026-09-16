@@ -312,10 +312,8 @@ describe("observed campaign deposit grants pending entry independently of sweep 
     expect(hasWalletEntry()).toBe(true)
     expect(registrationAdmits("awaiting_deposit", L2_A)).toBe(true)
   })
-  it("refuses a refund short of the earned total", () => {
-    expect(() => refundedEntry(record, { ...refund, amount: refund.amount - 1n })).toThrow(
-      "did not cover",
-    )
+  it("buys no entry with a refund short of the earned total", () => {
+    expect(refundedEntry(record, { ...refund, amount: refund.amount - 1n })).toBeUndefined()
     list.mockReturnValue([{ ...record, sipaAddress: "new-address" }])
     expect(hasWalletEntry()).toBe(false)
   })

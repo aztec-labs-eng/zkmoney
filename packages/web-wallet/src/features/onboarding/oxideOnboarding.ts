@@ -866,6 +866,10 @@ export async function claimTag(
     entry = refundedEntry(refundedRecord, await assertRegistrationRefunded(refundedRecord, config))
   }
   const deps = await registrationSessionDeps(handle, keys, config, wallet, onStage)
+  // Entry rides on the replacement record from its checkpoint: the receipt a sign-out clears cannot
+  // be rebuilt from an address that holds nothing, and a session that dies after the checkpoint
+  // must not lose it.
+  if (entry) deps.refundedEntry = entry
   if (refundedRecord) {
     const derive = deps.deriveRegistrationSipa
     deps.deriveRegistrationSipa = async (args) => {
@@ -907,9 +911,6 @@ export async function claimTag(
     // shows the address + claim, and the detection loop confirms once the relayer sweeps.
     case "awaiting_deposit":
       if (refundedRecord) {
-        // Entry rides on the replacement record: the receipt a sign-out clears cannot be rebuilt
-        // from an address that holds nothing.
-        await getPendingStore().upsert(refundedRecord.account, { refundedEntry: entry })
         await NameClaimStore.get().put({
           address: refundedRecord.l2Address,
           handle,

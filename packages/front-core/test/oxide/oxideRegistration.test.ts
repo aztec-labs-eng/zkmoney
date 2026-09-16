@@ -310,6 +310,14 @@ describe("startOxideRegistrationSession", () => {
     }
   })
 
+  it("checkpoints the refund entry with the replacement, before the consent read", async () => {
+    const entry = { sipaAddress: OTHER_SIPA, recoveryTxHash: CLAIM.signature, amount: "5" }
+    const { deps, store, l1 } = sessionDeps({ refundedEntry: entry })
+    l1.readAccountMetadataRegistry.mockRejectedValueOnce(new Error("rpc down"))
+    await expect(startOxideRegistrationSession(deps)).rejects.toThrow("rpc down")
+    expect(store.get(OWNER)).toMatchObject({ sipaAddress: SIPA, refundedEntry: entry })
+  })
+
   it("derives the SIPA, claims, broadcasts, and returns the deposit address", async () => {
     const { deps, store, broadcast, signDomain } = sessionDeps()
     const out = await startOxideRegistrationSession(deps)

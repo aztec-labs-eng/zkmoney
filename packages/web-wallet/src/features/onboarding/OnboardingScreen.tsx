@@ -1155,9 +1155,6 @@ export function OnboardingScreen({
   const readChain = (step === "terms" || step === "pending") && !mock
   // The relayer's cut on a sweep: the floor a committed fee must clear, and what a free tag costs.
   const relayerFee = useDepositSkim(config, readChain)
-  const needsRefund =
-    record !== null &&
-    registrationNeedsRefund(record, terms, depositAdmitted || refunded, relayerFee || undefined)
   const restartAfterRefund = async (keys: OnboardingKeys) => {
     if (!record) return
     keysRef.current = keys
@@ -1238,6 +1235,17 @@ export function OnboardingScreen({
       : null,
   )
   const depositSeenAny = awaitingDeposit && depositSeen > 0n
+  // Only an earned tag has a cheaper price to restart at; a paid deposit is watched, not refunded.
+  const needsRefund =
+    record !== null &&
+    registrationNeedsRefund(
+      record,
+      terms,
+      depositAdmitted ||
+        refunded ||
+        (expectedEarned && (depositSeenAny || record.fundedAt !== undefined)),
+      relayerFee || undefined,
+    )
   // Celebration is reserved for a deposit that covers the quote; a short one keeps the panel,
   // which prices the top-up. The machine's own floor stays the funded authority.
   const quotedTotal = amounts.minimum + amounts.fee
@@ -1323,7 +1331,9 @@ export function OnboardingScreen({
     if (needsRefund) {
       return refunded
         ? "The original deposit was recovered. Request a new address at the earned price, then fund that address. Do not send more to the old address."
-        : "Your wallet is open. The old deposit address cannot use the earned price. Recover its funds before requesting a new address."
+        : depositAdmitted
+        ? "Your wallet is open. The old deposit address cannot use the earned price. Recover its funds before requesting a new address."
+        : "The old deposit address cannot use the earned price. Recover its funds before requesting a new address. Do not send more to it."
     }
     if (depositAdmitted) {
       return "Your deposit opened the wallet. Registration is still pending. Check its status or retry if needed. Do not send another deposit."

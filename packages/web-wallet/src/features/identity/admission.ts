@@ -85,14 +85,14 @@ export function hasDepositAdmission(record: PendingRegistrationRecord): boolean 
 
 /**
  * The entry a verified refund carries onto the replacement record, where it outlives sign-outs.
- * The refunded address can never show the deposit again, so the amount is checked here.
+ * The refunded address can never show the deposit again, so the amount is checked here: a refund
+ * short of the earned total restarts the registration but buys no entry.
  */
 export function refundedEntry(
   record: Pick<PendingRegistrationRecord, "sipaAddress">,
   refund: { amount: bigint; txHash: Hex },
-): NonNullable<PendingRegistrationRecord["refundedEntry"]> {
-  if (refund.amount < REGISTRATION_EARNED_DEPOSIT_TOTAL)
-    throw new Error("The recovered deposit did not cover the earned price.")
+): PendingRegistrationRecord["refundedEntry"] {
+  if (refund.amount < REGISTRATION_EARNED_DEPOSIT_TOTAL) return undefined
   return {
     sipaAddress: record.sipaAddress,
     recoveryTxHash: refund.txHash,

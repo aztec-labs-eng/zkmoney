@@ -14,19 +14,20 @@ import type { RegistrationTerms } from "./registrationTerms"
 import { getPendingStore } from "./webRegistration"
 
 /**
- * A paid admission whose committed fee cannot use the earned quote needs a refund first, then a
- * restart. `admitted` is that admission or the confirmed refund it led to: the admission receipt
- * does not survive a sign-out, the refund does. `sweepFee` is the deployed relayer cut a committed
- * fee must clear for its sweep to land at all; a fee below it needs the refund whatever it covers.
+ * A deposit whose committed fee cannot use the earned quote needs a refund first, then a restart.
+ * `reached` is whether anything arrived at the address or was refunded from it: a live balance,
+ * the funded stamp, the admission receipt or the confirmed refund. The receipt does not survive a
+ * sign-out; the balance and the refund do. `sweepFee` is the deployed relayer cut a committed fee
+ * must clear for its sweep to land at all; a fee below it needs the refund whatever it covers.
  */
 export function registrationNeedsRefund(
   record: PendingRegistrationRecord,
   terms: RegistrationTerms | null,
-  admitted: boolean,
+  reached: boolean,
   sweepFee?: bigint,
 ): boolean {
   if (
-    !admitted ||
+    !reached ||
     record.sweptAt !== undefined ||
     record.sweepTxHash ||
     (record.phase !== "awaiting_deposit" && record.phase !== "funded")

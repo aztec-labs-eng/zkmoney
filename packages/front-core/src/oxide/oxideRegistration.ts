@@ -423,6 +423,8 @@ export interface OxideRegistrationSessionDeps extends OxideRegistrationDeps {
    * stamps `broadcast: true` on landing, and reports through the result's `broadcastDone`.
    */
   deferBroadcast?: boolean
+  /** Written with the record at its checkpoint: the entry a verified refund of the prior address bought. */
+  refundedEntry?: PendingRegistrationRecord["refundedEntry"]
 }
 
 export interface OxideResumeDeps {
@@ -617,6 +619,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
       lastBroadcastAt: undefined,
       nextAttemptAt: undefined,
       endTime: undefined,
+      ...(deps.refundedEntry ? { refundedEntry: deps.refundedEntry } : {}),
     }
     await pendingStore.upsert(oxideAccount, base, base)
   }

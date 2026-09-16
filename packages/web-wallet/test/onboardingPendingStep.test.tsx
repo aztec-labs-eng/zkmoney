@@ -1924,7 +1924,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(container.textContent).toContain("Total to send5 DAI")
   })
 
-  it("keeps watching an old-price address once a deposit reached it", async () => {
+  it("offers recovery for a deposit short of admission at an old-price address", async () => {
     await seedRecord({ fee: "10000000000000000000", broadcast: true, retries: 3 })
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 1 })
     saveRegistrationTerms({
@@ -1939,7 +1939,11 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     h.balance = 10n ** 18n
     await render("/claim/taga?fee=waived")
     await settleReads()
-    expect(container.textContent).toContain("We are checking the existing deposit")
+    expect(container.textContent).toContain("Recover deposit for @taga")
+    expect(container.textContent).toContain("Deposit detected: 1 DAI")
+    expect(container.textContent).not.toContain("Your wallet is open")
+    expect(container.textContent).not.toContain("Total to send")
+    expect(button("Recover deposit")).toBeDefined()
     expect(button("Register at earned price")).toBeUndefined()
     expect(h.claimTag).not.toHaveBeenCalled()
   })
