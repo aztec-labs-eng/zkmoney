@@ -121,6 +121,8 @@ export class WalletSyncCoordinator {
 
   /** Scanners stopped while still working; a store reset waits for them too. */
   private static draining = new Set<Promise<void>>()
+  /** Coordinators between `start()` and their scanner start; a store reset stops them too. */
+  private static starting = new Set<WalletSyncCoordinator>()
   /** While set, `start()` refuses: a store reset is under way and nothing may touch PXE. */
   private static quiesced = false
 
@@ -132,6 +134,7 @@ export class WalletSyncCoordinator {
   static async quiesce(): Promise<void> {
     WalletSyncCoordinator.quiesced = true
     WalletSyncCoordinator.active?.stop()
+    for (const pending of [...WalletSyncCoordinator.starting]) pending.stop()
     while (WalletSyncCoordinator.draining.size > 0) {
       await Promise.all(WalletSyncCoordinator.draining)
     }
@@ -186,20 +189,29 @@ export class WalletSyncCoordinator {
     }
     this.context = context
     const generation = this.generation
-    if (this.opts.transactions) {
-      const onTransactionsUpdated = () => void this.checkTransactions()
-      globalEventEmitter.onTransactionsUpdated(onTransactionsUpdated)
-      this.unsubscribe.push(() => globalEventEmitter.offTransactionsUpdated(onTransactionsUpdated))
-      await this.checkTransactions() // baseline; never refreshes
-      if (generation !== this.generation) return
-    }
-    if (this.opts.withdrawals) {
-      this.seenAdvanced = advancedKeys(this.opts.withdrawals.list())
-      this.unsubscribe.push(
-        this.opts.withdrawals.onListChanged((records) =>
-          this.diff("seenAdvanced", advancedKeys(records)),
-        ),
-      )
+    // A reset that begins while the baseline read below is pending stops this coordinator through
+    // `starting`; the generation check then abandons the start.
+    WalletSyncCoordinator.starting.add(this)
+    try {
+      if (this.opts.transactions) {
+        const onTransactionsUpdated = () => void this.checkTransactions()
+        globalEventEmitter.onTransactionsUpdated(onTransactionsUpdated)
+        this.unsubscribe.push(() =>
+          globalEventEmitter.offTransactionsUpdated(onTransactionsUpdated),
+        )
+        await this.checkTransactions() // baseline; never refreshes
+        if (generation !== this.generation || WalletSyncCoordinator.quiesced) return
+      }
+      if (this.opts.withdrawals) {
+        this.seenAdvanced = advancedKeys(this.opts.withdrawals.list())
+        this.unsubscribe.push(
+          this.opts.withdrawals.onListChanged((records) =>
+            this.diff("seenAdvanced", advancedKeys(records)),
+          ),
+        )
+      }
+    } finally {
+      WalletSyncCoordinator.starting.delete(this)
     }
     try {
       const started = this.scanner.start(context)
