@@ -40,8 +40,12 @@ if [ "$ROOT" = launch-campaign ]; then
 fi
 FACTS_PLAN_ARGS=()
 if [ "$ROOT" = launch-campaign ]; then
+  # Preserve absence detection after the first activation, including failed later releases.
+  # Old states do not have the monitoring output yet, so their enabled schedule also establishes it.
+  FACTS_PRIOR_OUTPUTS=$(terraform output -json)
+  FACTS_MONITORING=$(jq -r '(.facts_absence_alarm_enabled.value // false) or (.facts_schedule.value.state == "ENABLED")' <<< "$FACTS_PRIOR_OUTPUTS")
   case "${FACTS_PHASE:-provision}" in
-    provision) FACTS_PLAN_ARGS=(-var facts_schedule_enabled=false) ;;
+    provision) FACTS_PLAN_ARGS=(-var facts_schedule_enabled=false -var "facts_absence_alarm_enabled=$FACTS_MONITORING") ;;
     activate)
       if [ -z "${FACTS_CODE_SHA256:-}" ]; then
         echo "Facts activation requires the deployed code digest" >&2
@@ -50,7 +54,7 @@ if [ "$ROOT" = launch-campaign ]; then
       if [ "${PLAN_ONLY:-}" != true ]; then
         python3 ../../.github/scripts/campaign_facts_rollout.py ready "$ENV" --expected-sha "$FACTS_CODE_SHA256"
       fi
-      FACTS_PLAN_ARGS=(-var facts_schedule_enabled=true)
+      FACTS_PLAN_ARGS=(-var facts_schedule_enabled=true -var facts_absence_alarm_enabled=true)
       ;;
     *) echo "Unknown facts phase" >&2; exit 1 ;;
   esac

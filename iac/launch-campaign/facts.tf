@@ -11,6 +11,13 @@ variable "facts_schedule_enabled" {
   nullable    = false
 }
 
+variable "facts_absence_alarm_enabled" {
+  description = "Retain missing-success detection while a previously activated schedule is paused. Rollout preserves this across failures."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "facts_ssm_region" {
   description = "Region containing this account's /obsidion/<staging|prod>/zkmoney-api PostHog parameters."
   type        = string

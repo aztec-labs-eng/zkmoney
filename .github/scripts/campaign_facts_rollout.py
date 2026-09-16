@@ -5,12 +5,15 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
+
+from campaign_facts_errors import CommandFailure, command_failure
 
 
 def aws(args):
     result = subprocess.run(["aws", "--region", os.environ.get("AWS_REGION", "us-east-1"), *args, "--output", "json"], text=True, capture_output=True)
     if result.returncode:
-        raise RuntimeError(f"AWS {args[0]} {args[1]} failed; check credentials, region, and permissions")
+        raise command_failure(f"AWS {args[0]} {args[1]}", result.stderr)
     return json.loads(result.stdout)
 
 
@@ -30,10 +33,22 @@ def readiness(tier, expected_sha=None):
     config = worker_config(tier, expected_sha)
     with tempfile.TemporaryDirectory() as directory:
         output = Path(directory) / "result.json"
-        meta = aws(["lambda", "invoke", "--function-name", f"launch-campaign-facts-{tier}",
-                    "--invocation-type", "RequestResponse", "--cli-read-timeout", "360",
-                    "--cli-binary-format", "raw-in-base64-out", "--payload",
-                    json.dumps({"lcwTask": "lcw.facts-forward", "argv": ["--dry"]}), str(output)])
+        # Disabling Scheduler does not cancel an in-flight execution or Lambda async retry.
+        # Retry only rejected (not executed) requests; never retry a function error or read timeout.
+        for delay in (15, 30, 60, 60, 60, 60, 60, None):
+            try:
+                meta = aws(["lambda", "invoke", "--function-name", f"launch-campaign-facts-{tier}",
+                            "--invocation-type", "RequestResponse", "--cli-read-timeout", "360",
+                            "--cli-binary-format", "raw-in-base64-out", "--payload",
+                            json.dumps({"lcwTask": "lcw.facts-forward", "argv": ["--dry"]}), str(output)])
+                break
+            except CommandFailure as error:
+                if error.code != "TooManyRequestsException":
+                    raise
+                if delay is None:
+                    raise RuntimeError("Facts readiness remained throttled (TooManyRequestsException); wait for in-flight work and retry deployment") from None
+                print(f"Facts readiness throttled by an in-flight invocation; retrying in {delay}s")
+                time.sleep(delay)
         if meta.get("FunctionError") or meta.get("StatusCode") != 200:
             raise RuntimeError("Facts dry-run failed; inspect the dedicated worker logs (no schedule activation)")
         result = json.loads(output.read_text())

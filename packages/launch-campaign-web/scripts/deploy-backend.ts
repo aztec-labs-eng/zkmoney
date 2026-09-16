@@ -24,7 +24,12 @@ for (const script of ["build:api-lambda", "build:push-lambda", "build:facts-lamb
   execFileSync("pnpm", [script], { stdio: "inherit" })
 }
 const repo = resolve(import.meta.dirname, "../../..")
-const rolloutEnv = { ...process.env, AWS_REGION: process.env.AWS_REGION ?? defaultRegion(env) }
+const rolloutEnv = {
+  ...process.env,
+  AWS_REGION: process.env.AWS_REGION ?? defaultRegion(env),
+  // Match the per-environment Terraform wrapper; never migrate one tier's backend into another.
+  TF_DATA_DIR: resolve(repo, "iac/launch-campaign", `.terraform-${env}`),
+}
 function infrastructure(phase: "provision" | "activate", digest = "") {
   execFileSync("bash", [".github/scripts/tf-apply.sh", "launch-campaign", env], {
     cwd: repo,

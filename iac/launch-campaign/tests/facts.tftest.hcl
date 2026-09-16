@@ -117,3 +117,15 @@ run "adopted_schedule_in_worker_group" {
     error_message = "The worker-named group stays managed and adoption without a live state pauses."
   }
 }
+
+run "paused_after_activation" {
+  command = plan
+  variables {
+    facts_schedule_enabled      = false
+    facts_absence_alarm_enabled = true
+  }
+  assert {
+    condition     = aws_scheduler_schedule.facts[0].state == "DISABLED" && length(aws_cloudwatch_metric_alarm.facts_missing_success) == 1 && output.facts_absence_alarm_enabled
+    error_message = "A paused previously active worker must retain missing-success detection during a failed deployment."
+  }
+}

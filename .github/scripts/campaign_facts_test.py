@@ -80,7 +80,7 @@ class ReadinessTest(unittest.TestCase):
 
 
 class ActivationCommandTest(unittest.TestCase):
-    def run_phase(self, phase, readiness_fails=False):
+    def run_phase(self, phase, readiness_fails=False, previously_active=False, monitoring_retained=False):
         import os
         import subprocess
         import tempfile
@@ -95,7 +95,9 @@ class ActivationCommandTest(unittest.TestCase):
             binary = root / "bin"
             binary.mkdir()
             terraform = binary / "terraform"
-            terraform.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\nif [ "$1" = show ]; then echo \'{"resource_changes":[]}\'; fi\n')
+            import json
+            outputs = json.dumps({"facts_schedule": {"value": {"state": "ENABLED" if previously_active else "DISABLED"}}, "facts_absence_alarm_enabled": {"value": monitoring_retained}})
+            terraform.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\nif [ "$1" = show ]; then echo \'{"resource_changes":[]}\'; fi\nif [ "$1" = output ]; then echo \'' + outputs + '\'; fi\n')
             terraform.chmod(0o755)
             calls = root / "calls"
             result = subprocess.run(["bash", "--noprofile", "--norc", str(scripts / "tf-apply.sh"), "launch-campaign", "staging"], cwd=root, capture_output=True, text=True,
@@ -113,6 +115,14 @@ class ActivationCommandTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("-var facts_schedule_enabled=false", calls)
         self.assertIn("apply ", calls)
+        self.assertIn("-var facts_absence_alarm_enabled=false", calls)
+
+    def test_later_provision_preserves_monitoring_from_active_or_paused_state(self):
+        for active, retained in [(True, False), (False, True)]:
+            result, calls = self.run_phase("provision", previously_active=active, monitoring_retained=retained)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("-var facts_schedule_enabled=false", calls)
+            self.assertIn("-var facts_absence_alarm_enabled=true", calls)
 
     def test_successful_readiness_enables_through_a_saved_terraform_plan(self):
         result, calls = self.run_phase("activate")
@@ -214,3 +224,38 @@ class ExecutionDestinationTest(unittest.TestCase):
         with patch.object(rollout, "aws", side_effect=[config, schedule, execution]):
             with self.assertRaisesRegex(RuntimeError, "execution retries or failure destination"):
                 rollout.verify("staging", {"name": "facts", "group": "facts"}, "expected")
+
+
+class ReadinessThrottleTest(unittest.TestCase):
+    def test_throttling_retries_until_the_inflight_worker_finishes(self):
+        import json
+        from unittest.mock import patch
+        attempts = []
+        def aws(args):
+            if args[1] == "get-function-configuration":
+                return ReadinessTest().config()
+            attempts.append(args)
+            if len(attempts) < 3:
+                raise rollout.CommandFailure("AWS lambda invoke", "TooManyRequestsException")
+            Path(args[-1]).write_text(json.dumps({"status": "dry-run", "dry": True, "environment": "staging", "projectId": "123"}))
+            return {"StatusCode": 200}
+        with patch.object(rollout, "aws", side_effect=aws), patch.object(rollout.time, "sleep") as sleep, patch.dict("os.environ", {"GITHUB_OUTPUT": ""}):
+            rollout.readiness("staging", "expected")
+        self.assertEqual(len(attempts), 3)
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], [15, 30])
+
+    def test_persistent_throttling_stops_after_a_bounded_wait(self):
+        from unittest.mock import patch
+        error = rollout.CommandFailure("AWS lambda invoke", "TooManyRequestsException")
+        with patch.object(rollout, "aws", side_effect=[ReadinessTest().config()] + [error] * 8), patch.object(rollout.time, "sleep") as sleep:
+            with self.assertRaisesRegex(RuntimeError, "remained throttled"):
+                rollout.readiness("staging", "expected")
+        self.assertEqual(sum(c.args[0] for c in sleep.call_args_list), 345)
+
+    def test_access_errors_are_not_retried(self):
+        from unittest.mock import patch
+        error = rollout.CommandFailure("AWS lambda invoke", "AccessDeniedException")
+        with patch.object(rollout, "aws", side_effect=[ReadinessTest().config(), error]), patch.object(rollout.time, "sleep") as sleep:
+            with self.assertRaisesRegex(RuntimeError, "AccessDeniedException"):
+                rollout.readiness("staging", "expected")
+        sleep.assert_not_called()

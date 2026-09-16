@@ -65,7 +65,7 @@ resource "aws_cloudwatch_metric_alarm" "facts_failure" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "facts_missing_success" {
-  count               = local.facts_enabled && var.facts_schedule_enabled ? 1 : 0
+  count               = local.facts_enabled && (var.facts_schedule_enabled || var.facts_absence_alarm_enabled) ? 1 : 0
   alarm_name          = "${local.facts_function_name}-missing-success"
   alarm_description   = "No completed live facts run for two hourly periods. Dry runs do not satisfy this heartbeat."
   comparison_operator = "LessThanThreshold"

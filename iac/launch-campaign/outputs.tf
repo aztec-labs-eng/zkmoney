@@ -191,3 +191,8 @@ output "facts_alarm_actions" {
   value       = var.facts_alarm_actions
   description = "Empty means detection only. Nonempty destinations still require subscription delivery verification."
 }
+
+output "facts_absence_alarm_enabled" {
+  description = "Persisted monitoring state; normal rollout keeps this true after the first activation, even when forwarding is paused."
+  value       = local.facts_enabled && (var.facts_schedule_enabled || var.facts_absence_alarm_enabled)
+}
