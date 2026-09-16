@@ -39,7 +39,8 @@ import {
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import type { ITEESigner } from "./tee/ITEESigner.js"
-import { registerTeeSigner } from "./tee/registerTeeSigner.js"
+import { registerTeeSigner, registerTeeSignerOnL1 } from "./tee/registerTeeSigner.js"
+import { generateTestAttestation } from "./tee/gen_test_attestation.js"
 import { setupTest } from "./helper.js"
 import { computeStealthRecipientHash } from "../../src/oxide/contentHash.js"
 import {
@@ -416,9 +417,7 @@ export async function setupOxideTokenSandbox(
 
   await contractService.setContractAddress(DEFAULT_CONTRACTS.oxideToken, tokenContract.address)
 
-  const bridgeArtifact = await contractService.getArtifactForContract(
-    DEFAULT_CONTRACTS.oxideToken,
-  )
+  const bridgeArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken)
   await initializePortalAndRegisterTeeForOxideToken({
     teeSigner,
     oxideStack,
@@ -470,4 +469,38 @@ export async function setupOxideTokenSandbox(
     tokenDecimals,
     fundPrivateBalance,
   }
+}
+
+/**
+ * A second enclave the L1 portal knows but the token has not approved: registered through the same
+ * cert chain as the fleet's first enclave, with the L2 `consume_signer_registration` step left out.
+ * Signing with it reproduces the prod incident shape the wallet-side approval gate must refuse.
+ */
+export async function registerUnapprovedTeeSigner(
+  sandbox: Pick<OxideTokenSandbox, "oxideStack" | "tokenContract" | "rollupVersion">,
+): Promise<LocalTeeSigner> {
+  const { oxideStack, tokenContract, rollupVersion } = sandbox
+  const signer = LocalTeeSigner.random({
+    l1Portal: TeeEthAddress.fromString(oxideStack.l1Deployment.tokenPortal),
+    l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
+    l2Portal: tokenContract.address,
+    rollupVersion,
+  })
+  const l1Block = await oxideStack.publicClient.getBlock()
+  const fixture = generateTestAttestation({
+    chain: oxideStack.l1Deployment.fixture.chain,
+    pubKeyX: signer.publicKey.x,
+    pubKeyY: signer.publicKey.y,
+    encPubKeyX: signer.encryptionPublicKey.x,
+    encPubKeyY: signer.encryptionPublicKey.y,
+    timestampMillis: Math.max(Number(l1Block.timestamp), Math.ceil(Date.now() / 1000)) * 1000,
+  })
+  await registerTeeSignerOnL1({
+    signer: signer as unknown as ITEESigner,
+    portal: oxideStack.l1Deployment.portal,
+    fixture,
+    l1Client: createExtendedL1Client([SANDBOX_L1_RPC], OXIDE_SANDBOX_RELAYER_PRIVATE_KEY, foundry),
+    network: Network.SANDBOX,
+  })
+  return signer
 }
