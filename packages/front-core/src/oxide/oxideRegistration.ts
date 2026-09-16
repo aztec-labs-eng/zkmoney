@@ -610,6 +610,13 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
       phase: "awaiting_deposit",
       retries: 0,
       startTime: now(),
+      fundedAt: undefined,
+      fundingTxHash: undefined,
+      sweptAt: undefined,
+      sweepTxHash: undefined,
+      lastBroadcastAt: undefined,
+      nextAttemptAt: undefined,
+      endTime: undefined,
     }
     await pendingStore.upsert(oxideAccount, base, base)
   }

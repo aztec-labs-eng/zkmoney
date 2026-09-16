@@ -27,6 +27,7 @@ export function admissionVerifyPreimage(address: string, timestamp: number): str
 
 const STORAGE_KEY = "webwallet.admission"
 const DEPOSIT_ENTRY_KEY = "webwallet.depositAdmission"
+const REFUNDED_ENTRY_KEY = "webwallet.refundedDepositAdmission"
 const DEPOSIT_ENTRY_CHANGED = "webwallet:deposit-admission-changed"
 
 type DepositEntryRecord = Pick<
@@ -81,6 +82,13 @@ export function hasDepositAdmission(record: PendingRegistrationRecord): boolean 
   }
 }
 
+/** Called only after the refund is confirmed, before a new record replaces the old address. */
+export function preserveRefundedDepositAdmission(record: PendingRegistrationRecord): void {
+  if (!hasDepositAdmission(record))
+    throw new Error("The original wallet admission receipt is missing.")
+  localStorage.setItem(REFUNDED_ENTRY_KEY, localStorage.getItem(DEPOSIT_ENTRY_KEY)!)
+}
+
 type AdmissionCache = { address: string; l2Address: string; grantedAt: number }
 
 export type AdmissionCheck =
@@ -132,6 +140,7 @@ export function cacheAdmission(address: string, l2Address: string): void {
 export function clearAdmission(): void {
   localStorage.removeItem(STORAGE_KEY)
   localStorage.removeItem(DEPOSIT_ENTRY_KEY)
+  localStorage.removeItem(REFUNDED_ENTRY_KEY)
   window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
 }
 
@@ -147,6 +156,14 @@ export function admissionGateEnabled(): boolean {
  * identity's registrations counts, not just the newest: an earlier funded attempt still bought entry.
  */
 function depositAdmits(l2Address: string): boolean {
+  try {
+    const receipt = JSON.parse(
+      localStorage.getItem(REFUNDED_ENTRY_KEY) ?? "null",
+    ) as DepositEntryRecord | null
+    if (receipt?.l2Address === l2Address && receipt.l1ChainId === getConfig().l1ChainId) return true
+  } catch {
+    /* A malformed receipt grants no access. */
+  }
   return getPendingStore()
     .list()
     .some(

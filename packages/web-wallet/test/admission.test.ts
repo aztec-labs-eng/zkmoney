@@ -20,6 +20,8 @@ const {
   hasWalletEntry,
   registrationAdmits,
   recordDepositAdmission,
+  preserveRefundedDepositAdmission,
+  hasDepositAdmission,
 } = await import("../src/features/identity/admission")
 const { clearWalletIdentity, saveWalletIdentity } = await import(
   "../src/features/identity/walletIdentity"
@@ -262,7 +264,11 @@ describe("observed campaign deposit grants pending entry independently of sweep 
     depositToken: "0x0000000000000000000000000000000000000003" as const,
     l1ChainId: 11155111,
     l2Address: L2_A,
-    phase: "awaiting_deposit",
+    phase: "awaiting_deposit" as const,
+    tag: "taga",
+    broadcast: true,
+    retries: 0,
+    startTime: 1,
   }
   beforeEach(() => {
     localStorage.clear()
@@ -275,6 +281,20 @@ describe("observed campaign deposit grants pending entry independently of sweep 
     expect(hasWalletEntry()).toBe(true)
     expect(registrationAdmits("awaiting_deposit", L2_A)).toBe(true)
     expect(record.phase).toBe("awaiting_deposit")
+  })
+  it("keeps verified refunded admission for this wallet without paying the replacement address", () => {
+    getConfig.mockReturnValue({ ...campaign(), l1ChainId: record.l1ChainId })
+    recordDepositAdmission(record, 5n * 10n ** 18n)
+    preserveRefundedDepositAdmission(record)
+    const replacement = { ...record, sipaAddress: "new-address" }
+    list.mockReturnValue([replacement])
+    expect(hasWalletEntry()).toBe(true)
+    expect(hasDepositAdmission(replacement)).toBe(false)
+    saveWalletIdentity({ address: L2_B, claimedAt: 1 })
+    expect(hasWalletEntry()).toBe(false)
+    clearWalletIdentity()
+    saveWalletIdentity({ address: L2_A, claimedAt: 1 })
+    expect(hasWalletEntry()).toBe(false)
   })
   it("does not admit a smaller deposit", () => {
     expect(recordDepositAdmission(record, 5n * 10n ** 18n - 1n)).toBe(false)

@@ -2,7 +2,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
-import { AccountStorage, PendingRegistrationStore } from "@obsidion/front-core"
+import { AccountStorage, PendingRegistrationStore, SIPADepositStore } from "@obsidion/front-core"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import type { Hex } from "viem"
 
@@ -12,6 +12,8 @@ const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 
 const h = vi.hoisted(() => ({
   navigate: vi.fn(),
+  prepareRefund: vi.fn(),
+  recoverDeposit: vi.fn(),
   fireEvent: vi.fn(),
   showReportableError: vi.fn(),
   getClaimStatus: vi.fn(),
@@ -79,6 +81,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     setObsidionAccount: h.setObsidionAccount,
   }),
   useAztecContext: () => h.aztec,
+  useScreener: () => ({ screen: async () => ({ compliant: true }) }),
   useConfigValue: () => ({ value: h.asked, setValue: vi.fn() }),
 }))
 vi.mock("../src/config/env", async (importOriginal) => ({
@@ -100,6 +103,14 @@ vi.mock("../src/lib/analytics", () => ({
   failureCode: () => "err",
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
+vi.mock("../src/features/onboarding/registrationQuoteRecovery", async (original) => ({
+  ...(await original<object>()),
+  prepareRegistrationRefund: h.prepareRefund,
+}))
+vi.mock("../src/features/deposit/sipaRecovery", async (original) => ({
+  ...(await original<object>()),
+  recoverDeposit: h.recoverDeposit,
+}))
 vi.mock("../src/features/deposit/l1Wallet", () => ({
   useL1Wallet: () => h.l1,
   getL1Clients: vi.fn(),
@@ -133,6 +144,7 @@ vi.mock("../src/features/identity/ceremonyGate", async (importOriginal) => ({
 }))
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about surface + wiring.
 vi.mock("@obsidion/web-ds", () => ({
+  DoubleCheckIcon: () => null,
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   PrimaryGradientButton: ({
     title,
@@ -451,6 +463,10 @@ beforeEach(async () => {
   vi.stubEnv("VITE_REGISTRATION_MIN", "")
   vi.stubEnv("VITE_REGISTRATION_FEE", "")
   ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+  ;(SIPADepositStore as unknown as { instance: unknown }).instance = null
+  h.prepareRefund.mockReset()
+  h.recoverDeposit.mockReset()
+  h.l1.account = null
   localStorage.clear()
   await getPendingStore().load()
   h.realNavigation = false
@@ -1594,15 +1610,20 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
         expect(getPendingStore().current()?.phase).toBe("awaiting_deposit")
         expect(getPendingStore().current()?.fundedAt).toBeUndefined()
       }
-      await click("Retry")
-      expect(h.runDetectionTick).toHaveBeenCalled()
+      if (balance >= 5n * 10n ** 18n) {
+        expect(button("Retry")).toBeUndefined()
+        expect(button("Recover deposit")).toBeDefined()
+      } else {
+        await click("Retry")
+        expect(h.runDetectionTick).toHaveBeenCalled()
+      }
       expect(h.claimTag).not.toHaveBeenCalled()
       expect(getPendingStore().current()?.sipaAddress).toBe(original.sipaAddress)
       expect(loadRegistrationTerms(ACCOUNT)?.fee).toBe("5000000000000000000")
     },
   )
 
-  it("reopens admitted registration recovery through real navigation and preserves retry", async () => {
+  it("reopens admitted registration refund through real navigation and preserves wallet access", async () => {
     h.realNavigation = true
     h.config.admissionGate = true
     await seedRecord({ broadcast: false, retries: 3, startTime: Date.now() - 30 * 60_000 })
@@ -1626,7 +1647,14 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       root.render(
         <MemoryRouter initialEntries={["/"]}>
           <Routes>
-            <Route path="/" element={<div data-testid="wallet-home"><SecureNameNoticeCard /></div>} />
+            <Route
+              path="/"
+              element={
+                <div data-testid="wallet-home">
+                  <SecureNameNoticeCard />
+                </div>
+              }
+            />
             <Route path="/claim/:handle?" element={<OnboardingScreen />} />
           </Routes>
         </MemoryRouter>,
@@ -1640,12 +1668,12 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       )
     await openRecovery()
     await settleReads()
-    expect(container.textContent).toContain("Deposit received for @taga")
+    expect(container.textContent).toContain("Recover deposit for @taga")
     expect(container.textContent).toContain(original.sipaAddress)
     expect(container.textContent).not.toContain("Total to send")
-    expect(button("Retry")).toBeDefined()
+    expect(button("Recover deposit")).toBeDefined()
     expect(button("Register @taga again")).toBeUndefined()
-    await click("Retry")
+    await clickCheck()
     expect(h.runDetectionTick).toHaveBeenCalled()
     expect(getPendingStore().current()?.sipaAddress).toBe(original.sipaAddress)
     expect(loadRegistrationTerms(ACCOUNT)).toEqual(savedTerms)
@@ -1653,7 +1681,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     await click("Back to wallet")
     expect(container.querySelector("[data-testid='registration-pending-notice']")).not.toBeNull()
     await openRecovery()
-    expect(button("Retry")).toBeDefined()
+    expect(button("Recover deposit")).toBeDefined()
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click(),
     )
@@ -1667,6 +1695,105 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     await act(async () => vi.advanceTimersByTimeAsync(1_600))
     expect(container.querySelector("[data-testid='wallet-home']")).not.toBeNull()
     expect(container.textContent).not.toContain("Registration is still pending")
+  })
+
+  it("refunds the old deposit before opening a new earned-price address, with a manual completion action", async () => {
+    await seedRecord({ fee: "10000000000000000000", broadcast: true, retries: 3 })
+    const original = getPendingStore().current()!
+    const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
+    const { recordDepositAdmission } = await import("../src/features/identity/admission")
+    const rail = SIPADepositStore.get(webStorage)
+    await rail.load()
+    const deposit = await rail.upsert(
+      original.sipaAddress as Hex,
+      { phase: "broadcast" },
+      {
+        recipientL2Address: L2_ADDRESS,
+        tokenAddress: original.depositToken,
+        tokenSymbol: "DAI",
+        l1ChainId: original.l1ChainId,
+        messageSecret: NAME_HASH,
+        recoveryAddress: ACCOUNT,
+        recipientHash: NAME_HASH,
+        amount: "5",
+        startTime: 1,
+      },
+    )
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 1 })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: 4102444800,
+      fee: original.fee,
+      minDeposit: "5000000000000000000",
+      feeWaived: false,
+    })
+    recordDepositAdmission(original, 5n * 10n ** 18n)
+    h.l1.account = ACCOUNT
+    h.prepareRefund.mockResolvedValue(deposit)
+    h.recoverDeposit.mockImplementation(async () => {
+      await rail.upsert(original.sipaAddress as Hex, {
+        phase: "recovered",
+        recoveryTxHash: NAME_HASH,
+      })
+      return NAME_HASH
+    })
+    const newAddress = "0x00000000000000000000000000000000000000c9"
+    h.claimTag.mockImplementation(async () => {
+      expect(rail.get(original.sipaAddress as Hex)?.phase).toBe("recovered")
+      await getPendingStore().upsert(ACCOUNT, {
+        sipaAddress: newAddress,
+        fee: TERMS.fee,
+        broadcast: false,
+      })
+      return {
+        kind: "pending",
+        oxideAccount: ACCOUNT,
+        refundedFrom: original.sipaAddress,
+        claim: { ...CLAIM, terms: { ...TERMS, minDeposit: "4500000000000000000" } },
+      }
+    })
+    await render("/claim/taga?recovery=1")
+    await click("Recover deposit")
+    expect(container.textContent).toContain("Recovery requires ETH for gas")
+    expect(h.claimTag).not.toHaveBeenCalled()
+    await click(`Recover to ${ACCOUNT.slice(0, 6)}…${ACCOUNT.slice(-4)}`)
+    expect(container.textContent).toContain("Deposit recovered")
+    expect(getPendingStore().current()?.sipaAddress).toBe(original.sipaAddress)
+    await click("Done")
+    await click("Register at earned price")
+    expect(h.claimTag).toHaveBeenCalledWith(
+      "taga",
+      fakeKeys,
+      h.config,
+      h.aztec.obsidionWallet,
+      undefined,
+      true,
+      expect.objectContaining({ sipaAddress: original.sipaAddress }),
+    )
+    expect(getPendingStore().current()?.sipaAddress).toBe(newAddress)
+    expect(loadRegistrationTerms(ACCOUNT)).toMatchObject({
+      fee: TERMS.fee,
+      minDeposit: "4500000000000000000",
+      refundedFrom: original.sipaAddress,
+    })
+    expect(container.textContent).toContain("Total to send5 DAI")
+    expect(button("Sweep manually")).toBeDefined()
+    expect(button("Back to wallet")).toBeDefined()
+    expect(button("Retry")).toBeUndefined()
+    h.navigate.mockClear()
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, { phase: "funded", fundedAt: Date.now() })
+    })
+    expect(h.navigate).not.toHaveBeenCalled()
+    expect(button("Sweep manually")).toBeDefined()
+    expect(container.textContent).toContain("The new address has received your deposit")
+    await act(async () => {
+      recordDepositAdmission(getPendingStore().current()!, 5n * 10n ** 18n)
+    })
+    await click("Check again")
+    expect(h.navigate).not.toHaveBeenCalled()
+    expect(button("Sweep manually")).toBeDefined()
   })
 
   it.each(["expected-price", "deposit-access"])(

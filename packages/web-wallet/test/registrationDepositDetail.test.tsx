@@ -265,7 +265,7 @@ describe("RegistrationDepositDetailModal", () => {
       recordDepositAdmission(original, 5n * 10n ** 18n)
     })
     expect(buttons().some((b) => b.textContent?.includes("Connect your wallet"))).toBe(false)
-    expect(container.textContent).toContain("Do not send another deposit")
+    expect(container.textContent).toContain("Recover this deposit")
     expect(container.textContent).toContain("5 DAI")
     act(() =>
       container.querySelector<HTMLButtonElement>('[aria-label="Copy deposit address"]')!.click(),
@@ -273,6 +273,7 @@ describe("RegistrationDepositDetailModal", () => {
     expect(h.copied).toContain(original.sipaAddress)
     expect(container.querySelector("a[href='/claim/taga?recovery=1']")).not.toBeNull()
     expect(h.writeContract).not.toHaveBeenCalled()
+    expect(container.querySelector("[data-testid='manual-sweep']")).toBeNull()
   })
 
   it("itemizes gross, registration fee, and skim against the credited headline", () => {

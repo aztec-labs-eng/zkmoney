@@ -1,0 +1,177 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { encodeAbiParameters, encodeEventTopics, erc20Abi, type Address, type Hex } from "viem"
+import {
+  PendingRegistrationStore,
+  SIPADepositStore,
+  type PendingRegistrationRecord,
+} from "@obsidion/front-core"
+import type { WebWalletConfig } from "../src/config/env"
+import { webStorage } from "../src/platform/storage/WebStorageAdapter"
+import { getPendingStore } from "../src/features/onboarding/webRegistration"
+import {
+  assertRegistrationRefunded,
+  prepareRegistrationRefund,
+  registrationNeedsRefund,
+} from "../src/features/onboarding/registrationQuoteRecovery"
+
+const h = vi.hoisted(() => ({ balance: vi.fn(), receipt: vi.fn(), heal: vi.fn() }))
+vi.mock("../src/config/oxideTuple", async (original) => ({
+  ...(await original<object>()),
+  l1PublicClient: () => ({ readContract: h.balance, getTransactionReceipt: h.receipt }),
+}))
+vi.mock("../src/features/onboarding/registrationDepositSeed", () => ({
+  healRegistrationDeposits: h.heal,
+}))
+const account = `0x${"11".repeat(20)}` as Address
+const sipa = `0x${"22".repeat(20)}` as Address
+const token = `0x${"33".repeat(20)}` as Address
+const target = `0x${"44".repeat(20)}` as Address
+const l2 = `0x${"55".repeat(32)}` as Hex
+const hash = `0x${"66".repeat(32)}` as Hex
+const dai = 10n ** 18n
+const config = { l1ChainId: 11155111 } as WebWalletConfig
+const record: PendingRegistrationRecord = {
+  account,
+  tag: "demo",
+  nameHash: hash,
+  sipaAddress: sipa,
+  depositToken: token,
+  l2Address: l2,
+  l1ChainId: 11155111,
+  fee: String(10n * dai),
+  beneficiary: target,
+  broadcast: false,
+  phase: "awaiting_deposit",
+  retries: 3,
+  startTime: 1,
+}
+const terms = {
+  account,
+  tag: "demo",
+  deadline: 0,
+  fee: String(10n * dai),
+  minDeposit: String(5n * dai),
+  feeWaived: false,
+  depositAmount: String(5n * dai),
+}
+const transfer = {
+  address: token,
+  topics: encodeEventTopics({
+    abi: erc20Abi,
+    eventName: "Transfer",
+    args: { from: sipa, to: target },
+  }),
+  data: encodeAbiParameters([{ type: "uint256" }], [5n * dai]),
+}
+const rail = () => SIPADepositStore.get(webStorage)
+async function markRefunded() {
+  await rail().upsert(sipa, { phase: "recovered", recoveryTxHash: hash })
+}
+beforeEach(async () => {
+  vi.clearAllMocks()
+  localStorage.clear()
+  ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+  ;(SIPADepositStore as unknown as { instance: unknown }).instance = null
+  await getPendingStore().load()
+  await getPendingStore().upsert(account, {}, record)
+  await rail().load()
+  await rail().upsert(
+    sipa,
+    { phase: "broadcast" },
+    {
+      messageSecret: hash,
+      recoveryAddress: target,
+      recipientHash: hash,
+      recipientL2Address: l2,
+      tokenAddress: token,
+      tokenSymbol: "DAI",
+      l1ChainId: 11155111,
+      amount: "0",
+      startTime: 1,
+    },
+  )
+  h.balance.mockResolvedValue(0n)
+  h.receipt.mockResolvedValue({ status: "success", logs: [transfer] })
+})
+describe("earned registration refund", () => {
+  it("offers recovery for a 5 DAI receipt at the 15 DAI address, including incompatible refreshed metadata", () => {
+    expect(registrationNeedsRefund(record, terms, true)).toBe(true)
+    expect(
+      registrationNeedsRefund(
+        record,
+        { ...terms, fee: String(dai / 2n), minDeposit: String((45n * dai) / 10n) },
+        true,
+      ),
+    ).toBe(true)
+    expect(registrationNeedsRefund(record, terms, false)).toBe(false)
+    expect(registrationNeedsRefund({ ...record, phase: "confirmed" }, terms, true)).toBe(false)
+    expect(
+      registrationNeedsRefund(record, { ...terms, depositAmount: String(15n * dai) }, true),
+    ).toBe(false)
+    expect(
+      registrationNeedsRefund(
+        { ...record, fee: String(dai / 2n) },
+        { ...terms, fee: String(dai / 2n), minDeposit: String((45n * dai) / 10n) },
+        true,
+      ),
+    ).toBe(false)
+  })
+  it("prepares the original deposit and displays its live amount without replacing the registration", async () => {
+    h.balance.mockResolvedValue(5n * dai)
+    expect(await prepareRegistrationRefund(record, config)).toMatchObject({
+      sipaAddress: sipa,
+      amount: "5",
+    })
+    expect(getPendingStore().get(account)).toMatchObject(record)
+    expect(h.heal).toHaveBeenCalledWith(config)
+  })
+  it("requires recovery before a new address can be requested", async () => {
+    await expect(assertRegistrationRefunded(record, config)).rejects.toThrow("Recover the original")
+    expect(h.receipt).not.toHaveBeenCalled()
+  })
+  it("accepts a confirmed token refund with no money left at the old address", async () => {
+    await markRefunded()
+    await expect(assertRegistrationRefunded(record, config)).resolves.toBeUndefined()
+    expect(getPendingStore().get(account)).toMatchObject(record)
+  })
+  it.each(["reverted", "no transfer", "wrong token", "wrong source", "funds remain"])(
+    "stops restart when %s",
+    async (kind) => {
+      await markRefunded()
+      if (kind === "reverted") h.receipt.mockResolvedValue({ status: "reverted", logs: [transfer] })
+      if (kind === "no transfer") h.receipt.mockResolvedValue({ status: "success", logs: [] })
+      if (kind === "wrong token")
+        h.receipt.mockResolvedValue({ status: "success", logs: [{ ...transfer, address: target }] })
+      if (kind === "wrong source")
+        h.receipt.mockResolvedValue({
+          status: "success",
+          logs: [
+            {
+              ...transfer,
+              topics: encodeEventTopics({
+                abi: erc20Abi,
+                eventName: "Transfer",
+                args: { from: target, to: sipa },
+              }),
+            },
+          ],
+        })
+      if (kind === "funds remain") h.balance.mockResolvedValue(1n)
+      await expect(assertRegistrationRefunded(record, config)).rejects.toThrow(
+        "refund is not complete",
+      )
+      expect(getPendingStore().get(account)?.sipaAddress).toBe(sipa)
+    },
+  )
+  it("refuses the wrong chain or a record changed while confirmation was read", async () => {
+    await markRefunded()
+    await expect(assertRegistrationRefunded(record, { ...config, l1ChainId: 1 })).rejects.toThrow(
+      "network",
+    )
+    h.receipt.mockImplementation(async () => {
+      await getPendingStore().upsert(account, { sipaAddress: target })
+      return { status: "success", logs: [transfer] }
+    })
+    await expect(assertRegistrationRefunded(record, config)).rejects.toThrow("registration changed")
+  })
+})

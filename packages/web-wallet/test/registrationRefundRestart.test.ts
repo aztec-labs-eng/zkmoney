@@ -1,0 +1,295 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  encodeAbiParameters,
+  encodeEventTopics,
+  erc20Abi,
+  zeroAddress,
+  type Address,
+  type Hex,
+} from "viem"
+import { Fr } from "@aztec/aztec.js/fields"
+import {
+  NameClaimStore,
+  PendingRegistrationStore,
+  SIPADepositStore,
+  type PendingRegistrationRecord,
+} from "@obsidion/front-core"
+import { webStorage } from "../src/platform/storage/WebStorageAdapter"
+import type { WebWalletConfig } from "../src/config/env"
+import { getPendingStore } from "../src/features/onboarding/webRegistration"
+import {
+  recordDepositAdmission,
+  hasWalletEntry,
+  hasDepositAdmission,
+} from "../src/features/identity/admission"
+import { saveWalletIdentity } from "../src/features/identity/walletIdentity"
+
+const h = vi.hoisted(() => ({
+  sign: vi.fn(),
+  derive: vi.fn(),
+  buildSweep: vi.fn(),
+  send: vi.fn(),
+  wait: vi.fn(),
+  broadcast: vi.fn(),
+  balance: vi.fn(),
+  receipt: vi.fn(),
+  config: {} as WebWalletConfig,
+}))
+vi.mock("@obsidion/front-core", async (original) => ({
+  ...(await original<object>()),
+  AccountServiceClient: class {
+    signDomain = h.sign
+  },
+  createRegistrationSipaDeriver: () => h.derive,
+  buildRegistrationSelfSweepCall: h.buildSweep,
+  resolveStoredCredentialId: async () => "cred-demo",
+  createOxideL1Reader: () => ({
+    predictAccountAddress: async () => OWNER,
+    readUserAddress: async () => zeroAddress,
+    readNameOf: async () => `0x${"00".repeat(32)}`,
+    readAccountMetadataRegistry: async () => OWNER,
+    getUserOpHash: async () => `0x${"77".repeat(32)}`,
+  }),
+}))
+vi.mock("@obsidion/sdk", async (original) => ({
+  ...(await original<object>()),
+  ContractService: { getInstance: () => ({}) },
+}))
+vi.mock("../src/config/env", async (original) => ({
+  ...(await original<object>()),
+  getConfig: () => h.config,
+}))
+vi.mock("../src/config/oxideTuple", async (original) => ({
+  ...(await original<object>()),
+  oxideEnvFor: async () => ({ tuple: {}, env: ENV, publicClient: { readContract: h.balance } }),
+  l1PublicClient: () => ({ readContract: h.balance, getTransactionReceipt: h.receipt }),
+}))
+vi.mock("../src/features/onboarding/registrationTerms", async (original) => ({
+  ...(await original<object>()),
+  resolveBeneficiary: async () => OWNER,
+  readRegistrationAmounts: async () => ({ fee: 10n * DAI, minimum: 5n * DAI }),
+}))
+vi.mock("../src/features/onboarding/registrationDepositSeed", () => ({
+  makeRegistrationDepositSeeder: () => vi.fn().mockResolvedValue(undefined),
+  healRegistrationDeposits: vi.fn(),
+}))
+vi.mock("../src/features/onboarding/webRegistrationBroadcast", () => ({
+  createWebRegistrationBroadcaster: () => h.broadcast,
+}))
+vi.mock("../src/features/deposit/sipaRecovery", async (original) => ({
+  ...(await original<object>()),
+  injectedWalletChannel: async () => ({
+    target: OWNER,
+    sendTransaction: h.send,
+    waitForReceipt: h.wait,
+  }),
+}))
+vi.mock("../src/features/deposit/sipaSweep", async (original) => ({
+  ...(await original<object>()),
+  readSipaDeployed: async () => false,
+  sweepManifestFrom: () => ({ sipaFactory: OWNER, token: TOKEN }),
+}))
+const { manualRegistrationSweep } = await import("../src/features/onboarding/registrationSweep")
+const { claimTag } = await import("../src/features/onboarding/oxideOnboarding")
+const OWNER = `0x${"11".repeat(20)}` as Address
+const OLD = `0x${"22".repeat(20)}` as Address
+const NEW = `0x${"33".repeat(20)}` as Address
+const TOKEN = `0x${"44".repeat(20)}` as Address
+const L2 = `0x${"55".repeat(32)}` as Hex
+const HASH = `0x${"66".repeat(32)}` as Hex
+const DAI = 10n ** 18n
+const ENV = {
+  registry: OWNER,
+  factory: OWNER,
+  ensDomain: "zk.money",
+  resolverOperator: OWNER,
+  rollupVersion: 1n,
+  l1ChainId: 11155111,
+  feeToken: TOKEN,
+  namePortalRecipient: L2,
+  entryPoint: "0x4337084d9e255ff0702461cf8895ce9e3b5ff108",
+}
+const old: PendingRegistrationRecord = {
+  account: OWNER,
+  tag: "demo",
+  nameHash: HASH,
+  l2Address: L2,
+  l1ChainId: 11155111,
+  sipaAddress: OLD,
+  fee: String(10n * DAI),
+  beneficiary: OWNER,
+  depositToken: TOKEN,
+  broadcast: true,
+  phase: "awaiting_deposit",
+  retries: 3,
+  startTime: 1,
+}
+const claim = () => ({
+  nonce: "1",
+  deadline: "9999999999",
+  signature: "0xaa" as Hex,
+  terms: {
+    reduced: true,
+    fee: String(DAI / 2n),
+    minDeposit: String((45n * DAI) / 10n),
+    nonce: "1",
+    deadline: "9999999999",
+    signature: "0xbb" as Hex,
+  },
+})
+const keys = {
+  pubkeyHex: `0x${"11".repeat(64)}`,
+  secretKey: new Fr(123n),
+  account: { getAddress: () => ({ toString: () => L2 }) },
+} as never
+beforeEach(async () => {
+  vi.clearAllMocks()
+  localStorage.clear()
+  ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+  ;(SIPADepositStore as unknown as { instance: unknown }).instance = null
+  NameClaimStore.resetForTests()
+  NameClaimStore.get(webStorage)
+  h.config = {
+    l1RpcUrl: "http://127.0.0.1:8545",
+    l1ChainId: 11155111,
+    network: "testnet",
+    admissionGate: true,
+    rpId: "localhost",
+  } as WebWalletConfig
+  await getPendingStore().load()
+  await getPendingStore().upsert(OWNER, {}, old)
+  const rail = SIPADepositStore.get(webStorage)
+  await rail.load()
+  await rail.upsert(
+    OLD,
+    { phase: "recovered" },
+    {
+      recipientL2Address: L2,
+      tokenAddress: TOKEN,
+      tokenSymbol: "DAI",
+      l1ChainId: 11155111,
+      messageSecret: HASH,
+      recoveryAddress: OWNER,
+      recipientHash: HASH,
+      amount: "5",
+      recoveryTxHash: HASH,
+      startTime: 1,
+    },
+  )
+  await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 1 })
+  recordDepositAdmission(old, 5n * DAI)
+  h.sign.mockResolvedValue(claim())
+  h.balance.mockResolvedValue(0n)
+  h.receipt.mockResolvedValue({
+    status: "success",
+    logs: [
+      {
+        address: TOKEN,
+        topics: encodeEventTopics({
+          abi: erc20Abi,
+          eventName: "Transfer",
+          args: { from: OLD, to: OWNER },
+        }),
+        data: encodeAbiParameters([{ type: "uint256" }], [5n * DAI]),
+      },
+    ],
+  })
+  h.derive.mockResolvedValue({
+    sipaAddress: NEW,
+    sipaArgs: {},
+    recordData: "0x1234",
+    registrationData: "0x1234",
+    sharedSecretSalt: HASH,
+    stealthScalar: 1n,
+  })
+  h.broadcast.mockRejectedValue(new Error("one-use registration broadcast already spent"))
+  h.buildSweep.mockReturnValue({ to: OWNER, data: "0x1234" })
+  h.send.mockResolvedValue(HASH)
+  h.wait.mockResolvedValue(true)
+})
+describe("refund then restart the earned registration", () => {
+  it("replaces the refunded commitment with 0.5 + 4.5 terms and retains access when broadcasting is spent", async () => {
+    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+    expect(result.kind).toBe("pending")
+    if (result.kind !== "pending") throw new Error("expected new deposit")
+    expect(result.refundedFrom).toBe(OLD)
+    await expect(result.broadcastDone).resolves.toBe(false)
+    const replacement = getPendingStore().get(OWNER)!
+    expect(replacement).toMatchObject({
+      sipaAddress: NEW,
+      fee: String(DAI / 2n),
+      phase: "awaiting_deposit",
+      broadcast: false,
+    })
+    expect(hasWalletEntry()).toBe(true)
+    expect(hasDepositAdmission(replacement)).toBe(false)
+    expect((await NameClaimStore.get().get(L2))?.terms?.fee).toBe(String(DAI / 2n))
+    h.balance.mockResolvedValue(5n * DAI)
+    await expect(manualRegistrationSweep(replacement, { keys })).resolves.toBe(HASH)
+    expect(h.buildSweep).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sipaAddress: NEW,
+        signedTerms: expect.objectContaining({ fee: DAI / 2n, minDeposit: (45n * DAI) / 10n }),
+      }),
+      expect.anything(),
+    )
+    expect(h.send).toHaveBeenCalledWith(OWNER, "0x1234")
+    expect(getPendingStore().get(OWNER)?.sweepTxHash).toBe(HASH)
+  })
+  it.each(["underfunded", "incompatible quote"])(
+    "does not submit a manual sweep when %s",
+    async (reason) => {
+      const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+      if (result.kind !== "pending") throw new Error("expected new deposit")
+      await result.broadcastDone
+      const replacement = getPendingStore().get(OWNER)!
+      h.balance.mockResolvedValue(reason === "underfunded" ? DAI : 5n * DAI)
+      if (reason === "incompatible quote") {
+        NameClaimStore.resetForTests()
+        NameClaimStore.get(webStorage)
+        await NameClaimStore.get().remove(L2)
+        h.sign.mockResolvedValue({
+          ...claim(),
+          terms: {
+            ...claim().terms,
+            fee: String(10n * DAI),
+            minDeposit: String(5n * DAI),
+            reduced: false,
+          },
+        })
+      }
+      await expect(manualRegistrationSweep(replacement, { keys })).rejects.toThrow(
+        reason === "underfunded" ? "does not yet cover" : "does not match this address",
+      )
+      expect(h.send).not.toHaveBeenCalled()
+    },
+  )
+  it.each(["not refunded", "standard quote", "same address"])(
+    "preserves the old record when %s",
+    async (reason) => {
+      if (reason === "not refunded") h.balance.mockResolvedValue(5n * DAI)
+      if (reason === "standard quote")
+        h.sign.mockResolvedValue({
+          ...claim(),
+          terms: {
+            ...claim().terms,
+            fee: String(10n * DAI),
+            minDeposit: String(5n * DAI),
+            reduced: false,
+          },
+        })
+      if (reason === "same address") h.derive.mockResolvedValue({ sipaAddress: OLD })
+      await expect(
+        claimTag("demo", keys, h.config, {} as never, undefined, true, old),
+      ).rejects.toThrow(
+        reason === "not refunded"
+          ? "refund is not complete"
+          : reason === "standard quote"
+          ? "earned tag price has not been confirmed"
+          : "did not produce a new address",
+      )
+      expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(OLD)
+      expect(h.broadcast).not.toHaveBeenCalled()
+    },
+  )
+})

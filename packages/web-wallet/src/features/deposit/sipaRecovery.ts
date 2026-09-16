@@ -42,7 +42,7 @@ import { readSipaDeployed } from "./sipaSweep"
 export const STUCK_SWEEP_MS = 4 * 60_000
 
 /** Why a record offers the exit: `unsweepable` can never be swept, `stuck` still can. */
-export type RecoveryReason = "unsweepable" | "stuck"
+export type RecoveryReason = "unsweepable" | "stuck" | "registration-quote"
 
 /** Progress of one L1 submission — shared by both exits. */
 export type L1ExitStage = "signing" | "awaiting-browser" | "confirming"
@@ -294,11 +294,7 @@ async function recoveryDeployment(
   tuple: OxideEnvTuple,
 ): Promise<SipaRecoveryDeps["deployment"]> {
   let deployments: Parameters<typeof sipaDeployArgCandidates>[1] = []
-  if (
-    tuple.sipaFactory &&
-    tuple.pool &&
-    /^\d+$/.test(tuple.rollupVersion ?? "")
-  ) {
+  if (tuple.sipaFactory && tuple.pool && /^\d+$/.test(tuple.rollupVersion ?? "")) {
     const implementation = await readDepositSIPAImplementation(
       publicClient,
       tuple.sipaFactory as Address,

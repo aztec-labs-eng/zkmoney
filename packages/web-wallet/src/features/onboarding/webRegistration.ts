@@ -134,7 +134,10 @@ export async function buildWebDetectionDeps(
         const amounts = signedRegistrationAmounts(
           loadRegistrationTerms(account, getPendingStore().get(account)?.tag),
         )
-        return amounts ? { fee: amounts.fee, minDeposit: amounts.minimum } : undefined
+        const committedFee = getPendingStore().get(account)?.fee
+        return amounts && (committedFee === undefined || amounts.fee === BigInt(committedFee))
+          ? { fee: amounts.fee, minDeposit: amounts.minimum }
+          : undefined
       },
     }),
     pendingStore: getPendingStore(),

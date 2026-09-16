@@ -11,7 +11,9 @@
  * into `claimTag`'s `AccountServiceClient` before its gated routes will pass (tracked
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
+import { preserveRefundedDepositAdmission } from "../identity/admission"
 import { assertEarnedQuote } from "./earnedQuote"
+import { assertRegistrationRefunded } from "./registrationQuoteRecovery"
 import { Fr } from "@aztec/aztec.js/fields"
 import { keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
@@ -34,6 +36,8 @@ import {
   StoredAddressMismatchError,
   type AnchorTier,
   type BootstrapKeyProvider,
+  NameClaimStore,
+  type PendingRegistrationRecord,
   type NameClaimResponse,
   type NameTakenReason,
   type OxideL1Reader,
@@ -733,6 +737,7 @@ export type ClaimTagOutcome =
       oxideAccount: string
       claim: NameClaimResponse
       broadcastDone?: Promise<boolean>
+      refundedFrom?: string
     }
 
 /**
@@ -848,9 +853,34 @@ export async function claimTag(
   wallet?: ObsidionWallet,
   onStage?: (stage: OxideRegistrationStage) => void,
   requireEarnedQuote = false,
+  refundedRecord?: PendingRegistrationRecord,
 ): Promise<ClaimTagOutcome> {
+  if (refundedRecord) {
+    if (
+      handle !== refundedRecord.tag ||
+      keys.account.getAddress().toString() !== refundedRecord.l2Address
+    ) {
+      throw new Error("Use the original wallet to restart this registration.")
+    }
+    await assertRegistrationRefunded(refundedRecord, config)
+    preserveRefundedDepositAdmission(refundedRecord)
+  }
   const deps = await registrationSessionDeps(handle, keys, config, wallet, onStage)
-  if (requireEarnedQuote) {
+  if (refundedRecord) {
+    const derive = deps.deriveRegistrationSipa
+    deps.deriveRegistrationSipa = async (args) => {
+      const result = await derive(args)
+      await assertRegistrationRefunded(refundedRecord, config)
+      if (
+        args.owner.toLowerCase() !== refundedRecord.account.toLowerCase() ||
+        result.sipaAddress.toLowerCase() === refundedRecord.sipaAddress.toLowerCase()
+      ) {
+        throw new Error("The earned quote did not produce a new address for this wallet.")
+      }
+      return result
+    }
+  }
+  if (requireEarnedQuote || refundedRecord) {
     const accountService = deps.accountService
     deps.accountService = {
       signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
@@ -876,8 +906,20 @@ export async function claimTag(
     // it before the name registers. Presented as pending — the onboarding screen's deposit panel
     // shows the address + claim, and the detection loop confirms once the relayer sweeps.
     case "awaiting_deposit":
+      if (refundedRecord) {
+        await NameClaimStore.get().put({
+          address: refundedRecord.l2Address,
+          handle,
+          nameHash: refundedRecord.nameHash,
+          signature: result.claim.signature,
+          nonce: result.claim.nonce,
+          deadline: result.claim.deadline,
+          terms: result.claim.terms,
+        })
+      }
       return {
         kind: "pending",
+        ...(refundedRecord ? { refundedFrom: refundedRecord.sipaAddress } : {}),
         oxideAccount: result.oxideAccount,
         claim: result.claim,
         broadcastDone: result.broadcastDone,

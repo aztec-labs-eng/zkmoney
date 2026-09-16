@@ -20,6 +20,8 @@ import {
 } from "./registrationTerms"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
 
+import { registrationNeedsRefund } from "./registrationQuoteRecovery"
+
 const CLOCK_MS = 60_000
 
 /** The active wallet's registration whose deposit landed and whose claim is on the wire: the
@@ -99,6 +101,7 @@ export function SecureNameNoticeCard() {
 
   if (!record) return null
   if (depositAdmitted) {
+    const needsRefund = registrationNeedsRefund(record, terms, true)
     return (
       <button
         type="button"
@@ -108,10 +111,13 @@ export function SecureNameNoticeCard() {
         onClick={() => navigate(`/claim/${record.tag}?recovery=1`)}
       >
         <span className="ww-banner__text">
-          <span className="ww-banner__title">Deposit received</span>
+          <span className="ww-banner__title">
+            {needsRefund ? "Registration needs recovery" : "Deposit received"}
+          </span>
           <span className="ww-banner__body">
-            Your wallet is open. Registration for @{record.tag} is still pending. Check its status.
-            Do not send another deposit.
+            {needsRefund
+              ? "Your wallet is open. Recover the old deposit, then register at the earned price."
+              : `Your wallet is open. Registration for @${record.tag} is still pending. Check its status. Do not send another deposit.`}
           </span>
         </span>
         <img src={paylinkCoins} alt="" />

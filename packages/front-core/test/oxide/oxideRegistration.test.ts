@@ -282,6 +282,34 @@ describe("startOxideRegistrationSession", () => {
     expect(out).toMatchObject({ status: "already_registered", name: null })
   })
 
+  it("a new address after refund does not inherit the old deposit's custody bookmarks", async () => {
+    const { deps, store } = sessionDeps()
+    await startOxideRegistrationSession(deps)
+    await store.upsert(OWNER, {
+      sipaAddress: OTHER_SIPA,
+      fundedAt: 1,
+      fundingTxHash: CLAIM.signature,
+      sweptAt: 2,
+      sweepTxHash: CLAIM.signature,
+      nextAttemptAt: 999999,
+      endTime: 3,
+    })
+    const result = await startOxideRegistrationSession(deps)
+    expect(result.status).toBe("awaiting_deposit")
+    const record = store.get(OWNER)!
+    expect(record.sipaAddress).toBe(SIPA)
+    for (const field of [
+      "fundedAt",
+      "fundingTxHash",
+      "sweptAt",
+      "sweepTxHash",
+      "nextAttemptAt",
+      "endTime",
+    ] as const) {
+      expect(record[field]).toBeUndefined()
+    }
+  })
+
   it("derives the SIPA, claims, broadcasts, and returns the deposit address", async () => {
     const { deps, store, broadcast, signDomain } = sessionDeps()
     const out = await startOxideRegistrationSession(deps)

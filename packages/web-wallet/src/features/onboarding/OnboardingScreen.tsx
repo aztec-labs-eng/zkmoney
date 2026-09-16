@@ -80,6 +80,10 @@ import { claimErrorMessage, enterErrorMessage, passkeyErrorMessage } from "./onb
 import { passkeysSupported, UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
 import { RegistrationSheet } from "./RegistrationSheet"
+import { registrationNeedsRefund } from "./registrationQuoteRecovery"
+import { RegistrationRefundAction } from "./RegistrationRefundAction"
+import { ManualSweepAction } from "./RegistrationDepositDetailModal"
+import { canManualRegistrationSweep } from "./registrationSweep"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
 import { AllSetModal, ClaimTagModal } from "./steps/ClaimTagModal"
 import { OnboardingCarousel } from "./steps/OnboardingCarousel"
@@ -696,9 +700,11 @@ export function OnboardingScreen({
         ? { fee: outcome.claim.terms.fee, minDeposit: outcome.claim.terms.minDeposit }
         : {}),
       feeWaived: outcome.claim.terms?.reduced === true,
+      earnedExpected: expectedEarned,
+      ...(outcome.refundedFrom ? { refundedFrom: outcome.refundedFrom } : {}),
     })
     setFreshClaim(outcome.claim)
-    watchDeferredBroadcast(outcome.broadcastDone)
+    if (!outcome.refundedFrom) watchDeferredBroadcast(outcome.broadcastDone)
     if (outcome.claim.terms?.reduced === true && !depositIntentRef.current) {
       await finishSignup(handle)
       return
@@ -895,6 +901,12 @@ export function OnboardingScreen({
           accountService: {
             signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
               const claim = await accountService.signDomain(...args)
+              if (
+                rec.fee !== undefined &&
+                claim.terms &&
+                BigInt(claim.terms.fee) !== BigInt(rec.fee)
+              )
+                return claim
               saveRegistrationTerms({
                 account: rec.account,
                 tag: rec.tag,
@@ -904,6 +916,7 @@ export function OnboardingScreen({
                   : {}),
                 feeWaived: claim.terms?.reduced === true,
                 depositAmount: loadRegistrationTerms(rec.account, rec.tag)?.depositAmount,
+                refundedFrom: loadRegistrationTerms(rec.account, rec.tag)?.refundedFrom,
               })
               return claim
             },
@@ -1012,6 +1025,12 @@ export function OnboardingScreen({
   }
 
   /** Secondary: a forced detection tick (no sign half) settles what the chain and bundler know. */
+  const shouldStayInRecovery = (pending: PendingRegistrationRecord) =>
+    recoveryVisit &&
+    pending.phase === "funded" &&
+    (hasDepositAdmission(pending) ||
+      !!loadRegistrationTerms(pending.account, pending.tag)?.refundedFrom)
+
   const checkPendingStatus = () => {
     // The pin is captured at click time — deps construction awaits network work, and a record
     // that became current meanwhile must not be driven by this stale click.
@@ -1026,7 +1045,7 @@ export function OnboardingScreen({
         if (routeSettledOutcome(outcome, rec)) return
         const latest = getPendingStore().get(rec.account)
         // Deposit landed: the wizard can end — a reloaded tab enters on the record's identity.
-        if (latest && hasCustody(latest)) {
+        if (latest && hasCustody(latest) && !shouldStayInRecovery(latest)) {
           if (keysRef.current && !recoveredRef.current) {
             completeSignup(handle)
             return
@@ -1068,7 +1087,7 @@ export function OnboardingScreen({
       return
     }
     if (record.phase !== "confirmed" && record.phase !== "funded") return
-    if (recoveryVisit && record.phase === "funded" && hasDepositAdmission(record)) return
+    if (shouldStayInRecovery(record)) return
     if (keysRef.current && !recoveredRef.current) {
       completeSignup(handle)
       return
@@ -1128,6 +1147,18 @@ export function OnboardingScreen({
   // reload still shows them. A fresh claim outranks the stored copy of one.
   const terms = useRegistrationTerms(record?.account, record?.tag)
   const depositAdmitted = useDepositAdmission(record)
+  const needsRefund = record !== null && registrationNeedsRefund(record, terms, depositAdmitted)
+  const restartAfterRefund = async (keys: OnboardingKeys) => {
+    if (!record) return
+    keysRef.current = keys
+    addressRef.current = record.l2Address
+    recoveredRef.current = true
+    setObsidionAccount(keys.account)
+    depositIntentRef.current = true
+    await applyClaimOutcome(
+      await claimTag(record.tag, keys, config, obsidionWallet, undefined, true, record),
+    )
+  }
   const expectedEarned = freeHint || terms?.earnedExpected === true || depositAdmitted
   useEffect(() => {
     if (!freeHint || !record) return
@@ -1241,6 +1272,7 @@ export function OnboardingScreen({
     fireEvent("registration_lapsed", { phase: record?.phase ?? "none" })
   }, [reservationExpired, record, mock])
   const pendingTitle = (() => {
+    if (needsRefund && !wrongChain) return `Recover deposit for @${pendingTag}`
     if (depositAdmitted && !wrongChain) return `Deposit received for @${pendingTag}`
     if ((custodyHeld || depositReceived) && !wrongChain)
       return `Deposit received for @${pendingTag}`
@@ -1253,6 +1285,8 @@ export function OnboardingScreen({
     if (wrongChain) {
       return "This claim was started on a different network. Open the wallet on that network to finish it."
     }
+    if (needsRefund)
+      return "Your wallet is open. The old deposit address cannot use the earned price. Recover its funds before requesting a new address."
     if (depositAdmitted) {
       return "Your deposit opened the wallet. Registration is still pending. Check its status or retry if needed. Do not send another deposit."
     }
@@ -1279,6 +1313,8 @@ export function OnboardingScreen({
     openPending &&
     !wrongChain &&
     !reservationExpired &&
+    !needsRefund &&
+    !terms?.refundedFrom &&
     (!record.broadcast || isRegistrationEscalated(record, nowMs) || pendingUrgent)
   const checkNote = (() => {
     if (record === null) return undefined
@@ -1483,7 +1519,11 @@ export function OnboardingScreen({
           deadline={claimDeadline}
           note={pendingBody}
           onClose={
-            depositAdmitted ? intoWallet : gateDismissible ? () => steerToInvite() : undefined
+            depositAdmitted || terms?.refundedFrom
+              ? intoWallet
+              : gateDismissible
+              ? () => steerToInvite()
+              : undefined
           }
           payment={
             // One "scan this code" at a time: the deposit address steps aside for the phone steps.
@@ -1536,6 +1576,23 @@ export function OnboardingScreen({
                   </div>
                 </section>
               )}
+              {needsRefund && record && !wrongChain && (
+                <RegistrationRefundAction record={record} onRestart={restartAfterRefund} />
+              )}
+              {terms?.refundedFrom &&
+                record &&
+                !wrongChain &&
+                canManualRegistrationSweep(record) && (
+                  <section aria-label="Complete earned registration">
+                    <p>
+                      {custodyHeld || depositReceived || depositAdmitted
+                        ? "The new address has received your deposit. Choose Sweep manually to finish registration."
+                        : "The original deposit was refunded. Fund this new address with the earned 5 DAI total, then choose Sweep manually to finish registration."}{" "}
+                      The connected Ethereum wallet pays gas.
+                    </p>
+                    <ManualSweepAction record={record} />
+                  </section>
+                )}
               {pendingRefusal && (
                 <PasskeyRefusal
                   error={pendingRefusal}
@@ -1573,7 +1630,7 @@ export function OnboardingScreen({
                       onClick={reregisterAfterExpiry}
                     />
                   )}
-                  {depositAdmitted && (
+                  {(depositAdmitted || terms?.refundedFrom) && (
                     <PrimaryGradientButton title="Back to wallet" onClick={intoWallet} />
                   )}
                   {!reservationExpired &&

@@ -51,6 +51,28 @@ describe("requireNameClaim", () => {
     expect(mocks.signDomain).not.toHaveBeenCalled()
   })
 
+  it("does not reuse the old quote for a replacement address with a different committed fee", async () => {
+    await NameClaimStore.get().put(
+      cachedClaim({
+        terms: {
+          fee: "10",
+          minDeposit: "5",
+          nonce: "1",
+          deadline: "9999999999",
+          signature: "0xab",
+        },
+      }),
+    )
+    mocks.signDomain.mockResolvedValue({
+      signature: "0xbeef",
+      nonce: "2",
+      deadline: "9999999999",
+      terms: { fee: "1", minDeposit: "4", nonce: "2", deadline: "9999999999", signature: "0xcd" },
+    })
+    expect((await requireNameClaim({ ...RECORD, fee: "1" }, KEYS)).terms?.fee).toBe("1")
+    expect(mocks.signDomain).toHaveBeenCalledTimes(1)
+  })
+
   it("re-requests on a cache miss and re-caches the replayed claim", async () => {
     mocks.signDomain.mockResolvedValue({
       signature: "0xbeef",
