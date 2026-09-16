@@ -115,6 +115,20 @@ describe("the transports a ceremony offers", () => {
     expect(offerableTransports("phone", [])).toBeUndefined()
     expect(offerableTransports("phone", undefined)).toBeUndefined()
   })
+
+  it("with the local route allowed, a laptop sends no restriction — even a hybrid-only record can't hide the local copy", () => {
+    expect(offerableTransports("laptop", ["hybrid"], true)).toBeUndefined()
+    expect(offerableTransports("laptop", ["hybrid", "internal"], true)).toBeUndefined()
+    expect(offerableTransports("laptop", undefined, true)).toBeUndefined()
+    expect(offerableTransports("laptop", [], true)).toBeUndefined()
+  })
+
+  it("with the local route allowed, a hardware key's physical-only list still opens the prompt on the key", () => {
+    expect(offerableTransports("laptop", ["usb"], true)).toEqual(["usb"])
+    expect(offerableTransports("laptop", ["usb", "nfc"], true)).toEqual(["usb", "nfc"])
+    // One non-physical entry makes it a list that could hide the local copy.
+    expect(offerableTransports("laptop", ["usb", "hybrid"], true)).toBeUndefined()
+  })
 })
 
 describe("the creation route rule", () => {
@@ -177,6 +191,15 @@ describe("the assertion route rule", () => {
       expect(() => checkAssertionRoute("phone", attachment)).not.toThrow()
     }
   })
+
+  it("with the local route allowed, a laptop admits its own passkey but still fails closed on an unnamed route", () => {
+    expect(() => checkAssertionRoute("laptop", "platform", true)).not.toThrow()
+    expect(() => checkAssertionRoute("laptop", "cross-platform", true)).not.toThrow()
+    // An unreported attachment is refused even with the opt-in: nothing may pick a slot from it.
+    expect(() => checkAssertionRoute("laptop", undefined, true)).toThrow(
+      expect.objectContaining({ name: "PhoneRequiredError" }),
+    )
+  })
 })
 
 describe("hints", () => {
@@ -222,6 +245,14 @@ describe("hints", () => {
   it("a laptop sign-in still takes a consumer's own hints, and its suppression", () => {
     expect(signInHintsFor("laptop", ["security-key"])).toEqual(["security-key"])
     expect(signInHintsFor("laptop", null)).toBeUndefined()
+  })
+
+  it("a laptop sign-in that admits its own copy opens on this computer, still naming a security key", () => {
+    expect(signInHintsFor("laptop", undefined, true)).toEqual(["client-device", "security-key"])
+    // A consumer's own hints still win, even with the local route open.
+    expect(signInHintsFor("laptop", ["hybrid"], true)).toEqual(["hybrid", "security-key"])
+    // Suppression still wins too.
+    expect(signInHintsFor("laptop", null, true)).toBeUndefined()
   })
 
   it("a phone sign-in sends none: another phone over QR is an answer it accepts", () => {
