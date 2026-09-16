@@ -14,6 +14,7 @@ const POLICY_ERRORS = [
   errors.PhoneRequiredError,
   errors.LocalPasskeyRequiredError,
   errors.DeviceBoundPasskeyError,
+  errors.IncompleteCreationError,
   errors.NoPrfError,
   errors.SingleSaltProviderError,
   errors.NoWalletForPasskeyError,

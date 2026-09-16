@@ -21,6 +21,7 @@ import {
   candidatePubkeys,
   candidatesFrom,
   currentDevicePosture,
+  currentMisreportsCrossDevice,
   currentPhoneReach,
   impliedKeyTransports,
   isPhysicalOnly,
@@ -137,6 +138,9 @@ export type WebAlphaAuthServiceOptions = {
   rpName?: string
   ceremony?: PasskeyCeremony
   posture?: () => DevicePosture
+  /** Whether the browser labels a cross-device answer as its own; tests fix it, production reads
+   * the user agent. */
+  misreportsCrossDevice?: () => boolean
   /** Steering for laptop ceremonies; `null` sends none (the e2e build's virtual authenticators). */
   laptopHints?: readonly PasskeyHint[] | null
   /** Provider ids admitted beyond the measured set; only the e2e build passes any. */
@@ -168,6 +172,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   readonly rpId: string
   private readonly rpName: string
   private readonly posture: () => DevicePosture
+  private readonly misreportsCrossDevice: () => boolean
   private readonly laptopHints: readonly PasskeyHint[] | null | undefined
   private readonly extraProviders: readonly string[] | undefined
   private readonly probeEnabled: boolean
@@ -192,6 +197,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.rpId = options.rpId
     this.rpName = options.rpName ?? PASSKEY_RP_NAME
     this.posture = options.posture ?? currentDevicePosture
+    this.misreportsCrossDevice = options.misreportsCrossDevice ?? currentMisreportsCrossDevice
     this.laptopHints = options.laptopHints
     this.extraProviders = options.extraProviders
     this.probeEnabled = options.laptopHints !== null
@@ -299,6 +305,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       credentialIds,
       transports,
       laptopHints: this.hints,
+      misreportsCrossDevice: this.misreportsCrossDevice(),
       ...(signal ? { signal } : {}),
       observe: async ({ result }) => {
         void this.learn(result)
@@ -520,15 +527,27 @@ export class WebAlphaAuthService implements AlphaAuthService {
       userName: accountName,
       laptopHints: this.hints,
       extraProviders: this.extraProviders,
+      misreportsCrossDevice: this.misreportsCrossDevice(),
       challengeForChained: async () => {
         updateStatus?.("Reading key material…")
         return new Uint8Array(randomChallenge())
       },
       observe: ({ phase, result }) => {
-        // Only the creation response carries the provider id; a chained assertion must not
-        // overwrite it with unknown. The record waits on Client Hints and never holds the ceremony.
+        // Only the creation response carries the provider id and the route as the browser reported
+        // it; a chained assertion must not overwrite them. The record waits on Client Hints and
+        // never holds the ceremony.
         if (phase === "created") {
-          void recordPasskeyEnvironment({ aaguid: result.aaguid, posture }, PASSKEY_ENVIRONMENT_KEY)
+          void recordPasskeyEnvironment(
+            {
+              aaguid: result.aaguid,
+              created: {
+                attachment: result.authenticatorAttachment,
+                transports: result.transports,
+              },
+              posture,
+            },
+            PASSKEY_ENVIRONMENT_KEY,
+          )
         }
       },
     })

@@ -22,6 +22,7 @@ export const REFUSAL_ROWS: Readonly<Record<string, RefusalRow>> = {
   LocalPasskeyRequiredError: { title: "Use this phone or a security key", retry: true },
   SecurityKeyRequiredError: { title: "Keep using the same security key", retry: true },
   DeviceBoundPasskeyError: { title: "This passkey can't be backed up", retry: true },
+  IncompleteCreationError: { title: "This browser couldn't finish", retry: true },
   NoPrfError: { title: "Try a different passkey manager", retry: true },
   SecurityKeyNoPrfError: { title: "This device can't use that security key", retry: true },
   SingleSaltProviderError: { title: "Try a different passkey manager", retry: true },

@@ -1,5 +1,11 @@
 import type { DevicePosture } from "./devicePosture.js"
-import { type UserAgentInfo, currentUserAgentInfo, versionBelow } from "./userAgentInfo.js"
+import {
+  type UserAgentInfo,
+  UNKNOWN,
+  currentUserAgentInfo,
+  parseUserAgent,
+  versionBelow,
+} from "./userAgentInfo.js"
 
 /**
  * Whether this browser can hand a passkey ceremony to a phone at all. Asked on a laptop before the
@@ -50,6 +56,32 @@ export function probePhoneReach(input: PhoneReachInput): PhoneReach {
  * reports no route to a phone can still reach a security key over USB, and the steps say so.
  */
 export const mayStartLaptopCeremony = (reach: PhoneReach): boolean => reach !== "below-floor"
+
+/**
+ * The macOS Safari versions that label a phone-over-QR or security-key answer `platform`. Below
+ * 18.6 the hybrid PRF itself is suspect. 26.4 labels correctly; 26.0 to 26.3 are unobserved and
+ * stay outside the window.
+ */
+const MISLABEL_FLOOR = "18.6"
+const MISLABEL_CEILING = "26"
+
+/**
+ * Whether the browser reports a version inside that window. A window on the reported version,
+ * not proof of the browser: a desktop-mode iPad or a WebKit-family browser sending Safari's UA
+ * lands inside it too, and the evidence gates on the response carry the safety.
+ */
+export function safariMislabelsCrossDevice(ua: UserAgentInfo): boolean {
+  if (ua.osFamily !== "macos" || ua.browserFamily !== "safari") return false
+  const version = ua.browserVersionReported
+  if (version === UNKNOWN) return false
+  return !versionBelow(version, MISLABEL_FLOOR) && versionBelow(version, MISLABEL_CEILING)
+}
+
+/** The live browser's answer from its user-agent string alone; Safari sends no Client Hints. */
+export function currentMisreportsCrossDevice(): boolean {
+  if (typeof navigator === "undefined") return false
+  return safariMislabelsCrossDevice(parseUserAgent({ userAgent: navigator.userAgent ?? "" }))
+}
 
 type CapabilitiesStatic = { getClientCapabilities?: () => Promise<Record<string, boolean>> }
 
