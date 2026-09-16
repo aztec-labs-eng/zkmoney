@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import type { IStorageAdapter } from "../../src/core/storages/adapter"
+import { PXE_STORE_WIPE_KEY } from "../../src/core/services/pxeStoreWipe"
 import { resyncLocalChainState } from "../../src/core/services/resyncLocalChainState"
 
 const ME = "0x" + "AA".repeat(32)
@@ -20,21 +21,19 @@ function harness() {
   const { storage, m } = memStorage({
     [CURSOR_KEY]: "4242",
     "@obsidion/transfer-scan/cursor/v1/net/0xother": "7",
+    [PXE_STORE_WIPE_KEY]: JSON.stringify({ elsewhere: "old-wipe" }),
     "contacts": "[]",
     "identity": "me",
     "notifications": "[]",
   })
   const order: string[] = []
+  const setItem = storage.setItem
+  storage.setItem = async (k, v) => {
+    if (k === PXE_STORE_WIPE_KEY) order.push("wipe-record")
+    await setItem(k, v)
+  }
   const balances = { clearScope: vi.fn(async (_scope: string) => void order.push("balances")) }
   const transactions = { clearNoteDropped: vi.fn(async () => void order.push("flags")) }
-  const sipaDeposits = {
-    resetClaimTracking: vi.fn(
-      async (_filter: { recipientL2Address: string; networkId: string }) => {
-        order.push("deposits")
-        return 1
-      },
-    ),
-  }
   const wipePxeStore = vi.fn(async () => void order.push("wipe"))
   const run = () =>
     resyncLocalChainState({
@@ -43,32 +42,31 @@ function harness() {
       scope: "net:me",
       networkId: "net",
       accountAddress: ME,
-      stores: { balances, transactions, sipaDeposits },
+      stores: { balances, transactions },
     })
-  return { run, m, order, balances, transactions, sipaDeposits, wipePxeStore }
+  const wipeRecord = () => JSON.parse(m.get(PXE_STORE_WIPE_KEY) ?? "{}") as Record<string, string>
+  return { run, m, order, balances, transactions, wipePxeStore, wipeRecord }
 }
 
 describe("resyncLocalChainState", () => {
-  it("clears exactly the cursor, the scope's balance rows, the flags and the account's deposit claim tracking, then wipes the store last", async () => {
+  it("clears exactly the cursor, the scope's balance rows and the flags, records the wipe for the network, then wipes the store last", async () => {
     const h = harness()
     await h.run()
 
     expect(h.m.has(CURSOR_KEY)).toBe(false)
     expect(h.balances.clearScope).toHaveBeenCalledWith("net:me")
     expect(h.transactions.clearNoteDropped).toHaveBeenCalledTimes(1)
-    expect(h.sipaDeposits.resetClaimTracking).toHaveBeenCalledWith({
-      recipientL2Address: ME,
-      networkId: "net",
-    })
+    expect(h.wipeRecord().net).toEqual(expect.any(String))
     expect(h.wipePxeStore).toHaveBeenCalledTimes(1)
-    expect(h.order).toEqual(["balances", "flags", "deposits", "wipe"])
+    expect(h.order).toEqual(["balances", "flags", "wipe-record", "wipe"])
   })
 
-  it("leaves other accounts' cursors, contacts, identity and notifications alone", async () => {
+  it("leaves other accounts' cursors, other networks' wipe records, contacts, identity and notifications alone", async () => {
     const h = harness()
     await h.run()
 
     expect(h.m.get("@obsidion/transfer-scan/cursor/v1/net/0xother")).toBe("7")
+    expect(h.wipeRecord().elsewhere).toBe("old-wipe")
     expect(h.m.get("contacts")).toBe("[]")
     expect(h.m.get("identity")).toBe("me")
     expect(h.m.get("notifications")).toBe("[]")

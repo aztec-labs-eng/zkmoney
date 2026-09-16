@@ -45,7 +45,6 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 vi.mock("@obsidion/front-core", () => ({
-  WalletSyncCoordinator: { resume: m.resume },
   balanceScope: (network: string, addr: string) => `${network}:${addr}`,
   getActiveNetworkId: () => "net",
   useAccountContext: () => ({
@@ -66,7 +65,10 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
 }))
 // The real proving gate: the resync must wait out a background proof and run as a user flow.
 import { runUserFlow, trackBackgroundProve } from "../src/features/provingGate"
-vi.mock("../src/features/settings/resyncWallet", () => ({ resyncWallet: m.resyncWallet }))
+vi.mock("../src/features/settings/resyncWallet", () => ({
+  resyncWallet: m.resyncWallet,
+  resumeWalletSync: m.resume,
+}))
 
 import { ResyncWalletRow } from "../src/features/settings/ResyncWalletRow"
 

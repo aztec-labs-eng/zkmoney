@@ -66,9 +66,12 @@ import {
   deploymentScanRange,
   depositSipaImplementation,
   deriveStealthKey,
+  getActiveNetworkId,
+  reconcilePxeStoreWipe,
   setupSipaDiscovery,
   syncSipaDeposits,
   SIPADepositStore,
+  SyncPassGate,
   upsertDepositL1WalletContact,
   type SIPADepositRecord,
   type SipaDepositSyncResult,
@@ -303,8 +306,11 @@ export interface SipaDepositGateway {
     /** Desktop bridge only: receives the helper page's URL for display. */
     onBrowserSubmit?: (submitUrl: string) => void
   }): Promise<{ txHash: Hex; address: Address; name: string }>
-  /** Run discovery (once) + a claim sync pass. Returns null while locked. */
+  /** Run discovery (once) + a claim sync pass. Returns null while locked or quiesced. */
   sync(wallet: ObsidionWallet, tokenService: TokenService): Promise<SipaDepositSyncResult | null>
+  /** Refuses further passes and waits for the one in flight; the resync calls this before it wipes PXE. */
+  quiesce(): Promise<void>
+  resume(): void
   /** Token display metadata (read once off L1). */
   tokenMeta(): Promise<{ address: Address; symbol: string; decimals: number }>
   /** The quoted deposit fee in display units of the manifest token (e.g. "0.5"). */
@@ -358,6 +364,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   private readonly publishing = new Map<string, Promise<void>>()
   /** Funding hashes whose record note discovery has not created yet. Drained by `sync`. */
   private readonly pendingFundingTx = new Map<string, FundingStamp>()
+  private readonly passes = new SyncPassGate()
 
   private bind(wallet: ObsidionWallet): void {
     if (this.wallet === wallet) return
@@ -1027,7 +1034,19 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     }
   }
 
-  async sync(
+  sync(wallet: ObsidionWallet, tokenService: TokenService): Promise<SipaDepositSyncResult | null> {
+    return this.passes.run(() => this.syncPass(wallet, tokenService))
+  }
+
+  quiesce(): Promise<void> {
+    return this.passes.quiesce()
+  }
+
+  resume(): void {
+    this.passes.resume()
+  }
+
+  private async syncPass(
     wallet: ObsidionWallet,
     tokenService: TokenService,
   ): Promise<SipaDepositSyncResult | null> {
@@ -1037,6 +1056,19 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const keys = await this.unlockedKeys(wallet)
     if (!keys) return null
     const tuple = await getOxideTuple(this.config)
+
+    // The PXE store is shared by every account on this browser; a resync by any of them took this
+    // account's deposit capsules with it.
+    const networkId = getActiveNetworkId()
+    if (networkId) {
+      const reset = await reconcilePxeStoreWipe({
+        storage: webStorage,
+        networkId,
+        recipientL2Address: keys.account.getAddress().toString(),
+      })
+      if (reset)
+        console.info("[sipaGateway] PXE store wiped since the last scan; storing deposits again")
+    }
 
     await this.ensureDiscovery(wallet, tuple)
 
