@@ -17,12 +17,18 @@ import {
   createOxideL1Reader,
   deriveBootstrapKey,
   NameClaimStore,
+  requireVerifiedIdentity,
   resolveOxideAccountFactory,
+  resolveOxideIdentity,
+  type IdentityGeneration,
   type NameClaimRecord,
+  type VerifiedOxideIdentity,
 } from "@obsidion/front-core"
 import {
   ContractService,
+  claimFpcPolicySponsorsAnyCall,
   hasClaimFpcSubscription,
+  KIND_BY_ADDRESS,
   loadClaimFpcPolicy,
   loadClaimFpcPolicyAt,
   registerSponsorFpc,
@@ -45,14 +51,18 @@ import {
   collectOnboardingKeys,
   type OnboardingKeys,
 } from "./oxideOnboarding"
-import { registrationGateWitness, RegistrationPendingError } from "./registrationRail"
+import {
+  registrationGateWitness,
+  RegistrationPendingError,
+  type RegistrationPending,
+} from "./registrationRail"
+import { loadOxideGenerations } from "./oxideGenerations"
 import { cacheNameClaimFromLog } from "./webRegistration"
 
 export interface SponsorLegDeps {
   wallet: ObsidionWallet
   account: ObsidionAccount
   config: WebWalletConfig
-  readTuple: () => Promise<OxideEnvTuple>
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
   /** The rail whose subscription this leg is about — its gate decides the witness minted here. */
@@ -98,15 +108,25 @@ export async function claimSponsorRail(
         requireTupleField(opts.tuple, "fpcBeneficiary"),
       )
     : await loadClaimFpcPolicy(deps.contractService, railName)
-  const address = fpcAddress!
+  return { sponsor: await sponsorFor(deps, rail, fpcAddress!), rail }
+}
+
+/**
+ * One named ClaimFPC instance as a batch rides it, registered in this PXE. Registration leads every
+ * read of the FPC. `has_subscription` is a utility call on it, and a PXE that holds neither the
+ * instance nor the class throws instead of answering — which the read takes for "unsubscribed",
+ * replaying the rail's one-per-identity nullifier. Registration is guarded: a PXE that already holds
+ * both pays two store reads, not the class hashing.
+ */
+async function sponsorFor(
+  deps: ClaimSponsorRailDeps,
+  rail: ClaimFpcRailPolicy,
+  address: AztecAddress,
+): Promise<ClaimSponsorContext> {
   const artifact = await deps.contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.claimFpc,
     address,
   )
-  // Registration leads every read of the FPC. `has_subscription` is a utility call on it, and a
-  // PXE that holds neither the instance nor the class throws instead of answering — which the read
-  // takes for "unsubscribed", replaying the rail's one-per-identity nullifier. Registration is
-  // guarded: a PXE that already holds both pays two store reads, not the class hashing.
   const fpcArtifact = await registerSponsorFpc(deps.wallet, {
     fpcAddress: address,
     fpcArtifact: artifact,
@@ -115,14 +135,11 @@ export async function claimSponsorRail(
     policy: rail.policy,
   })
   return {
-    sponsor: {
-      fpcAddress: address,
-      fpcArtifact,
-      railId: rail.railId,
-      gate: rail.gate,
-      policy: rail.policy,
-    },
-    rail,
+    fpcAddress: address,
+    fpcArtifact,
+    railId: rail.railId,
+    gate: rail.gate,
+    policy: rail.policy,
   }
 }
 
@@ -143,13 +160,15 @@ export async function claimSponsorContext(
         "wallet can only satisfy that gate on the current deployment",
     )
   }
+  if (rail.gate === "registration") {
+    return registrationSponsor(deps, { sponsor, rail, railName, config, tuple: opts.tuple })
+  }
   return {
     ...sponsor,
     subscribe: await subscribeContext({
       wallet: deps.wallet,
       account: deps.account,
       config,
-      readTuple: async () => opts.tuple ?? (await getOxideTuple(config)),
       fpcAddress: sponsor.fpcAddress,
       fpcArtifact: sponsor.fpcArtifact,
       rail,
@@ -243,19 +262,14 @@ export async function subscribeContext(
 }
 
 /**
- * The witness this rail's gate consumes, or undefined when this device holds none. A registration
- * gate whose message has not reached the rollup throws: the batch cannot be built yet, and riding
- * `sponsor` without a note would only be refused on chain.
+ * The witness this rail's gate consumes, or undefined when this device holds none. The registration
+ * gate is not built here: its witness decides which generation's ClaimFPC the batch rides, so
+ * `registrationSponsor` owns it.
  */
 async function gateWitness(
   deps: SponsorLegDeps,
   keys: OnboardingKeys,
 ): Promise<ClaimFpcGateWitness | undefined> {
-  if (deps.rail.gate === "registration") {
-    const found = await registrationGateWitness(deps, keys)
-    if ("pending" in found) throw new RegistrationPendingError(found)
-    return found.gate
-  }
   // A rail with no gate is never subscribed: its note arrives by `gift_voucher`, and every batch
   // on it rides `sponsor`.
   if (deps.rail.gate === "none") return undefined
@@ -274,4 +288,128 @@ async function gateWitness(
     record.nameHash as Hex | undefined,
   )
   return { kind: "nameClaim", ...claim }
+}
+
+/**
+ * The L1 account this wallet's key owns and the name it holds, across every ClaimFPC generation the
+ * deployment still publishes. A factory roll moves the account a key predicts, so the account of an
+ * existing user sits under the factory of the generation they registered under. A name this device
+ * cannot attribute throws rather than reading as "no account": adopting it and registering over it
+ * both lose the account. Read fresh per batch, so a name that lands during the session is seen.
+ */
+async function verifiedIdentityFor(
+  deps: ClaimSponsorDeps,
+  keys: OnboardingKeys,
+  config: WebWalletConfig,
+): Promise<VerifiedOxideIdentity | undefined> {
+  const l2Address = deps.account.getAddress().toString()
+  const generations = await loadOxideGenerations(deps.wallet, deps.contractService, config)
+  return requireVerifiedIdentity(
+    await resolveOxideIdentity(generations, deriveBootstrapKey(keys.secretKey).address, l2Address),
+  )
+}
+
+const sameFpc = (left: string, right: string) => left.toLowerCase() === right.toLowerCase()
+
+/** Whether this rail pays for calls to `target`: an open rail pays for any, else it names it. */
+function railCovers(rail: ClaimFpcRailPolicy, target: AztecAddress): boolean {
+  if (claimFpcPolicySponsorsAnyCall(rail.policy)) return true
+  return rail.policy.witnesses.some(
+    ({ entry }) => entry.kind === KIND_BY_ADDRESS && entry.target.equals(target.toField()),
+  )
+}
+
+/**
+ * The instances this account's registration can ride, the one the profile names current first. A
+ * ClaimFPC only accepts the portal message its own Config pins, so an existing user rides the
+ * instance of the generation that registered them until oxide re-notifies the current one. Only
+ * generations that bind the verified identity are listed: an instance of any other generation
+ * cannot gate this account, and a batch that rides it is refused on chain. Several compatible
+ * instances are not an ambiguity; the first that answers is taken.
+ */
+function registrationTargets(
+  sponsor: ClaimSponsorContext,
+  identity: VerifiedOxideIdentity | undefined,
+): IdentityGeneration[] {
+  const current = sponsor.fpcAddress.toString()
+  const published = identity?.generations ?? []
+  return [
+    ...published.filter((generation) => sameFpc(generation.fpcAddress, current)),
+    ...published.filter((generation) => !sameFpc(generation.fpcAddress, current)),
+  ]
+}
+
+/**
+ * The ClaimFPC a registered account's batch rides, with its subscribe leg when it needs one. Only
+ * an instance whose generation binds this account is asked, and only while its rail pays for the
+ * deployment's token: a subscription note proves the rail admits the account, not that its policy
+ * covers the calls. A subscription the account already holds rides as it is; a portal message
+ * addressed to that instance mints one. Nothing falls back to an instance this account cannot
+ * satisfy, and nothing rides an instance whose rail cannot pay.
+ */
+async function registrationSponsor(
+  deps: ClaimSponsorDeps,
+  ctx: {
+    sponsor: ClaimSponsorContext
+    rail: ClaimFpcRailPolicy
+    railName: string
+    config: WebWalletConfig
+    tuple?: OxideEnvTuple
+  },
+): Promise<ClaimSponsorContext> {
+  const keys = await collectOnboardingKeys(deps.account)
+  const identity = await verifiedIdentityFor(deps, keys, ctx.config)
+  const token = AztecAddress.fromStringUnsafe(
+    ctx.tuple?.l2Token ?? (await getOxideTuple(ctx.config)).l2Token,
+  )
+  const pinned = ctx.tuple ? ctx.sponsor.fpcAddress.toString() : undefined
+  const targets = registrationTargets(ctx.sponsor, identity).filter(
+    (generation) => !pinned || sameFpc(generation.fpcAddress, pinned),
+  )
+  if (pinned && targets.length === 0) {
+    throw new Error(
+      `the ClaimFPC at ${pinned} belongs to no generation that holds this account's name, so it ` +
+        "cannot sponsor this batch",
+    )
+  }
+
+  let waiting: RegistrationPending | undefined
+  for (const generation of targets) {
+    const address = AztecAddress.fromStringUnsafe(generation.fpcAddress)
+    const sponsor = sameFpc(generation.fpcAddress, ctx.sponsor.fpcAddress.toString())
+      ? { sponsor: ctx.sponsor, rail: ctx.rail }
+      : await sponsorAt(deps, ctx.railName, address)
+    if (!railCovers(sponsor.rail, token)) continue
+    const leg: SponsorLegDeps = {
+      wallet: deps.wallet,
+      account: deps.account,
+      config: ctx.config,
+      fpcAddress: sponsor.sponsor.fpcAddress,
+      fpcArtifact: sponsor.sponsor.fpcArtifact,
+      rail: sponsor.rail,
+    }
+    if (!(await needsSubscription(leg))) return sponsor.sponsor
+    const found = await registrationGateWitness(
+      {
+        wallet: deps.wallet,
+        config: ctx.config,
+        identity,
+        generation: { fpcAddress: generation.fpcAddress, namePortal: generation.namePortal },
+      },
+      keys,
+    )
+    if ("gate" in found) return { ...sponsor.sponsor, subscribe: { gate: found.gate } }
+    waiting ??= found
+  }
+  throw new RegistrationPendingError(waiting ?? { pending: "message" })
+}
+
+/** The rail policy one published instance declares, and that instance registered in this PXE. */
+async function sponsorAt(
+  deps: ClaimSponsorDeps,
+  railName: string,
+  address: AztecAddress,
+): Promise<{ sponsor: ClaimSponsorContext; rail: ClaimFpcRailPolicy }> {
+  const { rail } = await loadClaimFpcPolicyAt(deps.contractService, railName, address.toString())
+  return { sponsor: await sponsorFor(deps, rail, address), rail }
 }

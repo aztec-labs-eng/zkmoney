@@ -2,10 +2,10 @@
  * The witness a subscribe on the open (sponsored) rail rides: oxide's NamePortal message attesting
  * that this wallet's OxideAccount holds a name, plus the bootstrap key that binds the L2 address.
  *
- * Nothing is stored. The account and the name it holds are read from L1, the message witnesses are
- * recovered by scanning the Inbox's `MessageSent` logs, and the binding signature re-derives from
- * the master secret — so a wallet restored on a fresh device rebuilds the whole set. A subscription
- * note already held makes the scan unnecessary.
+ * Nothing is stored. The caller supplies the account and the name it holds, the message witnesses
+ * are recovered by scanning the Inbox's `MessageSent` logs, and the binding signature re-derives
+ * from the master secret — so a wallet restored on a fresh device rebuilds the whole set. A
+ * subscription note already held makes the scan unnecessary.
  *
  * A subscribe cannot be built while no name is registered, no message has been emitted, one is in
  * the Inbox but the rollup has not imported it, or this FPC already consumed the only one with the
@@ -14,44 +14,41 @@
 import { useEffect, useState } from "react"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
-import type { Address, Hex } from "viem"
-import type { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   findRegistrationMessage,
   registrationInbox,
   REGISTRATION_MESSAGE_SECRET,
   waitForRegistrationMessage,
   type ClaimFpcGateWitness,
-  type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import {
-  createOxideL1Reader,
-  deriveBootstrapKey,
-  resolveOxideAccountFactory,
   useAccountContext,
   useAztecContext,
   useContractServiceContext,
+  type VerifiedOxideIdentity,
 } from "@obsidion/front-core"
-import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { WebWalletConfig } from "../../config/env"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { l1PublicClient } from "../../config/oxideTuple"
 import { claimSponsorContext } from "./claimSponsorship"
 import { buildOxideAccountBinding, type OnboardingKeys } from "./oxideOnboarding"
 import { RAIL_REGISTERED } from "./rails"
 
 export interface RegistrationRailDeps {
   wallet: ObsidionWallet
-  account: ObsidionAccount
   config: WebWalletConfig
   /**
-   * Reads the deployment generation this gate evaluates against. A ClaimFPC pins its registry,
-   * account factory and NamePortal in its on-chain Config, so a gate read against any other
-   * generation can never satisfy it.
+   * The L1 account the portal attested about and the name it holds, or undefined when no published
+   * generation holds a name for this wallet's key.
    */
-  readTuple: () => Promise<OxideEnvTuple>
-  /** The ClaimFPC the message has to name as its recipient. */
-  fpcAddress: AztecAddress
+  identity: VerifiedOxideIdentity | undefined
+  /**
+   * The generation this gate evaluates against. A ClaimFPC pins its registry, account factory and
+   * NamePortal in its on-chain Config, so a gate read against any other generation can never
+   * satisfy it.
+   */
+  generation: { fpcAddress: string; namePortal: string }
 }
 
 /**
@@ -59,11 +56,13 @@ export interface RegistrationRailDeps {
  * the portal has sent no message about it (the registration is still being swept), or the message
  * is in the Inbox but the rollup has not imported it (`messageHash` is what to wait on), or this
  * FPC consumed the only one — only this account could have — and the PXE has not synced the note.
+ * `read-error` is none of those: a read failed, and the answer is unknown rather than negative.
  */
 export type RegistrationPending =
   | { pending: "message" }
   | { pending: "import"; messageHash: Fr }
   | { pending: "note" }
+  | { pending: "read-error" }
 
 /** The registration gate's witness, or the wait for a message the rollup can prove against. */
 export type RegistrationGate = { gate: ClaimFpcGateWitness } | RegistrationPending
@@ -80,26 +79,17 @@ export async function registrationGateWitness(
   deps: RegistrationRailDeps,
   keys: Pick<OnboardingKeys, "account" | "secretKey">,
 ): Promise<RegistrationGate> {
-  const [tuple, info] = await Promise.all([deps.readTuple(), deps.wallet.node.getNodeInfo()])
+  if (!deps.identity) return { pending: "message" }
+  const { account: oxideAccount, nameHash } = deps.identity
+  const info = await deps.wallet.node.getNodeInfo()
   const publicClient = l1PublicClient(deps.config)
-  const l1 = createOxideL1Reader(publicClient)
-
-  // What the portal attested about. The gate re-derives this account in-circuit from the same key,
-  // so reading it here only locates the message.
-  const oxideAccount = await l1.predictAccountAddress(
-    resolveOxideAccountFactory({ tuple }),
-    deriveBootstrapKey(keys.secretKey).address,
-  )
-  // `nameOf` on the NameRegistry — the same read the portal made when it sent the message.
-  const nameHash = await l1.readNameOf(requireTupleField(tuple, "registry") as Address, oxideAccount)
-  if (/^0x0*$/.test(nameHash)) return { pending: "message" }
 
   const message = await findRegistrationMessage(
     registrationInbox(publicClient, info.l1ContractAddresses.inboxAddress),
     deps.wallet.node,
     {
-      fpc: deps.fpcAddress,
-      namePortal: EthAddress.fromString(requireTupleField(tuple, "namePortal")),
+      fpc: AztecAddress.fromStringUnsafe(deps.generation.fpcAddress),
+      namePortal: EthAddress.fromString(deps.generation.namePortal),
       owner: EthAddress.fromString(oxideAccount),
       nameHash: Buffer.from(nameHash.replace(/^0x/, ""), "hex"),
       rollupVersion: info.rollupVersion,
@@ -111,7 +101,7 @@ export async function registrationGateWitness(
   return {
     gate: {
       kind: "registration",
-      ...(await buildOxideAccountBinding(keys, nameHash as Hex)),
+      ...(await buildOxideAccountBinding(keys, nameHash)),
       secret: REGISTRATION_MESSAGE_SECRET,
       leafIndex: new Fr(message.leafIndex),
     },
@@ -120,8 +110,8 @@ export async function registrationGateWitness(
 
 /**
  * Why the sponsored rail cannot bill this account, or false when it can: it holds a subscription
- * note, or its registration message is ready. That is the one state the route gate waits on — any
- * other failure reads as billable, so the flow itself surfaces it rather than the gate.
+ * note, or its registration message is ready. A read that cannot answer is `read-error`, which
+ * blocks the route and is re-asked on the same timer, so an outage never reads as billable.
  */
 export async function sponsoredRailPending(
   deps: Parameters<typeof claimSponsorContext>[0],
@@ -130,7 +120,8 @@ export async function sponsoredRailPending(
     await claimSponsorContext(deps, RAIL_REGISTERED)
     return false
   } catch (error) {
-    return error instanceof RegistrationPendingError ? error.state : false
+    if (error instanceof RegistrationPendingError) return error.state
+    return { pending: "read-error" }
   }
 }
 

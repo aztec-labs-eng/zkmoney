@@ -10,7 +10,9 @@ import {
   type AuthKeyEntry,
   type R1PublicKeyArg,
   type SipaDeployArgs,
+  NamePortalAbi,
   OxideAccountAbi,
+  OxideAccountFactoryAbi,
   getAccountNonce,
   getAuthKeys,
   getUserOpHash,
@@ -389,6 +391,18 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
     getAuthKeys: (account) => getAuthKeys(client, account),
     readAuthKeys: (account, max) => readAuthKeysBounded(publicClient, account, max),
     getCode: (address) => publicClient.getCode({ address }),
+    readNamePortalRegistry: (namePortal) =>
+      publicClient.readContract({
+        address: namePortal,
+        abi: NamePortalAbi,
+        functionName: "NAME_REGISTRY",
+      }),
+    readFactoryImplementation: (accountFactory) =>
+      publicClient.readContract({
+        address: accountFactory,
+        abi: OxideAccountFactoryAbi,
+        functionName: "implementation",
+      }),
   }
 }
 

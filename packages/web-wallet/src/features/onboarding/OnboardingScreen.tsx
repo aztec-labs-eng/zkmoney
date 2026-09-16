@@ -8,6 +8,7 @@ import {
   normalizeTag,
   useAccountContext,
   useAztecContext,
+  useContractServiceContext,
   useConfigValue,
   type NameClaimResponse,
   type OxideResumeOutcome,
@@ -180,6 +181,7 @@ export function OnboardingScreen({
   const navigate = useNavigate()
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
+  const { contractService } = useContractServiceContext()
   const { createAccount, setObsidionAccount } = useAccountContext()
   const next = useNextRoute()
   // Omit empty `next` so a direct /claim visit doesn't write `{ next: undefined }` into history.
@@ -518,8 +520,16 @@ export function OnboardingScreen({
     }
     retryRef.current = enterPasskeyStep
     return acquireAndClaim(async (gen) => {
-      if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
-      const resolved = await resolveHandoff(obsidionWallet, config, passkeyHints, gate)
+      if (!obsidionWallet || !contractService) {
+        throw new Error("wallet is still starting, try again in a moment")
+      }
+      const resolved = await resolveHandoff(
+        obsidionWallet,
+        contractService!,
+        config,
+        passkeyHints,
+        gate,
+      )
       // Cancelled while the prompt was up: the ceremony cannot be aborted, but its result can be
       // dropped. Nothing is written yet, so the next click simply asks again. Past this point
       // Cancel is withdrawn: adoption runs to the end or fails on its own.

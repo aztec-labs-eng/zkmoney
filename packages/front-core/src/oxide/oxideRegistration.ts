@@ -87,6 +87,8 @@ export interface OxideL1Reader {
   readAuthKeys(account: Address, max: number): Promise<readonly AuthKeyEntry[]>
   /** Deployed bytecode at `address`, or undefined/"0x" when absent. */
   getCode(address: Address): Promise<Hex | undefined>
+  readNamePortalRegistry(namePortal: Address): Promise<Address>
+  readFactoryImplementation(accountFactory: Address): Promise<Address>
 }
 
 /** The registry reads the registration machine actually calls — a narrow slice of the shared reader. */

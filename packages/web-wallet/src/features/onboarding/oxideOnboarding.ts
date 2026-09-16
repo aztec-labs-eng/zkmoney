@@ -15,7 +15,6 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import { L2_BINDING_MESSAGE_PREFIX } from "@obsidion/core/constants"
-import { isAllZeroHex } from "@obsidion/core/oxide"
 import {
   AccountServiceClient,
   AccountStorage,
@@ -27,7 +26,8 @@ import {
   deriveBootstrapKey,
   pubkeyToR1KeyArg,
   readInstalledPasskeyKey,
-  resolveOxideAccountFactory,
+  requireVerifiedIdentity,
+  resolveOxideIdentity,
   resolveRecoveredMsk,
   startOxideRegistrationSession,
   StoredAddressMismatchError,
@@ -78,6 +78,7 @@ import {
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { awaitHandoffMaterial } from "../../platform/storage/handoffMaterial"
 import { anchorTiers, bootstrapKeyProvider, enterTiers, requireResolved } from "./recoveryProbes"
+import { generationFactories, loadOxideGenerations } from "./oxideGenerations"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 
 const NAME_GRANT_KEY = "obsidion.name-grant"
@@ -471,7 +472,7 @@ async function withinBudget<T>(
 async function installedKeyFor(
   recovered: UnsettledRecovery,
   l1: OxideL1Reader,
-  accountFactory: Hex,
+  accountFactories: readonly Hex[],
   cancels: readonly AbortSignal[],
 ): Promise<string | undefined> {
   const masterKeys = [recovered.candidates.first, recovered.candidates.second].filter(
@@ -481,7 +482,7 @@ async function installedKeyFor(
     (stop) =>
       readInstalledPasskeyKey(masterKeys, recovered.pubkeyCandidates, {
         reader: l1,
-        accountFactory,
+        accountFactories,
         stop,
       }),
     INSTALLED_KEY_BUDGET_MS,
@@ -627,11 +628,12 @@ export interface ResolvedHandoff {
  */
 export async function resolveHandoff(
   wallet: ObsidionWallet,
+  contractService: ContractService,
   config: WebWalletConfig,
   hints: PasskeyHints | undefined,
   gate: CeremonyGate,
 ): Promise<ResolvedHandoff> {
-  const tiers = await anchorTiers(config)
+  const tiers = anchorTiers(config, await loadOxideGenerations(wallet, contractService, config))
   // The deriver is bound per recovery result: a fallback ceremony may recover a different key.
   const decide = async (recovered: RecoverPasskeyResult) => {
     const deriveAddress = deriveAddressWith(wallet, recovered.pubkey)
@@ -980,6 +982,7 @@ export async function enterWithPasskey(
   config: WebWalletConfig,
   handle: string | undefined,
   options: {
+    contractService: ContractService
     tiers?: AnchorTier[]
     gate: CeremonyGate
     chooser?: boolean
@@ -989,11 +992,13 @@ export async function enterWithPasskey(
   },
 ): Promise<EnterResult> {
   const tuple = await getOxideTuple(config)
-  const accountFactory = resolveOxideAccountFactory({ tuple })
-  const registry = requireTupleField(tuple, "registry") as Hex
   const ensDomain = requireTupleField(tuple, "ensDomain")
   const l1 = createOxideL1Reader(l1PublicClient(config))
   const strict = options.strictTag || options.hints !== undefined
+  // Started before the prompt, so the assertion still opens inside the click's activation window,
+  // and awaited before the first account prediction.
+  const generationsRead = loadOxideGenerations(wallet, options.contractService, config)
+  void generationsRead.catch(() => undefined)
 
   const { recovered: begun, attempt } = await enterKeyMaterial(options)
   const active = () => !options.signal?.aborted && !attempt?.aborted
@@ -1003,11 +1008,12 @@ export async function enterWithPasskey(
 
   // A hinted sign-in arrives with its key settled; otherwise the key is settled before any
   // candidate is derived, because the address depends on it.
+  const generations = await generationsRead
   let installedKey: string | undefined
   if (isUnsettled(begun)) {
     throwIfEnded()
     const cancels = [options.signal, attempt].filter((s): s is AbortSignal => s !== undefined)
-    installedKey = await installedKeyFor(begun, l1, accountFactory, cancels)
+    installedKey = await installedKeyFor(begun, l1, generationFactories(generations), cancels)
     throwIfEnded()
   }
   const recovered = await settleRecovery(begun, options.gate, attemptFrom(attempt), installedKey)
@@ -1019,7 +1025,7 @@ export async function enterWithPasskey(
     resolved = await resolveRecoveredMsk(
       recovered,
       deriver.derive,
-      options.tiers ?? (await enterTiers(config)),
+      options.tiers ?? enterTiers(config, generations),
     )
   } catch (err) {
     // This browser's own record for the pinned credential no longer reproduces from the passkey.
@@ -1043,13 +1049,19 @@ export async function enterWithPasskey(
   // Read before `adoptRecoveredAccount` rewrites the credential's breadcrumb.
   const remembered = strict ? undefined : usertagFor(config.rpId, recovered.credentialId)
 
-  // The Registry record names the claim: the MSK's bootstrap key CREATE2-predicts the
-  // OxideAccount, and `nameOf[account]` carries the tag's hash. A resolved candidate with a zero
-  // record is an account without a registered name.
-  const predicted = await l1.predictAccountAddress(accountFactory, deriveBootstrapKey(msk).address)
-  const nameHash = await l1.readNameOf(registry, predicted)
+  // The Registry record names the claim: the MSK's bootstrap key CREATE2-predicts the OxideAccount
+  // under each published generation's factory, and `nameOf[account]` carries the tag's hash. No
+  // generation holding a name is an account without a registered name; a name this device cannot
+  // attribute refuses, because adopting it or registering over it both lose the account.
+  const identity = requireVerifiedIdentity(
+    await resolveOxideIdentity(
+      generations,
+      deriveBootstrapKey(msk).address,
+      await deriver.derive(msk),
+    ),
+  )
   throwIfEnded()
-  if (isAllZeroHex(nameHash)) {
+  if (!identity) {
     const unclaimed = await adoptRecoveredAccount(wallet, recovered, msk, slot, cancel, undefined, active)
     return {
       entered: false,
@@ -1062,7 +1074,7 @@ export async function enterWithPasskey(
 
   const account = await adoptRecoveredAccount(wallet, recovered, msk, slot, cancel, undefined, active)
   const claim: EnteredClaim = {
-    nameHash: nameHash.toLowerCase(),
+    nameHash: identity.nameHash.toLowerCase(),
     address: account.getAddress().toString(),
     ensDomain,
   }
