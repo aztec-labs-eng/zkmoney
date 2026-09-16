@@ -35,14 +35,14 @@ resource "aws_iam_role" "ci_plan" {
 data "aws_iam_policy_document" "ci_plan" {
   count = local.ci_plan_enabled ? 1 : 0
 
-  # The lock is a sibling key, so the state grant is a prefix: an exact-key resource means plan
-  # cannot even acquire it.
   statement {
     sid       = "FactsSchedulerRead"
     actions   = ["scheduler:GetSchedule", "scheduler:GetScheduleGroup", "scheduler:ListTagsForResource"]
     resources = ["arn:aws:scheduler:${local.region}:${data.aws_caller_identity.current.account_id}:schedule/launch-campaign-facts-*/*", "arn:aws:scheduler:${local.region}:${data.aws_caller_identity.current.account_id}:schedule-group/launch-campaign-facts-*"]
   }
 
+  # The lock is a sibling key, so the state grant is a prefix: an exact-key resource means plan
+  # cannot even acquire it.
   statement {
     sid       = "StateObject"
     actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]

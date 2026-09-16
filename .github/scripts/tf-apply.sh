@@ -25,6 +25,11 @@ esac
 
 cd "iac/${ROOT}"
 
+# Adoption names belong to this apply only, including failed init/plan/apply runs.
+if [ "$ROOT" = launch-campaign ]; then
+  trap 'rm -f facts-adopt.auto.tfvars.json' EXIT
+fi
+
 # Every root's backend is partial; the bucket is per-account and the key per root.
 terraform init \
   -input=false \

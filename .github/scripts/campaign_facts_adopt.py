@@ -5,11 +5,13 @@ from pathlib import Path
 import subprocess
 import sys
 
+from campaign_facts_errors import command_failure
+
 
 def command(args):
     result = subprocess.run(args, text=True, capture_output=True)
     if result.returncode:
-        raise RuntimeError(f"Command failed: {' '.join(args[:3])}; check AWS access and Terraform initialization")
+        raise command_failure(f"Schedule adoption {args[0]}", result.stderr)
     return result.stdout
 
 

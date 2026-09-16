@@ -26,4 +26,4 @@ for root in iac/zkmoney-app iac/accounts/dev iac/accounts/staging iac/accounts/p
 done
 
 terraform -chdir=iac/launch-campaign test
-PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -p "campaign_facts_test.py"
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -p "campaign_facts*test.py"
