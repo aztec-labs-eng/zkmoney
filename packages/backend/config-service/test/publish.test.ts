@@ -28,6 +28,12 @@ describe("planPublish", () => {
       "profiles/v5/current.json",
     ])
     expect(plan.invalidationPaths).toEqual(["/profiles/v5/current.json"])
+    expect(plan.invalidationCallerReference).toMatch(
+      /^config-service-staging-v5-2026-08-08T12:00:00\.000Z-[0-9a-f]{12}$/,
+    )
+    expect(plan.invalidationCallerReference).not.toBe(
+      "config-service-staging-v5-2026-08-08T12:00:00.000Z",
+    )
     expect(plan.contentType).toBe("application/json")
     expect(plan.objects[0].cacheControl).toContain("max-age=60")
     expect(plan.objects[0].cacheControl).toContain("must-revalidate")

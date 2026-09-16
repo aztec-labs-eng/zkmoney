@@ -1,4 +1,5 @@
 import { execFileSync } from "child_process"
+import { createHash } from "crypto"
 import { fileURLToPath } from "url"
 import { resolve } from "path"
 import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3"
@@ -46,6 +47,7 @@ export interface PublishPlan {
   contentType: string
   distributionId?: string
   invalidationPaths: string[]
+  invalidationCallerReference: string
 }
 
 // Short but shared TTL: a moved `current` must reach consumers within a minute; must-revalidate
@@ -111,13 +113,21 @@ export function planPublish(options: PublishOptions): PublishPlan {
     cacheControl: CURRENT_CACHE_CONTROL,
     immutable: false,
   })
+  const invalidationPaths = [`/${currentKey}`]
+  const invalidationScope = createHash("sha256")
+    .update(JSON.stringify(invalidationPaths))
+    .digest("hex")
+    .slice(0, 12)
   return {
     profile: stamped,
     bucket: options.bucket,
     objects,
     contentType: "application/json",
     distributionId: options.distributionId,
-    invalidationPaths: [`/${currentKey}`],
+    invalidationPaths,
+    // publishedAt keeps retries idempotent; the path digest separates the per-version layout from
+    // an earlier publication of the same unstamped profile at its legacy flat path.
+    invalidationCallerReference: `config-service-${stamped.profileId}-${stamped.publishedAt}-${invalidationScope}`,
   }
 }
 
@@ -167,7 +177,7 @@ export async function executePublish(plan: PublishPlan, clients: PublishClients)
       new CreateInvalidationCommand({
         DistributionId: plan.distributionId,
         InvalidationBatch: {
-          CallerReference: `config-service-${plan.profile.profileId}-${plan.profile.publishedAt}`,
+          CallerReference: plan.invalidationCallerReference,
           Paths: { Quantity: plan.invalidationPaths.length, Items: plan.invalidationPaths },
         },
       }) as Parameters<CloudFrontClient["send"]>[0],

@@ -455,13 +455,17 @@ esac`,
 
     it("promotes by copying the stored version onto current.json under its ETag, invalidating only that path", () => {
       stubStore({ state: "present" })
-      const { status, stderr, stdout } = runFinalize({ PROMOTE: "true" })
+      const { status, stderr, stdout } = runFinalize({
+        PROMOTE: "true",
+        EXPECTED_CURRENT_ETAG: '"current-etag"',
+      })
       expect(status, stderr).toBe(0)
       expect(existsSync(join(dir, "put-args"))).toBe(false)
       const copy = recorded("copy-args")
       expect(copy).toContain(`--key\n${CURRENT_KEY}`)
       expect(copy).toContain(`--copy-source\ntest-bucket/${VERSION_KEY}`)
       expect(copy).toContain('--copy-source-if-match\n"etag-1"')
+      expect(copy).toContain('--if-match\n"current-etag"')
       expect(copy).toContain("--cache-control\npublic, max-age=60, must-revalidate")
       expect(recorded("invalidations")).toContain(`--paths\n/${CURRENT_KEY}`)
       expect(recorded("invalidations")).not.toContain(`/${VERSION_KEY}`)
@@ -470,10 +474,14 @@ esac`,
 
     it("a first publish that also promotes creates the version, then copies it", () => {
       stubStore({ state: "absent" })
-      const { status, stderr } = runFinalize({ PROMOTE: "true" })
+      const { status, stderr } = runFinalize({
+        PROMOTE: "true",
+        EXPECTED_CURRENT_ETAG: "ABSENT",
+      })
       expect(status, stderr).toBe(0)
       expect(recorded("put-args")).toContain("--if-none-match\n*")
       expect(recorded("copy-args")).toContain(`--copy-source\ntest-bucket/${VERSION_KEY}`)
+      expect(recorded("copy-args")).toContain("--if-none-match\n*")
     })
   })
 })
