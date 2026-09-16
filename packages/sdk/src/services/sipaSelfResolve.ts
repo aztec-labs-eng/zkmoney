@@ -8,11 +8,12 @@
  */
 
 import type { Fr } from "@aztec/foundation/curves/bn254"
-import type { EthAddress } from "@aztec/foundation/eth-address"
+import { EthAddress } from "@aztec/foundation/eth-address"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { predictSIPA, type SipaDeployArgs } from "@oxide/l1-contracts"
 import type { Address, Hex, PublicClient } from "viem"
+import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import {
   buildDepositIntent,
   readDepositSIPAImplementation,
@@ -21,7 +22,6 @@ import {
 import {
   MAX_NONCE,
   computeStealthRecipientHash,
-  deriveRecoveryAddress,
   deriveSharedSecret,
   type SipaK1Point,
 } from "./sipaStealth.js"
@@ -39,7 +39,8 @@ export interface SipaSelfResolution {
   /** The ECDH shared secret — the broadcast SIPANote's `shared_secret_salt`. */
   messageSecret: Fr
   recipientHash: Fr
-  recoveryAddress: EthAddress
+  recoveryCommitment: Fr
+  recoveryAccount: EthAddress
 }
 
 /**
@@ -64,7 +65,12 @@ export class SipaSelfResolver {
   }
 
   /** Derive the SIPA parameters for `(day, nonce)` with `user` as the L2 recipient. */
-  async resolve(user: AztecAddress, day: number, nonce: number): Promise<SipaSelfResolution> {
+  async resolve(
+    user: AztecAddress,
+    day: number,
+    nonce: number,
+    recoveryAccount: EthAddress,
+  ): Promise<SipaSelfResolution> {
     const messageSecret = deriveSharedSecret(
       this.resolverPublicKey,
       this.userPrivateKey,
@@ -76,18 +82,20 @@ export class SipaSelfResolver {
       nonce,
       messageSecret,
       recipientHash: await computeStealthRecipientHash(messageSecret, user),
-      recoveryAddress: deriveRecoveryAddress(this.userPublicKey, messageSecret),
+      recoveryCommitment: deriveRecoveryCommitment(messageSecret, recoveryAccount),
+      recoveryAccount,
     }
   }
 
   /**
    * {@link resolve} + the SIPAFactory's CREATE2 prediction in one step — the standard self-generated
    * deposit address, shaped exactly as `SIPABroadcaster.broadcast_sipa` publishes it (resweepable,
-   * derived recovery key). The one method here that reads L1. Deterministic in `(day, nonce)`,
+   * account recovery commitment). The one method here that reads L1. Deterministic in `(day, nonce)`,
    * so callers re-derive rather than persisting the secret.
    */
   async resolveAddress(args: {
     user: AztecAddress
+    recoveryAccount: Address
     day: number
     /** See {@link selfSipaNonce}. */
     nonce: number
@@ -98,7 +106,12 @@ export class SipaSelfResolver {
     depositPool: Address
     rollupVersion: bigint
   }): Promise<SelfResolvedSipa> {
-    const resolution = await this.resolve(args.user, args.day, args.nonce)
+    const resolution = await this.resolve(
+      args.user,
+      args.day,
+      args.nonce,
+      EthAddress.fromString(args.recoveryAccount),
+    )
     // A self-broadcast deposit is the deposit intent; its clone delegates to the deposit impl.
     const implementation = await readDepositSIPAImplementation(
       args.publicClient,
@@ -112,7 +125,7 @@ export class SipaSelfResolver {
     const sipaArgs: SipaDeployArgs = {
       implementation,
       intentHash: intent.intentHash,
-      recoveryAddress: resolution.recoveryAddress.toString() as Address,
+      recoveryCommitment: resolution.recoveryCommitment.toString() as Hex,
       rollupVersion: args.rollupVersion,
       resweepable: SELF_BROADCAST_RESWEEPABLE,
     }
@@ -121,7 +134,7 @@ export class SipaSelfResolver {
       args.sipaFactory,
       sipaArgs.implementation,
       sipaArgs.intentHash,
-      sipaArgs.recoveryAddress,
+      sipaArgs.recoveryCommitment,
       sipaArgs.rollupVersion,
       sipaArgs.resweepable,
     )

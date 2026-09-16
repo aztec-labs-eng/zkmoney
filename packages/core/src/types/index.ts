@@ -158,6 +158,8 @@ export interface OxideEnvTuple {
   ensDomain?: string
   /** SIPA stealth-deposit surface; `pool`, `subsidyManager`, `l2SipaBroadcaster` roll per deployment. */
   sipaFactory?: string
+  sipaRecoveryProtocol?: "legacy-eoa" | "account"
+  withdrawalProtocol?: "legacy" | "l1-operation"
   /** The latest CCIP resolution module (`NameRegistry.resolver`) — the `resolve` target. */
   sipaResolver?: string
   /** The blessed RegistrationController — the payment-policy contract holding the registration

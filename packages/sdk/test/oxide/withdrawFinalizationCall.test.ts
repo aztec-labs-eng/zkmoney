@@ -101,10 +101,9 @@ function publishedWithdrawal() {
   }
 }
 
-function enclaveOutput(messageHash: Fr = MESSAGE_HASH) {
+function enclaveOutput(withdrawalId: Buffer32 = WITHDRAWAL_ID) {
   return {
-    withdrawalId: WITHDRAWAL_ID,
-    messageHash,
+    withdrawalId,
     finalDigest: WITHDRAWAL_ID,
     signature: { toString: () => TEE_SIGNATURE },
   }
@@ -319,10 +318,12 @@ describe("buildWithdrawFinalizationCall", () => {
       )
     })
 
-    it("refuses a signature over a message hash the portal will not rebuild", async () => {
-      const s = scenario({ signs: async () => enclaveOutput(new Fr(0xbadn)) })
+    it("refuses a signature for a different withdrawal", async () => {
+      const s = scenario({
+        signs: async () => enclaveOutput(Buffer32.fromString(`0x${"ba".repeat(32)}`)),
+      })
       await expect(buildWithdrawFinalizationCall(s.deps, { burnTxHash: BURN_TX })).rejects.toThrow(
-        /message hash does not match/,
+        /withdrawal ID does not match/,
       )
     })
   })

@@ -5,6 +5,7 @@
  */
 
 import { type Address, type Hex, type PublicClient } from "viem"
+import { EthAddress } from "@aztec/foundation/eth-address"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   type AuthKeyEntry,
@@ -209,6 +210,7 @@ export function createRegistrationSipaDeriver(deps: {
       AztecAddress.fromStringUnsafe(input.l2Address),
       day,
       nonce,
+      EthAddress.fromString(input.owner),
     )
     const intent: RegistrationIntent = {
       owner: input.owner,
@@ -237,11 +239,11 @@ export function createRegistrationSipaDeriver(deps: {
       sipaFactory,
       pool as Address,
     )
-    const recoveryAddress = resolution.recoveryAddress.toString() as Address
+    const recoveryCommitment = resolution.recoveryCommitment.toString() as Hex
     const sipaArgs: SipaDeployArgs = {
       implementation,
       intentHash: registration,
-      recoveryAddress,
+      recoveryCommitment,
       rollupVersion: deps.env.rollupVersion,
       resweepable: false,
     }
@@ -250,7 +252,7 @@ export function createRegistrationSipaDeriver(deps: {
       sipaFactory,
       implementation,
       registration,
-      recoveryAddress,
+      recoveryCommitment,
       deps.env.rollupVersion,
       false,
     )
@@ -258,6 +260,14 @@ export function createRegistrationSipaDeriver(deps: {
       sipaAddress,
       recipientCommitment: resolution.recipientHash.toString() as Hex,
       sipaArgs,
+      origin: {
+        protocol: "account",
+        sipaFactory,
+        ...sipaArgs,
+        rollupVersion: sipaArgs.rollupVersion.toString(),
+        recoveryAccount: input.owner,
+        accountFactory: deps.env.factory,
+      },
       registrationData,
       recordData,
       registration,

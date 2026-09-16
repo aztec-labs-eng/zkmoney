@@ -1,3 +1,4 @@
+import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 /**
  * Web glue for the onboarding rails, over shared front-core primitives
  * (`startOxideRegistrationSession`, `resolveTagViaRegistry`): the gasless L1 NameClaim
@@ -621,7 +622,13 @@ export async function reusePasskeyAccount(
     deriveAddressWith(wallet, settled.pubkey),
   )
   if (!picked) throw new PasskeyMismatchError()
-  const account = await adoptRecoveredAccount(wallet, settled, picked.msk, picked.slot, attemptFrom(attempt))
+  const account = await adoptRecoveredAccount(
+    wallet,
+    settled,
+    picked.msk,
+    picked.slot,
+    attemptFrom(attempt),
+  )
   return keysFor(account, settled, picked.msk)
 }
 
@@ -836,6 +843,7 @@ async function registrationSessionDeps(
     // sweep, and signed terms (when the claim carries them) take precedence over this schedule.
     scheduleFee: () => readRegistrationAmounts(config).then((amounts) => amounts.fee),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
+    passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
     credentialId: await requireCredentialId(),
     l1: createOxideL1Reader(publicClient),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
@@ -1014,6 +1022,7 @@ export async function buildRetrySignDeps(
     masterSecret: keys.secretKey,
     accountService: accountServiceFor(config, keys),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
+    passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
     credentialId: await requireCredentialId(),
     l1: createOxideL1Reader(publicClient),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
@@ -1174,7 +1183,15 @@ export async function enterWithPasskey(
   const nameHash = await l1.readNameOf(registry, predicted)
   throwIfEnded()
   if (isAllZeroHex(nameHash)) {
-    const unclaimed = await adoptRecoveredAccount(wallet, recovered, msk, slot, cancel, undefined, active)
+    const unclaimed = await adoptRecoveredAccount(
+      wallet,
+      recovered,
+      msk,
+      slot,
+      cancel,
+      undefined,
+      active,
+    )
     return {
       entered: false,
       reason: "unclaimed",
@@ -1184,7 +1201,15 @@ export async function enterWithPasskey(
     }
   }
 
-  const account = await adoptRecoveredAccount(wallet, recovered, msk, slot, cancel, undefined, active)
+  const account = await adoptRecoveredAccount(
+    wallet,
+    recovered,
+    msk,
+    slot,
+    cancel,
+    undefined,
+    active,
+  )
   const claim: EnteredClaim = {
     nameHash: nameHash.toLowerCase(),
     address: account.getAddress().toString(),

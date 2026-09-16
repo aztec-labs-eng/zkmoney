@@ -35,7 +35,6 @@ import { secp256k1 } from "@noble/curves/secp256k1"
 import { keccak256, parseUnits, toBytes, type Address, type Hex } from "viem"
 import { foundry } from "viem/chains"
 import { encodeDeploySIPA, encodeSweep } from "@oxide/l1-contracts"
-import { SIPA_INTENT_BROADCAST_TIERS } from "@oxide/oxide-lib/intent_payload.js"
 import { SIPABroadcasterContract, getHardcodedArtifact } from "@obsidion/contracts"
 import {
   SELF_BROADCAST_RESWEEPABLE,
@@ -336,20 +335,15 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
 
     beforeAll(async () => {
       const { wallet, sponsoredFeePaymentMethod } = sandbox
-      // One entry per payload tier, off oxide's own tier list, because the client picks the tier
-      // from the payload and a selector the policy does not carry is not sponsorable. Each is priced
-      // from the per-call budgets, which budget the tiers alike.
-      const broadcastEntries = await Promise.all(
-        SIPA_INTENT_BROADCAST_TIERS.map(async (tier) => {
-          const sipaGas = claimFpcCallGas({ name: tier.method })
-          return {
-            kind: KIND_BY_ADDRESS,
-            target: broadcaster.address.toField(),
-            selector: (await broadcaster.methods[tier.method]!.selector()).toField(),
-            max_fee: (BigInt(sipaGas.daGas) + BigInt(sipaGas.l2Gas)) * TEST_MAX_FEE_PER_GAS,
-          }
-        }),
-      )
+      const sipaGas = claimFpcCallGas({ name: "broadcast_sipa" })
+      const broadcastEntries = [
+        {
+          kind: KIND_BY_ADDRESS,
+          target: broadcaster.address.toField(),
+          selector: (await broadcaster.methods.broadcast_sipa.selector()).toField(),
+          max_fee: (BigInt(sipaGas.daGas) + BigInt(sipaGas.l2Gas)) * TEST_MAX_FEE_PER_GAS,
+        },
+      ]
       strictFpc = await setupClaimFPC(
         wallet,
         admin,
@@ -397,9 +391,8 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
           DEFAULT_CONTRACTS.obsidionAccountAlphaTest,
         )
         const authorizeCall = (
-          await Contract.at(user.getAddress(), accountArtifact, sandbox.wallet)
-            .methods.authorize_intents!(padIntentHashes([]))
-            .request()
+          await Contract.at(user.getAddress(), accountArtifact, sandbox.wallet).methods
+            .authorize_intents!(padIntentHashes([])).request()
         ).calls[0]!
         await expect(
           buildClaimSponsorPayload({

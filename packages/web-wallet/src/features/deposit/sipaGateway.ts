@@ -22,7 +22,6 @@
  * the credit.
  */
 import { NO_FROM } from "@aztec/aztec.js/account"
-import { EthAddress } from "@aztec/aztec.js/addresses"
 import type { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
@@ -40,7 +39,9 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
-  buildSipaBroadcast,
+  buildSipaSweepBroadcasts,
+  predictAccountAddress,
+  deriveSharedSecret,
   chainEpochDay,
   DEFAULT_CONTRACTS,
   claimFpcSponsoredFee,
@@ -54,7 +55,6 @@ import {
   readDepositFee,
   resolverSelectionPolicy,
   selectManifestResolverOperator,
-  SELF_BROADCAST_RESWEEPABLE,
   selfSipaNonce,
   type SelfResolvedSipa,
   SIPABroadcasterContract,
@@ -66,6 +66,7 @@ import {
   deploymentScanRange,
   depositSipaImplementation,
   deriveStealthKey,
+  deriveBootstrapKey,
   setupSipaDiscovery,
   syncSipaDeposits,
   SIPADepositStore,
@@ -500,14 +501,15 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const notes = await fetchSipaNotes(await this.broadcasterFor(wallet, tuple), user)
     const salts = new Set(notes.map((note) => note.sharedSecretSalt.toString()))
     const resolver = await this.getResolverRecord(tuple)
-    const selfResolver = new SipaSelfResolver(
-      deriveStealthKey(keys.msk).scalar,
-      resolver.resolverPublicKey,
-    )
     let used = 0
     while (
       salts.has(
-        (await selfResolver.resolve(user, day, selfSipaNonce(used))).messageSecret.toString(),
+        deriveSharedSecret(
+          resolver.resolverPublicKey,
+          deriveStealthKey(keys.msk).scalar,
+          day,
+          selfSipaNonce(used),
+        ).toString(),
       )
     ) {
       used++
@@ -721,6 +723,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       resolution,
     } = await selfResolver.resolveAddress({
       user,
+      recoveryAccount: await predictAccountAddress(
+        this.publicClient,
+        requireTupleField(tuple, "accountFactory") as Address,
+        deriveBootstrapKey(keys.msk).address,
+      ),
       day,
       nonce,
       publicClient: this.publicClient,
@@ -728,6 +735,34 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       depositPool: requireTupleField(tuple, "pool") as Address,
       rollupVersion: BigInt(requireTupleField(tuple, "rollupVersion")),
     })
+    await this.store.load()
+    const existing = this.store.get(address)
+    const meta = await this.tokenMeta()
+    await this.store.upsert(
+      address,
+      {
+        phase: existing?.phase ?? "resolved",
+        origin: {
+          protocol: "account",
+          sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+          ...sipaArgs,
+          rollupVersion: sipaArgs.rollupVersion.toString(),
+          recoveryAccount: resolution.recoveryAccount.toString() as Address,
+          accountFactory: requireTupleField(tuple, "accountFactory") as Address,
+        },
+      },
+      {
+        recipientL2Address: user.toString(),
+        messageSecret: resolution.messageSecret.toString(),
+        recipientHash: resolution.recipientHash.toString(),
+        recoveryAddress: "",
+        l1ChainId: this.config.l1ChainId,
+        tokenAddress: meta.address,
+        amount: "0",
+        tokenSymbol: meta.symbol,
+        startTime: Date.now(),
+      },
+    )
     return {
       address,
       nonce: resolution.nonce,
@@ -738,6 +773,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       user,
       intent,
       implementation: sipaArgs.implementation,
+      sipaArgs,
     }
   }
 
@@ -809,7 +845,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     prebuiltSponsor?: ClaimSponsorContext,
   ): Promise<void> {
     const { day } = entry
-    const { address, resolution, user, intent, implementation } = await this.deriveSipa(
+    const { address, resolution, user, intent, sipaArgs } = await this.deriveSipa(
       wallet,
       tuple,
       keys,
@@ -839,17 +875,29 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       await getSipaBroadcasterArtifact(),
       wallet as never,
     )
-    const broadcastCall = (
-      await buildSipaBroadcast(broadcasterContract, {
-        recipient: user,
-        sharedSecretSalt: resolution.messageSecret,
-        implementation: EthAddress.fromString(implementation),
-        recoveryAddress: resolution.recoveryAddress,
-        depositPool: EthAddress.fromString(requireTupleField(tuple, "pool")),
-        resweepable: SELF_BROADCAST_RESWEEPABLE,
-        intent,
-      }).request()
-    ).calls[0]!
+    const interactions = buildSipaSweepBroadcasts(broadcasterContract, {
+      recipient: user,
+      sharedSecretSalt: resolution.messageSecret,
+      resweepable: sipaArgs.resweepable,
+      intentHash: intent.intentHash,
+      sipa: address,
+      sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+      deployArgs: sipaArgs,
+      intentData: intent.intentData,
+      proofs: intent.proofs,
+      operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
+      depositSubsidyManager: requireTupleField(tuple, "subsidyManager") as Address,
+      chainId: BigInt(this.config.l1ChainId),
+      tokens: [
+        requireTupleField(tuple, "token") as Address,
+        ...depositTokensFor(this.config.network).flatMap((token) =>
+          token.address ? [token.address] : [],
+        ),
+      ],
+    })
+    const broadcastCalls = (await Promise.all(interactions.map((call) => call.request()))).flatMap(
+      (payload) => payload.calls,
+    )
 
     // A first-ever broadcast folds the deferred subscription into this very tx. Later ones ride
     // `sponsor`, which spends one SubscriptionNote use.
@@ -859,7 +907,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       railId,
       policy,
       user,
-      innerCalls: [broadcastCall],
+      innerCalls: broadcastCalls,
       // The broadcast matches by address or the `ByAny` entry — no class witness.
       classWitnesses: [],
     }
@@ -1057,6 +1105,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       tuple,
       recipient: keys.account.getAddress(),
       stealthPublicKey: deriveStealthKey(keys.msk).publicKey,
+      recoveryAccount: await predictAccountAddress(
+        this.publicClient,
+        requireTupleField(tuple, "accountFactory") as Address,
+        deriveBootstrapKey(keys.msk).address,
+      ),
       token,
       // The picker's non-manifest entries (mainnet USDC/USDT) fund the same SIPA in another ERC-20.
       fundingTokens: [
