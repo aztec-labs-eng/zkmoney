@@ -1000,6 +1000,92 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(h.navigate).not.toHaveBeenCalledWith("/enter?handle=taga", { replace: true })
   })
 
+  it("resuming continues the session's own account over a nameless identity another account left", async () => {
+    // A signup found again on /enter: the session now holds account B, while account A's nameless
+    // identity is still stored. Pinning the passkey to A's address would stop the signup.
+    saveWalletIdentity({ address: `0x${"aa".repeat(32)}`, claimedAt: 1 })
+    const recoverFromCache = vi.fn(async () => ({
+      credentialId: "cred-B",
+      expectedAddress: L2_ADDRESS,
+    }))
+    h.getAuthService.mockReturnValue({ recoverFromCache, clear: vi.fn(), lockOut: vi.fn() })
+    h.claimTag.mockResolvedValue({
+      kind: "custody",
+      confirmed: false,
+      oxideAccount: ACCOUNT,
+      claim: CLAIM,
+    })
+    await render("/claim/taga?resume=1")
+    await click("landing-signin")
+    await clickDeposit()
+
+    expect(h.reusePasskeyAccount).toHaveBeenCalledTimes(1)
+    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
+      h.aztec.obsidionWallet,
+      L2_ADDRESS,
+      { credentialId: "cred-B" },
+      expect.any(Function),
+    )
+    expect(h.createAccount).not.toHaveBeenCalled()
+    expect(h.navigate).not.toHaveBeenCalledWith("/enter?handle=taga", { replace: true })
+  })
+
+  it("resuming with no session key still continues a stored nameless identity", async () => {
+    saveWalletIdentity({ address: L2_ADDRESS, claimedAt: 1 })
+    h.getAuthService.mockReturnValue({
+      rootCredentialId: async () => "cred-root",
+      recoverFromCache: async () => undefined,
+      clear: vi.fn(),
+      lockOut: vi.fn(),
+    })
+    h.claimTag.mockResolvedValue({
+      kind: "custody",
+      confirmed: false,
+      oxideAccount: ACCOUNT,
+      claim: CLAIM,
+    })
+    await render("/claim/taga?resume=1")
+    await click("landing-signin")
+    await clickDeposit()
+    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
+      h.aztec.obsidionWallet,
+      L2_ADDRESS,
+      expect.anything(),
+      expect.any(Function),
+    )
+    expect(h.createAccount).not.toHaveBeenCalled()
+  })
+
+  it("outside resume a nameless identity still goes before the session key", async () => {
+    saveWalletIdentity({ address: `0x${"aa".repeat(32)}`, claimedAt: 1 })
+    const recoverFromCache = vi.fn(async () => ({
+      credentialId: "cred-B",
+      expectedAddress: L2_ADDRESS,
+    }))
+    h.getAuthService.mockReturnValue({
+      rootCredentialId: async () => "cred-root",
+      recoverFromCache,
+      clear: vi.fn(),
+      lockOut: vi.fn(),
+    })
+    h.claimTag.mockResolvedValue({
+      kind: "custody",
+      confirmed: false,
+      oxideAccount: ACCOUNT,
+      claim: CLAIM,
+    })
+    await render("/claim/taga")
+    await click("landing-signin")
+    await clickDeposit()
+    expect(recoverFromCache).not.toHaveBeenCalled()
+    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
+      h.aztec.obsidionWallet,
+      `0x${"aa".repeat(32)}`,
+      expect.anything(),
+      expect.any(Function),
+    )
+  })
+
   it("resuming with no key to recover from goes to the sign-in screen rather than minting a second one", async () => {
     h.getAuthService.mockReturnValue({
       recoverFromCache: async () => undefined,

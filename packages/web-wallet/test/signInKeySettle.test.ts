@@ -26,6 +26,7 @@ const h = vi.hoisted(() => ({
   getCode: vi.fn(),
   readAuthKeys: vi.fn(),
   readInstalledPasskeyKey: vi.fn(),
+  enterTiers: vi.fn(),
 }))
 
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
@@ -46,6 +47,10 @@ vi.mock("../src/config/oxideTuple", () => ({
   }),
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   l1PublicClient: () => ({}),
+}))
+vi.mock("../src/features/onboarding/recoveryProbes", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/onboarding/recoveryProbes")>()),
+  enterTiers: h.enterTiers,
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@obsidion/front-core")>()
@@ -263,6 +268,15 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
       expect.any(Function),
     )
     expect(warn).not.toHaveBeenCalled()
+  })
+
+  it("with no tiers given, the anchors are the sign-in's own, claim ledger included", async () => {
+    h.beginRecovery.mockResolvedValue(unsettled())
+    installs(REAL)
+    h.enterTiers.mockResolvedValue(registry)
+    const { gate } = gateFor()
+    await enterWithPasskey(wallet, config, "alice", { gate, chooser: true })
+    expect(h.enterTiers).toHaveBeenCalledWith(config)
   })
 
   it("chooser entry, key installed: the same one-prompt path", async () => {
