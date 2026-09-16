@@ -24,7 +24,7 @@ import {
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "@obsidion/service-runtime/secrets"
 import { loadConfig, type AccountServiceConfig } from "./src/config.js"
 import { resolveProfileConfig, type ResolvedProfileConfig } from "./src/profileBoot.js"
-import { createLimiterPool, createPool } from "./src/db/pool.js"
+import { createLimiterPool, createPool, databaseSchema } from "./src/db/pool.js"
 import { PgRateLimitStore } from "./src/gating/PgRateLimitStore.js"
 import {
   CREDENTIAL_HEADERS,
@@ -72,11 +72,7 @@ function safeAccountRoute(path: string): string {
  * filters match on `$.event`.
  */
 export function createAccountServiceRequestLog(identityHasher: IdentityHasher) {
-  return function accountServiceRequestLog(
-    req: Request,
-    res: Response,
-    next: NextFunction,
-  ): void {
+  return function accountServiceRequestLog(req: Request, res: Response, next: NextFunction): void {
     if (!/^\/domain(\/|$)/i.test(req.path)) {
       next()
       return
@@ -119,11 +115,18 @@ export function createAccountServiceRequestLog(identityHasher: IdentityHasher) {
   }
 }
 
-export async function createApp(config: AccountServiceConfig): Promise<{
+export async function createApp(
+  config: AccountServiceConfig,
+  provenance?: ResolvedProfileConfig["provenance"],
+): Promise<{
   app: Express
   domainService: DomainService | null
   shutdown: () => Promise<void>
 }> {
+  const schema = databaseSchema()
+  if (schema && (!provenance?.profileSha256 || !provenance.versionId)) {
+    throw new Error("A generation API needs a verified profile checksum and version")
+  }
   const app: Express = express()
   // Identity columns and the request-log correlation field share one pepper but use distinct
   // domain-separation labels. Test mode has no configured pepper, so a fixed one keeps dev hashes
@@ -163,6 +166,30 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   // per-request write volume cannot queue ahead of the ledgers. Under IS_TEST_MODE the limiters
   // are pass-throughs and the store is never touched.
   const limiterPool = createLimiterPool()
+  if (schema) {
+    try {
+      for (const selected of [pool, limiterPool]) {
+        const result = await selected.query("SELECT current_schema() AS schema")
+        if (result.rows[0]?.schema !== schema)
+          throw new Error("The account database schema is absent or differs")
+      }
+    } catch (error) {
+      await Promise.all([pool.end(), limiterPool.end()])
+      throw error
+    }
+  }
+  const deployment = schema
+    ? Object.freeze({
+        profileId: provenance!.profileId,
+        profileSha256: provenance!.profileSha256,
+        versionId: provenance!.versionId,
+        schema,
+        registry: config.registry,
+        registrationController: config.registrationController,
+        accountFactory: config.accountFactory,
+        chainId: config.chainId.toString(),
+      })
+    : undefined
   const rateLimitStore = config.IS_TEST_MODE
     ? null
     : new PgRateLimitStore({ pool: limiterPool, pepper: config.rateLimitPepper })
@@ -212,6 +239,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   app.get("/health", (_req, res) => {
     res.json({
       status: "ok",
+      ...(deployment ? { deployment } : {}),
       enabledServices: config.enabledServices,
       testMode: config.IS_TEST_MODE,
       ...(domainService ? { domainOwner: domainService.domainOwner } : {}),
@@ -308,7 +336,7 @@ async function main() {
   await loadTierSecrets()
   const { config, provenance } = await resolveBootConfig()
   console.log(JSON.stringify(configResolvedEvent(config, provenance)))
-  const { app, domainService, shutdown } = await createApp(config)
+  const { app, domainService, shutdown } = await createApp(config, provenance)
 
   app.listen(config.port, () => {
     console.log(`\nServer listening on http://localhost:${config.port}`)

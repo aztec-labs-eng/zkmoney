@@ -29,10 +29,23 @@ export const STATEMENT_TIMEOUT_MS = 5_000
 const LIMITER_POOL_MAX = 5
 const LEDGER_POOL_MAX = 10
 
+export function databaseSchema(): string | undefined {
+  const schema = process.env.ACCOUNT_DATABASE_SCHEMA
+  if (schema !== undefined && !/^account_[a-z0-9_]{1,55}$/.test(schema)) {
+    throw new Error("ACCOUNT_DATABASE_SCHEMA must be a generation schema with the account_ prefix")
+  }
+  return schema
+}
+
 function poolConfig(max: number): pg.PoolConfig {
   const connectionString = process.env.DATABASE_URL
+  const schema = databaseSchema()
+  if (schema && connectionString && new URL(connectionString).searchParams.has("options")) {
+    throw new Error("DATABASE_URL options are not permitted with ACCOUNT_DATABASE_SCHEMA")
+  }
   const base = {
     max,
+    ...(schema ? { options: `-c search_path=${schema}` } : {}),
     connectionTimeoutMillis: ACQUIRE_TIMEOUT_MS,
     statement_timeout: STATEMENT_TIMEOUT_MS,
   }
