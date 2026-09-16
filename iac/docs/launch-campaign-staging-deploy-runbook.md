@@ -6,7 +6,7 @@ Relevant pushes to `next` run the ordered campaign deployment: infrastructure wi
 
 Day-to-day operation and one-time bring-up of the staging launch campaign (AWS account 482881544723, profile `zkmoney-staging`). Commands resolve resource ids live from the Terraform outputs (`./iac/scripts/tf.sh staging launch-campaign output`), so they stay valid when a resource gets recreated.
 
-Local prerequisites: `terraform` (>= 1.10), AWS CLI, `python3`, `zip`, `psql`, `jq`, and the SSM [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) (`brew install --cask session-manager-plugin`). Sessions start with `aws sso login --sso-session obsidion` (profile setup in bring-up step 1). The AWS-touching `pnpm` helpers derive `AWS_PROFILE=zkmoney-<env>` from their environment argument, so ambient credentials can never target the wrong account; an exported `AWS_PROFILE` or injected key pair still overrides.
+Local prerequisites: `terraform` (>= 1.10), AWS CLI, Node >= 22.13 (the campaign package's floor; the facts helpers run on its built-in TypeScript), `zip`, `psql`, `jq`, and the SSM [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) (`brew install --cask session-manager-plugin`). Sessions start with `aws sso login --sso-session obsidion` (profile setup in bring-up step 1). The AWS-touching `pnpm` helpers derive `AWS_PROFILE=zkmoney-<env>` from their environment argument, so ambient credentials can never target the wrong account; an exported `AWS_PROFILE` or injected key pair still overrides.
 
 ## Day-to-day
 

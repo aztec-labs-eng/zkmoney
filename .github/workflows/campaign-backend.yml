@@ -109,7 +109,7 @@ jobs:
         if: ${{ !inputs.dry_run }}
         run: |
           FACTS_SHA=$(openssl dgst -sha256 -binary "$PKG_DIR/dist-lambda/facts-lambda.zip" | openssl base64 -A)
-          python3 .github/scripts/campaign_facts_rollout.py ready "$TARGET_ENV" --expected-sha "$FACTS_SHA"
+          .github/scripts/campaign-facts.sh ready "$TARGET_ENV" --expected-sha "$FACTS_SHA"
 
       - name: Dry run — nothing deployed
         if: ${{ inputs.dry_run }}

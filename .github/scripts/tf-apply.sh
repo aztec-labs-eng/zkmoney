@@ -52,7 +52,7 @@ if [ "$ROOT" = launch-campaign ]; then
         exit 1
       fi
       if [ "${PLAN_ONLY:-}" != true ]; then
-        python3 ../../.github/scripts/campaign_facts_rollout.py ready "$ENV" --expected-sha "$FACTS_CODE_SHA256"
+        ../../.github/scripts/campaign-facts.sh ready "$ENV" --expected-sha "$FACTS_CODE_SHA256"
       fi
       FACTS_PLAN_ARGS=(-var facts_schedule_enabled=true -var facts_absence_alarm_enabled=true)
       ;;
@@ -89,6 +89,6 @@ fi
 
 terraform apply -input=false -lock-timeout=120s tfplan
 if [ "$ROOT" = launch-campaign ] && [ "${FACTS_PHASE:-provision}" = activate ]; then
-  python3 ../../.github/scripts/campaign_facts_rollout.py verify "$ENV" --expected-sha "$FACTS_CODE_SHA256"
+  ../../.github/scripts/campaign-facts.sh verify "$ENV" --expected-sha "$FACTS_CODE_SHA256"
 fi
 echo "### ✅ \`iac/${ROOT}\` (${ENV}) applied" >> "${SUMMARY}"

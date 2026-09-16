@@ -2,21 +2,12 @@
 // Unit checks for the pure helpers, plus real subprocess runs of the launcher, tf-apply.sh and the
 // command wrapper against fake aws/terraform/node executables placed first on PATH.
 import assert from "node:assert/strict"
-import { spawnSync } from "node:child_process"
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
-import { tmpdir } from "node:os"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { after, test } from "node:test"
+import { test } from "node:test"
 import { ADOPTION_TFVARS, isFactsTarget, selectSchedule } from "./campaign-facts-adopt.mts"
 import { CommandFailure, commandFailure, run, runJson } from "./campaign-facts-command.mts"
+import { sandbox as scratch, sh, withEnv } from "./campaign-facts-test-support.mts"
 
 const scripts = import.meta.dirname
 const launcher = join(scripts, "campaign-facts.sh")
@@ -36,36 +27,8 @@ esac`
 const fakeTerraform = `printf '%s\\n' "$*" >> "$CALLS"
 if [ "$1" = show ]; then echo "$FAKE_STATE"; fi`
 
-const scratch: string[] = []
-after(() => {
-  for (const root of scratch) rmSync(root, { recursive: true, force: true })
-})
-
-function sandbox(variables: Record<string, string> = {}) {
-  const root = mkdtempSync(join(tmpdir(), "campaign-facts-"))
-  scratch.push(root)
-  const bin = join(root, "bin")
-  mkdirSync(bin)
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    PATH: `${bin}:${process.env.PATH}`,
-    AWS_REGION: "us-east-1",
-    CALLS: join(root, "calls"),
-    FAKE_STATE: "{}",
-    FAKE_RULES: '{"RuleNames":[]}',
-    ...variables,
-  }
-  const fake = (name: string, body: string) => {
-    writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`)
-    chmodSync(join(bin, name), 0o755)
-  }
-  const calls = () =>
-    existsSync(env.CALLS!) ? readFileSync(env.CALLS!, "utf8").trim().split("\n") : []
-  return { root, env, fake, calls }
-}
-
-const sh = (command: string, args: string[], cwd: string, env: NodeJS.ProcessEnv) =>
-  spawnSync("bash", [command, ...args], { cwd, env, encoding: "utf8" })
+const sandbox = (variables: Record<string, string> = {}) =>
+  scratch({ FAKE_STATE: "{}", FAKE_RULES: '{"RuleNames":[]}', ...variables })
 
 test("selectSchedule reuses the one existing schedule identity", () => {
   const existing = { Name: "operator-created", GroupName: "default" }
@@ -107,13 +70,11 @@ test("known failures map to bounded diagnostic codes without the raw output", ()
   }
 })
 
-test("run maps a real failure, a missing binary and non-JSON output to bounded codes", () => {
+test("run maps a real failure, a missing binary and non-JSON output to bounded codes", async () => {
   const { env, fake } = sandbox()
   fake("terraform", 'echo "Error acquiring the state lock: private-secret" >&2; exit 1')
   fake("aws", 'echo "Not JSON: private-secret"')
-  const previous = process.env.PATH
-  process.env.PATH = env.PATH!
-  try {
+  await withEnv({ PATH: env.PATH }, () => {
     assert.throws(
       () => run("Terraform import", "terraform", ["import", "resource", "id"]),
       (error: unknown) =>
@@ -132,23 +93,17 @@ test("run maps a real failure, a missing binary and non-JSON output to bounded c
         error.code === "invalid-json-output" &&
         !error.message.includes("private-secret"),
     )
-  } finally {
-    process.env.PATH = previous
-  }
+  })
 })
 
-test("runJson accepts a multi-MiB response", () => {
+test("runJson accepts a multi-MiB response", async () => {
   const { env, fake } = sandbox()
   const name = '"$(head -c 3145728 /dev/zero | tr "\\0" x)"'
   fake("aws", `printf '{"Schedules":[{"Name":"%s"}]}' ${name}`)
-  const previous = process.env.PATH
-  process.env.PATH = env.PATH!
-  try {
+  await withEnv({ PATH: env.PATH }, () => {
     const listing = runJson<{ Schedules: Array<{ Name: string }> }>("AWS scheduler list", "aws", [])
     assert.equal(listing.Schedules[0].Name.length, 3 * 1024 * 1024)
-  } finally {
-    process.env.PATH = previous
-  }
+  })
 })
 
 test("the launcher refuses a Node without built-in TypeScript", () => {
@@ -165,7 +120,7 @@ test("the launcher reports refusals on stderr and exits non-zero", () => {
   fake("aws", fakeAws)
   for (const [args, message] of [
     [["adopt", "dev"], /requires staging or prod/],
-    [["bogus"], /Unknown campaign facts command/],
+    [["bogus", "staging"], /usage:/],
   ] as Array<[string[], RegExp]>) {
     const result = sh(launcher, args, root, env)
     assert.notEqual(result.status, 0)

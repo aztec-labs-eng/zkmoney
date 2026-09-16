@@ -87,14 +87,7 @@ if (env !== "dev") {
   const digest = createHash("sha256")
     .update(readFileSync("dist-lambda/facts-lambda.zip"))
     .digest("base64")
-  execFileSync(
-    "python3",
-    [".github/scripts/campaign_facts_rollout.py", "ready", env, "--expected-sha", digest],
-    {
-      cwd: repo,
-      stdio: "inherit",
-      env: rolloutEnv,
-    },
-  )
+  const readiness = [".github/scripts/campaign-facts.sh", "ready", env, "--expected-sha", digest]
+  execFileSync("bash", readiness, { cwd: repo, stdio: "inherit", env: rolloutEnv })
   infrastructure("activate", digest)
 }

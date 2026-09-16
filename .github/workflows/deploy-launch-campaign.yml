@@ -13,7 +13,7 @@ on:
       - ".github/workflows/campaign-infra.yml"
       - ".github/workflows/deploy-new-campaign.yml"
       - ".github/scripts/tf-apply.sh"
-      - ".github/scripts/campaign_facts_*.py"
+      - ".github/scripts/campaign-facts*"
       - "scripts/metrics/**"
       - "packages/design-system/**"
       # campaignAccount.ts runs its passkey ceremony and rules from @obsidion/passkey-web, which

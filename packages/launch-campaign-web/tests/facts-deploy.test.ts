@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { afterEach, expect, it, vi } from "vitest"
 
 const { execute, send, wait, select } = vi.hoisted(() => ({
@@ -41,23 +42,37 @@ it("isolates Terraform backends across staging, prod, and staging local rollouts
   vi.stubEnv("TF_DATA_DIR", "/tmp/unrelated-inherited-backend")
   send.mockResolvedValue({ Payload: new TextEncoder().encode("{}") })
   wait.mockResolvedValue({})
+  const digest = createHash("sha256").update("toy-lambda-zip").digest("base64")
   const directories: string[] = []
   for (const tier of ["staging", "prod", "staging"]) {
     execute.mockClear()
     vi.resetModules()
     process.argv = ["node", "deploy-backend", tier]
     await import("../scripts/deploy-backend")
-    const phases = execute.mock.calls.filter(([command]) => command === "bash")
-    expect(phases).toHaveLength(2)
-    expect(phases.map(([, , options]) => options.env.FACTS_PHASE)).toEqual([
-      "provision",
-      "activate",
+    const scripts = execute.mock.calls.filter(([command]) => command === "bash")
+    expect(scripts.map(([, [script]]) => script)).toEqual([
+      ".github/scripts/tf-apply.sh",
+      ".github/scripts/campaign-facts.sh",
+      ".github/scripts/tf-apply.sh",
     ])
-    expect(phases[0][2].env.TF_DATA_DIR).toMatch(
+    const [provision, readiness, activate] = scripts
+    expect(provision[2].env.FACTS_PHASE).toBe("provision")
+    expect(readiness[1]).toEqual([
+      ".github/scripts/campaign-facts.sh",
+      "ready",
+      tier,
+      "--expected-sha",
+      digest,
+    ])
+    expect(activate[2].env.FACTS_PHASE).toBe("activate")
+    expect(activate[2].env.FACTS_CODE_SHA256).toBe(digest)
+    expect(provision[2].env.TF_DATA_DIR).toMatch(
       new RegExp(`/iac/launch-campaign/\\.terraform-${tier}$`),
     )
-    expect(phases[1][2].env.TF_DATA_DIR).toBe(phases[0][2].env.TF_DATA_DIR)
-    directories.push(phases[0][2].env.TF_DATA_DIR)
+    for (const call of [readiness, activate]) {
+      expect(call[2].env.TF_DATA_DIR).toBe(provision[2].env.TF_DATA_DIR)
+    }
+    directories.push(provision[2].env.TF_DATA_DIR)
   }
   expect(directories[0]).not.toBe(directories[1])
   expect(directories[2]).toBe(directories[0])

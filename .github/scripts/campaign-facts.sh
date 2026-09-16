@@ -4,8 +4,14 @@
 # the repo-wide Node 20 floor cannot run TypeScript and stops here with a clear message. The flag
 # is explicit because 22.13-22.17 gate type stripping behind it.
 #
-# Usage: campaign-facts.sh adopt <staging|prod>     ([PLAN_ONLY=true] refuses an unadopted schedule)
-#        campaign-facts.sh test                     (node --test over campaign-facts*.test.mts)
+# Usage: campaign-facts.sh adopt <staging|prod>
+#          PLAN_ONLY=true refuses a schedule that state does not own yet.
+#        campaign-facts.sh ready <staging|prod> [--expected-sha <digest>]
+#          Dry-run readiness; appends code_sha256 to GITHUB_OUTPUT when set.
+#        campaign-facts.sh verify <staging|prod> --expected-sha <digest>
+#          The enabled schedule and the worker's execution contract, after activation.
+#        campaign-facts.sh test
+#          node --test over campaign-facts*.test.mts.
 
 set -euo pipefail
 
