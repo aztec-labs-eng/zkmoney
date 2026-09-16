@@ -1,8 +1,9 @@
 /**
- * The unlock gate under the phone policy: no ceremony starts before the wallet exists (it is what
- * verifies the recovered key); on a laptop the phone steps hold the ceremony until Continue; a
- * refusal renders in place with its exits; a browser without a record for the active passkey, or
- * an unlock with no session, goes to /enter.
+ * The unlock gate under the route picker: no ceremony starts before the wallet exists (it is what
+ * verifies the recovered key); on a laptop the locked pane is the three-way picker, pre-selected and
+ * with the phone option disabled where the browser cannot reach one; on a phone it is a single
+ * unlock button. A refusal renders in place with its exits and the other routes; a browser without a
+ * record for the active passkey, or an unlock with no session, goes to /enter.
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -27,8 +28,10 @@ class FakeWallet {
 type Derive = (msk: { toString(): string }, pubkeyHex: string) => Promise<string>
 
 const h = vi.hoisted(() => ({
-  unlock: vi.fn(async (_derive: Derive) => {}),
+  unlock: vi.fn(async (_derive: Derive, _opts?: unknown) => {}),
   probePhoneReach: vi.fn(async () => "unknown"),
+  suggestedRoute: vi.fn(async () => "this-device"),
+  rootCredentialId: vi.fn(async () => "cred"),
   clear: vi.fn(),
   retryUnlock: vi.fn(async () => {}),
   wallet: undefined as unknown,
@@ -49,7 +52,8 @@ vi.mock("../src/platform/auth/useAuthenticator", () => {
   const auth = () => ({
     unlock: h.unlock,
     probePhoneReach: h.probePhoneReach,
-    useLaptopRoute: () => {},
+    suggestedRoute: h.suggestedRoute,
+    rootCredentialId: h.rootCredentialId,
     clear: h.clear,
     lockOut: h.clear,
   })
@@ -124,24 +128,23 @@ async function seedRecord(credentialId = "cred") {
 }
 
 const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+const routeButton = (route: string) => byTestId(`route-${route}`) as HTMLButtonElement | null
+const pick = async (route: string) => {
+  await act(async () => routeButton(route)!.click())
+  await flush()
+}
 const unlockButton = () =>
   [...container.querySelectorAll("button")].find((b) =>
     b.textContent?.includes("Unlock with passkey"),
   )!
-const clickUnlock = async () => {
-  await act(async () => unlockButton().click())
-  await flush()
-}
-const clickContinue = async () => {
-  await act(async () => byTestId("phone-steps-continue")!.click())
-  await flush()
-}
 
 beforeEach(async () => {
   vi.resetModules()
   localStorage.clear()
   h.unlock.mockReset()
   h.probePhoneReach.mockReset().mockResolvedValue("unknown")
+  h.suggestedRoute.mockReset().mockResolvedValue("this-device")
+  h.rootCredentialId.mockReset().mockResolvedValue("cred")
   h.clear.mockClear()
   h.retryUnlock.mockClear()
   h.assign.mockClear()
@@ -158,64 +161,48 @@ afterEach(() => {
   container.remove()
 })
 
-describe("UnlockGate under the phone policy", () => {
+describe("UnlockGate under the route picker", () => {
   it("shows the splash and starts no ceremony until the wallet exists", async () => {
     await render()
     expect(container.textContent).toContain("boot splash")
-    expect(container.textContent).not.toContain("Unlock with passkey")
+    expect(byTestId("route-picker")).toBeNull()
     expect(h.unlock).not.toHaveBeenCalled()
   })
 
-  it("on a laptop the phone steps hold the ceremony until Continue, then unlocks through a closure over the wallet", async () => {
+  it("on a laptop the picker holds the ceremony until a route is picked, then unlocks through a closure over the wallet", async () => {
     h.wallet = new FakeWallet()
     await render()
-    expect(container.textContent).toContain("Unlock with the passkey you signed up with")
-    await clickUnlock()
-    expect(byTestId("phone-steps")).not.toBeNull()
+    expect(byTestId("route-picker")).not.toBeNull()
     expect(h.probePhoneReach).toHaveBeenCalledTimes(1)
     expect(h.unlock).not.toHaveBeenCalled()
 
-    await clickContinue()
+    await pick("this-device")
     expect(h.unlock).toHaveBeenCalledTimes(1)
-    const derive: Derive = h.unlock.mock.calls[0]![0]
+    const [derive, opts] = h.unlock.mock.calls[0]! as [Derive, { route: string }]
+    expect(opts.route).toBe("this-device")
     // Called detached from the wallet, the way the service calls it, with the record's key.
     await expect(derive({ toString: () => "msk" }, "ab")).resolves.toBe("wallet:msk:ab")
     expect(h.retryUnlock).toHaveBeenCalledTimes(1)
   })
 
-  it("Cancel on the phone steps returns to the welcome screen with nothing started", async () => {
-    h.wallet = new FakeWallet()
-    await render()
-    await clickUnlock()
-    await act(async () => byTestId("phone-steps-cancel")!.click())
-    await flush()
-    expect(byTestId("phone-steps")).toBeNull()
-    expect(container.textContent).toContain("Welcome back")
-    expect(h.unlock).not.toHaveBeenCalled()
-  })
-
-  it("a browser below the floor refuses before any ceremony", async () => {
-    h.wallet = new FakeWallet()
-    h.probePhoneReach.mockResolvedValue("below-floor")
-    await render()
-    await clickUnlock()
-    expect(byTestId("unlock-refused")?.dataset.reason).toBe("PhoneUnreachableError")
-    expect(container.textContent).toContain("can't reach your phone")
-    expect(h.unlock).not.toHaveBeenCalled()
-  })
-
-  it("a browser that cannot reach a phone offers a security key instead of a QR code", async () => {
+  it("a browser that cannot reach a phone disables the phone option but keeps the others", async () => {
     h.wallet = new FakeWallet()
     h.probePhoneReach.mockResolvedValue("no-hybrid")
     await render()
-    await clickUnlock()
-    expect(byTestId("unlock-refused")).toBeNull()
-    const steps = byTestId("phone-steps")!.textContent ?? ""
-    expect(steps).toMatch(/security key/i)
-    // The route this browser lacks may be explained, never given as the instruction.
-    expect(steps).not.toMatch(/scan|QR/i)
+    expect(byTestId("route-picker")).not.toBeNull()
+    expect(routeButton("phone")!.disabled).toBe(true)
+    await pick("security-key")
+    expect(h.unlock).toHaveBeenCalledTimes(1)
+    expect((h.unlock.mock.calls[0]![1] as { route: string }).route).toBe("security-key")
+  })
 
-    await clickContinue()
+  it("a below-floor browser still shows the picker — this computer always answers", async () => {
+    h.wallet = new FakeWallet()
+    h.probePhoneReach.mockResolvedValue("below-floor")
+    await render()
+    expect(byTestId("route-picker")).not.toBeNull()
+    expect(routeButton("phone")!.disabled).toBe(true)
+    await pick("this-device")
     expect(h.unlock).toHaveBeenCalledTimes(1)
   })
 
@@ -224,8 +211,7 @@ describe("UnlockGate under the phone policy", () => {
     h.wallet = new FakeWallet()
     h.unlock.mockRejectedValueOnce(new PhoneRequiredError())
     await render()
-    await clickUnlock()
-    await clickContinue()
+    await pick("phone")
     expect(byTestId("unlock-refused")?.dataset.reason).toBe("PhoneRequiredError")
     expect(byTestId("unlock-retry")).not.toBeNull()
     expect(h.retryUnlock).not.toHaveBeenCalled()
@@ -238,6 +224,63 @@ describe("UnlockGate under the phone policy", () => {
     expect(h.assign).toHaveBeenCalledWith("/enter?choose=1")
   })
 
+  it("a certain wrong-key mismatch shows the wrong-key card and the other routes, and records nothing extra", async () => {
+    const { StoredAddressMismatchError } = await import("@obsidion/front-core")
+    h.wallet = new FakeWallet()
+    h.unlock.mockRejectedValueOnce(Object.assign(new StoredAddressMismatchError(), { verdict: "wrong-key" }))
+    await render()
+    await pick("this-device")
+    expect(byTestId("unlock-refused")?.dataset.reason).toBe("StoredAddressMismatchError")
+    expect(container.textContent).toContain("wrong key")
+    // Certain wrong key here: no "try again" for this computer, but the other routes are offered.
+    expect(byTestId("unlock-retry")).toBeNull()
+    expect(byTestId("refusal-route-phone")).not.toBeNull()
+    expect(byTestId("refusal-route-security-key")).not.toBeNull()
+    expect(byTestId("refusal-route-this-device")).toBeNull()
+    // Picking the phone re-runs the unlock on that route.
+    await act(async () => byTestId("refusal-route-phone")!.click())
+    await flush()
+    expect((h.unlock.mock.calls.at(-1)![1] as { route: string }).route).toBe("phone")
+  })
+
+  it("a not-reproduced mismatch keeps the retry", async () => {
+    const { StoredAddressMismatchError } = await import("@obsidion/front-core")
+    h.wallet = new FakeWallet()
+    h.unlock.mockRejectedValueOnce(
+      Object.assign(new StoredAddressMismatchError(), { verdict: "not-reproduced" }),
+    )
+    await render()
+    await pick("this-device")
+    expect(byTestId("unlock-refused")?.dataset.reason).toBe("StoredAddressMismatchError")
+    expect(byTestId("unlock-retry")).not.toBeNull()
+  })
+
+  it("a route picked from the refusal card aborts the attempt behind the last prompt", async () => {
+    const { PhoneRequiredError } = await import("@obsidion/passkey-web")
+    h.wallet = new FakeWallet()
+    h.unlock.mockRejectedValueOnce(new PhoneRequiredError())
+    await render()
+    await pick("this-device")
+    expect(byTestId("unlock-refused")).not.toBeNull()
+    const first = (h.unlock.mock.calls[0]![1] as { signal: AbortSignal }).signal
+    expect(first.aborted).toBe(false)
+    await act(async () => byTestId("refusal-route-phone")!.click())
+    await flush()
+    // The newer pick supersedes: the old attempt is torn down before the new flight starts.
+    expect(first.aborted).toBe(true)
+    expect((h.unlock.mock.calls[1]![1] as { route: string }).route).toBe("phone")
+  })
+
+  it("the picker takes no second pick while a ceremony runs", async () => {
+    h.wallet = new FakeWallet()
+    h.unlock.mockImplementationOnce(() => new Promise(() => {}))
+    await render()
+    await pick("this-device")
+    expect(routeButton("phone")!.disabled).toBe(true)
+    expect(routeButton("security-key")!.disabled).toBe(true)
+    expect(h.unlock).toHaveBeenCalledTimes(1)
+  })
+
   it("no record for the active passkey goes straight to /enter", async () => {
     localStorage.removeItem("obsidion.obsidion_web_passkey_identity_map")
     h.wallet = new FakeWallet()
@@ -246,39 +289,16 @@ describe("UnlockGate under the phone policy", () => {
     expect(h.unlock).not.toHaveBeenCalled()
   })
 
-  it("a chooser exit whose sign-out the store refuses stays put and reports", async () => {
-    const { PhoneRequiredError } = await import("@obsidion/passkey-web")
-    const { showReportableError } = await import("../src/errors/errorModal")
-    h.wallet = new FakeWallet()
-    h.unlock.mockRejectedValueOnce(new PhoneRequiredError())
-    await render()
-    await clickUnlock()
-    await clickContinue()
-    const blocked = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
-      throw new Error("blocked")
-    })
-    try {
-      await act(async () => byTestId("unlock-choose-passkey")!.click())
-      await flush()
-    } finally {
-      blocked.mockRestore()
-    }
-    expect(h.assign).not.toHaveBeenCalled()
-    expect(container.textContent).not.toContain("enter route")
-    expect(showReportableError).toHaveBeenCalled()
-  })
-
   it("a session that changed while the prompt was open ends the click quietly", async () => {
     const { SessionChangedError } = await import("../src/platform/auth/sessionErrors")
     h.wallet = new FakeWallet()
     h.unlock.mockRejectedValueOnce(new SessionChangedError())
     await render()
-    await clickUnlock()
-    await clickContinue()
+    await pick("this-device")
     expect(container.textContent).not.toContain("enter route")
     expect(byTestId("unlock-refused")).toBeNull()
     expect(h.retryUnlock).not.toHaveBeenCalled()
-    expect(unlockButton()).toBeDefined()
+    expect(byTestId("route-picker")).not.toBeNull()
   })
 
   it("an unlock that finds no passkey session goes to /enter", async () => {
@@ -286,12 +306,11 @@ describe("UnlockGate under the phone policy", () => {
     h.wallet = new FakeWallet()
     h.unlock.mockRejectedValueOnce(new NoPasskeySessionError())
     await render()
-    await clickUnlock()
-    await clickContinue()
+    await pick("this-device")
     expect(container.textContent).toContain("enter route")
   })
 
-  it("on a phone the ceremony starts at once", async () => {
+  it("on a phone the locked pane is a single unlock button, no picker, no probe", async () => {
     const ua = Object.getOwnPropertyDescriptor(Navigator.prototype, "userAgent")!
     Object.defineProperty(navigator, "userAgent", {
       value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X)",
@@ -300,10 +319,13 @@ describe("UnlockGate under the phone policy", () => {
     try {
       h.wallet = new FakeWallet()
       await render()
-      await clickUnlock()
-      expect(byTestId("phone-steps")).toBeNull()
+      expect(byTestId("route-picker")).toBeNull()
       expect(h.probePhoneReach).not.toHaveBeenCalled()
+      await act(async () => unlockButton().click())
+      await flush()
       expect(h.unlock).toHaveBeenCalledTimes(1)
+      // A phone hands no route; the service ignores it there.
+      expect((h.unlock.mock.calls[0]![1] as { route?: string }).route).toBeUndefined()
     } finally {
       Object.defineProperty(navigator, "userAgent", ua)
     }
