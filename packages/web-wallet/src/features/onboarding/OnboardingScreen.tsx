@@ -706,9 +706,12 @@ export function OnboardingScreen({
       feeWaived: outcome.claim.terms?.reduced === true,
       earnedExpected: expectedEarned,
       ...(outcome.refundedFrom ? { refundedFrom: outcome.refundedFrom } : {}),
+      ...(outcome.broadcastSpent ? { broadcastSpent: true } : {}),
     })
     setFreshClaim(outcome.claim)
-    if (!outcome.refundedFrom) watchDeferredBroadcast(outcome.broadcastDone)
+    if (!outcome.refundedFrom && !outcome.broadcastSpent) {
+      watchDeferredBroadcast(outcome.broadcastDone)
+    }
     if (outcome.claim.terms?.reduced === true && !depositIntentRef.current) {
       await finishSignup(handle)
       return
@@ -921,6 +924,7 @@ export function OnboardingScreen({
                 feeWaived: claim.terms?.reduced === true,
                 depositAmount: loadRegistrationTerms(rec.account, rec.tag)?.depositAmount,
                 refundedFrom: loadRegistrationTerms(rec.account, rec.tag)?.refundedFrom,
+                broadcastSpent: loadRegistrationTerms(rec.account, rec.tag)?.broadcastSpent,
               })
               return claim
             },
@@ -1152,6 +1156,8 @@ export function OnboardingScreen({
   const terms = useRegistrationTerms(record?.account, record?.tag)
   const depositAdmitted = useDepositAdmission(record)
   const refunded = useRegistrationRefunded(record)
+  // A prior address took the account's one-shot broadcast: only a manual sweep finishes this one.
+  const broadcastSpent = !!terms?.refundedFrom || terms?.broadcastSpent === true
   const readChain = (step === "terms" || step === "pending") && !mock
   // The relayer's cut on a sweep: the floor a committed fee must clear, and what a free tag costs.
   const relayerFee = useDepositSkim(config, readChain)
@@ -1366,7 +1372,7 @@ export function OnboardingScreen({
     !reservationExpired &&
     !needsRefund &&
     !replaceUnfunded &&
-    !terms?.refundedFrom &&
+    !broadcastSpent &&
     (!record.broadcast || isRegistrationEscalated(record, nowMs) || pendingUrgent)
   const checkNote = (() => {
     if (record === null) return undefined
@@ -1638,7 +1644,7 @@ export function OnboardingScreen({
                   onRestart={needsRefund ? restartAfterRefund : replaceAtEarnedPrice}
                 />
               )}
-              {terms?.refundedFrom &&
+              {broadcastSpent &&
                 record &&
                 !wrongChain &&
                 canManualRegistrationSweep(record) && (
@@ -1646,7 +1652,9 @@ export function OnboardingScreen({
                     <p>
                       {custodyHeld || depositReceived || depositAdmitted
                         ? "The new address has received your deposit. Choose Sweep manually to finish registration."
-                        : "The original deposit was refunded. Fund this new address with the earned 5 DAI total, then choose Sweep manually to finish registration."}{" "}
+                        : terms?.refundedFrom
+                        ? "The original deposit was refunded. Fund this new address with the earned 5 DAI total, then choose Sweep manually to finish registration."
+                        : "Fund this new address with the earned 5 DAI total, then choose Sweep manually to finish registration."}{" "}
                       The connected Ethereum wallet pays gas.
                     </p>
                     <ManualSweepAction record={record} />

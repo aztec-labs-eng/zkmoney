@@ -327,10 +327,41 @@ describe("refund then restart the earned registration", () => {
   it("replaces an unfunded old address at the earned price while it stays empty", async () => {
     const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, undefined, old)
     expect(result.kind).toBe("pending")
+    if (result.kind !== "pending") throw new Error("expected new deposit")
+    // The old address was broadcast: the rail's one use is gone, so only a manual sweep finishes.
+    expect(result.broadcastSpent).toBe(true)
+    expect(result.refundedFrom).toBeUndefined()
+    await expect(result.broadcastDone).resolves.toBe(false)
     const replacement = getPendingStore().get(OWNER)!
     expect(replacement.sipaAddress).toBe(NEW)
     expect(replacement.fee).toBe(String(DAI / 2n))
     expect(replacement.refundedEntry).toBeUndefined()
+    expect((await NameClaimStore.get().get(L2))?.terms?.fee).toBe(String(DAI / 2n))
+    h.balance.mockResolvedValue(5n * DAI)
+    await expect(manualRegistrationSweep(replacement, { keys })).resolves.toBe(HASH)
+    expect(h.buildSweep).toHaveBeenCalledWith(
+      expect.objectContaining({ sipaAddress: NEW }),
+      expect.anything(),
+    )
+  })
+  it("leaves the broadcast to the relayer rail when the replaced address never used it", async () => {
+    await getPendingStore().upsert(OWNER, { broadcast: false })
+    const unbroadcast = getPendingStore().get(OWNER)!
+    const result = await claimTag(
+      "demo",
+      keys,
+      h.config,
+      {} as never,
+      undefined,
+      true,
+      undefined,
+      unbroadcast,
+    )
+    if (result.kind !== "pending") throw new Error("expected new deposit")
+    expect(result.broadcastSpent).toBeUndefined()
+    await result.broadcastDone
+    expect(h.broadcast).toHaveBeenCalledTimes(1)
+    expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(NEW)
   })
   it("aborts the replace and keeps the old record when a deposit reaches it during the quote fetch", async () => {
     // Empty when the screen checked, funded by the time the checkpoint would overwrite it.

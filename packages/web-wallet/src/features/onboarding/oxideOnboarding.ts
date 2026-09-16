@@ -738,6 +738,9 @@ export type ClaimTagOutcome =
       claim: NameClaimResponse
       broadcastDone?: Promise<boolean>
       refundedFrom?: string
+      /** The replaced address spent the account's one-shot broadcast rail: only a manual sweep
+       *  finishes this registration. */
+      broadcastSpent?: boolean
     }
 
 /**
@@ -921,12 +924,14 @@ export async function claimTag(
     // awaiting_deposit: the deposit address is derived + the claim is in hand; the sender must fund
     // it before the name registers. Presented as pending — the onboarding screen's deposit panel
     // shows the address + claim, and the detection loop confirms once the relayer sweeps.
-    case "awaiting_deposit":
-      if (refundedRecord) {
+    case "awaiting_deposit": {
+      // A manual sweep needs the claim cached, and this session's own broadcast may never cache it.
+      const prior = refundedRecord ?? replacedRecord
+      if (prior) {
         await NameClaimStore.get().put({
-          address: refundedRecord.l2Address,
+          address: prior.l2Address,
           handle,
-          nameHash: refundedRecord.nameHash,
+          nameHash: prior.nameHash,
           signature: result.claim.signature,
           nonce: result.claim.nonce,
           deadline: result.claim.deadline,
@@ -936,10 +941,12 @@ export async function claimTag(
       return {
         kind: "pending",
         ...(refundedRecord ? { refundedFrom: refundedRecord.sipaAddress } : {}),
+        ...(replacedRecord?.broadcast ? { broadcastSpent: true } : {}),
         oxideAccount: result.oxideAccount,
         claim: result.claim,
         broadcastDone: result.broadcastDone,
       }
+    }
   }
 }
 

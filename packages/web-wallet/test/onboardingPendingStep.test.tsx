@@ -1878,7 +1878,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(button("Back to wallet")).toBeDefined()
   })
 
-  it("replaces an old-price address nothing was sent to with one at the earned price", async () => {
+  it("replaces an old-price address nothing was sent to with one at the earned price, with a manual completion action", async () => {
     await seedRecord({ fee: "10000000000000000000", broadcast: true, retries: 3 })
     const original = getPendingStore().current()!
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 1 })
@@ -1898,9 +1898,11 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
         fee: TERMS.fee,
         broadcast: false,
       })
+      // The old address was broadcast, so the rail's one use is gone.
       return {
         kind: "pending",
         oxideAccount: ACCOUNT,
+        broadcastSpent: true,
         claim: { ...CLAIM, terms: { ...TERMS, minDeposit: "4500000000000000000" } },
       }
     })
@@ -1918,10 +1920,23 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       h.aztec.obsidionWallet,
       undefined,
       true,
+      undefined,
+      expect.objectContaining({ sipaAddress: original.sipaAddress, broadcast: true }),
     )
     expect(h.runDetectionTick).not.toHaveBeenCalled()
     expect(getPendingStore().current()?.sipaAddress).toBe(newAddress)
+    expect(loadRegistrationTerms(ACCOUNT)).toMatchObject({ fee: TERMS.fee, broadcastSpent: true })
+    expect(loadRegistrationTerms(ACCOUNT)?.refundedFrom).toBeUndefined()
     expect(container.textContent).toContain("Total to send5 DAI")
+    expect(container.textContent).toContain(
+      "Fund this new address with the earned 5 DAI total, then choose Sweep manually",
+    )
+    expect(container.textContent).not.toContain("The original deposit was refunded")
+    expect(button("Sweep manually")).toBeDefined()
+    expect(button("Retry")).toBeUndefined()
+    // No deposit was refunded, so nothing bought wallet entry.
+    expect(button("Back to wallet")).toBeUndefined()
+    expect(button("Enter now, deposit later")).toBeDefined()
   })
 
   it("offers recovery for a deposit short of admission at an old-price address", async () => {
