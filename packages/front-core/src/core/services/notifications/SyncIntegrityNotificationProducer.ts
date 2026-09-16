@@ -2,7 +2,8 @@
  * SyncIntegrityNotificationProducer: one alert per synced chunk whose notes the wallet dropped
  * (`WalletSyncCoordinator` emits `syncIntegrity`). The id is keyed by the chunk's anchor, so a
  * chunk re-reconciled after a failed write mints nothing new. The target names the flagged
- * transfers; the app routes it to the recovery entry.
+ * transfers; the app routes it to the recovery entry. A "Transfer received" entry already minted
+ * for a flagged receive is dismissed: the funds it announces are not in the balance.
  */
 
 import { globalEventEmitter, type SyncIntegrityEvent } from "../GlobalEventEmitter"
@@ -12,6 +13,7 @@ import {
   type SyncIntegrityNotificationTarget,
 } from "./AppNotificationStore"
 import type { NotificationProducer } from "./NotificationProducer"
+import { receiveNotificationId } from "./TransferReceiveNotificationProducer"
 import { logger } from "src/utils/logger"
 
 export const SYNC_INTEGRITY_PRODUCER_ID = "syncIntegrity"
@@ -82,8 +84,11 @@ export class SyncIntegrityNotificationProducer implements NotificationProducer {
         .then(async () => {
           try {
             await this.opts.notificationStore.createIfAbsent(input)
+            for (const txHash of detail.txHashes) {
+              await this.opts.notificationStore.dismiss(receiveNotificationId(txHash), this.now())
+            }
           } catch (err) {
-            logger.warn("[SyncIntegrityNotificationProducer] createIfAbsent failed:", err)
+            logger.warn("[SyncIntegrityNotificationProducer] notification write failed:", err)
           }
         })
     }

@@ -3,10 +3,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
   AppNotificationStore,
   SyncIntegrityNotificationProducer,
+  TransferReceiveNotificationProducer,
   globalEventEmitter,
+  receiveNotificationId,
   syncIntegrityNotificationInput,
   type IStorageAdapter,
   type SyncIntegrityEvent,
+  type TokenTransaction,
 } from "../../../src/index.js"
 
 class InMemoryStorage implements IStorageAdapter {
@@ -39,13 +42,36 @@ function buildProducer() {
   return { notificationStore, producer }
 }
 
+function receive(txHash: string, noteDropped?: true): TokenTransaction {
+  return {
+    action: "receive",
+    txHash,
+    status: "success",
+    timestamp: NOW,
+    from: "alice",
+    to: "me",
+    token: {
+      address: "0xtok",
+      name: "DAI",
+      symbol: "DAI",
+      decimals: 18,
+      logo: "",
+      amount: 5,
+      price: 1,
+    },
+    ...(noteDropped ? { noteDropped } : {}),
+  } as TokenTransaction
+}
+
 beforeEach(() => {
   SyncIntegrityNotificationProducer.resetForTests()
+  TransferReceiveNotificationProducer.resetForTests()
   globalEventEmitter.cleanup()
 })
 
 afterEach(() => {
   SyncIntegrityNotificationProducer.resetForTests()
+  TransferReceiveNotificationProducer.resetForTests()
   globalEventEmitter.cleanup()
 })
 
@@ -86,6 +112,52 @@ describe("SyncIntegrityNotificationProducer", () => {
         .map((e) => e.id)
         .sort(),
     ).toEqual(["sync:integrity:4210", "sync:integrity:4300"])
+  })
+
+  it("dismisses the success notice already minted for a flagged receive", async () => {
+    const { producer, notificationStore } = buildProducer()
+    const receiver = new TransferReceiveNotificationProducer({
+      notificationStore,
+      accountTransactions: async () => null,
+    })
+    receiver.start()
+    globalEventEmitter.emitIncomingTransfer(receive("0xAbC1"))
+    await receiver.flush()
+    expect(notificationStore.get(receiveNotificationId("0xAbC1"))?.dismissedAt).toBeUndefined()
+
+    producer.start()
+    globalEventEmitter.emitSyncIntegrity(DROP)
+    await producer.flush()
+    expect(notificationStore.get(receiveNotificationId("0xAbC1"))?.dismissedAt).toBe(NOW)
+    expect(
+      notificationStore
+        .list()
+        .filter((e) => !e.dismissedAt)
+        .map((e) => e.id),
+    ).toEqual(["sync:integrity:4210"])
+    receiver.stop()
+  })
+
+  it("with both producers registered, a dropped receive yields the alert and no success notice", async () => {
+    const { producer, notificationStore } = buildProducer()
+    const flagged = receive("0xdef2", true)
+    const receiver = new TransferReceiveNotificationProducer({
+      notificationStore,
+      // Startup reconciliation sees the flagged row too and must stay silent about it.
+      accountTransactions: async () => [flagged],
+      now: () => NOW,
+    })
+    receiver.start()
+    producer.start()
+    // The coordinator flags the chunk before the scanner inserts its rows.
+    globalEventEmitter.emitSyncIntegrity(DROP)
+    globalEventEmitter.emitIncomingTransfer(flagged)
+    await producer.flush()
+    await receiver.flush()
+
+    expect(notificationStore.list().map((e) => e.id)).toEqual(["sync:integrity:4210"])
+    expect(notificationStore.get(receiveNotificationId("0xdef2"))).toBeNull()
+    receiver.stop()
   })
 
   it("stop() unsubscribes; start() is idempotent", async () => {
