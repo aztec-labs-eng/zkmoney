@@ -412,3 +412,17 @@ describe("an entry schema this build does not speak", () => {
     expect(resolveVersion(profile, "0.0.2").versionId).toBe("0.0.2")
   })
 })
+
+describe("pinnedProfileUrl", () => {
+  it("pins current.json, preserves combined documents, and leaves an unpinned URL alone", () => {
+    expect(pinnedProfileUrl("https://cdn.example/profiles/v5/current.json", "0.3.0")).toBe(
+      "https://cdn.example/profiles/v5/0.3.0.json",
+    )
+    expect(pinnedProfileUrl("http://localhost:8083/profiles/sandbox.json", "0.0.1")).toBe(
+      "http://localhost:8083/profiles/sandbox.json",
+    )
+    expect(pinnedProfileUrl("https://cdn.example/profiles/v5/current.json")).toBe(
+      "https://cdn.example/profiles/v5/current.json",
+    )
+  })
+})
