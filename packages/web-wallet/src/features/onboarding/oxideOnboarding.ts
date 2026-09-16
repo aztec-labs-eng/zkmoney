@@ -206,6 +206,7 @@ async function adoptRecoveredAccount(
       prfSlot: slot,
       isMskRoot: true,
       authenticatorType: "platform",
+      transports: recovered.transports,
     },
     stillOwns,
   )

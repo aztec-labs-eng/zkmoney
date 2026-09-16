@@ -2106,6 +2106,73 @@ describe("WebAlphaAuthService ceremony-free sources", () => {
     ).rejects.toMatchObject({ name: "NoPrfError" })
   })
 
+  it("hand-off material's creation transports ride on the result, and only when carried", async () => {
+    const { service } = laptop()
+    expect((await service.recoverFromHandoffMaterial(material({ transports: ["usb"] }))).transports)
+      .toEqual(["usb"])
+    expect(await service.recoverFromHandoffMaterial(material())).not.toHaveProperty("transports")
+  })
+
+  it("a record written from hand-off material steers the next unlock like a wallet-created one", async () => {
+    const { service, ceremony } = laptop({ transports: ["hybrid", "internal"] })
+    const created = await service.createPasskey("@alice")
+    const storage = new MemoryStorage()
+    const fresh = freshOver(ceremony, storage)
+    const recovered = await fresh.recoverFromHandoffMaterial(
+      material({
+        credentialId: created.credentialId,
+        pubkeyHex: `0x${created.pubkey}`,
+        candidates: { first: created.secretKey.toString() },
+        transports: ["hybrid", "internal"],
+      }),
+    )
+    await fresh.recordRecoveryMetadata({
+      credentialId: recovered.credentialId,
+      l2Address: ADDR,
+      pubkey: recovered.pubkey,
+      prfSlot: "first",
+      isMskRoot: true,
+      transports: recovered.transports,
+    })
+    expect((await storedEntry(storage, created.credentialId)).transports).toEqual([
+      "hybrid",
+      "internal",
+    ])
+    await fresh.beginRecovery({ credentialId: created.credentialId })
+    expect(ceremony.assertRequests.at(-1)!.transports).toEqual(["hybrid"])
+  })
+
+  it("a hand-off list the wallet does not name steers no signature, steers an unlock, and blocks inference", async () => {
+    const { service, ceremony } = laptop(KEY)
+    const created = await service.createPasskey("@alice")
+    const storage = new MemoryStorage()
+    const fresh = freshOver(ceremony, storage)
+    const recovered = await fresh.recoverFromHandoffMaterial(
+      material({
+        credentialId: created.credentialId,
+        pubkeyHex: `0x${created.pubkey}`,
+        candidates: { first: created.secretKey.toString() },
+        transports: ["future-token"],
+      }),
+    )
+    await fresh.recordRecoveryMetadata({
+      credentialId: recovered.credentialId,
+      l2Address: ADDR,
+      pubkey: recovered.pubkey,
+      prfSlot: "first",
+      isMskRoot: true,
+      transports: recovered.transports,
+    })
+    await signWith(fresh.providerFor({ credentialId: created.credentialId, pubkeyHex: created.pubkey }))
+    expect(ceremony.assertRequests.at(-1)!).not.toHaveProperty("transports")
+    await fresh.beginRecovery({ credentialId: created.credentialId })
+    expect(ceremony.assertRequests.at(-1)!.transports).toEqual(["future-token"])
+    await flush()
+    const entry = await storedEntry(storage, created.credentialId)
+    expect(entry.transports).toEqual(["future-token"])
+    expect(entry.inferredTransports).toBeUndefined()
+  })
+
   it("the cache source is the held key under its record's slot and address, and nothing when locked", async () => {
     const restore = stubLocalStorage()
     try {

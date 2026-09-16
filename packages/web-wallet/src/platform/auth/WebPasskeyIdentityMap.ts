@@ -114,10 +114,13 @@ export class WebPasskeyIdentityMap {
       const stored = map.entries[meta.credentialId]
       const previous = stored?.rpId === this.rpId ? stored : undefined
       // An inference is only ever written by `setInferredTransports`; a stored one survives here.
-      const { inferredTransports: _, ...record } = meta
+      // A creation list is written once: a stored one stays, whatever this write carries.
+      const { inferredTransports: _, transports: incoming, ...record } = meta
+      const transports = previous?.transports ?? incoming
       map.entries[meta.credentialId] = {
         ...previous,
         ...record,
+        ...(transports ? { transports } : {}),
         rpId: this.rpId,
         createdAt: Date.now(),
       }

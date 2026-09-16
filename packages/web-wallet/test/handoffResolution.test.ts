@@ -218,10 +218,12 @@ describe("resolveHandoff", () => {
       candidates: {},
     }
     h.awaitHandoffMaterial.mockResolvedValue(material)
-    h.recoverFromHandoffMaterial.mockResolvedValue(recovered())
+    h.recoverFromHandoffMaterial.mockResolvedValue(recovered({ transports: ["usb"] }))
     h.tiers = [tier("registry", anchoring(SECOND_ADDR))]
     const resolved = await resolveHandoff(wallet, config, hints, gate)
     expect(resolved.slot).toBe("second")
+    // The material's result is adopted as it came, creation list included.
+    expect(resolved.recovered.transports).toEqual(["usb"])
     expect(h.awaitHandoffMaterial).toHaveBeenCalledWith("cred", "localhost", 2_000)
     expect(h.recoverFromHandoffMaterial).toHaveBeenCalledWith(material)
     expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
@@ -379,7 +381,9 @@ describe("resolveHandoff", () => {
     }))
     const rekeyed = { deriveAccountAddress: derive, createObsidionAccount: create } as never
     h.awaitHandoffMaterial.mockResolvedValue({ credentialId: "cred" })
-    h.recoverFromHandoffMaterial.mockResolvedValue(recovered({ pubkey: MATERIAL_KEY }))
+    h.recoverFromHandoffMaterial.mockResolvedValue(
+      recovered({ pubkey: MATERIAL_KEY, transports: ["usb"] }),
+    )
     h.beginRecovery.mockResolvedValue(recovered({ pubkey: CEREMONY_KEY }))
     const registry = vi.fn(anchoring(FIRST_ADDR))
     h.tiers = [tier("registry", registry)]
@@ -408,6 +412,8 @@ describe("resolveHandoff", () => {
       expect.objectContaining({ l2Address: FIRST_ADDR, pubkey: CEREMONY_KEY, prfSlot: "first" }),
       undefined,
     )
+    // The spent material's creation list goes with it; the ceremony result carries none.
+    expect(h.recordRecoveryMetadata.mock.calls[0]![0].transports).toBeUndefined()
     expect(h.addWebauthnAccount).toHaveBeenCalledWith(
       "Account 1",
       `${FIRST_ADDR}:complete`,
@@ -480,6 +486,14 @@ describe("adoptHandoff", () => {
       expect.objectContaining({ credentialId: "cred", pubkey: "ab" }),
     )
     expect(keys.secretKey).toBe(second)
+  })
+
+  it("the material's creation transports reach the record write", async () => {
+    await adoptHandoff(building, { ...resolved(), recovered: recovered({ transports: ["usb"] }) })
+    expect(h.recordRecoveryMetadata).toHaveBeenCalledWith(
+      expect.objectContaining({ transports: ["usb"] }),
+      undefined,
+    )
   })
 
   it("a step that fails before the commit leaves the session and the account record untouched", async () => {
