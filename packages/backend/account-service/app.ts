@@ -10,6 +10,7 @@
  * config profile named by CONFIG_PROFILE_URL (src/profileBoot.ts); the rest is env.
  */
 
+import { assertGenerationReady } from "./src/db/migrateGeneration.js"
 import express, { type Express, type NextFunction, type Request, type Response } from "express"
 import cors from "cors"
 import dotenv from "dotenv"
@@ -173,6 +174,13 @@ export async function createApp(
         if (result.rows[0]?.schema !== schema)
           throw new Error("The account database schema is absent or differs")
       }
+      await assertGenerationReady(
+        pool,
+        process.env.ACCOUNT_API_IMAGE ?? "",
+        provenance!.profileSha256!,
+        provenance!.versionId,
+        provenance!.ensDomain ?? "",
+      )
     } catch (error) {
       await Promise.all([pool.end(), limiterPool.end()])
       throw error
@@ -180,6 +188,8 @@ export async function createApp(
   }
   const deployment = schema
     ? Object.freeze({
+        image: process.env.ACCOUNT_API_IMAGE!,
+        ensDomain: provenance!.ensDomain!,
         profileId: provenance!.profileId,
         profileSha256: provenance!.profileSha256,
         versionId: provenance!.versionId,
@@ -236,7 +246,21 @@ export async function createApp(
     )
   }
 
-  app.get("/health", (_req, res) => {
+  app.get("/health", async (_req, res) => {
+    if (deployment) {
+      try {
+        await assertGenerationReady(
+          pool,
+          deployment.image,
+          deployment.profileSha256!,
+          deployment.versionId,
+          deployment.ensDomain,
+        )
+      } catch {
+        res.status(503).json({ status: "migration-incomplete" })
+        return
+      }
+    }
     res.json({
       status: "ok",
       ...(deployment ? { deployment } : {}),

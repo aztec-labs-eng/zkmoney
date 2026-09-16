@@ -30,8 +30,14 @@ async function migrate() {
   const schema = databaseSchema()
   if (schema) {
     try {
-      await migrateGeneration(pool, schema)
-      await seedBlocklistForDeployment(pool)
+      const ensDomain = await resolveBlocklistDomain(process.env)
+      await migrateGeneration(pool, schema, {
+        image: process.env.ACCOUNT_API_IMAGE ?? "",
+        profileSha256: process.env.CONFIG_PROFILE_SHA256 ?? "",
+        versionId: process.env.CONFIG_VERSION ?? "",
+        ensDomain: ensDomain ?? "",
+        seed: () => seedBlocklistForDeployment(pool, ensDomain),
+      })
     } finally {
       await pool.end()
     }
@@ -78,8 +84,11 @@ async function migrate() {
  * roll seeds it here under the deployment's own wire domain. A deployed task always has a profile;
  * a local database without one is left unseeded, loudly.
  */
-async function seedBlocklistForDeployment(pool: ReturnType<typeof createPool>): Promise<void> {
-  const ensDomain = await resolveBlocklistDomain(process.env)
+async function seedBlocklistForDeployment(
+  pool: ReturnType<typeof createPool>,
+  domain?: string,
+): Promise<void> {
+  const ensDomain = domain ?? (await resolveBlocklistDomain(process.env))
   if (!ensDomain) {
     if (process.env.OBSIDION_TIER) {
       throw new Error(
