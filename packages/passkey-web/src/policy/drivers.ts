@@ -236,20 +236,27 @@ export type PasskeyAssertionOptions = {
   /** What the record says those credentials can be reached over; the posture decides what is sent. */
   transports?: readonly string[]
   laptopHints?: readonly PasskeyHint[] | null
+  /**
+   * The browser is inside the window `safariMislabelsCrossDevice` names. A laptop's answer is
+   * then read as `cross-platform`, this device's own copy among them, since an assertion cannot
+   * say which answered; the consumer's anchors decide what it opens.
+   */
+  misreportsCrossDevice?: boolean
   observe?: CeremonyObserver
   /** Ends the assertion wherever it is; see `PasskeyAssertRequest.signal`. */
   signal?: AbortSignal
 }
 
 /**
- * One PRF-reading assertion checked against the route, returned raw: the caller runs its own
- * checks on it, then `candidatesFrom` for the gates.
+ * One PRF-reading assertion checked against the route. Only the observer is promised the raw
+ * result; the return carries the corrected label when the browser mislabels. The caller runs its
+ * own checks on it, then `candidatesFrom` for the gates.
  */
 export async function runPasskeyAssertion(
   ceremony: PasskeyCeremony,
   options: PasskeyAssertionOptions,
 ): Promise<PasskeyAssertResult> {
-  const assertion = await ceremony.assert({
+  const reported = await ceremony.assert({
     rpId: options.rpId,
     challenge: options.challenge,
     credentialIds: options.credentialIds,
@@ -258,7 +265,12 @@ export async function runPasskeyAssertion(
     ...(options.signal ? { signal: options.signal } : {}),
     ...(await prfSalts()),
   })
-  await options.observe?.({ phase: "asserted", result: assertion })
+  await options.observe?.({ phase: "asserted", result: reported })
+  const corrected =
+    Boolean(options.misreportsCrossDevice) &&
+    options.posture === "laptop" &&
+    reported.authenticatorAttachment !== "cross-platform"
+  const assertion = corrected ? asCrossDevice(reported) : reported
   checkAssertionRoute(options.posture, assertion.authenticatorAttachment)
   return assertion
 }

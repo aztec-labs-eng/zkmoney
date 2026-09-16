@@ -849,4 +849,60 @@ describe("runPasskeyAssertion", () => {
     const raw = await result
     expect(() => candidatesFrom(raw)).toThrow(named("DeviceBoundPasskeyError"))
   })
+
+  describe("on a browser that mislabels a cross-device answer", () => {
+    async function mislabelled(posture: DevicePosture, fake: FakeCeremonyOptions, flag = true) {
+      const ceremony = new FakePasskeyCeremony(fake)
+      const created = await ceremony.create({
+        rpId: "localhost",
+        rpName: "zk.money",
+        userName: "@alice",
+        prfFirstSalt: new Uint8Array(32),
+      })
+      const seen: ObservedCeremony[] = []
+      const result = runPasskeyAssertion(ceremony, {
+        posture,
+        rpId: "localhost",
+        challenge: CHALLENGE,
+        credentialIds: [created.credentialId],
+        misreportsCrossDevice: flag,
+        observe: (event) => void seen.push(event),
+      })
+      return { ceremony, created, result, seen }
+    }
+
+    it("laptop: a phone's answer labelled as the laptop's own is returned as another device's", async () => {
+      const { ceremony, created, result, seen } = await mislabelled("laptop", {
+        route: "cross-device",
+        attachment: "platform",
+      })
+      const raw = await result
+      expect(raw.authenticatorAttachment).toBe("cross-platform")
+      expect(seen[0]!.result.authenticatorAttachment).toBe("platform")
+      expect(bytesToHex(candidatesFrom(raw).first!)).toBe(
+        bytesToHex(ceremony.prfFor(created.credentialId, "first")),
+      )
+    })
+
+    it("laptop: this device's own answer is admitted too, for the caller's anchors to judge", async () => {
+      const { result } = await mislabelled("laptop", { route: "local" })
+      const raw = await result
+      expect(raw.authenticatorAttachment).toBe("cross-platform")
+      expect(candidatesFrom(raw).second).toBeDefined()
+      // Even one that cannot be backed up: the corrected label exempts it from the backup gate, as
+      // any other device's answer is, and the anchors decide what it opens.
+      const bound = await mislabelled("laptop", { route: "local", backupEligible: false })
+      expect(candidatesFrom(await bound.result).first).toBeDefined()
+    })
+
+    it("laptop: without the flag a local answer is refused as before", async () => {
+      const { result } = await mislabelled("laptop", { route: "local" }, false)
+      await expect(result).rejects.toThrow(named("PhoneRequiredError"))
+    })
+
+    it("phone: nothing changes", async () => {
+      const { result } = await mislabelled("phone", { route: "local" })
+      expect((await result).authenticatorAttachment).toBe("platform")
+    })
+  })
 })
