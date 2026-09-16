@@ -19,6 +19,7 @@ import { createRetryingFetch } from "./retryingFetch.js"
 export interface ProfileBootEnv {
   CONFIG_PROFILE_SHA256?: string
   ACCOUNT_DATABASE_SCHEMA?: string
+  ENS_DOMAIN?: string
   CONFIG_PROFILE_URL?: string
   CONFIG_EXPECTED_PROFILE_ID?: string
   NETWORK?: string
@@ -55,6 +56,7 @@ const readRegistrationControllerFromRegistry: RegistrationControllerReader = asy
 }
 
 export interface ProfileProvenance {
+  ensDomain?: string
   profileSha256?: string
   profileId: string
   versionId: string
@@ -182,6 +184,12 @@ export async function resolveProfileConfig(
     }
   }
 
+  if (
+    env.ACCOUNT_DATABASE_SCHEMA &&
+    (!tuple.ensDomain?.trim() ||
+      (env.ENS_DOMAIN?.trim() && env.ENS_DOMAIN.trim() !== tuple.ensDomain.trim()))
+  )
+    throw new Error("Generation seed domain is missing or differs from the profile deployment")
   return Object.freeze({
     chainId: profileChainId,
     l1RpcUrl: version.l1RpcUrl,
@@ -190,6 +198,7 @@ export async function resolveProfileConfig(
     accountFactory,
     ensDomain: tuple.ensDomain?.trim() || undefined,
     provenance: Object.freeze({
+      ...(env.ACCOUNT_DATABASE_SCHEMA ? { ensDomain: tuple.ensDomain!.trim() } : {}),
       ...(env.CONFIG_PROFILE_SHA256 ? { profileSha256: env.CONFIG_PROFILE_SHA256 } : {}),
       profileId: profile.profileId,
       versionId,
