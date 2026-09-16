@@ -1626,7 +1626,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       root.render(
         <MemoryRouter initialEntries={["/"]}>
           <Routes>
-            <Route path="/" element={<SecureNameNoticeCard />} />
+            <Route path="/" element={<div data-testid="wallet-home"><SecureNameNoticeCard /></div>} />
             <Route path="/claim/:handle?" element={<OnboardingScreen />} />
           </Routes>
         </MemoryRouter>,
@@ -1658,6 +1658,15 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       container.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click(),
     )
     expect(container.querySelector("[data-testid='registration-pending-notice']")).not.toBeNull()
+    await openRecovery()
+    vi.useFakeTimers()
+    await act(async () => {
+      saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1 })
+      await getPendingStore().close(ACCOUNT, "confirmed")
+    })
+    await act(async () => vi.advanceTimersByTimeAsync(1_600))
+    expect(container.querySelector("[data-testid='wallet-home']")).not.toBeNull()
+    expect(container.textContent).not.toContain("Registration is still pending")
   })
 
   it.each(["expected-price", "deposit-access"])(

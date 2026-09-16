@@ -1068,7 +1068,7 @@ export function OnboardingScreen({
       return
     }
     if (record.phase !== "confirmed" && record.phase !== "funded") return
-    if (recoveryVisit && hasDepositAdmission(record)) return
+    if (recoveryVisit && record.phase === "funded" && hasDepositAdmission(record)) return
     if (keysRef.current && !recoveredRef.current) {
       completeSignup(handle)
       return
