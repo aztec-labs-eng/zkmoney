@@ -10,7 +10,7 @@ Local prerequisites: `terraform` (>= 1.10), AWS CLI, `python3`, `zip`, `psql`, `
 
 ## Day-to-day
 
-CI deploys code, runs migrations and publishes the site on relevant pushes to `next` (`deploy-launch-campaign.yml`; needs `AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_STAGING` pointed at `ci_deploy_role_arn`). Secrets and infrastructure remain operator-managed. The manual commands, from `packages/launch-campaign-web`:
+CI applies infrastructure, deploys code, runs migrations and publishes the site on relevant pushes to `next` through `deploy-launch-campaign.yml`. The infrastructure job uses the environment's `AWS_DEPLOY_ROLE_ARN` and passes the Terraform `ci_deploy_role_arn` output to the backend job; no separate backend role secret is required. Secret values remain operator-managed. The manual commands, from `packages/launch-campaign-web`:
 
 - **Backend code**: `pnpm deploy:backend staging` builds all three bundles, applies infrastructure with scheduling paused, updates the API, push worker, facts worker and origin authorizer, runs migrations, checks readiness and activates the schedule. `pnpm db:migrate:aws staging` reruns migrations alone.
 - **Front end**: `pnpm build:frontend staging` then `pnpm publish:frontend staging` builds with the GitHub environment's variables and publishes the canonical AWS site.
