@@ -5,6 +5,7 @@ import {
   ConfigProfileError,
   fetchConfigProfile,
   isL2ContractEntry,
+  pinnedProfileUrl,
   resolveVersion,
   toContractServiceConfig,
 } from "@obsidion/config-client"
@@ -48,7 +49,9 @@ export async function resolveProfileBoot(
   const profileUrl = required(env, "CONFIG_PROFILE_URL")
   const expectedProfileId = required(env, "CONFIG_EXPECTED_PROFILE_ID")
 
-  const profile = await fetchConfigProfile(profileUrl, { fetchImpl })
+  const profile = await fetchConfigProfile(pinnedProfileUrl(profileUrl, env.CONFIG_VERSION), {
+    fetchImpl,
+  })
 
   if (profile.network !== env.NETWORK) {
     throw new Error(

@@ -3,6 +3,7 @@ import {
   ConfigProfileError,
   fetchConfigProfile,
   parseServedProfile,
+  pinnedProfileUrl,
   resolveVersion,
 } from "../src/client.js"
 import { isSupportedVersion, parseConfigProfile } from "../src/schema.js"
@@ -74,6 +75,34 @@ describe("fetchConfigProfile", () => {
         }),
       ),
     ).toBe("EXPIRED")
+  })
+})
+
+describe("pinnedProfileUrl", () => {
+  it("rewrites current.json to the validated sibling version", () => {
+    expect(pinnedProfileUrl("https://cdn.example/profiles/v5/current.json", "0.3.0")).toBe(
+      "https://cdn.example/profiles/v5/0.3.0.json",
+    )
+  })
+
+  it.each(["../v4/current", "a/b", "%2e%2e/secret", "0.01.0", "?x=y", "#fragment"])(
+    "rejects malformed override %j before resolving a profile URL",
+    (versionId) => {
+      for (const profileUrl of [
+        "https://cdn.example/profiles/v5/current.json",
+        "http://localhost:8083/profiles/sandbox.json",
+      ]) {
+        expect(() => pinnedProfileUrl(profileUrl, versionId)).toThrow(
+          expect.objectContaining({ code: "INVALID_VERSION" }),
+        )
+      }
+    },
+  )
+
+  it("rejects a malformed override before resolving a combined document", () => {
+    expect(() => resolveVersion(stagingDoc(), "../v4/current")).toThrow(
+      expect.objectContaining({ code: "INVALID_VERSION" }),
+    )
   })
 })
 
@@ -160,9 +189,9 @@ describe("fetchConfigProfile timeout", () => {
         init?.signal?.addEventListener("abort", () => reject(new Error("aborted")))
       })
 
-    expect(await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl: hangs, timeoutMs: 5 }))).toBe(
-      "UNREACHABLE",
-    )
+    expect(
+      await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl: hangs, timeoutMs: 5 })),
+    ).toBe("UNREACHABLE")
   })
 
   it("names the timeout so the retry screen says why", async () => {
@@ -237,9 +266,12 @@ describe("fetchConfigProfile classifies how the server failed", () => {
         })
       return { ok: true, status: 200, json } as unknown as Response
     }
-    await expect(fetchConfigProfile(PROFILE_URL, { fetchImpl: stalls, timeoutMs: 5 })).rejects.toMatchObject(
-      { code: "UNREACHABLE", message: expect.stringContaining("no complete response within 5ms") },
-    )
+    await expect(
+      fetchConfigProfile(PROFILE_URL, { fetchImpl: stalls, timeoutMs: 5 }),
+    ).rejects.toMatchObject({
+      code: "UNREACHABLE",
+      message: expect.stringContaining("no complete response within 5ms"),
+    })
   })
 })
 

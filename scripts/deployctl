@@ -217,12 +217,17 @@ case "${layer} ${action}" in
     # deploy's SSM material (and the oxide manifest's factory), and the tier's secret surface —
     # a failure here costs nothing.
     phase "gates — publish env, deploy params, /obsidion/${target}/*"
+    expected_current_etag=""
     if [ "${dry_run}" != true ]; then
       publish_layers=()
       [ "${skip_infra}" = true ] || publish_layers+=(infra)
       [ "${skip_contracts}" = true ] || publish_layers+=(contracts)
       [ ${#publish_layers[@]} -eq 0 ] ||
         .github/scripts/publish-manifest.sh preflight "${target}" "${publish_layers[@]}"
+      if [ "${promote}" = true ]; then
+        phase "snapshot — config-service current (${target})"
+        expected_current_etag="$(.github/scripts/publish-manifest.sh snapshot-current "${target}")"
+      fi
       [ "${skip_contracts}" = true ] ||
         .github/scripts/publish-manifest.sh seed-envelope "${target}"
     fi
@@ -286,7 +291,8 @@ case "${layer} ${action}" in
     # recomposes every slice from live state, so no torn document is ever published.
     if [ "${dry_run}" != true ] && { [ "${skip_infra}" != true ] || [ "${skip_contracts}" != true ]; }; then
       phase "publish — config-service profile (${target})"
-      PROMOTE="${promote}" .github/scripts/publish-manifest.sh finalize "${target}" "${commit}"
+      EXPECTED_CURRENT_ETAG="${expected_current_etag}" PROMOTE="${promote}" \
+        .github/scripts/publish-manifest.sh finalize "${target}" "${commit}"
     fi
 
     phase "done — ${target} at ${commit:0:8}"
