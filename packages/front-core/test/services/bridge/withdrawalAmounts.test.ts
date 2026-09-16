@@ -1,7 +1,8 @@
 /**
- * The gross / tip / net split a withdrawal's detail sheet reads off the record. What is pinned is
- * the arithmetic and the encoding of each field, plus the two records that carry no split at all:
- * one written without a tip, and one whose whole amount went to the tip.
+ * The gross / fee / net split a withdrawal's detail sheet reads off the record. What is pinned is
+ * the arithmetic and the encoding of each field, the portal's cap on its funding cut, and the two
+ * records that carry no split at all: one written without a tip, and one whose whole amount went
+ * to the tip.
  */
 import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
@@ -12,6 +13,10 @@ import {
 } from "../../../src/core/services/bridge/withdrawalAmounts"
 
 const TIP = WITHDRAW_PROCESSOR_TIP.toString()
+/** The portal's FPC_FUNDING_CUT on the funded tiers: 0.25 DAI. */
+const CUT = parseUnits("0.25", 18).toString()
+/** A deployment that skims nothing, so the tip is the whole fee. */
+const NO_CUT = "0"
 
 describe("withdrawalAmounts", () => {
   it("splits the mined burn amount into the tip and what the recipient receives", () => {
@@ -19,19 +24,22 @@ describe("withdrawalAmounts", () => {
       amount: "120",
       rawAmount: parseUnits("120", 18).toString(),
       processorTip: TIP,
+      fpcFundingCut: NO_CUT,
     })
 
     expect(a.grossAtomic).toBe(120000000000000000000n)
     expect(a.tipAtomic).toBe(100000000000000000n)
-    expect(a.netAtomic).toBe(a.grossAtomic - a.tipAtomic)
+    expect(a.cutAtomic).toBe(0n)
+    expect(a.feeAtomic).toBe(a.tipAtomic)
+    expect(a.netAtomic).toBe(a.grossAtomic - a.feeAtomic)
     expect(a.grossDisplay).toBe("120")
-    expect(a.tipDisplay).toBe("0.1")
+    expect(a.feeDisplay).toBe("0.1")
     expect(a.netDisplay).toBe("119.9")
-    expect(a.tipKnown).toBe(true)
+    expect(a.feeKnown).toBe(true)
   })
 
   it("takes the gross from the typed amount when no raw amount was recorded", () => {
-    const a = withdrawalAmounts({ amount: "36.5", processorTip: TIP })
+    const a = withdrawalAmounts({ amount: "36.5", processorTip: TIP, fpcFundingCut: NO_CUT })
 
     expect(a.grossAtomic).toBe(36500000000000000000n)
     expect(a.netAtomic).toBe(36400000000000000000n)
@@ -42,6 +50,7 @@ describe("withdrawalAmounts", () => {
       amount: "0",
       rawAmount: "120000000000000000000",
       processorTip: TIP,
+      fpcFundingCut: NO_CUT,
     })
 
     expect(a.grossAtomic).toBe(120000000000000000000n)
@@ -51,27 +60,74 @@ describe("withdrawalAmounts", () => {
     expect(a.tipAtomic).not.toBe(parseUnits(TIP, 18))
   })
 
-  it("reports no tip and net = gross for a record written without one", () => {
+  it("reports no fee and net = gross for a record written without a tip", () => {
     const a = withdrawalAmounts({ amount: "120", rawAmount: parseUnits("120", 18).toString() })
 
-    expect(a.tipKnown).toBe(false)
+    expect(a.feeKnown).toBe(false)
     expect(a.tipAtomic).toBe(0n)
+    expect(a.feeAtomic).toBe(0n)
     expect(a.netAtomic).toBe(a.grossAtomic)
   })
 
-  it("clamps net to zero when the tip takes the whole amount", () => {
-    expect(withdrawalAmounts({ amount: "0.1", processorTip: TIP }).netAtomic).toBe(0n)
-    expect(withdrawalAmounts({ amount: "0.05", processorTip: TIP }).netAtomic).toBe(0n)
+  it("subtracts the portal's funding cut alongside the tip", () => {
+    const a = withdrawalAmounts({
+      amount: "120",
+      rawAmount: parseUnits("120", 18).toString(),
+      processorTip: TIP,
+      fpcFundingCut: CUT,
+    })
+
+    expect(a.cutAtomic).toBe(250000000000000000n)
+    expect(a.feeAtomic).toBe(350000000000000000n)
+    expect(a.feeDisplay).toBe("0.35")
+    expect(a.netAtomic).toBe(119650000000000000000n)
+    expect(a.netDisplay).toBe("119.65")
+    expect(a.feeKnown).toBe(true)
+  })
+
+  it("caps the cut at what the tip leaves behind", () => {
+    // The portal takes `min(cut, amount - tips)`, so a withdrawal barely over the tip pays a
+    // partial cut and the recipient lands nothing rather than a negative.
+    const a = withdrawalAmounts({ amount: "0.2", processorTip: TIP, fpcFundingCut: CUT })
+    expect(a.feeAtomic).toBe(200000000000000000n)
+    expect(a.netAtomic).toBe(0n)
+
+    // Below the tip there is nothing for the cut to take.
+    const under = withdrawalAmounts({ amount: "0.05", processorTip: TIP, fpcFundingCut: CUT })
+    expect(under.feeAtomic).toBe(100000000000000000n)
+    expect(under.netAtomic).toBe(0n)
+  })
+
+  it("hides the breakdown on a record that carries a tip but no cut", () => {
+    // The portal always took the cut, so a tip alone is not the fee this burn paid.
+    const a = withdrawalAmounts({ amount: "120", processorTip: TIP })
+
+    expect(a.feeKnown).toBe(false)
+    expect(a.feeAtomic).toBe(0n)
+    expect(a.netAtomic).toBe(a.grossAtomic)
+  })
+
+  it("clamps net to zero when the fee takes the whole amount", () => {
+    expect(
+      withdrawalAmounts({ amount: "0.1", processorTip: TIP, fpcFundingCut: NO_CUT }).netAtomic,
+    ).toBe(0n)
+    expect(
+      withdrawalAmounts({ amount: "0.05", processorTip: TIP, fpcFundingCut: NO_CUT }).netAtomic,
+    ).toBe(0n)
   })
 
   it("is exact at 18dp (no float drift)", () => {
-    expect(withdrawalAmounts({ amount: "10.07", processorTip: TIP }).netAtomic).toBe(
-      9970000000000000000n,
-    )
+    expect(
+      withdrawalAmounts({ amount: "10.07", processorTip: TIP, fpcFundingCut: NO_CUT }).netAtomic,
+    ).toBe(9970000000000000000n)
   })
 
   it("never throws on a malformed amount", () => {
-    const a = withdrawalAmounts({ amount: "not-a-number", processorTip: TIP })
+    const a = withdrawalAmounts({
+      amount: "not-a-number",
+      processorTip: TIP,
+      fpcFundingCut: NO_CUT,
+    })
 
     expect(a.grossAtomic).toBe(0n)
     expect(a.netAtomic).toBe(0n)
@@ -85,7 +141,7 @@ describe("swapWithdrawalAmounts", () => {
     processorTip: TIP, // 0.1
     swapOutput: "ETH" as const,
     swapRelayerTip: parseUnits("0.15", 18).toString(),
-    swapFpcFundingCut: parseUnits("0.1", 18).toString(),
+    fpcFundingCut: parseUnits("0.1", 18).toString(),
     swapEstimatedOut: parseUnits("0.5", 18).toString(),
     swapOutputDecimals: 18,
   }
@@ -114,7 +170,7 @@ describe("swapWithdrawalAmounts", () => {
   })
 
   it("reports the fee unknown on a record without the FPC cut", () => {
-    const s = swapWithdrawalAmounts({ ...swapRecord, swapFpcFundingCut: undefined })!
+    const s = swapWithdrawalAmounts({ ...swapRecord, fpcFundingCut: undefined })!
 
     expect(s.feeKnown).toBe(false)
     expect(s.estimate).toBeUndefined()

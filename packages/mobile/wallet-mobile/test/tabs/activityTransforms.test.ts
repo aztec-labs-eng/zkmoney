@@ -673,7 +673,9 @@ describe("transformSipaDeposits — net amount", () => {
   } as SIPADepositRecord
 
   it("shows the net (gross - fee) while pending", () => {
-    const [row] = transformSipaDeposits([{ ...base, fee: "250000000000000000" }])
+    const [row] = transformSipaDeposits([
+      { ...base, fee: "250000000000000000", fpcFundingCut: "0" },
+    ])
     expect(row.amountFormatted).toBe("+$99.75")
   })
 
@@ -685,6 +687,7 @@ describe("transformSipaDeposits — net amount", () => {
         amount: "99.75",
         netAmount: "99750000000000000000",
         fee: "250000000000000000",
+        fpcFundingCut: "0",
       },
     ])
     expect(row.amountFormatted).toBe("+$99.75")

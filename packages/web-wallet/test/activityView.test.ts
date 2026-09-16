@@ -394,15 +394,26 @@ describe("depositRowAmount", () => {
   // Neither phase can ever reach the L2 balance, so neither carries the "+" that colours a credit.
   it.each(["recoverable", "recovered"] as const)("shows the unsigned gross for %s", (phase) => {
     // Over the fee: a net exists, and showing it would read as money arriving.
-    expect(depositRowAmount(deposit({ phase, amount: "4200", fee: ONE }), true)).toBe("$4200")
+    expect(
+      depositRowAmount(deposit({ phase, amount: "4200", fee: ONE, fpcFundingCut: "0" }), true),
+    ).toBe("$4200")
     // Under the fee: gross is all there ever was.
-    expect(depositRowAmount(deposit({ phase, amount: "0.4", fee: ONE }), true)).toBe("$0.40")
+    expect(
+      depositRowAmount(deposit({ phase, amount: "0.4", fee: ONE, fpcFundingCut: "0" }), true),
+    ).toBe("$0.40")
     // No exit to offer (no note secret) still shows the sum sitting at the address.
-    expect(depositRowAmount(deposit({ phase, amount: "0.2", fee: ONE }), false)).toBe("$0.20")
+    expect(
+      depositRowAmount(deposit({ phase, amount: "0.2", fee: ONE, fpcFundingCut: "0" }), false),
+    ).toBe("$0.20")
   })
 
   it("credits the net once a deposit is on its way into the balance", () => {
-    const record = deposit({ phase: "claimed", netAmount: "249000000000000000000", fee: ONE })
+    const record = deposit({
+      phase: "claimed",
+      netAmount: "249000000000000000000",
+      fee: ONE,
+      fpcFundingCut: "0",
+    })
     expect(depositRowAmount(record, false)).toBe("+$249")
   })
 
@@ -410,9 +421,12 @@ describe("depositRowAmount", () => {
     expect(depositRowAmount(deposit({ phase: "pendingClaim", amount: "0" }), false)).toBe(
       "Detecting amount…",
     )
-    expect(depositRowAmount(deposit({ phase: "sweeping", amount: "0.4", fee: ONE }), true)).toBe(
-      "$0.40",
-    )
+    expect(
+      depositRowAmount(
+        deposit({ phase: "sweeping", amount: "0.4", fee: ONE, fpcFundingCut: "0" }),
+        true,
+      ),
+    ).toBe("$0.40")
   })
 })
 

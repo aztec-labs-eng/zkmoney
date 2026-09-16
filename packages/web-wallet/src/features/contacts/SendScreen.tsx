@@ -12,7 +12,7 @@ export function SendScreen() {
   const recent = contacts.slice(0, RECENT_COUNT)
 
   return (
-    <div className="ww-panel ww-panel--send">
+    <div className="ww-panel ww-panel--entry">
       <div className="ww-panel__head">
         <GradientText size={24} weight={700}>
           Send

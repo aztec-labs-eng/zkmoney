@@ -2,7 +2,8 @@
  * SIPA claim-input reads + sweep-call builder — the contract-touching
  * primitives of the deposit claim path. The broadcast note carries the
  * `shared_secret_salt` + `resweepable` flag; the claim inputs (inbox leaf
- * index + net amount) exist solely in the SIPA's L1 `Sweep` event, and the
+ * index + the amount credited on L2) exist solely in the SIPA's L1 `Sweep`
+ * event, and the
  * L1→L2 message key needed for the settlement check lives in the portal's
  * `Deposit` event inside the same sweep transaction. Everything here is a
  * read or a calldata builder; the one L2 write-shaped call
@@ -139,7 +140,8 @@ export async function fetchSipaNotes(
 export interface SipaSweepEvent {
   /** L1→L2 inbox leaf index — the claim's `inbox_index`. */
   index: bigint
-  /** Net amount forwarded to the portal (gross − fee) — the claim's `amount`. */
+  /** The amount credited on L2: gross minus the sweep fee and the portal's cut — the claim's
+   *  `amount`. */
   amount: bigint
   blockNumber: bigint
   /** The deploy-and-sweep tx; its receipt carries the portal `Deposit` event. */
@@ -339,25 +341,29 @@ export async function readDepositMessageKey(
   return null
 }
 
-/** Where a SIPA's current funding sits between the deposit-fee floor and the per-transaction cap. */
+/** Where a SIPA's current funding sits between the deposit floor and the per-transaction cap. */
 export interface SipaFundingStatus {
   /** The SIPA's current `token` balance. */
   balance: bigint
-  /** The implementation's `depositFee()` — a sweep hard-reverts unless balance > fee. */
+  /** The implementation's `depositFee()` — the relayer's half of the floor. */
   fee: bigint
+  /** The portal's `FPC_FUNDING_CUT` — the other half, skimmed off what the sweep forwards. */
+  fpcFundingCut: bigint
   sweepable: boolean
 }
 
 /**
  * Classify a funded-but-unswept SIPA against the two-sided sweep window:
- * `fee < balance ≤ TX_AMOUNT_CAP + fee`. A sweep moves the WHOLE balance into
- * `Pool.relayedDeposit`, which hard-reverts at or below the fee and forwards `balance − fee` to the
- * portal — and it is that FORWARDED amount the per-transaction cap measures. `recoverERC20` is the
- * only exit outside the window. `balance = 0` after a sweep is normal.
+ * `fee + cut < balance ≤ TX_AMOUNT_CAP + fee + cut`. A sweep moves the WHOLE balance into
+ * `Pool.relayedDeposit`, which pays the fee and forwards the rest to the portal, which in turn
+ * requires the forwarded amount to exceed its funding cut and credits `balance − fee − cut`. The
+ * per-transaction cap measures that credited amount. `recoverERC20` is the only exit outside the
+ * window. `balance = 0` after a sweep is normal.
  *
  * `implementation` is the SIPA's intent implementation — the one the address commits to, whose
  * `depositFee()` the sweep charges. `params.fee` supplies the floor when the caller already holds
- * it, so one read serves every SIPA of that implementation.
+ * it, so one read serves every SIPA of that implementation; the cut is a per-deployment immutable
+ * the caller reads once with `readFpcFundingCut`.
  *
  * `params.balanceScale` normalizes the balance into the fee's denomination when the sent token's
  * decimals differ (mainnet: the pool swaps USDC/USDT ~1:1 into 18-dec DAI, which the fee and the
@@ -370,6 +376,7 @@ export async function readSipaFundingStatus(
     token: Address
     implementation: Address
     fee?: bigint
+    fpcFundingCut: bigint
     balanceScale?: bigint
   },
 ): Promise<SipaFundingStatus> {
@@ -383,15 +390,21 @@ export async function readSipaFundingStatus(
     params.fee ?? readDepositFee(publicClient, params.implementation),
   ])
   const scaled = balance * (params.balanceScale ?? 1n)
-  return { balance, fee, sweepable: scaled > fee && scaled - fee <= TX_AMOUNT_CAP }
+  const floor = fee + params.fpcFundingCut
+  return {
+    balance,
+    fee,
+    fpcFundingCut: params.fpcFundingCut,
+    sweepable: scaled > floor && scaled - floor <= TX_AMOUNT_CAP,
+  }
 }
 
 /**
  * The deposit fee an intent implementation charges — a `SIPABase` immutable, so each intent family
  * prices its own sweep and a registration (which registers a name on the way through) costs more
- * than a plain deposit. The receive UX pre-checks `amount > fee` before any send: a sweep at or
- * below it hard-reverts, and a third-party sender has no client guard, which is why the recovery
- * affordance exists.
+ * than a plain deposit. It is one half of the deposit floor; the portal's `FPC_FUNDING_CUT` is the
+ * other. The receive UX pre-checks the send against their sum: a sweep at or below it hard-reverts,
+ * and a third-party sender has no client guard, which is why the recovery affordance exists.
  *
  * Read off the IMPLEMENTATION, never a clone: the quote a payer is shown exists before any SIPA is
  * deployed, and a clone only delegatecalls back to this same immutable.

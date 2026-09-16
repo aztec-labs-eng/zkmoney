@@ -1,7 +1,8 @@
 /**
  * What to tell someone holding a deposit no sweep can move. A sweep moves the whole balance, the
- * pool keeps the fee, and the cap applies to what it forwards — so the window is
- * `fee < gross ≤ cap + fee` and the record's own numbers name the reason at either end of it.
+ * record's `fee` is the whole floor that comes off it, and the cap applies to what is forwarded, so
+ * the window is `fee < gross ≤ cap + fee` and the record's own numbers name the reason at either
+ * end of it.
  * Between them the cause is not in the record, so the copy offers the likeliest one without
  * claiming it. All three end on the exit that is left; the floor case also names the top-up.
  */

@@ -73,6 +73,8 @@ export interface ResolvedProfileConfig {
   registrationController?: Address
   /** Absent (or zero — oxide's placeholder) where oxide's ERC-4337 stack is not deployed. */
   accountFactory?: Address
+  /** The wire domain names register under (`namehash(<tag>.<ensDomain>)`); absent on a sandbox manifest. */
+  ensDomain?: string
   provenance: ProfileProvenance
 }
 
@@ -178,6 +180,7 @@ export async function resolveProfileConfig(
     registry,
     registrationController,
     accountFactory,
+    ensDomain: tuple.ensDomain?.trim() || undefined,
     provenance: Object.freeze({
       profileId: profile.profileId,
       versionId,

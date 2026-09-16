@@ -72,10 +72,9 @@ on `*.cloudfront.net` only; the wildcard ACM cert is still issued and visible in
 
 ### Web-wallet basic-auth launch control
 
-`environment.tf` keeps `web_wallet_basic_auth_required` as a checked-in map with one entry per
-tier. While an entry is `true`, a missing or unreadable `basic-auth` KeyValueStore value makes the
-wallet answer `503`; a configured value challenges unauthorized requests with `401`. `/bridge.html`
-on a configured wallet host remains the deliberate exception for the campaign hand-off.
+`environment.tf` keeps `web_wallet_basic_auth_required` as a checked-in map with one entry per tier. While an entry is `true`, the edge returns `503` for gated requests if the `basic-auth` KeyValueStore value is missing or unreadable; a configured value challenges unauthorized requests with `401`.
+
+`/bridge.html` on the configured canonical wallet host and wallet preview hosts remains public for the campaign hand-off. Only `POST /svc/usage/events` and `POST /svc/usage/error-reports` also bypass basic auth on the exact configured wallet alias, so credential-free campaign metrics and reports can reach the server-side proxy. Every other method and path retains the gate. Campaign previews use the canonical staging wallet metrics destination; their own pages and service paths stay protected. See [Metrics environments](../../docs/analytics/environments.md#campaign-delivery-diagnostic) for the delivery diagnostic.
 
 Making a tier public is deliberately two-step. First, review and apply a change setting only that
 tier's map entry to `false` while leaving its KVS value present, so the existing curtain continues

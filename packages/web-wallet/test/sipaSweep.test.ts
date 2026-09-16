@@ -23,6 +23,8 @@ const COMMITMENT = `0x${"1f".repeat(32)}` as Hex
 const RECOVERY_ADDRESS = `0x${"bb".repeat(20)}` as Address
 const IMPL = `0x${"ee".repeat(20)}` as Address
 const HASH = `0x${"ab".repeat(32)}` as Hex
+const FEE = 10n
+const CUT = 5n
 
 const l1Clients = vi.hoisted(() => ({ getL1Clients: vi.fn() }))
 const bridge = vi.hoisted(() => ({
@@ -193,10 +195,18 @@ describe("selfSweepDeposit", () => {
   const predict = vi.fn(async () => SIPA)
 
   const deps = (
-    over: { balance?: bigint; fee?: bigint; deployed?: boolean; predicted?: Address } = {},
+    over: {
+      balance?: bigint
+      fee?: bigint
+      cut?: bigint
+      deployed?: boolean
+      predicted?: Address
+    } = {},
   ) => {
     const balance = over.balance ?? 1_000n
-    const fee = over.fee ?? 10n
+    const fee = over.fee ?? FEE
+    const fpcFundingCut = over.cut ?? CUT
+    const floor = fee + fpcFundingCut
     return {
       channel,
       manifest,
@@ -205,8 +215,9 @@ describe("selfSweepDeposit", () => {
       readFunding: vi.fn(async () => ({
         balance,
         fee,
-        // The pool keeps the fee and only the rest meets the cap.
-        sweepable: balance > fee && balance - fee <= TX_AMOUNT_CAP,
+        fpcFundingCut,
+        // The fee and the cut come off first, and only what is forwarded meets the cap.
+        sweepable: balance > floor && balance - floor <= TX_AMOUNT_CAP,
       })),
       predict: predict.mockResolvedValue(over.predicted ?? SIPA),
       store,
@@ -236,23 +247,33 @@ describe("selfSweepDeposit", () => {
   })
 
   it("aborts on a balance that no longer clears the deposit fee, and says so", async () => {
-    await expect(selfSweepDeposit(record(), deps({ balance: 10n, fee: 10n }))).rejects.toThrow(
+    await expect(selfSweepDeposit(record(), deps({ balance: FEE }))).rejects.toThrow(
       /at or below the network's deposit fee, so it can't be moved into your private balance/,
     )
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
 
+  it("refuses a balance that clears the sweep fee but not the portal's cut", async () => {
+    // The portal takes its cut out of what the sweep forwards, so the floor is both halves.
+    await expect(selfSweepDeposit(record(), deps({ balance: FEE + CUT }))).rejects.toThrow(
+      /at or below the network's deposit fee/,
+    )
+    expect(channel.sendTransaction).not.toHaveBeenCalled()
+    // One unit above both halves is the first balance that moves.
+    await expect(selfSweepDeposit(record(), deps({ balance: FEE + CUT + 1n }))).resolves.toBe(HASH)
+  })
+
   it("blames the cap, not the fee, on a balance topped up past the per-transaction ceiling", async () => {
-    // Over the ceiling by one unit: the pool would forward `balance − fee`, so the window's top is
-    // a fee above the cap.
-    const over = deps({ balance: TX_AMOUNT_CAP + 11n, fee: 10n })
+    // Over the ceiling by one unit: the pool forwards `balance − fee − cut`, so the window's top is
+    // the whole floor above the cap.
+    const over = deps({ balance: TX_AMOUNT_CAP + FEE + CUT + 1n })
     await expect(selfSweepDeposit(record(), over)).rejects.toThrow(
       /over the network's per-transaction deposit cap, so it can't be moved into your private balance/,
     )
     expect(channel.sendTransaction).not.toHaveBeenCalled()
     // Exactly at it still sweeps.
     await expect(
-      selfSweepDeposit(record(), deps({ balance: TX_AMOUNT_CAP + 10n, fee: 10n })),
+      selfSweepDeposit(record(), deps({ balance: TX_AMOUNT_CAP + FEE + CUT })),
     ).resolves.toBe(HASH)
   })
 

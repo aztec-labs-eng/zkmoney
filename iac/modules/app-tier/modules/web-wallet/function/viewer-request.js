@@ -14,13 +14,18 @@
 // exists) and 503 without one regardless of BASIC_AUTH_REQUIRED. Deleting the canonical key at
 // launch therefore opens the canonical host alone.
 //
-// One exemption: /bridge.html on a host that serves a wallet — the canonical one, or a preview. It
+// The bridge exemption: /bridge.html on a host that serves a wallet — the canonical one, or a preview. It
 // is the page the launch campaign frames to hand a key over, and a frame cannot answer a 401: the
 // browser renders the challenge as an opaque document, so the campaign's postMessage is refused
 // and the hand-off silently falls back to a second passkey prompt. A preview needs the exemption
 // for the same reason the canonical host does, and admits no more: the page only accepts messages
 // from the campaign origin its own build names. The bare CloudFront hostname and unknown aliases
 // stay gated on that path.
+//
+// Metrics ingestion: only POST /svc/usage/events and /svc/usage/error-reports on the exact wallet
+// alias are public. Campaign and paylink requests omit credentials; campaign previews also send
+// to this alias. The proxy still enforces its route allowlist and adds the ingest key server-side.
+// Other methods, service paths, and preview hosts keep their basic-auth gate.
 //
 // Preview hosts: a wallet-pr-<n>.<zone> host (reachable via the distribution's wildcard alias)
 // serves the bucket's previews/wallet-pr-<n>/ prefix — every URI except /svc/* is prefixed, so
@@ -74,9 +79,11 @@ async function handler(event) {
   const preview = PREVIEW_LABEL.test(label);
 
   // Empty canonical means no campaign is configured for the tier, so there is no hand-off to
-  // exempt anywhere — previews included.
+  // exempt for the bridge — previews included.
   const walletHost = !!CANONICAL_HOSTNAME && (host === CANONICAL_HOSTNAME || preview);
-  if (!(uri === BRIDGE_PATH && walletHost)) {
+  const publicMetrics = !!WALLET_HOSTNAME && host === WALLET_HOSTNAME && request.method === 'POST' &&
+    (uri === '/svc/usage/events' || uri === '/svc/usage/error-reports');
+  if (!(uri === BRIDGE_PATH && walletHost) && !publicMetrics) {
     const credential = await readBasicAuthCredential(preview);
     if (credential.state === 'unavailable') return unavailable();
     if (credential.state === 'missing' && (BASIC_AUTH_REQUIRED || preview)) return unavailable();

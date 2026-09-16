@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
 import { depositAmounts } from "../../../src/core/services/deposits/depositAmounts"
 
-const FEE = "250000000000000000" // 0.25 @ 18dp, raw units
+/** The whole deduction, raw units: 0.25 @ 18dp. */
+const FEE = "250000000000000000"
 
 describe("depositAmounts", () => {
   it("derives gross/net/fee for a pending record (gross from typed amount)", () => {
@@ -63,7 +64,11 @@ describe("depositAmounts", () => {
   })
 
   it("never throws on a malformed amount, falling back to netAmount or zero", () => {
-    const withNet = depositAmounts({ amount: "not-a-number", netAmount: "99750000000000000000", fee: FEE })
+    const withNet = depositAmounts({
+      amount: "not-a-number",
+      netAmount: "99750000000000000000",
+      fee: FEE,
+    })
     expect(withNet.netAtomic).toBe(99750000000000000000n)
 
     const bare = depositAmounts({ amount: "not-a-number" })
@@ -76,5 +81,18 @@ describe("depositAmounts", () => {
     expect((Number(a.grossDisplay) - Number(a.feeDisplay)).toFixed(2)).toBe(
       Number(a.netDisplay).toFixed(2),
     )
+  })
+
+  it("reads the fee as the whole deduction and sums nothing onto it", () => {
+    // A record from a deployment that skims 0.25 carries a 0.5 fee; the cut stamped beside it is
+    // already inside that figure.
+    const record = { amount: "100", fee: "500000000000000000", fpcFundingCut: FEE }
+    const a = depositAmounts(record)
+    expect(a.feeAtomic).toBe(500000000000000000n)
+    expect(a.feeDisplay).toBe("0.5")
+    expect(a.netAtomic).toBe(99500000000000000000n)
+
+    const claimed = depositAmounts({ ...record, amount: "99.5", netAmount: "99500000000000000000" })
+    expect(claimed.grossAtomic).toBe(100000000000000000000n)
   })
 })
