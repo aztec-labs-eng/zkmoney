@@ -1,5 +1,6 @@
 export * from "./ServiceBase.js"
 export * from "./teeOperation.js"
+export * from "./teeSignerApproval.js"
 export * from "./sponsoredTeeOperation.js"
 export * from "./claimSponsor.js"
 export * from "./OidcKeyRegistryService.js"
