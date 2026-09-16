@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { zeroAddress, type Address, type Hex } from "viem"
 import {
+  ESCALATION_MAX_AGE_MS,
+  ESCALATION_MAX_RETRIES,
   NameClaimStore,
   PendingRegistrationStore,
   type OxideResumeDeps,
@@ -17,6 +19,11 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   readNameClaimLog,
 }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent }))
+// The logout-gate reader is the only path here that touches config; boot-failure cases pass their own.
+vi.mock("../src/config/env", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/config/env")>()),
+  getConfig: () => ({ l1ChainId: 11155111 }),
+}))
 
 import {
   abandonPendingRegistration,
@@ -24,7 +31,9 @@ import {
   applyIdentityOutcome,
   getPendingStore,
   hasCustody,
+  isLogoutBlockedByRegistration,
   isTagPresentationPending,
+  logoutBlockedByRegistration,
   lostRegistrationNotice,
   onDetectionSettled,
   runDetectionTick,
@@ -183,6 +192,98 @@ describe("tag presentation gate", () => {
   it("never gates a non-pending identity", () => {
     expect(isTagPresentationPending({ ...pendingIdentity, pending: undefined })).toBe(false)
     expect(isTagPresentationPending(null)).toBe(false)
+  })
+})
+
+describe("logout gate", () => {
+  const identity: WalletIdentity = {
+    handle: "alice",
+    address: L2_ADDRESS,
+    claimedAt: 1,
+    pending: true,
+  }
+  const CHAIN = 11155111
+
+  async function seeded(over: Partial<PendingRegistrationRecord> = {}, account = ACCOUNT) {
+    const store = getPendingStore()
+    await store.upsert(account, {}, record(over))
+    return store
+  }
+
+  it("blocks while a claim awaits its deposit or its sweep", async () => {
+    const store = await seeded()
+    expect(logoutBlockedByRegistration(store.list(), identity, CHAIN)).toBe(true)
+    await store.upsert(ACCOUNT, { phase: "funded", fundedAt: Date.now() })
+    expect(logoutBlockedByRegistration(store.list(), identity, CHAIN)).toBe(true)
+  })
+
+  it("releases once the record is terminal", async () => {
+    for (const phase of ["confirmed", "failed_taken", "failed_terminal"] as const) {
+      const store = resetStore()
+      await store.upsert(ACCOUNT, {}, record({ phase }))
+      expect(logoutBlockedByRegistration(store.list(), identity, CHAIN)).toBe(false)
+    }
+  })
+
+  it("releases once the claim is escalated, by retries or by age", async () => {
+    const retried = await seeded({ retries: ESCALATION_MAX_RETRIES })
+    expect(logoutBlockedByRegistration(retried.list(), identity, CHAIN)).toBe(false)
+
+    const aged = resetStore()
+    const startTime = 1_000
+    await aged.upsert(ACCOUNT, {}, record({ startTime }))
+    expect(logoutBlockedByRegistration(aged.list(), identity, CHAIN, startTime + 1)).toBe(true)
+    expect(
+      logoutBlockedByRegistration(
+        aged.list(),
+        identity,
+        CHAIN,
+        startTime + ESCALATION_MAX_AGE_MS + 1,
+      ),
+    ).toBe(false)
+  })
+
+  it("ignores another wallet's record and another chain's record", async () => {
+    const other = await seeded({ l2Address: `0x${"ab".repeat(32)}` as Hex })
+    expect(logoutBlockedByRegistration(other.list(), identity, CHAIN)).toBe(false)
+
+    const chain = resetStore()
+    await chain.upsert(ACCOUNT, {}, record({ l1ChainId: 1 }))
+    expect(logoutBlockedByRegistration(chain.list(), identity, CHAIN)).toBe(false)
+  })
+
+  it("still blocks when a newer other-chain record sits above the active-chain one", async () => {
+    const store = await seeded({ startTime: 1_000 })
+    await store.upsert(OTHER, {}, record({ l1ChainId: 1, startTime: 2_000 }))
+    expect(store.list()[0]?.l1ChainId).toBe(1)
+    expect(logoutBlockedByRegistration(store.list(), identity, CHAIN, 3_000)).toBe(true)
+  })
+
+  it("still blocks when a newer escalated record sits above one that is still retrying", async () => {
+    const store = await seeded({ startTime: 1_000 })
+    await store.upsert(OTHER, {}, record({ retries: ESCALATION_MAX_RETRIES, startTime: 2_000 }))
+    expect(store.list()[0]?.retries).toBe(ESCALATION_MAX_RETRIES)
+    expect(logoutBlockedByRegistration(store.list(), identity, CHAIN, 3_000)).toBe(true)
+    await store.close(ACCOUNT, "confirmed")
+    expect(logoutBlockedByRegistration(store.list(), identity, CHAIN, 3_000)).toBe(false)
+  })
+
+  it("never blocks without an identity, and a nameless wallet with no claim is free", async () => {
+    const store = await seeded()
+    expect(logoutBlockedByRegistration(store.list(), null, CHAIN)).toBe(false)
+    expect(logoutBlockedByRegistration([], { address: L2_ADDRESS, claimedAt: 1 }, CHAIN)).toBe(
+      false,
+    )
+  })
+
+  it("reads the live store, identity and config", async () => {
+    const now = Date.now()
+    const store = await seeded({ startTime: now - 1_000 })
+    await store.upsert(OTHER, {}, record({ l1ChainId: 1, startTime: now }))
+    saveWalletIdentity(identity)
+    expect(isLogoutBlockedByRegistration()).toBe(true)
+    await store.close(ACCOUNT, "confirmed")
+    expect(isLogoutBlockedByRegistration()).toBe(false)
   })
 })
 

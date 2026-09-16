@@ -14,6 +14,7 @@ import {
   createOxideL1Reader,
   createRegistrationDepositReader,
   isRegistrationEscalated,
+  isTerminalRegistrationPhase,
   registrationSipaImplementation,
   registrationUiState,
   resumeOxideRegistration,
@@ -37,7 +38,7 @@ import {
   oxideEnvFor,
   requireTupleField,
 } from "../../config/oxideTuple"
-import type { WebWalletConfig } from "../../config/env"
+import { getConfig, type WebWalletConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import {
@@ -486,6 +487,37 @@ export function useRegistrationEscalated(): boolean {
   return useSyncExternalStore(
     subscribeRegistration,
     () => registrationUiState(getPendingStore().current()) === "escalated",
+  )
+}
+
+// ── Logout gate ────────────────────────────────────────────────────────────────
+
+/**
+ * Whether a claim for this wallet on this chain is still being driven. Logout is refused while one
+ * is; an escalated record has stopped retrying on its own and no longer holds the user.
+ */
+export function logoutBlockedByRegistration(
+  records: readonly PendingRegistrationRecord[],
+  identity: WalletIdentity | null,
+  l1ChainId: number,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!identity) return false
+  const address = identity.address.toLowerCase()
+  return records.some(
+    (r) =>
+      !isTerminalRegistrationPhase(r.phase) &&
+      r.l2Address.toLowerCase() === address &&
+      r.l1ChainId === l1ChainId &&
+      !isRegistrationEscalated(r, nowMs),
+  )
+}
+
+export function isLogoutBlockedByRegistration(): boolean {
+  return logoutBlockedByRegistration(
+    getPendingStore().list(),
+    loadWalletIdentity(),
+    getConfig().l1ChainId,
   )
 }
 
