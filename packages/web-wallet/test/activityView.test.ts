@@ -203,6 +203,29 @@ describe("buildActivityRows — row projection", () => {
     expect(failed.statusLabel).toBe("Failed")
   })
 
+  it("badges a transfer whose notes were dropped and leaves other rows as they were", () => {
+    const [notReceived, changeLost, plain] = buildActivityRows(
+      [
+        receive("bob", { noteDropped: true, txHash: "0x" + "3".repeat(64), timestamp: 3000 }),
+        send(L2_ADDR, { noteDropped: true, timestamp: 2000 } as Partial<Transaction>),
+        receive("bob", { timestamp: 1000 }),
+      ],
+      directory([]),
+    )
+    expect(notReceived.statusLabel).toBe("Not received")
+    expect(notReceived.noteDropped).toBe(true)
+    expect(changeLost.statusLabel).toBe("Change lost")
+    expect(changeLost.noteDropped).toBe(true)
+    expect(plain.statusLabel).toBeUndefined()
+    expect(plain.noteDropped).toBeUndefined()
+    // The transaction's own state still speaks first.
+    const [pending] = buildActivityRows(
+      [receive("bob", { noteDropped: true, status: "pending" })],
+      directory([]),
+    )
+    expect(pending.statusLabel).toBe("Pending")
+  })
+
   it("carries a reason only for the interruption sweep's own message", () => {
     const [interrupted] = buildActivityRows(
       [send(L2_ADDR, { status: "failed", error: INTERRUPTED_SEND_ERROR })],

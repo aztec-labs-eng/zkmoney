@@ -9,7 +9,12 @@ import {
   globalEventEmitter,
 } from "../../src/core"
 import { TransactionTracker } from "../../src/core/services/transactions/TransactionTracker"
-import type { Transaction, TokenInTxService, ContractCallTransaction } from "../../src/types"
+import type {
+  Transaction,
+  TokenInTxService,
+  TokenTransaction,
+  ContractCallTransaction,
+} from "../../src/types"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { TxStatus } from "@aztec/stdlib/tx"
@@ -944,6 +949,75 @@ describe("TransactionStorage", () => {
       } finally {
         globalEventEmitter.offAccountUpdated(handler)
       }
+    })
+  })
+
+  describe("noteDropped flags", () => {
+    const incoming = (txHash: string, action: "send" | "receive" = "receive") => ({
+      action,
+      txHash,
+      from: "alice",
+      senderL2Address: "0xaliceL2",
+      to: "self",
+      token: sampleToken({ address: "0xtokencontract", amount: 5 }),
+      timestamp: 1_700_000_000_000,
+      amountAtomic: "5000000",
+    })
+    const PENDING_KEY = "@obsidion/transactions/note-dropped-pending/v1"
+
+    it("markNoteDropped flags existing send and receive rows, case-insensitively", async () => {
+      const { transactions, adapter } = setup()
+      await transactions.addIncomingTokenTransaction(incoming("0xAAA1"))
+      await transactions.addIncomingTokenTransaction(incoming("0xbbb2", "send"))
+      await transactions.addIncomingTokenTransaction(incoming("0xccc3"))
+
+      await transactions.markNoteDropped(["0xaaa1", "0xBBB2"])
+
+      const rows = (await transactions.getTransactions()) as TokenTransaction[]
+      const flagged = rows.filter((r) => r.noteDropped).map((r) => r.txHash.toLowerCase())
+      expect(flagged.sort()).toEqual(["0xaaa1", "0xbbb2"])
+      expect(await adapter.getItem(PENDING_KEY)).toBeNull()
+    })
+
+    it("holds a hash with no row yet and applies it when the row is inserted", async () => {
+      const { transactions, adapter } = setup()
+      await transactions.markNoteDropped(["0xLATER"])
+      expect(JSON.parse((await adapter.getItem(PENDING_KEY))!)).toEqual(["0xlater"])
+
+      const { tx } = await transactions.addIncomingTokenTransaction(incoming("0xlater"))
+      expect(tx.noteDropped).toBe(true)
+      expect(await adapter.getItem(PENDING_KEY)).toBeNull()
+
+      const persisted = JSON.parse(
+        (await adapter.getItem(TRANSACTIONS_STORAGE_KEY))!,
+      ) as TokenTransaction[]
+      expect(persisted[0]!.noteDropped).toBe(true)
+
+      const { tx: clean } = await transactions.addIncomingTokenTransaction(incoming("0xother"))
+      expect(clean.noteDropped).toBeUndefined()
+    })
+
+    it("the pending set survives a fresh singleton", async () => {
+      const { transactions, adapter } = setup()
+      await transactions.markNoteDropped(["0xlater"])
+      ;(TransactionStorage as unknown as { instance: TransactionStorage | null }).instance = null
+      const reopened = TransactionStorage.get(adapter)
+      const { tx } = await reopened.addIncomingTokenTransaction(incoming("0xlater"))
+      expect(tx.noteDropped).toBe(true)
+    })
+
+    it("clearNoteDropped removes every flag and the pending set", async () => {
+      const { transactions, adapter } = setup()
+      await transactions.addIncomingTokenTransaction(incoming("0xaaa1"))
+      await transactions.markNoteDropped(["0xaaa1", "0xpending"])
+
+      await transactions.clearNoteDropped()
+
+      const rows = (await transactions.getTransactions()) as TokenTransaction[]
+      expect(rows.some((r) => r.noteDropped)).toBe(false)
+      expect(await adapter.getItem(PENDING_KEY)).toBeNull()
+      const { tx } = await transactions.addIncomingTokenTransaction(incoming("0xpending"))
+      expect(tx.noteDropped).toBeUndefined()
     })
   })
 

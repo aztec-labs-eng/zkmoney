@@ -38,6 +38,8 @@ describe("ActivityListRow status badge", () => {
     "Pending",
     "Recovered",
     "Failed",
+    "Not received",
+    "Change lost",
     ...Object.values(PAYLINK_STATUS_LABEL),
   ])("draws %s as a badge", async (statusLabel) => {
     await act(async () => {
