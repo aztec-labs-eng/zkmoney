@@ -14,7 +14,11 @@ import {
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
-import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import {
+  REGISTRATION_EARNED_DEPOSIT_TOTAL,
+  WALLET_TOKEN_SYMBOL,
+  tokenDecimalsForNetwork,
+} from "@obsidion/core/constants"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { mockOnboarding } from "../../dev/mockOnboarding"
@@ -1118,9 +1122,13 @@ export function OnboardingScreen({
   const quoteLive = terms?.deadline === undefined || terms.deadline * 1000 > nowMs
   const claimQuote = freshClaim?.terms && signedRegistrationAmounts(freshClaim.terms)
   const storedQuote = quoteLive ? signedRegistrationAmounts(terms) : undefined
+  // A free tag before its quote is signed: the campaign's promised total, its split unknown.
+  const hintedAmounts = feeWaived
+    ? { minimum: REGISTRATION_EARNED_DEPOSIT_TOTAL, fee: 0n }
+    : chainAmounts
   const amounts = mock
     ? { minimum: mock.minimum, fee: mock.fee }
-    : claimQuote ?? storedQuote ?? chainAmounts
+    : claimQuote ?? storedQuote ?? hintedAmounts
   const chainLabel = depositChainLabel(config)
   // Fast L1 feedback: the deposit shows as received the moment it lands, and one forced tick
   // promotes the record right away instead of waiting for the detection cadence.
@@ -1133,7 +1141,7 @@ export function OnboardingScreen({
   const depositSeenAny = awaitingDeposit && depositSeen > 0n
   // Celebration is reserved for a deposit that covers the quote; a short one keeps the panel,
   // which prices the top-up. The machine's own floor stays the funded authority.
-  const quotedTotal = amounts.minimum + (feeWaived ? 0n : amounts.fee)
+  const quotedTotal = amounts.minimum + amounts.fee
   const depositReceived = depositSeenAny && (quotedTotal === 0n || depositSeen >= quotedTotal)
   const nudgedRef = useRef(false)
   useEffect(() => {

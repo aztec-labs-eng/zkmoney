@@ -137,8 +137,11 @@ function RegistrationSheetPayment({
           ) : terms.free ? (
             <>
               The tag is free.{" "}
-              {total > 0n ? `Send ${fmt(total)} or more` : `Send any amount of ${tokenSymbol}`} and
-              it all lands in your wallet.
+              {terms.fee > 0n
+                ? `Send ${fmt(total)} or more: ${fmt(terms.fee)} covers the registration relay.`
+                : `${
+                    total > 0n ? `Send ${fmt(total)} or more` : `Send any amount of ${tokenSymbol}`
+                  } and it all lands in your wallet.`}
             </>
           ) : total > 0n ? (
             <>Send {fmt(total)} or more. Anything above the tag price lands in your wallet.</>

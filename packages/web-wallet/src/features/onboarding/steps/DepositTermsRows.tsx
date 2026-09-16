@@ -10,17 +10,18 @@ export interface DepositTerms {
   /** `RegistrationController.REGISTRATION_MIN`, in the fee token's base units. Shown as the opening
    *  balance: it is not spent on the tag, it lands in the wallet. */
   minimum: bigint
-  /** `RegistrationController.REGISTRATION_FEE`, in the fee token's base units; owed unless `free`. */
+  /** Owed above the minimum, in the fee token's base units: the tag price, or for a free tag the
+   *  relayer's sweep fee, which no signed fee can dip below. */
   fee: bigint
   tokenSymbol: string
   tokenDecimals: number
-  /** The campaign waived the fee (registration-fee.md Campaign: Free names). */
+  /** The campaign waived the tag price; `fee` is then the relayer's cut. */
   free: boolean
 }
 
-/** What a deposit must cover: the floor plus the fee unless waived. */
-export function depositTotal({ minimum, fee, free }: DepositTerms): bigint {
-  return minimum + (free ? 0n : fee)
+/** What a deposit must cover: the floor plus the fee. */
+export function depositTotal({ minimum, fee }: DepositTerms): bigint {
+  return minimum + fee
 }
 
 /**
@@ -43,6 +44,7 @@ export function DepositTermsRows({
         label="Tag price"
         value={free ? <span style={{ color: "var(--accent-green)" }}>Waived</span> : amount(fee)}
       />
+      {free && fee > 0n && <ConfirmationSheetDetailRow label="Network fee" value={amount(fee)} />}
       <ConfirmationSheetDetailRow label="Opening balance" value={amount(minimum)} />
       {networkLabel && <ConfirmationSheetDetailRow label="Network" value={networkLabel} />}
     </div>

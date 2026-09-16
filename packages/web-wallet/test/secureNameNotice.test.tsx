@@ -130,6 +130,27 @@ describe("SecureNameNoticeCard", () => {
     expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
   })
 
+  it("a signed waived quote still totals its relay fee", async () => {
+    h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
+      fee: "500000000000000000",
+      minDeposit: "4500000000000000000",
+      feeWaived: true,
+    })
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, {}, record())
+    })
+    await render()
+    await settleReads()
+    expect(container.textContent).toContain(
+      "Deposit 5 DAI: 0.5 DAI network fee plus 4.5 DAI opening balance. The tag is free.",
+    )
+  })
+
   it("quotes the tag fee when nothing is waived, and goes away once the deposit is seen", async () => {
     h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })

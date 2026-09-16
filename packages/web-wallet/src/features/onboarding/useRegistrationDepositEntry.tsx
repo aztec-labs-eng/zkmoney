@@ -135,9 +135,10 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     record.sweptAt !== undefined
   if (!seen) return null
   const decimals = tokenDecimalsForNetwork(config.network)
-  // Committed fee on the record wins; the schedule is only for pre-intent records.
+  // Committed fee on the record wins; the schedule is only for pre-intent records. A waived tag
+  // still owes that fee (the relayer's cut).
   const quoted = signedRegistrationAmounts(terms) ?? amounts
-  const feeOwed = terms?.feeWaived ? 0n : record.fee !== undefined ? BigInt(record.fee) : quoted.fee
+  const feeOwed = record.fee !== undefined ? BigInt(record.fee) : quoted.fee
   const quotedTotal = quoted.minimum + feeOwed
   const covered = quotedTotal > 0n && gross >= quotedTotal
   const credit = registrationDepositCredit({ gross, quotedTotal, feeOwed, deductions })
@@ -147,9 +148,9 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
       : credit > 0n
       ? `+${usdFigure(formatUnits(credit, decimals))}`
       : ""
-  const feeLabel = terms?.feeWaived
-    ? "Waived"
-    : formatTokenAmount(feeOwed, decimals, WALLET_TOKEN_SYMBOL)
+  const feeLabel = `${formatTokenAmount(feeOwed, decimals, WALLET_TOKEN_SYMBOL)}${
+    terms?.feeWaived ? " (tag price waived)" : ""
+  }`
   const ts = record.fundedAt ?? record.startTime
   // Only a deposit the machine has not credited yet still needs the pay QR + address; once funded
   // the modal's facts take over.
