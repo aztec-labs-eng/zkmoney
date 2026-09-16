@@ -169,6 +169,9 @@ vi.mock("src/utils", async () => {
 })
 
 import { useAsset, type UseAssetOptions } from "../../src/hooks/useAsset"
+import { TeeSignerNotApprovedError } from "@obsidion/sdk"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { EthAddress } from "@aztec/foundation/eth-address"
 import { BalanceStorage } from "src/core"
 import type { TeeSignerSource } from "../../src/tee/teeSignerSource"
 
@@ -330,6 +333,50 @@ describe("useAsset background-connect", () => {
       ),
     )
     await waitFor(() => expect((source as any).refresh).toHaveBeenCalledTimes(1))
+    expect(result.current.teeSigner).toBeUndefined()
+    unmount()
+  })
+
+  it("exposes the last connect failure and clears it once a retry connects", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const failure = new Error("enclave hiccup")
+    const load = vi.fn().mockRejectedValueOnce(failure).mockResolvedValue(FAKE_SIGNER)
+    const { source } = makeFakeSource({ load, subscribe: undefined })
+
+    const { result, unmount } = renderHook({ teeSignerSource: source })
+    expect(result.current.teeSignerError).toBeNull()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50)
+    })
+    expect(result.current.teeSignerError).toBe(failure)
+    expect(result.current.teeSigner).toBeUndefined()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_000)
+    })
+    expect(result.current.teeSigner).toBe(FAKE_SIGNER)
+    expect(result.current.teeSignerError).toBeNull()
+    unmount()
+  })
+
+  it("names the refused enclave when the token has not approved the pinned key", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const refusal = new TeeSignerNotApprovedError(
+      AztecAddress.fromStringUnsafe("0x" + "11".repeat(31) + "01"),
+      EthAddress.fromString("0x" + "ab".repeat(20)),
+      "0x01",
+    )
+    const { source } = makeFakeSource({ load: vi.fn(async () => Promise.reject(refusal)) })
+
+    const { result, unmount } = renderHook({ teeSignerSource: source })
+
+    await waitFor(() => expect(result.current.teeSignerError).toBe(refusal))
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("enclave not approved on the token"),
+      expect.objectContaining({ enclave: "0x" + "ab".repeat(20) }),
+    )
     expect(result.current.teeSigner).toBeUndefined()
     unmount()
   })
