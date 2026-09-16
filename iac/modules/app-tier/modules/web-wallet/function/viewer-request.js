@@ -42,6 +42,7 @@ import cf from 'cloudfront';
 const kvs = cf.kvs();
 
 const PREVIEW_LABEL = /^wallet-pr-\d+$/;
+const GENERATION_LABEL = /^wallet-gen-[a-z0-9][a-z0-9-]{0,23}$/;
 const BRIDGE_PATH = '/bridge.html';
 const WALLET_HOSTNAME = '${wallet_hostname}';
 const CANONICAL_HOSTNAME = '${canonical_hostname}';
@@ -76,14 +77,17 @@ async function handler(event) {
   const host = request.headers.host && request.headers.host.value;
   const label = host ? host.split('.')[0] : '';
   const uri = request.uri;
-  const preview = PREVIEW_LABEL.test(label);
+  const generation = GENERATION_LABEL.test(label);
+  const preview = PREVIEW_LABEL.test(label) || generation;
+  const publicBuild = generation && uri === '/build-target.json' &&
+    (request.method === 'GET' || request.method === 'HEAD');
 
   // Empty canonical means no campaign is configured for the tier, so there is no hand-off to
   // exempt for the bridge — previews included.
-  const walletHost = !!CANONICAL_HOSTNAME && (host === CANONICAL_HOSTNAME || preview);
+  const walletHost = !!CANONICAL_HOSTNAME && (host === CANONICAL_HOSTNAME || (preview && !generation));
   const publicMetrics = !!WALLET_HOSTNAME && host === WALLET_HOSTNAME && request.method === 'POST' &&
     (uri === '/svc/usage/events' || uri === '/svc/usage/error-reports');
-  if (!(uri === BRIDGE_PATH && walletHost) && !publicMetrics) {
+  if (!(uri === BRIDGE_PATH && walletHost) && !publicMetrics && !publicBuild) {
     const credential = await readBasicAuthCredential(preview);
     if (credential.state === 'unavailable') return unavailable();
     if (credential.state === 'missing' && (BASIC_AUTH_REQUIRED || preview)) return unavailable();
@@ -104,7 +108,7 @@ async function handler(event) {
   let prefix = '';
   if (host) {
     if (preview) {
-      prefix = '/previews/' + label;
+      prefix = (generation ? '/generations/' : '/previews/') + label;
     } else if (host !== WALLET_HOSTNAME && !host.endsWith('.cloudfront.net')) {
       return { statusCode: 404, statusDescription: 'Not Found' };
     }
