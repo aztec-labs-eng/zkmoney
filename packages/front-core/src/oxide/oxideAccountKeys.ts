@@ -23,6 +23,7 @@ import {
 import { privateKeyToAccount } from "viem/accounts"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { OXIDE_L1_BOOTSTRAP_KEY_LABEL } from "@obsidion/core/constants"
+import { accountPersonalSignHash } from "@oxide/l1-contracts"
 
 import { consentDigest } from "./oxideRegistrationData"
 
@@ -68,11 +69,13 @@ export function deriveBootstrapKey(masterSecret: FieldLike): PrivateKeyAccount {
 }
 
 /**
- * The registration consent signature: the owner's bootstrap key signs `consentDigest` over the
- * identity record, the chain, the AccountMetadataRegistry, and the settling SIPA
- * (registration-fee.md §SIPA). The controller recovers this key and requires
- * `FACTORY.predictAccountAddress(key) == owner`, so the identity a relayer submits is the one the
- * owner consented to.
+ * The registration consent signature: the bootstrap key signs `consentDigest` over the identity
+ * record, the chain, the AccountMetadataRegistry, and the settling SIPA (registration-fee.md §SIPA).
+ * The controller deploys the account contract from the bootstrap key named in the proofs and
+ * validates the signature through that contract's ERC-1271, so the signed bytes are the account's
+ * ERC-7739 PersonalSign wrapper of the digest (domain-bound to `accountContractAddress`), not the
+ * bare digest. The bootstrap key is the account's signer only while it holds no passkey; the sweep
+ * installs the passkey after this check.
  *
  * `sipa` must be the address the payer was sent to: the controller checks it against its own
  * caller, so a consent signed for one clone cannot settle from another.
@@ -80,19 +83,21 @@ export function deriveBootstrapKey(masterSecret: FieldLike): PrivateKeyAccount {
  * `accountMetadataRegistry` is the live `NameRegistry.accountMetadataRegistry()` — see
  * {@link ./oxideRegistrationData.consentDigest} for why it must be read on chain.
  *
- * A RAW ECDSA signature over the digest (no EIP-191/712 prefix): the contract calls
- * `ECDSA.recover(consentDigest, consentSig)` on the bare hash. `bootstrap.sign({ hash })` produces
- * exactly that. Deterministic in the inputs, so a resumed flow re-signs the identical bytes.
+ * Deterministic in the inputs, so a resumed flow re-signs the identical bytes.
  */
 export async function signRegistrationConsent(
   masterSecret: FieldLike,
+  accountContractAddress: Hex,
   recordData: Hex,
   chainId: number | bigint,
   accountMetadataRegistry: Hex,
   sipa: Hex,
 ): Promise<Hex> {
   const bootstrap = deriveBootstrapKey(masterSecret)
-  return bootstrap.sign({ hash: consentDigest(recordData, chainId, accountMetadataRegistry, sipa) })
+  const digest = consentDigest(recordData, chainId, accountMetadataRegistry, sipa)
+  return bootstrap.sign({
+    hash: accountPersonalSignHash(accountContractAddress, Number(chainId), digest),
+  })
 }
 
 /**

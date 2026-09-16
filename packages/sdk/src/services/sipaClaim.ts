@@ -528,6 +528,8 @@ export function buildRegistrationSweepCall(params: {
   /** ABI-encoded registration intent — the sweep's revealed `intentData`. */
   registrationData: Hex
   consentSig: Hex
+  /** The bootstrap key the controller deploys the owner account from. */
+  bootstrap: Address
   domainAuth: DomainAuthArg
   /** {@link EMPTY_SIGNED_TERMS} to register on the contract's immutable schedule. */
   signedTerms: SignedTermsArg
@@ -549,6 +551,7 @@ export function buildRegistrationSweepCall(params: {
       intentData: params.registrationData,
       proofs: encodeRegistrationProofs({
         consentSig: params.consentSig,
+        bootstrap: params.bootstrap,
         domainAuth: params.domainAuth,
         signedTerms: params.signedTerms,
         r1Install: params.r1Install,

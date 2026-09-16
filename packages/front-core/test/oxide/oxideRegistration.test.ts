@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { type Address, type Hex, getAddress, keccak256, recoverAddress, zeroAddress } from "viem"
-import { decodeRegistrationIntentData } from "@oxide/l1-contracts"
+import { accountPersonalSignHash, decodeRegistrationIntentData } from "@oxide/l1-contracts"
 
 import {
   encodeRegistrationData,
@@ -146,10 +146,10 @@ describe("registrationData encoding", () => {
 })
 
 describe("signRegistrationConsent", () => {
-  it("is a raw ECDSA over the consent digest, recovering to the bootstrap key", async () => {
-    const sig = await signRegistrationConsent(MSK, RECORD_DATA, 31337, AMR, SIPA)
+  it("signs the owner account's ERC-7739 PersonalSign wrapper of the consent digest with the bootstrap key", async () => {
+    const sig = await signRegistrationConsent(MSK, OWNER, RECORD_DATA, 31337, AMR, SIPA)
     const recovered = await recoverAddress({
-      hash: consentDigest(RECORD_DATA, 31337, AMR, SIPA),
+      hash: accountPersonalSignHash(OWNER, 31337, consentDigest(RECORD_DATA, 31337, AMR, SIPA)),
       signature: sig,
     })
     expect(recovered.toLowerCase()).toBe(deriveBootstrapKey(MSK).address.toLowerCase())
@@ -291,6 +291,7 @@ describe("startOxideRegistrationSession", () => {
     expect(out.depositToken).toBe(FEE_TOKEN)
     expect(out.payload.registrationData).toBe(DERIVATION.registrationData)
     expect(out.payload.consentSig).toMatch(/^0x[0-9a-f]+$/)
+    expect(out.payload.bootstrap).toBe(deriveBootstrapKey(MSK).address)
     expect(out.payload.r1Install.qx).toBe(R1KEY.qx)
     expect(out.payload.r1Install.qy).toBe(R1KEY.qy)
     expect(out.payload.r1Install.signature).toMatch(/^0x[0-9a-f]+$/)

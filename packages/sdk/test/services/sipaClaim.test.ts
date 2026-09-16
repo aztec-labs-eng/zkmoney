@@ -380,6 +380,7 @@ describe("buildRegistrationSweepCall", () => {
   const token = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address
   const relayer = "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b" as Address
   const consentSig = `0x${"cd".repeat(65)}` as Hex
+  const bootstrap = "0x4444444444444444444444444444444444444444" as Address
   const domainAuth = { nonce: 7n, deadline: 1893456000n, signature: `0x${"ee".repeat(65)}` as Hex }
   const r1Install = {
     qx: `0x${"a1".repeat(32)}` as Hex,
@@ -393,6 +394,7 @@ describe("buildRegistrationSweepCall", () => {
     deployArgs,
     registrationData,
     consentSig,
+    bootstrap,
     domainAuth,
     signedTerms: EMPTY_SIGNED_TERMS,
     r1Install,
@@ -406,6 +408,7 @@ describe("buildRegistrationSweepCall", () => {
     intentData: registrationData,
     proofs: encodeRegistrationProofs({
       consentSig,
+      bootstrap,
       domainAuth,
       signedTerms: EMPTY_SIGNED_TERMS,
       r1Install,

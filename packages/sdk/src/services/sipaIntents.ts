@@ -116,6 +116,7 @@ export function buildRegistrationIntent(params: {
   implementation: Address
   intent: RegistrationIntent
   consentSig: Hex
+  bootstrap: Address
   domainAuth: DomainAuthArg
   signedTerms: SignedTermsArg
   r1Install: R1InstallArg
@@ -123,6 +124,7 @@ export function buildRegistrationIntent(params: {
   const intentData = encodeRegistrationIntentData(params.intent)
   const proofs = encodeRegistrationProofs({
     consentSig: params.consentSig,
+    bootstrap: params.bootstrap,
     domainAuth: params.domainAuth,
     signedTerms: params.signedTerms,
     r1Install: params.r1Install,

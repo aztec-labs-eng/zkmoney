@@ -127,6 +127,7 @@ export function createWebRegistrationBroadcaster(
           intentData: payload.registrationData,
           proofs: encodeRegistrationProofs({
             consentSig: payload.consentSig,
+            bootstrap: payload.bootstrap,
             domainAuth: payload.domainAuth,
             signedTerms: payload.signedTerms,
             r1Install: payload.r1Install,

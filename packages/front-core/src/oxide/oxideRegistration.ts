@@ -191,6 +191,8 @@ export interface RegistrationBroadcastPayload {
   sipaArgs: SipaDeployArgs
   registrationData: Hex
   consentSig: Hex
+  /** The bootstrap key the controller deploys the owner account from before it validates `consentSig`. */
+  bootstrap: Address
   domainAuth: DomainAuthArg
   /** {@link EMPTY_SIGNED_TERMS} to register on the contract's immutable schedule. */
   signedTerms: SignedTermsArg
@@ -245,6 +247,7 @@ function assemblePayload(
   derivation: RegistrationDerivation,
   claim: NameClaimResponse,
   consentSig: Hex,
+  bootstrap: Address,
   r1Install: R1InstallArg,
 ): RegistrationBroadcastPayload {
   return {
@@ -252,6 +255,7 @@ function assemblePayload(
     sipaArgs: derivation.sipaArgs,
     registrationData: derivation.registrationData,
     consentSig,
+    bootstrap,
     domainAuth: {
       nonce: BigInt(claim.nonce),
       deadline: BigInt(claim.deadline),
@@ -308,6 +312,7 @@ export async function buildRegistrationR1Install(
  */
 async function consentFor(
   masterSecret: FieldLike,
+  accountContractAddress: Address,
   derivation: RegistrationDerivation,
   env: OxideRegistrationEnv,
   l1: Pick<RegistrationL1Reads, "readAccountMetadataRegistry">,
@@ -315,6 +320,7 @@ async function consentFor(
   const accountMetadataRegistry = await l1.readAccountMetadataRegistry(env.registry)
   return signRegistrationConsent(
     masterSecret,
+    accountContractAddress,
     derivation.recordData,
     env.l1ChainId,
     accountMetadataRegistry,
@@ -619,7 +625,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     logger.warn("[oxideRegistration] persistStealthScalar failed (re-derivable):", err)
   }
 
-  const consentSig = await consentFor(deps.masterSecret, derivation, env, l1)
+  const consentSig = await consentFor(deps.masterSecret, oxideAccount, derivation, env, l1)
   const r1Install = await buildRegistrationR1Install(
     deps.masterSecret,
     oxideAccount,
@@ -628,7 +634,13 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     deps.r1Key,
     deps.credentialId,
   )
-  const payload = assemblePayload(derivation, claim, consentSig, r1Install)
+  const payload = assemblePayload(
+    derivation,
+    claim,
+    consentSig,
+    bootstrap.address as Address,
+    r1Install,
+  )
 
   deps.onStage?.("broadcast")
   // A failed broadcast is resumable, not fatal: the deposit address is valid (funds wait at the
@@ -923,7 +935,7 @@ async function resumeTickBody(
   }
 
   try {
-    const consentSig = await consentFor(signDeps.masterSecret, derivation, env, l1)
+    const consentSig = await consentFor(signDeps.masterSecret, account, derivation, env, l1)
     const r1Install = await buildRegistrationR1Install(
       signDeps.masterSecret,
       account,
@@ -932,7 +944,9 @@ async function resumeTickBody(
       signDeps.r1Key,
       signDeps.credentialId,
     )
-    await signDeps.broadcast(assemblePayload(derivation, claim, consentSig, r1Install))
+    await signDeps.broadcast(
+      assemblePayload(derivation, claim, consentSig, bootstrap.address as Address, r1Install),
+    )
     await signDeps.persistStealthScalar?.(derivation.stealthScalar)
     await pendingStore.upsert(account, { broadcast: true, lastBroadcastAt: now() }).catch(() => {})
   } catch (err) {

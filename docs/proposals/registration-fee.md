@@ -89,10 +89,12 @@ it is registered, with no follow-up L1 writes, and the exact `fee` and the allow
 the client was quoted. Because the whole record is committed in the `intentHash`, any variant is a different SIPA
 address the payer never funded.
 
-The `proofs` are `(consentSig, domainAuth, feeWaiver)`. `consentSig` is an ECDSA signature by the
-owner's bootstrap key over `keccak256(registrationData, chainId, registryAddress)`: it binds every
-routing field, the beneficiary choice, the chain, and this registry, so it cannot be replayed across
-registries or chains and a relayer can substitute neither the routing keys nor the beneficiary.
+The `proofs` are `(consentSig, bootstrap, domainAuth, feeWaiver)`. `consentSig` is the owner account's
+ERC-1271 signature (its ERC-7739 PersonalSign wrapper) over `keccak256(recordData, chainId, registryAddress, sipa)`:
+it binds every routing field, the chain, this registry, and the settling SIPA, so it cannot be replayed across
+registries, chains, or addresses. `bootstrap` is the key the controller deploys the owner account from before it
+asks the account to validate the signature; the bootstrap key signs while the account holds no passkey, a passkey
+signs after.
 `domainAuth` is the NameClaim and `feeWaiver` is the optional free-name waiver (empty if none). Both
 stay out of the `intentHash` on purpose: they carry nonces and deadlines and may be re-issued, and a
 re-issue must not change the deposit address.
@@ -117,8 +119,8 @@ rejects the USDC/USDT the pool would otherwise swap for a plain deposit). `regis
    allowlist gates this; the base has already checked `registrationData` against the `intentHash`).
 2. Revert unless `token == FEE_TOKEN`, so a deposit in another portaled token cannot buy a
    registration.
-3. Verify `consentSig` over `keccak256(registrationData, chainId, registryAddress)` recovers to a key
-   whose `predictAccountAddress` equals `owner`.
+3. Deploy the account for `bootstrap` (a no-op when it exists), revert unless it is `owner`, and revert unless
+   `owner.isValidSignature(consentDigest, consentSig)` accepts.
 4. Revert unless `domainAuth`'s `nameHash` equals `registrationData`'s, so a claim for one name
    cannot register another.
 5. Revert if the balance is below `REGISTRATION_MIN + REGISTRATION_FEE + minBridge`, so the fee never

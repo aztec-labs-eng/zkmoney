@@ -18,6 +18,7 @@ import {
   buildRegistrationSelfSweepCall,
   createOxideL1Reader,
   createRegistrationSipaDeriver,
+  deriveBootstrapKey,
   SIPADepositStore,
   type SIPADepositPhase,
   signRegistrationConsent,
@@ -156,6 +157,7 @@ export async function manualRegistrationSweep(
   // the committed SIPA against its own caller, so both are read the same way the sweep will.
   const consentSig = await signRegistrationConsent(
     opts.keys.secretKey,
+    record.account as Address,
     derivation.recordData,
     env.l1ChainId,
     await createOxideL1Reader(publicClient).readAccountMetadataRegistry(env.registry),
@@ -194,6 +196,7 @@ export async function manualRegistrationSweep(
       sipaArgs: derivation.sipaArgs,
       registrationData: derivation.registrationData,
       consentSig,
+      bootstrap: deriveBootstrapKey(opts.keys.secretKey).address,
       domainAuth: {
         nonce: BigInt(claim.nonce),
         deadline: BigInt(claim.deadline),
