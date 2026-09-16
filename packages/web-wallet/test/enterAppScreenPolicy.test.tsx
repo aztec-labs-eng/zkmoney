@@ -19,6 +19,7 @@ vi.setConfig({ testTimeout: 30_000 })
 const h = vi.hoisted(() => ({
   navigate: vi.fn(),
   enterWithPasskey: vi.fn(),
+  diagnoseMiss: vi.fn(),
   showReportableError: vi.fn(),
   fireEvent: vi.fn(),
   saveWalletIdentity: vi.fn(),
@@ -29,6 +30,11 @@ const h = vi.hoisted(() => ({
   typedTag: undefined as string | undefined,
   /** What the auth service reports; `undefined` stands for no service built yet. */
   recordsStale: false as boolean | undefined,
+  /** What the browser says about reaching a phone. */
+  reach: "unknown" as "ok" | "no-hybrid" | "below-floor" | "unknown",
+  lookup: vi.fn(),
+  getOxideTuple: vi.fn(async () => ({})),
+  recoverFromCache: vi.fn(async () => undefined),
 }))
 
 vi.mock("react-router-dom", async (importOriginal) => ({
@@ -50,6 +56,8 @@ vi.mock("../src/features/onboarding/oxideOnboarding", async () => {
   return {
     enterWithPasskey: h.enterWithPasskey,
     confirmTag: h.confirmTag,
+    isCommittedFailure: (err: unknown) =>
+      typeof err === "object" && err !== null && (err as { committed?: boolean }).committed === true,
     // The real matching, without the module that drags the Aztec stack in.
     reservedTagMatch: (hashes: `0x${string}`[], ensDomain: string, handle: string) =>
       hashes.map((hash) => matchWireNameHash(handle, ensDomain, hash)).find(Boolean) ?? null,
@@ -59,11 +67,24 @@ vi.mock("../src/features/onboarding/oxideOnboarding", async () => {
     },
   }
 })
+vi.mock("../src/features/onboarding/findPasskeyByTag", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/onboarding/findPasskeyByTag")>()),
+  diagnoseMiss: h.diagnoseMiss,
+  lookupPasskeyByTag: h.lookup,
+}))
+vi.mock("../src/config/oxideTuple", () => ({ getOxideTuple: h.getOxideTuple }))
+vi.mock("../src/features/contacts/registryResolution", () => ({
+  resolveTagViaRegistry: vi.fn(),
+  resolveTagForCommit: vi.fn(),
+}))
 vi.mock("../src/features/onboarding/recoveryProbes", () => ({
   reservedNameHashes: h.reservedNameHashes,
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ probePhoneReach: async () => "unknown", useLaptopRoute: () => {} }),
+  getAuthService: () => ({
+    probePhoneReach: async () => h.reach,
+    recoverFromCache: h.recoverFromCache,
+  }),
   peekAuthService: () =>
     h.recordsStale === undefined ? undefined : { recordsStale: () => h.recordsStale },
 }))
@@ -103,33 +124,64 @@ vi.mock("../src/features/onboarding/OnboardingCard", () => ({
     </div>
   ),
 }))
-// The chooser action lives on this modal, so the stand-in exposes it rather than rendering nothing.
+// The card's two roles: the start role's actions and the confirm step's way back are what the
+// screen wires, so the stand-in exposes them; the real card has its own suite.
 vi.mock("../src/features/onboarding/steps/ConfirmTagModal", () => ({
   ConfirmTagModal: ({
     initialHandle,
     error,
     submitTitle,
+    start,
     onConfirm,
     onShowPasskeys,
+    onBack,
     onClose,
   }: {
     initialHandle?: string
     error?: string
     submitTitle?: string
+    start?: import("../src/features/onboarding/steps/ConfirmTagModal").SignInStart
     onConfirm: (handle: string) => void
-    onShowPasskeys: () => void
+    onShowPasskeys?: () => void
+    onBack?: () => void
     onClose: () => void
-  }) => (
-    <div data-testid="confirm-tag" data-handle={initialHandle} data-title={submitTitle ?? "Login"}>
-      {error && <p data-testid="confirm-tag-error">{error}</p>}
-      <button data-testid="show-passkeys" onClick={onShowPasskeys} />
-      <button data-testid="confirm-tag-close" onClick={onClose} />
-      <button
-        data-testid="confirm-tag-submit"
-        onClick={() => onConfirm(h.typedTag ?? initialHandle ?? "")}
-      />
-    </div>
-  ),
+  }) => {
+    if (start) {
+      const live = start.prepared === "ready" && !start.busy
+      return (
+        <div data-testid="sign-in-start" data-prepared={start.prepared}>
+          {start.candidates.map((c) => (
+            <button
+              key={c.credentialId}
+              data-testid="sign-in-account"
+              data-tag={c.usertag}
+              disabled={!live}
+              onClick={() => start.onCandidate(c)}
+            />
+          ))}
+          {start.notice && <p data-testid={`by-tag-${start.notice.kind}`}>{start.notice.tag}</p>}
+          <button
+            data-testid="sign-in-login"
+            disabled={!(start.submitReady && live)}
+            onClick={() => onConfirm(start.value)}
+          />
+          <button data-testid="sign-in-show-passkeys" disabled={!live} onClick={onShowPasskeys} />
+          <button data-testid="sign-in-close" onClick={onClose} />
+        </div>
+      )
+    }
+    return (
+      <div data-testid="confirm-tag" data-handle={initialHandle} data-title={submitTitle ?? "Login"}>
+        {error && <p data-testid="confirm-tag-error">{error}</p>}
+        <button data-testid="confirm-back" onClick={onBack} />
+        <button data-testid="confirm-tag-close" onClick={onClose} />
+        <button
+          data-testid="confirm-tag-submit"
+          onClick={() => onConfirm(h.typedTag ?? initialHandle ?? "")}
+        />
+      </div>
+    )
+  },
 }))
 vi.mock("../src/features/onboarding/steps/InvitationStep", () => ({ InvitationStep: () => null }))
 vi.mock("@obsidion/web-ds", () => ({
@@ -172,7 +224,10 @@ async function render(path: string | Entry = "/enter") {
   await flush()
 }
 
-type EnterOptions = { gate: () => Promise<{ signal: AbortSignal; route?: string; reach: string }>; chooser?: boolean }
+type EnterOptions = {
+  gate: () => Promise<{ signal: AbortSignal; route?: string; reach: string }>
+  chooser?: boolean
+}
 /** An entry that waits at the gate the way the real one does, then answers `result`. */
 const gatedEntry = (result: unknown) =>
   h.enterWithPasskey.mockImplementationOnce(
@@ -209,11 +264,23 @@ const answers = (body: unknown, status = 200) =>
 const fetchMock = vi.fn()
 const refused = () => container.querySelector<HTMLElement>('[data-testid="enter-refused"]')
 const retry = () => container.querySelector<HTMLButtonElement>('[data-testid="enter-retry"]')!
+const screen = () => byTestId("sign-in-start")
+const click = async (id: string) => {
+  await act(async () => byTestId(id)!.click())
+  await flush()
+}
+/** A probe that finds no cached key, so the screen shows. */
+const needsCeremony = () =>
+  h.enterWithPasskey.mockResolvedValueOnce({ entered: false, reason: "ceremony-required" })
 
 beforeEach(() => {
   vi.resetModules()
   h.navigate.mockClear()
   h.enterWithPasskey.mockReset()
+  h.lookup.mockReset().mockResolvedValue({ kind: "notFound" })
+  h.getOxideTuple.mockReset().mockResolvedValue({})
+  h.recoverFromCache.mockReset().mockResolvedValue(undefined)
+  h.diagnoseMiss.mockReset()
   h.showReportableError.mockClear()
   h.fireEvent.mockClear()
   h.saveWalletIdentity.mockClear()
@@ -221,6 +288,7 @@ beforeEach(() => {
   h.confirmTag.mockReset()
   h.typedTag = undefined
   h.recordsStale = false
+  h.reach = "unknown"
   h.getConfig.mockReturnValue({
     rpId: "localhost",
     campaignUrl: "https://launch.test.invalid",
@@ -256,7 +324,7 @@ describe("EnterAppScreen refusals", () => {
     })
 
     h.enterWithPasskey.mockRejectedValueOnce(new DeviceBoundPasskeyError())
-    await act(async () => retry().click())
+    await act(async () => byTestId("enter-retry")!.click())
     await flush()
     expect(h.enterWithPasskey).toHaveBeenCalledTimes(2)
     expect(container.textContent).toContain("can't be backed up")
@@ -271,6 +339,31 @@ describe("EnterAppScreen refusals", () => {
     expect(refused()?.dataset.reason).toBe("NoWalletForPasskeyError")
     expect(container.textContent).not.toMatch(/create/i)
     expect(navigatedToClaim()).toBe(false)
+  })
+
+  it("a cancel while the identity is saved leaves the hint unwritten and navigates nowhere", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce({
+      entered: true,
+      handle: "alice",
+      address: L2,
+      account: {},
+    })
+    let release!: () => void
+    h.saveWalletIdentity.mockImplementationOnce(() => new Promise<void>((r) => (release = r)))
+    await render()
+    expect(h.saveWalletIdentity).toHaveBeenCalledTimes(1)
+    expect(h.navigate).not.toHaveBeenCalled()
+
+    await act(async () => byTestId("spinner-cancel")!.click())
+    await flush()
+    expect(navigatedToClaim()).toBe(true)
+    // The save asks this before writing the passkey hint under the map lock.
+    const owns = h.saveWalletIdentity.mock.calls[0][1] as () => boolean
+    expect(owns()).toBe(false)
+
+    await act(async () => release())
+    await flush()
+    expect(h.navigate).not.toHaveBeenCalledWith("/", { replace: true })
   })
 
   it("a granted account with no name is sent to finish signing up, not into the wallet", async () => {
@@ -360,59 +453,61 @@ describe("EnterAppScreen refusals", () => {
     expect(refused()?.dataset.reason).toBe("GrantedRegistrationError")
   })
 
-  it("an anchor that could not answer is reported and still keeps the user off /claim", async () => {
+  it("an arrival read that could not answer shows the screen, unreported, and keeps the user off /claim", async () => {
     h.enterWithPasskey.mockRejectedValueOnce(new Error("rpc down"))
     await render()
-    expect(h.showReportableError).toHaveBeenCalledTimes(1)
-    expect(refused()?.dataset.reason).toBe("error")
-    expect(container.textContent).toContain("Try again")
-    // An L1-only path may still find the passkey when the other records cannot answer.
-    expect(byTestId("enter-by-tag")).not.toBeNull()
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(refused()).toBeNull()
+    expect(screen()).not.toBeNull()
     expect(navigatedToClaim()).toBe(false)
   })
 
-  it("an account-service lookup that timed out is the network refusal, not a closed prompt", async () => {
+  it("an account-service lookup that timed out on the chooser is the network refusal, not a closed prompt", async () => {
     const { AccountServiceTimeoutError } = await import("@obsidion/front-core")
+    needsCeremony()
+    await render()
     h.enterWithPasskey.mockRejectedValueOnce(
       new AccountServiceTimeoutError("/domain/reservation", 15_000),
     )
-    await render()
+    await click("sign-in-show-passkeys")
     expect(refused()?.dataset.reason).toBe("error")
+    expect(retry()).not.toBeNull()
+    expect(byTestId("enter-back")).not.toBeNull()
     expect(h.fireEvent).not.toHaveBeenCalledWith("action_failed", {
       action: "enter",
       code: "passkey_prompt_closed",
     })
   })
 
-  it("on a laptop the phone steps hold the prompt until Continue", async () => {
-    gatedEntry({ entered: false, reason: "unknown" })
+  it("the screen owns the tap: Show passkeys opens the chooser at once, with no sheet between", async () => {
+    needsCeremony()
     await render()
-    expect(byTestId("route-picker")).not.toBeNull()
-    expect(container.textContent).toContain("How do you want to sign in")
+    expect(screen()).not.toBeNull()
+    expect(byTestId("sign-in-sheet")).toBeNull()
     expect(refused()).toBeNull()
 
-    await act(async () => byTestId("route-this-device")!.click())
-    await flush()
-    expect(byTestId("route-picker")).toBeNull()
+    gatedEntry({ entered: false, reason: "unknown" })
+    await click("sign-in-show-passkeys")
+    expect(screen()).toBeNull()
+    expect(byTestId("sign-in-sheet")).toBeNull()
     expect(refused()?.dataset.reason).toBe("NoWalletForPasskeyError")
     expect(navigatedToClaim()).toBe(false)
   })
 
-  it("Cancel at the phone steps returns to /claim with nothing reported", async () => {
-    gatedEntry({ entered: false, reason: "unknown" })
+  it("Cancel on the screen returns to /claim with nothing reported", async () => {
+    needsCeremony()
     await render()
-    await act(async () => byTestId("route-picker-cancel")!.click())
-    await flush()
+    await click("sign-in-close")
     expect(h.showReportableError).not.toHaveBeenCalled()
     expect(h.fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
     expect(refused()).toBeNull()
     expect(navigatedToClaim()).toBe(true)
   })
 
-  it("leaving the screen at the phone steps navigates nowhere", async () => {
-    gatedEntry({ entered: false, reason: "unknown" })
+  it("leaving the screen navigates nowhere", async () => {
+    needsCeremony()
     await render()
-    expect(byTestId("route-picker")).not.toBeNull()
+    expect(screen()).not.toBeNull()
     await act(async () => root.unmount())
     root = createRoot(container)
     await flush()
@@ -420,48 +515,61 @@ describe("EnterAppScreen refusals", () => {
     expect(h.showReportableError).not.toHaveBeenCalled()
   })
 
-  it("?choose=1 asks the browser to list every passkey", async () => {
-    h.enterWithPasskey.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+  it("?choose=1 skips the probe and its Show passkeys asks the browser to list every passkey", async () => {
     await render("/enter?choose=1")
+    expect(h.enterWithPasskey).not.toHaveBeenCalled()
+    h.enterWithPasskey.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    await click("sign-in-show-passkeys")
     expect(h.enterWithPasskey).toHaveBeenCalledWith(
       expect.anything(),
       expect.anything(),
       undefined,
-      expect.objectContaining({ chooser: true }),
+      expect.objectContaining({ chooser: true, restoreCache: false }),
     )
   })
 
   it.each(["NotAllowedError", "AbortError"])(
-    "a prompt closed with %s stays here and offers the passkey by tag, nothing reported",
+    "a chooser closed with %s stays here with Back to the screen, nothing reported",
     async (name) => {
-      h.enterWithPasskey.mockRejectedValueOnce(new DOMException("closed", name))
+      needsCeremony()
       await render()
+      h.enterWithPasskey.mockRejectedValueOnce(new DOMException("closed", name))
+      await click("sign-in-show-passkeys")
       expect(h.showReportableError).not.toHaveBeenCalled()
       expect(refused()?.dataset.reason).toBe("PasskeyNotOfferedError")
       expect(container.textContent).toContain("Your passkey wasn't offered")
-      // The by-tag action is the primary button; the retry and the cancel are the pills.
-      expect(byTestId("enter-by-tag")).not.toBeNull()
-      expect(retry()).not.toBeNull()
+      // The screen is where the user tries again, so no retry; a laptop's closed prompt gets no
+      // cause list — the browser's own chooser is the guidance there.
+      expect(retry()).toBeNull()
+      expect(byTestId("enter-back")).not.toBeNull()
       expect(byTestId("enter-cancel")).not.toBeNull()
+      expect(byTestId("passkey-causes")).toBeNull()
       expect(navigatedToClaim()).toBe(false)
       expect(h.fireEvent).toHaveBeenCalledWith("action_failed", {
         action: "enter",
         code: "passkey_prompt_closed",
       })
 
-      await act(async () => byTestId("enter-cancel")!.click())
-      await flush()
+      await click("enter-back")
+      expect(refused()).toBeNull()
+      expect(screen()).not.toBeNull()
+      await click("sign-in-close")
       expect(navigatedToClaim()).toBe(true)
     },
   )
 
-  it("a passkey no anchor names offers the passkey by tag as an exit", async () => {
+  it("a passkey no anchor names offers Back to the screen and the cancel, no retry", async () => {
     h.enterWithPasskey.mockResolvedValueOnce({ entered: false, reason: "unknown" })
     await render()
     expect(refused()?.dataset.reason).toBe("NoWalletForPasskeyError")
-    expect(byTestId("enter-by-tag")).not.toBeNull()
-    // The row itself is unchanged: its gradient button is still the retry.
-    expect(retry()).not.toBeNull()
+    expect(retry()).toBeNull()
+    expect(byTestId("enter-back")).not.toBeNull()
+    expect(byTestId("enter-cancel")).not.toBeNull()
+    await click("enter-back")
+    expect(screen()).not.toBeNull()
+    // Back re-prepares: the manifest and the cache proof, no prompt.
+    expect(h.getOxideTuple).toHaveBeenCalledTimes(1)
+    expect(h.enterWithPasskey).toHaveBeenCalledTimes(1)
   })
 
   it("cancelling the sign-in lands on /claim itself, with no event in the path", async () => {
@@ -477,20 +585,150 @@ describe("EnterAppScreen refusals", () => {
 
   it("Cancel sign-in past the prompt ends the attempt as well as the screen", async () => {
     let attempt: AbortSignal | undefined
+    needsCeremony()
+    await render()
     h.enterWithPasskey.mockImplementationOnce(
       async (_w: unknown, _c: unknown, _h: unknown, options: EnterOptions) => {
         attempt = (await options.gate()).signal
         await new Promise(() => {})
       },
     )
-    await render()
-    await act(async () => byTestId("route-this-device")!.click())
-    await flush()
+    await click("sign-in-show-passkeys")
     expect(attempt?.aborted).toBe(false)
-    await act(async () => byTestId("spinner-cancel")!.click())
-    await flush()
+    await click("spinner-cancel")
     expect(attempt?.aborted).toBe(true)
     expect(navigatedToClaim()).toBe(true)
+  })
+})
+
+describe("EnterAppScreen miss diagnosis", () => {
+  const unknownMiss = () =>
+    gatedEntry({
+      entered: false,
+      reason: "unknown",
+      credentialId: "cred-a",
+      pubkey: "ab".repeat(64),
+      addresses: ["0xelsewhere"],
+      observed: { credentialId: "cred-a", attachment: "platform" },
+    })
+
+  it("a miss card offers Back to the screen, not a retry; the screen is where the next try starts", async () => {
+    needsCeremony()
+    await render()
+    unknownMiss()
+    await click("sign-in-show-passkeys")
+    expect(refused()?.dataset.reason).toBe("NoWalletForPasskeyError")
+    expect(byTestId("enter-retry")).toBeNull()
+    expect(byTestId("enter-back")).not.toBeNull()
+    expect(byTestId("enter-cancel")).not.toBeNull()
+    await click("enter-back")
+    expect(refused()).toBeNull()
+    expect(screen()).not.toBeNull()
+    gatedEntry({ entered: false, reason: "unknown" })
+    await click("sign-in-show-passkeys")
+    expect(h.enterWithPasskey).toHaveBeenCalledTimes(3)
+  })
+
+  it("a miss with a known tag runs the diagnosis and shows the verdict, not the generic card", async () => {
+    h.diagnoseMiss.mockResolvedValue("NOT_REPRODUCED_HERE")
+    needsCeremony()
+    await render("/enter?handle=alice")
+    unknownMiss()
+    await click("sign-in-show-passkeys")
+    expect(refused()?.dataset.reason).toBe("NotReproducedHereError")
+    expect(h.diagnoseMiss).toHaveBeenCalledWith(
+      expect.objectContaining({ credentialId: "cred-a", pubkey: "ab".repeat(64) }),
+      "alice",
+    )
+    expect(navigatedToClaim()).toBe(false)
+  })
+
+  it.each(["DIFFERENT_PASSKEY", "INCONCLUSIVE", "NOT_REPRODUCED_HERE"])(
+    "a %s verdict offers Back and the cancel, no retry, and its text names only those",
+    async (diagnosis) => {
+      h.diagnoseMiss.mockResolvedValue(diagnosis)
+      needsCeremony()
+      await render("/enter?handle=alice")
+      unknownMiss()
+      await click("sign-in-show-passkeys")
+      expect(refused()).not.toBeNull()
+      expect(byTestId("enter-retry")).toBeNull()
+      expect(byTestId("enter-back")).not.toBeNull()
+      expect(byTestId("enter-cancel")).not.toBeNull()
+      expect(refused()!.textContent).not.toMatch(/try again/i)
+      expect(refused()!.textContent).toMatch(/Go back/)
+    },
+  )
+
+  it("a record-anchored wrong-key mismatch shows the certain card with Show passkeys and no retry", async () => {
+    const { StoredAddressMismatchError } = await import("@obsidion/front-core")
+    needsCeremony()
+    await render()
+    h.enterWithPasskey.mockImplementationOnce(
+      async (_w: unknown, _c: unknown, _h: unknown, options: EnterOptions) => {
+        await options.gate()
+        throw Object.assign(new StoredAddressMismatchError(), { verdict: "wrong-key" })
+      },
+    )
+    await click("sign-in-show-passkeys")
+    expect(refused()?.dataset.reason).toBe("StoredAddressMismatchError")
+    expect(container.textContent).toMatch(/wrong key/i)
+    expect(byTestId("enter-retry")).toBeNull()
+    expect(byTestId("enter-show-passkeys")).not.toBeNull()
+    expect(byTestId("enter-cancel")).not.toBeNull()
+    h.enterWithPasskey.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    await click("enter-show-passkeys")
+    expect(h.enterWithPasskey).toHaveBeenCalledTimes(3)
+    expect(h.enterWithPasskey.mock.calls.at(-1)![3]).toMatchObject({ chooser: true })
+  })
+
+  it("a not-reproduced record mismatch keeps its retry", async () => {
+    const { StoredAddressMismatchError } = await import("@obsidion/front-core")
+    needsCeremony()
+    await render()
+    h.enterWithPasskey.mockImplementationOnce(
+      async (_w: unknown, _c: unknown, _h: unknown, options: EnterOptions) => {
+        await options.gate()
+        throw Object.assign(new StoredAddressMismatchError(), { verdict: "not-reproduced" })
+      },
+    )
+    await click("sign-in-show-passkeys")
+    expect(refused()?.dataset.reason).toBe("StoredAddressMismatchError")
+    expect(byTestId("enter-retry")).not.toBeNull()
+    expect(byTestId("enter-show-passkeys")).toBeNull()
+  })
+
+  it("leaving the screen ends the attempt behind the prompt", async () => {
+    let attempt: AbortSignal | undefined
+    needsCeremony()
+    await render()
+    h.enterWithPasskey.mockImplementationOnce(
+      async (_w: unknown, _c: unknown, _h: unknown, options: EnterOptions) => {
+        attempt = (await options.gate()).signal
+        await new Promise(() => {})
+      },
+    )
+    await click("sign-in-show-passkeys")
+    expect(attempt?.aborted).toBe(false)
+    act(() => root.unmount())
+    expect(attempt?.aborted).toBe(true)
+    root = createRoot(container)
+  })
+
+  it("a cancel during the diagnosis shows no card and reports nothing", async () => {
+    let answer!: (diagnosis: string) => void
+    h.diagnoseMiss.mockReturnValueOnce(new Promise<string>((resolve) => (answer = resolve)))
+    needsCeremony()
+    await render("/enter?handle=alice")
+    unknownMiss()
+    await click("sign-in-show-passkeys")
+    expect(h.diagnoseMiss).toHaveBeenCalledTimes(1)
+    await click("spinner-cancel")
+    h.fireEvent.mockClear()
+    await act(async () => answer("DIFFERENT_PASSKEY"))
+    await flush()
+    expect(refused()).toBeNull()
+    expect(h.fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
   })
 })
 
@@ -513,7 +751,7 @@ describe("EnterAppScreen reservation", () => {
     return { promise, resolve, reject }
   }
 
-  it("a key the campaign never saw, with a claim, confirms its tag and resumes that signup", async () => {
+  it("a key the campaign never saw, with a claim, confirms its tag; the card then resumes that signup", async () => {
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
     unknownToCampaign()
     h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
@@ -525,16 +763,56 @@ describe("EnterAppScreen reservation", () => {
     h.typedTag = "cris"
     await act(async () => byTestId("confirm-tag-submit")!.click())
     await flush()
+    // The tag matched: the card says the signup never finished, and its way on picks it back up.
+    expect(refused()?.dataset.reason).toBe("ReservedRegistrationError")
+    expect(refused()?.textContent).toContain("@cris")
+    expect(h.navigate).not.toHaveBeenCalled()
+    await click("enter-continue")
     expect(h.navigate).toHaveBeenCalledWith("/claim/cris?resume=1", { replace: true })
     expect(h.saveWalletIdentity).not.toHaveBeenCalled()
   })
 
-  it("a tag the link already carries that names the claim skips the step", async () => {
+  it("the reserved card's Back returns to the screen and forgets the reservation", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    unknownToCampaign()
+    h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
+    await render()
+    h.typedTag = "cris"
+    await act(async () => byTestId("confirm-tag-submit")!.click())
+    await flush()
+    expect(refused()?.dataset.reason).toBe("ReservedRegistrationError")
+    expect(byTestId("enter-retry")).toBeNull()
+
+    await click("enter-back")
+    expect(refused()).toBeNull()
+    expect(screen()).not.toBeNull()
+    expect(h.navigate).not.toHaveBeenCalled()
+
+    // A registered passkey's confirm step is its claim's, not the forgotten reservation's.
+    h.enterWithPasskey.mockResolvedValueOnce({
+      entered: false,
+      reason: "confirm",
+      claim: { nameHash: hashOf("alice"), address: L2, ensDomain: "zk.money" },
+      account: { getAddress: () => ({ toString: () => L2 }) },
+    })
+    await click("sign-in-show-passkeys")
+    expect(confirmStep()?.dataset.title).toBe("Login")
+    h.confirmTag.mockReturnValueOnce({ handle: "alice", address: L2 })
+    h.typedTag = "alice"
+    await act(async () => byTestId("confirm-tag-submit")!.click())
+    await flush()
+    expect(h.confirmTag).toHaveBeenCalledTimes(1)
+  })
+
+  it("a tag the link already carries that names the claim skips the step, not the card", async () => {
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
     unknownToCampaign()
     h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
     await render("/enter?handle=cris")
     expect(confirmStep()).toBeNull()
+    expect(refused()?.dataset.reason).toBe("ReservedRegistrationError")
+    expect(h.navigate).not.toHaveBeenCalled()
+    await click("enter-continue")
     expect(h.navigate).toHaveBeenCalledWith("/claim/cris?resume=1", { replace: true })
   })
 
@@ -562,6 +840,7 @@ describe("EnterAppScreen reservation", () => {
     h.typedTag = "cris.zk.money"
     await act(async () => byTestId("confirm-tag-submit")!.click())
     await flush()
+    await click("enter-continue")
     expect(h.navigate).toHaveBeenCalledWith("/claim/cris?resume=1", { replace: true })
   })
 
@@ -577,6 +856,7 @@ describe("EnterAppScreen reservation", () => {
       h.typedTag = tag
       await act(async () => byTestId("confirm-tag-submit")!.click())
       await flush()
+      await click("enter-continue")
       const bare = tag.replace("@", "").toLowerCase()
       expect(h.navigate).toHaveBeenCalledWith(`/claim/${bare}?resume=1`, { replace: true })
     }
@@ -627,15 +907,16 @@ describe("EnterAppScreen reservation", () => {
 
   it("a lookup that fails after the commit is the network refusal; retry asks again, not the passkey", async () => {
     const { AccountServiceTimeoutError } = await import("@obsidion/front-core")
+    await render("/enter?choose=1")
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
     unknownToCampaign()
     h.reservedNameHashes.mockRejectedValueOnce(
       new AccountServiceTimeoutError("/domain/reservation", 15_000),
     )
-    await render("/enter?choose=1")
+    await click("sign-in-show-passkeys")
     expect(refused()?.dataset.reason).toBe("error")
-    // The account is committed: a by-tag lookup could only find nothing and would drop this retry.
-    expect(byTestId("enter-by-tag")).toBeNull()
+    // The account is committed: the way on is the signup it holds, never the screen.
+    expect(byTestId("enter-back")).toBeNull()
     expect(byTestId("enter-continue")).not.toBeNull()
     expect(h.fireEvent).not.toHaveBeenCalledWith("action_failed", {
       action: "enter",
@@ -674,11 +955,15 @@ describe("EnterAppScreen reservation", () => {
     expect(h.navigate).toHaveBeenCalledWith("/claim?resume=1", { replace: true })
   })
 
-  it("a sign-in failure before any commit still retries the sign-in itself", async () => {
-    h.enterWithPasskey.mockRejectedValueOnce(new Error("rpc down"))
+  it("a sign-in failure before any commit retries the sign-in, not the signup", async () => {
     await render("/enter?choose=1")
     h.enterWithPasskey.mockRejectedValueOnce(new Error("rpc down"))
-    await act(async () => retry().click())
+    await click("sign-in-show-passkeys")
+    expect(refused()?.dataset.reason).toBe("error")
+    expect(byTestId("enter-continue")).toBeNull()
+    expect(byTestId("enter-back")).not.toBeNull()
+    h.enterWithPasskey.mockRejectedValueOnce(new Error("rpc down"))
+    await act(async () => byTestId("enter-retry")!.click())
     await flush()
     expect(h.enterWithPasskey).toHaveBeenCalledTimes(2)
     expect(h.reservedNameHashes).not.toHaveBeenCalled()
@@ -744,13 +1029,17 @@ describe("EnterAppScreen reservation", () => {
     await flush()
     expect(byTestId("confirm-tag-error")).not.toBeNull()
 
+    // Back to the screen; its Show passkeys asks the browser again, and the registered passkey answers.
+    await act(async () => byTestId("confirm-back")!.click())
+    await flush()
+    expect(byTestId("sign-in-start")).not.toBeNull()
     h.enterWithPasskey.mockResolvedValueOnce({
       entered: false,
       reason: "confirm",
       claim: { nameHash: hashOf("alice"), address: L2, ensDomain: "zk.money" },
       account: { getAddress: () => ({ toString: () => L2 }) },
     })
-    await act(async () => byTestId("show-passkeys")!.click())
+    await act(async () => byTestId("sign-in-show-passkeys")!.click())
     await flush()
     expect(confirmStep()?.dataset.title).toBe("Login")
     expect(byTestId("confirm-tag-error")).toBeNull()
@@ -762,6 +1051,7 @@ describe("EnterAppScreen reservation", () => {
     expect(h.confirmTag).toHaveBeenCalledTimes(1)
     expect(h.saveWalletIdentity).toHaveBeenCalledWith(
       expect.objectContaining({ handle: "alice", address: L2 }),
+      expect.any(Function),
     )
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
     expect(navigatedToClaim()).toBe(false)
@@ -777,10 +1067,12 @@ describe("EnterAppScreen reservation", () => {
     await render()
     expect(confirmStep()?.dataset.title).toBe("Login")
 
+    await act(async () => byTestId("confirm-back")!.click())
+    await flush()
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
     unknownToCampaign()
     h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
-    await act(async () => byTestId("show-passkeys")!.click())
+    await act(async () => byTestId("sign-in-show-passkeys")!.click())
     await flush()
     expect(confirmStep()?.dataset.title).toBe("Continue signing up")
 
@@ -788,12 +1080,13 @@ describe("EnterAppScreen reservation", () => {
     await act(async () => byTestId("confirm-tag-submit")!.click())
     await flush()
     expect(h.confirmTag).not.toHaveBeenCalled()
+    await click("enter-continue")
     expect(h.saveWalletIdentity).not.toHaveBeenCalled()
     expect(h.navigate).toHaveBeenCalledWith("/claim/cris?resume=1", { replace: true })
   })
 })
 
-/** The confirmation the entry screen offers, and the way out of it to the browser's own list. */
+/** The confirmation the entry screen offers, and the way out of it: Back to the screen, then its Show passkeys. */
 describe("EnterAppScreen chooser", () => {
   const dismissed = () => new DOMException("closed", "NotAllowedError")
   const lastChooser = () => {
@@ -809,17 +1102,22 @@ describe("EnterAppScreen chooser", () => {
       account: { getAddress: () => ({ toString: () => L2 }) },
     })
 
-  it("asks the browser for the list even though the URL did not, and a dismissal lands on the card", async () => {
+  it("Back, then Show passkeys asks the browser for the list even though the URL did not; a dismissal lands on the card", async () => {
     confirms()
     await render()
-    expect(lastChooser()).toBe(false)
+    expect(lastChooser()).toBeFalsy()
 
+    await act(async () => byTestId("confirm-back")!.click())
+    await flush()
+    expect(byTestId("confirm-tag")).toBeNull()
+    expect(byTestId("sign-in-start")).not.toBeNull()
     h.enterWithPasskey.mockRejectedValueOnce(dismissed())
-    await act(async () => byTestId("show-passkeys")!.click())
+    await act(async () => byTestId("sign-in-show-passkeys")!.click())
     await flush()
     expect(lastChooser()).toBe(true)
-    // A closed list is a closed prompt: the same card, with the way out by tag.
+    // A closed list is a closed prompt: the same card, with Back to the screen.
     expect(refused()?.dataset.reason).toBe("PasskeyNotOfferedError")
+    expect(byTestId("enter-back")).not.toBeNull()
     expect(navigatedToClaim()).toBe(false)
   })
 
@@ -828,13 +1126,15 @@ describe("EnterAppScreen chooser", () => {
     confirms()
     await render()
 
+    await act(async () => byTestId("confirm-back")!.click())
+    await flush()
     h.enterWithPasskey.mockRejectedValueOnce(new PhoneRequiredError())
-    await act(async () => byTestId("show-passkeys")!.click())
+    await act(async () => byTestId("sign-in-show-passkeys")!.click())
     await flush()
     expect(refused()?.dataset.reason).toBe("PhoneRequiredError")
 
     h.enterWithPasskey.mockRejectedValueOnce(dismissed())
-    await act(async () => retry().click())
+    await act(async () => byTestId("enter-retry")!.click())
     await flush()
     // The retry inherits the intent: resolving the cache would land back on the confirmation.
     expect(lastChooser()).toBe(true)
@@ -882,6 +1182,26 @@ describe("EnterAppScreen account switch", () => {
     expect(navigatedToClaim()).toBe(false)
   })
 
+  it.each([
+    ["a cancel", Object.assign(new Error("cancelled"), { name: "GateCancelledError" })],
+    ["a failure", new Error("rpc down")],
+  ])(
+    "%s that lands after a different account was committed still replaces the document",
+    async (_label, error) => {
+      h.enterWithPasskey.mockImplementationOnce(async () => {
+        localStorage.setItem("webwallet.storageId", "storage-b")
+        throw error
+      })
+      await render()
+      // The commit stands and moved the pointer under this document's stores: it must go, and
+      // nothing is shown or navigated in it first.
+      expect(assign).toHaveBeenCalledWith("/enter")
+      expect(refused()).toBeNull()
+      expect(navigatedToClaim()).toBe(false)
+      expect(h.showReportableError).not.toHaveBeenCalled()
+    },
+  )
+
   it("does not replace the document a second time once it has reloaded", async () => {
     localStorage.setItem("webwallet.storageId", "storage-b")
     commits("storage-b", named)
@@ -890,13 +1210,14 @@ describe("EnterAppScreen account switch", () => {
     expect(h.saveWalletIdentity).toHaveBeenCalledTimes(1)
   })
 
-  it("carries the tag and the onward destination across, and drops the chooser flag", async () => {
-    commits("storage-b")
+  it("carries the tag and the onward destination across, and drops the chooser flags", async () => {
     await render({
       pathname: "/enter",
-      search: "?handle=alice&choose=1",
+      search: "?handle=alice&choose=1&avoid=cred-x",
       state: { next: "/request#gift" },
     })
+    commits("storage-b")
+    await click("sign-in-show-passkeys")
     expect(assign).toHaveBeenCalledWith("/enter?handle=alice&next=%2Frequest%23gift")
   })
 
@@ -937,6 +1258,7 @@ describe("EnterAppScreen account switch", () => {
     h.reservedNameHashes.mockResolvedValueOnce([namehash("cris.zk.money")])
     await render("/enter?handle=cris")
     expect(assign).toHaveBeenCalledTimes(1)
+    await click("enter-continue")
     expect(h.navigate).toHaveBeenCalledWith("/claim/cris?resume=1", { replace: true })
   })
 

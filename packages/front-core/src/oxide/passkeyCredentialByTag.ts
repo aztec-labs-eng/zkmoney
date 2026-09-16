@@ -13,6 +13,7 @@ import {
   TagValidationError,
   type RegistryTagResolution,
 } from "../core/services/RegistryTagResolver"
+import type { BoundedAuthKeys } from "./oxideRegistration"
 
 /** A credential id shorter than this is not one any admitted authenticator mints. */
 const MIN_CREDENTIAL_ID_BYTES = 16
@@ -36,6 +37,8 @@ export type PasskeyCredentialsByTag =
       l2Address: string
       /** In on-chain order, at most {@link MAX_PASSKEY_CANDIDATES}. */
       candidates: PasskeyCredentialCandidate[]
+      /** Whether the read covered every installed key: false when the account has more than were read. */
+      complete: boolean
     }
   /** Unregistered or invalid tag. */
   | { kind: "notFound" }
@@ -43,13 +46,13 @@ export type PasskeyCredentialsByTag =
   | { kind: "staleRollup" }
   /** The account holds no auth key. */
   | { kind: "noKeyInstalled"; account: Address }
-  /** Keys exist, none carries an eligible credential id. */
-  | { kind: "unreadable"; account: Address }
+  /** Keys exist, none read carries an eligible credential id; `complete` says whether more went unread. */
+  | { kind: "unreadable"; account: Address; complete: boolean }
 
 export interface PasskeyCredentialsByTagDeps {
   resolveTag: (tag: string) => Promise<RegistryTagResolution>
-  /** The key read, expected to return at most {@link MAX_PASSKEY_CANDIDATES} entries. */
-  readAuthKeys: (account: Address) => Promise<readonly AuthKeyEntry[]>
+  /** The counted key read, expected to return at most {@link MAX_PASSKEY_CANDIDATES} entries. */
+  readAuthKeys: (account: Address) => Promise<BoundedAuthKeys>
 }
 
 /**
@@ -111,15 +114,17 @@ export async function readPasskeyCredentialsByTag(
   if (resolution.status === "staleRollup") return { kind: "staleRollup" }
 
   const account = resolution.account as Address
-  const keys = await deps.readAuthKeys(account)
-  if (keys.length === 0) return { kind: "noKeyInstalled", account }
+  const { entries, authKeyCount } = await deps.readAuthKeys(account)
+  if (authKeyCount === 0) return { kind: "noKeyInstalled", account }
+  // The read covered every key only when the account holds no more than were returned.
+  const complete = authKeyCount <= entries.length
 
   const candidates: PasskeyCredentialCandidate[] = []
-  for (const entry of keys) {
+  for (const entry of entries) {
     if (candidates.length >= MAX_PASSKEY_CANDIDATES) break
     const candidate = authKeyToCandidate(entry)
     if (candidate) candidates.push(candidate)
   }
-  if (candidates.length === 0) return { kind: "unreadable", account }
-  return { kind: "resolved", account, l2Address: resolution.l2Address, candidates }
+  if (candidates.length === 0) return { kind: "unreadable", account, complete }
+  return { kind: "resolved", account, l2Address: resolution.l2Address, candidates, complete }
 }
