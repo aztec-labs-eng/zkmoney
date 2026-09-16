@@ -18,23 +18,35 @@ import {
 } from "@obsidion/sdk"
 import type { ClassArtifactCatalog } from "@obsidion/contracts"
 import { hashClaimFpcConfig } from "./claimFpcConfig.js"
+import { ADMIN_ACCOUNT_ARTIFACT } from "./manifestSlice.js"
 import { validateFactoryOnChain } from "./accountFactory.js"
 
-export async function inspectCanonicalCompatibility(input: {
-  profile: unknown
-  artifacts: ClassArtifactCatalog
-  portal: string
-  manifestUrl: string
-}) {
+export async function inspectCanonicalCompatibility(
+  input: {
+    profile: unknown
+    artifacts: ClassArtifactCatalog
+    portal: string
+    manifestUrl: string
+    nodeUrl?: string
+    nodeApiKey?: string
+  },
+  artifactFetch: typeof fetch = fetch,
+) {
   const profile = configProfileSchema.parse(input.profile)
   if (profile.profileId !== "staging-v5" || profile.network !== "testnet")
     throw new Error("Expected the canonical staging profile")
-  const resolveArtifact = createClassArtifactResolver(input.artifacts)
+  const resolveArtifact = createClassArtifactResolver(input.artifacts, artifactFetch)
+  const nodeFor = (url: string) => {
+    if (input.nodeApiKey && url !== input.nodeUrl) throw new Error("Historical node differs from the authorized URL")
+    return createNode(url, input.nodeApiKey)
+  }
   const classes = new Set<string>()
   const instances = new Set<string>()
+  const privateAdminAccounts = new Set<string>()
+  const adminClass = (await getContractClassFromArtifact(ADMIN_ACCOUNT_ARTIFACT)).id.toString()
   for (const version of Object.values(profile.versions)) {
     if (!isSupportedVersion(version)) throw new Error("Canonical history contains an unsupported version")
-    const node = createNode(version.nodeUrl)
+    const node = nodeFor(version.nodeUrl)
     const info = await node.getNodeInfo()
     if (info.l1ChainId !== profile.shared.l1ChainId || String(info.rollupVersion) !== profile.shared.rollupVersion)
       throw new Error("A historical profile selects another network")
@@ -43,9 +55,7 @@ export async function inspectCanonicalCompatibility(input: {
       if (!classes.has(pin.classId)) {
         let bundled
         try {
-          bundled = await getHardcodedArtifact(
-            (name === "adminAccount" ? DEFAULT_CONTRACTS.obsidionAccountAlpha : name) as ContractName,
-          )
+          bundled = name === "adminAccount" ? ADMIN_ACCOUNT_ARTIFACT : await getHardcodedArtifact(name as ContractName)
         } catch {
           /* The catalog must supply non-bundled classes. */
         }
@@ -69,6 +79,10 @@ export async function inspectCanonicalCompatibility(input: {
       }
       if (pin.address && !instances.has(pin.address)) {
         const instance = await node.getContract(AztecAddress.fromStringUnsafe(pin.address))
+        if (!instance && name === "adminAccount" && pin.classId === adminClass) {
+          privateAdminAccounts.add(pin.address)
+          continue
+        }
         if (!instance || instance.currentContractClassId.toString() !== pin.classId)
           throw new Error(`Historical ${name} instance has another class`)
         instances.add(pin.address)
@@ -89,7 +103,7 @@ export async function inspectCanonicalCompatibility(input: {
     (entry: { portal: string }) => entry.portal.toLowerCase() === input.portal.toLowerCase(),
   )
   if (!tuple) throw new Error("Canonical Oxide deployment is absent")
-  const currentNode = createNode(version.nodeUrl)
+  const currentNode = nodeFor(version.nodeUrl)
   for (const entry of manifest.deployments) {
     if (entry.chainId !== String(profile.shared.l1ChainId) || entry.rollupVersion !== profile.shared.rollupVersion)
       continue
@@ -115,7 +129,7 @@ export async function inspectCanonicalCompatibility(input: {
     pin.address.toLowerCase() !== tuple.fpcBeneficiary.toLowerCase()
   )
     throw new Error("Canonical ClaimFPC beneficiary differs")
-  const node = createNode(version.nodeUrl)
+  const node = nodeFor(version.nodeUrl)
   const address = AztecAddress.fromStringUnsafe(pin.address)
   const instance = await node.getContract(address)
   if (!instance || instance.currentContractClassId.toString() !== pin.classId)
@@ -138,6 +152,7 @@ export async function inspectCanonicalCompatibility(input: {
       profileId: profile.profileId,
       versionId: profile.current,
       configurationHash,
+      privateAdminAccounts: [...privateAdminAccounts].sort(),
       classes: [...classes].sort(),
       instances: [...instances].sort(),
     }

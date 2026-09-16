@@ -222,7 +222,7 @@ jobs:
           VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
           VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
-          VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
+          VITE_NODE_API_KEY: ${{ env.VITE_NODE_API_KEY || secrets.WEB_WALLET_NODE_API_KEY }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           # Optional; pairs with the tier's account_service_test_mode tfvar (sandbox-parity
           # onboarding). Unset bakes "" and loadConfig treats anything but "true" as off; on
@@ -246,7 +246,6 @@ jobs:
           if [ -n "${VITE_DESIRED_REQUEST:-}" ]; then
             unset VITE_NODE_URL VITE_ACCOUNT_SERVICE_URL VITE_L1_RPC_URL
             if [ "${DESIRED_FRONTEND_TARGET:-}" = canonical-staging ]; then
-              unset VITE_NODE_API_KEY
               export VITE_CONFIG_PROFILE_URL="https://cdn.staging.zk.money/profiles/staging-v5.json"
               export VITE_CONFIG_EXPECTED_PROFILE_ID=staging-v5
               export VITE_ACCOUNT_SERVICE_TEST_MODE="$DESIRED_ACCOUNT_TEST_MODE"
