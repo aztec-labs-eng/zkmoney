@@ -862,8 +862,10 @@ export async function claimTag(
     ) {
       throw new Error("Use the original wallet to restart this registration.")
     }
-    await assertRegistrationRefunded(refundedRecord, config)
-    preserveRefundedDepositAdmission(refundedRecord)
+    preserveRefundedDepositAdmission(
+      refundedRecord,
+      await assertRegistrationRefunded(refundedRecord, config),
+    )
   }
   const deps = await registrationSessionDeps(handle, keys, config, wallet, onStage)
   if (refundedRecord) {

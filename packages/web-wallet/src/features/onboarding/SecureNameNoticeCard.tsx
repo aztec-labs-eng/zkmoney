@@ -20,7 +20,7 @@ import {
 } from "./registrationTerms"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
 
-import { registrationNeedsRefund } from "./registrationQuoteRecovery"
+import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
 
 const CLOCK_MS = 60_000
 
@@ -62,6 +62,7 @@ export function SecureNameNoticeCard() {
   const account = key === null ? null : awaitingDepositRecord()?.account ?? null
   const record = account === null ? null : awaitingDepositRecord()
   const depositAdmitted = useDepositAdmission(record)
+  const refunded = useRegistrationRefunded(record)
   const terms = useRegistrationTerms(record?.account, record?.tag)
   const amounts = useRegistrationAmounts(config, record !== null)
   const [nowMs, setNowMs] = useState(() => Date.now())
@@ -100,7 +101,7 @@ export function SecureNameNoticeCard() {
   }
 
   if (!record) return null
-  if (depositAdmitted) {
+  if (depositAdmitted || refunded) {
     const needsRefund = registrationNeedsRefund(record, terms, true)
     return (
       <button
@@ -116,7 +117,9 @@ export function SecureNameNoticeCard() {
           </span>
           <span className="ww-banner__body">
             {needsRefund
-              ? "Your wallet is open. Recover the old deposit, then register at the earned price."
+              ? refunded
+                ? "Your wallet is open. The old deposit was recovered. Register at the earned price."
+                : "Your wallet is open. Recover the old deposit, then register at the earned price."
               : `Your wallet is open. Registration for @${record.tag} is still pending. Check its status. Do not send another deposit.`}
           </span>
         </span>

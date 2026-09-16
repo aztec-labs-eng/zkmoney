@@ -1796,6 +1796,84 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(button("Sweep manually")).toBeDefined()
   })
 
+  it("offers the earned-price restart after a sign-out cleared the admission receipt", async () => {
+    await seedRecord({ fee: "10000000000000000000", broadcast: true, retries: 3 })
+    const original = getPendingStore().current()!
+    const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
+    const { recordDepositAdmission, hasDepositAdmission } = await import(
+      "../src/features/identity/admission"
+    )
+    const { signOutNow } = await import("../src/features/identity/signOut")
+    const rail = SIPADepositStore.get(webStorage)
+    await rail.load()
+    await rail.upsert(
+      original.sipaAddress as Hex,
+      { phase: "recovered", recoveryTxHash: NAME_HASH },
+      {
+        recipientL2Address: L2_ADDRESS,
+        tokenAddress: original.depositToken,
+        tokenSymbol: "DAI",
+        l1ChainId: original.l1ChainId,
+        messageSecret: NAME_HASH,
+        recoveryAddress: ACCOUNT,
+        recipientHash: NAME_HASH,
+        amount: "5",
+        startTime: 1,
+      },
+    )
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 1 })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: 4102444800,
+      fee: original.fee,
+      minDeposit: "5000000000000000000",
+      feeWaived: false,
+      depositAmount: "5000000000000000000",
+    })
+    recordDepositAdmission(original, 5n * 10n ** 18n)
+    // The refund emptied the address, so nothing the L1 watcher reads can rewrite the receipt.
+    signOutNow()
+    expect(hasDepositAdmission(original)).toBe(false)
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 2 })
+    const newAddress = "0x00000000000000000000000000000000000000c9"
+    h.claimTag.mockImplementation(async () => {
+      await getPendingStore().upsert(ACCOUNT, {
+        sipaAddress: newAddress,
+        fee: TERMS.fee,
+        broadcast: false,
+      })
+      return {
+        kind: "pending",
+        oxideAccount: ACCOUNT,
+        refundedFrom: original.sipaAddress,
+        claim: { ...CLAIM, terms: { ...TERMS, minDeposit: "4500000000000000000" } },
+      }
+    })
+    await render("/claim/taga?recovery=1")
+    await settleReads()
+    expect(container.textContent).toContain("Recover deposit for @taga")
+    expect(container.textContent).toContain("The original deposit was recovered")
+    expect(container.textContent).toContain(original.sipaAddress)
+    expect(container.textContent).not.toContain("Total to send")
+    expect(button("Recover deposit")).toBeUndefined()
+    expect(button("Back to wallet")).toBeUndefined()
+    await click("Register at earned price")
+    expect(h.claimTag).toHaveBeenCalledWith(
+      "taga",
+      fakeKeys,
+      h.config,
+      h.aztec.obsidionWallet,
+      undefined,
+      true,
+      expect.objectContaining({ sipaAddress: original.sipaAddress }),
+    )
+    expect(getPendingStore().current()?.sipaAddress).toBe(newAddress)
+    expect(loadRegistrationTerms(ACCOUNT)?.refundedFrom).toBe(original.sipaAddress)
+    expect(container.textContent).toContain("Total to send5 DAI")
+    expect(button("Back to wallet")).toBeDefined()
+  })
+
   it.each(["expected-price", "deposit-access"])(
     "reopening without campaign parameters preserves %s and does not ask for another deposit",
     async (savedState) => {

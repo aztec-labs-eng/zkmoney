@@ -1,3 +1,4 @@
+import { useEffect, useSyncExternalStore } from "react"
 import { decodeEventLog, erc20Abi, formatUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS, REGISTRATION_EARNED_DEPOSIT_TOTAL } from "@obsidion/core/constants"
 import {
@@ -12,7 +13,11 @@ import { healRegistrationDeposits } from "./registrationDepositSeed"
 import type { RegistrationTerms } from "./registrationTerms"
 import { getPendingStore } from "./webRegistration"
 
-/** A paid admission whose committed fee cannot use the earned quote needs a refund first. */
+/**
+ * A paid admission whose committed fee cannot use the earned quote needs a refund first, then a
+ * restart. `admitted` is that admission or the confirmed refund it led to: the admission receipt
+ * does not survive a sign-out, the refund does.
+ */
 export function registrationNeedsRefund(
   record: PendingRegistrationRecord,
   terms: RegistrationTerms | null,
@@ -63,20 +68,45 @@ function assertCurrent(record: PendingRegistrationRecord, config: WebWalletConfi
   }
 }
 
+function depositMatches(record: PendingRegistrationRecord, deposit: SIPADepositRecord): boolean {
+  return (
+    deposit.l1ChainId === record.l1ChainId &&
+    deposit.recipientL2Address?.toLowerCase() === record.l2Address.toLowerCase() &&
+    deposit.tokenAddress?.toLowerCase() === record.depositToken.toLowerCase()
+  )
+}
+
 function assertDeposit(
   record: PendingRegistrationRecord,
   deposit: SIPADepositRecord | null,
 ): asserts deposit is SIPADepositRecord {
-  if (
-    !deposit ||
-    deposit.l1ChainId !== record.l1ChainId ||
-    deposit.recipientL2Address?.toLowerCase() !== record.l2Address.toLowerCase() ||
-    deposit.tokenAddress?.toLowerCase() !== record.depositToken.toLowerCase()
-  ) {
+  if (!deposit || !depositMatches(record, deposit)) {
     throw new Error(
       "The original deposit details are not available yet. Unlock this wallet and try again.",
     )
   }
+}
+
+/** The record's deposit was recovered in a confirmed L1 transaction, per the persisted deposit record. */
+export function registrationRefunded(record: PendingRegistrationRecord): boolean {
+  const deposit = SIPADepositStore.get(webStorage).get(record.sipaAddress as Address)
+  return (
+    deposit !== null &&
+    depositMatches(record, deposit) &&
+    deposit.phase === "recovered" &&
+    !!deposit.recoveryTxHash
+  )
+}
+
+export function useRegistrationRefunded(record: PendingRegistrationRecord | null): boolean {
+  const store = SIPADepositStore.get(webStorage)
+  useEffect(() => {
+    void store.load()
+  }, [store])
+  return useSyncExternalStore(
+    (notify) => store.onListChanged(notify),
+    () => record !== null && registrationRefunded(record),
+  )
 }
 
 /** Reconstruct the original recovery inputs; never derive them from a replacement quote. */
@@ -102,11 +132,14 @@ export async function prepareRegistrationRefund(
   return { ...deposit, amount: formatUnits(balance, DEFAULT_DECIMALS) }
 }
 
-/** Only a confirmed token refund and an empty old address allow a new registration address. */
+/**
+ * Only a confirmed token refund and an empty old address allow a new registration address.
+ * Resolves to the amount the refund moved, read from the transaction itself.
+ */
 export async function assertRegistrationRefunded(
   record: PendingRegistrationRecord,
   config: WebWalletConfig,
-): Promise<void> {
+): Promise<bigint> {
   assertCurrent(record, config)
   const store = SIPADepositStore.get(webStorage)
   await store.load()
@@ -124,10 +157,10 @@ export async function assertRegistrationRefunded(
       args: [record.sipaAddress as Address],
     }),
   ])
-  const transferred =
-    receipt.status === "success" &&
-    receipt.logs.some((log) => {
-      if (log.address.toLowerCase() !== record.depositToken.toLowerCase()) return false
+  let refunded = 0n
+  if (receipt.status === "success") {
+    for (const log of receipt.logs) {
+      if (log.address.toLowerCase() !== record.depositToken.toLowerCase()) continue
       try {
         const event = decodeEventLog({
           abi: erc20Abi,
@@ -135,17 +168,17 @@ export async function assertRegistrationRefunded(
           data: log.data,
           topics: log.topics,
         })
-        return (
-          event.args.from.toLowerCase() === record.sipaAddress.toLowerCase() &&
-          event.args.value > 0n
-        )
+        if (event.args.from.toLowerCase() === record.sipaAddress.toLowerCase())
+          refunded += event.args.value
       } catch {
-        return false
+        /* Not a Transfer. */
       }
-    })
-  if (!transferred || balance !== 0n)
+    }
+  }
+  if (refunded === 0n || balance !== 0n)
     throw new Error(
       "The original refund is not complete. Check it before requesting a new address.",
     )
   assertCurrent(record, config)
+  return refunded
 }

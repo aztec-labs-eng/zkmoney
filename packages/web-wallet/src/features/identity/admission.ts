@@ -35,14 +35,15 @@ type DepositEntryRecord = Pick<
   "account" | "nameHash" | "sipaAddress" | "depositToken" | "l1ChainId" | "l2Address"
 >
 
+function depositEntry(record: DepositEntryRecord): string {
+  const { account, nameHash, sipaAddress, depositToken, l1ChainId, l2Address } = record
+  return JSON.stringify({ account, nameHash, sipaAddress, depositToken, l1ChainId, l2Address })
+}
+
 /** Records pending wallet access after an L1 read, without changing sweep readiness or pricing. */
 export function recordDepositAdmission(record: DepositEntryRecord, observed: bigint): boolean {
   if (observed < REGISTRATION_EARNED_DEPOSIT_TOTAL) return false
-  const { account, nameHash, sipaAddress, depositToken, l1ChainId, l2Address } = record
-  localStorage.setItem(
-    DEPOSIT_ENTRY_KEY,
-    JSON.stringify({ account, nameHash, sipaAddress, depositToken, l1ChainId, l2Address }),
-  )
+  localStorage.setItem(DEPOSIT_ENTRY_KEY, depositEntry(record))
   window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
   return true
 }
@@ -82,11 +83,19 @@ export function hasDepositAdmission(record: PendingRegistrationRecord): boolean 
   }
 }
 
-/** Called only after the refund is confirmed, before a new record replaces the old address. */
-export function preserveRefundedDepositAdmission(record: PendingRegistrationRecord): void {
-  if (!hasDepositAdmission(record))
-    throw new Error("The original wallet admission receipt is missing.")
-  localStorage.setItem(REFUNDED_ENTRY_KEY, localStorage.getItem(DEPOSIT_ENTRY_KEY)!)
+/**
+ * Called only after the refund is verified, before a new record replaces the old address. The
+ * receipt is rebuilt from the record and the refunded amount: the one the L1 watcher wrote is
+ * cleared by a sign-out, and the refunded address can never show the deposit again.
+ */
+export function preserveRefundedDepositAdmission(
+  record: DepositEntryRecord,
+  refunded: bigint,
+): void {
+  if (refunded < REGISTRATION_EARNED_DEPOSIT_TOTAL)
+    throw new Error("The recovered deposit did not cover the earned price.")
+  localStorage.setItem(REFUNDED_ENTRY_KEY, depositEntry(record))
+  window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
 }
 
 type AdmissionCache = { address: string; l2Address: string; grantedAt: number }

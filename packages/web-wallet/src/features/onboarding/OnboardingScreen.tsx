@@ -80,7 +80,7 @@ import { claimErrorMessage, enterErrorMessage, passkeyErrorMessage } from "./onb
 import { passkeysSupported, UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
 import { RegistrationSheet } from "./RegistrationSheet"
-import { registrationNeedsRefund } from "./registrationQuoteRecovery"
+import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import { RegistrationRefundAction } from "./RegistrationRefundAction"
 import { ManualSweepAction } from "./RegistrationDepositDetailModal"
 import { canManualRegistrationSweep } from "./registrationSweep"
@@ -1147,7 +1147,9 @@ export function OnboardingScreen({
   // reload still shows them. A fresh claim outranks the stored copy of one.
   const terms = useRegistrationTerms(record?.account, record?.tag)
   const depositAdmitted = useDepositAdmission(record)
-  const needsRefund = record !== null && registrationNeedsRefund(record, terms, depositAdmitted)
+  const refunded = useRegistrationRefunded(record)
+  const needsRefund =
+    record !== null && registrationNeedsRefund(record, terms, depositAdmitted || refunded)
   const restartAfterRefund = async (keys: OnboardingKeys) => {
     if (!record) return
     keysRef.current = keys
@@ -1285,8 +1287,11 @@ export function OnboardingScreen({
     if (wrongChain) {
       return "This claim was started on a different network. Open the wallet on that network to finish it."
     }
-    if (needsRefund)
-      return "Your wallet is open. The old deposit address cannot use the earned price. Recover its funds before requesting a new address."
+    if (needsRefund) {
+      return refunded
+        ? "The original deposit was recovered. Request a new address at the earned price, then fund that address. Do not send more to the old address."
+        : "Your wallet is open. The old deposit address cannot use the earned price. Recover its funds before requesting a new address."
+    }
     if (depositAdmitted) {
       return "Your deposit opened the wallet. Registration is still pending. Check its status or retry if needed. Do not send another deposit."
     }
@@ -1531,6 +1536,7 @@ export function OnboardingScreen({
             !wrongChain &&
             !reservationExpired &&
             !depositAdmitted &&
+            !needsRefund &&
             !quoteMismatch &&
             record &&
             gateState.kind !== "awaiting-action"
@@ -1556,7 +1562,7 @@ export function OnboardingScreen({
               {gateState.kind === "awaiting-action" && (
                 <GateStep state={gateState} onCancel={cancelGate} />
               )}
-              {(quoteMismatch || depositAdmitted) && record && !wrongChain && (
+              {(quoteMismatch || depositAdmitted || needsRefund) && record && !wrongChain && (
                 <section aria-label="Existing deposit status">
                   <p>Original deposit address</p>
                   <code style={{ overflowWrap: "anywhere" }}>{record.sipaAddress}</code>

@@ -1,21 +1,18 @@
-import { useEffect, useState, useSyncExternalStore } from "react"
-import type { Address } from "viem"
+import { useEffect, useState } from "react"
 import {
-  SIPADepositStore,
   useAztecContext,
   type PendingRegistrationRecord,
   type SIPADepositRecord,
 } from "@obsidion/front-core"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { DepositExitModal } from "../deposit/DepositExitModal"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { GateStep } from "../identity/PhoneSteps"
 import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
 import { isPasskeyCancelled, isPasskeyPolicyError } from "@obsidion/passkey-web"
 import { reusePasskeyAccount, type OnboardingKeys } from "./oxideOnboarding"
-import { prepareRegistrationRefund } from "./registrationQuoteRecovery"
+import { prepareRegistrationRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
 
 export function RegistrationRefundAction({
   record,
@@ -26,17 +23,7 @@ export function RegistrationRefundAction({
 }) {
   const { obsidionWallet } = useAztecContext()
   const { gate, state, cancel } = useCeremonyGate()
-  const store = SIPADepositStore.get(webStorage)
-  const recovered = useSyncExternalStore(
-    (notify) => store.onListChanged(notify),
-    () => {
-      const deposit = store.get(record.sipaAddress as Address)
-      return deposit?.phase === "recovered" && !!deposit.recoveryTxHash
-    },
-  )
-  useEffect(() => {
-    void store.load()
-  }, [store])
+  const recovered = useRegistrationRefunded(record)
   useEffect(() => cancel, [cancel])
   const [deposit, setDeposit] = useState<SIPADepositRecord>()
   const [busy, setBusy] = useState(false)

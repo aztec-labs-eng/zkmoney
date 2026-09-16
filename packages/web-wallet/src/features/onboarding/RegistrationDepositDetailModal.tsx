@@ -31,7 +31,7 @@ import { reusePasskeyAccount } from "./oxideOnboarding"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrationSweep"
 import type { RegistrationTerms } from "./registrationTerms"
-import { registrationNeedsRefund } from "./registrationQuoteRecovery"
+import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import { DepositAddressRow, DepositPayBlock } from "./steps/DepositAddress"
 import type { RegistrationFunding } from "./registrationFunding"
 
@@ -106,7 +106,8 @@ export function RegistrationDepositDetailModal({
   onClose: () => void
 }) {
   const depositAdmitted = useDepositAdmission(record)
-  const needsRefund = registrationNeedsRefund(record, terms, depositAdmitted)
+  const refunded = useRegistrationRefunded(record)
+  const needsRefund = registrationNeedsRefund(record, terms, depositAdmitted || refunded)
   const status = needsRefund
     ? { label: "Refund needed for earned price", badge: "pending" as const }
     : registrationDepositStatus(record)
@@ -173,7 +174,7 @@ export function RegistrationDepositDetailModal({
       {sweepTxHash && (
         <HashRow label="Sweep transaction" hash={sweepTxHash} url={l1TxUrl(sweepTxHash)} />
       )}
-      {pay && !depositAdmitted && (
+      {pay && !depositAdmitted && !needsRefund && (
         <div style={{ marginTop: 16 }}>
           <DepositAddressRow address={record.sipaAddress as Address} />
           <DepositPayBlock
@@ -187,13 +188,19 @@ export function RegistrationDepositDetailModal({
       <p className="zkm-type-body-sm" style={{ color: "var(--text-secondary)", marginTop: 12 }}>
         The sweep registers the name and bridges what is left after the fee into this wallet.
       </p>
-      {depositAdmitted && record.phase === "awaiting_deposit" && (
+      {(depositAdmitted || refunded) && record.phase === "awaiting_deposit" && (
         <p className="zkm-type-body-sm" style={{ color: "var(--text-secondary)", marginTop: 12 }}>
           {needsRefund
-            ? "Your wallet is open. Recover this deposit before registering at the earned price. Do not send more to this address."
+            ? refunded
+              ? "This deposit was recovered. Register again at the earned price."
+              : "Your wallet is open. Recover this deposit before registering at the earned price. Do not send more to this address."
             : "Your deposit opened the wallet. Registration is still pending. Do not send another deposit."}{" "}
           <Link to={`/claim/${record.tag}?recovery=1`} onClick={onClose}>
-            {needsRefund ? "Recover registration deposit" : "Check registration status"}
+            {needsRefund
+              ? refunded
+                ? "Register at earned price"
+                : "Recover registration deposit"
+              : "Check registration status"}
           </Link>
         </p>
       )}

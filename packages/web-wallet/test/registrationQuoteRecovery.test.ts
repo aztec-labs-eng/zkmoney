@@ -12,6 +12,7 @@ import {
   assertRegistrationRefunded,
   prepareRegistrationRefund,
   registrationNeedsRefund,
+  registrationRefunded,
 } from "../src/features/onboarding/registrationQuoteRecovery"
 
 const h = vi.hoisted(() => ({ balance: vi.fn(), receipt: vi.fn(), heal: vi.fn() }))
@@ -129,11 +130,27 @@ describe("earned registration refund", () => {
     await expect(assertRegistrationRefunded(record, config)).rejects.toThrow("Recover the original")
     expect(h.receipt).not.toHaveBeenCalled()
   })
-  it("accepts a confirmed token refund with no money left at the old address", async () => {
+  it("accepts a confirmed token refund with no money left at the old address and reports its amount", async () => {
     await markRefunded()
-    await expect(assertRegistrationRefunded(record, config)).resolves.toBeUndefined()
+    await expect(assertRegistrationRefunded(record, config)).resolves.toBe(5n * dai)
     expect(getPendingStore().get(account)).toMatchObject(record)
   })
+  it("offers the restart from the persisted refund alone, with no admission receipt", async () => {
+    expect(registrationRefunded(record)).toBe(false)
+    expect(registrationNeedsRefund(record, terms, registrationRefunded(record))).toBe(false)
+    await markRefunded()
+    expect(registrationRefunded(record)).toBe(true)
+    expect(registrationNeedsRefund(record, terms, registrationRefunded(record))).toBe(true)
+  })
+  it.each(["l2Address", "depositToken", "l1ChainId"])(
+    "does not read another registration's recovered deposit as this one's: %s",
+    async (field) => {
+      await markRefunded()
+      expect(registrationRefunded({ ...record, [field]: field === "l1ChainId" ? 1 : target })).toBe(
+        false,
+      )
+    },
+  )
   it.each(["reverted", "no transfer", "wrong token", "wrong source", "funds remain"])(
     "stops restart when %s",
     async (kind) => {

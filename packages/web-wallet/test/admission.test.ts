@@ -285,7 +285,7 @@ describe("observed campaign deposit grants pending entry independently of sweep 
   it("keeps verified refunded admission for this wallet without paying the replacement address", () => {
     getConfig.mockReturnValue({ ...campaign(), l1ChainId: record.l1ChainId })
     recordDepositAdmission(record, 5n * 10n ** 18n)
-    preserveRefundedDepositAdmission(record)
+    preserveRefundedDepositAdmission(record, 5n * 10n ** 18n)
     const replacement = { ...record, sipaAddress: "new-address" }
     list.mockReturnValue([replacement])
     expect(hasWalletEntry()).toBe(true)
@@ -294,6 +294,25 @@ describe("observed campaign deposit grants pending entry independently of sweep 
     expect(hasWalletEntry()).toBe(false)
     clearWalletIdentity()
     saveWalletIdentity({ address: L2_A, claimedAt: 1 })
+    expect(hasWalletEntry()).toBe(false)
+  })
+  it("rebuilds the refunded admission from the verified refund after a sign-out cleared the receipt", () => {
+    getConfig.mockReturnValue({ ...campaign(), l1ChainId: record.l1ChainId })
+    recordDepositAdmission(record, 5n * 10n ** 18n)
+    clearWalletIdentity()
+    expect(hasDepositAdmission(record)).toBe(false)
+    saveWalletIdentity({ address: L2_A, handle: "taga", pending: true, claimedAt: 2 })
+    expect(hasWalletEntry()).toBe(false)
+    preserveRefundedDepositAdmission(record, 5n * 10n ** 18n)
+    list.mockReturnValue([{ ...record, sipaAddress: "new-address" }])
+    expect(hasWalletEntry()).toBe(true)
+  })
+  it("does not preserve admission for a refund short of the earned total", () => {
+    recordDepositAdmission(record, 5n * 10n ** 18n)
+    expect(() => preserveRefundedDepositAdmission(record, 5n * 10n ** 18n - 1n)).toThrow(
+      "did not cover",
+    )
+    list.mockReturnValue([{ ...record, sipaAddress: "new-address" }])
     expect(hasWalletEntry()).toBe(false)
   })
   it("does not admit a smaller deposit", () => {

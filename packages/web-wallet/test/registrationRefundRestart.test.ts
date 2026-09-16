@@ -23,6 +23,7 @@ import {
   hasDepositAdmission,
 } from "../src/features/identity/admission"
 import { saveWalletIdentity } from "../src/features/identity/walletIdentity"
+import { signOutNow } from "../src/features/identity/signOut"
 
 const h = vi.hoisted(() => ({
   sign: vi.fn(),
@@ -55,6 +56,7 @@ vi.mock("@obsidion/sdk", async (original) => ({
   ...(await original<object>()),
   ContractService: { getInstance: () => ({}) },
 }))
+vi.mock("../src/platform/auth/useAuthenticator", () => ({ peekAuthService: () => undefined }))
 vi.mock("../src/config/env", async (original) => ({
   ...(await original<object>()),
   getConfig: () => h.config,
@@ -235,6 +237,40 @@ describe("refund then restart the earned registration", () => {
     )
     expect(h.send).toHaveBeenCalledWith(OWNER, "0x1234")
     expect(getPendingStore().get(OWNER)?.sweepTxHash).toBe(HASH)
+  })
+  it("restarts after a sign-out cleared the admission receipt and the refunded address holds nothing", async () => {
+    signOutNow()
+    expect(hasDepositAdmission(old)).toBe(false)
+    expect(hasWalletEntry()).toBe(false)
+    await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 2 })
+    expect(hasWalletEntry()).toBe(false)
+    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+    expect(result.kind).toBe("pending")
+    expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(NEW)
+    expect(hasWalletEntry()).toBe(true)
+  })
+  it("does not restart on a refund that moved less than the earned total", async () => {
+    signOutNow()
+    await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 2 })
+    h.receipt.mockResolvedValue({
+      status: "success",
+      logs: [
+        {
+          address: TOKEN,
+          topics: encodeEventTopics({
+            abi: erc20Abi,
+            eventName: "Transfer",
+            args: { from: OLD, to: OWNER },
+          }),
+          data: encodeAbiParameters([{ type: "uint256" }], [DAI]),
+        },
+      ],
+    })
+    await expect(
+      claimTag("demo", keys, h.config, {} as never, undefined, true, old),
+    ).rejects.toThrow("did not cover the earned price")
+    expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(OLD)
+    expect(hasWalletEntry()).toBe(false)
   })
   it.each(["underfunded", "incompatible quote"])(
     "does not submit a manual sweep when %s",
