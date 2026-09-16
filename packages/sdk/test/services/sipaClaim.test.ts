@@ -297,10 +297,13 @@ describe("readSipaFundingStatus", () => {
 
 describe("encodeRecoverErc20Call", () => {
   it("targets the SIPA with recoverERC20(signature, target, token, nonce) calldata", async () => {
-    const { decodeFunctionData: decode } = await import("viem")
-    const { SIPAAbi } = await import("@oxide/l1-contracts")
+    const { decodeFunctionData: decode, parseAbi } = await import("viem")
+    const SIPAAbi = parseAbi([
+      "function recoverERC20(bytes signature, address target, address token, bytes32 nonce)",
+    ])
     const signature = `0x${"cd".repeat(65)}` as Hex
     const call = encodeRecoverErc20Call({
+      protocol: "legacy-eoa",
       sipa: SIPA,
       signature,
       target: "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b",
@@ -337,7 +340,7 @@ describe("buildSipaSweepCall", () => {
   const deployArgs: SipaDeployArgs = {
     implementation: "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4",
     intentHash: `0x${"22".repeat(32)}`,
-    recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
+    recoveryCommitment: `0x${"44".repeat(32)}`,
     rollupVersion: 4127419662n,
     resweepable: false,
   }
@@ -388,7 +391,7 @@ describe("buildRegistrationSweepCall", () => {
   const deployArgs: SipaDeployArgs = {
     implementation: "0x9a1e3c2f5d7b8046a1c2e3f4d5b6a7089c0d1e2f",
     intentHash: `0x${"33".repeat(32)}`,
-    recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
+    recoveryCommitment: `0x${"44".repeat(32)}`,
     rollupVersion: 4127419662n,
     resweepable: false,
   }
@@ -409,6 +412,7 @@ describe("buildRegistrationSweepCall", () => {
     deployArgs,
     registrationData,
     consentSig,
+    bootstrap: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a" as Address,
     domainAuth,
     signedTerms: EMPTY_SIGNED_TERMS,
     r1Install,
@@ -422,6 +426,7 @@ describe("buildRegistrationSweepCall", () => {
     intentData: registrationData,
     proofs: encodeRegistrationProofs({
       consentSig,
+      bootstrap: args.bootstrap,
       domainAuth,
       signedTerms: EMPTY_SIGNED_TERMS,
       r1Install,
