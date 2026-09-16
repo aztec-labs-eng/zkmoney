@@ -9,12 +9,10 @@ import {
 } from "@oxide/l1-contracts"
 import {
   broadcastL1Operation,
+  broadcastLegacyL1Operation,
   broadcastL1OperationPair,
 } from "@oxide/oxide-client/broadcaster_calls.js"
-import {
-  L1OperationCondition,
-  type BroadcastL1Operation,
-} from "@oxide/oxide-lib/l1_operation_calldata.js"
+import { L1OperationCondition, type BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import {
   ContractService,
   SIPABroadcasterContract,
@@ -62,8 +60,7 @@ export async function withdrawalBroadcasts(
     throw new Error("The withdrawal token differs from its source deployment")
   }
   const protocol = tuple?.withdrawalProtocol ?? "legacy"
-  if (protocol !== "legacy" && protocol !== "l1-operation")
-    throw new Error("Unknown withdrawal protocol")
+  if (protocol !== "legacy" && protocol !== "l1-operation") throw new Error("Unknown withdrawal protocol")
   if (protocol === "l1-operation" && legacyCalls.length) {
     throw new Error("Use a structured swap operation for the withdrawal protocol")
   }
@@ -88,12 +85,10 @@ export async function withdrawalBroadcasts(
     )
   }
   const address = AztecAddress.fromStringUnsafe(tuple.l2SipaBroadcaster)
-  const artifact = await getSipaBroadcasterArtifact()
-  await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, address, () =>
-    Promise.resolve(artifact),
-  )
+  const artifact = await service.getArtifactForInstance(address, getSipaBroadcasterArtifact)
+  await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, address, () => Promise.resolve(artifact))
   const broadcaster = SIPABroadcasterContract.at(address, artifact, wallet)
-  if (protocol === "legacy") return [...legacyCalls, broadcastL1Operation(broadcaster, swap!)]
+  if (protocol === "legacy") return [...legacyCalls, broadcastLegacyL1Operation(broadcaster, swap!)]
   const withdrawal: BroadcastL1Operation = {
     target: EthAddress.fromString(tuple.pool!),
     payoutToken: EthAddress.fromString(tuple.token),
@@ -107,8 +102,6 @@ export async function withdrawalBroadcasts(
     condition: L1OperationCondition.messageInOutbox(),
   }
   return [
-    swap
-      ? broadcastL1OperationPair(broadcaster, [withdrawal, swap])
-      : broadcastL1Operation(broadcaster, withdrawal),
+    swap ? broadcastL1OperationPair(broadcaster, [withdrawal, swap]) : broadcastL1Operation(broadcaster, withdrawal),
   ]
 }

@@ -44,10 +44,7 @@ type Env = Record<string, string | undefined>
  * Fetch + validate + stamp, apart from the vite hooks so it can be tested without a build.
  * Returns undefined when the build sets no profile URL.
  */
-export async function bakeConfigProfile(
-  env: Env,
-  fetchImpl?: typeof fetch,
-): Promise<BakedProfile | undefined> {
+export async function bakeConfigProfile(env: Env, fetchImpl?: typeof fetch): Promise<BakedProfile | undefined> {
   const profileUrl = env.VITE_CONFIG_PROFILE_URL
   if (!profileUrl) {
     if (env.VITE_CONFIG_PROFILE_SNAPSHOT || env.VITE_CONFIG_PROFILE_SHA256)
@@ -74,8 +71,7 @@ export async function bakeConfigProfile(
       }
       profile = configProfileSchema.parse(JSON.parse(bytes.toString()))
     } else {
-      if (env.VITE_CONFIG_PROFILE_SHA256)
-        throw new Error("Pinned profile checksum requires a snapshot file")
+      if (env.VITE_CONFIG_PROFILE_SHA256) throw new Error("Pinned profile checksum requires a snapshot file")
       profile = await fetchConfigProfile(profileUrl, { fetchImpl })
     }
   } catch (e) {
@@ -84,14 +80,8 @@ export async function bakeConfigProfile(
     // refusing to build for a fallback that cannot exist yet deadlocks the deploy that would
     // publish it. Every other failure still fails the build. This is build time only — at boot a
     // 404 stays fatal, because there a missing document means one that was torn down.
-    if (
-      !env.VITE_CONFIG_PROFILE_SNAPSHOT &&
-      e instanceof ConfigProfileError &&
-      e.code === "NOT_FOUND"
-    ) {
-      console.warn(
-        `[bakedConfigProfile] ${profileUrl} does not exist yet — building with no baked profile`,
-      )
+    if (!env.VITE_CONFIG_PROFILE_SNAPSHOT && e instanceof ConfigProfileError && e.code === "NOT_FOUND") {
+      console.warn(`[bakedConfigProfile] ${profileUrl} does not exist yet — building with no baked profile`)
       return undefined
     }
     throw new Error(`${profileUrl}: ${(e as Error).message}`)
@@ -166,6 +156,7 @@ export function bakedConfigProfile(options: BakedConfigProfileOptions = {}): Plu
             VITE_CONFIG_EXPECTED_PROFILE_ID: env.VITE_CONFIG_EXPECTED_PROFILE_ID ?? "",
             bakedProfile: baked?.stamp ?? null,
             sourceRevision: env.VITE_APP_VERSION ?? null,
+            profileCompatibility: "history-v1",
             desiredRequest: env.VITE_DESIRED_REQUEST ?? null,
             profileSnapshotSha256: env.VITE_CONFIG_PROFILE_SHA256 ?? null,
           },

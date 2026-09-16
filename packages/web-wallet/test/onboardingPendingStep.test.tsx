@@ -76,6 +76,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     setObsidionAccount: h.setObsidionAccount,
   }),
   useAztecContext: () => h.aztec,
+  useContractServiceContext: () => ({ contractService: { service: true } }),
   useConfigValue: () => ({ value: h.asked, setValue: vi.fn() }),
 }))
 vi.mock("../src/config/env", async (importOriginal) => ({
@@ -145,9 +146,7 @@ vi.mock("@obsidion/web-ds", () => ({
     value: string
     onChange?: (value: string) => void
     placeholder?: string
-  }) => (
-    <input placeholder={placeholder} value={value} onChange={(e) => onChange?.(e.target.value)} />
-  ),
+  }) => <input placeholder={placeholder} value={value} onChange={(e) => onChange?.(e.target.value)} />,
   GradientHeroCard: ({
     title,
     subtitle,
@@ -170,13 +169,7 @@ vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
   GradientSpinner: () => <span>spinner</span>,
-  ConfirmationSheetDetailRow: ({
-    label,
-    value,
-  }: {
-    label: React.ReactNode
-    value: React.ReactNode
-  }) => (
+  ConfirmationSheetDetailRow: ({ label, value }: { label: React.ReactNode; value: React.ReactNode }) => (
     <div>
       {label}
       {value}
@@ -204,9 +197,7 @@ vi.mock("../src/features/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
 vi.mock("../src/features/onboarding/steps/InvitationStep", async (importOriginal) => {
-  const actual = await importOriginal<
-    typeof import("../src/features/onboarding/steps/InvitationStep")
-  >()
+  const actual = await importOriginal<typeof import("../src/features/onboarding/steps/InvitationStep")>()
   return {
     InvitationStep: (props: Parameters<typeof actual.InvitationStep>[0]) =>
       h.useRealLandingStep ? (
@@ -215,11 +206,7 @@ vi.mock("../src/features/onboarding/steps/InvitationStep", async (importOriginal
         <div>
           <button onClick={() => props.onUnlock("taga")}>landing-signin</button>
           {props.notice && (
-            <span>
-              {props.notice.kind === "taken"
-                ? `taken:${props.notice.handle}`
-                : props.notice.message}
-            </span>
+            <span>{props.notice.kind === "taken" ? `taken:${props.notice.handle}` : props.notice.message}</span>
           )}
         </div>
       ),
@@ -247,9 +234,7 @@ vi.mock("../src/features/onboarding/steps/ClaimTagModal", () => ({
   AllSetModal: () => <div>all-set</div>,
 }))
 vi.mock("../src/features/onboarding/steps/OnboardingCarousel", () => ({
-  OnboardingCarousel: ({ onDone }: { onDone: () => void }) => (
-    <button onClick={onDone}>Let's go!</button>
-  ),
+  OnboardingCarousel: ({ onDone }: { onDone: () => void }) => <button onClick={onDone}>Let's go!</button>,
 }))
 vi.mock("../src/features/onboarding/webRegistration", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/webRegistration")>()),
@@ -305,26 +290,17 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
 }))
 
 const { OnboardingScreen } = await import("../src/features/onboarding/OnboardingScreen")
-const { LostRegistrationNoticeCard } = await import(
-  "../src/features/onboarding/LostRegistrationNoticeCard"
+const { LostRegistrationNoticeCard } = await import("../src/features/onboarding/LostRegistrationNoticeCard")
+const { applyIdentityOutcome, getPendingStore } = await import("../src/features/onboarding/webRegistration")
+const { NameTakenError, PasskeyMismatchError } = await import("../src/features/onboarding/oxideOnboarding")
+const realOxideOnboarding = await vi.importActual<typeof import("../src/features/onboarding/oxideOnboarding")>(
+  "../src/features/onboarding/oxideOnboarding",
 )
-const { applyIdentityOutcome, getPendingStore } = await import(
-  "../src/features/onboarding/webRegistration"
-)
-const { NameTakenError, PasskeyMismatchError } = await import(
-  "../src/features/onboarding/oxideOnboarding"
-)
-const realOxideOnboarding = await vi.importActual<
-  typeof import("../src/features/onboarding/oxideOnboarding")
->("../src/features/onboarding/oxideOnboarding")
-const { loadWalletIdentity, saveWalletIdentity } = await import(
-  "../src/features/identity/walletIdentity"
-)
-const { loadRegistrationTerms, saveRegistrationTerms } = await import(
-  "../src/features/onboarding/registrationTerms"
-)
+const { loadWalletIdentity, saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
+const { loadRegistrationTerms, saveRegistrationTerms } = await import("../src/features/onboarding/registrationTerms")
 
 const fakeAccount = {
+  getAuthProvider: () => ({}),
   getAddress: () => ({ toString: () => L2_ADDRESS }),
   getCompleteAddress: () => ({ toString: () => L2_ADDRESS }),
 }
@@ -341,9 +317,7 @@ const CLAIM = { signature: "0x", nonce: "1", deadline: "4102444800" }
 let container: HTMLDivElement
 let root: Root
 
-function baseRecord(
-  over: Partial<PendingRegistrationRecord> = {},
-): Omit<PendingRegistrationRecord, "account"> {
+function baseRecord(over: Partial<PendingRegistrationRecord> = {}): Omit<PendingRegistrationRecord, "account"> {
   return {
     tag: "taga",
     nameHash: NAME_HASH,
@@ -453,12 +427,10 @@ beforeEach(async () => {
   h.collectOnboardingKeys.mockResolvedValue(fakeKeys)
   h.reusePasskeyAccount.mockResolvedValue(fakeKeys)
   h.resolveHandoff.mockResolvedValue(fakeResolved)
-  h.adoptHandoff.mockImplementation(
-    async (_wallet, _resolved, beforeCommit?: () => Promise<void>) => {
-      await beforeCommit?.()
-      return fakeKeys
-    },
-  )
+  h.adoptHandoff.mockImplementation(async (_wallet, _resolved, beforeCommit?: () => Promise<void>) => {
+    await beforeCommit?.()
+    return fakeKeys
+  })
   h.buildRetrySignDeps.mockReturnValue({ sign: true })
   h.runDetectionTick.mockResolvedValue("pending")
   h.buildWebDetectionDeps.mockImplementation(async (_config: unknown, extras = {}) => ({
@@ -491,9 +463,7 @@ describe("pending step — a policy refusal on retry", () => {
       code: "err",
     })
 
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>('[data-testid="pending-retry"]')!.click(),
-    )
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="pending-retry"]')!.click())
     expect(h.reusePasskeyAccount).toHaveBeenCalledTimes(2)
     expect(container.querySelector('[data-testid="pending-refused"]')).toBeNull()
   })
@@ -704,8 +674,7 @@ describe("pending step — escape, custody, and background closes", () => {
 
     const input = container.querySelector("input")
     expect(input).toBeTruthy()
-    const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!
-      .set!
+    const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!
     await act(async () => {
       setValue.call(input!, "freshtag")
       input!.dispatchEvent(new Event("input", { bubbles: true }))
@@ -898,10 +867,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     // Identity saved BEFORE the carousel: closing the tab mid-carousel loses nothing.
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga", address: L2_ADDRESS })
     // `named` mirrors the identity write: a handle was saved, so this is a named completion.
-    expect(h.fireEvent).toHaveBeenCalledWith(
-      "onboarding_completed",
-      expect.objectContaining({ named: true }),
-    )
+    expect(h.fireEvent).toHaveBeenCalledWith("onboarding_completed", expect.objectContaining({ named: true }))
     expect(container.textContent).toContain("all-set")
 
     await act(async () => {
@@ -1143,9 +1109,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
   })
 
   it("a nameless identity reuses the session's passkey, not the newest root on the browser", async () => {
-    const { setActiveCredentialId, setActiveStorageId } = await import(
-      "../src/platform/storage/activeStorage"
-    )
+    const { setActiveCredentialId, setActiveStorageId } = await import("../src/platform/storage/activeStorage")
     saveWalletIdentity({ address: L2_ADDRESS, claimedAt: 1 })
     setActiveStorageId("s")
     setActiveCredentialId("cred-bound")
@@ -1174,9 +1138,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
   })
 
   it("a nameless identity under a session with no passkey opens the chooser", async () => {
-    const { clearActiveCredentialId, setActiveStorageId } = await import(
-      "../src/platform/storage/activeStorage"
-    )
+    const { clearActiveCredentialId, setActiveStorageId } = await import("../src/platform/storage/activeStorage")
     saveWalletIdentity({ address: L2_ADDRESS, claimedAt: 1 })
     setActiveStorageId("s")
     clearActiveCredentialId()
@@ -1236,9 +1198,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(refused?.dataset.reason).toBe("RotatedCredentialError")
     expect(container.querySelector('[data-testid="create-retry"]')).toBeNull()
     expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(false)
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>('[data-testid="create-start-over"]')!.click(),
-    )
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="create-start-over"]')!.click())
     expect(container.textContent).toContain("landing-signin")
     expect(container.querySelector('[data-testid="create-refused"]')).toBeNull()
     // The next attempt starts clean: the refusal that ended the last one hides nothing now.
@@ -1312,9 +1272,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(container.querySelector('button[aria-label="Close"]')).toBeNull()
 
     // The op has no client-side abort — a submission that lands anyway surfaces the true outcome.
-    await act(async () =>
-      release({ kind: "custody", confirmed: false, oxideAccount: ACCOUNT, claim: CLAIM }),
-    )
+    await act(async () => release({ kind: "custody", confirmed: false, oxideAccount: ACCOUNT, claim: CLAIM }))
     expect(container.textContent).toContain("all-set")
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga" })
   })
@@ -1359,9 +1317,7 @@ describe("modal overlay — one node for the whole step sequence (ULT-803)", () 
     const node = overlay()
     expect(node).not.toBeNull()
 
-    await act(async () =>
-      release({ kind: "custody", confirmed: false, oxideAccount: ACCOUNT, claim: CLAIM }),
-    )
+    await act(async () => release({ kind: "custody", confirmed: false, oxideAccount: ACCOUNT, claim: CLAIM }))
     expect(container.textContent).toContain("all-set")
     expect(overlayCount()).toBe(1)
     expect(overlay()).toBe(node)
@@ -1449,9 +1405,7 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
       recordRecoveryMetadata,
     })
     const addWebauthnAccount = vi.fn()
-    const storageGet = vi
-      .spyOn(AccountStorage, "get")
-      .mockReturnValue({ addWebauthnAccount } as never)
+    const storageGet = vi.spyOn(AccountStorage, "get").mockReturnValue({ addWebauthnAccount } as never)
     const wallet = {
       deriveAccountAddress: vi.fn(async () => ({ toString: () => L2_ADDRESS })),
       createObsidionAccount: vi.fn(async () => fakeAccount),
@@ -1481,11 +1435,7 @@ describe("buildRetrySignDeps — re-broadcast half", () => {
 
   it("arms on any deployment (bootstrap-key gated), with the deriver + broadcast wired", async () => {
     storedCredential()
-    const deps = await realOxideOnboarding.buildRetrySignDeps(
-      "alice",
-      fakeKeys as never,
-      h.config as never,
-    )
+    const deps = await realOxideOnboarding.buildRetrySignDeps("alice", fakeKeys as never, h.config as never)
     expect(typeof deps.deriveRegistrationSipa).toBe("function")
     expect(typeof deps.broadcast).toBe("function")
     expect(deps.accountService).toBeDefined()
@@ -1795,14 +1745,12 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
     // storage moves to the hand-off's account.
     let tagBefore: string | undefined
     let tagAfter: string | undefined
-    h.adoptHandoff.mockImplementationOnce(
-      async (_wallet, _resolved, beforeCommit?: () => Promise<void>) => {
-        tagBefore = getPendingStore().current()?.tag
-        await beforeCommit?.()
-        tagAfter = getPendingStore().current()?.tag
-        return fakeKeys
-      },
-    )
+    h.adoptHandoff.mockImplementationOnce(async (_wallet, _resolved, beforeCommit?: () => Promise<void>) => {
+      tagBefore = getPendingStore().current()?.tag
+      await beforeCommit?.()
+      tagAfter = getPendingStore().current()?.tag
+      return fakeKeys
+    })
     await clickDeposit()
     expect(h.resolveHandoff).toHaveBeenCalledTimes(1)
     expect(tagBefore).toBe("oldtag")
@@ -1882,13 +1830,11 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
 
   it("once adoption starts, Cancel is withdrawn and the switch finishes", async () => {
     let release!: () => void
-    h.adoptHandoff.mockImplementationOnce(
-      async (_wallet, _resolved, beforeCommit?: () => Promise<void>) => {
-        await new Promise<void>((resolve) => (release = resolve))
-        await beforeCommit?.()
-        return fakeKeys
-      },
-    )
+    h.adoptHandoff.mockImplementationOnce(async (_wallet, _resolved, beforeCommit?: () => Promise<void>) => {
+      await new Promise<void>((resolve) => (release = resolve))
+      await beforeCommit?.()
+      return fakeKeys
+    })
     h.claimTag.mockImplementation(async (tag: string) => {
       await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
       return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
@@ -1981,6 +1927,7 @@ describe("deposit terms step — before any passkey prompt", () => {
     await clickDeposit()
     expect(h.resolveHandoff).toHaveBeenCalledWith(
       h.aztec.obsidionWallet,
+      { service: true },
       h.config,
       { credentialId: "cred-1", pubkeyHex: "ab12" },
       expect.any(Function),
@@ -2004,6 +1951,7 @@ describe("deposit terms step — before any passkey prompt", () => {
     // The campaign already made the passkey: assert it, never mint a second one.
     expect(h.resolveHandoff).toHaveBeenCalledWith(
       h.aztec.obsidionWallet,
+      { service: true },
       h.config,
       { credentialId: "cred-1", pubkeyHex: "ab12" },
       expect.any(Function),

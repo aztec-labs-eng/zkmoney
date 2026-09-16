@@ -18,7 +18,7 @@ export async function readInstalledPasskeyKey(
   pubkeyCandidates: readonly string[],
   deps: {
     reader: Pick<OxideL1Reader, "predictAccountAddress" | "getCode" | "readAuthKeys">
-    accountFactory: Address
+    accountFactories: readonly Address[]
     stop?: AbortSignal
   },
 ): Promise<string | undefined> {
@@ -27,12 +27,9 @@ export async function readInstalledPasskeyKey(
   const throwIfStopped = () => {
     if (deps.stop?.aborted) throw new Error("installed passkey key read stopped")
   }
-  const installedFor = async (msk: FieldLike): Promise<string[]> => {
+  const installedAt = async (accountFactory: Address, msk: FieldLike): Promise<string[]> => {
     throwIfStopped()
-    const account = await deps.reader.predictAccountAddress(
-      deps.accountFactory,
-      deriveBootstrapKey(msk).address,
-    )
+    const account = await deps.reader.predictAccountAddress(accountFactory, deriveBootstrapKey(msk).address)
     throwIfStopped()
     const code = await deps.reader.getCode(account)
     if (!code || code === "0x") return []
@@ -43,6 +40,9 @@ export async function readInstalledPasskeyKey(
       .map(authKeyPubkeyHex)
       .filter((hex): hex is string => hex !== undefined && wanted.has(hex))
   }
-  const matched = new Set((await Promise.all(masterKeys.map(installedFor))).flat())
+  const reads = deps.accountFactories.flatMap((accountFactory) =>
+    masterKeys.map((msk) => installedAt(accountFactory, msk)),
+  )
+  const matched = new Set((await Promise.all(reads)).flat())
   return matched.size === 1 ? [...matched][0] : undefined
 }

@@ -36,12 +36,7 @@ import {
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getConfig, l1ChainFor, type WebWalletConfig } from "../../config/env"
-import {
-  getOxideTuple,
-  l1PublicClient,
-  oxideEnvFor,
-  requireTupleField,
-} from "../../config/oxideTuple"
+import { getOxideTuple, l1PublicClient, oxideEnvFor, requireTupleField } from "../../config/oxideTuple"
 import { registrationRecordForSipa } from "../onboarding/webRegistration"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
@@ -120,10 +115,7 @@ export interface RecoveryDeps {
  * already-swept SIPA transfers nothing yet still confirms, which would settle the record as
  * `recovered` and hide a deposit that is on its way into the balance.
  */
-export async function recoverSipaDeposit(
-  record: SIPADepositRecord,
-  deps: RecoveryDeps,
-): Promise<Hex> {
+export async function recoverSipaDeposit(record: SIPADepositRecord, deps: RecoveryDeps): Promise<Hex> {
   if (!record.messageSecret) {
     throw new Error(
       "This wallet is still looking up this deposit's details. Recovery becomes available once it has them.",
@@ -253,13 +245,9 @@ export interface RecoverDepositOptions {
 }
 
 /** Recover `record` over whichever channel this build has. Resolves to the L1 recovery tx hash. */
-export async function recoverDeposit(
-  record: SIPADepositRecord,
-  opts: RecoverDepositOptions = {},
-): Promise<Hex> {
+export async function recoverDeposit(record: SIPADepositRecord, opts: RecoverDepositOptions = {}): Promise<Hex> {
   const config = getConfig()
-  if (record.l1ChainId !== config.l1ChainId)
-    throw new Error("Switch to the deposit’s original chain before recovery")
+  if (record.l1ChainId !== config.l1ChainId) throw new Error("Switch to the deposit’s original chain before recovery")
   const publicClient = l1PublicClient(config)
   const tuple = await getOxideTuple(config)
   const token = requireTupleField(tuple, "token") as Address
@@ -298,16 +286,11 @@ export async function recoverDeposit(
   const reader = createOxideL1Reader(publicClient)
   let accountInitCode: Hex | undefined
   if (record.origin?.protocol === "account") {
-    const predicted = await predictAccountAddress(
-      publicClient,
-      record.origin.accountFactory,
-      bootstrap.address,
-    )
+    const predicted = await predictAccountAddress(publicClient, record.origin.accountFactory, bootstrap.address)
     if (predicted.toLowerCase() !== record.origin.recoveryAccount.toLowerCase())
       throw new Error("Wallet keys do not match this deposit’s recovery account")
     const code = await reader.getCode(predicted)
-    if (!code || code === "0x")
-      accountInitCode = encodeAccountInitCode(record.origin.accountFactory, bootstrap.address)
+    if (!code || code === "0x") accountInitCode = encodeAccountInitCode(record.origin.accountFactory, bootstrap.address)
   }
 
   return await recoverSipaDeposit(record, {
@@ -371,10 +354,7 @@ async function recoveryDeployment(
       : await registrationCandidate(record)
   return {
     readDeployed: (sipa) => readSipaDeployed(publicClient, sipa),
-    candidates: [
-      ...sipaDeployArgCandidates(record, deployments),
-      ...(registration ? [registration] : []),
-    ],
+    candidates: [...sipaDeployArgCandidates(record, deployments), ...(registration ? [registration] : [])],
     predict: (candidate) =>
       candidate.protocol === "legacy-eoa"
         ? predictLegacySIPA(publicClient, candidate.sipaFactory, candidate.args)
@@ -395,9 +375,7 @@ async function recoveryDeployment(
  * commits to the registration intent (registration implementation, non-resweepable), which the
  * pending record does not persist — it is re-derived from the unlocked master secret.
  */
-async function registrationCandidate(
-  record: SIPADepositRecord,
-): Promise<SipaRecoverCandidate | null> {
+async function registrationCandidate(record: SIPADepositRecord): Promise<SipaRecoverCandidate | null> {
   const pending = registrationRecordForSipa(record.sipaAddress)
   // Legacy records lack the payment committed into the address; do not substitute a current quote.
   if (!pending || pending.fee === undefined || pending.beneficiary === undefined) return null
@@ -419,19 +397,14 @@ async function registrationCandidate(
     beneficiary: pending.beneficiary,
     masterSecret: msk,
   })
-  return {
-    protocol: "account",
-    sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
-    args: derivation.sipaArgs,
-  }
+  const sipaFactory = requireTupleField(tuple, "sipaFactory") as Address
+  return "recoveryAddress" in derivation.sipaArgs
+    ? { protocol: "legacy-eoa", sipaFactory, args: derivation.sipaArgs }
+    : { protocol: "account", sipaFactory, args: derivation.sipaArgs }
 }
 
 /** The SIPA's current token balance. */
-export function readSipaTokenBalance(
-  publicClient: PublicClient,
-  sipa: Address,
-  token: Address,
-): Promise<bigint> {
+export function readSipaTokenBalance(publicClient: PublicClient, sipa: Address, token: Address): Promise<bigint> {
   return publicClient.readContract({
     address: token,
     abi: erc20Abi,

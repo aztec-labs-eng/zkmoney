@@ -1,3 +1,4 @@
+import { predictLegacySIPA, type LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
 /**
  * SIPA self-resolution — the recipient plays resolver against the resolver's registry public
  * key using its own stealth private key (the ECDH is symmetric, so both sides derive the same
@@ -14,15 +15,12 @@ import { secp256k1 } from "@noble/curves/secp256k1"
 import { predictSIPA, type SipaDeployArgs } from "@oxide/l1-contracts"
 import type { Address, Hex, PublicClient } from "viem"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
-import {
-  buildDepositIntent,
-  readDepositSIPAImplementation,
-  type SipaIntent,
-} from "./sipaIntents.js"
+import { buildDepositIntent, readDepositSIPAImplementation, type SipaIntent } from "./sipaIntents.js"
 import {
   MAX_NONCE,
   computeStealthRecipientHash,
   deriveSharedSecret,
+  deriveRecoveryAddress,
   type SipaK1Point,
 } from "./sipaStealth.js"
 
@@ -71,12 +69,7 @@ export class SipaSelfResolver {
     nonce: number,
     recoveryAccount: EthAddress,
   ): Promise<SipaSelfResolution> {
-    const messageSecret = deriveSharedSecret(
-      this.resolverPublicKey,
-      this.userPrivateKey,
-      day,
-      nonce,
-    )
+    const messageSecret = deriveSharedSecret(this.resolverPublicKey, this.userPrivateKey, day, nonce)
     return {
       day,
       nonce,
@@ -96,6 +89,7 @@ export class SipaSelfResolver {
   async resolveAddress(args: {
     user: AztecAddress
     recoveryAccount: Address
+    protocol?: "legacy-eoa" | "account"
     day: number
     /** See {@link selfSipaNonce}. */
     nonce: number
@@ -106,38 +100,38 @@ export class SipaSelfResolver {
     depositPool: Address
     rollupVersion: bigint
   }): Promise<SelfResolvedSipa> {
-    const resolution = await this.resolve(
-      args.user,
-      args.day,
-      args.nonce,
-      EthAddress.fromString(args.recoveryAccount),
-    )
+    const resolution = await this.resolve(args.user, args.day, args.nonce, EthAddress.fromString(args.recoveryAccount))
     // A self-broadcast deposit is the deposit intent; its clone delegates to the deposit impl.
-    const implementation = await readDepositSIPAImplementation(
-      args.publicClient,
-      args.sipaFactory,
-      args.depositPool,
-    )
+    const implementation = await readDepositSIPAImplementation(args.publicClient, args.sipaFactory, args.depositPool)
     const intent = buildDepositIntent({
       implementation,
       recipientCommitment: resolution.recipientHash.toString() as Hex,
     })
-    const sipaArgs: SipaDeployArgs = {
+    const common = {
       implementation,
       intentHash: intent.intentHash,
-      recoveryCommitment: resolution.recoveryCommitment.toString() as Hex,
       rollupVersion: args.rollupVersion,
       resweepable: SELF_BROADCAST_RESWEEPABLE,
     }
-    const sipaAddress = await predictSIPA(
-      args.publicClient,
-      args.sipaFactory,
-      sipaArgs.implementation,
-      sipaArgs.intentHash,
-      sipaArgs.recoveryCommitment,
-      sipaArgs.rollupVersion,
-      sipaArgs.resweepable,
-    )
+    const sipaArgs: SipaDeployArgs | LegacySipaDeployArgs =
+      args.protocol === "legacy-eoa"
+        ? {
+            ...common,
+            recoveryAddress: deriveRecoveryAddress(this.userPublicKey, resolution.messageSecret).toString() as Address,
+          }
+        : { ...common, recoveryCommitment: resolution.recoveryCommitment.toString() as Hex }
+    const sipaAddress =
+      "recoveryAddress" in sipaArgs
+        ? await predictLegacySIPA(args.publicClient, args.sipaFactory, sipaArgs)
+        : await predictSIPA(
+            args.publicClient,
+            args.sipaFactory,
+            sipaArgs.implementation,
+            sipaArgs.intentHash,
+            sipaArgs.recoveryCommitment,
+            sipaArgs.rollupVersion,
+            sipaArgs.resweepable,
+          )
     return { sipaAddress, sipaArgs, intent, resolution }
   }
 }
@@ -146,7 +140,7 @@ export class SipaSelfResolver {
 export interface SelfResolvedSipa {
   sipaAddress: Address
   /** The address's CREATE2 preimage, in the SIPAFactory's deploy-args shape. */
-  sipaArgs: SipaDeployArgs
+  sipaArgs: SipaDeployArgs | LegacySipaDeployArgs
   /** The built deposit intent — `intentData`/`proofs` the broadcast publishes and the sweep reveals. */
   intent: SipaIntent
   resolution: SipaSelfResolution

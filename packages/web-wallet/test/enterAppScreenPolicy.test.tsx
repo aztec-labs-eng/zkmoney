@@ -37,6 +37,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAccountContext: () => ({ setObsidionAccount: vi.fn() }),
   useAztecContext: () => ({ obsidionWallet: { wallet: true } }),
+  useContractServiceContext: () => ({ contractService: {} }),
 }))
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
@@ -119,24 +120,13 @@ vi.mock("../src/features/onboarding/steps/ConfirmTagModal", () => ({
       {error && <p data-testid="confirm-tag-error">{error}</p>}
       <button data-testid="show-passkeys" onClick={onShowPasskeys} />
       <button data-testid="confirm-tag-close" onClick={onClose} />
-      <button
-        data-testid="confirm-tag-submit"
-        onClick={() => onConfirm(h.typedTag ?? initialHandle ?? "")}
-      />
+      <button data-testid="confirm-tag-submit" onClick={() => onConfirm(h.typedTag ?? initialHandle ?? "")} />
     </div>
   ),
 }))
 vi.mock("../src/features/onboarding/steps/InvitationStep", () => ({ InvitationStep: () => null }))
 vi.mock("@obsidion/web-ds", () => ({
-  PrimaryGradientButton: ({
-    title,
-    testId,
-    onClick,
-  }: {
-    title: string
-    testId?: string
-    onClick?: () => void
-  }) => (
+  PrimaryGradientButton: ({ title, testId, onClick }: { title: string; testId?: string; onClick?: () => void }) => (
     <button data-testid={testId} onClick={onClick}>
       {title}
     </button>
@@ -170,16 +160,13 @@ async function render(path: string | Entry = "/enter") {
 type EnterOptions = { gate: () => Promise<AbortSignal | undefined>; chooser?: boolean }
 /** An entry that waits at the gate the way the real one does, then answers `result`. */
 const gatedEntry = (result: unknown) =>
-  h.enterWithPasskey.mockImplementationOnce(
-    async (_w: unknown, _c: unknown, _h: unknown, options: EnterOptions) => {
-      await options.gate()
-      return result
-    },
-  )
+  h.enterWithPasskey.mockImplementationOnce(async (_w: unknown, _c: unknown, _h: unknown, options: EnterOptions) => {
+    await options.gate()
+    return result
+  })
 const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 
-const navigatedToClaim = () =>
-  h.navigate.mock.calls.some((call) => (call as unknown[])[0] === "/claim")
+const navigatedToClaim = () => h.navigate.mock.calls.some((call) => (call as unknown[])[0] === "/claim")
 
 const L2 = `0x${"ac".repeat(32)}`
 /** A recovered account with no registered name — the state the waitlist answer decides. */
@@ -367,9 +354,7 @@ describe("EnterAppScreen refusals", () => {
 
   it("an account-service lookup that timed out is the network refusal, not a closed prompt", async () => {
     const { AccountServiceTimeoutError } = await import("@obsidion/front-core")
-    h.enterWithPasskey.mockRejectedValueOnce(
-      new AccountServiceTimeoutError("/domain/reservation", 15_000),
-    )
+    h.enterWithPasskey.mockRejectedValueOnce(new AccountServiceTimeoutError("/domain/reservation", 15_000))
     await render()
     expect(refused()?.dataset.reason).toBe("error")
     expect(h.fireEvent).not.toHaveBeenCalledWith("action_failed", {
@@ -471,12 +456,10 @@ describe("EnterAppScreen refusals", () => {
 
   it("Cancel sign-in past the prompt ends the attempt as well as the screen", async () => {
     let attempt: AbortSignal | undefined
-    h.enterWithPasskey.mockImplementationOnce(
-      async (_w: unknown, _c: unknown, _h: unknown, options: EnterOptions) => {
-        attempt = await options.gate()
-        await new Promise(() => {})
-      },
-    )
+    h.enterWithPasskey.mockImplementationOnce(async (_w: unknown, _c: unknown, _h: unknown, options: EnterOptions) => {
+      attempt = await options.gate()
+      await new Promise(() => {})
+    })
     await render()
     await act(async () => byTestId("phone-steps-continue")!.click())
     await flush()
@@ -623,9 +606,7 @@ describe("EnterAppScreen reservation", () => {
     const { AccountServiceTimeoutError } = await import("@obsidion/front-core")
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
     unknownToCampaign()
-    h.reservedNameHashes.mockRejectedValueOnce(
-      new AccountServiceTimeoutError("/domain/reservation", 15_000),
-    )
+    h.reservedNameHashes.mockRejectedValueOnce(new AccountServiceTimeoutError("/domain/reservation", 15_000))
     await render("/enter?choose=1")
     expect(refused()?.dataset.reason).toBe("error")
     // The account is committed: a by-tag lookup could only find nothing and would drop this retry.
@@ -754,9 +735,7 @@ describe("EnterAppScreen reservation", () => {
     await act(async () => byTestId("confirm-tag-submit")!.click())
     await flush()
     expect(h.confirmTag).toHaveBeenCalledTimes(1)
-    expect(h.saveWalletIdentity).toHaveBeenCalledWith(
-      expect.objectContaining({ handle: "alice", address: L2 }),
-    )
+    expect(h.saveWalletIdentity).toHaveBeenCalledWith(expect.objectContaining({ handle: "alice", address: L2 }))
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
     expect(navigatedToClaim()).toBe(false)
   })

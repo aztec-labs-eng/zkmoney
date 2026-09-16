@@ -1,3 +1,4 @@
+import { getWebSipaBroadcasterArtifact } from "../../config/classArtifacts"
 /**
  * Session wiring for historic residual detection: read the manifest's other same-rollup entries,
  * bind the unlocked wallet's stealth key / PXE / L1 client, and run `probeHistoricResiduals`.
@@ -21,7 +22,6 @@ import {
 } from "@obsidion/front-core"
 import {
   fetchSipaNotes,
-  getSipaBroadcasterArtifact,
   IntraRollupMigrationService,
   isSipaDepositClaimed,
   SIPABroadcasterContract,
@@ -55,10 +55,7 @@ function pendingPaylinkService(checkSpent?: CheckSpent) {
 
 const chainSeconds = (wallet: ObsidionWallet) => latestChainSeconds(wallet.node).catch(() => null)
 
-export async function reconcilePendingPaylinks(
-  wallet: ObsidionWallet,
-  checkSpent?: CheckSpent,
-): Promise<void> {
+export async function reconcilePendingPaylinks(wallet: ObsidionWallet, checkSpent?: CheckSpent): Promise<void> {
   const sec = await chainSeconds(wallet)
   if (sec != null) await pendingPaylinkService(checkSpent).pendingPaylinks.reconcile(sec)
 }
@@ -92,11 +89,8 @@ export async function probeAccountResiduals(
   }
   const stealthPublicKey = deriveStealthKey(msk).publicKey
   const recipient = account.getAddress()
-  const depositMetadata = await (
-    await account.makeDepositSpendMetadataResolver()
-  )(recipient as never)
+  const depositMetadata = await (await account.makeDepositSpendMetadataResolver())(recipient as never)
   const scanHead = await publicClient.getBlockNumber({ cacheTime: 0 })
-  const broadcasterArtifact = await getSipaBroadcasterArtifact()
   const found = await probeHistoricResiduals({
     wallet,
     account,
@@ -109,6 +103,7 @@ export async function probeAccountResiduals(
       scanRange: (tuple) => deploymentScanRange(publicClient, tuple, scanHead),
       sources: async (tuple) => {
         const { broadcaster } = await setupSipaDiscovery({
+          artifactFor: (address) => getWebSipaBroadcasterArtifact(wallet, address),
           pxe: wallet.pxe as never,
           node: wallet.node as never,
           publicClient,
@@ -118,7 +113,7 @@ export async function probeAccountResiduals(
         })
         const contract = SIPABroadcasterContract.at(
           broadcaster,
-          broadcasterArtifact,
+          await getWebSipaBroadcasterArtifact(wallet, broadcaster),
           wallet as never,
         )
         const notes = await fetchSipaNotes(contract, recipient as never)

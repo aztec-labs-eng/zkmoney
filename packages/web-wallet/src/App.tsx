@@ -30,13 +30,9 @@ import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
 import { hasWalletEntry, reportGateBounce } from "./features/identity/admission"
 import { loadOnboardedIdentity, loadWalletIdentity } from "./features/identity/walletIdentity"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
-import {
-  buildWebDetectionDeps,
-  runBootDetection,
-  startDetectionLoop,
-} from "./features/onboarding/webRegistration"
+import { buildWebDetectionDeps, runBootDetection, startDetectionLoop } from "./features/onboarding/webRegistration"
 import { walletResumeExtras } from "./features/onboarding/registrationResume"
-import { useSponsoredRailPending } from "./features/onboarding/registrationRail"
+import { useSponsoredRailPending } from "./features/onboarding/sponsoredRailReadiness"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
@@ -120,9 +116,7 @@ function createAppServices() {
     configService: new LocalConfigStore(storageAdapter),
     contractServiceStorage: new BrowserContractServiceStorage(config.network),
     // L1 address screening (withdraw recipient, deposit EOA). Unconfigured builds pass everything.
-    screener: config.predicate
-      ? new PredicateScreeningService(config.predicate)
-      : passThroughScreener,
+    screener: config.predicate ? new PredicateScreeningService(config.predicate) : passThroughScreener,
     // TEE co-signer for oxide-token operations. Portal comes from the oxide
     // tuple; an empty `config.enclaveUrl` dials the manifest's own enclaveUrl.
     assetOptions: {
@@ -158,8 +152,7 @@ function RegistrationDetectionMount() {
       config,
       obsidionWallet
         ? {
-            buildDeps: () =>
-              buildWebDetectionDeps(config, walletResumeExtras(config, obsidionWallet)),
+            buildDeps: () => buildWebDetectionDeps(config, walletResumeExtras(config, obsidionWallet)),
           }
         : {},
     )
@@ -206,9 +199,7 @@ function AccountGate() {
   )
 }
 
-const DemoEmptyBalance = import.meta.env.DEV
-  ? lazy(() => import("./dev/DemoEmptyBalance"))
-  : () => null
+const DemoEmptyBalance = import.meta.env.DEV ? lazy(() => import("./dev/DemoEmptyBalance")) : () => null
 
 /**
  * The asset layer (token service, balances, TEE-signer connect) — mounted only
@@ -217,11 +208,7 @@ const DemoEmptyBalance = import.meta.env.DEV
  * sync, TEE connect) alongside the sponsored account-setup tx starves it on the
  * single-threaded browser PXE, which hangs onboarding on slower machines.
  */
-function AssetGate({
-  assetOptions,
-}: {
-  assetOptions: ReturnType<typeof createAppServices>["assetOptions"]
-}) {
+function AssetGate({ assetOptions }: { assetOptions: ReturnType<typeof createAppServices>["assetOptions"] }) {
   return (
     <AssetProvider assetOptions={assetOptions}>
       {import.meta.env.DEV && isDemoMode() && (
@@ -352,77 +339,78 @@ export function App({ boot }: { boot: WebBootConfig }) {
                 <PxeBootProvider>
                   <BrowserRouter>
                     {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}
-                    <ScanNavigationProvider><ScreeningProvider screener={services.screener}><Routes>
-                      {/* Google's OAuth redirect (email-locked paylink claims) — outside AppShell AND the
+                    <ScanNavigationProvider>
+                      <ScreeningProvider screener={services.screener}>
+                        <Routes>
+                          {/* Google's OAuth redirect (email-locked paylink claims) — outside AppShell AND the
                   PXE gate on purpose: it renders in a popup that only relays the token to its
                   opener, so booting a PXE there would be a multi-second stall for a window about to
                   close. */}
-                      <Route path={GOOGLE_CALLBACK_PATH} element={<GoogleCallbackScreen />} />
-                      <Route
-                        element={
-                          <AppShell
-                            notice={
-                              boot.bootedFromBakedProfile && boot.bakedProfile ? (
-                                <BakedProfileNotice publishedAt={boot.bakedProfile.publishedAt} />
-                              ) : undefined
-                            }
-                          />
-                        }
-                      >
-                        {/* Payment-request link entry. The page itself sits outside AccountGate so
-                      the SIPA pay-QR paints before PXE is up; the accountless right pane
-                      nests AccountGate + the existing /claim wizard (OnboardingScreen). */}
-                        <Route path="request" element={<RequestLandingScreen />}>
-                          <Route element={<AccountGate />}>
-                            <Route index element={<OnboardingScreen embedded />} />
-                          </Route>
-                        </Route>
-                        {/* PXE-gated; AccountProvider (useAccount) for every surface. */}
-                        <Route element={<AccountGate />}>
-                          {/* Onboarding needs only useAccount — kept out of the asset layer. The signup
-                        wizard is full-bleed (it carries its own invitation chrome). */}
-                          <Route path="claim/:handle?" element={<OnboardingScreen />} />
-                          <Route path="enter" element={<EnterAppScreen />} />
-                          {/* Wallet + paylink surfaces additionally mount the asset layer. */}
+                          <Route path={GOOGLE_CALLBACK_PATH} element={<GoogleCallbackScreen />} />
                           <Route
                             element={
-                              <AssetGate assetOptions={services.assetOptions} />
+                              <AppShell
+                                notice={
+                                  boot.bootedFromBakedProfile && boot.bakedProfile ? (
+                                    <BakedProfileNotice publishedAt={boot.bakedProfile.publishedAt} />
+                                  ) : undefined
+                                }
+                              />
                             }
                           >
-                            {/* Wallet surface: desktop sidebar shell; requires a claimed identity +
-                          unlocked MSK (WalletGate renders the unlock pane inside the shell). */}
-                            <Route element={<SidebarLayout mobilePageHeaderPaths={["/contacts", "/connect"]} enablePhoneScan />}>
-                              <Route element={<WalletGate />}>
-                                <Route index element={<HomeScreen />} />
-                                <Route path="activity" element={<ActivityScreen />} />
-                                <Route path="settings" element={<SettingsScreen />} />
-                                <Route path="receive" element={<ReceiveScreen />} />
-                                <Route path="contacts" element={<ContactsScreen />} />
-                                <Route path="connect" element={<ConnectReceiveScreen />} />
-                                <Route path="contacts/:idOrTag" element={<ContactDetailScreen />} />
-                                <Route element={<NameGate />}>
-                                  <Route path="links/new" element={<NewLinkScreen />} />
-                                  <Route path="requests/new" element={<NewRequestLinkScreen />} />
-                                  <Route path="deposit" element={<DepositScreen />} />
-                                  <Route path="send" element={<SendScreen />} />
-                                  <Route
-                                    path="contacts/:idOrTag/send"
-                                    element={<ContactPayScreen mode="send" />}
-                                  />
-                                  <Route path="withdraw" element={<WithdrawScreen />} />
-                                </Route>
+                            {/* Payment-request link entry. The page itself sits outside AccountGate so
+                      the SIPA pay-QR paints before PXE is up; the accountless right pane
+                      nests AccountGate + the existing /claim wizard (OnboardingScreen). */}
+                            <Route path="request" element={<RequestLandingScreen />}>
+                              <Route element={<AccountGate />}>
+                                <Route index element={<OnboardingScreen embedded />} />
                               </Route>
                             </Route>
-                            {/* Link view is identity-free but needs the asset layer to claim. */}
-                            <Route path="link" element={<LinkViewScreen />} />
+                            {/* PXE-gated; AccountProvider (useAccount) for every surface. */}
+                            <Route element={<AccountGate />}>
+                              {/* Onboarding needs only useAccount — kept out of the asset layer. The signup
+                        wizard is full-bleed (it carries its own invitation chrome). */}
+                              <Route path="claim/:handle?" element={<OnboardingScreen />} />
+                              <Route path="enter" element={<EnterAppScreen />} />
+                              {/* Wallet + paylink surfaces additionally mount the asset layer. */}
+                              <Route element={<AssetGate assetOptions={services.assetOptions} />}>
+                                {/* Wallet surface: desktop sidebar shell; requires a claimed identity +
+                          unlocked MSK (WalletGate renders the unlock pane inside the shell). */}
+                                <Route
+                                  element={
+                                    <SidebarLayout mobilePageHeaderPaths={["/contacts", "/connect"]} enablePhoneScan />
+                                  }
+                                >
+                                  <Route element={<WalletGate />}>
+                                    <Route index element={<HomeScreen />} />
+                                    <Route path="activity" element={<ActivityScreen />} />
+                                    <Route path="settings" element={<SettingsScreen />} />
+                                    <Route path="receive" element={<ReceiveScreen />} />
+                                    <Route path="contacts" element={<ContactsScreen />} />
+                                    <Route path="connect" element={<ConnectReceiveScreen />} />
+                                    <Route path="contacts/:idOrTag" element={<ContactDetailScreen />} />
+                                    <Route element={<NameGate />}>
+                                      <Route path="links/new" element={<NewLinkScreen />} />
+                                      <Route path="requests/new" element={<NewRequestLinkScreen />} />
+                                      <Route path="deposit" element={<DepositScreen />} />
+                                      <Route path="send" element={<SendScreen />} />
+                                      <Route path="contacts/:idOrTag/send" element={<ContactPayScreen mode="send" />} />
+                                      <Route path="withdraw" element={<WithdrawScreen />} />
+                                    </Route>
+                                  </Route>
+                                </Route>
+                                {/* Link view is identity-free but needs the asset layer to claim. */}
+                                <Route path="link" element={<LinkViewScreen />} />
+                              </Route>
+                            </Route>
+                            {/* Unknown routes: branded 404 outside the PXE gate — no boot splash for a dead URL. */}
+                            <Route element={<OnboardingLayout />}>
+                              <Route path="*" element={<NotFoundScreen />} />
+                            </Route>
                           </Route>
-                        </Route>
-                        {/* Unknown routes: branded 404 outside the PXE gate — no boot splash for a dead URL. */}
-                        <Route element={<OnboardingLayout />}>
-                          <Route path="*" element={<NotFoundScreen />} />
-                        </Route>
-                      </Route>
-                    </Routes></ScreeningProvider></ScanNavigationProvider>
+                        </Routes>
+                      </ScreeningProvider>
+                    </ScanNavigationProvider>
                   </BrowserRouter>
                   {/* Global error/info modal — any catch block surfaces it via showErrorModal(). */}
                   <ErrorModalHost />

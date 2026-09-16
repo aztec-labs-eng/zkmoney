@@ -43,17 +43,11 @@ describe("readInstalledPasskeyKey", () => {
     const reader = readerOver({ [accountOf(first)]: deployed(entry(REAL)) })
     const key = await readInstalledPasskeyKey([first, second], [REAL, OTHER], {
       reader,
-      accountFactory: FACTORY,
+      accountFactories: [FACTORY],
     })
     expect(key).toBe(REAL)
-    expect(reader.predictAccountAddress).toHaveBeenCalledWith(
-      FACTORY,
-      deriveBootstrapKey(first).address,
-    )
-    expect(reader.predictAccountAddress).toHaveBeenCalledWith(
-      FACTORY,
-      deriveBootstrapKey(second).address,
-    )
+    expect(reader.predictAccountAddress).toHaveBeenCalledWith(FACTORY, deriveBootstrapKey(first).address)
+    expect(reader.predictAccountAddress).toHaveBeenCalledWith(FACTORY, deriveBootstrapKey(second).address)
     expect(reader.readAuthKeys).toHaveBeenCalledTimes(1)
     expect(reader.readAuthKeys).toHaveBeenCalledWith(accountOf(first), MAX_PASSKEY_CANDIDATES)
   })
@@ -64,7 +58,7 @@ describe("readInstalledPasskeyKey", () => {
     expect(shouted.slice(2)).not.toBe(OTHER)
     const key = await readInstalledPasskeyKey([first, second], [REAL, shouted], {
       reader,
-      accountFactory: FACTORY,
+      accountFactories: [FACTORY],
     })
     expect(key).toBe(OTHER)
   })
@@ -72,9 +66,26 @@ describe("readInstalledPasskeyKey", () => {
   it("reads one account when only one master key is present", async () => {
     const reader = readerOver({ [accountOf(first)]: deployed(entry(REAL)) })
     expect(
-      await readInstalledPasskeyKey([first], [REAL, OTHER], { reader, accountFactory: FACTORY }),
+      await readInstalledPasskeyKey([first], [REAL, OTHER], {
+        reader,
+        accountFactories: [FACTORY],
+      }),
     ).toBe(REAL)
     expect(reader.predictAccountAddress).toHaveBeenCalledTimes(1)
+  })
+
+  it("spans every catalog factory and stays one answer when both hold the same key", async () => {
+    const OTHER_FACTORY = "0x00000000000000000000000000000000000000f8" as const
+    const reader = readerOver({
+      [accountOf(first)]: deployed(entry(REAL)),
+    })
+    expect(
+      await readInstalledPasskeyKey([first], [REAL, OTHER], {
+        reader,
+        accountFactories: [FACTORY, OTHER_FACTORY],
+      }),
+    ).toBe(REAL)
+    expect(reader.predictAccountAddress).toHaveBeenCalledTimes(2)
   })
 
   it("no code on either account: nothing, and no key read", async () => {
@@ -82,7 +93,7 @@ describe("readInstalledPasskeyKey", () => {
     expect(
       await readInstalledPasskeyKey([first, second], [REAL, OTHER], {
         reader,
-        accountFactory: FACTORY,
+        accountFactories: [FACTORY],
       }),
     ).toBeUndefined()
     expect(reader.readAuthKeys).not.toHaveBeenCalled()
@@ -93,14 +104,14 @@ describe("readInstalledPasskeyKey", () => {
     expect(
       await readInstalledPasskeyKey([first, second], [REAL, OTHER], {
         reader: empty,
-        accountFactory: FACTORY,
+        accountFactories: [FACTORY],
       }),
     ).toBeUndefined()
     const unrelated = readerOver({ [accountOf(first)]: deployed(entry(UNRELATED)) })
     expect(
       await readInstalledPasskeyKey([first, second], [REAL, OTHER], {
         reader: unrelated,
-        accountFactory: FACTORY,
+        accountFactories: [FACTORY],
       }),
     ).toBeUndefined()
   })
@@ -112,7 +123,7 @@ describe("readInstalledPasskeyKey", () => {
     expect(
       await readInstalledPasskeyKey([first, second], [REAL, OTHER], {
         reader,
-        accountFactory: FACTORY,
+        accountFactories: [FACTORY],
       }),
     ).toBe(REAL)
   })
@@ -122,7 +133,7 @@ describe("readInstalledPasskeyKey", () => {
     expect(
       await readInstalledPasskeyKey([first, second], [REAL, OTHER], {
         reader: oneAccount,
-        accountFactory: FACTORY,
+        accountFactories: [FACTORY],
       }),
     ).toBeUndefined()
     const twoAccounts = readerOver({
@@ -132,7 +143,7 @@ describe("readInstalledPasskeyKey", () => {
     expect(
       await readInstalledPasskeyKey([first, second], [REAL, OTHER], {
         reader: twoAccounts,
-        accountFactory: FACTORY,
+        accountFactories: [FACTORY],
       }),
     ).toBeUndefined()
   })
@@ -145,7 +156,7 @@ describe("readInstalledPasskeyKey", () => {
     expect(
       await readInstalledPasskeyKey([first, second], [REAL, OTHER], {
         reader,
-        accountFactory: FACTORY,
+        accountFactories: [FACTORY],
       }),
     ).toBe(REAL)
   })
@@ -156,7 +167,7 @@ describe("readInstalledPasskeyKey", () => {
       expect(
         await readInstalledPasskeyKey([first, second], [REAL, OTHER], {
           reader,
-          accountFactory: FACTORY,
+          accountFactories: [FACTORY],
         }),
       ).toBe(REAL)
     }
@@ -168,7 +179,7 @@ describe("readInstalledPasskeyKey", () => {
     expect(
       await readInstalledPasskeyKey([first, second], [REAL, OTHER], {
         reader,
-        accountFactory: FACTORY,
+        accountFactories: [FACTORY],
       }),
     ).toBeUndefined()
   })
@@ -182,7 +193,7 @@ describe("readInstalledPasskeyKey", () => {
     await expect(
       readInstalledPasskeyKey([first], [REAL, OTHER], {
         reader: before,
-        accountFactory: FACTORY,
+        accountFactories: [FACTORY],
         stop: stoppedBefore.signal,
       }),
     ).rejects.toThrow()
@@ -197,7 +208,7 @@ describe("readInstalledPasskeyKey", () => {
     await expect(
       readInstalledPasskeyKey([first], [REAL, OTHER], {
         reader: afterPrediction,
-        accountFactory: FACTORY,
+        accountFactories: [FACTORY],
         stop: stopAtPrediction.signal,
       }),
     ).rejects.toThrow()
@@ -212,7 +223,7 @@ describe("readInstalledPasskeyKey", () => {
     await expect(
       readInstalledPasskeyKey([first], [REAL, OTHER], {
         reader: afterCode,
-        accountFactory: FACTORY,
+        accountFactories: [FACTORY],
         stop: stopAtCode.signal,
       }),
     ).rejects.toThrow()
@@ -236,7 +247,7 @@ describe("readInstalledPasskeyKey", () => {
     await expect(
       readInstalledPasskeyKey([first, second], [REAL, OTHER], {
         reader,
-        accountFactory: FACTORY,
+        accountFactories: [FACTORY],
         stop: stop.signal,
       }),
     ).rejects.toThrow(/RPC down/)
@@ -255,7 +266,7 @@ describe("readInstalledPasskeyKey", () => {
       await expect(
         readInstalledPasskeyKey([first, second], [REAL, OTHER], {
           reader,
-          accountFactory: FACTORY,
+          accountFactories: [FACTORY],
         }),
       ).rejects.toThrow(/RPC down/)
     }

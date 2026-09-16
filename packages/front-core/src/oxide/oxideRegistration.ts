@@ -1,3 +1,4 @@
+import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
 /**
  * Deposit-gated name registration (registration-fee.md: registration by deposit). The name is
  * registered by funding a registration SIPA whose address commits to the record and the owner's
@@ -30,30 +31,13 @@ import {
   type R1PublicKeyArg,
   type UserRecordArg,
 } from "@oxide/l1-contracts"
-import {
-  EMPTY_SIGNED_TERMS,
-  type DomainAuthArg,
-  type SignedTermsArg,
-  type SipaDeployArgs,
-} from "@obsidion/sdk"
+import { EMPTY_SIGNED_TERMS, type DomainAuthArg, type SignedTermsArg, type SipaDeployArgs } from "@obsidion/sdk"
 
 import { composeWireNameHash } from "../core/services/wireDomain"
 import { isRegistrationEscalated, isTerminalRegistrationPhase } from "../core/services/registration"
-import type {
-  PendingRegistrationPhase,
-  PendingRegistrationRecord,
-} from "../core/services/registration"
-import type {
-  AccountServiceClient,
-  NameClaimResponse,
-  SignedTermsResponse,
-} from "./accountServiceClient"
-import {
-  AccountServiceError,
-  isClaimAttemptsExhausted,
-  isNameBlocked,
-  isNameReserved,
-} from "./accountServiceClient"
+import type { PendingRegistrationPhase, PendingRegistrationRecord } from "../core/services/registration"
+import type { AccountServiceClient, NameClaimResponse, SignedTermsResponse } from "./accountServiceClient"
+import { AccountServiceError, isClaimAttemptsExhausted, isNameBlocked, isNameReserved } from "./accountServiceClient"
 import { deriveBootstrapKey, type FieldLike } from "./oxideAccountKeys"
 import { credentialIdToMetadata } from "./oxideWebAuthn"
 import { consentDigest } from "./oxideRegistrationData"
@@ -90,6 +74,8 @@ export interface OxideL1Reader {
   readAuthKeys(account: Address, max: number): Promise<readonly AuthKeyEntry[]>
   /** Deployed bytecode at `address`, or undefined/"0x" when absent. */
   getCode(address: Address): Promise<Hex | undefined>
+  readNamePortalRegistry(namePortal: Address): Promise<Address>
+  readFactoryImplementation(accountFactory: Address): Promise<Address>
 }
 
 /** The registry reads the registration machine actually calls — a narrow slice of the shared reader. */
@@ -148,7 +134,7 @@ export interface RegistrationDerivationInput {
 export interface RegistrationDerivation {
   sipaAddress: Address
   /** CREATE2 args (incl. the nonzero `registration`) a relayer deploys the clone with. */
-  sipaArgs: SipaDeployArgs
+  sipaArgs: SipaDeployArgs | LegacySipaDeployArgs
   origin: SipaOrigin
   /** ABI-encoded registration intent — the `registrationData` the sweep passes to `register`. */
   registrationData: Hex
@@ -185,16 +171,14 @@ export interface RegistrationSipaSeed {
 }
 
 /** Derives the registration SIPA for a record; closes over env + resolver so the session stays pure. */
-export type RegistrationSipaDeriver = (
-  input: RegistrationDerivationInput,
-) => Promise<RegistrationDerivation>
+export type RegistrationSipaDeriver = (input: RegistrationDerivationInput) => Promise<RegistrationDerivation>
 
 /** Everything a relayer needs to deploy the SIPA and call the 7-arg registration sweep, plus the
  *  note-delivery pair (`recipient` + `sharedSecretSalt`) the L2 broadcast delivers the recipient's
  *  SIPANote from. */
 export interface RegistrationBroadcastPayload {
   sipaAddress: Address
-  sipaArgs: SipaDeployArgs
+  sipaArgs: SipaDeployArgs | LegacySipaDeployArgs
   registrationData: Hex
   consentSig: Hex
   bootstrap: Address
@@ -276,9 +260,7 @@ function assemblePayload(
 /** The EntryPoint the install op is bound to; registration needs it present and non-zero. */
 function requireEntryPoint(env: OxideRegistrationEnv): Address {
   if (!env.entryPoint || /^0x0+$/.test(env.entryPoint)) {
-    throw new Error(
-      "oxide registration env lacks a non-zero EntryPoint — the sweep installs the passkey through it",
-    )
+    throw new Error("oxide registration env lacks a non-zero EntryPoint — the sweep installs the passkey through it")
   }
   return env.entryPoint
 }
@@ -324,6 +306,11 @@ async function consentFor(
   passkey?: AccountPasskey,
 ): Promise<Hex> {
   const metadata = await l1.readAccountMetadataRegistry(env.registry)
+  if ("recoveryAddress" in derivation.sipaArgs) {
+    return deriveBootstrapKey(masterSecret).sign({
+      hash: consentDigest(derivation.recordData, env.l1ChainId, metadata, derivation.sipaAddress),
+    })
+  }
   return signAccountDigest({
     account,
     chainId: env.l1ChainId,
@@ -510,9 +497,7 @@ function serialize<T>(run: () => Promise<T>): Promise<T> {
 
 // ── Session ───────────────────────────────────────────────────────────────────
 
-export function startOxideRegistrationSession(
-  deps: OxideRegistrationSessionDeps,
-): Promise<OxideSessionResult> {
+export function startOxideRegistrationSession(deps: OxideRegistrationSessionDeps): Promise<OxideSessionResult> {
   return serialize(() => sessionBody(deps))
 }
 
@@ -542,9 +527,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   const heldName = await l1.readNameOf(env.registry, oxideAccount)
   if (!ZERO_HASH_RE.test(heldName) && heldName.toLowerCase() !== nameHash.toLowerCase()) {
     const localTag = (await deps.resolveLocalTag?.(heldName)) ?? null
-    const adoptable =
-      localTag !== null &&
-      (await recordHoldsL2Address(l1, env.registry, oxideAccount, deps.l2Address))
+    const adoptable = localTag !== null && (await recordHoldsL2Address(l1, env.registry, oxideAccount, deps.l2Address))
     return {
       status: "already_registered",
       name: adoptable ? `${localTag}.${env.ensDomain}` : null,
@@ -629,14 +612,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     logger.warn("[oxideRegistration] persistStealthScalar failed (re-derivable):", err)
   }
 
-  const consentSig = await consentFor(
-    deps.masterSecret,
-    oxideAccount,
-    derivation,
-    env,
-    l1,
-    deps.passkey,
-  )
+  const consentSig = await consentFor(deps.masterSecret, oxideAccount, derivation, env, l1, deps.passkey)
   const r1Install = await buildRegistrationR1Install(
     deps.masterSecret,
     oxideAccount,
@@ -653,9 +629,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   const runBroadcast = () =>
     deps.broadcast(payload).then(
       async () => {
-        await pendingStore
-          .upsert(oxideAccount, { broadcast: true, lastBroadcastAt: Date.now() })
-          .catch(() => {})
+        await pendingStore.upsert(oxideAccount, { broadcast: true, lastBroadcastAt: Date.now() }).catch(() => {})
         return true
       },
       (err) => {
@@ -693,10 +667,7 @@ export interface ResumeOptions {
   expectedRecord?: { account: string; nameHash: string }
 }
 
-export function resumeOxideRegistration(
-  deps: OxideResumeDeps,
-  opts: ResumeOptions = {},
-): Promise<OxideResumeOutcome> {
+export function resumeOxideRegistration(deps: OxideResumeDeps, opts: ResumeOptions = {}): Promise<OxideResumeOutcome> {
   return serialize(() => resumeTick(deps, opts))
 }
 
@@ -717,9 +688,7 @@ async function resumeTick(deps: OxideResumeDeps, opts: ResumeOptions): Promise<O
     return outcome
   } catch (err) {
     logger.warn("[oxideRegistration] resume tick failed:", err)
-    await deps.pendingStore
-      .upsert(record.account, { nextAttemptAt: now() + RESUME_TRANSIENT_RETRY_MS })
-      .catch(() => {})
+    await deps.pendingStore.upsert(record.account, { nextAttemptAt: now() + RESUME_TRANSIENT_RETRY_MS }).catch(() => {})
     return "pending"
   }
 }
@@ -770,10 +739,7 @@ async function resumeTickBody(
   const heldName = await l1.readNameOf(env.registry, account)
   if (!ZERO_HASH_RE.test(heldName) && heldName.toLowerCase() !== nameHash.toLowerCase()) {
     const localTag = (await deps.resolveLocalTag?.(heldName)) ?? null
-    if (
-      localTag !== null &&
-      (await recordHoldsL2Address(l1, env.registry, account, record.l2Address))
-    ) {
+    if (localTag !== null && (await recordHoldsL2Address(l1, env.registry, account, record.l2Address))) {
       await pendingStore.upsert(account, { tag: localTag, nameHash: heldName })
       await pendingStore.close(account, "confirmed")
       return "confirmed"
@@ -795,18 +761,14 @@ async function resumeTickBody(
   // balance cannot be missed that way, so it backstops the scan — the same read the relayer sweeps
   // on. A swept SIPA reads zero either way and correctly stays unfunded.
   const total =
-    observed > 0n
-      ? observed
-      : await deposits.readBalance(sipa, record.depositToken as Address).catch(() => 0n)
+    observed > 0n ? observed : await deposits.readBalance(sipa, record.depositToken as Address).catch(() => 0n)
   const funded = total > 0n && total >= floor
   const swept = sweeps.length > 0
 
   if (swept && record.sweptAt === undefined) {
     // The sweep landed but the registry read above is still zero (RPC lag / reorg window): stamp it
     // and keep polling the registry, which is the authoritative close.
-    await pendingStore
-      .upsert(account, { sweptAt: now(), sweepTxHash: sweeps[0].txHash })
-      .catch(() => {})
+    await pendingStore.upsert(account, { sweptAt: now(), sweepTxHash: sweeps[0].txHash }).catch(() => {})
     return backoff(RESUME_DETECT_POLL_MS)
   }
   if (funded && record.fundedAt === undefined) {
@@ -828,9 +790,7 @@ async function resumeTickBody(
   const windowPassed = lastNudge !== undefined && now() - lastNudge > AWAITING_SWEEP_WINDOW_MS
   let needsBroadcast = !record.broadcast
   if (!needsBroadcast && windowPassed && !swept) {
-    needsBroadcast = deps.broadcastSeen
-      ? !(await deps.broadcastSeen(record).catch(() => true))
-      : funded
+    needsBroadcast = deps.broadcastSeen ? !(await deps.broadcastSeen(record).catch(() => true)) : funded
   }
   if (!needsBroadcast) return backoff(RESUME_DETECT_POLL_MS)
   if (escalated && !opts.force) return backoff(RESUME_TRANSIENT_RETRY_MS)
@@ -878,23 +838,15 @@ async function resumeTickBody(
   // record: it is removed and the caller falls back to a fresh claim. A record money already
   // touched is never dropped — funds follow the address, so it holds for manual recovery instead
   // of being silently forgotten.
-  if (
-    committed === null ||
-    derivation === null ||
-    !eqAddr(derivation.sipaAddress, record.sipaAddress)
-  ) {
+  if (committed === null || derivation === null || !eqAddr(derivation.sipaAddress, record.sipaAddress)) {
     const custodial =
-      record.fundedAt !== undefined ||
-      record.sweptAt !== undefined ||
-      record.fundingTxHash !== undefined
+      record.fundedAt !== undefined || record.sweptAt !== undefined || record.fundingTxHash !== undefined
     if (custodial) return backoff(RESUME_TRANSIENT_RETRY_MS)
     // Those flags are written by deposit detection, which only ever polls the record's CURRENT
     // SIPA — so a deposit sent to the address this record is about to be dropped for leaves no
     // trace on it, and the record reads as clean. Ask the chain before discarding: money at the
     // old address makes the record custodial no matter what the flags say.
-    const held = await deposits
-      .readBalance(record.sipaAddress as Address, env.feeToken as Address)
-      .catch(() => 0n)
+    const held = await deposits.readBalance(record.sipaAddress as Address, env.feeToken as Address).catch(() => 0n)
     if (held > 0n) return backoff(RESUME_TRANSIENT_RETRY_MS)
     await pendingStore.remove(account).catch(() => {})
     return "failed"
@@ -929,25 +881,15 @@ async function resumeTickBody(
   // fee and the controller refuses any other, so a payload carrying different terms cannot land.
   const quotedFee = claim.terms ? BigInt(claim.terms.fee) : await deposits.scheduleFee()
   if (quotedFee !== committed.fee) {
-    logger.warn(
-      "[oxideRegistration] re-issued quote does not match the committed fee; not re-broadcasting",
-      {
-        committed: committed.fee.toString(),
-        quoted: quotedFee.toString(),
-      },
-    )
+    logger.warn("[oxideRegistration] re-issued quote does not match the committed fee; not re-broadcasting", {
+      committed: committed.fee.toString(),
+      quoted: quotedFee.toString(),
+    })
     return backoff(RESUME_TRANSIENT_RETRY_MS)
   }
 
   try {
-    const consentSig = await consentFor(
-      signDeps.masterSecret,
-      account,
-      derivation,
-      env,
-      l1,
-      signDeps.passkey,
-    )
+    const consentSig = await consentFor(signDeps.masterSecret, account, derivation, env, l1, signDeps.passkey)
     const r1Install = await buildRegistrationR1Install(
       signDeps.masterSecret,
       account,
@@ -956,9 +898,7 @@ async function resumeTickBody(
       signDeps.r1Key,
       signDeps.credentialId,
     )
-    await signDeps.broadcast(
-      assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address),
-    )
+    await signDeps.broadcast(assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address))
     await signDeps.persistStealthScalar?.(derivation.stealthScalar)
     await pendingStore.upsert(account, { broadcast: true, lastBroadcastAt: now() }).catch(() => {})
   } catch (err) {
