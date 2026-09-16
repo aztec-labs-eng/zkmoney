@@ -7,7 +7,9 @@ import docsHowItWorksMd from "../content/how-it-works.md?raw"
 import docsIndexMd from "../content/index.md?raw"
 import docsLimitsMd from "../content/limits.md?raw"
 import docsPrivacyMd from "../content/privacy.md?raw"
+import docsPrivacyPolicyMd from "../content/privacy-policy.md?raw"
 import docsReceiveAndSendMd from "../content/receive-and-send.md?raw"
+import docsTermsMd from "../content/terms.md?raw"
 import docsTrustMd from "../content/trust.md?raw"
 import docsExitMd from "../content/exit.md?raw"
 import docsWithdrawMd from "../content/withdraw.md?raw"
@@ -108,6 +110,16 @@ export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Re
       title: "How the local app works — zk.money",
       markdown: docsHowItWorksMd,
       nav: { group: "Run zk.money locally", label: "How the local app works" },
+    },
+    "/privacy-policy": {
+      title: "Privacy Policy — zk.money",
+      markdown: docsPrivacyPolicyMd,
+      nav: { group: "Legal", label: "Privacy Policy" },
+    },
+    "/terms": {
+      title: "Terms of Use — zk.money",
+      markdown: docsTermsMd,
+      nav: { group: "Legal", label: "Terms of Use" },
     },
   }
 }
