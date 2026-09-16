@@ -63,8 +63,9 @@ engineers who don't need the full harness context.
   salts**, the slot the account binds to is chosen by the **route the browser reports** (`platform`
   → `second`, `cross-platform` → `first`), and every later read evaluates both slots and lets an
   **anchor** (the local record, the L1 Registry, the campaign's record, account-service's claim
-  ledger) decide which candidate is the account. There is no third route: a laptop is never allowed
-  to read its own synced copy.
+  ledger) decide which candidate is the account. There is no third route. A laptop is never allowed
+  to read its own synced copy, except at sign-in on a Safari that mislabels the phone's answer,
+  where the anchors decide what the answer opens.
 - **Providers admitted at creation:** iCloud Keychain, Google Password Manager, 1Password, and
   recognized YubiKey 5 security keys. **Refused when the provider surfaces an id we have not
   measured:** Proton Pass, LastPass, Bitwarden, Dashlane, NordPass, Samsung Pass, Windows Hello, … .
@@ -270,7 +271,8 @@ binds `first` = `K(C)` and is one account wherever it was made.
   the measured set (iCloud, GPM, 1Password for a phone passkey; the YubiKey 5 set for a security
   key); a class and an id that contradict each other are refused too. An absent or all-zero id
   passes, because iCloud reports zeros on iOS and Chromium zeros every roaming key's. The id is
-  self-reported, so the backup, PRF and route gates are what actually defend the account.
+  self-reported, so the backup, PRF and route gates are what actually defend the account. The Safari
+  correction leans on it too, and on the transports the browser attests.
 - **Persistence.** The chosen slot, the credential and the account's L2 address are written to the
   wallet's local identity map, keyed by credential id. At a read, the record's slot is the
   candidate tried first; the route's slot is the fallback when there is no record; and both
@@ -288,6 +290,35 @@ user who picks "use another device" in the sheet gets a loud refusal rather than
 read, a phone accepts whichever route answered and lets the anchor decide. The device guess (user
 agent, Client Hints) only chooses which class to _request_; the attachment on the response is what
 picks the slot.
+
+**Safari's mislabel.** macOS Safari from 18.6 up to 26 reports a phone-over-QR or security-key
+answer as `platform` ([thread 749424](https://developer.apple.com/forums/thread/749424),
+[thread 720288](https://developer.apple.com/forums/thread/720288)). On a laptop whose user agent
+reports that window, a creation answered with a measured phone provider's id (iCloud Keychain,
+Google Password Manager, 1Password) whose transports include `hybrid` is read as `cross-platform`
+before any check, so it binds `first` as Chrome does: for each of the three that is the cell a
+Chrome-initiated QR read reproduces. The transports say what the credential can be reached over,
+not which route answered: `hybrid` marks a syncable passkey and keeps a security key out, while the
+provider id is the only route evidence and is self-reported, so a manager reporting a measured id
+from its local copy would pass and bind a cell no QR read reproduces. That is the accepted limit of
+the gate, and why the real-device gate records the provider actually chosen. In practice no such
+local answer reaches it: Google Password Manager is not a Safari provider, and 1Password's browser
+extension stands aside because every laptop hint list names a security key, and returns no PRF in
+any case, so its answer would be refused as incomplete rather than bound. Inside the window the
+route check cannot refuse such a creation; the provider, backup and PRF gates are what remain. An
+absent or zero id, an unmeasured provider's, or transports without `hybrid`, are left as they were:
+a local answer that cannot be told from a phone's would bind a cell no QR read reproduces, and a
+key has no second copy. The chained assertion is never corrected. It names
+the credential but not the device, and by then the new passkey may have synced to this Mac, whose
+macOS may read it divergently with no anchor to notice, so a corrected creation whose response
+lacks key material or flags is refused (`IncompleteCreationError`) and its orphaned passkey
+signalled, rather than followed up. At sign-in on the same window a laptop's
+answer is read as `cross-platform` too, this Mac's own synced copy among them, since an assertion
+cannot say which device answered. That is the one place the "never read a laptop's synced copy"
+mitigation is relaxed: the anchors decide what the answer opens, and a diverged value matches
+neither slot and is refused. The window is on the reported version only. It proves nothing about
+who answered, admits a desktop-mode iPad or a WebKit-family browser sending Safari's string, and
+closes neither the responder-side phone divergence nor the Mac's own reader-side divergence.
 
 What the browser can attest is the attachment, the backup-eligible flag and the transports the
 authenticator supports, so what the wallet enforces on a laptop is "an authenticator that is not
@@ -429,6 +460,18 @@ or the chained assertion runs), a physical YubiKey 5 creating on a laptop and re
 laptop, and that an iPhone in "request desktop site" mode and an Android tablet are classed as
 laptops (their own passkey is refused; another device or a security key is accepted).
 
+The Safari mislabel correction has its own gate, pending: on a Mac Safari inside the 18.6–26
+window with an iPhone on iCloud Keychain, (1) whether the signup sheet offers this Mac's own
+passkey; (2) a signup over QR with exactly one prompt, the environment record showing the phone
+provider's id, `hybrid` among the transports and a label other than `cross-platform`, and the
+stored slot `first`; (3) a sign-in in a fresh Chrome profile over QR that opens the same account
+with the recovery committed on `first`; (4) the same from the phone's own browser; (5) an uncached
+Safari sign-in over QR that opens the same account, with the first assertion's raw label; (6) a
+campaign hand-off whose material has expired, whose fallback assertion adopts the hinted account;
+(7) steps 2 to 5 again with 1Password, and with Google Password Manager, as the phone's provider.
+Record Safari, macOS and iOS versions and the provider chosen on the phone. Cells not run are marked
+so.
+
 ---
 
 ## Determinism: what "same key everywhere" really means
@@ -476,11 +519,13 @@ per-credential — the lethal class for a key derived solely from PRF.
 
 **Mitigations:**
 
-1. **Never read a laptop's synced copy.** Hybrid transport (QR-to-phone) tunnels CTAP2 to the
-   original authenticator, so no second device's local copy is involved. On its own this only
-   removes the reader-side class: the responder-side class (iOS 18.0–18.3) still applies, and for
-   third-party managers the cross-device route returns the Layer-1 value, not the local one.
-   (Directional: hybrid can pull a credential _out of_ a phone, never out of a laptop.)
+1. **Never read a laptop's synced copy at creation.** Hybrid transport (QR-to-phone) tunnels CTAP2
+   to the original authenticator, so no second device's local copy is involved. On its own this
+   only removes the reader-side class: the responder-side class (iOS 18.0–18.3) still applies, and
+   for third-party managers the cross-device route returns the Layer-1 value, not the local one.
+   (Directional: hybrid can pull a credential _out of_ a phone, never out of a laptop.) Sign-in on
+   a Safari inside the mislabel window is the one place a laptop's copy is read, under the anchors
+   (Route rules).
 2. **Verify, don't assume** — see [Recovery](#recovery-verify-before-commit): the wallet re-derives
    candidate MSKs from both slots and checks the resulting address against a stored or on-chain
    anchor _before_ committing, so a diverged or wrong-route PRF fails loud instead of binding a
@@ -492,7 +537,7 @@ per-credential — the lethal class for a key derived solely from PRF.
    QR the wallet cannot see the phone's version at all, and the phone's own browser freezes the
    iOS token too, so verify-before-commit is the backstop there as well.
 
-> **Practically:** the wallet never lets a laptop read its local copy, evaluates both salts on every
+> **Practically:** the wallet never lets a laptop read its local copy at creation (sign-in on the Safari mislabel window is the exception, under the anchors), evaluates both salts on every
 > read, and commits only a candidate an anchor names
 > ([web policy](#slot-selection-fail-closed-and-persistence)).
 
@@ -505,9 +550,9 @@ symptoms; a reader that conflates them will apply the wrong fix.
 
 | #   | Issue                                                | Where it shows                                                                                                                                                                                                                                                       | Symptom                                                                                                                                                                                                                                           | Fix / status                                                                                               | How the wallet handles it                                                                                                                             |
 | --- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | **Reader-side divergence** (Apple `CredRandom` sync) | A Mac reading its synced iCloud copy of a credential minted on iOS 26.x, on macOS 26.0–26.3 or 15.6.1–15.7.4. iPhone-minted, Mac-read only: Mac-minted credentials read on iPhones never diverged (`prf-compat-v2`). One forum report of an iOS 18.6.2 phone reader. | PRF matches **neither** slot; intermittent per credential. Measured in `prf-compat` (7 of 7 affected users, ~88% of in-window recoveries).                                                                                                        | Apple, undocumented. Clean from macOS 26.4 and 15.7.5. Not observable in Safari 26 (frozen version token). | The policy stops laptops reading locally at all; verify-before-commit refuses a diverged value wherever one appears.                                  |
+| 1   | **Reader-side divergence** (Apple `CredRandom` sync) | A Mac reading its synced iCloud copy of a credential minted on iOS 26.x, on macOS 26.0–26.3 or 15.6.1–15.7.4. iPhone-minted, Mac-read only: Mac-minted credentials read on iPhones never diverged (`prf-compat-v2`). One forum report of an iOS 18.6.2 phone reader. | PRF matches **neither** slot; intermittent per credential. Measured in `prf-compat` (7 of 7 affected users, ~88% of in-window recoveries).                                                                                                        | Apple, undocumented. Clean from macOS 26.4 and 15.7.5. Not observable in Safari 26 (frozen version token). | The policy stops laptops reading locally at creation; verify-before-commit refuses a diverged value wherever one appears, the Safari-window sign-in that admits a local read included.                                  |
 | 2   | **Responder-side divergence over hybrid**            | An iPhone on iOS 18.0–18.3 answering a QR / hybrid request.                                                                                                                                                                                                          | The phone returns a different value over hybrid than it returns locally. [Apple thread 764730](https://developer.apple.com/forums/thread/764730); the Safari-initiated side in [thread 774112](https://developer.apple.com/forums/thread/774112). | Fixed in iOS 18.4 / macOS 15.4.                                                                            | Over hybrid the wallet cannot see the phone's version, so verify-before-commit is the backstop; the phone's own browser shows an iOS 18.4 warning.   |
-| 3   | **No PRF at all** (1Password desktop extension)      | 1Password's browser extension on macOS as the authenticator.                                                                                                                                                                                                         | The ceremony succeeds and `prf.results` is absent. Measured in `prf-compat`: 9 of 9 ceremonies, three testers. Not a wrong value — nothing to derive from.                                                                                        | Provider-side; unresolved as of the last measurement. The phone-side 1Password app returns PRF normally.   | The laptop policy never accepts a local answer, so the extension is refused before its PRF is read. Absence anywhere else is a hard stop, never zeros. |
+| 3   | **No PRF at all** (1Password desktop extension)      | 1Password's browser extension on macOS as the authenticator.                                                                                                                                                                                                         | The ceremony succeeds and `prf.results` is absent. Measured in `prf-compat`: 9 of 9 ceremonies, three testers. Not a wrong value — nothing to derive from.                                                                                        | Provider-side; unresolved as of the last measurement. The phone-side 1Password app returns PRF normally.   | The laptop policy refuses a local answer at creation, so the extension is refused before its PRF is read. Absence anywhere else, the Safari-window sign-in included, is a hard stop, never zeros. |
 
 Not on this list because it is not a bug: the route-dependent contextualization of 1Password and GPM
 (Layer 1). A report filed as FB22434584 (GPM on iOS 26.3.1 answering Windows Chrome over QR) is that
@@ -524,9 +569,9 @@ detect-and-fail-closed**.
 
 | Provider                                                            | Status                   | Notes                                                                                                                                                                                                                                                                                                                         |
 | ------------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **iCloud Keychain**                                                 | ✅ Supported             | The default Apple path. Returns the same pair on both routes. A phone-made and a QR-made account are different accounts (`K²(C)` vs `K(C)`); each opens on both routes. Reading the synced copy on a macOS < 26.4 Mac is subject to the Apple sync bug (Layer 2), which is why laptops never read locally.                    |
-| **Google Password Manager**                                         | ✅ Supported             | The account's value is `G(K²(C))` on both routes: `second` in the phone's browser, `first` over QR. **Desktop availability is doubly-gated** (the Google sync-passphrase + iOS→desktop propagation lag), which does not matter on the web because a laptop never reads its synced copy anyway. Android-made passkeys unmeasured. |
-| **1Password**                                                       | ✅ Supported             | The account's value is `H(K(C))` on both routes: `second` in the phone's browser, `first` over QR. The desktop browser extension returned **no PRF** in every measured ceremony (9 of 9, three testers); the laptop policy refuses it as a local answer before that matters.                                                  |
+| **iCloud Keychain**                                                 | ✅ Supported             | The default Apple path. Returns the same pair on both routes. A phone-made and a QR-made account are different accounts (`K²(C)` vs `K(C)`); each opens on both routes. Reading the synced copy on a macOS < 26.4 Mac is subject to the Apple sync bug (Layer 2), which is why laptops never read locally at creation.                    |
+| **Google Password Manager**                                         | ✅ Supported             | The account's value is `G(K²(C))` on both routes: `second` in the phone's browser, `first` over QR. **Desktop availability is doubly-gated** (the Google sync-passphrase + iOS→desktop propagation lag), which does not matter on the web because a laptop reads its synced copy only at sign-in on the Safari mislabel window, under the anchors. Android-made passkeys unmeasured. |
+| **1Password**                                                       | ✅ Supported             | The account's value is `H(K(C))` on both routes: `second` in the phone's browser, `first` over QR. The desktop browser extension returned **no PRF** in every measured ceremony (9 of 9, three testers); the laptop policy refuses it as a local answer at creation, and at sign-in on the Safari mislabel window its missing PRF is a hard stop.                                                  |
 | **FIDO2 security keys (YubiKey 5)**                                 | ⚠️ Wired, pending smoke  | Recognized by transports, admitted by the YubiKey 5 AAGUID set, exempt from the backup gate, binds `first`. Not yet verified on a physical key on the web — see [below](#security-keys-yubikey).                                                                                                                              |
 | **Proton Pass / LastPass**                                          | ❌ Refused (fail-closed) | Reported not to produce a usable/reproducible PRF.                                                                                                                                                                                                                                                                            |
 | **Bitwarden, Dashlane, NordPass, Samsung Pass**                     | ❌ Refused (fail-closed) | Software managers; unmeasured contextualization → fail closed.                                                                                                                                                                                                                                                                |
@@ -588,12 +633,15 @@ on).
 - **The wallet fails fast** if PRF is absent on a supported browser: it reads the bound slot right
   after create, chains one assertion when the slot or the backup flag is missing (some authenticators
   only return PRF on assertion, some evaluate one salt at creation), and refuses if the output is
-  still missing. A value in the other slot only is refused as a one-salt provider, not accepted.
+  still missing. A value in the other slot only is refused as a one-salt provider, not accepted. A
+  creation the Safari correction relabelled is never chained: it is refused at once
+  (`IncompleteCreationError`, Route rules).
 - Every policy refusal on the create path is a typed error from `@obsidion/passkey-web`
   (`UnsupportedProviderError`, `NoPrfError`, `SecurityKeyNoPrfError`, `SingleSaltProviderError`,
   `DeviceBoundPasskeyError`, `PhoneRequiredError`, `LocalPasskeyRequiredError`,
-  `SecurityKeyRequiredError`) with its own copy; the wallet adds `PhoneUnreachableError` before the
-  ceremony. An unsupported public-key algorithm from the ceremony wrapper is still a plain error.
+  `SecurityKeyRequiredError`, `IncompleteCreationError`) with its own copy; the wallet adds
+  `PhoneUnreachableError` before the ceremony. An unsupported public-key algorithm from the ceremony
+  wrapper is still a plain error.
 - A refused create leaves an **orphan passkey** for the wallet's RP id in the user's manager. It is
   harmless, removable by the user (in their password manager, or with YubiKey Manager / a FIDO2 tool
   for a hardware key), and recoverable-from by simply retrying. The refusal copy says so. De-duping
@@ -677,7 +725,12 @@ time, so tabs open in turn). What bounds it:
   not a _lost_ one. There is no on-chain recovery entrypoint
   ([`README.md` › Credential loss](./README.md#credential-loss)).
 - **Layer-2 cross-device divergence is outside our control** — an Apple sync bug, mitigated (not
-  fixed) by verify-before-commit and by never reading a laptop's synced copy.
+  fixed) by verify-before-commit and by never reading a laptop's synced copy at creation.
+- **The Safari correction trusts a user-agent window and self-reported evidence.** Inside 18.6–26 a
+  creation binds `first` on the provider's word about its id, with the transports only ruling out a
+  security key, and a sign-in reads this Mac's own copy and lets the anchors decide. A Safari that fixes the label
+  inside the window, or a WebKit browser sending its string, is treated the same. The real-device
+  gate above is what discharges it.
 - **Layer-1 route dependence is handled by binding the slot to the reported route** and anchoring
   every read; a nameless account, which has no Registry record, has no chain anchor on a fresh
   browser and stays openable only where its record is, through a configured campaign's record, or
