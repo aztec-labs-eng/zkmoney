@@ -10,7 +10,9 @@ import { webStorage } from "../src/platform/storage/WebStorageAdapter"
 import { getPendingStore } from "../src/features/onboarding/webRegistration"
 import {
   assertRegistrationRefunded,
+  assertRegistrationUnfunded,
   prepareRegistrationRefund,
+  reconcileRegistrationRefund,
   registrationNeedsRefund,
   registrationRefunded,
 } from "../src/features/onboarding/registrationQuoteRecovery"
@@ -132,7 +134,10 @@ describe("earned registration refund", () => {
   })
   it("accepts a confirmed token refund with no money left at the old address and reports its amount", async () => {
     await markRefunded()
-    await expect(assertRegistrationRefunded(record, config)).resolves.toBe(5n * dai)
+    await expect(assertRegistrationRefunded(record, config)).resolves.toEqual({
+      amount: 5n * dai,
+      txHash: hash,
+    })
     expect(getPendingStore().get(account)).toMatchObject(record)
   })
   it("offers the restart from the persisted refund alone, with no admission receipt", async () => {
@@ -190,5 +195,78 @@ describe("earned registration refund", () => {
       return { status: "success", logs: [transfer] }
     })
     await expect(assertRegistrationRefunded(record, config)).rejects.toThrow("registration changed")
+  })
+})
+
+describe("a committed fee below the deployed sweep floor", () => {
+  const legacy = { ...record, fee: "0" }
+  const legacyTerms = { ...terms, fee: "0", minDeposit: String(5n * dai) }
+  it("needs the refund however well the deposit covers its own quote", () => {
+    expect(registrationNeedsRefund(legacy, legacyTerms, true)).toBe(false)
+    expect(registrationNeedsRefund(legacy, legacyTerms, true, dai / 2n)).toBe(true)
+    expect(
+      registrationNeedsRefund(
+        { ...legacy, phase: "funded", fundedAt: 1 },
+        legacyTerms,
+        true,
+        dai / 2n,
+      ),
+    ).toBe(true)
+  })
+  it("is not a fee that meets the floor", () => {
+    const priced = { ...record, fee: String(dai / 2n) }
+    const pricedTerms = { ...terms, fee: String(dai / 2n), minDeposit: String((45n * dai) / 10n) }
+    expect(registrationNeedsRefund(priced, pricedTerms, true, dai / 2n)).toBe(false)
+  })
+})
+
+describe("a refund submitted in an earlier session", () => {
+  const stamped = () => rail().upsert(sipa, { phase: "recoverable", recoveryTxHash: hash })
+  it("settles once its receipt confirms, without a second submission", async () => {
+    await stamped()
+    expect(registrationRefunded(record)).toBe(false)
+    await reconcileRegistrationRefund(record, config)
+    expect(h.receipt).toHaveBeenCalledWith({ hash })
+    expect(rail().get(sipa)).toMatchObject({ phase: "recovered", recoveryTxHash: hash })
+    expect(registrationRefunded(record)).toBe(true)
+  })
+  it("is settled by the restart check itself", async () => {
+    await stamped()
+    await expect(assertRegistrationRefunded(record, config)).resolves.toEqual({
+      amount: 5n * dai,
+      txHash: hash,
+    })
+    expect(rail().get(sipa)?.phase).toBe("recovered")
+  })
+  it("is unstamped when it reverted, so the address can be recovered again", async () => {
+    await stamped()
+    h.receipt.mockResolvedValue({ status: "reverted", logs: [] })
+    await reconcileRegistrationRefund(record, config)
+    expect(rail().get(sipa)).toMatchObject({ phase: "recoverable" })
+    expect(rail().get(sipa)?.recoveryTxHash).toBeUndefined()
+    h.balance.mockResolvedValue(5n * dai)
+    await expect(prepareRegistrationRefund(record, config)).resolves.toMatchObject({ amount: "5" })
+  })
+  it("is left alone while its receipt is still unknown", async () => {
+    await stamped()
+    h.receipt.mockRejectedValue(new Error("not found"))
+    await reconcileRegistrationRefund(record, config)
+    expect(rail().get(sipa)).toMatchObject({ phase: "recoverable", recoveryTxHash: hash })
+    await expect(assertRegistrationRefunded(record, config)).rejects.toThrow("Recover the original")
+  })
+})
+
+describe("replacing an address nothing reached", () => {
+  it("allows it while the address is empty and unfunded", async () => {
+    await expect(assertRegistrationUnfunded(record, config)).resolves.toBeUndefined()
+  })
+  it("refuses once a deposit reached the address", async () => {
+    h.balance.mockResolvedValue(1n)
+    await expect(assertRegistrationUnfunded(record, config)).rejects.toThrow("A deposit reached")
+    await getPendingStore().upsert(account, { fundedAt: 1 })
+    h.balance.mockResolvedValue(0n)
+    await expect(assertRegistrationUnfunded({ ...record, fundedAt: 1 }, config)).rejects.toThrow(
+      "A deposit reached",
+    )
   })
 })

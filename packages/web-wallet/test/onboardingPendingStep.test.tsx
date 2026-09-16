@@ -302,6 +302,8 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
         ? h.amounts.minimum
         : functionName === "REGISTRATION_FEE"
         ? h.amounts.fee
+        : functionName === "depositFee"
+        ? 0n
         : h.balance,
   }),
   oxideEnvFor: vi.fn(async () => ({
@@ -1571,57 +1573,59 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     { phase: "awaiting_deposit" as const, balance: 0n },
     { phase: "awaiting_deposit" as const, balance: 5n * 10n ** 18n },
     { phase: "funded" as const, balance: 0n },
-  ])(
-    "keeps original deposit status and retries after a quote mismatch: %s",
-    async ({ phase, balance }) => {
-      await seedRecord({
-        phase,
-        broadcast: false,
-        ...(phase === "funded" ? { fundedAt: Date.now() } : {}),
+  ])("keeps original deposit status after a quote mismatch: %s", async ({ phase, balance }) => {
+    await seedRecord({
+      phase,
+      broadcast: false,
+      ...(phase === "funded" ? { fundedAt: Date.now() } : {}),
+    })
+    const original = getPendingStore().current()!
+    h.balance = balance
+    h.config.admissionGate = true
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: 4102444800,
+      fee: "5000000000000000000",
+      minDeposit: "10000000000000000000",
+      feeWaived: false,
+    })
+    await render("/claim/taga?fee=waived")
+    await settleReads()
+    expect(container.querySelector('[aria-label="Existing deposit status"]')).not.toBeNull()
+    expect(container.textContent).toContain(original.sipaAddress)
+    expect(checkControl()).not.toBeNull()
+    expect(container.textContent).not.toContain("Total to send15 DAI")
+    expect(container.textContent).not.toContain("Return to the campaign")
+    expect(button("Retry earned price")).toBeUndefined()
+    if (balance >= 5n * 10n ** 18n) {
+      expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+      expect(loadWalletIdentity()).toMatchObject({
+        address: L2_ADDRESS,
+        handle: "taga",
+        pending: true,
       })
-      const original = getPendingStore().current()!
-      h.balance = balance
-      h.config.admissionGate = true
-      saveRegistrationTerms({
-        account: ACCOUNT,
-        tag: "taga",
-        deadline: 4102444800,
-        fee: "5000000000000000000",
-        minDeposit: "10000000000000000000",
-        feeWaived: false,
-      })
-      await render("/claim/taga?fee=waived")
-      await settleReads()
-      expect(container.querySelector('[aria-label="Existing deposit status"]')).not.toBeNull()
-      expect(container.textContent).toContain(original.sipaAddress)
-      expect(checkControl()).not.toBeNull()
-      expect(container.textContent).not.toContain("Total to send15 DAI")
-      expect(container.textContent).not.toContain("Return to the campaign")
-      expect(button("Retry earned price")).toBeUndefined()
-      if (balance >= 5n * 10n ** 18n) {
-        expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-        expect(loadWalletIdentity()).toMatchObject({
-          address: L2_ADDRESS,
-          handle: "taga",
-          pending: true,
-        })
-        const { hasWalletEntry } = await import("../src/features/identity/admission")
-        expect(hasWalletEntry()).toBe(true)
-        expect(getPendingStore().current()?.phase).toBe("awaiting_deposit")
-        expect(getPendingStore().current()?.fundedAt).toBeUndefined()
-      }
-      if (balance >= 5n * 10n ** 18n) {
-        expect(button("Retry")).toBeUndefined()
-        expect(button("Recover deposit")).toBeDefined()
-      } else {
-        await click("Retry")
-        expect(h.runDetectionTick).toHaveBeenCalled()
-      }
-      expect(h.claimTag).not.toHaveBeenCalled()
-      expect(getPendingStore().current()?.sipaAddress).toBe(original.sipaAddress)
-      expect(loadRegistrationTerms(ACCOUNT)?.fee).toBe("5000000000000000000")
-    },
-  )
+      const { hasWalletEntry } = await import("../src/features/identity/admission")
+      expect(hasWalletEntry()).toBe(true)
+      expect(getPendingStore().current()?.phase).toBe("awaiting_deposit")
+      expect(getPendingStore().current()?.fundedAt).toBeUndefined()
+    }
+    if (balance >= 5n * 10n ** 18n) {
+      expect(button("Retry")).toBeUndefined()
+      expect(button("Recover deposit")).toBeDefined()
+    } else if (phase === "awaiting_deposit") {
+      // Nothing reached the address: a retry re-signs the same old-price commitment for nothing.
+      expect(button("Retry")).toBeUndefined()
+      expect(button("Register at earned price")).toBeDefined()
+      expect(h.runDetectionTick).not.toHaveBeenCalled()
+    } else {
+      await click("Retry")
+      expect(h.runDetectionTick).toHaveBeenCalled()
+    }
+    expect(h.claimTag).not.toHaveBeenCalled()
+    expect(getPendingStore().current()?.sipaAddress).toBe(original.sipaAddress)
+    expect(loadRegistrationTerms(ACCOUNT)?.fee).toBe("5000000000000000000")
+  })
 
   it("reopens admitted registration refund through real navigation and preserves wallet access", async () => {
     h.realNavigation = true
@@ -1872,6 +1876,72 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(loadRegistrationTerms(ACCOUNT)?.refundedFrom).toBe(original.sipaAddress)
     expect(container.textContent).toContain("Total to send5 DAI")
     expect(button("Back to wallet")).toBeDefined()
+  })
+
+  it("replaces an old-price address nothing was sent to with one at the earned price", async () => {
+    await seedRecord({ fee: "10000000000000000000", broadcast: true, retries: 3 })
+    const original = getPendingStore().current()!
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 1 })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: 4102444800,
+      fee: original.fee,
+      minDeposit: "5000000000000000000",
+      feeWaived: false,
+      earnedExpected: true,
+    })
+    const newAddress = "0x00000000000000000000000000000000000000c9"
+    h.claimTag.mockImplementation(async () => {
+      await getPendingStore().upsert(ACCOUNT, {
+        sipaAddress: newAddress,
+        fee: TERMS.fee,
+        broadcast: false,
+      })
+      return {
+        kind: "pending",
+        oxideAccount: ACCOUNT,
+        claim: { ...CLAIM, terms: { ...TERMS, minDeposit: "4500000000000000000" } },
+      }
+    })
+    await render("/claim/taga?fee=waived")
+    await settleReads()
+    expect(container.textContent).toContain("Nothing was sent to the original address")
+    expect(container.textContent).toContain(original.sipaAddress)
+    expect(container.textContent).not.toContain("Total to send")
+    expect(button("Recover deposit")).toBeUndefined()
+    await click("Register at earned price")
+    expect(h.claimTag).toHaveBeenCalledWith(
+      "taga",
+      fakeKeys,
+      h.config,
+      h.aztec.obsidionWallet,
+      undefined,
+      true,
+    )
+    expect(h.runDetectionTick).not.toHaveBeenCalled()
+    expect(getPendingStore().current()?.sipaAddress).toBe(newAddress)
+    expect(container.textContent).toContain("Total to send5 DAI")
+  })
+
+  it("keeps watching an old-price address once a deposit reached it", async () => {
+    await seedRecord({ fee: "10000000000000000000", broadcast: true, retries: 3 })
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 1 })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: 4102444800,
+      fee: "10000000000000000000",
+      minDeposit: "5000000000000000000",
+      feeWaived: false,
+      earnedExpected: true,
+    })
+    h.balance = 10n ** 18n
+    await render("/claim/taga?fee=waived")
+    await settleReads()
+    expect(container.textContent).toContain("We are checking the existing deposit")
+    expect(button("Register at earned price")).toBeUndefined()
+    expect(h.claimTag).not.toHaveBeenCalled()
   })
 
   it.each(["expected-price", "deposit-access"])(
@@ -2169,7 +2239,7 @@ describe("pending step — an expired reservation", () => {
     expect(container.textContent).toContain("Send 15 DAI or more")
   })
 
-  it("a lapsed paid quote under an earned expectation is renewed, not held as a mismatch", async () => {
+  it("a lapsed paid quote under an earned expectation is replaced at the earned price, not renewed", async () => {
     await seedRecord()
     saveRegistrationTerms({
       account: ACCOUNT,
@@ -2183,8 +2253,9 @@ describe("pending step — an expired reservation", () => {
     await render("/claim/taga?fee=waived")
     await settleReads()
     expect(container.textContent).toContain("Reservation expired")
-    expect(container.textContent).not.toContain("Original deposit address")
-    expect(button("Register @taga again")).toBeTruthy()
+    expect(container.textContent).toContain("Nothing was sent to the original address")
+    expect(button("Register @taga again")).toBeUndefined()
+    expect(button("Register at earned price")).toBeTruthy()
   })
 
   it("a name the registry now shows as someone else's ends the attempt: record closed, fresh start", async () => {

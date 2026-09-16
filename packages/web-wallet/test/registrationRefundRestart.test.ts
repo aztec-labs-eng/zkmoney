@@ -249,6 +249,30 @@ describe("refund then restart the earned registration", () => {
     expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(NEW)
     expect(hasWalletEntry()).toBe(true)
   })
+  it("keeps wallet entry through a later sign-out: the replacement carries the verified refund", async () => {
+    await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+    expect(getPendingStore().get(OWNER)?.refundedEntry).toEqual({
+      sipaAddress: OLD,
+      recoveryTxHash: HASH,
+      amount: String(5n * DAI),
+    })
+    signOutNow()
+    expect(hasWalletEntry()).toBe(false)
+    await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 3 })
+    expect(hasWalletEntry()).toBe(true)
+    expect(hasDepositAdmission(getPendingStore().get(OWNER)!)).toBe(false)
+  })
+  it("restarts from a refund whose receipt wait was interrupted before it confirmed", async () => {
+    const rail = SIPADepositStore.get(webStorage)
+    await rail.upsert(OLD, { phase: "recoverable", recoveryTxHash: HASH })
+    signOutNow()
+    await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 2 })
+    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+    expect(result.kind).toBe("pending")
+    expect(rail.get(OLD)?.phase).toBe("recovered")
+    expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(NEW)
+    expect(hasWalletEntry()).toBe(true)
+  })
   it("does not restart on a refund that moved less than the earned total", async () => {
     signOutNow()
     await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 2 })

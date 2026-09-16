@@ -36,6 +36,8 @@ vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "testnet", l1Chain: { name: "Sepolia" }, l1ChainId: 11155111 }),
 }))
 vi.mock("../src/config/oxideTuple", () => ({
+  getOxideTuple: async () => ({}),
+  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   l1PublicClient: () => ({
     readContract: async () => 0n,
     getLogs: async () => [],

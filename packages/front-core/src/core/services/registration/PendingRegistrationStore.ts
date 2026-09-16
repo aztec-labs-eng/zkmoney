@@ -78,6 +78,8 @@ export interface PendingRegistrationRecord {
   sweptAt?: number
   /** The deploy-and-sweep tx that registered the name. */
   sweepTxHash?: Hex
+  /** The recovered deposit that bought wallet entry before this address replaced its own. */
+  refundedEntry?: { sipaAddress: string; recoveryTxHash: Hex; amount: string }
 
   phase: PendingRegistrationPhase
   /** ms epoch before which resume must not re-run mutating calls (server Retry-After / backoff floor). */

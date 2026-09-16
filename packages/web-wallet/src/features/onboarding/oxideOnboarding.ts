@@ -11,7 +11,7 @@
  * into `claimTag`'s `AccountServiceClient` before its gated routes will pass (tracked
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
-import { preserveRefundedDepositAdmission } from "../identity/admission"
+import { refundedEntry } from "../identity/admission"
 import { assertEarnedQuote } from "./earnedQuote"
 import { assertRegistrationRefunded } from "./registrationQuoteRecovery"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -855,6 +855,7 @@ export async function claimTag(
   requireEarnedQuote = false,
   refundedRecord?: PendingRegistrationRecord,
 ): Promise<ClaimTagOutcome> {
+  let entry: PendingRegistrationRecord["refundedEntry"]
   if (refundedRecord) {
     if (
       handle !== refundedRecord.tag ||
@@ -862,10 +863,7 @@ export async function claimTag(
     ) {
       throw new Error("Use the original wallet to restart this registration.")
     }
-    preserveRefundedDepositAdmission(
-      refundedRecord,
-      await assertRegistrationRefunded(refundedRecord, config),
-    )
+    entry = refundedEntry(refundedRecord, await assertRegistrationRefunded(refundedRecord, config))
   }
   const deps = await registrationSessionDeps(handle, keys, config, wallet, onStage)
   if (refundedRecord) {
@@ -909,6 +907,9 @@ export async function claimTag(
     // shows the address + claim, and the detection loop confirms once the relayer sweeps.
     case "awaiting_deposit":
       if (refundedRecord) {
+        // Entry rides on the replacement record: the receipt a sign-out clears cannot be rebuilt
+        // from an address that holds nothing.
+        await getPendingStore().upsert(refundedRecord.account, { refundedEntry: entry })
         await NameClaimStore.get().put({
           address: refundedRecord.l2Address,
           handle,

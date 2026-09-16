@@ -15,6 +15,7 @@ import {
 import {
   signedRegistrationAmounts,
   termsUnpriced,
+  useDepositSkim,
   useRegistrationAmounts,
   useRegistrationTerms,
 } from "./registrationTerms"
@@ -65,6 +66,7 @@ export function SecureNameNoticeCard() {
   const refunded = useRegistrationRefunded(record)
   const terms = useRegistrationTerms(record?.account, record?.tag)
   const amounts = useRegistrationAmounts(config, record !== null)
+  const sweepFee = useDepositSkim(config, record !== null)
   const [nowMs, setNowMs] = useState(() => Date.now())
   useEffect(() => {
     if (!record) return
@@ -102,7 +104,7 @@ export function SecureNameNoticeCard() {
 
   if (!record) return null
   if (depositAdmitted || refunded) {
-    const needsRefund = registrationNeedsRefund(record, terms, true)
+    const needsRefund = registrationNeedsRefund(record, terms, true, sweepFee || undefined)
     return (
       <button
         type="button"

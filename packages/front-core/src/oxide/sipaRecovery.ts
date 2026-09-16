@@ -13,7 +13,7 @@
  *      with the CREATE2 args predict-checked against the record's address,
  *   4. submit through the caller's channel (any EOA can submit; the
  *      connected wallet pays gas and `target` receives the funds),
- *   5. flip the record to `recovered` once the transaction confirms.
+ *   5. stamp the submitted hash, then flip the record to `recovered` once it confirms.
  *
  * Pure over injected collaborators so the sequence is testable without a
  * wallet or RPC.
@@ -42,7 +42,7 @@ import type {
 export interface SipaRecoveryDeps {
   record: Pick<
     SIPADepositRecord,
-    "sipaAddress" | "messageSecret" | "recoveryAddress" | "tokenAddress"
+    "sipaAddress" | "phase" | "messageSecret" | "recoveryAddress" | "tokenAddress"
   >
   /** The user's stealth keypair (`deriveStealthKey(masterSecret)`). */
   stealthKey: { scalar: bigint; publicKey: SipaK1Point }
@@ -189,6 +189,8 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
     )}… (awaiting wallet signature)`,
   )
   const hash = await deps.sendTransaction(call.to, call.data)
+  // Stamped before the receipt wait: a session that ends mid-wait must still find the hash.
+  await deps.store.upsert(record.sipaAddress, { phase: record.phase, recoveryTxHash: hash })
   logger.log(`[sipaRecovery] recovery tx ${hash} sent — awaiting receipt`)
   const confirmed = await deps.waitForReceipt(hash)
   if (!confirmed) {

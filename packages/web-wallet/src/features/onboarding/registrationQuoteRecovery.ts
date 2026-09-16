@@ -1,12 +1,12 @@
 import { useEffect, useSyncExternalStore } from "react"
-import { decodeEventLog, erc20Abi, formatUnits, type Address } from "viem"
+import { decodeEventLog, erc20Abi, formatUnits, type Address, type Hash } from "viem"
 import { DEFAULT_DECIMALS, REGISTRATION_EARNED_DEPOSIT_TOTAL } from "@obsidion/core/constants"
 import {
   SIPADepositStore,
   type PendingRegistrationRecord,
   type SIPADepositRecord,
 } from "@obsidion/front-core"
-import type { WebWalletConfig } from "../../config/env"
+import { getConfig, type WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { healRegistrationDeposits } from "./registrationDepositSeed"
@@ -16,12 +16,14 @@ import { getPendingStore } from "./webRegistration"
 /**
  * A paid admission whose committed fee cannot use the earned quote needs a refund first, then a
  * restart. `admitted` is that admission or the confirmed refund it led to: the admission receipt
- * does not survive a sign-out, the refund does.
+ * does not survive a sign-out, the refund does. `sweepFee` is the deployed relayer cut a committed
+ * fee must clear for its sweep to land at all; a fee below it needs the refund whatever it covers.
  */
 export function registrationNeedsRefund(
   record: PendingRegistrationRecord,
   terms: RegistrationTerms | null,
   admitted: boolean,
+  sweepFee?: bigint,
 ): boolean {
   if (
     !admitted ||
@@ -32,6 +34,7 @@ export function registrationNeedsRefund(
     return false
   const fee = record.fee ?? terms?.fee
   if (fee === undefined) return true
+  if (sweepFee !== undefined && BigInt(fee) < sweepFee) return true
   const matches = terms?.fee === fee && terms.minDeposit !== undefined
   const total = BigInt(fee) + (matches ? BigInt(terms.minDeposit!) : 0n)
   if (
@@ -98,15 +101,83 @@ export function registrationRefunded(record: PendingRegistrationRecord): boolean
   )
 }
 
+const reconciling = new Map<string, Promise<void>>()
+
+/**
+ * Settle a refund whose receipt wait did not finish: the hash is stamped at submission, the
+ * `recovered` phase only on confirmation. Reads the receipt once per hash; a reverted one is
+ * unstamped so the address can be recovered again.
+ */
+export function reconcileRegistrationRefund(
+  record: PendingRegistrationRecord,
+  config: WebWalletConfig,
+): Promise<void> {
+  const store = SIPADepositStore.get(webStorage)
+  const deposit = store.get(record.sipaAddress as Address)
+  const hash = deposit?.recoveryTxHash
+  if (
+    !deposit ||
+    !hash ||
+    !depositMatches(record, deposit) ||
+    deposit.phase === "recovered" ||
+    config.l1ChainId !== record.l1ChainId
+  )
+    return Promise.resolve()
+  const key = `${deposit.sipaAddress.toLowerCase()}:${hash}`
+  let inflight = reconciling.get(key)
+  if (!inflight) {
+    inflight = l1PublicClient(config)
+      .getTransactionReceipt({ hash })
+      .then(async (receipt) => {
+        if (receipt.status === "success")
+          await store.upsert(deposit.sipaAddress, { phase: "recovered", recoveryTxHash: hash })
+        else
+          await store.upsert(deposit.sipaAddress, {
+            phase: deposit.phase,
+            recoveryTxHash: undefined,
+          })
+      })
+      .catch(() => undefined)
+      .finally(() => reconciling.delete(key))
+    reconciling.set(key, inflight)
+  }
+  return inflight
+}
+
 export function useRegistrationRefunded(record: PendingRegistrationRecord | null): boolean {
   const store = SIPADepositStore.get(webStorage)
   useEffect(() => {
-    void store.load()
-  }, [store])
+    if (record === null) return
+    void store.load().then(() => reconcileRegistrationRefund(record, getConfig()))
+  }, [store, record])
   return useSyncExternalStore(
     (notify) => store.onListChanged(notify),
     () => record !== null && registrationRefunded(record),
   )
+}
+
+export interface RegistrationRefund {
+  /** What the refund moved off the address, read from its transaction. */
+  amount: bigint
+  txHash: Hash
+}
+
+/** An address the earned quote cannot use may be replaced outright only while nothing reached it. */
+export async function assertRegistrationUnfunded(
+  record: PendingRegistrationRecord,
+  config: WebWalletConfig,
+): Promise<void> {
+  assertCurrent(record, config)
+  const reached = "A deposit reached this address. Recover it before requesting a new address."
+  if (record.phase !== "awaiting_deposit" || record.fundedAt !== undefined) throw new Error(reached)
+  const balance = await l1PublicClient(config).readContract({
+    address: record.depositToken,
+    abi: erc20Abi,
+    functionName: "balanceOf",
+    args: [record.sipaAddress as Address],
+  })
+  if (balance !== 0n) throw new Error(reached)
+  assertCurrent(record, config)
 }
 
 /** Reconstruct the original recovery inputs; never derive them from a replacement quote. */
@@ -132,17 +203,15 @@ export async function prepareRegistrationRefund(
   return { ...deposit, amount: formatUnits(balance, DEFAULT_DECIMALS) }
 }
 
-/**
- * Only a confirmed token refund and an empty old address allow a new registration address.
- * Resolves to the amount the refund moved, read from the transaction itself.
- */
+/** Only a confirmed token refund and an empty old address allow a new registration address. */
 export async function assertRegistrationRefunded(
   record: PendingRegistrationRecord,
   config: WebWalletConfig,
-): Promise<bigint> {
+): Promise<RegistrationRefund> {
   assertCurrent(record, config)
   const store = SIPADepositStore.get(webStorage)
   await store.load()
+  await reconcileRegistrationRefund(record, config)
   const deposit = store.get(record.sipaAddress as Address)
   assertDeposit(record, deposit)
   if (deposit.phase !== "recovered" || !deposit.recoveryTxHash)
@@ -180,5 +249,5 @@ export async function assertRegistrationRefunded(
       "The original refund is not complete. Check it before requesting a new address.",
     )
   assertCurrent(record, config)
-  return refunded
+  return { amount: refunded, txHash: deposit.recoveryTxHash }
 }

@@ -30,7 +30,7 @@ import { GateStep } from "../identity/PhoneSteps"
 import { reusePasskeyAccount } from "./oxideOnboarding"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrationSweep"
-import type { RegistrationTerms } from "./registrationTerms"
+import { useDepositSkim, type RegistrationTerms } from "./registrationTerms"
 import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import { DepositAddressRow, DepositPayBlock } from "./steps/DepositAddress"
 import type { RegistrationFunding } from "./registrationFunding"
@@ -107,7 +107,13 @@ export function RegistrationDepositDetailModal({
 }) {
   const depositAdmitted = useDepositAdmission(record)
   const refunded = useRegistrationRefunded(record)
-  const needsRefund = registrationNeedsRefund(record, terms, depositAdmitted || refunded)
+  const sweepFee = useDepositSkim(getConfig())
+  const needsRefund = registrationNeedsRefund(
+    record,
+    terms,
+    depositAdmitted || refunded,
+    sweepFee || undefined,
+  )
   const status = needsRefund
     ? { label: "Refund needed for earned price", badge: "pending" as const }
     : registrationDepositStatus(record)

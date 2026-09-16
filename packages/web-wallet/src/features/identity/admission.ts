@@ -12,6 +12,7 @@ import {
   REGISTRATION_EARNED_DEPOSIT_TOTAL,
 } from "@obsidion/core/constants"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
+import type { Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import { useSyncExternalStore } from "react"
 import { getConfig } from "../../config/env"
@@ -27,7 +28,6 @@ export function admissionVerifyPreimage(address: string, timestamp: number): str
 
 const STORAGE_KEY = "webwallet.admission"
 const DEPOSIT_ENTRY_KEY = "webwallet.depositAdmission"
-const REFUNDED_ENTRY_KEY = "webwallet.refundedDepositAdmission"
 const DEPOSIT_ENTRY_CHANGED = "webwallet:deposit-admission-changed"
 
 type DepositEntryRecord = Pick<
@@ -84,18 +84,20 @@ export function hasDepositAdmission(record: PendingRegistrationRecord): boolean 
 }
 
 /**
- * Called only after the refund is verified, before a new record replaces the old address. The
- * receipt is rebuilt from the record and the refunded amount: the one the L1 watcher wrote is
- * cleared by a sign-out, and the refunded address can never show the deposit again.
+ * The entry a verified refund carries onto the replacement record, where it outlives sign-outs.
+ * The refunded address can never show the deposit again, so the amount is checked here.
  */
-export function preserveRefundedDepositAdmission(
-  record: DepositEntryRecord,
-  refunded: bigint,
-): void {
-  if (refunded < REGISTRATION_EARNED_DEPOSIT_TOTAL)
+export function refundedEntry(
+  record: Pick<PendingRegistrationRecord, "sipaAddress">,
+  refund: { amount: bigint; txHash: Hex },
+): NonNullable<PendingRegistrationRecord["refundedEntry"]> {
+  if (refund.amount < REGISTRATION_EARNED_DEPOSIT_TOTAL)
     throw new Error("The recovered deposit did not cover the earned price.")
-  localStorage.setItem(REFUNDED_ENTRY_KEY, depositEntry(record))
-  window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
+  return {
+    sipaAddress: record.sipaAddress,
+    recoveryTxHash: refund.txHash,
+    amount: refund.amount.toString(),
+  }
 }
 
 type AdmissionCache = { address: string; l2Address: string; grantedAt: number }
@@ -149,7 +151,6 @@ export function cacheAdmission(address: string, l2Address: string): void {
 export function clearAdmission(): void {
   localStorage.removeItem(STORAGE_KEY)
   localStorage.removeItem(DEPOSIT_ENTRY_KEY)
-  localStorage.removeItem(REFUNDED_ENTRY_KEY)
   window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
 }
 
@@ -162,17 +163,10 @@ export function admissionGateEnabled(): boolean {
  * The deposit is the paid queue-skip, so it admits the moment L1 shows it at the SIPA. `fundedAt`
  * is stamped by the L1 watcher; the `funded` phase only follows once a detection tick promotes the
  * record, and waiting for that would hold a paying user outside their own wallet. Every one of the
- * identity's registrations counts, not just the newest: an earlier funded attempt still bought entry.
+ * identity's registrations counts, not just the newest: an earlier funded attempt still bought
+ * entry, and so did a refunded one whose replacement carries it.
  */
 function depositAdmits(l2Address: string): boolean {
-  try {
-    const receipt = JSON.parse(
-      localStorage.getItem(REFUNDED_ENTRY_KEY) ?? "null",
-    ) as DepositEntryRecord | null
-    if (receipt?.l2Address === l2Address && receipt.l1ChainId === getConfig().l1ChainId) return true
-  } catch {
-    /* A malformed receipt grants no access. */
-  }
   return getPendingStore()
     .list()
     .some(
@@ -181,6 +175,7 @@ function depositAdmits(l2Address: string): boolean {
         (rec.fundedAt !== undefined ||
           rec.phase === "funded" ||
           rec.phase === "confirmed" ||
+          rec.refundedEntry !== undefined ||
           hasDepositAdmission(rec)),
     )
 }

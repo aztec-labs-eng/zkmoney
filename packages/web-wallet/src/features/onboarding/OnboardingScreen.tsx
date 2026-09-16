@@ -80,7 +80,11 @@ import { claimErrorMessage, enterErrorMessage, passkeyErrorMessage } from "./onb
 import { passkeysSupported, UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
 import { RegistrationSheet } from "./RegistrationSheet"
-import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
+import {
+  assertRegistrationUnfunded,
+  registrationNeedsRefund,
+  useRegistrationRefunded,
+} from "./registrationQuoteRecovery"
 import { RegistrationRefundAction } from "./RegistrationRefundAction"
 import { ManualSweepAction } from "./RegistrationDepositDetailModal"
 import { canManualRegistrationSweep } from "./registrationSweep"
@@ -1148,8 +1152,12 @@ export function OnboardingScreen({
   const terms = useRegistrationTerms(record?.account, record?.tag)
   const depositAdmitted = useDepositAdmission(record)
   const refunded = useRegistrationRefunded(record)
+  const readChain = (step === "terms" || step === "pending") && !mock
+  // The relayer's cut on a sweep: the floor a committed fee must clear, and what a free tag costs.
+  const relayerFee = useDepositSkim(config, readChain)
   const needsRefund =
-    record !== null && registrationNeedsRefund(record, terms, depositAdmitted || refunded)
+    record !== null &&
+    registrationNeedsRefund(record, terms, depositAdmitted || refunded, relayerFee || undefined)
   const restartAfterRefund = async (keys: OnboardingKeys) => {
     if (!record) return
     keysRef.current = keys
@@ -1160,6 +1168,24 @@ export function OnboardingScreen({
     await applyClaimOutcome(
       await claimTag(record.tag, keys, config, obsidionWallet, undefined, true, record),
     )
+  }
+  const replaceAtEarnedPrice = async (keys: OnboardingKeys) => {
+    if (!record) return
+    await assertRegistrationUnfunded(record, config)
+    keysRef.current = keys
+    addressRef.current = record.l2Address
+    recoveredRef.current = true
+    setObsidionAccount(keys.account)
+    depositIntentRef.current = true
+    try {
+      await applyClaimOutcome(
+        await claimTag(record.tag, keys, config, obsidionWallet, undefined, true),
+      )
+    } catch (err) {
+      if (!(err instanceof NameTakenError)) throw err
+      await getPendingStore().close(record.account, "failed_taken")
+      restartAfterLoss(record.tag)
+    }
   }
   const expectedEarned = freeHint || terms?.earnedExpected === true || depositAdmitted
   useEffect(() => {
@@ -1190,9 +1216,7 @@ export function OnboardingScreen({
   const feeWaived = !termsUnpriced(signedSchedule) && (signedWaiver ?? expectedEarned)
   // A stamped record carries deadline 0: no deadline known, which is not a lapsed one.
   const claimDeadline = freshClaim ? Number(freshClaim.deadline) : terms?.deadline || undefined
-  const readChain = (step === "terms" || step === "pending") && !mock
   const chainAmounts = useRegistrationAmounts(config, readChain)
-  const relayerFee = useDepositSkim(config, readChain && feeWaived)
   const quoteLive = terms?.deadline === undefined || terms.deadline * 1000 > nowMs
   const claimQuote = freshClaim?.terms && signedRegistrationAmounts(freshClaim.terms)
   const storedQuote = quoteLive ? signedRegistrationAmounts(terms) : undefined
@@ -1258,15 +1282,24 @@ export function OnboardingScreen({
     !depositSeenAny &&
     claimDeadline !== undefined &&
     nowMs > claimDeadline * 1000
-  // A signed quote the campaign's promise disagrees with: the existing deposit is watched, never
-  // replaced. A record without a quote has nothing to disagree with, and a lapsed reservation is
-  // renewed at the same address instead.
+  // A signed quote the campaign's promise disagrees with: an address holding a deposit is watched,
+  // never replaced. A record without a quote has nothing to disagree with.
   const signedQuote = claimQuote ?? signedRegistrationAmounts(terms)
-  const quoteMismatch =
+  const earnedQuoteDiffers =
     expectedEarned &&
-    !reservationExpired &&
     signedQuote !== undefined &&
     (!feeWaived || signedQuote.minimum + signedQuote.fee !== REGISTRATION_EARNED_DEPOSIT_TOTAL)
+  const quoteMismatch = earnedQuoteDiffers && !reservationExpired
+  // An old-price address nothing ever reached has no deposit to watch or refund: the earned quote
+  // replaces the address outright.
+  const replaceUnfunded =
+    earnedQuoteDiffers &&
+    !needsRefund &&
+    !depositAdmitted &&
+    !depositSeenAny &&
+    !custodyHeld &&
+    awaitingDeposit &&
+    record?.fundedAt === undefined
   const lapseReportedRef = useRef(false)
   useEffect(() => {
     if (!reservationExpired || lapseReportedRef.current || mock) return
@@ -1301,6 +1334,9 @@ export function OnboardingScreen({
     if (custodyHeld || depositReceived) {
       return "Your deposit is in. The name is being confirmed on-chain and you can enter the wallet now."
     }
+    if (replaceUnfunded) {
+      return "The earned price differs from this registration's original quote. Nothing was sent to the original address, so request a new one at the earned price."
+    }
     if (quoteMismatch) {
       return "The earned price differs from this registration's original quote. We are checking the existing deposit. Do not send another deposit."
     }
@@ -1319,6 +1355,7 @@ export function OnboardingScreen({
     !wrongChain &&
     !reservationExpired &&
     !needsRefund &&
+    !replaceUnfunded &&
     !terms?.refundedFrom &&
     (!record.broadcast || isRegistrationEscalated(record, nowMs) || pendingUrgent)
   const checkNote = (() => {
@@ -1562,28 +1599,34 @@ export function OnboardingScreen({
               {gateState.kind === "awaiting-action" && (
                 <GateStep state={gateState} onCancel={cancelGate} />
               )}
-              {(quoteMismatch || depositAdmitted || needsRefund) && record && !wrongChain && (
-                <section aria-label="Existing deposit status">
-                  <p>Original deposit address</p>
-                  <code style={{ overflowWrap: "anywhere" }}>{record.sipaAddress}</code>
-                  {depositSeenAny && (
-                    <p>
-                      Deposit detected:{" "}
-                      {formatTokenAmount(
-                        depositSeen,
-                        tokenDecimalsForNetwork(config.network),
-                        WALLET_TOKEN_SYMBOL,
-                      )}
-                    </p>
-                  )}
-                  {custodyHeld && <p>Your deposit is being processed.</p>}
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 8 }}>
-                    {checkNote}
-                  </div>
-                </section>
-              )}
-              {needsRefund && record && !wrongChain && (
-                <RegistrationRefundAction record={record} onRestart={restartAfterRefund} />
+              {(quoteMismatch || replaceUnfunded || depositAdmitted || needsRefund) &&
+                record &&
+                !wrongChain && (
+                  <section aria-label="Existing deposit status">
+                    <p>Original deposit address</p>
+                    <code style={{ overflowWrap: "anywhere" }}>{record.sipaAddress}</code>
+                    {depositSeenAny && (
+                      <p>
+                        Deposit detected:{" "}
+                        {formatTokenAmount(
+                          depositSeen,
+                          tokenDecimalsForNetwork(config.network),
+                          WALLET_TOKEN_SYMBOL,
+                        )}
+                      </p>
+                    )}
+                    {custodyHeld && <p>Your deposit is being processed.</p>}
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 8 }}>
+                      {checkNote}
+                    </div>
+                  </section>
+                )}
+              {(needsRefund || replaceUnfunded) && record && !wrongChain && (
+                <RegistrationRefundAction
+                  record={record}
+                  unfunded={!needsRefund}
+                  onRestart={needsRefund ? restartAfterRefund : replaceAtEarnedPrice}
+                />
               )}
               {terms?.refundedFrom &&
                 record &&
@@ -1627,7 +1670,7 @@ export function OnboardingScreen({
             <div className="ww-deposit-actions">
               {openPending && !wrongChain && (
                 <>
-                  {reservationExpired && (
+                  {reservationExpired && !replaceUnfunded && (
                     <PrimaryGradientButton
                       title={
                         busy && busyStage ? BUSY_LABELS[busyStage] : `Register @${pendingTag} again`

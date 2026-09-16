@@ -14,16 +14,23 @@ import { isPasskeyCancelled, isPasskeyPolicyError } from "@obsidion/passkey-web"
 import { reusePasskeyAccount, type OnboardingKeys } from "./oxideOnboarding"
 import { prepareRegistrationRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
 
+/**
+ * The way off an address the earned quote cannot use. A funded one is recovered first, then
+ * restarted; an `unfunded` one (nothing ever reached it) is replaced outright.
+ */
 export function RegistrationRefundAction({
   record,
   onRestart,
+  unfunded = false,
 }: {
   record: PendingRegistrationRecord
   onRestart: (keys: OnboardingKeys) => Promise<void>
+  unfunded?: boolean
 }) {
   const { obsidionWallet } = useAztecContext()
   const { gate, state, cancel } = useCeremonyGate()
   const recovered = useRegistrationRefunded(record)
+  const restart = recovered || unfunded
   useEffect(() => cancel, [cancel])
   const [deposit, setDeposit] = useState<SIPADepositRecord>()
   const [busy, setBusy] = useState(false)
@@ -37,7 +44,7 @@ export function RegistrationRefundAction({
     try {
       if (!obsidionWallet) throw new Error("The wallet is still starting. Try again in a moment.")
       const keys = await reusePasskeyAccount(obsidionWallet, record.l2Address, undefined, gate)
-      if (recovered) await onRestart(keys)
+      if (restart) await onRestart(keys)
       else setDeposit(await prepareRegistrationRefund(record, getConfig()))
     } catch (err) {
       if (isGateCancelled(err) || isPasskeyCancelled(err)) return
@@ -60,7 +67,9 @@ export function RegistrationRefundAction({
   return (
     <section aria-label="Registration refund">
       <p>
-        {recovered
+        {unfunded
+          ? "Nothing was sent to this address, and its price is not the earned one. Request a new address at the earned 5 DAI price, then fund that new address."
+          : recovered
           ? "Your deposit was recovered. Request a new address at the earned 5 DAI price, then fund that new address. Your wallet access is unchanged."
           : "This deposit cannot complete the old registration price. Recover it to your Ethereum wallet first, then register at the earned 5 DAI price. Do not send more to this address. Recovery requires ETH for gas."}
       </p>
@@ -68,7 +77,7 @@ export function RegistrationRefundAction({
         <PasskeyRefusal error={refusal} onRetry={() => void run()} />
       ) : (
         <PrimaryGradientButton
-          title={busy ? "Preparing…" : recovered ? "Register at earned price" : "Recover deposit"}
+          title={busy ? "Preparing…" : restart ? "Register at earned price" : "Recover deposit"}
           isDisabled={busy}
           onClick={() => void run()}
         />

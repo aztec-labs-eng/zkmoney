@@ -39,6 +39,7 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
   const deps = {
     record: {
       sipaAddress: SIPA,
+      phase: "recoverable",
       messageSecret: `0x${"11".repeat(32)}`,
       recoveryAddress: RECOVERY,
       tokenAddress: undefined,
@@ -93,10 +94,24 @@ describe("runSipaRecovery", () => {
       }),
     )
     expect(send).toHaveBeenCalledWith(SIPA, "0xdeadbeef")
-    expect(store.upsert).toHaveBeenCalledWith(SIPA, {
+    expect(store.upsert).toHaveBeenLastCalledWith(SIPA, {
       phase: "recovered",
       recoveryTxHash: HASH,
     })
+  })
+
+  it("stamps the submitted hash on the record before waiting for its receipt", async () => {
+    const { deps, store } = makeDeps({
+      waitForReceipt: vi.fn(() => new Promise<boolean>(() => {})),
+    })
+    const pending = runSipaRecovery(deps)
+    await vi.waitFor(() => expect(store.upsert).toHaveBeenCalled())
+    expect(store.upsert).toHaveBeenCalledWith(SIPA, {
+      phase: "recoverable",
+      recoveryTxHash: HASH,
+    })
+    expect(store.upsert).toHaveBeenCalledTimes(1)
+    void pending
   })
 
   it("fails closed before signing when the derived recovery address mismatches", async () => {
@@ -112,7 +127,10 @@ describe("runSipaRecovery", () => {
   it("does not mark recovered when the transaction reverts", async () => {
     const { deps, store } = makeDeps({ waitForReceipt: vi.fn(async () => false) })
     await expect(runSipaRecovery(deps)).rejects.toThrow(/reverted/)
-    expect(store.upsert).not.toHaveBeenCalled()
+    expect(store.upsert).not.toHaveBeenCalledWith(
+      SIPA,
+      expect.objectContaining({ phase: "recovered" }),
+    )
   })
 
   it("prefers the record's own token over the fallback", async () => {
