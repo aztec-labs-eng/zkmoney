@@ -49,7 +49,7 @@ resource "aws_wafv2_web_acl" "this" {
     for_each = length(var.geo_blocked_countries) > 0 ? [1] : []
     content {
       key          = "geo-blocked"
-      content      = "Not available in your region."
+      content      = "This application is not available in your country or region. Please note that access from certain jurisdictions, including those subject to sanctions or other legal restrictions, is prohibited."
       content_type = "TEXT_PLAIN"
     }
   }
