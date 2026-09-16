@@ -70,9 +70,14 @@ export function preserveProfile(previous, next) {
 
 export function releaseObjects(request, files, profileBytes) {
   validateCanonicalRequest(request)
-  if (hash(profileBytes) !== request.profileSha256) throw new Error("Canonical profile checksum differs")
+  if (hash(profileBytes) !== request.profileSha256)
+    throw new Error("Canonical profile checksum differs")
   const profile = JSON.parse(profileBytes)
-  if (profile.profileId !== request.profileId || profile.current !== request.versionId || profile.network !== "testnet")
+  if (
+    profile.profileId !== request.profileId ||
+    profile.current !== request.versionId ||
+    profile.network !== "testnet"
+  )
     throw new Error("Canonical profile identity differs")
   const version = profile.versions[profile.current]
   if (
@@ -95,11 +100,13 @@ export function releaseObjects(request, files, profileBytes) {
     throw new Error("Canonical bundle identity differs")
   for (const file of runtimeFiles)
     if (hash(files.get(file)) !== request.before.objects[file].sha256)
-      throw new Error(`Shared SQLite runtime ${file} changed; use versioned runtime URLs before changing this pair`)
+      throw new Error(
+        `Shared SQLite runtime ${file} changed; use versioned runtime URLs before changing this pair`,
+      )
   const objects = []
   for (const [key, bytes] of files) {
     if (
-      !/^[A-Za-z0-9_./-]+$/.test(key) ||
+      !/^[A-Za-z0-9_@./-]+$/.test(key) ||
       key.split("/").includes("..") ||
       key.startsWith("/") ||
       (!key.startsWith("assets/") && !key.startsWith("fonts/") && !mutableFiles.includes(key))
@@ -135,7 +142,9 @@ export function releaseObjects(request, files, profileBytes) {
 
 const matches = (object, expected) =>
   object
-    ? object.sha256 === expected?.sha256 && object.etag === expected?.etag && object.versionId === expected?.versionId
+    ? object.sha256 === expected?.sha256 &&
+      object.etag === expected?.etag &&
+      object.versionId === expected?.versionId
     : expected === null
 
 export async function loadCanonicalRelease(request, store) {
@@ -143,7 +152,8 @@ export async function loadCanonicalRelease(request, store) {
   const saved = await store.get(request.storage.walletBucket, `releases/requests/${id}.json`)
   if (!saved) return null
   const journal = JSON.parse(saved.bytes)
-  if (journal.requestId !== id || !Array.isArray(journal.objects)) throw new Error("Invalid canonical release journal")
+  if (journal.requestId !== id || !Array.isArray(journal.objects))
+    throw new Error("Invalid canonical release journal")
   const files = new Map()
   let profileBytes
   for (const object of journal.objects) {
@@ -151,9 +161,13 @@ export async function loadCanonicalRelease(request, store) {
     const blob = await store.get(request.storage.walletBucket, `releases/blobs/${object.sha256}`)
     if (blob?.sha256 !== object.sha256 || hash(blob.bytes) !== object.sha256)
       throw new Error("Saved canonical release bytes are missing or corrupt")
-    if (object.bucket === request.storage.profileBucket && object.key === `profiles/${request.profileId}.json`)
+    if (
+      object.bucket === request.storage.profileBucket &&
+      object.key === `profiles/${request.profileId}.json`
+    )
       profileBytes = blob.bytes
-    else if (object.bucket === request.storage.walletBucket && !files.has(object.key)) files.set(object.key, blob.bytes)
+    else if (object.bucket === request.storage.walletBucket && !files.has(object.key))
+      files.set(object.key, blob.bytes)
     else throw new Error("Invalid canonical release destination")
   }
   if (!profileBytes) throw new Error("Saved canonical release lacks its profile")
@@ -162,7 +176,8 @@ export async function loadCanonicalRelease(request, store) {
     key,
     sha256: hash(bytes),
   }))
-  if (!isDeepStrictEqual(checked, journal.objects)) throw new Error("Saved canonical release inventory differs")
+  if (!isDeepStrictEqual(checked, journal.objects))
+    throw new Error("Saved canonical release inventory differs")
   return { files, profileBytes }
 }
 
@@ -170,7 +185,10 @@ export async function publishCanonical(request, files, profileBytes, store) {
   const id = requestId(request)
   const objects = releaseObjects(request, files, profileBytes)
   await store.assertEnvironment(request)
-  const profile = await store.get(request.storage.profileBucket, `profiles/${request.profileId}.json`)
+  const profile = await store.get(
+    request.storage.profileBucket,
+    `profiles/${request.profileId}.json`,
+  )
   if (!profile) throw new Error("Canonical profile disappeared")
   preserveProfile(JSON.parse(profile.bytes), JSON.parse(profileBytes))
   const journalKey = `releases/requests/${id}.json`
@@ -186,7 +204,8 @@ export async function publishCanonical(request, files, profileBytes, store) {
     for (const object of objects) {
       const key = `releases/blobs/${hash(object.bytes)}`
       const saved = await store.get(walletBucket, key)
-      if (saved && saved.sha256 !== hash(object.bytes)) throw new Error("Canonical release blob is corrupt")
+      if (saved && saved.sha256 !== hash(object.bytes))
+        throw new Error("Canonical release blob is corrupt")
       if (!saved) await store.put(walletBucket, key, object.bytes, null)
     }
     await store.put(walletBucket, journalKey, Buffer.from(canonical(journal)), null)
@@ -194,13 +213,20 @@ export async function publishCanonical(request, files, profileBytes, store) {
   let lock = await store.get(walletBucket, lockKey)
   if (lock && JSON.parse(lock.bytes).requestId !== id) {
     if (
-      (JSON.parse(lock.bytes).state !== "complete" && request.supersedes !== JSON.parse(lock.bytes).requestId) ||
+      (JSON.parse(lock.bytes).state !== "complete" &&
+        request.supersedes !== JSON.parse(lock.bytes).requestId) ||
       !matches(lock, request.before.lock)
     )
       throw new Error("Another canonical release owns publication")
-  } else if (!lock && request.before.lock !== null) throw new Error("Canonical release ownership changed")
+  } else if (!lock && request.before.lock !== null)
+    throw new Error("Canonical release ownership changed")
   if (!lock || JSON.parse(lock.bytes).requestId !== id) {
-    await store.put(walletBucket, lockKey, Buffer.from(canonical({ requestId: id, state: "pending" })), lock)
+    await store.put(
+      walletBucket,
+      lockKey,
+      Buffer.from(canonical({ requestId: id, state: "pending" })),
+      lock,
+    )
     lock = await store.get(walletBucket, lockKey)
   }
   for (const object of objects) {
@@ -214,16 +240,29 @@ export async function publishCanonical(request, files, profileBytes, store) {
     if (object.immutable ? current !== null : !matches(current, object.before))
       throw new Error(`Canonical object changed outside the request: ${object.key}`)
     if (current)
-      await store.put(walletBucket, `releases/rollback/${id}/${object.bucket}/${object.key}`, current.bytes, null, true)
+      await store.put(
+        walletBucket,
+        `releases/rollback/${id}/${object.bucket}/${object.key}`,
+        current.bytes,
+        null,
+        true,
+      )
     await store.put(object.bucket, object.key, object.bytes, current)
     const actual = await store.get(object.bucket, object.key)
-    if (actual?.sha256 !== wanted) throw new Error(`Canonical object readback differs: ${object.key}`)
+    if (actual?.sha256 !== wanted)
+      throw new Error(`Canonical object readback differs: ${object.key}`)
   }
   await store.invalidate(request)
   await store.assertDelivery(request, objects)
   const owner = await store.get(walletBucket, lockKey)
-  if (JSON.parse(owner.bytes).requestId !== id) throw new Error("Canonical release ownership changed")
+  if (JSON.parse(owner.bytes).requestId !== id)
+    throw new Error("Canonical release ownership changed")
   if (JSON.parse(owner.bytes).state !== "complete")
-    await store.put(walletBucket, lockKey, Buffer.from(canonical({ requestId: id, state: "complete" })), owner)
+    await store.put(
+      walletBucket,
+      lockKey,
+      Buffer.from(canonical({ requestId: id, state: "complete" })),
+      owner,
+    )
   return id
 }
