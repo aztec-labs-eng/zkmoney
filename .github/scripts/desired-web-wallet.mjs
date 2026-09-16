@@ -9,6 +9,10 @@ import { generationDocument } from "./generation-document.mjs"
 
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex")
 const request = JSON.parse(process.env.DESIRED_REQUEST)
+if (request.target === "canonical-staging") {
+  await import("./canonical-wallet.mjs")
+  process.exit(0)
+}
 const { before: _before, ...identity } = request
 const id = hash(JSON.stringify(identity))
 if (
@@ -32,11 +36,7 @@ const bytes = gunzipSync(Buffer.from(request.profileGzipBase64, "base64"), {
 })
 if (hash(bytes) !== request.profileSha256) throw new Error("Desired profile checksum differs")
 const profile = JSON.parse(bytes)
-if (
-  profile.profileId !== request.profileId ||
-  profile.current !== request.versionId ||
-  profile.network !== "testnet"
-)
+if (profile.profileId !== request.profileId || profile.current !== request.versionId || profile.network !== "testnet")
   throw new Error("Desired profile identity differs")
 const version = profile.versions[profile.current]
 if (
@@ -82,9 +82,7 @@ if (process.argv[2] === "prepare") {
   const manifest = await publicBytes(request.manifestUrl)
   if (
     !manifest ||
-    !JSON.parse(manifest).deployments.some(
-      (entry) => entry.portal.toLowerCase() === request.portal.toLowerCase(),
-    )
+    !JSON.parse(manifest).deployments.some((entry) => entry.portal.toLowerCase() === request.portal.toLowerCase())
   )
     throw new Error("The desired Oxide deployment is not public")
   const target = JSON.parse(readFileSync("targets/staging.json"))
@@ -116,8 +114,7 @@ if (process.argv[2] === "prepare") {
     preserveHistory(absent ? null : readFileSync(old))
     const previousHash = absent ? null : hash(readFileSync(old))
     if (previousHash !== request.profileSha256) {
-      if (previousHash !== request.before.profileSha256)
-        throw new Error("Stored profile changed after planning")
+      if (previousHash !== request.before.profileSha256) throw new Error("Stored profile changed after planning")
       writeFileSync(file, bytes)
       aws([
         "s3api",

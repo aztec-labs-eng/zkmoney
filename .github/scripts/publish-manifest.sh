@@ -264,6 +264,10 @@ if [ "${ACTION}" = seed-envelope ]; then
 fi
 
 if [ "${ACTION}" = finalize ]; then
+  if [ "${PROFILE_ID}" = staging-v5 ]; then
+    canonical_wallet_bucket="$(aws ssm get-parameter --name /obsidion/staging/facts/web-wallet/bucket --region "$AWS_REGION" --query Parameter.Value --output text)"
+    bash "$HERE/assert-canonical-unmanaged.sh" "$canonical_wallet_bucket" "$AWS_REGION"
+  fi
   [ -f "${OUT_FILE}" ] || { echo "nothing composed — no ${OUT_FILE}" >&2; exit 1; }
   doc="$(cat "${OUT_FILE}")"
   ver="$(echo "${doc}" | sha_ver)"
