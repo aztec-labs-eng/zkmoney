@@ -195,6 +195,10 @@ Caveats:
   prompt takes its number even when it sends nothing — a screen replacing a running attempt
   suppresses it — so the first event of a page load can report `attempt = 2`. Read `attempt = 1`
   as "nothing counted before it", not as "the user's first try".
+- **Prompt counts assume one passkey attempt at a time.** `prompts`, `route` and `elapsed` describe
+  the requests an attempt made. A wallet attempt replaced while its prompt chain is still running
+  can have its later prompts counted against the attempt that replaced it, so one reads high and the
+  other low. Campaign pings are not affected.
 - **Wallet data covers opted-in browsers only.** Consent is asked at the end of onboarding, so
   first-time creations, sign-ins on a new browser and campaign hand-offs send nothing; creation
   share is effectively campaign-only.

@@ -346,6 +346,8 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
   }
 
   function startCall(kind: Call["kind"], request: object, owner?: Attempt): Call {
+    // With no scope from a run, a call joins whichever attempt is newest when it is made, so two
+    // attempts overlapping here take each other's prompts. Ask through the run's scope instead.
     const attempt = owner ?? open.at(-1) ?? openAttempt({ ceremony: "untracked" }, false)
     const call: Call = { kind, attempt }
     attempt.calls.push(call)
