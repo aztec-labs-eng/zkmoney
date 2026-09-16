@@ -1,13 +1,23 @@
 import type { ReactNode } from "react"
+import type { SignInRoute } from "@obsidion/core/types"
 import {
   type DevicePosture,
+  MISMATCH_COPY,
+  type PhoneReach,
+  ROUTE_LABELS,
   type RefusalRow,
   type RefusalState,
+  complementRoutes,
+  phoneRouteUsable,
   refusalFor as sharedRefusalFor,
 } from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
+import type { MismatchVerdict } from "../../platform/auth/WebAlphaAuthService"
 
 export type { RefusalState }
+
+/** This browser holds the account's record and the passkey no longer reproduces it. */
+export const STORED_ADDRESS_MISMATCH = "StoredAddressMismatchError"
 
 /**
  * The name the sign-in screen keys a signup that is still waiting in line. Not an error the
@@ -73,7 +83,8 @@ const WALLET_ROWS: Record<string, RefusalRow> = {
   },
 }
 
-export function refusalFor(error: { name: string }): RefusalRow {
+export function refusalFor(error: { name: string }, verdict?: MismatchVerdict): RefusalRow {
+  if (error.name === STORED_ADDRESS_MISMATCH && verdict) return MISMATCH_COPY[verdict]
   return sharedRefusalFor(error, WALLET_ROWS)
 }
 
@@ -118,6 +129,10 @@ export function PasskeyRefusal({
   causes,
   primary,
   exits,
+  verdict,
+  tried,
+  reach = "unknown",
+  onRoute,
   testId = "passkey-refused",
   retryTestId = "passkey-retry",
 }: {
@@ -127,11 +142,22 @@ export function PasskeyRefusal({
   causes?: readonly PromptCause[]
   primary?: { title: string; onClick: () => void; testId?: string }
   exits?: ReactNode
+  /** For a record mismatch, which verdict picks the copy and whether "try again" is offered. */
+  verdict?: MismatchVerdict
+  /** The route just tried, so the card can offer the other two. */
+  tried?: SignInRoute
+  /** What the browser said about reaching a phone, to disable that route button. */
+  reach?: PhoneReach
+  /** Re-run the sign-in on another route (laptop only); absent on a phone. */
+  onRoute?: (route: SignInRoute) => void
   testId?: string
   retryTestId?: string
 }) {
-  const row = refusalFor(error)
+  const row = refusalFor(error, verdict)
   const canRetry = !!(row.retry && onRetry)
+  // The other devices to offer. A blind miss keeps every route; only a certain wrong key here drops
+  // "try again" for this computer, which the row's own `retry: false` already does.
+  const otherRoutes = onRoute && tried ? complementRoutes(tried) : []
   return (
     <div className="ww-invite-spinner" data-testid={testId} data-reason={error.name}>
       <h2 className="ww-passkey-refusal__title">{row.title}</h2>
@@ -179,6 +205,21 @@ export function PasskeyRefusal({
           Try again
         </button>
       )}
+      {otherRoutes.map((route) => {
+        const disabled = busy || (route === "phone" && !phoneRouteUsable(reach))
+        return (
+          <button
+            key={route}
+            type="button"
+            className="zkm-btn-reset zkm-pressable ww-invite-pill"
+            data-testid={`refusal-route-${route}`}
+            disabled={disabled}
+            onClick={() => onRoute?.(route)}
+          >
+            {ROUTE_LABELS[route]}
+          </button>
+        )
+      })}
       {exits}
     </div>
   )

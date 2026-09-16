@@ -528,9 +528,12 @@ export function OnboardingScreen({
         setCreateBusyPhase("passkey")
         throw new Error("resuming through the recovery screen")
       }
-      // Creation is always a ceremony, so it holds at the gate like every other flow.
-      await gate()
-      const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, handle)
+      // Creation is always a ceremony, so it holds at the gate like every other flow; the route the
+      // user picks opens the browser on that device.
+      const { route } = await gate({ purpose: "create" })
+      const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, handle, undefined, {
+        route,
+      })
       return collectOnboardingKeys(account)
     }, "create")
   }
@@ -1529,7 +1532,7 @@ export function OnboardingScreen({
           }
           actions={
             termsBusy && gateState.kind === "awaiting-action" ? (
-              <GateStep state={gateState} onCancel={cancelModalOp} choose={!passkeyEntry} />
+              <GateStep state={gateState} onCancel={cancelModalOp} />
             ) : termsBusy ? (
               <OnboardingSpinnerBody
                 label={

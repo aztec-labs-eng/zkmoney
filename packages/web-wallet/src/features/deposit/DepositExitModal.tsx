@@ -338,7 +338,7 @@ export function DepositExitModal({
       )}
 
       {phase === "working" && gateState.kind === "awaiting-action" && (
-        <GateStep state={gateState} onCancel={cancelGate} choose />
+        <GateStep state={gateState} onCancel={cancelGate} />
       )}
       {phase === "working" && gateState.kind !== "awaiting-action" && (
         <div style={{ padding: "24px 0" }}>
