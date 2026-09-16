@@ -13,3 +13,5 @@ Prepare a new generation with `active_task_definition = null`. This creates its 
 When preparing an update, preserve the current active ARN. The candidate image can change independently. Migrate the candidate, then activate it with a new saved plan. Automatic ECS rollback is disabled because a task rollback does not undo database changes. A failed migration invalidates readiness and can interrupt the generation API until forward repair succeeds.
 
 The task keeps old task definitions when the candidate changes. Retiring a generation requires a separate review of its task revisions, service, DNS, profile and database records. Destroying this root does not delete the database schema.
+
+The staging bootstrap creates an origin secret for account generations. This secret does not depend on the canonical staging origin gate. Each generation uses it for its CloudFront origin header and load-balancer listener condition. The bootstrap still requires the KMS registration signer.

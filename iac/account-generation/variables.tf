@@ -49,7 +49,7 @@ variable "origin_verify_secret" {
   sensitive = true
   validation {
     condition     = can(regex("^[A-Za-z0-9]{48}$", var.origin_verify_secret))
-    error_message = "Use the shared staging origin secret."
+    error_message = "Use the staging account-generation origin secret."
   }
 }
 
