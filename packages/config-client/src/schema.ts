@@ -38,6 +38,11 @@ const profileId = z
 const versionId = z
   .string()
   .regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/, "version id: x.y.z (no leading zeros)")
+
+export function isConfigVersionId(value: unknown): value is string {
+  return versionId.safeParse(value).success
+}
+
 const contractName = z
   .string()
   .regex(/^[a-zA-Z][a-zA-Z0-9]{0,63}$/, "contract name: camelCase identifier")
