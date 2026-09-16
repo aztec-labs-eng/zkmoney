@@ -116,10 +116,40 @@ describe("ObsidionWallet anchor pin", () => {
     const events = vi.spyOn(BaseWallet.prototype, "getPrivateEvents").mockResolvedValue([])
     const projection = vi.fn(async () => 42n)
     const snapshot = await wallet.getPrivateEventsSnapshot({} as any, {} as any, projection)
-    expect(snapshot).toEqual({ events: [], projection: 42n, anchorBlock: 100 })
+    expect(snapshot).toEqual({
+      events: [],
+      projection: 42n,
+      anchorBlock: 100,
+      anchorBlockHash: new Fr(100).toString(),
+    })
     expect(stubPxe.sync).toHaveBeenCalledTimes(1)
     expect(events).toHaveBeenCalledTimes(1)
     expect(projection).toHaveBeenCalledTimes(1)
+  })
+
+  it("lets the projection read more event kinds under the same single sync", async () => {
+    const { wallet, stubPxe } = makeStubWallet()
+    let header = { hash: async () => new Fr(100), globalVariables: { blockNumber: 100 } }
+    stubPxe.getSyncedBlockHeader = vi.fn(async () => header)
+    // A block lands while the snapshot is being read: any further sync would adopt it and the
+    // snapshot would be rejected. The projection's reader must not sync.
+    stubPxe.sync.mockImplementation(async () => {
+      if (stubPxe.sync.mock.calls.length > 1) {
+        header = { hash: async () => new Fr(101), globalVariables: { blockNumber: 101 } }
+      }
+    })
+    const events = vi.spyOn(BaseWallet.prototype, "getPrivateEvents").mockResolvedValue([])
+    const withdrawDef = { tag: "withdraw" } as any
+    const snapshot = await wallet.getPrivateEventsSnapshot(
+      { tag: "transfer" } as any,
+      {} as any,
+      async (readEvents) => ({ burns: await readEvents(withdrawDef, {} as any), balance: 7n }),
+    )
+    expect(snapshot.projection).toEqual({ burns: [], balance: 7n })
+    expect(snapshot.anchorBlock).toBe(100)
+    expect(stubPxe.sync).toHaveBeenCalledTimes(1)
+    expect(events).toHaveBeenCalledTimes(2)
+    expect(events.mock.calls[1]![0]).toBe(withdrawDef)
   })
 
   it.each([101, 100])(
