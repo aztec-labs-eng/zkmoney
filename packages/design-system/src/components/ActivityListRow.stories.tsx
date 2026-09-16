@@ -72,3 +72,12 @@ export const Failed: Story = {
     statusLabel: "Failed",
   },
 }
+
+export const NotReceived: Story = {
+  args: {
+    counterparty: "@dana",
+    timestamp: "8 Jul, 10:12",
+    amount: "+$4.20",
+    statusLabel: "Not received",
+  },
+}

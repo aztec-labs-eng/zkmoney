@@ -65,6 +65,8 @@ export interface ActivityRowView {
   txHash?: string
   /** Sender-attached memo, when the stored row carries one. */
   note?: string
+  /** The wallet rejected this transfer's notes; the badge and the detail sheet say so. */
+  noteDropped?: true
   /** Stored claim URL — creator paylink rows only; drives the detail modal's share section. */
   paylink?: string
   /** Row-derived claim-lifecycle state for creator paylink rows (mobile's status pill). */
@@ -189,6 +191,15 @@ export function activityStatusLabel(
   return paylinkStatus && PAYLINK_STATUS_LABEL[paylinkStatus]
 }
 
+/** What the detail sheet says about a `noteDropped` transfer. */
+export const NOTE_DROPPED_EXPLANATION =
+  "This payment's notes were rejected by the wallet, so the funds are not in your balance. A wallet resync recovers them once the signing enclave is approved."
+
+/** The badge a settled transfer wears once the wallet rejected its notes. */
+export function noteDroppedLabel(outgoing: boolean): StatusLabel {
+  return outgoing ? "Change lost" : "Not received"
+}
+
 // A refund is not a movement of its own: the escrow left and came back, so the creator's PAY row —
 // reading "Refunded", carrying both hashes — is the whole round trip in one row.
 const VISIBLE_ACTIONS = new Set<string>([
@@ -287,6 +298,7 @@ export function buildActivityRows(
           ? creatorLinkAction(tx as PaylinkTransaction, { nowSec, liveStatus: paylinkStatus })
           : null
       const outgoing = isSend || tx.action === PaylinkActionEnum.PAY
+      const noteDropped = tx.status === "success" && "noteDropped" in tx && tx.noteDropped === true
       return {
         id: tx.txHash || tx.queueId || String(tx.timestamp),
         counterparty,
@@ -302,11 +314,14 @@ export function buildActivityRows(
         timestampMs: tx.timestamp,
         // Scanned rows carry no price; the wallet's assets are USD-pegged, so 1:1.
         amount: formatFiat(tx.token?.amount ?? 0, tx.token?.price || 1, outgoing ? "-" : "+"),
-        statusLabel: activityStatusLabel(tx.status, paylinkStatus),
+        statusLabel: noteDropped
+          ? noteDroppedLabel(outgoing)
+          : activityStatusLabel(tx.status, paylinkStatus),
         status: tx.status,
         error: tx.status === "failed" && tx.error === INTERRUPTED_SEND_ERROR ? tx.error : undefined,
         txHash: tx.txHash || undefined,
         note: "memo" in tx && typeof tx.memo === "string" && tx.memo ? tx.memo : undefined,
+        ...(noteDropped ? { noteDropped: true as const } : {}),
         paylink,
         paylinkStatus,
         refundTxHash:
