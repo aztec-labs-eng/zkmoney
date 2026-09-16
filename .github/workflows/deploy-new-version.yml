@@ -138,6 +138,8 @@ jobs:
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 60
+    outputs:
+      current_etag: ${{ steps.current-pointer.outputs.current_etag }}
     steps:
       - uses: actions/checkout@v4
 
@@ -164,6 +166,13 @@ jobs:
           OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
           OXIDE_PORTAL: ${{ vars.OXIDE_PORTAL }}
         run: .github/scripts/deploy-gates.sh "${{ inputs.target }}"
+
+      - name: Snapshot current profile pointer
+        if: inputs.infra && inputs.contracts
+        id: current-pointer
+        env:
+          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+        run: .github/scripts/publish-manifest.sh snapshot-current "${{ inputs.target }}"
 
       - uses: hashicorp/setup-terraform@v3
         if: inputs.infra
@@ -633,4 +642,5 @@ jobs:
       - name: Promote — the single store write
         env:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+          EXPECTED_CURRENT_ETAG: ${{ needs.prepare.outputs.current_etag }}
         run: PROMOTE=true .github/scripts/publish-manifest.sh finalize "${{ inputs.target }}" "${{ github.sha }}"

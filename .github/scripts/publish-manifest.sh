@@ -13,6 +13,8 @@
 # unpromotable, not just unpromoted.
 #
 #   publish-manifest.sh preflight <target> <layer>...        env-only, no mutation
+#   publish-manifest.sh snapshot-current <target>            records current.json's ETag before
+#       a deploy mutates anything; a later promotion must present the same value
 #   publish-manifest.sh infra     <target> <full-sha>        urls from the facts bus;
 #       $NODE_URL (SSM fallback); targets/<tier>.json's public l1RpcUrl; $PAYLINK_DOMAIN
 #   publish-manifest.sh contracts <target> <full-sha> [slot] contracts+vkeys from the envelope the
@@ -33,7 +35,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 cd "${HERE}/../.."
 
-ACTION="${1:?action required (preflight|infra|contracts|finalize|seed-envelope)}"
+ACTION="${1:?action required (preflight|snapshot-current|infra|contracts|finalize|seed-envelope)}"
 TARGET="${2:?target required}"
 
 TARGET_FILE="targets/${TARGET}.json"
@@ -74,10 +76,10 @@ if [ "${ACTION}" = preflight ]; then
 fi
 
 case "${ACTION}" in
-  infra|contracts|finalize|seed-envelope) ;;
-  *) echo "unknown action '${ACTION}' (preflight|infra|contracts|finalize|seed-envelope)" >&2; exit 1 ;;
+  snapshot-current|infra|contracts|finalize|seed-envelope) ;;
+  *) echo "unknown action '${ACTION}' (preflight|snapshot-current|infra|contracts|finalize|seed-envelope)" >&2; exit 1 ;;
 esac
-[ "${ACTION}" = seed-envelope ] || SHA="${3:?full commit sha required}"
+[ "${ACTION}" = seed-envelope ] || [ "${ACTION}" = snapshot-current ] || SHA="${3:?full commit sha required}"
 SLOT_ARG="${4:-}"
 
 READ_SSM_FACTS="${READ_SSM_FACTS_BIN:-${HERE}/read-ssm-facts.sh}"
@@ -112,6 +114,25 @@ head_key() {
   echo "cannot stat s3://${CS_BUCKET}/$1: $(cat "${err}")" >&2
   rm -f "${err}"; return 2
 }
+
+# Capture the pointer before a deployment mutates anything. Promotion compares this token with the
+# destination atomically; reading current immediately before the copy would still let an older run
+# overwrite a newer run that had already finished.
+if [ "${ACTION}" = snapshot-current ]; then
+  if [ "${CS_BUCKET}" = NONE ]; then
+    current_etag=ABSENT
+  else
+    rc=0; meta="$(head_key "${CURRENT_KEY}")" || rc=$?
+    case "${rc}" in
+      0) current_etag="$(jq -er .ETag <<< "${meta}")" ;;
+      1) current_etag=ABSENT ;;
+      *) exit 1 ;;
+    esac
+  fi
+  [ -z "${GITHUB_OUTPUT:-}" ] || echo "current_etag=${current_etag}" >> "${GITHUB_OUTPUT}"
+  echo "${current_etag}"
+  exit 0
+fi
 
 # Version ids published under this generation, one per line. Only well-formed x.y.z keys count;
 # current.json and anything hand-placed under the prefix are not versions. Capture it as a plain
@@ -337,15 +358,30 @@ if [ "${ACTION}" = finalize ]; then
   fi
   [ -z "${GITHUB_OUTPUT:-}" ] || echo "version=${ver}" >> "${GITHUB_OUTPUT}"
 
-  # Promotion copies the stored bytes to current.json. Last writer wins there by design; the
-  # version object is not rewritten after the services have rolled on it.
+  # Promotion copies the stored bytes to current.json; the version object is not rewritten after
+  # the services have rolled on it. The destination guard
+  # is the pointer this deployment observed before it began: a changed pointer means another
+  # deployment won, and retrying with its new ETag would re-authorize the stale promotion.
   if [ "${PROMOTE:-false}" = true ]; then
+    expected_current_etag="${EXPECTED_CURRENT_ETAG:?EXPECTED_CURRENT_ETAG unset — snapshot current before beginning the deploy}"
     meta="$(head_key "${vkey}")" ||
       { echo "finalize: cannot read ${vkey} for promotion" >&2; exit 1; }
-    aws s3api copy-object --bucket "${CS_BUCKET}" --key "${CURRENT_KEY}" \
+    destination_guard=(--if-match "${expected_current_etag}")
+    [ "${expected_current_etag}" != ABSENT ] || destination_guard=(--if-none-match '*')
+    copy_err="$(mktemp)"
+    if ! aws s3api copy-object --bucket "${CS_BUCKET}" --key "${CURRENT_KEY}" \
       --copy-source "${CS_BUCKET}/${vkey}" --copy-source-if-match "$(jq -r .ETag <<< "${meta}")" \
-      --metadata-directive REPLACE --content-type application/json \
-      --cache-control "public, max-age=60, must-revalidate" >/dev/null
+      "${destination_guard[@]}" --metadata-directive REPLACE --content-type application/json \
+      --cache-control "public, max-age=60, must-revalidate" >/dev/null 2>"${copy_err}"; then
+      if grep -qE 'PreconditionFailed|ConditionalRequestConflict|412|409' "${copy_err}"; then
+        echo "finalize: ${CURRENT_KEY} changed since this deploy began — refusing stale promotion; re-run the deploy" >&2
+      else
+        cat "${copy_err}" >&2
+      fi
+      rm -f "${copy_err}"
+      exit 1
+    fi
+    rm -f "${copy_err}"
     echo "promoted: current → ${ver} (s3://${CS_BUCKET}/${CURRENT_KEY})"
     aws cloudfront create-invalidation --distribution-id "${CS_DISTRIBUTION}" \
       --paths "/${CURRENT_KEY}" >/dev/null
