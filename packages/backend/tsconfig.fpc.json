@@ -26,6 +26,11 @@
   "include": [
     "src/fpc/**/*.ts",
     "src/deploy.ts",
+    "src/desiredPreflight.ts",
+    "src/desiredClaimFpc.ts",
+    "scripts/desired-claim-fpc.ts",
+    "scripts/desired-preflight.ts",
+    "scripts/desired-allowlist.ts",
     "src/accountFactory.ts",
     "src/manifestSlice.ts",
     "src/paylinkCodegen.ts",
