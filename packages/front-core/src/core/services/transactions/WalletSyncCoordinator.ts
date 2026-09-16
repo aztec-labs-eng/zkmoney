@@ -8,14 +8,36 @@
  * the static `refresh()`, a send or withdrawal terminalising through the store watches below. The
  * watches diff terminal keys so pending-row progress writes never trigger a sync, and skip receive
  * rows because those are written by the tick itself.
+ *
+ * It also reconciles each synced chunk: the balance change between the previous anchor and this
+ * one must be at least what the chunk's Transfer events and mined withdrawals imply. PXE drops a
+ * note whose signer the token has not approved without any prod-level trace, and the Transfer event
+ * still arrives, so a short balance is the only signal. `actual < expected` flags every send and
+ * receive of the window `noteDropped` and emits `syncIntegrity`. The rule is fail-safe: a missed
+ * drop is acceptable, a false alarm is not, so the check is skipped whenever the window cannot be
+ * accounted for exactly (first chunk after start, PXE rebuild, chunk short of the anchor, a
+ * withdrawal in flight without a block).
+ *
+ * Balance movements with no Transfer event, and how the check treats them:
+ *   - `withdraw` burn (also swap-on-withdraw): debit of the gross `rawAmount`; subtracted from
+ *     `expected` when the record's `blockNumber` is inside the window.
+ *   - Deposit consumption: `balance_of` counts stored unspent deposits, so `store_deposit` is a
+ *     credit at store time and spending one later nets to the Transfer it funds. Credits pass.
+ *   - Paylink escrow funding: the escrow pulls a token `transfer` from the creator; a send event.
+ *   - Paylink claim and refund: the escrow `transfer`s to the claimant or back to the creator; a
+ *     receive event on the receiving side, nothing on the other.
+ *   - Paylink `claim_to_l1`: the escrow burns its own balance; the user's balance is untouched.
+ *   - Fees: every payment method (ObsidionFPC, ClaimFPC, PasswordFPC, SponsorFPC) settles in fee
+ *     juice; no path debits the oxide token for a fee.
  */
 
-import { type WalletSyncSource, TokenActionEnum } from "@obsidion/sdk"
+import { type ScannedTransferEvent, type WalletSyncSource, TokenActionEnum } from "@obsidion/sdk"
 import type { Transaction } from "../../../types/transactions"
-import type { WithdrawalRecord } from "../bridge/types"
+import { WITHDRAWAL_TERMINAL_PHASES, type WithdrawalRecord } from "../bridge/types"
 import { globalEventEmitter } from "../GlobalEventEmitter"
 import {
   TransferEventScanner,
+  type ScannedChunkRange,
   type TransferEventScannerOptions,
   type TransferScanContext,
 } from "./TransferEventScanner"
@@ -86,21 +108,26 @@ export class WalletSyncCoordinator {
   private debounce: ReturnType<typeof setTimeout> | null = null
   private unsubscribe: (() => void)[] = []
   private generation = 0
+  /** Last reconciled snapshot; null until the first chunk after `start()` baselines it. */
+  private baseline: { anchor: number; balance: bigint } | null = null
+  private context: TransferScanContext | null = null
 
   constructor(options: WalletSyncCoordinatorOptions) {
     const { balance, transactions, withdrawals, ...scannerOptions } = options
     this.opts = options
     this.scanner = new TransferEventScanner({
       ...scannerOptions,
-      onSynced: async (anchor, value) => {
+      onSynced: async (anchor, value, events, chunk) => {
         if (value === undefined) throw new Error("Wallet snapshot omitted its balance")
         await balance.store.updateBalance(balance.scope, balance.tokenAddress, value, anchor)
+        await this.reconcile(anchor, value, events ?? [], chunk)
       },
     })
   }
 
   async start(context: TransferScanContext): Promise<void> {
     this.stop()
+    this.context = context
     const generation = this.generation
     if (this.opts.transactions) {
       const onTransactionsUpdated = () => void this.checkTransactions()
@@ -132,6 +159,8 @@ export class WalletSyncCoordinator {
     for (const off of this.unsubscribe.splice(0)) off()
     this.seenTerminal = null
     this.seenAdvanced = null
+    this.baseline = null
+    this.context = null
     if (this.debounce) clearTimeout(this.debounce)
     this.debounce = null
     if (WalletSyncCoordinator.active === this) WalletSyncCoordinator.active = null
@@ -161,6 +190,96 @@ export class WalletSyncCoordinator {
     for (const key of current) {
       if (!previous.has(key)) return this.scheduleRefresh()
     }
+  }
+
+  /**
+   * Compares the balance change since the last anchor with what the window's events imply. Only
+   * the events in `(previous.anchor, anchor]` count: each tick rescans the reorg margin, so older
+   * events in the chunk were already reconciled. The baseline only advances once a mismatch has
+   * been persisted, so a failed flag write is retried by the next pass instead of lost.
+   */
+  private async reconcile(
+    anchor: number,
+    balance: bigint,
+    events: ScannedTransferEvent[],
+    chunk: ScannedChunkRange | undefined,
+  ): Promise<void> {
+    const previous = this.baseline
+    const next = { anchor, balance }
+    if (!previous || anchor <= previous.anchor) {
+      // First chunk, a rebuilt PXE (anchor moved back), or a chunk of the same snapshot.
+      if (!previous || anchor < previous.anchor) this.baseline = next
+      return
+    }
+    const window = this.accountWindow(previous.anchor, anchor, events, chunk)
+    if (!window) {
+      this.baseline = next
+      return
+    }
+    const actual = balance - previous.balance
+    if (actual >= window.expected || window.txHashes.length === 0) {
+      if (actual < window.expected) {
+        logger.warn(`${LOG_PREFIX} balance moved without transfer events`, {
+          anchor,
+          expected: window.expected.toString(),
+          actual: actual.toString(),
+        })
+      }
+      this.baseline = next
+      return
+    }
+    await this.opts.transactionStore.markNoteDropped?.(window.txHashes)
+    this.baseline = next
+    const detail = { anchor, expected: window.expected, actual, txHashes: window.txHashes }
+    logger.warn(`${LOG_PREFIX} notes dropped in synced chunk`, {
+      anchor,
+      expected: detail.expected.toString(),
+      actual: detail.actual.toString(),
+      txHashes: detail.txHashes,
+    })
+    globalEventEmitter.emitSyncIntegrity(detail)
+  }
+
+  /**
+   * The exact movement the window `(from, to]` should have produced, or null when it cannot be
+   * known: the chunk stops short of the anchor, or a withdrawal is mined without its block yet.
+   */
+  private accountWindow(
+    from: number,
+    to: number,
+    events: ScannedTransferEvent[],
+    chunk: ScannedChunkRange | undefined,
+  ): { expected: bigint; txHashes: string[] } | null {
+    const ctx = this.context
+    const withdrawals = this.opts.withdrawals
+    if (!ctx || !withdrawals || !chunk) return null
+    if (chunk.toBlockExclusive <= to || chunk.fromBlock > from + 1) return null
+    const me = ctx.accountAddress.toLowerCase()
+    let expected = 0n
+    const txHashes: string[] = []
+    for (const event of events) {
+      if (event.blockNumber <= from || event.blockNumber > to) continue
+      const sender = event.from.toLowerCase()
+      const recipient = event.to.toLowerCase()
+      if (sender === recipient) continue
+      if (recipient === me) expected += BigInt(event.amount)
+      else if (sender === me) expected -= BigInt(event.amount)
+      else continue
+      if (!txHashes.includes(event.txHash)) txHashes.push(event.txHash)
+    }
+    for (const record of withdrawals.list()) {
+      if (record.phase === "failed") continue
+      if (record.networkId && record.networkId !== ctx.networkId) continue
+      // A settled burn without its block predates the field; it is not in this window.
+      if (record.blockNumber === undefined) {
+        if (WITHDRAWAL_TERMINAL_PHASES.has(record.phase)) continue
+        return null
+      }
+      if (record.blockNumber <= from || record.blockNumber > to) continue
+      if (record.rawAmount === undefined) return null
+      expected -= BigInt(record.rawAmount)
+    }
+    return { expected, txHashes }
   }
 
   private scheduleRefresh(): void {

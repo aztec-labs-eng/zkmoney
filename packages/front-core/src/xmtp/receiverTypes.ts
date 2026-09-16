@@ -33,6 +33,8 @@ export type TransactionStoreWrites = {
   addIncomingTokenTransaction(
     input: NewIncomingTokenTx,
   ): Promise<{ tx: TokenTransaction; inserted: boolean }>
+  /** Flags these hashes `noteDropped`; a hash with no row yet is applied when its row is inserted. */
+  markNoteDropped?(txHashes: string[]): Promise<void>
 }
 
 /**

@@ -77,6 +77,12 @@ export type TokenTransaction = BaseTransaction & {
   requestId?: string
   /** Verifier-attested raw amount in base units (scanned rows only). Trusted, unlike `token.amount`'s wire-decimals display. */
   amountAtomic?: string
+  /**
+   * The synced chunk this transfer landed in moved the balance by less than its Transfer events
+   * account for: the wallet rejected the notes (an unapproved signing enclave). A receive is not in
+   * the balance; a send lost its change. A resync after the signer is approved recovers them.
+   */
+  noteDropped?: true
 }
 
 export type ContractCallTransaction = BaseTransaction & {

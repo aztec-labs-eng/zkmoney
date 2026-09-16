@@ -70,6 +70,12 @@ function cursorKey(ctx: Pick<TransferScanContext, "accountAddress" | "networkId"
   return `${CURSOR_STORAGE_KEY}/${ctx.networkId}/${ctx.accountAddress.toLowerCase()}`
 }
 
+/** Blocks one `readSnapshot` covered, `[fromBlock, toBlockExclusive)`. */
+export interface ScannedChunkRange {
+  fromBlock: number
+  toBlockExclusive: number
+}
+
 export interface TransferScanContext {
   accountAddress: string
   /** Display identity written to the row's `to`. */
@@ -84,8 +90,16 @@ export interface TransferEventScannerOptions {
   tags: ITagForwardResolver
   contacts: ContactsByL2
   token: { address: string; symbol: string; decimals: number }
-  /** Publishes each chunk's validated snapshot before event attribution or persistence. */
-  onSynced?: (anchorBlock: number, balance?: bigint) => Promise<void>
+  /**
+   * Publishes each chunk's validated snapshot before event attribution or persistence: the PXE
+   * anchor, the balance read at it, the chunk's events and the block range they were listed over.
+   */
+  onSynced?: (
+    anchorBlock: number,
+    balance?: bigint,
+    events?: ScannedTransferEvent[],
+    chunk?: ScannedChunkRange,
+  ) => Promise<void>
   pollIntervalMs?: number
   sourceTimeoutMs?: number
   scheduler?: {
@@ -248,7 +262,10 @@ export class TransferEventScanner {
       anchor = snapshot.anchorBlock
       // Publish the balance before attribution or persistence can defer an event. The bounded
       // snapshot has no side effects: a late result after timeout/stop can never publish here.
-      const balanceComplete = await this.synced(ctx, anchor, snapshot.balance)
+      const balanceComplete = await this.synced(ctx, anchor, snapshot.balance, snapshot.events, {
+        fromBlock: from,
+        toBlockExclusive: chunkEnd + 1,
+      })
       const complete = await this.ingestEvents(ctx, snapshot.events)
       if (!this.running || this.context !== ctx) return true
       if (!complete || !balanceComplete) return false
@@ -265,11 +282,13 @@ export class TransferEventScanner {
   private async synced(
     ctx: TransferScanContext,
     anchor: number,
-    balance?: bigint,
+    balance: bigint | undefined,
+    events: ScannedTransferEvent[],
+    chunk: ScannedChunkRange,
   ): Promise<boolean> {
     if (!this.opts.onSynced || !this.running || this.context !== ctx) return true
     try {
-      await this.bounded(this.opts.onSynced(anchor, balance), "onSynced")
+      await this.bounded(this.opts.onSynced(anchor, balance, events, chunk), "onSynced")
       return true
     } catch (err) {
       logger.warn(`${LOG_PREFIX} onSynced failed:`, err)

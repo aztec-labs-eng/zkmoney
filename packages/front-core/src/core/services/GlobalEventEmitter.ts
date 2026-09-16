@@ -2,6 +2,18 @@ import { EventEmitter } from "eventemitter3"
 
 import type { TokenTransaction } from "../../types/transactions"
 
+/** One synced chunk whose balance change fell short of what its Transfer events account for. */
+export interface SyncIntegrityEvent {
+  /** PXE anchor the chunk's balance was read at. */
+  anchor: number
+  /** Net raw-unit movement the chunk's events and mined withdrawals imply. */
+  expected: bigint
+  /** Raw-unit balance change between this anchor and the previous one. */
+  actual: bigint
+  /** The chunk's own send and receive transfers, all flagged `noteDropped`. */
+  txHashes: string[]
+}
+
 export interface GlobalEvents {
   accountUpdated: (detail?: { accountId: string }) => void
   incomingTransfer: (tx: TokenTransaction) => void
@@ -14,6 +26,8 @@ export interface GlobalEvents {
   paylinkClaimed: (detail: { txHash: string }) => void
   /** Fired when a reorg demote flips a claimed paylink back to unclaimed. */
   paylinkClaimDemoted: (detail: { txHash: string }) => void
+  /** Fired once per synced chunk whose notes the wallet dropped (see `WalletSyncCoordinator`). */
+  syncIntegrity: (detail: SyncIntegrityEvent) => void
 }
 
 class GlobalEventEmitter extends EventEmitter<GlobalEvents> {
@@ -113,6 +127,18 @@ class GlobalEventEmitter extends EventEmitter<GlobalEvents> {
 
   public offPaylinkClaimDemoted(listener: (detail: { txHash: string }) => void): void {
     this.off("paylinkClaimDemoted", listener)
+  }
+
+  public emitSyncIntegrity(detail: SyncIntegrityEvent): void {
+    this.emit("syncIntegrity", detail)
+  }
+
+  public onSyncIntegrity(listener: (detail: SyncIntegrityEvent) => void): void {
+    this.on("syncIntegrity", listener)
+  }
+
+  public offSyncIntegrity(listener: (detail: SyncIntegrityEvent) => void): void {
+    this.off("syncIntegrity", listener)
   }
 
   public cleanup(): void {
