@@ -242,6 +242,9 @@ export type PasskeyAssertionOptions = {
    * say which answered; the consumer's anchors decide what it opens.
    */
   misreportsCrossDevice?: boolean
+  /** Admit the laptop's own passkey: open the sheet on this device, send no transport restriction,
+   *  and let a `platform` answer through the route check. Default false keeps today's rule. */
+  localAllowed?: boolean
   observe?: CeremonyObserver
   /** Ends the assertion wherever it is; see `PasskeyAssertRequest.signal`. */
   signal?: AbortSignal
@@ -260,8 +263,8 @@ export async function runPasskeyAssertion(
     rpId: options.rpId,
     challenge: options.challenge,
     credentialIds: options.credentialIds,
-    transports: offerableTransports(options.posture, options.transports),
-    hints: signInHintsFor(options.posture, options.laptopHints),
+    transports: offerableTransports(options.posture, options.transports, options.localAllowed),
+    hints: signInHintsFor(options.posture, options.laptopHints, options.localAllowed),
     ...(options.signal ? { signal: options.signal } : {}),
     ...(await prfSalts()),
   })
@@ -271,6 +274,6 @@ export async function runPasskeyAssertion(
     options.posture === "laptop" &&
     reported.authenticatorAttachment !== "cross-platform"
   const assertion = corrected ? asCrossDevice(reported) : reported
-  checkAssertionRoute(options.posture, assertion.authenticatorAttachment)
+  checkAssertionRoute(options.posture, assertion.authenticatorAttachment, options.localAllowed)
   return assertion
 }
