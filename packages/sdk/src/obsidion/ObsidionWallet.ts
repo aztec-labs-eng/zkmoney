@@ -160,6 +160,12 @@ export function nextOperationId(kind: TxKind): string {
  */
 export type AlphaAccountType = "alpha" | "schnorr" | "ecdsasecp256k1" | "ecdsasecp256r1"
 
+/** Reads one event kind at the anchor a snapshot already synced to. */
+export type PrivateEventReader = <U>(
+  eventDef: EventMetadataDefinition,
+  eventFilter: PrivateEventFilter,
+) => Promise<PrivateEvent<U>[]>
+
 /** Wallet for the alpha (non-modular) account system. Auth is handled by AlphaAuthProvider. */
 export class ObsidionWallet extends BaseWallet {
   public accounts: Map<string, Account> = new Map()
@@ -586,7 +592,12 @@ export class ObsidionWallet extends BaseWallet {
   async getPrivateEventsSnapshot<T, P>(
     eventDef: EventMetadataDefinition,
     eventFilter: PrivateEventFilter,
-    readProjection: () => Promise<P>,
+    /**
+     * Reads the rest of the snapshot at the same anchor. `readEvents` reads further event kinds
+     * without another sync; going through `getPrivateEvents` here would re-sync inside the window
+     * and reject the snapshot whenever a block landed meanwhile.
+     */
+    readProjection: (readEvents: PrivateEventReader) => Promise<P>,
   ): Promise<{
     events: PrivateEvent<T>[]
     projection: P
@@ -597,8 +608,9 @@ export class ObsidionWallet extends BaseWallet {
     await this.syncPXEUnlessPinned()
     const before = await this.pxe.getSyncedBlockHeader()
     const beforeHash = (await before.hash()).toString()
-    const events = await super.getPrivateEvents<T>(eventDef, eventFilter)
-    const projection = await readProjection()
+    const readEvents: PrivateEventReader = (def, filter) => super.getPrivateEvents(def, filter)
+    const events = await readEvents<T>(eventDef, eventFilter)
+    const projection = await readProjection(readEvents)
     const after = await this.pxe.getSyncedBlockHeader()
     if ((await after.hash()).toString() !== beforeHash) {
       throw new Error("PXE anchor changed during wallet snapshot; retry the read")

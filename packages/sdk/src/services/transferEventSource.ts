@@ -134,15 +134,19 @@ export function createWalletSyncSource(deps: {
         await deps.wallet.getPrivateEventsSnapshot<
           TransferEvent,
           { balance: bigint; withdrawals: ScannedWithdrawEvent[] }
-        >(OxideTokenContract.events.Transfer, filter(fromBlock, toBlockExclusive), async () => ({
-          balance: await deps.readBalance(),
-          withdrawals: (
-            await deps.wallet.getPrivateEvents<WithdrawEvent>(
-              OxideTokenContract.events.Withdraw,
-              filter(fromBlock, toBlockExclusive),
-            )
-          ).map(decodeWithdrawEvent),
-        }))
+        >(
+          OxideTokenContract.events.Transfer,
+          filter(fromBlock, toBlockExclusive),
+          async (readEvents) => ({
+            balance: await deps.readBalance(),
+            withdrawals: (
+              await readEvents<WithdrawEvent>(
+                OxideTokenContract.events.Withdraw,
+                filter(fromBlock, toBlockExclusive),
+              )
+            ).map(decodeWithdrawEvent),
+          }),
+        )
       return {
         events: events.map(decodeEvent),
         balance: projection.balance,
