@@ -56,6 +56,18 @@ describe("notification target -> activity detail", () => {
     })
   })
 
+  it("opens a dropped-notes notice on the first flagged transfer", () => {
+    expect(
+      notificationRoute(
+        entry({ type: "sync.integrity", anchor: 42, txHashes: ["0xdropped", "0xmore"] }),
+      ),
+    ).toMatchObject({ to: "/activity", state: { openTxHash: "0xdropped" } })
+    expect(notificationRoute(entry({ type: "sync.integrity", anchor: 42, txHashes: [] }))).toEqual({
+      to: "/activity",
+      state: { notice: " — " },
+    })
+  })
+
   it("opens a mutual-add notice on the contact page", () => {
     expect(notificationRoute(entry({ type: "contact.added", contactId: "bob" }))).toEqual({
       to: "/contacts/bob",

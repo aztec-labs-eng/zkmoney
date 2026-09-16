@@ -57,7 +57,12 @@ function harness(opts: {
   otherRowHashes?: string[]
   /** Throw from the store write, to exercise a poison event. */
   addThrows?: () => boolean
-  onSynced?: (anchor: number) => Promise<void>
+  onSynced?: (
+    anchor: number,
+    balance?: bigint,
+    events?: ScannedTransferEvent[],
+    chunk?: { fromBlock: number; toBlockExclusive: number },
+  ) => Promise<void>
 }) {
   const rows = new Map<string, TokenTransaction>()
   const adds: NewIncomingTokenTx[] = []
@@ -484,6 +489,22 @@ describe("TransferEventScanner", () => {
     await lagging.scanner.start(lagging.ctx)
     expect(synced.at(-1)).toBe(90)
     lagging.scanner.stop()
+  })
+
+  it("onSynced receives the chunk's events and the block range they were listed over", async () => {
+    const calls: {
+      events: ScannedTransferEvent[]
+      chunk?: { fromBlock: number; toBlockExclusive: number }
+    }[] = []
+    const ev = event({ blockNumber: 80 })
+    const h = harness({
+      events: [ev],
+      head: 100,
+      onSynced: async (_a, _b, events, chunk) => void calls.push({ events: events ?? [], chunk }),
+    })
+    await h.scanner.start(h.ctx)
+    expect(calls).toEqual([{ events: [ev], chunk: { fromBlock: 1, toBlockExclusive: 101 } }])
+    h.scanner.stop()
   })
 
   it("a throwing onSynced fails the tick and forces a full pass next time", async () => {
