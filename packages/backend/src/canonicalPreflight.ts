@@ -17,7 +17,7 @@ import {
   type ContractName,
 } from "@obsidion/sdk"
 import type { ClassArtifactCatalog } from "@obsidion/contracts"
-import { hashClaimFpcConfig } from "./claimFpcConfig.js"
+import { hashDecodedClaimFpcConfig } from "./claimFpcConfig.js"
 import { ADMIN_ACCOUNT_ARTIFACT } from "./manifestSlice.js"
 import { validateFactoryOnChain } from "./accountFactory.js"
 
@@ -37,7 +37,8 @@ export async function inspectCanonicalCompatibility(
     throw new Error("Expected the canonical staging profile")
   const resolveArtifact = createClassArtifactResolver(input.artifacts, artifactFetch)
   const nodeFor = (url: string) => {
-    if (input.nodeApiKey && url !== input.nodeUrl) throw new Error("Historical node differs from the authorized URL")
+    if (input.nodeApiKey && url !== input.nodeUrl)
+      throw new Error("Historical node differs from the authorized URL")
     return createNode(url, input.nodeApiKey)
   }
   const classes = new Set<string>()
@@ -45,17 +46,24 @@ export async function inspectCanonicalCompatibility(
   const privateAdminAccounts = new Set<string>()
   const adminClass = (await getContractClassFromArtifact(ADMIN_ACCOUNT_ARTIFACT)).id.toString()
   for (const version of Object.values(profile.versions)) {
-    if (!isSupportedVersion(version)) throw new Error("Canonical history contains an unsupported version")
+    if (!isSupportedVersion(version))
+      throw new Error("Canonical history contains an unsupported version")
     const node = nodeFor(version.nodeUrl)
     const info = await node.getNodeInfo()
-    if (info.l1ChainId !== profile.shared.l1ChainId || String(info.rollupVersion) !== profile.shared.rollupVersion)
+    if (
+      info.l1ChainId !== profile.shared.l1ChainId ||
+      String(info.rollupVersion) !== profile.shared.rollupVersion
+    )
       throw new Error("A historical profile selects another network")
     for (const [name, pin] of Object.entries(version.contracts)) {
       if (!isL2ContractEntry(pin)) continue
       if (!classes.has(pin.classId)) {
         let bundled
         try {
-          bundled = name === "adminAccount" ? ADMIN_ACCOUNT_ARTIFACT : await getHardcodedArtifact(name as ContractName)
+          bundled =
+            name === "adminAccount"
+              ? ADMIN_ACCOUNT_ARTIFACT
+              : await getHardcodedArtifact(name as ContractName)
         } catch {
           /* The catalog must supply non-bundled classes. */
         }
@@ -96,7 +104,10 @@ export async function inspectCanonicalCompatibility(
     version.oxide.manifestUrl !== input.manifestUrl
   )
     throw new Error("Canonical profile selects another Oxide deployment")
-  const response = await fetch(input.manifestUrl, { signal: AbortSignal.timeout(30000), redirect: "error" })
+  const response = await fetch(input.manifestUrl, {
+    signal: AbortSignal.timeout(30000),
+    redirect: "error",
+  })
   if (!response.ok) throw new Error("Canonical Oxide manifest is unavailable")
   const manifest = await response.json()
   const tuple = manifest.deployments.find(
@@ -105,7 +116,10 @@ export async function inspectCanonicalCompatibility(
   if (!tuple) throw new Error("Canonical Oxide deployment is absent")
   const currentNode = nodeFor(version.nodeUrl)
   for (const entry of manifest.deployments) {
-    if (entry.chainId !== String(profile.shared.l1ChainId) || entry.rollupVersion !== profile.shared.rollupVersion)
+    if (
+      entry.chainId !== String(profile.shared.l1ChainId) ||
+      entry.rollupVersion !== profile.shared.rollupVersion
+    )
       continue
     for (const [key, fallback] of [
       ["l2Token", () => getHardcodedArtifact(DEFAULT_CONTRACTS.oxideToken)],
@@ -113,13 +127,19 @@ export async function inspectCanonicalCompatibility(
       ["fpcBeneficiary", () => getHardcodedArtifact(DEFAULT_CONTRACTS.claimFpc)],
     ] as const) {
       const address = AztecAddress.fromStringUnsafe(entry[key])
-      const artifact = await resolveInstanceArtifact(currentNode, address, fallback, resolveArtifact)
+      const artifact = await resolveInstanceArtifact(
+        currentNode,
+        address,
+        fallback,
+        resolveArtifact,
+      )
       classes.add((await getContractClassFromArtifact(artifact)).id.toString())
       instances.add(address.toString())
     }
   }
   const l1 = createPublicClient({ transport: http(version.l1RpcUrl) })
-  if ((await l1.getChainId()) !== profile.shared.l1ChainId) throw new Error("Canonical L1 RPC chain differs")
+  if ((await l1.getChainId()) !== profile.shared.l1ChainId)
+    throw new Error("Canonical L1 RPC chain differs")
   await validateFactoryOnChain(l1, tuple.accountFactory, profile.shared.l1ChainId)
   const pin = version.contracts.claimFpc
   if (
@@ -144,10 +164,11 @@ export async function inspectCanonicalCompatibility(
     if (!(await contract.methods.is_configured!().simulate({ from: NO_FROM })).result)
       throw new Error("Canonical ClaimFPC is not configured")
     const config = (await contract.methods.get_config!().simulate({ from: NO_FROM })).result
-    const configurationHash = hashClaimFpcConfig(config)
+    const configurationHash = hashDecodedClaimFpcConfig(config)
     if (configurationHash !== pin.meta?.configHash)
       throw new Error("Canonical ClaimFPC configuration differs from the existing profile")
-    if ((await getFeeJuiceBalance(address, node)) === 0n) throw new Error("Canonical ClaimFPC has no fee juice")
+    if ((await getFeeJuiceBalance(address, node)) === 0n)
+      throw new Error("Canonical ClaimFPC has no fee juice")
     return {
       profileId: profile.profileId,
       versionId: profile.current,
