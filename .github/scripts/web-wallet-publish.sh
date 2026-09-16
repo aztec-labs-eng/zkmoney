@@ -134,6 +134,10 @@ KEY_PREFIX=""
 RUNTIME_CACHE_CONTROL="no-cache"
 [ -z "${PREVIEW}" ] || RUNTIME_CACHE_CONTROL="no-store,max-age=0"
 
+if [ -z "${PREVIEW}" ] && [ "${TARGET}" = staging ]; then
+  .github/scripts/assert-canonical-unmanaged.sh "$BUCKET" "$REGION"
+fi
+
 if [ -z "${PREVIEW}" ]; then
   echo "== roll svc-proxy code (${PROXY_FN})"
   ZIP="$(mktemp -t svc-proxy-XXXXXX).zip"

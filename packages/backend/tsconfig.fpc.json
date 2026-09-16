@@ -30,6 +30,7 @@
     "src/desiredClaimFpc.ts",
     "scripts/desired-claim-fpc.ts",
     "scripts/desired-preflight.ts",
+    "scripts/canonical-preflight.ts",
     "scripts/desired-allowlist.ts",
     "src/accountFactory.ts",
     "src/manifestSlice.ts",
