@@ -56,6 +56,9 @@ vi.mock("@aztec/foundation/eth-address", () => ({
 }))
 
 import { syncSipaDeposits, type SipaDepositSyncDeps } from "../../src/oxide/sipaClaims"
+import { SIPADepositStore } from "../../src/core/services/deposits/SIPADepositStore"
+import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
+import { resetSingleton } from "../__test-helpers__/resetSingleton"
 
 const SIPA_A = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as Address
 const SIPA_B = "0xcccccccccccccccccccccccccccccccccccccccc" as Address
@@ -1340,5 +1343,74 @@ describe("deposit-implementation memo", () => {
     await syncSipaDeposits(second.deps)
 
     expect(mocks.readDepositSIPAImplementation).toHaveBeenCalledTimes(1)
+  })
+})
+
+/**
+ * A PXE wipe (web "Resync wallet") deletes the deposit capsules while the records still say
+ * claimed; `resetClaimTracking` is what lets the sync store them again.
+ */
+describe("syncSipaDeposits after a PXE wipe", () => {
+  function realStore(): SIPADepositStore {
+    resetSingleton(SIPADepositStore as unknown as { instance: SIPADepositStore | null })
+    return SIPADepositStore.get(new InMemoryStorageAdapter())
+  }
+
+  it("replays every sweep from the full look-back once the claim tracking is reset: an unspent deposit is stored again, a spent one reconciles", async () => {
+    const store = realStore()
+    await store.upsert(
+      SIPA_A,
+      {
+        phase: "claimed",
+        inboxIndex: "42",
+        claimedInboxIndexes: ["41", "42"],
+        lastScannedBlock: "11390000",
+        lastScanAt: Date.now() - 30_000,
+        networkId: "net",
+      },
+      {
+        recipientL2Address: RECIPIENT_HEX,
+        messageSecret: SECRET_A.toString(),
+        recipientHash: commitmentOf(SECRET_A).toString(),
+        recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
+        l1ChainId: 11155111,
+        amount: "100",
+        tokenSymbol: "DAI",
+        startTime: Date.now() - 86_400_000,
+      },
+    )
+    const { deps, tokenService } = makeDeps(store as never)
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    // Sweep 41 lies far below the retained cursor's reorg overlap; only the full look-back sees it.
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 41n, amount: 50_000n, blockNumber: 11_000_000n, txHash: TX_HASH },
+      { index: 42n, amount: 100_000n, blockNumber: 11_389_000n, txHash: TX_HASH },
+    ])
+    tokenService.claimSweptDeposit.mockImplementation((async (params: { inboxIndex: bigint }) => {
+      if (params.inboxIndex === 41n) throw new Error("Assertion failed: deposit already spent")
+    }) as never)
+
+    // Without the reset the settled record sits on the slow lane and nothing is stored again.
+    const before = await syncSipaDeposits(deps)
+    expect(before).toMatchObject({ skipped: 1, claimed: 0, reconciled: 0 })
+    expect(tokenService.claimSweptDeposit).not.toHaveBeenCalled()
+
+    expect(
+      await store.resetClaimTracking({ recipientL2Address: RECIPIENT_HEX, networkId: "net" }),
+    ).toBe(1)
+    const after = await syncSipaDeposits(deps)
+
+    expect(after).toMatchObject({ skipped: 0, claimed: 1, reconciled: 1, failed: 0 })
+    expect(mocks.readSweepEvents).toHaveBeenCalledTimes(1)
+    expect(mocks.readSweepEvents.mock.calls[0][2]).toBeUndefined()
+    expect(tokenService.claimSweptDeposit).toHaveBeenCalledTimes(2)
+    expect(tokenService.claimSweptDeposit).toHaveBeenCalledWith(
+      expect.objectContaining({ inboxIndex: 42n, amount: 100_000n }),
+    )
+    expect(store.get(SIPA_A)).toMatchObject({
+      phase: "claimed",
+      claimedInboxIndexes: ["41", "42"],
+      lastScannedBlock: HEAD.toString(),
+    })
   })
 })

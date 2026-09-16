@@ -260,6 +260,42 @@ export class SIPADepositStore {
     return this.store.setRecord(key, next)
   }
 
+  /**
+   * Forgets which sweeps were stored into PXE and how far L1 was scanned for the recipient's SIPAs
+   * on `networkId`. Run when the PXE store is wiped: the deposit capsules `store_deposit` wrote go
+   * with it while the records still say claimed, so the next sync must re-read every sweep from the
+   * full look-back and store each deposit again. Safe to replay: the contract refuses a deposit
+   * already stored or already spent, and the sync reconciles both. Phases, amounts, hashes and the
+   * recovery secret stay. Returns how many records were reset.
+   */
+  async resetClaimTracking(filter: {
+    recipientL2Address: string
+    networkId: string
+  }): Promise<number> {
+    await this.store.load()
+    const recipient = filter.recipientL2Address.toLowerCase()
+    let reset = 0
+    for (const record of this.store.list()) {
+      if (record.recipientL2Address.toLowerCase() !== recipient) continue
+      // A record stamped before boot has no network; it can only be the recipient's.
+      if (record.networkId !== undefined && record.networkId !== filter.networkId) continue
+      if (
+        !record.claimedInboxIndexes?.length &&
+        record.lastScannedBlock === undefined &&
+        record.lastScanAt === undefined
+      ) {
+        continue
+      }
+      const next: SIPADepositRecord = { ...record }
+      delete next.claimedInboxIndexes
+      delete next.lastScannedBlock
+      delete next.lastScanAt
+      await this.store.setRecord(record.sipaAddress.toLowerCase(), next)
+      reset += 1
+    }
+    return reset
+  }
+
   async remove(sipaAddress: Address): Promise<void> {
     await this.store.removeByKey(sipaAddress.toLowerCase())
   }

@@ -27,6 +27,14 @@ function harness() {
   const order: string[] = []
   const balances = { clearScope: vi.fn(async (_scope: string) => void order.push("balances")) }
   const transactions = { clearNoteDropped: vi.fn(async () => void order.push("flags")) }
+  const sipaDeposits = {
+    resetClaimTracking: vi.fn(
+      async (_filter: { recipientL2Address: string; networkId: string }) => {
+        order.push("deposits")
+        return 1
+      },
+    ),
+  }
   const wipePxeStore = vi.fn(async () => void order.push("wipe"))
   const run = () =>
     resyncLocalChainState({
@@ -35,21 +43,25 @@ function harness() {
       scope: "net:me",
       networkId: "net",
       accountAddress: ME,
-      stores: { balances, transactions },
+      stores: { balances, transactions, sipaDeposits },
     })
-  return { run, m, order, balances, transactions, wipePxeStore }
+  return { run, m, order, balances, transactions, sipaDeposits, wipePxeStore }
 }
 
 describe("resyncLocalChainState", () => {
-  it("clears exactly the cursor, the scope's balance rows and the flags, then wipes the store last", async () => {
+  it("clears exactly the cursor, the scope's balance rows, the flags and the account's deposit claim tracking, then wipes the store last", async () => {
     const h = harness()
     await h.run()
 
     expect(h.m.has(CURSOR_KEY)).toBe(false)
     expect(h.balances.clearScope).toHaveBeenCalledWith("net:me")
     expect(h.transactions.clearNoteDropped).toHaveBeenCalledTimes(1)
+    expect(h.sipaDeposits.resetClaimTracking).toHaveBeenCalledWith({
+      recipientL2Address: ME,
+      networkId: "net",
+    })
     expect(h.wipePxeStore).toHaveBeenCalledTimes(1)
-    expect(h.order).toEqual(["balances", "flags", "wipe"])
+    expect(h.order).toEqual(["balances", "flags", "deposits", "wipe"])
   })
 
   it("leaves other accounts' cursors, contacts, identity and notifications alone", async () => {
