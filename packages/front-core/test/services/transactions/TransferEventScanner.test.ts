@@ -8,6 +8,7 @@ import {
   TRANSFER_SCAN_CATCH_UP_BLOCKS,
   TRANSFER_SCAN_REORG_MARGIN,
   type ScannedTransferEvent,
+  type SyncedChunk,
   type TransferEventSource,
 } from "../../../src/core/services/transactions/TransferEventScanner"
 import { fakeIncomingTokenTx, makeScheduler } from "../../utils/xmtpReceiveFixtures"
@@ -57,12 +58,7 @@ function harness(opts: {
   otherRowHashes?: string[]
   /** Throw from the store write, to exercise a poison event. */
   addThrows?: () => boolean
-  onSynced?: (
-    anchor: number,
-    balance?: bigint,
-    events?: ScannedTransferEvent[],
-    chunk?: { fromBlock: number; toBlockExclusive: number },
-  ) => Promise<void>
+  onSynced?: (synced: SyncedChunk) => Promise<void>
 }) {
   const rows = new Map<string, TokenTransaction>()
   const adds: NewIncomingTokenTx[] = []
@@ -467,7 +463,11 @@ describe("TransferEventScanner", () => {
   it("runs onSynced with the anchor after a tick that listed events, never on an idle tick", async () => {
     const settle = () => new Promise((r) => setTimeout(r, 0))
     const synced: number[] = []
-    const h = harness({ events: [], head: 100, onSynced: async (a) => void synced.push(a) })
+    const h = harness({
+      events: [],
+      head: 100,
+      onSynced: async ({ anchorBlock }) => void synced.push(anchorBlock),
+    })
     await h.scanner.start(h.ctx)
     expect(synced).toEqual([100])
 
@@ -484,7 +484,7 @@ describe("TransferEventScanner", () => {
       events: [],
       head: 100,
       anchor: () => 90,
-      onSynced: async (a) => void synced.push(a),
+      onSynced: async ({ anchorBlock }) => void synced.push(anchorBlock),
     })
     await lagging.scanner.start(lagging.ctx)
     expect(synced.at(-1)).toBe(90)
@@ -500,7 +500,7 @@ describe("TransferEventScanner", () => {
     const h = harness({
       events: [ev],
       head: 100,
-      onSynced: async (_a, _b, events, chunk) => void calls.push({ events: events ?? [], chunk }),
+      onSynced: async ({ events, chunk }) => void calls.push({ events, chunk }),
     })
     await h.scanner.start(h.ctx)
     expect(calls).toEqual([{ events: [ev], chunk: { fromBlock: 1, toBlockExclusive: 101 } }])
@@ -514,8 +514,8 @@ describe("TransferEventScanner", () => {
     const h = harness({
       events: [],
       head: 100,
-      onSynced: async (a) => {
-        synced.push(a)
+      onSynced: async ({ anchorBlock }) => {
+        synced.push(anchorBlock)
         if (fail) throw new Error("balance read failed")
       },
     })

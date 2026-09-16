@@ -8,7 +8,12 @@
 
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { BlockNumber } from "@aztec/foundation/branded-types"
-import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
+import {
+  OxideTokenContract,
+  type Transfer as TransferEvent,
+  type Withdraw as WithdrawEvent,
+} from "@obsidion/contracts"
+import { decodeWithdrawEvent, type ScannedWithdrawEvent } from "./withdrawEventSource.js"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import type { PrivateEvent } from "@aztec/aztec.js/wallet"
 import { decodeTransferMeta, type PaylinkCreatedMeta } from "./transferMeta.js"
@@ -33,10 +38,16 @@ export interface WalletSyncSnapshot {
   events: ScannedTransferEvent[]
   balance: bigint
   anchorBlock: number
+  /** Hash of the anchor header: the identity of the chain everything above was read on. */
+  anchorBlockHash: string
+  /** The account's own burns in the same range, read at the same anchor. */
+  withdrawals: ScannedWithdrawEvent[]
 }
 
 export interface WalletSyncSource extends TransferEventSource {
   readSnapshot(fromBlock: number, toBlockExclusive: number): Promise<WalletSyncSnapshot>
+  /** Hash of the canonical block at `blockNumber`, or undefined when the node no longer has it. */
+  blockHash(blockNumber: number): Promise<string | undefined>
 }
 
 export interface TransferEventSource {
@@ -97,33 +108,55 @@ export function createTransferEventSource(deps: {
   }
 }
 
-/** Events and balance verified against the same PXE header, without changing event-only callers. */
+/**
+ * Events, the account's burns and the balance verified against the same PXE header, without
+ * changing event-only callers. The burns ride along because a balance reconciliation has to
+ * account for every debit of the window, including one made from another device.
+ */
 export function createWalletSyncSource(deps: {
   wallet: ObsidionWallet
   tokenAddress: string
   accountAddress: string
   readBalance: () => Promise<bigint>
 }): WalletSyncSource {
+  const contractAddress = AztecAddress.fromStringUnsafe(deps.tokenAddress)
+  const scope = AztecAddress.fromStringUnsafe(deps.accountAddress)
+  const filter = (fromBlock: number, toBlockExclusive: number) => ({
+    contractAddress,
+    fromBlock: BlockNumber(fromBlock),
+    toBlock: BlockNumber(toBlockExclusive),
+    scopes: [scope],
+  })
   return {
     ...createTransferEventSource(deps),
     async readSnapshot(fromBlock, toBlockExclusive) {
-      const { events, projection, anchorBlock } = await deps.wallet.getPrivateEventsSnapshot<
-        TransferEvent,
-        bigint
-      >(
-        OxideTokenContract.events.Transfer,
-        {
-          contractAddress: AztecAddress.fromStringUnsafe(deps.tokenAddress),
-          fromBlock: BlockNumber(fromBlock),
-          toBlock: BlockNumber(toBlockExclusive),
-          scopes: [AztecAddress.fromStringUnsafe(deps.accountAddress)],
-        },
-        deps.readBalance,
-      )
+      const { events, projection, anchorBlock, anchorBlockHash } =
+        await deps.wallet.getPrivateEventsSnapshot<
+          TransferEvent,
+          { balance: bigint; withdrawals: ScannedWithdrawEvent[] }
+        >(OxideTokenContract.events.Transfer, filter(fromBlock, toBlockExclusive), async () => ({
+          balance: await deps.readBalance(),
+          withdrawals: (
+            await deps.wallet.getPrivateEvents<WithdrawEvent>(
+              OxideTokenContract.events.Withdraw,
+              filter(fromBlock, toBlockExclusive),
+            )
+          ).map(decodeWithdrawEvent),
+        }))
       return {
         events: events.map(decodeEvent),
-        balance: projection,
+        balance: projection.balance,
+        withdrawals: projection.withdrawals,
         anchorBlock,
+        anchorBlockHash,
+      }
+    },
+    async blockHash(blockNumber) {
+      try {
+        const block = await deps.wallet.node.getBlockData(BlockNumber(blockNumber))
+        return block ? (await block.header.hash()).toString() : undefined
+      } catch {
+        return undefined
       }
     },
   }

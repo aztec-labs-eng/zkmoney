@@ -4,7 +4,7 @@ import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import { globalEventEmitter } from "../../../src/core/services/GlobalEventEmitter"
 import { WalletSyncCoordinator } from "../../../src/core/services/transactions/WalletSyncCoordinator"
 import { BalanceStorage } from "../../../src/core/storages/BalanceStorage"
-import type { ScannedTransferEvent } from "@obsidion/sdk"
+import type { ScannedTransferEvent, ScannedWithdrawEvent } from "@obsidion/sdk"
 import { fakeIncomingTokenTx, makeScheduler } from "../../utils/xmtpReceiveFixtures"
 import { logger } from "../../../src/utils/logger"
 
@@ -26,6 +26,18 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
+/** Canonical block hashes of a fake chain; a test rewrites entries to stage a reorg. */
+function fakeChain() {
+  const replaced = new Map<number, string>()
+  return {
+    hashOf: (block: number) => replaced.get(block) ?? `0xh${block}`,
+    /** Every block from `fromBlock` up now has a different hash, as after a reorg. */
+    reorgFrom: (fromBlock: number, upTo = fromBlock + 1000) => {
+      for (let b = fromBlock; b <= upTo; b++) replaced.set(b, `0xreorg${b}`)
+    },
+  }
+}
+
 function harness(
   opts: {
     head?: () => number
@@ -33,6 +45,11 @@ function harness(
     /** PXE synced block; head follows it unless `head` is given. */
     anchor?: () => number
     withdrawals?: () => WithdrawalRecord[]
+    /** The account's own burns the snapshot reports for the chunk. */
+    burns?: () => ScannedWithdrawEvent[]
+    chain?: ReturnType<typeof fakeChain>
+    /** Source without anchor hashes or burns (event-only), so nothing can be reconciled. */
+    chainIdentity?: boolean
   } = {},
 ) {
   const writes: { scope: string; token: string; balance: bigint; anchor?: number }[] = []
@@ -41,6 +58,8 @@ function harness(
   const anchor = () => opts.anchor?.() ?? 100
   const listIncoming = vi.fn(async (): Promise<ScannedTransferEvent[]> => [])
   const readBalance = vi.fn(async () => opts.balance?.() ?? 0n)
+  const chain = opts.chain ?? fakeChain()
+  const identity = opts.chainIdentity ?? true
   const source = {
     headBlock: vi.fn(async () => opts.head?.() ?? anchor()),
     anchorBlock: vi.fn(async () => anchor()),
@@ -49,7 +68,11 @@ function harness(
       events: await listIncoming(),
       balance: await readBalance(),
       anchorBlock: anchor(),
+      ...(identity
+        ? { anchorBlockHash: chain.hashOf(anchor()), withdrawals: opts.burns?.() ?? [] }
+        : {}),
     })),
+    ...(identity ? { blockHash: vi.fn(async (block: number) => chain.hashOf(block)) } : {}),
   }
   const transactions = { getTransactions: vi.fn(async () => txs as never) }
   const tags = { resolveL2: vi.fn(async (): Promise<null> => null) }
@@ -116,13 +139,30 @@ function transfer(
   return { txHash: `0xtx${over.blockNumber}`, from: OTHER, to: ME, ...over }
 }
 
+function burn(blockNumber: number, amount: bigint, txHash = `0xburn${blockNumber}`) {
+  return {
+    txHash,
+    blockNumber,
+    amount,
+    l1Recipient: "0x" + "cc".repeat(20),
+  } as ScannedWithdrawEvent
+}
+
 /** A fresh coordinator whose baseline is `(100, balance)`; the caller then moves anchor and balance. */
-async function reconciling(initialBalance: bigint, withdrawals: WithdrawalRecord[] = []) {
-  const state = { anchor: 100, balance: initialBalance, events: [] as ScannedTransferEvent[] }
+async function reconciling(initialBalance: bigint, opts: { chainIdentity?: boolean } = {}) {
+  const state = {
+    anchor: 100,
+    balance: initialBalance,
+    events: [] as ScannedTransferEvent[],
+    burns: [] as ScannedWithdrawEvent[],
+  }
+  const chain = fakeChain()
   const h = harness({
     anchor: () => state.anchor,
     balance: () => state.balance,
-    withdrawals: () => withdrawals,
+    burns: () => state.burns,
+    chain,
+    chainIdentity: opts.chainIdentity,
   })
   h.listIncoming.mockImplementation(async () => state.events)
   const integrity: unknown[] = []
@@ -135,7 +175,7 @@ async function reconciling(initialBalance: bigint, withdrawals: WithdrawalRecord
     globalEventEmitter.offSyncIntegrity(onIntegrity)
     warn.mockRestore()
   }
-  return { ...h, state, integrity, warn, done }
+  return { ...h, state, chain, integrity, warn, done }
 }
 
 /** Fires the debounce and lets the resulting tick settle. */
@@ -394,18 +434,12 @@ describe("WalletSyncCoordinator chunk reconciliation", () => {
     r.done()
   })
 
-  it("a withdrawal burn mined inside the window is subtracted, not flagged", async () => {
-    const burn = {
-      localId: "w1",
-      phase: "l2_mined",
-      l2TxHash: "0xburn",
-      blockNumber: 105,
-      rawAmount: "50",
-      networkId: "net",
-    } as WithdrawalRecord
-    const r = await reconciling(80n, [burn])
+  it("a burn in the window is subtracted from the chain's own Withdraw events, not flagged", async () => {
+    // The local withdrawal records stay empty: the burn was made from another device.
+    const r = await reconciling(80n)
     r.state.anchor = 110
     r.state.balance = 20n // burned 50, received 5 minus a send of 15
+    r.state.burns = [burn(105, 50n)]
     r.state.events = [
       transfer({ blockNumber: 103, amount: "5" }),
       transfer({ blockNumber: 107, amount: "15", from: ME, to: OTHER }),
@@ -413,6 +447,19 @@ describe("WalletSyncCoordinator chunk reconciliation", () => {
     await r.coordinator.tickNow()
     expect(r.integrity).toEqual([])
     expect(r.markNoteDropped).not.toHaveBeenCalled()
+    r.done()
+  })
+
+  it("a burn outside the window is not subtracted", async () => {
+    const r = await reconciling(50n)
+    r.state.anchor = 110
+    r.state.balance = 50n // the burn at 95 is already in the baseline balance
+    r.state.burns = [burn(95, 50n)]
+    r.state.events = [transfer({ blockNumber: 105, amount: "5", txHash: "0xdropped" })]
+    await r.coordinator.tickNow()
+    expect(r.integrity).toEqual([
+      { anchor: 110, expected: 5n, actual: 0n, txHashes: ["0xdropped"] },
+    ])
     r.done()
   })
 
@@ -455,49 +502,45 @@ describe("WalletSyncCoordinator chunk reconciliation", () => {
     r.done()
   })
 
-  it("a withdrawal in flight without a block skips the check", async () => {
-    const records: WithdrawalRecord[] = [{ localId: "w1", phase: "submitting" } as WithdrawalRecord]
-    const r = await reconciling(50n, records)
+  it("a reorg that replaced the baseline block resets the baseline instead of flagging", async () => {
+    const r = await reconciling(100n) // a 100-unit credit sits in block 100
+    r.chain.reorgFrom(100) // the reorg removed it; the wallet catches up before the next pass
     r.state.anchor = 110
-    r.state.balance = 0n // the burn mined but the record has no block yet
+    r.state.balance = 5n // only a legitimate 5-unit receive is credited now
     r.state.events = [transfer({ blockNumber: 105, amount: "5" })]
     await r.coordinator.tickNow()
     expect(r.integrity).toEqual([])
     expect(r.markNoteDropped).not.toHaveBeenCalled()
-    // Once anchored, the next window is checked normally.
-    records[0] = { ...records[0], phase: "l2_mined", blockNumber: 105, rawAmount: "55" }
+    // Reconciliation resumes from the new baseline.
     r.state.anchor = 120
-    r.state.balance = 0n
-    r.state.events = [transfer({ blockNumber: 115, amount: "5", txHash: "0xlater" })]
+    r.state.events = [transfer({ blockNumber: 115, amount: "7", txHash: "0xafter" })]
     await r.coordinator.tickNow()
-    expect(r.integrity).toEqual([{ anchor: 120, expected: 5n, actual: 0n, txHashes: ["0xlater"] }])
+    expect(r.integrity).toEqual([{ anchor: 120, expected: 7n, actual: 0n, txHashes: ["0xafter"] }])
     r.done()
   })
 
-  it("a settled legacy withdrawal without a block does not disable the check", async () => {
-    const legacy = { localId: "w0", phase: "done", l2TxHash: "0xold" } as WithdrawalRecord
-    const r = await reconciling(0n, [legacy])
+  it("a reorg observed at the baseline height replaces the baseline silently", async () => {
+    const r = await reconciling(100n)
+    r.chain.reorgFrom(100)
+    r.state.balance = 0n // same height, other chain: the credit is gone
+    await r.coordinator.tickNow()
+    expect(r.integrity).toEqual([])
     r.state.anchor = 110
     r.state.events = [transfer({ blockNumber: 105, amount: "5", txHash: "0xdropped" })]
     await r.coordinator.tickNow()
-    expect(r.integrity).toHaveLength(1)
+    expect(r.integrity).toEqual([
+      { anchor: 110, expected: 5n, actual: 0n, txHashes: ["0xdropped"] },
+    ])
     r.done()
   })
 
-  it("a mined withdrawal without its raw amount skips the check", async () => {
-    const burn = {
-      localId: "w1",
-      phase: "l2_mined",
-      l2TxHash: "0xburn",
-      blockNumber: 105,
-      networkId: "net",
-    } as WithdrawalRecord
-    const r = await reconciling(50n, [burn])
+  it("a source without anchor hashes or burns is never reconciled", async () => {
+    const r = await reconciling(0n, { chainIdentity: false })
     r.state.anchor = 110
-    r.state.balance = 0n
     r.state.events = [transfer({ blockNumber: 105, amount: "5" })]
     await r.coordinator.tickNow()
     expect(r.integrity).toEqual([])
+    expect(r.markNoteDropped).not.toHaveBeenCalled()
     r.done()
   })
 

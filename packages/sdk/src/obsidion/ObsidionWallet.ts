@@ -587,7 +587,13 @@ export class ObsidionWallet extends BaseWallet {
     eventDef: EventMetadataDefinition,
     eventFilter: PrivateEventFilter,
     readProjection: () => Promise<P>,
-  ): Promise<{ events: PrivateEvent<T>[]; projection: P; anchorBlock: number }> {
+  ): Promise<{
+    events: PrivateEvent<T>[]
+    projection: P
+    anchorBlock: number
+    /** Hash of the anchor header, the identity of the chain the snapshot was read on. */
+    anchorBlockHash: string
+  }> {
     await this.syncPXEUnlessPinned()
     const before = await this.pxe.getSyncedBlockHeader()
     const beforeHash = (await before.hash()).toString()
@@ -597,7 +603,12 @@ export class ObsidionWallet extends BaseWallet {
     if ((await after.hash()).toString() !== beforeHash) {
       throw new Error("PXE anchor changed during wallet snapshot; retry the read")
     }
-    return { events, projection, anchorBlock: Number(before.globalVariables.blockNumber) }
+    return {
+      events,
+      projection,
+      anchorBlock: Number(before.globalVariables.blockNumber),
+      anchorBlockHash: beforeHash,
+    }
   }
 
   override async getPrivateEvents<T>(
