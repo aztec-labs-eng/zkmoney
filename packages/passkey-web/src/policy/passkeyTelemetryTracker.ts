@@ -71,6 +71,12 @@ export type PasskeyAttemptContext = {
 /** Reads a resolved value as the refusal or failure it stands for; `undefined` is a success. */
 export type PasskeyResultClassifier<T> = (result: T) => PasskeyClassification | undefined
 
+/**
+ * Reads a ceremony as the running attempt's own: every request made through what it returns belongs
+ * to that attempt, however long after the run started it is made — a chained assertion included.
+ */
+export type PasskeyRequestScope = (ceremony: PasskeyCeremony) => PasskeyCeremony
+
 /** One user attempt. Every method is a no-op once the attempt has ended, except `run`. */
 export type PasskeyAttemptHandle = {
   /**
@@ -78,7 +84,10 @@ export type PasskeyAttemptHandle = {
    * that starts after the attempt ended is the next attempt of the same kind; one still in flight
    * when its attempt ends keeps its requests, and they send nothing.
    */
-  run<T>(fn: () => Promise<T>, classify?: PasskeyResultClassifier<T>): Promise<T>
+  run<T>(
+    fn: (own: PasskeyRequestScope) => Promise<T>,
+    classify?: PasskeyResultClassifier<T>,
+  ): Promise<T>
   /** Ends the attempt with an outcome no request produced. */
   end(outcome: PasskeyClassification): void
   /** The user cancelled in the app. */
@@ -108,12 +117,13 @@ export type PasskeyTelemetryOptions = {
 export type PasskeyTelemetry = {
   /** Pass to `BrowserPasskeyCeremony`. */
   requestHook: PasskeyRequestHook
+  /** Requests made through it belong to the newest attempt open when each one is made. */
   wrap(ceremony: PasskeyCeremony): PasskeyCeremony
   begin(context: PasskeyAttemptContext): PasskeyAttemptHandle
   /** `begin(context).run(fn, classify)`. */
   track<T>(
     context: PasskeyAttemptContext,
-    fn: () => Promise<T>,
+    fn: (own: PasskeyRequestScope) => Promise<T>,
     classify?: PasskeyResultClassifier<T>,
   ): Promise<T>
   /** The environment and the provider of the credential the latest request targeted. */
@@ -335,8 +345,8 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
     call.attempt.firstAnswered ??= call
   }
 
-  function startCall(kind: Call["kind"], request: object): Call {
-    const attempt = open.at(-1) ?? openAttempt({ ceremony: "untracked" }, false)
+  function startCall(kind: Call["kind"], request: object, owner?: Attempt): Call {
+    const attempt = owner ?? open.at(-1) ?? openAttempt({ ceremony: "untracked" }, false)
     const call: Call = { kind, attempt }
     attempt.calls.push(call)
     calls.set(request, call)
@@ -358,10 +368,11 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
   async function watched<R extends PasskeyCreateRequest | PasskeyAssertRequest, T>(
     kind: Call["kind"],
     request: R,
+    owner: Attempt | undefined,
     invoke: (request: R) => Promise<T>,
   ): Promise<T> {
     const copy = { ...request }
-    const call = quiet(() => startCall(kind, copy))
+    const call = quiet(() => startCall(kind, copy, owner))
     let result: T
     try {
       result = await invoke(copy)
@@ -372,6 +383,23 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
     if (call) quiet(() => settleCall(call, { result }))
     return result
   }
+
+  /** The browser behind a ceremony this tracker wrapped, so a scope can ask the same one. */
+  const browsers = new WeakMap<PasskeyCeremony, PasskeyCeremony>()
+
+  function wrapping(inner: PasskeyCeremony, owner?: Attempt): PasskeyCeremony {
+    const ceremony: PasskeyCeremony = {
+      create: (request) => watched("create", request, owner, (copy) => inner.create(copy)),
+      assert: (request) => watched("assert", request, owner, (copy) => inner.assert(copy)),
+    }
+    quiet(() => browsers.set(ceremony, inner))
+    return ceremony
+  }
+
+  const scopeFor =
+    (owner: Attempt): PasskeyRequestScope =>
+    (ceremony) =>
+      quiet(() => wrapping(browsers.get(ceremony) ?? ceremony, owner)) ?? ceremony
 
   function begin(context: PasskeyAttemptContext): PasskeyAttemptHandle {
     const of: Pick<Attempt, "ceremony" | "flow"> = {
@@ -391,14 +419,17 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
       })
 
     return {
-      async run<T>(fn: () => Promise<T>, classify?: PasskeyResultClassifier<T>): Promise<T> {
+      async run<T>(
+        fn: (own: PasskeyRequestScope) => Promise<T>,
+        classify?: PasskeyResultClassifier<T>,
+      ): Promise<T> {
         if (ended()) attempt = quiet(() => openAttempt(of, true))
         const owner = attempt
-        if (!owner) return fn()
+        if (!owner) return fn((ceremony) => ceremony)
         owner.running = true
         let result: T
         try {
-          result = await fn()
+          result = await fn(scopeFor(owner))
         } catch (error) {
           quiet(() => finish(owner, failure(owner, error)))
           throw error
@@ -427,10 +458,7 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
 
   return {
     requestHook: (signal) => void quiet(() => hear(signal)),
-    wrap: (inner) => ({
-      create: (request) => watched("create", request, (copy) => inner.create(copy)),
-      assert: (request) => watched("assert", request, (copy) => inner.assert(copy)),
-    }),
+    wrap: (inner) => wrapping(inner),
     begin,
     track: (context, fn, classify) => begin(context).run(fn, classify),
     snapshot() {

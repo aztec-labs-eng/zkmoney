@@ -508,6 +508,118 @@ describe("one event per attempt", () => {
   })
 })
 
+describe("each run owns the requests it makes", () => {
+  it("keeps a replaced creation's chained assertion out of the sign-in that began meanwhile", async () => {
+    const h = harness()
+    const fake = new FakePasskeyCeremony({
+      onRequest: h.telemetry.requestHook,
+      route: "cross-device",
+      prfAtCreate: false,
+      aaguid: GPM_AAGUID,
+      transports: ["hybrid", "internal"],
+    })
+    const answer = deferred()
+    const ceremony = h.telemetry.wrap({
+      create: async (request) => {
+        await answer.promise
+        return fake.create(request)
+      },
+      assert: (request) => fake.assert(request),
+    })
+
+    const creating = h.telemetry.begin({ ceremony: "create", flow: "onboarding" })
+    const created = creating.run((own) =>
+      runPasskeyCreation(own(ceremony), {
+        posture: "laptop",
+        rpId: "localhost",
+        rpName: "zk.money",
+        userName: "@alice",
+        challengeForChained: () => new Uint8Array(32),
+      }),
+    )
+    // The user gives up on the creation and signs in instead; the phone answers the create anyway,
+    // and the driver chains its assertion while the sign-in is the newest attempt.
+    creating.superseded()
+    const signingIn = h.telemetry.begin({ ceremony: "sign_in", flow: "enter" })
+    const dismissed = deferred()
+    const entering = caught(signingIn.run(() => dismissed.promise))
+
+    answer.resolve()
+    expect((await created).chained).toBeDefined()
+    dismissed.reject(new DOMException("Dismissed", "NotAllowedError"))
+    await entering
+
+    expect(h.sent).toEqual([
+      expect.objectContaining({
+        ceremony: "create",
+        flow: "onboarding",
+        outcome: "succeeded",
+        credential_created: "yes",
+        route: "phone_qr",
+        prompts: "2+",
+        attempt: "1",
+      }),
+      expect.objectContaining({
+        ceremony: "sign_in",
+        flow: "enter",
+        outcome: "cancelled",
+        reason: "prompt_closed",
+        prompts: "0",
+      }),
+    ])
+    expect(h.sent[1]).not.toHaveProperty("attempt")
+    expect(h.sent[1]).not.toHaveProperty("elapsed")
+  })
+
+  it("gives two attempts running at once their own requests", async () => {
+    const h = harness()
+    const gate = deferred()
+    const holdA = deferred()
+    const holdB = deferred()
+    const ceremony = h.telemetry.wrap(
+      scripted(h.telemetry.requestHook, h.advance, [
+        { hold: holdB.promise, answer: LOCAL_ASSERT },
+        { hold: holdA.promise, answer: QR_CREATE, takes: 20_000 },
+      ]),
+    )
+    // The creation waits at its phone steps while the sign-in asks, so it is the older attempt
+    // that asks last.
+    const a = h.telemetry.begin({ ceremony: "create" })
+    const creating = a.run(async (own) => {
+      await gate.promise
+      return own(ceremony).create(createRequest())
+    })
+    const b = h.telemetry.begin({ ceremony: "sign_in" })
+    const entering = b.run((own) => own(ceremony).assert(assertRequest()))
+    gate.resolve()
+
+    holdB.resolve()
+    await entering
+    holdA.resolve()
+    await creating
+
+    expect(h.sent).toEqual([
+      expect.objectContaining({
+        ceremony: "sign_in",
+        outcome: "succeeded",
+        route: "same_device",
+        prompts: "1",
+        attempt: "1",
+        elapsed: "under_1s",
+      }),
+      expect.objectContaining({
+        ceremony: "create",
+        outcome: "succeeded",
+        credential_created: "yes",
+        route: "phone_qr",
+        prompts: "1",
+        attempt: "2",
+        elapsed: "10_60s",
+      }),
+    ])
+  })
+})
+
 describe("end causes", () => {
   class GateCancelledError extends Error {
     override name = "GateCancelledError"
