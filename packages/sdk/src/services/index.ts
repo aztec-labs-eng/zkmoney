@@ -27,3 +27,5 @@ export * from "./transferMeta.js"
 export * from "./transferEventSource.js"
 export * from "./withdrawMeta.js"
 export * from "./withdrawEventSource.js"
+
+export type { WithdrawalBroadcastOptions } from "./withdrawalBroadcasts.js"

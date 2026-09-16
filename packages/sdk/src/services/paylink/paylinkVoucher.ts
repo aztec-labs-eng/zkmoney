@@ -1,3 +1,4 @@
+import { withdrawalBroadcasts, type WithdrawalBroadcastOptions } from "../withdrawalBroadcasts.js"
 /**
  * A paylink's voucher: the escrow's own single-use subscription on the ClaimFPC voucher rail, gifted
  * by the creator in the create batch and spent by whoever holds the link. These legs take a wallet,
@@ -24,7 +25,12 @@ import {
 } from "@obsidion/contracts"
 import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
-import { contractClassWitness, registerSponsorFpc, type ClaimSponsorContext, linkChainInfo } from "../claimSponsor.js"
+import {
+  contractClassWitness,
+  registerSponsorFpc,
+  type ClaimSponsorContext,
+  linkChainInfo,
+} from "../claimSponsor.js"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { buildSponsoredTeeOperation } from "../sponsoredTeeOperation.js"
 import { buildOperationCall } from "./paylinkClaimSubmit.js"
@@ -126,6 +132,7 @@ export interface PaylinkExitArgs extends PaylinkVoucherDeps {
   proverTip?: bigint
   /** Non-token calls riding the burn unsigned by the TEE: a swap escrow's deploy broadcast. */
   teeUnsignedInteractions?: ContractFunctionInteraction[]
+  withdrawal?: WithdrawalBroadcastOptions
   operationId?: string
   zkProof?: PaylinkL1Proof
 }
@@ -187,11 +194,20 @@ export async function exitPaylinkWithVoucher(
       buildOperationCall,
       resolveSpendMetadata: makePaylinkSpendMetadataResolver(
         instance,
-        (await findEscrowDepositTx(args.wallet.node, instance))?.txHash,
+        (
+          await findEscrowDepositTx(args.wallet.node, instance)
+        )?.txHash,
         keys,
       ),
       operationClassWitnesses: [await contractClassWitness(instance)],
-      teeUnsignedInteractions: args.teeUnsignedInteractions,
+      teeUnsignedInteractions: await withdrawalBroadcasts(
+        args.wallet,
+        args.contractService,
+        args.tokenAddress,
+        args.l1Recipient,
+        args.withdrawal,
+        args.teeUnsignedInteractions,
+      ),
       // The escrow note sizes any swap escrow the caller planned; a burn of anything else would
       // strand it in an escrow that never executes.
       expectedWithdrawalAmount: amount,

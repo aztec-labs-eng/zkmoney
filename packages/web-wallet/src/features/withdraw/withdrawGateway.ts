@@ -12,9 +12,7 @@
  * `useWithdrawals` whenever a wallet is available.
  */
 import { EthAddress } from "@aztec/aztec.js/addresses"
-import type { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxHash } from "@aztec/stdlib/tx"
 import type { Address, Hex } from "viem"
 import { createPublicClient, parseUnits } from "viem"
@@ -23,15 +21,11 @@ import {
   buildWithdrawMeta,
   ContractService,
   createWithdrawEventSource,
-  ensureContractRegisteredInPXE,
   fetchWithdrawalsWithIds,
-  getSipaBroadcasterArtifact,
   L1SwapEscrowReader,
   L1WithdrawalFinalizationReader,
   nextOperationId,
   planSwapOnWithdraw,
-  SIPABroadcasterContract,
-  swapBroadcastCall,
   type ObsidionAccount,
   type ObsidionWallet,
   type SwapOnWithdrawOutput,
@@ -234,7 +228,6 @@ export interface SwapLeg {
   plan: SwapOnWithdrawPlan
   /** The factory the escrow address was derived from; stored so a later exit targets the same one. */
   factory: Address
-  broadcast: ContractFunctionInteraction
   /** Recovery metadata carried by account withdrawals. */
   meta: Fr[]
 }
@@ -247,7 +240,7 @@ export interface SwapLeg {
  * nothing persisted and the escrow args land on the record pre-sign. Undefined for DAI.
  */
 export async function planSwapLeg(
-  wallet: ObsidionWallet,
+  _wallet: ObsidionWallet,
   receiveAsset: WithdrawalReceiveAsset,
   recipient: Address,
   amount: bigint,
@@ -273,15 +266,10 @@ export async function planSwapLeg(
     recoveryAddress: recovery,
     nonce,
   })
-  const broadcast = await buildSwapBroadcast(wallet, plan, {
-    swapEscrowFactory,
-    dai: requireTupleField(tuple, "token") as Address,
-    broadcaster: requireTupleField(tuple, "l2SipaBroadcaster"),
-  })
+
   return {
     output: receiveAsset,
     plan,
-    broadcast,
     factory: swapEscrowFactory,
     meta: buildWithdrawMeta({
       swap: {
@@ -384,7 +372,7 @@ async function submitSponsoredWithdrawalFlow(
       {
         operationId,
         userAccount: deps.account,
-        ...(swap ? { teeUnsignedInteractions: [swap.broadcast], meta: swap.meta } : {}),
+        ...(swap ? { withdrawal: { swap: swap.plan.escrowArgs }, meta: swap.meta } : {}),
       },
     )
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
@@ -425,25 +413,4 @@ async function swapRecoveryAddress(nonce: Hex): Promise<Address> {
   const msk = await getAuthService().getSecretKey()
   if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
   return deriveSwapEscrowRecoveryKey(msk, nonce).address
-}
-
-/**
- * Build the L1-operation broadcast that rides the burn batch as a TEE-unsigned call: a
- * permissionless SIPABroadcaster call (no authwit, no TEE leg) carrying the factory `deploy`
- * calldata for `l1-operations` relayers.
- */
-async function buildSwapBroadcast(
-  wallet: ObsidionWallet,
-  plan: SwapOnWithdrawPlan,
-  addresses: { swapEscrowFactory: Address; dai: Address; broadcaster: string },
-): Promise<ContractFunctionInteraction> {
-  const address = AztecAddress.fromStringUnsafe(addresses.broadcaster)
-  const artifact = await getSipaBroadcasterArtifact()
-  // Withdraw is reachable without the deposit feature's SIPA-discovery boot, so the broadcaster
-  // may not be in this PXE yet.
-  await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, address, () =>
-    Promise.resolve(artifact),
-  )
-  const broadcaster = SIPABroadcasterContract.at(address, artifact as never, wallet as never)
-  return swapBroadcastCall(broadcaster, plan, addresses)
 }

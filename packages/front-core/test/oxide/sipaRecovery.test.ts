@@ -145,8 +145,8 @@ describe("runSipaRecovery", () => {
   })
 
   it("deploy-and-recovers an undeployed SIPA through the predicted candidate", async () => {
-    const candidate = { sipaFactory: TARGET, args: { resweepable: false } }
-    const decoy = { sipaFactory: TARGET, args: { resweepable: true } }
+    const candidate = { protocol: "legacy-eoa", sipaFactory: TARGET, args: { resweepable: false } }
+    const decoy = { protocol: "legacy-eoa", sipaFactory: TARGET, args: { resweepable: true } }
     const predict = vi.fn(async (c: { args: { resweepable: boolean } }) =>
       c.args.resweepable ? "0x9999999999999999999999999999999999999999" : SIPA,
     )
@@ -161,8 +161,7 @@ describe("runSipaRecovery", () => {
     expect(mocks.buildSipaRecoverCall).toHaveBeenCalledWith(
       expect.objectContaining({
         deployed: false,
-        sipaFactory: candidate.sipaFactory,
-        deployArgs: candidate.args,
+        deployment: candidate,
       }),
     )
   })
