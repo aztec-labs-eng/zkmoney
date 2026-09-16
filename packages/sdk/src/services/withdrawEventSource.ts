@@ -10,6 +10,7 @@ import { BlockNumber } from "@aztec/foundation/branded-types"
 import { predictSwapEscrowAddressLocally } from "@oxide/l1-contracts"
 import { getAddress, type Address } from "viem"
 import { OxideTokenContract, type Withdraw as WithdrawEvent } from "@obsidion/contracts"
+import type { PrivateEvent } from "@aztec/aztec.js/wallet"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { swapRouteForOutput } from "../oxide/swapOnWithdraw.js"
 import { decodeWithdrawMeta, type SwapWithdrawMeta } from "./withdrawMeta.js"
@@ -53,6 +54,20 @@ export function swapMetaForEscrow(
   return predicted.toLowerCase() === escrow.toLowerCase() ? swap : undefined
 }
 
+export function decodeWithdrawEvent({
+  event,
+  metadata,
+}: PrivateEvent<WithdrawEvent>): ScannedWithdrawEvent {
+  const l1Recipient = getAddress(String(event.l1_recipient))
+  return {
+    txHash: metadata.txHash.toString(),
+    blockNumber: Number(metadata.l2BlockNumber),
+    l1Recipient,
+    amount: BigInt(event.amount),
+    swap: swapMetaForEscrow(decodeWithdrawMeta(event.meta).swap, l1Recipient),
+  }
+}
+
 export function createWithdrawEventSource(deps: {
   wallet: ObsidionWallet
   tokenAddress: string
@@ -72,16 +87,7 @@ export function createWithdrawEventSource(deps: {
           scopes: [scope],
         },
       )
-      return events.map(({ event, metadata }): ScannedWithdrawEvent => {
-        const l1Recipient = getAddress(String(event.l1_recipient))
-        return {
-          txHash: metadata.txHash.toString(),
-          blockNumber: Number(metadata.l2BlockNumber),
-          l1Recipient,
-          amount: BigInt(event.amount),
-          swap: swapMetaForEscrow(decodeWithdrawMeta(event.meta).swap, l1Recipient),
-        }
-      })
+      return events.map(decodeWithdrawEvent)
     },
     async blockTimestampMs(blockNumber) {
       try {

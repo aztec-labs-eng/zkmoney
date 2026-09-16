@@ -41,7 +41,12 @@
 
 import type { IStorageAdapter } from "../../storages/adapter"
 import type { TokenInTxService } from "../../../types/tokens"
-import type { ScannedTransferEvent, TransferEventSource, WalletSyncSource } from "@obsidion/sdk"
+import type {
+  ScannedTransferEvent,
+  ScannedWithdrawEvent,
+  TransferEventSource,
+  WalletSyncSource,
+} from "@obsidion/sdk"
 import type {
   ContactsByL2,
   ITagForwardResolver,
@@ -76,6 +81,19 @@ export interface ScannedChunkRange {
   toBlockExclusive: number
 }
 
+/** One validated PXE snapshot, published per chunk before attribution or persistence. */
+export interface SyncedChunk {
+  anchorBlock: number
+  /** Hash of the anchor header; lets a consumer tell a reorged chain from the one it baselined. */
+  anchorBlockHash?: string
+  /** Balance read at the anchor; absent for event-only sources. */
+  balance?: bigint
+  events: ScannedTransferEvent[]
+  /** The account's own burns in the chunk, read at the same anchor; absent for event-only sources. */
+  withdrawals?: ScannedWithdrawEvent[]
+  chunk: ScannedChunkRange
+}
+
 export interface TransferScanContext {
   accountAddress: string
   /** Display identity written to the row's `to`. */
@@ -84,22 +102,14 @@ export interface TransferScanContext {
 }
 
 export interface TransferEventScannerOptions {
-  source: TransferEventSource & Partial<Pick<WalletSyncSource, "readSnapshot">>
+  source: TransferEventSource & Partial<Pick<WalletSyncSource, "readSnapshot" | "blockHash">>
   storage: IStorageAdapter
   transactionStore: TransactionStoreWrites
   tags: ITagForwardResolver
   contacts: ContactsByL2
   token: { address: string; symbol: string; decimals: number }
-  /**
-   * Publishes each chunk's validated snapshot before event attribution or persistence: the PXE
-   * anchor, the balance read at it, the chunk's events and the block range they were listed over.
-   */
-  onSynced?: (
-    anchorBlock: number,
-    balance?: bigint,
-    events?: ScannedTransferEvent[],
-    chunk?: ScannedChunkRange,
-  ) => Promise<void>
+  /** Publishes each chunk's validated snapshot before event attribution or persistence. */
+  onSynced?: (synced: SyncedChunk) => Promise<void>
   pollIntervalMs?: number
   sourceTimeoutMs?: number
   scheduler?: {
@@ -256,15 +266,21 @@ export class TransferEventScanner {
               "listIncoming",
             ),
             anchorBlock: await this.readAnchor(head),
+            anchorBlockHash: undefined,
             balance: undefined,
+            withdrawals: undefined,
           }
       if (!this.running || this.context !== ctx) return true
       anchor = snapshot.anchorBlock
       // Publish the balance before attribution or persistence can defer an event. The bounded
       // snapshot has no side effects: a late result after timeout/stop can never publish here.
-      const balanceComplete = await this.synced(ctx, anchor, snapshot.balance, snapshot.events, {
-        fromBlock: from,
-        toBlockExclusive: chunkEnd + 1,
+      const balanceComplete = await this.synced(ctx, {
+        anchorBlock: anchor,
+        anchorBlockHash: snapshot.anchorBlockHash,
+        balance: snapshot.balance,
+        events: snapshot.events,
+        withdrawals: snapshot.withdrawals,
+        chunk: { fromBlock: from, toBlockExclusive: chunkEnd + 1 },
       })
       const complete = await this.ingestEvents(ctx, snapshot.events)
       if (!this.running || this.context !== ctx) return true
@@ -279,16 +295,10 @@ export class TransferEventScanner {
   }
 
   /** Runs the post-sync hook; a failure fails the tick and forces a full pass next time. */
-  private async synced(
-    ctx: TransferScanContext,
-    anchor: number,
-    balance: bigint | undefined,
-    events: ScannedTransferEvent[],
-    chunk: ScannedChunkRange,
-  ): Promise<boolean> {
+  private async synced(ctx: TransferScanContext, synced: SyncedChunk): Promise<boolean> {
     if (!this.opts.onSynced || !this.running || this.context !== ctx) return true
     try {
-      await this.bounded(this.opts.onSynced(anchor, balance, events, chunk), "onSynced")
+      await this.bounded(this.opts.onSynced(synced), "onSynced")
       return true
     } catch (err) {
       logger.warn(`${LOG_PREFIX} onSynced failed:`, err)
