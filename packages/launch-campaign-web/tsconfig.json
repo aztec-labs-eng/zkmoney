@@ -12,9 +12,19 @@
     "resolveJsonModule": true,
     "moduleDetection": "force",
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "jsx": "react-jsx",
     "types": ["node"]
   },
-  "include": ["src", "lib", "scripts", "tests", "middleware.ts", "vite.config.ts", "vercel.ts"],
+  "include": [
+    "src",
+    "lib",
+    "scripts",
+    "tests",
+    "middleware.ts",
+    "vite.config.ts",
+    "vercel.ts",
+    "../../.github/scripts/campaign-facts*.mts"
+  ],
   "exclude": ["node_modules", "dist"]
 }

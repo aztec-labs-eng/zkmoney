@@ -43,6 +43,10 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
+      # tf-check.sh runs the campaign facts helper tests on Node's built-in TypeScript (>= 22.13).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - run: .github/scripts/tf-check.sh
 
   # No `environment:` — the staging plan role's trust accepts subject

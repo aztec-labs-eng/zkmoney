@@ -26,4 +26,7 @@ for root in iac/zkmoney-app iac/accounts/dev iac/accounts/staging iac/accounts/p
 done
 
 terraform -chdir=iac/launch-campaign test
-PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -p "campaign_facts*test.py"
+
+# The facts deployment helpers and their tf-apply.sh coverage; needs Node >= 22.13 (ci-infra.yml sets
+# it up, campaign-facts.sh checks it) and no workspace install or Lambda build.
+.github/scripts/campaign-facts.sh test

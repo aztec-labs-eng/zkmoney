@@ -22,6 +22,7 @@ on:
       - ".github/workflows/deploy-launch-campaign-infra.yml"
       - ".github/workflows/campaign-infra.yml"
       - ".github/scripts/tf-apply.sh"
+      - ".github/scripts/campaign-facts*"
       # Negated inline: GitHub rejects `paths` and `paths-ignore` on the same event.
       - "!**.md"
   workflow_dispatch:

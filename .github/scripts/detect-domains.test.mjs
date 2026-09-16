@@ -98,6 +98,19 @@ test("the CI scripts with a node --test suite in ci-unit book that suite", () =>
   }
 })
 
+test("the campaign facts helpers book the infra check and the campaign typecheck", () => {
+  for (const f of [
+    ".github/scripts/campaign-facts.sh",
+    ".github/scripts/campaign-facts-adopt.mts",
+    ".github/scripts/campaign-facts.test.mts",
+  ]) {
+    const flags = computeFlags([f])
+    assert.equal(flags.iac, true, f)
+    assert.equal(flags.launch_campaign, true, f)
+    assert.equal(flags.app, false, f)
+  }
+})
+
 // ── listChangedFiles ─────────────────────────────────────────────────────────────────────
 // `ci-draft` reaches ci.yml by workflow_dispatch, and a dispatch carries no diff of its own.
 // Resolving the pull request at the dispatched SHA is what keeps a labelled draft to its own

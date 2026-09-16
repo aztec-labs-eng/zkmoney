@@ -81,6 +81,8 @@ export function computeFlags(rawFiles) {
       ".github/scripts/tf-check.sh",
       ".github/scripts/tf-plan.sh",
       ".github/scripts/tf-apply.sh",
+      // The campaign facts deployment helpers; tf-check.sh runs their tests.
+      ".github/scripts/campaign-facts",
     )
 
   return {
@@ -212,6 +214,8 @@ export function computeFlags(rawFiles) {
         "packages/core/",
         "packages/passkey-web/",
         "packages/web-wallet/src/bridge/",
+        // The package typecheck covers the campaign facts deployment helpers.
+        ".github/scripts/campaign-facts",
       ),
 
     // Any terraform change. Wider than the root CI applies, because `check` validates the
