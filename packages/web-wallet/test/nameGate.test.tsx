@@ -128,9 +128,11 @@ describe("name gate on the sponsored routes", () => {
     loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
     useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
     let rejectCheck!: (reason: unknown) => void
-    claimSponsorContext.mockReturnValueOnce(new Promise((_, reject) => {
-      rejectCheck = reject
-    }))
+    claimSponsorContext.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        rejectCheck = reject
+      }),
+    )
     const depositMounted = vi.fn()
     function DepositIntroduction() {
       depositMounted()
@@ -169,9 +171,11 @@ describe("name gate on the sponsored routes", () => {
     loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
     useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
     let resolveCheck!: (value: unknown) => void
-    claimSponsorContext.mockReturnValueOnce(new Promise((resolve) => {
-      resolveCheck = resolve
-    }))
+    claimSponsorContext.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveCheck = resolve
+      }),
+    )
     mount()
     expect(host.textContent).not.toContain("send screen")
     await act(async () => {
@@ -180,16 +184,19 @@ describe("name gate on the sponsored routes", () => {
     expect(host.textContent).toContain("send screen")
   })
 
-  it.each(["send", "deposit", "withdraw"])("opens the demo %s route without wallet services", (path) => {
-    window.history.replaceState({}, "", "/?demo=activity")
-    wallet = account = contractService = null
-    loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "demo" })
-    useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
-    mount(path)
-    expect(host.textContent).toContain(`${path} screen`)
-    expect(host.querySelector('[data-testid="registration-pending"]')).toBeNull()
-    expect(claimSponsorContext).not.toHaveBeenCalled()
-  })
+  it.each(["send", "deposit", "withdraw"])(
+    "opens the demo %s route without wallet services",
+    (path) => {
+      window.history.replaceState({}, "", "/?demo=activity")
+      wallet = account = contractService = null
+      loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "demo" })
+      useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
+      mount(path)
+      expect(host.textContent).toContain(`${path} screen`)
+      expect(host.querySelector('[data-testid="registration-pending"]')).toBeNull()
+      expect(claimSponsorContext).not.toHaveBeenCalled()
+    },
+  )
 
   it("holds a real wallet's deposit route behind the loading screen until wallet services are available", () => {
     wallet = account = contractService = null

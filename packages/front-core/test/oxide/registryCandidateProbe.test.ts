@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { registryCandidateProbe } from "../../src/oxide/registryCandidateProbe"
+import { resolveRecoveredMsk } from "../../src/core/services/resolveRecoveredMsk"
 import { deriveBootstrapKey } from "../../src/oxide/oxideAccountKeys"
 
 const FACTORY = "0x00000000000000000000000000000000000000f1"
@@ -80,7 +81,10 @@ describe("registryCandidateProbe", () => {
   })
 
   it("a record written for another rollup is absent for this candidate", async () => {
-    const { probe } = probeWith({ nameHash: NAME_HASH, record: { l2Address: L2, rollupVersion: 6n } })
+    const { probe } = probeWith({
+      nameHash: NAME_HASH,
+      record: { l2Address: L2, rollupVersion: 6n },
+    })
     expect(await probe(msk, L2)).toBe("absent")
   })
 
@@ -109,5 +113,36 @@ describe("registryCandidateProbe", () => {
       rollupVersion: ROLLUP,
     })
     await expect(probe(msk, L2)).rejects.toThrow(/rpc down/)
+  })
+})
+
+describe("a registry that names no usable generation stops recovery", () => {
+  it("rejects and never consults a weaker tier", async () => {
+    const probe = registryCandidateProbe({
+      reader: {
+        predictAccountAddress: async () => ACCOUNT,
+        readNameOf: async () => NAME_HASH as `0x${string}`,
+        readAccountMetadataRegistry: async () => METADATA,
+        readUserRecord: async () => null,
+        readNamePortalRegistry: async () => REGISTRY,
+        readFactoryImplementation: async () => IMPLEMENTATION,
+      },
+      catalog: [],
+      registry: REGISTRY,
+      rollupVersion: ROLLUP,
+    })
+    const weaker = vi.fn(async () => "anchored" as const)
+
+    await expect(
+      resolveRecoveredMsk(
+        { candidates: { first: Fr.random() }, preferredSlot: "first" } as never,
+        async () => L2,
+        [
+          { name: "registry", probes: [probe] },
+          { name: "campaign", probes: [weaker] },
+        ],
+      ),
+    ).rejects.toThrow(/cannot say which account/)
+    expect(weaker).not.toHaveBeenCalled()
   })
 })

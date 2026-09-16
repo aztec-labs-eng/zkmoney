@@ -65,7 +65,10 @@ describe("anchorTiers", () => {
       campaignUrl: "https://launch.test.invalid",
       admissionGate: false,
     } as never
-    expect((anchorTiers(withCampaign, GENERATIONS)).map((t) => t.name)).toEqual(["registry", "campaign"])
+    expect(anchorTiers(withCampaign, GENERATIONS).map((t) => t.name)).toEqual([
+      "registry",
+      "campaign",
+    ])
   })
 
   it("is the Registry record and nothing else where no campaign is configured", async () => {
@@ -83,13 +86,13 @@ describe("enterTiers", () => {
       campaignUrl: "https://launch.test.invalid",
       accountServiceTestMode: false,
     }
-    expect((enterTiers(withCampaign as never, GENERATIONS)).map((t) => t.name)).toEqual([
+    expect(enterTiers(withCampaign as never, GENERATIONS).map((t) => t.name)).toEqual([
       "registry",
       "campaign",
       "reservation",
     ])
     const noCampaign = { campaignUrl: "", accountServiceTestMode: false }
-    expect((enterTiers(noCampaign as never, GENERATIONS)).map((t) => t.name)).toEqual([
+    expect(enterTiers(noCampaign as never, GENERATIONS).map((t) => t.name)).toEqual([
       "registry",
       "reservation",
     ])
@@ -97,7 +100,7 @@ describe("enterTiers", () => {
 
   it("leaves the claim ledger out in account-service test mode", async () => {
     const testMode = { campaignUrl: "https://launch.test.invalid", accountServiceTestMode: true }
-    expect((enterTiers(testMode as never, GENERATIONS)).map((t) => t.name)).toEqual([
+    expect(enterTiers(testMode as never, GENERATIONS).map((t) => t.name)).toEqual([
       "registry",
       "campaign",
     ])
@@ -105,7 +108,9 @@ describe("enterTiers", () => {
 
   it("keeps the hand-off's anchors free of the claim ledger", async () => {
     const config = { campaignUrl: "https://launch.test.invalid", accountServiceTestMode: false }
-    expect((anchorTiers(config as never, GENERATIONS)).map((t) => t.name)).not.toContain("reservation")
+    expect(anchorTiers(config as never, GENERATIONS).map((t) => t.name)).not.toContain(
+      "reservation",
+    )
   })
 
   it("sends nothing while the tiers are built", async () => {

@@ -605,7 +605,13 @@ export async function reusePasskeyAccount(
     deriveAddressWith(wallet, settled.pubkey),
   )
   if (!picked) throw new PasskeyMismatchError()
-  const account = await adoptRecoveredAccount(wallet, settled, picked.msk, picked.slot, attemptFrom(attempt))
+  const account = await adoptRecoveredAccount(
+    wallet,
+    settled,
+    picked.msk,
+    picked.slot,
+    attemptFrom(attempt),
+  )
   return keysFor(account, settled, picked.msk)
 }
 
@@ -633,10 +639,13 @@ export async function resolveHandoff(
   hints: PasskeyHints | undefined,
   gate: CeremonyGate,
 ): Promise<ResolvedHandoff> {
-  const tiers = anchorTiers(config, await loadOxideGenerations(wallet, contractService, config))
-  // The deriver is bound per recovery result: a fallback ceremony may recover a different key.
+  const generations = await loadOxideGenerations(wallet, contractService, config)
+  const tiers = anchorTiers(config, generations)
+  // The deriver is bound per recovery result: a fallback ceremony may recover a different key. It
+  // memoizes, so the identity read below reuses the address the probes already derived.
+  let deriveAddress!: (msk: Fr) => Promise<string>
   const decide = async (recovered: RecoverPasskeyResult) => {
-    const deriveAddress = deriveAddressWith(wallet, recovered.pubkey)
+    deriveAddress = collectingDeriver(deriveAddressWith(wallet, recovered.pubkey)).derive
     const narrowed = await narrowToHint(recovered, hints, deriveAddress)
     let result = await resolveRecoveredMsk(narrowed, deriveAddress, tiers)
     // A hint naming the wrong sibling costs one more pass over both candidates, not the account.
@@ -668,6 +677,16 @@ export async function resolveHandoff(
     result = await decide(recovered)
   }
   const resolved = requireResolved(result)
+  // A stored address and the campaign's own record both name a key, not an account. The account
+  // this key owns is read the same way the ordinary sign-in reads it, so a name this device cannot
+  // attribute refuses here too. A key that owns no account is the campaign's nameless user.
+  requireVerifiedIdentity(
+    await resolveOxideIdentity(
+      generations,
+      deriveBootstrapKey(resolved.msk).address,
+      await deriveAddress(resolved.msk),
+    ),
+  )
   throwIfCancelled(attemptFrom(attempt))
   return { recovered, msk: resolved.msk, slot: resolved.slot, attempt }
 }
@@ -1062,7 +1081,15 @@ export async function enterWithPasskey(
   )
   throwIfEnded()
   if (!identity) {
-    const unclaimed = await adoptRecoveredAccount(wallet, recovered, msk, slot, cancel, undefined, active)
+    const unclaimed = await adoptRecoveredAccount(
+      wallet,
+      recovered,
+      msk,
+      slot,
+      cancel,
+      undefined,
+      active,
+    )
     return {
       entered: false,
       reason: "unclaimed",
@@ -1072,7 +1099,15 @@ export async function enterWithPasskey(
     }
   }
 
-  const account = await adoptRecoveredAccount(wallet, recovered, msk, slot, cancel, undefined, active)
+  const account = await adoptRecoveredAccount(
+    wallet,
+    recovered,
+    msk,
+    slot,
+    cancel,
+    undefined,
+    active,
+  )
   const claim: EnteredClaim = {
     nameHash: identity.nameHash.toLowerCase(),
     address: account.getAddress().toString(),

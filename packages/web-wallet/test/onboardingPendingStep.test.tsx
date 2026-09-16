@@ -1773,11 +1773,14 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
     h.getAuthService.mockReturnValue(auth)
   })
 
-  it.each(["", "&rp=wallet.zk.money", "&rp=staging.zk.money"])("ignores a stale handoff RP %s", async (rp) => {
-    await render(`/claim/newtag?entry=passkey&cred=old-credential${rp}`)
-    expect(container.querySelector('[aria-label="Account setup"]')).toBeNull()
-    expect(h.resolveHandoff).not.toHaveBeenCalled()
-  })
+  it.each(["", "&rp=wallet.zk.money", "&rp=staging.zk.money"])(
+    "ignores a stale handoff RP %s",
+    async (rp) => {
+      await render(`/claim/newtag?entry=passkey&cred=old-credential${rp}`)
+      expect(container.querySelector('[aria-label="Account setup"]')).toBeNull()
+      expect(h.resolveHandoff).not.toHaveBeenCalled()
+    },
+  )
 
   it("an in-flight record for another tag does not capture the wizard, and is abandoned only once the hand-off passkey resolves (no custody)", async () => {
     h.claimTag.mockImplementation(async (tag: string) => {

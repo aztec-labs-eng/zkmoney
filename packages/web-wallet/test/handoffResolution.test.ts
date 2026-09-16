@@ -43,31 +43,41 @@ vi.mock("../src/features/onboarding/recoveryProbes", async (importOriginal) => (
   anchorTiers: () => h.tiers,
   enterTiers: h.enterTiers,
 }))
-/** One published generation that admits, holding no name: the legitimate new-user control. */
-const unnamedGenerations = {
+const FACTORY = `0x${"11".repeat(20)}`
+const OTHER_FACTORY = `0x${"19".repeat(20)}`
+const ZERO_NAME = `0x${"0".repeat(64)}`
+const generationOn = (accountFactory: string, fpc: string) => ({
+  fpcAddress: fpc,
+  accountFactory,
+  implementation: `${accountFactory.slice(0, 40)}dd`,
+  namePortal: `${accountFactory.slice(0, 40)}ee`,
+  rollupVersion: "1",
+})
+/** One published generation that admits and holds no name: the legitimate nameless-user control. */
+const chain = {
+  catalog: [generationOn(FACTORY, `0x${"0b".repeat(32)}`)] as unknown[],
+  names: {} as Record<string, string>,
+  record: null as { l2Address: string; rollupVersion: bigint } | null,
+}
+const published = {
   reader: {
-    predictAccountAddress: async () => `0x${"33".repeat(20)}`,
-    readNameOf: async () => `0x${"0".repeat(64)}`,
+    predictAccountAddress: async (factory: string) =>
+      factory === OTHER_FACTORY ? `0x${"39".repeat(20)}` : `0x${"33".repeat(20)}`,
+    readNameOf: async (_registry: string, account: string) => chain.names[account] ?? ZERO_NAME,
     readAccountMetadataRegistry: async () => `0x${"23".repeat(20)}`,
-    readUserRecord: async () => null,
+    readUserRecord: async () => chain.record,
     readNamePortalRegistry: async () => `0x${"22".repeat(20)}`,
-    readFactoryImplementation: async () => `0x${"11".repeat(19)}dd`,
+    readFactoryImplementation: async (factory: string) => `${factory.slice(0, 40)}dd`,
   },
   registry: `0x${"22".repeat(20)}`,
   rollupVersion: "1",
-  catalog: [
-    {
-      fpcAddress: `0x${"0b".repeat(32)}`,
-      accountFactory: `0x${"11".repeat(20)}`,
-      implementation: `0x${"11".repeat(19)}dd`,
-      namePortal: `0x${"11".repeat(19)}ee`,
-      rollupVersion: "1",
-    },
-  ],
+  get catalog() {
+    return chain.catalog
+  },
 }
 vi.mock("../src/features/onboarding/oxideGenerations", () => ({
-  loadOxideGenerations: async () => unnamedGenerations,
-  generationFactories: () => [`0x${"11".repeat(20)}`],
+  loadOxideGenerations: async () => published,
+  generationFactories: () => [FACTORY, OTHER_FACTORY],
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -179,7 +189,13 @@ describe("resolveHandoff", () => {
     const registry = vi.fn(anchoring(SECOND_ADDR))
     h.tiers = [tier("registry", registry)]
     // Hex digits are compared case-insensitively; the `0x` prefix is part of the contract.
-    const resolved = await resolveHandoff(wallet, {} as never, config, current(`0x${"2A".repeat(32)}`), gate)
+    const resolved = await resolveHandoff(
+      wallet,
+      {} as never,
+      config,
+      current(`0x${"2A".repeat(32)}`),
+      gate,
+    )
     expect(resolved.slot).toBe("second")
     expect(registry).toHaveBeenCalledTimes(1)
     expect(registry.mock.calls[0]![1]).toBe(SECOND_ADDR)
@@ -197,7 +213,13 @@ describe("resolveHandoff", () => {
   it("a hint under an unknown policy version, matching neither candidate, or malformed is ignored", async () => {
     const registry = vi.fn(anchoring(FIRST_ADDR))
     h.tiers = [tier("registry", registry)]
-    await resolveHandoff(wallet, {} as never, config, { ...hints, expectedL2Address: SECOND_ADDR }, gate)
+    await resolveHandoff(
+      wallet,
+      {} as never,
+      config,
+      { ...hints, expectedL2Address: SECOND_ADDR },
+      gate,
+    )
     await resolveHandoff(wallet, {} as never, config, current(`0x${"33".repeat(32)}`), gate)
     await resolveHandoff(wallet, {} as never, config, current("2a".repeat(32)), gate)
     await resolveHandoff(wallet, {} as never, config, current(`0X${"2a".repeat(32)}`), gate)
@@ -231,7 +253,9 @@ describe("resolveHandoff", () => {
         throw new Error("campaign down")
       }),
     ]
-    await expect(resolveHandoff(wallet, {} as never, config, hints, gate)).rejects.toThrow(/campaign down/)
+    await expect(resolveHandoff(wallet, {} as never, config, hints, gate)).rejects.toThrow(
+      /campaign down/,
+    )
   })
 
   it("bridge material for the hinted credential is adopted with no ceremony", async () => {
@@ -280,7 +304,13 @@ describe("resolveHandoff", () => {
         ++probes > 2 && address === FIRST_ADDR ? "anchored" : "absent",
       ),
     ]
-    const resolved = await resolveHandoff(wallet, {} as never, config, { ...hints, discover: true }, gate)
+    const resolved = await resolveHandoff(
+      wallet,
+      {} as never,
+      config,
+      { ...hints, discover: true },
+      gate,
+    )
     expect(resolved.slot).toBe("first")
     // The fallback carries `discover` through, so it asks openly instead of pinning the credential.
     expect(h.beginRecovery).toHaveBeenCalledWith({ discover: true })
@@ -358,7 +388,13 @@ describe("resolveHandoff", () => {
         return address === SECOND_ADDR ? "anchored" : "absent"
       }),
     ]
-    const resolved = await resolveHandoff(wallet, {} as never, config, { credentialId: "cred" }, again)
+    const resolved = await resolveHandoff(
+      wallet,
+      {} as never,
+      config,
+      { credentialId: "cred" },
+      again,
+    )
     expect(order).toEqual(["gate", "gate-again", "settle", "probe", "probe"])
     expect(begun.settle).toHaveBeenCalledWith(undefined, expect.any(AbortSignal))
     expect(keysDerivedUnder()).toEqual(new Set([KEY]))
@@ -386,7 +422,13 @@ describe("resolveHandoff", () => {
         ++probes > 2 && address === FIRST_ADDR ? "anchored" : "absent",
       ),
     ]
-    const resolved = await resolveHandoff(wallet, {} as never, config, { credentialId: "cred" }, gate)
+    const resolved = await resolveHandoff(
+      wallet,
+      {} as never,
+      config,
+      { credentialId: "cred" },
+      gate,
+    )
     expect(h.beginRecovery).toHaveBeenCalledTimes(1)
     expect(begun.settle).toHaveBeenCalledWith(undefined, expect.any(AbortSignal))
     expect(resolved.recovered.pubkey).toBe(KEY)
@@ -410,7 +452,13 @@ describe("resolveHandoff", () => {
     const registry = vi.fn(anchoring(FIRST_ADDR))
     h.tiers = [tier("registry", registry)]
 
-    const resolved = await resolveHandoff(rekeyed, {} as never, config, { credentialId: "cred" }, gate)
+    const resolved = await resolveHandoff(
+      rekeyed,
+      {} as never,
+      config,
+      { credentialId: "cred" },
+      gate,
+    )
     expect(resolved.recovered.pubkey).toBe(CEREMONY_KEY)
     expect(resolved.slot).toBe("first")
     // The material pass derived both candidates under its own key, the fallback under the ceremony's.
@@ -560,5 +608,78 @@ describe("adoptHandoff", () => {
     const keys = await adoptHandoff(building, { ...resolved(), attempt: controller.signal })
     expect(keys.secretKey).toBe(second)
     expect(h.commitSecret).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("a hand-off is adopted only when the account behind it is confirmed", () => {
+  const NAME = `0x${"ab".repeat(32)}`
+  const ACCOUNT = `0x${"33".repeat(20)}`
+  const OTHER_ACCOUNT = `0x${"39".repeat(20)}`
+
+  beforeEach(() => {
+    chain.catalog = [generationOn(FACTORY, `0x${"0b".repeat(32)}`)]
+    chain.names = {}
+    chain.record = null
+    h.adoptKnownPasskey.mockResolvedValue(recovered({ expectedAddress: FIRST_ADDR }))
+    h.tiers = [tier("registry", anchoring(FIRST_ADDR))]
+  })
+
+  const adoptedNothing = () => {
+    expect(h.commitSecret).not.toHaveBeenCalled()
+    expect(h.recordRecoveryMetadata).not.toHaveBeenCalled()
+    expect(h.addWebauthnAccount).not.toHaveBeenCalled()
+  }
+
+  it("a stored address does not excuse a catalog this rollup cannot use", async () => {
+    chain.catalog = [{ ...generationOn(FACTORY, `0x${"0b".repeat(32)}`), rollupVersion: "6" }]
+
+    await expect(
+      resolveHandoff(wallet, {} as never, config, current(FIRST_ADDR), gate),
+    ).rejects.toThrow(/cannot say which account/)
+    adoptedNothing()
+  })
+
+  it("a stored address does not excuse a record written for another rollup", async () => {
+    chain.names = { [ACCOUNT]: NAME }
+    chain.record = { l2Address: FIRST_ADDR, rollupVersion: 6n }
+
+    await expect(
+      resolveHandoff(wallet, {} as never, config, current(FIRST_ADDR), gate),
+    ).rejects.toThrow(/cannot confirm/)
+    adoptedNothing()
+  })
+
+  it("a stored address does not excuse two named accounts", async () => {
+    chain.catalog = [
+      generationOn(FACTORY, `0x${"0b".repeat(32)}`),
+      generationOn(OTHER_FACTORY, `0x${"0a".repeat(32)}`),
+    ]
+    chain.names = { [ACCOUNT]: NAME, [OTHER_ACCOUNT]: NAME }
+
+    await expect(
+      resolveHandoff(wallet, {} as never, config, current(FIRST_ADDR), gate),
+    ).rejects.toThrow(/more than one registered account/)
+    adoptedNothing()
+  })
+
+  it("a campaign anchor does not excuse a name this device cannot attribute", async () => {
+    h.adoptKnownPasskey.mockResolvedValue(recovered({}))
+    h.tiers = [tier("registry", absent), tier("campaign", anchoring(FIRST_ADDR))]
+    chain.names = { [ACCOUNT]: NAME }
+    chain.record = { l2Address: `0x${"cc".repeat(32)}`, rollupVersion: 1n }
+
+    await expect(resolveHandoff(wallet, {} as never, config, hints, gate)).rejects.toThrow(
+      /cannot confirm/,
+    )
+    adoptedNothing()
+  })
+
+  it("a nameless campaign signup still resolves, because it owns no account yet", async () => {
+    h.adoptKnownPasskey.mockResolvedValue(recovered({}))
+    h.tiers = [tier("registry", absent), tier("campaign", anchoring(FIRST_ADDR))]
+
+    const resolved = await resolveHandoff(wallet, {} as never, config, hints, gate)
+
+    expect(resolved.slot).toBe("first")
   })
 })

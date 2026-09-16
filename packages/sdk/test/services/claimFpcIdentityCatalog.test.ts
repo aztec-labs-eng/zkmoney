@@ -20,7 +20,9 @@ describe("fieldToL1Address", () => {
   })
 
   it("refuses a field wider than an L1 address rather than truncating it", () => {
-    expect(() => fieldToL1Address(BigInt(`0x${"c1".repeat(21)}`))).toThrow(/wider than an L1 address/)
+    expect(() => fieldToL1Address(BigInt(`0x${"c1".repeat(21)}`))).toThrow(
+      /wider than an L1 address/,
+    )
   })
 })
 

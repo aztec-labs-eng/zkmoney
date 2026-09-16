@@ -72,7 +72,10 @@ describe("readInstalledPasskeyKey", () => {
   it("reads one account when only one master key is present", async () => {
     const reader = readerOver({ [accountOf(first)]: deployed(entry(REAL)) })
     expect(
-      await readInstalledPasskeyKey([first], [REAL, OTHER], { reader, accountFactories: [FACTORY] }),
+      await readInstalledPasskeyKey([first], [REAL, OTHER], {
+        reader,
+        accountFactories: [FACTORY],
+      }),
     ).toBe(REAL)
     expect(reader.predictAccountAddress).toHaveBeenCalledTimes(1)
   })

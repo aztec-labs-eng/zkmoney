@@ -20,7 +20,9 @@ const NAME_HASH = `0x${"ab".repeat(32)}` as Hex
 
 const ROLLUP = "7"
 
-const generation = (over: Partial<IdentityGeneration> & { fpcAddress: string }): IdentityGeneration => ({
+const generation = (
+  over: Partial<IdentityGeneration> & { fpcAddress: string },
+): IdentityGeneration => ({
   accountFactory: "0x00000000000000000000000000000000000000c1" as Address,
   implementation: "0x00000000000000000000000000000000000000d1" as Address,
   namePortal: "0x00000000000000000000000000000000000000e1" as Address,
@@ -64,7 +66,10 @@ function readerFor(chain: Chain) {
   const readUserRecord = vi.fn(async (_metadata: Address, account: Address) => {
     const record = chain.records?.[account.toLowerCase()]
     if (!record) return null
-    return { l2Address: record.l2Address, rollupVersion: record.rollupVersion ?? BigInt(ROLLUP) } as never
+    return {
+      l2Address: record.l2Address,
+      rollupVersion: record.rollupVersion ?? BigInt(ROLLUP),
+    } as never
   })
   const readNamePortalRegistry = vi.fn(
     async (portal: Address) => chain.portals?.[portal.toLowerCase()] ?? REGISTRY,
@@ -132,7 +137,10 @@ describe("resolveOxideIdentity", () => {
     const twin = generation({ ...OLD, fpcAddress: `0x${"cc".repeat(32)}` })
     const identity = await verified(registeredUnderOld, [CURRENT, OLD, twin])
     expect(identity?.account).toBe(OLD_ACCOUNT)
-    expect(identity?.generations.map((g) => g.fpcAddress)).toEqual([OLD.fpcAddress, twin.fpcAddress])
+    expect(identity?.generations.map((g) => g.fpcAddress)).toEqual([
+      OLD.fpcAddress,
+      twin.fpcAddress,
+    ])
   })
 
   it("refuses two distinct accounts rather than choosing one", async () => {

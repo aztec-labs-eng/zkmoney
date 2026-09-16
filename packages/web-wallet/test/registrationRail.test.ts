@@ -82,20 +82,17 @@ const node = {
 
 /** What the caller resolved before it chose a generation: the account and the name it holds. */
 const IDENTITY = { account: OXIDE_ACCOUNT, nameHash: NAME_HASH, generations: [] }
-const witnessDeps = (
-  identity: unknown,
-  tuple: { namePortal: string } = CURRENT_TUPLE,
-) =>
+const witnessDeps = (identity: unknown, tuple: { namePortal: string } = CURRENT_TUPLE) =>
   ({
     wallet: { node },
     config: { network: "sandbox" },
     identity,
     generation: { fpcAddress: FPC.toString(), namePortal: tuple.namePortal },
-  }) as never
+  } as never)
 
 /** The unlocked wallet's key material; `buildOxideAccountBinding` runs for real over it. */
 const keys = (user: AztecAddress) =>
-  ({ account: { getAddress: () => user }, secretKey: new Fr(0xb00751n) }) as never
+  ({ account: { getAddress: () => user }, secretKey: new Fr(0xb00751n) } as never)
 
 const witnessFor = (user: AztecAddress) =>
   registrationGateWitness(witnessDeps(IDENTITY), keys(user))
@@ -205,7 +202,12 @@ describe("the registration message a sponsored subscribe rides on", () => {
       status: "consumable",
     })
     loadClaimFpcPolicy.mockResolvedValue({
-      rail: { railId: 1, name: RAIL_REGISTERED, gate: "registration", policy: { root: "0xroot", witnesses: [{ entry: { kind: 4 } }] } },
+      rail: {
+        railId: 1,
+        name: RAIL_REGISTERED,
+        gate: "registration",
+        policy: { root: "0xroot", witnesses: [{ entry: { kind: 4 } }] },
+      },
       fpcAddress: FPC,
     })
     registerSponsorFpc.mockResolvedValue({ name: "ClaimFPC" })

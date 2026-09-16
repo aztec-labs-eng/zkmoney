@@ -38,7 +38,9 @@ export class OxideIdentityUnavailableError extends Error {
 
 export class UnverifiedOxideIdentityError extends Error {
   constructor(readonly accounts: readonly Address[]) {
-    super(`this passkey holds a registered account this device cannot confirm: ${accounts.join(", ")}`)
+    super(
+      `this passkey holds a registered account this device cannot confirm: ${accounts.join(", ")}`,
+    )
     this.name = "UnverifiedOxideIdentityError"
   }
 }

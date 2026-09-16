@@ -80,8 +80,8 @@ export interface ClaimSponsorDeps extends ClaimSponsorRailDeps {
 
 export interface ClaimSponsorRailOptions {
   /**
-   * The deployment generation this batch runs against. It both selects that generation's ClaimFPC
-   * and is the tuple that FPC's gate reads, so one caller choice sets both. Omit for the current
+   * The deployment this batch operates on: it names the token the rail must pay for and the ClaimFPC
+   * the batch asks for. It does not say which account the user owns. Omit for the current
    * deployment.
    */
   tuple?: OxideEnvTuple
@@ -379,8 +379,9 @@ async function registrationSponsor(
     fpcArtifact: ctx.sponsor.fpcArtifact,
     rail: ctx.rail,
   }
-  // A note this account already holds rides as it is. Only minting one needs the key, the identity
-  // and a generation, so a subscribed account never unlocks the wallet to pay a fee.
+  // A note this account already holds on the instance the caller asked for rides as it is: the FPC
+  // checks the note and the policy, not the registration gate. Reaching any other instance needs the
+  // key, the identity and a generation.
   if (railCovers(ctx.rail, token) && !(await needsSubscription(held))) return ctx.sponsor
 
   const keys = await collectOnboardingKeys(deps.account)

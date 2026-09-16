@@ -125,7 +125,11 @@ afterEach(() => vi.unstubAllGlobals())
 describe("enterWithPasskey from the session's key", () => {
   it("a zero Registry record is a nameless account, adopted with no ceremony and no gate", async () => {
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
-    const result = await enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [] })
+    const result = await enterWithPasskey(wallet, config, undefined, {
+      contractService: {} as never,
+      gate,
+      tiers: [],
+    })
     expect(result).toMatchObject({ entered: false, reason: "unclaimed", account })
     expect(gate).not.toHaveBeenCalled()
     expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
@@ -142,9 +146,13 @@ describe("enterWithPasskey from the session's key", () => {
   it("a held key recorded under another signing key derives no matching address: refused", async () => {
     h.recoverFromCache.mockResolvedValue({ ...held, pubkey: "cd".repeat(64) })
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
-    await expect(enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [] })).rejects.toThrow(
-      /does not match/,
-    )
+    await expect(
+      enterWithPasskey(wallet, config, undefined, {
+        contractService: {} as never,
+        gate,
+        tiers: [],
+      }),
+    ).rejects.toThrow(/does not match/)
     expect(deriveAccountAddress).toHaveBeenCalledWith(msk, "cd".repeat(64))
     expect(h.commitSecret).not.toHaveBeenCalled()
     expect(h.addWebauthnAccount).not.toHaveBeenCalled()
@@ -153,7 +161,11 @@ describe("enterWithPasskey from the session's key", () => {
   it("a Registry record whose name the claim link carries enters at once", async () => {
     const { composeWireNameHash } = await import("@obsidion/front-core")
     h.readNameOf.mockResolvedValue(composeWireNameHash("alice", "zkmoney.eth"))
-    const result = await enterWithPasskey(wallet, config, "alice", { contractService: {} as never, gate, tiers: [] })
+    const result = await enterWithPasskey(wallet, config, "alice", {
+      contractService: {} as never,
+      gate,
+      tiers: [],
+    })
     expect(result).toMatchObject({ entered: true, handle: "alice", address: ADDR })
     expect(gate).not.toHaveBeenCalled()
   })
@@ -161,7 +173,12 @@ describe("enterWithPasskey from the session's key", () => {
   it("the chooser ignores the held key and runs the ceremony behind the gate", async () => {
     h.beginRecovery.mockResolvedValue(held)
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
-    await enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [], chooser: true })
+    await enterWithPasskey(wallet, config, undefined, {
+      contractService: {} as never,
+      gate,
+      tiers: [],
+      chooser: true,
+    })
     expect(gate).toHaveBeenCalledTimes(1)
     expect(h.beginRecovery).toHaveBeenCalledWith({ discover: true })
     expect(h.recoverFromCache).not.toHaveBeenCalled()
@@ -172,7 +189,11 @@ describe("enterWithPasskey from the session's key", () => {
     h.recoverFromCache.mockResolvedValue(undefined)
     h.beginRecovery.mockResolvedValue(held)
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
-    await enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [] })
+    await enterWithPasskey(wallet, config, undefined, {
+      contractService: {} as never,
+      gate,
+      tiers: [],
+    })
     expect(h.beginRecovery).toHaveBeenCalledWith({ discover: true })
   })
 
@@ -181,7 +202,11 @@ describe("enterWithPasskey from the session's key", () => {
     h.recoverFromCache.mockResolvedValue(undefined)
     h.beginRecovery.mockResolvedValue(held)
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
-    await enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [] })
+    await enterWithPasskey(wallet, config, undefined, {
+      contractService: {} as never,
+      gate,
+      tiers: [],
+    })
     expect(h.beginRecovery).toHaveBeenCalledWith({ credentialId: undefined })
   })
 })

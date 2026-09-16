@@ -301,8 +301,15 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
     installs(REAL)
     h.enterTiers.mockReturnValue(registry)
     const { gate } = gateFor()
-    await enterWithPasskey(wallet, config, "alice", { contractService: {} as never, gate, chooser: true })
-    expect(h.enterTiers).toHaveBeenCalledWith(config, expect.objectContaining({ rollupVersion: "1" }))
+    await enterWithPasskey(wallet, config, "alice", {
+      contractService: {} as never,
+      gate,
+      chooser: true,
+    })
+    expect(h.enterTiers).toHaveBeenCalledWith(
+      config,
+      expect.objectContaining({ rollupVersion: "1" }),
+    )
   })
 
   it("chooser entry, key installed: the same one-prompt path", async () => {

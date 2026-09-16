@@ -48,10 +48,7 @@ export function campaignCandidateProbe(verify = verifyAdmission): CandidateProbe
  * no account at all. The Registry decides first, so a campaign that cannot answer only ever reaches
  * the keys it has never seen registered.
  */
-export function anchorTiers(
-  config: WebWalletConfig,
-  generations: OxideIdentityDeps,
-): AnchorTier[] {
+export function anchorTiers(config: WebWalletConfig, generations: OxideIdentityDeps): AnchorTier[] {
   const tiers = registryTier(generations)
   if (config.campaignUrl) tiers.push({ name: "campaign", probes: [campaignCandidateProbe()] })
   return tiers

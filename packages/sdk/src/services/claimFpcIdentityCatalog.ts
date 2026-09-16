@@ -73,10 +73,7 @@ export function claimFpcCatalogAddresses(
     }
     return address
   })
-  const addresses = [
-    ...(currentAddress ? [currentAddress.toString()] : []),
-    ...retiredAddresses,
-  ]
+  const addresses = [...(currentAddress ? [currentAddress.toString()] : []), ...retiredAddresses]
   const seen = new Set<string>()
   const distinct = addresses.filter((address) => {
     const key = address.toLowerCase()
@@ -116,9 +113,9 @@ async function readConfig(
   await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, address, () =>
     Promise.resolve(artifact),
   )
-  const sim = await Contract.at(address, artifact, wallet)
-    .methods.get_config!()
-    .simulate({ from: NO_FROM })
+  const sim = await Contract.at(address, artifact, wallet).methods.get_config!().simulate({
+    from: NO_FROM,
+  })
   return identityBindingFromConfig(fpcAddress, sim.result as ClaimFpcConfigFields)
 }
 
