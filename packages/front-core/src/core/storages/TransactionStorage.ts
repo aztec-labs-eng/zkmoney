@@ -35,7 +35,7 @@ import { getActiveNetworkId } from "../activeNetworkId"
 import { AccountStorage } from "./AccountStorage"
 import { NetworkStorage } from "./NetworkStorage"
 import type { IStorageAdapter } from "./adapter"
-import { TRANSACTIONS_STORAGE_KEY } from "./constants"
+import { NOTE_DROPPED_PENDING_STORAGE_KEY, TRANSACTIONS_STORAGE_KEY } from "./constants"
 import { logger } from "src/utils/logger"
 
 /**
@@ -120,6 +120,8 @@ export class TransactionStorage {
   private storage: IStorageAdapter
   private legacyMigrationAttempted = false
   private legacyMigrationPromise: Promise<Transaction[]> | null = null
+  /** `noteDropped` hashes awaiting their row; normalized. Loaded once, written through. */
+  private pendingNoteDropped: Set<string> | null = null
 
   private constructor(storage: IStorageAdapter) {
     this.storage = storage
@@ -658,6 +660,75 @@ export class TransactionStorage {
   }
 
   /**
+   * Flag the send and receive rows carrying these hashes `noteDropped`. The chain sync reconciles a
+   * chunk before it inserts the chunk's receive rows, so a hash with no row yet is held in a
+   * pending set and applied by `addIncomingTokenTransaction` when the row lands.
+   */
+  public async markNoteDropped(txHashes: string[]): Promise<void> {
+    const targets = new Set(txHashes.map(normalizeTxHash))
+    if (targets.size === 0) return
+    await this.withSerializedTransactions(
+      async (transactions) => {
+        let changed = false
+        for (const tx of transactions) {
+          if (tx.action !== TokenActionEnum.SEND && tx.action !== TokenActionEnum.RECEIVE) continue
+          const hash = normalizeTxHash(tx.txHash ?? "")
+          if (!targets.has(hash)) continue
+          targets.delete(hash)
+          if ((tx as TokenTransaction).noteDropped) continue
+          ;(tx as TokenTransaction).noteDropped = true
+          changed = true
+        }
+        if (targets.size > 0) {
+          const pending = await this.loadPendingNoteDropped()
+          for (const hash of targets) pending.add(hash)
+          await this.savePendingNoteDropped(pending)
+        }
+        return changed
+      },
+      (changed) => changed,
+    )
+  }
+
+  /** Drop every `noteDropped` flag and the pending set; a resync rebuilds the truth from chain. */
+  public async clearNoteDropped(): Promise<void> {
+    await this.withSerializedTransactions(
+      async (transactions) => {
+        let changed = false
+        for (const tx of transactions) {
+          if (!(tx as TokenTransaction).noteDropped) continue
+          delete (tx as TokenTransaction).noteDropped
+          changed = true
+        }
+        this.pendingNoteDropped = new Set()
+        await this.storage.removeItem(NOTE_DROPPED_PENDING_STORAGE_KEY)
+        return changed
+      },
+      (changed) => changed,
+    )
+  }
+
+  private async loadPendingNoteDropped(): Promise<Set<string>> {
+    if (this.pendingNoteDropped) return this.pendingNoteDropped
+    let hashes: string[] = []
+    try {
+      const raw = await this.storage.getItem(NOTE_DROPPED_PENDING_STORAGE_KEY)
+      const parsed: unknown = raw === null ? [] : JSON.parse(raw)
+      if (Array.isArray(parsed)) hashes = parsed.filter((h): h is string => typeof h === "string")
+    } catch (err) {
+      logger.warn(`${LOG_PREFIX} pending noteDropped set unreadable; dropping it:`, err)
+    }
+    this.pendingNoteDropped = new Set(hashes.map(normalizeTxHash))
+    return this.pendingNoteDropped
+  }
+
+  private async savePendingNoteDropped(pending: Set<string>): Promise<void> {
+    this.pendingNoteDropped = pending
+    if (pending.size === 0) await this.storage.removeItem(NOTE_DROPPED_PENDING_STORAGE_KEY)
+    else await this.storage.setItem(NOTE_DROPPED_PENDING_STORAGE_KEY, JSON.stringify([...pending]))
+  }
+
+  /**
    * Look up a token-action transaction (`send` or `receive`) by `txHash`. The
    * chain-native transfer scanner calls this for a pre-lock dedup check; the
    * in-lock check inside `addIncomingTokenTransaction` catches any cross-writer
@@ -767,7 +838,7 @@ export class TransactionStorage {
       tx: TokenTransaction
       inserted: boolean
     }>(
-      (transactions) => {
+      async (transactions) => {
         const existing = transactions.find(
           (tx) => normalizeTxHash(tx.txHash ?? "") === txHash,
         ) as TokenTransaction | undefined
@@ -789,6 +860,11 @@ export class TransactionStorage {
           blockNumber: input.blockNumber,
           requestId: input.requestId,
           amountAtomic: input.amountAtomic,
+        }
+        const pending = await this.loadPendingNoteDropped()
+        if (pending.delete(txHash)) {
+          transaction.noteDropped = true
+          await this.savePendingNoteDropped(pending)
         }
         transactions.push(transaction)
         return { tx: transaction, inserted: true }

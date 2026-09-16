@@ -17,6 +17,7 @@ export type {
   PaylinkReclaimableNotificationTarget,
   ReorgNotificationTarget,
   ContactAddedNotificationTarget,
+  SyncIntegrityNotificationTarget,
 } from "./AppNotificationStore"
 export { NotificationProducerRegistry, SnapshotNotificationProducer } from "./NotificationProducer"
 export type { NotificationFeed, NotificationProducer } from "./NotificationProducer"
@@ -43,3 +44,9 @@ export {
   CONTACT_ADDED_PRODUCER_ID,
   contactAddedNotificationInput,
 } from "./contactAddedNotification"
+export {
+  SYNC_INTEGRITY_PRODUCER_ID,
+  SyncIntegrityNotificationProducer,
+  syncIntegrityNotificationInput,
+} from "./SyncIntegrityNotificationProducer"
+export type { SyncIntegrityNotificationProducerOptions } from "./SyncIntegrityNotificationProducer"

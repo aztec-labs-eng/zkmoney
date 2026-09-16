@@ -50,6 +50,13 @@ export type ContactAddedNotificationTarget = {
   contactId: string
 }
 
+/** A synced chunk whose notes were dropped; `txHashes` are its flagged transfers. */
+export type SyncIntegrityNotificationTarget = {
+  type: "sync.integrity"
+  anchor: number
+  txHashes: string[]
+}
+
 export type AppNotificationTarget =
   | BridgeNotificationTarget
   | TransferNotificationTarget
@@ -57,6 +64,7 @@ export type AppNotificationTarget =
   | PaylinkReclaimableNotificationTarget
   | ReorgNotificationTarget
   | ContactAddedNotificationTarget
+  | SyncIntegrityNotificationTarget
   | {
       type: string
       [key: string]: unknown
