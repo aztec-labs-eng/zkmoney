@@ -137,13 +137,21 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
   it("creates a recovered notification with its own title", async () => {
     producer.start()
 
-    feed.emit([sipaDeposit({ phase: "recovered" })])
+    // A recovery returns the whole balance, so the push names the gross, not a net no fee came off.
+    feed.emit([
+      sipaDeposit({
+        phase: "recovered",
+        fee: "250000000000000000",
+        fpcFundingCut: "250000000000000000",
+      }),
+    ])
     await producer.flush()
 
     expect(notifications.list()).toEqual([
       expect.objectContaining({
         id: `bridge:sipaDeposit:${SIPA_ADDRESS.toLowerCase()}:7:done`,
         title: "Deposit recovered",
+        description: "10 DAI returned to your wallet",
         severity: "success",
       }),
     ])
@@ -162,6 +170,25 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
         severity: "error",
       }),
     ])
+  })
+
+  it("names the withdrawal's burn and what a deposit credits", async () => {
+    producer.start()
+
+    feed.emit([
+      withdrawal({
+        phase: "done",
+        rawAmount: "4000000000000000000",
+        processorTip: "100000000000000000",
+        fpcFundingCut: "250000000000000000",
+      }),
+      sipaDeposit({ fee: "350000000000000000", fpcFundingCut: "250000000000000000" }),
+    ])
+    await producer.flush()
+
+    expect(notifications.list().map((n) => n.description)).toEqual(
+      expect.arrayContaining(["4 DAI sent to L1", "9.65 DAI arrived"]),
+    )
   })
 
   it("creates a success notification for a done withdrawal (sent to L1)", async () => {
@@ -254,7 +281,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     expect(notifications.list().filter((e) => e.pending && !e.dismissedAt)).toEqual([])
   })
 
-  it("keeps live rows through an empty snapshot — a feed that has not loaded is not a feed that settled", async () => {
+  it("retires the last live row when a previously populated feed becomes empty", async () => {
     producer.start()
     feed.emit([withdrawal({ phase: "submitting", endTime: undefined })])
     await producer.flush()
@@ -262,7 +289,20 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     feed.emit([])
     await producer.flush()
 
+    expect(notifications.list().filter((e) => !e.dismissedAt)).toHaveLength(0)
+  })
+
+  it("keeps restored live rows while the initial feed is empty", async () => {
+    producer.start()
+    feed.emit([withdrawal({ phase: "submitting", endTime: undefined })])
+    await producer.flush()
+    producer.stop()
+    feed.emit([])
+    const reloaded = new BridgeNotificationProducer(feed, notifications, { liveRows: true })
+    reloaded.start()
+    await reloaded.flush()
     expect(notifications.list().filter((e) => !e.dismissedAt)).toHaveLength(1)
+    reloaded.stop()
   })
 
   it("retires a live row left behind by an earlier page load", async () => {

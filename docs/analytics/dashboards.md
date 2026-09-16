@@ -81,6 +81,8 @@ shown/funded/swept laps latch per registration, so multiple surfaces and reloads
 | L1 wait distribution | Trends, percentiles of `l1_wait_ms`                                         | `withdraw_finalized`                                                                                                   |
 | Self-finalize share  | HogQL: `withdrawal_self_finalized` / `withdraw_finalized` per week          | both                                                                                                                   |
 | Withdraw failures    | Trends, breakdown by `code`, `action` = `withdraw:submit`                   | `action_failed`                                                                                                        |
+| Swap exit outcome    | Trends, breakdown by `reason` (`unswappable` / `stuck`)                     | `withdrawal_swap_executed`, `withdrawal_swap_recovered`                                                                |
+| Swap exit failures   | Trends, breakdown by `code`, `action` in (`withdrawal:swap-execute`, `withdrawal:swap-recover`) | `action_failed`                                                                                     |
 
 ### 4. Deposit (SIPA)
 
@@ -102,6 +104,7 @@ shown/funded/swept laps latch per registration, so multiple surfaces and reloads
 | Time-to-claim buckets       | Trends, breakdown by `time_to_claim` (`<1h` / `<1d` / `<1w` / `>=1w`)                             | `paylink_funnel` (stage=`claimed`)                                                       |
 | Create per-step funnel      | Funnel (realtime, `/events` side)                                                                 | `paylink_create_opened` → `paylink_create_amount_confirmed` → `paylink_create_submitted` |
 | Landing page views          | Trends, breakdown by `path` (`/claim` vs `/request`)                                              | `paylink_landing_view`                                                                   |
+| Visitor route split         | Trends, breakdown by `choice` (`account` vs `ethereum`)                                           | `paylink_visitor_chose`                                                                  |
 | Claim failures              | Trends, breakdown by `code`, `action` in (`paylink:create`, `paylink:claim`, `paylink:reclaim`)   | `action_failed`                                                                          |
 
 Precision counterpart: weekly open→claim conversion lives in Postgres

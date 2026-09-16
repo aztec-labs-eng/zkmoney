@@ -47,12 +47,10 @@ describe("scanPayload", () => {
     expect(await scanPayload(payload, identity)).toEqual(destination(route))
   })
   it.each(Object.entries(PREPARED_PAYLINK_FRAGMENTS))(
-    "preserves a prepared %s paylink without a funding hash",
+    "preserves a prepared %s paylink",
     async (flavor, fragment) => {
       const decoded = decodePaylinkInline(fragment)
-      expect(decoded.txHash).toBeUndefined()
       expect(decoded.paylinkType).toBe(flavor === "email" ? "paylinkEmail" : "paylinkDirect")
-      if (flavor === "email") expect(decoded.email).toBe("alice@example.com")
       for (const payload of [fragment, `https://paylink.zk.money/claim#${fragment}`]) {
         expect(await scanPayload(payload, identity)).toEqual(destination(`/link#${fragment}`))
       }

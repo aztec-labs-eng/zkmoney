@@ -25,8 +25,7 @@ pub contract PaylinkEmail {
     use oidc_key_registry::OidcKeyRegistry;
     use paylink_note::{
         assert_windows, execute_claim, execute_claim_to_l1, execute_refund,
-        get_note_and_unpack_data, memo_to_meta, pack_data, PaylinkNote, transfer,
-        TRANSFER_META_LEN,
+        get_note_and_unpack_data, pack_data, PaylinkNote, transfer, TRANSFER_META_LEN,
     };
     use poseidon::poseidon2::Poseidon2;
 
@@ -56,7 +55,7 @@ pub contract PaylinkEmail {
         refundable_until: u64,
         token_address: AztecAddress,
         sender: AztecAddress,
-        memo: Field,
+        meta: [Field; TRANSFER_META_LEN],
     ) {
         assert(!sender.is_zero(), "sender required");
         assert_windows(from_claimable, until_claimable, refundable_until);
@@ -71,7 +70,6 @@ pub contract PaylinkEmail {
             oidc_key_registry,
             vkey_hash,
             token_address,
-            memo,
         };
 
         // Constrained on-chain delivery tagged by the paylink contract itself, so anyone
@@ -80,8 +78,9 @@ pub contract PaylinkEmail {
             MessageDelivery::onchain_constrained().with_sender(self.address),
         );
 
-        // The memo lives in the note; the funding transfer carries no meta.
-        transfer(sender, self.address, amount, token_address, [0; TRANSFER_META_LEN], self.context);
+        // `meta` lands in both parties' Transfer copies: the creator's memo and tag for the link
+        // holder, and the link itself for the creator's own resync.
+        transfer(sender, self.address, amount, token_address, meta, self.context);
 
         mark_as_initialized_from_private_initializer(self.context, false);
     }
@@ -117,6 +116,7 @@ pub contract PaylinkEmail {
         h_iss: Field,
         recipient: AztecAddress,
         authwit_nonce: Field,
+        meta: [Field; TRANSFER_META_LEN],
     ) {
         assert_is_initialized_private(self.context);
         assert(!recipient.is_zero(), "recipient required");
@@ -143,7 +143,7 @@ pub contract PaylinkEmail {
             until_claimable_val,
             note.token_address,
             amount,
-            memo_to_meta(note.memo),
+            meta,
             self.context,
         );
 
@@ -219,13 +219,14 @@ pub contract PaylinkEmail {
     /// expired; the branch is decided from the anchor block, not by the caller.
     #[authorize_once("sender", "authwit_nonce")]
     #[external("private")]
-    fn refund(sender: AztecAddress, authwit_nonce: Field) {
+    fn refund(sender: AztecAddress, authwit_nonce: Field, meta: [Field; TRANSFER_META_LEN]) {
         assert_is_initialized_private(self.context);
         assert(!sender.is_zero(), "sender required");
         execute_refund(
             sender,
             self.address,
             self.storage.paylink_email_note.get_storage_slot(),
+            meta,
             self.context,
         );
     }

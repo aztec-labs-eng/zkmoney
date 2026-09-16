@@ -65,8 +65,8 @@ describe("non-interactive handshake on OxideToken (constrained delivery)", () =>
   it(
     "first-contact transfer is discovered by pure sync — note AND event, no offchain anything",
     async () => {
-      // Sender's FIRST transaction: account init (entrypoint_setup) + transfer + handshake
-      // bootstrap all fold into this single sponsored, TEE-attested tx.
+      // Sender's FIRST transaction: transfer + handshake bootstrap fold into this single
+      // sponsored, TEE-attested tx (the account needs no initializer).
       const transfer = await spike.senderTokenService.sendToken(
         spike.recipient.getAddress(),
         SEND_HUMAN,

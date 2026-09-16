@@ -29,7 +29,7 @@ import { useCopy } from "../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
-import { isPasskeyPolicyError } from "@obsidion/passkey-web"
+import { isPasskeyCancelled, isPasskeyPolicyError } from "@obsidion/passkey-web"
 import { GateStep } from "../identity/PhoneSteps"
 import { reusePasskeyAccount } from "../onboarding/oxideOnboarding"
 import {
@@ -167,7 +167,7 @@ export function DepositExitModal({
       else fireEvent("deposit_recovered", { duration_ms: elapsed(), reason: reason ?? "stuck" })
     } catch (e) {
       setPhase("form")
-      if (isGateCancelled(e) || isWalletRejection(e)) return
+      if (isGateCancelled(e) || isPasskeyCancelled(e) || isWalletRejection(e)) return
       const scope = next === "sweep" ? "deposit:self-sweep" : "deposit:recover"
       fireEvent("action_failed", { action: scope, code: failureCode(e) })
       if (isPasskeyPolicyError(e)) {

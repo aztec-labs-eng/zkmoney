@@ -8,14 +8,15 @@ import type { Account } from "@aztec/aztec.js/account"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { BlockNumber } from "@aztec/foundation/branded-types"
-import { getDeployAdminAccount, ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import {
   ContractService,
+  getDeployAdminAccount,
   NodeContractServiceStorage,
-  Network,
+  ObsidionWalletBackend,
   PasswordFPCPaymentMethod,
   createNode,
-} from "@obsidion/sdk"
+} from "@obsidion/sdk/backend"
+import { Network } from "@obsidion/core/constants"
 import { NETWORK } from "../utils/constants.js"
 import { profileBootEnv, resolveProfileBoot } from "../profileBoot.js"
 import { resolvePasswordFpc } from "../fpc/resolvePasswordFpc.js"

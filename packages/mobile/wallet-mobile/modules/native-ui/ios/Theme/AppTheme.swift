@@ -51,7 +51,7 @@ enum AppTheme {
     static let accentAmber = Color(hex: "#F5A524")
 
     /// Cool blue/grey accent — used by `TxRaceTerminalPill` for the
-    /// `mined-as-original` / `already-mined-skip` (speedup) cases where the
+    /// `mined-as-original` / `already-mined-skip` cases where the
     /// race was redundant but caused no harm (informational, not warning).
     static let accentBlueGrey = Color(hex: "#7AA8C7")
 

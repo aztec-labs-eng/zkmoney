@@ -1078,13 +1078,12 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
   // Mirror activity.tsx's `buildTxDetailDTO` so the home detail sheet's
   // status pill reads the same source of truth. Reading `tx.pending` in
   // isolation collapses every non-pending state to "completed" and
-  // misreports failed/cancelled/replaced rows as "Successful" — see the
+  // misreports failed/cancelled rows as "Successful" — see the
   // home-vs-activity divergence on paylinks.
   const isTerminal =
     tx.highLevelStatus === "successful" ||
     tx.highLevelStatus === "failed" ||
-    tx.highLevelStatus === "cancelled" ||
-    tx.highLevelStatus === "replaced"
+    tx.highLevelStatus === "cancelled"
   const showAsPending = tx.highLevelStatus ? tx.highLevelStatus === "pending" : tx.pending
   return {
     id: tx.id,
@@ -1097,8 +1096,6 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
       ? { kind: "pending", progress: 0.3, timeRemaining: "3 minutes remaining..." }
       : isTerminal && tx.highLevelStatus === "cancelled"
       ? { kind: "cancelled" }
-      : isTerminal && tx.highLevelStatus === "replaced"
-      ? { kind: "replaced" }
       : { kind: "completed" },
     steps: [],
     // Every row through this builder is an L2 tx (bridge rows route through

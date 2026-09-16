@@ -1,10 +1,11 @@
 import { Modal } from "../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { DEFAULT_CONTRACTS, DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { AddressScreener } from "@obsidion/front-core"
-import { decodePaylinkInline, type PaylinkL1Proof } from "@obsidion/sdk"
+import type { PaylinkL1Proof } from "@obsidion/sdk"
 import { provingProgress } from "@obsidion/proving-progress"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 import ethIcon from "../../assets/deposit/ethereum.webp"
@@ -13,6 +14,7 @@ import { showReportableError } from "../../errors/errorModal"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { shortAddr, usdFigure } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
+import { useUserFlowActive } from "../provingGate"
 import { openNotificationsPanel } from "../../ui/NotificationsPanel"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
@@ -22,6 +24,7 @@ import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import type { SwapCommit, SwapLeg, WithdrawStage } from "../withdraw/withdrawGateway"
 import {
+  FEE_UNAVAILABLE_COPY,
   swapFloorAtomic,
   useSwapSimulation,
   WithdrawalEstimate,
@@ -54,7 +57,7 @@ export interface ClaimToL1Choice {
  *
  * An email link's zkJWT proof names the burn destination, and on a swap route that is the escrow,
  * whose address the plan fixes. So the swap leg is planned here, before the Google popup, once per
- * address and asset, and the burn pays the tip that plan was quoted on.
+ * address and asset, and the burn pays the fee that plan was quoted on.
  */
 export function ClaimToL1Modal({
   link,
@@ -76,15 +79,17 @@ export function ClaimToL1Modal({
   onHandOff: () => void
   /** Run the burn; the caller owns the promise so it outlives this modal. Resolves once mined. */
   onConfirm: (choice: ClaimToL1Choice, onStage: (stage: WithdrawStage) => void) => Promise<unknown>
-  /** Plan the swap leg an email link binds its proof to. */
+  /** Plan the swap leg an email link binds its proof to, sized off the escrow note's amount. */
   planSwap: (
     recipient: Address,
     receiveAsset: WithdrawalReceiveAsset,
     quote: SwapCommit,
+    amount: bigint,
   ) => Promise<SwapLeg | undefined>
   /** The fee-free route: claim into a zk.money account instead. */
   onClaimInstead?: () => void
 }) {
+  const busy = useUserFlowActive()
   const config = getConfig()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const saved = useSavedL1Wallets()
@@ -143,7 +148,9 @@ export function ClaimToL1Modal({
       !valid ||
       !cleared ||
       link.status !== "unclaimed" ||
-      received === 0n ||
+      !amountAtomic ||
+      directFeeUnknown ||
+      belowDirectFloor ||
       verifying.current ||
       submitting.current
     )
@@ -156,10 +163,9 @@ export function ClaimToL1Modal({
     verifying.current = true
     setEmailError(undefined)
     try {
-      const params = decodePaylinkInline(link.fragment)
       const proof = await obtainEmailL1Proof(
         swapLeg?.leg.plan.escrow ?? getAddress(recipient),
-        { ...params, email: params.email ?? link.email },
+        { paylinkType: DEFAULT_CONTRACTS.paylinkEmail, email: link.email, commitment: link.commitment },
         (s) => {
           if (isActive()) setEmailStage(s)
         },
@@ -196,7 +202,7 @@ export function ClaimToL1Modal({
     !receiveOption.direct && amountAtomic !== undefined && amountAtomic <= swapMinimumAtomic
   const swapCommit =
     !receiveOption.direct && quote.status === "ready" && quote.fee && quote.estimate
-      ? { relayerTip: quote.fee.relayerTip, ...quote.estimate }
+      ? { relayerTip: quote.fee.swapRelayerTip, ...quote.estimate }
       : undefined
   const confirmable =
     receiveOption.direct || (isEmail ? swapLeg !== undefined : swapCommit !== undefined)
@@ -205,11 +211,11 @@ export function ClaimToL1Modal({
   // refresh would loop on a persistent error.
   useEffect(() => {
     if (!isEmail || receiveOption.direct || !ready || !valid || !cleared || planned.current) return
-    if (!swapCommit || belowSwapFloor) return
+    if (!swapCommit || belowSwapFloor || amountAtomic === undefined) return
     planned.current = true
     const owned = planningAttempt.current
     const commit = swapCommit
-    planSwap(getAddress(recipient), receiveAsset, commit)
+    planSwap(getAddress(recipient), receiveAsset, commit, amountAtomic)
       .then((leg) => {
         if (planningAttempt.current === owned && leg)
           setSwapLeg({ leg, quote: commit, display: quote })
@@ -227,6 +233,7 @@ export function ClaimToL1Modal({
     swapCommit,
     quote,
     belowSwapFloor,
+    amountAtomic,
     recipient,
     receiveAsset,
     planSwap,
@@ -260,7 +267,9 @@ export function ClaimToL1Modal({
       !valid ||
       !cleared ||
       link.status !== "unclaimed" ||
-      received === 0n ||
+      !amountAtomic ||
+      directFeeUnknown ||
+      belowDirectFloor ||
       submitting.current ||
       (isEmail && !zkProof)
     )
@@ -296,7 +305,7 @@ export function ClaimToL1Modal({
     } catch (e) {
       // Past the hand-off the caller's own surface reports the failure.
       if (handedOff.current) return
-      if (e === cancellation) {
+      if (e === cancellation || isPasskeyCancelled(e)) {
         outcome.cancel()
         setPhase("confirm")
         return
@@ -343,26 +352,43 @@ export function ClaimToL1Modal({
       ? `${name} · ${shortAddr(recipient)}`
       : shortAddr(recipient)
     : ""
+
+  const directFeeAtomic = receiveOption.direct ? displayQuote.fee?.floorAtomic : undefined
+  // The direct route cannot be confirmed before its fee is priced.
+  const directFeeUnknown = receiveOption.direct && directFeeAtomic === undefined
+  // The direct route's counterpart of `belowSwapFloor`.
+  const belowDirectFloor =
+    receiveOption.direct &&
+    amountAtomic !== undefined &&
+    directFeeAtomic !== undefined &&
+    amountAtomic <= directFeeAtomic
+  // What the direct route pays out.
   const received =
-    amountAtomic && amountAtomic > WITHDRAW_PROCESSOR_TIP
-      ? amountAtomic - WITHDRAW_PROCESSOR_TIP
+    amountAtomic !== undefined && directFeeAtomic !== undefined && amountAtomic > directFeeAtomic
+      ? amountAtomic - directFeeAtomic
       : 0n
   const gross = link.amount ? usdFigure(link.amount) : undefined
-  // The swap floor IS the all-in fee (processor tip + FPC cut + relayer tip); the direct route pays
-  // the processor tip alone.
-  const fee = withdrawalFeeDisplay(receiveAsset, displayQuote)
+  const fee = withdrawalFeeDisplay(displayQuote)
   const needsEmailProof = isEmail && !zkProof
   let confirmTitle = gross ? `Confirm and claim ${gross}` : "Confirm and claim"
-  if (!ready || !amountAtomic) confirmTitle = "Connecting…"
+  // The direct route cannot state a figure before the fee is known; a read that failed for
+  // good says so through the fee copy instead of waiting.
+  const directFeePending = directFeeUnknown && displayQuote.status !== "unavailable"
+  if (!ready || !amountAtomic || directFeePending) confirmTitle = "Connecting…"
   else if (emailStage) confirmTitle = "Verifying email…"
   else if (needsEmailProof) confirmTitle = "Verify email with Google"
+  if (busy) confirmTitle = "Another transaction in progress…"
 
   const facts = (
     <div className="ww-deposit__facts">
       {receiveOption.direct ? (
         <div className="ww-deposit__fact">
           <span>You receive</span>
-          <b>{amountAtomic ? usdFigure(formatUnits(received, DEFAULT_DECIMALS)) : "…"}</b>
+          <b>
+            {amountAtomic && directFeeAtomic !== undefined
+              ? usdFigure(formatUnits(received, DEFAULT_DECIMALS))
+              : "…"}
+          </b>
         </div>
       ) : (
         <WithdrawalEstimate receiveAsset={receiveAsset} state={displayQuote} />
@@ -402,6 +428,11 @@ export function ClaimToL1Modal({
         <span>zk.money fee</span>
         <b>{fee ? usdFigure(fee) : "$--"}</b>
       </div>
+      {receiveOption.direct && displayQuote.status === "unavailable" && (
+        <p className="ww-withdraw__warning" role="status">
+          {FEE_UNAVAILABLE_COPY}
+        </p>
+      )}
     </div>
   )
 
@@ -572,20 +603,23 @@ export function ClaimToL1Modal({
             </p>
           )}
           {emailError && <p role="alert">{emailError}</p>}
-          {amountAtomic !== undefined && received === 0n && (
+          {belowDirectFloor && (
             <p role="alert">This link holds too little to cover the withdrawal fee.</p>
           )}
           {isEmail && zkProof && <p role="status">Email verified for this Ethereum address.</p>}
           <PrimaryGradientButton
             title={confirmTitle}
             isDisabled={
+              busy ||
               !ready ||
               belowSwapFloor ||
               !confirmable ||
               !cleared ||
               link.status !== "unclaimed" ||
               !!emailStage ||
-              received === 0n
+              !amountAtomic ||
+              directFeeUnknown ||
+              belowDirectFloor
             }
             onClick={needsEmailProof ? verifyEmail : run}
             style={{ width: "100%", height: 48 }}

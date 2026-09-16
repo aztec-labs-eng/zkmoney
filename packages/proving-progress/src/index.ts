@@ -10,7 +10,6 @@ import type {
 export {
   type CancelledLocalPhase,
   type OriginalFlowKind,
-  type ReplacementLegKind,
   type TerminalStateEvent,
   type TxKind,
   type TxRaceErrorReason,
@@ -48,7 +47,7 @@ export type ProvingStage = (typeof ProvingStage)[keyof typeof ProvingStage]
 export interface ProvingProgressEvent {
   stage: ProvingStage
   startTime: number
-  /** Optional correlator for the cancel/speed-up plan. */
+  /** Optional correlator for the cancel plan. */
   operationId?: string
   /**
    * Optional real on-chain `txHash`, populated only when the wallet emits
@@ -65,27 +64,18 @@ export interface ProvingProgressEvent {
 
 // ─── Operation context ──────────────────────────────────────────────────────
 
-export type ProvingOperationContextState = "active" | "suspended"
-
 /**
  * The wallet-process-wide single-flight registry for in-flight local proves.
  *
- * - `state: 'active'` is the normal in-flight state.
- * - `state: 'suspended'` is set by the wallet's `suspendCurrentProve`
- *   so a stray `requestLocalCancel` cannot kill a parked prove. The wallet
- *   flips it back to `'active'` via `setOperationContextState` when the
- *   parked-fast-path begins submission.
- * - `submitStarted` flips true once `node.sendTx` is dispatched and stays
- *   true until the post-submit persist write resolves. Scope-scoped (not
- *   wallet-instance-scoped, see H4 in the cancel-tx review): a stale prior
- *   scope finishing concurrently with a new scope cannot stomp this flag.
- *   `wallet.suspendCurrentProve` reads this to refuse a too-late suspend.
+ * `submitStarted` flips true once `node.sendTx` is dispatched and stays
+ * true until the post-submit persist write resolves. Scope-scoped (not
+ * wallet-instance-scoped, see H4 in the cancel-tx review): a stale prior
+ * scope finishing concurrently with a new scope cannot stomp this flag.
  */
 export interface ProvingOperationContext {
   abortController: AbortController
   operationId: string
   kind: TxKind
-  state: ProvingOperationContextState
   submitStarted: boolean
 }
 
@@ -93,15 +83,6 @@ export interface ProvingOperationContext {
 /** signals the registry was cleared. */
 export interface OperationContextChangeEvent {
   context: ProvingOperationContext | undefined
-}
-
-/** Discriminated payload for the `parked-prove-status` event. */
-export type ParkedProveStatus = "none" | "pending" | "ready" | "failed"
-
-/** Parked-prove status event payload — string is enough for callers, but */
-/** an object shape gives us room to add `reason` later without breaking subscribers. */
-export interface ParkedProveStatusEvent {
-  status: ParkedProveStatus
 }
 
 /**
@@ -305,11 +286,6 @@ class ProvingProgressEmitter extends EventEmitter {
     this.emit("terminal-state", event)
   }
 
-  emitParkedProveStatus(status: ParkedProveStatus) {
-    const ev: ParkedProveStatusEvent = { status }
-    this.emit("parked-prove-status", ev)
-  }
-
   // ─── Operation-context registry ────────────────────────────────────────────
   //
   // Single-flight enforcement for local proves. Replaces the earlier
@@ -346,9 +322,8 @@ class ProvingProgressEmitter extends EventEmitter {
   }
 
   /**
-   * Read accessor. Returns the live context object — callers may inspect
-   * `state` to decide between hard-abort and suspend semantics, but must
-   * NOT mutate it directly. Use `setOperationContextState` for state changes.
+   * Read accessor. Returns the live context object — callers must NOT
+   * mutate it directly.
    */
   getCurrentOperationContext(): ProvingOperationContext | undefined {
     return this.operationContext
@@ -360,25 +335,8 @@ class ProvingProgressEmitter extends EventEmitter {
   }
 
   /**
-   * Mutate the registered context's `state` field. Used by:
-   * - `wallet.suspendCurrentProve` to flip 'active' → 'suspended'
-   * - the wallet's parked-fast-path entry to flip 'suspended' → 'active'
-   *
-   * No-op if no context is registered. H3: emits `operation-context-change`
-   * on a real state transition so subscribers see the suspend/resume flip
-   * without scraping prove-stage events.
-   */
-  setOperationContextState(state: ProvingOperationContextState): void {
-    if (this.operationContext === undefined) return
-    if (this.operationContext.state === state) return
-    this.operationContext.state = state
-    this.emit("operation-context-change", { context: this.operationContext })
-  }
-
-  /**
    * Clear the registered context. Invariant: only the registering caller
-   * (wallet's `withProvingScope` finally, the parked-fast-path's finally,
-   * or `wallet.discardParkedProve`) calls this in its cleanup path.
+   * (wallet's `withProvingScope` finally) calls this in its cleanup path.
    *
    * H3: emit `operation-context-change` with `context: undefined` so
    * subscribers can re-enable cross-nonce remediation buttons.

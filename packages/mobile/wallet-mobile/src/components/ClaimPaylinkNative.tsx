@@ -13,7 +13,6 @@ import {
   useAztecContext,
   useOidcKeyRegistryContext,
   selectWalletAsset,
-  readPaylinkNote,
 } from "@obsidion/front-core"
 import {
   assertJwtEmailMatchesCommitment,
@@ -22,7 +21,7 @@ import {
   PaylinkService,
   QueueStatus,
 } from "@obsidion/sdk"
-import type { ContractName, PaylinkParams } from "@obsidion/sdk"
+import type { PaylinkParams, ResolvedPaylink } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 import { GOOGLE_IOS_CLIENT_ID } from "@/config"
 import { TOKEN_DECIMALS } from "@/wallet/config"
@@ -76,6 +75,8 @@ export function ClaimPaylinkNative({
   const provingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const parsedParamsRef = useRef<PaylinkParams | null>(null)
+  // What chain says about the parsed link: the email lock and commitment the zk claim proves against.
+  const resolvedRef = useRef<ResolvedPaylink | null>(null)
   const nonceRef = useRef<{ preimage: bigint; nonce: string } | null>(null)
   const cachedZkProofRef = useRef<CachedZkProof | null>(null)
   // the {queueId, operationId} for the in-flight claim
@@ -112,7 +113,7 @@ export function ClaimPaylinkNative({
   const { obsidionAccount } = useAccountContext()
   const { obsidionWallet } = useAztecContext()
   const { assets, activeTokenAddress } = useAssetContext()
-  const { claimPayment, claimZkPayment, paylinkService } = usePaylinkEmail()
+  const { claimZkPayment, paylinkService } = usePaylinkEmail()
   const { claimDirectPaylink } = usePaylink()
   const { oidcKeyRegistryService } = useOidcKeyRegistryContext()
 
@@ -335,7 +336,7 @@ export function ClaimPaylinkNative({
 
   // shared cancel state machine + double-tap latch.
   // The hook owns synchronous-before-async ordering, the writeback-failure
-  // auto-reset of the latch, and the 4-branch state machine. Wrapper-layer
+  // auto-reset of the latch, and the 3-branch state machine. Wrapper-layer
   // concerns (ids-presence ordering in `handleBack`, the
   // `inFlightAttemptRef` Symbol guard for the pre-mint / OAuth windows,
   // the `cancelRequestedRef` predicate threaded into the hook's
@@ -477,40 +478,43 @@ export function ClaimPaylinkNative({
       try {
         const params = await PaylinkService.parsePaylinkUrl(url)
         parsedParamsRef.current = params
+        resolvedRef.current = null
         setParsedType(PAYLINK_TYPE_LABELS[params.paylinkType] ?? params.paylinkType)
-        setParsedEmail(params.email ?? "")
-        // Amount and memo come from the escrow note, never the link: the link's figure is unsigned
-        // text the sender can edit. The sheet stays on its loading body until the note lands; a
-        // read that misses surfaces as a parse error. Only the parse still on screen may land.
+        // The link names the escrow and nothing else: amount and commitment come from the escrow
+        // note, the lock email and memo from the funding transfer's meta. The sheet stays on its
+        // loading body until the read lands; a read that misses surfaces as a parse error. Only the
+        // parse still on screen may land.
         if (!paylinkService) throw new Error("Payment service not initialized")
-        void readPaylinkNote(paylinkService, params.paylinkType as ContractName, params).then(
-          (note) => {
+        void paylinkService.resolveLink(params).then(
+          async (resolved) => {
             if (parsedParamsRef.current !== params) return
-            if (!note) {
-              setErrorMessage("Couldn't read this link's balance — try again")
-              return
+            resolvedRef.current = resolved
+            setParsedAmount(formatAmount(resolved.note.amount))
+            setParsedMemo(resolved.memo ?? "")
+            setParsedEmail(resolved.email ?? "")
+            if (obsidionAccount) {
+              const callerAddress = obsidionAccount.getAddress().toString()
+              const cached = await zkJwtService.matchProofForPaylink(
+                callerAddress,
+                params.paylinkType,
+                resolved.commitment.toString(),
+              )
+              if (cached && parsedParamsRef.current === params) {
+                cachedZkProofRef.current = cached
+                setCachedEmail(cached.email || "")
+                logger.log(
+                  "[ClaimPaylink] Found valid cached zkJWT proof for target email:",
+                  cached.email,
+                )
+              }
             }
-            setParsedAmount(formatAmount(note.amount))
-            setParsedMemo(note.memo ?? "")
+          },
+          () => {
+            if (parsedParamsRef.current === params) {
+              setErrorMessage("Couldn't read this link's balance — try again")
+            }
           },
         )
-
-        if (obsidionAccount) {
-          const callerAddress = obsidionAccount.getAddress().toString()
-          const cached = await zkJwtService.matchProofForPaylink(
-            callerAddress,
-            params.paylinkType,
-            params.commitment?.toString(),
-          )
-          if (cached) {
-            cachedZkProofRef.current = cached
-            setCachedEmail(cached.email || "")
-            logger.log(
-              "[ClaimPaylink] Found valid cached zkJWT proof for target email:",
-              cached.email,
-            )
-          }
-        }
 
         setStep("confirm")
       } catch (error) {
@@ -596,92 +600,6 @@ export function ClaimPaylinkNative({
     [paylinkService, closeQueueEntryAsCancelled],
   )
 
-  // Claim via the existing JWT-in-circuit path (paylinkEmail). Signature:
-  // accepts the caller-pre-minted ids + the captured Symbol. The Symbol is
-  // re-checked here AFTER all internal awaits, immediately before the SDK
-  // dispatch, so a Back tap during the proof-cache load (none on this path)
-  // or any future internal await bails before `claimPayment` is invoked.
-  const executeClaim = useCallback(
-    async (
-      claimIds: { queueId: string; operationId: string },
-      capturedSymbol: symbol,
-      jwt: string,
-      provider: "google" | "apple",
-      authorizationCode?: string,
-    ) => {
-      const params = parsedParamsRef.current
-      const nonce = nonceRef.current
-      if (!params || !nonce) {
-        setErrorMessage("Missing claim data")
-        setStep("error")
-        return
-      }
-
-      // Proving starts: release refs so stale data can't leak into a later session
-      parsedParamsRef.current = null
-      nonceRef.current = null
-      cachedZkProofRef.current = null
-
-      try {
-        // Final pre-dispatch Symbol check. There are no extra awaits between
-        // here and `claimPayment` for the JWT path, but the symbol is the
-        // last guard before any externally-observable side effect.
-        if (inFlightAttemptRef.current !== capturedSymbol) return
-
-        const result = await claimPayment(
-          claimIds,
-          params,
-          jwt,
-          provider,
-          nonce.preimage,
-          {
-            isCancelled,
-            onPreDispatchAbortTerminalized,
-          },
-          authorizationCode,
-        )
-
-        if (result.success) {
-          claimIdsRef.current = null
-          inFlightAttemptRef.current = null
-          cancelRequestedRef.current = false
-          // `transitionedToSuccessRef` may already be true (UI flipped
-          // to success at Mining start) — `setStep("success")` is a
-          // no-op then.
-          setStep("success")
-        } else if (result.error === "AbortError") {
-          // handleBack already wrote CANCELLED (or `onPreDispatchAbort-
-          // Terminalized` did); don't override the cleaning-up / input
-          // state from here.
-          return
-        } else {
-          claimIdsRef.current = null
-          inFlightAttemptRef.current = null
-          cancelRequestedRef.current = false
-          // Suppress success → error flips when the UI already flipped
-          // to success at Mining stage start. The activity feed is the
-          // source of truth for post-mine outcomes; flashing the user
-          // from "Claimed!" to a generic error here would just confuse.
-          if (transitionedToSuccessRef.current) return
-          setErrorMessage(result.error ?? "Claim failed")
-          setStep("error")
-        }
-      } catch (error) {
-        const isAbort =
-          error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
-        if (isAbort) return
-        logger.error("[ClaimPaylink] Claim failed:", error)
-        claimIdsRef.current = null
-        inFlightAttemptRef.current = null
-        cancelRequestedRef.current = false
-        if (transitionedToSuccessRef.current) return
-        setErrorMessage(error instanceof Error ? error.message : "Unknown error")
-        setStep("error")
-      }
-    },
-    [claimPayment, isCancelled, onPreDispatchAbortTerminalized],
-  )
-
   // Claim via the ZK proof path (paylinkEmail). Signature: accepts the
   // caller-pre-minted ids + the captured Symbol. The Symbol is re-checked
   // AFTER the zkJWT proof-generation await and AFTER `getCachedZkProof`
@@ -695,13 +613,15 @@ export function ClaimPaylinkNative({
       provider: "google" | "apple",
     ) => {
       const params = parsedParamsRef.current
+      const resolved = resolvedRef.current
       const nonce = nonceRef.current
       let zkProof = cachedZkProofRef.current
-      if (!params || !obsidionAccount) {
+      if (!params || !resolved || !obsidionAccount) {
         setErrorMessage("Missing claim data")
         setStep("error")
         return
       }
+      const commitmentHex = resolved.commitment.toString()
 
       // Proving starts: release refs so stale data can't leak into a later session
       parsedParamsRef.current = null
@@ -717,8 +637,7 @@ export function ClaimPaylinkNative({
             throw new Error("Nonce not computed — OAuth required for fresh proof")
           }
           // Wrong-account guard: catches a commitment mismatch before the expensive prove.
-          if (params.commitment)
-            assertJwtEmailMatchesCommitment(jwt, provider, params.commitment, params.email)
+          assertJwtEmailMatchesCommitment(jwt, provider, commitmentHex, resolved.email)
 
           logger.log("[ClaimPaylink] No cached proof, generating fresh zkJWT proof...")
           // Generate proof on-device and cache it
@@ -744,10 +663,6 @@ export function ClaimPaylinkNative({
           if (inFlightAttemptRef.current !== capturedSymbol) return
 
           logger.log("[ClaimPaylink] Loading cached proof after generation...")
-          const commitmentHex = params.commitment?.toString()
-          if (!commitmentHex) {
-            throw new Error("paylinkEmail link is missing commitmentHash")
-          }
           zkProof = await zkJwtService.getCachedZkProof(callerAddress, commitmentHex)
           if (!zkProof) {
             throw new Error("Failed to generate zkJWT proof")
@@ -777,8 +692,8 @@ export function ClaimPaylinkNative({
           claimIdsRef.current = null
           inFlightAttemptRef.current = null
           cancelRequestedRef.current = false
-          // See executeClaim's mirror: suppress success → error flips
-          // when the UI already flipped to success at Mining start.
+          // Suppress success → error flips when the UI already flipped to
+          // success at Mining start.
           if (transitionedToSuccessRef.current) return
           setErrorMessage(result.error ?? "Claim failed")
           setStep("error")
@@ -846,8 +761,8 @@ export function ClaimPaylinkNative({
         claimIdsRef.current = null
         inFlightAttemptRef.current = null
         cancelRequestedRef.current = false
-        // See executeClaim's mirror: suppress success → error flips
-        // when the UI already flipped to success at Mining start.
+        // Suppress success → error flips when the UI already flipped to
+        // success at Mining start.
         if (transitionedToSuccessRef.current) return
         setErrorMessage(result.error ?? "Claim failed")
         setStep("error")
@@ -889,11 +804,10 @@ export function ClaimPaylinkNative({
     await executeZkClaim(claimIds, attemptId, "", cachedProvider)
   }, [executeZkClaim, mintAndStoreClaimIds])
 
-  // Apple Sign-In + Claim (routes to ZK or legacy path based on paylink type)
+  // Apple Sign-In + Claim
   const handleClaimWithApple = useCallback(async () => {
     if (inFlightAttemptRef.current !== null) return
     if (!parsedParamsRef.current) return
-    const isZk = parsedParamsRef.current.paylinkType === "paylinkEmail"
 
     const attemptId = Symbol("paylink-claim-apple")
     inFlightAttemptRef.current = attemptId
@@ -902,8 +816,8 @@ export function ClaimPaylinkNative({
     awaitingPreDispatchAbortRef.current = false
     transitionedToSuccessRef.current = false
 
-    // For ZK path with cached proof, skip OAuth entirely
-    if (isZk && cachedZkProofRef.current) {
+    // With a cached proof there is nothing to sign in for — skip OAuth.
+    if (cachedZkProofRef.current) {
       setStep("claiming")
       const claimIds = await mintAndStoreClaimIds(attemptId)
       if (claimIds === null) return
@@ -941,17 +855,7 @@ export function ClaimPaylinkNative({
       // Post-pre-mint Symbol check.
       if (inFlightAttemptRef.current !== attemptId) return
 
-      if (isZk) {
-        await executeZkClaim(claimIds, attemptId, credential.identityToken, "apple")
-      } else {
-        await executeClaim(
-          claimIds,
-          attemptId,
-          credential.identityToken,
-          "apple",
-          credential.authorizationCode ?? undefined,
-        )
-      }
+      await executeZkClaim(claimIds, attemptId, credential.identityToken, "apple")
     } catch (error: unknown) {
       if ((error as { code?: string }).code === "ERR_REQUEST_CANCELED") {
         inFlightAttemptRef.current = null
@@ -963,14 +867,13 @@ export function ClaimPaylinkNative({
       setErrorMessage(error instanceof Error ? error.message : "Apple Sign-In failed")
       setStep("error")
     }
-  }, [computeNonce, executeClaim, executeZkClaim, mintAndStoreClaimIds])
+  }, [computeNonce, executeZkClaim, mintAndStoreClaimIds])
 
-  // Google Sign-In + Claim (routes to ZK or legacy path based on paylink type)
+  // Google Sign-In + Claim
   const handleClaimWithGoogle = useCallback(async () => {
     if (inFlightAttemptRef.current !== null) return
     if (!parsedParamsRef.current) return
-    const isZk = parsedParamsRef.current.paylinkType === "paylinkEmail"
-    const emailHint = parsedParamsRef.current.email
+    const emailHint = resolvedRef.current?.email
 
     const attemptId = Symbol("paylink-claim-google")
     inFlightAttemptRef.current = attemptId
@@ -979,8 +882,8 @@ export function ClaimPaylinkNative({
     awaitingPreDispatchAbortRef.current = false
     transitionedToSuccessRef.current = false
 
-    // For ZK path with cached proof, skip OAuth entirely
-    if (isZk && cachedZkProofRef.current) {
+    // With a cached proof there is nothing to sign in for — skip OAuth.
+    if (cachedZkProofRef.current) {
       setStep("claiming")
       const claimIds = await mintAndStoreClaimIds(attemptId)
       if (claimIds === null) return
@@ -1053,11 +956,7 @@ export function ClaimPaylinkNative({
       // Post-pre-mint Symbol check.
       if (inFlightAttemptRef.current !== attemptId) return
 
-      if (isZk) {
-        await executeZkClaim(claimIds, attemptId, result.idToken, "google")
-      } else {
-        await executeClaim(claimIds, attemptId, result.idToken, "google")
-      }
+      await executeZkClaim(claimIds, attemptId, result.idToken, "google")
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error)
       if (message.includes("cancelled") || message.includes("canceled")) {
@@ -1070,7 +969,7 @@ export function ClaimPaylinkNative({
       setErrorMessage(message)
       setStep("error")
     }
-  }, [computeNonce, executeClaim, executeZkClaim, mintAndStoreClaimIds])
+  }, [computeNonce, executeZkClaim, mintAndStoreClaimIds])
 
   const handleRetry = useCallback(() => {
     // writeback-failure path reuses the existing "error" step with a

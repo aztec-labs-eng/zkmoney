@@ -38,10 +38,6 @@ vi.mock("@obsidion/web-ds", () => ({
     <button aria-label={ariaLabel} onClick={onClick} />
   ),
 }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  decodePaylinkInline: () => ({ email: "a@example.com" }),
-}))
 vi.mock("../src/features/paylink/emailClaim", () => ({ obtainEmailL1Proof: m.verify }))
 vi.mock("../src/config/env", () => ({ getConfig: () => m.config }))
 vi.mock("../src/ui/screening", () => ({
@@ -50,11 +46,27 @@ vi.mock("../src/ui/screening", () => ({
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
 vi.mock("../src/features/withdraw/WithdrawScreen", () => ({ useSavedL1Wallets: () => [] }))
+// A priced direct route: the processor tip plus the portal's cut, and no swap. `route` switches it
+// to the two states where the fee is missing — still being read, and reported as unreadable.
+const DIRECT_FEE = vi.hoisted(() => 350_000_000_000_000_000n)
+const route = vi.hoisted(() => ({ state: "ready" as "ready" | "pending" | "unavailable" }))
+const FEE_COPY = "The fee can't be read right now. Check your connection and try again."
 vi.mock("../src/features/withdraw/withdrawQuote", () => ({
-  WITHDRAW_TIP_DISPLAY: "0.1",
-  withdrawalFeeDisplay: () => "0.1",
-  useSwapSimulation: () => ({ status: "idle" }),
-  swapFloorAtomic: () => 0n,
+  FEE_UNAVAILABLE_COPY: "The fee can't be read right now. Check your connection and try again.",
+  withdrawalFeeDisplay: () => (route.state === "ready" ? "0.35" : undefined),
+  useSwapSimulation: () =>
+    route.state === "ready"
+      ? {
+          status: "ready",
+          fee: {
+            processorTip: 100_000_000_000_000_000n,
+            fpcFundingCut: 250_000_000_000_000_000n,
+            swapRelayerTip: 0n,
+            floorAtomic: DIRECT_FEE,
+          },
+        }
+      : { status: route.state === "unavailable" ? "unavailable" : "ready" },
+  swapFloorAtomic: () => (route.state === "ready" ? DIRECT_FEE : 0n),
   WithdrawalEstimate: () => null,
 }))
 vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true }))
@@ -107,6 +119,7 @@ beforeEach(() => {
   m.handOff.mockReset()
   m.screening.cleared = true
   m.config.network = "sandbox"
+  route.state = "ready"
   m.verify.mockResolvedValue(proof)
   m.confirm.mockReturnValue(new Promise(() => {}))
   link = { fragment: "fragment", url: "", amount: "25", status: "unclaimed", flavor: "email" }
@@ -285,5 +298,42 @@ describe("email external-wallet claim modal", () => {
     expect(m.error).toHaveBeenCalledWith(error, "paylink:claim-l1")
     await act(async () => root.render(null))
     expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
+  })
+
+  it("takes the whole fee off what a direct link releases", async () => {
+    link.flavor = "direct"
+    await review()
+    // The escrow holds 25; the fee row and what lands agree on the same figure.
+    expect(container.textContent).toContain("0.35")
+    expect(container.textContent).toContain("24.65")
+  })
+
+  it("refuses a link the fee would consume", async () => {
+    link.flavor = "direct"
+    link.amount = "0.3"
+    await review()
+    expect(container.textContent).toContain("too little")
+    expect(button("Confirm and claim 0.3").disabled).toBe(true)
+  })
+})
+
+describe("external-wallet claim — the direct route's fee", () => {
+  it("waits on the portal's cut rather than naming a figure it does not have", async () => {
+    route.state = "pending"
+    await review()
+
+    expect(button("Connecting…")).toBeTruthy()
+    expect(button("Connecting…").disabled).toBe(true)
+    expect(container.textContent).not.toContain(FEE_COPY)
+  })
+
+  it("says why there is no figure once the cut is reported unreadable", async () => {
+    route.state = "unavailable"
+    await review()
+
+    expect(container.textContent).toContain(FEE_COPY)
+    // Not a wait any more, and nothing the sheet can price: the CTA stays shut.
+    expect(button("Connecting…")).toBeUndefined()
+    expect(button("Verify email with Google").disabled).toBe(true)
   })
 })

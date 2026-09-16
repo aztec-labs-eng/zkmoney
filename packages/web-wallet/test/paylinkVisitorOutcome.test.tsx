@@ -41,7 +41,7 @@ vi.mock("../src/features/withdraw/withdrawFunnel", () => ({ reportWithdrawFunnel
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../src/features/paylink/paylinkExit", () => ({
   cashOutLink: m.cashOut,
-  linkWithdrawalIdentity: () => ({ id: "paylink-id", initHash: "1" }),
+  linkWithdrawalIdentity: () => ({ id: "paylink-id" }),
 }))
 vi.mock("../src/features/paylink/claimStash", () => ({ stashClaimLink: vi.fn() }))
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
@@ -83,11 +83,19 @@ vi.mock("../src/ui/screening", () => ({
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
 vi.mock("../src/features/withdraw/WithdrawScreen", () => ({ useSavedL1Wallets: () => [] }))
+// A priced direct route: the modal only offers Confirm once the fee is known.
 vi.mock("../src/features/withdraw/withdrawQuote", () => ({
-  WITHDRAW_TIP_DISPLAY: "0.1",
-  withdrawalFeeDisplay: () => "0.1",
-  useSwapSimulation: () => ({ status: "idle" }),
-  swapFloorAtomic: () => 0n,
+  withdrawalFeeDisplay: () => "0.35",
+  useSwapSimulation: () => ({
+    status: "ready",
+    fee: {
+      processorTip: 100_000_000_000_000_000n,
+      fpcFundingCut: 250_000_000_000_000_000n,
+      swapRelayerTip: 0n,
+      floorAtomic: 350_000_000_000_000_000n,
+    },
+  }),
+  swapFloorAtomic: () => 350_000_000_000_000_000n,
   WithdrawalEstimate: () => null,
 }))
 vi.mock("../src/features/paylink/emailClaim", () => ({ obtainEmailL1Proof: vi.fn() }))

@@ -182,7 +182,7 @@ struct ActivityTransactionDetailSheet: View {
 
     // MARK: - Status (unified)
 
-    private enum DetailStatus { case pending, completed, awaitingClaim, failed, cancelled, replaced }
+    private enum DetailStatus { case pending, completed, awaitingClaim, failed, cancelled }
 
     /// Prefer the explicit `highLevelStatus` (derived React-side from
     /// `detailedStatus` + race terminal); fall back to the `state`-based mapping
@@ -194,7 +194,6 @@ struct ActivityTransactionDetailSheet: View {
             case .successful: return .completed
             case .failed: return .failed
             case .cancelled: return .cancelled
-            case .replaced: return .replaced
             }
         }
         switch detail.state {
@@ -202,7 +201,6 @@ struct ActivityTransactionDetailSheet: View {
         case .completed: return .completed
         case .awaitingClaim: return .awaitingClaim
         case .cancelled: return .cancelled
-        case .replaced: return .replaced
         }
     }
 
@@ -495,10 +493,10 @@ struct ActivityTransactionDetailSheet: View {
                     .font(.scaledSen(14, weight: .semibold))
                     .foregroundColor(AppTheme.accentGold)
             }
-        case .completed, .replaced:
+        case .completed:
             HStack(spacing: 6) {
                 Circle().fill(AppTheme.accentGreen).frame(width: 8, height: 8)
-                Text(effectiveStatus == .replaced ? "Replaced" : "Completed")
+                Text("Completed")
                     .font(.scaledSen(14, weight: .semibold))
                     .foregroundColor(AppTheme.accentGreen)
             }
@@ -662,8 +660,6 @@ struct ActivityTransactionDetailSheet: View {
             )
         case .cancelled:
             ActivityCancelledStatusPill()
-        case .replaced:
-            ActivityReplacedStatusPill()
         }
     }
 
@@ -674,11 +670,11 @@ struct ActivityTransactionDetailSheet: View {
         switch (detail.kind, detail.state) {
         // Only paylinks awaiting claim get a destructive CTA — the sender can
         // cancel and reclaim the funds before the recipient claims. Every
-        // other terminal state (completed / cancelled / replaced / generic
-        // awaitingClaim) leaves the bottom bare; transactions aren't deletable
-        // on the client, only the activity row.
+        // other terminal state (completed / cancelled / generic awaitingClaim)
+        // leaves the bottom bare; transactions aren't deletable on the client,
+        // only the activity row.
         case (.paylink, .awaitingClaim): return .cancelReclaim
-        case (_, .completed), (_, .awaitingClaim), (_, .cancelled), (_, .replaced):
+        case (_, .completed), (_, .awaitingClaim), (_, .cancelled):
             return .none
         case (_, .pending): return .none
         }

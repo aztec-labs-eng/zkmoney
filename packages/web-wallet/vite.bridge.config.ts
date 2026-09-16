@@ -1,3 +1,4 @@
+import { assertWebPasskeyBuild } from "@obsidion/passkey-web"
 import { defineConfig, loadEnv, type Plugin } from "vite"
 import { assertCampaignEnv } from "./src/config/campaignOrigin"
 
@@ -28,7 +29,9 @@ const inlineScripts: Plugin = {
 }
 
 export default defineConfig(({ mode }) => {
-  assertCampaignEnv(loadEnv(mode, process.cwd(), "VITE_"))
+  const env = loadEnv(mode, process.cwd(), "VITE_")
+  assertCampaignEnv(env)
+  assertWebPasskeyBuild(env)
   return {
     plugins: [inlineScripts],
     build: {

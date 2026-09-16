@@ -16,7 +16,9 @@
  *
  * Concerns DEFERRED to a later patch:
  *   - Installation rotation (10-cap management).
- *   - Cross-device history sync (manual `sendSyncRequest()` post 5.7.0).
+ *
+ * Device sync: exposes front-core's `DeviceSyncPort`; the driver mount imports history on a
+ * first installation and publishes archives while the app runs.
  *
  * Streaming: AppState-gated stream cancel/restart is owned by
  * `XmtpInboxReceiverDriver` (startStream / stopStream). This manager exposes the
@@ -48,6 +50,7 @@ import {
 import {
   deriveBootstrapKey,
   deriveKeyFromSecret,
+  type HistorySyncPort,
   type KnownDerivedKeyDomain,
 } from "@obsidion/front-core"
 
@@ -112,7 +115,7 @@ export type SendConnectBackResult =
 // Manager
 // ────────────────────────────────────────────────────────────────────────────
 
-export class XmtpClientManager {
+export class XmtpClientManager implements HistorySyncPort {
   private static instance: XmtpClientManager | null = null
 
   static getInstance(env: XmtpEnv = "dev"): XmtpClientManager {
@@ -123,6 +126,8 @@ export class XmtpClientManager {
   }
 
   private client: XmtpClient | null = null
+  /** True when this launch registered the installation (`Client.create`). */
+  isFirstInstallation = false
   private state: ManagerState = { status: "idle" }
   private listeners = new Set<Listener>()
   private ensureClientInFlight: Promise<XmtpClient | null> | null = null
@@ -141,6 +146,33 @@ export class XmtpClientManager {
 
   isReady(): boolean {
     return this.state.status === "ready" && this.client !== null
+  }
+
+  /** No history server on `local`. */
+  get deviceSyncAvailable(): boolean {
+    return this.env !== "local"
+  }
+
+  // ── Device sync (front-core `DeviceSyncPort`) ───────────────────────────
+
+  async sendSyncRequest(): Promise<void> {
+    await this.requireClient().sendSyncRequest()
+  }
+
+  async sendSyncArchive(pin: string): Promise<void> {
+    await this.requireClient().sendSyncArchive(pin)
+  }
+
+  async processSyncArchive(pin?: string): Promise<void> {
+    await this.requireClient().processSyncArchive(pin)
+  }
+
+  async listSyncArchivePins(): Promise<string[]> {
+    return (await this.requireClient().listAvailableArchives(7)).map((archive) => archive.pin)
+  }
+
+  async syncAllDeviceSyncGroups(): Promise<unknown> {
+    return this.requireClient().syncAllDeviceSyncGroups()
   }
 
   /**
@@ -439,6 +471,7 @@ export class XmtpClientManager {
       const client = cachedInboxId
         ? await this.warmStart(bootstrap, dbEncryptionKey, cachedInboxId as InboxId)
         : await this.coldStart(bootstrap, dbEncryptionKey)
+      this.isFirstInstallation = !cachedInboxId
 
       // Persist for next launch regardless of path (cold writes a fresh id;
       // warm writes the same id — cheap and idempotent).

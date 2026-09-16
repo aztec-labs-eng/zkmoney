@@ -11,6 +11,7 @@
     "pretest:ts": "node ../../../scripts/build-oxide-tee.mjs",
     "test:ts": "vitest run",
     "db:migrate": "tsx src/db/migrate.ts",
+    "db:seed:blocklist": "tsx src/db/seed.ts",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down"
   },

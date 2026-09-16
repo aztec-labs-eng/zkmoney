@@ -2,7 +2,6 @@ use oxide_token_contract::OxideToken;
 use aztec::{
     context::PrivateContext,
     macros::notes::note,
-    messages::logs::note::MAX_NOTE_PACKED_LEN,
     note::{lifecycle::destroy_note, note_getter::get_note},
     oracle::logging::debug_log_format,
     protocol::{
@@ -12,7 +11,9 @@ use aztec::{
 };
 use poseidon::poseidon2::Poseidon2;
 
-/// `Transfer.meta` width. The claim and refund payouts carry the note's memo in it.
+/// `Transfer.meta` width. Every paylink transfer takes a caller-supplied meta: the deposit's carries
+/// the creator's memo and tag to the escrow's `Transfer` event, where a link holder reads it; the
+/// claim and refund legs forward whatever the caller read there, so the payout event carries it too.
 pub global TRANSFER_META_LEN: u32 = OxideToken::TRANSFER_META_LEN;
 
 /// Note for a Paylink
@@ -22,7 +23,6 @@ pub global TRANSFER_META_LEN: u32 = OxideToken::TRANSFER_META_LEN;
 /// - refundable_until: end of the creator refund window, which opens at creation
 /// - oidc_key_registry/vkey_hash: optional email-zk binding fields; non-email
 ///   paylinks set these to zero.
-/// - memo: the leading `Transfer.meta` field (the wallet's TLV format), forwarded on claim/refund
 #[derive(Eq, Packable, Serialize, Deserialize)]
 #[note]
 pub struct PaylinkNote {
@@ -33,16 +33,6 @@ pub struct PaylinkNote {
     pub oidc_key_registry: AztecAddress,
     pub vkey_hash: Field,
     pub token_address: AztecAddress,
-    pub memo: Field,
-}
-
-/// Expands the note's memo into a full `Transfer.meta`: memo first, zero fill after. One field is all
-/// that fits beside the other seven note fields in one private log.
-pub fn memo_to_meta(memo: Field) -> [Field; TRANSFER_META_LEN] {
-    std::static_assert(8 <= MAX_NOTE_PACKED_LEN, "PaylinkNote exceeds the private log");
-    let mut meta: [Field; TRANSFER_META_LEN] = [0; TRANSFER_META_LEN];
-    meta[0] = memo;
-    meta
 }
 
 // =============================================
@@ -239,6 +229,7 @@ pub fn execute_refund(
     sender: AztecAddress,
     contract_address: AztecAddress,
     storage_slot: Field,
+    meta: [Field; TRANSFER_META_LEN],
     context: &mut PrivateContext,
 ) {
     let sender_hash = Poseidon2::hash([sender.to_field()], 1);
@@ -252,7 +243,7 @@ pub fn execute_refund(
         sender,
         amount_val,
         note.token_address,
-        memo_to_meta(note.memo),
+        meta,
         context,
     );
 
@@ -292,15 +283,6 @@ fn test_pack_unpack_timestamp_like_values() {
     assert_eq(unpacked_amount, amount);
     assert_eq(unpacked_from, from_claimable);
     assert_eq(unpacked_until, until_claimable);
-}
-
-#[test]
-fn test_memo_to_meta_prefix_and_zero_fill() {
-    let meta = memo_to_meta(7);
-    assert_eq(meta[0], 7);
-    for i in 1..TRANSFER_META_LEN {
-        assert_eq(meta[i], 0);
-    }
 }
 
 #[test(should_fail_with = "until_claimable must exceed from_claimable")]

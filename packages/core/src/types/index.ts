@@ -378,36 +378,6 @@ export interface BaseClaimInput {
 }
 
 /**
- * Google email claim input — JWT from Google Sign-In.
- */
-export interface GoogleEmailClaimInput {
-  jwt: string
-  provider: "google"
-  /** Random preimage r such that poseidon2(r, address) equals the JWT nonce claim. */
-  nonce_preimage: bigint
-}
-
-/**
- * Apple email claim input — JWT from Apple Sign-In plus authorization code
- * (required for c_hash verification).
- */
-export interface AppleEmailClaimInput {
-  jwt: string
-  provider: "apple"
-  authorizationCode: string
-  /** Random preimage r such that poseidon2(r, address) equals the JWT nonce claim. */
-  nonce_preimage: bigint
-}
-
-/**
- * Email claim input — supports Google and Apple Sign-In.
- * Plain string is kept for backwards compat (treated as Google).
- * Parsing via prepareJwtFromProvider and encoding into
- * EncodedJwtInput both happen inside EmailPaylinkProcessor.
- */
-export type EmailClaimInput = string | GoogleEmailClaimInput | AppleEmailClaimInput
-
-/**
  * Direct paylink claim input — no proof needed.
  */
 export interface DirectClaimInput extends BaseClaimInput {}

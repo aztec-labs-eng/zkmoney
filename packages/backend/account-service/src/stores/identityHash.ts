@@ -1,9 +1,9 @@
 /**
- * Keyed hashing for identity columns: stored L1 addresses are HMAC(pepper, label ‖ NUL ‖ bytes),
- * never raw — the column is equality-only, so a keyed digest costs nothing, and an unkeyed one is
- * brute-forceable. The label keeps this digest space separate from the rate limiter's, which
- * shares the pepper. Rotating the pepper orphans stored digests — claim replays read as conflict
- * — until the retention sweep clears them.
+ * Keyed hashing for equality-only identifiers: values are HMAC(pepper, label ‖ NUL ‖ bytes),
+ * never raw. An unkeyed digest of an L1 address is brute-forceable; the label also keeps each
+ * digest space separate from the rate limiter's, which shares the pepper. Rotating the pepper
+ * orphans stored claim digests — claim replays read as conflict — until the retention sweep clears
+ * them, and intentionally changes the corresponding log digests.
  */
 
 import { createHmac } from "crypto"
@@ -14,7 +14,9 @@ export const INSECURE_TEST_PEPPER = "insecure-test-pepper"
 /** Separates label from input in the HMAC preimage; cannot occur in a label. */
 const SEPARATOR = Buffer.from([0])
 
-export type IdentityHashLabel = "domain-claims:user-address"
+export type IdentityHashLabel =
+  | "domain-claims:user-address"
+  | "request-log:credential-subject"
 
 export class IdentityHasher {
   constructor(private readonly pepper: string) {

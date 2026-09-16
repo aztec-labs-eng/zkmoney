@@ -31,7 +31,12 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
 vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/deposit/loadDepositFacts")>()),
-  loadDepositDisplayFacts: async () => ({ fee: "0.25", token: MANIFEST_TOKEN }),
+  loadDepositDisplayFacts: async () => ({
+    fee: "0.25",
+    token: MANIFEST_TOKEN,
+    sweepFeeAtomic: 150_000_000_000_000_000n,
+    fpcFundingCutAtomic: 100_000_000_000_000_000n,
+  }),
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({

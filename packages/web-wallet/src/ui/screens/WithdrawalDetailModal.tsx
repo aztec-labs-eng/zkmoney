@@ -99,7 +99,7 @@ export function WithdrawalDetailModal({
   // A failed exit released nothing, and a recovered one swapped nothing, so neither names a fee or
   // an output figure.
   const unpaid = record.phase === "failed" || record.phase === "recovered"
-  const showBreakdown = !swap && amounts.tipKnown && amounts.netAtomic > 0n && !unpaid
+  const showBreakdown = !swap && amounts.feeKnown && amounts.netAtomic > 0n && !unpaid
   const showSwapFee = swap && swap.feeKnown && swap.swapInputAtomic > 0n && !unpaid
   const estimate = !unpaid ? swap?.estimate : undefined
   const recipientUrl = l1AddressUrl(record.recipient)
@@ -177,7 +177,7 @@ export function WithdrawalDetailModal({
         )}
         {showBreakdown && (
           <DepositFact label="Fee">
-            <b>-{usdFigure(amounts.tipDisplay)}</b>
+            <b>-{usdFigure(amounts.feeDisplay)}</b>
           </DepositFact>
         )}
         {showSwapFee && (

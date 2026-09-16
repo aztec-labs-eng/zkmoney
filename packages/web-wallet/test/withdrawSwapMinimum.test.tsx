@@ -15,8 +15,9 @@ import { usdFigure } from "../src/ui/format"
 import type { FakeSwapControl } from "./fixtures/fakeSwapSimulator"
 
 const RELAYER_TIP = 3n * 10n ** 18n
-// The mocked portal reads FPC_FUNDING_CUT as 0, so the floor is the two tips.
-const FLOOR = WITHDRAW_PROCESSOR_TIP + RELAYER_TIP
+// What the mocked portal reads back as FPC_FUNDING_CUT.
+const CUT = 250_000_000_000_000_000n
+const FLOOR = WITHDRAW_PROCESSOR_TIP + CUT + RELAYER_TIP
 const AT_FLOOR = formatUnits(FLOOR, 18)
 const BELOW_FLOOR = formatUnits(FLOOR - 10n ** 18n, 18)
 const ABOVE_FLOOR = formatUnits(FLOOR + 10n ** 18n, 18)
@@ -56,7 +57,7 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
     swapEscrowFactory: `0x${"fa".repeat(20)}`,
     operationExecutor: `0x${"e0".repeat(20)}`,
   }),
-  l1PublicClient: () => ({ readContract: async () => 0n }),
+  l1PublicClient: () => ({ readContract: async () => CUT }),
 }))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
@@ -170,17 +171,17 @@ describe("WithdrawToWalletModal — swap floor", () => {
     expect(last.deductions).toEqual({
       processorTip: WITHDRAW_PROCESSOR_TIP,
       proverTip: 0n,
-      fpcFundingCut: 0n,
+      fpcFundingCut: CUT,
     })
   })
 
   // The floor doubles as the swap route's all-in fee; the row must show it whole, not the
-  // processor tip alone, and say what the relayer's share is.
+  // portal's deductions alone, and say what the relayer's share is.
   it("shows the all-in swap fee and the relayer tip inside it", async () => {
     const fee = Array.from(container.querySelectorAll(".ww-deposit__fact")).find(
       (f) => f.querySelector("span")?.textContent === "Fee",
     )
     expect(fee?.querySelector("b")?.textContent).toBe(usdFigure(formatUnits(FLOOR, 18)))
-    expect(container.textContent).toContain("Includes 3 DAI relayer tip for L1 gas")
+    expect(container.textContent).toContain("Includes 3 DAI for L1 gas")
   })
 })

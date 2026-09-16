@@ -7,8 +7,10 @@
 import { type Address, type Hex, type PublicClient } from "viem"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
+  type AuthKeyEntry,
   type R1PublicKeyArg,
   type SipaDeployArgs,
+  OxideAccountAbi,
   getAccountNonce,
   getAuthKeys,
   getUserOpHash,
@@ -29,6 +31,7 @@ import {
   SipaSelfResolver,
   fetchSipaResolverOperators,
   readDepositFee,
+  readFpcFundingCut,
   readFundingTransfers,
   readSipaFundingStatus,
   readRegistrationSIPAImplementation,
@@ -199,7 +202,11 @@ export function createRegistrationSipaDeriver(deps: {
     const stealth = deriveStealthKey(input.masterSecret)
     const { day, nonce } = registrationDayNonce(input.nameHash)
     const selfResolver = new SipaSelfResolver(stealth.scalar, operator.resolverPublicKey)
-    const resolution = await selfResolver.resolve(AztecAddress.fromStringUnsafe(input.l2Address), day, nonce)
+    const resolution = await selfResolver.resolve(
+      AztecAddress.fromStringUnsafe(input.l2Address),
+      day,
+      nonce,
+    )
     const intent: RegistrationIntent = {
       owner: input.owner,
       nameHash: input.nameHash,
@@ -279,10 +286,11 @@ const REGISTRATION_IMMUTABLES_ABI = [
 
 /**
  * L1 deposit/sweep reads for the detection tick. The `floor` prices the registry's own requirement
- * (the signed terms when held, else `REGISTRATION_MIN` + `REGISTRATION_FEE`), never below
- * the token's bridge skim so a fee-less deployment's dust deposit still doesn't read funded. The
- * immutables come from the chain (read once, cached); the mirrored constants only answer a failed
- * read. The floor is a progress signal — the Registry read is the authoritative confirmation.
+ * (the signed terms when held, else `REGISTRATION_MIN` + `REGISTRATION_FEE`), never below the least
+ * balance the sweep accepts — one unit over the implementation's `depositFee()` plus the portal's
+ * funding cut — so a deposit the sweep would refuse never reads funded. The immutables come from the chain
+ * (read once, cached); the mirrored constants only answer a failed read. The floor is a progress
+ * signal — the Registry read is the authoritative confirmation.
  */
 export function createRegistrationDepositReader(deps: {
   publicClient: PublicClient
@@ -291,6 +299,8 @@ export function createRegistrationDepositReader(deps: {
   registrationImplementation: Address
   /** NameRegistry — holds the schedule immutables on pre-controller-split pins. */
   registry: Address
+  /** OxidePortal, for the funding cut the sweep pays on top of `depositFee()`. */
+  portal: Address
   /** The blessed RegistrationController; when present its immutables price the default floor
    *  (the schedule moved off the registry at the controller split). */
   registrationController?: Address
@@ -334,20 +344,26 @@ export function createRegistrationDepositReader(deps: {
           sipa,
           token,
           implementation: deps.registrationImplementation,
+          // Only the balance is taken here; the sweep verdict this would feed is never read.
+          fpcFundingCut: 0n,
         })
       ).balance,
     readSweeps: async (sipa) =>
       (await readSweepEvents(deps.publicClient, sipa)).map((s) => ({ txHash: s.txHash })),
     floor: async (token, account) => {
       const terms = deps.termsFor?.(account)
-      const [schedule, skim] = await Promise.all([
+      const [schedule, sweepFee, cut] = await Promise.all([
         terms
           ? Promise.resolve({ min: terms.minDeposit, fee: terms.fee })
           : registrationImmutables(),
         readDepositFee(deps.publicClient, deps.registrationImplementation),
+        readFpcFundingCut(deps.publicClient, deps.portal),
       ])
       const owed = schedule.min + schedule.fee
-      return owed > skim ? owed : skim
+      // A sweep needs strictly more than its own take, so the least balance it accepts is one unit
+      // above the skim.
+      const sweepable = sweepFee + cut + 1n
+      return owed > sweepable ? owed : sweepable
     },
     scheduleFee: () => registrationImmutables().then((schedule) => schedule.fee),
   }
@@ -371,8 +387,36 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
     getUserOpHash: (entryPoint, op) =>
       getUserOpHash(client, entryPoint, op as Parameters<typeof getUserOpHash>[2]),
     getAuthKeys: (account) => getAuthKeys(client, account),
+    readAuthKeys: (account, max) => readAuthKeysBounded(publicClient, account, max),
     getCode: (address) => publicClient.getCode({ address }),
   }
+}
+
+/** `OxideAccount.authKeyCount`, then either the whole array (when it fits) or the first `max` by index. */
+async function readAuthKeysBounded(
+  publicClient: PublicClient,
+  account: Address,
+  max: number,
+): Promise<readonly AuthKeyEntry[]> {
+  const count = Number(
+    await publicClient.readContract({
+      address: account,
+      abi: OxideAccountAbi,
+      functionName: "authKeyCount",
+    }),
+  )
+  if (count === 0) return []
+  if (count <= max) return getAuthKeys(publicClient as Parameters<typeof getAuthKeys>[0], account)
+  return Promise.all(
+    Array.from({ length: max }, (_, index) =>
+      publicClient.readContract({
+        address: account,
+        abi: OxideAccountAbi,
+        functionName: "getAuthKey",
+        args: [BigInt(index)],
+      }),
+    ),
+  )
 }
 
 /**
@@ -383,4 +427,13 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
 export async function resolveStoredR1Key(): Promise<R1PublicKeyArg | undefined> {
   const data = await AccountStorage.get().getWebAuthnDataForCurrentAccount()
   return data ? pubkeyToR1KeyArg(data.pubkey) : undefined
+}
+
+/**
+ * The current account's passkey credential id — the install's `addAuthKey` metadata. Reads the
+ * STORED value only, so registration installs the first r1 key popup-free.
+ */
+export async function resolveStoredCredentialId(): Promise<string | undefined> {
+  const data = await AccountStorage.get().getWebAuthnDataForCurrentAccount()
+  return data?.credentialId
 }

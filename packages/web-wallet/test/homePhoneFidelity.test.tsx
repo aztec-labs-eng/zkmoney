@@ -10,7 +10,7 @@ const state = vi.hoisted(() => ({
   claimFragment: null as string | null,
   clearClaimStash: vi.fn(),
   openNotificationsPanel: vi.fn(),
-  progress: { stage: vi.fn(), done: vi.fn(), fail: vi.fn() },
+  progress: { stage: vi.fn(), done: vi.fn(), fail: vi.fn(), cancel: vi.fn() },
 }))
 vi.mock("react-router-dom", async (original) => ({
   ...(await original<typeof import("react-router-dom")>()),

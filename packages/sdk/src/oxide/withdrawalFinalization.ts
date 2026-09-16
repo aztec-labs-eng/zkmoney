@@ -13,6 +13,7 @@
 //                         link is not.
 import { OxidePortalAbi } from "@oxide/l1-contracts"
 import { type Hex, type PublicClient, decodeFunctionData } from "viem"
+import { readBlockTimeMs } from "../services/sipaClaim.js"
 
 /**
  * Minimal mirror of the Atlatl `Pool` withdrawal-settlement functions the relayer
@@ -293,9 +294,9 @@ export interface WithdrawalFinalizationReader {
   /** Authoritative done-signal: `OxidePortal.$isWithdrawalSpent(withdrawalId)`. */
   isSpent(withdrawalId: Hex): Promise<boolean>
   /**
-   * Best-effort L1 release tx for the Etherscan link. `amount` is the NET recipient
-   * amount from `WithdrawFromAztec` (== the withdrawal amount for zero-tip v1).
-   * Returns `undefined` on ambiguity, an exhausted window, or no proof of release.
+   * Best-effort L1 release tx for the Etherscan link. `amount` is the recipient amount
+   * `WithdrawFromAztec` carries: the withdrawal amount minus both tips minus the portal's funding
+   * cut. Returns `undefined` on ambiguity, an exhausted window, or no proof of release.
    * Never throws.
    */
   resolveL1TxHash(
@@ -304,6 +305,9 @@ export interface WithdrawalFinalizationReader {
     amount: bigint,
     options?: ResolveL1TxHashOptions,
   ): Promise<Hex | undefined>
+  /** Block time (ms) of a resolved release tx, so a record rebuilt on a new device settles at the
+   *  release rather than at discovery. Undefined when unreadable. Never throws. */
+  l1TxTimestampMs?(txHash: Hex): Promise<number | undefined>
 }
 
 export interface WithdrawalFinalizationReaderConfig {
@@ -401,6 +405,15 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
       return matches.length === 1 ? matches[0] : undefined
     } catch {
       // Cosmetic link only — never block `done` on an RPC hiccup.
+      return undefined
+    }
+  }
+
+  async l1TxTimestampMs(txHash: Hex): Promise<number | undefined> {
+    try {
+      const { blockNumber } = await this.client.getTransactionReceipt({ hash: txHash })
+      return await readBlockTimeMs(this.client, blockNumber)
+    } catch {
       return undefined
     }
   }

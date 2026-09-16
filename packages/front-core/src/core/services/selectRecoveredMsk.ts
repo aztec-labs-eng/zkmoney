@@ -2,6 +2,17 @@ import { Fr } from "@aztec/aztec.js/fields"
 import type { PrfSlot } from "@obsidion/core/types"
 import type { RecoveredCandidates } from "./resolveRecoveredMsk"
 
+/** Every candidate derived an address and none was the stored one. */
+export class StoredAddressMismatchError extends Error {
+  constructor() {
+    super(
+      "Recovered key does not match the stored account address — refusing to bind a " +
+        "wrong master key (this would land on an unreachable wallet).",
+    )
+    this.name = "StoredAddressMismatchError"
+  }
+}
+
 /**
  * R10 verify-before-commit selection. Given a dual-slot recovery result and a
  * pure (side-effect-free) address-derivation function, return the MSK to commit,
@@ -16,8 +27,9 @@ import type { RecoveredCandidates } from "./resolveRecoveredMsk"
  *   unverified MSK could land on an unreachable wallet (the P0 hazard).
  *
  * `deriveAddress` MUST be the pure, side-effect-free derivation
- * (`ObsidionWallet.deriveAccountAddress`) that uses the same inputs as account
- * creation, so the recover-time and create-time addresses are comparable.
+ * (`ObsidionWallet.deriveAccountAddress`, bound to the recovered signing key by the
+ * caller) that uses the same inputs as account creation, so the recover-time and
+ * create-time addresses are comparable.
  */
 export async function selectRecoveredMsk(
   result: RecoveredCandidates,
@@ -63,8 +75,5 @@ export async function selectRecoveredMsk(
     const derived = (await deriveAddress(cand)).toLowerCase()
     if (derived === expected) return cand
   }
-  throw new Error(
-    "Recovered key does not match the stored account address — refusing to bind a " +
-      "wrong master key (this would land on an unreachable wallet).",
-  )
+  throw new StoredAddressMismatchError()
 }

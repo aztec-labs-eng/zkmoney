@@ -141,9 +141,9 @@ export interface WithdrawalRecord {
   /** Where a recovery sent the DAI. */
   recoveryTarget?: Address
 
-  /** `OxidePortal.FPC_FUNDING_CUT` at plan time (DAI base units as string) — the last of the
-   *  pre-swap deductions beside `processorTip` and `swapRelayerTip`. */
-  swapFpcFundingCut?: string
+  /** `OxidePortal.FPC_FUNDING_CUT` at record creation (DAI base units as string) — the portal
+   *  skims it on release beside the tips. */
+  fpcFundingCut?: string
 
   /** Submit-time quote for the swap output, atomic units of `swapOutput` (bigint as string). An
    *  estimate, not a fill. Absent when no quote was available. */
@@ -160,16 +160,15 @@ export interface WithdrawalRecord {
 
   /**
    * Recreated from the burn's `Withdraw` event by a rescan (`rebuildWithdrawals`), not written at
-   * Confirm: no submit-time quote or FPC cut, and `startTime` is the burn's block time.
+   * Confirm: no submit-time quote, no processor tip and no funding cut, and `startTime` is the
+   * burn's block time.
    */
   rebuilt?: boolean
 
   /** Whether this recipient is a previously-deposited-from wallet or a user-pasted one. */
   recipientProvenance: WithdrawalProvenance
 
-  /** Legacy recovery field; zero initialization hashes do not uniquely identify a paylink. */
-  paylinkInitHash?: string
-  /** Hash of the escrow reconstruction inputs, used to match a reopened link without storing its secret. */
+  /** Hash of the link's secret, used to match a reopened link without storing it. */
   paylinkId?: string
 
   /** Decimal token-unit amount string (e.g. "12.5"). */
@@ -177,17 +176,16 @@ export interface WithdrawalRecord {
 
   /**
    * Raw on-chain amount (bigint serialized as string) emitted by the L2 burn —
-   * the gross, before the portal deducts `processorTip`. Set at `l2_mined`
-   * alongside `l2TxHash`/`blockNumber`.
+   * the gross, before the portal deducts the tips and `fpcFundingCut`. Set at
+   * `l2_mined` alongside `l2TxHash`/`blockNumber`.
    */
   rawAmount?: string
 
   /**
-   * Processor tip the burn offered, raw token units. The L1 portal pays it out
-   * of `rawAmount`, so the recipient lands `rawAmount - processorTip`; the
-   * prover tip is zero, so this is the whole deduction. Stamped with the rest
-   * of the mined burn data. Absent where the writer did not record it, which
-   * leaves the amount breakdown unrenderable rather than guessed.
+   * Processor tip the burn offered, raw token units. The L1 portal pays it out of `rawAmount` and
+   * then skims `fpcFundingCut` from the remainder; the prover tip is zero. Stamped with the rest
+   * of the mined burn data. Absent where the writer did not record it, which leaves the amount
+   * breakdown unrenderable rather than guessed.
    */
   processorTip?: string
 

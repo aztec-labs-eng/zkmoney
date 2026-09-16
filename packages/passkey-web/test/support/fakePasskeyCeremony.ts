@@ -88,6 +88,12 @@ export type FakeCeremonyOptions = {
    * twice then yields the identical signature — what a zero-counter authenticator can do.
    */
   stableAuthenticator?: boolean
+  /**
+   * Answers the next assertion only, then is cleared: returns the credential that answers (any
+   * created one, whatever the request pinned), or throws to end the sheet the way the browser would
+   * (`new DOMException("Dismissed", "NotAllowedError")`).
+   */
+  assertOverride?: (request: PasskeyAssertRequest) => string
 }
 
 /** Deterministic authenticator: real P-256 signatures, PRF from a per-credential secret. */
@@ -182,7 +188,11 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
     request.signal?.throwIfAborted()
     this.asserts.push(request.credentialIds)
     this.assertRequests.push(request)
-    const credentialId = request.credentialIds?.[0] ?? [...this.creds.keys()][0]!
+    const override = this.opts.assertOverride
+    this.opts.assertOverride = undefined
+    const credentialId = override
+      ? override(request)
+      : request.credentialIds?.[0] ?? [...this.creds.keys()][0]!
     const cred = this.creds.get(credentialId)
     if (!cred) throw new Error(`unknown credential ${credentialId}`)
     const clientDataJSON = new TextEncoder().encode(

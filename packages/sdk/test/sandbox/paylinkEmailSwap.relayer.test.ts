@@ -6,7 +6,7 @@
  * proof is never persisted, so the shared fixture stays bound to its account.
  *
  * Requires `pnpm sandbox:up --no-ticker` in web-wallet, including mock TEE and the real
- * oxide-relayer. Run: pnpm --dir packages/sdk test:paylink-relayer -- paylinkEmailSwap
+ * oxide-relayer. Run: pnpm --dir packages/sdk test:paylink-relayer paylinkEmailSwap
  */
 import { execFile } from "node:child_process"
 import { readFileSync } from "node:fs"
@@ -61,7 +61,7 @@ import {
   toZkProofClaimInput,
 } from "../utils/zkJwtFixtureHelpers.js"
 import { fetchPublishedWithdrawals } from "@oxide/oxide-client/published_withdrawal.js"
-import { OidcKeyRegistryServer } from "../../../backend/oidc-jwk-cron/src/services/OidcKeyRegistryServer"
+import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
 import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url))
@@ -126,17 +126,13 @@ it("account holder claims an email paylink as USDC through the running relayer",
         toBytes(keccak256(toBytes(account.getAddress().toString()))),
         generatePrivateKey(),
       )
-      const [x, y] = await auth.getPubkeys()
       const sponsor: ClaimSponsorContext = {
         fpcAddress: fixture.fpcAddress,
         fpcArtifact: fixture.fpcArtifact,
         railId: rail.railId,
         gate: rail.gate,
         policy: rail.policy,
-        subscribe: {
-          gate: nameClaimGate(witness),
-          setupPubkey: { x: Array.from(x), y: Array.from(y) },
-        },
+        subscribe: { gate: nameClaimGate(witness) },
       }
       const token = await TokenService.create(wallet, account, tokenAddress, signer)
       return {
@@ -249,13 +245,7 @@ it("account holder claims an email paylink as USDC through the running relayer",
     const broadcaster = SIPABroadcasterContract.at(broadcasterAddress, artifact, wallet)
     const { zkProof } = toZkProofClaimInput(proof)
     const tips = { processorTip: deductions.processorTip, proverTip: deductions.proverTip }
-    const isClaimed = () =>
-      recipient.paylink.isPaylinkClaimed(
-        DEFAULT_CONTRACTS.paylinkEmail,
-        link.initHash,
-        link.secret,
-        link.taggingPublicKey,
-      )
+    const isClaimed = () => recipient.paylink.isPaylinkClaimed(link)
 
     // Bound to the escrow, the proof authorizes no other destination — not even the wallet the
     // swap pays out to.

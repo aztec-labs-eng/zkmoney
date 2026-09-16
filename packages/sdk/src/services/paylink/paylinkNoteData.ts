@@ -1,7 +1,6 @@
 import type { FieldLike } from "@aztec/aztec.js/abi"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { decodePaylinkMemo } from "../transferMeta.js"
 
 /** Unpacked `PaylinkNote.data` — amount + claim window timestamps. */
 export type PaylinkNoteData = {
@@ -22,14 +21,10 @@ export type RawPaylinkNote = {
   oidc_key_registry: AztecAddress
   vkey_hash: Fr
   token_address: AztecAddress
-  /** Leading `Transfer.meta` field, forwarded on claim/refund. */
-  memo: Fr
 }
 
-/** Display-ready paylink note — output of `PaylinkService.sync_notes`. `memo` is the decoded text. */
-export type PaylinkNoteView = Omit<RawPaylinkNote, "memo"> & {
-  /** Creator's memo, decoded from the note; absent when none was set. */
-  memo?: string
+/** Display-ready paylink note — output of `PaylinkService.sync_notes`. */
+export type PaylinkNoteView = RawPaylinkNote & {
   amount: bigint
   tokenAddress: AztecAddress
   /** Unix seconds — claim window opens (grace period ends). */
@@ -112,7 +107,6 @@ export function buildPaylinkNoteView(
 
   return {
     ...raw,
-    memo: decodePaylinkMemo(raw.memo),
     amount,
     tokenAddress: raw.token_address,
     claimableFrom,

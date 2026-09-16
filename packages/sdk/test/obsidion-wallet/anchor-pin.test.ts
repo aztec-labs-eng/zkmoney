@@ -288,26 +288,27 @@ describe("ObsidionWallet anchor pin", () => {
     expect(stubPxe.sync).toHaveBeenCalledTimes(2) // 1 entry sync + 1 read sync
   })
 
-  it("releases the pin on the NO_FROM delegate path", async () => {
+  it("releases the pin on a NO_FROM send", async () => {
     const { wallet, stubPxe, releaseProve } = makeStubWallet()
-    releaseProve() // NO_FROM delegates straight to super.sendTx; no mid-flight hold
+    releaseProve()
     const NO_WAIT_TOKEN = (await import("@aztec/aztec.js/contracts")).NO_WAIT
 
-    // The NO_FROM branch (signerless deploys) delegates to BaseWallet.sendTx and
-    // releases the pin in its OWN `finally`, distinct from the main try's. Stub
-    // super.sendTx so the delegate resolves without the DefaultEntrypoint plumbing.
-    const superSendTx = vi
-      .spyOn(BaseWallet.prototype, "sendTx")
-      .mockResolvedValue({ txHash: { toString: () => "0x" } } as any)
+    // NO_FROM (signerless deploys, FPC-sponsored batches) rides the same send
+    // path as an account send, but builds its request through upstream's
+    // DefaultEntrypoint. Stub that leg so the pin is what the test exercises,
+    // not upstream's entrypoint plumbing.
+    const superBuildRequest = vi
+      .spyOn(BaseWallet.prototype, "createTxExecutionRequestFromPayloadAndFee")
+      .mockResolvedValue({ _stub: "txRequest" } as any)
 
     await wallet.sendTx(new ExecutionPayload([], [], [], []), {
       from: NO_FROM,
       wait: NO_WAIT_TOKEN,
     } as any)
-    expect(superSendTx).toHaveBeenCalledTimes(1)
+    expect(superBuildRequest).toHaveBeenCalledTimes(1)
     expect(stubPxe.sync).toHaveBeenCalledTimes(1) // NO_FROM still runs the entry sync
 
-    // Pin released by the NO_FROM `finally`: the next read syncs again.
+    // Pin released by the send's finally: the next read syncs again.
     await wallet.executeUtility({} as any, {} as any)
     expect(stubPxe.sync).toHaveBeenCalledTimes(2)
   })

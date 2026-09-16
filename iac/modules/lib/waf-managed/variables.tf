@@ -139,3 +139,9 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+
+variable "rate_limit_enforce" {
+  description = "Block on RateLimitPerIp regardless of count_mode (managed groups keep following count_mode). null = follow count_mode."
+  type        = bool
+  default     = null
+}

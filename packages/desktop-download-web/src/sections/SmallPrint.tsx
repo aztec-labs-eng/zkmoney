@@ -5,7 +5,7 @@ export function SmallPrint() {
         Requires <strong>Google Chrome</strong> — the app opens the wallet in your installed Chrome.
       </p>
       <p>
-        <a className="dlw-link" href="/guide">
+        <a className="dlw-link" href="/docs/desktop">
           Read the user guide
         </a>
       </p>

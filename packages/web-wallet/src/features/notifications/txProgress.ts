@@ -37,6 +37,8 @@ export interface TxProgressNotification<Stage extends string> {
   stage: (stage: Stage) => void
   done: (txHash: string) => void
   fail: (message: string) => void
+  /** Nothing was sent: hide the row instead of failing it. */
+  cancel: () => void
 }
 
 interface RowCopy<Stage extends string> {
@@ -125,6 +127,7 @@ function track<Stage extends string>(
         severity: "error",
         target: { type: "transfer.pending" },
       }),
+    cancel: () => void store.dismiss(id).catch(console.warn),
   }
 }
 

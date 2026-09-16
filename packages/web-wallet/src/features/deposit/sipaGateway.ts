@@ -14,8 +14,8 @@
  * relayer still has to learn the address exists, which is what `SIPABroadcaster.broadcast_sipa`
  * does: it mints a SIPANote on L2 with no user signature. The call is a whitelisted member of a
  * ClaimFPC batch like every other sponsored call — the FPC only pays, and eligibility is the
- * entrypoint's subscription — so a first-ever Receive folds the deferred subscription (and account
- * setup, when the account is still uninitialized) into that same tx. From there the rail is unchanged — a sender does a plain
+ * entrypoint's subscription — so a first-ever Receive folds the deferred subscription into that
+ * same tx. From there the rail is unchanged — a sender does a plain
  * ERC-20 transfer, the relayer sweeps into the portal, this wallet discovers the note, reads the L1
  * `Sweep` for the claim inputs, and lazy-claims via `TokenService.claimSweptDeposit` (the free
  * `store_deposit` utility sim) — after which the shared asset layer's balance reflects
@@ -60,7 +60,6 @@ import {
   SIPABroadcasterContract,
   type SipaResolverOperatorRecord,
   SipaSelfResolver,
-  authorizeSponsoredBatch,
   type TokenService,
 } from "@obsidion/sdk"
 import {
@@ -79,13 +78,15 @@ import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/o
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
-import { accountNeedsInit, claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
+import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RegistrationPendingError } from "../onboarding/registrationRail"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { trackBackgroundProve, userFlowActive } from "../provingGate"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
+import { depositTokensFor } from "./loadDepositFacts"
 
 /** TestERC20 mint is minter-gated (sandbox faucet convenience; a real sender already holds funds). */
 const TEST_ERC20_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])
@@ -406,8 +407,18 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
   async depositFee(): Promise<string> {
     const [meta, tuple] = await Promise.all([this.tokenMeta(), getOxideTuple(this.config)])
-    const fee = await readDepositFee(this.publicClient, await this.depositImplementation(tuple))
-    return formatUnits(quotedDepositFee(fee, this.config.network), meta.decimals)
+    return formatUnits(await this.quotedFee(tuple), meta.decimals)
+  }
+
+  /** Both halves of what a deposit costs: the sweep fee this pool charges and the portal's cut. */
+  private async quotedFee(tuple: OxideEnvTuple): Promise<bigint> {
+    const [fee, cut] = await Promise.all([
+      this.depositImplementation(tuple).then((implementation) =>
+        readDepositFee(this.publicClient, implementation),
+      ),
+      fpcFundingCut(this.publicClient, requireTupleField(tuple, "portal") as Address),
+    ])
+    return quotedDepositFee(fee, cut)
   }
 
   /**
@@ -634,8 +645,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
    * relayer watches for an address nobody funds. Serial on purpose — one in-browser proof at a
    * time — and it yields to any user-initiated publish AND to user tx flows (`userFlowActive`):
    * local proving is single-flight, so a refill proof in the wrong place makes a user's
-   * send/withdraw THROW, not just wait. Never runs while the account still needs its setup tx:
-   * that broadcast batches a passkey assertion, which only a live user click can provide.
+   * send/withdraw THROW, not just wait.
    */
   private async refillPool(
     wallet: ObsidionWallet,
@@ -648,7 +658,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     try {
       const keys = await this.unlockedKeys(wallet)
       if (!keys) return
-      if (await accountNeedsInit(keys.account)) return
       while (this.publishing.size === 0 && !userFlowActive()) {
         if (readSipaPool(cacheKey).length >= SIPA_POOL_TARGET) return
         // The sponsor leg first: a registration the rollup has not imported yet throws here, before
@@ -811,9 +820,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       throw new Error("derived deposit address changed — refusing to broadcast a different one")
     }
 
-    // The account call's WebAuthn assertion has to happen while the click that started this is
-    // still recent — browsers only honour `credentials.get()` inside a live user-activation window —
-    // so the subscribe leg is collected before anything slow.
+    // The sponsor leg first: a registration the rollup has not imported yet throws here, before
+    // anything slow.
     const sponsor =
       prebuiltSponsor ??
       (await claimSponsorContext(
@@ -821,22 +829,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         RAIL_REGISTERED,
       ))
     const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
-    // A broadcast that also initializes the account carries the account call. Only the account's
-    // own passkey can enable itself — the lone signature the SIPA rail ever needs, on the first
-    // broadcast from a still-uninitialized account.
-    let authorized: Awaited<ReturnType<typeof authorizeSponsoredBatch>> | undefined
-    if (subscribe?.setupPubkey) {
-      const authProvider = await getAuthService().getAuthProvider()
-      if (!authProvider) throw new Error("wallet is locked — cannot initialize the account")
-      authorized = await authorizeSponsoredBatch(
-        wallet,
-        contractService,
-        sponsor,
-        user,
-        authProvider,
-        [],
-      )
-    }
 
     onStage?.("broadcasting")
     const broadcaster = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2SipaBroadcaster"))
@@ -857,29 +849,24 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       }).request()
     ).calls[0]!
 
-    // A first-ever broadcast folds the deferred subscription — and the account setup when the
-    // account is still uninitialized — into this very tx, so the SIPA rail needs no standalone
-    // setup tx of its own. Later ones ride `sponsor`, which spends one SubscriptionNote use.
+    // A first-ever broadcast folds the deferred subscription into this very tx. Later ones ride
+    // `sponsor`, which spends one SubscriptionNote use.
     const common = {
       fpcAddress,
       fpcArtifact,
       railId,
       policy,
       user,
-      innerCalls: [...(authorized ? [authorized.accountCall.call] : []), broadcastCall],
-      // The broadcast matches by address or the `ByAny` entry — no class witness; only the account
-      // call needs one, and it leads the batch when present.
-      classWitnesses: authorized ? [authorized.accountCall.classWitness] : [],
-      intentHashes: authorized?.intentHashes,
-      combinedAuthWitness: authorized?.combinedAuthWitness,
+      innerCalls: [broadcastCall],
+      // The broadcast matches by address or the `ByAny` entry — no class witness.
+      classWitnesses: [],
     }
     const payload = subscribe
       ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
       : await buildClaimSponsorPayload(common)
 
-    // NO_FROM: the entrypoint's subscription is the eligibility — no user account signature beyond
-    // the account call's assertion above. The SIPANote is self-tagged so this PXE discovers what it just
-    // minted.
+    // NO_FROM: the entrypoint's subscription is the eligibility — no user signature at all. The
+    // SIPANote is self-tagged so this PXE discovers what it just minted.
     await wallet.sendTx(payload, {
       from: NO_FROM,
       sendMessagesAs: user,
@@ -922,10 +909,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // Below the quoted fee there is nothing left to credit, and below the relayer half the sweep
     // itself hard-reverts (`Pool.relayedDeposit`) and the funds strand. The quote is the stricter
     // of the two and the only number the user saw, so gate on it.
-    const fee = quotedDepositFee(
-      await readDepositFee(this.publicClient, await this.depositImplementation(tuple)),
-      this.config.network,
-    )
+    const fee = await this.quotedFee(tuple)
     // Fee is quoted in the manifest token; every picker token is a dollar stable, so compare 1:1.
     const feeDisplay = formatUnits(fee, meta.decimals)
     if (amount <= parseUnits(feeDisplay, decimals)) {
@@ -1056,6 +1040,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
     const meta = await this.tokenMeta()
     const broadcaster = await this.broadcasterFor(wallet, tuple)
+    const token = {
+      address: requireTupleField(tuple, "token") as Address,
+      symbol: meta.symbol,
+      decimals: meta.decimals,
+    }
 
     const result = await syncSipaDeposits({
       publicClient: this.publicClient,
@@ -1066,11 +1055,14 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       tuple,
       recipient: keys.account.getAddress(),
       stealthPublicKey: deriveStealthKey(keys.msk).publicKey,
-      token: {
-        address: requireTupleField(tuple, "token") as Address,
-        symbol: meta.symbol,
-        decimals: meta.decimals,
-      },
+      token,
+      // The picker's non-manifest entries (mainnet USDC/USDT) fund the same SIPA in another ERC-20.
+      fundingTokens: [
+        token,
+        ...depositTokensFor(this.config.network)
+          .filter((t): t is typeof t & { address: Address } => !!t.address)
+          .map(({ address, symbol, decimals }) => ({ address, symbol, decimals })),
+      ],
       l1ChainId: this.config.l1ChainId,
       onFundingWalletDetected: upsertDepositL1WalletContact,
     })

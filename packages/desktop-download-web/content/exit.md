@@ -1,0 +1,44 @@
+# Exiting zk.money
+
+None of the services in [Trust model](/docs/trust) can take your funds, but each one can stop being
+available. Your way out does not depend on any of them staying up: the published code, the local
+copy of the wallet in zk.money Desktop, and the open registries on Ethereum are what make that true.
+
+Below are the four routes out, easiest first. You only need the next one down if the one above it is
+unavailable to you.
+
+## 1. Normal
+
+You start the withdrawal and sign it. An enclave co-signs, and a relayer sends the last transaction
+on Ethereum. See [Withdraw](/docs/withdraw).
+
+## 2. The relayer stops
+
+You send the last Ethereum transaction yourself. zk.money builds it for you. See "Troubleshooting
+failed deposits" on [Deposit](/docs/deposit) and "Troubleshooting failed withdrawals" on
+[Withdraw](/docs/withdraw).
+
+## 3. The zk.money website or app store listing is gone
+
+Use zk.money Desktop. It runs the wallet from your own computer, and it uses the same passkey. It
+needs Google Chrome. See [Using the desktop app](/docs/desktop).
+
+zk.money Desktop also has an endpoint settings page. You can point the wallet at a different
+Ethereum RPC, a different Aztec node, and a different enclave. It is the local exit you can use
+today.
+
+## 4. Every operator stops, including every enclave
+
+You register your own enclave. The portal contract accepts a registration from any address.
+
+The contract checks a proof from AWS Nitro Enclaves. The proof must show that the software
+measurement of your enclave is one the portal already approves. The contract also refuses debug
+mode. So you cannot register modified software, and a hostile operator cannot sign an invalid
+operation.
+
+You need an AWS account and a machine type that supports Nitro Enclaves. You must build an image
+that measures to the approved version. You must send the registration to Ethereum as a set of
+transactions, because the proof check is too large for one transaction, and you pay the gas for all
+of them. Then you point zk.money Desktop at your own enclave.
+
+No command is published here, because none has yet been run against the build you would register.

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
+import { quotedDepositFee } from "@obsidion/core/constants"
 import {
   SIPADepositStore,
   type SIPADepositRecord,
@@ -8,10 +9,8 @@ import {
   useContractServiceContext,
 } from "@obsidion/front-core"
 import { GradientText, Icon, Spinner } from "@obsidion/web-ds"
-import { parseUnits, type Address } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
-import { runUserFlow } from "../provingGate"
+import { runUserFlow, useUserFlowActive } from "../provingGate"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useCopy } from "../../ui/hooks"
@@ -26,6 +25,7 @@ import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
 import {
   depositTokensFor,
   loadDepositDisplayFacts,
+  type DepositDisplayFacts,
   type DepositTokenOption,
 } from "./loadDepositFacts"
 import { useL1Wallet } from "./l1Wallet"
@@ -57,13 +57,21 @@ function friendlyError(e: unknown): string {
   return msg
 }
 
-/** Display-only stand-in for the record note discovery has not created yet. */
-function pendingDepositRecord(sent: SentDeposit, l1ChainId: number): SIPADepositRecord {
+/**
+ * Display-only stand-in for the record note discovery has not created yet. It carries the quoted
+ * total and the portal's share of it, so `depositAmounts` reproduces what the user was charged.
+ */
+function pendingDepositRecord(
+  sent: SentDeposit,
+  l1ChainId: number,
+  facts: DepositDisplayFacts,
+): SIPADepositRecord {
   return {
     sipaAddress: sent.address,
     phase: "funding",
     amount: sent.amount,
-    fee: parseUnits(sent.fee, DEFAULT_DECIMALS).toString(),
+    fee: quotedDepositFee(facts.sweepFeeAtomic, facts.fpcFundingCutAtomic).toString(),
+    fpcFundingCut: facts.fpcFundingCutAtomic.toString(),
     tokenSymbol: sent.tokenSymbol,
     l1ChainId,
     startTime: Date.now(),
@@ -99,6 +107,7 @@ export function DepositScreen() {
   // Covers the gap between the click and the first gateway stage event, so a second click can't
   // buy a second derivation.
   const [generating, setGenerating] = useState(false)
+  const busy = useUserFlowActive()
   const l1 = useL1Wallet({ expectedChainId: getConfig().l1ChainId, rpcUrl: getConfig().l1RpcUrl })
   // Desktop launcher: no wallet extension, the transfer is approved in the default browser.
   const bridgeMode = isDesktopL1SubmitActive()
@@ -113,25 +122,24 @@ export function DepositScreen() {
   const [sent, setSent] = useState<SentDeposit>()
   const depositStore = useMemo(() => SIPADepositStore.get(webStorage), [])
   const { records } = useCachedRecords(depositStore)
-  const sentRecord = sent
-    ? records.find((r) => r.sipaAddress.toLowerCase() === sent.address.toLowerCase()) ??
-      pendingDepositRecord(sent, getConfig().l1ChainId)
+  const stored = sent
+    ? records.find((r) => r.sipaAddress.toLowerCase() === sent.address.toLowerCase())
     : undefined
   const tokens = depositTokensFor(getConfig().network)
   const [token, setToken] = useState<DepositTokenOption>(tokens[0])
-  const [manifestToken, setManifestToken] = useState<Address>()
   const [pickerOpen, setPickerOpen] = useState(false)
   const [disclaimer, setDisclaimer] = useState(() => !isDepositPrivacyDisclaimerHidden())
-  const [fee, setFee] = useState<string>()
+  const [facts, setFacts] = useState<DepositDisplayFacts>()
+  const fee = facts?.fee
+  const manifestToken = facts?.token
+  const sentRecord =
+    stored ?? (sent && facts ? pendingDepositRecord(sent, getConfig().l1ChainId, facts) : undefined)
   const { copied, copy } = useCopy()
 
   useEffect(() => {
     fireEvent("deposit_sheet_opened")
     void loadDepositDisplayFacts()
-      .then(({ fee, token }) => {
-        setFee(fee)
-        setManifestToken(token)
-      })
+      .then(setFacts)
       // Without the fee nothing may be funded: the wallet path would charge amount + 0 while the
       // pool still takes the real fee. Show/Copy/Deposit stay disabled until it loads.
       .catch((e) => showReportableError(e, "deposit:facts"))
@@ -350,7 +358,7 @@ export function DepositScreen() {
                   <button
                     type="button"
                     className="zkm-btn-reset zkm-pressable ww-deposit__generate"
-                    disabled={generating}
+                    disabled={generating || busy}
                     onClick={resolveAddress}
                   >
                     {generating ? <Spinner size={12} /> : "Generate"}

@@ -1,14 +1,19 @@
 import { createHash } from "node:crypto"
 import type { Plugin } from "vite"
-import { fetchConfigProfile, resolveWalletProfileDocument } from "@obsidion/config-client"
+import {
+  ConfigProfileError,
+  fetchConfigProfile,
+  resolveWalletProfileDocument,
+} from "@obsidion/config-client"
 import { assertProfilePolicy, parseNetwork } from "./src/config/profilePolicy.js"
 
 /**
  * Bakes the config profile into the bundle so the wallet can boot when the config service is
  * unreachable. `vite build` fetches the document `VITE_CONFIG_PROFILE_URL` names, runs the checks
  * the wallet runs at boot (identity, network, `current`, the oxide-pointer policy), and serves the
- * result as `virtual:baked-config-profile`; the build fails if any of that fails. No URL, or
- * `vite dev`, bakes nothing. `dist/build-target.json` records what was baked.
+ * result as `virtual:baked-config-profile`; the build fails if any of that fails. No URL, a
+ * profile id the store does not hold yet, or `vite dev`, bakes nothing. `dist/build-target.json`
+ * records what was baked.
  */
 
 export const BAKED_PROFILE_MODULE_ID = "virtual:baked-config-profile"
@@ -55,6 +60,17 @@ export async function bakeConfigProfile(
   try {
     profile = await fetchConfigProfile(profileUrl, { fetchImpl })
   } catch (e) {
+    // A profile id the store has never held: a MANIFEST_AZTEC_VERSION bump, or a tier's first
+    // stand-up. The baked copy only boots the wallet when the config service is unreachable, so
+    // refusing to build for a fallback that cannot exist yet deadlocks the deploy that would
+    // publish it. Every other failure still fails the build. This is build time only — at boot a
+    // 404 stays fatal, because there a missing document means one that was torn down.
+    if (e instanceof ConfigProfileError && e.code === "NOT_FOUND") {
+      console.warn(
+        `[bakedConfigProfile] ${profileUrl} does not exist yet — building with no baked profile`,
+      )
+      return undefined
+    }
     throw new Error(`${profileUrl}: ${(e as Error).message}`)
   }
   const resolved = resolveWalletProfileDocument(profile, {

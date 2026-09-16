@@ -1,37 +1,23 @@
 import { PaylinkService, type PaylinkParams, type PaylinkWindow } from "@obsidion/sdk"
-import { Fr } from "@aztec/aztec.js/fields"
 import type { PaylinkTransaction, Transaction } from "src/types"
 import { isRefundInFlight } from "./refundInFlight"
 
 /**
- * Reconstruct the params a creator-side refund needs from the
- * stored paylink row. The link-borne fields (`secret`, `initHash`,
- * `paylinkType`, `txHash`) are decoded from the row's persisted `paylink`; the
- * `taggingSecret` is read off the row (never in the link). Decoding the row's
- * OWN encrypted-at-rest link is creator-side and distinct from parsing an
- * external share URL, which stays recipient-only.
+ * The link a creator-side refund reconstructs the escrow from, decoded from the row's persisted
+ * `paylink`. Decoding the row's OWN encrypted-at-rest link is creator-side and distinct from
+ * parsing an external share URL, which stays recipient-only.
  *
- * Returns `null` (never throws) when the row can't yield a complete refund
- * input: missing/scrubbed `paylink`, missing `taggingSecret` (legacy rows), or
- * a malformed link/tagging secret. A `null` result drives a disabled refund CTA.
+ * Returns `null` (never throws) when the row can't yield a refund input: missing/scrubbed
+ * `paylink`, missing `fallbackSecret` (a row that never finished creating), or a malformed link. A
+ * `null` result drives a disabled refund CTA.
  */
 export async function refundParamsFromRow(row: PaylinkTransaction): Promise<PaylinkParams | null> {
-  if (!row.paylink || !row.taggingSecret) return null
-
-  let params: PaylinkParams
+  if (!row.paylink || !row.fallbackSecret) return null
   try {
-    params = await PaylinkService.parsePaylinkUrl(row.paylink)
+    return await PaylinkService.parsePaylinkUrl(row.paylink)
   } catch {
     return null
   }
-
-  try {
-    params.taggingSecret = Fr.fromString(row.taggingSecret)
-  } catch {
-    return null
-  }
-
-  return params
 }
 
 /**
@@ -70,7 +56,7 @@ export type PaylinkRefundEligibility = {
  * No link decode happens here — the async `refundParamsFromRow` decode runs only
  * when the user taps the CTA. Refund is eligible inside the refund window or
  * after the claim window expires, for an unclaimed, unrefunded PAY row that
- * still carries the refund material (`paylink` + `taggingSecret` + expiry).
+ * still carries the refund material (`paylink` + `fallbackSecret` + expiry).
  * CLAIM_BACK/REFUNDED rows and rows missing material are never eligible;
  * `"within-window"` means the recipient can still claim and the creator cannot
  * refund.
@@ -85,7 +71,7 @@ export function paylinkRefundEligibility(
   if (row.isRefunded) return { eligible: false, reason: "refunded" }
   if (row.isClaimed) return { eligible: false, reason: "claimed" }
   if (row.isMigrated) return { eligible: false, reason: "migrated" }
-  if (!row.paylink || !row.taggingSecret || row.untilClaimable == null) {
+  if (!row.paylink || !row.fallbackSecret || row.untilClaimable == null) {
     return { eligible: false, reason: "unavailable" }
   }
   if (isPaylinkInRefundWindow(row, nowSec) || nowSec > row.untilClaimable) return { eligible: true }
@@ -108,7 +94,7 @@ export async function eligibleEscrowRows(rows: Transaction[]): Promise<PaylinkTr
     const row = tx as PaylinkTransaction
     if (row.emailPaymentAction !== "Pay To Email") continue
     if (row.isMigrated) continue
-    if (!row.paylink || !row.taggingSecret || !row.txHash) continue
+    if (!row.paylink || !row.fallbackSecret || !row.txHash) continue
     if (isRefundInFlight(row.payToEmailSecret ?? "")) continue
     if ((await refundParamsFromRow(row)) === null) {
       console.warn(`[MigrationEscrow] row ${row.txHash} skipped: paylink material does not decode`)

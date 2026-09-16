@@ -30,7 +30,7 @@ const row = (overrides: Partial<PaylinkTransaction> = {}): PaylinkTransaction =>
     status: "success",
     txHash: "0xRow",
     paylink: "https://x/#frag",
-    taggingSecret: "0xtag",
+    fallbackSecret: "0xtag",
     tokenAddress: "0xhistoric",
     fromClaimable: FROM,
     untilClaimable: UNTIL,

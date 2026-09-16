@@ -247,9 +247,9 @@ struct PaymentLinkAmountView: View {
 
     // MARK: - Note
 
-    /// The escrow note holds one field of memo: 28 UTF-8 bytes (sdk `PAYLINK_MEMO_MAX_BYTES`). Cut at a
-    /// character boundary so typing can never overfill it.
-    static func clampNote(_ text: String, maxBytes: Int = 28) -> String {
+    /// The funding transfer's meta holds 46 UTF-8 bytes of memo beside the link's own lanes (sdk
+    /// `PAYLINK_MEMO_MAX_BYTES`). Cut at a character boundary so typing can never overfill it.
+    static func clampNote(_ text: String, maxBytes: Int = 46) -> String {
         var out = ""
         var bytes = 0
         for ch in text {

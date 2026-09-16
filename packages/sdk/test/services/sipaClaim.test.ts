@@ -250,7 +250,10 @@ describe("readSipaFundingStatus", () => {
     sipa: SIPA,
     token: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address,
     implementation: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3" as Address,
+    fpcFundingCut: 0n,
   }
+  /** Same SIPA, on a deployment that skims a funding cut on top of the sweep fee. */
+  const withCut = { ...params, fpcFundingCut: 40n }
 
   it("balance must strictly exceed the fee to be sweepable (Pool.relayedDeposit floor)", async () => {
     expect((await readSipaFundingStatus(client(100n, 100n), params)).sweepable).toBe(false)
@@ -258,22 +261,35 @@ describe("readSipaFundingStatus", () => {
     expect((await readSipaFundingStatus(client(0n, 100n), params)).sweepable).toBe(false)
   })
 
-  it("measures the cap against the amount forwarded to the portal, not the whole balance", async () => {
-    // The pool keeps the fee and forwards the rest, so the window's top sits a fee above the cap.
+  it("adds the portal's funding cut to the floor", async () => {
+    // The portal requires what the pool forwards to exceed its cut, so a balance that clears the
+    // sweep fee alone still cannot be swept.
+    expect((await readSipaFundingStatus(client(120n, 100n), withCut)).sweepable).toBe(false)
+    expect((await readSipaFundingStatus(client(140n, 100n), withCut)).sweepable).toBe(false)
+    expect((await readSipaFundingStatus(client(141n, 100n), withCut)).sweepable).toBe(true)
+  })
+
+  it("measures the cap against the amount credited on L2, not the whole balance", async () => {
+    // The pool keeps the fee and the portal keeps the cut, so the window's top sits both above the
+    // cap.
     const at = await readSipaFundingStatus(client(TX_AMOUNT_CAP + 100n, 100n), params)
     const over = await readSipaFundingStatus(client(TX_AMOUNT_CAP + 101n, 100n), params)
     expect([at.sweepable, over.sweepable]).toEqual([true, false])
-    // A zero fee collapses that top back onto the cap itself.
+    const atWithCut = await readSipaFundingStatus(client(TX_AMOUNT_CAP + 140n, 100n), withCut)
+    const overWithCut = await readSipaFundingStatus(client(TX_AMOUNT_CAP + 141n, 100n), withCut)
+    expect([atWithCut.sweepable, overWithCut.sweepable]).toEqual([true, false])
+    // A zero floor collapses that top back onto the cap itself.
     expect((await readSipaFundingStatus(client(TX_AMOUNT_CAP, 0n), params)).sweepable).toBe(true)
     expect((await readSipaFundingStatus(client(TX_AMOUNT_CAP + 1n, 0n), params)).sweepable).toBe(
       false,
     )
   })
 
-  it("reports the balance and the fee it read alongside the verdict", async () => {
-    expect(await readSipaFundingStatus(client(101n, 100n), params)).toEqual({
-      balance: 101n,
+  it("reports the balance, the fee it read and the cut it was given alongside the verdict", async () => {
+    expect(await readSipaFundingStatus(client(141n, 100n), withCut)).toEqual({
+      balance: 141n,
       fee: 100n,
+      fpcFundingCut: 40n,
       sweepable: true,
     })
   })
@@ -381,6 +397,12 @@ describe("buildRegistrationSweepCall", () => {
   const relayer = "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b" as Address
   const consentSig = `0x${"cd".repeat(65)}` as Hex
   const domainAuth = { nonce: 7n, deadline: 1893456000n, signature: `0x${"ee".repeat(65)}` as Hex }
+  const r1Install = {
+    qx: `0x${"a1".repeat(32)}` as Hex,
+    qy: `0x${"a2".repeat(32)}` as Hex,
+    metadata: `0x${"cc".repeat(20)}` as Hex,
+    signature: `0x${"dd".repeat(65)}` as Hex,
+  }
   const args = {
     sipaFactory,
     sipa: SIPA,
@@ -389,6 +411,7 @@ describe("buildRegistrationSweepCall", () => {
     consentSig,
     domainAuth,
     signedTerms: EMPTY_SIGNED_TERMS,
+    r1Install,
     token,
     relayer,
   }
@@ -397,7 +420,12 @@ describe("buildRegistrationSweepCall", () => {
     token,
     relayer,
     intentData: registrationData,
-    proofs: encodeRegistrationProofs({ consentSig, domainAuth, signedTerms: EMPTY_SIGNED_TERMS }),
+    proofs: encodeRegistrationProofs({
+      consentSig,
+      domainAuth,
+      signedTerms: EMPTY_SIGNED_TERMS,
+      r1Install,
+    }),
   })
 
   it("sweeps a deployed registration SIPA directly, revealing the intent and its proofs", () => {

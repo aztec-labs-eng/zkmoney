@@ -5,6 +5,7 @@ import { EthAddress } from "@aztec/foundation/eth-address"
 import type { Buffer32 } from "@aztec/foundation/buffer"
 import {
   deployNamePortal,
+  deployNameRegistryStack,
   updateDomainOwner,
   updateRegistrationController,
   deployFrozenDepositRefundVerifier,
@@ -26,7 +27,6 @@ import {
   type OxidePortalContract,
 } from "@oxide/l1-contracts"
 import type { P256PublicKey } from "@oxide/oxide-lib/encryption.js"
-import { deployNameRegistryStack } from "../../../src/oxide/nameRegistryStack.js"
 import {
   getContract,
   type Address,

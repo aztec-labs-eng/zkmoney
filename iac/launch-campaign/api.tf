@@ -138,6 +138,7 @@ resource "aws_lambda_function" "api" {
         DATABASE_PROXY_USER       = local.db_application_user
         NODE_EXTRA_CA_CERTS       = "/var/runtime/ca-cert.pem"
       } : {},
+      var.environment == "prod" ? { CAMPAIGN_PREVIEW_HOST_SUFFIX = "preview.zk.money" } : {},
       local.cdn_domain != null ? { OG_IMAGE_PUBLIC_BASE_URL = "https://${local.cdn_domain}" } : {},
     )
   }

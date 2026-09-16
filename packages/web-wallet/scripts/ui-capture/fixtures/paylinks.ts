@@ -5,8 +5,8 @@ import { TransactionStorage, type PaylinkTransaction } from "@obsidion/front-cor
 import { PaylinkActionEnum, QueueStatus } from "@obsidion/core/constants"
 import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 import { TOKEN_INFO, field } from "./data"
-import { formatUnits, parseUnits } from "viem"
-import { demoClaimFragments } from "../../../src/dev/demoFixtures"
+import { formatUnits } from "viem"
+import { demoClaimFragments, demoEscrowAmount, demoFundingTxHash } from "../../../src/dev/demoFixtures"
 import { fixtureState, operation, pause } from "./control"
 export * from "../../../src/features/paylink/sponsoredPaylink"
 
@@ -50,11 +50,12 @@ export const createSponsoredLink: typeof actual.createSponsoredLink = async (...
   const [deps, amount, onStage, opts] = args
   onStage?.("building")
   const fragments = demoClaimFragments()
-  const params = decodePaylinkInline(opts?.email ? fragments.email : fragments.direct)
-  const { store, id, txHash } = await fixtureIdentity("paylink-create", params.txHash)
+  const fragment = opts?.email ? fragments.email : fragments.direct
+  const params = decodePaylinkInline(fragment)
+  const { store, id, txHash } = await fixtureIdentity("paylink-create", demoFundingTxHash(fragment))
   // Synthetic fields for rendering; no escrow or funding transaction is created.
-  const prepared = { ...params, secret: Fr.fromString(txHash), txHash: undefined, amount: parseUnits(amount, TOKEN_INFO.decimals), ...(opts?.email ? { email: opts.email } : {}) }
-  const link = { ...actual.decodeLink(encodePaylinkInline(prepared)), memo: opts?.memo }
+  const prepared = { ...params, secret: Fr.fromString(txHash) }
+  const link = { ...actual.decodeLink(encodePaylinkInline(prepared)), amount, email: opts?.email, memo: opts?.memo }
   const now = Math.floor(Date.now() / 1000)
   const untilClaimable = now + (opts?.expiryDays ?? 30) * 86_400
   await store.addPreSubmitPaylinkTransaction(id, id, {
@@ -68,14 +69,14 @@ export const createSponsoredLink: typeof actual.createSponsoredLink = async (...
       operationId: id,
       onPrepared: async () => {
         requireRow(await store.patchPaylinkSynthRow(id, {
-          payToEmailSecret: prepared.secret.toString(), partialAddress: prepared.initHash.toString(),
-          paylink: link.url, taggingSecret: field("1d"), fromClaimable: now + 300,
+          payToEmailSecret: prepared.secret.toString(),
+          paylink: link.url, fallbackSecret: field("1d"), fromClaimable: now + 300,
           untilClaimable, refundableUntil: untilClaimable,
         }), "prepare")
         opts?.onLink?.(link)
       },
     })
-    const settledLink = { ...actual.decodeLink(encodePaylinkInline({ ...prepared, txHash })), memo: opts?.memo, txHash }
+    const settledLink = { ...link, txHash }
     requireRow(await store.patchTxHashForQueue(id, txHash), "funding hash")
     requireRow(await store.patchPaylinkSynthRow(id, { paylink: settledLink.url }), "settled link")
     requireRow(await store.patchDetailedStatusForQueue(id, QueueStatus.SUCCESS), "create completion")
@@ -92,11 +93,11 @@ export const claimSponsoredLink: typeof actual.claimSponsoredLink = async (...ar
   const params = decodePaylinkInline(fragment)
   const link = actual.decodeLink(fragment)
   if (link.flavor === "email" && !zkProof) throw new Error("This link is locked to an email — sign in first to prove ownership")
-  const { store, id, txHash } = await fixtureIdentity("paylink-claim", params.txHash)
-  // Capture has no PXE note; this fragment is ours, so its amount is the escrow.
+  const { store, id, txHash } = await fixtureIdentity("paylink-claim", demoFundingTxHash(fragment))
+  // Capture has no PXE note; this fragment is ours, so its amount is the demo escrow.
   await store.addPreSubmitPaylinkTransaction(id, id, {
     action: PaylinkActionEnum.CLAIM, kind: "paylink-claim", flavor: link.flavor,
-    token: { ...TOKEN_INFO, amount: Number(formatUnits(params.amount, TOKEN_INFO.decimals)), price: 1, logo: "" },
+    token: { ...TOKEN_INFO, amount: Number(formatUnits(demoEscrowAmount(fragment), TOKEN_INFO.decimals)), price: 1, logo: "" },
     obsidionAccountAddress: deps.account.getAddress().toString(), tokenAddress: TOKEN_INFO.address,
   })
   try {
@@ -125,7 +126,7 @@ export const viewLink: typeof actual.viewLink = async (...args) => {
   const fragment = args[1]
   return {
     ...actual.decodeLink(fragment),
-    amount: formatUnits(decodePaylinkInline(fragment).amount, TOKEN_INFO.decimals),
+    amount: formatUnits(demoEscrowAmount(fragment), TOKEN_INFO.decimals),
     status: fixtureState() === "claimed" ? "claimed" : "unclaimed",
     memo: "Dinner and groceries for the weekend, including the train tickets home.",
   }
