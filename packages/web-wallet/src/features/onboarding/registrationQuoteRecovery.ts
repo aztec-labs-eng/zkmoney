@@ -359,16 +359,24 @@ export async function assertRegistrationRefunded(
     }),
   ])
   let largest: RegistrationRefund | undefined
+  let unread = false
   receipts.forEach((receipt, i) => {
-    if (receipt.status !== "fulfilled") return
+    if (receipt.status !== "fulfilled") {
+      unread = true
+      return
+    }
     const amount = refundedAmount(receipt.value, record)
     if (amount > 0n && (largest === undefined || amount >= largest.amount))
       largest = { amount, txHash: hashes[i] }
   })
-  if (largest === undefined || balance !== 0n)
+  if (balance !== 0n || (largest === undefined && !unread))
     throw new Error(
       "The original refund is not complete. Check it before requesting a new address.",
     )
+  // An unread receipt may be the refund that bought entry; a restart on the rest alone would
+  // drop it, so only evidence that qualifies by itself goes ahead without it.
+  if (largest === undefined || (unread && largest.amount < REGISTRATION_EARNED_DEPOSIT_TOTAL))
+    throw new Error("A refund receipt could not be read. Try again.")
   assertCurrent(record, config)
   return largest
 }

@@ -305,6 +305,67 @@ describe("refund then restart the earned registration", () => {
     })
     expect(hasWalletEntry()).toBe(true)
   })
+  it("keeps wallet entry when the receipt that bought it is unreadable during the restart", async () => {
+    const { registrationRefunded } = await import(
+      "../src/features/onboarding/registrationQuoteRecovery"
+    )
+    const later = `0x${"99".repeat(32)}` as Hex
+    expect(registrationRefunded(old)).toBe(true)
+    const rail = SIPADepositStore.get(webStorage)
+    await rail.upsert(OLD, { phase: "recoverable" })
+    await rail.upsert(OLD, { phase: "recovered", recoveryTxHash: later })
+    expect(registrationRefunded(old)).toBe(true)
+    let failFirst = true
+    h.receipt.mockImplementation(async ({ hash }: { hash: Hex }) => {
+      if (hash === later)
+        return {
+          status: "success",
+          logs: [
+            {
+              address: TOKEN,
+              topics: encodeEventTopics({
+                abi: erc20Abi,
+                eventName: "Transfer",
+                args: { from: OLD, to: OWNER },
+              }),
+              data: encodeAbiParameters([{ type: "uint256" }], [DAI / 5n]),
+            },
+          ],
+        }
+      if (failFirst) {
+        failFirst = false
+        throw new Error("rpc down")
+      }
+      return {
+        status: "success",
+        logs: [
+          {
+            address: TOKEN,
+            topics: encodeEventTopics({
+              abi: erc20Abi,
+              eventName: "Transfer",
+              args: { from: OLD, to: OWNER },
+            }),
+            data: encodeAbiParameters([{ type: "uint256" }], [5n * DAI]),
+          },
+        ],
+      }
+    })
+    await expect(
+      claimTag("demo", keys, h.config, {} as never, undefined, true, old),
+    ).rejects.toThrow("could not be read")
+    expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(OLD)
+    expect(hasWalletEntry()).toBe(true)
+    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+    expect(result.kind).toBe("pending")
+    expect(getPendingStore().get(OWNER)).toMatchObject({
+      sipaAddress: NEW,
+      refundedEntry: { sipaAddress: OLD, recoveryTxHash: HASH, amount: String(5n * DAI) },
+    })
+    signOutNow()
+    await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 2 })
+    expect(hasWalletEntry()).toBe(true)
+  })
   it("restarts on a refund below the earned total without buying wallet entry", async () => {
     signOutNow()
     await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 2 })

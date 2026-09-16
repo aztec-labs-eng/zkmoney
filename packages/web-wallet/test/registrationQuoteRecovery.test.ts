@@ -225,6 +225,31 @@ describe("earned registration refund", () => {
       txHash: later,
     })
   })
+  it("waits for a receipt it could not read when the readable refunds do not buy entry", async () => {
+    await markRefunded()
+    expect(registrationRefunded(record)).toBe(true)
+    const later = `0x${"88".repeat(32)}` as Hex
+    let failFirst = true
+    h.receipt.mockImplementation(async ({ hash: wanted }: { hash: Hex }) => {
+      if (wanted === later)
+        return {
+          status: "success",
+          logs: [{ ...transfer, data: encodeAbiParameters([{ type: "uint256" }], [dai / 5n]) }],
+        }
+      if (failFirst) {
+        failFirst = false
+        throw new Error("rpc down")
+      }
+      return { status: "success", logs: [transfer] }
+    })
+    await rail().upsert(sipa, { phase: "recoverable" })
+    await rail().upsert(sipa, { phase: "recovered", recoveryTxHash: later })
+    await expect(assertRegistrationRefunded(record, config)).rejects.toThrow("could not be read")
+    await expect(assertRegistrationRefunded(record, config)).resolves.toEqual({
+      amount: 5n * dai,
+      txHash: hash,
+    })
+  })
   it("attributes a confirmed hash the rail holds under another token's name", async () => {
     await rail().upsert(sipa, {
       phase: "recovered",
