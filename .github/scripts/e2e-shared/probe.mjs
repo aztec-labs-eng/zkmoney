@@ -1,6 +1,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process"
 import {
   appendFileSync,
+  closeSync,
   existsSync,
   mkdirSync,
   openSync,
@@ -277,22 +278,29 @@ async function client() {
   try {
     while (Date.now() < deadline) {
       const log = openSync(path("client.log"), "a", 0o600)
-      const child = spawn("ssh", [...args, "-N", "-L", "127.0.0.1:18080:127.0.0.1:18080"], {
+      const child = spawn("ssh", [...args, "-v", "-N", "-L", "127.0.0.1:18080:127.0.0.1:18080"], {
         stdio: ["ignore", log, log],
       })
+      closeSync(log)
       writeFileSync(path("tunnel.pid"), String(child.pid))
-      await sleep(2000)
-      try {
-        const response = await fetch("http://127.0.0.1:18080", {
-          signal: AbortSignal.timeout(3000),
-        })
-        assertIdentity(await response.json())
-        connected = true
-        break
-      } catch {
-        child.kill()
-        remove("tunnel.pid")
+      const attemptDeadline = Math.min(deadline, Date.now() + 8000)
+      while (child.exitCode === null && Date.now() < attemptDeadline) {
+        await sleep(500)
+        try {
+          const response = await fetch("http://127.0.0.1:18080", {
+            signal: AbortSignal.timeout(1000),
+          })
+          assertIdentity(await response.json())
+          connected = true
+          break
+        } catch {
+          // Let SSH finish its own connection timeout so diagnostics retain the cause.
+        }
       }
+      if (connected) break
+      child.kill()
+      remove("tunnel.pid")
+      await sleep(1000)
     }
     if (!connected)
       throw new Error(
