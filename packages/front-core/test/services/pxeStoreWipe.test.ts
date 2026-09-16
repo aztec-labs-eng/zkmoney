@@ -1,23 +1,30 @@
 import { describe, expect, it, vi } from "vitest"
+import type { Address } from "viem"
 import type { IStorageAdapter } from "../../src/core/storages/adapter"
 import {
   PXE_STORE_WIPE_KEY,
   markPxeStoreWiped,
   reconcilePxeStoreWipe,
 } from "../../src/core/services/pxeStoreWipe"
+import { SIPADepositStore } from "../../src/core/services/deposits/SIPADepositStore"
+import { resetSingleton } from "../__test-helpers__/resetSingleton"
 
 /** The web adapter's shape: the wipe record is device-wide, every other key lives under the signed-in account. */
 function deviceStorage() {
   const m = new Map<string, string>()
   let account = "A"
+  const failing = new Set<string>()
   const scoped = (k: string) => (k === PXE_STORE_WIPE_KEY ? k : `${account}.${k}`)
   const storage: IStorageAdapter = {
     getItem: async (k) => m.get(scoped(k)) ?? null,
-    setItem: async (k, v) => void m.set(scoped(k), v),
+    setItem: async (k, v) => {
+      if (failing.has(k)) throw new Error(`write to ${k} failed`)
+      m.set(scoped(k), v)
+    },
     removeItem: async (k) => void m.delete(scoped(k)),
     clear: async () => m.clear(),
   }
-  return { storage, m, signIn: (id: string) => void (account = id) }
+  return { storage, m, signIn: (id: string) => void (account = id), failing }
 }
 
 function account(storage: IStorageAdapter, recipient: string) {
@@ -72,6 +79,59 @@ describe("pxeStoreWipe", () => {
     const record = JSON.parse(d.m.get(PXE_STORE_WIPE_KEY)!) as Record<string, string>
     expect(record.net).toBe(token)
     expect(Object.keys(record).sort()).toEqual(["net", "other"])
+  })
+
+  it("with the real deposit store, a reset whose write failed is not acknowledged, and a reload retries it", async () => {
+    const RECORDS_KEY = "@obsidion/sipa-deposits/records"
+    const SIPA = ("0x" + "ab".repeat(20)) as Address
+    const d = deviceStorage()
+    const open = () => {
+      resetSingleton(SIPADepositStore as unknown as { instance: SIPADepositStore | null })
+      return SIPADepositStore.get(d.storage)
+    }
+    await open().upsert(
+      SIPA,
+      {
+        phase: "claimed",
+        claimedInboxIndexes: ["42"],
+        lastScannedBlock: "99900",
+        networkId: "net",
+      },
+      {
+        recipientL2Address: "0xA",
+        messageSecret: "0x" + "11".repeat(32),
+        recipientHash: "0x" + "22".repeat(32),
+        recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
+        l1ChainId: 11155111,
+        amount: "100",
+        tokenSymbol: "DAI",
+        startTime: 1000,
+      },
+    )
+    await markPxeStoreWiped(d.storage, "net")
+    const reconcile = () =>
+      reconcilePxeStoreWipe({ storage: d.storage, networkId: "net", recipientL2Address: "0xA" })
+
+    // The records write fails; the seen-token write would succeed.
+    d.failing.add(RECORDS_KEY)
+    await expect(reconcile()).rejects.toThrow("failed")
+    expect(d.m.has("A.@obsidion/pxe-store-wipe/seen/v1")).toBe(false)
+
+    // Reload before any other deposit write: the old tracking is what came back from disk.
+    d.failing.clear()
+    const reopened = open()
+    await reopened.load()
+    expect(reopened.get(SIPA)).toMatchObject({
+      claimedInboxIndexes: ["42"],
+      lastScannedBlock: "99900",
+    })
+
+    expect(await reconcile()).toBe(true)
+    const persisted = JSON.parse(d.m.get(`A.${RECORDS_KEY}`)!)[SIPA.toLowerCase()]
+    expect(persisted.claimedInboxIndexes).toBeUndefined()
+    expect(persisted.lastScannedBlock).toBeUndefined()
+    expect(persisted.rescanFromDeploy).toBe(true)
+    expect(await reconcile()).toBe(false)
   })
 
   it("does not remember a wipe whose reset failed", async () => {

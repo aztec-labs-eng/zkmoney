@@ -247,6 +247,45 @@ describe("SIPADepositStore.resetClaimTracking", () => {
     expect(reloaded.get(OTHER_RECIPIENT)?.claimedInboxIndexes).toEqual(["41", "42"])
   })
 
+  it("rejects while the reset is not on disk and, once storage recovers, persists and counts the record it already marked", async () => {
+    const adapter = new InMemoryStorageAdapter()
+    const store = storeOver(adapter)
+    await store.upsert(
+      SIPA_ADDR,
+      { phase: "claimed", networkId: "net", ...tracked },
+      makeFallback(),
+    )
+    const setItem = adapter.setItem.bind(adapter)
+    let failing = true
+    adapter.setItem = async (key, value) => {
+      if (failing) throw new Error("quota exceeded")
+      await setItem(key, value)
+    }
+
+    await expect(
+      store.resetClaimTracking({ recipientL2Address: RECIPIENT, networkId: "net" }),
+    ).rejects.toThrow("quota exceeded")
+    expect(store.get(SIPA_ADDR)?.rescanFromDeploy).toBe(true)
+    expect(storeOver(adapter).get(SIPA_ADDR)).toBeNull()
+    await storeOver(adapter).load()
+    expect(SIPADepositStore.get().get(SIPA_ADDR)).toMatchObject(tracked)
+
+    failing = false
+    const retried = storeOver(adapter)
+    await retried.load()
+    expect(
+      await retried.resetClaimTracking({ recipientL2Address: RECIPIENT, networkId: "net" }),
+    ).toBe(1)
+    const reloaded = storeOver(adapter)
+    await reloaded.load()
+    expect(reloaded.get(SIPA_ADDR)?.rescanFromDeploy).toBe(true)
+    expect(reloaded.get(SIPA_ADDR)?.claimedInboxIndexes).toBeUndefined()
+    // A record already marked in memory is still counted, and still written.
+    expect(
+      await reloaded.resetClaimTracking({ recipientL2Address: RECIPIENT, networkId: "net" }),
+    ).toBe(1)
+  })
+
   it("writes nothing when no record of the recipient tracks a claim", async () => {
     const store = storeOver(new InMemoryStorageAdapter())
     await store.upsert(UNTRACKED, { phase: "broadcast", networkId: "net" }, makeFallback())

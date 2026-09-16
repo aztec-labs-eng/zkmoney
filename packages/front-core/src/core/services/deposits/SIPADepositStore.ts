@@ -271,8 +271,9 @@ export class SIPADepositStore {
    * store was wiped: the deposit capsules `store_deposit` wrote went with it while the records still
    * say claimed, so the next sync must re-read every sweep, however old, and store each deposit
    * again. Safe to replay: the contract refuses a deposit already stored or already spent, and the
-   * sync reconciles both. Phases, amounts, hashes and the recovery secret stay. Returns how many
-   * records were reset.
+   * sync reconciles both. Phases, amounts, hashes and the recovery secret stay. Resolves only once
+   * the reset is on disk, so a caller may act on it; a record already marked counts as reset.
+   * Returns how many records are reset.
    */
   async resetClaimTracking(filter: {
     recipientL2Address: string
@@ -285,21 +286,23 @@ export class SIPADepositStore {
       if (record.recipientL2Address.toLowerCase() !== recipient) continue
       // A record stamped before boot has no network; it can only be the recipient's.
       if (record.networkId !== undefined && record.networkId !== filter.networkId) continue
-      if (
-        !record.claimedInboxIndexes?.length &&
-        record.lastScannedBlock === undefined &&
-        record.lastScanAt === undefined
-      ) {
-        continue
+      const tracked =
+        !!record.claimedInboxIndexes?.length ||
+        record.lastScannedBlock !== undefined ||
+        record.lastScanAt !== undefined
+      if (!tracked && !record.rescanFromDeploy) continue
+      if (tracked) {
+        const next: SIPADepositRecord = { ...record }
+        delete next.claimedInboxIndexes
+        delete next.lastScannedBlock
+        delete next.lastScanAt
+        next.rescanFromDeploy = true
+        await this.store.setRecord(record.sipaAddress.toLowerCase(), next)
       }
-      const next: SIPADepositRecord = { ...record }
-      delete next.claimedInboxIndexes
-      delete next.lastScannedBlock
-      delete next.lastScanAt
-      next.rescanFromDeploy = true
-      await this.store.setRecord(record.sipaAddress.toLowerCase(), next)
       reset += 1
     }
+    // `setRecord` warns and keeps the memory copy when the write fails; the reset only counts on disk.
+    if (reset > 0) await this.store.flush()
     return reset
   }
 
