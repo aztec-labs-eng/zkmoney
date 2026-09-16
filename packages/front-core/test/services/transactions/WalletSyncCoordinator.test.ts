@@ -354,6 +354,27 @@ describe("WalletSyncCoordinator", () => {
     h.coordinator.stop()
   })
 
+  it("a start awaiting its baseline read when quiesce() runs never reaches the scanner", async () => {
+    const h = harness({ balance: () => 3n })
+    const baseline = deferred<never[]>()
+    h.transactions.getTransactions.mockImplementationOnce(() => baseline.promise as never)
+    const starting = h.coordinator.start(h.ctx) // the tab was shown; the start awaits storage
+    await WalletSyncCoordinator.quiesce() // the reset began meanwhile
+    baseline.resolve([])
+    await starting
+    expect(h.source.readSnapshot).not.toHaveBeenCalled()
+    expect(h.readBalance).not.toHaveBeenCalled()
+    expect(h.writes).toEqual([])
+    // The abandoned start left no listener behind: a store change triggers nothing.
+    globalEventEmitter.emitTransactionsUpdated()
+    await flushRefresh()
+    expect(h.readBalance).not.toHaveBeenCalled()
+    WalletSyncCoordinator.resume()
+    await h.coordinator.start(h.ctx)
+    expect(h.readBalance).toHaveBeenCalledTimes(1)
+    h.coordinator.stop()
+  })
+
   it("quiesce() is a no-op with no coordinator mounted", async () => {
     await expect(WalletSyncCoordinator.quiesce()).resolves.toBeUndefined()
     WalletSyncCoordinator.resume()
