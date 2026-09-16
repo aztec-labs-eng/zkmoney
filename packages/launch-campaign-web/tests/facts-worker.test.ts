@@ -21,7 +21,7 @@ vi.mock("@aws-sdk/client-ssm", () => ({
     constructor(public input: unknown) {}
   },
 }))
-vi.mock("../src/api/aws/secrets", () => ({ loadSecretsIntoEnv: secrets }))
+vi.mock("../src/api/aws/secrets", () => ({ readSecretKeys: secrets }))
 vi.mock("../src/api/db", () => ({ createDb, closeDb }))
 vi.mock("../src/api/factsForward", async (original) => ({
   ...(await original<typeof import("../src/api/factsForward")>()),
@@ -50,6 +50,7 @@ beforeEach(() => {
   vi.stubEnv("CAMPAIGN_SECRETS_ARN", "campaign-secret")
   vi.stubEnv("DATABASE_CONNECTION_MODE", "direct")
   vi.stubEnv("DATABASE_URL", "postgres://test.invalid/campaign")
+  secrets.mockReset().mockResolvedValue({})
   send.mockResolvedValue(parameters())
   createDb.mockResolvedValue({ kind: "postgres" })
   closeDb.mockResolvedValue(undefined)
@@ -90,22 +91,26 @@ describe("facts SSM configuration", () => {
     expect((await readFactsConfig()).host).toBe(expected)
   })
   it("rejects missing region, tier, token and project", async () => {
-    await expect(readFactsConfig({ CAMPAIGN_ENV: "staging" })).rejects.toThrow("FACTS_SSM_REGION")
-    await expect(readFactsConfig({ FACTS_SSM_REGION: "eu-west-2" })).rejects.toThrow("CAMPAIGN_ENV")
+    await expect(readFactsConfig({ CAMPAIGN_ENV: "staging" })).rejects.toThrow("missing-ssm-region")
+    await expect(readFactsConfig({ FACTS_SSM_REGION: "eu-west-2" })).rejects.toThrow(
+      "invalid-environment",
+    )
     for (const missing of ["API_KEY", "PROJECT_ID"]) {
       const response = parameters()
       response.Parameters = response.Parameters.filter((p) => !p.Name.endsWith(missing))
       send.mockResolvedValue(response)
-      await expect(readFactsConfig()).rejects.toThrow("required in SSM")
+      await expect(readFactsConfig()).rejects.toThrow(
+        missing === "API_KEY" ? "missing-posthog-key" : "missing-posthog-project",
+      )
     }
   })
   it("refreshes credentials for every invocation and ignores campaign-secret settings", async () => {
     send
       .mockResolvedValueOnce(parameters("staging", "first"))
       .mockResolvedValueOnce(parameters("staging", "rotated"))
-    secrets.mockImplementation(async () => {
-      vi.stubEnv("POSTHOG_STAGING_API_KEY", "stale")
-      vi.stubEnv("POSTHOG_STAGING_HOST", "https://stale.invalid")
+    secrets.mockResolvedValue({
+      POSTHOG_STAGING_API_KEY: "stale",
+      POSTHOG_STAGING_HOST: "https://stale.invalid",
     })
     const fetcher = vi.fn().mockResolvedValue({ ok: true })
     vi.stubGlobal("fetch", fetcher)
@@ -169,7 +174,84 @@ describe("facts handler outcomes", () => {
       expect(JSON.stringify(vi.mocked(process.stderr.write).mock.calls)).not.toContain(
         error.message,
       )
-      expect(JSON.parse(String(vi.mocked(process.stderr.write).mock.calls[0][0])).status).toBe("failure")
+      expect(JSON.parse(String(vi.mocked(process.stderr.write).mock.calls[0][0])).status).toBe(
+        "failure",
+      )
     },
   )
+})
+
+describe("facts database configuration lifecycle", () => {
+  it("refreshes a rotated secret on warm invocations without mutating process.env", async () => {
+    vi.stubEnv("DATABASE_URL", undefined)
+    const first = "postgres://old.invalid/campaign"
+    const rotated = "postgres://new.invalid/campaign"
+    secrets
+      .mockResolvedValueOnce({ DATABASE_URL: first })
+      .mockResolvedValueOnce({ DATABASE_URL: rotated })
+    await handler({ lcwTask: "lcw.facts-forward", argv: ["--dry"] })
+    await handler({ lcwTask: "lcw.facts-forward", argv: ["--dry"] })
+    expect(createDb.mock.calls.map(([config]) => config.databaseUrl)).toEqual([first, rotated])
+    expect(process.env.DATABASE_URL).toBeUndefined()
+    expect(secrets.mock.calls[0][1]).not.toContain("POSTHOG_STAGING_API_KEY")
+  })
+  it("does not retain a database URL removed from the secret", async () => {
+    vi.stubEnv("DATABASE_URL", undefined)
+    secrets
+      .mockResolvedValueOnce({ DATABASE_URL: "postgres://old.invalid/campaign" })
+      .mockResolvedValueOnce({})
+    await handler({ lcwTask: "lcw.facts-forward", argv: [] })
+    await expect(handler({ lcwTask: "lcw.facts-forward", argv: [] })).rejects.toThrow(
+      "missing-database-config",
+    )
+    expect(createDb).toHaveBeenCalledOnce()
+  })
+  it("keeps explicit direct database settings ahead of secret settings", async () => {
+    secrets.mockResolvedValue({
+      DATABASE_URL: "postgres://secret.invalid/campaign",
+      DATABASE_CONNECTION_MODE: "invalid",
+    })
+    await handler({ lcwTask: "lcw.facts-forward", argv: [] })
+    expect(createDb).toHaveBeenCalledWith(
+      expect.objectContaining({ databaseUrl: "postgres://test.invalid/campaign" }),
+    )
+  })
+  it("keeps explicit RDS Proxy settings ahead of direct secret settings", async () => {
+    vi.stubEnv("DATABASE_CONNECTION_MODE", "rds-proxy-iam")
+    vi.stubEnv("DATABASE_PROXY_HOST", "proxy.invalid")
+    vi.stubEnv("DATABASE_PROXY_DATABASE", "campaign")
+    vi.stubEnv("DATABASE_PROXY_USER", "facts")
+    vi.stubEnv("DATABASE_PROXY_AWS_REGION", "us-east-1")
+    secrets.mockResolvedValue({
+      DATABASE_URL: "postgres://secret.invalid/campaign",
+      DATABASE_CONNECTION_MODE: "direct",
+    })
+    await handler({ lcwTask: "lcw.facts-forward", argv: [] })
+    expect(createDb).toHaveBeenCalledWith(
+      expect.objectContaining({
+        rdsProxy: expect.objectContaining({ host: "proxy.invalid", username: "facts" }),
+      }),
+    )
+  })
+})
+
+describe("sanitized facts diagnostics", () => {
+  it.each(["AccessDeniedException", "TimeoutError", "private-secret-as-name"])(
+    "classifies %s without logging foreign content",
+    async (name) => {
+      send.mockRejectedValueOnce(Object.assign(new Error("private-secret-message"), { name }))
+      const expected = name === "private-secret-as-name" ? "UnknownError" : name
+      await expect(handler({ lcwTask: "lcw.facts-forward", argv: [] })).rejects.toThrow(expected)
+      const output = String(vi.mocked(process.stderr.write).mock.calls[0][0])
+      expect(JSON.parse(output)).toMatchObject({ errorType: expected, stage: "ssm-config" })
+      expect(output).not.toContain("private-secret")
+    },
+  )
+  it("identifies an authored configuration failure without including its value", async () => {
+    send.mockResolvedValue(parameters("staging", "key", "https://user:private-secret@host.invalid"))
+    await expect(handler({ lcwTask: "lcw.facts-forward", argv: [] })).rejects.toThrow(
+      "invalid-posthog-host",
+    )
+    expect(String(vi.mocked(process.stderr.write).mock.calls[0][0])).not.toContain("private-secret")
+  })
 })

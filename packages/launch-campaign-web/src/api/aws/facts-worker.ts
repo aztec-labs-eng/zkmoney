@@ -3,7 +3,8 @@ import { loadDbEnv } from "../env"
 import { forwardFacts, parseFactsArgs } from "../factsForward"
 import { createConfiguredFactsSender } from "../posthog"
 import { readFactsConfig } from "./facts-config"
-import { loadSecretsIntoEnv } from "./secrets"
+import { FactsConfigError, factsErrorDetails } from "./facts-errors"
+import { readSecretKeys } from "./secrets"
 
 export async function handler(event: unknown) {
   const started = Date.now()
@@ -17,19 +18,40 @@ export async function handler(event: unknown) {
       !Array.isArray(payload.argv) ||
       !payload.argv.every((arg) => typeof arg === "string")
     ) {
-      throw new Error("Expected lcw.facts-forward with a string argv array")
+      throw new FactsConfigError("invalid-payload")
     }
-    const options = parseFactsArgs(payload.argv)
+    let options: ReturnType<typeof parseFactsArgs>
+    try {
+      options = parseFactsArgs(payload.argv)
+    } catch {
+      throw new FactsConfigError("invalid-arguments")
+    }
     dry = options.dry === true
     stage = "ssm-config"
-    // Resolve before loading the campaign secret so it cannot select the tier or SSM region.
+    // The campaign secret never selects the tier, SSM region, or PostHog destination.
     const config = await readFactsConfig()
     stage = "database-config"
     const arn = process.env.CAMPAIGN_SECRETS_ARN?.trim()
-    if (!arn) throw new Error("CAMPAIGN_SECRETS_ARN is required")
-    await loadSecretsIntoEnv(arn)
-    const dbEnv = loadDbEnv()
-    if (!dbEnv.databaseUrl && !dbEnv.rdsProxy) throw new Error("Database configuration is required")
+    if (!arn) throw new FactsConfigError("missing-campaign-secret")
+    const secret = await readSecretKeys(arn, [
+      "DATABASE_URL",
+      "DATABASE_CONNECTION_MODE",
+      "DATABASE_PROXY_HOST",
+      "DATABASE_PROXY_PORT",
+      "DATABASE_PROXY_DATABASE",
+      "DATABASE_PROXY_USER",
+      "DATABASE_PROXY_AWS_REGION",
+      "DATABASE_APPLICATION_NAME",
+    ])
+    // Keep secrets invocation-local so warm workers see rotations and removed values.
+    // Explicit Lambda settings retain precedence over the secret document.
+    let dbEnv: ReturnType<typeof loadDbEnv>
+    try {
+      dbEnv = loadDbEnv({ ...secret, ...process.env })
+    } catch {
+      throw new FactsConfigError("invalid-database-config")
+    }
+    if (!dbEnv.databaseUrl && !dbEnv.rdsProxy) throw new FactsConfigError("missing-database-config")
     db = await createDb(dbEnv)
     stage = "forward"
     const summary = await forwardFacts(db, createConfiguredFactsSender(config), options)
@@ -46,20 +68,20 @@ export async function handler(event: unknown) {
     }
     process.stdout.write(`${JSON.stringify(result)}\n`)
     return result
-  } catch {
+  } catch (error) {
+    const details = factsErrorDetails(error)
     process.stderr.write(
       JSON.stringify({
         job: "lcw.facts-forward",
         status: "failure",
         stage,
+        ...details,
         dry,
         durationMs: Date.now() - started,
       }) + "\n",
     )
     // AWS and database errors can contain credentials or row values.
-    throw new Error(
-      `Facts forwarding failed at ${stage}; inspect the worker configuration and operational logs`,
-    )
+    throw new Error(`Facts forwarding failed at ${stage}: ${details.errorType} (${details.reason})`)
   } finally {
     if (db) await closeDb(db).catch(() => {})
   }
