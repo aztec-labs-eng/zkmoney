@@ -29,6 +29,9 @@
  * scanned through, and one whose next event is not imminent (settled, or old
  * and never funded) drops to a slow lane. `SipaDepositSyncResult.active`
  * reports what is left on the fast lane, so the caller's poll interval follows.
+ * A SIPA whose deposit capsules were lost to a PXE wipe (`rescanFromDeploy`) is
+ * re-read from the portal's deployment block once, so no sweep is too old to
+ * store again.
  *
  * Per-note failures are isolated: one bad SIPA must not stall the rest.
  * Pure over injected collaborators; shared by every wallet front end.
@@ -62,6 +65,7 @@ import { logger } from "src/utils/logger"
 import { computeSIPAAddress as computeAccountSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
+import { deploymentScanRange } from "./deploymentScanRange"
 import { depositSipaImplementation, registrationSipaImplementation } from "./sipaImplementations"
 import {
   computeStealthRecipientHash,
@@ -301,6 +305,8 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
   const fpcFundingCut = () =>
     (cutRead ??= readFpcFundingCut(deps.publicClient, tuple.portal as Address))
   const fundingTokens = deps.fundingTokens?.length ? deps.fundingTokens : [deps.token]
+  // No sweep can predate the deployment it deposits into; read once per run, only when a SIPA rescans.
+  let portalDeployBlock: Promise<bigint> | undefined
   const run: SyncRunContext = {
     head,
     now,
@@ -308,6 +314,10 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     registrationImplementation,
     fpcFundingCut,
     fundingTokens,
+    portalDeployBlock: () =>
+      (portalDeployBlock ??= deploymentScanRange(deps.publicClient, tuple, head).then(
+        (range) => range.fromBlock,
+      )),
   }
 
   // Records written here join an in-progress chain catch-up so they land behind the activity skeleton.
@@ -448,6 +458,8 @@ interface SyncRunContext {
   fpcFundingCut: () => Promise<bigint>
   /** Non-empty; `[deps.token]` when the caller passed no wider list. */
   fundingTokens: SipaFundingToken[]
+  /** Lower bound of a `rescanFromDeploy` scan: the deployment's first block. */
+  portalDeployBlock: () => Promise<bigint>
 }
 
 /** `local` is the recorded address of a self-initiated SIPA; it overrides the note's derivation. */
@@ -562,14 +574,16 @@ async function syncOneNote(
     return
   }
 
-  // Resume where the last scan stopped; the full look-back runs only for a SIPA never scanned.
+  // Resume where the last scan stopped; the full look-back runs only for a SIPA never scanned, and
+  // a SIPA rescanning after a PXE wipe starts at the portal's deployment.
   const scannedThrough = record?.lastScannedBlock ? BigInt(record.lastScannedBlock) : undefined
-  const fromBlock =
-    scannedThrough === undefined
-      ? undefined
-      : scannedThrough > SCAN_REORG_OVERLAP_BLOCKS
-      ? scannedThrough - SCAN_REORG_OVERLAP_BLOCKS
-      : 0n
+  const fromBlock = record?.rescanFromDeploy
+    ? await run.portalDeployBlock()
+    : scannedThrough === undefined
+    ? undefined
+    : scannedThrough > SCAN_REORG_OVERLAP_BLOCKS
+    ? scannedThrough - SCAN_REORG_OVERLAP_BLOCKS
+    : 0n
 
   // Funding attribution: the token-level sender of the first Transfer into the
   // SIPA — the data the retired gateway's Transfer scan used to report. Shares
@@ -665,7 +679,11 @@ async function syncOneNote(
       tokenSymbol: fundedWith.symbol,
       tokenDecimals: fundedWith.decimals,
     }
-    const scanned = { lastScannedBlock: run.head.toString(), lastScanAt: run.now }
+    const scanned = {
+      lastScannedBlock: run.head.toString(),
+      lastScanAt: run.now,
+      rescanFromDeploy: undefined,
+    }
     if (funding.balance > 0n && !funding.sweepable) {
       // Outside the sweep window — the balance is at or below the sweep fee plus the portal's
       // funding cut, or what clears both exceeds the per-transaction cap. No sweep moves it.
@@ -835,6 +853,7 @@ async function syncOneNote(
     phase: deps.store.get(sipaAddress)?.phase ?? phase,
     lastScannedBlock: (cursor < 0n ? 0n : cursor).toString(),
     lastScanAt: run.now,
+    rescanFromDeploy: undefined,
   })
 }
 

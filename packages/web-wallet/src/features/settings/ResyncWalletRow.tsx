@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
-  WalletSyncCoordinator,
   balanceScope,
   getActiveNetworkId,
   useAccountContext,
@@ -19,7 +18,7 @@ import { Modal } from "../../ui/Modal"
 import { showReportableError } from "../../errors/errorModal"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { runUserFlow, userFlowActive } from "../provingGate"
-import { resyncWallet } from "./resyncWallet"
+import { resumeWalletSync, resyncWallet } from "./resyncWallet"
 
 /** Router state the dropped-notes notification lands with; opens the confirm sheet on arrival. */
 export type ResyncRouterState = { openResync?: boolean } | null
@@ -88,7 +87,7 @@ export function ResyncWalletModal({ onClose }: { onClose: () => void }) {
       )
       // The page reloads; nothing to reset here.
     } catch (e) {
-      WalletSyncCoordinator.resume()
+      resumeWalletSync()
       setWorking(false)
       setFailure(e instanceof Error ? e.message : String(e))
     }

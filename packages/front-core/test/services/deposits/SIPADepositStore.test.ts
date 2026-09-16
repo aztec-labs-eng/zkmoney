@@ -191,7 +191,7 @@ describe("SIPADepositStore.resetClaimTracking", () => {
     return SIPADepositStore.get(adapter)
   }
 
-  it("forgets the stored sweeps and scan cursors of the recipient's records on the network, keeps everything else, and persists", async () => {
+  it("forgets the stored sweeps and scan cursors of the recipient's records on the network, marks them for a rescan, keeps everything else, and persists", async () => {
     const adapter = new InMemoryStorageAdapter()
     const store = storeOver(adapter)
     await store.upsert(
@@ -225,6 +225,7 @@ describe("SIPADepositStore.resetClaimTracking", () => {
       expect(record.claimedInboxIndexes).toBeUndefined()
       expect(record.lastScannedBlock).toBeUndefined()
       expect(record.lastScanAt).toBeUndefined()
+      expect(record.rescanFromDeploy).toBe(true)
       expect(record.phase).toBe("claimed")
       expect(record.endTime).toEqual(expect.any(Number))
     }
@@ -234,6 +235,7 @@ describe("SIPADepositStore.resetClaimTracking", () => {
       messageSecret: makeFallback().messageSecret,
     })
     expect(store.get(OTHER_RECIPIENT)).toMatchObject(tracked)
+    expect(store.get(OTHER_RECIPIENT)?.rescanFromDeploy).toBeUndefined()
     expect(store.get(OTHER_NETWORK)).toMatchObject(tracked)
     expect(store.get(UNTRACKED)).toMatchObject({ phase: "sweeping" })
     expect(updated.sort()).toEqual([SIPA_ADDR.toLowerCase(), PRE_BOOT.toLowerCase()].sort())
@@ -241,6 +243,7 @@ describe("SIPADepositStore.resetClaimTracking", () => {
     const reloaded = storeOver(adapter)
     await reloaded.load()
     expect(reloaded.get(SIPA_ADDR)?.claimedInboxIndexes).toBeUndefined()
+    expect(reloaded.get(SIPA_ADDR)?.rescanFromDeploy).toBe(true)
     expect(reloaded.get(OTHER_RECIPIENT)?.claimedInboxIndexes).toEqual(["41", "42"])
   })
 

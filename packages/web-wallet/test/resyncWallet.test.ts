@@ -1,9 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const m = vi.hoisted(() => ({ resyncLocalChainState: vi.fn() }))
+const m = vi.hoisted(() => {
+  const calls: string[] = []
+  return {
+    calls,
+    resyncLocalChainState: vi.fn(),
+    coordinator: {
+      quiesce: vi.fn(async () => void calls.push("coordinator.quiesce")),
+      resume: vi.fn(() => void calls.push("coordinator.resume")),
+    },
+    gateway: {
+      quiesce: vi.fn(async () => void calls.push("gateway.quiesce")),
+      resume: vi.fn(() => void calls.push("gateway.resume")),
+    },
+  }
+})
 vi.mock("@obsidion/front-core", () => ({
-  WalletSyncCoordinator: { quiesce: vi.fn() },
+  WalletSyncCoordinator: m.coordinator,
   resyncLocalChainState: m.resyncLocalChainState,
+}))
+vi.mock("../src/features/deposit/sipaGateway", () => ({
+  getSipaDepositGateway: () => m.gateway,
 }))
 vi.mock("../src/ui/PxeBoot", () => ({ getBootedPxeStore: () => undefined }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
@@ -11,7 +28,10 @@ vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 import { AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
 import {
   NO_STORE_MESSAGE,
+  defaultResyncWalletDeps,
+  resumeWalletSync,
   resyncWallet,
+  stopWalletSync,
   type ResyncWalletDeps,
 } from "../src/features/settings/resyncWallet"
 
@@ -31,7 +51,19 @@ function deps(overrides: Partial<ResyncWalletDeps> = {}) {
 }
 
 describe("resyncWallet", () => {
-  beforeEach(() => m.resyncLocalChainState.mockReset())
+  beforeEach(() => {
+    m.resyncLocalChainState.mockReset()
+    m.calls.length = 0
+  })
+
+  it("stops the transfer scanner, then the deposit sync; resume lifts both", async () => {
+    await defaultResyncWalletDeps().stopSync()
+    expect(m.calls).toEqual(["coordinator.quiesce", "gateway.quiesce"])
+    expect(defaultResyncWalletDeps().stopSync).toBe(stopWalletSync)
+
+    resumeWalletSync()
+    expect(m.calls.slice(2)).toEqual(["coordinator.resume", "gateway.resume"])
+  })
 
   it("stops the sync, resets the local view, deletes the open store, then reloads", async () => {
     const { d, store, calls } = deps()

@@ -110,6 +110,11 @@ export interface SIPADepositRecord {
   /** ms epoch of the last `Sweep` scan — the slow lane's cadence check. */
   lastScanAt?: number
   /**
+   * Set when the PXE store holding this SIPA's deposit capsules was wiped. The next scan reads every
+   * sweep since the portal's deployment instead of resuming from `lastScannedBlock`, then clears it.
+   */
+  rescanFromDeploy?: true
+  /**
    * On-chain funding attribution, read from the token's `Transfer(to = sipa)`. The self-initiated
    * flow also stamps `fundingTxHash` from its own receipt, which lands first; the sender address is
    * only ever the log's.
@@ -262,11 +267,12 @@ export class SIPADepositStore {
 
   /**
    * Forgets which sweeps were stored into PXE and how far L1 was scanned for the recipient's SIPAs
-   * on `networkId`. Run when the PXE store is wiped: the deposit capsules `store_deposit` wrote go
-   * with it while the records still say claimed, so the next sync must re-read every sweep from the
-   * full look-back and store each deposit again. Safe to replay: the contract refuses a deposit
-   * already stored or already spent, and the sync reconciles both. Phases, amounts, hashes and the
-   * recovery secret stay. Returns how many records were reset.
+   * on `networkId`, and marks each for a rescan from the portal's deployment. Run after the PXE
+   * store was wiped: the deposit capsules `store_deposit` wrote went with it while the records still
+   * say claimed, so the next sync must re-read every sweep, however old, and store each deposit
+   * again. Safe to replay: the contract refuses a deposit already stored or already spent, and the
+   * sync reconciles both. Phases, amounts, hashes and the recovery secret stay. Returns how many
+   * records were reset.
    */
   async resetClaimTracking(filter: {
     recipientL2Address: string
@@ -290,6 +296,7 @@ export class SIPADepositStore {
       delete next.claimedInboxIndexes
       delete next.lastScannedBlock
       delete next.lastScanAt
+      next.rescanFromDeploy = true
       await this.store.setRecord(record.sipaAddress.toLowerCase(), next)
       reset += 1
     }

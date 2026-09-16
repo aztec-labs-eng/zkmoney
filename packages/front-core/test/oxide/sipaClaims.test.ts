@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   computeSIPAAddress: vi.fn(),
   isL1ToL2MessageReady: vi.fn(),
   canonicalGenerationStack: vi.fn(() => "v5"),
+  deploymentScanRange: vi.fn(),
 }))
 
 // The composition's collaborators are all unit-tested in their own modules
@@ -48,6 +49,9 @@ vi.mock("../../src/core/services/deposits/sipa/stealth", () => ({
 vi.mock("src/core", () => ({
   canonicalGenerationStack: mocks.canonicalGenerationStack,
 }))
+vi.mock("../../src/oxide/deploymentScanRange", () => ({
+  deploymentScanRange: mocks.deploymentScanRange,
+}))
 vi.mock("@aztec/aztec.js/messaging", () => ({
   isL1ToL2MessageReady: mocks.isL1ToL2MessageReady,
 }))
@@ -70,6 +74,10 @@ const IMPLEMENTATION = "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4" as Address
 const REGISTRATION_IMPLEMENTATION = "0x5a1e0c2f3b4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f" as Address
 /** L1 head every run is bounded by — the block a completed scan persists. */
 const HEAD = 11_390_182n
+/** Where the mocked deployment scan range starts. */
+const PORTAL_DEPLOY_BLOCK = HEAD - 400_000n
+/** The sdk sweep reader's default look-back when no `fromBlock` is given. */
+const DEFAULT_LOOKBACK = 50_000n
 const RECIPIENT_HEX = "0x2589c51355cabd0722def6dabd818a309c4a8fc2d4cbc3ce2bf2eaaf59318456"
 const TX_HASH = `0x${"ab".repeat(32)}`
 /** The recovered token and where it went, as a `Recovered` log reports them. */
@@ -188,6 +196,7 @@ beforeEach(() => {
   mocks.readRegistrationSIPAImplementation.mockResolvedValue(REGISTRATION_IMPLEMENTATION)
   mocks.readFundingTransfers.mockResolvedValue([])
   mocks.readRecoveredEvents.mockResolvedValue([])
+  mocks.deploymentScanRange.mockResolvedValue({ fromBlock: PORTAL_DEPLOY_BLOCK, toBlock: HEAD })
 })
 
 describe("syncSipaDeposits", () => {
@@ -1348,7 +1357,8 @@ describe("deposit-implementation memo", () => {
 
 /**
  * A PXE wipe (web "Resync wallet") deletes the deposit capsules while the records still say
- * claimed; `resetClaimTracking` is what lets the sync store them again.
+ * claimed; `resetClaimTracking` is what lets the sync store them again, from the portal's
+ * deployment block so that no sweep is too old for the default look-back.
  */
 describe("syncSipaDeposits after a PXE wipe", () => {
   function realStore(): SIPADepositStore {
@@ -1356,7 +1366,30 @@ describe("syncSipaDeposits after a PXE wipe", () => {
     return SIPADepositStore.get(new InMemoryStorageAdapter())
   }
 
-  it("replays every sweep from the full look-back once the claim tracking is reset: an unspent deposit is stored again, a spent one reconciles", async () => {
+  type Sweep = { index: bigint; amount: bigint; blockNumber: bigint; txHash: string }
+  /** Serves sweeps like the sdk reader: only those inside `[fromBlock ?? head − look-back, toBlock]`. */
+  function l1Sweeps(sweeps: Sweep[]) {
+    mocks.readSweepEvents.mockImplementation(
+      async (_client: unknown, _sipa: unknown, fromBlock?: bigint, toBlock?: bigint) => {
+        const head = toBlock ?? HEAD
+        const start = fromBlock ?? head - DEFAULT_LOOKBACK
+        return sweeps.filter((s) => s.blockNumber >= start && s.blockNumber <= head)
+      },
+    )
+  }
+
+  const fallback = () => ({
+    recipientL2Address: RECIPIENT_HEX,
+    messageSecret: SECRET_A.toString(),
+    recipientHash: commitmentOf(SECRET_A).toString(),
+    recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
+    l1ChainId: 11155111,
+    amount: "100",
+    tokenSymbol: "DAI",
+    startTime: Date.now() - 86_400_000,
+  })
+
+  it("re-reads every sweep since the portal's deployment once the tracking is reset: an unspent deposit older than the look-back is stored again, a spent one reconciles", async () => {
     const store = realStore()
     await store.upsert(
       SIPA_A,
@@ -1364,30 +1397,21 @@ describe("syncSipaDeposits after a PXE wipe", () => {
         phase: "claimed",
         inboxIndex: "42",
         claimedInboxIndexes: ["41", "42"],
-        lastScannedBlock: "11390000",
+        lastScannedBlock: (HEAD - 1_000n).toString(),
         lastScanAt: Date.now() - 30_000,
         networkId: "net",
       },
-      {
-        recipientL2Address: RECIPIENT_HEX,
-        messageSecret: SECRET_A.toString(),
-        recipientHash: commitmentOf(SECRET_A).toString(),
-        recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
-        l1ChainId: 11155111,
-        amount: "100",
-        tokenSymbol: "DAI",
-        startTime: Date.now() - 86_400_000,
-      },
+      fallback(),
     )
     const { deps, tokenService } = makeDeps(store as never)
     mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
-    // Sweep 41 lies far below the retained cursor's reorg overlap; only the full look-back sees it.
-    mocks.readSweepEvents.mockResolvedValue([
-      { index: 41n, amount: 50_000n, blockNumber: 11_000_000n, txHash: TX_HASH },
-      { index: 42n, amount: 100_000n, blockNumber: 11_389_000n, txHash: TX_HASH },
+    l1Sweeps([
+      // Unspent, and older than the default look-back: only a scan from the deployment sees it.
+      { index: 41n, amount: 50_000n, blockNumber: HEAD - 60_000n, txHash: TX_HASH },
+      { index: 42n, amount: 100_000n, blockNumber: HEAD - 2_000n, txHash: TX_HASH },
     ])
     tokenService.claimSweptDeposit.mockImplementation((async (params: { inboxIndex: bigint }) => {
-      if (params.inboxIndex === 41n) throw new Error("Assertion failed: deposit already spent")
+      if (params.inboxIndex === 42n) throw new Error("Assertion failed: deposit already spent")
     }) as never)
 
     // Without the reset the settled record sits on the slow lane and nothing is stored again.
@@ -1401,16 +1425,40 @@ describe("syncSipaDeposits after a PXE wipe", () => {
     const after = await syncSipaDeposits(deps)
 
     expect(after).toMatchObject({ skipped: 0, claimed: 1, reconciled: 1, failed: 0 })
+    expect(mocks.deploymentScanRange).toHaveBeenCalledTimes(1)
+    expect(mocks.deploymentScanRange).toHaveBeenCalledWith(deps.publicClient, TUPLE, HEAD)
     expect(mocks.readSweepEvents).toHaveBeenCalledTimes(1)
-    expect(mocks.readSweepEvents.mock.calls[0][2]).toBeUndefined()
+    expect(mocks.readSweepEvents.mock.calls[0][2]).toBe(PORTAL_DEPLOY_BLOCK)
     expect(tokenService.claimSweptDeposit).toHaveBeenCalledTimes(2)
     expect(tokenService.claimSweptDeposit).toHaveBeenCalledWith(
-      expect.objectContaining({ inboxIndex: 42n, amount: 100_000n }),
+      expect.objectContaining({ inboxIndex: 41n, amount: 50_000n }),
     )
-    expect(store.get(SIPA_A)).toMatchObject({
+    const record = store.get(SIPA_A)!
+    expect(record).toMatchObject({
       phase: "claimed",
       claimedInboxIndexes: ["41", "42"],
       lastScannedBlock: HEAD.toString(),
     })
+    expect(record.rescanFromDeploy).toBeUndefined()
+  })
+
+  it("clears the rescan mark after a scan that found no sweep, so the next scan resumes from the cursor", async () => {
+    const store = realStore()
+    await store.upsert(
+      SIPA_A,
+      { phase: "claimed", rescanFromDeploy: true, networkId: "net" },
+      fallback(),
+    )
+    const { deps } = makeDeps(store as never)
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    l1Sweeps([])
+    mocks.readSipaFundingStatus.mockResolvedValue({ balance: 0n, fee: 100n, sweepable: false })
+
+    await syncSipaDeposits(deps)
+
+    expect(mocks.readSweepEvents.mock.calls[0][2]).toBe(PORTAL_DEPLOY_BLOCK)
+    const record = store.get(SIPA_A)!
+    expect(record.lastScannedBlock).toBe(HEAD.toString())
+    expect(record.rescanFromDeploy).toBeUndefined()
   })
 })
