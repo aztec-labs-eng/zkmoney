@@ -71,7 +71,10 @@ const MAX_INGEST_ATTEMPTS = 3
 /** Full rescan cadence while head is static, so a reorg that rebuilt without advancing head lands. */
 const IDLE_TICKS_PER_FULL_PASS = 12
 
-function cursorKey(ctx: Pick<TransferScanContext, "accountAddress" | "networkId">): string {
+/** Storage key of the persisted scan cursor; removing it makes the next pass rescan from the deploy block. */
+export function transferScanCursorKey(
+  ctx: Pick<TransferScanContext, "accountAddress" | "networkId">,
+): string {
   return `${CURSOR_STORAGE_KEY}/${ctx.networkId}/${ctx.accountAddress.toLowerCase()}`
 }
 
@@ -163,6 +166,11 @@ export class TransferEventScanner {
     this.clearTimer()
     this.endCatchUp?.()
     this.endCatchUp = null
+  }
+
+  /** Resolves once the pass in flight, if any, has finished; `stop()` does not wait for it. */
+  async drain(): Promise<void> {
+    while (this.inFlight) await this.inFlight
   }
 
   /**
@@ -466,13 +474,13 @@ export class TransferEventScanner {
   }
 
   private async loadCursor(ctx: TransferScanContext): Promise<number | undefined> {
-    const raw = await this.opts.storage.getItem(cursorKey(ctx))
+    const raw = await this.opts.storage.getItem(transferScanCursorKey(ctx))
     const n = raw === null ? NaN : Number(raw)
     return Number.isFinite(n) && n > 0 ? n : undefined
   }
 
   private async saveCursor(ctx: TransferScanContext, head: number): Promise<void> {
-    await this.opts.storage.setItem(cursorKey(ctx), String(head))
+    await this.opts.storage.setItem(transferScanCursorKey(ctx), String(head))
   }
 
   private clearTimer(): void {

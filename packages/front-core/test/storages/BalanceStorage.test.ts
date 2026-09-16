@@ -221,4 +221,27 @@ describe("BalanceStorage (record store)", () => {
       expect(await balances.getBalance(SCOPE, TOKEN_B)).toBeUndefined()
     })
   })
+
+  describe("clearScope", () => {
+    it("removes every row of the scope and leaves other scopes in place", async () => {
+      const { balances } = setup()
+      await balances.updateBalance(SCOPE, TOKEN_A, 1n, 10)
+      await balances.updateBalance(SCOPE, TOKEN_B, 2n, 10)
+      await balances.updateBalance(SCOPE_B, TOKEN_A, 3n, 10)
+
+      await balances.clearScope(SCOPE)
+
+      expect(await balances.getBalance(SCOPE, TOKEN_A)).toBeUndefined()
+      expect(await balances.getBalance(SCOPE, TOKEN_B)).toBeUndefined()
+      expect(await balances.getBalance(SCOPE_B, TOKEN_A)).toBe(3n)
+    })
+
+    it("lets a later read at any anchor write again (no stale anchor guard survives)", async () => {
+      const { balances } = setup()
+      await balances.updateBalance(SCOPE, TOKEN_A, 1n, 100)
+      await balances.clearScope(SCOPE)
+      await balances.updateBalance(SCOPE, TOKEN_A, 5n, 1)
+      expect(await balances.getBalance(SCOPE, TOKEN_A)).toBe(5n)
+    })
+  })
 })
