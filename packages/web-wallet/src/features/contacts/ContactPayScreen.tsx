@@ -25,6 +25,7 @@ import {
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { PayModalChrome } from "../../ui/PayModalChrome"
+import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { openNotificationsPanel } from "../../ui/NotificationsPanel"
 import { trackSendProgress } from "../notifications/txProgress"
@@ -268,7 +269,16 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   return (
     <>
       {routerState?.from === "detail" ? <ContactDetailScreen /> : <SendScreen />}
-      <Modal variant="bare" label={title} className="ww-pay" onClose={phase === "working" || phase === "sent" ? undefined : () => (phase === "confirm" && !request ? setPhase("amount") : back())}>
+      <Modal
+        variant="bare"
+        label={title}
+        className="ww-pay"
+        onClose={
+          phase === "working" || phase === "sent"
+            ? undefined
+            : () => (phase === "confirm" && !request ? setPhase("amount") : back())
+        }
+      >
         {phase === "sent" ? (
           <div className="ww-pay__working">
             <Icon name="check" size={36} color="var(--accent-green)" strokeWidth={2.5} />
@@ -295,6 +305,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
             />
             {/* Requests hard-fail without a live XMTP leader; surface the state before submit. */}
             {!isSend && <MessagingBanner />}
+            {isSend && <TeeSignerNotice />}
 
             {notFound && <div className="ww-pay__handle">Contact not found.</div>}
 

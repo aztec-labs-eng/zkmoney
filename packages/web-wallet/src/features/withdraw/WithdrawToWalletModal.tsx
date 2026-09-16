@@ -31,6 +31,7 @@ import { useUserFlowActive } from "../provingGate"
 import { openNotificationsPanel } from "../../ui/NotificationsPanel"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
+import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
 import { getConfig } from "../../config/env"
 import {
@@ -314,6 +315,7 @@ export function WithdrawToWalletModal({
             </GradientText>
             <div className="ww-fund__addr">{destination}</div>
           </div>
+          <TeeSignerNotice />
         </>
       )}
 
