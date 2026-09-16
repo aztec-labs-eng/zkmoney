@@ -122,6 +122,48 @@ describe("onboarding request ceiling", () => {
   })
 })
 
+describe("request ceiling alone", () => {
+  const name = (i: number) => `0x${i.toString(16).padStart(64, "0")}`
+
+  const app = () => {
+    const limiters = liveLimiters(pool)
+    const a = express()
+    a.use(express.json())
+    a.post("/sign", limiters.onboardingGated, ok)
+    a.post("/reservation", limiters.onboardingRequests, ok)
+    return a
+  }
+
+  const post = (base: string, path: string, body: unknown): Promise<Response> =>
+    fetch(`${base}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    })
+
+  it("never spends the name budget, however many nameless lookups come first", async () => {
+    await withServer(app(), async (base) => {
+      for (let i = 0; i < ONBOARDING_GATED_MAX + 3; i++) {
+        expect((await post(base, "/reservation", { keyId: "k" })).status).toBe(200)
+      }
+      for (let i = 0; i < ONBOARDING_GATED_MAX; i++) {
+        expect((await post(base, "/sign", { nameHash: name(i) })).status).toBe(200)
+      }
+    })
+  })
+
+  it("shares the ceiling with signing", async () => {
+    await withServer(app(), async (base) => {
+      for (let i = 0; i < ONBOARDING_REQUEST_MAX - 1; i++) {
+        expect((await post(base, "/reservation", { keyId: "k" })).status).toBe(200)
+      }
+      expect((await post(base, "/sign", { nameHash: name(0) })).status).toBe(200)
+      expect((await post(base, "/reservation", { keyId: "k" })).status).toBe(429)
+      expect((await post(base, "/sign", { nameHash: name(0) })).status).toBe(429)
+    })
+  })
+})
+
 describe("trusted proxy viewer keying", () => {
   const TOKEN = "shared-proxy-token"
   const name = (i: number) => `0x${i.toString(16).padStart(64, "0")}`

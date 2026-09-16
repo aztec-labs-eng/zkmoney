@@ -127,6 +127,26 @@ Load-bearing details:
   thrown before the ledger is touched so no attempt is consumed, bridged through RPC blips by a ~60s
   last-good staleness cache.
 
+## Reservation lookup
+
+`POST /domain/reservation` answers "which names has this key claimed?" A passkey yields two
+candidate wallet keys, and a browser that has never held the account opens one only when an outside
+record names it. Before a claim is registered on-chain, and when the launch campaign never saw the
+signup, this ledger is the only record that does.
+
+- **Body** `{ keyId, timestamp }` (unix seconds), signed like `/domain/sign` but over
+  `OBSIDION_ACCT_AUTH_V1:DOMAIN_RESERVATION:<subject>:<timestamp>`. A timestamp more than 300s from
+  this server's clock is a 401: the preimage carries no nonce, so the bound is what keeps a captured
+  lookup from being replayed forever. An unsigned request is a 401 `missing credentials`, which is
+  also how a rollout checks the route is live.
+- **Reply** `{ nameHashes }`: the `name_hash` of every `domain_claims` row under the verified key,
+  whatever its status or deadline, until the retention sweep removes it. It reads nothing else and
+  writes nothing.
+- **Limits**: the `onboarding-requests` ceiling it shares with `/domain/sign`, never the name budget.
+  `FREEZE` refuses it like any POST.
+- Under `IS_TEST_MODE` the gate is a pass-through, so the route becomes an unsigned lookup by the
+  caller's `keyId`. The same switch already opens `/domain/sign`; never set it on a real tier.
+
 ## Rate limiting
 
 Counters live in Postgres (`rate_limit_counters`, migration 007), shared by every replica — so
@@ -134,7 +154,7 @@ scaling the service out does not multiply the budget by the replica count.
 
 Two ceilings on `/domain/sign`, both keyed on the viewer address (pre-gate — the device keyId is
 caller-supplied and untrusted until the gate verifies it): `onboarding-gated`, 2 names / 10min, and
-`onboarding-requests`, 40 requests / 10min.
+`onboarding-requests`, 40 requests / 10min. `/domain/reservation` counts against the second only.
 
 The name budget buys distinct names, not requests. A viewer coming back for a name it was already
 charged for — a re-issued claim, a reload, a resumed ceremony — is waved through, so no client can
