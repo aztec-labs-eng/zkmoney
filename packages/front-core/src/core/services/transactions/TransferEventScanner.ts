@@ -141,6 +141,8 @@ export class TransferEventScanner {
   private idleTicks = 0
   /** Held while a pass rebuilds history: no cursor, or cursor more than `TRANSFER_SCAN_CATCH_UP_BLOCKS` behind head. */
   private endCatchUp: (() => void) | null = null
+  /** Source and hook calls still running, including ones whose timeout already failed the tick. */
+  private readonly outstanding = new Set<Promise<void>>()
 
   constructor(options: TransferEventScannerOptions) {
     this.opts = options
@@ -168,9 +170,16 @@ export class TransferEventScanner {
     this.endCatchUp = null
   }
 
-  /** Resolves once the pass in flight, if any, has finished; `stop()` does not wait for it. */
+  /**
+   * Resolves once the pass in flight and every source or hook call it started have finished,
+   * including a call whose timeout already failed the tick: `bounded` gives up on the caller's
+   * behalf, it cannot cancel PXE work. `stop()` does not wait for any of it.
+   */
   async drain(): Promise<void> {
-    while (this.inFlight) await this.inFlight
+    while (this.inFlight || this.outstanding.size > 0) {
+      await this.inFlight
+      await Promise.all(this.outstanding)
+    }
   }
 
   /**
@@ -347,6 +356,12 @@ export class TransferEventScanner {
   }
 
   private bounded<T>(promise: Promise<T>, label: string): Promise<T> {
+    const settled: Promise<void> = promise.then(
+      () => undefined,
+      () => undefined,
+    )
+    this.outstanding.add(settled)
+    void settled.then(() => this.outstanding.delete(settled))
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(
         () => reject(new Error(`${label} timed out after ${this.sourceTimeoutMs}ms`)),

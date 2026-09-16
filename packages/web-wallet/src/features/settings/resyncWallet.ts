@@ -1,9 +1,10 @@
 /**
  * The web half of "Resync wallet": stop the chain sync so PXE goes quiet, reset the derived chain
- * view through front-core, close and delete the OPFS PXE store this tab booted, then reload so
- * `PxeBoot` opens a fresh store and PXE syncs again from the deploy block. Closing before deleting
- * releases the pool's Web Lock in this tab; a store another tab owns is never touched, because this
- * tab could not have booted one.
+ * view through front-core, delete the OPFS PXE store this tab booted, then reload so `PxeBoot`
+ * opens a fresh store and PXE syncs again from the deploy block. `delete()` runs on the open store:
+ * it drains the queue, removes the database, terminates the worker and releases the pool's Web
+ * Lock, whereas a store that was closed first ignores `delete()`. A store another tab owns is never
+ * touched, because this tab could not have booted one.
  */
 import {
   WalletSyncCoordinator,
@@ -20,9 +21,8 @@ export interface ResyncScope {
   accountAddress: string
 }
 
-/** The store handle the wipe needs; `AztecSQLiteOPFSStore` provides both. */
+/** The store handle the wipe needs (`AztecSQLiteOPFSStore`). */
 export interface PxeStoreHandle {
-  close(): Promise<void>
   delete(): Promise<void>
 }
 
@@ -55,10 +55,7 @@ export async function resyncWallet(
   await resyncLocalChainState({
     ...target,
     storage: deps.storage,
-    wipePxeStore: async () => {
-      await store.close()
-      await store.delete()
-    },
+    wipePxeStore: () => store.delete(),
   })
   deps.reload()
 }

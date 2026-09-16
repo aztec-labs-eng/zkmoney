@@ -17,7 +17,7 @@ import {
 import { Modal } from "../../ui/Modal"
 import { showReportableError } from "../../errors/errorModal"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { userFlowActive } from "../provingGate"
+import { runUserFlow, userFlowActive } from "../provingGate"
 import { resyncWallet } from "./resyncWallet"
 
 /** Router state the dropped-notes notification lands with; opens the confirm sheet on arrival. */
@@ -55,7 +55,9 @@ export function ResyncWalletModal({ onClose }: { onClose: () => void }) {
   const [working, setWorking] = useState(false)
 
   const confirm = async () => {
-    // The resync stops the chain sync and reloads the page; a proof in flight would be lost.
+    // The resync stops the chain sync and reloads the page; a proof in flight would be lost. A
+    // background proof (the SIPA pool refill) is waited out and kept from starting by running the
+    // reset as a user flow.
     if (userFlowActive()) {
       showReportableError(new Error("A user flow is proving"), "settings:resync", {
         title: "Resync unavailable",
@@ -74,11 +76,13 @@ export function ResyncWalletModal({ onClose }: { onClose: () => void }) {
     }
     setWorking(true)
     try {
-      await resyncWallet({
-        scope: balanceScope(currentNetwork.type, obsidionAccount.getCompleteAddress().toString()),
-        networkId,
-        accountAddress: identity.address,
-      })
+      await runUserFlow(() =>
+        resyncWallet({
+          scope: balanceScope(currentNetwork.type, obsidionAccount.getCompleteAddress().toString()),
+          networkId,
+          accountAddress: identity.address,
+        }),
+      )
       // The page reloads; nothing to reset here.
     } catch (e) {
       setWorking(false)
@@ -93,9 +97,11 @@ export function ResyncWalletModal({ onClose }: { onClose: () => void }) {
       className="ww-modal--create ww-logout"
       onClose={working ? undefined : onClose}
     >
-      <div className="ww-modal__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
-      </div>
+      {!working && (
+        <div className="ww-modal__close">
+          <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        </div>
+      )}
       <div className="ww-logout__icon">
         <Icon name="history-clock" size={32} color="#fff" />
       </div>
