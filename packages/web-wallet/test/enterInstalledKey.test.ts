@@ -28,7 +28,7 @@ vi.mock("../src/platform/storage/handoffMaterial", async (importOriginal) => ({
 }))
 vi.mock("../src/features/onboarding/recoveryProbes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/recoveryProbes")>()),
-  anchorTiers: async () => h.tiers,
+  anchorTiers: () => h.tiers,
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ rpId: "localhost" }) }))
 vi.mock("../src/config/oxideTuple", () => ({
@@ -51,7 +51,6 @@ vi.mock("../src/features/onboarding/oxideGenerations", () => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  resolveOxideIdentity: async () => ({ kind: "none" }),
   AccountStorage: { get: () => ({ addWebauthnAccount: h.addWebauthnAccount }) },
   createOxideL1Reader: () => ({
     predictAccountAddress: async () => `0x${"33".repeat(20)}`,

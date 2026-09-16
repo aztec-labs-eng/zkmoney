@@ -31,12 +31,28 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.service }))
+const identityReader = {
+  predictAccountAddress: async () => `0x${"33".repeat(20)}`,
+  readNameOf: h.readNameOf,
+  readAccountMetadataRegistry: async () => `0x${"23".repeat(20)}`,
+  readUserRecord: async () => ({ l2Address: ADDR, rollupVersion: 1n }),
+  readNamePortalRegistry: async () => `0x${"22".repeat(20)}`,
+  readFactoryImplementation: async () => `0x${"11".repeat(19)}dd`,
+}
 vi.mock("../src/features/onboarding/oxideGenerations", () => ({
   loadOxideGenerations: async () => ({
-    reader: {},
+    reader: identityReader,
     registry: `0x${"22".repeat(20)}`,
     rollupVersion: "1",
-    catalog: [],
+    catalog: [
+      {
+        fpcAddress: `0x${"0b".repeat(32)}`,
+        accountFactory: `0x${"11".repeat(20)}`,
+        implementation: `0x${"11".repeat(19)}dd`,
+        namePortal: `0x${"11".repeat(19)}ee`,
+        rollupVersion: "1",
+      },
+    ],
   }),
   generationFactories: () => [`0x${"11".repeat(20)}`],
 }))

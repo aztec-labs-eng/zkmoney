@@ -52,6 +52,31 @@ vi.mock("../src/features/onboarding/recoveryProbes", async (importOriginal) => (
   ...(await importOriginal<typeof import("../src/features/onboarding/recoveryProbes")>()),
   enterTiers: h.enterTiers,
 }))
+const identityReader = {
+  predictAccountAddress: async () => `0x${"33".repeat(20)}`,
+  readNameOf: h.readNameOf,
+  readAccountMetadataRegistry: async () => `0x${"23".repeat(20)}`,
+  readUserRecord: async () => ({ l2Address: ADDR, rollupVersion: 1n }),
+  readNamePortalRegistry: async () => `0x${"22".repeat(20)}`,
+  readFactoryImplementation: async () => `0x${"11".repeat(19)}dd`,
+}
+vi.mock("../src/features/onboarding/oxideGenerations", () => ({
+  loadOxideGenerations: async () => ({
+    reader: identityReader,
+    registry: `0x${"22".repeat(20)}`,
+    rollupVersion: "1",
+    catalog: [
+      {
+        fpcAddress: `0x${"0b".repeat(32)}`,
+        accountFactory: `0x${"11".repeat(20)}`,
+        implementation: `0x${"11".repeat(19)}dd`,
+        namePortal: `0x${"11".repeat(19)}ee`,
+        rollupVersion: "1",
+      },
+    ],
+  }),
+  generationFactories: () => [`0x${"11".repeat(20)}`],
+}))
 vi.mock("@obsidion/front-core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@obsidion/front-core")>()
   // The real selection, spied so a test can see the stop signal the wait handed it.
@@ -275,10 +300,10 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
   it("with no tiers given, the anchors are the sign-in's own, claim ledger included", async () => {
     h.beginRecovery.mockResolvedValue(unsettled())
     installs(REAL)
-    h.enterTiers.mockResolvedValue(registry)
+    h.enterTiers.mockReturnValue(registry)
     const { gate } = gateFor()
     await enterWithPasskey(wallet, config, "alice", { contractService: {} as never, gate, chooser: true })
-    expect(h.enterTiers).toHaveBeenCalledWith(config)
+    expect(h.enterTiers).toHaveBeenCalledWith(config, expect.objectContaining({ rollupVersion: "1" }))
   })
 
   it("chooser entry, key installed: the same one-prompt path", async () => {

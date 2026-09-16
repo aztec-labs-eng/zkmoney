@@ -15,6 +15,8 @@ const h = vi.hoisted(() => ({
   recordRecoveryMetadata: vi.fn(),
   addWebauthnAccount: vi.fn(),
   readNameOf: vi.fn(),
+  previousName: vi.fn(),
+  recordedL2: vi.fn(),
 }))
 
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
@@ -36,23 +38,47 @@ vi.mock("../src/config/oxideTuple", () => ({
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   l1PublicClient: () => ({}),
 }))
+const ACTIVE_FACTORY = `0x${"11".repeat(20)}`
+const PREVIOUS_FACTORY = `0x${"19".repeat(20)}`
+const REGISTRY = `0x${"22".repeat(20)}`
+const METADATA = `0x${"23".repeat(20)}`
+const ACTIVE_ACCOUNT = `0x${"33".repeat(20)}`
+const PREVIOUS_ACCOUNT = `0x${"39".repeat(20)}`
+const generation = (fpcAddress: string, accountFactory: string) => ({
+  fpcAddress,
+  accountFactory,
+  implementation: `${accountFactory.slice(0, 40)}dd`,
+  namePortal: `${accountFactory.slice(0, 40)}ee`,
+  rollupVersion: "1",
+})
+const CATALOG = [
+  generation(`0x${"0b".repeat(32)}`, ACTIVE_FACTORY),
+  generation(`0x${"0a".repeat(32)}`, PREVIOUS_FACTORY),
+]
+/** The chain the identity resolver really reads: both factories, one registry, one record. */
+const reader = {
+  predictAccountAddress: async (factory: string) =>
+    factory === PREVIOUS_FACTORY ? PREVIOUS_ACCOUNT : ACTIVE_ACCOUNT,
+  readNameOf: async (_registry: string, account: string) =>
+    account === ACTIVE_ACCOUNT ? await h.readNameOf() : await h.previousName(),
+  readAccountMetadataRegistry: async () => METADATA,
+  readUserRecord: async () => ({ l2Address: h.recordedL2(), rollupVersion: 1n }),
+  readNamePortalRegistry: async () => REGISTRY,
+  readFactoryImplementation: async (factory: string) => `${factory.slice(0, 40)}dd`,
+}
 vi.mock("../src/features/onboarding/oxideGenerations", () => ({
   loadOxideGenerations: async () => ({
-    reader: {},
-    registry: `0x${"22".repeat(20)}`,
+    reader,
+    registry: REGISTRY,
     rollupVersion: "1",
-    catalog: [],
+    catalog: CATALOG,
   }),
-  generationFactories: () => [`0x${"11".repeat(20)}`],
+  generationFactories: () => [ACTIVE_FACTORY, PREVIOUS_FACTORY],
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  resolveOxideIdentity: async () => ({ kind: "none" }),
   AccountStorage: { get: () => ({ addWebauthnAccount: h.addWebauthnAccount }) },
-  createOxideL1Reader: () => ({
-    predictAccountAddress: async () => `0x${"33".repeat(20)}`,
-    readNameOf: h.readNameOf,
-  }),
+  createOxideL1Reader: () => reader,
 }))
 
 const { enterWithPasskey } = await import("../src/features/onboarding/oxideOnboarding")
@@ -88,6 +114,8 @@ const held: RecoverPasskeyResult = {
 beforeEach(() => {
   vi.clearAllMocks()
   h.recoverFromCache.mockResolvedValue(held)
+  h.recordedL2.mockReturnValue(ADDR)
+  h.previousName.mockResolvedValue(`0x${"0".repeat(64)}`)
 })
 
 afterEach(() => vi.unstubAllGlobals())
@@ -153,5 +181,54 @@ describe("enterWithPasskey from the session's key", () => {
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
     await enterWithPasskey(wallet, config, undefined, { contractService: {} as never, gate, tiers: [] })
     expect(h.beginRecovery).toHaveBeenCalledWith({ credentialId: undefined })
+  })
+})
+
+describe("an account the previous factory holds, after the factory roll", () => {
+  /** The roll moves the address a key predicts, so the active factory holds nothing for this user. */
+  const rolledOver = async () => {
+    const { composeWireNameHash } = await import("@obsidion/front-core")
+    h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
+    h.previousName.mockResolvedValue(composeWireNameHash("alice", "zkmoney.eth"))
+  }
+
+  it("the stored session enters the account the previous factory holds, not a new signup", async () => {
+    await rolledOver()
+
+    const result = await enterWithPasskey(wallet, config, "alice", {
+      contractService: {} as never,
+      gate,
+      tiers: [],
+    })
+
+    expect(result).toMatchObject({ entered: true, handle: "alice", address: ADDR })
+    expect(gate).not.toHaveBeenCalled()
+  })
+
+  it("a cold sign-in enters the same account once an anchor names the key", async () => {
+    await rolledOver()
+    h.recoverFromCache.mockResolvedValue({ ...held, expectedAddress: undefined })
+
+    const result = await enterWithPasskey(wallet, config, "alice", {
+      contractService: {} as never,
+      gate,
+      tiers: [{ name: "registry", probes: [async () => "anchored" as const] }],
+    })
+
+    expect(result).toMatchObject({ entered: true, handle: "alice", address: ADDR })
+  })
+
+  it("refuses the name when the record names another L2 address, and adopts nothing", async () => {
+    await rolledOver()
+    h.recordedL2.mockReturnValue(`0x${"cc".repeat(32)}`)
+
+    await expect(
+      enterWithPasskey(wallet, config, "alice", {
+        contractService: {} as never,
+        gate,
+        tiers: [],
+      }),
+    ).rejects.toThrow(/cannot confirm/)
+    expect(h.addWebauthnAccount).not.toHaveBeenCalled()
   })
 })

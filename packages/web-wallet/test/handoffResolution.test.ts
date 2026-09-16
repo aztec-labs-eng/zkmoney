@@ -40,13 +40,21 @@ vi.mock("../src/platform/storage/handoffMaterial", async (importOriginal) => ({
 }))
 vi.mock("../src/features/onboarding/recoveryProbes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/recoveryProbes")>()),
-  anchorTiers: async () => h.tiers,
+  anchorTiers: () => h.tiers,
   enterTiers: h.enterTiers,
+}))
+vi.mock("../src/features/onboarding/oxideGenerations", () => ({
+  loadOxideGenerations: async () => ({
+    reader: {},
+    registry: `0x${"22".repeat(20)}`,
+    rollupVersion: "1",
+    catalog: [],
+  }),
+  generationFactories: () => [`0x${"11".repeat(20)}`],
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   AccountStorage: { get: () => ({ addWebauthnAccount: h.addWebauthnAccount }) },
-  resolveOxideIdentity: async () => ({ kind: "none" }),
 }))
 
 const { adoptHandoff, resolveHandoff, HANDOFF_POLICY_VERSION } = await import(
