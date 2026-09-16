@@ -38,10 +38,11 @@ import {
   onDetectionSettled,
   runDetectionTick,
   startDetectionLoop,
+  syncPendingStoreAcrossTabs,
   type WebDetectionDeps,
 } from "../src/features/onboarding/webRegistration"
 import type { WebWalletConfig } from "../src/config/env"
-import { WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
+import { WEB_STORAGE_PREFIX, WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
 import {
   clearWalletIdentity,
   confirmWalletIdentity,
@@ -284,6 +285,30 @@ describe("logout gate", () => {
     expect(isLogoutBlockedByRegistration()).toBe(true)
     await store.close(ACCOUNT, "confirmed")
     expect(isLogoutBlockedByRegistration()).toBe(false)
+  })
+
+  it("sees a claim another tab started once that tab's write lands", async () => {
+    const off = syncPendingStoreAcrossTabs()
+    try {
+      await getPendingStore().load()
+      saveWalletIdentity(identity)
+      expect(isLogoutBlockedByRegistration()).toBe(false)
+
+      // Another tab's write reaches localStorage without touching this store's memory; the
+      // browser then fires `storage` here.
+      const scopedKey = `${WEB_STORAGE_PREFIX}@obsidion/pending-registration/records`
+      const written = { ...record({ startTime: Date.now() }), account: ACCOUNT }
+      localStorage.setItem(scopedKey, JSON.stringify({ [ACCOUNT.toLowerCase()]: written }))
+      expect(isLogoutBlockedByRegistration()).toBe(false)
+      window.dispatchEvent(new StorageEvent("storage", { key: scopedKey }))
+      await vi.waitFor(() => expect(isLogoutBlockedByRegistration()).toBe(true))
+
+      localStorage.removeItem(scopedKey)
+      window.dispatchEvent(new StorageEvent("storage", { key: scopedKey }))
+      await vi.waitFor(() => expect(isLogoutBlockedByRegistration()).toBe(false))
+    } finally {
+      off()
+    }
   })
 })
 

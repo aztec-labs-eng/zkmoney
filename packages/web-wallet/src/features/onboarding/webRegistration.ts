@@ -9,6 +9,7 @@
 import { useSyncExternalStore } from "react"
 import {
   NameClaimStore,
+  PENDING_REGISTRATION_STORAGE_KEY,
   PendingRegistrationStore,
   matchWireNameHash,
   createOxideL1Reader,
@@ -50,6 +51,15 @@ import {
 
 export function getPendingStore(): PendingRegistrationStore {
   return PendingRegistrationStore.get(webStorage)
+}
+
+/** Keeps this tab's pending store current with claims another tab starts or settles. */
+export function syncPendingStoreAcrossTabs(): () => void {
+  return webStorage.watch(PENDING_REGISTRATION_STORAGE_KEY, () => {
+    void getPendingStore()
+      .reload()
+      .catch(() => {})
+  })
 }
 
 /**
