@@ -30,6 +30,7 @@ export {
   TransferReceiveNotificationProducer,
   displayReceiveFrom,
   isReceiveTransaction,
+  receiveNotificationId,
 } from "./TransferReceiveNotificationProducer"
 export type { TransferReceiveNotificationProducerOptions } from "./TransferReceiveNotificationProducer"
 export {

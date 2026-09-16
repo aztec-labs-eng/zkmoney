@@ -12,6 +12,9 @@
  *     after the lock-protected write. `AppNotificationStore.createIfAbsent`
  *     id-keyed dedup keeps duplicate emissions idempotent.
  *
+ * A receive whose notes the wallet dropped (`noteDropped`) gets no entry here: the funds are
+ * not in the balance, and `SyncIntegrityNotificationProducer` raises the alert for that chunk.
+ *
  * Startup reconciliation: on `start()`, scans the active account's
  * `transactions[]` for `action === "receive"` rows from the last 24h
  * and replays `createIfAbsent` for each. Catches the failure mode
@@ -76,13 +79,18 @@ export function isReceiveTransaction(tx: Transaction): tx is TokenTransaction {
   return "action" in tx && (tx as TokenTransaction).action === "receive"
 }
 
+/** Entry id of the "Transfer received" notification for a tx hash. */
+export function receiveNotificationId(txHash: string): string {
+  return `transfer:receive:${txHash.toLowerCase()}`
+}
+
 function notificationInputForReceive(tx: TokenTransaction): CreateAppNotificationInput {
   const target: TransferNotificationTarget = {
     type: "transfer.txDetail",
     txHash: tx.txHash,
   }
   return {
-    id: `transfer:receive:${tx.txHash.toLowerCase()}`,
+    id: receiveNotificationId(tx.txHash),
     producer: PRODUCER_ID,
     domain: "transfer",
     sourceId: tx.txHash.toLowerCase(),
@@ -159,7 +167,7 @@ export class TransferReceiveNotificationProducer implements NotificationProducer
   }
 
   private async mintFromTransaction(tx: TokenTransaction): Promise<void> {
-    if (tx.action !== "receive") return
+    if (tx.action !== "receive" || tx.noteDropped) return
     try {
       await this.opts.notificationStore.createIfAbsent(notificationInputForReceive(tx))
     } catch (err) {
