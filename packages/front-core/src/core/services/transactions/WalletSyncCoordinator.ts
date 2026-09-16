@@ -119,15 +119,27 @@ export class WalletSyncCoordinator {
     return WalletSyncCoordinator.pending.promise
   }
 
+  /** Scanners stopped while still working; a store reset waits for them too. */
+  private static draining = new Set<Promise<void>>()
+  /** While set, `start()` refuses: a store reset is under way and nothing may touch PXE. */
+  private static quiesced = false
+
   /**
-   * Stop the running coordinator and wait for its pass in flight, so nothing touches PXE while the
-   * caller closes or wipes its store. No-op with none mounted.
+   * Stop the running coordinator, wait for every scanner still working (also ones a visibility
+   * change stopped earlier without waiting) and refuse new starts until {@link resume}, so
+   * nothing touches PXE while the caller wipes its store.
    */
-  static async stopActive(): Promise<void> {
-    const active = WalletSyncCoordinator.active
-    if (!active) return
-    active.stop()
-    await active.scanner.drain()
+  static async quiesce(): Promise<void> {
+    WalletSyncCoordinator.quiesced = true
+    WalletSyncCoordinator.active?.stop()
+    while (WalletSyncCoordinator.draining.size > 0) {
+      await Promise.all(WalletSyncCoordinator.draining)
+    }
+  }
+
+  /** Lift {@link quiesce}; the next `start()` runs again. */
+  static resume(): void {
+    WalletSyncCoordinator.quiesced = false
   }
 
   private static settlePending(): void {
@@ -168,6 +180,10 @@ export class WalletSyncCoordinator {
 
   async start(context: TransferScanContext): Promise<void> {
     this.stop()
+    if (WalletSyncCoordinator.quiesced) {
+      logger.warn(`${LOG_PREFIX} start refused: sync quiesced for a store reset`)
+      return
+    }
     this.context = context
     const generation = this.generation
     if (this.opts.transactions) {
@@ -197,6 +213,12 @@ export class WalletSyncCoordinator {
   stop(): void {
     this.generation++
     this.scanner.stop()
+    if (this.scanner.busy) {
+      const drained: Promise<void> = this.scanner
+        .drain()
+        .finally(() => WalletSyncCoordinator.draining.delete(drained))
+      WalletSyncCoordinator.draining.add(drained)
+    }
     for (const off of this.unsubscribe.splice(0)) off()
     this.seenTerminal = null
     this.seenAdvanced = null

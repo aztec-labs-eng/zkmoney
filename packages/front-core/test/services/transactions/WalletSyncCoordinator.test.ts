@@ -273,7 +273,7 @@ describe("WalletSyncCoordinator", () => {
     h.coordinator.stop()
   })
 
-  it("stopActive() stops the mounted coordinator and waits for its pass in flight", async () => {
+  it("quiesce() stops the mounted coordinator and waits for its pass in flight", async () => {
     const h = harness()
     const late = deferred<bigint>()
     const entered = deferred<void>()
@@ -285,7 +285,7 @@ describe("WalletSyncCoordinator", () => {
     const tick = h.coordinator.tickNow()
     await entered.promise
     let stopped = false
-    const stopping = WalletSyncCoordinator.stopActive().then(() => {
+    const stopping = WalletSyncCoordinator.quiesce().then(() => {
       stopped = true
     })
     await Promise.resolve()
@@ -299,9 +299,10 @@ describe("WalletSyncCoordinator", () => {
     globalEventEmitter.emitTransactionsUpdated()
     await flushRefresh()
     expect(h.readBalance).toHaveBeenCalledTimes(2)
+    WalletSyncCoordinator.resume()
   })
 
-  it("stopActive() waits for a source read whose timeout already failed the tick", async () => {
+  it("quiesce() waits for a source read whose timeout already failed the tick", async () => {
     const h = harness({ sourceTimeoutMs: 50 })
     await h.coordinator.start(h.ctx)
     const late = deferred<bigint>()
@@ -310,7 +311,7 @@ describe("WalletSyncCoordinator", () => {
     await vi.advanceTimersByTimeAsync(60) // the bounded read timed out; PXE work is still running
     await tick
     let stopped = false
-    const stopping = WalletSyncCoordinator.stopActive().then(() => {
+    const stopping = WalletSyncCoordinator.quiesce().then(() => {
       stopped = true
     })
     await vi.advanceTimersByTimeAsync(1_000)
@@ -318,10 +319,44 @@ describe("WalletSyncCoordinator", () => {
     late.resolve(1n)
     await stopping
     expect(stopped).toBe(true)
+    WalletSyncCoordinator.resume()
   })
 
-  it("stopActive() is a no-op with no coordinator mounted", async () => {
-    await expect(WalletSyncCoordinator.stopActive()).resolves.toBeUndefined()
+  it("quiesce() also waits for a coordinator a visibility change stopped while its read was running", async () => {
+    const h = harness({ sourceTimeoutMs: 50 })
+    await h.coordinator.start(h.ctx)
+    const late = deferred<bigint>()
+    h.readBalance.mockImplementationOnce(() => late.promise)
+    const tick = h.coordinator.tickNow()
+    await vi.advanceTimersByTimeAsync(60)
+    await tick
+    h.coordinator.stop() // the tab was hidden; the timed-out PXE read is still running
+    let stopped = false
+    const stopping = WalletSyncCoordinator.quiesce().then(() => {
+      stopped = true
+    })
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(stopped).toBe(false)
+    late.resolve(1n)
+    await stopping
+    expect(stopped).toBe(true)
+    WalletSyncCoordinator.resume()
+  })
+
+  it("start() is refused while quiesced and runs again after resume()", async () => {
+    await WalletSyncCoordinator.quiesce()
+    const h = harness({ balance: () => 3n })
+    await h.coordinator.start(h.ctx) // the tab was shown again during the reset
+    expect(h.readBalance).not.toHaveBeenCalled()
+    WalletSyncCoordinator.resume()
+    await h.coordinator.start(h.ctx)
+    expect(h.readBalance).toHaveBeenCalledTimes(1)
+    h.coordinator.stop()
+  })
+
+  it("quiesce() is a no-op with no coordinator mounted", async () => {
+    await expect(WalletSyncCoordinator.quiesce()).resolves.toBeUndefined()
+    WalletSyncCoordinator.resume()
   })
 
   it("stop() drops the store watches and the pending refresh", async () => {

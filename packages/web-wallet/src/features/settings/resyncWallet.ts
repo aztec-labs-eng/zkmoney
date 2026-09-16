@@ -1,6 +1,7 @@
 /**
- * The web half of "Resync wallet": stop the chain sync so PXE goes quiet, reset the derived chain
- * view through front-core, delete the OPFS PXE store this tab booted, then reload so `PxeBoot`
+ * The web half of "Resync wallet": quiesce the chain sync so PXE goes quiet and no visibility
+ * change restarts it, reset the derived chain view through front-core, delete the OPFS PXE store
+ * this tab booted, then reload so `PxeBoot`
  * opens a fresh store and PXE syncs again from the deploy block. `delete()` runs on the open store:
  * it drains the queue, removes the database, terminates the worker and releases the pool's Web
  * Lock, whereas a store that was closed first ignores `delete()`. A store another tab owns is never
@@ -39,7 +40,7 @@ export const NO_STORE_MESSAGE =
 export function defaultResyncWalletDeps(): ResyncWalletDeps {
   return {
     store: getBootedPxeStore(),
-    stopSync: () => WalletSyncCoordinator.stopActive(),
+    stopSync: () => WalletSyncCoordinator.quiesce(),
     storage: webStorage,
     reload: () => window.location.reload(),
   }

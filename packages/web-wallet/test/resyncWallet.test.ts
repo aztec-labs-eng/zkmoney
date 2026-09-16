@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const m = vi.hoisted(() => ({ resyncLocalChainState: vi.fn() }))
 vi.mock("@obsidion/front-core", () => ({
-  WalletSyncCoordinator: { stopActive: vi.fn() },
+  WalletSyncCoordinator: { quiesce: vi.fn() },
   resyncLocalChainState: m.resyncLocalChainState,
 }))
 vi.mock("../src/ui/PxeBoot", () => ({ getBootedPxeStore: () => undefined }))

@@ -170,6 +170,11 @@ export class TransferEventScanner {
     this.endCatchUp = null
   }
 
+  /** A pass in flight, or a source or hook call still running after its timeout. */
+  get busy(): boolean {
+    return this.inFlight !== null || this.outstanding.size > 0
+  }
+
   /**
    * Resolves once the pass in flight and every source or hook call it started have finished,
    * including a call whose timeout already failed the tick: `bounded` gives up on the caller's
