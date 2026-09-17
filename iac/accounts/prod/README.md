@@ -2,6 +2,26 @@
 
 This Terraform root owns the `zk.money` public hosted zone, DNSSEC, its subzone delegations (`staging`, `oxide`, and `preview` for the staging-hosted prod-backed wallet previews, name servers pinned in `dns.tf` like the others), and the production deployment role. Apply it from a workstation with access to the existing zone and the S3 state configured in `main.tf`. CI validates this root but does not plan or apply it.
 
+## Production alerts in Slack
+
+This root owns the production alert transport independently of the application roots: one encrypted SNS topic in `eu-west-2`, one encrypted SNS topic in `us-east-1`, and one account-wide Amazon Q Developer in chat applications configuration that routes both topics to a single Slack channel. The `us-east-1` topic is shared by CloudFront and launch-campaign alarms because both alarm sets live in that region.
+
+Before the first apply, a Slack workspace administrator must authorize Amazon Q Developer in chat applications against the production AWS account and invite `@Amazon Q` to the destination channel. Record the workspace/team ID (`T...`) and channel ID (`C...` for a public channel or `G...` for a private channel). They are identifiers, not secrets, but are required inputs so a later account-root apply cannot silently remove the integration by omitting optional values.
+
+This is phase 1 of the alert cutover. Apply this root and verify the Slack integration before changing any alarm action. The existing application-owned topics and KMS keys are not referenced, changed, or destroyed by this phase. A later phase will repoint production alarms to these account-owned topics and only then retire the unused application-owned transport.
+
+```sh
+terraform -chdir=iac/accounts/prod init
+terraform -chdir=iac/accounts/prod plan -input=false \
+  -var 'slack_alerts_workspace_id=T0123456789' \
+  -var 'slack_alerts_channel_id=C0123456789' \
+  -out=/tmp/prod-alerts.tfplan
+terraform -chdir=iac/accounts/prod show /tmp/prod-alerts.tfplan
+terraform -chdir=iac/accounts/prod apply /tmp/prod-alerts.tfplan
+```
+
+The channel role carries only AWS's notification-only CloudWatch read surface, and the same customer-managed policy is set explicitly as its guardrail. Channel members must provide individual authorization before Amazon Q can perform interactive AWS actions. No Slack webhook or OAuth token is stored in Terraform.
+
 ## Mailgun DNS
 
 [ULT-856](https://linear.app/aztec-labs/issue/ULT-856/finish-mailgun-domain-setup) configures `mailgun.zk.money` with SPF, DKIM, MX, a tracking CNAME, and DMARC. The two priority-10 MX destinations share one record set. The three TXT record sets use TTL 60; MX and CNAME use TTL 300.

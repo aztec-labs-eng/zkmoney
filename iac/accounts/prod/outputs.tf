@@ -17,3 +17,18 @@ output "dnssec_kms_key_arn" {
   description = "us-east-1 KMS key backing the KSK. Never delete while the DS record is published."
   value       = aws_kms_key.dnssec.arn
 }
+
+output "slack_alerts_configuration_arn" {
+  description = "Amazon Q Developer in chat applications configuration routing the two account-owned regional production alert topics to Slack."
+  value       = aws_chatbot_slack_channel_configuration.alerts.chat_configuration_arn
+}
+
+output "regional_alert_topic_arn" {
+  description = "Account-owned production alert topic for eu-west-2 resources."
+  value       = module.regional_alerts.arn
+}
+
+output "us_east_1_alert_topic_arn" {
+  description = "Account-owned production alert topic for us-east-1 CloudFront and campaign resources."
+  value       = module.us_east_1_alerts.arn
+}
