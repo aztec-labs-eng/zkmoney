@@ -5,7 +5,7 @@
  * fake, so what these tests assert is the wiring.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { Address, Hex } from "viem"
+import { encodeAbiParameters, encodeEventTopics, erc20Abi, type Address, type Hex } from "viem"
 import type { SIPADepositRecord } from "@obsidion/front-core"
 
 const SIPA = `0x${"11".repeat(20)}` as Address
@@ -136,7 +136,21 @@ describe("recoverSipaDeposit", () => {
     chainId: 11155111,
     token: TUPLE_TOKEN,
     readBalance,
-    readReceipt: async () => ({ status: "success", logs: [] } as never),
+    readReceipt: async () =>
+      ({
+        status: "success",
+        logs: [
+          {
+            address: RECORD_TOKEN,
+            topics: encodeEventTopics({
+              abi: erc20Abi,
+              eventName: "Transfer",
+              args: { from: SIPA, to: WALLET },
+            }),
+            data: encodeAbiParameters([{ type: "uint256" }], [5n]),
+          },
+        ],
+      } as never),
     deployment,
     store,
     stealthKey: async () => stealthKey as never,

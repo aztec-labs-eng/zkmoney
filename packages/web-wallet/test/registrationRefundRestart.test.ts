@@ -365,12 +365,68 @@ describe("refund then restart the earned registration", () => {
     })
     expect(hasWalletEntry()).toBe(true)
   })
+  it("keeps a funded registration's entry when the recovery's receipt cannot be read after it confirmed", async () => {
+    const { recoverSipaDeposit } = await import("../src/features/deposit/sipaRecovery")
+    const { reconcileRegistrationRefund } = await import(
+      "../src/features/onboarding/registrationQuoteRecovery"
+    )
+    signOutNow()
+    await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 2 })
+    await getPendingStore().upsert(OWNER, { phase: "funded", fundedAt: 5, fundingTxHash: HASH })
+    const rail = SIPADepositStore.get(webStorage)
+    await rail.upsert(OLD, { phase: "recoverable", recoveryTxHash: undefined })
+    h.receipt.mockRejectedValue(new Error("rpc down"))
+    await expect(
+      recoverSipaDeposit(rail.get(OLD)!, {
+        channel: { target: OWNER, sendTransaction: h.send, waitForReceipt: h.wait },
+        chainId: 11155111,
+        token: TOKEN,
+        readBalance: async () => DAI / 5n,
+        readReceipt: (hash) => h.receipt({ hash }),
+        deployment: {} as never,
+        store: rail,
+        stealthKey: async () => ({} as never),
+        run: vi.fn(async () => {
+          await rail.upsert(OLD, { phase: "recovered", recoveryTxHash: HASH })
+          return HASH
+        }),
+      }),
+    ).resolves.toBe(HASH)
+    expect(getPendingStore().get(OWNER)).toMatchObject({ phase: "funded", fundedAt: 5 })
+    expect(hasWalletEntry()).toBe(true)
+    signOutNow()
+    await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 3 })
+    expect(hasWalletEntry()).toBe(true)
+    h.receipt.mockResolvedValue({
+      status: "success",
+      logs: [
+        {
+          address: TOKEN,
+          topics: encodeEventTopics({
+            abi: erc20Abi,
+            eventName: "Transfer",
+            args: { from: OLD, to: OWNER },
+          }),
+          data: encodeAbiParameters([{ type: "uint256" }], [15n * DAI]),
+        },
+      ],
+    })
+    await reconcileRegistrationRefund(getPendingStore().get(OWNER)!, h.config)
+    expect(getPendingStore().get(OWNER)).toMatchObject({
+      phase: "awaiting_deposit",
+      refundedEntry: { sipaAddress: OLD, recoveryTxHash: HASH, amount: String(15n * DAI) },
+    })
+    signOutNow()
+    await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 4 })
+    expect(hasWalletEntry()).toBe(true)
+  })
   it("keeps wallet entry when the receipt that bought it is unreadable during the restart", async () => {
-    const { registrationRefunded } = await import(
+    const { reconcileRegistrationRefund, registrationRefunded } = await import(
       "../src/features/onboarding/registrationQuoteRecovery"
     )
     const later = `0x${"99".repeat(32)}` as Hex
     expect(registrationRefunded(old)).toBe(true)
+    await reconcileRegistrationRefund(old, h.config)
     const rail = SIPADepositStore.get(webStorage)
     await rail.upsert(OLD, { phase: "recoverable" })
     await rail.upsert(OLD, { phase: "recovered", recoveryTxHash: later })

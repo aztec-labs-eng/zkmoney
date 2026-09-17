@@ -153,7 +153,6 @@ export async function recoverSipaDeposit(
     token,
     deps.chainId,
     hash,
-    balance,
     deps.readReceipt,
   ).catch(() => {})
   return hash
