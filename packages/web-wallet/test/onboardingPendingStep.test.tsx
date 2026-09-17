@@ -1513,6 +1513,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     nonce: "1",
     deadline: "9999999999",
     signature: "0x00",
+    reduced: true,
   }
 
   const claimWithWaiver = () =>
@@ -1580,6 +1581,26 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     } finally {
       h.amounts = { minimum: 0n, fee: 0n }
     }
+  })
+
+  it("a waived quote still totals the relay fee it signed", async () => {
+    await seedRecord()
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: 4102444800,
+      fee: "500000000000000000",
+      minDeposit: "4500000000000000000",
+      feeWaived: true,
+    })
+    await render()
+    const text = container.textContent!
+    expect(text).toContain("Tag priceWaived")
+    expect(text).toContain("Network fee0.5 DAI")
+    expect(text).toContain("Opening balance4.5 DAI")
+    expect(text).toContain("Total to send5 DAI")
+    expect(text).toContain("Send 5 DAI or more: 0.5 DAI covers the registration relay.")
+    expect(text).not.toContain("Total to send4.5 DAI")
   })
 
   it("a waived reload shows the fee as waived and can enter now, deposit later", async () => {

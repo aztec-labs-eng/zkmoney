@@ -27,6 +27,7 @@ export function domainOnlyConfig(over: Partial<AccountServiceConfig> = {}): Acco
     registrationFee: 0n,
     registrationMin: 0n,
     entitlementsToken: "",
+    registrationSweepFee: 0n,
     waivedFee: 0n,
     waivedMin: 0n,
     reducedTermsMax: 0,

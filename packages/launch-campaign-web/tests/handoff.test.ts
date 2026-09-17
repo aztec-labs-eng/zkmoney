@@ -42,7 +42,14 @@ describe("buildWalletHandoffUrl", () => {
     const reservation = {
       handle: "alice",
       free: true,
-      terms: { fee: "0", minDeposit: "0", nonce: "1", deadline: "2", signature: "0xabc" },
+      terms: {
+        fee: "500000000000000000",
+        minDeposit: "4500000000000000000",
+        nonce: "1",
+        deadline: "2",
+        signature: "0xabc",
+        reduced: true,
+      },
     } as const
     const paid = new URL(buildWalletHandoffUrl(BASE, "alice", reservation, null, false))
     expect(Object.fromEntries(paid.searchParams)).toEqual({ entry: "passkey", src: "campaign", rp: "localhost" })
@@ -116,15 +123,16 @@ describe("walletHandoffUrl", () => {
     expect(reservationIsFree("bob", reservedAt + day)).toBe(false)
   })
 
-  // The controller verifies this struct, so it must reach the wallet byte-for-byte. Quoted at
-  // fee 0, it only travels the earned route.
+  // The controller verifies this struct, so it must reach the wallet byte-for-byte. Quoted on the
+  // reduced schedule, it only travels the earned route.
   it("hands the operator-signed terms to the wallet", () => {
     const terms = {
-      fee: "0",
-      minDeposit: "10000000000000000000",
+      fee: "500000000000000000",
+      minDeposit: "4500000000000000000",
       nonce: "42",
       deadline: "1790000000",
       signature: `0x${"ab".repeat(65)}` as `0x${string}`,
+      reduced: true,
     }
     rememberReservation({ handle: "alice", free: true, reservedAt: Date.now(), terms })
     expect(reservationTerms("alice")).toEqual(terms)
@@ -150,6 +158,7 @@ describe("walletHandoffUrl", () => {
         nonce: "1",
         deadline: "1790000000",
         signature: `0x${"cd".repeat(65)}` as `0x${string}`,
+        reduced: false,
       },
     })
     expect(reservationIsFree("alice", reservedAt)).toBe(false)

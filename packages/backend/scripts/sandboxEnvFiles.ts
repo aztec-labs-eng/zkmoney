@@ -4,6 +4,8 @@
  * dependency tree.
  */
 
+import { REGISTRATION_EARNED_DEPOSIT_TOTAL } from "@obsidion/core/constants"
+
 export function envFile(entries: Record<string, string | undefined>): string {
   return (
     Object.entries(entries)
@@ -13,14 +15,18 @@ export function envFile(entries: Record<string, string | undefined>): string {
   )
 }
 
+/** Bearer the sandbox account-service accepts on POST /domain/entitlements, so a test can earn a tag. */
+export const SANDBOX_ENTITLEMENTS_TOKEN = "sandbox-entitlements"
+
 export function accountServiceSandboxEnv(values: {
   port: string
   configServiceBaseUrl: string
   l1RpcUrl: string
   domainOwnerPrivateKey: string
   /** Set when the sandbox manifest carries a RegistrationController: the standard SignedTerms
-   *  schedule is then required at boot (no silent-free fallback). */
-  registrationTerms?: { min: string; fee: string }
+   *  schedule is then required at boot (no silent-free fallback), and the reduced one opens at the
+   *  registration sweep fee so an earned tag can be tested. */
+  registrationTerms?: { min: string; fee: string; sweepFee: string }
 }): Record<string, string> {
   return {
     // The claim server mounts only the "domain" sub-service; unknown names fail config at boot.
@@ -36,6 +42,13 @@ export function accountServiceSandboxEnv(values: {
       ? {
           ACCOUNT_REGISTRATION_MIN: values.registrationTerms.min,
           ACCOUNT_REGISTRATION_FEE: values.registrationTerms.fee,
+          ACCOUNT_REGISTRATION_SWEEP_FEE: values.registrationTerms.sweepFee,
+          ACCOUNT_WAIVED_REGISTRATION_MIN: String(
+            REGISTRATION_EARNED_DEPOSIT_TOTAL - BigInt(values.registrationTerms.sweepFee),
+          ),
+          ACCOUNT_WAIVED_REGISTRATION_FEE: values.registrationTerms.sweepFee,
+          ACCOUNT_FREE_WAIVER_MAX: "500",
+          ACCOUNT_ENTITLEMENTS_TOKEN: SANDBOX_ENTITLEMENTS_TOKEN,
         }
       : {}),
   }
