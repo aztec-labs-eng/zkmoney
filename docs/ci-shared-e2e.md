@@ -57,14 +57,17 @@ Measure all E2E job runner time, including provisioning, builds, migration and t
 
 ### Measured baselines
 
-The [recent merge to `next`](https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/35123514399) is commit `f854309e3`, the base of this change. A second [isolated run on the implementation commit](https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/35172024861) provides a same-commit comparison. Both completed all nine E2E jobs successfully.
+The [recent merge to `next`](https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/35123514399) is commit `f854309e3`, the base of this change. [This PR](https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/35172024861) also ran the existing per-job stacks to provide a same-commit comparison. Both completed all nine E2E jobs successfully.
 
 | Run | E2E runner time | E2E elapsed time |
 | --- | --- | --- |
 | Merged `next`, `f854309e3` | 88m 33s | 24m 36s |
-| Isolated implementation, `1a9eea479` | 102m 45s | 15m 58s |
+| This PR | 102m 45s | 15m 58s |
+| This PR, shared stack | 33m 51s | 23m 42s |
 
-Runner time sums all nine E2E job durations, including migration, setup, report upload and teardown. Elapsed time runs from the first E2E job starting to the last E2E job completing; it includes delays between shard starts, which were larger in the merged baseline. Contract artifact compilation and unrelated sandbox jobs are outside both measurements. The merged baseline spent 40m 04s of aggregate runner time in its nine sandbox bring-up steps alone. Compare shared-mode results against both baselines and retain the same-commit comparison for acceptance.
+Runner time sums all E2E job durations (nine with per-job stacks, two with a shared stack), including migration, setup, report upload and teardown. Elapsed time runs from the first E2E job starting to the last E2E job completing; it includes delays between shard starts, which were larger in the merged baseline. Contract artifact compilation and unrelated sandbox jobs are outside both measurements. The merged baseline spent 40m 04s of aggregate runner time in its nine sandbox bring-up steps alone. Compare shared-mode results against both baselines and retain the same-commit comparison for acceptance.
+
+The first [shared Gantry run](https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/35172049379) passed all suites and isolated migration. Its two E2E jobs used **61.8% less runner time than the merged `next` baseline and 67.1% less than this PR's per-job stacks**. Elapsed time was 3.7% shorter than the merged baseline but 48.4% longer than this PR's per-job stacks, so the elapsed-time acceptance criterion has not passed. Within the shared job, ordinary suites took 6m 19s and sequential expiry suites took 6m 52s. These are results from one run; rollout remains disabled.
 
 ## Follow-up: native parallel steps
 
