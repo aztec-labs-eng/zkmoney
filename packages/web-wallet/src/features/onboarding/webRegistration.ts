@@ -82,6 +82,13 @@ export function archiveReplacedRegistration(record: PendingRegistrationRecord): 
   localStorage.setItem(REPLACED_KEY, JSON.stringify([closed, ...kept]))
 }
 
+/** An address the session re-entered is live again; its archived copy has nothing left to serve. */
+export function forgetReplacedRegistration(sipaAddress: string): void {
+  const key = sipaAddress.toLowerCase()
+  const kept = replacedRegistrations().filter((r) => r.sipaAddress.toLowerCase() !== key)
+  localStorage.setItem(REPLACED_KEY, JSON.stringify(kept))
+}
+
 function replacedRegistrations(): PendingRegistrationRecord[] {
   try {
     const raw = localStorage.getItem(REPLACED_KEY)

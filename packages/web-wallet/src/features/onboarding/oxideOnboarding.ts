@@ -11,7 +11,7 @@
  * into `claimTag`'s `AccountServiceClient` before its gated routes will pass (tracked
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
-import { refundedEntry } from "../identity/admission"
+import { forgetDepositAdmission, refundedEntry } from "../identity/admission"
 import { assertEarnedQuote } from "./earnedQuote"
 import { assertRegistrationRefunded, assertRegistrationUnfunded } from "./registrationQuoteRecovery"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -56,7 +56,11 @@ import {
   resolveBeneficiary,
   saveRegistrationTerms,
 } from "./registrationTerms"
-import { archiveReplacedRegistration, getPendingStore } from "./webRegistration"
+import {
+  archiveReplacedRegistration,
+  forgetReplacedRegistration,
+  getPendingStore,
+} from "./webRegistration"
 import { createWebRegistrationBroadcaster } from "./webRegistrationBroadcast"
 import {
   ContractService,
@@ -877,8 +881,9 @@ export async function claimTag(
   const prior = refundedRecord ?? replacedRecord
   if (prior) {
     // The checkpoint overwrites the old record; a deposit reaching its address later is recovered
-    // off this copy. The old address spent the account's one-shot broadcast only if it recorded
-    // one, or inherited that: a refund moves L1 funds and says nothing about it.
+    // off this copy, kept even when the name is refused before anything derives. The old address
+    // spent the account's one-shot broadcast only if it recorded one, or inherited that: a refund
+    // moves L1 funds and says nothing about it.
     archiveReplacedRegistration(prior)
     deps.replaced = {
       sipaAddress: prior.sipaAddress,
@@ -886,16 +891,29 @@ export async function claimTag(
       broadcastSpent: prior.broadcast || prior.replaced?.broadcastSpent === true,
     }
   }
+  // The address commits the fee, so a quote that only lowered the minimum re-derives the old
+  // address: the session re-enters that record under the corrected quote instead of replacing it.
+  const sameAddress = (sipaAddress: string) =>
+    prior !== undefined && sipaAddress.toLowerCase() === prior.sipaAddress.toLowerCase()
   if (refundedRecord) {
     const derive = deps.deriveRegistrationSipa
     deps.deriveRegistrationSipa = async (args) => {
       const result = await derive(args)
       await assertRegistrationRefunded(refundedRecord, config)
+      const reentry = sameAddress(result.sipaAddress)
       if (
         args.owner.toLowerCase() !== refundedRecord.account.toLowerCase() ||
-        result.sipaAddress.toLowerCase() === refundedRecord.sipaAddress.toLowerCase()
+        (reentry && (refundedRecord.fee === undefined || args.fee !== BigInt(refundedRecord.fee)))
       ) {
         throw new Error("The earned quote did not produce a new address for this wallet.")
+      }
+      if (reentry) {
+        // The refund emptied the address the deposit receipt vouches for; entry stays on the record.
+        if (entry && !refundedRecord.refundedEntry) {
+          await getPendingStore().upsert(refundedRecord.account, { refundedEntry: entry })
+        }
+        forgetDepositAdmission(refundedRecord)
+        forgetReplacedRegistration(refundedRecord.sipaAddress)
       }
       return result
     }
@@ -908,6 +926,7 @@ export async function claimTag(
       // checkpoint overwrites its record. Re-check emptiness here, right before that write: a
       // funded old address aborts the replace and keeps its recoverable record instead.
       await assertRegistrationUnfunded(replacedRecord, config)
+      if (sameAddress(result.sipaAddress)) forgetReplacedRegistration(replacedRecord.sipaAddress)
       return result
     }
   }

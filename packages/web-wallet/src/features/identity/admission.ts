@@ -148,6 +148,13 @@ export function cacheAdmission(address: string, l2Address: string): void {
   )
 }
 
+/** The receipt vouches for funds at one address; a refund that emptied it takes the receipt with it. */
+export function forgetDepositAdmission(record: PendingRegistrationRecord): void {
+  if (!hasDepositAdmission(record)) return
+  localStorage.removeItem(DEPOSIT_ENTRY_KEY)
+  window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
+}
+
 export function clearAdmission(): void {
   localStorage.removeItem(STORAGE_KEY)
   localStorage.removeItem(DEPOSIT_ENTRY_KEY)

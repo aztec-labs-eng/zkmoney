@@ -103,8 +103,12 @@ export function SecureNameNoticeCard() {
   }
 
   if (!record) return null
-  if (depositAdmitted || refunded) {
-    const needsRefund = registrationNeedsRefund(record, terms, true, sweepFee || undefined)
+  const needsRefund =
+    (depositAdmitted || refunded) &&
+    registrationNeedsRefund(record, terms, true, sweepFee || undefined)
+  // A past refund holds this hero only while the restart it calls for is still owed: a registration
+  // resumed under the corrected quote wants its deposit again.
+  if (depositAdmitted || needsRefund) {
     return (
       <button
         type="button"

@@ -12,6 +12,7 @@ import {
   NameClaimStore,
   PendingRegistrationStore,
   SIPADepositStore,
+  composeWireNameHash,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
@@ -20,7 +21,10 @@ import {
   getPendingStore,
   registrationRecordForSipa,
 } from "../src/features/onboarding/webRegistration"
-import { loadRegistrationTerms } from "../src/features/onboarding/registrationTerms"
+import {
+  loadRegistrationTerms,
+  saveRegistrationTerms,
+} from "../src/features/onboarding/registrationTerms"
 import { canManualRegistrationSweep } from "../src/features/onboarding/registrationSweep"
 import {
   recordDepositAdmission,
@@ -569,6 +573,73 @@ describe("refund then restart the earned registration", () => {
       expect.objectContaining({ sipaAddress: NEW }),
       expect.anything(),
     )
+  })
+  it("re-enters the refunded record when the corrected quote only lowered the minimum", async () => {
+    // A legacy earned quote (0.5 + 5) refunded at 5: the fee, and so the address, stay.
+    await getPendingStore().upsert(OWNER, {
+      fee: String(DAI / 2n),
+      nameHash: composeWireNameHash("demo", ENV.ensDomain),
+      r1Key: { qx: HASH, qy: HASH },
+      credentialId: "cred",
+    })
+    saveRegistrationTerms({
+      account: OWNER,
+      tag: "demo",
+      deadline: 1,
+      fee: String(DAI / 2n),
+      minDeposit: String(5n * DAI),
+      feeWaived: true,
+    })
+    h.derive.mockResolvedValue({
+      sipaAddress: OLD,
+      sipaArgs: {},
+      recordData: "0x1234",
+      registrationData: "0x1234",
+      sharedSecretSalt: HASH,
+      stealthScalar: 1n,
+    })
+    const legacy = getPendingStore().get(OWNER)!
+    recordDepositAdmission(legacy, 5n * DAI)
+    expect(hasDepositAdmission(legacy)).toBe(true)
+    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, legacy)
+    expect(result.kind).toBe("pending")
+    expect(h.broadcast).not.toHaveBeenCalled()
+    expect(getPendingStore().get(OWNER)).toMatchObject({
+      sipaAddress: OLD,
+      fee: String(DAI / 2n),
+      phase: "awaiting_deposit",
+      refundedEntry: { sipaAddress: OLD, amount: String(5n * DAI) },
+    })
+    expect(getPendingStore().get(OWNER)?.replaced).toBeUndefined()
+    // The receipt vouched for the refunded deposit: the resumed registration must ask for a new one.
+    expect(hasDepositAdmission(getPendingStore().get(OWNER)!)).toBe(false)
+    expect(registrationRecordForSipa(OLD)?.phase).toBe("awaiting_deposit")
+    expect(localStorage.getItem("webwallet.registration.replaced")).toBe("[]")
+    expect(loadRegistrationTerms(OWNER, "demo")).toMatchObject({
+      fee: String(DAI / 2n),
+      minDeposit: String((45n * DAI) / 10n),
+      feeWaived: true,
+      earnedExpected: true,
+    })
+    expect(hasWalletEntry()).toBe(true)
+    h.balance.mockResolvedValue(5n * DAI)
+    await expect(manualRegistrationSweep(getPendingStore().get(OWNER)!, { keys })).resolves.toBe(
+      HASH,
+    )
+    expect(h.buildSweep).toHaveBeenCalledWith(
+      expect.objectContaining({ sipaAddress: OLD }),
+      expect.anything(),
+    )
+  })
+  it("archives the old record before the quote, so a refusal before the derivation keeps it", async () => {
+    h.sign.mockRejectedValueOnce(new Error("rpc down"))
+    await expect(
+      claimTag("demo", keys, h.config, {} as never, undefined, true, undefined, old),
+    ).rejects.toThrow("rpc down")
+    expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(OLD)
+    expect(JSON.parse(localStorage.getItem("webwallet.registration.replaced")!)).toMatchObject([
+      { sipaAddress: OLD, phase: "failed_terminal" },
+    ])
   })
   it("leaves the broadcast to the relayer rail when the replaced address never used it", async () => {
     await getPendingStore().upsert(OWNER, { broadcast: false })

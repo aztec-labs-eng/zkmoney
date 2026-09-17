@@ -2,7 +2,11 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { PendingRegistrationStore, type PendingRegistrationRecord } from "@obsidion/front-core"
+import {
+  PendingRegistrationStore,
+  SIPADepositStore,
+  type PendingRegistrationRecord,
+} from "@obsidion/front-core"
 import type { Hex } from "viem"
 
 const h = vi.hoisted(() => ({
@@ -78,6 +82,7 @@ const { formatRemaining, saveRegistrationTerms } = await import(
 const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
 const { recordDepositAdmission } = await import("../src/features/identity/admission")
+const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 const { loadRegistrationTerms } = await import("../src/features/onboarding/registrationTerms")
 
 const ACCOUNT = "0x00000000000000000000000000000000000000f1"
@@ -116,6 +121,7 @@ beforeEach(async () => {
   vi.stubEnv("VITE_REGISTRATION_MIN", "")
   vi.stubEnv("VITE_REGISTRATION_FEE", "")
   ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+  ;(SIPADepositStore as unknown as { instance: unknown }).instance = null
   localStorage.clear()
   await getPendingStore().load()
   h.amounts = { minimum: 0n, fee: 0n }
@@ -251,6 +257,53 @@ describe("SecureNameNoticeCard — deposit admission", () => {
       expect(loadRegistrationTerms(ACCOUNT)).toEqual(terms)
     },
   )
+
+  it("asks for the deposit again once a refunded registration resumes under the corrected quote", async () => {
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    const legacy = record({ fee: "500000000000000000" })
+    await getPendingStore().upsert(ACCOUNT, {}, legacy)
+    const rail = SIPADepositStore.get(webStorage)
+    await rail.load()
+    await rail.upsert(
+      legacy.sipaAddress as Hex,
+      { phase: "recovered" },
+      {
+        recipientL2Address: L2_ADDRESS,
+        tokenAddress: legacy.depositToken,
+        tokenSymbol: "DAI",
+        l1ChainId: 11155111,
+        messageSecret: legacy.nameHash,
+        recoveryAddress: ACCOUNT,
+        recipientHash: legacy.nameHash,
+        amount: "5",
+        recoveryTxHash: legacy.nameHash,
+        startTime: 1,
+      },
+    )
+    const terms = {
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
+      fee: "500000000000000000",
+      feeWaived: true,
+    }
+    // The legacy 0.5 + 5 quote still owes its restart.
+    saveRegistrationTerms({ ...terms, minDeposit: "5000000000000000000" })
+    await render()
+    await settleReads()
+    expect(container.textContent).toContain("Registration needs recovery")
+    expect(container.textContent).toContain("The old deposit was recovered")
+    // Resumed under the corrected quote: the refund is history and the address wants its deposit.
+    await act(async () => {
+      saveRegistrationTerms({ ...terms, minDeposit: "4500000000000000000" })
+    })
+    await settleReads()
+    expect(container.textContent).toContain(
+      "Deposit 5 DAI: 0.5 DAI network fee plus 4.5 DAI opening balance. The tag is free.",
+    )
+    expect(container.textContent).not.toContain("Do not send another deposit")
+  })
 
   it("does not use another deposit address's receipt", async () => {
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
