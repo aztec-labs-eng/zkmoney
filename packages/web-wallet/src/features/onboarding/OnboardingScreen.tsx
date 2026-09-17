@@ -147,9 +147,9 @@ export function OnboardingScreen({
   const routeHandle = (routeParam === undefined ? null : normalizeTag(routeParam)) ?? undefined
   const { pathname } = useLocation()
   const [params] = useSearchParams()
-  // A route-bound grant is the authority for a blocklisted name. The open availability probe does
-  // not receive the bearer token, so its expected `blocked` answer must not stop the user before
-  // the authenticated /domain/sign request can validate the grant.
+  // A route-bound grant is the authority for a blocklisted name. The open availability probe still
+  // runs so a live reservation can stop the user before the passkey ceremony; only its `blocked`
+  // answer is ignored before the authenticated /domain/sign request validates the grant.
   const hasRouteGrant = Boolean(routeHandle && nameGrantToken())
   // The campaign hand-off (`/claim/:handle?entry=passkey`, launch-campaign-web handoff.ts): the
   // user already holds the shared passkey, so the wizard opens on the create step with entering
@@ -1335,7 +1335,8 @@ export function OnboardingScreen({
               )}
               {!passkeysSupported() && (
                 <p className="ww-invite-modal-error" role="alert">
-                  <Icon name="alert-triangle" size={14} color="var(--accent-pink)" /> {UNSUPPORTED_BROWSER_MESSAGE}
+                  <Icon name="alert-triangle" size={14} color="var(--accent-pink)" />{" "}
+                  {UNSUPPORTED_BROWSER_MESSAGE}
                 </p>
               )}
             </>
@@ -1499,7 +1500,8 @@ export function OnboardingScreen({
         busy={inviteBusy}
         header={inviteHeader}
         notice={step === "invite" ? inviteNotice : undefined}
-        checkAvailability={step === "invite" && !hasRouteGrant}
+        checkAvailability={step === "invite"}
+        allowBlocked={hasRouteGrant}
         resuming={resuming}
         onUnlock={(h) => void unlockAccess(h)}
         onLogIn={logIn}

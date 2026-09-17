@@ -75,7 +75,12 @@ describe("InvitationStep availability", () => {
   let root: Root
   const onUnlock = vi.fn()
 
-  const render = async (header: boolean = true, initialHandle?: string, resuming = false) => {
+  const render = async (
+    header: boolean = true,
+    initialHandle?: string,
+    resuming = false,
+    allowBlocked = false,
+  ) => {
     await act(async () => {
       root.render(
         <InvitationStep
@@ -83,6 +88,7 @@ describe("InvitationStep availability", () => {
           header={header ? <span /> : undefined}
           initialHandle={initialHandle}
           checkAvailability
+          allowBlocked={allowBlocked}
           resuming={resuming}
           onUnlock={onUnlock}
           onCancelSignIn={vi.fn()}
@@ -162,6 +168,26 @@ describe("InvitationStep availability", () => {
     await settle()
 
     expect(container.textContent).toContain("isn't available")
+    expect(cta().disabled).toBe(true)
+  })
+
+  it("lets a route grant pass a blocklisted name", async () => {
+    vi.stubGlobal("fetch", answering({ status: "blocked" }))
+    await render(true, undefined, false, true)
+    await type("admin")
+    await settle()
+
+    expect(container.textContent).not.toContain("isn't available")
+    expect(cta().disabled).toBe(false)
+  })
+
+  it("does not let a route grant pass a live reservation", async () => {
+    vi.stubGlobal("fetch", answering({ status: "reserved" }))
+    await render(true, undefined, false, true)
+    await type("satoshi")
+    await settle()
+
+    expect(container.textContent).toContain("is being claimed by someone else")
     expect(cta().disabled).toBe(true)
   })
 

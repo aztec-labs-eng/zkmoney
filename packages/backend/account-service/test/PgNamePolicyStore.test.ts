@@ -97,9 +97,15 @@ describe("PgNamePolicyStore.availability", () => {
     expect(await store.checkAvailability(OTHER_NAME, NOW)).toBe("available")
   })
 
-  it("is blocked for a blocklisted name, reservation or not", async () => {
+  it("is blocked for a blocklisted name without a live reservation", async () => {
     await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [buf(NAME)])
     expect(await store.checkAvailability(NAME, NOW)).toBe("blocked")
+  })
+
+  it("reports a live reservation before the blocklist", async () => {
+    await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)
+    await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [buf(NAME)])
+    expect(await store.checkAvailability(NAME, NOW)).toBe("reserved")
   })
 })
 
@@ -183,7 +189,9 @@ describe("PgNamePolicyStore.getOrCreateTerms", () => {
   })
 
   it("retries with a fresh nonce when the candidate collides with a DIFFERENT name's row", async () => {
-    expect((await store.getOrCreateTerms(NAME, nonceA, STANDARD, REDUCED, 2, true)).nonce).toBe(nonceA)
+    expect((await store.getOrCreateTerms(NAME, nonceA, STANDARD, REDUCED, 2, true)).nonce).toBe(
+      nonceA,
+    )
     // OTHER_NAME's first candidate collides with NAME's already-persisted nonce; the unique index
     // catches it and the store retries with a freshly-generated one rather than throwing.
     const result = await store.getOrCreateTerms(OTHER_NAME, nonceA, STANDARD, REDUCED, 2, true)

@@ -21,6 +21,7 @@ export function InvitationStep({
   notice,
   header,
   checkAvailability = false,
+  allowBlocked = false,
   resuming = false,
   onUnlock,
   onLogIn,
@@ -34,6 +35,8 @@ export function InvitationStep({
   header?: ReactNode
   /** Probe account-service for the typed tag. Off where the step renders as inert chrome. */
   checkAvailability?: boolean
+  /** A route grant may pass the blocklist; it never bypasses a live reservation. */
+  allowBlocked?: boolean
   /**
    * The user is picking a signup back up rather than starting one, so an existing reservation is
    * no longer a reason to stop them: it may well be their own, and only the claim server can say.
@@ -49,8 +52,9 @@ export function InvitationStep({
   const valid = normalizeTag(typed) !== null
   const { status: availability, checking } = useNameAvailability(typed, checkAvailability)
   // The probe answers anonymously: it knows a name is held, never by whom. Resuming, that is not
-  // enough to refuse — a blocked name is, because no key can take it.
-  const taken = availability === "blocked" || (availability === "reserved" && !resuming)
+  // enough to refuse. A blocklisted name is refused unless the route carries a grant for it.
+  const taken =
+    (availability === "blocked" && !allowBlocked) || (availability === "reserved" && !resuming)
   const submittable = valid && !taken
   const submit = (e: React.FormEvent) => {
     e.preventDefault()

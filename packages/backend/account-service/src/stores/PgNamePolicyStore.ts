@@ -97,16 +97,18 @@ export class PgNamePolicyStore {
    * `available`, exactly as checkAndReserve would let it be re-taken.
    */
   async checkAvailability(nameHash: Hex, nowSeconds: number): Promise<AvailabilityStatus> {
-    const blocked = await this.pool.query(`SELECT 1 FROM name_blocklist WHERE name_hash = $1`, [
-      hexToBuf(nameHash),
-    ])
-    if (blocked.rows.length > 0) return "blocked"
-
+    // Reservation wins over blocklist in this read model. Granted names are blocklisted by
+    // design, so callers must still be able to see that somebody else currently holds one.
     const reserved = await this.pool.query(
       `SELECT 1 FROM name_reservations WHERE name_hash = $1 AND deadline >= $2`,
       [hexToBuf(nameHash), nowSeconds],
     )
-    return reserved.rows.length > 0 ? "reserved" : "available"
+    if (reserved.rows.length > 0) return "reserved"
+
+    const blocked = await this.pool.query(`SELECT 1 FROM name_blocklist WHERE name_hash = $1`, [
+      hexToBuf(nameHash),
+    ])
+    return blocked.rows.length > 0 ? "blocked" : "available"
   }
 
   /** Binds an unused grant to `usedBy`; later presentations by that same identity remain valid.
