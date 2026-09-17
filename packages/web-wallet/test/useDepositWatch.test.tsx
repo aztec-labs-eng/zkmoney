@@ -15,7 +15,7 @@ it("does not grant a new address the previously observed balance while its read 
   const first = "0x0000000000000000000000000000000000000002" as Address
   const second = "0x0000000000000000000000000000000000000003" as Address
   function View({ address }: { address?: Address }) {
-    const value = useDepositWatch(config, address ? { token, address } : null)
+    const value = useDepositWatch(config, address ? { tokens: [{ token, scale: 1n }], address } : null)
     return <span>{String(value)}</span>
   }
   try {
