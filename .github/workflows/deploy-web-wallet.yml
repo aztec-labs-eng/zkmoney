@@ -19,6 +19,24 @@ name: CD — Web Wallet
 
 on:
   workflow_dispatch:
+  push:
+    branches: [next]
+    # Only the sources that reach the bundle. A backend, iac or docs merge must not queue behind
+    # the tier mutex for a bundle that would be byte-identical.
+    paths:
+      - packages/web-wallet/**
+      - "scripts/metrics/**"
+      - packages/front-core/**
+      - packages/design-system/**
+      - packages/sdk/**
+      - packages/core/**
+      - packages/config-client/**
+      - packages/passkey-web/**
+      - packages/proving-progress/**
+      - packages/contracts/**
+      - pnpm-lock.yaml
+      - .github/workflows/deploy-web-wallet.yml
+      - .github/scripts/web-wallet-publish.sh
 
 env:
   AZTEC_VERSION: 5.2.0
@@ -38,6 +56,7 @@ jobs:
   # Same job as deploy-new-version's `toolchain`: the aztec pool bakes the toolchain, so the Noir
   # compile costs a cache lookup here instead of a toolchain download on a hosted runner.
   toolchain:
+    if: github.event_name == 'workflow_dispatch'
     name: Compile contracts
     runs-on: gantry-aztec-8cpu
     timeout-minutes: 60
@@ -106,6 +125,7 @@ jobs:
           if-no-files-found: error
 
   publish:
+    if: github.event_name == 'workflow_dispatch'
     name: Build + publish (staging)
     needs: toolchain
     runs-on: ubuntu-latest
