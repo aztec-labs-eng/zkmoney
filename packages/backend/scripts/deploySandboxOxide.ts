@@ -1299,7 +1299,7 @@ is already set, it skips deployment and only writes config from those supplied a
         // Sandbox baseline is deposits-only (no enclave yet); run.sh passes --modes explicitly and
         // the relayer reads the subsidy managers from the pinned entry — this value just documents
         // the default.
-        OXIDE_RELAYER_MODES: "deposits,l1-operations",
+        OXIDE_RELAYER_MODES: "l1-operations",
         OXIDE_RELAYER_ALLOW_UNPROFITABLE: "true",
         L1_PRIVATE_KEY: env("L1_PRIVATE_KEY", DEFAULT_RELAYER_KEY),
       }),

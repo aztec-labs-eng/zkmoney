@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Runs oxide's upstream relayer against the local SANDBOX only. It sweeps SIPA
-# deposits AND finalizes zero-tip L2->L1 withdrawals via the Atlatl Pool, from
-# source at the vendor/oxide pin (configuration only, no fork). Production and
+# Runs oxide's upstream relayer against the local SANDBOX only. It submits broadcast
+# L1 operations, which complete zero-tip L2->L1 withdrawals via the Atlatl Pool, from
+# source at the vendor/oxide pin (configuration only, no fork). The resolver service
+# sweeps SIPA deposits. Production and
 # staging withdrawal finalization is run by OXIDE's own hosted relayer; this
 # script is sandbox tooling and has no production path.
 #
@@ -21,12 +22,11 @@
 # Usage:
 #   ./run.sh [--rebuild | --build-only] [extra relayer args…]
 #   Config comes from a gitignored .env.sandbox (written by deploySandboxOxide.ts,
-#   which sets OXIDE_RELAYER_MODES=deposits,l1-operations — l1-operations submits
-#   broadcast L1 operations such as swap-on-withdraw escrow deploys, with the
-#   caveat on --allow-unprofitable below); inline env
-#   vars still override it. Withdrawals additionally need a registered enclave
-#   (FleetSigner.connect fails without one), so add them once one is registered
-#   (start-servers-sandbox.sh --with-enclave does this).
+#   which sets OXIDE_RELAYER_MODES=l1-operations — the mode submits broadcast L1
+#   operations such as withdrawal completions and swap-on-withdraw escrow deploys,
+#   with the caveat on --allow-unprofitable below); inline env vars still override
+#   it. Withdrawal completion needs a registered enclave (FleetSigner.connect fails
+#   without one; start-servers-sandbox.sh --with-enclave registers the mock TEE).
 #
 # Env (any of these can live in .env.sandbox instead of the command line):
 #   L1_PRIVATE_KEY         required — the relayer EOA key (a local anvil key;
@@ -162,16 +162,14 @@ echo "== state db tag: $DEPLOYMENT_TAG =="
 # zero-payout operation under every policy); until the pin carries it, complete a sandbox swap by
 # calling SwapEscrowFactory.deploy yourself.
 #
-# deposits-only is the baseline; withdrawals additionally need a registered
-# enclave. --resolver-scope all is the relayer's own CLI default, stated explicitly.
-MODES="${OXIDE_RELAYER_MODES:-deposits}"
+# l1-operations is the only mode the sandbox needs; it requires a registered enclave.
+MODES="${OXIDE_RELAYER_MODES:-l1-operations}"
 ARGS=(run
   --deployment-env-manifest "$ENV_REGISTRY_URL" --portal "$PORTAL"
   --read-l1-rpc "${L1_RPC_URL:-http://localhost:8545}"
   --aztec-node "${AZTEC_NODE_URL:-http://localhost:8080}"
   --modes "$MODES"
   --signer env --private-key-env L1_PRIVATE_KEY
-  --resolver-scope all
   --allow-unprofitable "${OXIDE_RELAYER_ALLOW_UNPROFITABLE:-true}"
   # {portal} is resolved per deployment by the relayer: one manifest can serve several
   # (a roll appends the new portal beside the retired ones), and it refuses to let them
