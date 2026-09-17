@@ -857,46 +857,44 @@ jobs:
         timeout-minutes: 2
 
       - name: Preflight
+        id: preflight
         if: matrix.shard.shared
         run: exec scripts/e2e/forward-signals.sh pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts preflight
         timeout-minutes: 4
 
       # Each lane claims ordinary suites from the coordinator until none remain, so short suites
-      # back-fill behind long ones. continue-on-error lets the other lanes and the expiry step
-      # finish; "Report shared run" fails the job on any failed or missing suite.
+      # back-fill behind long ones. A failed lane fails the job at the group's implicit wait-all,
+      # after the other lanes have finished; the failing lane is the red step.
       - parallel:
           - name: Lane 1
             if: matrix.shard.shared
-            continue-on-error: true
             timeout-minutes: 40
             run: exec scripts/e2e/forward-signals.sh pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts lane 1
           - name: Lane 2
             if: matrix.shard.shared
-            continue-on-error: true
             timeout-minutes: 40
             run: exec scripts/e2e/forward-signals.sh pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts lane 2
           - name: Lane 3
             if: matrix.shard.shared
-            continue-on-error: true
             timeout-minutes: 40
             run: exec scripts/e2e/forward-signals.sh pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts lane 3
           - name: Lane 4
             if: matrix.shard.shared
-            continue-on-error: true
             timeout-minutes: 40
             run: exec scripts/e2e/forward-signals.sh pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts lane 4
 
       # Expiry scenarios warp chain time, so they run one at a time after every lane has stopped.
+      # They still run after a failed lane, but not after a cancel or a stack that never passed
+      # preflight (preflight is skipped on the migration entry, which skips this too).
       - name: Expiry suites
-        if: matrix.shard.shared
-        continue-on-error: true
+        if: ${{ !cancelled() && steps.preflight.outcome == 'success' }}
         run: exec scripts/e2e/forward-signals.sh pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts expiry
         timeout-minutes: 15
 
       # The stack must still be healthy after the last suite: a coordinator that died after the
       # results were written would otherwise pass the report gate.
       - name: Final health check
-        if: matrix.shard.shared
+        if: ${{ !cancelled() && steps.preflight.outcome == 'success' }}
         run: pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts health
         timeout-minutes: 2
 
@@ -936,14 +934,18 @@ jobs:
         working-directory: packages/web-wallet
 
       - name: Stop sandbox services
+        id: teardown
         if: always()
         timeout-minutes: 2
         run: pnpm sandbox:down
 
       # After cleanup, so the recorded elapsed time includes it. This is the gate: every expected
-      # suite must have a passing result.json, or the job fails here.
+      # suite needs a passing result.json, every lane, the expiry step and the health check a
+      # passing record, and the teardown a success outcome, or the job fails here.
       - name: Report shared run
         if: always() && matrix.shard.shared
+        env:
+          E2E_CLEANUP_OUTCOME: ${{ steps.teardown.outcome }}
         run: pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts report
 
       # always(), not !cancelled(): the job-level timeout above cancels the job, so a shard that

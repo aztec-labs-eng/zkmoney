@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url"
 import { createConnection } from "node:net"
 import { e2eBuildEnv } from "../../packages/web-wallet/e2e/support/build-env.js"
 import manifest from "./suites.json" with { type: "json" }
-import { CANARY_SUITES } from "./coordinator.js"
+import { MODES, summarize, type Mode } from "./report.mjs"
 import { stopGroup as kill, waitForExit } from "./processes.js"
 import { captureLiveOutput, failureAnnotation } from "./output.js"
 
@@ -24,8 +24,6 @@ import { captureLiveOutput, failureAnnotation } from "./output.js"
  * read from the environment, and `local` chains them for a one-machine run.
  */
 type Suite = (typeof manifest)[number]
-type Mode = "shared" | "canary"
-const MODES: Mode[] = ["shared", "canary"]
 const STACK_PORTS = [8080, 8081, 8083, 8545, 5001, 5060, 5070, 5071, 5090, 5499]
 const IDENTITY = [
   "E2E_RUN_KEY",
@@ -318,9 +316,7 @@ function listening(port: number) {
   })
 }
 
-const STEP_RECORDS = ["lane-1", "lane-2", "lane-3", "lane-4", "expiry", "health"]
-
-/** A lane or expiry step's own outcome; report needs it because those steps run continue-on-error. */
+/** A step's own verdict for `report`: a lane can fail after each suite it ran wrote a passing result. */
 function recordStep(id: Identity, name: string, error: unknown) {
   mkdirSync(resolve(id.dir, "steps"), { recursive: true })
   writeFileSync(
@@ -335,14 +331,6 @@ function recordStep(id: Identity, name: string, error: unknown) {
       null,
       2,
     ),
-  )
-}
-
-function expectedSuites(mode: Mode) {
-  return manifest.filter((s) =>
-    mode === "canary"
-      ? s.phase === "ordinary" && CANARY_SUITES.includes(s.id)
-      : s.phase === "ordinary" || s.phase === "expiry",
   )
 }
 
@@ -523,8 +511,8 @@ async function expiry(id: Identity) {
   if (error) throw error
 }
 
-/** The gate: every expected suite must have a passing result, or the job fails here. */
-function report(id: Identity) {
+/** The gate: every expected suite, every step and the teardown must have passed, or the job fails. */
+function report(id: Identity, cleanup: string | undefined) {
   const read = (name: string) => {
     const file = resolve(id.dir, name)
     return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined
@@ -532,23 +520,8 @@ function report(id: Identity) {
   // PXE stores and signer keys never reach the artifact.
   rmSync(resolve(id.dir, "state"), { recursive: true, force: true })
   const run = read("run.json") ?? {}
-  const suites = expectedSuites(id.mode).map(
-    (s) =>
-      read(`${s.id}/result.json`) ?? {
-        id: s.id,
-        phase: s.phase,
-        status: "missing",
-        lane: undefined,
-      },
-  )
-  const steps = STEP_RECORDS.map(
-    (name) => read(`steps/${name}.json`) ?? { name, status: "missing" },
-  )
+  const { status, suites, steps, failed } = summarize(id.mode, read, cleanup)
   const finished = Date.now()
-  const status =
-    suites.every((r) => r.status === "passed") && steps.every((r) => r.status === "passed")
-      ? "passed"
-      : "failed"
   const summary = {
     runKey: id.runKey,
     mode: id.mode,
@@ -575,13 +548,7 @@ function report(id: Identity) {
   if (process.env.GITHUB_STEP_SUMMARY)
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n${headline}\n\n${table}`)
   console.log(`${headline}\n\n${table}`)
-  if (status !== "passed")
-    throw new Error(
-      `Not passed: ${[...suites, ...steps]
-        .filter((r) => r.status !== "passed")
-        .map((r) => `${r.id ?? r.name} (${r.status}${r.error ? `: ${r.error}` : ""})`)
-        .join("; ")}`,
-    )
+  if (status !== "passed") throw new Error(`Not passed: ${failed.join("; ")}`)
 }
 
 /** One-machine run of the same steps; lanes are child processes, as in CI. */
@@ -592,6 +559,7 @@ async function local(mode: string) {
   armDeadline(id)
   console.log(`Shared E2E ${mode} run ${id.runKey}; reports: ${id.dir}`)
   let error: unknown
+  let cleanup: string | undefined
   try {
     await up(id)
     await build(id)
@@ -633,21 +601,21 @@ async function local(mode: string) {
     abort.abort(new Error("Shared E2E teardown"))
     for (const { child } of children) kill(child)
     await delay(2000)
-    const cleanup = spawn("pnpm", ["sandbox:down"], { cwd: root, stdio: "inherit" })
+    const down = spawn("pnpm", ["sandbox:down"], { cwd: root, stdio: "inherit" })
     const status = await new Promise<number>((resolve) => {
       const timer = setTimeout(() => {
-        cleanup.kill("SIGKILL")
+        down.kill("SIGKILL")
         resolve(1)
       }, 30_000)
-      cleanup.once("exit", (code) => {
+      down.once("exit", (code) => {
         clearTimeout(timer)
         resolve(code ?? 1)
       })
     })
-    if (status !== 0) error ??= new Error("Sandbox cleanup failed")
+    cleanup = status === 0 ? "success" : "failure"
     for (const { child } of children) kill(child, "SIGKILL")
   }
-  report(id)
+  report(id, cleanup)
   if (error) throw error
 }
 
@@ -701,7 +669,7 @@ try {
       break
     }
     case "report":
-      report(identity())
+      report(identity(), process.env.E2E_CLEANUP_OUTCOME)
       break
     default:
       throw new Error(USAGE)
