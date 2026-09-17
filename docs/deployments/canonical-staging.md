@@ -41,3 +41,7 @@ The ordinary wallet and manifest publishers refuse canonical staging writes once
 ## Validation boundary
 
 Local tests cover class and checksum mismatches, historical identity recovery without a populated device cache, source sponsorship and exits, retained API/database checks, authenticated stamp failures, conditional writes, interruptions, exact-byte resume and residual plans. A full browser canary with existing staged accounts, funded deposits and old paylinks remains a release acceptance check. These code changes do not authorize a live deployment.
+
+## Browser RPC continuity
+
+Use `l1RpcOverrideSha256` in a canonical request to retain a reviewed browser L1 RPC override from `WEB_WALLET_L1_RPC_URL`. The workflow verifies the SHA-256 checksum before the build. The build records the actual override checksum in `build-target.json`; publication verifies that checksum against the request. Keep credentials out of the request and logs. Without a pin, a desired release uses the profile RPC. Check this choice before adoption because a provider change can stop deposit discovery.

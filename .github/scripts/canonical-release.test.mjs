@@ -278,3 +278,15 @@ test("generated density asset names are valid but URL and traversal syntax are r
     f.files.delete(key)
   }
 })
+
+test("canonical release rejects a bundle that lost the pinned browser RPC", () => {
+  const f = fixture()
+  f.request.l1RpcOverrideSha256 = "c".repeat(64)
+  const build = JSON.parse(f.files.get("build-target.json"))
+  build.desiredRequest = requestId(f.request)
+  f.files.set("build-target.json", Buffer.from(JSON.stringify(build)))
+  assert.throws(() => releaseObjects(f.request, f.files, f.profileBytes), /L1 RPC override differs/)
+  build.l1RpcOverrideSha256 = f.request.l1RpcOverrideSha256
+  f.files.set("build-target.json", Buffer.from(JSON.stringify(build)))
+  assert.doesNotThrow(() => releaseObjects(f.request, f.files, f.profileBytes))
+})

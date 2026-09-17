@@ -159,6 +159,9 @@ export function bakedConfigProfile(options: BakedConfigProfileOptions = {}): Plu
             profileCompatibility: "history-v1",
             desiredRequest: env.VITE_DESIRED_REQUEST ?? null,
             profileSnapshotSha256: env.VITE_CONFIG_PROFILE_SHA256 ?? null,
+            l1RpcOverrideSha256: env.VITE_L1_RPC_URL
+              ? createHash("sha256").update(env.VITE_L1_RPC_URL).digest("hex")
+              : null,
           },
           null,
           2,
