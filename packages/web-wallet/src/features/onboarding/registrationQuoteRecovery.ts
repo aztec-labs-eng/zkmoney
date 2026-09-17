@@ -234,8 +234,10 @@ const reconciling = new Map<string, Promise<void>>()
  * Settle a refund whose receipt wait did not finish: the hash is stamped at submission, the
  * `recovered` phase only on confirmation, and only while the address holds nothing, since funds
  * can reach it again after the refund. A receipt is read once per hash; a reverted one is
- * unstamped so the address can be recovered again. A confirmed hash the rail's record holds under
- * another token's name is read the same way, to learn whether it moved the registration token.
+ * unstamped so the address can be recovered again. The balance read is the registration token's,
+ * so it settles the rail's record only while that record names the token. Under another token's
+ * name the record keeps its phase: its hash is read only to learn whether it moved the
+ * registration token.
  */
 export function reconcileRegistrationRefund(
   record: PendingRegistrationRecord,
@@ -254,13 +256,16 @@ export function reconcileRegistrationRefund(
   const settled = deposit.phase === "recovered"
   const named = deposit.tokenAddress?.toLowerCase() === record.depositToken.toLowerCase()
   const remembered = refundEvidence(record).includes(hash)
-  if (settled && (named || remembered)) return Promise.resolve()
+  // A settled record in the registration token vouches for its hash without a receipt.
+  const unread = !remembered && !(settled && named)
+  const unsettled = !settled && named
+  if (!unread && !unsettled) return Promise.resolve()
   const key = `${deposit.sipaAddress.toLowerCase()}:${hash}`
   let inflight = reconciling.get(key)
   if (!inflight) {
     const client = l1PublicClient(config)
     inflight = (async () => {
-      if (!remembered) {
+      if (unread) {
         const receipt = await client.getTransactionReceipt({ hash })
         if (receipt.status !== "success") {
           if (!settled)
@@ -272,7 +277,7 @@ export function reconcileRegistrationRefund(
         }
         if (refundedAmount(receipt, record) > 0n) rememberRefund(record, hash)
       }
-      if (settled) return
+      if (!unsettled) return
       const balance = await client.readContract({
         address: record.depositToken,
         abi: erc20Abi,

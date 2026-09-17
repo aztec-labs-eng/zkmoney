@@ -423,6 +423,41 @@ describe("a refund submitted in an earlier session", () => {
   })
 })
 
+describe("the rail's record under another token's name", () => {
+  const usdc = { tokenAddress: target, tokenSymbol: "USDC", tokenDecimals: 6 }
+  it.each(["recoverable", "sweeping"] as const)(
+    "keeps its %s phase for the token that reached the address after the refund",
+    async (phase) => {
+      await markRefunded()
+      expect(registrationRefunded(record)).toBe(true)
+      await rail().upsert(sipa, { phase, ...usdc })
+      await reconcileRegistrationRefund(record, config)
+      expect(rail().get(sipa)).toMatchObject({ phase, recoveryTxHash: hash, tokenAddress: target })
+      expect(h.receipt).not.toHaveBeenCalled()
+      expect(h.balance).not.toHaveBeenCalled()
+      expect(registrationRefunded(record)).toBe(true)
+      await expect(assertRegistrationRefunded(record, config)).resolves.toEqual({
+        amount: 5n * dai,
+        txHash: hash,
+      })
+      expect(rail().get(sipa)?.phase).toBe(phase)
+    },
+  )
+  it("learns the refund its unread hash moved without settling the record", async () => {
+    await rail().upsert(sipa, { phase: "recoverable", recoveryTxHash: hash, ...usdc })
+    expect(registrationRefunded(record)).toBe(false)
+    await reconcileRegistrationRefund(record, config)
+    expect(h.receipt).toHaveBeenCalledWith({ hash })
+    expect(h.balance).not.toHaveBeenCalled()
+    expect(rail().get(sipa)).toMatchObject({
+      phase: "recoverable",
+      recoveryTxHash: hash,
+      tokenAddress: target,
+    })
+    expect(registrationRefunded(record)).toBe(true)
+  })
+})
+
 describe("replacing an address nothing reached", () => {
   it("allows it while the address is empty and unfunded", async () => {
     await expect(assertRegistrationUnfunded(record, config)).resolves.toBeUndefined()
