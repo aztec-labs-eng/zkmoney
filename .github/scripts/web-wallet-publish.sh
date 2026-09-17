@@ -166,7 +166,12 @@ aws s3 cp "${DIST}/assets/sqlite3-opfs-async-proxy.js" "s3://${BUCKET}/${KEY_PRE
 
 echo "== root files, then index.html"
 STAMP_EXCLUDES=()
-[ "${GENERATION}" != true ] || STAMP_EXCLUDES=(--exclude "build-target.json")
+if [ "${GENERATION}" = true ]; then
+  # The stamp marks a complete generation. Remove it before the first root write, so a retry
+  # over a completed prefix never shows the old stamp beside files that are still changing.
+  STAMP_EXCLUDES=(--exclude "build-target.json")
+  aws s3 rm "s3://${BUCKET}/${KEY_PREFIX}build-target.json"
+fi
 aws s3 sync "${DIST}" "s3://${BUCKET}/${KEY_PREFIX%/}" \
   --exclude "assets/*" --exclude "index.html" "${STAMP_EXCLUDES[@]}" --cache-control "${RUNTIME_CACHE_CONTROL}"
 aws s3 cp "${DIST}/index.html" "s3://${BUCKET}/${KEY_PREFIX}index.html" \

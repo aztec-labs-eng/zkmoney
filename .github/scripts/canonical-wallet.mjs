@@ -23,7 +23,7 @@ import {
   requestId,
   validateCanonicalRequest,
 } from "./canonical-release.mjs"
-import { assertCanonicalDispatch } from "./canonical-target.mjs"
+import { assertCanonicalDispatch, canonicalTarget } from "./canonical-target.mjs"
 import { canonicalStore } from "./canonical-store.mjs"
 
 const request = JSON.parse(process.env.DESIRED_REQUEST)
@@ -49,6 +49,8 @@ try {
           artifacts: request.artifacts,
           portal: request.portal,
           manifestUrl: request.manifestUrl,
+          profileId: request.profileId,
+          network: canonicalTarget(request.target).network,
           nodeUrl: request.nodeAuthorization?.url,
         }),
         { mode: 0o600 },

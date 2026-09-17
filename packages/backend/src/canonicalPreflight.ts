@@ -27,14 +27,16 @@ export async function inspectCanonicalCompatibility(
     artifacts: ClassArtifactCatalog
     portal: string
     manifestUrl: string
+    profileId: string
+    network: string
     nodeUrl?: string
     nodeApiKey?: string
   },
   artifactFetch: typeof fetch = fetch,
 ) {
   const profile = configProfileSchema.parse(input.profile)
-  if (profile.profileId !== "staging-v5" || profile.network !== "testnet")
-    throw new Error("Expected the canonical staging profile")
+  if (profile.profileId !== input.profileId || profile.network !== input.network)
+    throw new Error("The profile is not the selected canonical target's profile")
   const resolveArtifact = createClassArtifactResolver(input.artifacts, artifactFetch)
   const nodeFor = (url: string) => {
     if (input.nodeApiKey && url !== input.nodeUrl)

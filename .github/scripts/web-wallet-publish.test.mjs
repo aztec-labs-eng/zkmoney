@@ -83,6 +83,7 @@ else if(args[0] === 'ssm') {
   }
  }; walk(args[2]);
 } else if(args[0] === 's3' && args[1] === 'cp') put(args[2],args[3]);
+else if(args[0] === 's3' && args[1] === 'rm') fs.rmSync(path.join('objects', args[2].slice('s3://wallet-bucket/'.length)), {force:true});
 else if(args[0] === 's3api' && args[1] === 'get-object') {
  if(process.env.FAIL_READ && value('--key').endsWith(process.env.FAIL_READ)) process.exit(1);
  const file = path.join('objects', value('--key'));
@@ -115,6 +116,7 @@ else if(args[0] === 's3api' && args[1] === 'get-object') {
       }
     },
     files,
+    root,
   }
 }
 
@@ -134,6 +136,26 @@ test("generation publish verifies every uploaded object before its completion st
   assert.equal(last[1], "cp")
   assert.equal(last[3], "s3://wallet-bucket/generations/wallet-gen-fresh/build-target.json")
   assert.ok(!calls.some((a) => a[0] === "lambda" || a[1] === "create-invalidation"))
+})
+
+test("generation publish removes a previous completion stamp before its first root write", async (t) => {
+  const f = fixture(t)
+  const stamp = "objects/generations/wallet-gen-fresh/build-target.json"
+  mkdirSync(path.dirname(path.join(f.root, stamp)), { recursive: true })
+  writeFileSync(path.join(f.root, stamp), JSON.stringify({ desiredRequestId: "previous" }))
+  await f.run()
+  const calls = f.calls()
+  const removal = calls.findIndex((a) => a[1] === "rm")
+  const firstRootWrite = calls.findIndex(
+    (a) => (a[1] === "sync" || a[1] === "cp") && !a[3].includes("/assets"),
+  )
+  assert.ok(removal >= 0)
+  assert.equal(
+    calls[removal][2],
+    "s3://wallet-bucket/generations/wallet-gen-fresh/build-target.json",
+  )
+  assert.ok(removal < firstRootWrite)
+  assert.equal(readFileSync(path.join(f.root, stamp), "utf8"), f.files["build-target.json"])
 })
 
 for (const overrides of [{ WRONG_ACCOUNT: "1" }, { WRONG_HOST: "1" }, { WRONG_BUCKET: "1" }]) {
