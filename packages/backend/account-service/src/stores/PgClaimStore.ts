@@ -288,6 +288,16 @@ export class PgClaimStore {
     return result.rows.map((row) => bufToHex(row.name_hash))
   }
 
+  /** The names under `keyId` whose claim was signed: a `reserved` row whose sign never finished
+   * is not one. Deadline is not a condition, since an issued claim stays a completed one. */
+  async issuedNameHashesFor(keyId: string): Promise<Hex[]> {
+    const result = await this.pool.query<{ name_hash: Buffer }>(
+      "SELECT name_hash FROM domain_claims WHERE key_id = $1 AND status = 'issued'",
+      [keyId],
+    )
+    return result.rows.map((row) => bufToHex(row.name_hash))
+  }
+
   /**
    * Delete a batch of rows past deadline + grace, oldest first. Bounded per sweep; `SKIP LOCKED`
    * keeps a sweep from blocking a concurrent reserve holding the row lock.

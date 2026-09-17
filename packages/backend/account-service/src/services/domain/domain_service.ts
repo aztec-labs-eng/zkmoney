@@ -160,6 +160,19 @@ export class DomainService {
     }
   }
 
+  /**
+   * The names a verified key holds a signed claim for. The campaign records a reservation from
+   * this when its own write failed on a /domain/sign 200, so a claim the sign never completed must
+   * not appear.
+   */
+  async issuedNames(keyId: string): Promise<Hex[]> {
+    try {
+      return await this.claims.issuedNameHashesFor(keyId)
+    } catch {
+      throw new HttpError(503, "claim ledger unavailable")
+    }
+  }
+
   async signName(input: SignNameInput): Promise<SignNameOutput> {
     const nowSeconds = await this.nowSeconds()
 

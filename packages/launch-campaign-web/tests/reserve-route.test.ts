@@ -23,32 +23,40 @@ const CLAIM = { signature: `0x${"ab".repeat(65)}`, nonce: "1", deadline: "179000
 const ENTITLEMENTS_TOKEN = "campaign-to-account-service"
 
 type Route = "/domain/sign" | "/domain/entitlements" | "/domain/reservation"
-type Replies = Partial<Record<Route, ClaimServerReply | "hang">>
+type Replies = Partial<Record<Route, ClaimServerReply | "hang" | "truncate">>
 
 let close: (() => void) | undefined
 afterEach(() => close?.())
 
 /**
  * A backend fronting a claim server that answers `replies`: by default a claim on sign, `{created}`
- * on the entitlement push, and on the reservation lookup the names this server signed for the key,
- * as the real ledger would. The entitlement push is configured unless `token` is empty.
+ * on the entitlement push, and on the reservation lookup what the real ledger would list for the
+ * key: every name it saw a sign for, and among the issued ones those it answered with a claim.
+ * The entitlement push is configured unless `token` is empty.
  */
 async function backendWithClaimServer(
   replies: Replies = {},
   token = ENTITLEMENTS_TOKEN,
   campaign: Partial<CampaignContext> = {},
 ) {
+  const issued = new Set<string>()
   const { url, server, seen } = await fakeClaimServer((req: ClaimServerRequest) => {
     const reply = replies[req.url as Route]
+    if (req.url === "/domain/sign") {
+      const answer = reply ?? { status: 200, body: CLAIM }
+      const { keyId, nameHash } = req.body as { keyId: string; nameHash: string }
+      if (typeof answer === "object" && answer.status === 200) issued.add(`${keyId}:${nameHash}`)
+      return answer
+    }
     if (reply) return reply
-    if (req.url === "/domain/sign") return { status: 200, body: CLAIM }
     if (req.url === "/domain/entitlements") return { status: 200, body: { created: true } }
     if (req.url === "/domain/reservation") {
       const { keyId } = req.body as { keyId: string }
       const nameHashes = seen
         .filter((r) => r.url === "/domain/sign" && (r.body as { keyId: string }).keyId === keyId)
         .map((r) => (r.body as { nameHash: string }).nameHash)
-      return { status: 200, body: { nameHashes } }
+      const issuedNameHashes = nameHashes.filter((h) => issued.has(`${keyId}:${h}`))
+      return { status: 200, body: { nameHashes, issuedNameHashes } }
     }
     return { status: 404, body: { error: "not found" } }
   })
@@ -294,6 +302,26 @@ describe("POST /api/registration/reserve", () => {
     })
   })
 
+  it("relays the 200 with the credit kept when the entitlement push is cut off mid-body", async () => {
+    const { backend, grants } = await backendWithClaimServer(
+      { "/domain/entitlements": "truncate" },
+      ENTITLEMENTS_TOKEN,
+      { entitlementsTimeoutMs: 200 },
+    )
+    const host = await inviter(backend)
+    for (let n = 1; n <= FRIENDS_FOR_FREE_TAG; n++) {
+      const friend = await invitedFriend(backend, host.cookie)
+      const started = Date.now()
+      expect((await reserveViaProxy(backend, friend, `friend${n}`)).status).toBe(200)
+      expect(Date.now() - started).toBeLessThan(3_000)
+    }
+    expect(grants()).toHaveLength(1)
+    expect(userRow(backend, host.signer.address)).toMatchObject({
+      invite_count_general: FRIENDS_FOR_FREE_TAG,
+      entitlement_camp: null,
+    })
+  })
+
   it("skips the entitlement push when no token is configured", async () => {
     const { backend, grants } = await backendWithClaimServer({}, "")
     const host = await inviter(backend)
@@ -345,6 +373,24 @@ describe("POST /api/registration/reservation", () => {
     expect((await pickName(backend, jar.header(), "alice", friend.address)).status).toBe(200)
   })
 
+  it("binds nothing for a claim the claim server never issued", async () => {
+    const replies: Replies = {
+      "/domain/sign": { status: 503, body: { error: "claim ledger unavailable" } },
+    }
+    const { backend, lookups } = await backendWithClaimServer(replies)
+    const host = await inviter(backend)
+    const friend = await invitedFriend(backend, host.cookie)
+    expect((await reserveViaProxy(backend, friend, "alice")).status).toBe(503)
+
+    // The ledger lists the claim whose sign failed, but not as issued.
+    const res = await recoverViaProxy(backend, friend, "alice")
+    expect(res.status).toBe(409)
+    expect(lookups()).toHaveLength(1)
+    expect(userRow(backend, friend.address).handle).toBeNull()
+    expect(userRow(backend, host.signer.address).invite_count_general).toBe(0)
+    expect(counts(backend)).toEqual({ credited: 0, pending: 1, rewards: 0 })
+  })
+
   it("binds nothing for a name the ledger does not hold for the key", async () => {
     const { backend } = await backendWithClaimServer()
     const signer = testSigner(generatePrivateKey())
@@ -370,10 +416,11 @@ describe("POST /api/registration/reservation", () => {
   })
 
   it("answers 404 for a key no campaign user signs in with", async () => {
+    const ghost = namehash(`ghost.${TEST_ENS_DOMAIN}`)
     const { backend } = await backendWithClaimServer({
       "/domain/reservation": {
         status: 200,
-        body: { nameHashes: [namehash(`ghost.${TEST_ENS_DOMAIN}`)] },
+        body: { nameHashes: [ghost], issuedNameHashes: [ghost] },
       },
     })
     const stranger = testSigner(generatePrivateKey())

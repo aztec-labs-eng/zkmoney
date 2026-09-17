@@ -387,7 +387,8 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
    * recording failed after the claim server's 200), without another `/domain/sign`. Same
    * authentication as reserve: the key's own signature, here over account-service's timestamped
    * reservation preimage, which its gate verifies before it lists the names that key claimed. The
-   * handle is bound only when its namehash is among them.
+   * handle is bound only when its namehash is among the claims the claim server signed: a claim
+   * whose sign failed is listed too, and stays pending here as its refused reserve did.
    */
   app.post("/api/registration/reservation", async (c) => {
     const body = (await c.req.json().catch(() => null)) as {
@@ -414,10 +415,10 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       }
       return c.json(result.body as object, result.status as ContentfulStatusCode)
     }
-    const held = (result.body as { nameHashes?: unknown } | null)?.nameHashes
+    const issued = (result.body as { issuedNameHashes?: unknown } | null)?.issuedNameHashes
     const nameHash = namehash(`${handle}.${ctx.ensDomain}`)
-    if (!Array.isArray(held) || !held.some((h) => String(h).toLowerCase() === nameHash)) {
-      throw apiError(409, "The claim server holds no reservation of this name for the key")
+    if (!Array.isArray(issued) || !issued.some((h) => String(h).toLowerCase() === nameHash)) {
+      throw apiError(409, "The claim server issued no claim of this name to the key")
     }
     const recorded = await recordReservation(db, { keyId, handle, holdDeadline: undefined })
     if (!recorded) throw apiError(404, "No campaign user signs in with this key")

@@ -117,8 +117,8 @@ function badRequest(message: string): ReserveNameResult {
 }
 
 /** POST JSON over Node http/https (see the module comment on why not `fetch`), relaying the raw
- * status, parsed body, and numeric Retry-After. Rejects on a transport error, or once `timeoutMs`
- * passes without a complete answer. */
+ * status, parsed body, and numeric Retry-After. Rejects on a transport error, on an answer cut off
+ * before its body completed, or once `timeoutMs` passes without a complete answer. */
 function postJson(
   url: string,
   headers: Record<string, string>,
@@ -128,6 +128,24 @@ function postJson(
   const u = new URL(url)
   const request = u.protocol === "https:" ? httpsRequest : httpRequest
   return new Promise((resolve, reject) => {
+    let settled = false
+    const settle = (outcome: () => void) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      outcome()
+    }
+    const fail = (err: Error) => {
+      settle(() => reject(err))
+      r.destroy(err)
+    }
+    const timer =
+      timeoutMs === undefined
+        ? undefined
+        : setTimeout(
+            () => fail(new Error(`account-service gave no answer within ${timeoutMs}ms`)),
+            timeoutMs,
+          )
     const r = request(
       {
         protocol: u.protocol,
@@ -157,18 +175,16 @@ function postJson(
             typeof retryAfterRaw === "string" && /^\d+$/.test(retryAfterRaw)
               ? Number(retryAfterRaw)
               : undefined
-          resolve({ status: res.statusCode ?? 502, body, retryAfterSec })
+          settle(() => resolve({ status: res.statusCode ?? 502, body, retryAfterSec }))
         })
+        res.on("error", fail)
+        // After "end" this is a no-op; before it, the answer was cut off.
+        res.on("close", () =>
+          fail(new Error("account-service closed the connection before the answer completed")),
+        )
       },
     )
-    r.on("error", reject)
-    if (timeoutMs !== undefined) {
-      const timer = setTimeout(
-        () => r.destroy(new Error(`account-service gave no answer within ${timeoutMs}ms`)),
-        timeoutMs,
-      )
-      r.on("close", () => clearTimeout(timer))
-    }
+    r.on("error", fail)
     r.end(payload)
   })
 }

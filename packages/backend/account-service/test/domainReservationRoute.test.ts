@@ -40,11 +40,12 @@ const subjectOf = (a: PrivateKeyAccount) => a.address.toLowerCase()
 const pool = createPool()
 const hasher = new IdentityHasher("test-pepper")
 
-function buildApp(opts: { testMode?: boolean; claimsPool?: Pool; live?: boolean } = {}): Express {
-  const signer = {
-    signTypedData: vi.fn(async () => SIG),
-    address: USER,
-  } as unknown as OperatorSigner
+function buildApp(
+  opts: { testMode?: boolean; claimsPool?: Pool; live?: boolean; signerFailsOnce?: boolean } = {},
+): Express {
+  const signTypedData = vi.fn(async () => SIG)
+  if (opts.signerFailsOnce) signTypedData.mockRejectedValueOnce(new Error("signer unavailable"))
+  const signer = { signTypedData, address: USER } as unknown as OperatorSigner
   const service = new DomainService(
     {
       registry: `0x${"11".repeat(20)}` as Address,
@@ -107,14 +108,19 @@ async function signedLookup(
   return lookup(base, { keyId, timestamp }, signature)
 }
 
-async function claim(base: string, account: PrivateKeyAccount, nameHash: Hex): Promise<void> {
+async function claim(
+  base: string,
+  account: PrivateKeyAccount,
+  nameHash: Hex,
+  expectedStatus = 200,
+): Promise<void> {
   const signature = await signatureOver(account, DOMAIN_SIGN_PREIMAGE(nameHash, USER))
   const res = await fetch(`${base}/domain/sign`, {
     method: "POST",
     headers: { "content-type": "application/json", [BOOTSTRAP_SIGNATURE_HEADER]: signature },
     body: JSON.stringify({ keyId: subjectOf(account), nameHash, userAddress: USER }),
   })
-  expect(res.status).toBe(200)
+  expect(res.status).toBe(expectedStatus)
 }
 
 beforeEach(async () => {
@@ -144,8 +150,24 @@ describe("POST /domain/reservation", () => {
 
       const res = await signedLookup(base, alice)
       expect(res.status).toBe(200)
-      const { nameHashes } = (await res.json()) as { nameHashes: Hex[] }
+      const { nameHashes, issuedNameHashes } = (await res.json()) as {
+        nameHashes: Hex[]
+        issuedNameHashes: Hex[]
+      }
       expect([...nameHashes].sort()).toEqual([NAME_A, NAME_B].sort())
+      expect([...issuedNameHashes].sort()).toEqual([NAME_A, NAME_B].sort())
+    })
+  })
+
+  it("lists a claim whose sign failed, but not among the issued ones", async () => {
+    await withServer(buildApp({ signerFailsOnce: true }), async (base) => {
+      await claim(base, alice, NAME_A, 500)
+      const rows = await pool.query("SELECT status, signature FROM domain_claims")
+      expect(rows.rows).toEqual([{ status: "reserved", signature: null }])
+
+      const res = await signedLookup(base, alice)
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ nameHashes: [NAME_A], issuedNameHashes: [] })
     })
   })
 
@@ -155,7 +177,7 @@ describe("POST /domain/reservation", () => {
 
       const res = await signedLookup(base, alice)
       expect(res.status).toBe(200)
-      expect(await res.json()).toEqual({ nameHashes: [] })
+      expect(await res.json()).toEqual({ nameHashes: [], issuedNameHashes: [] })
     })
   })
 
@@ -285,7 +307,7 @@ describe("POST /domain/reservation under test mode", () => {
 
       const res = await lookup(base, { keyId: "k", timestamp: now() })
       expect(res.status).toBe(200)
-      expect(await res.json()).toEqual({ nameHashes: [NAME_A] })
+      expect(await res.json()).toEqual({ nameHashes: [NAME_A], issuedNameHashes: [NAME_A] })
     })
   })
 })

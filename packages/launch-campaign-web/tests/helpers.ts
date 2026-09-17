@@ -161,10 +161,10 @@ export interface ClaimServerReply {
 }
 
 /** A claim server stand-in on an ephemeral port (the proxy dials node:http, so a fetch stub would
- * never see it); `respond` answers per request, or leaves it open forever with "hang", and every
- * request is kept in `seen`. */
+ * never see it); `respond` answers per request, leaves it open forever with "hang", or sends a 200
+ * whose body is cut off with "truncate", and every request is kept in `seen`. */
 export async function fakeClaimServer(
-  respond: (req: ClaimServerRequest) => ClaimServerReply | "hang",
+  respond: (req: ClaimServerRequest) => ClaimServerReply | "hang" | "truncate",
 ): Promise<{ url: string; server: Server; seen: ClaimServerRequest[] }> {
   const seen: ClaimServerRequest[] = []
   const server = createServer((req, res) => {
@@ -181,6 +181,12 @@ export async function fakeClaimServer(
       seen.push(request)
       const reply = respond(request)
       if (reply === "hang") return
+      if (reply === "truncate") {
+        res.writeHead(200, { "content-type": "application/json", "content-length": "99" })
+        res.write("{")
+        setTimeout(() => res.destroy(), 20)
+        return
+      }
       res.writeHead(reply.status, { "content-type": "application/json", ...reply.headers })
       res.end(JSON.stringify(reply.body))
     })

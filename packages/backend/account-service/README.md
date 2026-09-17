@@ -139,9 +139,10 @@ signup, this ledger is the only record that does.
   this server's clock is a 401: the preimage carries no nonce, so the bound is what keeps a captured
   lookup from being replayed forever. An unsigned request is a 401 `missing credentials`, which is
   also how a rollout checks the route is live.
-- **Reply** `{ nameHashes }`: the `name_hash` of every `domain_claims` row under the verified key,
-  whatever its status or deadline, until the retention sweep removes it. It reads nothing else and
-  writes nothing.
+- **Reply** `{ nameHashes, issuedNameHashes }`: the `name_hash` of every `domain_claims` row under
+  the verified key, whatever its status or deadline, until the retention sweep removes it, and the
+  subset whose claim was signed (`status = 'issued'`), which is what the launch campaign trusts when
+  it records a reservation its own write missed. It reads nothing else and writes nothing.
 - **Limits**: the `onboarding-requests` ceiling it shares with `/domain/sign`, never the name budget.
   `FREEZE` refuses it like any POST.
 - Under `IS_TEST_MODE` the gate is a pass-through, so the route becomes an unsigned lookup by the

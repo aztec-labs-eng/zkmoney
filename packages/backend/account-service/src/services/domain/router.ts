@@ -8,7 +8,8 @@
  *   POST /domain/sign       - gated; the EIP-712 NameClaim {signature, nonce, deadline}, quoted
  *                             against the subject's recorded entitlement
  *   POST /domain/reservation - gated, read-only; the name hashes the subject has claimed, so
- *                             sign-in can tell which of a passkey's keys holds a signup
+ *                             sign-in can tell which of a passkey's keys holds a signup, and the
+ *                             ones its claim was signed for, which the campaign recovers from
  *   POST /domain/entitlements - shared-token; the campaign records that a subject earned their tag.
  *                             Unmounted when no token is configured
  *
@@ -183,7 +184,11 @@ export function createDomainRouter(
     freshTimestamp,
     async (req, res) => {
       try {
-        res.json({ nameHashes: await service.claimedNames(ledgerKey(req)) })
+        const key = ledgerKey(req)
+        res.json({
+          nameHashes: await service.claimedNames(key),
+          issuedNameHashes: await service.issuedNames(key),
+        })
       } catch (err) {
         respondHttpError(res, err, "domain/reservation")
       }
