@@ -133,6 +133,7 @@ try {
         VITE_CONFIG_EXPECTED_PROFILE_ID: request.profileId,
         VITE_SITE_ORIGIN: request.frontendUrl,
         DESIRED_FRONTEND_TARGET: "canonical-staging",
+        DESIRED_L1_RPC_OVERRIDE_SHA256: request.l1RpcOverrideSha256 ?? "",
         VITE_CLASS_ARTIFACT_CATALOG: canonical(request.artifacts ?? {}),
         DESIRED_ACCOUNT_TEST_MODE: String(request.accountService.testMode),
       }

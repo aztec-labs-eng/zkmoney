@@ -41,6 +41,11 @@ export function validateCanonicalRequest(request, baseline = true) {
   )
     throw new Error("Invalid canonical staging destination or identity")
   if (
+    request.l1RpcOverrideSha256 !== undefined &&
+    !/^[a-f0-9]{64}$/.test(request.l1RpcOverrideSha256)
+  )
+    throw new Error("Invalid canonical L1 RPC override checksum")
+  if (
     request.supersedes !== undefined &&
     (!/^[a-f0-9]{64}$/.test(request.supersedes) ||
       (baseline && request.before?.completion?.requestId !== request.supersedes))
@@ -98,6 +103,8 @@ export function releaseObjects(request, files, profileBytes) {
     build.desiredRequest !== requestId(request)
   )
     throw new Error("Canonical bundle identity differs")
+  if (request.l1RpcOverrideSha256 && build.l1RpcOverrideSha256 !== request.l1RpcOverrideSha256)
+    throw new Error("Canonical browser L1 RPC override differs")
   for (const file of runtimeFiles)
     if (hash(files.get(file)) !== request.before.objects[file].sha256)
       throw new Error(
