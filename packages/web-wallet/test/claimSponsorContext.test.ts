@@ -1,12 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest"
 
-const { loadClaimFpcPolicy, loadClaimFpcPolicyAt, registerSponsorFpc, hasClaimFpcSubscription } = vi.hoisted(() => ({
-  loadClaimFpcPolicy: vi.fn(),
-  loadClaimFpcPolicyAt: vi.fn(),
-  registerSponsorFpc: vi.fn(),
-  hasClaimFpcSubscription: vi.fn(),
-}))
+const { loadClaimFpcPolicy, loadClaimFpcPolicyAt, registerSponsorFpc, hasClaimFpcSubscription } =
+  vi.hoisted(() => ({
+    loadClaimFpcPolicy: vi.fn(),
+    loadClaimFpcPolicyAt: vi.fn(),
+    registerSponsorFpc: vi.fn(),
+    hasClaimFpcSubscription: vi.fn(),
+  }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   claimFpcPolicySponsorsAnyCall: () => true,
@@ -46,14 +47,17 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     identity: {
       account: "0x" + "22".repeat(20),
       nameHash: "0x" + "33".repeat(32),
-      generations: [currentFpc, "0x00000000000000000000000000000000000000000000000000000000000001f4"].map(
-        (fpcAddress) => ({ fpcAddress, namePortal: "0x" + "44".repeat(20) }),
-      ),
+      generations: [
+        currentFpc,
+        "0x00000000000000000000000000000000000000000000000000000000000001f4",
+      ].map((fpcAddress) => ({ fpcAddress, namePortal: "0x" + "44".repeat(20) })),
     },
   }),
 }))
 
-vi.mock("../src/features/onboarding/oxideGenerations", () => ({ loadOxideGenerations: async () => ({}) }))
+vi.mock("../src/features/onboarding/oxideGenerations", () => ({
+  loadOxideGenerations: async () => ({}),
+}))
 let currentFpc = ""
 
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -217,7 +221,10 @@ describe("the rail a flow declares decides what its subscribe leg carries", () =
   it("fails naming the offered rails when the deployment has none under the declared name", async () => {
     await expect(
       claimSponsorContext(
-        manifestDeps("0x00000000000000000000000000000000000000000000000000000000000001fa", "0xacc7"),
+        manifestDeps(
+          "0x00000000000000000000000000000000000000000000000000000000000001fa",
+          "0xacc7",
+        ),
         "airdrop",
       ),
     ).rejects.toThrow(/no rail named "airdrop"/)
@@ -226,7 +233,10 @@ describe("the rail a flow declares decides what its subscribe leg carries", () =
 
 describe("the deployment generation a flow names decides which ClaimFPC it rides", () => {
   it("selects the named generation's FPC and hands its tuple to the gate", async () => {
-    const deps = manifestDeps("0x00000000000000000000000000000000000000000000000000000000000001fb", "0xacc8")
+    const deps = manifestDeps(
+      "0x00000000000000000000000000000000000000000000000000000000000001fb",
+      "0xacc8",
+    )
     loadClaimFpcPolicyAt.mockResolvedValue({
       rail: railByName(DEPLOYED_RAILS as never, RAIL_REGISTERED),
       fpcAddress: address("0x00000000000000000000000000000000000000000000000000000000000001f4"),
@@ -235,8 +245,12 @@ describe("the deployment generation a flow names decides which ClaimFPC it rides
     const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { tuple: HISTORIC_TUPLE })
 
     expect(loadClaimFpcPolicyAt.mock.calls[0][2]).toBe(HISTORIC_TUPLE.fpcBeneficiary)
-    expect(sponsor.fpcAddress.toString()).toBe("0x00000000000000000000000000000000000000000000000000000000000001f4")
-    expect(registrationGateWitness.mock.calls[0][0].generation.fpcAddress).toBe(sponsor.fpcAddress.toString())
+    expect(sponsor.fpcAddress.toString()).toBe(
+      "0x00000000000000000000000000000000000000000000000000000000000001f4",
+    )
+    expect(registrationGateWitness.mock.calls[0][0].generation.fpcAddress).toBe(
+      sponsor.fpcAddress.toString(),
+    )
   })
 
   it("hands the current tuple to the gate when no generation is named", async () => {
@@ -253,7 +267,10 @@ describe("the deployment generation a flow names decides which ClaimFPC it rides
     const nameless = { version: "v6" } as unknown as OxideEnvTuple
     await expect(
       claimSponsorContext(
-        manifestDeps("0x00000000000000000000000000000000000000000000000000000000000001fd", "0xacc11"),
+        manifestDeps(
+          "0x00000000000000000000000000000000000000000000000000000000000001fd",
+          "0xacc11",
+        ),
         RAIL_REGISTERED,
         { tuple: nameless },
       ),
@@ -262,14 +279,17 @@ describe("the deployment generation a flow names decides which ClaimFPC it rides
   })
 
   it("refuses a retired rail whose gate this wallet can only satisfy on the current deployment", async () => {
-    const deps = manifestDeps("0x00000000000000000000000000000000000000000000000000000000000001fb", "0xacc10")
+    const deps = manifestDeps(
+      "0x00000000000000000000000000000000000000000000000000000000000001fb",
+      "0xacc10",
+    )
     loadClaimFpcPolicyAt.mockResolvedValue({
       rail: railByName(DEPLOYED_RAILS as never, RAIL_REGISTRATION_BROADCAST),
       fpcAddress: address("0x00000000000000000000000000000000000000000000000000000000000001f4"),
     })
 
-    await expect(claimSponsorContext(deps, RAIL_REGISTRATION_BROADCAST, { tuple: HISTORIC_TUPLE })).rejects.toThrow(
-      /gates on nameClaim/,
-    )
+    await expect(
+      claimSponsorContext(deps, RAIL_REGISTRATION_BROADCAST, { tuple: HISTORIC_TUPLE }),
+    ).rejects.toThrow(/gates on nameClaim/)
   })
 })

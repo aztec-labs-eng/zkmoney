@@ -57,7 +57,8 @@ const CATALOG = [
 ]
 /** The chain the identity resolver really reads: both factories, one registry, one record. */
 const reader = {
-  predictAccountAddress: async (factory: string) => (factory === PREVIOUS_FACTORY ? PREVIOUS_ACCOUNT : ACTIVE_ACCOUNT),
+  predictAccountAddress: async (factory: string) =>
+    factory === PREVIOUS_FACTORY ? PREVIOUS_ACCOUNT : ACTIVE_ACCOUNT,
   readNameOf: async (_registry: string, account: string) =>
     account === ACTIVE_ACCOUNT ? await h.readNameOf() : await h.previousName(),
   readAccountMetadataRegistry: async () => METADATA,
@@ -92,7 +93,8 @@ const account = {
 }
 /** The address exists only under the held key's master key AND signing key. */
 const deriveAccountAddress = vi.fn(async (candidate: Fr, pubkeyHex: string) => ({
-  toString: () => (candidate.toString() === msk.toString() && pubkeyHex === PUBKEY ? ADDR : "0xother"),
+  toString: () =>
+    candidate.toString() === msk.toString() && pubkeyHex === PUBKEY ? ADDR : "0xother",
 }))
 const wallet = { deriveAccountAddress, createObsidionAccount: async () => account } as never
 const config = { rpId: "localhost" } as never

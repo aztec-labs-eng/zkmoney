@@ -41,7 +41,9 @@ function cloneMeta(contract: string, meta: Record<string, unknown>): Record<stri
   try {
     return deepFreeze(JSON.parse(JSON.stringify(meta)) as Record<string, unknown>)
   } catch (error) {
-    throw new Error(`Config snapshot: ${contract}.meta must be JSON data (${(error as Error).message})`)
+    throw new Error(
+      `Config snapshot: ${contract}.meta must be JSON data (${(error as Error).message})`,
+    )
   }
 }
 
@@ -197,7 +199,8 @@ export class ContractService {
   private requireMatchingNetwork(config: ContractServiceConfig): void {
     if (config.network !== this.network) {
       throw new Error(
-        `Config snapshot is for network "${config.network}" but this ContractService is on ` + `"${this.network}"`,
+        `Config snapshot is for network "${config.network}" but this ContractService is on ` +
+          `"${this.network}"`,
       )
     }
   }
@@ -221,7 +224,9 @@ export class ContractService {
     return { ...config, contracts, oxide: config.oxide && { ...config.oxide } }
   }
 
-  private static addressesOf(config: ContractServiceConfig): ReadonlyMap<ContractName, AztecAddress> {
+  private static addressesOf(
+    config: ContractServiceConfig,
+  ): ReadonlyMap<ContractName, AztecAddress> {
     const addresses = new Map<ContractName, AztecAddress>()
     for (const [name, entry] of Object.entries(config.contracts)) {
       if (entry?.address) {
@@ -347,7 +352,9 @@ export class ContractService {
     portal: string
   }> {
     if (!this.config) {
-      throw new Error(`No L1 addresses found for network "${this.network}" — a local ledger states none`)
+      throw new Error(
+        `No L1 addresses found for network "${this.network}" — a local ledger states none`,
+      )
     }
     const tuple = await this.resolveOxideTuple()
 
@@ -368,7 +375,9 @@ export class ContractService {
    * from the config snapshot (a local ledger states none). A narrow escape hatch: higher layers
    * parse contract-specific immutable data without contracts depending on sdk types.
    */
-  private async getRegistryContractMetadata(contract: ContractName): Promise<Record<string, unknown> | undefined> {
+  private async getRegistryContractMetadata(
+    contract: ContractName,
+  ): Promise<Record<string, unknown> | undefined> {
     return this.config?.contracts[contract]?.meta
   }
 
@@ -404,7 +413,11 @@ export class ContractService {
       const address = (await this.configAddressMap()).get(contract)
       // Mainnet has no state where the token is legitimately unknowable — fail at the cause;
       // other networks degrade softly, and reverse lookup stays soft everywhere.
-      if (address === undefined && contract === DEFAULT_CONTRACTS.oxideToken && this.network === Network.MAINNET) {
+      if (
+        address === undefined &&
+        contract === DEFAULT_CONTRACTS.oxideToken &&
+        this.network === Network.MAINNET
+      ) {
         throw new OxideTupleUnresolvedError(
           "mainnet oxideToken is unresolved: no oxide tuple (manifest unreachable or " +
             "incompatible, or no pointer configured)",
@@ -462,7 +475,9 @@ export class ContractService {
     return await this.getContractInstanceWithAddress(address)
   }
 
-  private async getContractInstanceWithAddress(address: AztecAddress): Promise<ContractInstanceWithAddress> {
+  private async getContractInstanceWithAddress(
+    address: AztecAddress,
+  ): Promise<ContractInstanceWithAddress> {
     try {
       // First try to get from PXE (which has its own caching). PXE stores the
       // address preimage only; the wallet's contracts are never upgraded, so
@@ -499,7 +514,9 @@ export class ContractService {
     }
   }
 
-  private async getContractInstanceFromNode(address: AztecAddress): Promise<ContractInstanceWithAddress | undefined> {
+  private async getContractInstanceFromNode(
+    address: AztecAddress,
+  ): Promise<ContractInstanceWithAddress | undefined> {
     try {
       const contractInstance = await this.node.getContract(address)
       if (contractInstance) {
@@ -518,7 +535,9 @@ export class ContractService {
    * store or an undecodable buffer — and propagates rather than being reported
    * as a miss.
    */
-  private async tryGetArtifactFromPXE(address: AztecAddress): Promise<ContractArtifact | undefined> {
+  private async tryGetArtifactFromPXE(
+    address: AztecAddress,
+  ): Promise<ContractArtifact | undefined> {
     // No PXE reads as "PXE does not know the instance".
     if (!this.pxe) return undefined
     const contractInstance = await this.getContractInstanceFromPXE(address)
@@ -574,7 +593,8 @@ export class ContractService {
       if (!classId) throw new Error("Historical artifact lookup requires a pinned contract class")
       if (address) {
         const cached = await this.tryGetArtifactFromPXE(address)
-        if (cached && (await getContractClassFromArtifact(cached)).id.toString() === classId) return cached
+        if (cached && (await getContractClassFromArtifact(cached)).id.toString() === classId)
+          return cached
       }
       if (resolvedName) {
         const bundled = await getHardcodedArtifact(resolvedName, this.options)
@@ -609,7 +629,10 @@ export class ContractService {
     return resolveInstanceArtifact(this.node, address, fallback, this.options.resolveClassArtifact)
   }
 
-  public async getArtifactForContract(contract: ContractName, knownAddress?: AztecAddress): Promise<ContractArtifact> {
+  public async getArtifactForContract(
+    contract: ContractName,
+    knownAddress?: AztecAddress,
+  ): Promise<ContractArtifact> {
     if (knownAddress) {
       return this.fetchArtifact({ contractName: contract, address: knownAddress })
     }
@@ -659,12 +682,17 @@ export class ContractService {
     }
   }
 
-  public async registerContractWithAddress(contractAddress: AztecAddress, contractName?: ContractName): Promise<void> {
+  public async registerContractWithAddress(
+    contractAddress: AztecAddress,
+    contractName?: ContractName,
+  ): Promise<void> {
     try {
       // Check if already registered
       const contractInstanceFromPXE = await this.getContractInstanceFromPXE(contractAddress)
       if (contractInstanceFromPXE) {
-        const artifact = await this.pxe.getContractArtifact(contractInstanceFromPXE.originalContractClassId)
+        const artifact = await this.pxe.getContractArtifact(
+          contractInstanceFromPXE.originalContractClassId,
+        )
         if (artifact) {
           return
         }
@@ -684,7 +712,9 @@ export class ContractService {
 
       await registerContractInPXE(this.pxe, contractInstanceFromNode, artifact)
 
-      console.log(`Successfully registered contract at ${contractAddress.toString().slice(0, 6)}...`)
+      console.log(
+        `Successfully registered contract at ${contractAddress.toString().slice(0, 6)}...`,
+      )
     } catch (error) {
       console.error(`Error registering contract at ${contractAddress.toString()}:`, error)
       throw error
@@ -732,14 +762,21 @@ export class ContractService {
 
         await registerContractInPXE(this.pxe, instance, artifact)
 
-        console.log(`Successfully registered obsidion account contract at ${address.toString().slice(0, 6)}...`)
+        console.log(
+          `Successfully registered obsidion account contract at ${address
+            .toString()
+            .slice(0, 6)}...`,
+        )
       }
 
       const registeredAccounts = await this.pxe.getRegisteredAccounts()
       if (!registeredAccounts.some((acc: CompleteAddress) => acc.address.equals(address))) {
         // Register the account with the private key
         const partialAddress = await computePartialAddress(instance)
-        const compAddress = await CompleteAddress.fromSecretKeyAndPartialAddress(secretKey, partialAddress)
+        const compAddress = await CompleteAddress.fromSecretKeyAndPartialAddress(
+          secretKey,
+          partialAddress,
+        )
 
         if (!compAddress.address.equals(address)) {
           throw new Error(

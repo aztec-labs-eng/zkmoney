@@ -178,11 +178,14 @@ const type = async (value: string) => {
 }
 const submitField = async () => {
   await act(async () =>
-    byTestId("by-tag-step")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    byTestId("by-tag-step")!.dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    ),
   )
   await flush()
 }
-const navigatedTo = (route: string) => h.navigate.mock.calls.some((call) => (call as unknown[])[0] === route)
+const navigatedTo = (route: string) =>
+  h.navigate.mock.calls.some((call) => (call as unknown[])[0] === route)
 const lastOptions = () => {
   const calls = h.enterWithPasskey.mock.calls
   return calls[calls.length - 1][3] as EnterOptions
@@ -192,7 +195,8 @@ const failures = () =>
   h.fireEvent.mock.calls
     .filter((c) => c[0] === "action_failed")
     .map((c) => [(c[1] as { action: string }).action, (c[1] as { code: string }).code])
-const resolvedEvents = () => h.fireEvent.mock.calls.filter((c) => c[0] === "passkey_by_tag_lookup_resolved")
+const resolvedEvents = () =>
+  h.fireEvent.mock.calls.filter((c) => c[0] === "passkey_by_tag_lookup_resolved")
 
 const L2 = `0x${"ac".repeat(32)}`
 const OTHER = `0x${"bd".repeat(32)}`
@@ -221,7 +225,8 @@ const nameless = () => ({
 const IOS =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 Version/26.0 Mobile/15E148 Safari/604.1"
 const userAgent = Object.getOwnPropertyDescriptor(Navigator.prototype, "userAgent")!
-const onPhone = () => Object.defineProperty(navigator, "userAgent", { value: IOS, configurable: true })
+const onPhone = () =>
+  Object.defineProperty(navigator, "userAgent", { value: IOS, configurable: true })
 
 /** A closed first prompt on `path`, then the by-tag tap. */
 async function arriveAndFindByTag(path = "/enter?handle=alice") {
@@ -274,12 +279,19 @@ describe("the offer", () => {
     h.enterWithPasskey.mockRejectedValueOnce(closed())
     await render()
     expect(refused()?.dataset.reason).toBe("PasskeyNotOfferedError")
-    expect(byTestId("passkey-causes")?.querySelector("h3")?.textContent).toBe("What could have gone wrong?")
+    expect(byTestId("passkey-causes")?.querySelector("h3")?.textContent).toBe(
+      "What could have gone wrong?",
+    )
     expect(
-      Array.from(byTestId("passkey-causes")?.querySelectorAll("strong") ?? [], (title) => title.textContent),
+      Array.from(
+        byTestId("passkey-causes")?.querySelectorAll("strong") ?? [],
+        (title) => title.textContent,
+      ),
     ).toEqual(["It hasn't synced yet", "This browser can't see it", "It's a different tag"])
     expect(container.textContent).toContain("hasn't synced yet")
-    expect(container.textContent).toContain("the phone that holds the passkey is the one scanning the code")
+    expect(container.textContent).toContain(
+      "the phone that holds the passkey is the one scanning the code",
+    )
     expect(container.textContent).not.toContain("Safari on this phone")
     expect(container.textContent).toContain("different tag")
     expect(byTestId("enter-by-tag")?.textContent).toBe("Find my passkey by tag")
@@ -527,7 +539,10 @@ describe("the pinned sign-in", () => {
     await submitField()
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
     fetchMock.mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({}) })
-    h.reservedNameHashes.mockResolvedValueOnce([namehash("alice.zk.money"), namehash("bob.zk.money")])
+    h.reservedNameHashes.mockResolvedValueOnce([
+      namehash("alice.zk.money"),
+      namehash("bob.zk.money"),
+    ])
     await click("by-tag-sign-in")
     expect(h.navigate).toHaveBeenCalledWith("/claim/bob?resume=1", { replace: true })
     expect(navigatedTo("/claim/alice?resume=1")).toBe(false)
@@ -536,7 +551,9 @@ describe("the pinned sign-in", () => {
   it("a pinned entry whose reservation lookup timed out keeps the by-tag way back", async () => {
     const { AccountServiceTimeoutError } = await import("@obsidion/front-core")
     await reachFound()
-    h.enterWithPasskey.mockRejectedValueOnce(new AccountServiceTimeoutError("/domain/reservation", 15_000))
+    h.enterWithPasskey.mockRejectedValueOnce(
+      new AccountServiceTimeoutError("/domain/reservation", 15_000),
+    )
     await click("by-tag-sign-in")
     expect(refused()?.dataset.reason).toBe("error")
     expect(failures()).not.toContainEqual(["enter:by-tag", "passkey_not_on_device"])
@@ -718,7 +735,9 @@ describe("the completion writes", () => {
   const MAP_KEY = "obsidion.obsidion_web_passkey_identity_map"
 
   async function seedSession() {
-    const { setActiveCredentialId, setActiveStorageId } = await import("../src/platform/storage/activeStorage")
+    const { setActiveCredentialId, setActiveStorageId } = await import(
+      "../src/platform/storage/activeStorage"
+    )
     setActiveStorageId("storage-a")
     setActiveCredentialId(CREDENTIAL)
     localStorage.setItem(
@@ -766,7 +785,9 @@ describe("the completion writes", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
     await click("by-tag-cancel")
     h.fireEvent.mockClear()
-    await act(async () => release({ ok: true, status: 200, json: async () => ({ status: "granted" }) }))
+    await act(async () =>
+      release({ ok: true, status: 200, json: async () => ({ status: "granted" }) }),
+    )
     await flush()
     expect(localStorage.getItem("webwallet.admission")).toBeNull()
     expect(h.fireEvent).not.toHaveBeenCalledWith("admission_checked", expect.anything())

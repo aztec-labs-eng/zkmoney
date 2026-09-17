@@ -56,7 +56,11 @@ import type {
   RegistrationSipaDeriver,
 } from "./oxideRegistration"
 import { deriveStealthKey } from "./oxideAccountKeys"
-import { encodeRegistrationData, encodeUserRecord, registrationCommitment } from "./oxideRegistrationData"
+import {
+  encodeRegistrationData,
+  encodeUserRecord,
+  registrationCommitment,
+} from "./oxideRegistrationData"
 import { pubkeyToR1KeyArg } from "./oxideWebAuthn"
 
 /**
@@ -87,7 +91,11 @@ export async function fetchSignupResolverOperator(
     resolverGatewayUrl: tuple.resolverGatewayUrl,
     ...resolverSelectionPolicy(network),
   })
-  logger.info("[oxideRegistration] signup resolver operator:", record.owner, `(${records.length} records)`)
+  logger.info(
+    "[oxideRegistration] signup resolver operator:",
+    record.owner,
+    `(${records.length} records)`,
+  )
   return record.owner as Address
 }
 
@@ -176,7 +184,9 @@ export function createRegistrationSipaDeriver(deps: {
 }): RegistrationSipaDeriver {
   const { pool, accountMetadataRegistry } = deps.tuple
   if (!pool || !accountMetadataRegistry) {
-    throw new Error("oxide manifest lacks pool / accountMetadataRegistry — registration SIPA derivation needs them")
+    throw new Error(
+      "oxide manifest lacks pool / accountMetadataRegistry — registration SIPA derivation needs them",
+    )
   }
   const sipaFactory = requireNonZeroL1Address(deps.tuple.sipaFactory, "sipaFactory") as Address
   let operatorRecord: SipaResolverOperatorRecord | undefined
@@ -228,7 +238,11 @@ export function createRegistrationSipaDeriver(deps: {
     // committed word is intentHash = keccak256(registrationData). Derivation is the deposit path's
     // (predictSIPA), delegating to the registration implementation and non-resweepable.
     const registration = registrationCommitment(intent)
-    const implementation = await readRegistrationSIPAImplementation(deps.publicClient, sipaFactory, pool as Address)
+    const implementation = await readRegistrationSIPAImplementation(
+      deps.publicClient,
+      sipaFactory,
+      pool as Address,
+    )
     const recoveryCommitment = resolution.recoveryCommitment.toString() as Hex
     const common = {
       implementation,
@@ -240,7 +254,10 @@ export function createRegistrationSipaDeriver(deps: {
       (deps.tuple.sipaRecoveryProtocol ?? "legacy-eoa") === "legacy-eoa"
         ? {
             ...common,
-            recoveryAddress: deriveRecoveryAddress(stealth.publicKey, resolution.messageSecret).toString() as Address,
+            recoveryAddress: deriveRecoveryAddress(
+              stealth.publicKey,
+              resolution.messageSecret,
+            ).toString() as Address,
           }
         : { ...common, recoveryCommitment }
     const sipaAddress =
@@ -368,11 +385,14 @@ export function createRegistrationDepositReader(deps: {
           fpcFundingCut: 0n,
         })
       ).balance,
-    readSweeps: async (sipa) => (await readSweepEvents(deps.publicClient, sipa)).map((s) => ({ txHash: s.txHash })),
+    readSweeps: async (sipa) =>
+      (await readSweepEvents(deps.publicClient, sipa)).map((s) => ({ txHash: s.txHash })),
     floor: async (token, account) => {
       const terms = deps.termsFor?.(account)
       const [schedule, sweepFee, cut] = await Promise.all([
-        terms ? Promise.resolve({ min: terms.minDeposit, fee: terms.fee }) : registrationImmutables(),
+        terms
+          ? Promise.resolve({ min: terms.minDeposit, fee: terms.fee })
+          : registrationImmutables(),
         readDepositFee(deps.publicClient, deps.registrationImplementation),
         readFpcFundingCut(deps.publicClient, deps.portal),
       ])
@@ -390,7 +410,8 @@ export function createRegistrationDepositReader(deps: {
 export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
   const client = publicClient as Parameters<typeof predictAccountAddress>[0]
   return {
-    predictAccountAddress: (factory, bootstrap) => predictAccountAddress(client, factory, bootstrap),
+    predictAccountAddress: (factory, bootstrap) =>
+      predictAccountAddress(client, factory, bootstrap),
     getAccountNonce: (entryPoint, account) => getAccountNonce(client, entryPoint, account),
     readUserAddress: (registry, nameHash) => readUserAddress(client, registry, nameHash),
     readNameOf: (registry, account) => readNameOf(client, registry, account),
@@ -400,7 +421,8 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
       (await hasUserRecord(client, accountMetadataRegistry, account))
         ? await getUserRecord(client, accountMetadataRegistry, account)
         : null,
-    getUserOpHash: (entryPoint, op) => getUserOpHash(client, entryPoint, op as Parameters<typeof getUserOpHash>[2]),
+    getUserOpHash: (entryPoint, op) =>
+      getUserOpHash(client, entryPoint, op as Parameters<typeof getUserOpHash>[2]),
     getAuthKeys: (account) => getAuthKeys(client, account),
     readAuthKeys: (account, max) => readAuthKeysBounded(publicClient, account, max),
     getCode: (address) => publicClient.getCode({ address }),

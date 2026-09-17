@@ -38,7 +38,9 @@ interface MigrationParams {
 }
 
 /** A user tx flow: the SIPA pool refill must not prove alongside the migration's broadcast. */
-export function runIntraRollupMigration(params: MigrationParams): Promise<IntraRollupMigrationResult> {
+export function runIntraRollupMigration(
+  params: MigrationParams,
+): Promise<IntraRollupMigrationResult> {
   return runUserFlow(() => migrateFlow(params))
 }
 
@@ -58,9 +60,16 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
     resolverGatewayUrl: params.current.resolverGatewayUrl,
     ...resolverSelectionPolicy(config.network),
   })
-  const selfResolver = new SipaSelfResolver(deriveStealthKey(msk).scalar, resolver.resolverPublicKey)
+  const selfResolver = new SipaSelfResolver(
+    deriveStealthKey(msk).scalar,
+    resolver.resolverPublicKey,
+  )
 
-  const { tokenService: fromTokenService } = await historicTokenContext(params.wallet, params.account, params.historic)
+  const { tokenService: fromTokenService } = await historicTokenContext(
+    params.wallet,
+    params.account,
+    params.historic,
+  )
 
   const migration = new IntraRollupMigrationService({
     node: params.wallet.node as never,
@@ -91,7 +100,8 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
     account: params.account,
     // Shares the receive flow's slot counter — a migration SIPA is one more self-resolution today.
     nonceForDay: (day) => getSipaDepositGateway().nextSelfNonce(params.wallet, day),
-    broadcastSipa: (sipa) => getSipaDepositGateway().broadcastResolvedSipa(params.wallet, params.contractService, sipa),
+    broadcastSipa: (sipa) =>
+      getSipaDepositGateway().broadcastResolvedSipa(params.wallet, params.contractService, sipa),
     // Selects the retired FPC whose policy pins the historic token. Built lazily — the subscribe
     // leg is per-FPC.
     sponsor: () =>

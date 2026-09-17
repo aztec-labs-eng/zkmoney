@@ -470,6 +470,5 @@ describe("profile byte pin", () => {
       code: "UNREACHABLE",
       message: expect.stringContaining("no complete response within 5ms"),
     })
-
   })
 })

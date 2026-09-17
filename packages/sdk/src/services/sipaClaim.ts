@@ -210,7 +210,10 @@ export interface SipaFundingTransfer {
  * Transfer scan used to report. Same window semantics as `readSweepEvents`.
  */
 /** L1 block time in ms; undefined when the read fails so a wall-clock stamp can stand in. */
-export async function readBlockTimeMs(publicClient: PublicClient, blockNumber: bigint): Promise<number | undefined> {
+export async function readBlockTimeMs(
+  publicClient: PublicClient,
+  blockNumber: bigint,
+): Promise<number | undefined> {
   try {
     return Number((await publicClient.getBlock({ blockNumber })).timestamp) * 1000
   } catch {
@@ -347,7 +350,10 @@ export async function readSipaFundingStatus(
  * Read off the IMPLEMENTATION, never a clone: the quote a payer is shown exists before any SIPA is
  * deployed, and a clone only delegatecalls back to this same immutable.
  */
-export async function readDepositFee(publicClient: PublicClient, implementation: Address): Promise<bigint> {
+export async function readDepositFee(
+  publicClient: PublicClient,
+  implementation: Address,
+): Promise<bigint> {
   return (await publicClient.readContract({
     address: implementation,
     abi: SIPAAbi,
@@ -369,7 +375,10 @@ type RecoveryCall = { sipa: Address; token: Address } & (
 export function encodeRecoverErc20Call(params: RecoveryCall): SipaSweepCall {
   return {
     to: params.sipa,
-    data: params.protocol === "legacy-eoa" ? encodeLegacySipaRecoverERC20(params) : encodeSipaRecoverERC20(params),
+    data:
+      params.protocol === "legacy-eoa"
+        ? encodeLegacySipaRecoverERC20(params)
+        : encodeSipaRecoverERC20(params),
   }
 }
 
@@ -387,7 +396,10 @@ export function buildSipaRecoverCall(params: {
   const recoverCall = encodeRecoverErc20Call(params.recover)
   const calls: { target: Address; allowFailure: boolean; callData: Hex }[] = []
   if (params.accountInitCode) {
-    if (params.recover.protocol !== "account" || !/^0x[0-9a-fA-F]{48,}$/.test(params.accountInitCode)) {
+    if (
+      params.recover.protocol !== "account" ||
+      !/^0x[0-9a-fA-F]{48,}$/.test(params.accountInitCode)
+    ) {
       throw new Error("Account initialization is only valid for account recovery")
     }
     calls.push({
@@ -500,7 +512,9 @@ export function buildRegistrationSweepCall(params: {
       token: params.token,
       relayer: params.relayer,
       intentData: params.registrationData,
-      proofs: ("recoveryAddress" in params.deployArgs ? encodeLegacyRegistrationProofs : encodeRegistrationProofs)({
+      proofs: ("recoveryAddress" in params.deployArgs
+        ? encodeLegacyRegistrationProofs
+        : encodeRegistrationProofs)({
         consentSig: params.consentSig,
         bootstrap: params.bootstrap,
         domainAuth: params.domainAuth,

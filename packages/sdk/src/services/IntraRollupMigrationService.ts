@@ -10,7 +10,11 @@ import { OxidePortalContract, type SipaDeployArgs, getSipaSweeps } from "@oxide/
 import { computeDepositMessageHash } from "@oxide/oxide-lib/deposit_message_hashing.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { Network } from "@obsidion/core/constants"
-import { extractPinnedOxideEnvTuple, migrationSources, pinnedEntryPolicy } from "@obsidion/core/oxide"
+import {
+  extractPinnedOxideEnvTuple,
+  migrationSources,
+  pinnedEntryPolicy,
+} from "@obsidion/core/oxide"
 import type { OxideEnvTuple, SIPADepositPhase, WithdrawalPhase } from "@obsidion/core/types"
 import { erc20Abi, type Address, type Hex, type PublicClient } from "viem"
 
@@ -88,7 +92,11 @@ export type IntraRollupMigrationPhase = WithdrawalPhase | SIPADepositPhase
  * `(day, nonce)` plus the self-resolver's keys, so surface it for diagnostics and retry.
  */
 export class IntraRollupMigrationError extends Error {
-  constructor(readonly phase: IntraRollupMigrationPhase, readonly exitState: ExitState, options?: { cause?: unknown }) {
+  constructor(
+    readonly phase: IntraRollupMigrationPhase,
+    readonly exitState: ExitState,
+    options?: { cause?: unknown },
+  ) {
     super(`intra-rollup migration failed at "${phase}" after the burn (funds recoverable)`, options)
     this.name = "IntraRollupMigrationError"
   }
@@ -154,7 +162,9 @@ export class IntraRollupMigrationService {
     const fetchImpl = args.fetchImpl ?? fetch
     const res = await fetchImpl(args.manifestUrl)
     if (!res.ok) {
-      throw new Error(`detectHistoricDeployments: manifest fetch failed (${res.status}) at ${args.manifestUrl}`)
+      throw new Error(
+        `detectHistoricDeployments: manifest fetch failed (${res.status}) at ${args.manifestUrl}`,
+      )
     }
     const manifest = await res.json()
     const current = extractPinnedOxideEnvTuple(manifest, args, pinnedEntryPolicy(args)).tuple
@@ -173,9 +183,15 @@ export class IntraRollupMigrationService {
     const fetchImpl = args.fetchImpl ?? fetch
     const res = await fetchImpl(args.manifestUrl)
     if (!res.ok) {
-      throw new Error(`detectMigration: manifest fetch failed (${res.status}) at ${args.manifestUrl}`)
+      throw new Error(
+        `detectMigration: manifest fetch failed (${res.status}) at ${args.manifestUrl}`,
+      )
     }
-    const { tuple: current, timestampMs } = extractPinnedOxideEnvTuple(await res.json(), args, pinnedEntryPolicy(args))
+    const { tuple: current, timestampMs } = extractPinnedOxideEnvTuple(
+      await res.json(),
+      args,
+      pinnedEntryPolicy(args),
+    )
 
     const key = `intra-rollup-migration/last-tuple/${args.portal}@${args.manifestUrl}`
     const acknowledge = async () => {
@@ -300,7 +316,11 @@ export class IntraRollupMigrationService {
           { ...exitOptions, userAccount: args.account as ObsidionAccount },
         )
       : await (
-          await fromTokenService.exitToL1Private(EthAddress.fromString(sipaAddress), amount.toString(), exitOptions)
+          await fromTokenService.exitToL1Private(
+            EthAddress.fromString(sipaAddress),
+            amount.toString(),
+            exitOptions,
+          )
         ).txPromise
     if (settled.l1Recipient.toLowerCase() !== sipaAddress.toLowerCase()) {
       throw new Error(
@@ -413,14 +433,18 @@ export class IntraRollupMigrationService {
     // Both portals escrowing one ERC20 is deployment convention, not contract law — a mismatch
     // would strand the withdrawal at a SIPA whose pool expects a different asset.
     if (!underlyingA.equals(underlyingB)) {
-      throw new Error(`IntraRollupMigrationService: portal underlyings differ (${underlyingA} vs ${underlyingB})`)
+      throw new Error(
+        `IntraRollupMigrationService: portal underlyings differ (${underlyingA} vs ${underlyingB})`,
+      )
     }
     const underlying = underlyingA.toString() as Address
 
     const fee = await readDepositFee(publicClient as unknown as PublicClient, implementation)
     // A sweep at or below the fee hard-reverts and strands the funds at the SIPA.
     if (amount <= fee) {
-      throw new Error(`IntraRollupMigrationService: amount ${amount} does not clear the deposit fee ${fee}`)
+      throw new Error(
+        `IntraRollupMigrationService: amount ${amount} does not clear the deposit fee ${fee}`,
+      )
     }
     return underlying
   }

@@ -29,7 +29,10 @@ export async function readInstalledPasskeyKey(
   }
   const installedAt = async (accountFactory: Address, msk: FieldLike): Promise<string[]> => {
     throwIfStopped()
-    const account = await deps.reader.predictAccountAddress(accountFactory, deriveBootstrapKey(msk).address)
+    const account = await deps.reader.predictAccountAddress(
+      accountFactory,
+      deriveBootstrapKey(msk).address,
+    )
     throwIfStopped()
     const code = await deps.reader.getCode(account)
     if (!code || code === "0x") return []

@@ -55,7 +55,10 @@ function pendingPaylinkService(checkSpent?: CheckSpent) {
 
 const chainSeconds = (wallet: ObsidionWallet) => latestChainSeconds(wallet.node).catch(() => null)
 
-export async function reconcilePendingPaylinks(wallet: ObsidionWallet, checkSpent?: CheckSpent): Promise<void> {
+export async function reconcilePendingPaylinks(
+  wallet: ObsidionWallet,
+  checkSpent?: CheckSpent,
+): Promise<void> {
   const sec = await chainSeconds(wallet)
   if (sec != null) await pendingPaylinkService(checkSpent).pendingPaylinks.reconcile(sec)
 }
@@ -89,7 +92,9 @@ export async function probeAccountResiduals(
   }
   const stealthPublicKey = deriveStealthKey(msk).publicKey
   const recipient = account.getAddress()
-  const depositMetadata = await (await account.makeDepositSpendMetadataResolver())(recipient as never)
+  const depositMetadata = await (
+    await account.makeDepositSpendMetadataResolver()
+  )(recipient as never)
   const scanHead = await publicClient.getBlockNumber({ cacheTime: 0 })
   const found = await probeHistoricResiduals({
     wallet,

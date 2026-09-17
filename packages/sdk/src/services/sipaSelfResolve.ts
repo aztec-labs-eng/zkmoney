@@ -15,7 +15,11 @@ import { secp256k1 } from "@noble/curves/secp256k1"
 import { predictSIPA, type SipaDeployArgs } from "@oxide/l1-contracts"
 import type { Address, Hex, PublicClient } from "viem"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
-import { buildDepositIntent, readDepositSIPAImplementation, type SipaIntent } from "./sipaIntents.js"
+import {
+  buildDepositIntent,
+  readDepositSIPAImplementation,
+  type SipaIntent,
+} from "./sipaIntents.js"
 import {
   MAX_NONCE,
   computeStealthRecipientHash,
@@ -69,7 +73,12 @@ export class SipaSelfResolver {
     nonce: number,
     recoveryAccount: EthAddress,
   ): Promise<SipaSelfResolution> {
-    const messageSecret = deriveSharedSecret(this.resolverPublicKey, this.userPrivateKey, day, nonce)
+    const messageSecret = deriveSharedSecret(
+      this.resolverPublicKey,
+      this.userPrivateKey,
+      day,
+      nonce,
+    )
     return {
       day,
       nonce,
@@ -100,9 +109,18 @@ export class SipaSelfResolver {
     depositPool: Address
     rollupVersion: bigint
   }): Promise<SelfResolvedSipa> {
-    const resolution = await this.resolve(args.user, args.day, args.nonce, EthAddress.fromString(args.recoveryAccount))
+    const resolution = await this.resolve(
+      args.user,
+      args.day,
+      args.nonce,
+      EthAddress.fromString(args.recoveryAccount),
+    )
     // A self-broadcast deposit is the deposit intent; its clone delegates to the deposit impl.
-    const implementation = await readDepositSIPAImplementation(args.publicClient, args.sipaFactory, args.depositPool)
+    const implementation = await readDepositSIPAImplementation(
+      args.publicClient,
+      args.sipaFactory,
+      args.depositPool,
+    )
     const intent = buildDepositIntent({
       implementation,
       recipientCommitment: resolution.recipientHash.toString() as Hex,
@@ -117,7 +135,10 @@ export class SipaSelfResolver {
       args.protocol === "legacy-eoa"
         ? {
             ...common,
-            recoveryAddress: deriveRecoveryAddress(this.userPublicKey, resolution.messageSecret).toString() as Address,
+            recoveryAddress: deriveRecoveryAddress(
+              this.userPublicKey,
+              resolution.messageSecret,
+            ).toString() as Address,
           }
         : { ...common, recoveryCommitment: resolution.recoveryCommitment.toString() as Hex }
     const sipaAddress =

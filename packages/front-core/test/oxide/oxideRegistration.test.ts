@@ -30,7 +30,10 @@ import {
   type RegistrationDerivation,
   type RegistrationDepositReader,
 } from "../../src/oxide/oxideRegistration"
-import type { PendingRegistrationPhase, PendingRegistrationRecord } from "../../src/core/services/registration"
+import type {
+  PendingRegistrationPhase,
+  PendingRegistrationRecord,
+} from "../../src/core/services/registration"
 import type { RegistrationIntent } from "@obsidion/core/types"
 
 const MSK = { toString: () => `0x${"ab".repeat(32)}` }
@@ -105,7 +108,9 @@ describe("registrationData encoding", () => {
 
   it("changing the fee or the beneficiary changes the commitment (a different SIPA address)", () => {
     expect(registrationCommitment({ ...RECORD, fee: 2n })).not.toBe(registrationCommitment(RECORD))
-    expect(registrationCommitment({ ...RECORD, beneficiary: OWNER })).not.toBe(registrationCommitment(RECORD))
+    expect(registrationCommitment({ ...RECORD, beneficiary: OWNER })).not.toBe(
+      registrationCommitment(RECORD),
+    )
   })
 
   it("consentDigest binds the chain, the AccountMetadataRegistry and the settling SIPA", () => {
@@ -128,10 +133,16 @@ describe("registrationData encoding", () => {
       ),
       "utf8",
     )
-    const body = /function _consentDigest\(([^)]*)\)[\s\S]*?abi\.encode\(([^)]*\)?[^)]*)\)\s*\)/.exec(solidity)
+    const body =
+      /function _consentDigest\(([^)]*)\)[\s\S]*?abi\.encode\(([^)]*\)?[^)]*)\)\s*\)/.exec(solidity)
     expect(body, "_consentDigest not found in the vendored RegistrationController").not.toBeNull()
     const args = body![2].split(",").map((a) => a.trim())
-    expect(args).toEqual(["recordData", "block.chainid", "NAME_REGISTRY.accountMetadataRegistry()", "sipa"])
+    expect(args).toEqual([
+      "recordData",
+      "block.chainid",
+      "NAME_REGISTRY.accountMetadataRegistry()",
+      "sipa",
+    ])
   })
 })
 
@@ -141,7 +152,8 @@ class FakeStore implements PendingRegistrationStoreLike {
   records = new Map<string, PendingRegistrationRecord>()
   current(): PendingRegistrationRecord | null {
     for (const r of this.records.values()) {
-      if (r.phase !== "confirmed" && r.phase !== "failed_taken" && r.phase !== "failed_terminal") return r
+      if (r.phase !== "confirmed" && r.phase !== "failed_taken" && r.phase !== "failed_terminal")
+        return r
     }
     return null
   }
@@ -161,7 +173,10 @@ class FakeStore implements PendingRegistrationStoreLike {
     this.records.set(key, next)
     return next
   }
-  async close(account: string, phase: PendingRegistrationPhase): Promise<PendingRegistrationRecord> {
+  async close(
+    account: string,
+    phase: PendingRegistrationPhase,
+  ): Promise<PendingRegistrationRecord> {
     return this.upsert(account, { phase })
   }
   async remove(account: string): Promise<void> {
@@ -408,7 +423,9 @@ describe("startOxideRegistrationSession", () => {
 
   it("drops the record and reports taken when the claim server refuses a reserved name", async () => {
     const { deps, store, signDomain } = sessionDeps()
-    signDomain.mockRejectedValue(new AccountServiceError(409, "reserved", { reason: "name_reserved" }))
+    signDomain.mockRejectedValue(
+      new AccountServiceError(409, "reserved", { reason: "name_reserved" }),
+    )
     const out = await startOxideRegistrationSession(deps)
     // The refusals lead different places, so which one it was survives the outcome.
     expect(out).toMatchObject({ status: "taken", reason: "reserved" })
@@ -417,7 +434,9 @@ describe("startOxideRegistrationSession", () => {
 
   it("distinguishes a blocked name from a reserved one", async () => {
     const { deps, signDomain } = sessionDeps()
-    signDomain.mockRejectedValue(new AccountServiceError(403, "blocked", { reason: "name_blocked" }))
+    signDomain.mockRejectedValue(
+      new AccountServiceError(403, "blocked", { reason: "name_blocked" }),
+    )
     expect(await startOxideRegistrationSession(deps)).toMatchObject({
       status: "taken",
       reason: "blocked",
@@ -427,7 +446,10 @@ describe("startOxideRegistrationSession", () => {
 
 // ── Detection ───────────────────────────────────────────────────────────────
 
-function resumeDeps(record: Partial<PendingRegistrationRecord>, over: Partial<Record<string, unknown>> = {}) {
+function resumeDeps(
+  record: Partial<PendingRegistrationRecord>,
+  over: Partial<Record<string, unknown>> = {},
+) {
   const store = new FakeStore()
   const full: PendingRegistrationRecord = {
     account: OWNER,
@@ -539,7 +561,10 @@ describe("resumeOxideRegistration", () => {
 
   it("re-broadcasts an un-broadcast record when sign deps are available", async () => {
     const broadcast = vi.fn(async () => {})
-    const { deps, store } = resumeDeps({ broadcast: false }, { getSignDeps: signDepsWith(broadcast) })
+    const { deps, store } = resumeDeps(
+      { broadcast: false },
+      { getSignDeps: signDepsWith(broadcast) },
+    )
     await resumeOxideRegistration(deps)
     expect(broadcast).toHaveBeenCalledOnce()
     expect(store.get(OWNER)!.broadcast).toBe(true)
@@ -696,6 +721,9 @@ it("signs the original consent digest for an adopted legacy registration SIPA", 
   expect(result.status).toBe("awaiting_deposit")
   const payload = (broadcast.mock.calls[0] as unknown as [RegistrationBroadcastPayload])[0]
   expect(
-    await recoverAddress({ hash: consentDigest(RECORD_DATA, ENV.l1ChainId, AMR, SIPA), signature: payload.consentSig }),
+    await recoverAddress({
+      hash: consentDigest(RECORD_DATA, ENV.l1ChainId, AMR, SIPA),
+      signature: payload.consentSig,
+    }),
   ).toBe(deriveBootstrapKey(MSK).address)
 })

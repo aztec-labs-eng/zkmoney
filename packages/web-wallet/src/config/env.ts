@@ -96,7 +96,10 @@ export type WebWalletConfig = {
 
 const XMTP_ENVS = ["local", "dev", "production"] as const
 
-function resolveXmtpEnv(env: Record<string, string | undefined>, network: Network): WebWalletConfig["xmtpEnv"] {
+function resolveXmtpEnv(
+  env: Record<string, string | undefined>,
+  network: Network,
+): WebWalletConfig["xmtpEnv"] {
   const raw = env.VITE_XMTP_ENV ?? (network === Network.MAINNET ? "production" : "dev")
   if (!(XMTP_ENVS as readonly string[]).includes(raw)) {
     throw new Error(`Unknown VITE_XMTP_ENV "${raw}" (expected ${XMTP_ENVS.join("|")})`)
@@ -123,11 +126,16 @@ export function l1ChainFor(chainId: number): Chain {
  * a test-mode instance (sandbox). A testnet/mainnet build that never sets the
  * flag gets the real gate; mainnet refuses an explicit bypass.
  */
-function resolveAccountServiceTestMode(env: Record<string, string | undefined>, network: Network): boolean {
+function resolveAccountServiceTestMode(
+  env: Record<string, string | undefined>,
+  network: Network,
+): boolean {
   const raw = env.VITE_ACCOUNT_SERVICE_TEST_MODE
   const testMode = raw === undefined ? network === Network.SANDBOX : raw === "true"
   if (testMode && network === Network.MAINNET) {
-    throw new Error("VITE_ACCOUNT_SERVICE_TEST_MODE=true bypasses the personhood gate — not valid on mainnet")
+    throw new Error(
+      "VITE_ACCOUNT_SERVICE_TEST_MODE=true bypasses the personhood gate — not valid on mainnet",
+    )
   }
   return testMode
 }
@@ -148,7 +156,11 @@ function resolveEnclaveUrl(
   network: Network,
   runtime: RuntimeEndpoints,
 ): string {
-  return runtime.enclaveUrl ?? env.VITE_ENCLAVE_URL ?? (network === Network.SANDBOX ? "/svc/enclave" : "")
+  return (
+    runtime.enclaveUrl ??
+    env.VITE_ENCLAVE_URL ??
+    (network === Network.SANDBOX ? "/svc/enclave" : "")
+  )
 }
 
 /**
@@ -169,7 +181,9 @@ function resolvePredicateConfig(
   // runs unscreened, so an explicit disable there is a misconfiguration, not a choice.
   if (env.VITE_PREDICATE_DISABLED === "true") {
     if (network === Network.MAINNET) {
-      throw new Error("VITE_PREDICATE_DISABLED=true turns off L1 address screening — not valid on mainnet")
+      throw new Error(
+        "VITE_PREDICATE_DISABLED=true turns off L1 address screening — not valid on mainnet",
+      )
     }
     return undefined
   }
@@ -185,13 +199,16 @@ function resolvePredicateConfig(
     }
     if (apiKey) {
       throw new Error(
-        "Partial Predicate config — VITE_PREDICATE_API_KEY is set without " + "VITE_PREDICATE_VERIFICATION_HASH",
+        "Partial Predicate config — VITE_PREDICATE_API_KEY is set without " +
+          "VITE_PREDICATE_VERIFICATION_HASH",
       )
     }
     return undefined
   }
   if (!chain) {
-    throw new Error("Partial Predicate config — VITE_PREDICATE_VERIFICATION_HASH requires VITE_PREDICATE_CHAIN")
+    throw new Error(
+      "Partial Predicate config — VITE_PREDICATE_VERIFICATION_HASH requires VITE_PREDICATE_CHAIN",
+    )
   }
   return {
     apiKey: apiKey || undefined,
@@ -365,7 +382,9 @@ function accountServiceFrom(boot: WalletProfileBoot, base: BaseWebWalletConfig):
  * The app's one boot path: `VITE_CONFIG_PROFILE_URL` names the profile; a build without it does
  * not boot. Seeds `getConfig()` before returning — consumers read it synchronously.
  */
-export async function resolveBootConfig(input: ResolveBootConfigInput = {}): Promise<WebBootConfig> {
+export async function resolveBootConfig(
+  input: ResolveBootConfigInput = {},
+): Promise<WebBootConfig> {
   const env = input.env ?? import.meta.env
 
   const profileUrl = env.VITE_CONFIG_PROFILE_URL
@@ -423,7 +442,11 @@ export async function resolveBootConfig(input: ResolveBootConfigInput = {}): Pro
       source: "profile",
       config: boot.snapshot,
       ...(env.VITE_CLASS_ARTIFACT_CATALOG
-        ? { resolveClassArtifact: createClassArtifactResolver(JSON.parse(env.VITE_CLASS_ARTIFACT_CATALOG)) }
+        ? {
+            resolveClassArtifact: createClassArtifactResolver(
+              JSON.parse(env.VITE_CLASS_ARTIFACT_CATALOG),
+            ),
+          }
         : {}),
       // The same pointer `getConfig()` now serves, so ContractService and every other oxide
       // consumer read one value.

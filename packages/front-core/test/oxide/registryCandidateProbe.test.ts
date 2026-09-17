@@ -24,13 +24,18 @@ const L2 = `0x${"11".repeat(32)}`
 const ZERO_HASH = `0x${"00".repeat(32)}`
 const NAME_HASH = `0x${"ab".repeat(32)}`
 
-function probeWith(chain: { nameHash: string; record: { l2Address: string; rollupVersion?: bigint } | null }) {
+function probeWith(chain: {
+  nameHash: string
+  record: { l2Address: string; rollupVersion?: bigint } | null
+}) {
   const predictAccountAddress = vi.fn(async () => ACCOUNT as `0x${string}`)
   const readNameOf = vi.fn(async () => chain.nameHash as `0x${string}`)
   const readAccountMetadataRegistry = vi.fn(async () => METADATA as `0x${string}`)
   const readUserRecord = vi.fn(
     async () =>
-      (chain.record ? { ...chain.record, rollupVersion: chain.record.rollupVersion ?? BigInt(ROLLUP) } : null) as never,
+      (chain.record
+        ? { ...chain.record, rollupVersion: chain.record.rollupVersion ?? BigInt(ROLLUP) }
+        : null) as never,
   )
   const readNamePortalRegistry = vi.fn(async () => REGISTRY as `0x${string}`)
   const readFactoryImplementation = vi.fn(async () => IMPLEMENTATION as `0x${string}`)
@@ -129,10 +134,14 @@ describe("a registry that names no usable generation stops recovery", () => {
     const weaker = vi.fn(async () => "anchored" as const)
 
     await expect(
-      resolveRecoveredMsk({ candidates: { first: Fr.random() }, preferredSlot: "first" } as never, async () => L2, [
-        { name: "registry", probes: [probe] },
-        { name: "campaign", probes: [weaker] },
-      ]),
+      resolveRecoveredMsk(
+        { candidates: { first: Fr.random() }, preferredSlot: "first" } as never,
+        async () => L2,
+        [
+          { name: "registry", probes: [probe] },
+          { name: "campaign", probes: [weaker] },
+        ],
+      ),
     ).rejects.toThrow(/cannot say which account/)
     expect(weaker).not.toHaveBeenCalled()
   })

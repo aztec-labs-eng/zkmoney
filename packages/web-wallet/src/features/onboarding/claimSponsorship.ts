@@ -46,8 +46,16 @@ import type { ContractArtifact } from "@aztec/stdlib/abi"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { buildClaimSubscribeWitness, collectOnboardingKeys, type OnboardingKeys } from "./oxideOnboarding"
-import { registrationGateWitness, RegistrationPendingError, type RegistrationPending } from "./registrationRail"
+import {
+  buildClaimSubscribeWitness,
+  collectOnboardingKeys,
+  type OnboardingKeys,
+} from "./oxideOnboarding"
+import {
+  registrationGateWitness,
+  RegistrationPendingError,
+  type RegistrationPending,
+} from "./registrationRail"
 import { loadOxideGenerations } from "./oxideGenerations"
 import { cacheNameClaimFromLog } from "./webRegistration"
 
@@ -94,7 +102,11 @@ export async function claimSponsorRail(
   // Sequential, not parallel: the artifact fetch is anchored to the resolved address, so it cannot
   // start until the rail read has produced one.
   const { rail, fpcAddress } = opts.tuple
-    ? await loadClaimFpcPolicyAt(deps.contractService, railName, requireTupleField(opts.tuple, "fpcBeneficiary"))
+    ? await loadClaimFpcPolicyAt(
+        deps.contractService,
+        railName,
+        requireTupleField(opts.tuple, "fpcBeneficiary"),
+      )
     : await loadClaimFpcPolicy(deps.contractService, railName)
   return { sponsor: await sponsorFor(deps, rail, fpcAddress!), rail }
 }
@@ -111,7 +123,10 @@ async function sponsorFor(
   rail: ClaimFpcRailPolicy,
   address: AztecAddress,
 ): Promise<ClaimSponsorContext> {
-  const artifact = await deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc, address)
+  const artifact = await deps.contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.claimFpc,
+    address,
+  )
   const fpcArtifact = await registerSponsorFpc(deps.wallet, {
     fpcAddress: address,
     fpcArtifact: artifact,
@@ -195,7 +210,11 @@ async function needsSubscription(deps: SponsorLegDeps): Promise<boolean> {
 }
 
 /** Record a landed subscribe so the next batch on this rail rides `sponsor` without re-reading. */
-export function noteSubscribed(account: ObsidionAccount, fpcAddress: AztecAddress, railId: number): void {
+export function noteSubscribed(
+  account: ObsidionAccount,
+  fpcAddress: AztecAddress,
+  railId: number,
+): void {
   subscriptionChecks.set(subscriptionKey(account, fpcAddress, railId), Promise.resolve(false))
 }
 
@@ -231,7 +250,9 @@ async function recoverNameClaim(
  * gates' witnesses carry a binding signature derived from the MSK, minted fresh here — no extra
  * user assertion, the flow's own covers the batch.
  */
-export async function subscribeContext(deps: SponsorLegDeps): Promise<ClaimSubscribeContext | undefined> {
+export async function subscribeContext(
+  deps: SponsorLegDeps,
+): Promise<ClaimSubscribeContext | undefined> {
   if (!(await needsSubscription(deps))) return undefined
 
   const keys = await collectOnboardingKeys(deps.account)
@@ -245,14 +266,18 @@ export async function subscribeContext(deps: SponsorLegDeps): Promise<ClaimSubsc
  * gate is not built here: its witness decides which generation's ClaimFPC the batch rides, so
  * `registrationSponsor` owns it.
  */
-async function gateWitness(deps: SponsorLegDeps, keys: OnboardingKeys): Promise<ClaimFpcGateWitness | undefined> {
+async function gateWitness(
+  deps: SponsorLegDeps,
+  keys: OnboardingKeys,
+): Promise<ClaimFpcGateWitness | undefined> {
   // A rail with no gate is never subscribed: its note arrives by `gift_voucher`, and every batch
   // on it rides `sponsor`.
   if (deps.rail.gate === "none") return undefined
 
   const address = deps.account.getAddress().toString()
   const record =
-    (await NameClaimStore.get().get(address)) ?? (await recoverNameClaim(keys.secretKey, address, deps.config))
+    (await NameClaimStore.get().get(address)) ??
+    (await recoverNameClaim(keys.secretKey, address, deps.config))
   if (!record) return undefined
 
   const claim = await buildClaimSubscribeWitness(
@@ -332,7 +357,9 @@ async function registrationSponsor(
     tuple?: OxideEnvTuple
   },
 ): Promise<ClaimSponsorContext> {
-  const token = AztecAddress.fromStringUnsafe(ctx.tuple?.l2Token ?? (await getOxideTuple(ctx.config)).l2Token)
+  const token = AztecAddress.fromStringUnsafe(
+    ctx.tuple?.l2Token ?? (await getOxideTuple(ctx.config)).l2Token,
+  )
   const held: SponsorLegDeps = {
     wallet: deps.wallet,
     account: deps.account,

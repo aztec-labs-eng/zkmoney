@@ -7,7 +7,11 @@ import { getWebSipaBroadcasterArtifact } from "../../config/classArtifacts"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { Address } from "viem"
 import { fetchSipaNotes, SIPABroadcasterContract, type ObsidionWallet } from "@obsidion/sdk"
-import { SIPADepositStore, type OxideResumeDeps, type PendingRegistrationRecord } from "@obsidion/front-core"
+import {
+  SIPADepositStore,
+  type OxideResumeDeps,
+  type PendingRegistrationRecord,
+} from "@obsidion/front-core"
 
 import type { WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
@@ -16,7 +20,9 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { buildRetrySignDeps, type OnboardingKeys } from "./oxideOnboarding"
 
 /** The unlocked session's keys without a ceremony; undefined while locked. */
-export async function unlockedSessionKeys(wallet: ObsidionWallet): Promise<OnboardingKeys | undefined> {
+export async function unlockedSessionKeys(
+  wallet: ObsidionWallet,
+): Promise<OnboardingKeys | undefined> {
   const auth = getAuthService()
   const [secretKey, authProvider] = await Promise.all([auth.getSecretKey(), auth.getAuthProvider()])
   if (!secretKey || !authProvider) return undefined
@@ -62,7 +68,8 @@ export function walletResumeExtras(
     getSignDeps: async (record) => {
       const keys = await unlockedSessionKeys(wallet)
       if (!keys) return null
-      const owned = keys.account.getAddress().toString().toLowerCase() === record.l2Address.toLowerCase()
+      const owned =
+        keys.account.getAddress().toString().toLowerCase() === record.l2Address.toLowerCase()
       return owned ? buildRetrySignDeps(record.tag, keys, config, wallet) : null
     },
   }

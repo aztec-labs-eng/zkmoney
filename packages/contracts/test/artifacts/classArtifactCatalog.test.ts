@@ -4,7 +4,10 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import raw from "../../src/artifacts/lazy/sipa_broadcaster_contract.js"
 import { getSipaBroadcasterArtifact, getHardcodedArtifact } from "../../src/services/utils.js"
-import { createClassArtifactResolver, resolveInstanceArtifact } from "../../src/services/classArtifactCatalog.js"
+import {
+  createClassArtifactResolver,
+  resolveInstanceArtifact,
+} from "../../src/services/classArtifactCatalog.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 
 const bytes = Buffer.from(JSON.stringify(raw))
@@ -25,7 +28,10 @@ it("loads and caches the exact reviewed historical class", async () => {
 })
 
 it("rejects changed bytes and permits a checked retry", async () => {
-  const fetcher = vi.fn().mockResolvedValueOnce(new Response("changed")).mockResolvedValueOnce(new Response(bytes))
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(new Response("changed"))
+    .mockResolvedValueOnce(new Response(bytes))
   const resolve = createClassArtifactResolver(catalog, fetcher)
   await expect(resolve(classId)).rejects.toThrow("checksum")
   await expect(resolve(classId)).resolves.toBeDefined()
@@ -35,15 +41,22 @@ it("rejects an unreviewed class, a wrong class and credential-bearing URLs", asy
   const other = AztecAddress.fromBigIntUnsafe(3n).toString()
   await expect(createClassArtifactResolver(catalog)(other)).rejects.toThrow("No reviewed artifact")
   await expect(
-    createClassArtifactResolver({ [other]: { url, sha256 } }, async () => new Response(bytes))(other),
+    createClassArtifactResolver(
+      { [other]: { url, sha256 } },
+      async () => new Response(bytes),
+    )(other),
   ).rejects.toThrow("class differs")
   await expect(
-    createClassArtifactResolver({ [classId]: { url: "https://user:password@artifacts.example/a", sha256 } })(classId),
+    createClassArtifactResolver({
+      [classId]: { url: "https://user:password@artifacts.example/a", sha256 },
+    })(classId),
   ).rejects.toThrow("without credentials")
 })
 
 it("selects the source instance class instead of the current bundled class", async () => {
-  const node = { getContract: async () => ({ currentContractClassId: { toString: () => classId } }) }
+  const node = {
+    getContract: async () => ({ currentContractClassId: { toString: () => classId } }),
+  }
   const resolve = createClassArtifactResolver(catalog, async () => new Response(bytes))
   const loaded = await resolveInstanceArtifact(
     node,

@@ -61,7 +61,8 @@ const RESERVATION_TIMEOUT_MS = 15_000
 export function bootstrapKeyProvider(bootstrap: PrivateKeyAccount): BootstrapKeyProvider {
   return {
     subject: bootstrap.address.toLowerCase(),
-    signClientDataHash: (hash) => bootstrap.sign({ hash: `0x${Buffer.from(hash).toString("hex")}` as Hex }),
+    signClientDataHash: (hash) =>
+      bootstrap.sign({ hash: `0x${Buffer.from(hash).toString("hex")}` as Hex }),
   }
 }
 

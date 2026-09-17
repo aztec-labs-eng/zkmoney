@@ -39,7 +39,12 @@ import {
 import { GateStep } from "../identity/PhoneSteps"
 import { saveWalletIdentity } from "../identity/walletIdentity"
 import { peekClaimStash } from "../paylink/claimStash"
-import { BY_TAG_FAILURE_CODES, diagnoseUnknown, lookupPasskeyByTag, type UnknownDiagnosis } from "./findPasskeyByTag"
+import {
+  BY_TAG_FAILURE_CODES,
+  diagnoseUnknown,
+  lookupPasskeyByTag,
+  type UnknownDiagnosis,
+} from "./findPasskeyByTag"
 import {
   PasskeyMismatchError,
   confirmTag,
@@ -259,7 +264,11 @@ export function EnterAppScreen() {
    * naming it — the attempt's own, or the one the user confirms. False when it holds none, for the
    * caller's usual outcome.
    */
-  const resumeReservation = async (result: Unclaimed, entry: Entry, check: CampaignAnswer): Promise<boolean> => {
+  const resumeReservation = async (
+    result: Unclaimed,
+    entry: Entry,
+    check: CampaignAnswer,
+  ): Promise<boolean> => {
     let nameHashes: Hex[]
     try {
       nameHashes = await reservedNameHashes(result.bootstrap)
@@ -355,7 +364,12 @@ export function EnterAppScreen() {
       // behind a registered name — so the way on is always the signup. The waitlist is asked to
       // decide which of these is true, not whether to admit anyone, which is also why nothing
       // here reads which probe recognised the key.
-      const check = await checkAdmission(result.bootstrap, result.account.getAddress().toString(), "enter", live)
+      const check = await checkAdmission(
+        result.bootstrap,
+        result.account.getAddress().toString(),
+        "enter",
+        live,
+      )
       if (!live() || check.status === "cancelled") return
       await settleNameless(result, entry, check)
     }
@@ -504,7 +518,11 @@ export function EnterAppScreen() {
   const settleNamelessAgain = (last: Extract<LastAction, { kind: "nameless" }>) => {
     const op = startOp()
     setRefusal(undefined)
-    void run(() => settleNameless(last.result, { ...last.entry, op }, last.check), last.entry.action, "enter")
+    void run(
+      () => settleNameless(last.result, { ...last.entry, op }, last.check),
+      last.entry.action,
+      "enter",
+    )
   }
 
   const rerun = () => {
@@ -551,7 +569,9 @@ export function EnterAppScreen() {
       setError(`Couldn't match that tag${e instanceof Error ? ` — ${e.message}` : ""}. Try again.`)
       return
     }
-    void finish(accountRef.current!, entered).catch(() => setError("Couldn't finish signing in. Try again."))
+    void finish(accountRef.current!, entered).catch(() =>
+      setError("Couldn't finish signing in. Try again."),
+    )
   }
 
   // The user's cancel ends the attempt wherever it is — at the steps, past its prompt, or in the
@@ -578,7 +598,12 @@ export function EnterAppScreen() {
   }
 
   const pill = (label: string, testId: string, onClick: () => void) => (
-    <button type="button" className="zkm-btn-reset zkm-pressable ww-invite-pill" data-testid={testId} onClick={onClick}>
+    <button
+      type="button"
+      className="zkm-btn-reset zkm-pressable ww-invite-pill"
+      data-testid={testId}
+      onClick={onClick}
+    >
       {label}
     </button>
   )
@@ -590,7 +615,9 @@ export function EnterAppScreen() {
   if (refusal && !confirming) {
     const notOffered = refusal.name === PASSKEY_NOT_OFFERED
     const causes =
-      notOffered || refusal.name === PASSKEY_NOT_ON_DEVICE ? promptCauses(currentDevicePosture()) : undefined
+      notOffered || refusal.name === PASSKEY_NOT_ON_DEVICE
+        ? promptCauses(currentDevicePosture())
+        : undefined
     return (
       <InvitationChrome>
         <div className="ww-passkey-sheet">
@@ -601,7 +628,9 @@ export function EnterAppScreen() {
             busy={busy}
             causes={causes}
             primary={
-              notOffered ? { title: "Find my passkey by tag", onClick: findByTag, testId: "enter-by-tag" } : undefined
+              notOffered
+                ? { title: "Find my passkey by tag", onClick: findByTag, testId: "enter-by-tag" }
+                : undefined
             }
             testId="enter-refused"
             retryTestId="enter-retry"
@@ -615,9 +644,11 @@ export function EnterAppScreen() {
                 </>
               ) : (
                 <>
-                  {(refusal.name === "NoWalletForPasskeyError" || (refusal.name === "error" && !refusal.byTag)) &&
+                  {(refusal.name === "NoWalletForPasskeyError" ||
+                    (refusal.name === "error" && !refusal.byTag)) &&
                     pill("Find my passkey by tag", "enter-by-tag", findByTag)}
-                  {refusal.byTag && pill("Try a different tag", "enter-different-tag", differentTag)}
+                  {refusal.byTag &&
+                    pill("Try a different tag", "enter-different-tag", differentTag)}
                   {pill("Cancel sign-in", "enter-cancel", cancelSignIn)}
                 </>
               )
@@ -666,9 +697,13 @@ export function EnterAppScreen() {
         <div className="ww-passkey-sheet">
           <div className="ww-invite-spinner" data-testid="enter-passkey">
             <IosFloorNotice />
-            {claimPending && <p className="ww-paylink-summary__caption">Your payment is waiting to be claimed.</p>}
+            {claimPending && (
+              <p className="ww-paylink-summary__caption">Your payment is waiting to be claimed.</p>
+            )}
             <OnboardingSpinnerBody
-              label={byTag.kind === "lookup" ? "Finding your passkey..." : "Signing in with passkey..."}
+              label={
+                byTag.kind === "lookup" ? "Finding your passkey..." : "Signing in with passkey..."
+              }
               cancelLabel="Cancel sign-in"
               onCancel={cancelSignIn}
             />

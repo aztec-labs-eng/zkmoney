@@ -46,8 +46,14 @@ describe("readInstalledPasskeyKey", () => {
       accountFactories: [FACTORY],
     })
     expect(key).toBe(REAL)
-    expect(reader.predictAccountAddress).toHaveBeenCalledWith(FACTORY, deriveBootstrapKey(first).address)
-    expect(reader.predictAccountAddress).toHaveBeenCalledWith(FACTORY, deriveBootstrapKey(second).address)
+    expect(reader.predictAccountAddress).toHaveBeenCalledWith(
+      FACTORY,
+      deriveBootstrapKey(first).address,
+    )
+    expect(reader.predictAccountAddress).toHaveBeenCalledWith(
+      FACTORY,
+      deriveBootstrapKey(second).address,
+    )
     expect(reader.readAuthKeys).toHaveBeenCalledTimes(1)
     expect(reader.readAuthKeys).toHaveBeenCalledWith(accountOf(first), MAX_PASSKEY_CANDIDATES)
   })

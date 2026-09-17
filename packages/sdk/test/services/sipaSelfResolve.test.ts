@@ -29,8 +29,12 @@ it("predicts a legacy SIPA with the recovery key the recipient can derive", asyn
   expect(result.sipaAddress).toBe(predicted)
   const recoveryKey = deriveRecoveryPrivateKey(key, result.resolution.messageSecret)
   const account = privateKeyToAccount(`0x${recoveryKey.toString(16).padStart(64, "0")}` as Hex)
-  expect("recoveryAddress" in result.sipaArgs && result.sipaArgs.recoveryAddress).toBe(account.address.toLowerCase())
-  const call = readContract.mock.calls.find(([request]) => request.functionName === "predictSIPA")![0] as any
+  expect("recoveryAddress" in result.sipaArgs && result.sipaArgs.recoveryAddress).toBe(
+    account.address.toLowerCase(),
+  )
+  const call = readContract.mock.calls.find(
+    ([request]) => request.functionName === "predictSIPA",
+  )![0] as any
   expect(call.args[2]).toBe(account.address.toLowerCase())
   expect(call.abi[1].inputs[2].type).toBe("address")
 })

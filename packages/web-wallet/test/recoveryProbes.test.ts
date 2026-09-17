@@ -60,7 +60,10 @@ describe("anchorTiers", () => {
       campaignUrl: "https://launch.test.invalid",
       admissionGate: false,
     } as never
-    expect(anchorTiers(withCampaign, GENERATIONS).map((t) => t.name)).toEqual(["registry", "campaign"])
+    expect(anchorTiers(withCampaign, GENERATIONS).map((t) => t.name)).toEqual([
+      "registry",
+      "campaign",
+    ])
   })
 
   it("is the Registry record and nothing else where no campaign is configured", async () => {
@@ -84,17 +87,25 @@ describe("enterTiers", () => {
       "reservation",
     ])
     const noCampaign = { campaignUrl: "", accountServiceTestMode: false }
-    expect(enterTiers(noCampaign as never, GENERATIONS).map((t) => t.name)).toEqual(["registry", "reservation"])
+    expect(enterTiers(noCampaign as never, GENERATIONS).map((t) => t.name)).toEqual([
+      "registry",
+      "reservation",
+    ])
   })
 
   it("leaves the claim ledger out in account-service test mode", async () => {
     const testMode = { campaignUrl: "https://launch.test.invalid", accountServiceTestMode: true }
-    expect(enterTiers(testMode as never, GENERATIONS).map((t) => t.name)).toEqual(["registry", "campaign"])
+    expect(enterTiers(testMode as never, GENERATIONS).map((t) => t.name)).toEqual([
+      "registry",
+      "campaign",
+    ])
   })
 
   it("keeps the hand-off's anchors free of the claim ledger", async () => {
     const config = { campaignUrl: "https://launch.test.invalid", accountServiceTestMode: false }
-    expect(anchorTiers(config as never, GENERATIONS).map((t) => t.name)).not.toContain("reservation")
+    expect(anchorTiers(config as never, GENERATIONS).map((t) => t.name)).not.toContain(
+      "reservation",
+    )
   })
 
   it("sends nothing while the tiers are built", async () => {
@@ -131,7 +142,9 @@ describe("reservationCandidateProbe", () => {
     const first = Fr.random()
     const second = Fr.random()
     const holder = deriveBootstrapKey(second).address
-    const lookup = vi.fn(async (bootstrap: PrivateKeyAccount) => (bootstrap.address === holder ? [H] : []))
+    const lookup = vi.fn(async (bootstrap: PrivateKeyAccount) =>
+      bootstrap.address === holder ? [H] : [],
+    )
     const absent: CandidateProbe = async () => "absent"
     const tiers = [
       { name: "registry", probes: [absent] },
@@ -155,7 +168,8 @@ describe("reservationCandidateProbe", () => {
       throw new Error("account-service down")
     })
     const first = Fr.random()
-    const anchoredFirst: CandidateProbe = async (m) => (m.toString() === first.toString() ? "anchored" : "absent")
+    const anchoredFirst: CandidateProbe = async (m) =>
+      m.toString() === first.toString() ? "anchored" : "absent"
     const recovered = {
       candidates: { first, second: Fr.random() },
       preferredSlot: "first",
@@ -174,7 +188,8 @@ describe("reservedNameHashes", () => {
 
   it("asks the configured account-service, signed by the key it asks about", async () => {
     const fetchMock = vi.fn(
-      async () => new Response(JSON.stringify({ nameHashes: [`0x${"cd".repeat(32)}`] }), { status: 200 }),
+      async () =>
+        new Response(JSON.stringify({ nameHashes: [`0x${"cd".repeat(32)}`] }), { status: 200 }),
     )
     vi.stubGlobal("fetch", fetchMock)
     const bootstrap = deriveBootstrapKey(Fr.random())
@@ -201,7 +216,10 @@ describe("campaignCandidateProbe", () => {
   }
 
   it("a key the campaign signed up, granted or still queued, anchors the candidate", async () => {
-    for (const check of [{ status: "granted" }, { status: "queued", queuePosition: 12 }] as AdmissionCheck[]) {
+    for (const check of [
+      { status: "granted" },
+      { status: "queued", queuePosition: 12 },
+    ] as AdmissionCheck[]) {
       const { verify, probe } = answering(check)
       const msk = Fr.random()
       expect(await probe(msk, "0xignored")).toBe("anchored")

@@ -38,7 +38,9 @@ export class OxideIdentityUnavailableError extends Error {
 
 export class UnverifiedOxideIdentityError extends Error {
   constructor(readonly accounts: readonly Address[]) {
-    super(`this passkey holds a registered account this device cannot confirm: ${accounts.join(", ")}`)
+    super(
+      `this passkey holds a registered account this device cannot confirm: ${accounts.join(", ")}`,
+    )
     this.name = "UnverifiedOxideIdentityError"
   }
 }
@@ -87,8 +89,12 @@ export async function resolveOxideIdentity(
   l2Address: string,
 ): Promise<OxideIdentityOutcome> {
   const metadataRegistry = readOnce(() => deps.reader.readAccountMetadataRegistry(deps.registry))
-  const registryBehind = readOncePerAddress((portal: Address) => deps.reader.readNamePortalRegistry(portal))
-  const cloneTargetOf = readOncePerAddress((factory: Address) => deps.reader.readFactoryImplementation(factory))
+  const registryBehind = readOncePerAddress((portal: Address) =>
+    deps.reader.readNamePortalRegistry(portal),
+  )
+  const cloneTargetOf = readOncePerAddress((factory: Address) =>
+    deps.reader.readFactoryImplementation(factory),
+  )
 
   const bindsThisRegistry = async (generation: IdentityGeneration) => {
     if (generation.rollupVersion !== deps.rollupVersion) return false
@@ -127,7 +133,9 @@ export async function resolveOxideIdentity(
   return accounts.length > 0 ? { kind: "unverified", accounts } : { kind: "none" }
 }
 
-export function requireVerifiedIdentity(outcome: OxideIdentityOutcome): VerifiedOxideIdentity | undefined {
+export function requireVerifiedIdentity(
+  outcome: OxideIdentityOutcome,
+): VerifiedOxideIdentity | undefined {
   if (outcome.kind === "no-generation") {
     throw new OxideIdentityUnavailableError(
       "no published generation binds this deployment's name registry on this rollup",

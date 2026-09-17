@@ -10,7 +10,11 @@ import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { WebAlphaAuthService } from "../src/platform/auth/WebAlphaAuthService"
 import { WebPasskeyIdentityMap } from "../src/platform/auth/WebPasskeyIdentityMap"
-import { getActiveCredentialId, getActiveStorageId, readCachedMsk } from "../src/platform/storage/activeStorage"
+import {
+  getActiveCredentialId,
+  getActiveStorageId,
+  readCachedMsk,
+} from "../src/platform/storage/activeStorage"
 import { withWebLock } from "../src/platform/storage/webLock"
 import { isGateCancelled } from "../src/features/identity/ceremonyGate"
 import { FakePasskeyCeremony, MemoryStorage } from "./support/fakePasskeyCeremony"
@@ -86,8 +90,12 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   }),
 }))
 
-const { enterWithPasskey, PasskeyMismatchError } = await import("../src/features/onboarding/oxideOnboarding")
-const { diagnoseUnknown, lookupPasskeyByTag } = await import("../src/features/onboarding/findPasskeyByTag")
+const { enterWithPasskey, PasskeyMismatchError } = await import(
+  "../src/features/onboarding/oxideOnboarding"
+)
+const { diagnoseUnknown, lookupPasskeyByTag } = await import(
+  "../src/features/onboarding/findPasskeyByTag"
+)
 const { composeWireNameHash, credentialIdToMetadata } = await import("@obsidion/front-core")
 
 const ADDR = `0x${"aa".repeat(32)}`
@@ -98,7 +106,8 @@ const account = {
   getAddress: () => ({ toString: () => ADDR }),
   getCompleteAddress: () => ({ toString: () => `${ADDR}:complete` }),
 }
-const anchoring: CandidateProbe = async (_msk, address) => (address === ADDR ? "anchored" : "absent")
+const anchoring: CandidateProbe = async (_msk, address) =>
+  address === ADDR ? "anchored" : "absent"
 const registry: AnchorTier[] = [{ name: "registry", probes: [anchoring] }]
 const nameOf = (tag: string) => composeWireNameHash(tag, "zkmoney.eth")
 

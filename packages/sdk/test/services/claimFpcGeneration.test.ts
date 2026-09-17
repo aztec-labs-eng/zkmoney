@@ -62,7 +62,11 @@ describe("loadClaimFpcPolicyAt", () => {
   })
 
   it("matches whatever case the caller spells the address in", async () => {
-    const { fpcAddress } = await loadClaimFpcPolicyAt(staging(), "registered", V6_FPC.toUpperCase().replace("0X", "0x"))
+    const { fpcAddress } = await loadClaimFpcPolicyAt(
+      staging(),
+      "registered",
+      V6_FPC.toUpperCase().replace("0X", "0x"),
+    )
     expect(fpcAddress?.toString()).toBe(V6_FPC)
   })
 
@@ -72,11 +76,15 @@ describe("loadClaimFpcPolicyAt", () => {
   })
 
   it("refuses an instance the profile does not publish", async () => {
-    await expect(loadClaimFpcPolicyAt(staging(), "registered", UNKNOWN_FPC)).rejects.toThrow(/publishes no ClaimFPC at/)
+    await expect(loadClaimFpcPolicyAt(staging(), "registered", UNKNOWN_FPC)).rejects.toThrow(
+      /publishes no ClaimFPC at/,
+    )
   })
 
   it("refuses a retired generation the profile dropped", async () => {
     const withoutV6 = stubService(V7_FPC, [V3_FPC])
-    await expect(loadClaimFpcPolicyAt(withoutV6, "registered", V6_FPC)).rejects.toThrow(/publishes no ClaimFPC at/)
+    await expect(loadClaimFpcPolicyAt(withoutV6, "registered", V6_FPC)).rejects.toThrow(
+      /publishes no ClaimFPC at/,
+    )
   })
 })

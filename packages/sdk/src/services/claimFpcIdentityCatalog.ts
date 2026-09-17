@@ -1,7 +1,11 @@
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { ContractService, DEFAULT_CONTRACTS, ensureContractRegisteredInPXE } from "@obsidion/contracts"
+import {
+  ContractService,
+  DEFAULT_CONTRACTS,
+  ensureContractRegisteredInPXE,
+} from "@obsidion/contracts"
 
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 
@@ -35,7 +39,10 @@ export function fieldToL1Address(value: bigint): string {
   return `0x${hex.padStart(L1_ADDRESS_HEX_DIGITS, "0")}`
 }
 
-export function identityBindingFromConfig(fpcAddress: string, config: ClaimFpcConfigFields): ClaimFpcIdentityBinding {
+export function identityBindingFromConfig(
+  fpcAddress: string,
+  config: ClaimFpcConfigFields,
+): ClaimFpcIdentityBinding {
   return {
     fpcAddress,
     accountFactory: fieldToL1Address(config.factory_address),
@@ -52,7 +59,9 @@ export function claimFpcCatalogAddresses(
 ): string[] {
   const published = meta?.retired
   if (published !== undefined && !Array.isArray(published)) {
-    throw new ClaimFpcCatalogUnavailableError(`the profile's retired ClaimFPC list is ${typeof published}, not a list`)
+    throw new ClaimFpcCatalogUnavailableError(
+      `the profile's retired ClaimFPC list is ${typeof published}, not a list`,
+    )
   }
   const retired = (published ?? []) as unknown[]
   const retiredAddresses = retired.map((entry, index) => {
@@ -101,7 +110,9 @@ async function readConfig(
 ): Promise<ClaimFpcIdentityBinding> {
   const address = AztecAddress.fromStringUnsafe(fpcAddress)
   const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc, address)
-  await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, address, () => Promise.resolve(artifact))
+  await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, address, () =>
+    Promise.resolve(artifact),
+  )
   const sim = await Contract.at(address, artifact, wallet).methods.get_config!().simulate({
     from: NO_FROM,
   })
@@ -119,5 +130,7 @@ export async function readClaimFpcIdentityCatalog(
       throw new ClaimFpcCatalogUnavailableError(`the profile's ClaimFPC record: ${reason}`)
     })
   const addresses = claimFpcCatalogAddresses(address, meta)
-  return Promise.all(addresses.map((fpcAddress) => readClaimFpcIdentityBinding(wallet, contractService, fpcAddress)))
+  return Promise.all(
+    addresses.map((fpcAddress) => readClaimFpcIdentityBinding(wallet, contractService, fpcAddress)),
+  )
 }

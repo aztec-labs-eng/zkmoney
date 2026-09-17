@@ -20,7 +20,9 @@ describe("fieldToL1Address", () => {
   })
 
   it("refuses a field wider than an L1 address rather than truncating it", () => {
-    expect(() => fieldToL1Address(BigInt(`0x${"c1".repeat(21)}`))).toThrow(/wider than an L1 address/)
+    expect(() => fieldToL1Address(BigInt(`0x${"c1".repeat(21)}`))).toThrow(
+      /wider than an L1 address/,
+    )
   })
 })
 
@@ -45,11 +47,16 @@ describe("claimFpcCatalogAddresses", () => {
   const current = AztecAddress.fromStringUnsafe(CURRENT)
 
   it("lists the current instance first, then the retired ones", () => {
-    expect(claimFpcCatalogAddresses(current, { retired: [{ address: RETIRED }] })).toEqual([CURRENT, RETIRED])
+    expect(claimFpcCatalogAddresses(current, { retired: [{ address: RETIRED }] })).toEqual([
+      CURRENT,
+      RETIRED,
+    ])
   })
 
   it("keeps a retired instance when the profile names no current one", () => {
-    expect(claimFpcCatalogAddresses(undefined, { retired: [{ address: RETIRED }] })).toEqual([RETIRED])
+    expect(claimFpcCatalogAddresses(undefined, { retired: [{ address: RETIRED }] })).toEqual([
+      RETIRED,
+    ])
   })
 
   it("names one address once when the retired list repeats the current instance", () => {
@@ -61,7 +68,9 @@ describe("claimFpcCatalogAddresses", () => {
   })
 
   it("refuses a retired entry that names no address, because dropping it hides an account", () => {
-    expect(() => claimFpcCatalogAddresses(current, { retired: [{}] })).toThrow(ClaimFpcCatalogUnavailableError)
+    expect(() => claimFpcCatalogAddresses(current, { retired: [{}] })).toThrow(
+      ClaimFpcCatalogUnavailableError,
+    )
   })
 
   it("refuses a retired entry whose address is not a well-formed address", () => {
@@ -74,13 +83,19 @@ describe("claimFpcCatalogAddresses", () => {
   })
 
   it("refuses a retired list that is not a list, rather than reading it as none", () => {
-    expect(() => claimFpcCatalogAddresses(current, { retired: "not-a-list" })).toThrow(ClaimFpcCatalogUnavailableError)
+    expect(() => claimFpcCatalogAddresses(current, { retired: "not-a-list" })).toThrow(
+      ClaimFpcCatalogUnavailableError,
+    )
   })
 
   it("refuses a profile that publishes no ClaimFPC at all, rather than reporting none", () => {
-    expect(() => claimFpcCatalogAddresses(undefined, undefined)).toThrow(ClaimFpcCatalogUnavailableError)
+    expect(() => claimFpcCatalogAddresses(undefined, undefined)).toThrow(
+      ClaimFpcCatalogUnavailableError,
+    )
     expect(() => claimFpcCatalogAddresses(undefined, {})).toThrow(ClaimFpcCatalogUnavailableError)
-    expect(() => claimFpcCatalogAddresses(undefined, { retired: [] })).toThrow(ClaimFpcCatalogUnavailableError)
+    expect(() => claimFpcCatalogAddresses(undefined, { retired: [] })).toThrow(
+      ClaimFpcCatalogUnavailableError,
+    )
   })
 
   it("is the current instance alone when the profile publishes no retired list", () => {
@@ -89,8 +104,8 @@ describe("claimFpcCatalogAddresses", () => {
   })
 
   it("refuses a good entry beside a malformed one, so no generation is quietly lost", () => {
-    expect(() => claimFpcCatalogAddresses(current, { retired: [{ address: RETIRED }, { address: null }] })).toThrow(
-      ClaimFpcCatalogUnavailableError,
-    )
+    expect(() =>
+      claimFpcCatalogAddresses(current, { retired: [{ address: RETIRED }, { address: null }] }),
+    ).toThrow(ClaimFpcCatalogUnavailableError)
   })
 })

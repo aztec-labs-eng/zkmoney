@@ -1,11 +1,25 @@
 import { readFileSync } from "node:fs"
-import { createPublicClient, createWalletClient, http, defineChain, type Address, keccak256, parseAbi } from "viem"
-import { addBeneficiary, readDomainOwner, readRegistrationController, readIsBeneficiary } from "@oxide/l1-contracts"
+import {
+  createPublicClient,
+  createWalletClient,
+  http,
+  defineChain,
+  type Address,
+  keccak256,
+  parseAbi,
+} from "viem"
+import {
+  addBeneficiary,
+  readDomainOwner,
+  readRegistrationController,
+  readIsBeneficiary,
+} from "@oxide/l1-contracts"
 import { createKmsAccount } from "../account-service/src/signers/kmsAccount.js"
 
 try {
   const input = JSON.parse(readFileSync(process.argv[2], "utf8"))
-  if (!["inspect", "apply"].includes(input.operation)) throw new Error("Invalid allowlist operation")
+  if (!["inspect", "apply"].includes(input.operation))
+    throw new Error("Invalid allowlist operation")
   const account = await createKmsAccount({ keyArn: input.keyArn, region: input.region })
   if (account.address.toLowerCase() !== input.address.toLowerCase())
     throw new Error("KMS signer differs from the reviewed domain owner")
@@ -36,16 +50,19 @@ try {
     if (
       !code ||
       keccak256(code).toLowerCase() !== previous.codeHash ||
-      (pointer.toLowerCase() !== previous.address && pointer.toLowerCase() !== controller.toLowerCase())
+      (pointer.toLowerCase() !== previous.address &&
+        pointer.toLowerCase() !== controller.toLowerCase())
     )
       throw new Error("The reviewed previous controller changed")
     const abi = parseAbi(["function NAME_REGISTRY() view returns (address)"])
     if (
-      (await client.readContract({ address: controller, abi, functionName: "NAME_REGISTRY" })).toLowerCase() !==
-      registry.toLowerCase()
+      (
+        await client.readContract({ address: controller, abi, functionName: "NAME_REGISTRY" })
+      ).toLowerCase() !== registry.toLowerCase()
     )
       throw new Error("The replacement controller does not bind the reviewed registry")
-  } else if (pointer.toLowerCase() !== controller.toLowerCase()) throw new Error("The registration controller changed")
+  } else if (pointer.toLowerCase() !== controller.toLowerCase())
+    throw new Error("The registration controller changed")
   if (
     controller.toLowerCase() !== input.controller.toLowerCase() ||
     (await readDomainOwner(client, registry)).toLowerCase() !== account.address.toLowerCase()
@@ -61,6 +78,8 @@ try {
     throw new Error("The funder is not allowlisted after the transaction")
   console.log("The reviewed funder is allowlisted")
 } catch {
-  console.error("The reviewed KMS funder allowlist operation failed. Check the on-chain beneficiary before retrying.")
+  console.error(
+    "The reviewed KMS funder allowlist operation failed. Check the on-chain beneficiary before retrying.",
+  )
   process.exitCode = 1
 }

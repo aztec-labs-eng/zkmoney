@@ -27,8 +27,15 @@ import {
   type RegistrationIntent,
   type SignedTermsArg,
 } from "@oxide/l1-contracts"
-import { broadcastLegacySipa, broadcastSipa, type SipaNoteArgs } from "@oxide/oxide-client/broadcaster_calls.js"
-import { L1OperationCondition, type BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldata.js"
+import {
+  broadcastLegacySipa,
+  broadcastSipa,
+  type SipaNoteArgs,
+} from "@oxide/oxide-client/broadcaster_calls.js"
+import {
+  L1OperationCondition,
+  type BroadcastL1Operation,
+} from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { keccak256, toHex, type Address, type Hex, type PublicClient } from "viem"
 import type { SIPABroadcasterContract } from "@obsidion/contracts"
 
@@ -41,7 +48,11 @@ import type { SIPABroadcasterContract } from "@obsidion/contracts"
  * keyed on the pool and the intent, and a hand-kept copy of that key is exactly what goes silently wrong when
  * oxide re-keys them.
  */
-function requireBlessedImplementation(implementation: Address, family: string, depositPool: Address): Address {
+function requireBlessedImplementation(
+  implementation: Address,
+  family: string,
+  depositPool: Address,
+): Address {
   if (/^0x0+$/i.test(implementation)) {
     throw new Error(`SIPAFactory has no ${family} implementation blessed for pool ${depositPool}`)
   }
@@ -54,7 +65,12 @@ export async function readDepositSIPAImplementation(
   sipaFactory: Address,
   depositPool: Address,
 ): Promise<Address> {
-  const implementation = await readSIPAImplementation(publicClient, sipaFactory, depositPool, OxideSipaIntent.Deposit)
+  const implementation = await readSIPAImplementation(
+    publicClient,
+    sipaFactory,
+    depositPool,
+    OxideSipaIntent.Deposit,
+  )
   return requireBlessedImplementation(implementation, "deposit", depositPool)
 }
 
@@ -89,7 +105,10 @@ export interface SipaIntent {
  * The deposit intent: forward the whole balance to an L2 recipient, no fee, no side effect.
  * `implementation` is the pool's `SIPAFactory.implementationFor`.
  */
-export function buildDepositIntent(params: { implementation: Address; recipientCommitment: Hex }): SipaIntent {
+export function buildDepositIntent(params: {
+  implementation: Address
+  recipientCommitment: Hex
+}): SipaIntent {
   const intentData = encodeDepositIntentData(params.recipientCommitment)
   return {
     implementation: params.implementation,
@@ -185,7 +204,8 @@ export function buildSipaSweepBroadcasts(
   if (!tokens.length) throw new Error("A SIPA broadcast needs at least one funding token")
   return tokens.map((token) =>
     (params.broadcasterProtocol === "legacy"
-      ? (b: SIPABroadcasterContract, p: SipaBroadcastParams) => broadcastLegacySipa(b, p, p.operation)
+      ? (b: SIPABroadcasterContract, p: SipaBroadcastParams) =>
+          broadcastLegacySipa(b, p, p.operation)
       : buildSipaBroadcast)(broadcaster, {
       ...params,
       operation: buildSipaDeployAndSweepOperation({
@@ -199,8 +219,14 @@ export function buildSipaSweepBroadcasts(
           proofs: params.proofs,
         },
         depositSubsidyManager: params.depositSubsidyManager,
-        payoutToken: depositPayoutTokenFor(params.chainId, EthAddress.fromString(token)).toString() as Address,
-        condition: L1OperationCondition.balance(EthAddress.fromString(token), EthAddress.fromString(params.sipa)),
+        payoutToken: depositPayoutTokenFor(
+          params.chainId,
+          EthAddress.fromString(token),
+        ).toString() as Address,
+        condition: L1OperationCondition.balance(
+          EthAddress.fromString(token),
+          EthAddress.fromString(params.sipa),
+        ),
       }),
     }),
   )

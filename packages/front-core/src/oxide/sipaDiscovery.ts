@@ -40,10 +40,15 @@ import { canonicalGenerationStack } from "src/core"
 export interface SipaDiscoveryPxe {
   /** 4.3.0 sender registration; the v5 PXE replaced it with registerTaggingSecretSource. */
   registerSender?(sender: AztecAddress): Promise<unknown>
-  registerTaggingSecretSource?(source: { kind: "address-derived"; sender: AztecAddress }): Promise<unknown>
+  registerTaggingSecretSource?(source: {
+    kind: "address-derived"
+    sender: AztecAddress
+  }): Promise<unknown>
   registerContractClass(artifact: ContractArtifact): Promise<unknown>
   registerContract(
-    contract: ContractInstanceWithAddress | { instance: ContractInstanceWithAddress; artifact: ContractArtifact },
+    contract:
+      | ContractInstanceWithAddress
+      | { instance: ContractInstanceWithAddress; artifact: ContractArtifact },
   ): Promise<unknown>
 }
 
@@ -128,7 +133,9 @@ export async function setupSipaDiscovery(deps: {
   if (!instance) {
     throw new Error(`SIPABroadcaster instance not found at ${l2SipaBroadcaster}`)
   }
-  const artifact = deps.artifactFor ? await deps.artifactFor(broadcaster) : await getGenerationSipaBroadcasterArtifact()
+  const artifact = deps.artifactFor
+    ? await deps.artifactFor(broadcaster)
+    : await getGenerationSipaBroadcasterArtifact()
   if (canonicalGenerationStack() === "v4") {
     await pxe.registerContract({ instance, artifact })
   } else {
@@ -147,6 +154,8 @@ async function registerSender(pxe: SipaDiscoveryPxe, sender: AztecAddress): Prom
   } else if (typeof pxe.registerSender === "function") {
     await pxe.registerSender(sender)
   } else {
-    throw new Error("SIPA discovery: PXE exposes neither registerTaggingSecretSource nor registerSender")
+    throw new Error(
+      "SIPA discovery: PXE exposes neither registerTaggingSecretSource nor registerSender",
+    )
   }
 }

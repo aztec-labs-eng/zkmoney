@@ -55,7 +55,9 @@ export interface WebRegistrationBroadcasterDeps {
  * broadcast tx is submitted; the session machine treats a throw as resumable (the deposit address
  * stays valid and a later tick re-broadcasts), so this never swallows failures.
  */
-export function createWebRegistrationBroadcaster(deps: WebRegistrationBroadcasterDeps): RegistrationBroadcaster {
+export function createWebRegistrationBroadcaster(
+  deps: WebRegistrationBroadcasterDeps,
+): RegistrationBroadcaster {
   const { wallet, account, contractService, config, handle } = deps
   return async (payload: RegistrationBroadcastPayload) => {
     const tuple = await getOxideTuple(config)
@@ -84,14 +86,22 @@ export function createWebRegistrationBroadcaster(deps: WebRegistrationBroadcaste
         : {}),
     })
 
-    const sponsor = await claimSponsorContext({ wallet, account, contractService }, RAIL_REGISTRATION_BROADCAST)
+    const sponsor = await claimSponsorContext(
+      { wallet, account, contractService },
+      RAIL_REGISTRATION_BROADCAST,
+    )
     const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
 
     // The PXE only simulates calls into contracts it holds an instance + artifact for, and at
     // onboarding nothing else has registered the broadcaster yet (the deposit-discovery mount does,
     // but only once the wallet is open). Upserts, so a repeat is free.
-    const broadcasterAddress = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2SipaBroadcaster"))
-    const artifact = await getWebSipaBroadcasterArtifact(wallet, requireTupleField(tuple, "l2SipaBroadcaster"))
+    const broadcasterAddress = AztecAddress.fromStringUnsafe(
+      requireTupleField(tuple, "l2SipaBroadcaster"),
+    )
+    const artifact = await getWebSipaBroadcasterArtifact(
+      wallet,
+      requireTupleField(tuple, "l2SipaBroadcaster"),
+    )
     const instance = await wallet.node.getContract(broadcasterAddress)
     if (!instance) throw new Error(`SIPABroadcaster instance not found at ${broadcasterAddress}`)
     const pxe = wallet.pxe as never as {
@@ -115,7 +125,9 @@ export function createWebRegistrationBroadcaster(deps: WebRegistrationBroadcaste
       sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
       deployArgs: payload.sipaArgs,
       intentData: payload.registrationData,
-      proofs: ("recoveryAddress" in payload.sipaArgs ? encodeLegacyRegistrationProofs : encodeRegistrationProofs)({
+      proofs: ("recoveryAddress" in payload.sipaArgs
+        ? encodeLegacyRegistrationProofs
+        : encodeRegistrationProofs)({
         consentSig: payload.consentSig,
         bootstrap: payload.bootstrap,
         domainAuth: payload.domainAuth,

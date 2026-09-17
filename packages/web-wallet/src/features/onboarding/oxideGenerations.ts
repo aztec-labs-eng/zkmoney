@@ -1,5 +1,9 @@
 import type { Address } from "viem"
-import { readClaimFpcIdentityCatalog, type ContractService, type ObsidionWallet } from "@obsidion/sdk"
+import {
+  readClaimFpcIdentityCatalog,
+  type ContractService,
+  type ObsidionWallet,
+} from "@obsidion/sdk"
 import { createOxideL1Reader, type OxideIdentityDeps } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
