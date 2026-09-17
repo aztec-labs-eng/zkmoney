@@ -35,7 +35,10 @@ function fixture() {
       domainOwner: "0xowner",
       domainOwnerPublicKey: "0xpubkey",
     },
-    viewerAuthorization: { name: "/obsidion/staging/web-wallet/CANONICAL_VIEWER_AUTHORIZATION", version: 3 },
+    viewerAuthorization: {
+      name: "/obsidion/staging/web-wallet/CANONICAL_VIEWER_AUTHORIZATION",
+      version: 3,
+    },
   }
   const facts = {
     "web-wallet/bucket": "wallet",
@@ -49,6 +52,7 @@ function fixture() {
   const state = {
     account: request.accountId,
     proxyRevision: "revision1",
+    registeredAt: "2026-09-16T11:46:25.140000-04:00",
     databaseVersion: 2,
     testMode: false,
     status: 200,
@@ -69,7 +73,9 @@ function fixture() {
       return {
         FunctionSummary: {
           FunctionConfig: {
-            KeyValueStoreAssociations: { Items: [{ KeyValueStoreARN: request.viewerAuthorization.arn }] },
+            KeyValueStoreAssociations: {
+              Items: [{ KeyValueStoreARN: request.viewerAuthorization.arn }],
+            },
           },
         },
       }
@@ -100,11 +106,20 @@ function fixture() {
       return { RevisionId: state.proxyRevision, CodeSha256: "proxy-sha" }
     if (command === "ecs describe-services")
       return {
-        services: [{ status: "ACTIVE", runningCount: 1, pendingCount: 0, deployments: [{}], taskDefinition: "task:1" }],
+        services: [
+          {
+            status: "ACTIVE",
+            runningCount: 1,
+            pendingCount: 0,
+            deployments: [{}],
+            taskDefinition: "task:1",
+          },
+        ],
       }
     if (command === "ecs describe-task-definition")
       return {
         taskDefinition: {
+          registeredAt: state.registeredAt,
           containerDefinitions: [
             {
               name: "account-service",
@@ -119,7 +134,13 @@ function fixture() {
     if (command === "ecs list-tasks") return { taskArns: ["task1"] }
     if (command === "ecs describe-tasks")
       return {
-        tasks: [{ taskDefinitionArn: "task:1", lastStatus: "RUNNING", containers: [{ imageDigest: "sha256:image" }] }],
+        tasks: [
+          {
+            taskDefinitionArn: "task:1",
+            lastStatus: "RUNNING",
+            containers: [{ imageDigest: "sha256:image" }],
+          },
+        ],
       }
     if (command === "s3api get-object") throw Object.assign(new Error("missing"), { stderr: "(NoSuchKey)" })
     throw new Error(`Unexpected command ${command}`)
@@ -131,7 +152,12 @@ function fixture() {
       pathname === "/health"
         ? { status: "ok", testMode: state.testMode }
         : pathname === "/domain/info"
-        ? { chainId: 11155111, registry: state.registry, domainOwner: "0xowner", domainOwnerPubKey: "0xpubkey" }
+        ? {
+            chainId: 11155111,
+            registry: state.registry,
+            domainOwner: "0xowner",
+            domainOwnerPubKey: "0xpubkey",
+          }
         : {}
     return new Response(JSON.stringify(body), { status: state.status })
   }
@@ -246,3 +272,29 @@ for (const changed of [false, true])
       f.store.close()
     }
   })
+
+for (const registeredAt of ["2026-09-16T15:46:25.140000+00:00", "2026-09-16T15:46:25.140Z"]) {
+  test(`accepts the same task registration instant as ${registeredAt}`, async () => {
+    const f = fixture()
+    try {
+      f.request.before = await f.store.observe()
+      f.state.registeredAt = registeredAt
+      await f.store.assertEnvironment()
+    } finally {
+      f.store.close()
+    }
+  })
+}
+
+for (const registeredAt of ["2026-09-16T15:46:26.140Z", "invalid", undefined]) {
+  test(`refuses a changed or invalid task registration timestamp: ${registeredAt}`, async () => {
+    const f = fixture()
+    try {
+      f.request.before = await f.store.observe()
+      f.state.registeredAt = registeredAt
+      await assert.rejects(f.store.assertEnvironment())
+    } finally {
+      f.store.close()
+    }
+  })
+}
