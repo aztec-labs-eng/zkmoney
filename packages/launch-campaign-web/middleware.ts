@@ -7,10 +7,12 @@
 // check does too: it is cross-origin, cannot answer a 401, and is cookie-free and signature-
 // authenticated. Invite landing pages pay the gate until launch. The root landing page additionally
 // accepts credentials as ?user=&pass= query params so its own OG card can be previewed.
+// A header login is remembered with a long-lived cookie the gate then accepts on its own, since
+// browsers forget basic-auth credentials when they quit. The query-param hatch issues none.
 import {
   BASIC_AUTH_CHALLENGE,
-  checkBasicAuth,
   checkRootQueryAuth,
+  gateBasicAuth,
   isPublicBasicAuthPath,
 } from "./lib/basicAuth.js"
 import { ORIGIN_VERIFY_HEADER } from "./lib/originTrust.js"
@@ -82,19 +84,29 @@ function passThrough(request: Request): Response | undefined {
   return new Response(null, { headers: { "x-middleware-next": "1", ...stamp } })
 }
 
-export default function middleware(request: Request): Response | undefined {
+/** Adds the remember cookie to whatever hands the request on. */
+function remember(response: Response | undefined, setCookie: string | undefined) {
+  if (!setCookie) return response
+  const out = response ?? new Response(null, { headers: { "x-middleware-next": "1" } })
+  out.headers.append("Set-Cookie", setCookie)
+  return out
+}
+
+export default async function middleware(request: Request): Promise<Response | undefined> {
   const url = new URL(request.url)
   if (isPublicBasicAuthPath(url.pathname)) {
     return passThrough(request)
   }
-  if (checkBasicAuth(request.headers.get("authorization")) === "challenge") {
+  const { verdict, setCookie } = await gateBasicAuth({
+    authorization: request.headers.get("authorization"),
+    cookie: request.headers.get("cookie"),
+  })
+  if (verdict === "challenge") {
     if (checkRootQueryAuth(url)) return passThrough(request)
     return new Response("Authentication required", {
       status: 401,
       headers: { "WWW-Authenticate": BASIC_AUTH_CHALLENGE },
     })
   }
-  const rewrite = inviteDomainRewrite(request)
-  if (rewrite) return rewrite
-  return passThrough(request)
+  return remember(inviteDomainRewrite(request) ?? passThrough(request), setCookie)
 }

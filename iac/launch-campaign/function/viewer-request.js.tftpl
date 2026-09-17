@@ -2,6 +2,12 @@
 // basic-auth curtain, origin stamp, viewer address, SPA rewrite. Preview mode additionally maps a
 // per-PR host to its S3 prefix. On the invite distribution: the bare-domain invite flavor. Secrets
 // live in KeyValueStore, outside Terraform state.
+//
+// Remembered logins: browsers forget basic-auth credentials when they quit, so viewer-response.js
+// answers a header login with a long-lived cookie holding a hash of the credential, and that cookie
+// passes the curtain in place of the header. It is read only while a credential exists, so it never
+// arms or disarms the curtain, and replacing the credential revokes it.
+import crypto from "crypto"
 import cf from "cloudfront"
 
 const kvs = cf.kvs()
@@ -19,6 +25,8 @@ const ORIGIN_VERIFY_HEADER = "x-campaign-origin-verify"
 const EDGE_VIEWER_IP_HEADER = "x-campaign-viewer-ip"
 // The invite host's one real path: inviteDomainRewrite in middleware.ts.
 const INVITE_HOST_CODE = /^\/([bcdfghjkmnpqrstvwxz23456789]{7})$/
+// Name and derivation match viewer-response.js; tests/cloudfront-function.test.ts fails when they drift.
+const REMEMBER_COOKIE = "__Host-basic-auth"
 
 // Keep this in step with isPublicBasicAuthPath in lib/basicAuth.ts. The wallet's admission check
 // posts cross-origin and cannot answer a challenge; card images must load for preview crawlers.
@@ -56,12 +64,19 @@ async function readKey(key) {
   }
 }
 
+function remembered(request, expected) {
+  const cookie = request.cookies[REMEMBER_COOKIE]
+  if (!cookie) return false
+  const token = crypto.createHash("sha256").update(REMEMBER_COOKIE + ":" + expected).digest("hex")
+  return cookie.value === token
+}
+
 async function basicAuth(request, publicPath) {
   const expected = await readKey("basic-auth")
   if (!expected && BASIC_AUTH_REQUIRED) return unavailable()
   if (expected && !publicPath) {
     const authorization = request.headers.authorization
-    if (!authorization || authorization.value !== expected) {
+    if (!(authorization && authorization.value === expected) && !remembered(request, expected)) {
       return {
         statusCode: 401,
         statusDescription: "Unauthorized",

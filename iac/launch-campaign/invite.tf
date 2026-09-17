@@ -58,6 +58,11 @@ resource "aws_cloudfront_distribution" "invite" {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.invite_viewer_request[0].arn
     }
+
+    function_association {
+      event_type   = "viewer-response"
+      function_arn = aws_cloudfront_function.frontend_viewer_response.arn
+    }
   }
 
   restrictions {
