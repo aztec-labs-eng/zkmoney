@@ -1672,9 +1672,12 @@ export function OnboardingScreen({
                   <p>
                     {custodyHeld || depositReceived || depositAdmitted
                       ? "The new address has received your deposit. Choose Sweep manually to finish registration."
-                      : refundedFrom
-                      ? "The original deposit was refunded. Fund this new address with the earned 5 DAI total, then choose Sweep manually to finish registration."
-                      : "Fund this new address with the earned 5 DAI total, then choose Sweep manually to finish registration."}{" "}
+                      : `${
+                          refundedFrom ? "The original deposit was refunded. " : ""
+                        }Fund this new address with the earned ${formatUsdAmount(
+                          REGISTRATION_EARNED_DEPOSIT_TOTAL,
+                          tokenDecimalsForNetwork(config.network),
+                        )} total, then choose Sweep manually to finish registration.`}{" "}
                     The connected Ethereum wallet pays gas.
                   </p>
                   <ManualSweepAction record={record} />

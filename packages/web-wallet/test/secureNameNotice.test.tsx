@@ -8,6 +8,11 @@ import {
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import type { Hex } from "viem"
+import {
+  REGISTRATION_EARNED_DEPOSIT_TOTAL,
+  REGISTRATION_FEE,
+  REGISTRATION_MIN,
+} from "@obsidion/core/constants"
 
 const h = vi.hoisted(() => ({
   navigate: vi.fn(),
@@ -84,10 +89,18 @@ const { saveWalletIdentity } = await import("../src/features/identity/walletIden
 const { recordDepositAdmission } = await import("../src/features/identity/admission")
 const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 const { loadRegistrationTerms } = await import("../src/features/onboarding/registrationTerms")
+const { formatUsdAmount } = await import("../src/features/onboarding/steps/DepositTermsRows")
 
 const ACCOUNT = "0x00000000000000000000000000000000000000f1"
 const L2_ADDRESS = `0x${"22".repeat(32)}` as Hex
 const DAY = 86_400_000
+
+/** The relayer's sweep cut the reduced quotes sign; minDeposit is the earned total less it. */
+const RELAYER_CUT = 5n * 10n ** 17n
+const EARNED_MIN = REGISTRATION_EARNED_DEPOSIT_TOTAL - RELAYER_CUT
+const PAID_TOTAL = REGISTRATION_MIN + REGISTRATION_FEE
+/** Dollar label as the card renders it, off the same formatter. */
+const usd = (v: bigint) => formatUsdAmount(v, 18)
 
 const record = (over: Partial<PendingRegistrationRecord> = {}) => ({
   tag: "taga",
@@ -150,14 +163,14 @@ describe("SecureNameNoticeCard", () => {
   })
 
   it("tells a free-name user the relayer's cut is all that is left to pay, and leads to the address", async () => {
-    h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { minimum: REGISTRATION_MIN, fee: REGISTRATION_FEE }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     saveRegistrationTerms({
       account: ACCOUNT,
       tag: "taga",
       deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
-      fee: String(5n * 10n ** 17n),
-      minDeposit: String(5n * 10n ** 18n),
+      fee: String(RELAYER_CUT),
+      minDeposit: String(REGISTRATION_MIN),
       feeWaived: true,
     })
     await act(async () => {
@@ -169,21 +182,23 @@ describe("SecureNameNoticeCard", () => {
     expect(container.textContent).toContain("Activate account")
     expect(container.textContent).toContain("Reserved until")
     expect(container.textContent).toContain(
-      "Deposit $5.50: $0.50 network fee plus $5 opening balance. The tag is free.",
+      `Deposit ${usd(REGISTRATION_MIN + RELAYER_CUT)}: ${usd(RELAYER_CUT)} network fee plus ${usd(
+        REGISTRATION_MIN,
+      )} opening balance. The tag is free.`,
     )
     await act(async () => container.querySelector("button")!.click())
     expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
   })
 
   it("a signed waived quote still totals its relay fee", async () => {
-    h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { minimum: REGISTRATION_MIN, fee: REGISTRATION_FEE }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     saveRegistrationTerms({
       account: ACCOUNT,
       tag: "taga",
       deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
-      fee: "500000000000000000",
-      minDeposit: "4500000000000000000",
+      fee: String(RELAYER_CUT),
+      minDeposit: String(EARNED_MIN),
       feeWaived: true,
     })
     await act(async () => {
@@ -192,12 +207,14 @@ describe("SecureNameNoticeCard", () => {
     await render()
     await settleReads()
     expect(container.textContent).toContain(
-      "Deposit $5: $0.50 network fee plus $4.50 opening balance. The tag is free.",
+      `Deposit ${usd(REGISTRATION_EARNED_DEPOSIT_TOTAL)}: ${usd(
+        RELAYER_CUT,
+      )} network fee plus ${usd(EARNED_MIN)} opening balance. The tag is free.`,
     )
   })
 
   it("quotes the tag fee when nothing is waived, and goes away once the deposit is seen", async () => {
-    h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { minimum: REGISTRATION_MIN, fee: REGISTRATION_FEE }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     saveRegistrationTerms({
       account: ACCOUNT,
@@ -210,7 +227,11 @@ describe("SecureNameNoticeCard", () => {
     })
     await render()
     await settleReads()
-    expect(container.textContent).toContain("Deposit $15: $10 tag plus $5 opening balance.")
+    expect(container.textContent).toContain(
+      `Deposit ${usd(PAID_TOTAL)}: ${usd(REGISTRATION_FEE)} tag plus ${usd(
+        REGISTRATION_MIN,
+      )} opening balance.`,
+    )
 
     await act(async () => {
       await getPendingStore().upsert(ACCOUNT, { phase: "funded", fundedAt: Date.now() })
@@ -229,8 +250,8 @@ describe("SecureNameNoticeCard — deposit admission", () => {
         account: ACCOUNT,
         tag: "taga",
         deadline: state === "expired" ? 1 : 4102444800,
-        fee: "10000000000000000000",
-        minDeposit: "5000000000000000000",
+        fee: String(REGISTRATION_FEE),
+        minDeposit: String(REGISTRATION_MIN),
         feeWaived: false,
       })
       await getPendingStore().upsert(ACCOUNT, {}, record())
@@ -239,15 +260,15 @@ describe("SecureNameNoticeCard — deposit admission", () => {
       if (state === "mounted") {
         await render()
         await settleReads()
-        expect(container.textContent).toContain("Deposit $15")
+        expect(container.textContent).toContain(`Deposit ${usd(PAID_TOTAL)}`)
       }
       await act(async () => {
-        recordDepositAdmission(original, 5n * 10n ** 18n)
+        recordDepositAdmission(original, REGISTRATION_EARNED_DEPOSIT_TOTAL)
       })
       if (state !== "mounted") await render()
       expect(container.textContent).toContain("Registration needs recovery")
       expect(container.textContent).toContain("Recover the old deposit")
-      expect(container.textContent).not.toContain("Deposit $15")
+      expect(container.textContent).not.toContain(`Deposit ${usd(PAID_TOTAL)}`)
       expect(container.textContent).not.toContain("is free again")
       await act(async () => container.querySelector("button")!.click())
       expect(h.navigate).toHaveBeenCalledWith("/claim/taga?recovery=1")
@@ -258,8 +279,8 @@ describe("SecureNameNoticeCard — deposit admission", () => {
 
   it("asks for the deposit again once a refunded registration resumes under the corrected quote", async () => {
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
-    const legacy = record({ fee: "500000000000000000" })
+    h.amounts = { minimum: REGISTRATION_MIN, fee: REGISTRATION_FEE }
+    const legacy = record({ fee: String(RELAYER_CUT) })
     await getPendingStore().upsert(ACCOUNT, {}, legacy)
     const rail = SIPADepositStore.get(webStorage)
     await rail.load()
@@ -283,38 +304,40 @@ describe("SecureNameNoticeCard — deposit admission", () => {
       account: ACCOUNT,
       tag: "taga",
       deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
-      fee: "500000000000000000",
+      fee: String(RELAYER_CUT),
       feeWaived: true,
       earnedExpected: true,
     }
     // The legacy 0.5 + 5 quote still owes its restart.
-    saveRegistrationTerms({ ...terms, minDeposit: "5000000000000000000" })
+    saveRegistrationTerms({ ...terms, minDeposit: String(REGISTRATION_MIN) })
     await render()
     await settleReads()
     expect(container.textContent).toContain("Registration needs recovery")
     expect(container.textContent).toContain("The old deposit was recovered")
     // Resumed under the corrected quote: the refund is history and the address wants its deposit.
     await act(async () => {
-      saveRegistrationTerms({ ...terms, minDeposit: "4500000000000000000" })
+      saveRegistrationTerms({ ...terms, minDeposit: String(EARNED_MIN) })
     })
     await settleReads()
     expect(container.textContent).toContain(
-      "Deposit $5: $0.50 network fee plus $4.50 opening balance. The tag is free.",
+      `Deposit ${usd(REGISTRATION_EARNED_DEPOSIT_TOTAL)}: ${usd(
+        RELAYER_CUT,
+      )} network fee plus ${usd(EARNED_MIN)} opening balance. The tag is free.`,
     )
     expect(container.textContent).not.toContain("Do not send another deposit")
   })
 
   it("does not use another deposit address's receipt", async () => {
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { minimum: REGISTRATION_MIN, fee: REGISTRATION_FEE }
     await getPendingStore().upsert(ACCOUNT, {}, record())
     recordDepositAdmission(
       { ...getPendingStore().current()!, sipaAddress: "0xother" },
-      5n * 10n ** 18n,
+      REGISTRATION_EARNED_DEPOSIT_TOTAL,
     )
     await render()
     await settleReads()
-    expect(container.textContent).toContain("Deposit $15")
+    expect(container.textContent).toContain(`Deposit ${usd(PAID_TOTAL)}`)
     expect(container.textContent).not.toContain("Registration needs recovery")
   })
 })
@@ -328,17 +351,17 @@ describe("registration deposit entry — deposit admission", () => {
         account: ACCOUNT,
         tag: "taga",
         deadline: 4102444800,
-        fee: "10000000000000000000",
-        minDeposit: "5000000000000000000",
+        fee: String(REGISTRATION_FEE),
+        minDeposit: String(REGISTRATION_MIN),
         feeWaived: false,
-        depositAmount: "5000000000000000000",
+        depositAmount: String(REGISTRATION_EARNED_DEPOSIT_TOTAL),
       })
-      await getPendingStore().upsert(ACCOUNT, {}, record({ fee: "10000000000000000000" }))
+      await getPendingStore().upsert(ACCOUNT, {}, record({ fee: String(REGISTRATION_FEE) }))
       const original = getPendingStore().current()!
       const saved = loadRegistrationTerms(ACCOUNT)
       recordDepositAdmission(
         { ...original, ...(admitted ? {} : { sipaAddress: "0xother" }) },
-        5n * 10n ** 18n,
+        REGISTRATION_EARNED_DEPOSIT_TOTAL,
       )
       await act(async () =>
         root.render(
@@ -351,7 +374,7 @@ describe("registration deposit entry — deposit admission", () => {
       await act(async () => container.querySelector("button")!.click())
       expect(container.querySelector("[data-testid='deposit-detail']")).not.toBeNull()
       if (admitted) expect(h.detailPay).toBeUndefined()
-      else expect(h.detailPay?.total).toBe(15n * 10n ** 18n)
+      else expect(h.detailPay?.total).toBe(PAID_TOTAL)
       expect(getPendingStore().current()).toEqual(original)
       expect(loadRegistrationTerms(ACCOUNT)).toEqual(saved)
     },

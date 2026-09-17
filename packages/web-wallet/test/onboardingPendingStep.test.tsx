@@ -5,6 +5,11 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
 import { AccountStorage, PendingRegistrationStore, SIPADepositStore } from "@obsidion/front-core"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import type { Hex } from "viem"
+import {
+  REGISTRATION_EARNED_DEPOSIT_TOTAL,
+  REGISTRATION_FEE,
+  REGISTRATION_MIN,
+} from "@obsidion/core/constants"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const NAME_HASH = `0x${"77".repeat(32)}` as Hex
@@ -53,6 +58,8 @@ const h = vi.hoisted(() => ({
   /** What the fake registry answers for REGISTRATION_MIN / REGISTRATION_FEE. */
   amounts: { minimum: 0n, fee: 0n },
   skim: 0n,
+  /** Portal funding cut the fake sweep-deductions read answers. */
+  fpcCut: 250_000_000_000_000_000n,
   /** What the fake token answers for balanceOf(sipa). */
   balance: 0n,
   /** The oxide tuple the fake manifest serves. */
@@ -95,7 +102,7 @@ vi.mock("../src/platform/auth/WebPasskeyIdentityMap", async (importOriginal) => 
 vi.mock("../src/features/onboarding/registrationTerms", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/registrationTerms")>()),
   useDepositSkim: () => h.skim,
-  useSweepDeductions: () => ({ skim: h.skim, fpcCut: 250_000_000_000_000_000n }),
+  useSweepDeductions: () => ({ skim: h.skim, fpcCut: h.fpcCut }),
 }))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: h.fireEvent,
@@ -349,6 +356,7 @@ const { loadWalletIdentity, saveWalletIdentity } = await import(
 const { loadRegistrationTerms, saveRegistrationTerms } = await import(
   "../src/features/onboarding/registrationTerms"
 )
+const { formatUsdAmount } = await import("../src/features/onboarding/steps/DepositTermsRows")
 
 const fakeAccount = {
   getAddress: () => ({ toString: () => L2_ADDRESS }),
@@ -388,8 +396,16 @@ function baseRecord(
 const seedRecord = (over: Partial<PendingRegistrationRecord> = {}) =>
   getPendingStore().upsert(ACCOUNT, {}, baseRecord(over))
 
-/** The reduced schedule an earned tag signs: the tag price waived, the relayer's 0.5 cut kept. */
-const REDUCED_FEE = String(5n * 10n ** 17n)
+/** The reduced schedule an earned tag signs: the tag price waived, the relayer's cut kept. */
+const RELAYER_CUT = 5n * 10n ** 17n
+const REDUCED_FEE = String(RELAYER_CUT)
+/** minDeposit on an earned quote: the campaign's promised total less the relayer's cut. */
+const EARNED_MIN = REGISTRATION_EARNED_DEPOSIT_TOTAL - RELAYER_CUT
+const EARNED_MIN_DEPOSIT = String(EARNED_MIN)
+/** The unearned activation total the immutable schedule quotes. */
+const PAID_TOTAL = REGISTRATION_MIN + REGISTRATION_FEE
+/** Dollar label as the sheets render it, off the same formatter. */
+const usd = (v: bigint) => formatUsdAmount(v, 18)
 
 /** A live reservation whose fee the campaign waived — the only state that may log out. */
 const waivedTerms = () =>
@@ -1563,7 +1579,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
         claim: {
           ...CLAIM,
           deadline: "4102444800",
-          terms: { ...TERMS, minDeposit: "4500000000000000000" },
+          terms: { ...TERMS, minDeposit: EARNED_MIN_DEPOSIT },
         },
         oxideAccount: ACCOUNT,
       }
@@ -1571,7 +1587,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
 
   it.each([
     { phase: "awaiting_deposit" as const, balance: 0n },
-    { phase: "awaiting_deposit" as const, balance: 5n * 10n ** 18n },
+    { phase: "awaiting_deposit" as const, balance: REGISTRATION_EARNED_DEPOSIT_TOTAL },
     { phase: "funded" as const, balance: 0n },
   ])("keeps original deposit status after a quote mismatch: %s", async ({ phase, balance }) => {
     await seedRecord({
@@ -1595,10 +1611,10 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(container.querySelector('[aria-label="Existing deposit status"]')).not.toBeNull()
     expect(container.textContent).toContain(original.sipaAddress)
     expect(checkControl()).not.toBeNull()
-    expect(container.textContent).not.toContain("Total to send$15")
+    expect(container.textContent).not.toContain(`Total to send${usd(PAID_TOTAL)}`)
     expect(container.textContent).not.toContain("Return to the campaign")
     expect(button("Retry earned price")).toBeUndefined()
-    if (balance >= 5n * 10n ** 18n) {
+    if (balance >= REGISTRATION_EARNED_DEPOSIT_TOTAL) {
       expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
       expect(loadWalletIdentity()).toMatchObject({
         address: L2_ADDRESS,
@@ -1610,7 +1626,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       expect(getPendingStore().current()?.phase).toBe("awaiting_deposit")
       expect(getPendingStore().current()?.fundedAt).toBeUndefined()
     }
-    if (balance >= 5n * 10n ** 18n) {
+    if (balance >= REGISTRATION_EARNED_DEPOSIT_TOTAL) {
       expect(button("Retry")).toBeUndefined()
       expect(button("Recover deposit")).toBeDefined()
     } else if (phase === "awaiting_deposit") {
@@ -1637,8 +1653,8 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       account: ACCOUNT,
       tag: "taga",
       deadline: 1,
-      fee: "10000000000000000000",
-      minDeposit: "5000000000000000000",
+      fee: String(REGISTRATION_FEE),
+      minDeposit: String(REGISTRATION_MIN),
       feeWaived: false,
     })
     const savedTerms = loadRegistrationTerms(ACCOUNT)
@@ -1646,7 +1662,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       "../src/features/identity/admission"
     )
     const { SecureNameNoticeCard } = await import("../src/features/onboarding/SecureNameNoticeCard")
-    recordDepositAdmission(original, 5n * 10n ** 18n)
+    recordDepositAdmission(original, REGISTRATION_EARNED_DEPOSIT_TOTAL)
     await act(async () =>
       root.render(
         <MemoryRouter initialEntries={["/"]}>
@@ -1729,10 +1745,10 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       tag: "taga",
       deadline: 4102444800,
       fee: original.fee,
-      minDeposit: "5000000000000000000",
+      minDeposit: String(REGISTRATION_MIN),
       feeWaived: false,
     })
-    recordDepositAdmission(original, 5n * 10n ** 18n)
+    recordDepositAdmission(original, REGISTRATION_EARNED_DEPOSIT_TOTAL)
     h.l1.account = ACCOUNT
     h.prepareRefund.mockResolvedValue(deposit)
     h.recoverDeposit.mockImplementation(async () => {
@@ -1754,7 +1770,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       return {
         kind: "pending",
         oxideAccount: ACCOUNT,
-        claim: { ...CLAIM, terms: { ...TERMS, minDeposit: "4500000000000000000" } },
+        claim: { ...CLAIM, terms: { ...TERMS, minDeposit: EARNED_MIN_DEPOSIT } },
       }
     })
     await render("/claim/taga?recovery=1")
@@ -1778,9 +1794,11 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(getPendingStore().current()?.sipaAddress).toBe(newAddress)
     expect(loadRegistrationTerms(ACCOUNT)).toMatchObject({
       fee: TERMS.fee,
-      minDeposit: "4500000000000000000",
+      minDeposit: EARNED_MIN_DEPOSIT,
     })
-    expect(container.textContent).toContain("Total to send$5")
+    expect(container.textContent).toContain(
+      `Total to send${usd(REGISTRATION_EARNED_DEPOSIT_TOTAL)}`,
+    )
     expect(button("Sweep manually")).toBeDefined()
     expect(button("Back to wallet")).toBeDefined()
     expect(button("Retry")).toBeUndefined()
@@ -1792,7 +1810,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(button("Sweep manually")).toBeDefined()
     expect(container.textContent).toContain("The new address has received your deposit")
     await act(async () => {
-      recordDepositAdmission(getPendingStore().current()!, 5n * 10n ** 18n)
+      recordDepositAdmission(getPendingStore().current()!, REGISTRATION_EARNED_DEPOSIT_TOTAL)
     })
     await click("Check again")
     expect(h.navigate).not.toHaveBeenCalled()
@@ -1830,12 +1848,12 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       tag: "taga",
       deadline: 4102444800,
       fee: original.fee,
-      minDeposit: "5000000000000000000",
+      minDeposit: String(REGISTRATION_MIN),
       feeWaived: false,
       depositAmount: "5000000000000000000",
       earnedExpected: true,
     })
-    recordDepositAdmission(original, 5n * 10n ** 18n)
+    recordDepositAdmission(original, REGISTRATION_EARNED_DEPOSIT_TOTAL)
     // The refund emptied the address, so nothing the L1 watcher reads can rewrite the receipt.
     signOutNow()
     expect(hasDepositAdmission(original)).toBe(false)
@@ -1851,7 +1869,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       return {
         kind: "pending",
         oxideAccount: ACCOUNT,
-        claim: { ...CLAIM, terms: { ...TERMS, minDeposit: "4500000000000000000" } },
+        claim: { ...CLAIM, terms: { ...TERMS, minDeposit: EARNED_MIN_DEPOSIT } },
       }
     })
     await render("/claim/taga?recovery=1")
@@ -1873,7 +1891,9 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       expect.objectContaining({ sipaAddress: original.sipaAddress }),
     )
     expect(getPendingStore().current()?.sipaAddress).toBe(newAddress)
-    expect(container.textContent).toContain("Total to send$5")
+    expect(container.textContent).toContain(
+      `Total to send${usd(REGISTRATION_EARNED_DEPOSIT_TOTAL)}`,
+    )
     expect(container.textContent).toContain("The original deposit was refunded")
     expect(button("Sweep manually")).toBeDefined()
     expect(button("Back to wallet")).toBeDefined()
@@ -1906,7 +1926,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       tag: "taga",
       deadline: 4102444800,
       fee: original.fee,
-      minDeposit: "5000000000000000000",
+      minDeposit: String(REGISTRATION_MIN),
       feeWaived: false,
       earnedExpected: true,
     })
@@ -1951,13 +1971,13 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       tag: "taga",
       deadline: 4102444800,
       fee: original.fee,
-      minDeposit: "5000000000000000000",
+      minDeposit: String(REGISTRATION_MIN),
       feeWaived: false,
     })
     await render("/claim/taga?recovery=1")
     await settleReads()
     expect(button("Register at earned price")).toBeUndefined()
-    expect(container.textContent).toContain("Total to send$15")
+    expect(container.textContent).toContain(`Total to send${usd(PAID_TOTAL)}`)
     expect(container.textContent).not.toContain("earned price")
     expect(h.claimTag).not.toHaveBeenCalled()
   })
@@ -1990,11 +2010,11 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       tag: "taga",
       deadline: 4102444800,
       fee: "0",
-      minDeposit: "5000000000000000000",
+      minDeposit: String(REGISTRATION_MIN),
       feeWaived: true,
       earnedExpected: true,
     })
-    recordDepositAdmission(original, 5n * 10n ** 18n)
+    recordDepositAdmission(original, REGISTRATION_EARNED_DEPOSIT_TOTAL)
     h.skim = 5n * 10n ** 17n
     h.balance = 2n * 10n ** 17n
     try {
@@ -2018,7 +2038,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       tag: "taga",
       deadline: 4102444800,
       fee: original.fee,
-      minDeposit: "5000000000000000000",
+      minDeposit: String(REGISTRATION_MIN),
       feeWaived: false,
       earnedExpected: true,
     })
@@ -2034,7 +2054,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       return {
         kind: "pending",
         oxideAccount: ACCOUNT,
-        claim: { ...CLAIM, terms: { ...TERMS, minDeposit: "4500000000000000000" } },
+        claim: { ...CLAIM, terms: { ...TERMS, minDeposit: EARNED_MIN_DEPOSIT } },
       }
     })
     await render("/claim/taga?fee=waived")
@@ -2057,9 +2077,13 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(h.runDetectionTick).not.toHaveBeenCalled()
     expect(getPendingStore().current()?.sipaAddress).toBe(newAddress)
     expect(loadRegistrationTerms(ACCOUNT)).toMatchObject({ fee: TERMS.fee })
-    expect(container.textContent).toContain("Total to send$5")
     expect(container.textContent).toContain(
-      "Fund this new address with the earned 5 DAI total, then choose Sweep manually",
+      `Total to send${usd(REGISTRATION_EARNED_DEPOSIT_TOTAL)}`,
+    )
+    expect(container.textContent).toContain(
+      `Fund this new address with the earned ${usd(
+        REGISTRATION_EARNED_DEPOSIT_TOTAL,
+      )} total, then choose Sweep manually`,
     )
     expect(container.textContent).not.toContain("The original deposit was refunded")
     expect(button("Sweep manually")).toBeDefined()
@@ -2083,16 +2107,20 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       tag: "taga",
       deadline: 4102444800,
       fee: REDUCED_FEE,
-      minDeposit: "4500000000000000000",
+      minDeposit: EARNED_MIN_DEPOSIT,
       feeWaived: true,
       earnedExpected: true,
     })
     await render("/claim/taga")
     await settleReads()
-    expect(container.textContent).toContain("Total to send$5")
+    expect(container.textContent).toContain(
+      `Total to send${usd(REGISTRATION_EARNED_DEPOSIT_TOTAL)}`,
+    )
     expect(container.textContent).not.toContain("request a new one")
     expect(container.textContent).toContain(
-      "Fund this new address with the earned 5 DAI total, then choose Sweep manually",
+      `Fund this new address with the earned ${usd(
+        REGISTRATION_EARNED_DEPOSIT_TOTAL,
+      )} total, then choose Sweep manually`,
     )
     expect(button("Sweep manually")).toBeDefined()
     expect(button("Retry")).toBeUndefined()
@@ -2107,8 +2135,8 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       account: ACCOUNT,
       tag: "taga",
       deadline: 4102444800,
-      fee: "10000000000000000000",
-      minDeposit: "5000000000000000000",
+      fee: String(REGISTRATION_FEE),
+      minDeposit: String(REGISTRATION_MIN),
       feeWaived: false,
       earnedExpected: true,
     })
@@ -2130,7 +2158,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       await seedRecord()
       const original = getPendingStore().current()!
       h.config.admissionGate = true
-      h.balance = savedState === "expected-price" ? 5n * 10n ** 18n : 0n
+      h.balance = savedState === "expected-price" ? REGISTRATION_EARNED_DEPOSIT_TOTAL : 0n
       saveRegistrationTerms({
         account: ACCOUNT,
         tag: "taga",
@@ -2142,11 +2170,11 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       })
       if (savedState === "deposit-access") {
         const { recordDepositAdmission } = await import("../src/features/identity/admission")
-        recordDepositAdmission(original, 5n * 10n ** 18n)
+        recordDepositAdmission(original, REGISTRATION_EARNED_DEPOSIT_TOTAL)
       }
       await render("/claim")
       await settleReads()
-      expect(container.textContent).not.toContain("Total to send$15")
+      expect(container.textContent).not.toContain(`Total to send${usd(PAID_TOTAL)}`)
       expect(container.textContent).not.toContain("Send at least")
       expect(container.textContent).not.toContain("01 January")
       expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
@@ -2160,7 +2188,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     await seedRecord()
     h.hasRootBreadcrumb = false
     h.config.admissionGate = true
-    h.balance = 5n * 10n ** 18n
+    h.balance = REGISTRATION_EARNED_DEPOSIT_TOTAL
     await render("/claim/taga?fee=waived")
     await settleReads()
     expect(h.navigate).toHaveBeenCalledWith("/enter?handle=taga", { replace: true })
@@ -2178,9 +2206,15 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(container.textContent).toContain("@taga is reserved for you")
     expect(container.textContent).toContain("Tag priceWaived")
     // The relayer's cut is what the free tag still costs, and the total carries it.
-    expect(container.textContent).toContain("Network fee$0.50")
-    expect(container.textContent).toContain("Total to send$5")
-    expect(container.textContent).toContain("Send $5 or more: $0.50 covers the registration relay.")
+    expect(container.textContent).toContain(`Network fee${usd(RELAYER_CUT)}`)
+    expect(container.textContent).toContain(
+      `Total to send${usd(REGISTRATION_EARNED_DEPOSIT_TOTAL)}`,
+    )
+    expect(container.textContent).toContain(
+      `Send ${usd(REGISTRATION_EARNED_DEPOSIT_TOTAL)} or more: ${usd(
+        RELAYER_CUT,
+      )} covers the registration relay.`,
+    )
     expect(button("Enter now, deposit later")).toBeTruthy()
     expect(container.textContent).not.toContain("all-set")
   })
@@ -2204,23 +2238,23 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       deadline: 4102444800,
       reservedUntil: 4102444800,
       fee: REDUCED_FEE,
-      minDeposit: "4500000000000000000",
+      minDeposit: EARNED_MIN_DEPOSIT,
       feeWaived: true,
     })
   })
 
   it("without a waiver the gate quotes the registry's minimum, fee and total on the deposit chain", async () => {
-    h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { minimum: REGISTRATION_MIN, fee: REGISTRATION_FEE }
     try {
       await walkToPendingWithKeys()
       await settleReads()
       const text = container.textContent!
       expect(text).toContain("@taga is reserved for you")
-      expect(text).toContain("Send $15 or more")
+      expect(text).toContain(`Send ${usd(PAID_TOTAL)} or more`)
       expect(text).toContain("NetworkSepolia")
-      expect(text).toContain("Opening balance$4.75")
-      expect(text).toContain("Tag price$10")
-      expect(text).toContain("Total to send$15")
+      expect(text).toContain(`Opening balance${usd(REGISTRATION_MIN - h.fpcCut)}`)
+      expect(text).toContain(`Tag price${usd(REGISTRATION_FEE)}`)
+      expect(text).toContain(`Total to send${usd(PAID_TOTAL)}`)
       expect(text).toContain("Reserved until")
       expect(checkControl()).toBeTruthy()
       expect(button("Register @taga")).toBeUndefined()
@@ -2238,18 +2272,22 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       tag: "taga",
       deadline: 4102444800,
       fee: "500000000000000000",
-      minDeposit: "4500000000000000000",
+      minDeposit: EARNED_MIN_DEPOSIT,
       feeWaived: true,
     })
     await render()
     const text = container.textContent!
     expect(text).toContain("Tag priceWaived")
-    expect(text).toContain("Network fee$0.50")
-    expect(text).toContain("Network funding$0.25")
-    expect(text).toContain("Opening balance$4.25")
-    expect(text).toContain("Total to send$5")
-    expect(text).toContain("Send $5 or more: $0.50 covers the registration relay.")
-    expect(text).not.toContain("Total to send$4.50")
+    expect(text).toContain(`Network fee${usd(RELAYER_CUT)}`)
+    expect(text).toContain(`Network funding${usd(h.fpcCut)}`)
+    expect(text).toContain(`Opening balance${usd(EARNED_MIN - h.fpcCut)}`)
+    expect(text).toContain(`Total to send${usd(REGISTRATION_EARNED_DEPOSIT_TOTAL)}`)
+    expect(text).toContain(
+      `Send ${usd(REGISTRATION_EARNED_DEPOSIT_TOTAL)} or more: ${usd(
+        RELAYER_CUT,
+      )} covers the registration relay.`,
+    )
+    expect(text).not.toContain(`Total to send${usd(EARNED_MIN)}`)
   })
 
   it("a waived reload shows the fee as waived and can enter now, deposit later", async () => {
@@ -2259,12 +2297,12 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       tag: "taga",
       deadline: 4102444800,
       fee: REDUCED_FEE,
-      minDeposit: "4500000000000000000",
+      minDeposit: EARNED_MIN_DEPOSIT,
       feeWaived: true,
     })
     await render()
     expect(container.textContent).toContain("Tag priceWaived")
-    expect(container.textContent).toContain("Network fee$0.50")
+    expect(container.textContent).toContain(`Network fee${usd(RELAYER_CUT)}`)
     expect(container.textContent).toContain("The tag is free.")
     expect(button("Enter now, deposit later")).toBeTruthy()
 
@@ -2331,7 +2369,7 @@ describe("pending step — a reload with no signed quote left", () => {
   it("a campaign hand-off saves its expectation without inventing a signed waiver", async () => {
     // The record outlives the quote: freshClaim is memory-only and the stored copy can be absent.
     // Reading that as "you pay" reprices a free tag at the full total.
-    h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { minimum: REGISTRATION_MIN, fee: REGISTRATION_FEE }
     await seedRecord()
     await render("/claim/taga?src=campaign&fee=waived")
     await settleReads()
@@ -2342,8 +2380,10 @@ describe("pending step — a reload with no signed quote left", () => {
     // No quote to disagree with, and the stamped deadline 0 is unknown, not lapsed: the promised
     // total is quoted at the existing address and the reservation stays live.
     expect(container.textContent).toContain("Tag priceWaived")
-    expect(container.textContent).toContain("Total to send$5")
-    expect(container.textContent).not.toContain("Total to send$15")
+    expect(container.textContent).toContain(
+      `Total to send${usd(REGISTRATION_EARNED_DEPOSIT_TOTAL)}`,
+    )
+    expect(container.textContent).not.toContain(`Total to send${usd(PAID_TOTAL)}`)
     expect(container.textContent).not.toContain("Original deposit address")
     expect(container.textContent).not.toContain("Reservation expired")
     expect(button("Enter now, deposit later")).toBeTruthy()
@@ -2354,12 +2394,12 @@ describe("pending step — a reload with no signed quote left", () => {
   })
 
   it("without the hint it stays priced, rather than inventing a waiver", async () => {
-    h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { minimum: REGISTRATION_MIN, fee: REGISTRATION_FEE }
     await seedRecord()
     await render("/claim/taga")
     await settleReads()
-    expect(container.textContent).toContain("Total to send$15")
-    expect(container.textContent).toContain("Tag price$10")
+    expect(container.textContent).toContain(`Total to send${usd(PAID_TOTAL)}`)
+    expect(container.textContent).toContain(`Tag price${usd(REGISTRATION_FEE)}`)
   })
 })
 
@@ -2387,7 +2427,7 @@ describe("pending step — an expired reservation", () => {
     await render()
     expect(container.textContent).toContain("Reservation expired")
     expect(container.textContent).toContain("ended before a deposit arrived")
-    expect(container.textContent).not.toContain("Send $15 or more")
+    expect(container.textContent).not.toContain(`Send ${usd(PAID_TOTAL)} or more`)
     expect(button("Register @taga again")).toBeTruthy()
     expect(button("Register @taga")).toBeUndefined()
   })
@@ -2415,7 +2455,7 @@ describe("pending step — an expired reservation", () => {
     expect(loadRegistrationTerms(ACCOUNT)?.deadline).toBe(Number(freshDeadline))
     expect(getPendingStore().current()?.broadcast).toBe(true)
     expect(container.textContent).not.toContain("Reservation expired")
-    expect(container.textContent).toContain("Send $15 or more")
+    expect(container.textContent).toContain(`Send ${usd(PAID_TOTAL)} or more`)
   })
 
   it("a spent-rail replacement renews its reservation through the forced tick and keeps its manual sweep", async () => {
@@ -2433,7 +2473,7 @@ describe("pending step — an expired reservation", () => {
       tag: "taga",
       deadline: Math.floor(Date.now() / 1000) - 60,
       fee: REDUCED_FEE,
-      minDeposit: "4500000000000000000",
+      minDeposit: EARNED_MIN_DEPOSIT,
       feeWaived: true,
       earnedExpected: true,
     })
@@ -2451,7 +2491,7 @@ describe("pending step — an expired reservation", () => {
           deadline: freshDeadline,
           terms: {
             fee: REDUCED_FEE,
-            minDeposit: "4500000000000000000",
+            minDeposit: EARNED_MIN_DEPOSIT,
             nonce: "1",
             deadline: freshDeadline,
             signature: "0x",
@@ -2472,7 +2512,9 @@ describe("pending step — an expired reservation", () => {
     expect(loadRegistrationTerms(ACCOUNT)?.deadline).toBe(Number(freshDeadline))
     expect(getPendingStore().current()?.broadcast).toBe(false)
     expect(container.textContent).not.toContain("Reservation expired")
-    expect(container.textContent).toContain("Total to send$5")
+    expect(container.textContent).toContain(
+      `Total to send${usd(REGISTRATION_EARNED_DEPOSIT_TOTAL)}`,
+    )
     expect(button("Sweep manually")).toBeDefined()
   })
 
@@ -2585,7 +2627,7 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
       await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
       return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
     })
-    h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { minimum: REGISTRATION_MIN, fee: REGISTRATION_FEE }
     try {
       await seedRecord({ tag: "oldtag", fundedAt: Date.now() })
       const old = getPendingStore().current()!
@@ -2597,11 +2639,11 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
         earnedExpected: true,
       })
       const { recordDepositAdmission } = await import("../src/features/identity/admission")
-      recordDepositAdmission(old, 5n * 10n ** 18n)
+      recordDepositAdmission(old, REGISTRATION_EARNED_DEPOSIT_TOTAL)
       await render("/claim/newtag?entry=passkey&rp=localhost&cred=c1&pk=ab")
       await settleReads()
       expect(container.textContent).toContain("@newtag.zk.money")
-      expect(container.textContent).toContain("Total to send$15")
+      expect(container.textContent).toContain(`Total to send${usd(PAID_TOTAL)}`)
       expect(container.textContent).not.toContain("Tag priceWaived")
       expect(button("I'll do this later")).toBeUndefined()
 
@@ -2748,7 +2790,7 @@ describe("deposit terms step — before any passkey prompt", () => {
   })
 
   it("quotes the terms and the campaign's benefits, then goes on to the passkey", async () => {
-    h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    h.amounts = { minimum: REGISTRATION_MIN, fee: REGISTRATION_FEE }
     h.skim = 5n * 10n ** 17n
     try {
       await render("/claim/taga?fee=waived&until=1700000000")
@@ -2758,16 +2800,16 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(text).toContain("Activate account")
       expect(text).toContain("@taga.zk.money")
       expect(text).toContain("The tag is free.")
-      expect(text).toContain("Opening balance$4.25")
-      expect(text).toContain("Network fee$0.50")
+      expect(text).toContain(`Opening balance${usd(EARNED_MIN - h.fpcCut)}`)
+      expect(text).toContain(`Network fee${usd(RELAYER_CUT)}`)
       expect(text).toContain("Tag priceWaived")
-      expect(text).toContain("Total to send$5")
+      expect(text).toContain(`Total to send${usd(REGISTRATION_EARNED_DEPOSIT_TOTAL)}`)
       expect(text).toContain("Reserved until")
       expect(text).not.toContain("create-modal")
       expect(h.createAccount).not.toHaveBeenCalled()
       expect(button("I'll do this later")).toBeTruthy()
 
-      await click("Deposit $5")
+      await click(`Deposit ${usd(REGISTRATION_EARNED_DEPOSIT_TOTAL)}`)
       expect(h.createAccount).toHaveBeenCalledTimes(1)
     } finally {
       h.amounts = { minimum: 0n, fee: 0n }
