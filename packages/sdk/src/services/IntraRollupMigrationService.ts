@@ -22,6 +22,7 @@ import { readDepositFee } from "./sipaClaim.js"
 import { readDepositSIPAImplementation } from "./sipaIntents.js"
 import { SipaSelfResolver, type SelfResolvedSipa } from "./sipaSelfResolve.js"
 import type { TokenService } from "./TokenService.js"
+import type { WithdrawalBroadcastOptions } from "./withdrawalBroadcasts.js"
 
 const DEFAULT_TIMEOUT_MS = 1_800_000
 
@@ -31,8 +32,8 @@ export interface IntraRollupMigrationDeps {
   fromTokenService: TokenService
   /** Pinned to the new deployment's token. */
   toTokenService: TokenService
-  /** Retiring portal — read only for the value-continuity guard. */
-  from: { portal: Hex }
+  /** Retiring deployment for the withdrawal and value-continuity checks. */
+  from: NonNullable<WithdrawalBroadcastOptions["tuple"]>
   /**
    * Self-resolution for the deployment-B SIPA: the account's stealth key × deployment B's
    * resolver public key (same construction as the receive flow's deposit-address derivation).
@@ -286,6 +287,7 @@ export class IntraRollupMigrationService {
     // binding, so the burn can only message portal A. NOT idempotent — never retried.
     const exitOptions = {
       userAccount: args.account,
+      withdrawal: { tuple: this.deps.from },
       useRawAmount: true,
       resolveSpendMetadata: args.resolveSpendMetadata,
       resolveDepositSpendMetadata: args.resolveDepositSpendMetadata,
@@ -405,7 +407,7 @@ export class IntraRollupMigrationService {
 
     const client = publicClient as unknown as ViemClient
     const [underlyingA, underlyingB] = await Promise.all([
-      new OxidePortalContract(client, from.portal).getUnderlying(),
+      new OxidePortalContract(client, from.portal as Hex).getUnderlying(),
       new OxidePortalContract(client, to.portal).getUnderlying(),
     ])
     // Both portals escrowing one ERC20 is deployment convention, not contract law — a mismatch

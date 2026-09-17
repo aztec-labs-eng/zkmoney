@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   fetchSipaResolverOperators: vi.fn(),
   selectManifestResolverOperator: vi.fn(),
   migrate: vi.fn(),
+  migrationDeps: vi.fn(),
 }))
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -21,6 +22,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   resolverSelectionPolicy: () => ({}),
   SipaSelfResolver: class {},
   IntraRollupMigrationService: class {
+    constructor(deps: unknown) {
+      h.migrationDeps(deps)
+    }
     migrate = h.migrate
   },
 }))
@@ -98,6 +102,7 @@ describe("runIntraRollupMigration", () => {
       current: CURRENT,
     } as never)
 
+    expect(h.migrationDeps).toHaveBeenCalledWith(expect.objectContaining({ from: HISTORIC }))
     expect(h.claimSponsorContext).toHaveBeenCalledWith(expect.anything(), RAIL_REGISTERED, {
       tuple: HISTORIC,
     })
