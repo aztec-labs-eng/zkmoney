@@ -127,11 +127,11 @@ jobs:
       - name: Fetch parameters
         env:
           PARAMS: |
-            /obsidion/staging/common/ ADMIN_SECRET_KEY
+            /obsidion/staging/oidc-jwk-cron/ ADMIN_SECRET_KEY
             # add_aud pays via the PasswordFPC off-sandbox — never the drainable SponsorFPC.
-            /obsidion/staging/common/ FPC_PASSWORD
+            /obsidion/staging/oidc-jwk-cron/ FPC_PASSWORD
           OPTIONAL_PARAMS: |
-            /obsidion/staging/common/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every call with 403
+            /obsidion/staging/oidc-jwk-cron/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every call with 403
         run: .github/scripts/fetch-deploy-params.sh
 
       - name: Add aud

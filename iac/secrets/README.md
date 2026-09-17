@@ -9,8 +9,7 @@ SecureString); nothing here is mirrored into GitHub. Two consumers, one surface:
 | `iac/scripts/seed-secrets.sh <env> [--rotate <path>]` | Human-run, writes SSM directly. Prompts or generates each entry; a parameter already holding a real value is skipped — overwriting a live value needs an explicit `--rotate <path>`, one key per run, so a routine seeding can never rotate anything. |
 | `iac/scripts/validate-secrets.sh` | Pre-roll gate: every required manifest key exists, nothing holds `REPLACE`/empty. Fails closed. |
 
-`class` marks an entry public (`var`) or sensitive (`secret`) for readers of this manifest; the
-storage treatment is identical. `default` feeds the seeder's prompt.
+`class` marks an entry public (`var`) or sensitive (`secret`) for readers of this manifest; the storage treatment is identical. `default` feeds the seeder's prompt. `source: mirror:<path>` creates a same-tier consumer copy for IAM containment.
 
 Deliberately outside the manifest: `*/DATABASE_URL` (created in-band by `rds-bootstrap.sh`, never
 seeded), prod's domainOwner key (KMS import, not SSM), and the ad-hoc operational params the

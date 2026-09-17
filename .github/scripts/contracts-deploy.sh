@@ -70,11 +70,11 @@ SLOT="$("${HERE}/resolve-contract-slot.sh" "${slot}")"
 # is aliased onto both per-network env slots deploy.ts reads — the unused network's slot is inert.
 env_file="$(mktemp)"
 GITHUB_ENV="${env_file}" SSM_REGION="${AWS_REGION}" PARAMS="
-  ${SSM_PREFIX}/common/ ADMIN_SECRET_KEY
+  ${SSM_PREFIX}/deploy/ ADMIN_SECRET_KEY
   ${SSM_PREFIX}/common/ L1_RPC_URL L1_RPC_URL_TESTNET
   ${SSM_PREFIX}/common/ L1_RPC_URL L1_RPC_URL_MAINNET
   ${SSM_PREFIX}/common/ AZTEC_NODE_URL NODE_URL_MAINNET
-  ${SSM_PREFIX}/common/ FPC_PASSWORD
+  ${SSM_PREFIX}/deploy/ FPC_PASSWORD
   ${SSM_PREFIX}/deploy/ L1_PRIVATE_KEY
   ${SSM_PREFIX}/deploy/ GOOGLE_CLIENT_ID
   ${SSM_PREFIX}/deploy/ CLAIM_FPC_PASSWORD

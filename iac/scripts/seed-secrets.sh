@@ -17,7 +17,7 @@ REPO_ROOT="$(cd "${HERE}/../.." && pwd)"
 ENV_NAME="${1:?env required (staging|prod)}"
 ROTATE_PATH=""
 if [ "${2:-}" = "--rotate" ]; then
-  ROTATE_PATH="${3:?--rotate needs a manifest path (e.g. common/FPC_PASSWORD)}"
+  ROTATE_PATH="${3:?--rotate needs a manifest path (e.g. deploy/FPC_PASSWORD)}"
 elif [ -n "${2:-}" ]; then
   echo "unknown argument '${2}' (only --rotate <path>)" >&2; exit 1
 fi
@@ -100,7 +100,10 @@ while IFS=$'\x1f' read -r -u 3 path _class source required default desc; do
       value="$(aws ssm get-parameter --name "${src}" --with-decryption \
         --query Parameter.Value --output text 2>/dev/null || true)"
       if [ -z "${value}" ] || [ "${value}" = REPLACE ]; then
-        echo "mirror source ${src} has no live value — seed it first: ${path}" >&2; exit 1
+        if [ "${required}" = true ]; then
+          echo "mirror source ${src} has no live value — seed it first: ${path}" >&2; exit 1
+        fi
+        echo "  skip  ${name} (optional mirror source absent)"; skipped=$((skipped + 1)); continue
       fi
       ;;
     *) echo "unknown source '${source}' for ${path}" >&2; exit 1 ;;
