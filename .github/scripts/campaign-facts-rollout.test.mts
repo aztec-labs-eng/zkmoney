@@ -5,7 +5,16 @@ import assert from "node:assert/strict"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
-import { isScheduledPayload, readiness, verify, workerConfig } from "./campaign-facts-rollout.mts"
+import { ADOPTION_TFVARS } from "./campaign-facts-adopt.mts"
+import {
+  confirmPaused,
+  isScheduledPayload,
+  readiness,
+  scheduleIdentity,
+  verify,
+  workerConfig,
+} from "./campaign-facts-rollout.mts"
+import { CommandFailure } from "./campaign-facts-command.mts"
 import { sandbox, sh, withEnv } from "./campaign-facts-test-support.mts"
 
 const scripts = import.meta.dirname
@@ -57,7 +66,7 @@ case "$3 $4" in
     eval "output=\\\${$(( $# - 2 ))}"
     printf '%s' "$FAKE_INVOKE_RESULT" > "$output"
     echo "$FAKE_INVOKE_META" ;;
-  "scheduler get-schedule") echo "$FAKE_SCHEDULE" ;;
+  "scheduler get-schedule") printf '%s\\n' "$*" >> "$SCHEDULE_CALLS"; echo "$FAKE_SCHEDULE" ;;
   "lambda get-function-event-invoke-config") echo "$FAKE_EXECUTION" ;;
   *) echo "An error occurred (ValidationException): unexpected $*" >&2; exit 1 ;;
 esac`
@@ -73,6 +82,7 @@ function rollout(variables: Record<string, string> = {}) {
     ...variables,
   })
   box.env.ATTEMPTS = join(box.root, "attempts")
+  box.env.SCHEDULE_CALLS = join(box.root, "schedule-calls")
   box.fake("aws", fakeAws)
   return box
 }
@@ -208,6 +218,44 @@ test("verify reads the Terraform schedule output and accepts Terraform's key ord
   assert.match(result.stdout, /Verified hourly schedule launch-campaign-facts-staging\/facts/)
 })
 
+// ── Pause confirmation ───────────────────────────────────────────────────────────────────
+
+test("the paused command confirms the adopted schedule from Scheduler, not saved output", () => {
+  const { root, env } = rollout({ FAKE_SCHEDULE: '{"State":"DISABLED"}' })
+  writeFileSync(join(root, ADOPTION_TFVARS), '{"facts_schedule_name":"legacy-hourly"}')
+  const result = sh(launcher, ["paused", "staging"], root, env)
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /launch-campaign-facts-staging\/legacy-hourly is paused/)
+  assert.match(
+    readFileSync(env.SCHEDULE_CALLS!, "utf8"),
+    /--name legacy-hourly --group-name launch-campaign-facts-staging/,
+  )
+})
+
+test("without an adoption file the managed schedule is the worker name", () => {
+  assert.deepEqual(scheduleIdentity("prod"), {
+    name: "launch-campaign-facts-prod",
+    group: "launch-campaign-facts-prod",
+  })
+})
+
+test("an enabled or unreadable schedule is never confirmed paused", async () => {
+  const enabled = rollout({ FAKE_SCHEDULE: '{"State":"ENABLED"}' })
+  await withEnv(enabled.env, () =>
+    assert.throws(() => confirmPaused("staging"), /is ENABLED, not DISABLED/),
+  )
+  const unreadable = rollout({ FAKE_SCHEDULE: "not json: private-secret" })
+  await withEnv(unreadable.env, () =>
+    assert.throws(
+      () => confirmPaused("staging"),
+      (error: Error) =>
+        error instanceof CommandFailure &&
+        error.code === "invalid-json-output" &&
+        !error.message.includes("private-secret"),
+    ),
+  )
+})
+
 // ── CLI contract ─────────────────────────────────────────────────────────────────────────
 
 test("the CLI refuses bad arguments before any AWS or Terraform call", () => {
@@ -220,6 +268,7 @@ test("the CLI refuses bad arguments before any AWS or Terraform call", () => {
     [["ready", "dev", "--expected-sha", "x"], /requires staging or prod/],
     [["verify", "staging"], /verify requires --expected-sha/],
     [["adopt", "staging", "--expected-sha", "x"], /adopt takes no --expected-sha/],
+    [["paused", "staging", "--expected-sha", "x"], /paused takes no --expected-sha/],
     [["bogus", "staging"], /usage:/],
   ] as Array<[string[], RegExp]>) {
     const result = sh(launcher, args, root, env)
@@ -238,6 +287,8 @@ function applyPhase(
     readinessFails = false,
     verifyFails = false,
     applyFails = false,
+    correctiveApplyFails = false,
+    pauseUnconfirmed = false,
     previouslyActive = false,
     monitoringRetained = false,
   } = {},
@@ -247,6 +298,7 @@ function applyPhase(
     FACTS_CODE_SHA256: "expected",
     PLAN_ONLY: "false",
     FAKE_APPLY_FAILS: applyFails ? "1" : "",
+    FAKE_CORRECTIVE_FAILS: correctiveApplyFails ? "1" : "",
   })
   mkdirSync(join(root, "iac/launch-campaign"), { recursive: true })
   const helpers = join(root, ".github/scripts")
@@ -254,8 +306,10 @@ function applyPhase(
   writeFileSync(join(helpers, "tf-apply.sh"), readFileSync(join(scripts, "tf-apply.sh")))
   writeFileSync(
     join(helpers, "campaign-facts.sh"),
-    `#!/bin/sh\n[ "$1" = ready ] && exit ${readinessFails ? 1 : 0}\n` +
-      `[ "$1" = verify ] && exit ${verifyFails ? 1 : 0}\nexit 0\n`,
+    `#!/bin/sh\nprintf '%s\\n' "launcher $*" >> "$CALLS"\n` +
+      `[ "$1" = ready ] && exit ${readinessFails ? 1 : 0}\n` +
+      `[ "$1" = verify ] && exit ${verifyFails ? 1 : 0}\n` +
+      `[ "$1" = paused ] && exit ${pauseUnconfirmed ? 1 : 0}\nexit 0\n`,
     { mode: 0o755 },
   )
   const outputs = {
@@ -267,7 +321,8 @@ function applyPhase(
     `printf '%s\\n' "$*" >> "$CALLS"
 if [ "$1" = show ]; then echo '{"resource_changes":[]}'; fi
 if [ "$1" = output ]; then echo '${JSON.stringify(outputs)}'; fi
-if [ "$*" = "apply -input=false -lock-timeout=120s tfplan" ] && [ -n "$FAKE_APPLY_FAILS" ]; then exit 1; fi`,
+if [ "$*" = "apply -input=false -lock-timeout=120s tfplan" ] && [ -n "$FAKE_APPLY_FAILS" ]; then exit 1; fi
+if [ "$1 $3" = "apply -auto-approve" ] && [ -n "$FAKE_CORRECTIVE_FAILS" ]; then exit 1; fi`,
   )
   const summary = join(root, "summary")
   env.GITHUB_STEP_SUMMARY = summary
@@ -325,6 +380,7 @@ test("a failed verification after activation pauses the schedule again with moni
   assert.match(calls, /^apply -input=false -lock-timeout=120s tfplan$/m)
   assert.match(calls, PAUSE_APPLY)
   assert.ok(calls.indexOf("tfplan") < calls.search(PAUSE_APPLY))
+  assert.ok(calls.search(PAUSE_APPLY) < calls.indexOf("launcher paused staging"))
   assert.match(summary, /schedule paused/)
   assert.doesNotMatch(summary, /applied/)
 })
@@ -333,14 +389,29 @@ test("a partial activation apply pauses the schedule again", () => {
   const { result, calls, summary } = applyPhase("activate", { applyFails: true })
   assert.notEqual(result.status, 0)
   assert.match(calls, PAUSE_APPLY)
+  assert.match(calls, /^launcher paused staging$/m)
   assert.match(summary, /schedule paused/)
 })
 
-test("an unconfirmed pause after a failed activation is reported, not hidden", () => {
-  const { result, summary } = applyPhase("activate", { verifyFails: true, previouslyActive: true })
+test("a failed corrective apply is never confirmed from saved output", () => {
+  // The cached output still says DISABLED from the provision phase; that must not count.
+  const { result, calls, summary } = applyPhase("activate", {
+    applyFails: true,
+    correctiveApplyFails: true,
+  })
   assert.notEqual(result.status, 0)
-  assert.match(result.stderr, /could not be paused \(state: ENABLED\)/)
-  assert.match(summary, /NOT paused/)
+  assert.match(calls, PAUSE_APPLY)
+  assert.doesNotMatch(calls, /launcher paused/)
+  assert.match(result.stderr, /pause is unconfirmed/)
+  assert.match(summary, /NOT confirmed paused/)
+  assert.doesNotMatch(summary, /; schedule paused/)
+})
+
+test("a schedule Scheduler still reports enabled is reported as unconfirmed", () => {
+  const { result, summary } = applyPhase("activate", { verifyFails: true, pauseUnconfirmed: true })
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /pause is unconfirmed/)
+  assert.match(summary, /NOT confirmed paused/)
 })
 
 // ── Workflow order ───────────────────────────────────────────────────────────────────────
@@ -405,5 +476,6 @@ test("the launcher runs both rollout commands through the dispatcher", () => {
   const text = readFileSync(join(scripts, "tf-apply.sh"), "utf8")
   assert.match(text, /campaign-facts\.sh ready "\$ENV" --expected-sha "\$FACTS_CODE_SHA256"/)
   assert.match(text, /campaign-facts\.sh verify "\$ENV" --expected-sha "\$FACTS_CODE_SHA256"/)
+  assert.match(text, /campaign-facts\.sh paused "\$ENV"/)
   assert.doesNotMatch(text, /python/)
 })

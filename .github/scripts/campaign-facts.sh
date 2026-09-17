@@ -10,6 +10,8 @@
 #          Dry-run readiness; appends code_sha256 to GITHUB_OUTPUT when set.
 #        campaign-facts.sh verify <staging|prod> --expected-sha <digest>
 #          The enabled schedule and the worker's execution contract, after activation.
+#        campaign-facts.sh paused <staging|prod>
+#          Confirms from Scheduler that the managed schedule is DISABLED, after a failed activation.
 #        campaign-facts.sh test
 #          node --test over campaign-facts*.test.mts.
 

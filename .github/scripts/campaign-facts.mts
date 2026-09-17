@@ -2,10 +2,15 @@
 import { parseArgs } from "node:util"
 import { adopt } from "./campaign-facts-adopt.mts"
 import { runJson } from "./campaign-facts-command.mts"
-import { readiness, verify, type ScheduleIdentity } from "./campaign-facts-rollout.mts"
+import {
+  confirmPaused,
+  readiness,
+  verify,
+  type ScheduleIdentity,
+} from "./campaign-facts-rollout.mts"
 
 const USAGE =
-  "usage: campaign-facts.sh <adopt|ready|verify> <staging|prod> [--expected-sha <digest>]"
+  "usage: campaign-facts.sh <adopt|ready|verify|paused> <staging|prod> [--expected-sha <digest>]"
 
 /** Strict parsing: an unknown option, a missing value or a stray argument stops before any I/O. */
 function parseCommand(argv: string[]) {
@@ -16,14 +21,16 @@ function parseCommand(argv: string[]) {
     allowPositionals: true,
   })
   const [command, tier] = positionals
-  if (positionals.length !== 2 || !["adopt", "ready", "verify"].includes(command)) {
+  if (positionals.length !== 2 || !["adopt", "ready", "verify", "paused"].includes(command)) {
     throw new Error(USAGE)
   }
   if (tier !== "staging" && tier !== "prod") throw new Error(`${command} requires staging or prod`)
   const expectedSha = values["expected-sha"]
   if (expectedSha === "") throw new Error("--expected-sha needs a digest")
   if (command === "verify" && !expectedSha) throw new Error("verify requires --expected-sha")
-  if (command === "adopt" && expectedSha) throw new Error("adopt takes no --expected-sha")
+  if (command !== "ready" && command !== "verify" && expectedSha) {
+    throw new Error(`${command} takes no --expected-sha`)
+  }
   return { command, tier, expectedSha }
 }
 
@@ -31,6 +38,7 @@ try {
   const { command, tier, expectedSha } = parseCommand(process.argv.slice(2))
   if (command === "adopt") adopt(tier, process.env.PLAN_ONLY === "true")
   else if (command === "ready") await readiness(tier, expectedSha)
+  else if (command === "paused") confirmPaused(tier)
   else {
     const schedule = runJson<ScheduleIdentity>("Terraform output", "terraform", [
       "output",

@@ -93,14 +93,14 @@ if [ "$ROOT" = launch-campaign ] && [ "${FACTS_PHASE:-provision}" = activate ]; 
   if ! terraform apply -input=false -lock-timeout=120s tfplan ||
     ! ../../.github/scripts/campaign-facts.sh verify "$ENV" --expected-sha "$FACTS_CODE_SHA256"; then
     echo "Facts activation failed; pausing the schedule" >&2
-    terraform apply -input=false -auto-approve -lock-timeout=120s -var "environment=${ENV}" \
-      -var facts_schedule_enabled=false -var facts_absence_alarm_enabled=true || true
-    state=$(terraform output -json 2>/dev/null | jq -r '.facts_schedule.value.state' || echo unknown)
-    if [ "$state" = DISABLED ]; then
+    # Saved Terraform output can predate a partial apply, so only Scheduler itself confirms the pause.
+    if terraform apply -input=false -auto-approve -lock-timeout=120s -var "environment=${ENV}" \
+      -var facts_schedule_enabled=false -var facts_absence_alarm_enabled=true &&
+      ../../.github/scripts/campaign-facts.sh paused "$ENV"; then
       echo "### ⏸️ \`iac/${ROOT}\` (${ENV}) facts activation failed; schedule paused" >> "${SUMMARY}"
     else
-      echo "Facts schedule could not be paused (state: ${state}); disable it before the next run" >&2
-      echo "### ❌ \`iac/${ROOT}\` (${ENV}) facts activation failed and the schedule is NOT paused" >> "${SUMMARY}"
+      echo "Facts schedule pause is unconfirmed; disable the schedule before the next run" >&2
+      echo "### ❌ \`iac/${ROOT}\` (${ENV}) facts activation failed and the schedule is NOT confirmed paused" >> "${SUMMARY}"
     fi
     exit 1
   fi

@@ -2,6 +2,7 @@
 import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { ADOPTION_TFVARS } from "./campaign-facts-adopt.mts"
 import { CommandFailure, aws } from "./campaign-facts-command.mts"
 
 interface WorkerConfiguration {
@@ -181,6 +182,38 @@ export function isScheduledPayload(input: string | undefined): boolean {
   } catch {
     return false
   }
+}
+
+/** The managed schedule: the name this apply adopted if it found one, else the worker name. */
+export function scheduleIdentity(tier: string): ScheduleIdentity {
+  const group = workerName(tier)
+  try {
+    const adopted: unknown = JSON.parse(readFileSync(ADOPTION_TFVARS, "utf8"))
+    const name = (adopted as { facts_schedule_name?: unknown } | null)?.facts_schedule_name
+    if (typeof name === "string" && name) return { name, group }
+  } catch {
+    // No adoption file: Terraform names the schedule after the worker.
+  }
+  return { name: group, group }
+}
+
+/** Confirms from Scheduler, never from saved Terraform output, that the schedule is paused. */
+export function confirmPaused(tier: string): void {
+  const schedule = scheduleIdentity(tier)
+  const actual = aws<ScheduleDetails>([
+    "scheduler",
+    "get-schedule",
+    "--name",
+    schedule.name,
+    "--group-name",
+    schedule.group,
+  ])
+  const id = `${schedule.group}/${schedule.name}`
+  if (actual.State !== "DISABLED") {
+    const state = actual.State ?? "in an unknown state"
+    throw new Error(`Facts schedule ${id} is ${state}, not DISABLED`)
+  }
+  console.log(`Facts schedule ${id} is paused`)
 }
 
 /** Checks the enabled schedule and the worker's asynchronous retry contract after activation. */
