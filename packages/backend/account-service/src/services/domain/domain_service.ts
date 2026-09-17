@@ -45,6 +45,9 @@ export interface SignNameOutput {
   signature: Hex
   nonce: string
   deadline: string
+  /** The reservation hold: the name frees for anyone past `deadline` (unix seconds). Anchored at
+   * the holder's first reserve, so a re-sign inside a live hold reports the same end. */
+  hold: { deadline: string }
   /**
    * Present whenever terms signing is configured (OXIDE_REGISTRATION_CONTROLLER). Exactly the
    * operator-signed `SignedTerms` struct `register()` verifies — it DEFINES the registration fee
@@ -163,7 +166,7 @@ export class DomainService {
     // The global name-availability gate runs FIRST, ahead of the per-device claim ledger: a
     // blocked or already-reserved-elsewhere name must fail before a nonce is spent or a signature
     // produced. The deadline passed here is the reservation HOLD (campaign spec: a reserved tag is
-    // held while its owner queues, 15 days at most) — the store anchors it at the first reserve
+    // held while its owner queues, 7 days at most) — the store anchors it at the first reserve
     // and a re-sign inside a live hold never extends it. The NameClaim's own deadline stays the
     // short validity window; re-signing refreshes the claim, not the hold.
 
@@ -192,12 +195,12 @@ export class DomainService {
     } catch {
       throw new HttpError(503, "name policy store unavailable")
     }
-    if (availability === "blocked") {
+    if (availability.kind === "blocked") {
       throw new HttpError(403, "this name is not available", {
         details: { reason: "name_blocked" },
       })
     }
-    if (availability === "held-by-other") {
+    if (availability.kind === "held-by-other") {
       throw new HttpError(409, "this name is reserved by another user", {
         details: { reason: "name_reserved" },
       })
@@ -285,6 +288,7 @@ export class DomainService {
       signature: claim.signature,
       nonce: claim.nonce.toString(),
       deadline: claim.deadline.toString(),
+      hold: { deadline: availability.deadline.toString() },
       ...(terms ? { terms } : {}),
     }
   }

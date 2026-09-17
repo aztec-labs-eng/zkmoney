@@ -21,7 +21,12 @@ const RETENTION_GRACE_SECONDS = 86_400
 /** Postgres unique_violation. */
 const PG_UNIQUE_VIOLATION = "23505"
 
-export type ReservationOutcome = "ok" | "blocked" | "held-by-other"
+/** `ok` carries the hold's end (unix seconds): the first reserve's anchor, unchanged by a same-key
+ * re-sign inside a live hold. */
+export type ReservationOutcome =
+  | { kind: "ok"; deadline: bigint }
+  | { kind: "blocked" }
+  | { kind: "held-by-other" }
 export type AvailabilityStatus = "available" | "reserved" | "blocked"
 export type TermsSchedule = { fee: bigint; minDeposit: bigint }
 export type TermsGrant = { nonce: bigint; fee: bigint; minDeposit: bigint; reduced: boolean }
@@ -64,10 +69,10 @@ export class PgNamePolicyStore {
       const blocked = await this.pool.query(`SELECT 1 FROM name_blocklist WHERE name_hash = $1`, [
         hexToBuf(nameHash),
       ])
-      if (blocked.rows.length > 0) return "blocked"
+      if (blocked.rows.length > 0) return { kind: "blocked" }
     }
 
-    const result = await this.pool.query(
+    const result = await this.pool.query<{ deadline: string }>(
       `INSERT INTO name_reservations (name_hash, key_id, deadline)
        VALUES ($1, $2, $3)
        ON CONFLICT (name_hash) DO UPDATE
@@ -83,10 +88,11 @@ export class PgNamePolicyStore {
                ELSE now()
              END
          WHERE name_reservations.key_id = EXCLUDED.key_id OR name_reservations.deadline < $4
-       RETURNING name_hash`,
+       RETURNING deadline`,
       [hexToBuf(nameHash), keyId, deadline.toString(), nowSeconds],
     )
-    return (result.rowCount ?? 0) > 0 ? "ok" : "held-by-other"
+    const held = result.rows[0]
+    return held ? { kind: "ok", deadline: BigInt(held.deadline) } : { kind: "held-by-other" }
   }
 
   /**

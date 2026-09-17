@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
   buildWalletHandoffUrl,
   FREE_TAG_WINDOW_DAYS,
+  freeTagWindowEndsAt,
   reservationTerms,
   rememberReservation,
   reservationIsFree,
@@ -73,10 +74,9 @@ describe("buildWalletHandoffUrl", () => {
       src: "campaign",
       rp: "localhost",
     })
-    // The same reservation, taken through an earned route, keeps both hints.
+    // The same reservation, taken through an earned route, carries the hint.
     const earned = new URL(buildWalletHandoffUrl(BASE, "alice", reservation, null, true))
     expect(earned.searchParams.get("fee")).toBe("waived")
-    expect(earned.searchParams.get("terms")).toBeTruthy()
   })
 
   it("omits what it does not know: no waiver, no deadline, no public key", () => {
@@ -149,9 +149,8 @@ describe("walletHandoffUrl", () => {
     expect(reservationIsFree("bob", reservedAt + day)).toBe(false)
   })
 
-  // The controller verifies this struct, so it must reach the wallet byte-for-byte. Quoted on the
-  // reduced schedule, it only travels the earned route.
-  it("hands the operator-signed terms to the wallet", () => {
+  // The wallet quotes from its own /domain/sign, so the struct stays here for the local quote.
+  it("keeps the operator-signed terms for the local quote, off the hand-off URL", () => {
     const terms = {
       fee: "500000000000000000",
       minDeposit: "4500000000000000000",
@@ -162,13 +161,20 @@ describe("walletHandoffUrl", () => {
     }
     rememberReservation({ handle: "alice", free: true, reservedAt: Date.now(), terms })
     expect(reservationTerms("alice")).toEqual(terms)
+    expect(new URL(walletHandoffUrl("alice", true)).searchParams.has("terms")).toBe(false)
+  })
 
-    const encoded = new URL(walletHandoffUrl("alice", true)).searchParams.get("terms")
-    expect(encoded).toBeTruthy()
-    const decoded = JSON.parse(
-      atob((encoded as string).replace(/-/g, "+").replace(/_/g, "/")),
-    ) as typeof terms
-    expect(decoded).toEqual(terms)
+  // The claim server anchors the hold at the first reserve, so its end outranks a window counted
+  // from this (possibly repeated) reserve.
+  it("takes the window end from the claim server's hold when it reported one", () => {
+    const reservedAt = 1_760_000_000_000
+    const day = 24 * 60 * 60 * 1000
+    rememberReservation({ handle: "alice", free: true, reservedAt })
+    expect(freeTagWindowEndsAt("alice")).toBe(reservedAt + FREE_TAG_WINDOW_DAYS * day)
+    rememberReservation({ handle: "alice", free: true, reservedAt, holdEndsAt: reservedAt + day })
+    expect(freeTagWindowEndsAt("alice")).toBe(reservedAt + day)
+    expect(reservationIsFree("alice", reservedAt + day)).toBe(false)
+    expect(freeTagWindowEndsAt("bob")).toBeNull()
   })
 
   // The signed fee outranks the window: a claim that priced the tag is the authority.

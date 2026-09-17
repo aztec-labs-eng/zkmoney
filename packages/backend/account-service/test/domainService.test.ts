@@ -25,7 +25,7 @@ const CONFIG: DomainConfig = {
   chainId: 31337n,
   validityWindowSeconds: 3600,
   reservationLeaseSeconds: 120,
-  reservationHoldSeconds: 1_296_000,
+  reservationHoldSeconds: 604_800,
   maxClaimAttempts: 5,
   registrationFee: 2n * REGISTRATION_SWEEP_FEE,
   registrationMin: 10_000n,
@@ -72,7 +72,8 @@ function makeService(
   const finalize = vi.fn(async () => ({ kind: "finalized" as const }))
   const claims = { reserve, finalize } as unknown as PgClaimStore
   const checkAndReserve = vi.fn(
-    async (): Promise<ReservationOutcome> => opts?.checkAndReserve ?? "ok",
+    async (_name: Hex, _key: string, deadline: bigint): Promise<ReservationOutcome> =>
+      opts?.checkAndReserve ?? { kind: "ok", deadline },
   )
   const getOrCreateTerms = vi.fn(
     async (): Promise<TermsGrant> =>
@@ -234,7 +235,9 @@ describe("DomainService — typed 409 reasons", () => {
 
 describe("DomainService — name policy gate (blocklist + global reservation)", () => {
   it("refuses a blocked name before touching the claim ledger", async () => {
-    const { service, reserve } = makeService(undefined, undefined, { checkAndReserve: "blocked" })
+    const { service, reserve } = makeService(undefined, undefined, {
+      checkAndReserve: { kind: "blocked" },
+    })
     await expect(
       service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
     ).rejects.toMatchObject({ status: 403, options: { details: { reason: "name_blocked" } } })
@@ -243,7 +246,7 @@ describe("DomainService — name policy gate (blocklist + global reservation)", 
 
   it("refuses a name reserved by another subject before touching the claim ledger", async () => {
     const { service, reserve } = makeService(undefined, undefined, {
-      checkAndReserve: "held-by-other",
+      checkAndReserve: { kind: "held-by-other" },
     })
     await expect(
       service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
@@ -251,17 +254,35 @@ describe("DomainService — name policy gate (blocklist + global reservation)", 
     expect(reserve).not.toHaveBeenCalled()
   })
 
-  it("reserves with this keyId and the 15-day hold deadline", async () => {
+  it("reserves with this keyId and the 7-day hold deadline, and reports the hold", async () => {
     const { service, checkAndReserve } = makeService()
     const before = Math.floor(Date.now() / 1000)
-    await service.signName({ keyId: "device-1", nameHash: NAME_HASH, userAddress: USER })
+    const out = await service.signName({
+      keyId: "device-1",
+      nameHash: NAME_HASH,
+      userAddress: USER,
+    })
     expect(checkAndReserve).toHaveBeenCalledOnce()
     const [nameHash, keyId, deadline, nowSeconds] = checkAndReserve.mock.calls[0]
     expect(nameHash).toBe(NAME_HASH)
     expect(keyId).toBe("device-1")
     expect(nowSeconds).toBeGreaterThanOrEqual(before)
-    // The reservation deadline is the HOLD (15-day cap), not the claim's short validity window.
+    // The reservation deadline is the HOLD (7-day cap), not the claim's short validity window.
     expect(deadline).toBe(BigInt(nowSeconds + CONFIG.reservationHoldSeconds))
+    expect(out.hold).toEqual({ deadline: deadline.toString() })
+  })
+
+  it("reports the store's anchored hold, not the one this re-sign asked for", async () => {
+    const anchored = 1_790_000_000n
+    const { service } = makeService(undefined, undefined, {
+      checkAndReserve: { kind: "ok", deadline: anchored },
+    })
+    const out = await service.signName({
+      keyId: "device-1",
+      nameHash: NAME_HASH,
+      userAddress: USER,
+    })
+    expect(out.hold).toEqual({ deadline: anchored.toString() })
   })
 
   it("503s on a name-policy store failure rather than proceeding", async () => {

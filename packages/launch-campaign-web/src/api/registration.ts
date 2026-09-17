@@ -94,6 +94,10 @@ export interface ReserveNameRequest {
   keyId: string
   nameHash: string
   userAddress: string
+  /** The bare tag `nameHash` commits to; bound to the caller's campaign user on a 200. */
+  handle: string
+  /** Wire domain the handle hashes against; mirrors the client's `VITE_ENS_DOMAIN`. */
+  ensDomain: string
   signature: string | undefined
   /** The end user's address, relayed so account-service's limiter budgets per viewer. */
   viewerAddress: string | null
@@ -158,7 +162,9 @@ function postJson(
 }
 
 /** Validates the request shape ourselves (never trust the account-service to reject it the same
- * way we'd want a 400 phrased), then forwards to `/domain/sign` and relays its answer verbatim. */
+ * way we'd want a 400 phrased), then forwards to `/domain/sign` and relays its answer verbatim.
+ * The handle must be the bare tag `nameHash` commits to: the claim server only ever sees the
+ * node, so this is the one place the name a user is bound to is checked against what it reserved. */
 export async function proxyReserveName(
   deps: ReserveNameDeps,
   req: ReserveNameRequest,
@@ -170,6 +176,13 @@ export async function proxyReserveName(
   }
   if (!HEX32.test(req.nameHash)) return badRequest("nameHash must be a 0x 32-byte hex string")
   if (!ADDRESS.test(req.userAddress)) return badRequest("userAddress must be a 0x 20-byte address")
+  if (typeof req.handle !== "string" || !isBareTag(req.handle)) {
+    return badRequest("handle must be a bare tag, 3-30 chars")
+  }
+  if (!req.ensDomain) return badRequest("ensDomain is not configured")
+  if (namehash(`${req.handle}.${req.ensDomain}`) !== req.nameHash.toLowerCase()) {
+    return badRequest("nameHash does not commit to handle")
+  }
 
   try {
     return await withBackoff(

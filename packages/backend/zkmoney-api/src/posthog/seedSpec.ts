@@ -102,6 +102,7 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "campaign_eligibility_claimed",
   "campaign_invite_visited",
   "campaign_invite_converted",
+  "campaign_invite_reserved",
   "campaign_push_delivered",
   "campaign_push_clicked",
   // Paylink degraded copy (synthetic event name, §2.3).
@@ -957,6 +958,19 @@ select toStartOfDay(timestamp) as day,
   round(converted / nullIf(visited, 0), 3) as visit_to_signup
 from events
 where event in ('campaign_invite_visited', 'campaign_invite_converted')
+  and timestamp > now() - interval 60 day
+group by day order by day desc`),
+      },
+      {
+        name: "Referral credit",
+        description:
+          "Invited signups that went on to reserve a tag (the inviter's credit), per day. Reserve dates lag signup dates.",
+        query: hogql(`
+select toStartOfDay(timestamp) as day,
+  countIf(event = 'campaign_invite_converted') as signed_up,
+  countIf(event = 'campaign_invite_reserved') as reserved
+from events
+where event in ('campaign_invite_converted', 'campaign_invite_reserved')
   and timestamp > now() - interval 60 day
 group by day order by day desc`),
       },

@@ -80,8 +80,8 @@ export const authSchemaOptions = {
     },
     additionalFields: {
       contactEmail: { type: "string", required: false, fieldName: "email" },
-      // The picked name (registration-fee.md Campaign); client-settable via update-user once a
-      // reservation succeeds — see the update hook below.
+      // The picked name (registration-fee.md Campaign), bound by the reserve proxy on the claim
+      // server's 200 (src/api/reservations.ts); update-user may only restate it — see app.ts.
       handle: { type: "string", required: false },
       // Set by the eligibility claim endpoint (raw SQL, server/eligibility.ts) when a verified
       // proof awards the category; the update hook below freezes them against client writes.

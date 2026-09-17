@@ -118,9 +118,9 @@ describe("forwardFacts", () => {
     )
     await dbRun(
       db,
-      `insert into "invite_referral" ("id", "invite_link_id", "inviter_user_id", "invited_user_id", "created_at")
-       values (?, ?, ?, ?, ?)`,
-      ["ref1", "l1", "u1", "u2", "2026-08-23T08:00:00.000Z"],
+      `insert into "invite_referral" ("id", "invite_link_id", "inviter_user_id", "invited_user_id", "created_at", "reserved_at")
+       values (?, ?, ?, ?, ?, ?)`,
+      ["ref1", "l1", "u1", "u2", "2026-08-23T08:00:00.000Z", "2026-08-24T09:30:00.000Z"],
     )
     await dbRun(
       db,
@@ -146,6 +146,7 @@ describe("forwardFacts", () => {
       eligibility: 2,
       invite_visited: 1,
       invite_converted: 1,
+      invite_reserved: 1,
       push_delivered: 1,
       push_clicked: 1,
     })
@@ -171,6 +172,8 @@ describe("forwardFacts", () => {
       { category: "aztec-sale", awarded: false },
     ])
     expect(byEvent["campaign_invite_visited:2026-08-23T00:00:00.000Z"].properties).toEqual({})
+    expect(byEvent["campaign_invite_converted:2026-08-23T00:00:00.000Z"].properties).toEqual({})
+    expect(byEvent["campaign_invite_reserved:2026-08-24T00:00:00.000Z"].properties).toEqual({})
     expect(byEvent["campaign_push_clicked:2026-08-24T00:00:00.000Z"].properties).toEqual({})
     // Nothing identifying leaves: only the closed prop keys above ever appear.
     for (const e of cap.all()) {

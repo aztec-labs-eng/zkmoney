@@ -7,6 +7,7 @@ import { XGlyph } from "../components/Chrome"
 import { Modal } from "../components/Modal"
 import { ShareCard } from "../components/ShareCard"
 import { INVITE_LINK_SOURCE_TYPE } from "../../lib/invite/constants"
+import { FRIENDS_FOR_FREE_TAG } from "../../lib/rewards/constants"
 import { displayInviteUrl, useInviteUrl, useOgCardUrl } from "../invites"
 import { freeTagWindowEndsAt } from "../registration/handoff"
 import { sharePlatform, type SharePlatform } from "../share"
@@ -85,14 +86,11 @@ function ReferralField({
   )
 }
 
-/** Sign-ups through the user's links that earn the tag; the progress line counts against it. */
-const FRIENDS_FOR_FREE_TAG = 3
-
 const dayMonth = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric" })
 
 /** Invite friends: the share card, the referral link, and the places to send it. */
 export function InviteFlow() {
-  const { user, closeFlow } = useApp()
+  const { user, closeFlow, friendsReserved } = useApp()
   const [copyState, setCopyState] = useState<CopyState>("idle")
   const [platformNote, setPlatformNote] = useState<{ id: SharePlatform; label: string } | null>(
     null,
@@ -111,7 +109,6 @@ export function InviteFlow() {
   if (!user) return null
 
   const link = ready ? displayInviteUrl(inviteUrl) : "preparing your link…"
-  const friends = user.inviteCountGeneral + user.inviteCountShareOnX
   const deadline = freeTagWindowEndsAt(user.handle)
 
   // Revert timing is not specified in the frames; 2s pending eng confirmation (ULT-566).
@@ -145,7 +142,7 @@ export function InviteFlow() {
         <div className="lcw-invite__head">
           <h2 className="lcw-invite__title">Invite friends</h2>
           <p className="lcw-invite__progress">
-            {friends} of {FRIENDS_FOR_FREE_TAG} friends
+            {friendsReserved} of {FRIENDS_FOR_FREE_TAG} friends reserved a tag
             {deadline ? ` \u00b7 by ${dayMonth.format(deadline)}` : ""}
           </p>
         </div>

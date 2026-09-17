@@ -231,6 +231,8 @@ describe("reserveName binds the claim to the wallet's subject", () => {
     expect(seen.accountQuery?.get("bootstrap")).toBe(identity.address)
     expect(seen.reserveBody?.keyId).toBe(identity.address.toLowerCase())
     expect(seen.reserveBody?.userAddress).toBe(OXIDE_ACCOUNT)
+    // The proxy binds this to the signed-in user, so the name and the hash travel together.
+    expect(seen.reserveBody?.handle).toBe("alice")
   })
 
   it("signs the request preimage over the predicted subject with the bootstrap key", async () => {

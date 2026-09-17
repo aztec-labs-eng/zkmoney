@@ -6,7 +6,7 @@ import { REWARD_ACTION_TYPES } from "../lib/rewards/constants"
 import { grantAccess, listQueue } from "../src/api/access"
 import { authSchemaOptions, createCampaignSiwePlugin } from "../src/api/auth"
 import { dbAll, dbGet, dbRun, type Db } from "../src/api/db"
-import { dropAllTables, migrate } from "../src/api/migrate"
+import { dropAllTables, listMigrations, migrate } from "../src/api/migrate"
 import { admissionState } from "../src/api/rewards"
 
 const ALL_MIGRATIONS = [
@@ -28,6 +28,7 @@ const ALL_MIGRATIONS = [
   "0016_facts_forwarder.sql",
   "0017_rate_limit.sql",
   "0018_entitlement_sync.sql",
+  "0019_reservation_credit.sql",
 ]
 
 // Asserts the checked-in SQL files fully produce the schema better-auth
@@ -82,6 +83,52 @@ describe("sqlite migrations", () => {
     await expectSchemaComplete(db.database)
     await expectAppSchema(db)
     expect(await migrate(db)).toEqual([])
+  })
+
+  // Inviters credited under the sign-in rule keep the progress their friends' names represent.
+  it("0019 backfills the reservation stamp for referrals whose invited user holds a name", async () => {
+    const db: Db = { kind: "sqlite", database: new DatabaseSync(":memory:") }
+    const files = listMigrations("sqlite")
+    await migrate(
+      db,
+      files.filter((f) => f.name < "0019"),
+    )
+    const at = "2026-09-01T00:00:00.000Z"
+    for (const [id, handle] of [
+      ["inviter", "host"],
+      ["named", "friend"],
+      ["nameless", null],
+    ] as const) {
+      await dbRun(
+        db,
+        `insert into "user" ("id", "name", "sign_in_identifier", "handle", "email_verified", "created_at", "updated_at")
+         values (?, ?, ?, ?, 0, ?, ?)`,
+        [id, id, `${id}@x.invalid`, handle, at, at],
+      )
+    }
+    await dbRun(
+      db,
+      `insert into "invite_link" ("id", "code", "user_id", "source_type", "created_at")
+       values ('l1', 'bcdfghk', 'inviter', 'general-invite', ?)`,
+      [at],
+    )
+    for (const invited of ["named", "nameless"]) {
+      await dbRun(
+        db,
+        `insert into "invite_referral" ("id", "invite_link_id", "inviter_user_id", "invited_user_id", "created_at")
+         values (?, 'l1', 'inviter', ?, ?)`,
+        [`r-${invited}`, invited, at],
+      )
+    }
+    expect(await migrate(db, files)).toEqual(["0019_reservation_credit.sql"])
+    const rows = await dbAll<{ invited: string; reservedAt: string | null }>(
+      db,
+      `select "invited_user_id" as "invited", "reserved_at" as "reservedAt" from "invite_referral" order by "invited_user_id"`,
+    )
+    expect(rows).toEqual([
+      { invited: "named", reservedAt: at },
+      { invited: "nameless", reservedAt: null },
+    ])
   })
 
   it("dropAllTables tears everything down for a from-scratch migrate (db:reset)", async () => {

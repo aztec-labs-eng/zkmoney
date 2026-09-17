@@ -53,7 +53,7 @@ import {
   savePushSubscription,
 } from "./push"
 import { setAccessGranted } from "./access"
-import { resolveCamp, subjectAddress } from "./campaignStatus"
+import { creditedReferrals, resolveCamp, subjectAddress } from "./campaignStatus"
 import { createRateLimiter } from "./rateLimit"
 import { acceptedStamps, originStampMatches, stampsOverlap } from "./originStamp"
 import { admissionState, awardReward, CATEGORY_REWARD_TYPE } from "./rewards"
@@ -64,6 +64,7 @@ import {
   proxyPredictAccount,
   proxyReserveName,
 } from "./registration"
+import { recordReservation, reservedHandle } from "./reservations"
 
 /** h3-shaped JSON error ({statusCode, statusMessage}), rendered as-is by the app's onError. */
 function apiError(statusCode: 400 | 401 | 403 | 404 | 409, statusMessage: string): HTTPException {
@@ -285,7 +286,10 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
    * tab of this origin and can be replaced between the reservation and this write, so a session
    * whose user does not own `bootstrapAddress` is refused (409) rather than given the name, and the
    * answer is the user the name was bound to, so the client never re-reads a session that may have
-   * moved again. Writes without a handle (the contact email) pass through to better-auth untouched.
+   * moved again. The handle itself is bound by the reserve proxy on the claim server's 200; a write
+   * naming any other handle is refused (409), so a user's handle is only ever a tag the claim server
+   * reserved for their key. Writes without a handle (the contact email) pass through to better-auth
+   * untouched.
    */
   app.post("/api/auth/update-user", async (c, next) => {
     const body = (await c.req.raw.clone().json().catch(() => null)) as Record<string, unknown> | null
@@ -302,6 +306,10 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       [session.user.id, bootstrapAddress.toLowerCase()],
     )
     if (!owned) throw apiError(409, "The session belongs to a different key")
+    const reserved = await reservedHandle(db, session.user.id)
+    if (!reserved || reserved !== rest.handle) {
+      throw apiError(409, "The handle does not match the reserved name")
+    }
     const written = await auth.handler(
       new Request(c.req.raw.url, {
         method: "POST",
@@ -319,25 +327,50 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
 
   app.all("/api/auth/*", (c) => auth.handler(c.req.raw))
 
-  /** Reserves a name through the claim server (registration-fee.md; src/api/registration.ts). No
+  /**
+   * Reserves a name through the claim server (registration-fee.md; src/api/registration.ts). No
    * session required — the request is authenticated by the caller's own bootstrap-key signature,
-   * the same credential account-service's gate checks. */
+   * the same credential account-service's gate checks, which is also what lets `keyId` name the
+   * campaign user the reservation is recorded for. A 200 binds the handle to that user and credits
+   * their inviter (src/api/reservations.ts); any refusal is relayed with nothing written, so a
+   * referral stays pending until a reserve succeeds. The relayed status never changes on a
+   * recording failure: the reservation exists in the claim server regardless, and a client retry
+   * would burn one of its claim attempts.
+   */
   app.post("/api/registration/reserve", async (c) => {
     const body = (await c.req.json().catch(() => null)) as {
       keyId?: unknown
       nameHash?: unknown
       userAddress?: unknown
+      handle?: unknown
     } | null
+    const keyId = typeof body?.keyId === "string" ? body.keyId : ""
+    const handle = typeof body?.handle === "string" ? body.handle : ""
     const result = await proxyReserveName(
       { accountServiceUrl: ctx.accountServiceUrl, trustedProxyToken: ctx.trustedProxyToken },
       {
-        keyId: typeof body?.keyId === "string" ? body.keyId : "",
+        keyId,
         nameHash: typeof body?.nameHash === "string" ? body.nameHash : "",
         userAddress: typeof body?.userAddress === "string" ? body.userAddress : "",
+        handle,
+        ensDomain: ctx.ensDomain,
         signature: c.req.header(BOOTSTRAP_SIGNATURE_HEADER),
         viewerAddress: clientAddress(c, originTrust),
       },
     )
+    if (result.status >= 200 && result.status < 300) {
+      const hold = (result.body as { hold?: { deadline?: unknown } } | null)?.hold?.deadline
+      try {
+        const recorded = await recordReservation(db, {
+          keyId,
+          handle,
+          holdDeadline: typeof hold === "string" ? hold : undefined,
+        })
+        if (recorded?.inviterId) await syncEntitlement(recorded.inviterId)
+      } catch (error) {
+        console.error("[registration] recording the reservation failed:", error)
+      }
+    }
     if (result.retryAfterSec !== undefined) {
       c.header("Retry-After", String(result.retryAfterSec))
     }
@@ -512,15 +545,17 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     })
   })
 
-  /** The signed-in user's admission state (src/api/rewards.ts). */
+  /** The signed-in user's admission state (src/api/rewards.ts) plus their credited referral
+   * count, so the queue screens can flip to "3 of 3" on the poll rather than on a reload. */
   app.get("/api/admission", async (c) => {
     const userId = await requireUserId(c)
     await syncEntitlement(userId)
     const state = await admissionState(db, userId)
     // Sessions cascade away with their user row; reaching here without one is a delete race.
     if (!state) throw apiError(404, "Unknown user")
+    const friendsReserved = await creditedReferrals(db, userId)
     c.header("Cache-Control", "private, no-store")
-    return c.json(state)
+    return c.json({ ...state, friendsReserved })
   })
 
   /** Admission by key (src/api/admissionVerify.ts): signature-authenticated and cookie-free, so it
