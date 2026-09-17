@@ -5,7 +5,7 @@ import path from "path"
 import react from "@vitejs/plugin-react"
 import { defineConfig, loadEnv, type Connect, type Plugin } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
-import { BASIC_AUTH_CHALLENGE, checkBasicAuth } from "./basicAuth.js"
+import { BASIC_AUTH_CHALLENGE, gateBasicAuth } from "./basicAuth.js"
 import { bakedConfigProfile } from "./bakedConfigProfile.js"
 import { metricsBuildPlugin } from "../../scripts/metrics/build.mjs"
 import { assertCampaignEnv, campaignOriginFrom } from "./src/config/campaignOrigin"
@@ -126,7 +126,9 @@ const basicAuthGate: Plugin = {
 function gateServer(server: { middlewares: Connect.Server }) {
   server.middlewares.use((req, res, next) => {
     if (pathOf(req.url) === BRIDGE_PATH) return next()
-    if (checkBasicAuth(req.headers.authorization) !== "challenge") return next()
+    const { verdict, setCookie } = gateBasicAuth(req.headers)
+    if (setCookie) res.appendHeader("Set-Cookie", setCookie)
+    if (verdict !== "challenge") return next()
     res.statusCode = 401
     res.setHeader("WWW-Authenticate", BASIC_AUTH_CHALLENGE)
     res.end("Authentication required")

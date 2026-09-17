@@ -2,6 +2,7 @@
 // hostname, the `cloudfront` module stubbed. Run from the repo root:
 //   node --test iac/modules/app-tier/modules/web-wallet/function/viewer-request.test.mjs
 import assert from "node:assert/strict"
+import crypto from "node:crypto"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import vm from "node:vm"
@@ -17,7 +18,9 @@ function load(keys, canonical = CANONICAL, basicAuthRequired = true, readError =
     .replace("${canonical_hostname}", canonical)
     .replace("${basic_auth_required}", String(basicAuthRequired))
     .replace("import cf from 'cloudfront';", "")
+    .replace("import crypto from 'crypto';", "")
   const context = {
+    crypto,
     cf: {
       kvs: () => ({
         exists: async (key) => key in keys,
@@ -34,7 +37,19 @@ function load(keys, canonical = CANONICAL, basicAuthRequired = true, readError =
   return context.handler
 }
 
-const request = (host, uri, authorization, method = "GET") => ({
+/** The viewer-response function, which issues the cookie that remembers a header login. */
+function loadResponse() {
+  const source = readFileSync(new URL("./viewer-response.js", import.meta.url), "utf8").replace(
+    "import crypto from 'crypto';",
+    "",
+  )
+  const context = { crypto }
+  vm.createContext(context)
+  vm.runInContext(`${source}\nthis.handler = handler;`, context)
+  return context.handler
+}
+
+const request = (host, uri, authorization, method = "GET", cookies = {}) => ({
   request: {
     uri,
     method,
@@ -42,8 +57,16 @@ const request = (host, uri, authorization, method = "GET") => ({
       ...(host ? { host: { value: host } } : {}),
       ...(authorization ? { authorization: { value: authorization } } : {}),
     },
+    cookies,
   },
 })
+
+/** The cookies a browser holds after `authorization` rode a successful request to `host`. */
+function rememberedCookies(host, authorization, statusCode = 200) {
+  const event = { ...request(host, "/", authorization), response: { statusCode, headers: {}, cookies: {} } }
+  const issued = loadResponse()(event).cookies
+  return Object.fromEntries(Object.entries(issued).map(([name, { value }]) => [name, { value }]))
+}
 
 test("required gate: a missing or unreadable credential fails closed", async () => {
   for (const [condition, handler] of [
@@ -247,4 +270,65 @@ test("metrics: only the two exact POST paths on the wallet alias bypass basic au
   ]) {
     assert.equal((await handler(request(CANONICAL, path, undefined, "POST"))).statusCode, 401, path)
   }
+})
+
+test("remembered login: the issued cookie passes the gate without the header", async () => {
+  const issued = loadResponse()({
+    ...request(CANONICAL, "/", CREDENTIAL),
+    response: { statusCode: 200, headers: {}, cookies: {} },
+  }).cookies
+  assert.deepEqual(Object.keys(issued), ["__Host-basic-auth"])
+  assert.match(issued["__Host-basic-auth"].value, /^[0-9a-f]{64}$/)
+  assert.equal(
+    issued["__Host-basic-auth"].attributes,
+    "Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000",
+  )
+
+  const handler = load({ "basic-auth": CREDENTIAL })
+  const cookies = rememberedCookies(CANONICAL, CREDENTIAL)
+  assert.equal((await handler(request(CANONICAL, "/", null, "GET", cookies))).uri, "/index.html")
+  assert.equal((await handler(request(CANONICAL, "/svc/usage", null, "GET", cookies))).uri, "/svc/usage")
+})
+
+test("remembered login: only a cookie minted from the stored credential passes", async () => {
+  const handler = load({ "basic-auth": CREDENTIAL })
+  for (const cookies of [
+    rememberedCookies(CANONICAL, "Basic d3Jvbmc6d3Jvbmc="),
+    { "__Host-basic-auth": { value: "" } },
+    { "__Host-basic-auth": { value: CREDENTIAL } },
+  ]) {
+    assert.equal((await handler(request(CANONICAL, "/", null, "GET", cookies))).statusCode, 401)
+  }
+  // Replacing the credential revokes what the old one minted; a fresh header login still passes.
+  const rotated = load({ "basic-auth": "Basic bmV3Om5ldw==" })
+  const stale = rememberedCookies(CANONICAL, CREDENTIAL)
+  assert.equal((await rotated(request(CANONICAL, "/", null, "GET", stale))).statusCode, 401)
+  assert.equal((await rotated(request(CANONICAL, "/", "Basic bmV3Om5ldw==", "GET", stale))).uri, "/index.html")
+})
+
+test("remembered login: the cookie neither arms nor disarms the curtain", async () => {
+  const cookies = rememberedCookies(CANONICAL, CREDENTIAL)
+  // Required and missing still fails closed; public mode without a key still serves everyone.
+  assert.equal((await load({})(request(CANONICAL, "/", null, "GET", cookies))).statusCode, 503)
+  const open = load({}, CANONICAL, false)
+  assert.equal((await open(request(CANONICAL, "/"))).uri, "/index.html")
+  assert.equal((await open(request(CANONICAL, "/", null, "GET", cookies))).uri, "/index.html")
+  // Previews answer to their own key: a cookie minted from the canonical credential is refused.
+  const both = load({ "basic-auth": CREDENTIAL, "preview-basic-auth": "Basic cHJldmlldzpwYXNz" })
+  const preview = request("wallet-pr-12.staging.zk.money", "/", null, "GET", cookies)
+  assert.equal((await both(preview)).statusCode, 401)
+})
+
+test("remembered login: nothing is issued without basic credentials, on errors, or twice", () => {
+  const respond = loadResponse()
+  const response = (statusCode) => ({ statusCode, headers: {}, cookies: {} })
+  assert.deepEqual(respond({ ...request(CANONICAL, "/"), response: response(200) }).cookies, {})
+  assert.deepEqual(
+    respond({ ...request(CANONICAL, "/", "Bearer abc"), response: response(200) }).cookies,
+    {},
+  )
+  assert.deepEqual(respond({ ...request(CANONICAL, "/", CREDENTIAL), response: response(404) }).cookies, {})
+  const cookies = rememberedCookies(CANONICAL, CREDENTIAL)
+  const again = { ...request(CANONICAL, "/", CREDENTIAL, "GET", cookies), response: response(200) }
+  assert.deepEqual(respond(again).cookies, {})
 })

@@ -2,6 +2,8 @@
 // campaign/previews/<label>/, other hosts 404. Gate = KVS "preview-basic-auth", no public mode. Campaign
 // hosts mirror iac/launch-campaign's edge (admission/card paths ungated, API requests stamped with
 // "origin-secret"); wallet hosts exempt /bridge.html for the paired campaign frame. Cross-app paths 404.
+// The cookie viewer-response.js issues after a header login passes the gate in place of the header.
+import crypto from 'crypto';
 import cf from 'cloudfront';
 
 const kvs = cf.kvs();
@@ -14,6 +16,8 @@ const ORIGIN_SECRET_KEY = 'origin-secret';
 const ORIGIN_VERIFY_HEADER = 'x-campaign-origin-verify';
 const EDGE_VIEWER_IP_HEADER = 'x-campaign-viewer-ip';
 const BRIDGE_PATH = '/bridge.html';
+// Name and derivation match viewer-response.js; viewer-request.test.mjs fails when they drift.
+const REMEMBER_COOKIE = '__Host-basic-auth';
 
 function notFound() {
   return { statusCode: 404, statusDescription: 'Not Found' };
@@ -32,11 +36,18 @@ async function readKey(key) {
   }
 }
 
+function remembered(request, credential) {
+  const cookie = request.cookies[REMEMBER_COOKIE];
+  if (!cookie) return false;
+  const token = crypto.createHash('sha256').update(REMEMBER_COOKIE + ':' + credential).digest('hex');
+  return cookie.value === token;
+}
+
 async function challenge(request, realm) {
   const credential = await readKey(PREVIEW_KEY);
   if (!credential) return unavailable();
   const auth = request.headers.authorization;
-  if (!auth || auth.value !== credential) {
+  if (!(auth && auth.value === credential) && !remembered(request, credential)) {
     return {
       statusCode: 401,
       statusDescription: 'Unauthorized',
