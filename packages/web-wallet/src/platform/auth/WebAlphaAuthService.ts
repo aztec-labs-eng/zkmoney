@@ -45,6 +45,7 @@ import {
   type CachedMsk,
 } from "../storage/activeStorage"
 import type { HandoffMaterial } from "../storage/handoffMaterial"
+import { holdsAccountRecords } from "../storage/WebStorageAdapter"
 import {
   type AlphaAuthProvider,
   type AlphaAuthService,
@@ -187,6 +188,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private restoreSuppressed = false
   /** Advances on every commit and clear, so a restore that awaited across one installs nothing. */
   private epoch = 0
+  /** Set once a commit moves the session under record stores loaded for another account. */
+  private staleRecords = false
   private deriveAddress?: (msk: Fr, pubkeyHex: string) => Promise<string>
   private readAccount?: () => Promise<StoredAccountSnapshot | null>
   private readonly derivedKeys = new Map<string, Uint8Array>()
@@ -606,6 +609,15 @@ export class WebAlphaAuthService implements AlphaAuthService {
     return id !== null && readCachedMsk()?.storageId === id
   }
 
+  /**
+   * Whether this page's record stores may still hold another account's records: a commit moved
+   * the session away from an active one, or onto an account this browser already held records
+   * for. The stores load once per page, so only a reload clears it.
+   */
+  recordsStale(): boolean {
+    return this.staleRecords
+  }
+
   /** `stillOwns` lets a ceremony that outlived its session (a commit or clear landed while its
    * prompt was open) write nothing. The writes are synchronous, so one tab needs no lock. */
   private async commit(input: CommitSecretInput, stillOwns?: () => boolean): Promise<boolean> {
@@ -617,6 +629,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
     // one refuses everything, so nothing is installed, what was there is put back, and the caller
     // hears about it.
     const held = { storageId: getActiveStorageId(), credentialId: getActiveCredentialId() }
+    // Read before anything is written under the new account, which the sign-in does right after.
+    const leavesStale =
+      held.storageId !== storageId && (held.storageId !== null || holdsAccountRecords(storageId))
     try {
       setActiveStorageId(storageId)
       if (credentialId) setActiveCredentialId(credentialId)
@@ -626,6 +641,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       throw err
     }
 
+    if (leavesStale) this.staleRecords = true
     this.epoch++
     this.restoreSuppressed = false
     this.msk = input.secretKey

@@ -17,6 +17,7 @@ import {
   readCachedMsk,
   setActiveCredentialId,
   setActiveStorageId,
+  storageIdFromSecret,
   writeCachedMsk,
 } from "../src/platform/storage/activeStorage"
 import {
@@ -66,17 +67,23 @@ const deriveFor =
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-/** `refuse` names the keys this store rejects writes for; everything else behaves normally. */
+/**
+ * `refuse` names the keys this store rejects writes for; everything else behaves normally. Entries
+ * are own enumerable properties, as on a real `Storage`, so key scans see them.
+ */
 const stubLocalStorage = (refuse: () => readonly string[] = () => []) => {
-  const map = new Map<string, string>()
-  vi.stubGlobal("localStorage", {
-    getItem: (k: string) => map.get(k) ?? null,
-    setItem: (k: string, v: string) => {
-      if (refuse().includes(k)) throw new Error("QuotaExceededError")
-      map.set(k, v)
+  const store: Record<string, string> = {}
+  Object.defineProperties(store, {
+    getItem: { value: (k: string) => (Object.hasOwn(store, k) ? store[k] : null) },
+    setItem: {
+      value: (k: string, v: string) => {
+        if (refuse().includes(k)) throw new Error("QuotaExceededError")
+        store[k] = v
+      },
     },
-    removeItem: (k: string) => void map.delete(k),
+    removeItem: { value: (k: string) => void delete store[k] },
   })
+  vi.stubGlobal("localStorage", store)
   return () => vi.unstubAllGlobals()
 }
 
@@ -2029,6 +2036,137 @@ describe("WebAlphaAuthService cached key restore", () => {
       expect(localStorage.getItem("webwallet.msk")).toBeNull()
       expect(getActiveStorageId()).not.toBeNull()
       expect(getActiveCredentialId()).toBeNull()
+    } finally {
+      restore()
+    }
+  })
+})
+
+describe("WebAlphaAuthService stale page records", () => {
+  type Created = Awaited<ReturnType<WebAlphaAuthService["createPasskey"]>>
+  const commit = (service: WebAlphaAuthService, created: Created) =>
+    service.commitSecret({ secretKey: created.secretKey, authProvider: created.authProvider })
+  /** Leaves a record under `created`'s account, as an earlier session on this browser would. */
+  const holdRecords = async (created: Created) => {
+    const id = await storageIdFromSecret(new Uint8Array(created.secretKey.toBuffer()))
+    localStorage.setItem(`obsidion.${id}.obsidion_account`, "{}")
+  }
+
+  it("a first sign-in on a browser that never held the account leaves them fresh", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service } = laptop()
+      await commit(service, await service.createPasskey("@alice"))
+      expect(service.recordsStale()).toBe(false)
+    } finally {
+      restore()
+    }
+  })
+
+  it("signing in with no session to an account this browser holds marks them stale", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service } = laptop()
+      const created = await service.createPasskey("@alice")
+      await holdRecords(created)
+      await commit(service, created)
+      expect(service.recordsStale()).toBe(true)
+    } finally {
+      restore()
+    }
+  })
+
+  it("committing the active account again leaves them fresh", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service } = laptop()
+      const created = await service.createPasskey("@alice")
+      await commit(service, created)
+      await commit(service, created)
+      expect(service.recordsStale()).toBe(false)
+    } finally {
+      restore()
+    }
+  })
+
+  it("switching from one account to another marks them stale", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service } = laptop()
+      await commit(service, await service.createPasskey("@alice"))
+      await commit(service, await service.createPasskey("@bob"))
+      expect(service.recordsStale()).toBe(true)
+    } finally {
+      restore()
+    }
+  })
+
+  it("stays stale through a later commit of the same account", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service } = laptop()
+      const created = await service.createPasskey("@alice")
+      await holdRecords(created)
+      await commit(service, created)
+      await commit(service, created)
+      expect(service.recordsStale()).toBe(true)
+    } finally {
+      restore()
+    }
+  })
+
+  it("shared keys and keys written with no account do not count as held", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service } = laptop()
+      localStorage.setItem("obsidion.obsidion_web_passkey_identity_map", "{}")
+      localStorage.setItem("obsidion.obsidion_withdrawals", "{}")
+      await commit(service, await service.createPasskey("@alice"))
+      expect(service.recordsStale()).toBe(false)
+    } finally {
+      restore()
+    }
+  })
+
+  it("a refused pointer write changes nothing", async () => {
+    let refused: readonly string[] = []
+    const restore = stubLocalStorage(() => refused)
+    try {
+      const { service } = laptop()
+      await commit(service, await service.createPasskey("@alice"))
+      const second = await service.createPasskey("@bob")
+      refused = ["webwallet.credentialId"]
+      await expect(commit(service, second)).rejects.toThrow()
+      expect(service.recordsStale()).toBe(false)
+    } finally {
+      restore()
+    }
+  })
+
+  it("an attempt that ended before the commit changes nothing", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service } = laptop()
+      const created = await service.createPasskey("@alice")
+      await holdRecords(created)
+      const input = { secretKey: created.secretKey, authProvider: created.authProvider }
+      expect(await service.commitSecret(input, () => false)).toBe(false)
+      expect(service.recordsStale()).toBe(false)
+    } finally {
+      restore()
+    }
+  })
+
+  it("a warm unlock of the active session leaves them fresh", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service } = laptop()
+      const created = await service.createPasskey("@alice")
+      await record(service, created, "0xacct")
+      await commit(service, created)
+      service.clear()
+      await service.unlock(deriveFor(created, "0xacct"))
+      expect(service.recordsStale()).toBe(false)
     } finally {
       restore()
     }

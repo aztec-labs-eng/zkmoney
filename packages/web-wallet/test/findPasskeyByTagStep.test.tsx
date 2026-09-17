@@ -62,6 +62,7 @@ vi.mock("../src/features/onboarding/findPasskeyByTag", async (importOriginal) =>
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ probePhoneReach: async () => "unknown", useLaptopRoute: () => {} }),
+  peekAuthService: () => undefined,
 }))
 vi.mock("../src/features/onboarding/webRegistration", () => ({
   getPendingStore: () => ({ list: () => [] }),

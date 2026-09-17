@@ -707,8 +707,11 @@ time, so tabs open in turn). What bounds it:
   and nothing reloads a tab when the pointers move. What keeps a key out of another account's
   namespace is that the PXE's store admits one tab per origin, that a commit moves the pointers and
   the key together or fails, and that the entry screen replaces the document as soon as recovery
-  lands on a different account. A tab-level binding with a pointer-change reload would be stronger;
-  it is not implemented, and there is no verification case for it.
+  lands. It does this when the account changed while the screen was open, or when any commit on the
+  page moved the session away from an active one or onto an account this browser already holds
+  records for (`recordsStale`). On a signed-out page where no other account was active, a first
+  sign-in into an account the browser never held continues in place. A tab-level binding with a pointer-change reload would be stronger; it is not implemented,
+  and there is no verification case for it.
 - Anyone with the browser profile reads it, and it also derives the L1 bootstrap key. There is no
   encryption and no biometric gate on the web (owner decision, 2026-09-04).
 
