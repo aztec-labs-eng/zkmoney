@@ -22,13 +22,30 @@
 name: CI — Web Wallet Preview
 
 on:
-  # The warm job restores the contract-artifacts cache the CI workflow saves for the same commit,
-  # so it runs after that workflow completes — on a plain `push` the two race and every key
-  # rotation missed.
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  # Keep the default-branch dependency cache warm without using the full CI workflow as a
+  # post-merge producer. The Noir cache is package-addressed and this workflow compiles misses,
+  # so it no longer depends on CI finishing first.
+  push:
     branches: [next]
+    paths:
+      - packages/core/**
+      - packages/config-client/**
+      - packages/contracts/**
+      - packages/proving-progress/**
+      - packages/sdk/**
+      - packages/front-core/**
+      - vendor/oxide
+      - pnpm-lock.yaml
+      - scripts/build-oxide-tee.mjs
+      - scripts/build_contracts.sh
+      - scripts/codegen.sh
+      - scripts/transform-artifact.js
+      - .github/actions/setup-aztec/**
+      - .github/actions/setup-nargo-deps/**
+      - .github/actions/setup-web-wallet-preview-deps/**
+      - .github/scripts/install-foundry.sh
+      - .github/scripts/noir-cache.mjs
+      - .github/workflows/ci-web-wallet-preview.yml
   pull_request:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
     branches: [next, "feature/**"]
@@ -43,13 +60,11 @@ concurrency:
 jobs:
   warm-dependencies:
     name: Warm preview dependencies
-    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Init oxide submodule
         env:

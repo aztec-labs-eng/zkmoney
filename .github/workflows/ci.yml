@@ -3,12 +3,13 @@ name: CI
 # `ci / gate` below is the only required status check on `next` — every suite reports
 # through it, so no matrix-interpolated job name has to be pinned in branch protection.
 #
-# deploy-web-wallet.yml keys its workflow_run trigger on this workflow's name ("CI");
-# renaming it there and here has to happen together.
+# The required PR check validates changes before they enter `next`; the deployment workflows
+# own their narrower post-merge `push` triggers, so repeating this full workflow on `next` would
+# pay for the same test graph twice.
 
 on:
   push:
-    branches: [main, alpha, next]
+    branches: [main, alpha]
   pull_request:
     # ready_for_review is what starts CI on a PR opened as a draft.
     types: [opened, synchronize, reopened, ready_for_review]
@@ -16,8 +17,8 @@ on:
   # trigger here: an unrelated label toggle would record a skipped `ci / gate` over the real result.
   workflow_dispatch:
 
-# Cancel superseded runs. For push events on protected branches this means a
-# force-push or rapid succession of merges only tests the latest SHA.
+# Cancel superseded runs. For push events on the release branches this means a force-push or
+# rapid succession of updates only tests the latest SHA.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -225,9 +226,8 @@ jobs:
   # The required check. Runs on `always()` so it reports whatever the suites did — narrowing
   # that to a domain condition would leave the check unreported and block every PR outside
   # that domain. Unlabelled draft PRs are the one exception: nothing can merge, so nothing needs
-  # reporting, and leaving the whole run skipped also keeps deploy-web-wallet's workflow_run
-  # gate (`conclusion == 'success'`) from building a preview. Keep this draft test identical
-  # to `detect`'s, or the gate reports green on a run that tested nothing.
+  # reporting. Keep this draft test identical to `detect`'s, or the gate reports green on a run
+  # that tested nothing.
   gate:
     name: gate
     needs:
