@@ -87,6 +87,7 @@ export function TransferScannerMount(): null {
           },
           transactions: transactionStore,
           withdrawals: WithdrawalStorage.get(webStorage),
+          flagDroppedNotes: true,
         })
         const context = {
           accountAddress: identity.address,

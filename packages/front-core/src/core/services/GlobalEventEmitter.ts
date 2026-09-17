@@ -6,11 +6,7 @@ import type { TokenTransaction } from "../../types/transactions"
 export interface SyncIntegrityEvent {
   /** PXE anchor the chunk's balance was read at. */
   anchor: number
-  /** Net raw-unit movement the chunk's events and mined withdrawals imply. */
-  expected: bigint
-  /** Raw-unit balance change between this anchor and the previous one. */
-  actual: bigint
-  /** The chunk's own send and receive transfers, all flagged `noteDropped`. */
+  /** The transfers the shortfall was pinned on, flagged `noteDropped`; empty when it could not be. */
   txHashes: string[]
 }
 

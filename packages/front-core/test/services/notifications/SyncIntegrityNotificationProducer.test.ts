@@ -29,12 +29,7 @@ class InMemoryStorage implements IStorageAdapter {
 }
 
 const NOW = 1_700_000_100_000
-const DROP: SyncIntegrityEvent = {
-  anchor: 4210,
-  expected: 5_000_000n,
-  actual: 0n,
-  txHashes: ["0xAbC1", "0xdef2"],
-}
+const DROP: SyncIntegrityEvent = { anchor: 4210, txHashes: ["0xAbC1", "0xdef2"] }
 
 function buildProducer() {
   const notificationStore = new AppNotificationStore(new InMemoryStorage())

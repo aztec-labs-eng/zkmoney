@@ -50,6 +50,8 @@ function harness(
     chain?: ReturnType<typeof fakeChain>
     /** Source without anchor hashes or burns (event-only), so nothing can be reconciled. */
     chainIdentity?: boolean
+    /** Defaults to on; a front that does not render the flag leaves it off. */
+    flagDroppedNotes?: boolean
   } = {},
 ) {
   const writes: { scope: string; token: string; balance: bigint; anchor?: number }[] = []
@@ -112,6 +114,7 @@ function harness(
       },
     },
     scheduler,
+    flagDroppedNotes: opts.flagDroppedNotes ?? true,
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
   return {
@@ -149,7 +152,10 @@ function burn(blockNumber: number, amount: bigint, txHash = `0xburn${blockNumber
 }
 
 /** A fresh coordinator whose baseline is `(100, balance)`; the caller then moves anchor and balance. */
-async function reconciling(initialBalance: bigint, opts: { chainIdentity?: boolean } = {}) {
+async function reconciling(
+  initialBalance: bigint,
+  opts: { chainIdentity?: boolean; flagDroppedNotes?: boolean } = {},
+) {
   const state = {
     anchor: 100,
     balance: initialBalance,
@@ -163,6 +169,7 @@ async function reconciling(initialBalance: bigint, opts: { chainIdentity?: boole
     burns: () => state.burns,
     chain,
     chainIdentity: opts.chainIdentity,
+    flagDroppedNotes: opts.flagDroppedNotes,
   })
   h.listIncoming.mockImplementation(async () => state.events)
   const integrity: unknown[] = []
@@ -400,13 +407,82 @@ describe("WalletSyncCoordinator chunk reconciliation", () => {
     r.state.events = [transfer({ blockNumber: 105, amount: "5", txHash: "0xdropped" })]
     await r.coordinator.tickNow()
     expect(r.markNoteDropped).toHaveBeenCalledWith(["0xdropped"])
-    expect(r.integrity).toEqual([
-      { anchor: 110, expected: 5n, actual: 0n, txHashes: ["0xdropped"] },
-    ])
-    expect(r.warn).toHaveBeenCalledWith(
-      expect.stringContaining("notes dropped"),
-      expect.objectContaining({ anchor: 110, expected: "5", actual: "0", txHashes: ["0xdropped"] }),
-    )
+    expect(r.integrity).toEqual([{ anchor: 110, txHashes: ["0xdropped"] }])
+    // The warning carries no amount and no hash: the logger is on in web builds.
+    expect(r.warn).toHaveBeenCalledWith(expect.stringContaining("notes dropped"), {
+      anchor: 110,
+      transfers: 1,
+      flagged: 1,
+    })
+    r.done()
+  })
+
+  it("two receives short by one amount: the receive whose amount matches is flagged, not the other", async () => {
+    const r = await reconciling(0n)
+    r.state.anchor = 110
+    r.state.balance = 3n
+    r.state.events = [
+      transfer({ blockNumber: 103, amount: "3", txHash: "0xcredited" }),
+      transfer({ blockNumber: 107, amount: "7", txHash: "0xdropped" }),
+    ]
+    await r.coordinator.tickNow()
+    expect(r.markNoteDropped).toHaveBeenCalledWith(["0xdropped"])
+    expect(r.integrity).toEqual([{ anchor: 110, txHashes: ["0xdropped"] }])
+    r.done()
+  })
+
+  it("two receives of the same amount short by one: the chunk is reported and no row is flagged", async () => {
+    const r = await reconciling(0n)
+    r.state.anchor = 110
+    r.state.balance = 5n
+    r.state.events = [
+      transfer({ blockNumber: 103, amount: "5", txHash: "0xfirst" }),
+      transfer({ blockNumber: 107, amount: "5", txHash: "0xsecond" }),
+    ]
+    await r.coordinator.tickNow()
+    expect(r.markNoteDropped).not.toHaveBeenCalled()
+    expect(r.integrity).toEqual([{ anchor: 110, txHashes: [] }])
+    expect(r.warn).toHaveBeenCalledWith(expect.stringContaining("notes dropped"), {
+      anchor: 110,
+      transfers: 2,
+      flagged: 0,
+    })
+    r.done()
+  })
+
+  it("a send among several transfers is never attributed: its lost change has no event to size it", async () => {
+    const r = await reconciling(20n) // notes of 15 and 5
+    r.state.anchor = 110
+    r.state.balance = 10n // sent 10 from the 15 note and lost the 5 change; the 5 receive landed
+    r.state.events = [
+      transfer({ blockNumber: 103, amount: "10", from: ME, to: OTHER, txHash: "0xsend" }),
+      transfer({ blockNumber: 107, amount: "5", txHash: "0xreceive" }),
+    ]
+    await r.coordinator.tickNow()
+    expect(r.markNoteDropped).not.toHaveBeenCalled()
+    expect(r.integrity).toEqual([{ anchor: 110, txHashes: [] }])
+    r.done()
+  })
+
+  it("a lone receive smaller than the shortfall is not flagged", async () => {
+    const r = await reconciling(30n)
+    r.state.anchor = 110
+    r.state.balance = 0n // the 5 receive cannot account for a 35 shortfall
+    r.state.events = [transfer({ blockNumber: 105, amount: "5", txHash: "0xreceive" })]
+    await r.coordinator.tickNow()
+    expect(r.markNoteDropped).not.toHaveBeenCalled()
+    expect(r.integrity).toEqual([{ anchor: 110, txHashes: [] }])
+    r.done()
+  })
+
+  it("without flagDroppedNotes nothing is reconciled", async () => {
+    const r = await reconciling(0n, { flagDroppedNotes: false })
+    r.state.anchor = 110
+    r.state.events = [transfer({ blockNumber: 105, amount: "5" })]
+    await r.coordinator.tickNow()
+    expect(r.markNoteDropped).not.toHaveBeenCalled()
+    expect(r.integrity).toEqual([])
+    expect(r.warn).not.toHaveBeenCalled()
     r.done()
   })
 
@@ -416,9 +492,7 @@ describe("WalletSyncCoordinator chunk reconciliation", () => {
     r.state.balance = 0n // sent 20, the 30 change never landed
     r.state.events = [transfer({ blockNumber: 105, amount: "20", from: ME, to: OTHER })]
     await r.coordinator.tickNow()
-    expect(r.integrity).toEqual([
-      { anchor: 110, expected: -20n, actual: -50n, txHashes: ["0xtx105"] },
-    ])
+    expect(r.integrity).toEqual([{ anchor: 110, txHashes: ["0xtx105"] }])
     r.done()
   })
 
@@ -457,9 +531,7 @@ describe("WalletSyncCoordinator chunk reconciliation", () => {
     r.state.burns = [burn(95, 50n)]
     r.state.events = [transfer({ blockNumber: 105, amount: "5", txHash: "0xdropped" })]
     await r.coordinator.tickNow()
-    expect(r.integrity).toEqual([
-      { anchor: 110, expected: 5n, actual: 0n, txHashes: ["0xdropped"] },
-    ])
+    expect(r.integrity).toEqual([{ anchor: 110, txHashes: ["0xdropped"] }])
     r.done()
   })
 
@@ -480,10 +552,9 @@ describe("WalletSyncCoordinator chunk reconciliation", () => {
     await r.coordinator.tickNow()
     expect(r.integrity).toEqual([])
     expect(r.markNoteDropped).not.toHaveBeenCalled()
-    expect(r.warn).toHaveBeenCalledWith(
-      expect.stringContaining("without transfer events"),
-      expect.objectContaining({ anchor: 110, expected: "0", actual: "-30" }),
-    )
+    expect(r.warn).toHaveBeenCalledWith(expect.stringContaining("without transfer events"), {
+      anchor: 110,
+    })
     r.done()
   })
 
@@ -498,7 +569,7 @@ describe("WalletSyncCoordinator chunk reconciliation", () => {
     r.state.anchor = 95
     r.state.events = [transfer({ blockNumber: 92, amount: "7", txHash: "0xafter" })]
     await r.coordinator.tickNow()
-    expect(r.integrity).toEqual([{ anchor: 95, expected: 7n, actual: 0n, txHashes: ["0xafter"] }])
+    expect(r.integrity).toEqual([{ anchor: 95, txHashes: ["0xafter"] }])
     r.done()
   })
 
@@ -515,7 +586,7 @@ describe("WalletSyncCoordinator chunk reconciliation", () => {
     r.state.anchor = 120
     r.state.events = [transfer({ blockNumber: 115, amount: "7", txHash: "0xafter" })]
     await r.coordinator.tickNow()
-    expect(r.integrity).toEqual([{ anchor: 120, expected: 7n, actual: 0n, txHashes: ["0xafter"] }])
+    expect(r.integrity).toEqual([{ anchor: 120, txHashes: ["0xafter"] }])
     r.done()
   })
 
@@ -528,9 +599,7 @@ describe("WalletSyncCoordinator chunk reconciliation", () => {
     r.state.anchor = 110
     r.state.events = [transfer({ blockNumber: 105, amount: "5", txHash: "0xdropped" })]
     await r.coordinator.tickNow()
-    expect(r.integrity).toEqual([
-      { anchor: 110, expected: 5n, actual: 0n, txHashes: ["0xdropped"] },
-    ])
+    expect(r.integrity).toEqual([{ anchor: 110, txHashes: ["0xdropped"] }])
     r.done()
   })
 

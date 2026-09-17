@@ -9,16 +9,18 @@
  * watches diff terminal keys so pending-row progress writes never trigger a sync, and skip receive
  * rows because those are written by the tick itself.
  *
- * It also reconciles each synced chunk: the balance change between the previous anchor and this
- * one must be at least what the chunk's Transfer events and the account's burns imply. PXE drops a
- * note whose signer the token has not approved without any prod-level trace, and the Transfer event
- * still arrives, so a short balance is the only signal. `actual < expected` flags every send and
- * receive of the window `noteDropped` and emits `syncIntegrity`. The rule is fail-safe: a missed
- * drop is acceptable, a false alarm is not, so the check is skipped whenever the window cannot be
- * accounted for exactly: first chunk after start, PXE rebuild, chunk short of the anchor, a source
- * without the anchor hash or the burns, or a baseline block the chain no longer holds (a reorg
- * that replaced it and was caught up before this pass would otherwise compare balances of two
- * chains).
+ * With `flagDroppedNotes` it also reconciles each synced chunk: the balance change between the
+ * previous anchor and this one must be at least what the chunk's Transfer events and the account's
+ * burns imply. PXE drops a note whose signer the token has not approved without any prod-level
+ * trace, and the Transfer event still arrives, so a short balance is the only signal. A shortfall
+ * emits `syncIntegrity` for the chunk and flags `noteDropped` only the transfers it can be pinned
+ * on: the window's single transfer, or the one set of receives whose amounts add up to it exactly.
+ * A send among several transfers leaves the window unattributed, since the change a send lost has
+ * no event to size it. The rule is fail-safe: a missed drop is acceptable, a false alarm is not,
+ * so the check is skipped whenever the window cannot be accounted for exactly: first chunk after
+ * start, PXE rebuild, chunk short of the anchor, a source without the anchor hash or the burns, or
+ * a baseline block the chain no longer holds (a reorg that replaced it and was caught up before
+ * this pass would otherwise compare balances of two chains).
  *
  * Balance movements with no Transfer event, and how the check treats them:
  *   - `withdraw` burn (also swap-on-withdraw): debit of the gross amount. Read from the account's
@@ -57,6 +59,14 @@ const LOG_PREFIX = "[WalletSyncCoordinator]"
 const REFRESH_DEBOUNCE_MS = 500
 /** Longest a `refresh()` issued before any coordinator started will wait for one. */
 const REFRESH_WAIT_MS = 60_000
+/** Transfers within one subset enumeration; beyond it a shortfall goes unattributed. */
+const MAX_ATTRIBUTED_TRANSFERS = 16
+
+/** One transfer of a reconciled window and the account's net movement from it. */
+interface WindowTransfer {
+  txHash: string
+  credit: bigint
+}
 
 export interface WalletSyncCoordinatorOptions
   extends Omit<TransferEventScannerOptions, "onSynced"> {
@@ -75,6 +85,11 @@ export interface WalletSyncCoordinatorOptions
     list(): readonly WithdrawalRecord[]
     onListChanged(listener: (records: readonly WithdrawalRecord[]) => void): () => void
   }
+  /**
+   * Reconcile each chunk and flag `noteDropped` transfers (see above). The front enabling it
+   * renders the flag and registers `SyncIntegrityNotificationProducer`.
+   */
+  flagDroppedNotes?: boolean
 }
 
 export class WalletSyncCoordinator {
@@ -214,6 +229,7 @@ export class WalletSyncCoordinator {
    * been persisted, so a failed flag write is retried by the next pass instead of lost.
    */
   private async reconcile(synced: SyncedChunk & { balance: bigint }): Promise<void> {
+    if (!this.opts.flagDroppedNotes) return
     const { anchorBlock: anchor, anchorBlockHash: hash, balance, withdrawals } = synced
     // Without the anchor identity and the chain's own burns the window cannot be accounted for.
     if (hash === undefined || withdrawals === undefined || !this.opts.source.blockHash) return
@@ -246,27 +262,25 @@ export class WalletSyncCoordinator {
       return
     }
     const actual = balance - previous.balance
-    if (actual >= window.expected || window.txHashes.length === 0) {
-      if (actual < window.expected) {
-        logger.warn(`${LOG_PREFIX} balance moved without transfer events`, {
-          anchor,
-          expected: window.expected.toString(),
-          actual: actual.toString(),
-        })
-      }
+    if (actual >= window.expected) {
       this.baseline = next
       return
     }
-    await this.opts.transactionStore.markNoteDropped?.(window.txHashes)
+    // The logger is on in web builds: no amounts, no hashes.
+    if (window.transfers.length === 0) {
+      logger.warn(`${LOG_PREFIX} balance moved without transfer events`, { anchor })
+      this.baseline = next
+      return
+    }
+    const dropped = attributeShortfall(window.expected - actual, window.transfers)
+    if (dropped.length > 0) await this.opts.transactionStore.markNoteDropped?.(dropped)
     this.baseline = next
-    const detail = { anchor, expected: window.expected, actual, txHashes: window.txHashes }
     logger.warn(`${LOG_PREFIX} notes dropped in synced chunk`, {
       anchor,
-      expected: detail.expected.toString(),
-      actual: detail.actual.toString(),
-      txHashes: detail.txHashes,
+      transfers: window.transfers.length,
+      flagged: dropped.length,
     })
-    globalEventEmitter.emitSyncIntegrity(detail)
+    globalEventEmitter.emitSyncIntegrity({ anchor, txHashes: dropped })
   }
 
   /**
@@ -279,28 +293,30 @@ export class WalletSyncCoordinator {
     events: ScannedTransferEvent[],
     withdrawals: ScannedWithdrawEvent[],
     chunk: ScannedChunkRange,
-  ): { expected: bigint; txHashes: string[] } | null {
+  ): { expected: bigint; transfers: WindowTransfer[] } | null {
     const ctx = this.context
     if (!ctx) return null
     if (chunk.toBlockExclusive <= to || chunk.fromBlock > from + 1) return null
     const inWindow = (blockNumber: number) => blockNumber > from && blockNumber <= to
     const me = ctx.accountAddress.toLowerCase()
-    let expected = 0n
-    const txHashes: string[] = []
+    const credits = new Map<string, bigint>()
     for (const event of events) {
       if (!inWindow(event.blockNumber)) continue
       const sender = event.from.toLowerCase()
       const recipient = event.to.toLowerCase()
       if (sender === recipient) continue
-      if (recipient === me) expected += BigInt(event.amount)
-      else if (sender === me) expected -= BigInt(event.amount)
+      let credit: bigint
+      if (recipient === me) credit = BigInt(event.amount)
+      else if (sender === me) credit = -BigInt(event.amount)
       else continue
-      if (!txHashes.includes(event.txHash)) txHashes.push(event.txHash)
+      credits.set(event.txHash, (credits.get(event.txHash) ?? 0n) + credit)
     }
+    let expected = 0n
+    for (const credit of credits.values()) expected += credit
     for (const burn of withdrawals) {
       if (inWindow(burn.blockNumber)) expected -= burn.amount
     }
-    return { expected, txHashes }
+    return { expected, transfers: Array.from(credits, ([txHash, credit]) => ({ txHash, credit })) }
   }
 
   private scheduleRefresh(): void {
@@ -310,6 +326,30 @@ export class WalletSyncCoordinator {
       this.tickNow().catch((err) => logger.warn(`${LOG_PREFIX} refresh failed:`, err))
     }, REFRESH_DEBOUNCE_MS)
   }
+}
+
+/**
+ * The transfers a shortfall can be pinned on with certainty: the window's only transfer (a send
+ * whatever the size, since its lost change has no event; a receive when it covers the shortfall),
+ * or the one set of receives whose credits add up to `missing` exactly. Anything else, a send among
+ * several transfers included, stays unattributed.
+ */
+function attributeShortfall(missing: bigint, transfers: WindowTransfer[]): string[] {
+  if (transfers.length === 1) {
+    const only = transfers[0]!
+    return only.credit < 0n || missing <= only.credit ? [only.txHash] : []
+  }
+  const receivesOnly = transfers.every((t) => t.credit > 0n)
+  if (transfers.length > MAX_ATTRIBUTED_TRANSFERS || !receivesOnly) return []
+  let match: string[] | null = null
+  for (let mask = 1; mask < 1 << transfers.length; mask++) {
+    let sum = 0n
+    for (let i = 0; i < transfers.length; i++) if (mask & (1 << i)) sum += transfers[i]!.credit
+    if (sum !== missing) continue
+    if (match) return []
+    match = transfers.filter((_, i) => mask & (1 << i)).map((t) => t.txHash)
+  }
+  return match ?? []
 }
 
 function terminalKeys(txs: Transaction[]): Set<string> {
