@@ -2,6 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
   canonical,
+  contentEtag,
   releaseObjects,
   hash,
   lockKey,
@@ -17,13 +18,14 @@ function fixture() {
   let sequence = 0
   let stopAt,
     writes = 0
+  const reads = []
   const key = (bucket, key) => `${bucket}/${key}`
   const save = (bucket, name, bytes) => {
     const object = {
       bytes: Buffer.from(bytes),
       sha256: hash(bytes),
-      etag: String(++sequence),
-      versionId: String(sequence),
+      etag: contentEtag(bytes),
+      versionId: String(++sequence),
     }
     db.set(key(bucket, name), object)
     return object
@@ -98,13 +100,32 @@ function fixture() {
     )
   stamp()
   const store = {
-    get: async (bucket, name) => db.get(key(bucket, name)) ?? null,
+    get: async (bucket, name) => {
+      reads.push(name)
+      return db.get(key(bucket, name)) ?? null
+    },
+    list: async (bucket, prefix) => {
+      reads.push(`${prefix}*`)
+      const listed = new Map()
+      for (const [path, object] of db)
+        if (path.startsWith(`${bucket}/${prefix}`))
+          listed.set(path.slice(bucket.length + 1), {
+            etag: object.etag,
+            size: object.bytes.length,
+          })
+      return listed
+    },
     put: async (bucket, name, bytes, expected, idempotent = false) => {
       const current = db.get(key(bucket, name)) ?? null
       if (idempotent && current?.sha256 === hash(bytes)) return
-      assert.equal(current?.etag ?? null, expected?.etag ?? null, `conditional write ${name}`)
-      save(bucket, name, bytes)
+      assert.equal(
+        current?.versionId ?? null,
+        expected?.versionId ?? null,
+        `conditional write ${name}`,
+      )
+      const saved = save(bucket, name, bytes)
       if (++writes === stopAt) throw new Error("connection lost after write")
+      return { etag: saved.etag, versionId: saved.versionId }
     },
     assertEnvironment: async () => {},
     invalidate: async () => {},
@@ -126,8 +147,50 @@ function fixture() {
     },
     run: () => publishCanonical(request, files, profileBytes, store),
     writes: () => writes,
+    reads: () => reads.splice(0),
   }
 }
+
+test("published objects are decided by listings, not by one read per object", async () => {
+  const f = fixture()
+  for (let i = 0; i < 40; i++) f.files.set(`assets/chunk-${i}.js`, Buffer.from(`chunk ${i}`))
+  f.save("wallet", "assets/chunk-0.js", Buffer.from("chunk 0"))
+  await f.run()
+  const first = f.reads().filter((name) => !name.endsWith("*"))
+  assert.ok(
+    !first.some((name) => name.startsWith("assets/chunk")),
+    "no per-asset read while publishing",
+  )
+  assert.ok(
+    !first.some((name) => name.startsWith("releases/blobs/")),
+    "no per-blob read while publishing",
+  )
+  const writes = f.writes()
+  await f.run()
+  const again = f.reads().filter((name) => !name.endsWith("*"))
+  assert.equal(f.writes(), writes)
+  assert.ok(again.length <= 11, `converged release re-reads ${again.length} objects`)
+  assert.ok(
+    !again.some((name) => name.startsWith("assets/")),
+    "no asset read on a converged release",
+  )
+})
+
+test("a published asset with other bytes stops the release", async () => {
+  const f = fixture()
+  f.save("wallet", "assets/new.js", Buffer.from("other code"))
+  await assert.rejects(f.run(), /outside the request: assets\/new.js/)
+  assert.equal(f.db.get("wallet/assets/new.js").bytes.toString(), "other code")
+})
+
+test("a write whose receipt does not carry the content ETag is read back", async () => {
+  const f = fixture()
+  const put = f.store.put
+  f.store.put = async (...args) => ({ ...(await put(...args)), etag: '"multipart-2"' })
+  await f.run()
+  assert.ok(f.reads().includes("assets/new.js"), "fresh asset read back")
+  assert.equal(JSON.parse(f.db.get(`wallet/${lockKey}`).bytes).state, "complete")
+})
 
 test("canonical release retains history, the proxy and runtime pair, and converges on retry", async () => {
   const f = fixture()

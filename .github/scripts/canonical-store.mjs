@@ -40,6 +40,19 @@ export function canonicalStore(request, dependencies = {}) {
       throw new Error(`Cannot observe canonical object ${key}`)
     }
   }
+  const list = async (bucket, prefix) => {
+    const result = aws([
+      "s3api",
+      "list-objects-v2",
+      "--bucket",
+      bucket,
+      "--prefix",
+      prefix,
+      "--expected-bucket-owner",
+      request.accountId,
+    ])
+    return new Map((result.Contents ?? []).map((object) => [object.Key, { etag: object.ETag, size: object.Size }]))
+  }
   const put = async (bucket, key, bytes, expected, idempotent = false) => {
     if (idempotent && (await get(bucket, key))?.sha256 === hash(bytes)) return
     writeFileSync(path.join(directory, "upload"), bytes, { mode: 0o600 })
@@ -62,7 +75,7 @@ export function canonicalStore(request, dependencies = {}) {
       : key.endsWith(".webp")
       ? "image/webp"
       : "application/octet-stream"
-    aws([
+    const result = aws([
       "s3api",
       "put-object",
       "--bucket",
@@ -79,6 +92,7 @@ export function canonicalStore(request, dependencies = {}) {
       key.startsWith("assets/") && !runtimeFiles.includes(key) ? "public,max-age=31536000,immutable" : "no-cache",
       ...(expected ? ["--if-match", expected.etag] : ["--if-none-match", "*"]),
     ])
+    return { etag: result.ETag, versionId: result.VersionId ?? null }
   }
   let authorization
   const http = async (url) => {
@@ -293,6 +307,7 @@ export function canonicalStore(request, dependencies = {}) {
   }
   return {
     get,
+    list,
     put,
     nodeAuthorization,
     http,
@@ -308,19 +323,22 @@ export function canonicalStore(request, dependencies = {}) {
     },
     assertDelivery: async (_request, objects) => {
       const deadline = Date.now() + 300000
-      for (const object of objects.filter(
+      const delivered = objects.filter(
         (o) =>
           mutableFiles.includes(o.key) || o.bucket === request.storage.profileBucket || runtimeFiles.includes(o.key),
-      )) {
-        const url =
-          object.bucket === request.storage.profileBucket
-            ? request.profileUrl
-            : new URL(object.key, request.frontendUrl).href
-        while (hash(await http(url)) !== hash(object.bytes)) {
-          if (Date.now() >= deadline) throw new Error(`Canonical delivery differs at ${object.key}`)
-          await new Promise((resolve) => setTimeout(resolve, 5000))
-        }
-      }
+      )
+      await Promise.all(
+        delivered.map(async (object) => {
+          const url =
+            object.bucket === request.storage.profileBucket
+              ? request.profileUrl
+              : new URL(object.key, request.frontendUrl).href
+          while (hash(await http(url)) !== hash(object.bytes)) {
+            if (Date.now() >= deadline) throw new Error(`Canonical delivery differs at ${object.key}`)
+            await new Promise((resolve) => setTimeout(resolve, 5000))
+          }
+        }),
+      )
     },
   }
 }
