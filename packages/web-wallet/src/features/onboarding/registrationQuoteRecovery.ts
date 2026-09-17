@@ -195,17 +195,20 @@ export function registrationRefunded(record: PendingRegistrationRecord): boolean
 }
 
 /**
- * A recovery confirmed off `sipa` from any surface, the activity list included; `amount` is what
- * it moved. One that moved a registration's token is remembered as its refund, and the
- * registration is funded no longer. The entry the deposit bought outlives the funded stamp on the
- * record as `refundedEntry`, so the wallet stays open before any restart.
+ * A recovery confirmed off `sipa` from any surface, the activity list included. One that moved a
+ * registration's token is remembered as its refund, and the registration is funded no longer. The
+ * entry the deposit bought outlives the funded stamp on the record as `refundedEntry`, so the
+ * wallet stays open before any restart. Its amount is the receipt's: funds landing after the
+ * `balance` read the recovery was submitted against went with it. Only an unreadable receipt
+ * leaves that balance to stand in.
  */
 export async function registrationRefundConfirmed(
   sipa: string,
   token: string,
   l1ChainId: number,
   txHash: Hash,
-  amount: bigint,
+  balance: bigint,
+  readReceipt: (hash: Hash) => Promise<TransactionReceipt>,
 ): Promise<void> {
   const record = registrationRecordForSipa(sipa)
   if (
@@ -223,6 +226,10 @@ export async function registrationRefundConfirmed(
   )
     return
   const funded = live.fundedAt !== undefined || live.phase === "funded"
+  const amount = await readReceipt(txHash).then(
+    (receipt) => refundedAmount(receipt, live),
+    () => balance,
+  )
   const entry = refundedEntry(live, { amount, txHash })
   if (!funded && !entry) return
   await getPendingStore()

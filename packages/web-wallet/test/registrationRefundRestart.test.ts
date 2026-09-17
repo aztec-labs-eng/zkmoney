@@ -318,12 +318,28 @@ describe("refund then restart the earned registration", () => {
       await rail.upsert(OLD, { phase: "recovered", recoveryTxHash: HASH })
       return HASH
     })
+    // The rest of the 15 DAI landed after the balance read; the receipt says what moved.
+    h.receipt.mockResolvedValue({
+      status: "success",
+      logs: [
+        {
+          address: TOKEN,
+          topics: encodeEventTopics({
+            abi: erc20Abi,
+            eventName: "Transfer",
+            args: { from: OLD, to: OWNER },
+          }),
+          data: encodeAbiParameters([{ type: "uint256" }], [15n * DAI]),
+        },
+      ],
+    })
     await expect(
       recoverSipaDeposit(rail.get(OLD)!, {
         channel: { target: OWNER, sendTransaction: h.send, waitForReceipt: h.wait },
         chainId: 11155111,
         token: TOKEN,
-        readBalance: async () => 15n * DAI,
+        readBalance: async () => DAI / 5n,
+        readReceipt: (hash) => h.receipt({ hash }),
         deployment: {} as never,
         store: rail,
         stealthKey: async () => ({} as never),

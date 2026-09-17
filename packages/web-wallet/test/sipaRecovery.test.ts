@@ -136,6 +136,7 @@ describe("recoverSipaDeposit", () => {
     chainId: 11155111,
     token: TUPLE_TOKEN,
     readBalance,
+    readReceipt: async () => ({ status: "success", logs: [] } as never),
     deployment,
     store,
     stealthKey: async () => stealthKey as never,
