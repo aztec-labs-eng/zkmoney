@@ -17,6 +17,7 @@ import {
 import { AUTH_TYPE } from "@obsidion/sdk"
 import {
   MAINNET_SWAP_DEPOSIT_TOKENS,
+  REGISTRATION_EARNED_DEPOSIT_TOTAL,
   WALLET_TOKEN_SYMBOL,
   tokenDecimalsForNetwork,
 } from "@obsidion/core/constants"
@@ -26,7 +27,14 @@ import { mockOnboarding } from "../../dev/mockOnboarding"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
-import { checkAdmission, hasCachedAdmission, registrationAdmits } from "../identity/admission"
+import {
+  checkAdmission,
+  hasCachedAdmission,
+  registrationAdmits,
+  recordDepositAdmission,
+  hasDepositAdmission,
+  useDepositAdmission,
+} from "../identity/admission"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import { PasskeyRefusal, refusalFor, type RefusalState } from "../identity/PasskeyRefusal"
@@ -35,6 +43,7 @@ import { signOut } from "../identity/signOut"
 import { isPasskeyPolicyError } from "@obsidion/passkey-web"
 import {
   clearWalletIdentity,
+  loadOnboardedIdentity,
   loadWalletIdentity,
   saveWalletIdentity,
 } from "../identity/walletIdentity"
@@ -71,8 +80,16 @@ import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
 import { claimErrorMessage, enterErrorMessage, passkeyErrorMessage } from "./onboardingErrorCopy"
 import { passkeysSupported, UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
-import { formatUsdAmount } from "./steps/DepositTermsRows"
+import { formatTokenAmount, formatUsdAmount } from "./steps/DepositTermsRows"
 import { RegistrationSheet } from "./RegistrationSheet"
+import {
+  assertRegistrationUnfunded,
+  registrationNeedsRefund,
+  useRegistrationRefunded,
+} from "./registrationQuoteRecovery"
+import { RegistrationRefundAction } from "./RegistrationRefundAction"
+import { ManualSweepAction } from "./RegistrationDepositDetailModal"
+import { canManualRegistrationSweep } from "./registrationSweep"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
 import { AllSetModal, ClaimTagModal } from "./steps/ClaimTagModal"
 import { OnboardingCarousel } from "./steps/OnboardingCarousel"
@@ -83,9 +100,12 @@ import {
   loadRegistrationTerms,
   recordRegistrationDeposit,
   clearRegistrationTerms,
+  rememberReissuedClaim,
   saveRegistrationTerms,
   signedRegistrationAmounts,
   termsUnpriced,
+  useDepositSkim,
+  useSweepDeductions,
   useRegistrationAmounts,
   useRegistrationTerms,
 } from "./registrationTerms"
@@ -166,6 +186,7 @@ export function OnboardingScreen({
   // about to type may be their own reservation. It proves nothing on its own — the claim server
   // still decides — it only stops the anonymous availability probe from refusing them first.
   const resuming = params.get("resume") === "1"
+  const recoveryVisit = params.get("recovery") === "1"
   // The rest of the hand-off contract, all optional: `fee=waived` (the campaign's reservation
   // carried a fee waiver; a hint for the terms step, the claim after the passkey decides),
   // `until=<unix s>` (the reservation deadline), and `cred`/`pk` (the credential id and its raw
@@ -200,10 +221,10 @@ export function OnboardingScreen({
   // The snapshot only seeds the initial step/handle — the pending surface reads the live record.
   // A hand-off names the tag and the passkey to use; a record this origin left in flight for
   // ANOTHER tag does not capture it (the record stays tracked, and is abandoned below if it can be).
-  const [openRecord] = useState(() => {
-    const open = getPendingStore().current()
-    return passkeyEntry && open && open.tag !== routeHandle ? null : open
-  })
+  // Its terms and receipts must not price the hand-off's tag either, so the live read filters too.
+  const ownRecord = (open: PendingRegistrationRecord | null) =>
+    passkeyEntry && open && open.tag !== routeHandle ? null : open
+  const [openRecord] = useState(() => ownRecord(getPendingStore().current()))
   const [mock] = useState(mockOnboarding)
   const [step, setStep] = useState<Step>(
     () => mock?.step ?? (openRecord ? "pending" : passkeyEntry ? "terms" : "invite"),
@@ -300,7 +321,10 @@ export function OnboardingScreen({
   // always wins — it never lives in the real store, so the live read would otherwise see nothing.
   const liveRecord = useSyncExternalStore(subscribePendingStore, () => {
     const store = getPendingStore()
-    return store.current() ?? (oxideAccountRef.current ? store.get(oxideAccountRef.current) : null)
+    return (
+      ownRecord(store.current()) ??
+      (oxideAccountRef.current ? store.get(oxideAccountRef.current) : null)
+    )
   })
   const record = mockRecord ?? liveRecord
   useEffect(() => {
@@ -451,6 +475,27 @@ export function OnboardingScreen({
     const namelessAddress = identity && !identity.handle ? identity.address : undefined
     retryRef.current = createAccountStep
     return acquireAndClaim(async (gen) => {
+      // The cache is proved against the account it names before it is handed back.
+      const fromCache = async () => {
+        const cached = await getAuthService()?.recoverFromCache?.()
+        if (!cached?.expectedAddress) return undefined
+        if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
+        const keys = await reusePasskeyAccount(
+          obsidionWallet,
+          cached.expectedAddress,
+          { credentialId: cached.credentialId },
+          gate,
+        )
+        if (gen === opGen.current) setObsidionAccount(keys.account)
+        return keys
+      }
+      // Resuming continues the signup this session committed, so its own key goes first: an
+      // identity left behind by another account, named or not, must not pin the passkey to that
+      // account's address.
+      if (resuming) {
+        const keys = await fromCache()
+        if (keys) return keys
+      }
       if (namelessAddress) {
         if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
         // The identity's own passkey is the one the session pointers name; a browser with several
@@ -467,25 +512,10 @@ export function OnboardingScreen({
         return keys
       }
       // A stored identity normally means this browser has an account already, so a fresh signup
-      // must not adopt a cached key instead. Resuming is the exception: the signup being continued
-      // is the session's own, and an identity left behind by a previous account must not suppress
-      // it. The cache is proved against the account it names before it is handed back.
-      // A stored identity normally means this browser has an account already, so a fresh signup
-      // must not adopt a cached key instead. Resuming is the exception: the signup being continued
-      // is the session's own, and an identity left behind by a previous account must not suppress
-      // it. The cache is proved against the account it names before it is handed back.
-      const cached =
-        identity && !resuming ? undefined : await getAuthService()?.recoverFromCache?.()
-      if (cached?.expectedAddress) {
-        if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
-        const keys = await reusePasskeyAccount(
-          obsidionWallet,
-          cached.expectedAddress,
-          { credentialId: cached.credentialId },
-          gate,
-        )
-        if (gen === opGen.current) setObsidionAccount(keys.account)
-        return keys
+      // must not adopt a cached key instead.
+      if (!identity && !resuming) {
+        const keys = await fromCache()
+        if (keys) return keys
       }
       // Resuming a signup means the passkey exists; with nothing here naming its account, the
       // recovery screen is where it is found again. Creating one would mint a second credential
@@ -549,8 +579,13 @@ export function OnboardingScreen({
   const claimWithAnalytics = (keys: OnboardingKeys) => {
     const elapsed = lapTimer()
     const lap = lapTimer()
-    return claimTag(handle, keys, config, obsidionWallet, (stage) =>
-      fireEvent("onboarding_oxide_stage", { stage, prev_stage_ms: lap() }),
+    return claimTag(
+      handle,
+      keys,
+      config,
+      obsidionWallet,
+      (stage) => fireEvent("onboarding_oxide_stage", { stage, prev_stage_ms: lap() }),
+      expectedEarned,
     ).then((outcome) => {
       // `onboarding_tag_claimed` means CONFIRMED on-chain — an already-registered name proves it
       // here; a submitted op fires it from the detection tick once the Registry read settles, with
@@ -656,8 +691,8 @@ export function OnboardingScreen({
 
   /**
    * Route a claim outcome: custody completes the signup; pending is resumable, never failure copy.
-   * A waived fee with no deposit intent has no gate: the wallet opens now and reminds the user to
-   * deposit the minimum before the claim deadline.
+   * A reduced (earned) schedule with no deposit intent has no gate: the wallet opens now and reminds
+   * the user to deposit the signed total before the claim deadline.
    */
   const applyClaimOutcome = async (outcome: ClaimTagOutcome) => {
     oxideAccountRef.current = outcome.oxideAccount
@@ -678,11 +713,12 @@ export function OnboardingScreen({
       ...(outcome.claim.terms
         ? { fee: outcome.claim.terms.fee, minDeposit: outcome.claim.terms.minDeposit }
         : {}),
-      feeWaived: outcome.claim.terms?.fee === "0",
+      feeWaived: outcome.claim.terms?.reduced === true,
+      earnedExpected: expectedEarned,
     })
     setFreshClaim(outcome.claim)
     watchDeferredBroadcast(outcome.broadcastDone)
-    if (outcome.claim.terms?.fee === "0" && !depositIntentRef.current) {
+    if (outcome.claim.terms?.reduced === true && !depositIntentRef.current) {
       await finishSignup(handle)
       return
     }
@@ -694,10 +730,13 @@ export function OnboardingScreen({
    * lands, and one silent in-session retry (keys are still in memory, no prompt) covers a
    * transient failure before the manual pill takes over.
    */
+  const broadcastDoneRef = useRef<Promise<boolean> | undefined>(undefined)
   const watchDeferredBroadcast = (done?: Promise<boolean>) => {
     if (!done) return
+    broadcastDoneRef.current = done
     setBroadcastInFlight(true)
     void done.then((ok) => {
+      if (broadcastDoneRef.current === done) broadcastDoneRef.current = undefined
       setBroadcastInFlight(false)
       if (ok || !keysRef.current || autoRebroadcastRef.current) return
       autoRebroadcastRef.current = true
@@ -757,7 +796,10 @@ export function OnboardingScreen({
     })
     // All navigations in this screen replace: onboarding panes must never be back targets once in
     // the wallet (useBack pops history), and a pushed /enter hop would keep /claim behind it.
-    intoWallet()
+    // A deposit grants access, but cannot recreate missing passkey metadata. Recover the
+    // existing account instead of sending it to WalletGate, which bounces it back to /claim.
+    if (!loadOnboardedIdentity()) go(`/enter?handle=${encodeURIComponent(rec.tag)}`)
+    else intoWallet()
   }
 
   /** Back to the invitation page, dropping a `/claim/:handle` pin so the input is editable. */
@@ -875,18 +917,7 @@ export function OnboardingScreen({
           accountService: {
             signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
               const claim = await accountService.signDomain(...args)
-              const stored = loadRegistrationTerms(rec.account, rec.tag)
-              saveRegistrationTerms({
-                account: rec.account,
-                tag: rec.tag,
-                deadline: Number(claim.deadline),
-                reservedUntil: earliestDeadline(Number(claim.deadline), stored?.reservedUntil),
-                ...(claim.terms
-                  ? { fee: claim.terms.fee, minDeposit: claim.terms.minDeposit }
-                  : {}),
-                feeWaived: claim.terms?.fee === "0",
-                depositAmount: stored?.depositAmount,
-              })
+              rememberReissuedClaim(rec, claim)
               return claim
             },
           },
@@ -952,6 +983,8 @@ export function OnboardingScreen({
             addressRef.current = keys.account.getAddress().toString()
             recoveredRef.current = true
           }
+          // An issued address may already have been paid, even before local detection catches up.
+          // Resume its committed payment; never replace it to satisfy a new campaign quote.
           await forcedTick(rec)
         } finally {
           retryInFlight.current = false
@@ -992,6 +1025,11 @@ export function OnboardingScreen({
   }
 
   /** Secondary: a forced detection tick (no sign half) settles what the chain and bundler know. */
+  const shouldStayInRecovery = (pending: PendingRegistrationRecord) =>
+    recoveryVisit &&
+    pending.phase === "funded" &&
+    (hasDepositAdmission(pending) || pending.replaced?.refunded === true)
+
   const checkPendingStatus = () => {
     // The pin is captured at click time — deps construction awaits network work, and a record
     // that became current meanwhile must not be driven by this stale click.
@@ -1006,7 +1044,7 @@ export function OnboardingScreen({
         if (routeSettledOutcome(outcome, rec)) return
         const latest = getPendingStore().get(rec.account)
         // Deposit landed: the wizard can end — a reloaded tab enters on the record's identity.
-        if (latest && hasCustody(latest)) {
+        if (latest && hasCustody(latest) && !shouldStayInRecovery(latest)) {
           if (keysRef.current && !recoveredRef.current) {
             completeSignup(handle)
             return
@@ -1048,6 +1086,7 @@ export function OnboardingScreen({
       return
     }
     if (record.phase !== "confirmed" && record.phase !== "funded") return
+    if (shouldStayInRecovery(record)) return
     if (keysRef.current && !recoveredRef.current) {
       completeSignup(handle)
       return
@@ -1062,7 +1101,7 @@ export function OnboardingScreen({
       else go("/enter")
     }, CONFIRM_SETTLE_MS)
     return () => clearTimeout(timer)
-  }, [step, record, navigate, next, mock])
+  }, [step, record, navigate, next, mock, recoveryVisit])
 
   // Coarse clock behind the urgency copy and the feedback line's relative timestamp.
   useEffect(() => {
@@ -1106,19 +1145,87 @@ export function OnboardingScreen({
   // The deadline and signed schedule outlive the in-memory claim through the persisted terms, so a
   // reload still shows them. A fresh claim outranks the stored copy of one.
   const terms = useRegistrationTerms(record?.account, record?.tag)
+  const depositAdmitted = useDepositAdmission(record)
+  const refunded = useRegistrationRefunded(record)
+  // What this address replaced, off its own record: a refunded predecessor, and whether one took
+  // the account's one-shot broadcast, in which case only a manual sweep finishes this one.
+  const refundedFrom = record?.replaced?.refunded ? record.replaced.sipaAddress : undefined
+  const broadcastSpent = record?.replaced?.broadcastSpent === true
+  const readChain = (step === "terms" || step === "pending") && !mock
+  // The relayer's cut on a sweep: the floor a committed fee must clear, and what a free tag costs.
+  const relayerFee = useDepositSkim(config, readChain)
+  const restartAfterRefund = async (keys: OnboardingKeys) => {
+    if (!record) return
+    keysRef.current = keys
+    addressRef.current = record.l2Address
+    recoveredRef.current = true
+    setObsidionAccount(keys.account)
+    depositIntentRef.current = true
+    await applyClaimOutcome(
+      await claimTag(record.tag, keys, config, obsidionWallet, undefined, true, record),
+    )
+  }
+  const replaceAtEarnedPrice = async (keys: OnboardingKeys) => {
+    if (!record) return
+    // A broadcast still proving may yet take the rail; whether it did decides how the replacement
+    // registers, so it settles first and the record is re-read.
+    await broadcastDoneRef.current
+    const current = getPendingStore().get(record.account)
+    if (!current) return
+    await assertRegistrationUnfunded(current, config)
+    keysRef.current = keys
+    addressRef.current = current.l2Address
+    recoveredRef.current = true
+    setObsidionAccount(keys.account)
+    depositIntentRef.current = true
+    try {
+      await applyClaimOutcome(
+        await claimTag(
+          current.tag,
+          keys,
+          config,
+          obsidionWallet,
+          undefined,
+          true,
+          undefined,
+          current,
+        ),
+      )
+    } catch (err) {
+      if (!(err instanceof NameTakenError)) throw err
+      await getPendingStore().close(current.account, "failed_taken")
+      restartAfterLoss(current.tag)
+    }
+  }
+  const expectedEarned = freeHint || terms?.earnedExpected === true || depositAdmitted
+  useEffect(() => {
+    if (!freeHint || !record) return
+    const saved = loadRegistrationTerms(record.account, record.tag)
+    if (saved?.earnedExpected) return
+    saveRegistrationTerms({
+      account: record.account,
+      tag: record.tag,
+      deadline: 0,
+      feeWaived: false,
+      ...saved,
+      earnedExpected: true,
+    })
+  }, [freeHint, record])
   const signedSchedule = freshClaim?.terms ?? terms
   // The signed quote is the waiver's authority: the live claim, else the copy stored at claim time.
   // A reload has neither, and "no quote" must never read as "you pay" — the hand-off's hint is the
-  // last thing standing, and a campaign link that promised a free tag still says so.
+  // last thing standing, and a campaign link that promised a free tag still says so. A stored
+  // record without a signed schedule (an expectation or deposit stamp) is not a quote either.
   const signedWaiver =
     freshClaim?.terms !== undefined
-      ? freshClaim.terms.fee === "0"
-      : terms !== null
+      ? freshClaim.terms.reduced === true
+      : terms?.fee !== undefined
       ? terms.feeWaived === true
       : undefined
   // An unpriced quote cannot waive a fee it never priced.
-  const feeWaived = !termsUnpriced(signedSchedule) && (signedWaiver ?? freeHint)
-  const claimDeadline = freshClaim ? Number(freshClaim.deadline) : terms?.deadline
+  const feeWaived = !termsUnpriced(signedSchedule) && (signedWaiver ?? expectedEarned)
+  // A stamped record carries deadline 0: no deadline known, which is not a lapsed one.
+  const claimDeadline = freshClaim ? Number(freshClaim.deadline) : terms?.deadline || undefined
   // What the sheet quotes: never later than the reservation the campaign promised. A re-signed
   // claim's deadline restarts from "now"; expiry checks stay on `claimDeadline` (the enforcement),
   // display stays on the promise.
@@ -1126,16 +1233,18 @@ export function OnboardingScreen({
     claimDeadline !== undefined
       ? earliestDeadline(claimDeadline, untilHint, terms?.reservedUntil)
       : untilHint
-  const chainAmounts = useRegistrationAmounts(
-    config,
-    (step === "terms" || step === "pending") && !mock,
-  )
+  const chainAmounts = useRegistrationAmounts(config, readChain)
   const quoteLive = terms?.deadline === undefined || terms.deadline * 1000 > nowMs
   const claimQuote = freshClaim?.terms && signedRegistrationAmounts(freshClaim.terms)
   const storedQuote = quoteLive ? signedRegistrationAmounts(terms) : undefined
+  // A free tag before its quote is signed: the tag price is gone, the relayer's cut is not.
+  const hintedAmounts = feeWaived
+    ? { minimum: REGISTRATION_EARNED_DEPOSIT_TOTAL - relayerFee, fee: relayerFee }
+    : chainAmounts
   const amounts = mock
     ? { minimum: mock.minimum, fee: mock.fee }
-    : claimQuote ?? storedQuote ?? chainAmounts
+    : claimQuote ?? storedQuote ?? hintedAmounts
+  const sweepDeductions = useSweepDeductions(config, record?.depositToken, readChain)
   const chainLabel = depositChainLabel(config)
   // Every token the pool swaps at sweep funds the registration; the watch and the copy both list
   // them. Scales normalize the 6-dec stables into fee-token units.
@@ -1145,10 +1254,11 @@ export function OnboardingScreen({
       ? [WALLET_TOKEN_SYMBOL, ...MAINNET_SWAP_DEPOSIT_TOKENS.map((t) => t.symbol)]
       : undefined
   // Fast L1 feedback: the deposit shows as received the moment it lands, and one forced tick
-  // promotes the record right away instead of waiting for the detection cadence.
+  // promotes the record right away instead of waiting for the detection cadence. A funded record
+  // is watched too, while unswept: its refund action reads what the address holds now.
   const depositSeen = useDepositWatch(
     config,
-    awaitingDeposit && !wrongChain && !mock && record
+    openPending && !wrongChain && !mock && record && canManualRegistrationSweep(record)
       ? {
           tokens: [{ token: record.depositToken as Address, scale: 1n }, ...swapDeposits],
           address: record.sipaAddress as Address,
@@ -1156,9 +1266,19 @@ export function OnboardingScreen({
       : null,
   )
   const depositSeenAny = awaitingDeposit && depositSeen > 0n
+  // Only an earned tag has a cheaper price to restart at; a paid deposit is watched, not refunded.
+  const needsRefund =
+    record !== null &&
+    expectedEarned &&
+    registrationNeedsRefund(
+      record,
+      terms,
+      depositAdmitted || refunded || depositSeenAny || record.fundedAt !== undefined,
+      relayerFee || undefined,
+    )
   // Celebration is reserved for a deposit that covers the quote; a short one keeps the panel,
   // which prices the top-up. The machine's own floor stays the funded authority.
-  const quotedTotal = amounts.minimum + (feeWaived ? 0n : amounts.fee)
+  const quotedTotal = amounts.minimum + amounts.fee
   const depositReceived = depositSeenAny && (quotedTotal === 0n || depositSeen >= quotedTotal)
   const nudgedRef = useRef(false)
   useEffect(() => {
@@ -1169,6 +1289,16 @@ export function OnboardingScreen({
     nudgedRef.current = true
     void checkPendingStatus()
   }, [depositSeenAny, depositSeen, record, busy])
+  // A deposit covering the campaign's promised total buys pending access even if the signer
+  // returned a higher quote. Keep the original terms and phase for sweep/recovery inside the app.
+  useEffect(() => {
+    if (step !== "pending" || !expectedEarned || !record || wrongChain || mock) return
+    if (!hasDepositAdmission(record) && !recordDepositAdmission(record, depositSeen)) return
+    if (recoveryVisit) return
+    if (keysRef.current && !recoveredRef.current) completeSignup(record.tag)
+    else enterWithRecordIdentity(record)
+  }, [step, expectedEarned, record, wrongChain, mock, depositSeen, recoveryVisit])
+
   // The step checks itself: the same tick the Check status pill runs, every AUTO_CHECK_MS while
   // nothing else is running, so a sweep or confirmation is noticed without a click.
   const busyRef = useRef(busy)
@@ -1185,10 +1315,29 @@ export function OnboardingScreen({
   // Wall clock against the claim's chain-time deadline; custody keeps the machine's own recovery.
   const reservationExpired =
     awaitingDeposit &&
+    !depositAdmitted &&
     !custodyHeld &&
     !depositSeenAny &&
     claimDeadline !== undefined &&
     nowMs > claimDeadline * 1000
+  // A signed quote the campaign's promise disagrees with: an address holding a deposit is watched,
+  // never replaced. A record without a quote has nothing to disagree with.
+  const signedQuote = claimQuote ?? signedRegistrationAmounts(terms)
+  const earnedQuoteDiffers =
+    expectedEarned &&
+    signedQuote !== undefined &&
+    (!feeWaived || signedQuote.minimum + signedQuote.fee !== REGISTRATION_EARNED_DEPOSIT_TOTAL)
+  const quoteMismatch = earnedQuoteDiffers && !reservationExpired
+  // An old-price address nothing ever reached has no deposit to watch or refund: the earned quote
+  // replaces the address outright.
+  const replaceUnfunded =
+    earnedQuoteDiffers &&
+    !needsRefund &&
+    !depositAdmitted &&
+    !depositSeenAny &&
+    !custodyHeld &&
+    awaitingDeposit &&
+    record?.fundedAt === undefined
   const lapseReportedRef = useRef(false)
   useEffect(() => {
     if (!reservationExpired || lapseReportedRef.current || mock) return
@@ -1196,6 +1345,8 @@ export function OnboardingScreen({
     fireEvent("registration_lapsed", { phase: record?.phase ?? "none" })
   }, [reservationExpired, record, mock])
   const pendingTitle = (() => {
+    if (needsRefund && !wrongChain) return `Recover deposit for @${pendingTag}`
+    if (depositAdmitted && !wrongChain) return `Deposit received for @${pendingTag}`
     if ((custodyHeld || depositReceived) && !wrongChain)
       return `Deposit received for @${pendingTag}`
     if (reservationExpired && !wrongChain) return "Reservation expired"
@@ -1207,11 +1358,27 @@ export function OnboardingScreen({
     if (wrongChain) {
       return "This claim was started on a different network. Open the wallet on that network to finish it."
     }
+    if (needsRefund) {
+      return refunded
+        ? "The original deposit was recovered. Request a new address at the earned price, then fund that address. Do not send more to the old address."
+        : depositAdmitted
+        ? "Your wallet is open. The old deposit address cannot use the earned price. Recover its funds before requesting a new address."
+        : "The old deposit address cannot use the earned price. Recover its funds before requesting a new address. Do not send more to it."
+    }
+    if (depositAdmitted) {
+      return "Your deposit opened the wallet. Registration is still pending. Check its status or retry if needed. Do not send another deposit."
+    }
     if (pendingUrgent) {
       return `@${pendingTag} is taking longer than usual. It is still reserved and still being confirmed.`
     }
     if (custodyHeld || depositReceived) {
       return "Your deposit is in. The name is being confirmed on-chain and you can enter the wallet now."
+    }
+    if (replaceUnfunded) {
+      return "The earned price differs from this registration's original quote. Nothing was sent to the original address, so request a new one at the earned price."
+    }
+    if (quoteMismatch) {
+      return "The earned price differs from this registration's original quote. We are checking the existing deposit. Do not send another deposit."
     }
     if (reservationExpired) {
       return `The reservation for @${pendingTag} ended before a deposit arrived. If it is still free you can reserve it again; if someone else took it, you start over with a new tag.`
@@ -1227,6 +1394,9 @@ export function OnboardingScreen({
     openPending &&
     !wrongChain &&
     !reservationExpired &&
+    !needsRefund &&
+    !replaceUnfunded &&
+    !broadcastSpent &&
     (!record.broadcast || isRegistrationEscalated(record, nowMs) || pendingUrgent)
   const checkNote = (() => {
     if (record === null) return undefined
@@ -1299,13 +1469,13 @@ export function OnboardingScreen({
 
   // Once reserved, the deposit gate is dismissible only with admission or a waiver.
   // Before the ceremony starts, anyone can return to the invitation and choose another tag.
-  const gateDismissible = hasCachedAdmission() || freeHint || feeWaived || Boolean(mock?.free)
+  const gateDismissible = hasCachedAdmission() || expectedEarned || feeWaived || Boolean(mock?.free)
   // The terms frame quotes the hand-off's hints; the claim after the passkey is what decides.
-  const termsFree = freeHint || Boolean(mock?.free)
+  const termsFree = expectedEarned || Boolean(mock?.free)
   const termsBusy = step === "create" && modalBusy
   // Cancel hides a spinner without aborting its request; only the initial terms gain a new exit.
   const termsDismissible = !termsBusy && (step === "terms" || gateDismissible)
-  const termsTotal = amounts.minimum + (termsFree ? 0n : amounts.fee)
+  const termsTotal = amounts.minimum + amounts.fee
   const termsTotalLabel = formatUsdAmount(termsTotal, tokenDecimalsForNetwork(config.network))
 
   const modals = step !== "invite" && (
@@ -1328,6 +1498,7 @@ export function OnboardingScreen({
                   chainLabel,
                   minimum: amounts.minimum,
                   fee: amounts.fee,
+                  fpcCut: sweepDeductions?.fpcCut,
                   free: termsFree,
                   tokenSymbol: WALLET_TOKEN_SYMBOL,
                   tokenDecimals: tokenDecimalsForNetwork(config.network),
@@ -1426,12 +1597,21 @@ export function OnboardingScreen({
           title={pendingTitle}
           deadline={shownDeadline}
           note={pendingBody}
-          onClose={gateDismissible ? () => steerToInvite() : undefined}
+          onClose={
+            depositAdmitted || refundedFrom
+              ? intoWallet
+              : gateDismissible
+              ? () => steerToInvite()
+              : undefined
+          }
           payment={
             // One "scan this code" at a time: the deposit address steps aside for the phone steps.
             openPending &&
             !wrongChain &&
             !reservationExpired &&
+            !depositAdmitted &&
+            !needsRefund &&
+            !quoteMismatch &&
             record &&
             gateState.kind !== "awaiting-action"
               ? {
@@ -1441,6 +1621,7 @@ export function OnboardingScreen({
                   chainLabel,
                   minimum: amounts.minimum,
                   fee: amounts.fee,
+                  fpcCut: sweepDeductions?.fpcCut,
                   free: feeWaived,
                   tokenSymbol: WALLET_TOKEN_SYMBOL,
                   tokenDecimals: tokenDecimalsForNetwork(config.network),
@@ -1455,6 +1636,49 @@ export function OnboardingScreen({
             <>
               {gateState.kind === "awaiting-action" && (
                 <GateStep state={gateState} onCancel={cancelGate} />
+              )}
+              {(quoteMismatch || replaceUnfunded || depositAdmitted || needsRefund) &&
+                record &&
+                !wrongChain && (
+                  <section aria-label="Existing deposit status">
+                    <p>Original deposit address</p>
+                    <code style={{ overflowWrap: "anywhere" }}>{record.sipaAddress}</code>
+                    {depositSeenAny && (
+                      <p>
+                        Deposit detected:{" "}
+                        {formatTokenAmount(
+                          depositSeen,
+                          tokenDecimalsForNetwork(config.network),
+                          WALLET_TOKEN_SYMBOL,
+                        )}
+                      </p>
+                    )}
+                    {custodyHeld && <p>Your deposit is being processed.</p>}
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 8 }}>
+                      {checkNote}
+                    </div>
+                  </section>
+                )}
+              {(needsRefund || replaceUnfunded) && record && !wrongChain && (
+                <RegistrationRefundAction
+                  record={record}
+                  unfunded={!needsRefund}
+                  holdsFunds={depositSeen > 0n}
+                  onRestart={needsRefund ? restartAfterRefund : replaceAtEarnedPrice}
+                />
+              )}
+              {broadcastSpent && record && !wrongChain && canManualRegistrationSweep(record) && (
+                <section aria-label="Complete earned registration">
+                  <p>
+                    {custodyHeld || depositReceived || depositAdmitted
+                      ? "The new address has received your deposit. Choose Sweep manually to finish registration."
+                      : refundedFrom
+                      ? "The original deposit was refunded. Fund this new address with the earned 5 DAI total, then choose Sweep manually to finish registration."
+                      : "Fund this new address with the earned 5 DAI total, then choose Sweep manually to finish registration."}{" "}
+                    The connected Ethereum wallet pays gas.
+                  </p>
+                  <ManualSweepAction record={record} />
+                </section>
               )}
               {pendingRefusal && (
                 <PasskeyRefusal
@@ -1484,7 +1708,7 @@ export function OnboardingScreen({
             <div className="ww-deposit-actions">
               {openPending && !wrongChain && (
                 <>
-                  {reservationExpired && (
+                  {reservationExpired && !replaceUnfunded && (
                     <PrimaryGradientButton
                       title={
                         busy && busyStage ? BUSY_LABELS[busyStage] : `Register @${pendingTag} again`
@@ -1493,13 +1717,20 @@ export function OnboardingScreen({
                       onClick={reregisterAfterExpiry}
                     />
                   )}
-                  {!reservationExpired && awaitingDeposit && feeWaived && (
-                    <PrimaryGradientButton
-                      title="Enter now, deposit later"
-                      isDisabled={busy}
-                      onClick={enterDepositLater}
-                    />
+                  {(depositAdmitted || refundedFrom) && (
+                    <PrimaryGradientButton title="Back to wallet" onClick={intoWallet} />
                   )}
+                  {!reservationExpired &&
+                    awaitingDeposit &&
+                    feeWaived &&
+                    !quoteMismatch &&
+                    !depositAdmitted && (
+                      <PrimaryGradientButton
+                        title="Enter now, deposit later"
+                        isDisabled={busy}
+                        onClick={enterDepositLater}
+                      />
+                    )}
                 </>
               )}
               {/* A paid tag is mid-purchase: leaving strands it. A free one can walk away. */}

@@ -33,6 +33,10 @@
       "specs": "onboarding/passkey-policy onboarding/session-cache"
     },
     {
+      "name": "onboarding earned tag",
+      "specs": "onboarding/earned-tag"
+    },
+    {
       "name": "payments",
       "specs": "payments/"
     },

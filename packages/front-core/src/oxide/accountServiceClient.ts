@@ -52,6 +52,8 @@ export interface SignedTermsResponse {
   nonce: string
   deadline: string
   signature: Hex
+  /** The reduced (earned) schedule: the tag price is waived and `fee` is the relayer's sweep fee. */
+  reduced?: boolean
 }
 
 export interface NameClaimResponse {
@@ -116,6 +118,9 @@ export const ATTEST_KEY_PREIMAGE = (keyId: string): string =>
 export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string): string =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${userAddress.toLowerCase()}`
 
+export const DOMAIN_RESERVATION_PREIMAGE = (subject: string, timestamp: number): string =>
+  `OBSIDION_ACCT_AUTH_V1:DOMAIN_RESERVATION:${subject.toLowerCase()}:${timestamp}`
+
 export const PAYMASTER_SPONSOR_PREIMAGE = (fingerprint: string): string =>
   `OBSIDION_ACCT_AUTH_V1:SPONSOR:${fingerprint.toLowerCase()}`
 
@@ -166,6 +171,19 @@ const READ_ATTEMPTS = 3
 const READ_BACKOFF_MS = 250
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/**
+ * A call that did not finish within its caller's deadline. Deliberately not an `AbortError`: web
+ * sign-in reads every `AbortError` as a passkey prompt the user closed.
+ */
+export class AccountServiceTimeoutError extends Error {
+  constructor(path: string, timeoutMs: number) {
+    super(`account-service ${path} did not answer within ${timeoutMs}ms`)
+    this.name = "AccountServiceTimeoutError"
+  }
+}
+
+const NAME_HASH_HEX = /^0x[0-9a-fA-F]{64}$/
 
 /** A gated route was called on a read-only (detection) client. */
 export class ReadOnlyClientError extends Error {
@@ -357,12 +375,13 @@ export class AccountServiceClient {
    * Bootstrap-key gated (PR #1174): the bootstrap provider signs the request's `clientDataHash` and
    * the recovered address is both the header signer and the `keyId` the server binds the claim to,
    * so `keyId` is taken from the provider, not the caller. Under `testMode` (sandbox, the e2e) the
-   * gate is a pass-through and the caller's synthetic `keyId` is sent as-is.
+   * gate is a pass-through that takes the declared `keyId` as the subject: the provider's subject
+   * when one is set, else the caller's synthetic id.
    */
   async signDomain(req: {
     nameHash: Hex
     userAddress: Hex
-    /** Synthetic keyId for testMode only; ignored when a bootstrap provider is set. */
+    /** Synthetic keyId for testMode without a bootstrap provider; ignored when one is set. */
     keyId?: string
   }): Promise<NameClaimResponse> {
     if (this.readOnly) throw new ReadOnlyClientError("/domain/sign")
@@ -384,14 +403,75 @@ export class AccountServiceClient {
       )
     }
 
-    // testMode / legacy providers: keyId is the caller's synthetic id (or a placeholder).
-    const keyId = req.keyId ?? "test"
+    // testMode / legacy providers: the declared subject is unverified, so bind the claim to the
+    // real bootstrap key when there is one, else the caller's synthetic id (or a placeholder).
+    const keyId = this.bootstrapProvider?.subject ?? req.keyId ?? "test"
     return this.postGated("/domain/sign", keyId, preimage, {
       keyId,
       nameHash: req.nameHash,
       userAddress: req.userAddress,
       grantToken: this.grantToken,
     })
+  }
+
+  /**
+   * POST /domain/reservation — gated, read-only: the name hashes this client's bootstrap key has
+   * claimed. `timeoutMs` bounds the whole exchange, the reply body included, and ends it with
+   * `AccountServiceTimeoutError`. Anything but a well-formed list throws, so no failure can read as
+   * "no claims". Never retried and never sends the grant token, which only `/domain/sign` spends.
+   */
+  async claimedNames(req: {
+    timeoutMs: number
+    /** Synthetic keyId for testMode only; ignored when a bootstrap provider is set. */
+    keyId?: string
+  }): Promise<Hex[]> {
+    const path = "/domain/reservation"
+    if (this.readOnly) throw new ReadOnlyClientError(path)
+    const timestamp = Math.floor(Date.now() / 1000)
+    let keyId: string
+    const headers: Record<string, string> = { "Content-Type": "application/json" }
+    if (this.bootstrapProvider && !this.testMode) {
+      keyId = this.bootstrapProvider.subject
+      const clientDataHash = sha256(
+        Buffer.from(DOMAIN_RESERVATION_PREIMAGE(keyId, timestamp), "utf-8"),
+      )
+      headers[BOOTSTRAP_SIGNATURE_HEADER] = await this.bootstrapProvider.signClientDataHash(
+        clientDataHash,
+      )
+    } else if (this.testMode) {
+      keyId = req.keyId ?? "test"
+    } else {
+      throw new Error(`AccountServiceClient: ${path} needs a bootstrap provider`)
+    }
+
+    const controller = new AbortController()
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, req.timeoutMs)
+    try {
+      const res = await fetch(`${this.baseUrl}${path}`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ keyId, timestamp }),
+        signal: controller.signal,
+      })
+      const body = await this.parse<{ nameHashes?: unknown } | null>(res)
+      const nameHashes = body?.nameHashes
+      if (
+        !Array.isArray(nameHashes) ||
+        !nameHashes.every((h) => typeof h === "string" && NAME_HASH_HEX.test(h))
+      ) {
+        throw new Error(`account-service ${path} answered with a malformed body`)
+      }
+      return nameHashes as Hex[]
+    } catch (err) {
+      if (timedOut) throw new AccountServiceTimeoutError(path, req.timeoutMs)
+      throw err
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
   /**

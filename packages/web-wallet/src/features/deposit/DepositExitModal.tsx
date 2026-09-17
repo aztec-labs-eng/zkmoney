@@ -232,6 +232,8 @@ export function DepositExitModal({
               ? registration
                 ? REGISTRATION_SWEEP_COPY
                 : SWEEP_COPY
+              : reason === "registration-quote"
+              ? "This address uses the old registration price. Recover this deposit to your connected Ethereum wallet, then request a new address at the earned price. Recovery requires ETH for gas. Your zk.money wallet stays open."
               : reason === "unsweepable"
               ? unsweepableCopy(record)
               : STUCK_COPY}

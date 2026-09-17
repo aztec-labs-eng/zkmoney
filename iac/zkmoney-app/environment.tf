@@ -56,12 +56,12 @@ module "app_tier" {
   origin_verify_enabled = var.environment == "prod" ? true : false
   # The live tiers carry different strings; WAFv2 updates in place on description change.
   waf_description                 = var.environment == "prod" ? "CloudFront WAF - covers prod account-service and zkmoney-api" : "CloudFront WAF - covers staging account-service and zkmoney-api"
-  backend_waf_count_mode          = var.backend_waf_count_mode
+  backend_waf_count_mode          = coalesce(var.backend_waf_count_mode, var.environment != "prod")
   backend_waf_log_retention_days  = var.environment == "prod" ? 30 : 7
   backend_waf_rate_limit_per_5min = var.backend_waf_rate_limit_per_5min
-  # Temporarily off on prod: the shared ACL sees the /svc proxy's egress, not the viewer's, so
-  # enforcing geo here 403s every proxied request. Revert when #1632 lands.
-  backend_geo_enforce = false
+  # The fixed tier egress is allowed by identity before geo evaluation, so prod can enforce the
+  # viewer policy without blocking the wallet's /svc proxy (#1632).
+  backend_geo_enforce = var.environment == "prod"
 
   # Manifest-managed secret values are never in Terraform: they live only in SSM (surface:
   # iac/secrets/manifest.json, writer: iac/scripts/seed-secrets.sh), so no value enters TF state.
@@ -96,7 +96,7 @@ module "app_tier" {
   enable_web_wallet_previews                  = var.environment != "prod"
   web_wallet_prod_preview_zone                = var.environment == "prod" ? null : "preview.zk.money"
   web_wallet_prod_preview_campaign_api_domain = var.environment == "prod" ? null : "api.launch.zk.money"
-  web_wallet_waf_count_mode                   = var.web_wallet_waf_count_mode
+  web_wallet_waf_count_mode                   = coalesce(var.web_wallet_waf_count_mode, var.environment != "prod")
   web_wallet_waf_rate_limit_per_5min          = var.web_wallet_waf_rate_limit_per_5min
   web_wallet_geo_enforce                      = var.environment == "prod"
 
@@ -139,9 +139,10 @@ module "app_tier" {
   config_service_bucket_name = var.config_service_bucket_name
   # Which document to fetch is an operator knob; which identity the tier accepts is a property of
   # the tier, alongside l2_network above. Keeping them apart is what makes the boot-time comparison
-  # able to catch a tier pointed at the wrong profile. The id names the tier and its rollup
-  # generation, so a rollup migration bumps it here — which is the deliberate redeploy.
-  # The deploy publishes <target>-<MANIFEST_AZTEC_VERSION>.json, so both ids follow the target name.
-  config_profile_id          = var.environment == "prod" ? "prod-v5" : "staging-v5"
+  # able to catch a tier pointed at the wrong profile. The generation is the deploy's
+  # MANIFEST_AZTEC_VERSION (services fetch profiles/<generation>/current.json); the expected id is
+  # <target>-<generation>, which the deploy stamps into the document. A rollup migration bumps both
+  # here — which is the deliberate redeploy.
+  config_profile_generation  = "v5"
   config_expected_profile_id = var.environment == "prod" ? "prod-v5" : "staging-v5"
 }

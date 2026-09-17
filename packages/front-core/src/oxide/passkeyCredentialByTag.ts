@@ -69,6 +69,12 @@ export function metadataToCredentialId(metadata: Hex): string {
     .replace(/=+$/, "")
 }
 
+/** The entry's key as raw 64-byte `x‖y` lowercase hex without `0x`, or undefined when it is not 64 bytes. */
+export function authKeyPubkeyHex(entry: AuthKeyEntry): string | undefined {
+  const pubkeyHex = `${entry.key.qx.slice(2)}${entry.key.qy.slice(2)}`.toLowerCase()
+  return pubkeyHex.length === 128 ? pubkeyHex : undefined
+}
+
 /** The entry as a candidate, or undefined when its metadata is not an eligible credential id. */
 export function authKeyToCandidate(entry: AuthKeyEntry): PasskeyCredentialCandidate | undefined {
   // Bounds first: an oversized entry is never decoded.
@@ -80,8 +86,8 @@ export function authKeyToCandidate(entry: AuthKeyEntry): PasskeyCredentialCandid
   } catch {
     return undefined
   }
-  const pubkeyHex = `${entry.key.qx.slice(2)}${entry.key.qy.slice(2)}`.toLowerCase()
-  if (pubkeyHex.length !== 128) return undefined
+  const pubkeyHex = authKeyPubkeyHex(entry)
+  if (!pubkeyHex) return undefined
   return { credentialId, pubkeyHex }
 }
 

@@ -10,6 +10,8 @@ import { decodeWithdrawMeta, type ScannedWithdrawEvent } from "@obsidion/sdk"
 import { deriveSwapEscrowRecoveryKey } from "@obsidion/front-core"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
+// What the stubbed portal reads back as FPC_FUNDING_CUT — every route records it.
+const CUT = 250_000_000_000_000_000n
 // The tip a swap commits to is whatever the confirm step's simulation said; the gateway takes it as given.
 const RELAYER_TIP = 3n * 10n ** 18n
 const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 96_000_000n, decimals: 6 }
@@ -27,16 +29,17 @@ vi.mock("../src/config/env", async (importOriginal) => ({
   getConfig: () => ({ l1ChainId: 11155111 }),
   l1Transport: () => ({}),
 }))
-// An empty tuple resolves no withdrawal wiring, so the chain watcher is skipped. Swap tests
-// override the tuple per-test via mockTuple.
-const mockTuple = vi.fn<() => Record<string, string>>(() => ({}))
+// The portal alone resolves no withdrawal wiring, so the chain watcher is skipped, and it is what
+// every route's FPC-cut read needs. Swap tests override the tuple per-test via mockTuple.
+const PORTAL_ONLY = { portal: `0x${"70".repeat(20)}` }
+const mockTuple = vi.fn<() => Record<string, string>>(() => ({ ...PORTAL_ONLY }))
 // Only the seams that would dial the network are stubbed; `requireTupleField` stays REAL, so the
 // thin-manifest tests below assert the message and the rejection rule production actually has.
-// The plan reads the portal's FPC funding cut, so the client answers that one immutable.
+// Every route reads the portal's FPC funding cut, so the client answers that one immutable.
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: async () => mockTuple(),
-  l1PublicClient: () => ({ readContract: async () => 0n }),
+  l1PublicClient: () => ({ readContract: async () => CUT }),
 }))
 vi.mock("../src/features/onboarding/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
@@ -98,18 +101,19 @@ describe("submitSponsoredWithdrawal", () => {
   beforeEach(async () => {
     localStorage.clear()
     await getWithdrawalStore().clearAll()
-    mockTuple.mockReturnValue({})
+    mockTuple.mockReturnValue({ ...PORTAL_ONLY })
   })
 
-  it("records the flat processor tip beside the amount the burn removed", async () => {
+  it("records both halves of the fee beside the amount the burn removed", async () => {
     const record = await submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn())
 
     expect(record.phase).toBe("l2_mined")
     expect(record.rawAmount).toBe(parseUnits("120", 18).toString())
     expect(record.processorTip).toBe(WITHDRAW_PROCESSOR_TIP.toString())
-    expect(getWithdrawalStore().get(record.localId)?.processorTip).toBe(
-      WITHDRAW_PROCESSOR_TIP.toString(),
-    )
+    expect(record.fpcFundingCut).toBe(CUT.toString())
+    const stored = getWithdrawalStore().get(record.localId)
+    expect(stored?.processorTip).toBe(WITHDRAW_PROCESSOR_TIP.toString())
+    expect(stored?.fpcFundingCut).toBe(CUT.toString())
   })
 
   it("stamps the recipient alias onto the record", async () => {
@@ -117,7 +121,7 @@ describe("submitSponsoredWithdrawal", () => {
     expect(record.recipientAlias).toBe("Rainbow")
   })
 
-  it("leaves a pre-mine failure without a tip, so it shows no breakdown", async () => {
+  it("keeps the seeded tip on a pre-mine failure; the sheet hides the breakdown by phase", async () => {
     const failing = deps()
     failing.tokenService.exitToL1PrivateSponsored = (async () => {
       throw new Error("Passkey assertion returned no credential")
@@ -129,17 +133,21 @@ describe("submitSponsoredWithdrawal", () => {
 
     const [record] = getWithdrawalStore().list()
     expect(record?.phase).toBe("failed")
-    expect(record?.processorTip).toBeUndefined()
+    expect(record?.processorTip).toBe(WITHDRAW_PROCESSOR_TIP.toString())
   })
 
   it("keeps a mined burn at l2_mined when the watcher boot rejects after markMined", async () => {
     // The boot is memoized per module; a fresh import guarantees the withdrawal path is the one
-    // that boots it. First tuple read stamps the deployment pre-record; the second is the boot.
+    // that boots it. The first two tuple reads price the fee and stamp the deployment pre-record;
+    // the third is the boot.
     vi.resetModules()
     const fresh = await import("../src/features/withdraw/withdrawGateway")
-    mockTuple.mockReturnValueOnce({}).mockImplementation(() => {
-      throw new Error("manifest 503")
-    })
+    mockTuple
+      .mockReturnValueOnce({ ...PORTAL_ONLY })
+      .mockReturnValueOnce({ ...PORTAL_ONLY })
+      .mockImplementation(() => {
+        throw new Error("manifest 503")
+      })
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
 
     try {
@@ -318,7 +326,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     )
 
     const stored = getWithdrawalStore().get(record.localId)
-    expect(stored?.swapFpcFundingCut).toBe("0") // the stubbed portal read
+    expect(stored?.fpcFundingCut).toBe(CUT.toString()) // the stubbed portal read
     expect(stored?.swapRelayerTip).toBe(RELAYER_TIP.toString())
     expect(stored?.swapEstimatedOut).toBe(parseUnits("0.5", 18).toString())
     expect(stored?.swapOutputDecimals).toBe(18)

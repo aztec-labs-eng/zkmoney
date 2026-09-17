@@ -13,8 +13,16 @@ vi.mock("../src/lib/analytics", () => ({ fireEvent }))
 const showReportableError = vi.fn()
 vi.mock("../src/errors/errorModal", () => ({ showReportableError }))
 
-const { cacheAdmission, checkAdmission, hasCachedAdmission, hasWalletEntry, registrationAdmits } =
-  await import("../src/features/identity/admission")
+const {
+  cacheAdmission,
+  checkAdmission,
+  hasCachedAdmission,
+  hasWalletEntry,
+  registrationAdmits,
+  recordDepositAdmission,
+  refundedEntry,
+  hasDepositAdmission,
+} = await import("../src/features/identity/admission")
 const { clearWalletIdentity, saveWalletIdentity } = await import(
   "../src/features/identity/walletIdentity"
 )
@@ -54,8 +62,8 @@ describe("admissionGateEnabled", () => {
     expect(hasWalletEntry()).toBe(false)
   })
 })
-const L2_A = `0x${"aa".repeat(32)}`
-const L2_B = `0x${"bb".repeat(32)}`
+const L2_A = `0x${"aa".repeat(32)}` as const
+const L2_B = `0x${"bb".repeat(32)}` as const
 
 /** A cached grant is pinned to the identity it admitted: no other identity rides it. */
 describe("admission cache identity pin", () => {
@@ -246,4 +254,79 @@ describe("admission_checked instrumentation", () => {
       vi.unstubAllGlobals()
     })
   })
+})
+
+describe("observed campaign deposit grants pending entry independently of sweep readiness", () => {
+  const record = {
+    account: "0x0000000000000000000000000000000000000001" as const,
+    nameHash: "0x01" as const,
+    sipaAddress: "0x0000000000000000000000000000000000000002" as const,
+    depositToken: "0x0000000000000000000000000000000000000003" as const,
+    l1ChainId: 11155111,
+    l2Address: L2_A,
+    phase: "awaiting_deposit" as const,
+    tag: "taga",
+    broadcast: true,
+    retries: 0,
+    startTime: 1,
+  }
+  beforeEach(() => {
+    localStorage.clear()
+    getConfig.mockReturnValue(campaign())
+    list.mockReturnValue([record])
+    saveWalletIdentity({ address: L2_A, handle: "taga", pending: true, claimedAt: 1 })
+  })
+  it("admits at 5 DAI while leaving the registration awaiting deposit", () => {
+    expect(recordDepositAdmission(record, 5n * 10n ** 18n)).toBe(true)
+    expect(hasWalletEntry()).toBe(true)
+    expect(registrationAdmits("awaiting_deposit", L2_A)).toBe(true)
+    expect(record.phase).toBe("awaiting_deposit")
+  })
+  const refund = { amount: 5n * 10n ** 18n, txHash: "0x07" as const }
+  it("a replacement carrying the verified refund admits this wallet without paying the new address", () => {
+    recordDepositAdmission(record, 5n * 10n ** 18n)
+    const replacement = {
+      ...record,
+      sipaAddress: "new-address",
+      refundedEntry: refundedEntry(record, refund),
+    }
+    list.mockReturnValue([replacement])
+    expect(replacement.refundedEntry).toEqual({
+      sipaAddress: record.sipaAddress,
+      recoveryTxHash: "0x07",
+      amount: String(5n * 10n ** 18n),
+    })
+    expect(hasWalletEntry()).toBe(true)
+    expect(hasDepositAdmission(replacement)).toBe(false)
+    saveWalletIdentity({ address: L2_B, claimedAt: 1 })
+    expect(hasWalletEntry()).toBe(false)
+  })
+  it("keeps admitting through the replacement after a sign-out cleared every receipt", () => {
+    recordDepositAdmission(record, 5n * 10n ** 18n)
+    list.mockReturnValue([
+      { ...record, sipaAddress: "new-address", refundedEntry: refundedEntry(record, refund) },
+    ])
+    clearWalletIdentity()
+    expect(hasDepositAdmission(record)).toBe(false)
+    saveWalletIdentity({ address: L2_A, handle: "taga", pending: true, claimedAt: 2 })
+    expect(hasWalletEntry()).toBe(true)
+    expect(registrationAdmits("awaiting_deposit", L2_A)).toBe(true)
+  })
+  it("buys no entry with a refund short of the earned total", () => {
+    expect(refundedEntry(record, { ...refund, amount: refund.amount - 1n })).toBeUndefined()
+    list.mockReturnValue([{ ...record, sipaAddress: "new-address" }])
+    expect(hasWalletEntry()).toBe(false)
+  })
+  it("does not admit a smaller deposit", () => {
+    expect(recordDepositAdmission(record, 5n * 10n ** 18n - 1n)).toBe(false)
+    expect(hasWalletEntry()).toBe(false)
+  })
+  it.each(["sipaAddress", "l2Address", "nameHash", "depositToken", "account", "l1ChainId"])(
+    "does not apply the receipt to another %s",
+    (field) => {
+      recordDepositAdmission(record, 5n * 10n ** 18n)
+      list.mockReturnValue([{ ...record, [field]: "different" }])
+      expect(hasWalletEntry()).toBe(false)
+    },
+  )
 })

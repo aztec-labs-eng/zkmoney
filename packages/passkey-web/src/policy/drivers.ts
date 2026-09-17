@@ -1,6 +1,7 @@
 import type { PrfSlot } from "@obsidion/core/types"
 import type {
   PasskeyAssertResult,
+  PasskeyAttachment,
   PasskeyCeremony,
   PasskeyCreateResult,
   PasskeyHint,
@@ -8,8 +9,18 @@ import type {
 import { prfSalts } from "./derivation.js"
 import type { DevicePosture } from "./devicePosture.js"
 import { type Evidence, evidenceOf, isComplete, prfOutputFor } from "./evidence.js"
-import { NoPrfError, SecurityKeyNoPrfError, UnsupportedProviderError } from "./passkeyErrors.js"
-import { providerAllowed, providerNameFor, refusalKindFor } from "./passkeyProviders.js"
+import {
+  IncompleteCreationError,
+  NoPrfError,
+  SecurityKeyNoPrfError,
+  UnsupportedProviderError,
+} from "./passkeyErrors.js"
+import {
+  PASSKEY_MANAGER_AAGUIDS,
+  providerAllowed,
+  providerNameFor,
+  refusalKindFor,
+} from "./passkeyProviders.js"
 import {
   checkAssertionRoute,
   checkCreationRoute,
@@ -25,8 +36,9 @@ import {
 /**
  * The two ceremony sequences both web fronts run, written once. Every raw result reaches the
  * consumer's `observe` before any check, so a refused ceremony is still recorded; the checks then
- * run in one order: authenticator class, route, provider, slot, the chained assertion when the
- * evidence is incomplete, and the gates. The class is read first because the route rule takes it.
+ * run in one order: authenticator class, Safari's label correction, route, provider, slot, the
+ * chained assertion when the evidence is incomplete, and the gates. The class is read first
+ * because the route rule takes it.
  */
 
 export type ObservedCeremony =
@@ -50,6 +62,8 @@ export type PasskeyCreationOptions = {
   extraProviders?: readonly string[]
   /** The challenge the chained assertion signs; asked for only when creation left a gap. */
   challengeForChained: () => Promise<Uint8Array> | Uint8Array
+  /** Inside the window `safariMislabelsCrossDevice` names, from `currentMisreportsCrossDevice`. */
+  misreportsCrossDevice?: boolean
   observe?: CeremonyObserver
 }
 
@@ -63,6 +77,40 @@ export type PasskeyCreation = {
   securityKey: boolean
 }
 
+/**
+ * Whether a laptop's create response is a phone answer the browser labelled as the laptop's own.
+ * Only Apple's own stack is known to, only when the request asked for another device, and only
+ * for a phone provider measured over QR, so the slot it binds is the cell a Chrome-initiated read
+ * reproduces. The transports say what the credential can be reached over, not which route
+ * answered: `hybrid` marks a syncable passkey and keeps a security key out. The provider id is the
+ * only route evidence and it is self-reported, so a manager answering from its local copy under a
+ * measured id would pass; that is the accepted limit of this gate. In practice the laptop hints
+ * keep 1Password's own extension out of the ceremony, and it returns no PRF, so such an answer is
+ * refused as incomplete rather than bound.
+ */
+function mislabelled(
+  reported: PasskeyCreateResult,
+  requested: PasskeyAttachment | undefined,
+  misreportsCrossDevice: boolean | undefined,
+): boolean {
+  return (
+    Boolean(misreportsCrossDevice) &&
+    requested === "cross-platform" &&
+    reported.aaguid !== undefined &&
+    PASSKEY_MANAGER_AAGUIDS.has(reported.aaguid.toLowerCase()) &&
+    reported.transports?.includes("hybrid") === true &&
+    reported.authenticatorAttachment !== "cross-platform"
+  )
+}
+
+/** The same response, read as another device's. */
+const asCrossDevice = <T extends { authenticatorAttachment?: PasskeyAttachment }>(
+  result: T,
+): T => ({
+  ...result,
+  authenticatorAttachment: "cross-platform",
+})
+
 /** Create a passkey under the route rule and return the PRF output the account binds to. */
 export async function runPasskeyCreation(
   ceremony: PasskeyCeremony,
@@ -70,19 +118,22 @@ export async function runPasskeyCreation(
 ): Promise<PasskeyCreation> {
   const { posture, rpId } = options
   const hints = creationHintsFor(posture, options.laptopHints)
+  const requested = requestedAttachment(posture)
   const salts = await prfSalts()
-  const created = await ceremony.create({
+  const reported = await ceremony.create({
     rpId,
     rpName: options.rpName,
     userName: options.userName,
-    authenticatorAttachment: requestedAttachment(posture),
+    authenticatorAttachment: requested,
     hints,
     ...salts,
   })
-  await options.observe?.({ phase: "created", result: created })
+  await options.observe?.({ phase: "created", result: reported })
   // Only the creation response carries the transports and the provider id; the chained assertion
   // below carries neither, so both are read here and the class is reused for its evidence.
-  const securityKey = isSecurityKey(created)
+  const securityKey = isSecurityKey(reported)
+  const corrected = mislabelled(reported, requested, options.misreportsCrossDevice)
+  const created = corrected ? asCrossDevice(reported) : reported
   checkCreationRoute(posture, created.authenticatorAttachment, securityKey)
   if (!providerAllowed(created.aaguid, securityKey, options.extraProviders)) {
     throw new UnsupportedProviderError(refusalKindFor(created.aaguid, securityKey), {
@@ -90,12 +141,18 @@ export async function runPasskeyCreation(
       keyOfferable: true,
     })
   }
-  // The route check refused an unreported attachment, so this is the class that answered.
+  // Past the route check the attachment is set: reported and admitted, or corrected.
   const slot = slotForAttachment(created.authenticatorAttachment!)
 
   let evidence = evidenceOf(created)
   let chained: PasskeyAssertResult | undefined
   if (!isComplete(evidence, slot)) {
+    // The follow-up names the credential but not the device, and a corrected answer's passkey may
+    // already have synced to this one, so nothing can keep the follow-up on the phone.
+    if (corrected) {
+      forgetCredential(rpId, created.credentialId)
+      throw new IncompleteCreationError()
+    }
     // Some providers only return PRF on an assertion, some evaluate one salt at creation, and
     // some responses carry no readable flags. The assertion has to stand on its own: nothing
     // from the create result is kept.
@@ -126,9 +183,10 @@ export async function runPasskeyCreation(
  * unreadable backup flag and a value in the wrong slot keep their own refusals, and a platform
  * passkey keeps `NoPrfError`.
  *
- * A key that answered with nothing has still written a credential, so this is also the one place
- * that asks the authenticator to take it back. Deletion cannot be undone and the browser asks the
- * user nothing, so the id comes from the creation in hand and from nowhere else.
+ * A key that answered with nothing has still written a credential, so this also asks the
+ * authenticator to take it back, as the corrected-but-incomplete branch above does. Deletion cannot
+ * be undone and the browser asks the user nothing, so the id comes from the creation in hand and
+ * from nowhere else.
  */
 function readPrfOrRefuseKey(
   evidence: Evidence,
@@ -178,20 +236,27 @@ export type PasskeyAssertionOptions = {
   /** What the record says those credentials can be reached over; the posture decides what is sent. */
   transports?: readonly string[]
   laptopHints?: readonly PasskeyHint[] | null
+  /**
+   * The browser is inside the window `safariMislabelsCrossDevice` names. A laptop's answer is
+   * then read as `cross-platform`, this device's own copy among them, since an assertion cannot
+   * say which answered; the consumer's anchors decide what it opens.
+   */
+  misreportsCrossDevice?: boolean
   observe?: CeremonyObserver
   /** Ends the assertion wherever it is; see `PasskeyAssertRequest.signal`. */
   signal?: AbortSignal
 }
 
 /**
- * One PRF-reading assertion checked against the route, returned raw: the caller runs its own
- * checks on it, then `candidatesFrom` for the gates.
+ * One PRF-reading assertion checked against the route. Only the observer is promised the raw
+ * result; the return carries the corrected label when the browser mislabels. The caller runs its
+ * own checks on it, then `candidatesFrom` for the gates.
  */
 export async function runPasskeyAssertion(
   ceremony: PasskeyCeremony,
   options: PasskeyAssertionOptions,
 ): Promise<PasskeyAssertResult> {
-  const assertion = await ceremony.assert({
+  const reported = await ceremony.assert({
     rpId: options.rpId,
     challenge: options.challenge,
     credentialIds: options.credentialIds,
@@ -200,7 +265,12 @@ export async function runPasskeyAssertion(
     ...(options.signal ? { signal: options.signal } : {}),
     ...(await prfSalts()),
   })
-  await options.observe?.({ phase: "asserted", result: assertion })
+  await options.observe?.({ phase: "asserted", result: reported })
+  const corrected =
+    Boolean(options.misreportsCrossDevice) &&
+    options.posture === "laptop" &&
+    reported.authenticatorAttachment !== "cross-platform"
+  const assertion = corrected ? asCrossDevice(reported) : reported
   checkAssertionRoute(options.posture, assertion.authenticatorAttachment)
   return assertion
 }

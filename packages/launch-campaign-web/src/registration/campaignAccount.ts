@@ -26,6 +26,7 @@ import {
   bytesToHex,
   candidatesFrom,
   currentDevicePosture,
+  currentMisreportsCrossDevice,
   deriveMskHexFromPrf,
   recordPasskeyEnvironment,
   runPasskeyAssertion,
@@ -109,6 +110,7 @@ export function passkeyHandoffHint(): PasskeyHint | null {
 let cached: CampaignIdentity | undefined
 let ceremony: PasskeyCeremony = new BrowserPasskeyCeremony()
 let posture: () => DevicePosture = currentDevicePosture
+let misreportsCrossDevice: () => boolean = currentMisreportsCrossDevice
 let extraProviders: readonly string[] | undefined
 
 /** The identity this page selected, if it has: a reloaded page has none. */
@@ -116,8 +118,9 @@ export function currentCampaignIdentity(): CampaignIdentity | undefined {
   return cached
 }
 
-/** Test-only seams: a fake ceremony instead of `navigator.credentials`, a fixed posture instead of
- * the user agent's, and provider ids admitted on top of the measured set. */
+/** Test-only seams: a fake ceremony instead of `navigator.credentials`, a fixed posture and a
+ * fixed answer on the browser's labelling instead of the user agent's, and provider ids admitted
+ * on top of the measured set. */
 export function __setCeremonyForTests(fake: PasskeyCeremony): void {
   ceremony = fake
   cached = undefined
@@ -125,6 +128,10 @@ export function __setCeremonyForTests(fake: PasskeyCeremony): void {
 
 export function __setPostureForTests(fixed: DevicePosture | undefined): void {
   posture = fixed ? () => fixed : currentDevicePosture
+}
+
+export function __setMisreportsCrossDeviceForTests(fixed: boolean | undefined): void {
+  misreportsCrossDevice = fixed === undefined ? currentMisreportsCrossDevice : () => fixed
 }
 
 export function __setExtraProvidersForTests(list?: readonly string[]): void {
@@ -165,11 +172,16 @@ async function createIdentity(
     // The passkey's display name, as the wallet names its own: the tag it will register.
     userName: handle,
     extraProviders,
+    misreportsCrossDevice: misreportsCrossDevice(),
     challengeForChained: freshChallenge,
     observe: ({ phase, result }) => {
       if (phase !== "created") return
       void recordPasskeyEnvironment(
-        { aaguid: result.aaguid, posture: device },
+        {
+          aaguid: result.aaguid,
+          created: { attachment: result.authenticatorAttachment, transports: result.transports },
+          posture: device,
+        },
         PASSKEY_ENVIRONMENT_KEY,
       )
     },
@@ -191,6 +203,7 @@ async function assertIdentity(
   const assertion = await runPasskeyAssertion(ceremony, {
     posture: device,
     laptopHints,
+    misreportsCrossDevice: misreportsCrossDevice(),
     rpId: rpId(),
     challenge: freshChallenge(),
     observe: () => void recordPasskeyEnvironment({ posture: device }, PASSKEY_ENVIRONMENT_KEY),

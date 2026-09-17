@@ -59,11 +59,43 @@ export function getPendingStore(): PendingRegistrationStore {
  */
 export function registrationRecordForSipa(sipaAddress: string): PendingRegistrationRecord | null {
   const needle = sipaAddress.toLowerCase()
-  return (
-    getPendingStore()
-      .list()
-      .find((r) => r.sipaAddress.toLowerCase() === needle) ?? null
-  )
+  const match = (r: PendingRegistrationRecord) => r.sipaAddress.toLowerCase() === needle
+  return getPendingStore().list().find(match) ?? replacedRegistrations().find(match) ?? null
+}
+
+const REPLACED_KEY = "webwallet.registration.replaced"
+
+/**
+ * Registrations the earned quote replaced. A deposit reaching a replaced address can only be
+ * recovered, and recovery re-derives the address from the record the replacement overwrote, so
+ * that record is kept here, closed: its claim cannot be re-issued at the fee its address commits
+ * to, so no sweep registers it.
+ */
+export function archiveReplacedRegistration(record: PendingRegistrationRecord): void {
+  const key = record.sipaAddress.toLowerCase()
+  const kept = replacedRegistrations().filter((r) => r.sipaAddress.toLowerCase() !== key)
+  const closed: PendingRegistrationRecord = {
+    ...record,
+    phase: "failed_terminal",
+    endTime: Date.now(),
+  }
+  localStorage.setItem(REPLACED_KEY, JSON.stringify([closed, ...kept]))
+}
+
+/** An address the session re-entered is live again; its archived copy has nothing left to serve. */
+export function forgetReplacedRegistration(sipaAddress: string): void {
+  const key = sipaAddress.toLowerCase()
+  const kept = replacedRegistrations().filter((r) => r.sipaAddress.toLowerCase() !== key)
+  localStorage.setItem(REPLACED_KEY, JSON.stringify(kept))
+}
+
+function replacedRegistrations(): PendingRegistrationRecord[] {
+  try {
+    const raw = localStorage.getItem(REPLACED_KEY)
+    return raw ? (JSON.parse(raw) as PendingRegistrationRecord[]) : []
+  } catch {
+    return []
+  }
 }
 
 function getNameClaimStore(): NameClaimStore {
@@ -124,6 +156,7 @@ export async function buildWebDetectionDeps(
         requireTupleField(tuple, "pool") as `0x${string}`,
       ),
       registry: requireTupleField(tuple, "registry") as `0x${string}`,
+      portal: requireTupleField(tuple, "portal") as `0x${string}`,
       // Resolved from the registry, not the manifest: an absent or stale pin makes front-core
       // fall back to the registry, whose controller-era build has no schedule immutables.
       registrationController: await scheduleSource(config, publicClient as never),
@@ -133,7 +166,10 @@ export async function buildWebDetectionDeps(
         const amounts = signedRegistrationAmounts(
           loadRegistrationTerms(account, getPendingStore().get(account)?.tag),
         )
-        return amounts ? { fee: amounts.fee, minDeposit: amounts.minimum } : undefined
+        const committedFee = getPendingStore().get(account)?.fee
+        return amounts && (committedFee === undefined || amounts.fee === BigInt(committedFee))
+          ? { fee: amounts.fee, minDeposit: amounts.minimum }
+          : undefined
       },
     }),
     pendingStore: getPendingStore(),

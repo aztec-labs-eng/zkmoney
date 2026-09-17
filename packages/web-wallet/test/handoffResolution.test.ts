@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
   recordRecoveryMetadata: vi.fn(),
   addWebauthnAccount: vi.fn(),
   tiers: [] as AnchorTier[],
+  enterTiers: vi.fn(),
 }))
 
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
@@ -40,6 +41,7 @@ vi.mock("../src/platform/storage/handoffMaterial", async (importOriginal) => ({
 vi.mock("../src/features/onboarding/recoveryProbes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/recoveryProbes")>()),
   anchorTiers: async () => h.tiers,
+  enterTiers: h.enterTiers,
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -192,6 +194,8 @@ describe("resolveHandoff", () => {
     })
     expect(h.commitSecret).not.toHaveBeenCalled()
     expect(h.recordRecoveryMetadata).not.toHaveBeenCalled()
+    // A hand-off never asks the sign-in's claim-ledger tier.
+    expect(h.enterTiers).not.toHaveBeenCalled()
   })
 
   it("an anchor that cannot answer aborts instead of refusing", async () => {

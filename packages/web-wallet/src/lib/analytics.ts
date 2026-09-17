@@ -377,6 +377,7 @@ export type FailureCode =
   | "wallet_locked"
   | "wallet_not_ready"
   | "passkey_no_key_material"
+  | "passkey_incomplete_creation"
   | "state_lost"
   | "userop_timeout"
   | "userop_reverted"
@@ -414,6 +415,7 @@ const POLICY_REFUSAL_CODES: Record<string, FailureCode> = {
   SecurityKeyRequiredError: "passkey_wrong_device",
   DeviceBoundPasskeyError: "passkey_device_bound",
   NoPrfError: "passkey_no_key_material",
+  IncompleteCreationError: "passkey_incomplete_creation",
   SecurityKeyNoPrfError: "passkey_no_key_material",
   SingleSaltProviderError: "passkey_no_key_material",
   UnsupportedProviderError: "passkey_unsupported_provider",

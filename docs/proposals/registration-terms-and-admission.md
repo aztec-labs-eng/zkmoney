@@ -24,7 +24,7 @@ kind — on-chain, in `RegistrationController` (the payment-policy contract spli
 - Terms present but invalid (expired, spent nonce, wrong signer): revert. Never a silent fallback.
 - Terms absent (empty signature): the immutable `REGISTRATION_FEE` / `REGISTRATION_MIN` schedule — the no-server escape hatch for permissionless self-registration.
 
-A fully-waived grant signs 0/0; the bridge minimum still applies physically. Terms stay in `proofs`
+A reduced grant signs the relayer's sweep fee as its fee (`_checkPayment` rejects any fee below `SIPABase.depositFee()`, so a fee never signs away to 0); the minimum is server policy. Terms stay in `proofs`
 (outside the `intentHash`), so a re-issue never moves the deposit address. EIP-712 domain:
 `("Oxide RegistrationController", "1")`, verifyingContract = the controller (NOT the registry,
 which stays the NameClaim's domain). The proofs tuple's third element is `(uint256 fee, uint256
@@ -46,7 +46,7 @@ never fails for a terms hiccup. The digest is pinned byte-for-byte against the c
 session assembles it from the claim response and caches it on the `NameClaimRecord` for the manual
 sweep; the deposit floor prices off the signed amounts when held (`termsFor` seam in
 `createRegistrationDepositReader`); the wallet persists the signed schedule beside the reservation
-deadline and renders it in the deposit rows (waived = signed fee 0). The env/constant/chain quote
+deadline and renders it in the deposit rows (waived = the terms' `reduced` flag; the signed fee is then the relayer's cut, shown as the network fee). The env/constant/chain quote
 reconciliation only prices terms-less claims.
 
 **oxide side**: the RegistrationController split (renamed from RegistrationTerms) lives on oxide

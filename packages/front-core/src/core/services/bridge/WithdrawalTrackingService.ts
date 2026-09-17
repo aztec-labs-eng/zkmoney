@@ -604,7 +604,8 @@ export class WithdrawalTrackingService {
 
   /**
    * The amount `WithdrawFromAztec` carries, for the release-tx disambiguation. The portal emits the
-   * NET figure and the reader matches on exact equality, so the gross burn never matches.
+   * burn amount minus both tips minus its funding cut, and the reader matches on exact equality, so
+   * the gross burn never matches.
    */
   private recipientAmount(record: WithdrawalRecord): bigint {
     try {

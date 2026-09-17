@@ -17,14 +17,19 @@ export function useDepositWatch(
   config: WebWalletConfig,
   watch: { tokens: readonly { token: Address; scale: bigint }[]; address: Address } | null,
 ): bigint {
-  const [balance, setBalance] = useState(0n)
+  const [observed, setObserved] = useState<{
+    tokensKey: string
+    address: Address
+    balance: bigint
+  }>()
   const address = watch?.address
   // Key the effect on the token set's identity, not the array reference callers rebuild per render.
   const tokensKey = watch?.tokens.map((t) => `${t.token}:${t.scale}`).join(",")
   const tokensRef = watch?.tokens
   useEffect(() => {
-    if (!tokensRef?.length || !address) return
+    if (!tokensRef?.length || !address || tokensKey === undefined) return
     const tokens = tokensRef
+    const key = tokensKey
     let live = true
     const client = l1PublicClient(config)
     const read = async () => {
@@ -41,7 +46,12 @@ export function useDepositWatch(
               .then((seen) => seen * scale),
           ),
         )
-        if (live) setBalance(balances.reduce((sum, b) => sum + b, 0n))
+        if (live)
+          setObserved({
+            tokensKey: key,
+            address,
+            balance: balances.reduce((sum, b) => sum + b, 0n),
+          })
       } catch (err) {
         console.warn("deposit balance read failed", err)
       }
@@ -54,5 +64,8 @@ export function useDepositWatch(
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- tokensKey stands in for tokensRef
   }, [config, tokensKey, address])
-  return balance
+  // Never carry the previous address's balance into a newly selected registration.
+  return observed && observed.tokensKey === tokensKey && observed.address === address
+    ? observed.balance
+    : 0n
 }

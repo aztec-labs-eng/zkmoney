@@ -15,8 +15,8 @@ function baseEnv(): NodeJS.ProcessEnv {
     OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY: `0x${"1".repeat(64)}`,
     ALLOW_RAW_KEYS: "true",
     // The fixture manifest carries a RegistrationController, which makes the standard schedule mandatory.
-    ACCOUNT_REGISTRATION_FEE: "0",
-    ACCOUNT_REGISTRATION_MIN: "0",
+    ACCOUNT_REGISTRATION_FEE: "10000000000000000000",
+    ACCOUNT_REGISTRATION_MIN: "5000000000000000000",
   }
 }
 

@@ -18,9 +18,10 @@ import {
   type RegistryTagResolution,
   type RequestInlinePacket,
 } from "@obsidion/front-core"
-import { Network, quotedDepositFee } from "@obsidion/core/constants"
+import { quotedDepositFee } from "@obsidion/core/constants"
 import { readDepositFee, resolveSipaAddress } from "@obsidion/sdk"
 import { requireTupleField } from "../../config/oxideTuple"
+import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "./eip681"
 
 export interface AccountlessResolveResult {
@@ -40,22 +41,22 @@ export async function resolveAccountlessRequest(
     publicClient: PublicClient
     resolveRequester(tag: string): Promise<RegistryTagResolution>
     chainId: number
-    network: Network
     timeoutMs?: number
   },
 ): Promise<AccountlessResolveResult> {
   const token = requireTupleField(deps.tuple, "token") as Address
   // The payee is a deposit SIPA either way — embedded or CCIP-resolved — so the amount this URI
-  // asks for is priced off the deposit implementation its sweep will charge against.
+  // asks for is priced off what its sweep costs: this pool's sweep fee and the portal's cut.
   const implementation = await depositSipaImplementation(
     deps.publicClient,
     requireTupleField(deps.tuple, "sipaFactory") as Address,
     requireTupleField(deps.tuple, "pool") as Address,
   )
-  const feeAtomic = quotedDepositFee(
-    await readDepositFee(deps.publicClient, implementation),
-    deps.network,
-  )
+  const [relayerFee, cut] = await Promise.all([
+    readDepositFee(deps.publicClient, implementation),
+    fpcFundingCut(deps.publicClient, requireTupleField(deps.tuple, "portal") as Address),
+  ])
+  const feeAtomic = quotedDepositFee(relayerFee, cut)
 
   const pin = await pinRequester(packet, deps)
   let sipaAddress = packet.sipaAddress as Address | undefined

@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   showReportableError: vi.fn(),
   fireEvent: vi.fn(),
   getConfig: vi.fn(),
+  reservedNameHashes: vi.fn(),
 }))
 
 vi.mock("react-router-dom", async (importOriginal) => ({
@@ -34,16 +35,25 @@ vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
   getConfig: h.getConfig,
 }))
-vi.mock("../src/features/onboarding/oxideOnboarding", () => ({
-  enterWithPasskey: h.enterWithPasskey,
-  confirmTag: h.confirmTag,
-  // The class the screen matches by instanceof; the real one drags the Aztec stack in.
-  PasskeyMismatchError: class PasskeyMismatchError extends Error {
-    name = "PasskeyMismatchError"
-    constructor() {
-      super("that isn't the passkey this claim was started with")
-    }
-  },
+vi.mock("../src/features/onboarding/oxideOnboarding", async () => {
+  const { matchWireNameHash } = await import("@obsidion/front-core")
+  return {
+    enterWithPasskey: h.enterWithPasskey,
+    confirmTag: h.confirmTag,
+    // The real matching, without the module that drags the Aztec stack in.
+    reservedTagMatch: (hashes: `0x${string}`[], ensDomain: string, handle: string) =>
+      hashes.map((hash) => matchWireNameHash(handle, ensDomain, hash)).find(Boolean) ?? null,
+    // The class the screen matches by instanceof; the real one drags the Aztec stack in.
+    PasskeyMismatchError: class PasskeyMismatchError extends Error {
+      name = "PasskeyMismatchError"
+      constructor() {
+        super("that isn't the passkey this claim was started with")
+      }
+    },
+  }
+})
+vi.mock("../src/features/onboarding/recoveryProbes", () => ({
+  reservedNameHashes: h.reservedNameHashes,
 }))
 // The lookup is the only stand-in: the diagnosis and the code table are the real ones.
 vi.mock("../src/features/onboarding/findPasskeyByTag", async (importOriginal) => ({
@@ -52,6 +62,7 @@ vi.mock("../src/features/onboarding/findPasskeyByTag", async (importOriginal) =>
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ probePhoneReach: async () => "unknown", useLaptopRoute: () => {} }),
+  peekAuthService: () => undefined,
 }))
 vi.mock("../src/features/onboarding/webRegistration", () => ({
   getPendingStore: () => ({ list: () => [] }),
@@ -207,6 +218,7 @@ const nameless = () => ({
     address: "0xE0A0000000000000000000000000000000000001",
     signMessage: async () => "0xsig",
   },
+  ensDomain: "zk.money",
 })
 
 const IOS =
@@ -239,10 +251,12 @@ beforeEach(() => {
   h.lookup.mockReset()
   h.showReportableError.mockClear()
   h.fireEvent.mockClear()
+  h.reservedNameHashes.mockReset().mockResolvedValue([])
   h.getConfig.mockReturnValue({
     rpId: "localhost",
     campaignUrl: "https://launch.test.invalid",
     admissionGate: true,
+    accountServiceTestMode: false,
   })
   fetchMock.mockReset()
   vi.stubGlobal("fetch", fetchMock)
@@ -511,6 +525,40 @@ describe("the pinned sign-in", () => {
     h.enterWithPasskey.mockResolvedValueOnce(named("bob"))
     await click("by-tag-sign-in")
     expect(h.enterWithPasskey.mock.calls.at(-1)![2]).toBe("bob")
+  })
+
+  it("a reservation names the claim by the tag the pinned entry used, never the URL's", async () => {
+    const { namehash } = await import("viem/ens")
+    h.enterWithPasskey.mockRejectedValueOnce(closed())
+    await render("/enter?handle=alice")
+    h.lookup.mockResolvedValueOnce({ kind: "notFound" })
+    await click("enter-by-tag")
+    await type("bob")
+    resolvedLookup("bob")
+    await submitField()
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({}) })
+    h.reservedNameHashes.mockResolvedValueOnce([
+      namehash("alice.zk.money"),
+      namehash("bob.zk.money"),
+    ])
+    await click("by-tag-sign-in")
+    expect(h.navigate).toHaveBeenCalledWith("/claim/bob?resume=1", { replace: true })
+    expect(navigatedTo("/claim/alice?resume=1")).toBe(false)
+  })
+
+  it("a pinned entry whose reservation lookup timed out keeps the by-tag way back", async () => {
+    const { AccountServiceTimeoutError } = await import("@obsidion/front-core")
+    await reachFound()
+    h.enterWithPasskey.mockRejectedValueOnce(
+      new AccountServiceTimeoutError("/domain/reservation", 15_000),
+    )
+    await click("by-tag-sign-in")
+    expect(refused()?.dataset.reason).toBe("error")
+    expect(failures()).not.toContainEqual(["enter:by-tag", "passkey_not_on_device"])
+    expect(byTestId("enter-different-tag")).not.toBeNull()
+    // The by-tag path already offers a different tag; the plain sign-in's pill is not repeated.
+    expect(byTestId("enter-by-tag")).toBeNull()
   })
 
   it("on a laptop the phone steps hold the pinned prompt, and a local answer is refused as usual", async () => {

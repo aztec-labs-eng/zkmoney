@@ -6,10 +6,11 @@
  * values in `@obsidion/core/constants`.
  *
  * The split is a $5 activation minimum plus a $10 tag fee — $15 to register without earning the tag,
- * $5 with it, since earning signs the fee away and never the minimum.
+ * $5 with it, including the network fee deducted from the opening balance.
  */
 
 import {
+  REGISTRATION_EARNED_DEPOSIT_TOTAL,
   REGISTRATION_FEE as CORE_REGISTRATION_FEE,
   REGISTRATION_MIN as CORE_REGISTRATION_MIN,
 } from "@obsidion/core/constants"
@@ -58,16 +59,16 @@ export function signedTermsLabel(terms: { fee: string; minDeposit: string }): st
 }
 
 /** "Deposit $15" once amounts are configured; null while the total is still 0 (nothing to quote).
- * An earned tag waives the fee, so only the activation minimum is quoted. */
+ * An earned tag quotes the total including its network fee. */
 export function depositAmountLabel(tagEarned = false): string | null {
-  const total = tagEarned ? REGISTRATION_MIN : REGISTRATION_DEPOSIT_TOTAL
+  const total = tagEarned ? REGISTRATION_EARNED_DEPOSIT_TOTAL : REGISTRATION_DEPOSIT_TOTAL
   if (total <= 0n) return null
   return `Deposit ${usdLabel(total)}`
 }
 
 /** Just the amount ("$15"), for copy that supplies its own verb; null while nothing is quoted. */
 export function depositAmountOnly(tagEarned = false): string | null {
-  const total = tagEarned ? REGISTRATION_MIN : REGISTRATION_DEPOSIT_TOTAL
+  const total = tagEarned ? REGISTRATION_EARNED_DEPOSIT_TOTAL : REGISTRATION_DEPOSIT_TOTAL
   if (total <= 0n) return null
   return usdLabel(total)
 }

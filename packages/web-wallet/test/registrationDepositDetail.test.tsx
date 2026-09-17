@@ -1,4 +1,5 @@
 import React, { act } from "react"
+import { MemoryRouter } from "react-router-dom"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -35,7 +36,13 @@ vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "testnet", l1Chain: { name: "Sepolia" }, l1ChainId: 11155111 }),
 }))
 vi.mock("../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({ readContract: async () => 0n, getLogs: async () => [], waitForTransactionReceipt: async () => ({ status: "success" }) }),
+  getOxideTuple: async () => ({}),
+  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
+  l1PublicClient: () => ({
+    readContract: async () => 0n,
+    getLogs: async () => [],
+    waitForTransactionReceipt: async () => ({ status: "success" }),
+  }),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -118,7 +125,9 @@ let container: HTMLDivElement
 let root: Root
 
 beforeEach(() => {
+  localStorage.clear()
   h.copied.length = 0
+  h.writeContract.mockClear()
   h.reusePasskeyAccount.mockReset()
   h.manualRegistrationSweep.mockReset().mockResolvedValue(`0x${"5e".repeat(32)}`)
   container = document.createElement("div")
@@ -133,7 +142,11 @@ afterEach(() => {
 
 const render = (node: React.ReactElement) =>
   act(() =>
-    root.render(<ScreeningProvider screener={passThroughScreener}>{node}</ScreeningProvider>),
+    root.render(
+      <MemoryRouter>
+        <ScreeningProvider screener={passThroughScreener}>{node}</ScreeningProvider>
+      </MemoryRouter>,
+    ),
   )
 const buttons = () => Array.from(container.querySelectorAll("button"))
 
@@ -226,6 +239,43 @@ describe("RegistrationDepositDetailModal", () => {
     expect(h.copied).toEqual([SIPA, SIPA])
     h.l1.account = null
     h.l1.walletName = null
+  })
+
+  it("removes payment controls when the promised deposit admits the wallet", async () => {
+    const original = record({
+      fee: "10000000000000000000",
+      sipaAddress: "0x00000000000000000000000000000000000000c5",
+    })
+    const pay = {
+      token: TOKEN as Hex,
+      chainId: 11155111,
+      total: 15n * 10n ** 18n,
+      tokenSymbol: "DAI",
+    }
+    render(
+      <RegistrationDepositDetailModal
+        record={original}
+        {...base}
+        amount="Deposit"
+        deposited="5 DAI"
+        pay={pay}
+      />,
+    )
+    expect(buttons().some((b) => b.textContent?.includes("Connect your wallet"))).toBe(true)
+    const { recordDepositAdmission } = await import("../src/features/identity/admission")
+    await act(async () => {
+      recordDepositAdmission(original, 5n * 10n ** 18n)
+    })
+    expect(buttons().some((b) => b.textContent?.includes("Connect your wallet"))).toBe(false)
+    expect(container.textContent).toContain("Recover this deposit")
+    expect(container.textContent).toContain("5 DAI")
+    act(() =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Copy deposit address"]')!.click(),
+    )
+    expect(h.copied).toContain(original.sipaAddress)
+    expect(container.querySelector("a[href='/claim/taga?recovery=1']")).not.toBeNull()
+    expect(h.writeContract).not.toHaveBeenCalled()
+    expect(container.querySelector("[data-testid='manual-sweep']")).toBeNull()
   })
 
   it("itemizes gross, registration fee, and skim against the credited headline", () => {

@@ -192,7 +192,7 @@ export function Register({ onClose }: { onClose: () => void }) {
       return
     }
     const terms = outcome.claim.terms
-    const free = terms ? terms.fee === "0" : Boolean(outcome.claim.waiver)
+    const free = terms ? terms.reduced === true : Boolean(outcome.claim.waiver)
     rememberReservation({
       handle: a.handle,
       free,

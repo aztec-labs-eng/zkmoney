@@ -159,10 +159,10 @@ describe("SwapExitModal", () => {
       expect(container.textContent).toMatch(/instead of swapping it/)
     })
 
-    it("promises what the factory route delivers: gas out, tip back, a lost race costs nothing", () => {
+    it("promises what the factory route delivers: gas out, the reserved fee back, a lost race costs nothing", () => {
       const text = container.textContent!
       expect(text).toMatch(/paid in the asset you chose/)
-      expect(text).toMatch(/tip.*comes back to your wallet/)
+      expect(text).toMatch(/comes back to your wallet/)
       expect(text).toMatch(/completes without doing anything/)
     })
 

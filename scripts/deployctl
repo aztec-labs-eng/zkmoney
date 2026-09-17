@@ -29,9 +29,9 @@ Usage: scripts/deployctl <layer> <action> --target <target>
   all deploy        --target staging|prod [--skip-infra] [--skip-contracts] [--skip-backend]
                     [--web] [--services <csv>] [--slot <version>] [--dry-run] [--promote]
                     gates (publish env, deploy params, secrets) -> infra apply -> contracts deploy
-                    -> backend build + roll under one identity and one source commit; infra and
-                    contracts compose their profile slices locally and ONE store write at the end
-                    publishes them — --promote points `current` at this deployment's entry there.
+                    -> backend build -> profile publish -> pinned backend roll under one identity
+                    and one source commit; infra and contracts compose their profile slices locally,
+                    then --promote points `current` at the version only after the roll succeeds.
                     --web additionally publishes packages/web-wallet/dist (opt-in for now; build
                     the bundle first)
 
@@ -217,12 +217,17 @@ case "${layer} ${action}" in
     # deploy's SSM material (and the oxide manifest's factory), and the tier's secret surface —
     # a failure here costs nothing.
     phase "gates — publish env, deploy params, /obsidion/${target}/*"
+    expected_current_etag=""
     if [ "${dry_run}" != true ]; then
       publish_layers=()
       [ "${skip_infra}" = true ] || publish_layers+=(infra)
       [ "${skip_contracts}" = true ] || publish_layers+=(contracts)
       [ ${#publish_layers[@]} -eq 0 ] ||
         .github/scripts/publish-manifest.sh preflight "${target}" "${publish_layers[@]}"
+      if [ "${promote}" = true ]; then
+        phase "snapshot — config-service current (${target})"
+        expected_current_etag="$(.github/scripts/publish-manifest.sh snapshot-current "${target}")"
+      fi
       [ "${skip_contracts}" = true ] ||
         .github/scripts/publish-manifest.sh seed-envelope "${target}"
     fi
@@ -261,14 +266,36 @@ case "${layer} ${action}" in
       phase "2/3 contracts — skipped"
     fi
 
+    profile_published=false
+    profile_version=""
     if [ "${skip_backend}" = true ] || [ "${dry_run}" = true ]; then
       phase "3/3 backend — skipped"
     else
-      phase "3/3 backend — build + roll (${target})"
+      phase "3/3 backend — build (${target})"
       # Direct calls, not 'backend deploy': the whole run holds one validated invocation and one
       # source commit; re-entering the subcommand would re-run its argument checks mid-pipeline.
       .github/scripts/backend-build.sh "${target}" "${commit}" "${services}"
-      .github/scripts/backend-roll.sh "${target}" "${commit}" "${services}"
+
+      # A complete profile must exist before the roll so new tasks can pin the exact bytes this
+      # run composed. Leave current alone until every downstream mutation has succeeded.
+      if [ "${skip_infra}${skip_contracts}" = falsefalse ]; then
+        phase "publish — config-service version (${target})"
+        profile_output="${run_dir}/publish-output"
+        : > "${profile_output}"
+        GITHUB_OUTPUT="${profile_output}" \
+          .github/scripts/publish-manifest.sh finalize "${target}" "${commit}"
+        profile_version="$(sed -n 's/^version=//p' "${profile_output}")"
+        [ -n "${profile_version}" ] || die "profile publisher returned no version"
+        profile_published=true
+      fi
+
+      phase "3/3 backend — roll (${target})"
+      if [ "${profile_published}" = true ]; then
+        CONFIG_VERSION="${profile_version}" \
+          .github/scripts/backend-roll.sh "${target}" "${commit}" "${services}"
+      else
+        .github/scripts/backend-roll.sh "${target}" "${commit}" "${services}"
+      fi
     fi
 
     # Opt-in for now — the web wallet ships only when the operator asks (no merge- or
@@ -282,11 +309,20 @@ case "${layer} ${action}" in
       fi
     fi
 
-    # The single store write. A layer failure above means nothing reached the store — a re-run
-    # recomposes every slice from live state, so no torn document is ever published.
+    # A pinned roll already published this exact version above; promotion only copies those stored
+    # bytes to current. Runs without a complete profile/backend handoff retain the one final write.
     if [ "${dry_run}" != true ] && { [ "${skip_infra}" != true ] || [ "${skip_contracts}" != true ]; }; then
-      phase "publish — config-service profile (${target})"
-      PROMOTE="${promote}" .github/scripts/publish-manifest.sh finalize "${target}" "${commit}"
+      if [ "${profile_published}" = true ]; then
+        if [ "${promote}" = true ]; then
+          phase "promote — config-service current (${target})"
+          EXPECTED_CURRENT_ETAG="${expected_current_etag}" PROMOTE=true \
+            .github/scripts/publish-manifest.sh finalize "${target}" "${commit}"
+        fi
+      else
+        phase "publish — config-service profile (${target})"
+        EXPECTED_CURRENT_ETAG="${expected_current_etag}" PROMOTE="${promote}" \
+          .github/scripts/publish-manifest.sh finalize "${target}" "${commit}"
+      fi
     fi
 
     phase "done — ${target} at ${commit:0:8}"

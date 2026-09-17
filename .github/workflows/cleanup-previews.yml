@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
   id-token: write
-  # cleanup-previews.py reads each expiring preview's PR for the preview-keep exemption.
+  # cleanup-previews.mjs reads each expiring preview's PR for the preview-keep exemption.
   pull-requests: read
 
 concurrency:

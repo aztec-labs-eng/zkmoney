@@ -357,8 +357,6 @@ locals {
     local.campaign_edge_in_region ? local.campaign_edge_alarms : {},
   )
 
-  campaign_waf_metric_name = "launch-campaign-${var.environment}-cloudfront-overall"
-
   campaign_dashboard_widgets = concat([
     {
       type = "metric", width = 12, height = 7,
@@ -376,9 +374,9 @@ locals {
       properties = {
         title = "Campaign WAF", region = "us-east-1", period = 300, view = "timeSeries", stacked = false,
         metrics = [
-          ["AWS/WAFV2", "AllowedRequests", "WebACL", local.campaign_waf_metric_name, "Rule", "ALL", { label = "Allowed", stat = "Sum" }],
-          ["AWS/WAFV2", "BlockedRequests", "WebACL", local.campaign_waf_metric_name, "Rule", "ALL", { label = "Blocked", stat = "Sum" }],
-          ["AWS/WAFV2", "CountedRequests", "WebACL", local.campaign_waf_metric_name, "Rule", "ALL", { label = "Counted", stat = "Sum" }],
+          ["AWS/WAFV2", "AllowedRequests", "WebACL", module.waf.web_acl_name, "Rule", "ALL", { label = "Allowed", stat = "Sum" }],
+          ["AWS/WAFV2", "BlockedRequests", "WebACL", module.waf.web_acl_name, "Rule", "ALL", { label = "Blocked", stat = "Sum" }],
+          ["AWS/WAFV2", "CountedRequests", "WebACL", module.waf.web_acl_name, "Rule", "ALL", { label = "Counted", stat = "Sum" }],
         ]
       }
     },

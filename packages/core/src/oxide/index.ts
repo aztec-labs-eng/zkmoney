@@ -220,7 +220,10 @@ export function selectDeployment(
   return hit
 }
 
-/** One v4 entry → OxideEnvTuple, field for field; `timestamp` is the entry's `updatedAt`. */
+/**
+ * One v4 entry → OxideEnvTuple, field for field. `timestamp` is the entry's `updatedAt` and moves
+ * on every republish; `deployedAt` is when the deployment came into existence and does not.
+ */
 export function parseDeployment(entry: Record<string, unknown>): {
   tuple: OxideEnvTuple
   timestampMs: number
@@ -236,6 +239,7 @@ export function parseDeployment(entry: Record<string, unknown>): {
     version: requirePattern(entry.label, /\S/, "label"),
     gitSha: optionalString(entry.gitSha) ?? "",
     timestamp: updatedAt,
+    deployedAt: requirePattern(entry.deployedAt, /^\d{4}-\d{2}-\d{2}T/, "deployedAt"),
     portal: requirePattern(entry.portal, L1_ADDRESS, "portal"),
     token: requirePattern(entry.token, L1_ADDRESS, "token"),
     l2Token: requirePattern(entry.l2Token, L2_ADDRESS, "l2Token"),

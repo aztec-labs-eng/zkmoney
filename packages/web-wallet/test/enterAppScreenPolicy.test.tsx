@@ -6,6 +6,7 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
+import { namehash } from "viem/ens"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 declare global {
@@ -22,6 +23,12 @@ const h = vi.hoisted(() => ({
   fireEvent: vi.fn(),
   saveWalletIdentity: vi.fn(),
   getConfig: vi.fn(),
+  reservedNameHashes: vi.fn(),
+  confirmTag: vi.fn(),
+  /** What the confirm modal stand-in submits; its seed when unset. */
+  typedTag: undefined as string | undefined,
+  /** What the auth service reports; `undefined` stands for no service built yet. */
+  recordsStale: false as boolean | undefined,
 }))
 
 vi.mock("react-router-dom", async (importOriginal) => ({
@@ -37,16 +44,27 @@ vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
   getConfig: h.getConfig,
 }))
-vi.mock("../src/features/onboarding/oxideOnboarding", () => ({
-  enterWithPasskey: h.enterWithPasskey,
-  confirmTag: vi.fn(),
-  // The class the screen matches by instanceof; the real one drags the Aztec stack in.
-  PasskeyMismatchError: class PasskeyMismatchError extends Error {
-    name = "PasskeyMismatchError"
-  },
+vi.mock("../src/features/onboarding/oxideOnboarding", async () => {
+  const { matchWireNameHash } = await import("@obsidion/front-core")
+  return {
+    enterWithPasskey: h.enterWithPasskey,
+    confirmTag: h.confirmTag,
+    // The real matching, without the module that drags the Aztec stack in.
+    reservedTagMatch: (hashes: `0x${string}`[], ensDomain: string, handle: string) =>
+      hashes.map((hash) => matchWireNameHash(handle, ensDomain, hash)).find(Boolean) ?? null,
+    // The class the screen matches by instanceof; the real one drags the Aztec stack in.
+    PasskeyMismatchError: class PasskeyMismatchError extends Error {
+      name = "PasskeyMismatchError"
+    },
+  }
+})
+vi.mock("../src/features/onboarding/recoveryProbes", () => ({
+  reservedNameHashes: h.reservedNameHashes,
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ probePhoneReach: async () => "unknown", useLaptopRoute: () => {} }),
+  peekAuthService: () =>
+    h.recordsStale === undefined ? undefined : { recordsStale: () => h.recordsStale },
 }))
 vi.mock("../src/features/identity/walletIdentity", () => ({
   saveWalletIdentity: h.saveWalletIdentity,
@@ -86,8 +104,30 @@ vi.mock("../src/features/onboarding/OnboardingCard", () => ({
 }))
 // The chooser action lives on this modal, so the stand-in exposes it rather than rendering nothing.
 vi.mock("../src/features/onboarding/steps/ConfirmTagModal", () => ({
-  ConfirmTagModal: ({ onShowPasskeys }: { onShowPasskeys: () => void }) => (
-    <button data-testid="show-passkeys" onClick={onShowPasskeys} />
+  ConfirmTagModal: ({
+    initialHandle,
+    error,
+    submitTitle,
+    onConfirm,
+    onShowPasskeys,
+    onClose,
+  }: {
+    initialHandle?: string
+    error?: string
+    submitTitle?: string
+    onConfirm: (handle: string) => void
+    onShowPasskeys: () => void
+    onClose: () => void
+  }) => (
+    <div data-testid="confirm-tag" data-handle={initialHandle} data-title={submitTitle ?? "Login"}>
+      {error && <p data-testid="confirm-tag-error">{error}</p>}
+      <button data-testid="show-passkeys" onClick={onShowPasskeys} />
+      <button data-testid="confirm-tag-close" onClick={onClose} />
+      <button
+        data-testid="confirm-tag-submit"
+        onClick={() => onConfirm(h.typedTag ?? initialHandle ?? "")}
+      />
+    </div>
   ),
 }))
 vi.mock("../src/features/onboarding/steps/InvitationStep", () => ({ InvitationStep: () => null }))
@@ -155,6 +195,7 @@ const nameless = (address = L2) => ({
     address: "0xE0A0000000000000000000000000000000000001",
     signMessage: async () => "0xsig",
   },
+  ensDomain: "zk.money",
 })
 
 /** One campaign answer, as the verify endpoint returns it. */
@@ -175,10 +216,15 @@ beforeEach(() => {
   h.showReportableError.mockClear()
   h.fireEvent.mockClear()
   h.saveWalletIdentity.mockClear()
+  h.reservedNameHashes.mockReset().mockResolvedValue([])
+  h.confirmTag.mockReset()
+  h.typedTag = undefined
+  h.recordsStale = false
   h.getConfig.mockReturnValue({
     rpId: "localhost",
     campaignUrl: "https://launch.test.invalid",
     admissionGate: true,
+    accountServiceTestMode: false,
   })
   fetchMock.mockReset()
   vi.stubGlobal("fetch", fetchMock)
@@ -247,6 +293,8 @@ describe("EnterAppScreen refusals", () => {
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
     await render()
     expect(fetchMock).not.toHaveBeenCalled()
+    // With the gate off the campaign gave no answer, so account-service is asked, and holds nothing.
+    expect(h.reservedNameHashes).toHaveBeenCalledTimes(1)
     expect(h.saveWalletIdentity).not.toHaveBeenCalled()
     expect(refused()?.dataset.reason).toBe("GrantedRegistrationError")
   })
@@ -317,7 +365,22 @@ describe("EnterAppScreen refusals", () => {
     expect(h.showReportableError).toHaveBeenCalledTimes(1)
     expect(refused()?.dataset.reason).toBe("error")
     expect(container.textContent).toContain("Try again")
+    // An L1-only path may still find the passkey when the other records cannot answer.
+    expect(byTestId("enter-by-tag")).not.toBeNull()
     expect(navigatedToClaim()).toBe(false)
+  })
+
+  it("an account-service lookup that timed out is the network refusal, not a closed prompt", async () => {
+    const { AccountServiceTimeoutError } = await import("@obsidion/front-core")
+    h.enterWithPasskey.mockRejectedValueOnce(
+      new AccountServiceTimeoutError("/domain/reservation", 15_000),
+    )
+    await render()
+    expect(refused()?.dataset.reason).toBe("error")
+    expect(h.fireEvent).not.toHaveBeenCalledWith("action_failed", {
+      action: "enter",
+      code: "passkey_prompt_closed",
+    })
   })
 
   it("on a laptop the phone steps hold the prompt until Continue", async () => {
@@ -430,6 +493,305 @@ describe("EnterAppScreen refusals", () => {
   })
 })
 
+/**
+ * A nameless account account-service holds a claim for: the signup continues as the tag the claim
+ * names, confirmed on the same step a registered account uses.
+ */
+describe("EnterAppScreen reservation", () => {
+  const hashOf = (tag: string) => namehash(`${tag}.zk.money`)
+  const confirmStep = () => byTestId("confirm-tag")
+  const unknownToCampaign = () => answers({}, 404)
+  /** A promise and the functions that settle it. */
+  const deferred = <T,>() => {
+    let resolve!: (value: T) => void
+    let reject!: (err: unknown) => void
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    return { promise, resolve, reject }
+  }
+
+  it("a key the campaign never saw, with a claim, confirms its tag and resumes that signup", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    unknownToCampaign()
+    h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
+    await render()
+    expect(h.reservedNameHashes.mock.calls[0]![0].address).toBe(nameless().bootstrap.address)
+    expect(confirmStep()?.dataset.title).toBe("Continue signing up")
+    expect(navigatedToClaim()).toBe(false)
+
+    h.typedTag = "cris"
+    await act(async () => byTestId("confirm-tag-submit")!.click())
+    await flush()
+    expect(h.navigate).toHaveBeenCalledWith("/claim/cris?resume=1", { replace: true })
+    expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+  })
+
+  it("a tag the link already carries that names the claim skips the step", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    unknownToCampaign()
+    h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
+    await render("/enter?handle=cris")
+    expect(confirmStep()).toBeNull()
+    expect(h.navigate).toHaveBeenCalledWith("/claim/cris?resume=1", { replace: true })
+  })
+
+  it("a link's tag that names no claim is only the step's seed", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    unknownToCampaign()
+    h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
+    await render("/enter?handle=alice")
+    expect(confirmStep()?.dataset.handle).toBe("alice")
+    expect(navigatedToClaim()).toBe(false)
+  })
+
+  it("a tag that names none of the claims is refused on the step; decorated forms still match", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    unknownToCampaign()
+    h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
+    await render()
+
+    h.typedTag = "bob"
+    await act(async () => byTestId("confirm-tag-submit")!.click())
+    await flush()
+    expect(byTestId("confirm-tag-error")?.textContent).toContain("@bob")
+    expect(h.navigate).not.toHaveBeenCalled()
+
+    h.typedTag = "cris.zk.money"
+    await act(async () => byTestId("confirm-tag-submit")!.click())
+    await flush()
+    expect(h.navigate).toHaveBeenCalledWith("/claim/cris?resume=1", { replace: true })
+  })
+
+  it("a key holding two claims confirms either tag", async () => {
+    for (const tag of ["cris", "@Cris2"]) {
+      h.navigate.mockClear()
+      act(() => root.unmount())
+      root = createRoot(container)
+      h.enterWithPasskey.mockResolvedValueOnce(nameless())
+      unknownToCampaign()
+      h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris"), hashOf("cris2")])
+      await render()
+      h.typedTag = tag
+      await act(async () => byTestId("confirm-tag-submit")!.click())
+      await flush()
+      const bare = tag.replace("@", "").toLowerCase()
+      expect(h.navigate).toHaveBeenCalledWith(`/claim/${bare}?resume=1`, { replace: true })
+    }
+  })
+
+  it("no claim is today's signup page", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    unknownToCampaign()
+    await render()
+    expect(h.reservedNameHashes).toHaveBeenCalledTimes(1)
+    expect(confirmStep()).toBeNull()
+    expect(h.navigate).toHaveBeenCalledWith("/claim", { replace: true })
+  })
+
+  it.each([{ status: "granted" }, { status: "queued", queuePosition: 3 }])(
+    "a campaign that knows the key keeps its card and asks account-service nothing (%o)",
+    async (body) => {
+      h.enterWithPasskey.mockResolvedValueOnce(nameless())
+      answers(body)
+      await render()
+      expect(h.reservedNameHashes).not.toHaveBeenCalled()
+      expect(refused()?.dataset.reason).toMatch(/GrantedRegistrationError|QueuedRegistrationError/)
+    },
+  )
+
+  it("with the gate off a claim still confirms its tag instead of the granted card", async () => {
+    h.getConfig.mockReturnValue({ rpId: "localhost", campaignUrl: "", admissionGate: false })
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
+    await render()
+    expect(refused()).toBeNull()
+    expect(confirmStep()).not.toBeNull()
+  })
+
+  it("account-service test mode asks nothing and keeps today's outcome", async () => {
+    h.getConfig.mockReturnValue({
+      rpId: "localhost",
+      campaignUrl: "",
+      admissionGate: false,
+      accountServiceTestMode: true,
+    })
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    h.reservedNameHashes.mockRejectedValue(new Error("unreachable"))
+    await render()
+    expect(h.reservedNameHashes).not.toHaveBeenCalled()
+    expect(refused()?.dataset.reason).toBe("GrantedRegistrationError")
+  })
+
+  it("a lookup that fails after the commit is the network refusal; retry asks again, not the passkey", async () => {
+    const { AccountServiceTimeoutError } = await import("@obsidion/front-core")
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    unknownToCampaign()
+    h.reservedNameHashes.mockRejectedValueOnce(
+      new AccountServiceTimeoutError("/domain/reservation", 15_000),
+    )
+    await render("/enter?choose=1")
+    expect(refused()?.dataset.reason).toBe("error")
+    // The account is committed: a by-tag lookup could only find nothing and would drop this retry.
+    expect(byTestId("enter-by-tag")).toBeNull()
+    expect(byTestId("enter-continue")).not.toBeNull()
+    expect(h.fireEvent).not.toHaveBeenCalledWith("action_failed", {
+      action: "enter",
+      code: "passkey_prompt_closed",
+    })
+    expect(navigatedToClaim()).toBe(false)
+
+    // A campaign that cannot answer by now would change nothing: the retry does not ask it again.
+    answers({}, 503)
+    h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
+    await act(async () => retry().click())
+    await flush()
+    expect(h.enterWithPasskey).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(h.reservedNameHashes).toHaveBeenCalledTimes(2)
+    expect(confirmStep()).not.toBeNull()
+  })
+
+  it("the committed refusal's way on continues the signup rather than starting one", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    unknownToCampaign()
+    h.reservedNameHashes.mockRejectedValueOnce(new Error("offline"))
+    await render()
+    await act(async () => byTestId("enter-continue")!.click())
+    await flush()
+    expect(h.navigate).toHaveBeenCalledWith("/claim?resume=1", { replace: true })
+  })
+
+  it("closing the reserved step continues the signup, where the reserved tag is not refused", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    unknownToCampaign()
+    h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
+    await render()
+    await act(async () => byTestId("confirm-tag-close")!.click())
+    await flush()
+    expect(h.navigate).toHaveBeenCalledWith("/claim?resume=1", { replace: true })
+  })
+
+  it("a sign-in failure before any commit still retries the sign-in itself", async () => {
+    h.enterWithPasskey.mockRejectedValueOnce(new Error("rpc down"))
+    await render("/enter?choose=1")
+    h.enterWithPasskey.mockRejectedValueOnce(new Error("rpc down"))
+    await act(async () => retry().click())
+    await flush()
+    expect(h.enterWithPasskey).toHaveBeenCalledTimes(2)
+    expect(h.reservedNameHashes).not.toHaveBeenCalled()
+  })
+
+  it("Cancel sign-in during the lookup leaves for /claim, and its late answer does nothing", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    unknownToCampaign()
+    const pending = deferred<string[]>()
+    h.reservedNameHashes.mockReturnValueOnce(pending.promise)
+    await render()
+    await act(async () => byTestId("spinner-cancel")!.click())
+    await flush()
+    expect(h.navigate).toHaveBeenCalledWith("/claim", { replace: true })
+    h.navigate.mockClear()
+
+    await act(async () => pending.resolve([hashOf("cris")]))
+    await flush()
+    expect(h.navigate).not.toHaveBeenCalled()
+    expect(confirmStep()).toBeNull()
+    expect(refused()).toBeNull()
+  })
+
+  it("a failed lookup answering after Cancel sign-in reports nothing", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    unknownToCampaign()
+    const pending = deferred<string[]>()
+    h.reservedNameHashes.mockReturnValueOnce(pending.promise)
+    await render()
+    await act(async () => byTestId("spinner-cancel")!.click())
+    await flush()
+    await act(async () => pending.reject(new Error("offline")))
+    await flush()
+    expect(h.showReportableError).not.toHaveBeenCalled()
+    expect(refused()).toBeNull()
+  })
+
+  it("Cancel sign-in during the retry's lookup leaves nothing behind either", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    unknownToCampaign()
+    h.reservedNameHashes.mockRejectedValueOnce(new Error("offline"))
+    await render()
+    const pending = deferred<string[]>()
+    h.reservedNameHashes.mockReturnValueOnce(pending.promise)
+    await act(async () => retry().click())
+    await flush()
+    await act(async () => byTestId("spinner-cancel")!.click())
+    await flush()
+    h.navigate.mockClear()
+    await act(async () => pending.resolve([hashOf("cris")]))
+    await flush()
+    expect(h.navigate).not.toHaveBeenCalled()
+    expect(confirmStep()).toBeNull()
+  })
+
+  it("from a reservation to a registered passkey: the registered tag enters the wallet", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    unknownToCampaign()
+    h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
+    await render()
+    h.typedTag = "bob"
+    await act(async () => byTestId("confirm-tag-submit")!.click())
+    await flush()
+    expect(byTestId("confirm-tag-error")).not.toBeNull()
+
+    h.enterWithPasskey.mockResolvedValueOnce({
+      entered: false,
+      reason: "confirm",
+      claim: { nameHash: hashOf("alice"), address: L2, ensDomain: "zk.money" },
+      account: { getAddress: () => ({ toString: () => L2 }) },
+    })
+    await act(async () => byTestId("show-passkeys")!.click())
+    await flush()
+    expect(confirmStep()?.dataset.title).toBe("Login")
+    expect(byTestId("confirm-tag-error")).toBeNull()
+
+    h.confirmTag.mockReturnValueOnce({ handle: "alice", address: L2 })
+    h.typedTag = "alice"
+    await act(async () => byTestId("confirm-tag-submit")!.click())
+    await flush()
+    expect(h.confirmTag).toHaveBeenCalledTimes(1)
+    expect(h.saveWalletIdentity).toHaveBeenCalledWith(
+      expect.objectContaining({ handle: "alice", address: L2 }),
+    )
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(navigatedToClaim()).toBe(false)
+  })
+
+  it("from a registered passkey to a reservation: the reserved tag resumes, saving no identity", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce({
+      entered: false,
+      reason: "confirm",
+      claim: { nameHash: hashOf("alice"), address: L2, ensDomain: "zk.money" },
+      account: { getAddress: () => ({ toString: () => L2 }) },
+    })
+    await render()
+    expect(confirmStep()?.dataset.title).toBe("Login")
+
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    unknownToCampaign()
+    h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
+    await act(async () => byTestId("show-passkeys")!.click())
+    await flush()
+    expect(confirmStep()?.dataset.title).toBe("Continue signing up")
+
+    h.typedTag = "cris"
+    await act(async () => byTestId("confirm-tag-submit")!.click())
+    await flush()
+    expect(h.confirmTag).not.toHaveBeenCalled()
+    expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+    expect(h.navigate).toHaveBeenCalledWith("/claim/cris?resume=1", { replace: true })
+  })
+})
+
 /** The confirmation the entry screen offers, and the way out of it to the browser's own list. */
 describe("EnterAppScreen chooser", () => {
   const dismissed = () => new DOMException("closed", "NotAllowedError")
@@ -484,9 +846,11 @@ describe("EnterAppScreen chooser", () => {
  */
 describe("EnterAppScreen account switch", () => {
   const assign = vi.fn()
-  const commits = (id: string, result: unknown = nameless()) =>
+  /** A recovery that commits `id`; `stale` is what the auth service then reports. */
+  const commits = (id: string, result: unknown = nameless(), stale = false) =>
     h.enterWithPasskey.mockImplementationOnce(async () => {
       localStorage.setItem("webwallet.storageId", id)
+      h.recordsStale = stale
       return result
     })
   /** A recovery that names its account, the one outcome that reaches the wallet. */
@@ -558,10 +922,117 @@ describe("EnterAppScreen account switch", () => {
     expect(h.navigate).toHaveBeenCalledWith("/request#gift", { replace: true })
   })
 
+  it("a nameless account that switched accounts reloads first, then its reservation resumes on the carried tag", async () => {
+    commits("storage-b")
+    await render("/enter?handle=cris")
+    expect(assign).toHaveBeenCalledWith("/enter?handle=cris")
+    // Nothing is asked of account-service against the previous account's loaded records.
+    expect(h.reservedNameHashes).not.toHaveBeenCalled()
+
+    act(() => root.unmount())
+    root = createRoot(container)
+    commits("storage-b")
+    answers({}, 404)
+    h.reservedNameHashes.mockResolvedValueOnce([namehash("cris.zk.money")])
+    await render("/enter?handle=cris")
+    expect(assign).toHaveBeenCalledTimes(1)
+    expect(h.navigate).toHaveBeenCalledWith("/claim/cris?resume=1", { replace: true })
+  })
+
   it("a carried destination that leaves this wallet is not followed", async () => {
     localStorage.setItem("webwallet.storageId", "storage-b")
     commits("storage-b", named)
     await render({ pathname: "/enter", search: "?next=https%3A%2F%2Fevil.test%2Fsteal" })
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
+  describe("signed out, as after a logout", () => {
+    beforeEach(() => localStorage.removeItem("webwallet.storageId"))
+
+    it("replaces the document before asking the waitlist when the account's records are stale", async () => {
+      commits("storage-b", nameless(), true)
+      answers({ status: "granted" })
+      await render()
+      expect(assign).toHaveBeenCalledWith("/enter")
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(refused()).toBeNull()
+      expect(navigatedToClaim()).toBe(false)
+    })
+
+    it("replaces the document before a named account reaches the wallet", async () => {
+      commits("storage-b", named, true)
+      await render()
+      expect(assign).toHaveBeenCalledWith("/enter")
+      expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+    })
+
+    it("replaces the document before asking which tag to confirm", async () => {
+      commits(
+        "storage-b",
+        {
+          entered: false,
+          reason: "confirm",
+          claim: {},
+          account: { getAddress: () => ({ toString: () => L2 }) },
+        },
+        true,
+      )
+      await render()
+      expect(assign).toHaveBeenCalledWith("/enter")
+      expect(byTestId("show-passkeys")).toBeNull()
+    })
+
+    it("still replaces the document when the result lands after the user cancelled", async () => {
+      let land!: () => void
+      h.enterWithPasskey.mockImplementationOnce(async () => {
+        await new Promise<void>((resolve) => (land = resolve))
+        localStorage.setItem("webwallet.storageId", "storage-b")
+        h.recordsStale = true
+        return named
+      })
+      await render()
+      await act(async () => byTestId("spinner-cancel")!.click())
+      await flush()
+      await act(async () => land())
+      await flush()
+      expect(assign).toHaveBeenCalledWith("/enter")
+      expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+    })
+
+    it("continues in place on a browser that never held the account", async () => {
+      commits("storage-b", named)
+      await render()
+      expect(assign).not.toHaveBeenCalled()
+      expect(h.saveWalletIdentity).toHaveBeenCalledTimes(1)
+      expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+    })
+
+    it("sends a key the waitlist has never seen to sign up, in place", async () => {
+      commits("storage-b")
+      answers({}, 404)
+      await render()
+      expect(assign).not.toHaveBeenCalled()
+      expect(navigatedToClaim()).toBe(true)
+    })
+
+    it("treats a page with no auth service as fresh", async () => {
+      h.recordsStale = undefined
+      h.enterWithPasskey.mockImplementationOnce(async () => {
+        localStorage.setItem("webwallet.storageId", "storage-b")
+        return named
+      })
+      await render()
+      expect(assign).not.toHaveBeenCalled()
+      expect(h.saveWalletIdentity).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  it("replaces the document when an earlier commit on this page left the records stale", async () => {
+    // A remount after an attempt that committed and then failed: the same account, already active.
+    localStorage.setItem("webwallet.storageId", "storage-b")
+    commits("storage-b", named, true)
+    await render()
+    expect(assign).toHaveBeenCalledWith("/enter")
+    expect(h.saveWalletIdentity).not.toHaveBeenCalled()
   })
 })

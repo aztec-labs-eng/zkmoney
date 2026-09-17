@@ -11,6 +11,13 @@
  * into `claimTag`'s `AccountServiceClient` before its gated routes will pass (tracked
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
+import { forgetDepositAdmission, refundedEntry } from "../identity/admission"
+import { assertEarnedQuote } from "./earnedQuote"
+import {
+  assertRegistrationRefunded,
+  assertRegistrationUnfunded,
+  reopenRefundedDeposit,
+} from "./registrationQuoteRecovery"
 import { Fr } from "@aztec/aztec.js/fields"
 import { keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
@@ -26,14 +33,18 @@ import {
   createRegistrationSipaDeriver,
   deriveBootstrapKey,
   pubkeyToR1KeyArg,
+  readInstalledPasskeyKey,
   resolveOxideAccountFactory,
   resolveRecoveredMsk,
   startOxideRegistrationSession,
   StoredAddressMismatchError,
   type AnchorTier,
   type BootstrapKeyProvider,
+  NameClaimStore,
+  type PendingRegistrationRecord,
   type NameClaimResponse,
   type NameTakenReason,
+  type OxideL1Reader,
   type OxideRegistrationSessionDeps,
   type PasskeyCredentialCandidate,
   type RecoveredCandidates,
@@ -44,8 +55,16 @@ import {
 } from "@obsidion/front-core"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
-import { readRegistrationAmounts, resolveBeneficiary } from "./registrationTerms"
-import { getPendingStore } from "./webRegistration"
+import {
+  readRegistrationAmounts,
+  resolveBeneficiary,
+  saveRegistrationTerms,
+} from "./registrationTerms"
+import {
+  archiveReplacedRegistration,
+  forgetReplacedRegistration,
+  getPendingStore,
+} from "./webRegistration"
 import { createWebRegistrationBroadcaster } from "./webRegistrationBroadcast"
 import {
   ContractService,
@@ -70,11 +89,12 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import {
   type BeginRecoveryResult,
   HintedKeyMismatchError,
+  type UnsettledRecovery,
   isUnsettled,
 } from "../../platform/auth/WebAlphaAuthService"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { awaitHandoffMaterial } from "../../platform/storage/handoffMaterial"
-import { anchorTiers, requireResolved } from "./recoveryProbes"
+import { anchorTiers, bootstrapKeyProvider, enterTiers, requireResolved } from "./recoveryProbes"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 
 const NAME_GRANT_KEY = "obsidion.name-grant"
@@ -117,6 +137,8 @@ export type EnterResult =
       reason: "unclaimed"
       account: ObsidionAccount
       bootstrap: PrivateKeyAccount
+      /** The wire domain a claimed tag hashes under, to name a reservation the caller finds. */
+      ensDomain: string
     }
   /** Claim found; the plaintext tag is needed to name it (hash-only on-chain). */
   | { entered: false; reason: "confirm"; claim: EnteredClaim; account: ObsidionAccount }
@@ -418,10 +440,87 @@ const throwIfCancelled = (attempt: AbortSignal) => {
   if (attempt.aborted) throw new GateCancelledError()
 }
 
+/** How long a sign-in waits for the L1 accounts to name the passkey's key before asking the passkey again. */
+const INSTALLED_KEY_BUDGET_MS = 5_000
+
+type BudgetOutcome<T> =
+  | { kind: "value"; value: T }
+  | { kind: "timeout" }
+  | { kind: "read-failed"; error: unknown }
+  | { kind: "cancelled" }
+
+/**
+ * `read` bounded by `ms` and by every signal in `cancels`. Whatever ends the wait also aborts the
+ * signal `read` was given, so it starts no further step, and releases the timer and listeners.
+ */
+async function withinBudget<T>(
+  read: (stop: AbortSignal) => Promise<T>,
+  ms: number,
+  cancels: readonly AbortSignal[],
+): Promise<BudgetOutcome<T>> {
+  if (cancels.some((signal) => signal.aborted)) return { kind: "cancelled" }
+  const stop = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const onAbort = () => stop.abort()
+  try {
+    const ended = new Promise<BudgetOutcome<T>>((resolve) => {
+      timer = setTimeout(() => resolve({ kind: "timeout" }), ms)
+      stop.signal.addEventListener("abort", () => resolve({ kind: "cancelled" }), { once: true })
+      for (const signal of cancels) signal.addEventListener("abort", onAbort, { once: true })
+    })
+    const answered = read(stop.signal).then(
+      (value): BudgetOutcome<T> => ({ kind: "value", value }),
+      (error): BudgetOutcome<T> => ({ kind: "read-failed", error }),
+    )
+    return await Promise.race([answered, ended])
+  } finally {
+    clearTimeout(timer)
+    for (const signal of cancels) signal.removeEventListener("abort", onAbort)
+    stop.abort()
+  }
+}
+
+/**
+ * The key the L1 accounts of `recovered`'s master keys installed, when they name exactly one of its
+ * two possible keys within the budget; otherwise undefined, and the passkey is asked again. A cancel
+ * is reported by the caller's own check.
+ */
+async function installedKeyFor(
+  recovered: UnsettledRecovery,
+  l1: OxideL1Reader,
+  accountFactory: Hex,
+  cancels: readonly AbortSignal[],
+): Promise<string | undefined> {
+  const masterKeys = [recovered.candidates.first, recovered.candidates.second].filter(
+    (msk): msk is Fr => msk !== undefined,
+  )
+  const outcome = await withinBudget(
+    (stop) =>
+      readInstalledPasskeyKey(masterKeys, recovered.pubkeyCandidates, {
+        reader: l1,
+        accountFactory,
+        stop,
+      }),
+    INSTALLED_KEY_BUDGET_MS,
+    cancels,
+  )
+  if (outcome.kind === "value") return outcome.value
+  // The error's text can carry the RPC URL, so only its class is logged.
+  if (outcome.kind === "timeout") {
+    console.warn("[oxideOnboarding] installed passkey key: timeout; asking the passkey again")
+  } else if (outcome.kind === "read-failed") {
+    const name = outcome.error instanceof Error ? outcome.error.name : "unknown"
+    console.warn(
+      `[oxideOnboarding] installed passkey key: read-failed (${name}); asking the passkey again`,
+    )
+  }
+  return undefined
+}
+
 /**
  * Settle a recovery's public key before the master key is resolved: the address depends on both,
- * so the key comes first. A key the caller can name (the one the L1 account installed at
- * registration) settles without a prompt; otherwise the passkey is asked a second time, behind
+ * so the key comes first. `key`, the one the sign-in's L1 accounts installed at registration,
+ * settles without a prompt; otherwise the passkey is asked a second time, behind
  * the gate so the user taps before a prompt that would otherwise open seconds after the last one.
  * The attempt's cancel is checked before every step this adds; nothing here writes.
  */
@@ -657,22 +756,18 @@ export type ClaimTagOutcome =
  * PR #1174): the wallet's own bootstrap key signs the request's `clientDataHash` directly.
  */
 function bootstrapProviderFor(masterSecret: OnboardingKeys["secretKey"]): BootstrapKeyProvider {
-  const bootstrap = deriveBootstrapKey(masterSecret)
-  return {
-    subject: bootstrap.address.toLowerCase(),
-    signClientDataHash: (hash) =>
-      bootstrap.sign({ hash: `0x${Buffer.from(hash).toString("hex")}` as Hex }),
-  }
+  return bootstrapKeyProvider(deriveBootstrapKey(masterSecret))
 }
 
 export function accountServiceFor(
   config: WebWalletConfig,
   keys: Pick<OnboardingKeys, "secretKey">,
 ): AccountServiceClient {
+  // The bootstrap key names the subject in test mode too, so the sandbox binds claims (and earned
+  // entitlements) to the same subject production does.
   return new AccountServiceClient(config.accountServiceUrl, {
-    ...(config.accountServiceTestMode
-      ? { testMode: true }
-      : { bootstrapProvider: bootstrapProviderFor(keys.secretKey) }),
+    testMode: config.accountServiceTestMode,
+    bootstrapProvider: bootstrapProviderFor(keys.secretKey),
     grantToken: nameGrantToken(),
   })
 }
@@ -768,8 +863,101 @@ export async function claimTag(
   config: WebWalletConfig,
   wallet?: ObsidionWallet,
   onStage?: (stage: OxideRegistrationStage) => void,
+  requireEarnedQuote = false,
+  refundedRecord?: PendingRegistrationRecord,
+  replacedRecord?: PendingRegistrationRecord,
 ): Promise<ClaimTagOutcome> {
+  let entry: PendingRegistrationRecord["refundedEntry"]
+  if (refundedRecord) {
+    if (
+      handle !== refundedRecord.tag ||
+      keys.account.getAddress().toString() !== refundedRecord.l2Address
+    ) {
+      throw new Error("Use the original wallet to restart this registration.")
+    }
+    entry = refundedEntry(refundedRecord, await assertRegistrationRefunded(refundedRecord, config))
+  }
   const deps = await registrationSessionDeps(handle, keys, config, wallet, onStage)
+  // Entry rides on the replacement record from its checkpoint: the receipt a sign-out clears cannot
+  // be rebuilt from an address that holds nothing, and a session that dies after the checkpoint
+  // must not lose it.
+  if (entry) deps.refundedEntry = entry
+  const prior = refundedRecord ?? replacedRecord
+  if (prior) {
+    // The checkpoint overwrites the old record; a deposit reaching its address later is recovered
+    // off this copy, kept even when the name is refused before anything derives. The old address
+    // spent the account's one-shot broadcast only if it recorded one, or inherited that: a refund
+    // moves L1 funds and says nothing about it.
+    archiveReplacedRegistration(prior)
+    deps.replaced = {
+      sipaAddress: prior.sipaAddress,
+      refunded: refundedRecord !== undefined,
+      broadcastSpent: prior.broadcast || prior.replaced?.broadcastSpent === true,
+    }
+  }
+  // The address commits the fee, so a quote that only lowered the minimum re-derives the old
+  // address: the session re-enters that record under the corrected quote instead of replacing it.
+  const sameAddress = (sipaAddress: string) =>
+    prior !== undefined && sipaAddress.toLowerCase() === prior.sipaAddress.toLowerCase()
+  if (refundedRecord) {
+    const derive = deps.deriveRegistrationSipa
+    deps.deriveRegistrationSipa = async (args) => {
+      const result = await derive(args)
+      await assertRegistrationRefunded(refundedRecord, config)
+      const reentry = sameAddress(result.sipaAddress)
+      if (
+        args.owner.toLowerCase() !== refundedRecord.account.toLowerCase() ||
+        (reentry && (refundedRecord.fee === undefined || args.fee !== BigInt(refundedRecord.fee)))
+      ) {
+        throw new Error("The earned quote did not produce a new address for this wallet.")
+      }
+      if (reentry) {
+        // The refund emptied the address the deposit receipt vouches for; entry stays on the record.
+        if (entry && !refundedRecord.refundedEntry) {
+          await getPendingStore().upsert(refundedRecord.account, { refundedEntry: entry })
+        }
+        forgetDepositAdmission(refundedRecord)
+        forgetReplacedRegistration(refundedRecord.sipaAddress)
+        await reopenRefundedDeposit(refundedRecord)
+      }
+      return result
+    }
+  }
+  if (replacedRecord && !refundedRecord) {
+    const derive = deps.deriveRegistrationSipa
+    deps.deriveRegistrationSipa = async (args) => {
+      const result = await derive(args)
+      // A deposit landing at the old address during the quote fetch would be stranded once the
+      // checkpoint overwrites its record. Re-check emptiness here, right before that write: a
+      // funded old address aborts the replace and keeps its recoverable record instead.
+      await assertRegistrationUnfunded(replacedRecord, config)
+      if (sameAddress(result.sipaAddress)) forgetReplacedRegistration(replacedRecord.sipaAddress)
+      return result
+    }
+  }
+  let quoted: NameClaimResponse | undefined
+  const accountService = deps.accountService
+  deps.accountService = {
+    signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
+      const claim = await accountService.signDomain(...args)
+      if (requireEarnedQuote || refundedRecord) assertEarnedQuote(claim.terms)
+      quoted = claim
+      return claim
+    },
+  }
+  // The quote goes durable with the record: a session that dies past its checkpoint leaves a
+  // record whose stored terms would otherwise still price the address it replaced.
+  deps.onCheckpoint = async (record) => {
+    if (!quoted) return
+    saveRegistrationTerms({
+      account: record.account,
+      tag: handle,
+      deadline: Number(quoted.deadline),
+      ...(quoted.terms ? { fee: quoted.terms.fee, minDeposit: quoted.terms.minDeposit } : {}),
+      feeWaived: quoted.terms?.reduced === true,
+      ...(requireEarnedQuote ? { earnedExpected: true } : {}),
+    })
+  }
   const result = await startOxideRegistrationSession(deps)
   switch (result.status) {
     case "taken":
@@ -785,13 +973,26 @@ export async function claimTag(
     // awaiting_deposit: the deposit address is derived + the claim is in hand; the sender must fund
     // it before the name registers. Presented as pending — the onboarding screen's deposit panel
     // shows the address + claim, and the detection loop confirms once the relayer sweeps.
-    case "awaiting_deposit":
+    case "awaiting_deposit": {
+      // A manual sweep needs the claim cached, and this session's own broadcast may never cache it.
+      if (prior) {
+        await NameClaimStore.get().put({
+          address: prior.l2Address,
+          handle,
+          nameHash: prior.nameHash,
+          signature: result.claim.signature,
+          nonce: result.claim.nonce,
+          deadline: result.claim.deadline,
+          terms: result.claim.terms,
+        })
+      }
       return {
         kind: "pending",
         oxideAccount: result.oxideAccount,
         claim: result.claim,
         broadcastDone: result.broadcastDone,
       }
+    }
   }
 }
 
@@ -883,10 +1084,10 @@ export async function buildClaimSubscribeWitness(
 }
 
 /**
- * Returning user, passkey-first: assert the passkey, settle its signing key (`settleKey` names it
- * without a prompt; otherwise a second assertion), derive both candidate master keys, and let the
- * anchors say which one is the account — this browser's record if it has one, else the L1
- * Registry record for the OxideAccount each candidate's bootstrap key predicts. A resolved claim
+ * Returning user, passkey-first: assert the passkey, settle its signing key (the key the L1 account
+ * installed at registration, when it names one; otherwise a second assertion), derive both
+ * candidate master keys, and let the anchors say which one is the account — this browser's record
+ * if it has one, else the outside records in `enterTiers`. A resolved claim
  * re-registers the account and rebuilds the local records a browser-data wipe destroyed. Only the
  * tag's HASH lives on-chain, so the plaintext still needs a source: a `handle` from the claim
  * link enters directly when its hash matches; otherwise the caller confirms. No anchor →
@@ -909,7 +1110,6 @@ export async function enterWithPasskey(
     hints?: PasskeyCredentialCandidate
     strictTag?: boolean
     signal?: AbortSignal
-    settleKey?: string
   },
 ): Promise<EnterResult> {
   const tuple = await getOxideTuple(config)
@@ -927,7 +1127,14 @@ export async function enterWithPasskey(
 
   // A hinted sign-in arrives with its key settled; otherwise the key is settled before any
   // candidate is derived, because the address depends on it.
-  const recovered = await settleRecovery(begun, options.gate, attemptFrom(attempt), options.settleKey)
+  let installedKey: string | undefined
+  if (isUnsettled(begun)) {
+    throwIfEnded()
+    const cancels = [options.signal, attempt].filter((s): s is AbortSignal => s !== undefined)
+    installedKey = await installedKeyFor(begun, l1, accountFactory, cancels)
+    throwIfEnded()
+  }
+  const recovered = await settleRecovery(begun, options.gate, attemptFrom(attempt), installedKey)
   throwIfEnded()
   const deriver = collectingDeriver(deriveAddressWith(wallet, recovered.pubkey))
   let resolved: ResolvedMsk
@@ -936,7 +1143,7 @@ export async function enterWithPasskey(
     resolved = await resolveRecoveredMsk(
       recovered,
       deriver.derive,
-      options.tiers ?? (await anchorTiers(config)),
+      options.tiers ?? (await enterTiers(config)),
     )
   } catch (err) {
     // This browser's own record for the pinned credential no longer reproduces from the passkey.
@@ -962,7 +1169,7 @@ export async function enterWithPasskey(
 
   // The Registry record names the claim: the MSK's bootstrap key CREATE2-predicts the
   // OxideAccount, and `nameOf[account]` carries the tag's hash. A resolved candidate with a zero
-  // record is a nameless account this browser already knew.
+  // record is an account without a registered name.
   const predicted = await l1.predictAccountAddress(accountFactory, deriveBootstrapKey(msk).address)
   const nameHash = await l1.readNameOf(registry, predicted)
   throwIfEnded()
@@ -973,6 +1180,7 @@ export async function enterWithPasskey(
       reason: "unclaimed",
       account: unclaimed,
       bootstrap: deriveBootstrapKey(msk),
+      ensDomain,
     }
   }
 
@@ -996,6 +1204,19 @@ export async function enterWithPasskey(
 /** The bare form of `handle` that hashes to the entered claim's node; null when none does. */
 export function tagMatches(entered: EnteredClaim, handle: string): string | null {
   return matchWireNameHash(handle, entered.ensDomain, entered.nameHash as Hex)
+}
+
+/** The bare form of `handle` that hashes to any of `nameHashes`; null when none does. */
+export function reservedTagMatch(
+  nameHashes: readonly Hex[],
+  ensDomain: string,
+  handle: string,
+): string | null {
+  for (const nameHash of nameHashes) {
+    const matched = matchWireNameHash(handle, ensDomain, nameHash)
+    if (matched) return matched
+  }
+  return null
 }
 
 export function confirmTag(

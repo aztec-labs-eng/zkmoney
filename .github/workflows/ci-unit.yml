@@ -45,6 +45,14 @@ jobs:
             # no other gate.
             run: cd packages/backend/config-service && pnpm test && pnpm build
 
+          # The deploy's store protocol — publish-manifest.sh finalize against a stubbed aws — and
+          # the contracts-slice composition. Node-only; finalize shells out to the config-service
+          # validator, which reads the config-client dist. The rest of packages/backend's unit suite
+          # rides the opt-in sandbox FPC lane, so this one keeps the store write under the PR gate.
+          - name: publish-manifest
+            build_core: true
+            run: pnpm --filter @obsidion/config-client build && cd packages/backend && pnpm exec vitest run --config vitest.unit.config.ts test/publishManifestContracts.test.ts
+
           # Boot-time plumbing every backend service loads before it serves: the SSM secrets
           # loader and the fail-closed FPC password check. Node-only, no workspace build.
           - name: service-runtime

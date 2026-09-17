@@ -5,7 +5,7 @@
  * fake, so what these tests assert is the wiring.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { Address, Hex } from "viem"
+import { encodeAbiParameters, encodeEventTopics, erc20Abi, type Address, type Hex } from "viem"
 import type { SIPADepositRecord } from "@obsidion/front-core"
 
 const SIPA = `0x${"11".repeat(20)}` as Address
@@ -123,7 +123,7 @@ describe("recoverSipaDeposit", () => {
     waitForReceipt: vi.fn(async () => true),
   }
   const run = vi.fn(async () => HASH)
-  const store = { upsert: vi.fn() }
+  const store = { get: vi.fn(() => null), upsert: vi.fn() }
   const stealthKey = { scalar: 7n, publicKey: { x: 1n, y: 2n } }
 
   const deployment = {
@@ -136,6 +136,21 @@ describe("recoverSipaDeposit", () => {
     chainId: 11155111,
     token: TUPLE_TOKEN,
     readBalance,
+    readReceipt: async () =>
+      ({
+        status: "success",
+        logs: [
+          {
+            address: RECORD_TOKEN,
+            topics: encodeEventTopics({
+              abi: erc20Abi,
+              eventName: "Transfer",
+              args: { from: SIPA, to: WALLET },
+            }),
+            data: encodeAbiParameters([{ type: "uint256" }], [5n]),
+          },
+        ],
+      } as never),
     deployment,
     store,
     stealthKey: async () => stealthKey as never,
@@ -204,6 +219,47 @@ describe("recoverSipaDeposit", () => {
     await expect(recoverSipaDeposit(record(), deps(readBalance))).resolves.toBe(HASH)
     expect(readBalance).toHaveBeenCalledWith(SIPA, TUPLE_TOKEN)
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ token: TUPLE_TOKEN }))
+  })
+
+  it("remembers a registration deposit's recovery as its refund, whatever surface ran it", async () => {
+    const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
+    const { registrationRefunded } = await import(
+      "../src/features/onboarding/registrationQuoteRecovery"
+    )
+    localStorage.clear()
+    const pending = await getPendingStore().upsert(
+      WALLET,
+      {},
+      {
+        tag: "demo",
+        nameHash: HASH,
+        l2Address: "0xaa",
+        l1ChainId: 11155111,
+        sipaAddress: SIPA,
+        fee: "1",
+        beneficiary: WALLET,
+        depositToken: RECORD_TOKEN,
+        broadcast: true,
+        phase: "funded",
+        fundedAt: NOW,
+        retries: 0,
+        startTime: NOW,
+      },
+    )
+    expect(registrationRefunded(pending)).toBe(false)
+    // Another token recovered off the address is not the registration's refund.
+    await recoverSipaDeposit(
+      record(),
+      deps(async () => 5n),
+    )
+    expect(registrationRefunded(pending)).toBe(false)
+    expect(getPendingStore().get(WALLET)?.phase).toBe("funded")
+    await recoverSipaDeposit(
+      record({ tokenAddress: RECORD_TOKEN }),
+      deps(async () => 5n),
+    )
+    expect(registrationRefunded(pending)).toBe(true)
+    expect(getPendingStore().get(WALLET)).toMatchObject({ phase: "awaiting_deposit" })
   })
 })
 
@@ -361,11 +417,14 @@ describe("desktopBridgeChannel", () => {
 
 describe("unsweepableCopy", () => {
   const ONE_DAI = "1000000000000000000"
+  const QUARTER_DAI = "250000000000000000"
+  // A record whose whole deduction is 1.25 DAI, a quarter of it the portal's cut.
+  const FEE_WITH_CUT = "1250000000000000000"
   const copy = (patch: Partial<SIPADepositRecord>) => unsweepableCopy(record(patch))
 
   it("names the fee when the deposit is at or below the floor", () => {
     for (const amount of ["0.4", "1"]) {
-      const text = copy({ amount, fee: ONE_DAI })
+      const text = copy({ amount, fee: ONE_DAI, fpcFundingCut: "0" })
       expect(text).toContain("at or below the network's deposit fee (1 DAI)")
       expect(text).toContain("holds more than 1 DAI in total")
       // Two ways out, read as a choice.
@@ -374,21 +433,32 @@ describe("unsweepableCopy", () => {
   })
 
   it("names the cap only where the amount the pool would forward exceeds it", () => {
-    const over = copy({ amount: "4200", fee: ONE_DAI })
+    const over = copy({ amount: "4200", fee: ONE_DAI, fpcFundingCut: "0" })
     expect(over).toContain("over the network's per-transaction deposit cap (2583 DAI)")
     expect(over).not.toContain("deposit fee (")
     expect(over).not.toContain("same deposit address")
     expect(over).toContain("You can recover the funds")
     // The pool keeps the fee, so a gross of exactly cap + fee forwards exactly the cap.
-    expect(copy({ amount: "2584", fee: ONE_DAI })).not.toContain("per-transaction deposit cap")
-    expect(copy({ amount: "2585", fee: ONE_DAI })).toContain("per-transaction deposit cap")
+    expect(copy({ amount: "2584", fee: ONE_DAI, fpcFundingCut: "0" })).not.toContain(
+      "per-transaction deposit cap",
+    )
+    expect(copy({ amount: "2585", fee: ONE_DAI, fpcFundingCut: "0" })).toContain(
+      "per-transaction deposit cap",
+    )
     // With no fee on the record the gross is all there is to measure against.
     expect(copy({ amount: "2583" })).not.toContain("per-transaction deposit cap")
     expect(copy({ amount: "2584" })).toContain("per-transaction deposit cap")
   })
 
+  it("names the whole deduction, not the sweep fee alone", () => {
+    // 1.2 DAI clears the 1 DAI sweep fee and still cannot move: the record's fee is the 1.25 total.
+    const text = copy({ amount: "1.2", fee: FEE_WITH_CUT, fpcFundingCut: QUARTER_DAI })
+    expect(text).toContain("at or below the network's deposit fee (1.25 DAI)")
+    expect(text).toContain("holds more than 1.25 DAI in total")
+  })
+
   it("claims no cause it cannot prove between the fee and the cap", () => {
-    const text = copy({ amount: "95", fee: ONE_DAI })
+    const text = copy({ amount: "95", fee: ONE_DAI, fpcFundingCut: "0" })
     expect(text).toContain("can't be moved into your private balance")
     expect(text).not.toContain("deposit fee (")
     expect(text).not.toContain("per-transaction deposit cap")
@@ -400,7 +470,7 @@ describe("unsweepableCopy", () => {
   })
 
   it("promises no recovery to a deposit discovered without its note secret", () => {
-    const text = copy({ amount: "0.4", fee: ONE_DAI, messageSecret: "" })
+    const text = copy({ amount: "0.4", fee: ONE_DAI, fpcFundingCut: "0", messageSecret: "" })
     expect(text).toContain("at or below the network's deposit fee")
     expect(text).toContain("hasn't discovered yet")
   })

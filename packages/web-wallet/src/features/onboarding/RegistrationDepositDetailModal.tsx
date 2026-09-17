@@ -1,5 +1,7 @@
 import { Modal } from "../../ui/Modal"
 import { useEffect, useState } from "react"
+import { Link } from "react-router-dom"
+import { useDepositAdmission } from "../identity/admission"
 import type { Address } from "viem"
 import { useAztecContext, useScreener, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { readSweepEvents } from "@obsidion/sdk"
@@ -28,7 +30,8 @@ import { GateStep } from "../identity/PhoneSteps"
 import { reusePasskeyAccount } from "./oxideOnboarding"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrationSweep"
-import type { RegistrationTerms } from "./registrationTerms"
+import { useDepositSkim, type RegistrationTerms } from "./registrationTerms"
+import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import { DepositAddressRow, DepositPayBlock } from "./steps/DepositAddress"
 import type { RegistrationFunding } from "./registrationFunding"
 
@@ -92,7 +95,7 @@ export function RegistrationDepositDetailModal({
   amount: string
   /** What the sender actually put at the address (gross), when known. */
   deposited?: string
-  /** The fee the deposit covers, or "Waived". */
+  /** The fee the deposit covers; an earned tag's says the tag price was waived. */
   feeLabel: string
   /** The bridge's sweep skim, once the deposit covers the total. */
   skimLabel?: string
@@ -102,7 +105,18 @@ export function RegistrationDepositDetailModal({
   pay?: { token: Address; chainId: number; total: bigint; tokenSymbol: string }
   onClose: () => void
 }) {
-  const status = registrationDepositStatus(record)
+  const depositAdmitted = useDepositAdmission(record)
+  const refunded = useRegistrationRefunded(record)
+  const sweepFee = useDepositSkim(getConfig())
+  const needsRefund = registrationNeedsRefund(
+    record,
+    terms,
+    depositAdmitted || refunded,
+    sweepFee || undefined,
+  )
+  const status = needsRefund
+    ? { label: "Refund needed for earned price", badge: "pending" as const }
+    : registrationDepositStatus(record)
   const fundingTxHash = record.fundingTxHash ?? funding?.txHash
   const sweepTxHash = useSweepTx(record)
   return (
@@ -166,7 +180,7 @@ export function RegistrationDepositDetailModal({
       {sweepTxHash && (
         <HashRow label="Sweep transaction" hash={sweepTxHash} url={l1TxUrl(sweepTxHash)} />
       )}
-      {pay && (
+      {pay && !depositAdmitted && !needsRefund && (
         <div style={{ marginTop: 16 }}>
           <DepositAddressRow address={record.sipaAddress as Address} />
           <DepositPayBlock
@@ -180,7 +194,23 @@ export function RegistrationDepositDetailModal({
       <p className="zkm-type-body-sm" style={{ color: "var(--text-secondary)", marginTop: 12 }}>
         The sweep registers the name and bridges what is left after the fee into this wallet.
       </p>
-      {canManualRegistrationSweep(record) && <ManualSweepAction record={record} />}
+      {(depositAdmitted || refunded) && record.phase === "awaiting_deposit" && (
+        <p className="zkm-type-body-sm" style={{ color: "var(--text-secondary)", marginTop: 12 }}>
+          {needsRefund
+            ? refunded
+              ? "This deposit was recovered. Register again at the earned price."
+              : "Your wallet is open. Recover this deposit before registering at the earned price. Do not send more to this address."
+            : "Your deposit opened the wallet. Registration is still pending. Do not send another deposit."}{" "}
+          <Link to={`/claim/${record.tag}?recovery=1`} onClick={onClose}>
+            {needsRefund
+              ? refunded
+                ? "Register at earned price"
+                : "Recover registration deposit"
+              : "Check registration status"}
+          </Link>
+        </p>
+      )}
+      {!needsRefund && canManualRegistrationSweep(record) && <ManualSweepAction record={record} />}
     </Modal>
   )
 }
@@ -195,7 +225,7 @@ const SWEEP_STAGE_LABELS: Record<L1ExitStage, string> = {
  * The small escape hatch: submit the registration sweep yourself instead of waiting for a relayer.
  * One passkey assertion recovers the keys; manual skips the relayer, never the fee.
  */
-function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
+export function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
   const { obsidionWallet } = useAztecContext()
   const screener = useScreener()
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()

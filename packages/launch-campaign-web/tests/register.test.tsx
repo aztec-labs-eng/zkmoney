@@ -67,7 +67,12 @@ beforeEach(() => {
   account.select.mockReset().mockResolvedValue({ address: "0xabc" })
   account.reserve.mockReset().mockResolvedValue({
     kind: "reserved",
-    claim: { signature: "0x", nonce: "1", deadline: "1790000000", terms: { fee: "0" } },
+    claim: {
+      signature: "0x",
+      nonce: "1",
+      deadline: "1790000000",
+      terms: { fee: "500000000000000000", reduced: true },
+    },
   })
   account.complete.mockReset().mockResolvedValue({
     id: "u1",

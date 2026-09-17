@@ -2,9 +2,10 @@ import { useEffect, useState, useSyncExternalStore } from "react"
 import { parseAbi, zeroAddress, type Address, type PublicClient } from "viem"
 import { Network, REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
 import type { WebWalletConfig } from "../../config/env"
-import { readDepositFee, readFpcFundingCut } from "@obsidion/sdk"
-import { registrationSipaImplementation } from "@obsidion/front-core"
+import { readDepositFee } from "@obsidion/sdk"
+import { registrationSipaImplementation, type NameClaimResponse } from "@obsidion/front-core"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { fpcFundingCut } from "../fees/fpcFundingCut"
 
 /**
  * What a fresh NameClaim told the user about their reservation: the deadline and the signed
@@ -27,8 +28,11 @@ export interface RegistrationTerms {
    *  immutable schedule prices the floor. */
   fee?: string
   minDeposit?: string
-  /** The signed fee is zero — kept stored (not derived) so pre-terms records stay readable. */
+  /** The signed schedule is the reduced one: the tag price is waived and `fee` is the relayer's
+   *  sweep fee. Stored, not derived, so pre-terms records stay readable. */
   feeWaived: boolean
+  /** Campaign expectation, distinct from the signer's authoritative waiver. Survives reopening. */
+  earnedExpected?: boolean
   /** The deposit seen at the SIPA, base units as a decimal string; the sweep empties the address
    *  so the feed keeps the number from here. */
   depositAmount?: string
@@ -45,7 +49,14 @@ const TERMS_KEY = "webwallet.registration.terms"
 const listeners = new Set<() => void>()
 
 export function saveRegistrationTerms(terms: RegistrationTerms): void {
-  localStorage.setItem(TERMS_KEY, JSON.stringify(terms))
+  const previous = loadRegistrationTerms(terms.account, terms.tag)
+  localStorage.setItem(
+    TERMS_KEY,
+    JSON.stringify({
+      ...terms,
+      ...(previous?.earnedExpected || terms.earnedExpected ? { earnedExpected: true } : {}),
+    }),
+  )
   listeners.forEach((fn) => fn())
 }
 
@@ -70,6 +81,29 @@ export function loadRegistrationTerms(
   } catch {
     return null
   }
+}
+
+/**
+ * A re-issued claim's deadline and schedule replace the stored terms when it prices the fee the
+ * record's address committed to. One priced otherwise cannot register that address, and is left for
+ * the caller to refuse.
+ */
+export function rememberReissuedClaim(
+  record: { account: string; tag: string; fee?: string },
+  claim: Pick<NameClaimResponse, "deadline" | "terms">,
+): void {
+  if (record.fee !== undefined && claim.terms && BigInt(claim.terms.fee) !== BigInt(record.fee))
+    return
+  const stored = loadRegistrationTerms(record.account, record.tag)
+  saveRegistrationTerms({
+    account: record.account,
+    tag: record.tag,
+    deadline: Number(claim.deadline),
+    reservedUntil: earliestDeadline(Number(claim.deadline), stored?.reservedUntil),
+    ...(claim.terms ? { fee: claim.terms.fee, minDeposit: claim.terms.minDeposit } : {}),
+    feeWaived: claim.terms?.reduced === true,
+    depositAmount: stored?.depositAmount,
+  })
 }
 
 /** Stamp the deposit the L1 watcher saw onto the account's terms (a missing terms record gets a bare one). */
@@ -316,15 +350,46 @@ export function registrationDepositCredit(input: {
   return gross > total ? gross - total : gross
 }
 
+/**
+ * The relayer's cut on a registration sweep, read off the RegistrationSIPA implementation this
+ * generation blesses; 0n until the read lands. It is paid out of the registration fee, which the
+ * controller refuses to sign below it, so it is what a free tag still costs.
+ */
+export function useDepositSkim(config: WebWalletConfig, enabled = true): bigint {
+  const [skim, setSkim] = useState(0n)
+  useEffect(() => {
+    if (!enabled) return
+    let live = true
+    const publicClient = l1PublicClient(config)
+    getOxideTuple(config)
+      .then((tuple) =>
+        registrationSipaImplementation(
+          publicClient,
+          requireTupleField(tuple, "sipaFactory") as Address,
+          requireTupleField(tuple, "pool") as Address,
+        ),
+      )
+      .then((implementation) => readDepositFee(publicClient, implementation))
+      .then((fee) => {
+        if (live) setSkim(fee)
+      })
+      .catch((err) => console.warn("deposit skim read failed", err))
+    return () => {
+      live = false
+    }
+  }, [enabled, config.network, config.l1RpcUrl])
+  return skim
+}
+
 /** Registration SIPA deposit fee and portal FPC cut for this deployment. */
 export function useSweepDeductions(
   config: WebWalletConfig,
   token: string | undefined,
+  enabled = Boolean(token),
 ): SweepDeductions | undefined {
   const [deductions, setDeductions] = useState<SweepDeductions>()
   useEffect(() => {
-    // Gated on the token only because there is nothing to price before the record names one.
-    if (!token) return
+    if (!enabled) return
     let live = true
     const publicClient = l1PublicClient(config)
     getOxideTuple(config)
@@ -335,7 +400,7 @@ export function useSweepDeductions(
             requireTupleField(tuple, "sipaFactory") as Address,
             requireTupleField(tuple, "pool") as Address,
           ).then((implementation) => readDepositFee(publicClient, implementation)),
-          readFpcFundingCut(publicClient, requireTupleField(tuple, "portal") as Address),
+          fpcFundingCut(publicClient, requireTupleField(tuple, "portal") as Address),
         ]),
       )
       .then(([skim, fpcCut]) => {
@@ -345,7 +410,7 @@ export function useSweepDeductions(
     return () => {
       live = false
     }
-  }, [token, config.network, config.l1RpcUrl])
+  }, [enabled, token, config.network, config.l1RpcUrl])
   return deductions
 }
 

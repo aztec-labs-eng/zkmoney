@@ -99,23 +99,37 @@ describe("resolveOxideAccountFactory", () => {
 describe("fetchSignupResolverOperator", () => {
   afterEach(() => vi.resetAllMocks())
 
+  const DEPLOY_BLOCK = 900n
+  const HEAD = 1_000n
+  const BLOCK_SEC = 12
+
   const LIVE_TUPLE = {
     accountMetadataRegistry: "0x0000000000000000000000000000000000000011",
     pool: "0x0000000000000000000000000000000000000002",
     resolverGatewayUrl: "https://gw.example",
+    portal: "0x0000000000000000000000000000000000000012",
+    deployedAt: new Date(Number(DEPLOY_BLOCK) * BLOCK_SEC * 1000).toISOString(),
   } as unknown as OxideEnvTuple
+
+  const client = {
+    getBlockNumber: async () => HEAD,
+    getBlock: async ({ blockNumber }: { blockNumber: bigint }) => ({
+      timestamp: BigInt(blockNumber) * BigInt(BLOCK_SEC),
+    }),
+  } as never
 
   it("selects the manifest-matched record (preferring the known operator) and records its owner", async () => {
     const records = [{ owner: "0xdead" }]
     sdkMocks.fetchSipaResolverOperators.mockResolvedValue(records)
     sdkMocks.selectManifestResolverOperator.mockReturnValue({ owner: RESOLVER })
 
-    const owner = await fetchSignupResolverOperator({} as never, LIVE_TUPLE, Network.TESTNET)
+    const owner = await fetchSignupResolverOperator(client, LIVE_TUPLE, Network.TESTNET)
 
     expect(owner).toBe(RESOLVER)
     expect(sdkMocks.fetchSipaResolverOperators).toHaveBeenCalledWith(
-      {},
+      client,
       LIVE_TUPLE.accountMetadataRegistry,
+      { fromBlock: DEPLOY_BLOCK, toBlock: HEAD },
     )
     expect(sdkMocks.selectManifestResolverOperator).toHaveBeenCalledWith(records, {
       pool: LIVE_TUPLE.pool,

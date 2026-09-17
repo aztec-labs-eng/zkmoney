@@ -272,26 +272,15 @@ export const PAYLINK_GRACE_PERIOD_SECONDS = 100n
 export const PAYLINK_CANCEL_MARGIN_SECONDS = 30n
 
 /**
- * Fee juice the wallet funds for the L2 claim, in {@link DEFAULT_DECIMALS} base units. The other
- * half of a deposit's cost — the relayer's L1 fee — is the `depositFee()` immutable on the SIPA
- * implementation and is read from there; this half has no on-chain counterpart, so it is set here.
- */
-export const FEE_JUICE_FUNDING_FEE = 250000000000000000n
-
-/**
- * What a depositor is quoted: both halves of the cost as one number. Every fee the user sees or is
- * gated against goes through here, so the two are never shown apart.
+ * What a depositor is quoted: the whole cost of a deposit as one number. Every fee the user sees or
+ * is gated against goes through here, so the two halves are never shown apart.
  *
- * Sandbox pays the relayer half only. Its FPC is funded by the local deploy and nothing reimburses
- * it, so adding the fee-juice half there would quote a charge that never lands and put the gate
- * above what the pool actually takes.
- *
- * Not for sweepability (`readSipaFundingStatus`) or the `fee` persisted on `SIPADepositRecord`:
- * the pool's revert floor is the relayer half alone, and the record's fee is settlement data
- * feeding `gross = netAmount + fee`, which the pool only ever took that half of.
+ * Both are on-chain immutables read live — the relayer's sweep fee off the SIPA implementation
+ * (`depositFee()`), the portal's funding cut off the portal (`FPC_FUNDING_CUT`) — so no network
+ * branches here: a deployment that charges no cut simply reads zero.
  */
-export const quotedDepositFee = (relayerFee: bigint, network: Network): bigint =>
-  network === Network.SANDBOX ? relayerFee : relayerFee + FEE_JUICE_FUNDING_FEE
+export const quotedDepositFee = (relayerFee: bigint, fpcFundingCut: bigint): bigint =>
+  relayerFee + fpcFundingCut
 
 /**
  * Length of the `meta` passthrough on the oxide token's `transfer` (aztec-nr's
@@ -389,9 +378,10 @@ export const MAINNET_SWAP_DEPOSIT_TOKENS = [
 /**
  * What every withdrawal offers the processor that settles it on L1, in the 18-dec token above.
  *
- * The L1 portal deducts this from the withdrawn amount — the recipient lands `amount - tip` — and
- * `OxideToken.withdraw` asserts `processor_tip + prover_tip <= amount`, so a withdrawal below the
- * tip reverts with "tips exceed amount". Flat rather than proportional at oxide's request.
+ * The L1 portal deducts this from the withdrawn amount, then skims its own `FPC_FUNDING_CUT` from
+ * what is left, so the recipient lands `amount - tips - cut`. `OxideToken.withdraw` asserts
+ * `processor_tip + prover_tip <= amount`, so a withdrawal below the tip reverts with "tips exceed
+ * amount". Flat rather than proportional at oxide's request.
  */
 export const WITHDRAW_PROCESSOR_TIP = 100_000_000_000_000_000n
 
@@ -404,10 +394,12 @@ export const WITHDRAW_PROCESSOR_TIP = 100_000_000_000_000_000n
  * AUTHORITATIVE values are the claim server's signed terms, then the RegistrationController's
  * immutable schedule read on-chain; these constants only answer before those resolve or when they
  * fail. Held to the campaign spec: activation deposit $5 minimum plus a $10 tag fee — the $15
- * unearned activation total — with an earned tag signing the fee away (the $5 minimum stays).
+ * unearned activation total — with an earned tag costing $5 total, including its network fee.
  */
 export const REGISTRATION_MIN = 5n * 10n ** 18n
 export const REGISTRATION_FEE = 10n * 10n ** 18n
+/** Earned activation total, including the network fee, in 18-dp DAI. */
+export const REGISTRATION_EARNED_DEPOSIT_TOTAL = 5n * 10n ** 18n
 
 /**
  * The fee beneficiary (FPC funder) the client selects by default, an index into the Registry's

@@ -67,6 +67,22 @@ export class SecurityKeyNoPrfError extends PasskeyPolicyError {
   }
 }
 
+/**
+ * A laptop creation the browser mislabelled came back without key material or a backup flag and
+ * is not followed up (see the creation driver). Its own refusal: the provider is fine and the
+ * phone was reached, so neither `NoPrfError` nor `PhoneUnreachableError` tells the truth.
+ */
+export class IncompleteCreationError extends PasskeyPolicyError {
+  constructor() {
+    super(
+      "This browser didn't return everything the wallet needs from your phone. Update Safari or " +
+        "use Chrome, then try again. The passkey it left in the passkey manager you chose on your " +
+        "phone can be deleted.",
+    )
+    this.name = "IncompleteCreationError"
+  }
+}
+
 /** The provider returned no PRF output at creation nor on the follow-up assertion. */
 export class NoPrfError extends PasskeyPolicyError {
   constructor() {

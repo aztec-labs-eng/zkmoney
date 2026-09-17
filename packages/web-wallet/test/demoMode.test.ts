@@ -310,18 +310,23 @@ describe("recovery scenario", () => {
     ])
   })
 
-  it("stamps the fee on every funded deposit, as the sync writes it", async () => {
+  it("stamps the fee and the funding cut on every funded deposit, as the sync writes it", async () => {
     await seed("recovery")
-    const { SIPADepositStore } = await import("@obsidion/front-core")
+    const { SIPADepositStore, depositAmounts } = await import("@obsidion/front-core")
     const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
+    const { DEMO_DEPOSIT_FEE, DEMO_FPC_FUNDING_CUT } = await import("../src/dev/fakeL1Rpc")
     await SIPADepositStore.get(new WebStorageAdapter()).load()
-    // The gross amount and the fee are written together the moment the funding read lands, so a
-    // funded record without a fee is a shape the sync cannot produce.
+    // The gross amount, the whole fee and the portal's share of it are written together the moment
+    // the funding read lands, so a funded record carrying only some of them is a shape the sync
+    // cannot produce.
     const funded = SIPADepositStore.get()
       .list()
       .filter((r) => Number(r.amount) > 0)
     expect(funded.length).toBeGreaterThan(0)
-    expect(funded.every((r) => BigInt(r.fee ?? "0") > 0n)).toBe(true)
+    const floor = DEMO_DEPOSIT_FEE + DEMO_FPC_FUNDING_CUT
+    expect(funded.every((r) => r.fee === floor.toString())).toBe(true)
+    expect(funded.every((r) => r.fpcFundingCut === DEMO_FPC_FUNDING_CUT.toString())).toBe(true)
+    expect(funded.every((r) => depositAmounts(r).feeAtomic === floor)).toBe(true)
   })
 
   it("offers the self-sweep exactly where the sweep can still land", async () => {
@@ -580,18 +585,24 @@ describe("activity scenario", () => {
     const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
     const { getAddress, parseUnits } = await import("viem")
     const { WITHDRAW_PROCESSOR_TIP } = await import("@obsidion/core/constants")
+    const { DEMO_FPC_FUNDING_CUT } = await import("../src/dev/fakeL1Rpc")
     await WithdrawalStorage.get(new WebStorageAdapter()).load()
     const records = WithdrawalStorage.get().list()
 
+    // The burn's gross and both deductions are fixed when it is built, so a pre-mine row carries
+    // them too — and the detail sheet's breakdown renders on every phase.
+    for (const record of records) {
+      expect(record.rawAmount).toBe(parseUnits(record.amount, 18).toString())
+      expect(record.processorTip).toBe(WITHDRAW_PROCESSOR_TIP.toString())
+      expect(record.fpcFundingCut).toBe(DEMO_FPC_FUNDING_CUT.toString())
+    }
     const postMine = records.filter((r) => r.phase !== "submitting" && r.phase !== "failed")
     expect(postMine.length).toBeGreaterThan(0)
     for (const record of postMine) {
-      // markMined stamps the four together; a record missing one is a shape no writer produces.
+      // markMined stamps the hash and the block together; one without the other is a shape no
+      // writer produces.
       expect(record.l2TxHash).toMatch(/^0x[0-9a-f]{64}$/)
       expect(typeof record.blockNumber).toBe("number")
-      expect(record.rawAmount).toBe(parseUnits(record.amount, 18).toString())
-      // Every burn offers the flat tip, so the detail sheet's breakdown renders on all of them.
-      expect(record.processorTip).toBe(WITHDRAW_PROCESSOR_TIP.toString())
       // The tracker cannot advance past `l2_mined` without deriving the finalization key.
       if (record.phase !== "l2_mined") expect(record.withdrawalId).toMatch(/^0x[0-9a-f]{64}$/)
     }
@@ -755,7 +766,9 @@ describe("fake L1", () => {
     const { SIPADepositStore } = await import("@obsidion/front-core")
     const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
     const { getConfig } = await import("../src/config/env")
-    const { DEMO_DEPOSIT_FEE, DEMO_SIPA_BALANCE } = await import("../src/dev/fakeL1Rpc")
+    const { DEMO_DEPOSIT_FEE, DEMO_FPC_FUNDING_CUT, DEMO_SIPA_BALANCE } = await import(
+      "../src/dev/fakeL1Rpc"
+    )
     await SIPADepositStore.get(new WebStorageAdapter()).load()
     const stuck = SIPADepositStore.get()
       .list()
@@ -771,19 +784,28 @@ describe("fake L1", () => {
     const uint = (hex: `0x${string}`) => decodeAbiParameters([{ type: "uint256" }], hex)[0]
 
     const feeAbi = parseAbi(["function depositFee() view returns (uint256)"])
+    const cutAbi = parseAbi(["function FPC_FUNDING_CUT() view returns (uint256)"])
     const balanceAbi = parseAbi(["function balanceOf(address owner) view returns (uint256)"])
     const predictAbi = parseAbi([
       "function predictSIPA(address implementation, bytes32 intentHash, address recoveryAddress, uint256 rollupVersion, bool resweepable) view returns (address)",
     ])
 
-    // Balance strictly above the fee — the funding guard reads the deposit as sweepable.
+    // Balance strictly above the sweep fee and the portal's cut together — the funding guard reads
+    // the deposit as sweepable.
     const fee = uint(await call(encodeFunctionData({ abi: feeAbi })))
+    const cut = uint(await call(encodeFunctionData({ abi: cutAbi })))
     const balance = uint(
       await call(encodeFunctionData({ abi: balanceAbi, args: [stuck.sipaAddress] })),
     )
     expect(fee).toBe(DEMO_DEPOSIT_FEE)
+    expect(cut).toBe(DEMO_FPC_FUNDING_CUT)
     expect(balance).toBe(DEMO_SIPA_BALANCE)
-    expect(balance > fee).toBe(true)
+    expect(balance > fee + cut).toBe(true)
+    // What the chain charges is what the seeded records carry, so the Deposit screen's quote and
+    // the rows can never disagree. The record's `fee` is the whole deduction; `fpcFundingCut` names
+    // the portal's share of it rather than adding to it.
+    expect(BigInt(stuck.fee!)).toBe(fee + cut)
+    expect(BigInt(stuck.fpcFundingCut!)).toBe(cut)
 
     // The SIPAFactory reproduces the fixture's own address, so the deploy guard passes.
     const predicted = await call(

@@ -24,6 +24,7 @@ const h = vi.hoisted(() => ({
   addWebauthnAccount: vi.fn(),
   readNameOf: vi.fn(),
   readAuthKeys: vi.fn(),
+  getCode: vi.fn(),
   awaitHandoffMaterial: vi.fn(),
   resolveTagForCommit: vi.fn(),
   storageIdFromSecret: vi.fn(),
@@ -59,6 +60,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     predictAccountAddress: async () => `0x${"33".repeat(20)}`,
     readNameOf: h.readNameOf,
     readAuthKeys: h.readAuthKeys,
+    getCode: h.getCode,
   }),
 }))
 
@@ -189,6 +191,8 @@ beforeEach(() => {
   })
   h.awaitHandoffMaterial.mockResolvedValue(null)
   h.readNameOf.mockResolvedValue(nameOf("alice"))
+  // No L1 account for an unhinted sign-in's installed-key read.
+  h.getCode.mockResolvedValue(undefined)
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -422,12 +426,16 @@ describe("enterWithPasskey under a credential hint", () => {
   it("without a hint the unknown result carries nothing extra", async () => {
     const { service } = phone()
     const a = await service.createPasskey("@alice")
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const result = await enterWithPasskey(walletFor(a.secretKey), config, undefined, {
       gate: gateFor().gate,
       tiers: [],
       chooser: true,
     })
     expect(result).toEqual({ entered: false, reason: "unknown" })
+    expect(h.getCode).toHaveBeenCalled()
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
   })
 })
 

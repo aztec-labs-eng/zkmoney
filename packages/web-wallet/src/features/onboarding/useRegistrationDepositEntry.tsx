@@ -13,6 +13,7 @@ import { useFundingTransfer } from "./registrationFunding"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp, usdFigure } from "../../ui/format"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { useDepositAdmission } from "../identity/admission"
 import {
   recordRegistrationDeposit,
   registrationDepositCredit,
@@ -95,6 +96,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     },
   )
   const record = key === null ? null : registrationForFeed()
+  const depositAdmitted = useDepositAdmission(record)
   // Cross-session funnel laps observed from the durable record (the onboarding tab may be gone);
   // the reporters latch per address/account, so re-renders and reloads never double-count.
   useEffect(() => {
@@ -139,15 +141,17 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     terms?.depositAmount ? BigInt(terms.depositAmount) : 0n,
   )
   const seen =
+    depositAdmitted ||
     record.phase === "confirmed" ||
     gross > 0n ||
     record.fundedAt !== undefined ||
     record.sweptAt !== undefined
   if (!seen) return null
   const decimals = tokenDecimalsForNetwork(config.network)
-  // Committed fee on the record wins; the schedule is only for pre-intent records.
+  // Committed fee on the record wins; the schedule is only for pre-intent records. A waived tag
+  // still owes that fee (the relayer's cut).
   const quoted = signedRegistrationAmounts(terms) ?? amounts
-  const feeOwed = terms?.feeWaived ? 0n : record.fee !== undefined ? BigInt(record.fee) : quoted.fee
+  const feeOwed = record.fee !== undefined ? BigInt(record.fee) : quoted.fee
   const quotedTotal = quoted.minimum + feeOwed
   const covered = quotedTotal > 0n && gross >= quotedTotal
   const credit = registrationDepositCredit({ gross, quotedTotal, feeOwed, deductions })
@@ -157,12 +161,14 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
       : credit > 0n
       ? `+${usdFigure(formatUnits(credit, decimals))}`
       : ""
-  const feeLabel = terms?.feeWaived ? "Waived" : formatUsdAmount(feeOwed, decimals)
+  const feeLabel = `${formatUsdAmount(feeOwed, decimals)}${
+    terms?.feeWaived ? " (tag price waived)" : ""
+  }`
   const ts = record.fundedAt ?? record.startTime
   // Only a deposit the machine has not credited yet still needs the pay QR + address; once funded
   // the modal's facts take over.
   const pay =
-    record.phase === "awaiting_deposit" && record.fundedAt === undefined
+    record.phase === "awaiting_deposit" && record.fundedAt === undefined && !depositAdmitted
       ? {
           token: record.depositToken as Address,
           chainId: record.l1ChainId,

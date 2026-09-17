@@ -7,6 +7,8 @@
  *                             reservation must bind so the wallet's later sign replays it
  *   POST /domain/sign       - gated; the EIP-712 NameClaim {signature, nonce, deadline}, quoted
  *                             against the subject's recorded entitlement
+ *   POST /domain/reservation - gated, read-only; the name hashes the subject has claimed, so
+ *                             sign-in can tell which of a passkey's keys holds a signup
  *   POST /domain/entitlements - shared-token; the campaign records that a subject earned their tag.
  *                             Unmounted when no token is configured
  *
@@ -33,15 +35,22 @@ import type { DomainService } from "./domain_service.js"
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 
+const KEY_ID = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9+/_=-]+$/, "keyId must be the credential's declared subject")
+
 const SignSchema = z.object({
-  keyId: z
-    .string()
-    .min(1)
-    .max(64)
-    .regex(/^[A-Za-z0-9+/_=-]+$/, "keyId must be the credential's declared subject"),
+  keyId: KEY_ID,
   nameHash: z.string().regex(NAME_HASH_HEX, "nameHash must be a 0x 32-byte hex string"),
   userAddress: z.string().regex(ADDRESS, "userAddress must be a 0x 20-byte address"),
   grantToken: z.string().min(1).max(128).optional(),
+})
+
+const ReservationSchema = z.object({
+  keyId: KEY_ID,
+  timestamp: z.number().int(),
 })
 
 const AvailableSchema = z.object({
@@ -55,6 +64,13 @@ const AccountSchema = z.object({
 export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string) =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${userAddress.toLowerCase()}`
 
+export const DOMAIN_RESERVATION_PREIMAGE = (subject: string, timestamp: number) =>
+  `OBSIDION_ACCT_AUTH_V1:DOMAIN_RESERVATION:${subject.toLowerCase()}:${timestamp}`
+
+/** How far a lookup's signed timestamp may sit from this server's clock. The preimage has no
+ * nonce, so this is what stops a captured lookup being replayed indefinitely. */
+export const RESERVATION_FRESHNESS_SECONDS = 300
+
 /** Camps the campaign may record. Both earn the same schedule; the value is kept for operators
  * reading the table, not to branch on. */
 const EntitlementSchema = z.object({
@@ -65,7 +81,7 @@ const EntitlementSchema = z.object({
 export function createDomainRouter(
   service: DomainService,
   gateDeps: Omit<CredentialGateOptions, "preimage">,
-  limiters: Pick<AccountServiceLimiters, "onboardingGated">,
+  limiters: Pick<AccountServiceLimiters, "onboardingGated" | "onboardingRequests">,
   entitlementsToken: string,
 ): Router {
   const router = Router()
@@ -125,10 +141,54 @@ export function createDomainRouter(
     }
   })
 
+  /**
+   * The claim ledger key, namespaced by the gate-verified credential kind. Only test mode, where
+   * the gate is a pass-through, may reach a handler unstamped — anywhere else it means the gate let
+   * an unverified caller through.
+   */
+  const ledgerKey = (req: Request): string => {
+    const ctx = req as Request & CredentialContext
+    if (!ctx.credentialKind && !gateDeps.testMode) {
+      throw new Error("gated request reached the handler with no verified credential kind")
+    }
+    return `${ctx.credentialKind ?? "test"}:${req.body.keyId}`
+  }
+
   const gate: RequestHandler = requireCredential({
     ...gateDeps,
     preimage: (req) => DOMAIN_SIGN_PREIMAGE(req.body.nameHash, req.body.userAddress),
   })
+
+  const reservationGate: RequestHandler = requireCredential({
+    ...gateDeps,
+    preimage: (req) => DOMAIN_RESERVATION_PREIMAGE(req.body.keyId, req.body.timestamp),
+  })
+
+  const freshTimestamp: RequestHandler = (req, res, next) => {
+    const skew = Math.abs(Math.floor(Date.now() / 1000) - req.body.timestamp)
+    if (skew > RESERVATION_FRESHNESS_SECONDS) {
+      res.status(401).json({ error: "stale credential" })
+      return
+    }
+    next()
+  }
+
+  // Shares the request ceiling with /sign but never the name budget, which would charge every
+  // lookup as a nameless body.
+  router.post(
+    "/reservation",
+    limiters.onboardingRequests,
+    validateRequest(ReservationSchema),
+    reservationGate,
+    freshTimestamp,
+    async (req, res) => {
+      try {
+        res.json({ nameHashes: await service.claimedNames(ledgerKey(req)) })
+      } catch (err) {
+        respondHttpError(res, err, "domain/reservation")
+      }
+    },
+  )
 
   router.post(
     "/sign",
@@ -137,15 +197,9 @@ export function createDomainRouter(
     gate,
     async (req, res) => {
       try {
-        // Ledger key is namespaced by the gate-verified credential kind. Only test mode, where the
-        // gate is a pass-through, may reach the handler unstamped — anywhere else it means the
-        // gate let an unverified caller through.
         const ctx = req as Request & CredentialContext
-        if (!ctx.credentialKind && !gateDeps.testMode) {
-          throw new Error("gated request reached the handler with no verified credential kind")
-        }
         const out = await service.signName({
-          keyId: `${ctx.credentialKind ?? "test"}:${req.body.keyId}`,
+          keyId: ledgerKey(req),
           nameHash: req.body.nameHash,
           userAddress: req.body.userAddress,
           // Test mode runs the gate as a pass-through and stamps no subject; the caller's keyId

@@ -22,10 +22,10 @@
 # the bundle as the wallet's fallback for an unreachable store, and it runs before finalize
 # publishes the document. Two consequences. A run that also ships a slice layer bakes the version
 # being moved off — the fallback is one deploy behind until build-web bakes the run's composed
-# document instead of the store. And for a profile id the store does not have yet — a
+# document instead of the store. And for a generation with no current.json yet — a
 # MANIFEST_AZTEC_VERSION bump, or a tier's first stand-up — dispatch once with web_wallet unticked
-# (publishes the document), then once with only web_wallet ticked; a run that forgets fails at
-# build-web and publishes nothing.
+# (publishes and promotes the document), then once with only web_wallet ticked; a run that forgets
+# fails at build-web and publishes nothing.
 
 name: Deploy zkMoney
 
@@ -138,6 +138,8 @@ jobs:
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 60
+    outputs:
+      current_etag: ${{ steps.current-pointer.outputs.current_etag }}
     steps:
       - uses: actions/checkout@v4
 
@@ -164,6 +166,13 @@ jobs:
           OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
           OXIDE_PORTAL: ${{ vars.OXIDE_PORTAL }}
         run: .github/scripts/deploy-gates.sh "${{ inputs.target }}"
+
+      - name: Snapshot current profile pointer
+        if: inputs.infra && inputs.contracts
+        id: current-pointer
+        env:
+          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+        run: .github/scripts/publish-manifest.sh snapshot-current "${{ inputs.target }}"
 
       - uses: hashicorp/setup-terraform@v3
         if: inputs.infra
@@ -633,4 +642,5 @@ jobs:
       - name: Promote — the single store write
         env:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+          EXPECTED_CURRENT_ETAG: ${{ needs.prepare.outputs.current_etag }}
         run: PROMOTE=true .github/scripts/publish-manifest.sh finalize "${{ inputs.target }}" "${{ github.sha }}"

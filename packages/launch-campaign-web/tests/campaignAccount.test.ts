@@ -9,11 +9,21 @@ import {
   PhoneRequiredError,
   SingleSaltProviderError,
   UnsupportedProviderError,
+  deriveMskHexFromPrf,
 } from "@obsidion/passkey-web"
-import { GPM_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
-import { FakePasskeyCeremony } from "../../passkey-web/test/support/fakePasskeyCeremony"
+import {
+  APPLE_ICLOUD_AAGUID,
+  GPM_AAGUID,
+  YUBIKEY_5_USB_A_AAGUID,
+  ZERO_AAGUID,
+} from "@obsidion/core/constants"
+import {
+  FakePasskeyCeremony,
+  type FakeCeremonyOptions,
+} from "../../passkey-web/test/support/fakePasskeyCeremony"
 import {
   __setCeremonyForTests,
+  __setMisreportsCrossDeviceForTests,
   __setPostureForTests,
   __setExtraProvidersForTests,
   completeReservation,
@@ -106,10 +116,10 @@ function installLocalStorage(): void {
 }
 
 /** A phone provider: platform attachment, local route, both slots, backup-eligible. */
-const phoneFake = (over = {}) =>
+const phoneFake = (over: FakeCeremonyOptions = {}) =>
   new FakePasskeyCeremony({ manager: "gpm", route: "local", ...over })
 /** A laptop-over-QR provider: cross-platform attachment, cross-device route. */
-const laptopFake = (over = {}) =>
+const laptopFake = (over: FakeCeremonyOptions = {}) =>
   new FakePasskeyCeremony({ manager: "gpm", route: "cross-device", ...over })
 
 beforeEach(() => {
@@ -121,6 +131,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   __setCeremonyForTests(new FakePasskeyCeremony())
   __setPostureForTests(undefined)
+  __setMisreportsCrossDeviceForTests(undefined)
   __setExtraProvidersForTests(undefined)
   delete (globalThis as { localStorage?: unknown }).localStorage
 })
@@ -324,6 +335,113 @@ describe("a wallet whose key lives on a security key", () => {
     )
     expect(currentCampaignIdentity()).toBeUndefined()
     expect(seen.reserveBody).toBeUndefined()
+  })
+})
+
+describe("a browser that mislabels a cross-device answer", () => {
+  /** iCloud Keychain on the phone, reached over QR, labelled as the laptop's own. */
+  const applePhone = (over: FakeCeremonyOptions = {}) =>
+    new FakePasskeyCeremony({
+      manager: "icloud",
+      route: "cross-device",
+      aaguid: APPLE_ICLOUD_AAGUID,
+      transports: ["hybrid", "internal"],
+      attachment: "platform",
+      ...over,
+    })
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+  it("reads the live user agent when the seam is unset", async () => {
+    vi.stubGlobal("navigator", {
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15",
+    })
+    stubApi()
+    __setCeremonyForTests(applePhone())
+    __setPostureForTests("laptop")
+    const identity = await selectCampaignIdentity("create", "alice")
+    expect(identity.slot).toBe("first")
+  })
+
+  it("creates on a laptop from Apple's mislabelled answer, bound to the first slot", async () => {
+    stubApi()
+    const fake = applePhone()
+    __setCeremonyForTests(fake)
+    __setPostureForTests("laptop")
+    __setMisreportsCrossDeviceForTests(true)
+    const identity = await selectCampaignIdentity("create", "alice")
+    expect(identity.slot).toBe("first")
+    const credentialId = [...fake.creds.keys()][0]!
+    expect(identity.candidates.first).toBe(deriveMskHexFromPrf(fake.prfFor(credentialId, "first")))
+    expect(passkeyHandoffHint()?.credentialId).toBe(credentialId)
+    await flush()
+    expect(JSON.parse(localStorage.getItem("lcw.passkeyEnv")!).attachment).toBe("platform")
+  })
+
+  it("without the seam the mislabel is refused as before, leaving nothing behind", async () => {
+    stubApi()
+    __setCeremonyForTests(applePhone())
+    __setPostureForTests("laptop")
+    __setMisreportsCrossDeviceForTests(false)
+    await expect(selectCampaignIdentity("create", "alice")).rejects.toBeInstanceOf(
+      PhoneRequiredError,
+    )
+    expect(currentCampaignIdentity()).toBeUndefined()
+    expect(localStorage.getItem("lcw.passkey-hint")).toBeNull()
+  })
+
+  it("corrects only a measured phone provider over the phone route, never an unmeasured one or a key", async () => {
+    const key = new FakePasskeyCeremony({
+      manager: "security-key",
+      route: "cross-device",
+      transports: ["usb"],
+      backupEligible: false,
+      aaguid: YUBIKEY_5_USB_A_AAGUID,
+      attachment: "platform",
+    })
+    const manager = laptopFake({
+      aaguid: "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f",
+      transports: ["hybrid"],
+      attachment: "platform",
+    })
+    for (const fake of [manager, key]) {
+      stubApi()
+      __setCeremonyForTests(fake)
+      __setPostureForTests("laptop")
+      __setMisreportsCrossDeviceForTests(true)
+      await expect(selectCampaignIdentity("create", "alice")).rejects.toBeInstanceOf(
+        PhoneRequiredError,
+      )
+      expect(currentCampaignIdentity()).toBeUndefined()
+    }
+  })
+
+  it("signs in on a laptop from a mislabelled answer when the campaign knows the key", async () => {
+    const fake = phoneFake()
+    __setCeremonyForTests(fake)
+    __setPostureForTests("phone")
+    stubApi()
+    const phone = await selectCampaignIdentity("create", "alice")
+
+    fake.opts.route = "cross-device"
+    fake.opts.attachment = "platform"
+    __setPostureForTests("laptop")
+    __setMisreportsCrossDeviceForTests(false)
+    stubApi({ known: [phone.address.toLowerCase()] })
+    await expect(selectCampaignIdentity("passkey", "alice")).rejects.toBeInstanceOf(
+      PhoneRequiredError,
+    )
+
+    __setMisreportsCrossDeviceForTests(true)
+    stubApi({ known: [phone.address.toLowerCase()] })
+    const entered = await selectCampaignIdentity("passkey", "alice")
+    expect(entered.address).toBe(phone.address)
+
+    stubApi({ known: [] })
+    await expect(selectCampaignIdentity("passkey", "alice")).rejects.toBeInstanceOf(
+      NoWalletForPasskeyError,
+    )
+    expect(currentCampaignIdentity()).toBeUndefined()
   })
 })
 

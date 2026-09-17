@@ -36,6 +36,7 @@ import {
 } from "../deposit/sipaRecovery"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { getPendingStore } from "./webRegistration"
+import { readRegistrationAmounts } from "./registrationTerms"
 import { requireNameClaim } from "./nameClaim"
 import type { OnboardingKeys } from "./oxideOnboarding"
 import { reportRegistrationDepositSwept } from "./registrationFunnel"
@@ -150,6 +151,18 @@ export async function manualRegistrationSweep(
   })
   if (balance === 0n) {
     throw new Error("This deposit has already been swept. It will appear in your balance shortly.")
+  }
+
+  const schedule = claim.terms
+    ? { fee: BigInt(claim.terms.fee), minimum: BigInt(claim.terms.minDeposit) }
+    : await readRegistrationAmounts(config)
+  if (schedule.fee !== BigInt(record.fee)) {
+    throw new Error(
+      "The current quote does not match this address. Recover the original deposit before registering at the earned price.",
+    )
+  }
+  if (balance < schedule.fee + schedule.minimum) {
+    throw new Error("The deposit does not yet cover this registration's fee and opening balance.")
   }
 
   // The controller resolves the metadata registry off the NameRegistry at sweep time, and checks
