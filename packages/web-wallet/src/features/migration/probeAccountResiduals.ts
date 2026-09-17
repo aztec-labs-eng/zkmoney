@@ -19,6 +19,7 @@ import {
   setupSipaDiscovery,
   TransactionStorage,
   WithdrawalStorage,
+  deriveBootstrapKey,
 } from "@obsidion/front-core"
 import {
   fetchSipaNotes,
@@ -27,6 +28,7 @@ import {
   SIPABroadcasterContract,
   type ObsidionAccount,
   type ObsidionWallet,
+  predictAccountAddress,
 } from "@obsidion/sdk"
 import { erc20Abi, type Address } from "viem"
 import { getConfig } from "../../config/env"
@@ -130,6 +132,15 @@ export async function probeAccountResiduals(
           recipientL2Address: recipient.toString(),
           stealthPublicKey,
           tuple,
+          // An account-protocol deployment commits its SIPAs to the owner's L1 account.
+          recoveryAccount:
+            tuple.sipaRecoveryProtocol === "account" && tuple.accountFactory
+              ? await predictAccountAddress(
+                  publicClient,
+                  tuple.accountFactory as Address,
+                  deriveBootstrapKey(msk).address,
+                )
+              : undefined,
         })
       },
       balance: (tuple, sipaAddress) =>
