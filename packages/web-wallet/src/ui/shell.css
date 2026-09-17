@@ -2868,6 +2868,7 @@
   cursor: default;
 }
 .ww-deposit__connect-icon {
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2900,6 +2901,7 @@
   font-size: 12px;
 }
 .ww-qr-card {
+  flex: none;
   width: min(300px, 100%);
   margin: 0 auto;
   display: flex;
