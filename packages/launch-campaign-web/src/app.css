@@ -397,12 +397,14 @@ button {
 
 /* ---- Landing ----------------------------------------------------------- */
 
+/* Large and anchored past the viewport's left edge, so only the ring's right arc shows — the
+   cascading coin stack on the Figma frame. */
 .lcw-landing__coins {
   position: absolute;
-  top: 87px;
-  left: calc(50% - 1060px);
-  width: 1004px;
-  height: 1004px;
+  top: 90px;
+  left: -350px;
+  width: 920px;
+  height: 920px;
   pointer-events: none;
   z-index: 1;
 }
@@ -424,27 +426,18 @@ button {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  /* Centers in the space left above the in-flow feature card. */
+  /* Centers in the space left above the footer links. */
   margin-top: auto;
   margin-bottom: auto;
 }
 
-.lcw-landing__badge {
-  display: flex;
-  align-items: center;
-  width: fit-content;
-  height: 30px;
-  margin: 0 0 32px;
-  padding: 3px 12px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  font-family: var(--lcw-mono);
-  font-size: 12px;
-  color: var(--accent-green);
-}
-
+/* Bottom of the screen, at the hero column's left edge — which the frame reads as centered
+   under the CTA button (the row and the button are near-equal widths). */
 .lcw-landing__terms {
+  align-self: flex-end;
+  width: min(556px, 100%);
   display: flex;
+  justify-content: flex-start;
   gap: 26px;
   margin: 0;
   font-size: 11px;
@@ -494,65 +487,20 @@ button {
   color: var(--text-secondary);
 }
 
-/* In flow below the CTA block so the two can never collide; the transform reproduces the
-   Figma offset (card left edge at calc(50% - 56px)) without affecting layout. */
-.lcw-landing__info {
-  flex: none;
-  align-self: center;
-  transform: translateX(222px);
-  margin-top: 32px;
-  width: 556px;
-  display: flex;
-  gap: 23px;
-  padding: 12px 16px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
-}
-
-.lcw-landing__feature {
-  flex: 1;
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  min-width: 0;
-}
-
-.lcw-landing__feature-icon {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.1);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+/* The "Sign in" link inside the microcopy, and its header pill twin below. */
+.lcw-landing__signin {
+  padding: 0;
+  border: none;
+  background: none;
   color: #fff;
+  font-size: inherit;
+  line-height: inherit;
+  font-weight: 700;
 }
 
-.lcw-landing__feature-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 2px 0;
-}
-
-.lcw-landing__feature-text b {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.2;
-  color: var(--text-primary);
-  white-space: nowrap;
-}
-
-.lcw-landing__feature-text span {
-  font-size: 11px;
-  line-height: 1.35;
-  color: var(--text-secondary);
-}
-
-.lcw-landing__divider {
-  width: 1px;
-  background: rgba(255, 255, 255, 0.08);
+.lcw-landing__signin:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* ---- Waitlist (the joined resting screen) ----------------------------------------------- */
@@ -2238,7 +2186,7 @@ button {
 
 /* ---- Mobile ------------------------------------------------------------- */
 /* From the 402px mobile Figma frames: centered hero under a 200px top inset, coins full-bleed
-   below the text, feature callouts and joined-badge off-canvas (hidden). */
+   below the text, header sign-in pill hidden. */
 
 @media (max-width: 1023px) {
   .lcw-header {
@@ -2290,10 +2238,6 @@ button {
     margin: 0;
   }
 
-  .lcw-landing__badge {
-    display: none;
-  }
-
   .lcw-landing__headline {
     font-size: clamp(40px, 12vw, 48px);
   }
@@ -2318,8 +2262,12 @@ button {
     transform: translateX(-50%);
   }
 
-  .lcw-landing__info {
+  .lcw-header__signin {
     display: none;
+  }
+
+  .lcw-landing__terms {
+    justify-content: center;
   }
 
   .lcw-waitlist__content {
@@ -2394,4 +2342,9 @@ button {
   color: #fff;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+.lcw-header__signin {
+  gap: 8px;
+  font-weight: 600;
 }

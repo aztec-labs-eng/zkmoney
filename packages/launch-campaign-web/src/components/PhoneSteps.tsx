@@ -66,17 +66,25 @@ function WarningMark() {
  * The two things a laptop user does next, shown before every ceremony. Copy and the choice between
  * its variants come from the package, so both web fronts say the same thing; the numbered rows use
  * the design-system classes the campaign already loads.
+ *
+ * A creation takes `onChoose` and offers the routes: it asks for a cross-device authenticator, so
+ * the browser opens on the one the user names. A sign-in takes `onContinue` and offers one button,
+ * because an assertion cannot be steered — the browser weighs the hint against the passkeys it can
+ * already reach and may open its own list instead.
  */
 export function PhoneSteps({
   onChoose,
+  onContinue,
   onCancel,
   reach,
 }: {
-  onChoose: (hint: PasskeyHint) => void
+  onChoose?: (hint: PasskeyHint) => void
+  onContinue?: () => void
   onCancel: () => void
   reach: PhoneReach
 }) {
   const copy = stepsCopyFor(reach)
+  const steps = onChoose ? copy.createSteps : copy.signInSteps
   return (
     <div className="lcw-phone-steps" data-testid="phone-steps">
       <div className="lcw-phone-steps__hero">
@@ -86,33 +94,38 @@ export function PhoneSteps({
           {copy.hero.title}
         </p>
       </div>
-      {/* The campaign only ever creates. */}
-      {copy.createSteps.map((text, i) => (
+      {steps.map((text, i) => (
         <div className="zkm-step-row" key={i}>
           <span className="zkm-step-row__bullet">{i + 1}</span>
           <span className="zkm-step-row__text">{text}</span>
         </div>
       ))}
       <p className="lcw-phone-steps__caption">{copy.caption}</p>
-      {copy.routes.map((route, i) =>
-        i === 0 ? (
-          <GradientButton
-            key={route.hint}
-            onClick={() => onChoose(route.hint)}
-            className="lcw-phone-steps__continue"
-          >
-            {route.label}
-          </GradientButton>
-        ) : (
-          <button
-            key={route.hint}
-            className="lcw-phone-steps__alt"
-            data-testid={`phone-steps-${route.hint}`}
-            onClick={() => onChoose(route.hint)}
-          >
-            {route.label}
-          </button>
-        ),
+      {onChoose &&
+        copy.routes.map((route, i) =>
+          i === 0 ? (
+            <GradientButton
+              key={route.hint}
+              onClick={() => onChoose(route.hint)}
+              className="lcw-phone-steps__continue"
+            >
+              {route.label}
+            </GradientButton>
+          ) : (
+            <button
+              key={route.hint}
+              className="lcw-phone-steps__alt"
+              data-testid={`phone-steps-${route.hint}`}
+              onClick={() => onChoose(route.hint)}
+            >
+              {route.label}
+            </button>
+          ),
+        )}
+      {onContinue && (
+        <GradientButton onClick={onContinue} className="lcw-phone-steps__continue">
+          {PHONE_STEPS_COPY.continueLabel}
+        </GradientButton>
       )}
       <button className="lcw-textlink" data-testid="phone-steps-cancel" onClick={onCancel}>
         {PHONE_STEPS_COPY.cancelLabel}

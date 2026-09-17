@@ -296,6 +296,11 @@ async function signIn(identity: CampaignIdentity): Promise<void> {
   rememberCampaignSession()
 }
 
+/** Signs the identity selected on this page into the app's session (the landing page's Sign in). */
+export async function signInCurrentIdentity(): Promise<void> {
+  await signIn(requireIdentity())
+}
+
 export type ReserveOutcome =
   | { kind: "reserved"; claim: NameClaimResponse }
   | { kind: "blocked" }

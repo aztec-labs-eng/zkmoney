@@ -30,8 +30,6 @@ export interface QueueStats {
   /** Spots moved up today ("+X spots today!"). */
   deltaToday: number
   estimatedWaitDays: number
-  /** Rolling 24h count of join completions (landing page counter). */
-  joined24h: number
 }
 
 export type SignOutcome = "success" | "already-claimed" | "failure"
@@ -159,7 +157,6 @@ let stats: QueueStats = {
   position: 4032,
   deltaToday: 241,
   estimatedWaitDays: 4,
-  joined24h: 1200,
 }
 
 const statsListeners = new Set<StatsListener>()
@@ -179,7 +176,6 @@ setInterval(() => {
     ...stats,
     position: positionOverride ?? Math.max(1, stats.position - moveUp),
     deltaToday: stats.deltaToday + moveUp,
-    joined24h: stats.joined24h + (Math.random() < 0.7 ? 1 : 0),
   }
   statsListeners.forEach((cb) => cb(stats))
 }, 4000)

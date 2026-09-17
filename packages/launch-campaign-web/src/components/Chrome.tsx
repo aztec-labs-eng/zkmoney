@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import iconKey from "../assets/icon-key.svg"
 import logoMark from "../assets/logo-mark.svg"
 import bgGradient from "../assets/bg-gradient.svg"
 import { DEV_TOOLS_ENABLED, type WaitlistUser } from "../mocks"
@@ -34,7 +35,7 @@ export function StatusBadge() {
 }
 
 /** Landing header: zk.money app-icon logo + wordmark. */
-export function LandingHeader() {
+export function LandingHeader({ onSignIn }: { onSignIn?: () => void }) {
   return (
     <header className="lcw-header">
       <div className="lcw-logo-group">
@@ -50,7 +51,12 @@ export function LandingHeader() {
       </div>
       <div className="lcw-header__actions">
         <DocsLink />
-        {status ?? <StatusBadge />}
+        {onSignIn && (
+          <GlassPill className="lcw-header__signin" onClick={onSignIn}>
+            Sign in
+            <img src={iconKey} alt="" width={16} height={16} />
+          </GlassPill>
+        )}
       </div>
     </header>
   )
