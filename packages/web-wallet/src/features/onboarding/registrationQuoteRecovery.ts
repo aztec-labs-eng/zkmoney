@@ -310,7 +310,7 @@ export function reconcileRegistrationRefund(
   const remembered = hash !== undefined && refundEvidence(record).includes(hash)
   // A settled record in the registration token vouches for its hash without a receipt.
   const unread = hash !== undefined && !remembered && !(settled && named)
-  const unsettled = hash !== undefined && !settled && named
+  const unsettled = hash !== undefined && !settled && named && recovering(deposit)
   if (!unread && !unsettled && unsized.length === 0) return Promise.resolve()
   const key = `${deposit.sipaAddress.toLowerCase()}:${hash ?? ""}`
   let inflight = reconciling.get(key)
@@ -347,7 +347,8 @@ export function reconcileRegistrationRefund(
         functionName: "balanceOf",
         args: [record.sipaAddress as Address],
       })
-      if (balance === 0n)
+      const latest = store.get(deposit.sipaAddress)
+      if (balance === 0n && latest && recovering(latest) && latest.recoveryTxHash === hash)
         await store.upsert(deposit.sipaAddress, { phase: "recovered", recoveryTxHash: hash })
     })()
       .catch(() => undefined)
@@ -355,6 +356,28 @@ export function reconcileRegistrationRefund(
     reconciling.set(key, inflight)
   }
   return inflight
+}
+
+/** A stamped recovery is this deposit's until a sweep of the address lands or is claimed. */
+function recovering(deposit: SIPADepositRecord): boolean {
+  return !deposit.sweepTxHash && deposit.phase !== "pendingClaim" && deposit.phase !== "claimed"
+}
+
+/**
+ * A refunded address the registration re-enters starts a new deposit cycle on the rail. The
+ * recovery stays as refund evidence; a settled record would never be scanned for the new deposit.
+ */
+export async function reopenRefundedDeposit(record: PendingRegistrationRecord): Promise<void> {
+  const store = SIPADepositStore.get(webStorage)
+  await store.load()
+  const deposit = store.get(record.sipaAddress as Address)
+  if (deposit?.phase !== "recovered") return
+  await store.upsert(deposit.sipaAddress, {
+    phase: "broadcast",
+    amount: "0",
+    recoveryTxHash: undefined,
+    endTime: undefined,
+  })
 }
 
 export function useRegistrationRefunded(record: PendingRegistrationRecord | null): boolean {

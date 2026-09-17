@@ -26,6 +26,7 @@ import {
   saveRegistrationTerms,
 } from "../src/features/onboarding/registrationTerms"
 import { canManualRegistrationSweep } from "../src/features/onboarding/registrationSweep"
+import { reconcileRegistrationRefund } from "../src/features/onboarding/registrationQuoteRecovery"
 import {
   recordDepositAdmission,
   hasWalletEntry,
@@ -622,6 +623,10 @@ describe("refund then restart the earned registration", () => {
       earnedExpected: true,
     })
     expect(hasWalletEntry()).toBe(true)
+    // The rail starts the address over: the old recovery is evidence, not the new deposit's state.
+    const rail = SIPADepositStore.get(webStorage)
+    expect(rail.get(OLD)).toMatchObject({ phase: "broadcast", amount: "0" })
+    expect(rail.get(OLD)?.recoveryTxHash).toBeUndefined()
     h.balance.mockResolvedValue(5n * DAI)
     await expect(manualRegistrationSweep(getPendingStore().get(OWNER)!, { keys })).resolves.toBe(
       HASH,
@@ -630,6 +635,10 @@ describe("refund then restart the earned registration", () => {
       expect.objectContaining({ sipaAddress: OLD }),
       expect.anything(),
     )
+    // The swept deposit keeps its progress through a reconciliation of the historical refund.
+    h.balance.mockResolvedValue(0n)
+    await reconcileRegistrationRefund(getPendingStore().get(OWNER)!, h.config)
+    expect(rail.get(OLD)).toMatchObject({ phase: "sweeping", sweepTxHash: HASH })
   })
   it("archives the old record before the quote, so a refusal before the derivation keeps it", async () => {
     h.sign.mockRejectedValueOnce(new Error("rpc down"))

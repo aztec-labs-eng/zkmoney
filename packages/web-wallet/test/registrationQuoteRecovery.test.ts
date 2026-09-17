@@ -540,6 +540,13 @@ describe("a refund submitted in an earlier session", () => {
     h.balance.mockResolvedValue(5n * dai)
     await expect(prepareRegistrationRefund(record, config)).resolves.toMatchObject({ amount: "5" })
   })
+  it("never settles a deposit a later sweep took past its recovery stamp", async () => {
+    await markRefunded()
+    expect(registrationRefunded(record)).toBe(true)
+    await rail().upsert(sipa, { phase: "pendingClaim", sweepTxHash: `0x${"88".repeat(32)}` })
+    await reconcileRegistrationRefund(record, config)
+    expect(rail().get(sipa)?.phase).toBe("pendingClaim")
+  })
   it("is left alone while its receipt is still unknown", async () => {
     await stamped()
     h.receipt.mockRejectedValue(new Error("not found"))

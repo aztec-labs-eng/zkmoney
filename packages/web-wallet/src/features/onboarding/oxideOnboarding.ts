@@ -13,7 +13,11 @@
  */
 import { forgetDepositAdmission, refundedEntry } from "../identity/admission"
 import { assertEarnedQuote } from "./earnedQuote"
-import { assertRegistrationRefunded, assertRegistrationUnfunded } from "./registrationQuoteRecovery"
+import {
+  assertRegistrationRefunded,
+  assertRegistrationUnfunded,
+  reopenRefundedDeposit,
+} from "./registrationQuoteRecovery"
 import { Fr } from "@aztec/aztec.js/fields"
 import { keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
@@ -914,6 +918,7 @@ export async function claimTag(
         }
         forgetDepositAdmission(refundedRecord)
         forgetReplacedRegistration(refundedRecord.sipaAddress)
+        await reopenRefundedDeposit(refundedRecord)
       }
       return result
     }
