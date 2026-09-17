@@ -21,3 +21,25 @@ variable "oidc_provider_arn" {
   type        = string
   default     = null
 }
+
+variable "slack_alerts_workspace_id" {
+  description = "Slack workspace/team ID authorized with Amazon Q Developer in chat applications for production alerts. Supply it on every plan/apply; it is an identifier, not a secret."
+  type        = string
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^T[A-Z0-9]+$", var.slack_alerts_workspace_id))
+    error_message = "slack_alerts_workspace_id must be a Slack workspace/team ID beginning with T."
+  }
+}
+
+variable "slack_alerts_channel_id" {
+  description = "Slack channel ID receiving production alerts. Supply it on every plan/apply; it is an identifier, not a secret."
+  type        = string
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^[CG][A-Z0-9]+$", var.slack_alerts_channel_id))
+    error_message = "slack_alerts_channel_id must be a Slack public or private channel ID beginning with C or G."
+  }
+}

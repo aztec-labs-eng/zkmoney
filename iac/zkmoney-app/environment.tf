@@ -19,6 +19,17 @@ data "aws_caller_identity" "current" {
   }
 }
 
+data "aws_sns_topic" "prod_alerts" {
+  count = var.environment == "prod" ? 1 : 0
+  name  = "obsidion-prod-alerts-${var.aws_region}"
+}
+
+data "aws_sns_topic" "prod_us_east_1_alerts" {
+  count    = var.environment == "prod" ? 1 : 0
+  provider = aws.us_east_1
+  name     = "obsidion-prod-alerts-us-east-1"
+}
+
 # The campaign API reaches account-service through its one public NAT. Discover the live gateway
 # from the campaign VPC rather than pinning an EIP or reading the other root's whole state. Both
 # lookups require exactly one match, so a missing campaign stack or a later move to HA NAT fails the
@@ -149,8 +160,10 @@ module "app_tier" {
   # WEB_WALLET_CAMPAIGN_URL the wallet build bakes for the tier (docs/deploy-runbook.md §3.4 checks).
   web_wallet_campaign_origin = var.environment == "prod" ? null : "https://launch.staging.zk.money"
 
-  observability_enabled         = true
-  observability_actions_enabled = false
+  observability_enabled                     = true
+  observability_actions_enabled             = var.environment == "prod"
+  observability_notification_topic_arn      = one(data.aws_sns_topic.prod_alerts[*].arn)
+  edge_observability_notification_topic_arn = one(data.aws_sns_topic.prod_us_east_1_alerts[*].arn)
 
   config_service_bucket_name = var.config_service_bucket_name
   # Which document to fetch is an operator knob; which identity the tier accepts is a property of
