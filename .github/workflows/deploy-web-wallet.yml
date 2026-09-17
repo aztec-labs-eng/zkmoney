@@ -3,9 +3,7 @@
 # `Deploy zkMoney`'s web path: the Noir compile runs credential-free on the aztec pool and the
 # bundle builds from its artifact, so the two flows share one shape and one publish script.
 #
-# A merge to next that touches the wallet's own sources publishes STAGING automatically — the
-# wallet is the one layer whose deploy neither moves money nor rolls a service, so a UI iteration
-# loop costs a bundle build and an invalidation. Production publishes only through Deploy zkMoney
+# Staging publication requires an explicit dispatch. Production publishes through Deploy zkMoney
 # from a protected release tag.
 #
 # The build runs here, not on any hosting platform: it needs the PAT-authenticated vendor/oxide
@@ -21,24 +19,6 @@ name: CD — Web Wallet
 
 on:
   workflow_dispatch:
-  push:
-    branches: [next]
-    # Only the sources that reach the bundle. A backend, iac or docs merge must not queue behind
-    # the tier mutex for a bundle that would be byte-identical.
-    paths:
-      - packages/web-wallet/**
-      - "scripts/metrics/**"
-      - packages/front-core/**
-      - packages/design-system/**
-      - packages/sdk/**
-      - packages/core/**
-      - packages/config-client/**
-      - packages/passkey-web/**
-      - packages/proving-progress/**
-      - packages/contracts/**
-      - pnpm-lock.yaml
-      - .github/workflows/deploy-web-wallet.yml
-      - .github/scripts/web-wallet-publish.sh
 
 env:
   AZTEC_VERSION: 5.2.0
