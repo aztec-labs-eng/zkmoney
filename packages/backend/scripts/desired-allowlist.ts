@@ -39,17 +39,12 @@ try {
       (pointer.toLowerCase() !== previous.address && pointer.toLowerCase() !== controller.toLowerCase())
     )
       throw new Error("The reviewed previous controller changed")
-    const abi = parseAbi([
-      "function NAME_REGISTRY() view returns (address)",
-      "function LEGACY_CONTROLLER() view returns (address)",
-    ])
+    const abi = parseAbi(["function NAME_REGISTRY() view returns (address)"])
     if (
       (await client.readContract({ address: controller, abi, functionName: "NAME_REGISTRY" })).toLowerCase() !==
-        registry.toLowerCase() ||
-      (await client.readContract({ address: controller, abi, functionName: "LEGACY_CONTROLLER" })).toLowerCase() !==
-        previous.address
+      registry.toLowerCase()
     )
-      throw new Error("The replacement controller is not compatible with this transition")
+      throw new Error("The replacement controller does not bind the reviewed registry")
   } else if (pointer.toLowerCase() !== controller.toLowerCase()) throw new Error("The registration controller changed")
   if (
     controller.toLowerCase() !== input.controller.toLowerCase() ||
