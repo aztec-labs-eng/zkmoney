@@ -133,6 +133,8 @@ export interface OxideEnvTuple {
    * `timestamp` and leaves this alone, so an L1 scan for the deployment starts here.
    */
   deployedAt: string
+  /** The number of the L1 block the deployment's own transactions start at, as a decimal string. */
+  deployedAtBlock?: string
   /** L1 TEE portal address (20-byte hex). */
   portal: string
   /** L1 chain id as a decimal string. */

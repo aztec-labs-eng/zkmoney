@@ -76,6 +76,24 @@ function optionalString(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined
 }
 
+/** An ISO-8601 instant, kept verbatim alongside its epoch ms. Both callers bound something by it. */
+function requireIsoTimestamp(value: unknown, field: string): { iso: string; ms: number } {
+  const iso = requirePattern(value, /^\d{4}-\d{2}-\d{2}T/, field)
+  const ms = Date.parse(iso)
+  if (Number.isNaN(ms)) {
+    throw new OxideManifestValidationError(
+      `oxide env registry: ${field} is not parseable (got ${JSON.stringify(iso)})`,
+    )
+  }
+  return { iso, ms }
+}
+
+/** A non-negative integer as a decimal string; anything else reads as absent. */
+function optionalDecimal(value: unknown): string | undefined {
+  if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) return String(value)
+  return typeof value === "string" && /^\d+$/.test(value) ? value : undefined
+}
+
 export interface ExtractOxideEnvTupleOptions {
   /**
    * Enforce the strict mainnet (`prod.v4.json`) schema: the a1/SIPA/fee address
@@ -228,18 +246,13 @@ export function parseDeployment(entry: Record<string, unknown>): {
   tuple: OxideEnvTuple
   timestampMs: number
 } {
-  const updatedAt = requirePattern(entry.updatedAt, /^\d{4}-\d{2}-\d{2}T/, "updatedAt")
-  const timestampMs = Date.parse(updatedAt)
-  if (Number.isNaN(timestampMs)) {
-    throw new OxideManifestValidationError(
-      `oxide env registry: updatedAt is not parseable (got ${JSON.stringify(updatedAt)})`,
-    )
-  }
+  const { iso: updatedAt, ms: timestampMs } = requireIsoTimestamp(entry.updatedAt, "updatedAt")
   const tuple: OxideEnvTuple = {
     version: requirePattern(entry.label, /\S/, "label"),
     gitSha: optionalString(entry.gitSha) ?? "",
     timestamp: updatedAt,
-    deployedAt: requirePattern(entry.deployedAt, /^\d{4}-\d{2}-\d{2}T/, "deployedAt"),
+    deployedAt: requireIsoTimestamp(entry.deployedAt, "deployedAt").iso,
+    deployedAtBlock: optionalDecimal(entry.deployedAtBlock),
     portal: requirePattern(entry.portal, L1_ADDRESS, "portal"),
     token: requirePattern(entry.token, L1_ADDRESS, "token"),
     l2Token: requirePattern(entry.l2Token, L2_ADDRESS, "l2Token"),
