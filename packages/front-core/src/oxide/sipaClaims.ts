@@ -339,9 +339,10 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
 
     // Records are the authoritative list of self-initiated SIPAs, so one whose note is absent
     // (discovery raced the broadcast, PXE reset) still syncs — synthesized into the same pipeline,
-    // pinned to its recorded address.
+    // pinned to its recorded address. A settled record is done, unless a PXE wipe marked it for a
+    // rescan: its deposit capsules are gone whether or not a note was ever seen.
     for (const r of deps.store.list()) {
-      if (!r.messageSecret || isSettledSipaPhase(r.phase)) continue
+      if (!r.messageSecret || (isSettledSipaPhase(r.phase) && !r.rescanFromDeploy)) continue
       if (r.recipientL2Address?.toLowerCase() !== deps.recipient.toString().toLowerCase()) continue
       if (seen.has(r.messageSecret.toLowerCase())) continue
       try {

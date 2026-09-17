@@ -1441,6 +1441,48 @@ describe("syncSipaDeposits after a PXE wipe", () => {
     expect(record.rescanFromDeploy).toBeUndefined()
   })
 
+  it("replays a settled record that has no discovery note: the reset mark lets it through the record loop", async () => {
+    const store = realStore()
+    await store.upsert(
+      SIPA_A,
+      {
+        phase: "claimed",
+        inboxIndex: "42",
+        claimedInboxIndexes: ["42"],
+        lastScannedBlock: (HEAD - 1_000n).toString(),
+        lastScanAt: Date.now() - 30_000,
+        networkId: "net",
+      },
+      fallback(),
+    )
+    const { deps, tokenService } = makeDeps(store as never)
+    mocks.fetchSipaNotes.mockResolvedValue([])
+    l1Sweeps([{ index: 42n, amount: 100_000n, blockNumber: HEAD - 60_000n, txHash: TX_HASH }])
+
+    // Settled and unmarked, the record is done: no read, no claim.
+    expect(await syncSipaDeposits(deps)).toMatchObject({ discovered: 0, claimed: 0 })
+    expect(mocks.readSweepEvents).not.toHaveBeenCalled()
+
+    expect(
+      await store.resetClaimTracking({ recipientL2Address: RECIPIENT_HEX, networkId: "net" }),
+    ).toBe(1)
+    const after = await syncSipaDeposits(deps)
+
+    expect(after).toMatchObject({ discovered: 1, claimed: 1, failed: 0 })
+    expect(mocks.readSweepEvents).toHaveBeenCalledTimes(1)
+    expect(mocks.readSweepEvents.mock.calls[0][2]).toBe(PORTAL_DEPLOY_BLOCK)
+    expect(tokenService.claimSweptDeposit).toHaveBeenCalledWith(
+      expect.objectContaining({ inboxIndex: 42n, amount: 100_000n }),
+    )
+    const record = store.get(SIPA_A)!
+    expect(record).toMatchObject({
+      phase: "claimed",
+      claimedInboxIndexes: ["42"],
+      lastScannedBlock: HEAD.toString(),
+    })
+    expect(record.rescanFromDeploy).toBeUndefined()
+  })
+
   it("clears the rescan mark after a scan that found no sweep, so the next scan resumes from the cursor", async () => {
     const store = realStore()
     await store.upsert(
