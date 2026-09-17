@@ -92,14 +92,10 @@ module "app_tier" {
   account_service_chain_id     = var.environment == "prod" ? "1" : "11155111"
   address_registry_bucket_name = var.environment == "prod" ? "obsidion-prod-address-registry" : "obsidion-address-registry-staging"
 
-  # zkmoney-api and paylink run the same in both tiers. The profile-dependent services do not:
-  # jwk-cron boots from a profile document and account-service profile mode reads one, so both stay
-  # off on prod until a mainnet profile is authored and a config-service store serves it — which is
-  # also why config-service itself is staging-only for now.
-  enable_oidc_jwk_cron = var.environment == "prod" ? false : true
+  # The cron boots from the tier's config profile; both tiers publish that store.
+  enable_oidc_jwk_cron = true
   enable_zkmoney_api   = true
-  # The store stands up on every tier, including prod: creating the bucket and its distribution is
-  # what a first publish needs, and nothing reads prod's until the consumer gate below flips.
+  # The profile store is the boot source for profile-backed workloads in both tiers.
   enable_config_service = true
   # Flip per tier when the wallet host stands up (staging rehearsal first) — see
   # docs/deploy-runbook.md Part 3.
