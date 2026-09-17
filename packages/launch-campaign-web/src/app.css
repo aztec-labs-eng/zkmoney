@@ -2339,4 +2339,9 @@ button {
 .lcw-header__signin {
   gap: 8px;
   font-weight: 600;
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.lcw-header__signin:not(:disabled):hover {
+  background-color: rgba(255, 255, 255, 0.22);
 }
