@@ -997,6 +997,50 @@ describe("TransactionStorage", () => {
       expect(clean.noteDropped).toBeUndefined()
     })
 
+    it("keeps the marker until the flagged row is on disk, so a failed row write is retried flagged", async () => {
+      const { transactions, adapter } = setup()
+      await transactions.markNoteDropped(["0xlater"])
+      const write = adapter.setItem.bind(adapter)
+      const failing = vi.spyOn(adapter, "setItem").mockImplementation(async (key, value) => {
+        if (key === TRANSACTIONS_STORAGE_KEY) throw new Error("disk full")
+        return write(key, value)
+      })
+
+      await expect(transactions.addIncomingTokenTransaction(incoming("0xlater"))).rejects.toThrow(
+        "disk full",
+      )
+      expect(JSON.parse((await adapter.getItem(PENDING_KEY))!)).toEqual(["0xlater"])
+      expect(await adapter.getItem(TRANSACTIONS_STORAGE_KEY)).toBeNull()
+
+      failing.mockRestore()
+      const { tx, inserted } = await transactions.addIncomingTokenTransaction(incoming("0xlater"))
+      expect(inserted).toBe(true)
+      expect(tx.noteDropped).toBe(true)
+      const persisted = JSON.parse(
+        (await adapter.getItem(TRANSACTIONS_STORAGE_KEY))!,
+      ) as TokenTransaction[]
+      expect(persisted[0]!.noteDropped).toBe(true)
+      expect(await adapter.getItem(PENDING_KEY)).toBeNull()
+    })
+
+    it("a marker outliving its row flags the row on the next write of its hash and is consumed", async () => {
+      const { transactions, adapter } = setup()
+      await transactions.addIncomingTokenTransaction(incoming("0xaaa1"))
+      await adapter.setItem(PENDING_KEY, JSON.stringify(["0xaaa1"]))
+      ;(TransactionStorage as unknown as { instance: TransactionStorage | null }).instance = null
+      const reopened = TransactionStorage.get(adapter)
+
+      const { tx, inserted } = await reopened.addIncomingTokenTransaction(incoming("0xaaa1"))
+      expect(inserted).toBe(false)
+      expect(tx.noteDropped).toBe(true)
+      const persisted = JSON.parse(
+        (await adapter.getItem(TRANSACTIONS_STORAGE_KEY))!,
+      ) as TokenTransaction[]
+      expect(persisted).toHaveLength(1)
+      expect(persisted[0]!.noteDropped).toBe(true)
+      expect(await adapter.getItem(PENDING_KEY)).toBeNull()
+    })
+
     it("the pending set survives a fresh singleton", async () => {
       const { transactions, adapter } = setup()
       await transactions.markNoteDropped(["0xlater"])

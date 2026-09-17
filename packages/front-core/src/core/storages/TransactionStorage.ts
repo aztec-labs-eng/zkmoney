@@ -728,6 +728,21 @@ export class TransactionStorage {
     else await this.storage.setItem(NOTE_DROPPED_PENDING_STORAGE_KEY, JSON.stringify([...pending]))
   }
 
+  /** A marker left behind is harmless: the next write of its hash consumes it, a resync clears it. */
+  private async consumePendingNoteDropped(txHash: string): Promise<void> {
+    try {
+      await this.withSerializedTransactions(
+        async () => {
+          const pending = await this.loadPendingNoteDropped()
+          if (pending.delete(txHash)) await this.savePendingNoteDropped(pending)
+        },
+        () => false,
+      )
+    } catch (err) {
+      logger.warn(`${LOG_PREFIX} pending noteDropped marker not removed:`, err)
+    }
+  }
+
   /**
    * Look up a token-action transaction (`send` or `receive`) by `txHash`. The
    * chain-native transfer scanner calls this for a pre-lock dedup check; the
@@ -837,13 +852,19 @@ export class TransactionStorage {
     const result = await this.withSerializedTransactions<{
       tx: TokenTransaction
       inserted: boolean
+      changed: boolean
+      flagged: boolean
     }>(
       async (transactions) => {
+        const flagged = (await this.loadPendingNoteDropped()).has(txHash)
         const existing = transactions.find(
           (tx) => normalizeTxHash(tx.txHash ?? "") === txHash,
         ) as TokenTransaction | undefined
         if (existing) {
-          return { tx: existing, inserted: false }
+          // A marker outliving its row is one whose removal failed; apply it now.
+          const changed = flagged && !existing.noteDropped
+          if (changed) existing.noteDropped = true
+          return { tx: existing, inserted: false, changed, flagged }
         }
 
         const transaction: TokenTransaction = {
@@ -860,17 +881,15 @@ export class TransactionStorage {
           blockNumber: input.blockNumber,
           requestId: input.requestId,
           amountAtomic: input.amountAtomic,
-        }
-        const pending = await this.loadPendingNoteDropped()
-        if (pending.delete(txHash)) {
-          transaction.noteDropped = true
-          await this.savePendingNoteDropped(pending)
+          ...(flagged ? { noteDropped: true as const } : {}),
         }
         transactions.push(transaction)
-        return { tx: transaction, inserted: true }
+        return { tx: transaction, inserted: true, changed: true, flagged }
       },
-      (r) => r.inserted,
+      (r) => r.changed,
     )
+    // Only once the flagged row is on disk; a failed row write leaves the marker for the retry.
+    if (result.flagged) await this.consumePendingNoteDropped(txHash)
 
     if (result.inserted && action === TokenActionEnum.RECEIVE) {
       try {
