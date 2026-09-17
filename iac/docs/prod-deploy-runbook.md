@@ -55,8 +55,7 @@ The prod root's first slice — account-service's KMS signing keys plus the SSM 
 ## Phase 2 — Foundation, address registry, images
 
 The big apply — the app-tier foundation (VPC/ALB/RDS/ECS cluster/ECR/WAF/bastion + zone lookup
-+ edge/ALB certs), the address registry, `account-service` (the only service enabled so far —
-`oidc-jwk-cron` is deferred; see "Re-enabling deferred services" below), and the remaining SSM
++ edge/ALB certs), the address registry, the enabled backend workloads, and the remaining SSM
 shells. Chicken-and-egg with the immutable ECR: services can't pull images before they're pushed,
 images can't push before the ECR exists.
 
@@ -220,30 +219,6 @@ only part is the delegation:
 - **Rollback** — each ECS service has a `deployment_circuit_breaker` (auto-rollback on a failed
   deploy); to roll back manually, re-point the service at an earlier task-def revision.
 
-## Re-enabling deferred services (oidc-jwk-cron)
+## OIDC JWK cron
 
-`oidc-jwk-cron` (the OidcKeyRegistry JWK sync worker) is **deferred from the initial prod
-launch (2026-07-14)** — only `account-service` ships first. It is gated off behind a tier flag, so
-re-enabling is one flag flip and re-running the relevant phases. `account-service`
-and all shared infra (VPC/ALB/RDS/ECR/WAF/CloudFront/bastion) are unaffected. The cron has no
-HTTP surface, no DNS record, and no database — it is a scheduled ECS task only.
-
-Reverse the deferral in this order:
-
-1. **Terraform** — in `iac/zkmoney-app/environment.tf`, flip `enable_oidc_jwk_cron`'s
-   prod branch to `true`.
-   The app-tier module then declares the EventBridge-scheduled task and the `oidc-jwk-cron`
-   secret bundle (the same definitions staging runs). The cron reads `ADMIN_SECRET_KEY` +
-   `FPC_PASSWORD` from `/obsidion/prod/common/` — both already seeded in Phase 3.
-2. **CI workflow** — nothing to edit: the deployed service set resolves from the tier's facts,
-   so the flipped flag adds `oidc-jwk-cron` on the next deploy.
-3. **Apply + roll** — `terraform apply` (creates the scheduled task + log group), then the next
-   protected-tag release builds + rolls it (register-only for scheduled tasks). The first apply
-   of a brand-new family MUST pass
-   `-var 'oidc_jwk_cron_track_deployed_image=false'` alongside a real
-   `-var 'oidc_jwk_cron_image_tag=<sha>'`, same as account-service in Phase 2 — the track data
-   source errors before any revision exists. Drop both overrides after that roll; the var defaults
-   to `true`, so every later apply reuses the CI-rolled image.
-
-Sanity check before applying: `TF_DATA_DIR=.terraform-prod terraform -chdir=iac/zkmoney-app
-state list | grep -i jwk` shows what will be created.
+Production runs `oidc-jwk-cron` hourly as an EventBridge-scheduled ECS task. It reads the current production config profile plus `ADMIN_SECRET_KEY` and `FPC_PASSWORD` from `/obsidion/prod/common/`; the PasswordFPC must remain funded. The standard protected-tag release discovers the cron through the tier's `backend/services` fact, builds its immutable image, and registers the latest task-definition revision for the scheduler to resolve on its next fire.
