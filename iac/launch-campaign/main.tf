@@ -67,7 +67,7 @@ provider "aws" {
 data "aws_caller_identity" "current" {
   lifecycle {
     postcondition {
-      condition     = lookup(var.expected_account_ids, var.environment, null) == null || self.account_id == var.expected_account_ids[var.environment]
+      condition     = coalesce(lookup(var.expected_account_ids, var.environment, null), self.account_id) == self.account_id
       error_message = "Credentials are for account ${self.account_id}, which is not the ${var.environment} account. Wrong -var environment for these credentials (or vice versa)."
     }
   }
