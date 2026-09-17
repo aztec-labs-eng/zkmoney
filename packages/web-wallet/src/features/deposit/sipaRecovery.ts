@@ -106,7 +106,8 @@ export interface RecoveryDeps {
 /**
  * Guard the recovery, then run it. The balance read is load-bearing: a `recoverERC20` over an
  * already-swept SIPA transfers nothing yet still confirms, which would settle the record as
- * `recovered` and hide a deposit that is on its way into the balance.
+ * `recovered` and hide a deposit that is on its way into the balance. It is also what the
+ * recovery moves, the whole balance.
  */
 export async function recoverSipaDeposit(
   record: SIPADepositRecord,
@@ -139,7 +140,9 @@ export async function recoverSipaDeposit(
     waitForReceipt: deps.channel.waitForReceipt,
     store: deps.store,
   })
-  await registrationRefundConfirmed(record.sipaAddress, token, deps.chainId, hash).catch(() => {})
+  await registrationRefundConfirmed(record.sipaAddress, token, deps.chainId, hash, balance).catch(
+    () => {},
+  )
   return hash
 }
 

@@ -19,6 +19,7 @@ import {
 } from "@obsidion/front-core"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
+import { refundedEntry } from "../identity/admission"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { healRegistrationDeposits } from "./registrationDepositSeed"
 import type { RegistrationTerms } from "./registrationTerms"
@@ -194,14 +195,17 @@ export function registrationRefunded(record: PendingRegistrationRecord): boolean
 }
 
 /**
- * A recovery confirmed off `sipa` from any surface, the activity list included. One that moved a
- * registration's token is remembered as its refund, and the registration is funded no longer.
+ * A recovery confirmed off `sipa` from any surface, the activity list included; `amount` is what
+ * it moved. One that moved a registration's token is remembered as its refund, and the
+ * registration is funded no longer. The entry the deposit bought outlives the funded stamp on the
+ * record as `refundedEntry`, so the wallet stays open before any restart.
  */
 export async function registrationRefundConfirmed(
   sipa: string,
   token: string,
   l1ChainId: number,
   txHash: Hash,
+  amount: bigint,
 ): Promise<void> {
   const record = registrationRecordForSipa(sipa)
   if (
@@ -213,19 +217,22 @@ export async function registrationRefundConfirmed(
   rememberRefund(record, txHash)
   const live = getPendingStore().get(record.account)
   if (
-    live?.sipaAddress.toLowerCase() === sipa.toLowerCase() &&
-    (live.fundedAt !== undefined || live.phase === "funded") &&
-    live.sweptAt === undefined &&
-    !live.sweepTxHash
-  ) {
-    await getPendingStore()
-      .upsert(record.account, {
-        fundedAt: undefined,
-        fundingTxHash: undefined,
-        phase: "awaiting_deposit",
-      })
-      .catch(() => {})
-  }
+    live?.sipaAddress.toLowerCase() !== sipa.toLowerCase() ||
+    live.sweptAt !== undefined ||
+    live.sweepTxHash
+  )
+    return
+  const funded = live.fundedAt !== undefined || live.phase === "funded"
+  const entry = refundedEntry(live, { amount, txHash })
+  if (!funded && !entry) return
+  await getPendingStore()
+    .upsert(record.account, {
+      ...(funded
+        ? { fundedAt: undefined, fundingTxHash: undefined, phase: "awaiting_deposit" }
+        : {}),
+      ...(entry ? { refundedEntry: entry } : {}),
+    })
+    .catch(() => {})
 }
 
 const reconciling = new Map<string, Promise<void>>()
