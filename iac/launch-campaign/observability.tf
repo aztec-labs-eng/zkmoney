@@ -466,16 +466,28 @@ locals {
   ] : widget if local.rds_proxy_enabled])
 }
 
+data "aws_sns_topic" "prod_alerts_regional" {
+  count = var.environment == "prod" ? 1 : 0
+  name  = "obsidion-prod-alerts-${local.region}"
+}
+
+data "aws_sns_topic" "prod_alerts_edge" {
+  count    = var.environment == "prod" && !local.campaign_edge_in_region ? 1 : 0
+  provider = aws.us_east_1
+  name     = "obsidion-prod-alerts-us-east-1"
+}
+
 module "campaign_observability" {
   count  = local.observability_enabled ? 1 : 0
   source = "../modules/lib/observability"
 
-  name_prefix          = "launch-campaign-${var.environment}"
-  dashboard_name       = "launch-campaign-${var.environment}-operations"
-  dashboard_widgets    = local.campaign_dashboard_widgets
-  actions_enabled      = false
-  alarms               = local.campaign_alarms
-  dashboard_alarm_arns = try(values(module.campaign_edge_observability[0].alarm_arns), [])
+  name_prefix            = "launch-campaign-${var.environment}"
+  dashboard_name         = "launch-campaign-${var.environment}-operations"
+  dashboard_widgets      = local.campaign_dashboard_widgets
+  actions_enabled        = var.environment == "prod"
+  notification_topic_arn = one(data.aws_sns_topic.prod_alerts_regional[*].arn)
+  alarms                 = local.campaign_alarms
+  dashboard_alarm_arns   = try(values(module.campaign_edge_observability[0].alarm_arns), [])
   rds_event_subscriptions = local.rds_enabled ? {
     database-low-storage = {
       source_ids       = [aws_db_instance.campaign[0].identifier]
@@ -492,9 +504,10 @@ module "campaign_edge_observability" {
     aws = aws.us_east_1
   }
 
-  name_prefix      = "launch-campaign-${var.environment}-edge"
-  create_dashboard = false
-  actions_enabled  = false
-  alarms           = local.campaign_edge_alarms
-  tags             = local.observability_tags
+  name_prefix            = "launch-campaign-${var.environment}-edge"
+  create_dashboard       = false
+  actions_enabled        = var.environment == "prod"
+  notification_topic_arn = one(data.aws_sns_topic.prod_alerts_edge[*].arn)
+  alarms                 = local.campaign_edge_alarms
+  tags                   = local.observability_tags
 }

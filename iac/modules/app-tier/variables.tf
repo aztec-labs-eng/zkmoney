@@ -303,6 +303,18 @@ variable "observability_actions_enabled" {
   default     = false
 }
 
+variable "observability_notification_topic_arn" {
+  description = "Existing SNS topic ARN for regional alarm delivery. Null uses the observability module-owned topic."
+  type        = string
+  default     = null
+}
+
+variable "edge_observability_notification_topic_arn" {
+  description = "Existing us-east-1 SNS topic ARN for CloudFront alarm delivery. Null uses the edge observability module-owned topic."
+  type        = string
+  default     = null
+}
+
 variable "web_wallet_prod_preview_zone" {
   description = "Delegated zone for prod-backed wallet previews hosted by this tier (e.g. `preview.zk.money`): a second preview host with its own bucket, distribution, wildcard certificate and KVS, whose /svc/* is this tier's svc-proxy. Null = none."
   type        = string

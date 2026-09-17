@@ -153,7 +153,7 @@ output "api_lambda_name" {
 }
 
 output "observability_alert_topic_arn" {
-  description = "Encrypted SNS topic for campaign alarms; null on dev. Alarm actions are initially disabled."
+  description = "Encrypted SNS topic receiving campaign alarms; null on dev."
   value       = one(module.campaign_observability[*].alert_topic_arn)
 }
 
