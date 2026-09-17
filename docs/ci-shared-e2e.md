@@ -45,6 +45,8 @@ The shared job has a 60-minute Actions timeout. The local runner has a 45-minute
 
 Each suite has its own log, result, browser trace/video/HTML report or Vitest JSON report. The job summary lists each result and duration. `summary.json` includes total elapsed time from stack startup through cleanup, the last successful host health check and the coordinator's exit status. `coordinator.jsonl` attributes requests, sender addresses, funding transaction receipts and mining progress to suites without recording private keys. State directories and signer keys are excluded from uploaded artifacts. Any suite failure, health failure or teardown failure fails the shared E2E job and therefore the aggregate CI gate.
 
+Test stdout and stderr stream live with a `[suite-id]` prefix, including the test names and assertion failures. A failed suite also emits a GitHub error annotation attached to its spec file. Full logs and browser traces remain in the per-suite report directories.
+
 A rerun starts a new stack and namespace. There are no remote descriptors, SSH keys, cross-job readiness or completion messages.
 
 ## Acceptance before enabling by default
@@ -52,3 +54,18 @@ A rerun starts a new stack and namespace. There are no remote descriptors, SSH k
 Use a fresh isolated-mode baseline on the same commit, then a two-suite canary, then three complete successful shared-mode runs with zero test retries. Verify the SDK relayer suites, accumulated clock drift, all sequential expiry scenarios, browser/backend date assumptions and migration isolation. Exercise failed consumers, host failure, cancellation, interrupted provisioning and repeated cleanup; require local resources to be reclaimed within the documented shutdown budget and have the Gantry operator confirm instance destruction after runner loss.
 
 Measure all E2E job runner time, including provisioning, builds, migration and teardown. Require at least 20% lower aggregate runner consumption and no more than 10% longer elapsed E2E gate duration. Historical shard timings are estimates, not acceptance evidence. Keep the rollout variable unset while these checks are pending; if expiry serialization misses the elapsed target, evaluate a separate deadline stack as a measured follow-up.
+
+### Measured baselines
+
+The [recent merge to `next`](https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/35123514399) is commit `f854309e3`, the base of this change. A second [isolated run on the implementation commit](https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/35172024861) provides a same-commit comparison. Both completed all nine E2E jobs successfully.
+
+| Run | E2E runner time | E2E elapsed time |
+| --- | --- | --- |
+| Merged `next`, `f854309e3` | 88m 33s | 24m 36s |
+| Isolated implementation, `1a9eea479` | 102m 45s | 15m 58s |
+
+Runner time sums all nine E2E job durations, including migration, setup, report upload and teardown. Elapsed time runs from the first E2E job starting to the last E2E job completing; it includes delays between shard starts, which were larger in the merged baseline. Contract artifact compilation and unrelated sandbox jobs are outside both measurements. The merged baseline spent 40m 04s of aggregate runner time in its nine sandbox bring-up steps alone. Compare shared-mode results against both baselines and retain the same-commit comparison for acceptance.
+
+## Follow-up: native parallel steps
+
+GitHub introduced [native parallel and background steps](https://github.blog/changelog/2026-06-25-actions-steps-can-now-be-run-in-parallel/) in June 2026. After the timing comparison, evaluate exposing each suite as a named parallel step in the same Gantry job, retaining the shared stack, concurrency-four limit and exclusive expiry phase. This could provide separate native step logs and statuses without cross-runner networking. Verify compatibility with the Gantry runner version and failure/cancellation semantics before adopting it; the current implementation continues to run parallel local processes.

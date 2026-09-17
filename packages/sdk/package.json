@@ -36,7 +36,7 @@
     "test:with-validation": "npm run validate:script && ./run-tests.sh",
     "typecheck:test": "tsc -p tsconfig.test.json",
     "test:paylink-relayer": "vitest run --config vitest.relayer.config.ts",
-    "test:shared-e2e": "tsc -p tsconfig.shared-e2e.json && tsx --test ../../scripts/e2e/coordinator.test.ts ../../scripts/e2e/processes.test.ts",
+    "test:shared-e2e": "tsc -p tsconfig.shared-e2e.json && tsx --test ../../scripts/e2e/coordinator.test.ts ../../scripts/e2e/processes.test.ts ../../scripts/e2e/output.test.ts",
     "gas:record": "./scripts/record-claimfpc-gas.sh"
   },
   "dependencies": {

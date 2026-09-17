@@ -15,6 +15,7 @@ import { createConnection } from "node:net"
 import { e2eBuildEnv } from "../../packages/web-wallet/e2e/support/build-env.js"
 import manifest from "./suites.json" with { type: "json" }
 import { stopGroup as kill, waitForExit } from "./processes.js"
+import { captureLiveOutput, failureAnnotation } from "./output.js"
 
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const mode = process.argv[2] ?? "shared"
@@ -60,7 +61,7 @@ abort.signal.addEventListener("abort", () => {
   for (const { child } of children) kill(child)
 })
 
-function start(label: string, args: string[], extra: NodeJS.ProcessEnv = {}) {
+function start(label: string, args: string[], extra: NodeJS.ProcessEnv = {}, live = false) {
   abort.signal.throwIfAborted()
   const log = resolve(dir, `${label}.log`)
   const fd = openSync(log, "a", 0o600)
@@ -68,12 +69,17 @@ function start(label: string, args: string[], extra: NodeJS.ProcessEnv = {}) {
     cwd: root,
     detached: true,
     env: { ...env, ...extra },
-    stdio: ["ignore", fd, fd],
+    stdio: live ? ["ignore", "pipe", "pipe"] : ["ignore", fd, fd],
   })
-  closeSync(fd)
+  if (live) {
+    captureLiveOutput(child.stdout!, label, fd)
+    captureLiveOutput(child.stderr!, label, fd)
+    child.once("close", () => closeSync(fd))
+  } else closeSync(fd)
   const done = new Promise<number>((resolve, reject) => {
     child.once("error", reject)
-    child.once("exit", (code) => resolve(code ?? 1))
+    // A piped consumer can exit before its final diagnostic reaches stdout/stderr.
+    child.once(live ? "close" : "exit", (code) => resolve(code ?? 1))
   })
   done.catch(() => {})
   const managed = { child, done, log }
@@ -131,7 +137,7 @@ async function runSuite(suite: (typeof manifest)[number]) {
   const startTime = Date.now()
   const report = resolve(dir, suite.id)
   mkdirSync(report, { recursive: true })
-  console.log(`Starting ${suite.id} (${suite.phase})`)
+  console.log(`Starting ${suite.id} (${suite.phase}): ${suite.path}`)
   let error: unknown
   try {
     abort.signal.throwIfAborted()
@@ -157,7 +163,7 @@ async function runSuite(suite: (typeof manifest)[number]) {
             "--reporter=json",
             `--outputFile=${report}/vitest.json`,
           ]
-    await waitFor(start(suite.id, args, extra), 22 * 60_000)
+    await waitFor(start(suite.id, args, extra, true), 22 * 60_000)
   } catch (e) {
     error = e
   } finally {
@@ -176,6 +182,19 @@ async function runSuite(suite: (typeof manifest)[number]) {
     ...(error ? { error: String(error) } : {}),
   })
   writeFileSync(resolve(dir, suite.id, "result.json"), JSON.stringify(results.at(-1), null, 2))
+  if (error && process.env.GITHUB_ACTIONS) {
+    const file =
+      suite.runner === "playwright"
+        ? `packages/web-wallet/e2e/${suite.path}`
+        : `packages/sdk/${suite.path}`
+    console.log(
+      failureAnnotation(
+        `E2E ${suite.id} failed`,
+        `${error}. See [${suite.id}] output and the ${suite.id} report in the shared E2E artifact.`,
+        file,
+      ),
+    )
+  }
   console.log(
     `${error ? "FAIL" : "PASS"} ${suite.id} (${Math.round((Date.now() - startTime) / 1000)}s)${
       error ? `: ${error}` : ""
@@ -287,10 +306,15 @@ try {
     preview.child,
   )
   await waitFor(
-    start("preflight", ["--dir", "packages/web-wallet", "test:e2e", "--project=preflight"], {
-      E2E_SUITE_ID: "preflight",
-      E2E_REPORT_DIR: resolve(dir, "preflight"),
-    }),
+    start(
+      "preflight",
+      ["--dir", "packages/web-wallet", "test:e2e", "--project=preflight"],
+      {
+        E2E_SUITE_ID: "preflight",
+        E2E_REPORT_DIR: resolve(dir, "preflight"),
+      },
+      true,
+    ),
     3 * 60_000,
   )
   const ordinary = manifest.filter(
