@@ -10,6 +10,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   AppNotificationStore,
   type CheckSpent,
+  deploymentScanRange,
   deriveRefundableSipaSources,
   deriveStealthKey,
   PendingPaylinkMigrationService,
@@ -33,7 +34,6 @@ import { l1PublicClient } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { latestChainSeconds } from "../paylink/chainTime"
-import { findDeployBlock } from "./findDeployBlock"
 import {
   countPendingWithdrawals,
   probeHistoricResiduals,
@@ -106,10 +106,7 @@ export async function probeAccountResiduals(
     rows: await transactions.getTransactions(),
     nowSec: chainSec,
     sipaDiscovery: {
-      scanRange: async (tuple) => ({
-        fromBlock: await findDeployBlock(publicClient, tuple.portal, scanHead),
-        toBlock: scanHead,
-      }),
+      scanRange: (tuple) => deploymentScanRange(publicClient, tuple, scanHead),
       sources: async (tuple) => {
         const { broadcaster } = await setupSipaDiscovery({
           pxe: wallet.pxe as never,

@@ -34,7 +34,12 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 }))
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
-  l1PublicClient: () => ({}),
+  l1PublicClient: () => ({
+    getBlockNumber: async () => 1_000n,
+    getBlock: async ({ blockNumber }: { blockNumber: bigint }) => ({
+      timestamp: BigInt(blockNumber) * 12n,
+    }),
+  }),
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: async () => "0xmsk" }),
@@ -56,6 +61,7 @@ import { RAIL_REGISTERED } from "../src/features/onboarding/rails"
 const tuple = (version: string, l2Token: string) => ({
   version,
   l2Token,
+  deployedAt: new Date(900 * 12 * 1000).toISOString(),
   portal: `0xportal${version}`,
   accountMetadataRegistry: "0xamr",
   pool: "0xpool",

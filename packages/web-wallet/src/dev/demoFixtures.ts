@@ -54,6 +54,7 @@ export const DEMO_OXIDE_TUPLE: OxideEnvTuple = {
   version: "demo",
   gitSha: "0".repeat(40),
   timestamp: new Date(0).toISOString(),
+  deployedAt: new Date(0).toISOString(),
   portal: "0xde1100000000000000000000000000000000da01",
   token: DEMO_L1_TOKEN,
   l2Token: DEMO_L2_TOKEN,

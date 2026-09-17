@@ -4,7 +4,7 @@
  * Never signs L1.
  */
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { deriveStealthKey } from "@obsidion/front-core"
+import { deploymentScanRange, deriveStealthKey } from "@obsidion/front-core"
 import {
   fetchSipaResolverOperators,
   IntraRollupMigrationService,
@@ -52,6 +52,7 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
   const records = await fetchSipaResolverOperators(
     publicClient,
     requireTupleField(params.current, "accountMetadataRegistry") as Hex,
+    await deploymentScanRange(publicClient, params.current),
   )
   const resolver = selectManifestResolverOperator(records, {
     pool: requireTupleField(params.current, "pool"),

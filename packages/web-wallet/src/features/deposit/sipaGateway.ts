@@ -63,6 +63,7 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import {
+  deploymentScanRange,
   depositSipaImplementation,
   deriveStealthKey,
   setupSipaDiscovery,
@@ -431,6 +432,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const records = await fetchSipaResolverOperators(
       this.publicClient,
       requireTupleField(tuple, "accountMetadataRegistry") as Address,
+      await deploymentScanRange(this.publicClient, tuple),
     )
     this.resolverRecord = selectManifestResolverOperator(records, {
       pool: requireTupleField(tuple, "pool"),
