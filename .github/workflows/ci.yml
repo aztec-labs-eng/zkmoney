@@ -128,7 +128,7 @@ jobs:
       run_profile_consumers: ${{ needs.detect.outputs.sbx_profile_consumers == 'true' }}
       run_web_wallet:     ${{ needs.detect.outputs.sbx_web_wallet == 'true' }}
       run_e2e:            ${{ needs.detect.outputs.sbx_e2e == 'true' }}
-      e2e_mode:          ${{ vars.E2E_STACK_MODE == 'shared' && 'shared' || 'isolated' }}
+      e2e_mode:          shared
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 

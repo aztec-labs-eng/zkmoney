@@ -55,21 +55,21 @@ export function validateSuites(entries = suites) {
   return entries
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+export function ciMatrix(mode = "shared") {
+  if (!["canary", "shared"].includes(mode)) throw new Error(`Unknown E2E mode: ${mode}`)
   validateSuites()
-  const mode = process.argv[2] ?? "isolated"
-  if (!["isolated", "canary", "shared"].includes(mode)) throw new Error(`Unknown E2E mode: ${mode}`)
-  const { shards } = JSON.parse(
-    readFileSync(resolve(root, "packages/web-wallet/e2e/support/shards.json"), "utf8"),
-  )
-  console.log(
-    JSON.stringify(
-      mode === "isolated"
-        ? shards
-        : [
-            { name: "shared", shared: mode, sdk: "paylinkEmailSwap.relayer", specs: "" },
-            shards.find((shard) => shard.name === "migration"),
-          ],
-    ),
-  )
+  return [
+    { name: "shared", shared: mode, specs: "" },
+    {
+      name: "migration",
+      shared: "",
+      specs: suites
+        .filter((suite) => suite.phase === "isolated")
+        .map((suite) => suite.path)
+        .join(" "),
+    },
+  ]
 }
+
+if (process.argv[1] === fileURLToPath(import.meta.url))
+  console.log(JSON.stringify(ciMatrix(process.argv[2])))

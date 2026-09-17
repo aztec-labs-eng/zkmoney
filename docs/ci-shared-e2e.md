@@ -4,7 +4,7 @@ title: Shared E2E infrastructure
 
 # Shared E2E infrastructure
 
-The opt-in shared mode runs one sandbox and all compatible browser/SDK relayer suites in one `gantry-aztec-8cpu-ondemand` job. Suites are separate local processes; all services use localhost. Migration retains its own runner, provisioning, manifests, relayers and teardown. The default remains the existing nine private-stack shards until acceptance passes.
+CI runs one sandbox and all compatible browser/SDK relayer suites in one `gantry-aztec-8cpu-ondemand` job. Suites are separate local processes; all services use localhost. Migration retains its own runner, provisioning, manifests, relayers and teardown. The previous nine private-stack shards and rollout switch have been removed.
 
 ## Run modes
 
@@ -12,18 +12,15 @@ The opt-in shared mode runs one sandbox and all compatible browser/SDK relayer s
 # Two ordinary suites concurrently, plus isolated migration in CI.
 gh workflow run ci-sandbox.yml --ref <branch> -f e2e_mode=canary
 
-# Complete ordinary matrix at concurrency four, then ordered expiry scenarios.
-gh workflow run ci-sandbox.yml --ref <branch> -f e2e_mode=shared
-
-# Existing per-job stacks (default / rollback).
-gh workflow run ci-sandbox.yml --ref <branch> -f e2e_mode=isolated
+# Complete ordinary matrix at concurrency four, then ordered expiry scenarios (default).
+gh workflow run ci-sandbox.yml --ref <branch>
 
 # Local verification: requires installed/built dependencies, current artifacts and free sandbox ports.
 pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts canary
 pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts shared
 ```
 
-`ci.yml` reads the repository variable `E2E_STACK_MODE`, defaulting to `isolated`. Set it to `shared` only after acceptance; clear it to roll back. `canary` is for explicit verification, not the required CI gate. These modes affect only the full-stack E2E matrix; other SDK and backend jobs retain their existing stacks. No new credentials or network rules are required.
+`ci.yml` always selects the complete shared group. Manual runs also default to `shared`; `canary` is available for explicit verification. There is no repository-variable rollout switch or per-job-stack mode. These modes affect only the full-stack E2E matrix; other SDK and backend jobs retain their existing stacks. No new credentials or network rules are required.
 
 ## Scheduling and isolation
 
@@ -49,11 +46,11 @@ Test stdout and stderr stream live with a `[suite-id]` prefix, including the tes
 
 A rerun starts a new stack and namespace. There are no remote descriptors, SSH keys, cross-job readiness or completion messages.
 
-## Acceptance before enabling by default
+## Verification and performance follow-ups
 
-Use a fresh isolated-mode baseline on the same commit, then a two-suite canary, then three complete successful shared-mode runs with zero test retries. Verify the SDK relayer suites, accumulated clock drift, all sequential expiry scenarios, browser/backend date assumptions and migration isolation. Exercise failed consumers, host failure, cancellation, interrupted provisioning and repeated cleanup; require local resources to be reclaimed within the documented shutdown budget and have the Gantry operator confirm instance destruction after runner loss.
+The measurements below preserve the old per-job-stack baselines. Continue verification toward three complete successful shared-mode runs with zero test retries. Verify the SDK relayer suites, accumulated clock drift, all sequential expiry scenarios, browser/backend date assumptions and migration isolation. Exercise failed consumers, host failure, cancellation, interrupted provisioning and repeated cleanup; require local resources to be reclaimed within the shutdown budget and have the Gantry operator confirm instance destruction after runner loss.
 
-Measure all E2E job runner time, including provisioning, builds, migration and teardown. Require at least 20% lower aggregate runner consumption and no more than 10% longer elapsed E2E gate duration. Historical shard timings are estimates, not acceptance evidence. Keep the rollout variable unset while these checks are pending; if expiry serialization misses the elapsed target, evaluate a separate deadline stack as a measured follow-up.
+Measure all E2E job runner time, including provisioning, builds, migration and teardown. The performance targets are at least 20% lower aggregate runner consumption and no more than 10% longer elapsed E2E gate duration. The first shared run met the consumption target but missed the same-commit elapsed target. Shared mode is now the default; reducing the elapsed time remains a follow-up, including evaluating a separate expiry stack if serialization remains the limiting factor.
 
 ### Measured baselines
 
@@ -65,9 +62,9 @@ The [recent merge to `next`](https://github.com/aztec-labs-eng/obsidion-wallet/a
 | This PR | 102m 45s | 15m 58s |
 | This PR, shared stack | 33m 51s | 23m 42s |
 
-Runner time sums all E2E job durations (nine with per-job stacks, two with a shared stack), including migration, setup, report upload and teardown. Elapsed time runs from the first E2E job starting to the last E2E job completing; it includes delays between shard starts, which were larger in the merged baseline. Contract artifact compilation and unrelated sandbox jobs are outside both measurements. The merged baseline spent 40m 04s of aggregate runner time in its nine sandbox bring-up steps alone. Compare shared-mode results against both baselines and retain the same-commit comparison for acceptance.
+Runner time sums all E2E job durations (nine with per-job stacks, two with a shared stack), including migration, setup, report upload and teardown. Elapsed time runs from the first E2E job starting to the last E2E job completing; it includes delays between shard starts, which were larger in the merged baseline. Contract artifact compilation and unrelated sandbox jobs are outside both measurements. The merged baseline spent 40m 04s of aggregate runner time in its nine sandbox bring-up steps alone. Compare subsequent results against both baselines, retaining the same-commit comparison.
 
-The first [shared Gantry run](https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/35172049379) passed all suites and isolated migration. Its two E2E jobs used **61.8% less runner time than the merged `next` baseline and 67.1% less than this PR's per-job stacks**. Elapsed time was 3.7% shorter than the merged baseline but 48.4% longer than this PR's per-job stacks, so the elapsed-time acceptance criterion has not passed. Within the shared job, ordinary suites took 6m 19s and sequential expiry suites took 6m 52s. These are results from one run; rollout remains disabled.
+The first [shared Gantry run](https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/35172049379) passed all suites and isolated migration. Its two E2E jobs used **61.8% less runner time than the merged `next` baseline and 67.1% less than this PR's per-job stacks**. Elapsed time was 3.7% shorter than the merged baseline but 48.4% longer than this PR's per-job stacks, so the elapsed-time target has not passed. Within the shared job, ordinary suites took 6m 19s and sequential expiry suites took 6m 52s. These are results from one run.
 
 ## Follow-up: native parallel steps
 

@@ -1,6 +1,20 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { suites, validateSuites } from "./suites.mjs"
+import { ciMatrix, suites, validateSuites } from "./suites.mjs"
+
+test("CI defaults to one complete shared group and a separate migration stack", () => {
+  const matrix = ciMatrix()
+  assert.deepEqual(
+    matrix.map((job) => job.name),
+    ["shared", "migration"],
+  )
+  assert.equal(matrix[0].shared, "shared")
+  assert.equal(matrix[0].specs, "")
+  assert.equal(matrix[1].shared, "")
+  assert.deepEqual(matrix[1].specs.split(" "), ["migration/detection.spec.ts"])
+  assert.equal(ciMatrix("canary")[0].shared, "canary")
+  assert.throws(() => ciMatrix("isolated"), /Unknown E2E mode/)
+})
 
 test("every browser spec and SDK relayer suite is scheduled exactly once", () => {
   assert.equal(validateSuites(), suites)
