@@ -16,6 +16,7 @@ import {
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { accountServiceFor, type OnboardingKeys } from "./oxideOnboarding"
+import { rememberReissuedClaim } from "./registrationTerms"
 
 /** Shown while a self-clearing refusal is waited out: nothing has failed yet. */
 export const CLAIM_WAIT_NOTICE = "Waiting for this name's reservation to clear…"
@@ -85,5 +86,6 @@ export async function requireNameClaim(
     ...(fresh.terms ? { terms: { ...fresh.terms } } : {}),
   }
   await store.put(claim)
+  rememberReissuedClaim(record, fresh)
   return claim
 }

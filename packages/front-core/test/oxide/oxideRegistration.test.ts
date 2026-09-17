@@ -593,6 +593,34 @@ describe("resumeOxideRegistration", () => {
     expect(store.get(OWNER)).toMatchObject({ retries: 0, broadcast: false, phase: "funded" })
   })
 
+  it("renews a spent-rail record's claim on a forced tick, publishing nothing", async () => {
+    const broadcast = vi.fn(async () => {})
+    const signDeps = await signDepsWith(broadcast)()
+    const { deps, store } = resumeDeps(
+      {
+        broadcast: false,
+        replaced: { sipaAddress: OTHER_SIPA, refunded: true, broadcastSpent: true },
+      },
+      { getSignDeps: vi.fn(async () => signDeps) },
+    )
+    expect(await resumeOxideRegistration(deps, { force: true })).toBe("pending")
+    expect(signDeps.accountService.signDomain).toHaveBeenCalledOnce()
+    expect(broadcast).not.toHaveBeenCalled()
+    const rec = store.get(OWNER)!
+    expect(rec.broadcast).toBe(false)
+    expect(rec.lastBroadcastAt).toBeUndefined()
+    expect(rec.replaced?.broadcastSpent).toBe(true)
+  })
+
+  it("leaves a spent-rail record's claim alone on a forced tick that brings no signer", async () => {
+    const { deps, store } = resumeDeps({
+      broadcast: false,
+      replaced: { sipaAddress: OTHER_SIPA, refunded: true, broadcastSpent: true },
+    })
+    expect(await resumeOxideRegistration(deps, { force: true })).toBe("pending")
+    expect(store.get(OWNER)).toMatchObject({ retries: 0, broadcast: false })
+  })
+
   // The nudge is paced off the last broadcast, not `fundedAt`: `fundedAt` never moves, so keying
   // on it re-broadcasts on every poll once the window passes, a client proof each time, for as
   // long as the sweep keeps failing.

@@ -3,7 +3,7 @@ import { parseAbi, zeroAddress, type Address, type PublicClient } from "viem"
 import { Network, REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
 import type { WebWalletConfig } from "../../config/env"
 import { readDepositFee } from "@obsidion/sdk"
-import { registrationSipaImplementation } from "@obsidion/front-core"
+import { registrationSipaImplementation, type NameClaimResponse } from "@obsidion/front-core"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 
@@ -69,6 +69,27 @@ export function loadRegistrationTerms(
   } catch {
     return null
   }
+}
+
+/**
+ * A re-issued claim's deadline and schedule replace the stored terms when it prices the fee the
+ * record's address committed to. One priced otherwise cannot register that address, and is left for
+ * the caller to refuse.
+ */
+export function rememberReissuedClaim(
+  record: { account: string; tag: string; fee?: string },
+  claim: Pick<NameClaimResponse, "deadline" | "terms">,
+): void {
+  if (record.fee !== undefined && claim.terms && BigInt(claim.terms.fee) !== BigInt(record.fee))
+    return
+  saveRegistrationTerms({
+    account: record.account,
+    tag: record.tag,
+    deadline: Number(claim.deadline),
+    ...(claim.terms ? { fee: claim.terms.fee, minDeposit: claim.terms.minDeposit } : {}),
+    feeWaived: claim.terms?.reduced === true,
+    depositAmount: loadRegistrationTerms(record.account, record.tag)?.depositAmount,
+  })
 }
 
 /** Stamp the deposit the L1 watcher saw onto the account's terms (a missing terms record gets a bare one). */

@@ -3,6 +3,10 @@ import type { Hex } from "viem"
 import { AccountServiceError, NameClaimStore, type NameClaimRecord } from "@obsidion/front-core"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
 import { CLAIM_WAIT_NOTICE, requireNameClaim } from "../src/features/onboarding/nameClaim"
+import {
+  loadRegistrationTerms,
+  saveRegistrationTerms,
+} from "../src/features/onboarding/registrationTerms"
 
 const mocks = vi.hoisted(() => ({ signDomain: vi.fn() }))
 
@@ -44,6 +48,44 @@ beforeEach(() => {
 })
 
 describe("requireNameClaim", () => {
+  it("keeps the reservation the screen shows in step with a re-issued claim", async () => {
+    saveRegistrationTerms({
+      account: RECORD.account,
+      tag: "alice",
+      deadline: 1,
+      fee: "1",
+      minDeposit: "4",
+      feeWaived: true,
+      depositAmount: "5",
+    })
+    const deadline = String(Math.floor(Date.now() / 1000) + 3600)
+    mocks.signDomain.mockResolvedValue({
+      signature: "0xbeef",
+      nonce: "2",
+      deadline,
+      terms: { fee: "1", minDeposit: "4", nonce: "2", deadline, signature: "0xcd", reduced: true },
+    })
+    await requireNameClaim({ ...RECORD, fee: "1" }, KEYS)
+    expect(loadRegistrationTerms(RECORD.account, "alice")).toMatchObject({
+      deadline: Number(deadline),
+      fee: "1",
+      feeWaived: true,
+      depositAmount: "5",
+    })
+  })
+
+  it("leaves the stored terms alone when the re-issued quote prices another fee", async () => {
+    saveRegistrationTerms({ account: RECORD.account, tag: "alice", deadline: 1, feeWaived: false })
+    mocks.signDomain.mockResolvedValue({
+      signature: "0xbeef",
+      nonce: "2",
+      deadline: "9999999999",
+      terms: { fee: "2", minDeposit: "4", nonce: "2", deadline: "9999999999", signature: "0xcd" },
+    })
+    await requireNameClaim({ ...RECORD, fee: "1" }, KEYS)
+    expect(loadRegistrationTerms(RECORD.account, "alice")?.deadline).toBe(1)
+  })
+
   it("returns a live matching cached claim without touching the server", async () => {
     await NameClaimStore.get().put(cachedClaim())
     const claim = await requireNameClaim(RECORD, KEYS)

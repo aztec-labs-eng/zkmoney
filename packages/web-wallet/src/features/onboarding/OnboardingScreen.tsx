@@ -97,6 +97,7 @@ import {
   loadRegistrationTerms,
   recordRegistrationDeposit,
   clearRegistrationTerms,
+  rememberReissuedClaim,
   saveRegistrationTerms,
   signedRegistrationAmounts,
   termsUnpriced,
@@ -907,22 +908,7 @@ export function OnboardingScreen({
           accountService: {
             signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
               const claim = await accountService.signDomain(...args)
-              if (
-                rec.fee !== undefined &&
-                claim.terms &&
-                BigInt(claim.terms.fee) !== BigInt(rec.fee)
-              )
-                return claim
-              saveRegistrationTerms({
-                account: rec.account,
-                tag: rec.tag,
-                deadline: Number(claim.deadline),
-                ...(claim.terms
-                  ? { fee: claim.terms.fee, minDeposit: claim.terms.minDeposit }
-                  : {}),
-                feeWaived: claim.terms?.reduced === true,
-                depositAmount: loadRegistrationTerms(rec.account, rec.tag)?.depositAmount,
-              })
+              rememberReissuedClaim(rec, claim)
               return claim
             },
           },

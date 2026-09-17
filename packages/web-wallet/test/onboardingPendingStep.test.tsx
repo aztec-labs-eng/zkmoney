@@ -2380,6 +2380,64 @@ describe("pending step — an expired reservation", () => {
     expect(container.textContent).toContain("Send 15 DAI or more")
   })
 
+  it("a spent-rail replacement renews its reservation through the forced tick and keeps its manual sweep", async () => {
+    await seedRecord({
+      fee: REDUCED_FEE,
+      broadcast: false,
+      replaced: {
+        sipaAddress: "0x00000000000000000000000000000000000000c3",
+        refunded: false,
+        broadcastSpent: true,
+      },
+    })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor(Date.now() / 1000) - 60,
+      fee: REDUCED_FEE,
+      minDeposit: "4500000000000000000",
+      feeWaived: true,
+      earnedExpected: true,
+    })
+    await render("/claim/taga")
+    await settleReads()
+    expect(container.textContent).toContain("Reservation expired")
+    expect(button("Register @taga again")).toBeTruthy()
+    h.getClaimStatus.mockResolvedValue("reserved")
+    h.tuple = { registry: "0x00000000000000000000000000000000000000e4" }
+    const freshDeadline = String(Math.floor(Date.now() / 1000) + 7200)
+    h.buildRetrySignDeps.mockReturnValue({
+      accountService: {
+        signDomain: vi.fn(async () => ({
+          ...CLAIM,
+          deadline: freshDeadline,
+          terms: {
+            fee: REDUCED_FEE,
+            minDeposit: "4500000000000000000",
+            nonce: "1",
+            deadline: freshDeadline,
+            signature: "0x",
+            reduced: true,
+          },
+        })),
+      },
+    })
+    // The tick renews the claim and publishes nothing: the rail is spent.
+    h.runDetectionTick.mockImplementation(async (deps: { getSignDeps: () => Promise<any> }) => {
+      const sign = await deps.getSignDeps()
+      await sign.accountService.signDomain({ nameHash: NAME_HASH, userAddress: ACCOUNT })
+      return "pending"
+    })
+
+    await click("Register @taga again")
+    expect(h.runDetectionTick.mock.calls[0][1]).toMatchObject({ force: true })
+    expect(loadRegistrationTerms(ACCOUNT)?.deadline).toBe(Number(freshDeadline))
+    expect(getPendingStore().current()?.broadcast).toBe(false)
+    expect(container.textContent).not.toContain("Reservation expired")
+    expect(container.textContent).toContain("Total to send5 DAI")
+    expect(button("Sweep manually")).toBeDefined()
+  })
+
   it("a lapsed paid quote under an earned expectation is replaced at the earned price, not renewed", async () => {
     await seedRecord()
     saveRegistrationTerms({

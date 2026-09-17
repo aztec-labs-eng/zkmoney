@@ -435,8 +435,9 @@ export interface OxideResumeDeps {
   l1: RegistrationL1Reads
   deposits: RegistrationDepositReader
   pendingStore: PendingRegistrationStoreLike
-  /** Lazy + account-scoped: called only when a tick enters the re-broadcast branch. Return null
-   *  (or throw) when secrets are unavailable — the tick stays pending and no retry budget is spent. */
+  /** Lazy + account-scoped: called only when a tick enters the re-sign branch (a re-broadcast, or a
+   *  forced tick renewing a spent-rail record's claim). Return null (or throw) when secrets are
+   *  unavailable — the tick stays pending and no retry budget is spent. */
   getSignDeps?: (record: PendingRegistrationRecord) => Promise<OxideSignDeps | null>
   /** Whether the record's broadcast mined: its discovery SIPANote is in the PXE. Throw when it
    *  cannot tell (locked, unseeded, no PXE) — the tick then spends nothing. */
@@ -836,8 +837,10 @@ async function resumeTickBody(
   // Paced off the last broadcast, not off `fundedAt`: `fundedAt` never moves, so keying the nudge
   // on it re-broadcasts on EVERY poll once the window has passed — a client proof each time.
   // A record whose predecessor spent the rail has nothing to re-broadcast, whatever the note
-  // read says: only a manual sweep registers it.
-  if (record.replaced?.broadcastSpent) return backoff(RESUME_DETECT_POLL_MS)
+  // read says: only a manual sweep registers it. Its sign half serves the reservation alone, so
+  // only a forced tick (the user renewing a lapsed claim) runs it.
+  const spent = record.replaced?.broadcastSpent === true
+  if (spent && !opts.force) return backoff(RESUME_DETECT_POLL_MS)
   const lastNudge = record.lastBroadcastAt ?? record.fundedAt
   const windowPassed = lastNudge !== undefined && now() - lastNudge > AWAITING_SWEEP_WINDOW_MS
   let needsBroadcast = !record.broadcast
@@ -952,6 +955,8 @@ async function resumeTickBody(
     )
     return backoff(RESUME_TRANSIENT_RETRY_MS)
   }
+  // The renewed claim is all a spent rail gets: nothing to publish.
+  if (spent) return backoff(RESUME_DETECT_POLL_MS)
 
   try {
     const consentSig = await consentFor(signDeps.masterSecret, derivation, env, l1)
