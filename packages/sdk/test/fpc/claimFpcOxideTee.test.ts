@@ -804,6 +804,19 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
     "sponsors real withdrawals with one or two L1 operations in a four-call batch",
     async () => {
       const { wallet, node, tokenContract, teeSigner } = sandbox
+      // A subscription initializes the account's empty-intents note, so the account that the
+      // shared rail subscribed cannot subscribe again; this rail gets its own funded account.
+      const batchAuthProvider = new EcdsaK256AlphaAuthProvider(
+        new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
+      )
+      const batchUser = await wallet.createObsidionAccount(Fr.random(), batchAuthProvider)
+      await sandbox.fundPrivateBalance({
+        amount: PAYLINK_AMOUNT * 4n,
+        recipient: batchUser.getAddress(),
+      })
+      const batchAccount = Contract.at(batchUser.getAddress(), accountArtifact, wallet)
+      const batchWitness = await classWitnessFor(await batchUser.getContractInstance())
+      const batchSpendResolver = await batchUser.makeSpendMetadataResolver()
       const artifact = await getSipaBroadcasterArtifact()
       const broadcaster = (
         await SIPABroadcasterContract.deploy(wallet, artifact).send({
@@ -813,7 +826,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       ).contract
       const entries = await Promise.all(
         [
-          { contract: accountContract, name: "authorize_intents", classId: accountWitness.classId },
+          { contract: batchAccount, name: "authorize_intents", classId: batchWitness.classId },
           { contract: tokenContract, name: "withdraw" },
           { contract: tokenContract, name: "publish_da" },
           { contract: broadcaster, name: "broadcast_l1_operation_2k" },
@@ -837,10 +850,10 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         ]),
       )
       const policy = fixtureRail(fixture, TEST_RAIL_REGISTERED)
-      const userAddress = user.getAddress()
+      const userAddress = batchUser.getAddress()
       const { witness } = await makeNameClaimWitness(userAddress, NAME_HASH, BOOTSTRAP_PK)
       const emptyAuth = (
-        await accountContract.methods.authorize_intents(padIntentHashes([])).request()
+        await batchAccount.methods.authorize_intents(padIntentHashes([])).request()
       ).calls[0]!
       const subscribe = await buildClaimSubscribePayload({
         fpcAddress: fixture.fpcAddress,
@@ -849,8 +862,8 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         policy: policy.policy,
         user: userAddress,
         innerCalls: [emptyAuth],
-        classWitnesses: [accountWitness],
-        combinedAuthWitness: await userAuthProvider.createAuthWit(
+        classWitnesses: [batchWitness],
+        combinedAuthWitness: await batchAuthProvider.createAuthWit(
           await computeIntentsOnlySignatureHash([]),
         ),
         gate: nameClaimGate(witness),
@@ -876,10 +889,10 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
             caller: fixture.fpcAddress,
             action: buildTokenOperationCall(tokenContract, operation, []),
           },
-          { chainId: user.getChainId(), version: user.getVersion() },
+          { chainId: batchUser.getChainId(), version: batchUser.getVersion() },
         )
         const accountCall = (
-          await accountContract.methods.authorize_intents(padIntentHashes([intent])).request()
+          await batchAccount.methods.authorize_intents(padIntentHashes([intent])).request()
         ).calls[0]!
         const broadcast = {
           target: EthAddress.fromString(sandbox.oxideStack.l1Deployment.pool),
@@ -903,12 +916,12 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
             operations: [operation],
             buildOperationCall: (op, capsules) =>
               buildTokenOperationCall(tokenContract, op, capsules),
-            resolveSpendMetadata: userSpendResolver,
-            resolveDepositSpendMetadata: await user.makeDepositSpendMetadataResolver(),
+            resolveSpendMetadata: batchSpendResolver,
+            resolveDepositSpendMetadata: await batchUser.makeDepositSpendMetadataResolver(),
             operationClassWitnesses: [undefined],
-            accountCall: { call: accountCall, classWitness: accountWitness },
+            accountCall: { call: accountCall, classWitness: batchWitness },
             intentHashes: [intent],
-            combinedAuthWitness: await userAuthProvider.createAuthWit(
+            combinedAuthWitness: await batchAuthProvider.createAuthWit(
               await computeIntentsOnlySignatureHash([intent]),
             ),
             teeUnsignedInteractions: [interaction],
