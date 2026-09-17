@@ -26,3 +26,16 @@ update "user" set
     select count(*) from "invite_referral" r join "invite_link" l on l."id" = r."invite_link_id"
     where r."inviter_user_id" = "user"."id" and r."reserved_at" is not null
       and l."source_type" = 'share-tag-on-x');
+
+-- The reward paid at sign-in for an invited user who never reserved is withdrawn: it is paid when
+-- they reserve, and its row would otherwise dedupe that award away.
+delete from "reward_action"
+  where "type_id" = 'invite-signup'
+    and "invited_user_id" in (select "invited_user_id" from "invite_referral" where "reserved_at" is null);
+
+update "user" set "points" = coalesce((
+  select sum(rat."points")
+  from "reward_action" ra
+  join "reward_action_type" rat on rat."id" = ra."type_id"
+  where ra."user_id" = "user"."id"
+), 0);

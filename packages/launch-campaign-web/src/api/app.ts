@@ -388,8 +388,9 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
    * authentication as reserve: the key's own signature, here over account-service's timestamped
    * reservation preimage, which its gate verifies before it lists the names that key claimed. The
    * handle is bound only when the claim server holds the name for the key with a signed claim
-   * (`issuedNameHashes`): a hold whose sign failed is listed too, and stays pending here as its
-   * refused reserve did.
+   * (`issued`), and the record ends when that hold does, so a recovery days after the reserve
+   * never outlives the claim server's hold. A hold whose sign failed is listed too, and stays
+   * pending here as its refused reserve did.
    */
   app.post("/api/registration/reservation", async (c) => {
     const body = (await c.req.json().catch(() => null)) as {
@@ -416,12 +417,20 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       }
       return c.json(result.body as object, result.status as ContentfulStatusCode)
     }
-    const issued = (result.body as { issuedNameHashes?: unknown } | null)?.issuedNameHashes
+    const issued = (
+      result.body as { issued?: { nameHash?: unknown; hold?: { deadline?: unknown } }[] } | null
+    )?.issued
     const nameHash = namehash(`${handle}.${ctx.ensDomain}`)
-    if (!Array.isArray(issued) || !issued.some((h) => String(h).toLowerCase() === nameHash)) {
-      throw apiError(409, "The claim server issued no claim of this name to the key")
-    }
-    const recorded = await recordReservation(db, { keyId, handle, holdDeadline: undefined })
+    const entry = Array.isArray(issued)
+      ? issued.find((i) => String(i?.nameHash).toLowerCase() === nameHash)
+      : undefined
+    if (!entry) throw apiError(409, "The claim server issued no claim of this name to the key")
+    const deadline = entry.hold?.deadline
+    const recorded = await recordReservation(db, {
+      keyId,
+      handle,
+      holdDeadline: typeof deadline === "string" ? deadline : undefined,
+    })
     if (!recorded) throw apiError(404, "No campaign user signs in with this key")
     if (recorded.inviterId) await syncEntitlement(recorded.inviterId)
     return c.json({ handle })

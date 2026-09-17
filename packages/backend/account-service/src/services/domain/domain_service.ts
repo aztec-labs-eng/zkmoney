@@ -18,6 +18,7 @@ import { HttpError } from "../../httpError.js"
 import type { OperatorSigner } from "../../signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../../stores/PgClaimStore.js"
 import type {
+  IssuedHold,
   AvailabilityStatus,
   PgNamePolicyStore,
   ReservationOutcome,
@@ -64,6 +65,12 @@ export interface SignNameOutput {
     /** The reduced (earned) schedule: the tag price is waived and `fee` is the relayer's sweep fee. */
     reduced: boolean
   }
+}
+
+/** One entry of /domain/reservation's `issued`: a live hold whose claim was signed. */
+export interface IssuedHoldOutput {
+  nameHash: Hex
+  hold: { deadline: string }
 }
 
 export class DomainService {
@@ -161,17 +168,24 @@ export class DomainService {
   }
 
   /**
-   * The names a verified key holds with a signed claim, read off the hold rather than the claim
-   * ledger so the answer lasts the hold's whole life. The campaign records a reservation from this
-   * when its own write failed on a /domain/sign 200, so a hold whose sign never completed must not
-   * appear.
+   * The live holds a verified key has with a signed claim, each with the hold's end, read off the
+   * hold rather than the claim ledger so the answer lasts the hold's whole life. The campaign
+   * records a reservation from this when its own write failed on a /domain/sign 200, so a hold
+   * whose sign never completed must not appear, nor a lapsed one: past its deadline the name is
+   * anyone's.
    */
-  async issuedNames(keyId: string): Promise<Hex[]> {
+  async issuedHolds(keyId: string): Promise<IssuedHoldOutput[]> {
+    const nowSeconds = await this.nowSeconds()
+    let holds: IssuedHold[]
     try {
-      return await this.policy.issuedNameHashesFor(keyId)
+      holds = await this.policy.issuedHoldsFor(keyId, nowSeconds)
     } catch {
       throw new HttpError(503, "name policy store unavailable")
     }
+    return holds.map(({ nameHash, deadline }) => ({
+      nameHash,
+      hold: { deadline: deadline.toString() },
+    }))
   }
 
   async signName(input: SignNameInput): Promise<SignNameOutput> {

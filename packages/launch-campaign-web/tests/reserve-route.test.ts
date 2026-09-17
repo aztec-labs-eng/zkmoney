@@ -40,6 +40,7 @@ async function backendWithClaimServer(
   campaign: Partial<CampaignContext> = {},
 ) {
   const issued = new Set<string>()
+  const holdDeadline = Math.floor(Date.now() / 1000) + 5 * 86_400
   const { url, server, seen } = await fakeClaimServer((req: ClaimServerRequest) => {
     const reply = replies[req.url as Route]
     if (req.url === "/domain/sign") {
@@ -55,8 +56,10 @@ async function backendWithClaimServer(
       const nameHashes = seen
         .filter((r) => r.url === "/domain/sign" && (r.body as { keyId: string }).keyId === keyId)
         .map((r) => (r.body as { nameHash: string }).nameHash)
-      const issuedNameHashes = nameHashes.filter((h) => issued.has(`${keyId}:${h}`))
-      return { status: 200, body: { nameHashes, issuedNameHashes } }
+      const issuedHolds = nameHashes
+        .filter((h) => issued.has(`${keyId}:${h}`))
+        .map((nameHash) => ({ nameHash, hold: { deadline: String(holdDeadline) } }))
+      return { status: 200, body: { nameHashes, issued: issuedHolds } }
     }
     return { status: 404, body: { error: "not found" } }
   })
@@ -70,7 +73,7 @@ async function backendWithClaimServer(
   const signs = () => seen.filter((r) => r.url === "/domain/sign")
   const grants = () => seen.filter((r) => r.url === "/domain/entitlements")
   const lookups = () => seen.filter((r) => r.url === "/domain/reservation")
-  return { backend, seen, signs, grants, lookups }
+  return { backend, seen, signs, grants, lookups, holdDeadline }
 }
 
 /** Makes the next handle write on "user" fail, as a database outage during recording would. */
@@ -339,7 +342,7 @@ describe("POST /api/registration/reserve", () => {
 
 describe("POST /api/registration/reservation", () => {
   it("records a reservation the claim server holds when recording it on the 200 failed", async () => {
-    const { backend, signs, lookups } = await backendWithClaimServer()
+    const { backend, signs, lookups, holdDeadline } = await backendWithClaimServer()
     const host = await inviter(backend)
     const friend = testSigner(generatePrivateKey())
     const jar = await signInWithSiwe(backend, friend, { extraCookies: host.cookie })
@@ -363,11 +366,10 @@ describe("POST /api/registration/reservation", () => {
       timestamp: expect.any(Number),
     })
     expect(lookups()[0].headers[BOOTSTRAP_SIGNATURE_HEADER]).toMatch(/^0x/)
-    expect(userRow(backend, friend.address)).toMatchObject({
-      handle: "alice",
-      reserved_at: expect.any(String),
-      reservation_ends_at: expect.any(String),
-    })
+    const row = userRow(backend, friend.address)
+    expect(row).toMatchObject({ handle: "alice", reserved_at: expect.any(String) })
+    // The claim server's hold end, not a fresh hold from the recovery.
+    expect(new Date(row.reservation_ends_at!).getTime()).toBe(holdDeadline * 1000)
     expect(userRow(backend, host.signer.address).invite_count_general).toBe(1)
     expect(counts(backend)).toEqual({ credited: 1, pending: 0, rewards: 1 })
     expect((await pickName(backend, jar.header(), "alice", friend.address)).status).toBe(200)
@@ -420,7 +422,7 @@ describe("POST /api/registration/reservation", () => {
     const { backend } = await backendWithClaimServer({
       "/domain/reservation": {
         status: 200,
-        body: { nameHashes: [ghost], issuedNameHashes: [ghost] },
+        body: { nameHashes: [ghost], issued: [{ nameHash: ghost, hold: { deadline: "1" } }] },
       },
     })
     const stranger = testSigner(generatePrivateKey())

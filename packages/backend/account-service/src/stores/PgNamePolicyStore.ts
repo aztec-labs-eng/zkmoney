@@ -22,6 +22,12 @@ const RETENTION_GRACE_SECONDS = 86_400
 /** Postgres unique_violation. */
 const PG_UNIQUE_VIOLATION = "23505"
 
+export interface IssuedHold {
+  nameHash: Hex
+  /** The hold's end, unix seconds. */
+  deadline: bigint
+}
+
 /** `ok` carries the hold's end (unix seconds): the first reserve's anchor, unchanged by a same-key
  * re-sign inside a live hold. */
 export type ReservationOutcome =
@@ -117,13 +123,18 @@ export class PgNamePolicyStore {
     )
   }
 
-  /** The names `keyId` holds with a signed claim, live or lapsed until swept. */
-  async issuedNameHashesFor(keyId: string): Promise<Hex[]> {
-    const result = await this.pool.query<{ name_hash: Buffer }>(
-      "SELECT name_hash FROM name_reservations WHERE key_id = $1 AND issued_at IS NOT NULL",
-      [keyId],
+  /** The names `keyId` holds live with a signed claim, each with its hold's end (unix seconds). A
+   * lapsed hold is free for anyone, stamp or not. */
+  async issuedHoldsFor(keyId: string, nowSeconds: number): Promise<IssuedHold[]> {
+    const result = await this.pool.query<{ name_hash: Buffer; deadline: string }>(
+      `SELECT name_hash, deadline FROM name_reservations
+       WHERE key_id = $1 AND issued_at IS NOT NULL AND deadline >= $2`,
+      [keyId, nowSeconds],
     )
-    return result.rows.map((row) => `0x${row.name_hash.toString("hex")}` as Hex)
+    return result.rows.map((row) => ({
+      nameHash: `0x${row.name_hash.toString("hex")}` as Hex,
+      deadline: BigInt(row.deadline),
+    }))
   }
 
   async checkAvailability(nameHash: Hex, nowSeconds: number): Promise<AvailabilityStatus> {

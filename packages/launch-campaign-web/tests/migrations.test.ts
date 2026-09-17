@@ -88,7 +88,7 @@ describe("sqlite migrations", () => {
 
   // Inviters credited under the sign-in rule keep the progress their friends' names represent, and
   // no more: the tally drops a friend who never reserved and counts them once when they do.
-  it("0019 backfills the reservation stamp for referrals whose invited user holds a name", async () => {
+  it("0019 stamps referrals whose invited user holds a name, and re-bases tallies, rewards and points on them", async () => {
     const db: Db = { kind: "sqlite", database: new DatabaseSync(":memory:") }
     const files = listMigrations("sqlite")
     await migrate(
@@ -135,21 +135,23 @@ describe("sqlite migrations", () => {
         `select "invited_user_id" as "invited", "reserved_at" as "reservedAt" from "invite_referral" order by "invited_user_id"`,
       )
     const inviter = () =>
-      dbGet<{ tally: number; rewards: number }>(
+      dbGet<{ tally: number; rewards: number; points: number }>(
         db,
-        `select "invite_count_general" as "tally",
+        `select "invite_count_general" as "tally", "points",
                 (select count(*) from "reward_action" where "user_id" = 'inviter') as "rewards"
          from "user" where "id" = 'inviter'`,
       )
+    const invitePoints = REWARD_ACTION_TYPES.find((t) => t.id === "invite-signup")!.points
     expect(await referrals()).toEqual([
       { invited: "named", reservedAt: at },
       { invited: "nameless", reservedAt: null },
     ])
-    expect(await inviter()).toEqual({ tally: 1, rewards: 2 })
+    // The nameless friend's sign-in credit is withdrawn from the tally, the rewards and the points.
+    expect(await inviter()).toEqual({ tally: 1, rewards: 1, points: invitePoints })
 
     expect(await confirmReferral(db, "nameless", "latecomer")).toBe("inviter")
     expect((await referrals())[1]).toEqual({ invited: "nameless", reservedAt: expect.any(String) })
-    expect(await inviter()).toEqual({ tally: 2, rewards: 2 })
+    expect(await inviter()).toEqual({ tally: 2, rewards: 2, points: 2 * invitePoints })
   })
 
   it("dropAllTables tears everything down for a from-scratch migrate (db:reset)", async () => {

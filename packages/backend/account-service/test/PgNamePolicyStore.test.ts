@@ -112,22 +112,25 @@ describe("PgNamePolicyStore.checkAndReserve", () => {
   })
 })
 
-describe("PgNamePolicyStore.markIssued / issuedNameHashesFor", () => {
-  it("lists a held name once its claim is stamped, and never a hold that was only reserved", async () => {
+describe("PgNamePolicyStore.markIssued / issuedHoldsFor", () => {
+  it("lists a held name with its end once its claim is stamped, never a hold only reserved or lapsed", async () => {
     await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)
     await store.checkAndReserve(OTHER_NAME, "device-1", FRESH_DEADLINE, NOW)
-    expect(await store.issuedNameHashesFor("device-1")).toEqual([])
+    expect(await store.issuedHoldsFor("device-1", NOW)).toEqual([])
 
     await store.markIssued(NAME, "device-1")
-    expect(await store.issuedNameHashesFor("device-1")).toEqual([NAME])
-    expect(await store.issuedNameHashesFor("device-2")).toEqual([])
+    expect(await store.issuedHoldsFor("device-1", NOW)).toEqual([
+      { nameHash: NAME, deadline: FRESH_DEADLINE },
+    ])
+    expect(await store.issuedHoldsFor("device-2", NOW)).toEqual([])
+    expect(await store.issuedHoldsFor("device-1", Number(FRESH_DEADLINE) + 1)).toEqual([])
   })
 
   it("stamps nothing for a key that does not hold the name", async () => {
     await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)
     await store.markIssued(NAME, "device-2")
-    expect(await store.issuedNameHashesFor("device-1")).toEqual([])
-    expect(await store.issuedNameHashesFor("device-2")).toEqual([])
+    expect(await store.issuedHoldsFor("device-1", NOW)).toEqual([])
+    expect(await store.issuedHoldsFor("device-2", NOW)).toEqual([])
   })
 
   it("keeps the first stamp through a same-key re-sign, and clears it on a takeover", async () => {
@@ -143,8 +146,8 @@ describe("PgNamePolicyStore.markIssued / issuedNameHashesFor", () => {
     // Lapsed: another key takes the name, and the evidence goes with the old hold.
     const later = Number(FRESH_DEADLINE) + 1
     await store.checkAndReserve(NAME, "device-2", BigInt(later + 3600), later)
-    expect(await store.issuedNameHashesFor("device-1")).toEqual([])
-    expect(await store.issuedNameHashesFor("device-2")).toEqual([])
+    expect(await store.issuedHoldsFor("device-1", later)).toEqual([])
+    expect(await store.issuedHoldsFor("device-2", later)).toEqual([])
   })
 })
 
