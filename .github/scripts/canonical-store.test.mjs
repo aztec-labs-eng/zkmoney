@@ -1,19 +1,21 @@
+import { canonicalTarget } from "./canonical-target.mjs"
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { canonicalStore } from "./canonical-store.mjs"
 
-function fixture() {
+function fixture(production = false) {
+  const target = canonicalTarget(production ? "canonical-production" : "canonical-staging")
   const request = {
-    target: "canonical-staging",
-    frontendUrl: "https://wallet.staging.zk.money/",
-    profileId: "staging-v5",
-    profileUrl: "https://cdn.staging.zk.money/profiles/staging-v5.json",
-    accountId: "482881544723",
+    target: production ? "canonical-production" : "canonical-staging",
+    frontendUrl: target.frontendUrl,
+    profileId: target.profileId,
+    profileUrl: target.profileUrl,
+    accountId: target.accountId,
     region: "eu-west-2",
     revision: "a".repeat(40),
     profileSha256: "b".repeat(64),
-    passkeyEnvironment: "staging",
-    passkeyRpId: "staging.zk.money",
+    passkeyEnvironment: target.passkeyEnvironment,
+    passkeyRpId: target.passkeyRpId,
     admissionGate: true,
     proxy: { mode: "retain" },
     storage: {
@@ -23,20 +25,20 @@ function fixture() {
       profileDistribution: "profile-cdn",
     },
     accountService: {
-      url: "https://account.staging.zk.money",
+      url: target.accountUrl,
       testMode: false,
       cluster: "cluster",
       service: "account-service",
-      databaseParameter: "/obsidion/staging/account-service/DATABASE_URL",
+      databaseParameter: `/obsidion/${target.tier}/account-service/DATABASE_URL`,
     },
     authority: {
-      chainId: "11155111",
+      chainId: target.chainId,
       registry: "0xregistry",
       domainOwner: "0xowner",
       domainOwnerPublicKey: "0xpubkey",
     },
     viewerAuthorization: {
-      name: "/obsidion/staging/web-wallet/CANONICAL_VIEWER_AUTHORIZATION",
+      name: `/obsidion/${target.tier}/web-wallet/CANONICAL_VIEWER_AUTHORIZATION`,
       version: 3,
     },
   }
@@ -57,7 +59,7 @@ function fixture() {
     testMode: false,
     status: 200,
     registry: request.authority.registry,
-    taskTier: "staging",
+    taskTier: target.tier,
     schema: undefined,
     kvsEtag: "reviewed-etag",
   }
@@ -67,7 +69,8 @@ function fixture() {
     calls.push(args)
     const command = args.slice(0, 2).join(" ")
     const value = (key) => args[args.indexOf(key) + 1]
-    if (command === "cloudfront-keyvaluestore describe-key-value-store") return { ETag: state.kvsEtag }
+    if (command === "cloudfront-keyvaluestore describe-key-value-store")
+      return { ETag: state.kvsEtag }
     if (command === "cloudfront-keyvaluestore get-key") return { Value: "Basic reviewed-secret" }
     if (command === "cloudfront describe-function")
       return {
@@ -82,10 +85,11 @@ function fixture() {
     if (command === "sts get-caller-identity") return { Account: state.account }
     if (command === "ssm get-parameter") {
       const name = value("--name")
-      if (name.includes("CANONICAL_VIEWER_AUTHORIZATION")) return { Parameter: { Value: "Basic reviewed-secret" } }
+      if (name.includes("CANONICAL_VIEWER_AUTHORIZATION"))
+        return { Parameter: { Value: "Basic reviewed-secret" } }
       if (name === request.accountService.databaseParameter)
         return { Parameter: { Name: name, Version: state.databaseVersion, Type: "SecureString" } }
-      const fact = facts[name.replace("/obsidion/staging/facts/", "")]
+      const fact = facts[name.replace(`/obsidion/${target.tier}/facts/`, "")]
       assert.ok(fact, name)
       return { Parameter: { Value: fact } }
     }
@@ -95,7 +99,7 @@ function fixture() {
       return {
         DistributionConfig: {
           Enabled: true,
-          Aliases: { Items: [wallet ? "wallet.staging.zk.money" : "cdn.staging.zk.money"] },
+          Aliases: { Items: [new URL(wallet ? target.frontendUrl : target.profileUrl).hostname] },
           DefaultCacheBehavior: { TargetOriginId: "s3" },
           Origins: { Items: [{ Id: "s3", DomainName: `${bucket}.s3.eu-west-2.amazonaws.com` }] },
         },
@@ -142,7 +146,8 @@ function fixture() {
           },
         ],
       }
-    if (command === "s3api get-object") throw Object.assign(new Error("missing"), { stderr: "(NoSuchKey)" })
+    if (command === "s3api get-object")
+      throw Object.assign(new Error("missing"), { stderr: "(NoSuchKey)" })
     throw new Error(`Unexpected command ${command}`)
   }
   const fetch = async (url, options) => {
@@ -153,7 +158,7 @@ function fixture() {
         ? { status: "ok", testMode: state.testMode }
         : pathname === "/domain/info"
         ? {
-            chainId: 11155111,
+            chainId: Number(target.chainId),
             registry: state.registry,
             domainOwner: "0xowner",
             domainOwnerPubKey: "0xpubkey",
@@ -173,7 +178,9 @@ test("retains the canonical account task, database parameter and actual test mod
     f.request.before = before
     await f.store.assertEnvironment()
     assert.ok(f.calls.every((args) => !/put|update|delete|deploy|execute/.test(args[1])))
-    const database = f.calls.find((args) => args.includes(f.request.accountService.databaseParameter))
+    const database = f.calls.find((args) =>
+      args.includes(f.request.accountService.databaseParameter),
+    )
     assert.ok(!database.includes("--with-decryption"))
   } finally {
     f.store.close()
@@ -238,11 +245,16 @@ test("uses versioned viewer authorization only for the wallet origin and fails o
     assert.equal(f.requests[1].options.headers.Authorization, undefined)
     assert.ok(
       f.calls.some(
-        (args) => args.includes(`${f.request.viewerAuthorization.name}:3`) && args.includes("--with-decryption"),
+        (args) =>
+          args.includes(`${f.request.viewerAuthorization.name}:3`) &&
+          args.includes("--with-decryption"),
       ),
     )
     f.state.status = 401
-    await assert.rejects(f.store.http("https://wallet.staging.zk.money/passkey-target.json"), /HTTP 401/)
+    await assert.rejects(
+      f.store.http("https://wallet.staging.zk.money/passkey-target.json"),
+      /HTTP 401/,
+    )
   } finally {
     f.store.close()
   }
@@ -261,7 +273,10 @@ for (const changed of [false, true])
     if (changed) f.state.kvsEtag = "changed"
     try {
       if (changed) {
-        await assert.rejects(f.store.http("https://wallet.staging.zk.money/build-target.json"), /authorization changed/)
+        await assert.rejects(
+          f.store.http("https://wallet.staging.zk.money/build-target.json"),
+          /authorization changed/,
+        )
         assert.equal(f.requests.length, 0)
       } else {
         await f.store.http("https://wallet.staging.zk.money/build-target.json")
@@ -298,3 +313,38 @@ for (const registeredAt of ["2026-09-16T15:46:26.140Z", "invalid", undefined]) {
     }
   })
 }
+
+test("production observes retained services and uses viewer credentials only at the wallet origin", async () => {
+  const f = fixture(true)
+  try {
+    f.request.before = await f.store.observe()
+    await f.store.assertEnvironment()
+    await f.store.http(f.request.frontendUrl)
+    await f.store.http(f.request.profileUrl)
+    const wallet = f.requests.find((r) => r.url === f.request.frontendUrl)
+    assert.equal(wallet.options.headers.Authorization, "Basic reviewed-secret")
+    assert.ok(
+      f.requests
+        .filter((r) => r.url !== f.request.frontendUrl)
+        .every((r) => !r.options.headers.Authorization),
+    )
+    assert.ok(f.calls.every((a) => !a.some((v) => String(v).includes("/staging/"))))
+    f.state.taskTier = "staging"
+    await assert.rejects(f.store.assertEnvironment(), /tier database/)
+  } finally {
+    f.store.close()
+  }
+})
+test("production refuses a staging viewer credential reference", async () => {
+  const f = fixture(true)
+  try {
+    f.request.viewerAuthorization = {
+      name: "/obsidion/staging/web-wallet/CANONICAL_VIEWER_AUTHORIZATION",
+      version: 1,
+    }
+    await assert.rejects(f.store.http(f.request.frontendUrl), /authorization parameter/)
+    assert.equal(f.requests.length, 0)
+  } finally {
+    f.store.close()
+  }
+})

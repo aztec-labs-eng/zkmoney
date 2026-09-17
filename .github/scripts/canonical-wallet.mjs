@@ -1,6 +1,13 @@
 import { execFileSync } from "node:child_process"
 import { tmpdir } from "node:os"
-import { appendFileSync, readFileSync, readdirSync, writeFileSync, mkdtempSync, rmSync } from "node:fs"
+import {
+  appendFileSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+  mkdtempSync,
+  rmSync,
+} from "node:fs"
 import path from "node:path"
 import { gunzipSync } from "node:zlib"
 import { isDeepStrictEqual } from "node:util"
@@ -16,10 +23,13 @@ import {
   requestId,
   validateCanonicalRequest,
 } from "./canonical-release.mjs"
+import { assertCanonicalDispatch } from "./canonical-target.mjs"
 import { canonicalStore } from "./canonical-store.mjs"
 
 const request = JSON.parse(process.env.DESIRED_REQUEST)
 const operation = process.argv[2]
+if (["prepare", "publish"].includes(operation))
+  assertCanonicalDispatch(request, process.env.GITHUB_REF)
 validateCanonicalRequest(request, !["observe", "compatibility"].includes(operation))
 const store = canonicalStore(request)
 try {
@@ -28,7 +38,9 @@ try {
     try {
       const file = path.join(directory, "input.json")
       const profile = JSON.parse(
-        gunzipSync(Buffer.from(request.profileGzipBase64, "base64"), { maxOutputLength: 1024 * 1024 }),
+        gunzipSync(Buffer.from(request.profileGzipBase64, "base64"), {
+          maxOutputLength: 1024 * 1024,
+        }),
       )
       writeFileSync(
         file,
@@ -59,7 +71,9 @@ try {
   } else if (operation === "observe") {
     const observed = await store.observe()
     for (const key of ["build-target.json", "passkey-target.json"])
-      if (hash(await store.http(new URL(key, request.frontendUrl))) !== observed.objects[key]?.sha256)
+      if (
+        hash(await store.http(new URL(key, request.frontendUrl))) !== observed.objects[key]?.sha256
+      )
         throw new Error(`Canonical stored and delivered ${key} differ`)
     console.log(`CANONICAL_RESULT=${JSON.stringify(observed)}`)
   } else {
@@ -69,8 +83,11 @@ try {
       (id !== process.env.DESIRED_REQUEST_ID || request.revision !== process.env.GITHUB_SHA)
     )
       throw new Error("Canonical request revision or identity differs")
-    const profileBytes = gunzipSync(Buffer.from(request.profileGzipBase64, "base64"), { maxOutputLength: 1024 * 1024 })
-    if (hash(profileBytes) !== request.profileSha256) throw new Error("Canonical profile checksum differs")
+    const profileBytes = gunzipSync(Buffer.from(request.profileGzipBase64, "base64"), {
+      maxOutputLength: 1024 * 1024,
+    })
+    if (hash(profileBytes) !== request.profileSha256)
+      throw new Error("Canonical profile checksum differs")
     const observed = await store.observe()
     if (!isDeepStrictEqual(observed.environment, request.before.environment))
       throw new Error("Canonical environment changed")
@@ -80,13 +97,15 @@ try {
     const recoverable =
       Object.entries(observed.objects).every(([name, object]) => {
         if (isDeepStrictEqual(object, request.before.objects[name])) return true
-        const bucket = name === "profile" ? request.storage.profileBucket : request.storage.walletBucket
+        const bucket =
+          name === "profile" ? request.storage.profileBucket : request.storage.walletBucket
         const key = name === "profile" ? `profiles/${request.profileId}.json` : name
         return (
           ownership &&
           recorded?.requestId === id &&
           recorded.objects.some(
-            (entry) => entry.bucket === bucket && entry.key === key && entry.sha256 === object?.sha256,
+            (entry) =>
+              entry.bucket === bucket && entry.key === key && entry.sha256 === object?.sha256,
           )
         )
       }) &&
@@ -108,7 +127,10 @@ try {
             throw new Error(`Canonical release object differs at ${entry.key}`)
         }
         for (const key of [...mutableFiles, ...runtimeFiles])
-          if (hash(await store.http(new URL(key, request.frontendUrl))) !== observed.objects[key]?.sha256)
+          if (
+            hash(await store.http(new URL(key, request.frontendUrl))) !==
+            observed.objects[key]?.sha256
+          )
             throw new Error(`Canonical delivery differs at ${key}`)
         if (hash(await store.http(request.profileUrl)) !== request.profileSha256)
           throw new Error("Canonical profile delivery differs")
@@ -122,8 +144,13 @@ try {
       preserveProfile(JSON.parse(await store.http(request.profileUrl)), JSON.parse(profileBytes))
       const profile = JSON.parse(profileBytes)
       const beforeProfile = JSON.parse(await store.http(request.profileUrl))
-      if (beforeProfile.current !== profile.current && request.before.build?.profileCompatibility !== "history-v1")
-        throw new Error("Deploy a history-compatible wallet before changing the canonical profile current version")
+      if (
+        beforeProfile.current !== profile.current &&
+        request.before.build?.profileCompatibility !== "history-v1"
+      )
+        throw new Error(
+          "Deploy a history-compatible wallet before changing the canonical profile current version",
+        )
       writeFileSync("desired-profile.json", profileBytes, { mode: 0o600 })
       const values = {
         VITE_CONFIG_PROFILE_SNAPSHOT: path.resolve("desired-profile.json"),
@@ -132,7 +159,7 @@ try {
         VITE_CONFIG_PROFILE_URL: request.profileUrl,
         VITE_CONFIG_EXPECTED_PROFILE_ID: request.profileId,
         VITE_SITE_ORIGIN: request.frontendUrl,
-        DESIRED_FRONTEND_TARGET: "canonical-staging",
+        DESIRED_FRONTEND_TARGET: request.target,
         DESIRED_L1_RPC_OVERRIDE_SHA256: request.l1RpcOverrideSha256 ?? "",
         VITE_CLASS_ARTIFACT_CATALOG: canonical(request.artifacts ?? {}),
         DESIRED_ACCOUNT_TEST_MODE: String(request.accountService.testMode),
@@ -166,7 +193,12 @@ try {
       }
       const saved = await loadCanonicalRelease(request, store)
       if (!saved) visit(dist)
-      await publishCanonical(request, saved?.files ?? files, saved?.profileBytes ?? profileBytes, store)
+      await publishCanonical(
+        request,
+        saved?.files ?? files,
+        saved?.profileBytes ?? profileBytes,
+        store,
+      )
       console.log(`CANONICAL_RESULT=${JSON.stringify({ complete: true, requestId: id })}`)
     } else throw new Error("Unknown canonical release operation")
   }

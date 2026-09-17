@@ -3,21 +3,36 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { isDeepStrictEqual } from "node:util"
-import { canonical, hash, lockKey, mutableFiles, runtimeFiles, validateCanonicalRequest } from "./canonical-release.mjs"
+import {
+  canonical,
+  hash,
+  lockKey,
+  mutableFiles,
+  runtimeFiles,
+  validateCanonicalRequest,
+} from "./canonical-release.mjs"
 
-const pin = (object) => (object ? { sha256: object.sha256, etag: object.etag, versionId: object.versionId } : null)
+import { canonicalTarget } from "./canonical-target.mjs"
+
+const pin = (object) =>
+  object ? { sha256: object.sha256, etag: object.etag, versionId: object.versionId } : null
 
 export function canonicalStore(request, dependencies = {}) {
   validateCanonicalRequest(request, false)
+  const target = canonicalTarget(request.target)
   const aws =
     dependencies.aws ??
     ((args) =>
       JSON.parse(
-        execFileSync("aws", [...args, "--region", request.region, "--output", "json", "--no-cli-pager"], {
-          encoding: "utf8",
-          stdio: ["ignore", "pipe", "pipe"],
-          maxBuffer: 16 * 1024 * 1024,
-        }) || "{}",
+        execFileSync(
+          "aws",
+          [...args, "--region", request.region, "--output", "json", "--no-cli-pager"],
+          {
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "pipe"],
+            maxBuffer: 16 * 1024 * 1024,
+          },
+        ) || "{}",
       ))
   const directory = mkdtempSync(path.join(tmpdir(), "canonical-release-"))
   const get = async (bucket, key) => {
@@ -76,7 +91,9 @@ export function canonicalStore(request, dependencies = {}) {
       "--content-type",
       type,
       "--cache-control",
-      key.startsWith("assets/") && !runtimeFiles.includes(key) ? "public,max-age=31536000,immutable" : "no-cache",
+      key.startsWith("assets/") && !runtimeFiles.includes(key)
+        ? "public,max-age=31536000,immutable"
+        : "no-cache",
       ...(expected ? ["--if-match", expected.etag] : ["--if-none-match", "*"]),
     ])
   }
@@ -84,18 +101,27 @@ export function canonicalStore(request, dependencies = {}) {
   const http = async (url) => {
     const parsed = new URL(url)
     const headers = {}
-    if (parsed.origin === "https://wallet.staging.zk.money") {
+    if (parsed.origin === new URL(target.frontendUrl).origin) {
       if (!authorization) {
         const ref = request.viewerAuthorization
         if (ref?.service === "cloudfront-kvs") {
           if (
-            !/^arn:aws:cloudfront::482881544723:key-value-store\/[a-f0-9-]+$/.test(ref.arn) ||
+            !new RegExp(
+              `^arn:aws:cloudfront::${target.accountId}:key-value-store/[a-f0-9-]+$`,
+            ).test(ref.arn) ||
             ref.key !== "basic-auth" ||
             !ref.etag ||
-            ref.functionName !== "obsidion-staging-web-wallet-viewer-request"
+            ref.functionName !== `obsidion-${target.tier}-web-wallet-viewer-request`
           )
             throw new Error("Pin the canonical viewer authorization store")
-          const fn = aws(["cloudfront", "describe-function", "--name", ref.functionName, "--stage", "LIVE"])
+          const fn = aws([
+            "cloudfront",
+            "describe-function",
+            "--name",
+            ref.functionName,
+            "--stage",
+            "LIVE",
+          ])
           if (
             !fn.FunctionSummary?.FunctionConfig?.KeyValueStoreAssociations?.Items?.some(
               (entry) => entry.KeyValueStoreARN === ref.arn,
@@ -103,21 +129,36 @@ export function canonicalStore(request, dependencies = {}) {
           )
             throw new Error("Canonical viewer function uses another authorization store")
           const check = () => {
-            if (aws(["cloudfront-keyvaluestore", "describe-key-value-store", "--kvs-arn", ref.arn]).ETag !== ref.etag)
+            if (
+              aws(["cloudfront-keyvaluestore", "describe-key-value-store", "--kvs-arn", ref.arn])
+                .ETag !== ref.etag
+            )
               throw new Error("Canonical viewer authorization changed after planning")
           }
           check()
-          authorization = aws(["cloudfront-keyvaluestore", "get-key", "--kvs-arn", ref.arn, "--key", ref.key]).Value
+          authorization = aws([
+            "cloudfront-keyvaluestore",
+            "get-key",
+            "--kvs-arn",
+            ref.arn,
+            "--key",
+            ref.key,
+          ]).Value
           check()
         } else {
           if (
-            ref?.name !== "/obsidion/staging/web-wallet/CANONICAL_VIEWER_AUTHORIZATION" ||
+            ref?.name !== `/obsidion/${target.tier}/web-wallet/CANONICAL_VIEWER_AUTHORIZATION` ||
             !Number.isSafeInteger(ref.version) ||
             ref.version < 1
           )
             throw new Error("Pin the canonical viewer authorization parameter version")
-          authorization = aws(["ssm", "get-parameter", "--name", `${ref.name}:${ref.version}`, "--with-decryption"])
-            .Parameter.Value
+          authorization = aws([
+            "ssm",
+            "get-parameter",
+            "--name",
+            `${ref.name}:${ref.version}`,
+            "--with-decryption",
+          ]).Parameter.Value
         }
       }
       headers.Authorization = authorization
@@ -128,24 +169,32 @@ export function canonicalStore(request, dependencies = {}) {
       cache: "no-store",
       redirect: "error",
     })
-    if (!response.ok) throw new Error(`Canonical delivery HTTP ${response.status} at ${parsed.pathname}`)
+    if (!response.ok)
+      throw new Error(`Canonical delivery HTTP ${response.status} at ${parsed.pathname}`)
     return Buffer.from(await response.arrayBuffer())
   }
   const nodeAuthorization = () => {
     const ref = request.nodeAuthorization
     if (!ref) return undefined
     if (
-      ref.name !== "/obsidion/staging/common/AZTEC_NODE_API_KEY" ||
+      ref.name !== `/obsidion/${target.tier}/common/AZTEC_NODE_API_KEY` ||
       !Number.isSafeInteger(ref.version) ||
       ref.version < 1 ||
       !ref.url.startsWith("https://") ||
       new URL(ref.url).username ||
       new URL(ref.url).password
     )
-      throw new Error("Pin the staging node authorization URL and parameter version")
-    return aws(["ssm", "get-parameter", "--name", `${ref.name}:${ref.version}`, "--with-decryption"]).Parameter.Value
+      throw new Error("Pin the canonical node authorization URL and parameter version")
+    return aws([
+      "ssm",
+      "get-parameter",
+      "--name",
+      `${ref.name}:${ref.version}`,
+      "--with-decryption",
+    ]).Parameter.Value
   }
-  const fact = (key) => aws(["ssm", "get-parameter", "--name", `/obsidion/staging/facts/${key}`]).Parameter.Value
+  const fact = (key) =>
+    aws(["ssm", "get-parameter", "--name", `/obsidion/${target.tier}/facts/${key}`]).Parameter.Value
   const environment = async () => {
     if (aws(["sts", "get-caller-identity"]).Account !== request.accountId)
       throw new Error("Canonical AWS account differs")
@@ -155,20 +204,30 @@ export function canonicalStore(request, dependencies = {}) {
       walletDistribution: fact("web-wallet/distribution-id"),
       profileDistribution: fact("config-service/distribution-id"),
     }
-    if (!isDeepStrictEqual(storage, request.storage)) throw new Error("Canonical storage destinations differ")
+    if (!isDeepStrictEqual(storage, request.storage))
+      throw new Error("Canonical storage destinations differ")
     const distributions = {}
     for (const [kind, host] of [
-      ["wallet", "wallet.staging.zk.money"],
-      ["profile", "cdn.staging.zk.money"],
+      ["wallet", new URL(target.frontendUrl).hostname],
+      ["profile", new URL(target.profileUrl).hostname],
     ]) {
-      aws(["s3api", "head-bucket", "--bucket", storage[`${kind}Bucket`], "--expected-bucket-owner", request.accountId])
+      aws([
+        "s3api",
+        "head-bucket",
+        "--bucket",
+        storage[`${kind}Bucket`],
+        "--expected-bucket-owner",
+        request.accountId,
+      ])
       const config = aws([
         "cloudfront",
         "get-distribution-config",
         "--id",
         storage[`${kind}Distribution`],
       ]).DistributionConfig
-      const origin = config.Origins.Items.find((origin) => origin.Id === config.DefaultCacheBehavior.TargetOriginId)
+      const origin = config.Origins.Items.find(
+        (origin) => origin.Id === config.DefaultCacheBehavior.TargetOriginId,
+      )
       if (
         !config.Enabled ||
         !config.Aliases.Items.includes(host) ||
@@ -182,9 +241,19 @@ export function canonicalStore(request, dependencies = {}) {
     const proxy = aws(["lambda", "get-function-configuration", "--function-name", fn])
     const cluster = fact("backend/cluster")
     const api = request.accountService
-    if (api.cluster !== cluster || fact("services/account-service/url").replace(/\/$/, "") !== api.url)
+    if (
+      api.cluster !== cluster ||
+      fact("services/account-service/url").replace(/\/$/, "") !== api.url
+    )
       throw new Error("Canonical account API destination differs")
-    const services = aws(["ecs", "describe-services", "--cluster", cluster, "--services", api.service])
+    const services = aws([
+      "ecs",
+      "describe-services",
+      "--cluster",
+      cluster,
+      "--services",
+      api.service,
+    ])
     const service = services.services?.[0]
     if (
       services.failures?.length ||
@@ -201,7 +270,14 @@ export function canonicalStore(request, dependencies = {}) {
       "--task-definition",
       service.taskDefinition,
     ]).taskDefinition
-    const tasks = aws(["ecs", "list-tasks", "--cluster", cluster, "--service-name", api.service]).taskArns
+    const tasks = aws([
+      "ecs",
+      "list-tasks",
+      "--cluster",
+      cluster,
+      "--service-name",
+      api.service,
+    ]).taskArns
     if (!tasks?.length) throw new Error("Canonical account API has no running tasks")
     const running = aws(["ecs", "describe-tasks", "--cluster", cluster, "--tasks", ...tasks])
     if (
@@ -228,13 +304,17 @@ export function canonicalStore(request, dependencies = {}) {
       domain.domainOwnerPubKey?.toLowerCase() !== authority.domainOwnerPublicKey?.toLowerCase()
     )
       throw new Error("Canonical account API registration authority differs")
-    if (api.databaseParameter !== "/obsidion/staging/account-service/DATABASE_URL")
+    if (api.databaseParameter !== `/obsidion/${target.tier}/account-service/DATABASE_URL`)
       throw new Error("Canonical database parameter differs")
-    const apiContainer = definition.containerDefinitions.find((container) => container.name === "account-service")
-    const values = Object.fromEntries((apiContainer?.environment ?? []).map((entry) => [entry.name, entry.value]))
+    const apiContainer = definition.containerDefinitions.find(
+      (container) => container.name === "account-service",
+    )
+    const values = Object.fromEntries(
+      (apiContainer?.environment ?? []).map((entry) => [entry.name, entry.value]),
+    )
     if (
       !apiContainer ||
-      values.OBSIDION_TIER !== "staging" ||
+      values.OBSIDION_TIER !== target.tier ||
       values.OBSIDION_SECRETS_SOURCE === "env" ||
       values.ACCOUNT_DATABASE_SCHEMA ||
       values.DATABASE_URL ||
@@ -242,7 +322,8 @@ export function canonicalStore(request, dependencies = {}) {
     )
       throw new Error("Canonical account task does not retain the tier database")
     const database = aws(["ssm", "get-parameter", "--name", api.databaseParameter]).Parameter
-    if (database.Type !== "SecureString") throw new Error("Canonical database reference is not a secret parameter")
+    if (database.Type !== "SecureString")
+      throw new Error("Canonical database reference is not a secret parameter")
     const registeredAt = new Date(definition.registeredAt)
     if (
       typeof definition.registeredAt !== "string" ||
@@ -252,8 +333,12 @@ export function canonicalStore(request, dependencies = {}) {
       throw new Error("Canonical account task registration timestamp is invalid")
     const account = {
       taskDefinition: service.taskDefinition,
-      definitionSha256: hash(canonical({ ...definition, registeredAt: registeredAt.toISOString() })),
-      images: [...new Set(running.tasks.flatMap((task) => task.containers.map((c) => c.imageDigest)))].sort(),
+      definitionSha256: hash(
+        canonical({ ...definition, registeredAt: registeredAt.toISOString() }),
+      ),
+      images: [
+        ...new Set(running.tasks.flatMap((task) => task.containers.map((c) => c.imageDigest))),
+      ].sort(),
       database: { name: database.Name, version: database.Version },
       health,
       domain,
@@ -275,7 +360,9 @@ export function canonicalStore(request, dependencies = {}) {
     const objects = {}
     for (const key of [...mutableFiles, ...runtimeFiles])
       objects[key] = pin(await get(request.storage.walletBucket, key))
-    objects.profile = pin(await get(request.storage.profileBucket, `profiles/${request.profileId}.json`))
+    objects.profile = pin(
+      await get(request.storage.profileBucket, `profiles/${request.profileId}.json`),
+    )
     const lock = await get(request.storage.walletBucket, lockKey)
     const build = await get(request.storage.walletBucket, "build-target.json")
     return {
@@ -310,7 +397,9 @@ export function canonicalStore(request, dependencies = {}) {
       const deadline = Date.now() + 300000
       for (const object of objects.filter(
         (o) =>
-          mutableFiles.includes(o.key) || o.bucket === request.storage.profileBucket || runtimeFiles.includes(o.key),
+          mutableFiles.includes(o.key) ||
+          o.bucket === request.storage.profileBucket ||
+          runtimeFiles.includes(o.key),
       )) {
         const url =
           object.bucket === request.storage.profileBucket

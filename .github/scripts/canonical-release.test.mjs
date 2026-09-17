@@ -1,3 +1,4 @@
+import { canonicalTarget, assertCanonicalDispatch } from "./canonical-target.mjs"
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
@@ -12,7 +13,8 @@ import {
   requestId,
 } from "./canonical-release.mjs"
 
-function fixture() {
+function fixture(production = false) {
+  const target = canonicalTarget(production ? "canonical-production" : "canonical-staging")
   const db = new Map()
   let sequence = 0
   let stopAt,
@@ -30,14 +32,14 @@ function fixture() {
   }
   const pin = ({ sha256, etag, versionId }) => ({ sha256, etag, versionId })
   const profile = {
-    profileId: "staging-v5",
-    network: "testnet",
-    shared: { l1ChainId: 11155111 },
+    profileId: target.profileId,
+    network: target.network,
+    shared: { l1ChainId: Number(target.chainId) },
     current: "old",
     versions: {
       old: {
         oxide: { portal: "0x" + "1".repeat(40), manifestUrl: "https://example.test/manifest.json" },
-        accountServiceUrl: "https://account.staging.zk.money",
+        accountServiceUrl: target.accountUrl,
       },
     },
   }
@@ -47,33 +49,34 @@ function fixture() {
   for (const name of [...mutableFiles, ...runtimeFiles]) {
     const bytes = Buffer.from(
       name === "passkey-target.json"
-        ? JSON.stringify({ environment: "staging", rpId: "staging.zk.money" })
+        ? JSON.stringify({ environment: target.passkeyEnvironment, rpId: target.passkeyRpId })
         : `old ${name}`,
     )
     before.objects[name] = pin(save("wallet", name, bytes))
     files.set(name, bytes)
   }
-  before.objects.profile = pin(save("profile", "profiles/staging-v5.json", profileBytes))
+  before.objects.profile = pin(save("profile", `profiles/${target.profileId}.json`, profileBytes))
   files.set("assets/new.js", Buffer.from("new code"))
   files.set("index.html", Buffer.from("new index"))
   const request = {
-    target: "canonical-staging",
-    accountId: "482881544723",
+    target: production ? "canonical-production" : "canonical-staging",
+    accountId: target.accountId,
     region: "eu-west-2",
-    frontendUrl: "https://wallet.staging.zk.money/",
-    profileUrl: "https://cdn.staging.zk.money/profiles/staging-v5.json",
-    profileId: "staging-v5",
+    frontendUrl: target.frontendUrl,
+    profileUrl: target.profileUrl,
+    profileId: target.profileId,
     versionId: "old",
     revision: "a".repeat(40),
     profileSha256: hash(profileBytes),
     portal: profile.versions.old.oxide.portal,
     manifestUrl: profile.versions.old.oxide.manifestUrl,
-    passkeyEnvironment: "staging",
-    passkeyRpId: "staging.zk.money",
+    passkeyEnvironment: target.passkeyEnvironment,
+    passkeyRpId: target.passkeyRpId,
+    authority: { chainId: target.chainId },
     admissionGate: true,
     proxy: { mode: "retain" },
     accountService: {
-      url: "https://account.staging.zk.money",
+      url: target.accountUrl,
       identitySha256: "b".repeat(64),
       testMode: false,
     },
@@ -289,4 +292,63 @@ test("canonical release rejects a bundle that lost the pinned browser RPC", () =
   build.l1RpcOverrideSha256 = f.request.l1RpcOverrideSha256
   f.files.set("build-target.json", Buffer.from(JSON.stringify(build)))
   assert.doesNotThrow(() => releaseObjects(f.request, f.files, f.profileBytes))
+})
+
+for (const field of [
+  "accountId",
+  "frontendUrl",
+  "profileUrl",
+  "profileId",
+  "passkeyEnvironment",
+  "passkeyRpId",
+]) {
+  test(`production rejects staging ${field} before any write`, async () => {
+    const f = fixture(true)
+    f.request[field] = fixture().request[field]
+    f.stamp()
+    await assert.rejects(f.run(), /Invalid canonical/)
+    assert.equal(f.writes(), 0)
+  })
+}
+for (const mutation of [
+  (r) => (r.accountService.testMode = true),
+  (r) => (r.authority.chainId = "11155111"),
+  (r) => (r.accountService.url = "https://account.staging.zk.money"),
+]) {
+  test("production rejects test mode, Sepolia and staging account API", async () => {
+    const f = fixture(true)
+    mutation(f.request)
+    f.stamp()
+    await assert.rejects(f.run(), /Invalid canonical/)
+    assert.equal(f.writes(), 0)
+  })
+}
+for (let interruption = 1; interruption <= 24; interruption++) {
+  test(`production resumes saved mainnet release after write ${interruption}`, async () => {
+    const f = fixture(true)
+    f.stop(interruption)
+    try {
+      await f.run()
+    } catch (e) {
+      assert.match(e.message, /connection lost/)
+    }
+    f.stop(undefined)
+    await f.run()
+    assert.equal(JSON.parse(f.db.get(`wallet/${lockKey}`).bytes).state, "complete")
+    const before = f.writes()
+    await f.run()
+    assert.equal(f.writes(), before)
+  })
+}
+test("production dispatch requires a separate desired release tag", () => {
+  const request = fixture(true).request
+  for (const ref of [
+    undefined,
+    "refs/heads/next",
+    "refs/tags/v1.2.3",
+    "refs/heads/v1.2.3-desired",
+    "refs/tags/v1.2.3-desired-extra",
+  ])
+    assert.throws(() => assertCanonicalDispatch(request, ref), /approved immutable/)
+  assert.doesNotThrow(() => assertCanonicalDispatch(request, "refs/tags/v1.2.3-desired"))
 })

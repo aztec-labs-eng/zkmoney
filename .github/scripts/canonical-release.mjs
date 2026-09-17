@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
+import { canonicalTarget } from "./canonical-target.mjs"
 
 export const hash = (bytes) => createHash("sha256").update(bytes).digest("hex")
 export const canonical = (value) => {
@@ -23,23 +24,25 @@ export const runtimeFiles = ["assets/sqlite3.wasm", "assets/sqlite3-opfs-async-p
 export const lockKey = "releases/canonical-lock.json"
 
 export function validateCanonicalRequest(request, baseline = true) {
+  const target = canonicalTarget(request.target)
   if (
-    request.target !== "canonical-staging" ||
-    request.frontendUrl !== "https://wallet.staging.zk.money/" ||
-    request.profileId !== "staging-v5" ||
-    request.profileUrl !== "https://cdn.staging.zk.money/profiles/staging-v5.json" ||
-    request.accountService?.url !== "https://account.staging.zk.money" ||
-    request.accountId !== "482881544723" ||
+    request.frontendUrl !== target.frontendUrl ||
+    request.profileId !== target.profileId ||
+    request.profileUrl !== target.profileUrl ||
+    request.accountService?.url !== target.accountUrl ||
+    request.accountId !== target.accountId ||
     request.region !== "eu-west-2" ||
     !/^[a-f0-9]{40}$/.test(request.revision) ||
     !/^[a-f0-9]{64}$/.test(request.profileSha256) ||
-    request.passkeyEnvironment !== "staging" ||
-    request.passkeyRpId !== "staging.zk.money" ||
+    request.passkeyEnvironment !== target.passkeyEnvironment ||
+    request.passkeyRpId !== target.passkeyRpId ||
     request.admissionGate !== true ||
     typeof request.accountService.testMode !== "boolean" ||
-    request.proxy?.mode !== "retain"
+    request.proxy?.mode !== "retain" ||
+    (target.tier === "prod" &&
+      (request.accountService.testMode !== false || request.authority?.chainId !== "1"))
   )
-    throw new Error("Invalid canonical staging destination or identity")
+    throw new Error("Invalid canonical destination or identity")
   if (
     request.l1RpcOverrideSha256 !== undefined &&
     !/^[a-f0-9]{64}$/.test(request.l1RpcOverrideSha256)
@@ -81,7 +84,8 @@ export function releaseObjects(request, files, profileBytes) {
   if (
     profile.profileId !== request.profileId ||
     profile.current !== request.versionId ||
-    profile.network !== "testnet"
+    profile.network !== canonicalTarget(request.target).network ||
+    String(profile.shared?.l1ChainId) !== canonicalTarget(request.target).chainId
   )
     throw new Error("Canonical profile identity differs")
   const version = profile.versions[profile.current]

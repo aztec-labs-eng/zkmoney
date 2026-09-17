@@ -76,3 +76,11 @@ A new profile or generation build stamp can return HTTP 403 or 404 before public
 and workflow read the corresponding S3 object under the expected staging account. Only `NoSuchKey`
 proves absence. An access error, or an existing object that the public URL cannot deliver, blocks
 publication. Public delivery checks remain required after the write.
+
+## Canonical production
+
+The `canonical-production` target retains the account API and database at `account.zk.money`, the `prod-v5` profile history, the existing service proxy and the passkey RP `auth.zk.money`. The planner verifies the production account, Ethereum mainnet, viewer authorization, live service identity, historical artifacts and immutable browser runtime files. It rejects staging endpoints and account-service test mode. A pinned browser RPC checksum must match the production build secret.
+
+Publish through `deploy-canonical-production.yml` from an immutable `vX.Y.Z-desired` tag. The existing Release Prod workflow creates this tag with `release_mode=desired` after its approval gate; the selected source must be on `next`. A desired tag does not trigger the legacy production release workflow. The canonical workflow checks the request digest, target, source revision and tag before the build. Publication uses the production environment and the shared `deploy-web-prod` concurrency group.
+
+Adopt the current profile with the compatible wallet before changing its current version. After adoption, verify returning-user unlock, clean-browser recovery, historical balances and exits. A protocol upgrade adds a profile version and retains the old versions and services. A partial publication resumes from its saved journal and exact object bytes; do not start an unrelated publisher to clear a failed run.
