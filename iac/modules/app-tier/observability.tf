@@ -522,12 +522,13 @@ module "observability" {
   count  = var.observability_enabled ? 1 : 0
   source = "../lib/observability"
 
-  name_prefix          = local.name_prefix
-  dashboard_name       = "${local.name_prefix}-operations"
-  dashboard_widgets    = local.backend_dashboard_widgets
-  actions_enabled      = var.observability_actions_enabled
-  alarms               = local.backend_alarms
-  dashboard_alarm_arns = try(values(module.edge_observability[0].alarm_arns), [])
+  name_prefix            = local.name_prefix
+  dashboard_name         = "${local.name_prefix}-operations"
+  dashboard_widgets      = local.backend_dashboard_widgets
+  actions_enabled        = var.observability_actions_enabled
+  notification_topic_arn = var.observability_notification_topic_arn
+  alarms                 = local.backend_alarms
+  dashboard_alarm_arns   = try(values(module.edge_observability[0].alarm_arns), [])
   log_metric_filters = merge(
     var.enable_zkmoney_api ? {
       posthog-forward-dropped = {
@@ -573,9 +574,10 @@ module "edge_observability" {
     aws = aws.us_east_1
   }
 
-  name_prefix      = "${local.name_prefix}-edge"
-  create_dashboard = false
-  actions_enabled  = var.observability_actions_enabled
-  alarms           = local.edge_alarms
-  tags             = local.observability_tags
+  name_prefix            = "${local.name_prefix}-edge"
+  create_dashboard       = false
+  actions_enabled        = var.observability_actions_enabled
+  notification_topic_arn = var.edge_observability_notification_topic_arn
+  alarms                 = local.edge_alarms
+  tags                   = local.observability_tags
 }
