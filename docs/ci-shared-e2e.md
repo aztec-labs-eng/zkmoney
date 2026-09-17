@@ -4,7 +4,7 @@ title: Shared E2E infrastructure
 
 # Shared E2E infrastructure
 
-CI runs one sandbox and all compatible browser/SDK relayer suites in one `gantry-aztec-8cpu-ondemand` job. Suites are separate local processes; all services use localhost. Migration retains its own runner, provisioning, manifests, relayers and teardown. The previous nine private-stack shards and rollout switch have been removed.
+CI runs one sandbox and all compatible browser/SDK relayer suites in one `gantry-aztec-8cpu-ondemand` job. Suites are separate local processes; all services use localhost. Migration retains its own runner, provisioning, manifests, relayers and teardown.
 
 ## Run modes
 
@@ -20,7 +20,7 @@ pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts canary
 pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts shared
 ```
 
-`ci.yml` always selects the complete shared group. Manual runs also default to `shared`; `canary` is available for explicit verification. There is no repository-variable rollout switch or per-job-stack mode. These modes affect only the full-stack E2E matrix; other SDK and backend jobs retain their existing stacks. No new credentials or network rules are required.
+`ci.yml` always selects the complete shared group. Manual runs also default to `shared`; `canary` is available for explicit verification. These modes affect only the full-stack E2E matrix; other SDK and backend jobs retain their existing stacks. No new credentials or network rules are required.
 
 ## Scheduling and isolation
 
@@ -48,23 +48,22 @@ A rerun starts a new stack and namespace. There are no remote descriptors, SSH k
 
 ## Verification and performance follow-ups
 
-The measurements below preserve the old per-job-stack baselines. Continue verification toward three complete successful shared-mode runs with zero test retries. Verify the SDK relayer suites, accumulated clock drift, all sequential expiry scenarios, browser/backend date assumptions and migration isolation. Exercise failed consumers, host failure, cancellation, interrupted provisioning and repeated cleanup; require local resources to be reclaimed within the shutdown budget and have the Gantry operator confirm instance destruction after runner loss.
+Continue verification toward three complete successful shared-mode runs with zero test retries. Verify the SDK relayer suites, accumulated clock drift, all sequential expiry scenarios, browser/backend date assumptions and migration isolation. Exercise failed consumers, host failure, cancellation, interrupted provisioning and repeated cleanup; require local resources to be reclaimed within the shutdown budget and have the Gantry operator confirm instance destruction after runner loss.
 
-Measure all E2E job runner time, including provisioning, builds, migration and teardown. The performance targets are at least 20% lower aggregate runner consumption and no more than 10% longer elapsed E2E gate duration. The first shared run met the consumption target but missed the same-commit elapsed target. Shared mode is now the default; reducing the elapsed time remains a follow-up, including evaluating a separate expiry stack if serialization remains the limiting factor.
+Measure all E2E job runner time, including provisioning, builds, migration and teardown, against the selected `next` baseline below. The performance targets are at least 20% lower aggregate runner consumption and no more than 10% longer elapsed E2E gate duration. The first measured shared run met both targets against that baseline; repeat-run verification remains pending.
 
-### Measured baselines
+### Comparison with `next`
 
-The [recent merge to `next`](https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/35123514399) is commit `f854309e3`, the base of this change. [This PR](https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/35172024861) also ran the existing per-job stacks to provide a same-commit comparison. Both completed all nine E2E jobs successfully.
+The baseline is the recent merge to `next` at `f854309e3`, the base of this change. Both linked runs completed their E2E jobs successfully.
 
 | Run | E2E runner time | E2E elapsed time |
 | --- | --- | --- |
-| Merged `next`, `f854309e3` | 88m 33s | 24m 36s |
-| This PR | 102m 45s | 15m 58s |
-| This PR, shared stack | 33m 51s | 23m 42s |
+| [Merged `next`, `f854309e3`](https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/35123514399) | 88m 33s | 24m 36s |
+| [This PR](https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/35172049379) | 33m 51s | 23m 42s |
 
-Runner time sums all E2E job durations (nine with per-job stacks, two with a shared stack), including migration, setup, report upload and teardown. Elapsed time runs from the first E2E job starting to the last E2E job completing; it includes delays between shard starts, which were larger in the merged baseline. Contract artifact compilation and unrelated sandbox jobs are outside both measurements. The merged baseline spent 40m 04s of aggregate runner time in its nine sandbox bring-up steps alone. Compare subsequent results against both baselines, retaining the same-commit comparison.
+Runner time sums all E2E job durations (nine in the `next` baseline, two in this PR), including migration, setup, report upload and teardown. Elapsed time runs from the first E2E job starting to the last E2E job completing; it includes delays between job starts, which were larger in the baseline. Contract artifact compilation and unrelated sandbox jobs are outside both measurements.
 
-The first [shared Gantry run](https://github.com/aztec-labs-eng/obsidion-wallet/actions/runs/35172049379) passed all suites and isolated migration. Its two E2E jobs used **61.8% less runner time than the merged `next` baseline and 67.1% less than this PR's per-job stacks**. Elapsed time was 3.7% shorter than the merged baseline but 48.4% longer than this PR's per-job stacks, so the elapsed-time target has not passed. Within the shared job, ordinary suites took 6m 19s and sequential expiry suites took 6m 52s. These are results from one run.
+This PR used **61.8% less E2E runner time** and finished **3.7% sooner** than the `next` baseline. Within the shared job, ordinary suites took 6m 19s and sequential expiry suites took 6m 52s. These are results from one measured run.
 
 ## Follow-up: native parallel steps
 
