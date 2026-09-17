@@ -66,7 +66,7 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
     node: params.wallet.node as never,
     fromTokenService,
     toTokenService: params.toTokenService,
-    from: { portal: params.historic.portal as Hex },
+    from: params.historic,
     selfResolver,
     recoveryAccount: await predictAccountAddress(
       publicClient,
