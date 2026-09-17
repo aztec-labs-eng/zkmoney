@@ -9,6 +9,10 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { ALL, computeFlags, listChangedFiles } from "./detect-domains.mjs"
 
+test("shared E2E orchestration changes reach the sandbox gate", () => {
+  assert.equal(computeFlags(["scripts/e2e/coordinator.ts"]).sbx_e2e, true)
+})
+
 test("front-core/src/oxide sets backend, not just app", () => {
   const flags = computeFlags(["packages/front-core/src/oxide/loadOxideManifestTuple.ts"])
 

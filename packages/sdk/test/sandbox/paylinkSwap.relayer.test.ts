@@ -1,3 +1,4 @@
+import { fixtureRequest, sharedProgress, sharedStack } from "../../../../scripts/e2e/client.js"
 /**
  * Requires `pnpm sandbox:up --no-ticker` in web-wallet, including mock TEE and the real
  * oxide-relayer. No manual release/deploy calls: only the relayer can deliver the L1 payout.
@@ -95,21 +96,32 @@ it("account holder claims a direct paylink as USDC through the running relayer",
     const creator = await createAccount()
     const recipient = await createAccount()
     const amount = 20n * 10n ** 18n
-    const { stdout } = await promisify(execFile)(
-      "pnpm",
-      [
-        "exec",
-        "tsx",
-        "scripts/fundSandboxOxideDeposit.ts",
-        creator.account.getAddress().toString(),
-        amount.toString(),
-      ],
-      {
-        cwd: fileURLToPath(new URL("../../../backend/", import.meta.url)),
-        timeout: 240_000,
-        maxBuffer: 16 * 1024 * 1024,
-      },
-    )
+    const { stdout } = sharedStack()
+      ? {
+          stdout:
+            "DEPOSIT_PARAMS: " +
+            JSON.stringify(
+              await fixtureRequest("deposit", {
+                to: creator.account.getAddress().toString(),
+                amount: amount.toString(),
+              }),
+            ),
+        }
+      : await promisify(execFile)(
+          "pnpm",
+          [
+            "exec",
+            "tsx",
+            "scripts/fundSandboxOxideDeposit.ts",
+            creator.account.getAddress().toString(),
+            amount.toString(),
+          ],
+          {
+            cwd: fileURLToPath(new URL("../../../backend/", import.meta.url)),
+            timeout: 240_000,
+            maxBuffer: 16 * 1024 * 1024,
+          },
+        )
     const match = stdout.match(/DEPOSIT_PARAMS: (\{.*\})/)
     if (!match) throw new Error(`Funding returned no deposit parameters: ${stdout.slice(-2000)}`)
     const deposit = JSON.parse(match[1]!)
@@ -141,7 +153,9 @@ it("account holder claims a direct paylink as USDC through the running relayer",
     if (!instance) throw new Error("Sandbox broadcaster is not deployed")
     await wallet.registerContract(instance, artifact)
     const broadcaster = SIPABroadcasterContract.at(broadcasterAddress, artifact, wallet)
-    const l1Recipient = privateKeyToAccount(generatePrivateKey()).address
+    const l1Recipient =
+      (process.env.E2E_L1_RECIPIENT as `0x${string}` | undefined) ??
+      privateKeyToAccount(generatePrivateKey()).address
     const deductions = {
       processorTip: 10n ** 17n,
       proverTip: 0n,
@@ -193,16 +207,15 @@ it("account holder claims a direct paylink as USDC through the running relayer",
     await expect
       .poll(
         async () => {
-          await sendEmptyTxs(wallet, accounts[0]!, 1, sponsoredFeePaymentMethod)
+          if (sharedStack()) await sharedProgress()
+          else await sendEmptyTxs(wallet, accounts[0]!, 1, sponsoredFeePaymentMethod)
           return (await balance(usdc, l1Recipient)) - before
         },
         { timeout: 240_000, interval: 10_000 },
       )
       .toBe(quote.amountOut)
     expect(await balance(token, plan.escrow)).toBe(0n)
-    expect(
-      await recipient.paylink.isPaylinkClaimed(link),
-    ).toBe(true)
+    expect(await recipient.paylink.isPaylinkClaimed(link)).toBe(true)
   } finally {
     await wallet.stop()
   }

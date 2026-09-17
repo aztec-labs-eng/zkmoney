@@ -1,3 +1,4 @@
+import { fixtureRequest, sharedProgress, sharedStack } from "../../../../scripts/e2e/client.js"
 /**
  * The email flavor of `paylinkSwap.relayer.test.ts`: an email-locked paylink claimed as USDC
  * through the running relayer. The zkJWT proof names the burn destination, and on a swap route
@@ -154,7 +155,9 @@ it("account holder claims an email paylink as USDC through the running relayer",
     const amount = 20n * 10n ** 18n
 
     // The leg first: its escrow is what the proof must name, and the link only needs the vkey.
-    const l1Recipient = privateKeyToAccount(generatePrivateKey()).address
+    const l1Recipient =
+      (process.env.E2E_L1_RECIPIENT as `0x${string}` | undefined) ??
+      privateKeyToAccount(generatePrivateKey()).address
     const deductions = {
       processorTip: 10n ** 17n,
       proverTip: 0n,
@@ -176,7 +179,10 @@ it("account holder claims an email paylink as USDC through the running relayer",
       ...deductions,
       relayerTip: quote.relayerTip,
     })
-    const proof = await generateZkJwtFixtureForCaller(plan.escrow, { persist: false })
+    const proof = await generateZkJwtFixtureForCaller(plan.escrow, {
+      persist: false,
+      ...(sharedStack() ? { iatSeconds: await getChainTimestamp(node) } : {}),
+    })
     expect(Fr.fromHexString(proof.public_inputs[0]!).toBigInt()).toBe(
       EthAddress.fromString(plan.escrow).toField().toBigInt(),
     )
@@ -192,21 +198,32 @@ it("account holder claims an email paylink as USDC through the running relayer",
       fixture: proof,
     })
 
-    const { stdout } = await promisify(execFile)(
-      "pnpm",
-      [
-        "exec",
-        "tsx",
-        "scripts/fundSandboxOxideDeposit.ts",
-        creator.account.getAddress().toString(),
-        amount.toString(),
-      ],
-      {
-        cwd: fileURLToPath(new URL("../../../backend/", import.meta.url)),
-        timeout: 240_000,
-        maxBuffer: 16 * 1024 * 1024,
-      },
-    )
+    const { stdout } = sharedStack()
+      ? {
+          stdout:
+            "DEPOSIT_PARAMS: " +
+            JSON.stringify(
+              await fixtureRequest("deposit", {
+                to: creator.account.getAddress().toString(),
+                amount: amount.toString(),
+              }),
+            ),
+        }
+      : await promisify(execFile)(
+          "pnpm",
+          [
+            "exec",
+            "tsx",
+            "scripts/fundSandboxOxideDeposit.ts",
+            creator.account.getAddress().toString(),
+            amount.toString(),
+          ],
+          {
+            cwd: fileURLToPath(new URL("../../../backend/", import.meta.url)),
+            timeout: 240_000,
+            maxBuffer: 16 * 1024 * 1024,
+          },
+        )
     const match = stdout.match(/DEPOSIT_PARAMS: (\{.*\})/)
     if (!match) throw new Error(`Funding returned no deposit parameters: ${stdout.slice(-2000)}`)
     const deposit = JSON.parse(match[1]!)
@@ -290,7 +307,8 @@ it("account holder claims an email paylink as USDC through the running relayer",
     await expect
       .poll(
         async () => {
-          await sendEmptyTxs(wallet, deployer, 1, sponsoredFeePaymentMethod)
+          if (sharedStack()) await sharedProgress()
+          else await sendEmptyTxs(wallet, deployer, 1, sponsoredFeePaymentMethod)
           return (await balance(usdc, l1Recipient)) - before
         },
         { timeout: 240_000, interval: 10_000 },

@@ -19,6 +19,8 @@ import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { computeSaltedInitializationHash, type ContractInstance } from "@aztec/stdlib/contract"
 import { createLogger } from "@aztec/foundation/log"
 import { BaseAccount } from "@aztec/aztec.js/account"
+import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
+import { sharedProgress, sharedStack } from "../../../../scripts/e2e/client.js"
 import {
   concatHex,
   domainSeparator,
@@ -515,7 +517,9 @@ export async function setupClaimFPC(
     })
 
   console.log("Bridging fee juice to ClaimFPC...")
-  const hdAccount = mnemonicToAccount(ANVIL_TEST_MNEMONIC, { addressIndex: 0 })
+  const hdAccount = sharedStack()
+    ? privateKeyToAccount(process.env.E2E_L1_PRIVATE_KEY as Hex)
+    : mnemonicToAccount(ANVIL_TEST_MNEMONIC, { addressIndex: 0 })
   const l1Client = createExtendedL1Client(
     [CORE_L1_RPC_URL.LOCAL],
     hdAccount,
@@ -529,12 +533,21 @@ export async function setupClaimFPC(
   const bridgeResult = await portalManager.bridgeTokensPublic(fpcAddress, FEE_JUICE_AMOUNT, true)
   // Sandbox mines only on txs, so a fixed empty-tx count races the inbox lag —
   // this helper keeps nudging blocks until the message is ready.
-  await waitForSandboxL1ToL2Message(
-    wallet,
-    deployerAccount,
-    Fr.fromHexString(bridgeResult.messageHash),
-    { timeoutSeconds: 120 },
-  )
+  if (sharedStack()) {
+    const deadline = Date.now() + 120_000
+    while (
+      !(await isL1ToL2MessageReady(node as never, Fr.fromHexString(bridgeResult.messageHash)))
+    ) {
+      if (Date.now() > deadline) throw new Error("Fee juice message did not become consumable")
+      await sharedProgress()
+    }
+  } else
+    await waitForSandboxL1ToL2Message(
+      wallet,
+      deployerAccount,
+      Fr.fromHexString(bridgeResult.messageHash),
+      { timeoutSeconds: 120 },
+    )
   await feeJuiceContract.methods
     .claim(
       fpcAddress,

@@ -428,7 +428,13 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
 fi
 # Pin the deposit poll rather than inheriting the upstream default: the e2e sizes its sweep waits
 # against this number, and a wait tuned to a value nobody set silently changes on a vendor bump.
-(cd "$BACKEND_DIR/oxide-relayer" && NETWORK=sandbox OXIDE_RELAYER_MODES="$RELAYER_MODES" \
+(
+  cd "$BACKEND_DIR/oxide-relayer" || exit 1
+  # Shared E2E reserves the deployment owner for coordinated fixture minting.
+  if [ -n "${SANDBOX_RELAYER_PRIVATE_KEY:-}" ]; then
+    export L1_PRIVATE_KEY="$SANDBOX_RELAYER_PRIVATE_KEY"
+  fi
+  NETWORK=sandbox OXIDE_RELAYER_MODES="$RELAYER_MODES" \
   OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS="${OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS:-5000}" \
   "$BACKEND_DIR/oxide-relayer/run.sh") &
 PID_RELAYER=$!

@@ -1,37 +1,54 @@
 ---
-title: Shared E2E infrastructure rollout
+title: Shared E2E infrastructure
 ---
 
-# Shared E2E infrastructure rollout
+# Shared E2E infrastructure
 
-Status: prerequisite verification. The E2E matrix still gives every shard its own sandbox. Shared sandbox execution must remain disabled until private Gantry transport, runner capacity, instance destruction, suite isolation and the acceptance runs below are verified.
+The opt-in shared mode runs one sandbox and all compatible browser/SDK relayer suites in one `gantry-aztec-8cpu-ondemand` job. Suites are separate local processes; all services use localhost. Migration retains its own runner, provisioning, manifests, relayers and teardown. The default remains the existing nine private-stack shards until acceptance passes.
 
-## Private transport probe
-
-Dispatch the existing sandbox workflow on the implementation branch with `connectivity_probe=true`:
+## Run modes
 
 ```sh
-gh workflow run ci-sandbox.yml --ref mv/shared-e2e-infrastructure -f connectivity_probe=true
+# Two ordinary suites concurrently, plus isolated migration in CI.
+gh workflow run ci-sandbox.yml --ref <branch> -f e2e_mode=canary
+
+# Complete ordinary matrix at concurrency four, then ordered expiry scenarios.
+gh workflow run ci-sandbox.yml --ref <branch> -f e2e_mode=shared
+
+# Existing per-job stacks (default / rollback).
+gh workflow run ci-sandbox.yml --ref <branch> -f e2e_mode=isolated
+
+# Local verification: requires installed/built dependencies, current artifacts and free sandbox ports.
+pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts canary
+pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts shared
 ```
 
-This skips contract builds and sandbox suites and calls `ci-e2e-connectivity.yml`. Its host and consumer use `gantry-aztec-8cpu-ondemand`. A separate hosted readiness job waits up to three minutes for an attempt-specific descriptor, so the consumer can start while the host job is running. [Actions v4 artifacts are downloadable immediately after upload](https://github.blog/changelog/2023-12-14-github-actions-artifacts-v4-is-now-generally-available/).
+`ci.yml` reads the repository variable `E2E_STACK_MODE`, defaulting to `isolated`. Set it to `shared` only after acceptance; clear it to roll back. `canary` is for explicit verification, not the required CI gate. These modes affect only the full-stack E2E matrix; other SDK and backend jobs retain their existing stacks. No new credentials or network rules are required.
 
-The host advertises its private IPv4 address on its default route and binds a dedicated OpenSSH daemon there on TCP 2222. Two dummy HTTP services bind only to loopback; no sandbox RPC starts. The descriptor carries repository, run, attempt, commit, Aztec and Oxide pins, public host key, allowed ports and expiry. Public artifacts contain no private keys or application credentials. The consumer generates its own temporary key and uploads only its public key. The host authorizes that key for `127.0.0.1:18080`. The consumer pins the host key and verifies that shell sessions, remote forwarding, another live loopback port, the metadata address, an unknown consumer key and the wrong host key are refused. The SSH configuration also disables agent, Unix socket, X11 and tunnel forwarding; [`MaxSessions 0` denies sessions while allowing forwarding](https://man.openbsd.org/sshd_config#MaxSessions).
+## Scheduling and isolation
 
-The host needs Linux, Node, OpenSSH server/client, `ip`, `unzip`, and passwordless sudo for a dedicated temporary SSH user and daemon. The user has no shell access and no home directory. This daemon does not modify system SSH configuration or the runner's authorized keys. GitHub grants only `contents: read` and `actions: read`; no AWS or production credentials are involved.
+[`scripts/e2e/suites.json`](../scripts/e2e/suites.json) assigns every Playwright spec and both SDK relayer suites one stable ID, runner and phase. Validation rejects missing or duplicate files, incorrect migration/preflight placement and warp scenarios in the ordinary pool. Preflight runs once before browser suites; the sandbox-free handoff bridge retains its own config and existing gate. Expiry order is explicit. Each whole expiry spec is exclusive because its setup, grace checks and expiry assertions all depend on the chain clock.
 
-Host lifetime is bounded internally at eight minutes, before its twelve-minute Actions timeout. Tunnel establishment is bounded at ninety seconds. The host observes the consumer's terminal job state, an attempt-specific completion artifact, workflow termination and process signals. Cleanup revokes authorization, terminates sessions and the daemon, deletes the temporary account and host private key, and tolerates repeated calls. Consumer cleanup removes its tunnel and private keys. Normal cleanup should complete within thirty seconds of the host observing completion. GitHub or runner failure still requires Gantry's ephemeral instance destruction; `always()` is not evidence of that destruction.
+The runner starts the stack with `--no-ticker`, waits for services and the relayer, starts the fixture coordinator on loopback port 5099, and builds/serves the web app once on 5499. Ordinary suites use four processes (two in the canary), one Playwright worker per process, no retries, and continue after another suite fails. Once all ordinary processes finish, expiry specs run sequentially in manifest order. Each scenario retains its actual transaction, message and balance assertions.
 
-Rerun the entire probe. Consumer-only reruns cannot reuse another attempt's descriptor and fail with an instruction to rerun the group. Diagnostics are retained for seven days under attempt-specific host/client artifacts; descriptor, key and stop artifacts expire after one day.
+Handles are derived from run, attempt, suite and case. Each browser context has fresh WebAuthn credentials and isolated browser storage. Each SDK suite gets fresh Schnorr credentials and a separate PXE directory; its contract ledger is already process-local. Each suite receives a fresh funded L1 sender and withdrawal recipient. The relayer uses prefunded Anvil account 8, the sequencer account 9, and the deployment/mint owner account 0. `SANDBOX_RELAYER_PRIVATE_KEY` changes only the sandbox relayer process, preserving the deployment owner.
 
-## Infrastructure prerequisite
+The SDK test fixture service owns contract interactions through public Aztec and Oxide APIs. It serializes owner-only minting, then uses each suite's sender for transfers, approvals and portal deposits. Requests have idempotency IDs: repeated requests return the same confirmed result, conflicting reuse fails, and an uncertain failed transaction is not resubmitted. SDK fee-juice bridging uses the suite sender. No implementation is copied from upstream packages.
 
-A passed probe proves two distinct runners were available together and restricted private forwarding worked. It does not prove capacity for a host plus four consumers and isolated migration, nor destruction of the underlying instances. The Gantry operator must confirm those conditions and a teardown bound for normal completion, cancellation and runner loss. Repository runner inventory currently returns 404 with the available GitHub credential, so the implementation must not infer instance destruction from disappearance of a job.
+The coordinator serializes debug mining and time advancement. Progress requests name an observed block height and a target increment; overlapping requests are satisfied by the same observed progress, including real transactions. Explicit mining is paced at most once per two seconds. Warp requests require the sole active suite to be in the expiry phase. SDK fixtures use this same progress path instead of changing the node's global mining configuration.
 
-If forwarding cannot connect, request private routing and security-group access between this runner class on TCP 2222, plus any missing runner tooling. Do not expose sandbox RPC publicly or add an AWS provisioner as a fallback.
+Chain time is initialized once before consumers. The host and consumer setup check backend health and clock drift; the run fails before drift reaches the one-day freshness boundary. Expiry fixtures are created against the current chain time; the shared chain is never reset backward. Fresh-device cases run in the ordinary phase before expiry warps. With shared configuration absent, existing local test setup and funding paths remain available.
 
-## Shared stack acceptance (pending)
+## Lifecycle and reports
 
-After prerequisites pass, add the host, per-suite ordinary matrix at concurrency four, ordered exclusive expiry phase, host fixture/control service, and isolated migration job behind a default-off rollout switch. Bind every fixture to run, attempt, suite and case; separate relayer and deployment signers; serialize owner minting with idempotency IDs; coalesce mining against observed progress. Initialize chain time once and test later expiry fixtures against current chain time. Consumer global setup must use remote health checks, with existing local developer behavior preserved.
+The shared job has a 60-minute Actions timeout. The local runner has a 45-minute internal deadline covering startup, build and tests; provisioning, service readiness and each suite also have bounded waits. It refuses to start over an existing stack. Signals and failures stop owned process groups, stop the sandbox, and remove SDK PXE state. The workflow also runs best-effort teardown with `always()`. The sandbox teardown is idempotent; runner loss still depends on Gantry's ephemeral instance reclamation, which requires operator verification.
 
-Start with two ordinary suites, then require three complete successful zero-retry runs of the compatible matrix. Exercise consumer and host failure, cancellation, interrupted provisioning, stale descriptors, denied forwarding and repeated cleanup. Verify accumulated chain drift, fresh-device date assumptions and migration isolation. Collect host, readiness, consumer and completion runner seconds against a fresh baseline at `f854309e3`; require at least 20% less aggregate E2E runner consumption and no more than 10% slower gate duration. Preserve the per-job-stack workflow until those criteria pass.
+Each suite has its own log, result, browser trace/video/HTML report or Vitest JSON report. The job summary lists each result and duration. `summary.json` includes total elapsed time from stack startup through cleanup, the last successful host health check and the coordinator's exit status. `coordinator.jsonl` attributes requests, sender addresses, funding transaction receipts and mining progress to suites without recording private keys. State directories and signer keys are excluded from uploaded artifacts. Any suite failure, health failure or teardown failure fails the shared E2E job and therefore the aggregate CI gate.
+
+A rerun starts a new stack and namespace. There are no remote descriptors, SSH keys, cross-job readiness or completion messages.
+
+## Acceptance before enabling by default
+
+Use a fresh isolated-mode baseline on the same commit, then a two-suite canary, then three complete successful shared-mode runs with zero test retries. Verify the SDK relayer suites, accumulated clock drift, all sequential expiry scenarios, browser/backend date assumptions and migration isolation. Exercise failed consumers, host failure, cancellation, interrupted provisioning and repeated cleanup; require local resources to be reclaimed within the documented shutdown budget and have the Gantry operator confirm instance destruction after runner loss.
+
+Measure all E2E job runner time, including provisioning, builds, migration and teardown. Require at least 20% lower aggregate runner consumption and no more than 10% longer elapsed E2E gate duration. Historical shard timings are estimates, not acceptance evidence. Keep the rollout variable unset while these checks are pending; if expiry serialization misses the elapsed target, evaluate a separate deadline stack as a measured follow-up.

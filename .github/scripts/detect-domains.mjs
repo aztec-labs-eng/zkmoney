@@ -298,7 +298,7 @@ function sandboxFlags(all, any, exact) {
     // defines this suite, so a change to it has to be exercised by it, and nothing else books
     // the suite for a CI-only change. That is narrower than the `.github/**` catch-all above,
     // which stays absent on purpose.
-    sbx_e2e: sandboxCi || all || chain || web || any("packages/backend/"),
+    sbx_e2e: sandboxCi || all || chain || web || any("packages/backend/", "scripts/e2e/"),
   }
 }
 

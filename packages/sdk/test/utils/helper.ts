@@ -30,6 +30,7 @@ import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
 import { waitForTx } from "@aztec/aztec.js/node"
+import { sharedStack } from "../../../../scripts/e2e/client.js"
 dotenv.config()
 
 // SDK unit tests use `test_token` as the asset rather than the production
@@ -64,8 +65,18 @@ export interface TestSetupResult {
 
 export const setupTest = async (): Promise<TestSetupResult> => {
   const node = createAztecNodeClient(SANDBOX_URL)
-  const wallet = await ObsidionWalletTest.create(node)
-  const accountsData = await getInitialTestAccountsData()
+  const wallet = await ObsidionWalletTest.create(
+    node,
+    sharedStack() ? { dataDirectory: process.env.E2E_PXE_DIRECTORY! } : undefined,
+  )
+  const accountsData = sharedStack()
+    ? Array.from({ length: 3 }, () => ({
+        secret: Fr.random(),
+        salt: Fr.random(),
+        signingKey: undefined,
+        type: "schnorr_initializerless" as const,
+      }))
+    : await getInitialTestAccountsData()
   const secretKeys: Fr[] = []
   const managers = await Promise.all(
     accountsData.map(async (accountData) => {

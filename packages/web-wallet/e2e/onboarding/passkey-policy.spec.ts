@@ -1,3 +1,4 @@
+import { suiteHandle } from "../../../../scripts/e2e/client"
 import { devices, expect, test, type Page } from "@playwright/test"
 import {
   addVirtualAuthenticator,
@@ -34,7 +35,7 @@ const readIdentityMap = (page: Page) =>
 
 /** Drive the claim wizard to the passkey ceremony; a laptop browser stops at the phone steps first. */
 async function startCreation(page: Page, browser: "laptop" | "phone") {
-  const handle = `pp${Date.now().toString(36)}`
+  const handle = suiteHandle("pp")
   await page.goto(`/claim/${handle}`)
   await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
   await page.getByTestId("unlock-access").click()

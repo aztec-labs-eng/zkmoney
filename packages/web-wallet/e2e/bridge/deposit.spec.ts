@@ -1,3 +1,4 @@
+import { suiteHandle } from "../../../../scripts/e2e/client"
 import { expect, test } from "@playwright/test"
 import { CHAIN_READ_POLL } from "../support/chain"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
@@ -19,7 +20,7 @@ test("deposit: a one-time address is swept into a spendable balance", async ({ c
   await addVirtualAuthenticator(context, page)
   forwardBrowserProblems(page)
 
-  await onboard(page, `dp${Date.now().toString(36)}`, FLOW_TIMEOUT)
+  await onboard(page, suiteHandle("dp"), FLOW_TIMEOUT)
   const before = await walletBalance(page)
 
   const sipa = await depositIntoWallet(page, DEPOSIT_TOKENS)

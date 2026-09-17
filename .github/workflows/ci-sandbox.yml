@@ -4,21 +4,24 @@ name: CI — Sandbox Tests
 # trigger here would double every run, and this is the most expensive suite in the repo.
 #
 # workflow_dispatch is the manual backstop for a change ci.yml gates out — a CI-only PR, or a
-# path the flags don't reach. It forces every job on: `inputs` is empty on a dispatch, so each
-# job's guard names the event explicitly rather than reading a boolean that isn't there.
+# path the flags don't reach. It forces every job on; e2e_mode selects the stack layout.
 # The Actions UI only offers it once this file is on the default branch; before then, and for
 # any branch after, use `gh workflow run ci-sandbox.yml --ref <branch>`.
 on:
   workflow_dispatch:
     inputs:
-      connectivity_probe:
-        description: "Run only the two-runner private Gantry transport probe (no sandbox)"
-        type: boolean
-        default: false
+      e2e_mode:
+        description: "E2E stack mode (shared rollout remains opt-in)"
+        type: choice
+        options: [isolated, canary, shared]
+        default: isolated
   workflow_call:
     # One input per job. build-contracts has none — it produces the artifact every other job
     # downloads, so it runs whenever this workflow is called and dependents skip via `needs`.
     inputs:
+      e2e_mode:
+        type: string
+        default: isolated
       run_contracts_unit:
         type: boolean
         default: true
@@ -53,16 +56,8 @@ env:
   AZTEC_VERSION: 5.2.0
 
 jobs:
-  e2e-connectivity:
-    if: github.event_name == 'workflow_dispatch' && inputs.connectivity_probe
-    permissions:
-      contents: read
-      actions: read
-    uses: ./.github/workflows/ci-e2e-connectivity.yml
-
   build-contracts:
     name: Build Contracts
-    if: inputs.connectivity_probe != true
     # Noir compilation is CPU-bound and nine jobs wait on it, so this is the one place in the
     # workflow where cores buy wall clock. The e2e shards stay hosted: these AMIs carry Node 22
     # and the bring-up needs 24.12.0.
@@ -620,14 +615,19 @@ jobs:
   e2e-shards:
     name: E2E Shard Map
     runs-on: ubuntu-latest
-    if: inputs.connectivity_probe != true && (github.event_name == 'workflow_dispatch' || inputs.run_e2e)
+    if: github.event_name == 'workflow_dispatch' || inputs.run_e2e
     outputs:
       matrix: ${{ steps.map.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
+      - name: Validate legacy and per-suite manifests
+        run: |
+          node packages/web-wallet/e2e/support/verify-shards.mjs > /dev/null
+          node scripts/e2e/suites.mjs > /dev/null
       - id: map
-        run: echo "matrix=$(node e2e/support/verify-shards.mjs)" >> "$GITHUB_OUTPUT"
-        working-directory: packages/web-wallet
+        env:
+          E2E_MODE: ${{ inputs.e2e_mode || 'isolated' }}
+        run: echo "matrix=$(node scripts/e2e/suites.mjs "$E2E_MODE")" >> "$GITHUB_OUTPUT"
 
   web-wallet-e2e:
     name: Web Wallet E2E (${{ matrix.shard.name }})
@@ -640,18 +640,14 @@ jobs:
     # the sandbox sequencer accepts unproven txs, so the specs run in seconds, and the WASM prover
     # is upstream's to cover rather than a per-PR cost here.
     #
-    # Sharded across runners rather than parallelised across workers: each shard gets its own
-    # sandbox, so there is no shared anvil nonce, chain clock or PXE store to race — the hazards
-    # that make `workers > 1` against a single chain a bad trade under a zero-retry policy. The
-    # price is that every shard repays the same ~6 min of setup + bring-up, so the group list in
-    # e2e/support/shards.json is balanced by measured duration and kept as short as the slowest
-    # group allows.
+    # Isolated mode uses the legacy shard matrix. Shared mode runs one local process per suite
+    # against one stack on one runner; migration remains a separate matrix entry and stack.
     strategy:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.e2e-shards.outputs.matrix) }}
-    # A workflow guard for genuine hangs; Gantry itself has no fixed runner-job lifetime.
-    timeout-minutes: 30
+    # The shared runner's internal deadline leaves time for cleanup before this job timeout.
+    timeout-minutes: ${{ matrix.shard.shared && 60 || 30 }}
     env:
       # Inside the checkout: anchored on $HOME, actions/cache records the SAVING runner's home in
       # the archive's relative paths, and a restore onto a host whose home differs fails every
@@ -811,7 +807,17 @@ jobs:
         timeout-minutes: 15
 
       - name: Test the dev-env scripts
-        run: node --test scripts/dev-env/*.test.mjs
+        run: node --test scripts/dev-env/*.test.mjs scripts/e2e/*.test.mjs
+
+      - name: Test shared stack coordination
+        run: pnpm --dir packages/sdk test:shared-e2e
+
+      - name: Run suites on one shared stack
+        if: matrix.shard.shared
+        env:
+          SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD: "1"
+          E2E_MODE: ${{ matrix.shard.shared }}
+        run: pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts "$E2E_MODE"
 
       # --no-ticker because the specs self-drive whatever blocks they need: the continuous
       # ticker only adds ~72s/block warps that run the chain clock ~9× wall speed and drift
@@ -819,6 +825,7 @@ jobs:
       # Step-scoped timeout: a hang here must FAIL the step (flushing its log and reaching the
       # always() artifact upload) — a job-level cancel destroys both.
       - name: Bring up sandbox stack
+        if: ${{ !matrix.shard.shared }}
         env:
           # "Build @obsidion packages" above already built the leaf; sandbox-up rebuilds it
           # unconditionally (52s) because a local run cannot assume a fresh dist.
@@ -836,7 +843,7 @@ jobs:
           cat /tmp/webwallet-sandbox-logs/bb-crs.log
 
       - name: SDK paylink swap through relayer
-        if: matrix.shard.sdk
+        if: matrix.shard.sdk && !matrix.shard.shared
         # pnpm passes `--` through to colon-named scripts; Vitest then stops parsing file filters
         # and runs both suites from vitest.relayer.config.ts instead of the selected shard.
         run: set -o pipefail; pnpm test:paylink-relayer ${{ matrix.shard.sdk }} 2>&1 | tee /tmp/webwallet-sandbox-logs/paylink-sdk.log
@@ -864,3 +871,24 @@ jobs:
             /tmp/webwallet-sandbox-logs/
           retention-days: 7
           if-no-files-found: ignore
+
+      - name: Upload shared suite reports
+        if: always() && matrix.shard.shared
+        uses: actions/upload-artifact@v4
+        with:
+          name: shared-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            /tmp/obsidion-shared-e2e/*/*.log
+            /tmp/obsidion-shared-e2e/*/coordinator.jsonl
+            /tmp/obsidion-shared-e2e/*/summary.json
+            /tmp/obsidion-shared-e2e/*/*/result.json
+            /tmp/obsidion-shared-e2e/*/*/vitest.json
+            /tmp/obsidion-shared-e2e/*/*/test-results/
+            /tmp/obsidion-shared-e2e/*/*/html/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Stop sandbox services
+        if: always()
+        timeout-minutes: 2
+        run: pnpm sandbox:down
