@@ -26,6 +26,7 @@ import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { loadTeeSigner } from "../../src/services/teeOperation.js"
 import {
   assertTeeSignerApproved,
+  onTeeSignerRefused,
   TeeSignerNotApprovedError,
 } from "../../src/services/teeSignerApproval.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -170,11 +171,19 @@ describe("loadTeeSigner (SDK helper)", () => {
         getPublicDataWitness: vi.fn(),
       }
 
-      await expect(
-        loadTeeSigner("http://enclave/rpc", FAKE_PORTAL_ADDRESS, FAKE_VIEM_CLIENT, {
-          l2Approval: { node: node as any, tokenAddress },
-        }),
-      ).rejects.toBe(refusal)
+      const refused = vi.fn()
+      const off = onTeeSignerRefused(refused)
+      try {
+        await expect(
+          loadTeeSigner("http://enclave/rpc", FAKE_PORTAL_ADDRESS, FAKE_VIEM_CLIENT, {
+            l2Approval: { node: node as any, tokenAddress },
+          }),
+        ).rejects.toBe(refusal)
+      } finally {
+        off()
+      }
+      // A connect-time refusal is the caller's rejection; only a sign-time one has an owner to tell.
+      expect(refused).not.toHaveBeenCalled()
     })
 
     it("with l2Approval, fails closed when the node has no latest block", async () => {

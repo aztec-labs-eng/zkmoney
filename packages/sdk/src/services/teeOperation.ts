@@ -37,7 +37,7 @@ import {
   type PayloadFinalizer,
 } from "../obsidion/stagedExecution.js"
 import { benchmarkRegistry } from "../obsidion/benchmark/benchmarkRegistry.js"
-import { assertTeeSignerApproved } from "./teeSignerApproval.js"
+import { assertSigningKeyApproved, assertTeeSignerApproved } from "./teeSignerApproval.js"
 import { benchNow } from "../obsidion/benchmark/proveTimingExtract.js"
 import { readTimingBenchFlag } from "../obsidion/proving-progress-helpers.js"
 
@@ -513,14 +513,12 @@ export async function buildTeeOperation(
     const { createdNotes, withdrawals } = tokenOperation
     const opAnchorBlockHeader = tokenOperation.anchorBlockHeader
 
-    // The key that signed, read once: `signTokenOperation` can re-pin to another enclave, so the
-    // approval check and the TEE metadata capsule must see the same key. Refuse before any capsule
-    // or batch exists; the recipient's PXE would drop every note signed by an unapproved key.
-    const signerPublicKey = signer.publicKey
-    await assertTeeSignerApproved({
+    // The key that signed, checked before any capsule or batch exists; the recipient's PXE would
+    // drop every note signed by an unapproved key. The TEE metadata capsule carries this same key.
+    const signerPublicKey = await assertSigningKeyApproved({
+      signer,
       node,
       tokenAddress: tokenContract.address,
-      publicKey: signerPublicKey,
       blockHash: anchorBlockHash,
     })
 
