@@ -234,12 +234,19 @@ test("the CLI refuses bad arguments before any AWS or Terraform call", () => {
 /** Runs the real tf-apply.sh from a scratch repo with a recording terraform and a fake launcher. */
 function applyPhase(
   phase: string,
-  { readinessFails = false, previouslyActive = false, monitoringRetained = false } = {},
+  {
+    readinessFails = false,
+    verifyFails = false,
+    applyFails = false,
+    previouslyActive = false,
+    monitoringRetained = false,
+  } = {},
 ) {
   const { root, env, fake, calls } = sandbox({
     FACTS_PHASE: phase,
     FACTS_CODE_SHA256: "expected",
     PLAN_ONLY: "false",
+    FAKE_APPLY_FAILS: applyFails ? "1" : "",
   })
   mkdirSync(join(root, "iac/launch-campaign"), { recursive: true })
   const helpers = join(root, ".github/scripts")
@@ -247,7 +254,8 @@ function applyPhase(
   writeFileSync(join(helpers, "tf-apply.sh"), readFileSync(join(scripts, "tf-apply.sh")))
   writeFileSync(
     join(helpers, "campaign-facts.sh"),
-    `#!/bin/sh\n[ "$1" = ready ] && exit ${readinessFails ? 1 : 0}\nexit 0\n`,
+    `#!/bin/sh\n[ "$1" = ready ] && exit ${readinessFails ? 1 : 0}\n` +
+      `[ "$1" = verify ] && exit ${verifyFails ? 1 : 0}\nexit 0\n`,
     { mode: 0o755 },
   )
   const outputs = {
@@ -258,11 +266,17 @@ function applyPhase(
     "terraform",
     `printf '%s\\n' "$*" >> "$CALLS"
 if [ "$1" = show ]; then echo '{"resource_changes":[]}'; fi
-if [ "$1" = output ]; then echo '${JSON.stringify(outputs)}'; fi`,
+if [ "$1" = output ]; then echo '${JSON.stringify(outputs)}'; fi
+if [ "$*" = "apply -input=false -lock-timeout=120s tfplan" ] && [ -n "$FAKE_APPLY_FAILS" ]; then exit 1; fi`,
   )
-  env.GITHUB_STEP_SUMMARY = join(root, "summary")
+  const summary = join(root, "summary")
+  env.GITHUB_STEP_SUMMARY = summary
   const result = sh(join(helpers, "tf-apply.sh"), ["launch-campaign", "staging"], root, env)
-  return { result, calls: calls().join("\n") }
+  return {
+    result,
+    calls: calls().join("\n"),
+    summary: existsSync(summary) ? readFileSync(summary, "utf8") : "",
+  }
 }
 
 test("failed initial or later readiness never applies activation", () => {
@@ -293,10 +307,40 @@ test("a later provision preserves monitoring from an active or paused state", ()
 })
 
 test("successful readiness enables through a saved Terraform plan, then verifies", () => {
-  const { result, calls } = applyPhase("activate")
+  const { result, calls, summary } = applyPhase("activate")
   assert.equal(result.status, 0, result.stderr)
   assert.match(calls, /-var facts_schedule_enabled=true/)
   assert.match(calls, /^apply -input=false -lock-timeout=120s tfplan$/m)
+  assert.doesNotMatch(calls, /facts_schedule_enabled=false/)
+  assert.match(summary, /applied/)
+})
+
+const PAUSE_APPLY =
+  /^apply -input=false -auto-approve -lock-timeout=120s -var environment=staging -var facts_schedule_enabled=false -var facts_absence_alarm_enabled=true$/m
+
+test("a failed verification after activation pauses the schedule again with monitoring", () => {
+  const { result, calls, summary } = applyPhase("activate", { verifyFails: true })
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /activation failed; pausing/)
+  assert.match(calls, /^apply -input=false -lock-timeout=120s tfplan$/m)
+  assert.match(calls, PAUSE_APPLY)
+  assert.ok(calls.indexOf("tfplan") < calls.search(PAUSE_APPLY))
+  assert.match(summary, /schedule paused/)
+  assert.doesNotMatch(summary, /applied/)
+})
+
+test("a partial activation apply pauses the schedule again", () => {
+  const { result, calls, summary } = applyPhase("activate", { applyFails: true })
+  assert.notEqual(result.status, 0)
+  assert.match(calls, PAUSE_APPLY)
+  assert.match(summary, /schedule paused/)
+})
+
+test("an unconfirmed pause after a failed activation is reported, not hidden", () => {
+  const { result, summary } = applyPhase("activate", { verifyFails: true, previouslyActive: true })
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /could not be paused \(state: ENABLED\)/)
+  assert.match(summary, /NOT paused/)
 })
 
 // ── Workflow order ───────────────────────────────────────────────────────────────────────
