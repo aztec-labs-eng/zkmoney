@@ -61,6 +61,8 @@ vi.mock("@obsidion/front-core", async (original) => ({
     readNameOf: async () => `0x${"00".repeat(32)}`,
     readAccountMetadataRegistry: h.metadataRegistry,
     getUserOpHash: async () => `0x${"77".repeat(32)}`,
+    // The account has no code yet, so consent signs with the bootstrap key.
+    getCode: async () => undefined,
   }),
 }))
 vi.mock("@obsidion/sdk", async (original) => ({
@@ -153,7 +155,7 @@ const claim = () => ({
 const keys = {
   pubkeyHex: `0x${"11".repeat(64)}`,
   secretKey: new Fr(123n),
-  account: { getAddress: () => ({ toString: () => L2 }) },
+  account: { getAddress: () => ({ toString: () => L2 }), getAuthProvider: () => ({}) },
 } as never
 beforeEach(async () => {
   vi.clearAllMocks()
@@ -543,7 +545,16 @@ describe("refund then restart the earned registration", () => {
     expect(hasWalletEntry()).toBe(false)
   })
   it("replaces an unfunded old address at the earned price while it stays empty", async () => {
-    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, undefined, old)
+    const result = await claimTag(
+      "demo",
+      keys,
+      h.config,
+      {} as never,
+      undefined,
+      true,
+      undefined,
+      old,
+    )
     expect(result.kind).toBe("pending")
     if (result.kind !== "pending") throw new Error("expected new deposit")
     expect(result.broadcastDone).toBeUndefined()
