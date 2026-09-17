@@ -117,11 +117,11 @@ export const MSK_PRF_SALT: Uint8Array = new Uint8Array([
 export const PASSKEY_RP_NAME = "zk.money"
 
 export const WEB_PASSKEY_RP_IDS = {
-  "production": "auth.zk.money",
-  "staging": "staging.zk.money",
-  "preview": "staging.zk.money",
+  production: "auth.zk.money",
+  staging: "staging.zk.money",
+  preview: "staging.zk.money",
   "prod-preview": "preview.zk.money",
-  "local": "localhost",
+  local: "localhost",
 } as const
 
 export const WEB_PASSKEY_PRODUCTION_ORIGINS = [

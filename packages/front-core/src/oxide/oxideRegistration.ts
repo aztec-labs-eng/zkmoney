@@ -820,15 +820,16 @@ async function resumeTickBody(
         deposits
           .readBalance(sipa, token)
           .then((balance) => balance * scale)
-          .catch(() => undefined),
+          .catch(() => 0n),
       ),
     ),
     deposits.readSweeps(sipa),
     deposits.floor(depositToken, record.account),
   ])
   // Funded is what the address holds now: a recovery leaves the incoming transfers behind, so
-  // their sum overstates a refunded address. An unreadable balance decides nothing this tick.
-  const total = balances.reduce<bigint>((sum, balance) => sum + (balance ?? 0n), 0n)
+  // their sum overstates a refunded address. An unreadable balance counts as zero and so decides
+  // nothing this tick.
+  const total = balances.reduce((sum, balance) => sum + balance, 0n)
   const funded = total > 0n && total >= floor
   const swept = sweeps.length > 0
 
