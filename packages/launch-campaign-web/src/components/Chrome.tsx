@@ -44,10 +44,7 @@ export function LandingHeader({ onSignIn }: { onSignIn?: () => void }) {
           <span className="lcw-logo-tile__zk">zk.</span>
           <span className="lcw-logo-tile__money">money</span>
         </div>
-        <div className="lcw-logo-text">
-          <span className="lcw-logo-text__name">zk.money</span>
-          <span className="lcw-logo-text__by">BY AZTEC LABS</span>
-        </div>
+        <span className="lcw-logo-text__name">zk.money</span>
       </div>
       <div className="lcw-header__actions">
         <DocsLink />
