@@ -81,8 +81,15 @@ export function onTeeSignerRefused(listener: TeeSignerRefusedListener): () => vo
   }
 }
 
+/** A listener that throws is logged and skipped: observers never alter the refusal or starve each other. */
 export function reportTeeSignerRefused(signer: TeeSigner, error: TeeSignerNotApprovedError): void {
-  for (const listener of refusedListeners) listener(signer, error)
+  for (const listener of refusedListeners) {
+    try {
+      listener(signer, error)
+    } catch (listenerError) {
+      logger.error("TEE signer refusal listener threw", listenerError)
+    }
+  }
 }
 
 export interface AssertSigningKeyApprovedArgs

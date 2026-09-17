@@ -162,6 +162,29 @@ describe("assertSigningKeyApproved", () => {
     expect(gone).not.toHaveBeenCalled()
   })
 
+  it("still tells later listeners and throws the refusal when a listener throws", async () => {
+    const slot = await computeSignerApprovalLeafSlot(TOKEN, KEY)
+    const node = nodeReturning(witness(new Fr(slot.toBigInt() - 1n), new Fr(1)))
+    const { signer } = signerWith(KEY)
+    const faulty = vi.fn(() => {
+      throw new Error("listener bug")
+    })
+    const later = vi.fn()
+    const offFaulty = onTeeSignerRefused(faulty)
+    const offLater = onTeeSignerRefused(later)
+    try {
+      await expect(
+        assertSigningKeyApproved({ signer, node, tokenAddress: TOKEN, blockHash: BLOCK }),
+      ).rejects.toBeInstanceOf(TeeSignerNotApprovedError)
+    } finally {
+      offFaulty()
+      offLater()
+    }
+    expect(faulty).toHaveBeenCalledTimes(1)
+    expect(later).toHaveBeenCalledTimes(1)
+    expect(later.mock.calls[0]![0]).toBe(signer)
+  })
+
   it("propagates a missing witness without telling any listener", async () => {
     const node = nodeReturning(undefined)
     const { signer } = signerWith(KEY)
