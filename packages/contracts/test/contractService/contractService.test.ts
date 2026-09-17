@@ -33,7 +33,10 @@ import { ContractService, NodeContractServiceStorage, DEFAULT_CONTRACTS, Network
 import type { ContractName, ContractServiceConfig, FetchFunction } from "@obsidion/core/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
-import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
+import {
+  getContractClassFromArtifact,
+  getContractInstanceFromInstantiationParams,
+} from "@aztec/stdlib/contract"
 import { deriveKeys } from "@aztec/stdlib/keys"
 
 const explodingFetch: FetchFunction = async (url) => {
@@ -209,6 +212,66 @@ describe("ContractService", () => {
       await expect(
         service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC, await AztecAddress.random()),
       ).rejects.toThrow(/artifact buffer corrupt/)
+    })
+  })
+
+  describe("historical resolution of a private deployment", () => {
+    /** A service in historical mode over a node that knows no instance at the address. */
+    function historicalService(pxe: unknown) {
+      const storage = new NodeContractServiceStorage(Network.TESTNET)
+      const node = { getContract: async () => undefined }
+      const service = ContractService.getInstance(
+        storage,
+        node as never,
+        pxe as never,
+        Network.TESTNET,
+        {
+          fetchFunction: explodingFetch,
+          source: "local-ledger",
+          oxideEnvProfile: null,
+          resolveClassArtifact: async () => {
+            throw new Error("catalog must not be consulted")
+          },
+        },
+      )
+      return service
+    }
+
+    it("answers from the PXE instance when the node does not publish the account", async () => {
+      // A user account is deployed without publication, so only the PXE that deployed it
+      // holds its instance and artifact.
+      const bundled = await buildService({}).service.getArtifactForContract(
+        DEFAULT_CONTRACTS.obsidionAccountAlpha,
+      )
+      const classId = (await getContractClassFromArtifact(bundled)).id
+      ContractService.resetInstance()
+      const pxe = {
+        getContractInstance: async () => ({ originalContractClassId: classId }),
+        getContractArtifact: async () => bundled,
+      }
+      const service = historicalService(pxe)
+
+      const artifact = await service.getArtifactForContract(
+        DEFAULT_CONTRACTS.obsidionAccountAlpha,
+        await AztecAddress.random(),
+      )
+
+      expect(artifact).toBe(bundled)
+    })
+
+    it("still fails when neither the node nor the PXE holds the instance", async () => {
+      const pxe = {
+        getContractInstance: async () => undefined,
+        getContractArtifact: async () => undefined,
+      }
+      const service = historicalService(pxe)
+
+      await expect(
+        service.getArtifactForContract(
+          DEFAULT_CONTRACTS.obsidionAccountAlpha,
+          await AztecAddress.random(),
+        ),
+      ).rejects.toThrow(/Historical contract instance is missing/)
     })
   })
 
