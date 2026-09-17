@@ -112,6 +112,42 @@ describe("PgNamePolicyStore.checkAndReserve", () => {
   })
 })
 
+describe("PgNamePolicyStore.markIssued / issuedNameHashesFor", () => {
+  it("lists a held name once its claim is stamped, and never a hold that was only reserved", async () => {
+    await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)
+    await store.checkAndReserve(OTHER_NAME, "device-1", FRESH_DEADLINE, NOW)
+    expect(await store.issuedNameHashesFor("device-1")).toEqual([])
+
+    await store.markIssued(NAME, "device-1")
+    expect(await store.issuedNameHashesFor("device-1")).toEqual([NAME])
+    expect(await store.issuedNameHashesFor("device-2")).toEqual([])
+  })
+
+  it("stamps nothing for a key that does not hold the name", async () => {
+    await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)
+    await store.markIssued(NAME, "device-2")
+    expect(await store.issuedNameHashesFor("device-1")).toEqual([])
+    expect(await store.issuedNameHashesFor("device-2")).toEqual([])
+  })
+
+  it("keeps the first stamp through a same-key re-sign, and clears it on a takeover", async () => {
+    await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)
+    await store.markIssued(NAME, "device-1")
+    const first = await pool.query("SELECT issued_at FROM name_reservations")
+    await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE + 10n, NOW + 10)
+    await store.markIssued(NAME, "device-1")
+    expect(await pool.query("SELECT issued_at FROM name_reservations")).toMatchObject({
+      rows: first.rows,
+    })
+
+    // Lapsed: another key takes the name, and the evidence goes with the old hold.
+    const later = Number(FRESH_DEADLINE) + 1
+    await store.checkAndReserve(NAME, "device-2", BigInt(later + 3600), later)
+    expect(await store.issuedNameHashesFor("device-1")).toEqual([])
+    expect(await store.issuedNameHashesFor("device-2")).toEqual([])
+  })
+})
+
 describe("PgNamePolicyStore.availability", () => {
   it("is available for an unknown name", async () => {
     expect(await store.checkAvailability(NAME, NOW)).toBe("available")

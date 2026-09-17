@@ -301,26 +301,6 @@ describe("PgClaimStore.nameHashesFor", () => {
   })
 })
 
-describe("PgClaimStore.issuedNameHashesFor", () => {
-  const OTHER_NAME = ("0x" + "22".repeat(32)) as Hex
-
-  it("returns only the names whose claim was finalized, past deadline or not", async () => {
-    const now = Math.floor(Date.now() / 1000)
-    const issued = await store.reserve(
-      params({ keyId: "bootstrap-key:K", freshNonce: 820n, nowSeconds: now - 7200 }),
-    )
-    if (issued.kind !== "reserved") throw new Error(`expected reserved, got ${issued.kind}`)
-    await store.finalize("bootstrap-key:K", NAME, 820n, issued.deadline, SIG)
-    // Reserved, never signed.
-    await store.reserve(
-      params({ keyId: "bootstrap-key:K", nameHash: OTHER_NAME, freshNonce: 821n }),
-    )
-
-    expect(await store.issuedNameHashesFor("bootstrap-key:K")).toEqual([NAME])
-    expect(await store.issuedNameHashesFor("bootstrap-key:nobody")).toEqual([])
-  })
-})
-
 describe("PgClaimStore.cleanupExpired", () => {
   it("deletes rows past deadline + grace, keeps in-window rows, respects the batch bound", async () => {
     // Synthetic caller-clock epochs put deadlines far in the DB clock's past.

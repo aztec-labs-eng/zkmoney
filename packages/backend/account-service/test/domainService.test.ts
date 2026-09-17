@@ -87,17 +87,19 @@ function makeService(
   const checkAvailability = vi.fn(
     async (): Promise<AvailabilityStatus> => opts?.checkAvailability ?? "available",
   )
+  const markIssued = vi.fn(async () => {})
   const policy = {
     checkAndReserve,
     checkAvailability,
     getOrCreateTerms,
+    markIssued,
   } as unknown as PgNamePolicyStore
   const signer = {
     signTypedData: vi.fn(async () => SIG),
     address: USER,
   } as unknown as OperatorSigner
   const service = new DomainService(opts?.config ?? CONFIG, signer, claims, policy, nowSeconds)
-  return { service, reserve, checkAndReserve, checkAvailability, getOrCreateTerms }
+  return { service, reserve, checkAndReserve, checkAvailability, getOrCreateTerms, markIssued }
 }
 
 afterEach(() => {
@@ -230,6 +232,39 @@ describe("DomainService — typed 409 reasons", () => {
     await expect(
       service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
     ).rejects.toMatchObject({ status: 409, options: { details: { reason: "claim_superseded" } } })
+  })
+})
+
+describe("DomainService — issued stamp on the hold", () => {
+  it("stamps the hold once the claim is in hand, on a fresh sign and on a replay alike", async () => {
+    const fresh = makeService()
+    await fresh.service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
+    expect(fresh.markIssued).toHaveBeenCalledWith(NAME_HASH, "d")
+
+    const replay = makeService(undefined, {
+      kind: "issued",
+      nonce: 7n,
+      deadline: BigInt(Math.floor(Date.now() / 1000) + 3600),
+      signature: SIG,
+    })
+    await replay.service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
+    expect(replay.markIssued).toHaveBeenCalledWith(NAME_HASH, "d")
+  })
+
+  it("stamps nothing when the claim is refused", async () => {
+    const { service, markIssued } = makeService(undefined, { kind: "inflight" })
+    await expect(
+      service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
+    ).rejects.toMatchObject({ status: 409 })
+    expect(markIssued).not.toHaveBeenCalled()
+  })
+
+  it("answers 503 when the stamp cannot be written, so the client replays", async () => {
+    const { service, markIssued } = makeService()
+    markIssued.mockRejectedValueOnce(new Error("db down"))
+    await expect(
+      service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
+    ).rejects.toMatchObject({ status: 503 })
   })
 })
 

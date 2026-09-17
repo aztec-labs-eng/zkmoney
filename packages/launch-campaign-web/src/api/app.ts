@@ -387,8 +387,9 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
    * recording failed after the claim server's 200), without another `/domain/sign`. Same
    * authentication as reserve: the key's own signature, here over account-service's timestamped
    * reservation preimage, which its gate verifies before it lists the names that key claimed. The
-   * handle is bound only when its namehash is among the claims the claim server signed: a claim
-   * whose sign failed is listed too, and stays pending here as its refused reserve did.
+   * handle is bound only when the claim server holds the name for the key with a signed claim
+   * (`issuedNameHashes`): a hold whose sign failed is listed too, and stays pending here as its
+   * refused reserve did.
    */
   app.post("/api/registration/reservation", async (c) => {
     const body = (await c.req.json().catch(() => null)) as {

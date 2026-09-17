@@ -41,7 +41,14 @@ const pool = createPool()
 const hasher = new IdentityHasher("test-pepper")
 
 function buildApp(
-  opts: { testMode?: boolean; claimsPool?: Pool; live?: boolean; signerFailsOnce?: boolean } = {},
+  opts: {
+    testMode?: boolean
+    claimsPool?: Pool
+    live?: boolean
+    signerFailsOnce?: boolean
+    /** The chain clock claims are signed against; wall time by default. */
+    clock?: () => Promise<number>
+  } = {},
 ): Express {
   const signTypedData = vi.fn(async () => SIG)
   if (opts.signerFailsOnce) signTypedData.mockRejectedValueOnce(new Error("signer unavailable"))
@@ -63,6 +70,7 @@ function buildApp(
     signer,
     new PgClaimStore(opts.claimsPool ?? pool, hasher),
     new PgNamePolicyStore(pool),
+    opts.clock,
   )
   const app = express()
   app.use(express.json())
@@ -156,6 +164,25 @@ describe("POST /domain/reservation", () => {
       }
       expect([...nameHashes].sort()).toEqual([NAME_A, NAME_B].sort())
       expect([...issuedNameHashes].sort()).toEqual([NAME_A, NAME_B].sort())
+    })
+  })
+
+  it("keeps listing an issued name after the claim ledger swept it, while the hold lives", async () => {
+    // Signed two days ago: the claim (one hour) is long past its deadline and retention grace,
+    // the hold (seven days) is not.
+    const twoDaysAgo = Math.floor(Date.now() / 1000) - 2 * 86_400
+    await withServer(buildApp({ clock: async () => twoDaysAgo }), async (base) => {
+      await claim(base, alice, NAME_A)
+      await pool.query("UPDATE domain_claims SET created_at = now() - interval '2 days'")
+      expect(await new PgClaimStore(pool, hasher).cleanupExpired()).toBe(1)
+      const hold = await pool.query<{ live: boolean }>(
+        "SELECT deadline > EXTRACT(EPOCH FROM now()) AS live FROM name_reservations",
+      )
+      expect(hold.rows).toEqual([{ live: true }])
+
+      const res = await signedLookup(base, alice)
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ nameHashes: [], issuedNameHashes: [NAME_A] })
     })
   })
 

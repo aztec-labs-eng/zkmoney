@@ -161,15 +161,16 @@ export class DomainService {
   }
 
   /**
-   * The names a verified key holds a signed claim for. The campaign records a reservation from
-   * this when its own write failed on a /domain/sign 200, so a claim the sign never completed must
-   * not appear.
+   * The names a verified key holds with a signed claim, read off the hold rather than the claim
+   * ledger so the answer lasts the hold's whole life. The campaign records a reservation from this
+   * when its own write failed on a /domain/sign 200, so a hold whose sign never completed must not
+   * appear.
    */
   async issuedNames(keyId: string): Promise<Hex[]> {
     try {
-      return await this.claims.issuedNameHashesFor(keyId)
+      return await this.policy.issuedNameHashesFor(keyId)
     } catch {
-      throw new HttpError(503, "claim ledger unavailable")
+      throw new HttpError(503, "name policy store unavailable")
     }
   }
 
@@ -288,6 +289,14 @@ export class DomainService {
         })
       }
       claim = { signature, nonce: reservation.nonce, deadline: reservation.deadline }
+    }
+
+    // Stamped before the claim is answered, so a 200 always has its evidence on the hold; a failure
+    // here is a retryable 503 whose retry replays the issued claim and stamps again.
+    try {
+      await this.policy.markIssued(input.nameHash, input.keyId)
+    } catch {
+      throw new HttpError(503, "name policy store unavailable")
     }
 
     const earned = await this.earnedReducedTerms(input.credentialSubject)

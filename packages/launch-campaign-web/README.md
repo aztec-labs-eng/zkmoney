@@ -202,8 +202,9 @@ taken/blocked/retry steps via `isNameBlocked`/`isNameReserved`/`isTransientConfl
 a retry would spend a claim attempt on a name the claim server already holds; the name-confirming
 write then finds no bound handle (409) and the client recovers the record through
 `POST /api/registration/reservation` (`recoverReservation`), which binds the handle only when the
-claim server lists its namehash among the claims it signed for the key (`issuedNameHashes`; a claim
-whose sign failed is listed but not issued, and stays pending), and saves once more.
+claim server holds the name for the key with a signed claim (`issuedNameHashes`, stamped on the
+hold itself so it outlives the claim row; a hold whose sign failed is listed but not issued, and
+stays pending), and saves once more.
 
 **Hand-off** (`src/registration/handoff.ts`) is a plain deep link, `<wallet origin>/claim/<handle>`
 — the wallet's existing signup wizard (`OnboardingScreen`, `/claim/:handle`). The wallet asserts the
