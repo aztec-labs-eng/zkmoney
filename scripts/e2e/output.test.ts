@@ -30,8 +30,8 @@ test("concurrent suites retain full logs and label split UTF-8 and trailing outp
           ],
           { stdio: ["ignore", "pipe", "pipe"] },
         )
-        captureLiveOutput(child.stdout!, label, fd, (line) => lines.push(line))
-        captureLiveOutput(child.stderr!, label, fd, (line) => lines.push(line))
+        captureLiveOutput(child.stdout!, fd, (line) => lines.push(line), `[${label}] `)
+        captureLiveOutput(child.stderr!, fd, (line) => lines.push(line), `[${label}] `)
         const status = await new Promise((resolve, reject) => {
           child.once("close", resolve)
           child.once("error", reject)

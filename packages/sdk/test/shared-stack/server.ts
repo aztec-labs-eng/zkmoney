@@ -1,7 +1,7 @@
 import { createServer, get } from "node:http"
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
-import { readFileSync, appendFileSync } from "node:fs"
+import { readFileSync, appendFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -21,13 +21,22 @@ import {
 import { generatePrivateKey, mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"
-import { ChainCoordinator, Once, SerialQueue } from "../../../../scripts/e2e/coordinator.js"
+import {
+  CANARY_SUITES,
+  ChainCoordinator,
+  Once,
+  SerialQueue,
+  SuiteQueue,
+} from "../../../../scripts/e2e/coordinator.js"
 
 const dir = process.env.E2E_RUN_DIR!
 const runKey = process.env.E2E_RUN_KEY!
 const controlKey = process.env.E2E_CONTROL_KEY!
-if (!dir || !runKey || !controlKey)
-  throw new Error("Shared E2E host must be launched by scripts/e2e/run.mts")
+const mode = process.env.E2E_MODE!
+if (!dir || !runKey || !controlKey || !["shared", "canary"].includes(mode))
+  throw new Error(
+    "Shared E2E coordinator needs E2E_RUN_DIR, E2E_RUN_KEY, E2E_CONTROL_KEY and E2E_MODE (shared|canary)",
+  )
 const nodeUrl = "http://127.0.0.1:8080"
 const l1Url = "http://127.0.0.1:8545"
 const node = createAztecNodeClient(nodeUrl)
@@ -47,6 +56,12 @@ const token = deployment.token as Address
 const portal = deployment.portal as Address
 const manifestSuites: { id: string; phase: string }[] = JSON.parse(
   readFileSync(new URL("../../../../scripts/e2e/suites.json", import.meta.url), "utf8"),
+)
+// Lanes claim ordinary suites in manifest order; expiry suites are run by the expiry step.
+const queue = new SuiteQueue(
+  manifestSuites
+    .filter((s) => s.phase === "ordinary" && (mode === "shared" || CANARY_SUITES.includes(s.id)))
+    .map((s) => s.id),
 )
 const contexts = new Map<string, { privateKey: Hex; recipient: Address }>()
 const funding = new SerialQueue()
@@ -224,7 +239,19 @@ const server = createServer(async (request, response) => {
       throw new Error("Invalid suite/request identity")
     const operation = request.url?.slice(1)
     const result = await once.run(`${suite}:${id}`, { operation, body }, async () => {
-      if (operation === "health") return health()
+      if (operation === "health") {
+        const status = await health()
+        // The report step reads this after the coordinator has been cancelled.
+        writeFileSync(resolve(dir, "health.json"), JSON.stringify(status))
+        return status
+      }
+      if (operation === "claim") {
+        if (request.headers["x-e2e-control"] !== controlKey)
+          throw new Error("Only lane runners claim suites")
+        const claimed = queue.claim(`${suite}:${id}`)
+        log({ lane: suite, suite: claimed, event: "claim" })
+        return { suite: claimed }
+      }
       if (operation === "activate" || operation === "deactivate") {
         if (request.headers["x-e2e-control"] !== controlKey)
           throw new Error("Only the runner controls suite lifetimes")

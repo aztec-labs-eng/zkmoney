@@ -637,13 +637,14 @@ jobs:
     # the sandbox sequencer accepts unproven txs, so the specs run in seconds, and the WASM prover
     # is upstream's to cover rather than a per-PR cost here.
     #
-    # One local process per suite against one shared stack on one runner.
+    # One shared stack; four native lane steps claim suites from the fixture coordinator.
     # Migration retains its own matrix entry and stack because it replaces deployments.
     strategy:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.e2e-suites.outputs.matrix) }}
-    # The shared runner's internal deadline leaves time for cleanup before this job timeout.
+    # The shared run's 45-minute deadline (set by `run.mts prepare`) leaves time for cleanup
+    # before this job timeout.
     timeout-minutes: ${{ matrix.shard.shared && 60 || 30 }}
     env:
       # Inside the checkout: anchored on $HOME, actions/cache records the SAVING runner's home in
@@ -809,12 +810,99 @@ jobs:
       - name: Test shared stack coordination
         run: pnpm --dir packages/sdk test:shared-e2e
 
-      - name: Run suites on one shared stack
+      # One step per phase of the shared run. `prepare` writes the run identity (and the masked
+      # control key) to the job environment; every later step reads it from there.
+      - name: Prepare shared run
         if: matrix.shard.shared
         env:
-          SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD: "1"
           E2E_MODE: ${{ matrix.shard.shared }}
-        run: pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts "$E2E_MODE"
+        run: pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts prepare "$E2E_MODE"
+
+      - name: Bring up shared stack
+        if: matrix.shard.shared
+        env:
+          # "Build @obsidion dist chain" above already built the leaf; sandbox-up rebuilds it
+          # unconditionally (52s) because a local run cannot assume a fresh dist.
+          SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD: "1"
+        run: exec scripts/e2e/forward-signals.sh pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts up
+        timeout-minutes: 25
+
+      - name: Build web app
+        if: matrix.shard.shared
+        run: exec scripts/e2e/forward-signals.sh pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts build
+        timeout-minutes: 8
+
+      # Background steps stay alive across the lanes and are cancelled explicitly below: an implicit
+      # wait-all runs before post-job cleanup, so a live background step would hang the job.
+      # continue-on-error: the cancel ends them with a signal, which must not fail the job.
+      # `exec forward-signals.sh`: the runner signals only a step's entry process, so without the
+      # wrapper the node grandchild under pnpm and tsx survives the cancel.
+      - name: Fixture coordinator
+        id: coordinator
+        if: matrix.shard.shared
+        background: true
+        continue-on-error: true
+        run: exec scripts/e2e/forward-signals.sh pnpm --dir packages/backend exec tsx ../sdk/test/shared-stack/server.ts
+
+      - name: Web preview
+        id: preview
+        if: matrix.shard.shared
+        background: true
+        continue-on-error: true
+        run: exec scripts/e2e/forward-signals.sh pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts preview
+
+      - name: Wait for coordinator and preview
+        if: matrix.shard.shared
+        run: pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts ready
+        timeout-minutes: 2
+
+      - name: Preflight
+        if: matrix.shard.shared
+        run: exec scripts/e2e/forward-signals.sh pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts preflight
+        timeout-minutes: 4
+
+      # Each lane claims ordinary suites from the coordinator until none remain, so short suites
+      # back-fill behind long ones. continue-on-error lets the other lanes and the expiry step
+      # finish; "Report shared run" fails the job on any failed or missing suite.
+      - parallel:
+          - name: Lane 1
+            if: matrix.shard.shared
+            continue-on-error: true
+            timeout-minutes: 40
+            run: exec scripts/e2e/forward-signals.sh pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts lane 1
+          - name: Lane 2
+            if: matrix.shard.shared
+            continue-on-error: true
+            timeout-minutes: 40
+            run: exec scripts/e2e/forward-signals.sh pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts lane 2
+          - name: Lane 3
+            if: matrix.shard.shared
+            continue-on-error: true
+            timeout-minutes: 40
+            run: exec scripts/e2e/forward-signals.sh pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts lane 3
+          - name: Lane 4
+            if: matrix.shard.shared
+            continue-on-error: true
+            timeout-minutes: 40
+            run: exec scripts/e2e/forward-signals.sh pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts lane 4
+
+      # Expiry scenarios warp chain time, so they run one at a time after every lane has stopped.
+      - name: Expiry suites
+        if: matrix.shard.shared
+        continue-on-error: true
+        run: exec scripts/e2e/forward-signals.sh pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts expiry
+        timeout-minutes: 15
+
+      # The stack must still be healthy after the last suite: a coordinator that died after the
+      # results were written would otherwise pass the report gate.
+      - name: Final health check
+        if: matrix.shard.shared
+        run: pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts health
+        timeout-minutes: 2
+
+      # cancel steps always run and take no `if`; on the migration entry they name skipped steps.
+      - cancel: preview
+      - cancel: coordinator
 
       # --no-ticker because the specs self-drive whatever blocks they need: the continuous
       # ticker only adds ~72s/block warps that run the chain clock ~9× wall speed and drift
@@ -847,6 +935,17 @@ jobs:
         run: pnpm test:e2e ${{ matrix.shard.specs }}
         working-directory: packages/web-wallet
 
+      - name: Stop sandbox services
+        if: always()
+        timeout-minutes: 2
+        run: pnpm sandbox:down
+
+      # After cleanup, so the recorded elapsed time includes it. This is the gate: every expected
+      # suite must have a passing result.json, or the job fails here.
+      - name: Report shared run
+        if: always() && matrix.shard.shared
+        run: pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts report
+
       # always(), not !cancelled(): the job-level timeout above cancels the job, so a shard that
       # runs long is exactly the one that needs its report and would otherwise upload nothing.
       - name: Upload Playwright report + sandbox logs
@@ -869,15 +968,13 @@ jobs:
           path: |
             /tmp/obsidion-shared-e2e/*/*.log
             /tmp/obsidion-shared-e2e/*/coordinator.jsonl
+            /tmp/obsidion-shared-e2e/*/run.json
+            /tmp/obsidion-shared-e2e/*/health.json
             /tmp/obsidion-shared-e2e/*/summary.json
+            /tmp/obsidion-shared-e2e/*/steps/*.json
             /tmp/obsidion-shared-e2e/*/*/result.json
             /tmp/obsidion-shared-e2e/*/*/vitest.json
             /tmp/obsidion-shared-e2e/*/*/test-results/
             /tmp/obsidion-shared-e2e/*/*/html/
           retention-days: 7
           if-no-files-found: ignore
-
-      - name: Stop sandbox services
-        if: always()
-        timeout-minutes: 2
-        run: pnpm sandbox:down

@@ -4,7 +4,7 @@ title: Shared E2E infrastructure
 
 # Shared E2E infrastructure
 
-CI runs one sandbox and all compatible browser/SDK relayer suites in one `gantry-aztec-8cpu-ondemand` job. Suites are separate local processes; all services use localhost. Migration retains its own runner, provisioning, manifests, relayers and teardown.
+CI runs one sandbox and all compatible browser/SDK relayer suites in one `gantry-aztec-8cpu-ondemand` job. Each phase is its own workflow step: the fixture coordinator and the web preview are native background steps, four native `parallel:` lane steps run the ordinary suites, and the expiry suites follow in one sequential step. Suites are separate local processes; all services use localhost. Migration retains its own runner, provisioning, manifests, relayers and teardown.
 
 ## Run modes
 
@@ -16,8 +16,13 @@ gh workflow run ci-sandbox.yml --ref <branch> -f e2e_mode=canary
 gh workflow run ci-sandbox.yml --ref <branch>
 
 # Local verification: requires installed/built dependencies, current artifacts and free sandbox ports.
-pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts canary
-pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts shared
+# Same steps as CI, chained in one process; lanes are child processes.
+pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts local canary
+pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts local shared
+
+# Step by step, as the workflow runs it (the identity `prepare` prints is read by every later step).
+eval "$(pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts prepare canary)"
+pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts up      # then build, preview &, ready, preflight, lane 1..4, expiry, report
 ```
 
 `ci.yml` always selects the complete shared group. Manual runs also default to `shared`; `canary` is available for explicit verification. These modes affect only the full-stack E2E matrix; other SDK and backend jobs retain their existing stacks. No new credentials or network rules are required.
@@ -26,7 +31,7 @@ pnpm --dir packages/backend exec tsx ../../scripts/e2e/run.mts shared
 
 [`scripts/e2e/suites.json`](../scripts/e2e/suites.json) assigns every Playwright spec and both SDK relayer suites one stable ID, runner and phase. Validation rejects missing or duplicate files, incorrect migration/preflight placement and warp scenarios in the ordinary pool. Preflight runs once before browser suites; the sandbox-free handoff bridge retains its own config and existing gate. Expiry order is explicit. Each whole expiry spec is exclusive because its setup, grace checks and expiry assertions all depend on the chain clock.
 
-The runner starts the stack with `--no-ticker`, waits for services and the relayer, starts the fixture coordinator on loopback port 5099, and builds/serves the web app once on 5499. Ordinary suites use four processes (two in the canary), one Playwright worker per process, no retries, and continue after another suite fails. Once all ordinary processes finish, expiry specs run sequentially in manifest order. Each scenario retains its actual transaction, message and balance assertions.
+`run.mts` is one subcommand per step. `prepare` validates the manifest, refuses to start over an existing stack, and writes the run identity (run key, run directory, mode, coordinator URL, a 45-minute absolute deadline and the masked control key) to the job environment. `up` starts the stack with `--no-ticker` and waits for the relayer; `build` builds the web app once; the coordinator (loopback port 5099) and `preview` (port 5499) run as background steps; `ready` and `preflight` gate the lanes. Each of the four lane steps calls `run.mts lane N`, which claims ordinary suites from the coordinator's control-key-gated `claim` operation until none remain, so short suites back-fill behind long ones without a lane assignment in the manifest (the canary exposes only its two suites, so two lanes exit at once). A retried claim reuses its request ID, so a lost response cannot consume a second suite. `expiry` then runs the expiry specs sequentially in manifest order. Each scenario retains its actual transaction, message and balance assertions.
 
 Handles are derived from run, attempt, suite and case. Each browser context has fresh WebAuthn credentials and isolated browser storage. Each SDK suite gets fresh Schnorr credentials and a separate PXE directory; its contract ledger is already process-local. Each suite receives a fresh funded L1 sender and withdrawal recipient. The relayer uses prefunded Anvil account 8, the sequencer account 9, and the deployment/mint owner account 0. `SANDBOX_RELAYER_PRIVATE_KEY` changes only the sandbox relayer process, preserving the deployment owner.
 
@@ -38,11 +43,11 @@ Chain time is initialized once before consumers. The host and consumer setup che
 
 ## Lifecycle and reports
 
-The shared job has a 60-minute Actions timeout. The local runner has a 45-minute internal deadline covering startup, build and tests; provisioning, service readiness and each suite also have bounded waits. It refuses to start over an existing stack. Signals and failures stop owned process groups, stop the sandbox, and remove SDK PXE state. The workflow also runs best-effort teardown with `always()`. The sandbox teardown is idempotent; runner loss still depends on Gantry's ephemeral instance reclamation, which requires operator verification.
+The shared job has a 60-minute Actions timeout and every step its own `timeout-minutes`; the 45-minute deadline from `prepare` aborts any step's own consumer first. Long-running steps `exec` [`scripts/e2e/forward-signals.sh`](../scripts/e2e/forward-signals.sh), which runs the command as its own process group and forwards TERM and INT to the group: the runner signals only a step's entry process, and without it the node grandchild under pnpm and tsx survives both `cancel` and job cancellation. A lane polls coordinator health every 15 seconds while its suite runs and aborts that suite when the stack is unhealthy; on a signal it stops its own process group. Lanes and the expiry step run with `continue-on-error`, so one failure does not stop the others; `report` restores the job failure. The coordinator and preview never exit on their own, so explicit `cancel` steps stop them before `sandbox:down`; both cancel steps also run on the migration entry, where the background steps were skipped. The sandbox teardown is idempotent; runner loss still depends on Gantry's ephemeral instance reclamation, which requires operator verification.
 
-Each suite has its own log, result, browser trace/video/HTML report or Vitest JSON report. The job summary lists each result and duration. `summary.json` includes total elapsed time from stack startup through cleanup, the last successful host health check and the coordinator's exit status. `coordinator.jsonl` attributes requests, sender addresses, funding transaction receipts and mining progress to suites without recording private keys. State directories and signer keys are excluded from uploaded artifacts. Any suite failure, health failure or teardown failure fails the shared E2E job and therefore the aggregate CI gate.
+Each suite has its own log, `result.json` (with the lane that ran it), browser trace/video/HTML report or Vitest JSON report. `report` runs after `sandbox:down` under `always()`: it rebuilds the run from the manifest and the per-suite results, writes `summary.json` (elapsed time from `prepare` through cleanup, the coordinator's last persisted health from `health.json`) and the job summary table, and fails the job if any expected suite is failed or has no result. `coordinator.jsonl` attributes claims, requests, sender addresses, funding transaction receipts and mining progress to lanes and suites without recording private keys. State directories and signer keys are excluded from uploaded artifacts.
 
-Test stdout and stderr stream live with a `[suite-id]` prefix, including the test names and assertion failures. A failed suite also emits a GitHub error annotation attached to its spec file. Full logs and browser traces remain in the per-suite report directories.
+Each lane step has its own native log; inside it, every suite's output sits in a collapsible group named by suite ID. A failed suite also emits a GitHub error annotation attached to its spec file, which is what points at the spec when a lane ran several suites. Full logs and browser traces remain in the per-suite report directories.
 
 A rerun starts a new stack and namespace. There are no remote descriptors, SSH keys, cross-job readiness or completion messages.
 
@@ -65,6 +70,6 @@ Runner time sums all E2E job durations (nine in the `next` baseline, two in this
 
 This PR used **61.8% less E2E runner time** and finished **3.7% sooner** than the `next` baseline. Within the shared job, ordinary suites took 6m 19s and sequential expiry suites took 6m 52s. These are results from one measured run.
 
-## Follow-up: native parallel steps
+## What is native and what is ours
 
-GitHub introduced [native parallel and background steps](https://github.blog/changelog/2026-06-25-actions-steps-can-now-be-run-in-parallel/) in June 2026. After the timing comparison, evaluate exposing each suite as a named parallel step in the same Gantry job, retaining the shared stack, concurrency-four limit and exclusive expiry phase. This could provide separate native step logs and statuses without cross-runner networking. Verify compatibility with the Gantry runner version and failure/cancellation semantics before adopting it; the current implementation continues to run parallel local processes.
+GitHub's parallel steps (June 2026; the Gantry runners run actions/runner 2.336.0) replaced the in-process four-worker pool, the health timer that aborted every suite at once, the in-process teardown of every consumer and service, the in-memory results array, and the `[suite-id]` live-log prefixing that `run.mts` carried when one process supervised all suites; the child list and abort controller remain, scoped to one step's process. Each lane and the expiry step record their own outcome under `steps/`, and `report` requires every one of them as well as every suite result; a final health check of the coordinator and the preview runs after the last suite and records its own outcome, so a service that died late cannot pass the gate. They cannot replace chain coordination: funding-key ownership, paced and deduplicated mining, exclusive warps, readiness gating and idempotent fixtures stay in the coordinator, and every test helper is unchanged. The lane count is fixed at four literal steps because `parallel:` has no concurrency cap and allows at most ten concurrent background steps.

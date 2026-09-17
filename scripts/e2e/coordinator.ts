@@ -95,3 +95,17 @@ export class ChainCoordinator {
     })
   }
 }
+
+export const CANARY_SUITES = ["onboarding-claim", "bridge-deposit"]
+
+/** Hands each ordinary suite to exactly one lane; a retried request ID gets its original answer. */
+export class SuiteQueue {
+  private claims = new Map<string, string | null>()
+  constructor(private pending: string[]) {}
+  claim(requestId: string): string | null {
+    if (this.claims.has(requestId)) return this.claims.get(requestId)!
+    const suite = this.pending.shift() ?? null
+    this.claims.set(requestId, suite)
+    return suite
+  }
+}

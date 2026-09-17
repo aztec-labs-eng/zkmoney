@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { ChainCoordinator, Once, SerialQueue } from "./coordinator.js"
+import { ChainCoordinator, Once, SerialQueue, SuiteQueue } from "./coordinator.js"
 import { suiteHandle } from "./client.js"
 
 test("overlapping requests observe the same progress instead of adding blocks", async () => {
@@ -132,4 +132,14 @@ test("fixture handles separate run attempts, suites and cases", () => {
     if (old.suite === undefined) delete process.env.E2E_SUITE_ID
     else process.env.E2E_SUITE_ID = old.suite
   }
+})
+
+test("lanes claim each ordinary suite once and a retried request does not consume a second", () => {
+  const queue = new SuiteQueue(["a", "b"])
+  assert.equal(queue.claim("lane-1:r1"), "a")
+  assert.equal(queue.claim("lane-1:r1"), "a")
+  assert.equal(queue.claim("lane-2:r1"), "b")
+  assert.equal(queue.claim("lane-1:r2"), null)
+  assert.equal(queue.claim("lane-1:r2"), null)
+  assert.equal(queue.claim("lane-3:r1"), null)
 })
