@@ -1,0 +1,234 @@
+{
+  "source": {
+    "commit": "a4e4d757fed815a97ce636b402756cb0ca0c7394",
+    "status": "M packages/web-wallet/package.json\n?? packages/web-wallet/test/browser/modalBadges.browser.mjs",
+    "hashes": {
+      "src/ui/shell.css": "c8739e8b77d985655e8c028c87b716ae4ccdfe00cce0c612ea14cb4ce75fade6",
+      "src/ui/flow-layout.css": "21e31159d8f13eb4b08eaf5d0a5970c36998d2e9d6150ff812a2536ab7480ea2",
+      "test/browser/modalBadges.browser.mjs": "d865b8570ccd1bb476444adadebb4a2a2a1250ff88ace05fccc3532498362c87"
+    }
+  },
+  "viewport": {
+    "width": 390,
+    "height": 667
+  },
+  "sheets": {
+    "one-time-warning": {
+      "screenshot": {
+        "file": "390x667-one-time-warning.png",
+        "sha256": "5d7a37e702518212ba5704efb2794075d5698220ad8933bdd6dc4cf27b88266a"
+      },
+      "geometry": {
+        "badge": {
+          "x": 163,
+          "y": 85.375,
+          "width": 64,
+          "height": 64,
+          "flex": "0 0 auto",
+          "borderRadius": "50%"
+        },
+        "glyph": {
+          "x": 179,
+          "y": 101.375,
+          "width": 32,
+          "height": 32,
+          "tag": "svg",
+          "intrinsicWidth": 32,
+          "intrinsicHeight": 32
+        },
+        "card": {
+          "scrollHeight": 669,
+          "clientHeight": 614,
+          "overflows": true,
+          "scrolledToEnd": true
+        },
+        "final": {
+          "name": "Got it!",
+          "atTop": {
+            "x": 112,
+            "y": 650.046875,
+            "width": 166,
+            "height": 48
+          },
+          "atEnd": {
+            "x": 112,
+            "y": 595.046875,
+            "width": 166,
+            "height": 48,
+            "top": 595.046875,
+            "right": 278,
+            "bottom": 643.046875,
+            "left": 112
+          },
+          "withinCard": true
+        },
+        "scrollWidth": 390
+      }
+    },
+    "deposit-qr": {
+      "screenshot": {
+        "file": "390x667-deposit-qr.png",
+        "sha256": "fea25e24e58f1c39742c59363a958bafec1b6f39783422c4dce0d20d00048147"
+      },
+      "geometry": {
+        "badge": {
+          "x": 163,
+          "y": 181.90625,
+          "width": 64,
+          "height": 64,
+          "flex": "0 0 auto",
+          "borderRadius": "50%"
+        },
+        "glyph": {
+          "x": 179,
+          "y": 199.40625,
+          "width": 32,
+          "height": 29,
+          "tag": "img",
+          "intrinsicWidth": 32,
+          "intrinsicHeight": 29
+        },
+        "card": {
+          "scrollHeight": 517,
+          "clientHeight": 517,
+          "overflows": false,
+          "scrolledToEnd": true
+        },
+        "final": {
+          "name": "0x1111…1111",
+          "atTop": {
+            "x": 45,
+            "y": 612.703125,
+            "width": 300,
+            "height": 30.296875
+          },
+          "atEnd": {
+            "x": 45,
+            "y": 612.703125,
+            "width": 300,
+            "height": 30.296875,
+            "top": 612.703125,
+            "right": 345,
+            "bottom": 643,
+            "left": 45
+          },
+          "withinCard": true
+        },
+        "scrollWidth": 390
+      }
+    },
+    "deposit-detail": {
+      "screenshot": {
+        "file": "390x667-deposit-detail.png",
+        "sha256": "8df84cf596345ee8e08a6056b471335044edfc71f5b17d3ac6fd756c39d14b8e"
+      },
+      "geometry": {
+        "badge": {
+          "x": 163,
+          "y": 86.375,
+          "width": 64,
+          "height": 64,
+          "flex": "0 0 auto",
+          "borderRadius": "50%"
+        },
+        "glyph": {
+          "x": 179,
+          "y": 103.875,
+          "width": 32,
+          "height": 29,
+          "tag": "img",
+          "intrinsicWidth": 32,
+          "intrinsicHeight": 29
+        },
+        "card": {
+          "scrollHeight": 670,
+          "clientHeight": 612,
+          "overflows": true,
+          "scrolledToEnd": true
+        },
+        "final": {
+          "name": "0xe8e8…e8e8",
+          "atTop": {
+            "x": 235,
+            "y": 603.796875,
+            "width": 113,
+            "height": 20.296875
+          },
+          "atEnd": {
+            "x": 235,
+            "y": 545.796875,
+            "width": 113,
+            "height": 20.296875,
+            "top": 545.796875,
+            "right": 348,
+            "bottom": 566.09375,
+            "left": 235
+          },
+          "withinCard": true
+        },
+        "scrollWidth": 390
+      }
+    },
+    "withdrawal-detail": {
+      "screenshot": {
+        "file": "390x667-withdrawal-detail.png",
+        "sha256": "f8376ce48522df391295556407900de87daa0f3a7a94806ae31689f069a19132"
+      },
+      "geometry": {
+        "badge": {
+          "x": 163,
+          "y": 86.375,
+          "width": 64,
+          "height": 64,
+          "flex": "0 0 auto",
+          "borderRadius": "50%"
+        },
+        "glyph": {
+          "x": 179,
+          "y": 102.375,
+          "width": 32,
+          "height": 32,
+          "tag": "svg",
+          "intrinsicWidth": 32,
+          "intrinsicHeight": 32
+        },
+        "card": {
+          "scrollHeight": 724,
+          "clientHeight": 612,
+          "overflows": true,
+          "scrolledToEnd": true
+        },
+        "final": {
+          "name": "Check again",
+          "atTop": {
+            "x": 25,
+            "y": 690.453125,
+            "width": 340,
+            "height": 56
+          },
+          "atEnd": {
+            "x": 25,
+            "y": 578.453125,
+            "width": 340,
+            "height": 56,
+            "top": 578.453125,
+            "right": 365,
+            "bottom": 634.453125,
+            "left": 25
+          },
+          "withinCard": true
+        },
+        "scrollWidth": 390
+      }
+    }
+  },
+  "ok": true,
+  "externalRequests": [],
+  "proxyRequests": [],
+  "blockedWebSockets": [],
+  "blockedRedirects": [],
+  "requestErrors": [],
+  "pageErrors": [],
+  "consoleErrors": [],
+  "verificationErrors": []
+}

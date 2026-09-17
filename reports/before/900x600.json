@@ -1,0 +1,238 @@
+{
+  "source": {
+    "commit": "a4e4d757fed815a97ce636b402756cb0ca0c7394",
+    "status": "M packages/web-wallet/package.json\n?? packages/web-wallet/test/browser/modalBadges.browser.mjs",
+    "hashes": {
+      "src/ui/shell.css": "c8739e8b77d985655e8c028c87b716ae4ccdfe00cce0c612ea14cb4ce75fade6",
+      "src/ui/flow-layout.css": "21e31159d8f13eb4b08eaf5d0a5970c36998d2e9d6150ff812a2536ab7480ea2",
+      "test/browser/modalBadges.browser.mjs": "d865b8570ccd1bb476444adadebb4a2a2a1250ff88ace05fccc3532498362c87"
+    }
+  },
+  "viewport": {
+    "width": 900,
+    "height": 600
+  },
+  "sheets": {
+    "one-time-warning": {
+      "screenshot": {
+        "file": "900x600-one-time-warning.png",
+        "sha256": "35b592742bd4064a0810401ab743afadaa032f94c06e8313fc6266a9fb7177e2"
+      },
+      "geometry": {
+        "badge": {
+          "x": 418,
+          "y": 82,
+          "width": 64,
+          "height": 32,
+          "flex": "0 1 auto",
+          "borderRadius": "50%"
+        },
+        "glyph": {
+          "x": 434,
+          "y": 82,
+          "width": 32,
+          "height": 32,
+          "tag": "svg",
+          "intrinsicWidth": 32,
+          "intrinsicHeight": 32
+        },
+        "card": {
+          "scrollHeight": 657,
+          "clientHeight": 516,
+          "overflows": true,
+          "scrolledToEnd": true
+        },
+        "final": {
+          "name": "Got it!",
+          "atTop": {
+            "x": 367,
+            "y": 610.5,
+            "width": 166,
+            "height": 48
+          },
+          "atEnd": {
+            "x": 367,
+            "y": 469.5,
+            "width": 166,
+            "height": 48,
+            "top": 469.5,
+            "right": 533,
+            "bottom": 517.5,
+            "left": 367
+          },
+          "withinCard": true
+        },
+        "scrollWidth": 900
+      }
+    },
+    "deposit-qr": {
+      "screenshot": {
+        "file": "900x600-deposit-qr.png",
+        "sha256": "22f8128f3765ff48c0c8ca4146a2bce905c9c43be89f53ed9ef91caaa765006d"
+      },
+      "geometry": {
+        "badge": {
+          "x": 418,
+          "y": 82,
+          "width": 64,
+          "height": 54.734375,
+          "flex": "0 1 auto",
+          "borderRadius": "50%"
+        },
+        "glyph": {
+          "x": 434,
+          "y": 94.859375,
+          "width": 32,
+          "height": 29,
+          "tag": "img",
+          "intrinsicWidth": 32,
+          "intrinsicHeight": 29
+        },
+        "card": {
+          "scrollHeight": 516,
+          "clientHeight": 516,
+          "overflows": false,
+          "scrolledToEnd": true
+        },
+        "final": {
+          "name": "0x1111…1111",
+          "atTop": {
+            "x": 300,
+            "y": 535.53125,
+            "width": 300,
+            "height": 30.296875
+          },
+          "atEnd": {
+            "x": 300,
+            "y": 535.53125,
+            "width": 300,
+            "height": 30.296875,
+            "top": 535.53125,
+            "right": 600,
+            "bottom": 565.828125,
+            "left": 300
+          },
+          "withinCard": false
+        },
+        "scrollWidth": 900
+      }
+    },
+    "deposit-detail": {
+      "screenshot": {
+        "file": "900x600-deposit-detail.png",
+        "sha256": "2ec622dcc4f518a92a41f51607139d42be94f40209408df9c421b6e21d42d9f8"
+      },
+      "geometry": {
+        "badge": {
+          "x": 418,
+          "y": 83,
+          "width": 64,
+          "height": 29,
+          "flex": "0 1 auto",
+          "borderRadius": "50%"
+        },
+        "glyph": {
+          "x": 434,
+          "y": 83,
+          "width": 32,
+          "height": 29,
+          "tag": "img",
+          "intrinsicWidth": 32,
+          "intrinsicHeight": 29
+        },
+        "card": {
+          "scrollHeight": 651,
+          "clientHeight": 514,
+          "overflows": true,
+          "scrolledToEnd": true
+        },
+        "final": {
+          "name": "0xe8e8…e8e8",
+          "atTop": {
+            "x": 505,
+            "y": 565.421875,
+            "width": 113,
+            "height": 20.296875
+          },
+          "atEnd": {
+            "x": 505,
+            "y": 428.421875,
+            "width": 113,
+            "height": 20.296875,
+            "top": 428.421875,
+            "right": 618,
+            "bottom": 448.71875,
+            "left": 505
+          },
+          "withinCard": true
+        },
+        "scrollWidth": 900
+      }
+    },
+    "withdrawal-detail": {
+      "screenshot": {
+        "file": "900x600-withdrawal-detail.png",
+        "sha256": "124a3deb2acfb288f9e3af875ddc1fa9e0c706bb56010026d3938760035454aa"
+      },
+      "geometry": {
+        "badge": {
+          "x": 418,
+          "y": 83,
+          "width": 64,
+          "height": 32,
+          "flex": "0 1 auto",
+          "borderRadius": "50%"
+        },
+        "glyph": {
+          "x": 434,
+          "y": 83,
+          "width": 32,
+          "height": 32,
+          "tag": "svg",
+          "intrinsicWidth": 32,
+          "intrinsicHeight": 32
+        },
+        "card": {
+          "scrollHeight": 708,
+          "clientHeight": 514,
+          "overflows": true,
+          "scrolledToEnd": true
+        },
+        "final": {
+          "name": "Check again",
+          "atTop": {
+            "x": 265,
+            "y": 655.078125,
+            "width": 370,
+            "height": 56
+          },
+          "atEnd": {
+            "x": 265,
+            "y": 461.078125,
+            "width": 370,
+            "height": 56,
+            "top": 461.078125,
+            "right": 635,
+            "bottom": 517.078125,
+            "left": 265
+          },
+          "withinCard": true
+        },
+        "scrollWidth": 900
+      }
+    }
+  },
+  "ok": false,
+  "externalRequests": [],
+  "proxyRequests": [],
+  "blockedWebSockets": [],
+  "blockedRedirects": [],
+  "requestErrors": [],
+  "pageErrors": [],
+  "consoleErrors": [],
+  "error": {
+    "message": "one-time-warning 900x600 badge height: 32, expected 64\ndeposit-qr 900x600 badge height: 54.734375, expected 64\ndeposit-detail 900x600 badge height: 29, expected 64\nwithdrawal-detail 900x600 badge height: 32, expected 64",
+    "stack": "AssertionError [ERR_ASSERTION]: one-time-warning 900x600 badge height: 32, expected 64\ndeposit-qr 900x600 badge height: 54.734375, expected 64\ndeposit-detail 900x600 badge height: 29, expected 64\nwithdrawal-detail 900x600 badge height: 32, expected 64\n    at TestContext.<anonymous> (file:///tmp/obsidion-ult-1024/packages/web-wallet/test/browser/modalBadges.browser.mjs:168:39)\n    at runNextTicks (node:internal/process/task_queues:64:5)\n    at process.processImmediate (node:internal/timers:472:9)\n    at async Test.run (node:internal/test_runner/test:1113:7)\n    at async Test.processPendingSubtests (node:internal/test_runner/test:788:7)"
+  },
+  "verificationErrors": []
+}

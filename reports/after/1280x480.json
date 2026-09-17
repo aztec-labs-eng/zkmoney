@@ -1,0 +1,234 @@
+{
+  "source": {
+    "commit": "a4e4d757fed815a97ce636b402756cb0ca0c7394",
+    "status": "M packages/web-wallet/package.json\n M packages/web-wallet/src/ui/shell.css\n?? packages/web-wallet/test/browser/modalBadges.browser.mjs",
+    "hashes": {
+      "src/ui/shell.css": "d01db7f87e1f3ae80a023c7c76bc3005f966fde2377006a9bd197f0caff69a59",
+      "src/ui/flow-layout.css": "21e31159d8f13eb4b08eaf5d0a5970c36998d2e9d6150ff812a2536ab7480ea2",
+      "test/browser/modalBadges.browser.mjs": "d865b8570ccd1bb476444adadebb4a2a2a1250ff88ace05fccc3532498362c87"
+    }
+  },
+  "viewport": {
+    "width": 1280,
+    "height": 480
+  },
+  "sheets": {
+    "one-time-warning": {
+      "screenshot": {
+        "file": "1280x480-one-time-warning.png",
+        "sha256": "a14c5739dcb817ce2e26d766b5a318586e04cd9a60781d7b83cfc699ef90303f"
+      },
+      "geometry": {
+        "badge": {
+          "x": 608,
+          "y": 73.59375,
+          "width": 64,
+          "height": 64,
+          "flex": "0 0 auto",
+          "borderRadius": "50%"
+        },
+        "glyph": {
+          "x": 624,
+          "y": 89.59375,
+          "width": 32,
+          "height": 32,
+          "tag": "svg",
+          "intrinsicWidth": 32,
+          "intrinsicHeight": 32
+        },
+        "card": {
+          "scrollHeight": 689,
+          "clientHeight": 413,
+          "overflows": true,
+          "scrolledToEnd": true
+        },
+        "final": {
+          "name": "Got it!",
+          "atTop": {
+            "x": 557,
+            "y": 634.09375,
+            "width": 166,
+            "height": 48
+          },
+          "atEnd": {
+            "x": 557,
+            "y": 358.09375,
+            "width": 166,
+            "height": 48,
+            "top": 358.09375,
+            "right": 723,
+            "bottom": 406.09375,
+            "left": 557
+          },
+          "withinCard": true
+        },
+        "scrollWidth": 1280
+      }
+    },
+    "deposit-qr": {
+      "screenshot": {
+        "file": "1280x480-deposit-qr.png",
+        "sha256": "75f70b45aefa0259ed305e23a4c55f8842f9a96126ca8296e15337f8c8bff1bf"
+      },
+      "geometry": {
+        "badge": {
+          "x": 608,
+          "y": 73.59375,
+          "width": 64,
+          "height": 64,
+          "flex": "0 0 auto",
+          "borderRadius": "50%"
+        },
+        "glyph": {
+          "x": 624,
+          "y": 91.09375,
+          "width": 32,
+          "height": 29,
+          "tag": "img",
+          "intrinsicWidth": 32,
+          "intrinsicHeight": 29
+        },
+        "card": {
+          "scrollHeight": 573,
+          "clientHeight": 413,
+          "overflows": true,
+          "scrolledToEnd": true
+        },
+        "final": {
+          "name": "0x1111…1111",
+          "atTop": {
+            "x": 490,
+            "y": 536.390625,
+            "width": 300,
+            "height": 30.296875
+          },
+          "atEnd": {
+            "x": 490,
+            "y": 376.390625,
+            "width": 300,
+            "height": 30.296875,
+            "top": 376.390625,
+            "right": 790,
+            "bottom": 406.6875,
+            "left": 490
+          },
+          "withinCard": true
+        },
+        "scrollWidth": 1280
+      }
+    },
+    "deposit-detail": {
+      "screenshot": {
+        "file": "1280x480-deposit-detail.png",
+        "sha256": "be3ab5fcb0d491da66209456fd4f347e60cbcc62e44b26538b519cbf53125109"
+      },
+      "geometry": {
+        "badge": {
+          "x": 608,
+          "y": 74.59375,
+          "width": 64,
+          "height": 64,
+          "flex": "0 0 auto",
+          "borderRadius": "50%"
+        },
+        "glyph": {
+          "x": 624,
+          "y": 92.09375,
+          "width": 32,
+          "height": 29,
+          "tag": "img",
+          "intrinsicWidth": 32,
+          "intrinsicHeight": 29
+        },
+        "card": {
+          "scrollHeight": 686,
+          "clientHeight": 411,
+          "overflows": true,
+          "scrolledToEnd": true
+        },
+        "final": {
+          "name": "0xe8e8…e8e8",
+          "atTop": {
+            "x": 695,
+            "y": 592.015625,
+            "width": 113,
+            "height": 20.296875
+          },
+          "atEnd": {
+            "x": 695,
+            "y": 317.015625,
+            "width": 113,
+            "height": 20.296875,
+            "top": 317.015625,
+            "right": 808,
+            "bottom": 337.3125,
+            "left": 695
+          },
+          "withinCard": true
+        },
+        "scrollWidth": 1280
+      }
+    },
+    "withdrawal-detail": {
+      "screenshot": {
+        "file": "1280x480-withdrawal-detail.png",
+        "sha256": "cf8c0d91f997e32b2e677098074bb18f87028ea388c9bda24d35863325c45e56"
+      },
+      "geometry": {
+        "badge": {
+          "x": 608,
+          "y": 74.59375,
+          "width": 64,
+          "height": 64,
+          "flex": "0 0 auto",
+          "borderRadius": "50%"
+        },
+        "glyph": {
+          "x": 624,
+          "y": 90.59375,
+          "width": 32,
+          "height": 32,
+          "tag": "svg",
+          "intrinsicWidth": 32,
+          "intrinsicHeight": 32
+        },
+        "card": {
+          "scrollHeight": 740,
+          "clientHeight": 411,
+          "overflows": true,
+          "scrolledToEnd": true
+        },
+        "final": {
+          "name": "Check again",
+          "atTop": {
+            "x": 455,
+            "y": 678.671875,
+            "width": 370,
+            "height": 56
+          },
+          "atEnd": {
+            "x": 455,
+            "y": 349.671875,
+            "width": 370,
+            "height": 56,
+            "top": 349.671875,
+            "right": 825,
+            "bottom": 405.671875,
+            "left": 455
+          },
+          "withinCard": true
+        },
+        "scrollWidth": 1280
+      }
+    }
+  },
+  "ok": true,
+  "externalRequests": [],
+  "proxyRequests": [],
+  "blockedWebSockets": [],
+  "blockedRedirects": [],
+  "requestErrors": [],
+  "pageErrors": [],
+  "consoleErrors": [],
+  "verificationErrors": []
+}
