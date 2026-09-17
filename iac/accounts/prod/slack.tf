@@ -6,9 +6,11 @@ locals {
     component = "observability"
     env       = "prod"
   }
+  regional_alerts_distinct = var.aws_region != "us-east-1"
 }
 
 module "regional_alerts" {
+  count  = local.regional_alerts_distinct ? 1 : 0
   source = "../../modules/lib/alert-topic"
 
   name             = "obsidion-prod-alerts-${var.aws_region}"
@@ -80,10 +82,10 @@ resource "aws_chatbot_slack_channel_configuration" "alerts" {
   guardrail_policy_arns       = [aws_iam_policy.slack_alerts.arn]
   logging_level               = "ERROR"
   user_authorization_required = true
-  sns_topic_arns = [
-    module.regional_alerts.arn,
-    module.us_east_1_alerts.arn,
-  ]
+  sns_topic_arns = concat(
+    local.regional_alerts_distinct ? [one(module.regional_alerts[*].arn)] : [],
+    [module.us_east_1_alerts.arn],
+  )
 
   tags = local.observability_tags
 }

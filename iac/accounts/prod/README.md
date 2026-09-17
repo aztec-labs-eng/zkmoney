@@ -13,8 +13,8 @@ This is phase 1 of the alert cutover. Apply this root and verify the Slack integ
 ```sh
 terraform -chdir=iac/accounts/prod init
 terraform -chdir=iac/accounts/prod plan -input=false \
-  -var 'slack_alerts_workspace_id=T0123456789' \
-  -var 'slack_alerts_channel_id=C0123456789' \
+  -var 'slack_alerts_workspace_id=PLACEHOLDER' \
+  -var 'slack_alerts_channel_id=PLACEHOLDER' \
   -out=/tmp/prod-alerts.tfplan
 terraform -chdir=iac/accounts/prod show /tmp/prod-alerts.tfplan
 terraform -chdir=iac/accounts/prod apply /tmp/prod-alerts.tfplan
@@ -34,7 +34,10 @@ From the repository root, after configuring AWS credentials:
 terraform -chdir=iac/accounts/prod init
 terraform -chdir=iac/accounts/prod fmt -check
 terraform -chdir=iac/accounts/prod validate
-terraform -chdir=iac/accounts/prod plan -input=false -out=/tmp/ult-856.tfplan
+terraform -chdir=iac/accounts/prod plan -input=false \
+  -var 'slack_alerts_workspace_id=PLACEHOLDER' \
+  -var 'slack_alerts_channel_id=PLACEHOLDER' \
+  -out=/tmp/ult-856.tfplan
 terraform -chdir=iac/accounts/prod show /tmp/ult-856.tfplan
 ```
 

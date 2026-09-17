@@ -19,13 +19,13 @@ output "dnssec_kms_key_arn" {
 }
 
 output "slack_alerts_configuration_arn" {
-  description = "Amazon Q Developer in chat applications configuration routing the two account-owned regional production alert topics to Slack."
+  description = "Amazon Q Developer in chat applications configuration routing the account-owned regional production alert topics to Slack."
   value       = aws_chatbot_slack_channel_configuration.alerts.chat_configuration_arn
 }
 
 output "regional_alert_topic_arn" {
-  description = "Account-owned production alert topic for eu-west-2 resources."
-  value       = module.regional_alerts.arn
+  description = "Account-owned production alert topic for resources in the primary region."
+  value       = local.regional_alerts_distinct ? one(module.regional_alerts[*].arn) : module.us_east_1_alerts.arn
 }
 
 output "us_east_1_alert_topic_arn" {
