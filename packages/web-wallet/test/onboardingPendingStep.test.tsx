@@ -1833,6 +1833,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       minDeposit: "5000000000000000000",
       feeWaived: false,
       depositAmount: "5000000000000000000",
+      earnedExpected: true,
     })
     recordDepositAdmission(original, 5n * 10n ** 18n)
     // The refund emptied the address, so nothing the L1 watcher reads can rewrite the receipt.
@@ -1921,6 +1922,44 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     } finally {
       h.balance = 0n
     }
+  })
+
+  it("keeps a paid registration on its own terms after a recovery: no earned restart", async () => {
+    await seedRecord({ fee: "10000000000000000000", broadcast: true, retries: 3 })
+    const original = getPendingStore().current()!
+    const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
+    const rail = SIPADepositStore.get(webStorage)
+    await rail.load()
+    await rail.upsert(
+      original.sipaAddress as Hex,
+      { phase: "recovered", recoveryTxHash: NAME_HASH },
+      {
+        recipientL2Address: L2_ADDRESS,
+        tokenAddress: original.depositToken,
+        tokenSymbol: "DAI",
+        l1ChainId: original.l1ChainId,
+        messageSecret: NAME_HASH,
+        recoveryAddress: ACCOUNT,
+        recipientHash: NAME_HASH,
+        amount: "15",
+        startTime: 1,
+      },
+    )
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 1 })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: 4102444800,
+      fee: original.fee,
+      minDeposit: "5000000000000000000",
+      feeWaived: false,
+    })
+    await render("/claim/taga?recovery=1")
+    await settleReads()
+    expect(button("Register at earned price")).toBeUndefined()
+    expect(container.textContent).toContain("Total to send15 DAI")
+    expect(container.textContent).not.toContain("earned price")
+    expect(h.claimTag).not.toHaveBeenCalled()
   })
 
   it("offers recovery again for a funded legacy-fee address that holds funds after its refund", async () => {

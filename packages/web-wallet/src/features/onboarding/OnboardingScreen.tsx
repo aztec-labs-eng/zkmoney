@@ -1243,12 +1243,11 @@ export function OnboardingScreen({
   // Only an earned tag has a cheaper price to restart at; a paid deposit is watched, not refunded.
   const needsRefund =
     record !== null &&
+    expectedEarned &&
     registrationNeedsRefund(
       record,
       terms,
-      depositAdmitted ||
-        refunded ||
-        (expectedEarned && (depositSeenAny || record.fundedAt !== undefined)),
+      depositAdmitted || refunded || depositSeenAny || record.fundedAt !== undefined,
       relayerFee || undefined,
     )
   // Celebration is reserved for a deposit that covers the quote; a short one keeps the panel,

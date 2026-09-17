@@ -8,6 +8,7 @@ import {
 import type { WebWalletConfig } from "../src/config/env"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
 import { getPendingStore } from "../src/features/onboarding/webRegistration"
+import { hasDepositAdmission, recordDepositAdmission } from "../src/features/identity/admission"
 import {
   assertRegistrationRefunded,
   assertRegistrationUnfunded,
@@ -229,6 +230,15 @@ describe("earned registration refund", () => {
       amount: String(5n * dai),
     })
     expect(registrationRefunded(record)).toBe(true)
+  })
+  it("takes the deposit receipt with the refund it settles, entry staying on the record", async () => {
+    const earned = { ...terms, fee: String(dai / 2n), minDeposit: String((9n * dai) / 2n) }
+    await getPendingStore().upsert(account, { fee: earned.fee })
+    recordDepositAdmission(record, 5n * dai)
+    await registrationRefundConfirmed(sipa, token, 11155111, hash, readReceipt)
+    expect(hasDepositAdmission(record)).toBe(false)
+    expect(getPendingStore().get(account)?.refundedEntry).toBeDefined()
+    expect(registrationNeedsRefund(getPendingStore().get(account)!, earned, true)).toBe(false)
   })
   it("keeps the entry a refund of the earned total bought on the refunded record", async () => {
     const small = `0x${"77".repeat(32)}` as Hex

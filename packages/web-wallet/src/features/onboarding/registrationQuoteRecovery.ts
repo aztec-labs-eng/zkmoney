@@ -19,7 +19,7 @@ import {
 } from "@obsidion/front-core"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { refundedEntry } from "../identity/admission"
+import { forgetDepositAdmission, refundedEntry } from "../identity/admission"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { healRegistrationDeposits } from "./registrationDepositSeed"
 import type { RegistrationTerms } from "./registrationTerms"
@@ -214,6 +214,8 @@ async function settleRefundedRegistration(
       ...(entry ? { refundedEntry: entry } : {}),
     })
     .catch(() => {})
+  // The receipt vouched for funds the refund just moved; entry now rides on the record.
+  forgetDepositAdmission(live)
 }
 
 function assertDeposit(

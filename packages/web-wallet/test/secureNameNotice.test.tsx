@@ -287,6 +287,7 @@ describe("SecureNameNoticeCard — deposit admission", () => {
       deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
       fee: "500000000000000000",
       feeWaived: true,
+      earnedExpected: true,
     }
     // The legacy 0.5 + 5 quote still owes its restart.
     saveRegistrationTerms({ ...terms, minDeposit: "5000000000000000000" })
