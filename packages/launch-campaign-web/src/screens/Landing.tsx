@@ -58,7 +58,15 @@ export function Landing() {
           <a href="/privacy">PRIVACY POLICY</a>
         </p>
       </main>
-      {picking && <Register onClose={() => setPicking(false)} />}
+      {picking && (
+        <Register
+          onClose={() => setPicking(false)}
+          onSignIn={() => {
+            setPicking(false)
+            setSigningIn(true)
+          }}
+        />
+      )}
       {signingIn && <SignInFlow onClose={() => setSigningIn(false)} />}
     </div>
   )

@@ -30,7 +30,7 @@ type Step =
  */
 export function SignInFlow({ onClose }: { onClose: () => void }) {
   const { join } = useApp()
-  const [step, setStep] = useState<Step>({ id: "busy", label: "Entering with your passkey…" })
+  const [step, setStep] = useState<Step>({ id: "busy", label: "Signing in with your passkey…" })
 
   /** Bumped to drop a probe whose result arrives after a cancel. */
   const probeToken = useRef(0)
@@ -43,7 +43,7 @@ export function SignInFlow({ onClose }: { onClose: () => void }) {
   }, [])
 
   const run = async () => {
-    setStep({ id: "busy", label: "Entering with your passkey…" })
+    setStep({ id: "busy", label: "Signing in with your passkey…" })
     try {
       // An assertion cannot be steered to a route, so no laptop hints ride along.
       await selectCampaignIdentity("passkey", "")
