@@ -106,7 +106,7 @@ export interface RecoveryDeps {
   readReceipt: (hash: Hex) => Promise<TransactionReceipt>
   /** Deploy capability for an undeployed SIPA (see `SipaRecoveryDeps.deployment`). */
   deployment: SipaRecoveryDeps["deployment"]
-  store: Pick<SIPADepositStore, "upsert">
+  store: Pick<SIPADepositStore, "get" | "upsert">
   stealthKey: () => Promise<SipaRecoveryDeps["stealthKey"]>
   /** Injectable for tests. */
   run?: typeof runSipaRecovery

@@ -71,7 +71,7 @@ export interface SipaRecoveryDeps {
   sendTransaction: (to: Address, data: Hex) => Promise<Hex>
   /** Confirmation wait; throws or returns false on a reverted tx. */
   waitForReceipt: (hash: Hex) => Promise<boolean>
-  store: Pick<SIPADepositStore, "upsert">
+  store: Pick<SIPADepositStore, "get" | "upsert">
   /** Injectable for tests; defaults to crypto.getRandomValues. */
   makeNonce?: () => Uint8Array
 }
@@ -190,8 +190,12 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
     )}… (awaiting wallet signature)`,
   )
   const hash = await deps.sendTransaction(call.to, call.data)
-  // Stamped before the receipt wait: a session that ends mid-wait must still find the hash.
-  await deps.store.upsert(record.sipaAddress, { phase: record.phase, recoveryTxHash: hash })
+  // Stamped before the receipt wait: a session that ends mid-wait must still find the hash. The
+  // live phase is kept — a sweep may have been claimed while the wallet signature was pending.
+  await deps.store.upsert(record.sipaAddress, {
+    phase: deps.store.get(record.sipaAddress)?.phase ?? record.phase,
+    recoveryTxHash: hash,
+  })
   logger.log(`[sipaRecovery] recovery tx ${hash} sent — awaiting receipt`)
   const confirmed = await deps.waitForReceipt(hash)
   if (!confirmed) {

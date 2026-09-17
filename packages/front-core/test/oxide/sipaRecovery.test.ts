@@ -35,7 +35,7 @@ const TOKEN = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b"
 const HASH = `0x${"ab".repeat(32)}`
 
 function makeDeps(overrides: Record<string, unknown> = {}) {
-  const store = { upsert: vi.fn(async () => undefined) }
+  const store = { get: vi.fn(() => null), upsert: vi.fn(async () => undefined) }
   const deps = {
     record: {
       sipaAddress: SIPA,
@@ -135,6 +135,17 @@ describe("runSipaRecovery", () => {
       recoveryTxHash: HASH,
     })
     expect(store.upsert).toHaveBeenCalledTimes(1)
+    void pending
+  })
+
+  it("stamps the hash on the record's live phase, not the one captured before signing", async () => {
+    const { deps, store } = makeDeps({
+      waitForReceipt: vi.fn(() => new Promise<boolean>(() => {})),
+    })
+    store.get.mockReturnValue({ phase: "claimed" } as never)
+    const pending = runSipaRecovery(deps)
+    await vi.waitFor(() => expect(store.upsert).toHaveBeenCalled())
+    expect(store.upsert).toHaveBeenCalledWith(SIPA, { phase: "claimed", recoveryTxHash: HASH })
     void pending
   })
 
