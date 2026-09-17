@@ -152,6 +152,8 @@ export class PgNamePolicyStore {
    * issuance, and every later call returns the SAME persisted values (even against a changed
    * schedule config) — the deadline may refresh on a re-sign, the quote must not, and the contract
    * burns a terms nonce only on a successful `register()`, so reusing it across re-signs is safe.
+   * One exception: a reduced minimum falls until the row totals the current reduced schedule, so
+   * an earned quote issued under an older schedule still totals what the campaign promises.
    * The reduced schedule needs BOTH: `earned` (the subject holds an entitlement) and room under
    * `reducedMax`. Without one a name is quoted the standard schedule, so a free tag can never be
    * issued to someone who has not reached a qualifying state.
@@ -179,9 +181,18 @@ export class PgNamePolicyStore {
   ): Promise<TermsGrant> {
     const buf = hexToBuf(nameHash)
 
-    // An existing row settles it unless the caller has since earned the reduced schedule.
+    // An existing row settles it unless the caller has since earned the reduced schedule. A reduced
+    // row only ever follows its minimum down, to the reduced total less its own fee: the fee is
+    // committed into the deposit address, the minimum is not, and a lower minimum cannot strand a
+    // deposit made against the higher one.
     const existing = await this.readTerms(buf)
-    if (existing && (existing.reduced || !earned)) return existing
+    if (existing?.reduced) {
+      const minDeposit = reduced.fee + reduced.minDeposit - existing.fee
+      return minDeposit > 0n && minDeposit < existing.minDeposit
+        ? this.lowerMinimum(buf, minDeposit)
+        : existing
+    }
+    if (existing && !earned) return existing
 
     for (let attempt = 0; attempt < 2; attempt++) {
       const nonce = attempt === 0 ? freshNonce : BigInt(`0x${randomBytes(32).toString("hex")}`)
@@ -225,6 +236,18 @@ export class PgNamePolicyStore {
       throw new Error("terms row missing after a same-name insert conflict")
     }
     throw new Error("terms nonce collided twice across different names")
+  }
+
+  /** `LEAST` keeps a concurrent lowering from raising the row back. */
+  private async lowerMinimum(nameHashBuf: Buffer, minDeposit: bigint): Promise<TermsGrant> {
+    const result = await this.pool.query(
+      `UPDATE terms_grants SET min_deposit = LEAST(min_deposit, $2::numeric)
+        WHERE name_hash = $1
+        RETURNING nonce, fee, min_deposit, reduced`,
+      [nameHashBuf, minDeposit.toString()],
+    )
+    if (result.rows.length === 0) throw new Error("terms row missing while lowering its minimum")
+    return rowToGrant(result.rows[0] as TermsRow)
   }
 
   private async readTerms(nameHashBuf: Buffer): Promise<TermsGrant | undefined> {
