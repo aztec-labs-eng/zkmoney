@@ -60,7 +60,10 @@ vi.mock("@aztec/aztec.js/contracts", async (importOriginal) => {
 import { fetchSignerApprovalWitness } from "@oxide/oxide-client/signer_approval.js"
 import { buildTokenOperation } from "../../src/oxide/index.js"
 import { buildTeeOperation } from "../../src/services/teeOperation.js"
-import { TeeSignerNotApprovedError } from "../../src/services/teeSignerApproval.js"
+import {
+  onTeeSignerRefused,
+  TeeSignerNotApprovedError,
+} from "../../src/services/teeSignerApproval.js"
 
 const TOKEN = AztecAddress.fromStringUnsafe("0x" + "11".repeat(31) + "01")
 const SENDER = AztecAddress.fromStringUnsafe("0x" + "22".repeat(31) + "02")
@@ -151,6 +154,24 @@ describe("buildTeeOperation approval gate", () => {
     // Only the simulation-shape batch exists; the production batch was never assembled.
     expect(batchCalls).toHaveLength(1)
     expect(batchCalls[0]!.calls).toEqual(["op-call"])
+  })
+
+  it("tells the signer's owner about the refusal before rejecting", async () => {
+    const slot = await computeSignerApprovalLeafSlot(TOKEN, KEY)
+    vi.mocked(fetchSignerApprovalWitness).mockResolvedValue(
+      witness(new Fr(slot.toBigInt() - 1n), new Fr(1)),
+    )
+    const { signer } = makeSigner()
+    const refused = vi.fn()
+    const off = onTeeSignerRefused(refused)
+    try {
+      const { error } = await buildAndFinalize(signer)
+      expect(error).toBeInstanceOf(TeeSignerNotApprovedError)
+      expect(refused).toHaveBeenCalledTimes(1)
+      expect(refused).toHaveBeenCalledWith(signer, error)
+    } finally {
+      off()
+    }
   })
 
   it("checks the key at the operation anchor and reads it exactly once, after signing", async () => {

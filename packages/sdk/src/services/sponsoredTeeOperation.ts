@@ -59,7 +59,7 @@ import {
 } from "../feePaymentMethod/index.js"
 import { computePublishDaLogEmittedLengths } from "../oxide/publishDaLogs.js"
 import { dedupeByAddressString } from "./teeOperation.js"
-import { assertTeeSignerApproved } from "./teeSignerApproval.js"
+import { assertSigningKeyApproved } from "./teeSignerApproval.js"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import type { BenchmarkFlow } from "@obsidion/core/types"
 import { benchmarkRegistry } from "../obsidion/benchmark/benchmarkRegistry.js"
@@ -320,14 +320,12 @@ export async function buildSponsoredTeeOperation(
     } = signOutput
     const { createdNotes, withdrawals } = tokenOperation
 
-    // The key that signed, read once: `signTokenOperation` can re-pin to another enclave, so the
-    // approval check and the TEE metadata capsule must see the same key. Refuse before any capsule
-    // or payload exists; the recipient's PXE would drop every note signed by an unapproved key.
-    const signerPublicKey = signer.publicKey
-    await assertTeeSignerApproved({
+    // The key that signed, checked before any capsule or payload exists; the recipient's PXE would
+    // drop every note signed by an unapproved key. The TEE metadata capsule carries this same key.
+    const signerPublicKey = await assertSigningKeyApproved({
+      signer,
       node,
       tokenAddress: tokenContract.address,
-      publicKey: signerPublicKey,
       blockHash: anchorBlockHash,
     })
 

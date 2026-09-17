@@ -16,7 +16,7 @@ import type { BlockHash } from "@aztec/stdlib/block"
 import { fetchSignerApprovalWitness } from "@oxide/oxide-client/signer_approval.js"
 import { ethAddressFromSecpPublicKey } from "@oxide/oxide-lib/attestation/user_data.js"
 import { computeSignerApprovalLeafSlot } from "@oxide/oxide-lib/hash.js"
-import type { SecpPublicKey } from "@oxide/oxide-lib/types.js"
+import type { SecpPublicKey, TeeSigner } from "@oxide/oxide-lib/types.js"
 
 const logger = createLogger("sdk:tee-signer-approval")
 
@@ -67,4 +67,46 @@ export async function assertTeeSignerApproved(args: AssertTeeSignerApprovedArgs)
     block: blockHash.toString(),
   })
   throw new TeeSignerNotApprovedError(tokenAddress, enclaveAddress, publicKeyX)
+}
+
+/** Told which connected signer a finalizer refused; its owner drops it and selects an enclave again. */
+export type TeeSignerRefusedListener = (signer: TeeSigner, error: TeeSignerNotApprovedError) => void
+
+const refusedListeners = new Set<TeeSignerRefusedListener>()
+
+export function onTeeSignerRefused(listener: TeeSignerRefusedListener): () => void {
+  refusedListeners.add(listener)
+  return () => {
+    refusedListeners.delete(listener)
+  }
+}
+
+export function reportTeeSignerRefused(signer: TeeSigner, error: TeeSignerNotApprovedError): void {
+  for (const listener of refusedListeners) listener(signer, error)
+}
+
+export interface AssertSigningKeyApprovedArgs
+  extends Omit<AssertTeeSignerApprovedArgs, "publicKey"> {
+  /** The signer that just signed; its key is read once here. */
+  signer: TeeSigner
+}
+
+/**
+ * The sign-time gate. `signTokenOperation` can re-pin `signer` to another enclave, so the key is
+ * read once, after signing, and checked at the operation anchor; the caller builds its TEE metadata
+ * from the returned key. A refusal reaches {@link onTeeSignerRefused} listeners before it is thrown:
+ * the connect-time check already accepted this signer, so only its owner can recover.
+ */
+export async function assertSigningKeyApproved(
+  args: AssertSigningKeyApprovedArgs,
+): Promise<SecpPublicKey> {
+  const { signer, ...rest } = args
+  const publicKey = signer.publicKey
+  try {
+    await assertTeeSignerApproved({ ...rest, publicKey })
+  } catch (err) {
+    if (err instanceof TeeSignerNotApprovedError) reportTeeSignerRefused(signer, err)
+    throw err
+  }
+  return publicKey
 }

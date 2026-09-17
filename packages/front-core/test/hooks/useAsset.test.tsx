@@ -169,7 +169,7 @@ vi.mock("src/utils", async () => {
 })
 
 import { useAsset, type UseAssetOptions } from "../../src/hooks/useAsset"
-import { TeeSignerNotApprovedError } from "@obsidion/sdk"
+import { TeeSignerNotApprovedError, reportTeeSignerRefused } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { BalanceStorage } from "src/core"
@@ -378,6 +378,71 @@ describe("useAsset background-connect", () => {
       expect.objectContaining({ enclave: "0x" + "ab".repeat(20) }),
     )
     expect(result.current.teeSigner).toBeUndefined()
+    unmount()
+  })
+
+  it("drops a signer the finalizer refused at sign time and reconnects until an approved enclave lands", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const refusal = new TeeSignerNotApprovedError(
+      AztecAddress.fromStringUnsafe("0x" + "11".repeat(31) + "01"),
+      EthAddress.fromString("0x" + "bb".repeat(20)),
+      "0x02",
+    )
+    const SIGNER_C = { ...FAKE_SIGNER, ethAddress: { toString: () => "0xenclave-c" } }
+    // A connects; the fleet then hands out the unapproved B once more before C.
+    const load = vi
+      .fn()
+      .mockResolvedValueOnce(FAKE_SIGNER)
+      .mockRejectedValueOnce(refusal)
+      .mockResolvedValue(SIGNER_C)
+    const { source } = makeFakeSource({ load, subscribe: undefined })
+
+    const { result, unmount } = renderHook({ teeSignerSource: source })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50)
+    })
+    expect(result.current.teeSigner).toBe(FAKE_SIGNER)
+    setTeeSignerMock.mockClear()
+
+    // `signTokenOperation` re-pinned A's FleetSigner to B, and the finalizer refused B's key.
+    await act(async () => {
+      reportTeeSignerRefused(FAKE_SIGNER, refusal)
+      await vi.advanceTimersByTimeAsync(50)
+    })
+    expect(result.current.teeSigner).toBeUndefined()
+    expect(setTeeSignerMock).toHaveBeenCalledWith(undefined)
+    expect(result.current.teeSignerError).toBe(refusal)
+    expect(load).toHaveBeenCalledTimes(2)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_000)
+    })
+    expect(load).toHaveBeenCalledTimes(3)
+    expect(result.current.teeSigner).toBe(SIGNER_C)
+    expect(result.current.teeSignerError).toBeNull()
+    expect(setTeeSignerMock).toHaveBeenLastCalledWith(SIGNER_C)
+    unmount()
+  })
+
+  it("ignores a sign-time refusal of a signer it no longer holds", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const refusal = new TeeSignerNotApprovedError(
+      AztecAddress.fromStringUnsafe("0x" + "11".repeat(31) + "01"),
+      EthAddress.fromString("0x" + "bb".repeat(20)),
+      "0x02",
+    )
+    const { source } = makeFakeSource()
+    const { result, unmount } = renderHook({ teeSignerSource: source })
+    await waitFor(() => expect(result.current.teeSigner).toBe(FAKE_SIGNER))
+
+    // An op that started on a signer a manifest roll already replaced.
+    await act(async () => {
+      reportTeeSignerRefused({ ...FAKE_SIGNER }, refusal)
+    })
+    expect(source.load).toHaveBeenCalledTimes(1)
+    expect(result.current.teeSigner).toBe(FAKE_SIGNER)
+    expect(result.current.teeSignerError).toBeNull()
     unmount()
   })
 

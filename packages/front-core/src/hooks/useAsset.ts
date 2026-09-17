@@ -14,6 +14,7 @@ import {
   ContractName,
   Network,
   TeeSignerNotApprovedError,
+  onTeeSignerRefused,
   tokenDecimalsForNetwork,
   type TeeSigner,
 } from "@obsidion/sdk"
@@ -244,6 +245,8 @@ export const useAsset = (options?: UseAssetOptions) => {
   // change. In-flight signing ops resolve lazily via `getTeeSigner()`, so an op mid-proving when a
   // roll lands fails at submit and the user retries — accepted (rolls are rare).
   const teeSignerSource = options?.teeSignerSource
+  // The connect effect's `connect`, for a reconnect requested outside it.
+  const reconnectRef = useRef<(() => void) | null>(null)
   useEffect(() => {
     setTeeSignerState(undefined)
     setTeeSignerError(null)
@@ -302,13 +305,32 @@ export const useAsset = (options?: UseAssetOptions) => {
     }
 
     void connect()
+    reconnectRef.current = () => void connect()
     const unsubscribe = teeSignerSource.subscribe?.(() => void connect())
     return () => {
       active = false
+      reconnectRef.current = null
       if (retryTimer) clearTimeout(retryTimer)
       unsubscribe?.()
     }
   }, [teeSignerSource])
+
+  // `signTokenOperation` re-pins to another enclave when the pinned one goes away, and the finalizer
+  // refuses the replacement when the token has not approved it. Nothing else refuses this signer
+  // again (its signing calls succeed), so the refusal drops it here: submissions fail closed until
+  // the connect loop, with its approval check and backoff, lands an approved enclave.
+  useEffect(() => {
+    if (!teeSigner) return
+    return onTeeSignerRefused((signer, err) => {
+      if (signer !== teeSigner) return
+      logger.warn("[useAsset] TEE signer refused at sign time: enclave not approved on the token", {
+        enclave: err.enclaveAddress.toString(),
+        token: err.tokenAddress.toString(),
+      })
+      setTeeSignerError(err)
+      reconnectRef.current?.()
+    })
+  }, [teeSigner])
 
   // Fan the connected signer into the token service; the cleanup drops it from the service that
   // held it, so a stale signer never survives a reconnect or a service reused after a config switch.
