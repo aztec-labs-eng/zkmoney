@@ -99,6 +99,15 @@ if [[ ! -f "$WORKDIR/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js" || "$
     mkdir -p "$WORKDIR/noir-projects/$pkg/target"
     cp "$REPO_ROOT/packages/contracts/src/artifacts/target/$pkg/"*.json "$WORKDIR/noir-projects/$pkg/target/"
   done
+  # @oxide/noir-contracts.js also binds oxide's passkey test account, which the wallet does not
+  # bundle; the vendor tree compiles it (scripts/dev-env/sandbox-up.sh runs that bootstrap).
+  PASSKEY_TARGET="$VENDOR/noir-projects/passkey_test_account_contract/target"
+  [[ -f "$PASSKEY_TARGET/passkey_test_account_contract-PasskeyTestAccount.json" ]] || {
+    echo "ERROR: $PASSKEY_TARGET has no compiled artifact. Run: (cd $VENDOR/noir-projects && ./bootstrap.sh passkey_test_account_contract)" >&2
+    exit 1
+  }
+  mkdir -p "$WORKDIR/noir-projects/passkey_test_account_contract"
+  rsync -a "$PASSKEY_TARGET" "$WORKDIR/noir-projects/passkey_test_account_contract/"
   rsync -a "$VENDOR/noir-projects/frozen_deposit_refund" "$VENDOR/noir-projects/frozen_notes_refund" \
     "$VENDOR/noir-projects/unprocessed_deposit_refund" "$WORKDIR/noir-projects/"
   mkdir -p "$WORKDIR/noir-projects/resolver_circuit/pinned"
