@@ -2,12 +2,18 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { PendingRegistrationStore, type PendingRegistrationRecord } from "@obsidion/front-core"
+import {
+  PendingRegistrationStore,
+  SIPADepositStore,
+  type PendingRegistrationRecord,
+} from "@obsidion/front-core"
 import type { Hex } from "viem"
 
 const h = vi.hoisted(() => ({
   navigate: vi.fn(),
+  config: { network: "testnet", l1Chain: { name: "Sepolia" }, rpId: "localhost" },
   amounts: { minimum: 0n, fee: 0n },
+  detailPay: undefined as { total: bigint } | undefined,
   /** What the fake token answers for balanceOf(sipa). */
   balance: 0n,
 }))
@@ -17,7 +23,7 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   useNavigate: () => h.navigate,
 }))
 vi.mock("../src/config/env", () => ({
-  getConfig: () => ({ network: "testnet", l1Chain: { name: "Sepolia" }, rpId: "localhost" }),
+  getConfig: () => h.config,
 }))
 vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({ registry: "0x00000000000000000000000000000000000000e4" }),
@@ -32,6 +38,9 @@ vi.mock("../src/config/oxideTuple", () => ({
   }),
 }))
 vi.mock("@obsidion/web-ds", () => ({
+  ActivityListRow: ({ onClick }: { onClick: () => void }) => (
+    <button onClick={onClick}>Registration deposit</button>
+  ),
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Icon: () => null,
   Spinner: () => null,
@@ -40,12 +49,41 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
+vi.mock("../src/features/onboarding/registrationTerms", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/onboarding/registrationTerms")>()),
+  useSweepDeductions: () => undefined,
+}))
+vi.mock("../src/features/onboarding/registrationFunding", () => ({
+  useFundingTransfer: () => undefined,
+}))
+vi.mock("../src/features/onboarding/RegistrationDepositDetailModal", () => ({
+  RegistrationDepositDetailModal: ({ pay }: { pay?: { total: bigint } }) => {
+    h.detailPay = pay
+    return <div data-testid="deposit-detail" />
+  },
+}))
+const { useRegistrationDepositEntry } = await import(
+  "../src/features/onboarding/useRegistrationDepositEntry"
+)
+function DepositFeed() {
+  const entry = useRegistrationDepositEntry()
+  return (
+    <>
+      {entry?.node}
+      {entry?.modal}
+    </>
+  )
+}
+
 const { SecureNameNoticeCard } = await import("../src/features/onboarding/SecureNameNoticeCard")
 const { formatRemaining, saveRegistrationTerms } = await import(
   "../src/features/onboarding/registrationTerms"
 )
 const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
+const { recordDepositAdmission } = await import("../src/features/identity/admission")
+const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
+const { loadRegistrationTerms } = await import("../src/features/onboarding/registrationTerms")
 
 const ACCOUNT = "0x00000000000000000000000000000000000000f1"
 const L2_ADDRESS = `0x${"22".repeat(32)}` as Hex
@@ -83,9 +121,12 @@ beforeEach(async () => {
   vi.stubEnv("VITE_REGISTRATION_MIN", "")
   vi.stubEnv("VITE_REGISTRATION_FEE", "")
   ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+  ;(SIPADepositStore as unknown as { instance: unknown }).instance = null
   localStorage.clear()
   await getPendingStore().load()
   h.amounts = { minimum: 0n, fee: 0n }
+  h.balance = 0n
+  h.detailPay = undefined
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -108,13 +149,15 @@ describe("SecureNameNoticeCard", () => {
     expect(container.textContent).toBe("")
   })
 
-  it("tells a free-name user it costs nothing, and leads to the address", async () => {
+  it("tells a free-name user the relayer's cut is all that is left to pay, and leads to the address", async () => {
     h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
     saveRegistrationTerms({
       account: ACCOUNT,
       tag: "taga",
       deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
+      fee: String(5n * 10n ** 17n),
+      minDeposit: String(5n * 10n ** 18n),
       feeWaived: true,
     })
     await act(async () => {
@@ -125,7 +168,9 @@ describe("SecureNameNoticeCard", () => {
 
     expect(container.textContent).toContain("Activate account")
     expect(container.textContent).toContain("Reserved until")
-    expect(container.textContent).toContain("Deposit 5 DAI to claim it free.")
+    expect(container.textContent).toContain(
+      "Deposit 5.5 DAI: 0.5 DAI network fee plus 5 DAI opening balance. The tag is free.",
+    )
     await act(async () => container.querySelector("button")!.click())
     expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
   })
@@ -175,6 +220,144 @@ describe("SecureNameNoticeCard", () => {
     // Funded and broadcast is precisely the claiming state, so the hero holds rather than leaves.
     expect(container.textContent).toContain("Claiming @taga")
   })
+})
+
+describe("SecureNameNoticeCard — deposit admission", () => {
+  it.each(["reopen", "mounted", "expired"])(
+    "keeps a paid registration pending on %s",
+    async (state) => {
+      saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: state === "expired" ? 1 : 4102444800,
+        fee: "10000000000000000000",
+        minDeposit: "5000000000000000000",
+        feeWaived: false,
+      })
+      await getPendingStore().upsert(ACCOUNT, {}, record())
+      const original = getPendingStore().current()!
+      const terms = loadRegistrationTerms(ACCOUNT)
+      if (state === "mounted") {
+        await render()
+        await settleReads()
+        expect(container.textContent).toContain("Deposit 15 DAI")
+      }
+      await act(async () => {
+        recordDepositAdmission(original, 5n * 10n ** 18n)
+      })
+      if (state !== "mounted") await render()
+      expect(container.textContent).toContain("Registration needs recovery")
+      expect(container.textContent).toContain("Recover the old deposit")
+      expect(container.textContent).not.toContain("Deposit 15 DAI")
+      expect(container.textContent).not.toContain("is free again")
+      await act(async () => container.querySelector("button")!.click())
+      expect(h.navigate).toHaveBeenCalledWith("/claim/taga?recovery=1")
+      expect(getPendingStore().current()).toEqual(original)
+      expect(loadRegistrationTerms(ACCOUNT)).toEqual(terms)
+    },
+  )
+
+  it("asks for the deposit again once a refunded registration resumes under the corrected quote", async () => {
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    const legacy = record({ fee: "500000000000000000" })
+    await getPendingStore().upsert(ACCOUNT, {}, legacy)
+    const rail = SIPADepositStore.get(webStorage)
+    await rail.load()
+    await rail.upsert(
+      legacy.sipaAddress as Hex,
+      { phase: "recovered" },
+      {
+        recipientL2Address: L2_ADDRESS,
+        tokenAddress: legacy.depositToken,
+        tokenSymbol: "DAI",
+        l1ChainId: 11155111,
+        messageSecret: legacy.nameHash,
+        recoveryAddress: ACCOUNT,
+        recipientHash: legacy.nameHash,
+        amount: "5",
+        recoveryTxHash: legacy.nameHash,
+        startTime: 1,
+      },
+    )
+    const terms = {
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
+      fee: "500000000000000000",
+      feeWaived: true,
+      earnedExpected: true,
+    }
+    // The legacy 0.5 + 5 quote still owes its restart.
+    saveRegistrationTerms({ ...terms, minDeposit: "5000000000000000000" })
+    await render()
+    await settleReads()
+    expect(container.textContent).toContain("Registration needs recovery")
+    expect(container.textContent).toContain("The old deposit was recovered")
+    // Resumed under the corrected quote: the refund is history and the address wants its deposit.
+    await act(async () => {
+      saveRegistrationTerms({ ...terms, minDeposit: "4500000000000000000" })
+    })
+    await settleReads()
+    expect(container.textContent).toContain(
+      "Deposit 5 DAI: 0.5 DAI network fee plus 4.5 DAI opening balance. The tag is free.",
+    )
+    expect(container.textContent).not.toContain("Do not send another deposit")
+  })
+
+  it("does not use another deposit address's receipt", async () => {
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    await getPendingStore().upsert(ACCOUNT, {}, record())
+    recordDepositAdmission(
+      { ...getPendingStore().current()!, sipaAddress: "0xother" },
+      5n * 10n ** 18n,
+    )
+    await render()
+    await settleReads()
+    expect(container.textContent).toContain("Deposit 15 DAI")
+    expect(container.textContent).not.toContain("Registration needs recovery")
+  })
+})
+
+describe("registration deposit entry — deposit admission", () => {
+  it.each([true, false])(
+    "payment controls follow this registration's admission: %s",
+    async (admitted) => {
+      saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: 4102444800,
+        fee: "10000000000000000000",
+        minDeposit: "5000000000000000000",
+        feeWaived: false,
+        depositAmount: "5000000000000000000",
+      })
+      await getPendingStore().upsert(ACCOUNT, {}, record({ fee: "10000000000000000000" }))
+      const original = getPendingStore().current()!
+      const saved = loadRegistrationTerms(ACCOUNT)
+      recordDepositAdmission(
+        { ...original, ...(admitted ? {} : { sipaAddress: "0xother" }) },
+        5n * 10n ** 18n,
+      )
+      await act(async () =>
+        root.render(
+          <MemoryRouter>
+            <DepositFeed />
+          </MemoryRouter>,
+        ),
+      )
+      await settleReads()
+      await act(async () => container.querySelector("button")!.click())
+      expect(container.querySelector("[data-testid='deposit-detail']")).not.toBeNull()
+      if (admitted) expect(h.detailPay).toBeUndefined()
+      else expect(h.detailPay?.total).toBe(15n * 10n ** 18n)
+      expect(getPendingStore().current()).toEqual(original)
+      expect(loadRegistrationTerms(ACCOUNT)).toEqual(saved)
+    },
+  )
 })
 
 describe("SecureNameNoticeCard — expired reservation", () => {

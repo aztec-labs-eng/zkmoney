@@ -78,6 +78,13 @@ export interface PendingRegistrationRecord {
   sweptAt?: number
   /** The deploy-and-sweep tx that registered the name. */
   sweepTxHash?: Hex
+  /** The recovered deposit that bought wallet entry: on the refunded record once its funded stamp
+   *  is gone, and on the addresses that replaced it. */
+  refundedEntry?: { sipaAddress: string; recoveryTxHash: Hex; amount: string }
+  /** The address this one replaced. `refunded`: its deposit was recovered first. `broadcastSpent`:
+   *  it, or one before it, used the account's one-shot broadcast, so only a manual sweep registers
+   *  this address and the tick never re-broadcasts it. */
+  replaced?: { sipaAddress: string; refunded: boolean; broadcastSpent: boolean }
 
   phase: PendingRegistrationPhase
   /** ms epoch before which resume must not re-run mutating calls (server Retry-After / backoff floor). */

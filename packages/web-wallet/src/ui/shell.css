@@ -721,6 +721,9 @@
   .ww-shell .ww-banner--activate img {
     display: none;
   }
+  .ww-shell .ww-banner--registration-pending {
+    padding-right: 48px;
+  }
 }
 .ww-shell .ww-banner--row img {
   width: 64px;

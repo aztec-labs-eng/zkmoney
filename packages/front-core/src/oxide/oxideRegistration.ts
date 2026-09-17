@@ -350,10 +350,9 @@ export interface PendingRegistrationStoreLike {
 
 /** L1 deposit/sweep reads for a registration SIPA — the progress signal behind the registry read. */
 export interface RegistrationDepositReader {
-  /** ERC-20 transfers of `token` into `sipa` (bounded window). */
+  /** ERC-20 transfers of `token` into `sipa` (bounded window): names the funding tx. */
   readFunding(sipa: Address, token: Address): Promise<{ amount: bigint; txHash: Hex }[]>
-  /** `sipa`'s held `token` balance. Transfers are a bounded log scan and miss a deposit whose log
-   *  falls outside the window or is dropped by the RPC; the balance cannot be missed that way. */
+  /** `sipa`'s held `token` balance — the funded signal, the read the relayer sweeps on. */
   readBalance(sipa: Address, token: Address): Promise<bigint>
   /** `Sweep` events on `sipa`. */
   readSweeps(sipa: Address): Promise<{ txHash: Hex }[]>
@@ -423,6 +422,12 @@ export interface OxideRegistrationSessionDeps extends OxideRegistrationDeps {
    * stamps `broadcast: true` on landing, and reports through the result's `broadcastDone`.
    */
   deferBroadcast?: boolean
+  /** Written with the record at its checkpoint: the entry a verified refund of the prior address bought. */
+  refundedEntry?: PendingRegistrationRecord["refundedEntry"]
+  /** Written with the record at its checkpoint: the address this session replaces. */
+  replaced?: PendingRegistrationRecord["replaced"]
+  /** Runs once the record is durable, before the L1 reads that can still fail the session. */
+  onCheckpoint?: (record: PendingRegistrationRecord) => Promise<void>
 }
 
 export interface OxideResumeDeps {
@@ -430,8 +435,9 @@ export interface OxideResumeDeps {
   l1: RegistrationL1Reads
   deposits: RegistrationDepositReader
   pendingStore: PendingRegistrationStoreLike
-  /** Lazy + account-scoped: called only when a tick enters the re-broadcast branch. Return null
-   *  (or throw) when secrets are unavailable — the tick stays pending and no retry budget is spent. */
+  /** Lazy + account-scoped: called only when a tick enters the re-sign branch (a re-broadcast, or a
+   *  forced tick renewing a spent-rail record's claim). Return null (or throw) when secrets are
+   *  unavailable — the tick stays pending and no retry budget is spent. */
   getSignDeps?: (record: PendingRegistrationRecord) => Promise<OxideSignDeps | null>
   /** Whether the record's broadcast mined: its discovery SIPANote is in the PXE. Throw when it
    *  cannot tell (locked, unseeded, no PXE) — the tick then spends nothing. */
@@ -594,6 +600,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     !isTerminalRegistrationPhase(prior.phase) &&
     prior.nameHash.toLowerCase() === nameHash.toLowerCase() &&
     eqAddr(prior.sipaAddress, derivation.sipaAddress)
+  let checkpoint = prior
   if (!reentry) {
     const base: Omit<PendingRegistrationRecord, "account"> = {
       tag: deps.tag,
@@ -610,8 +617,22 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
       phase: "awaiting_deposit",
       retries: 0,
       startTime: now(),
+      fundedAt: undefined,
+      fundingTxHash: undefined,
+      sweptAt: undefined,
+      sweepTxHash: undefined,
+      lastBroadcastAt: undefined,
+      nextAttemptAt: undefined,
+      endTime: undefined,
+      ...(deps.refundedEntry ? { refundedEntry: deps.refundedEntry } : {}),
+      ...(deps.replaced ? { replaced: deps.replaced } : {}),
     }
-    await pendingStore.upsert(oxideAccount, base, base)
+    checkpoint = await pendingStore.upsert(oxideAccount, base, base)
+  }
+  try {
+    if (checkpoint) await deps.onCheckpoint?.(checkpoint)
+  } catch (err) {
+    logger.warn("[oxideRegistration] onCheckpoint failed:", err)
   }
   try {
     await deps.persistStealthScalar?.(derivation.stealthScalar)
@@ -633,12 +654,23 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   deps.onStage?.("broadcast")
   // A failed broadcast is resumable, not fatal: the deposit address is valid (funds wait at the
   // counterfactual address), and a later tick re-broadcasts. Never fails the session.
+  // A deferred broadcast can land after the account moved to another address: the rail's one use
+  // then went to this address, which the current one records instead of claiming the broadcast.
   const runBroadcast = () =>
     deps.broadcast(payload).then(
       async () => {
-        await pendingStore
-          .upsert(oxideAccount, { broadcast: true, lastBroadcastAt: Date.now() })
-          .catch(() => {})
+        const current = pendingStore.get(oxideAccount)
+        const patch: Partial<PendingRegistrationRecord> =
+          !current || eqAddr(current.sipaAddress, derivation.sipaAddress)
+            ? { broadcast: true, lastBroadcastAt: Date.now() }
+            : {
+                replaced: {
+                  sipaAddress: current.replaced?.sipaAddress ?? derivation.sipaAddress,
+                  refunded: current.replaced?.refunded ?? false,
+                  broadcastSpent: true,
+                },
+              }
+        await pendingStore.upsert(oxideAccount, patch).catch(() => {})
         return true
       },
       (err) => {
@@ -646,8 +678,10 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
         return false
       },
     )
-  const broadcastDone = deps.deferBroadcast ? runBroadcast() : undefined
-  if (!broadcastDone) await runBroadcast()
+  // A predecessor that spent the account's one-shot rail leaves nothing to broadcast.
+  const spent = deps.replaced?.broadcastSpent === true
+  const broadcastDone = deps.deferBroadcast && !spent ? runBroadcast() : undefined
+  if (!broadcastDone && !spent) await runBroadcast()
 
   logger.info(
     "[oxideRegistration] awaiting deposit at",
@@ -767,21 +801,15 @@ async function resumeTickBody(
   }
 
   // ── Deposit / sweep observation — progress, not confirmation. ──
-  const [funding, sweeps, floor] = await Promise.all([
-    deposits.readFunding(sipa, record.depositToken as Address),
+  const depositToken = record.depositToken as Address
+  const [balance, sweeps, floor] = await Promise.all([
+    deposits.readBalance(sipa, depositToken).catch(() => undefined),
     deposits.readSweeps(sipa),
-    deposits.floor(record.depositToken as Address, record.account),
+    deposits.floor(depositToken, record.account),
   ])
-  const observed = funding.reduce((sum, f) => sum + f.amount, 0n)
-  // Transfers are a bounded, chunked log scan, so a deposit whose log falls outside the window or
-  // is dropped by the RPC leaves `observed` at zero while the SIPA plainly holds the money. The
-  // balance cannot be missed that way, so it backstops the scan — the same read the relayer sweeps
-  // on. A swept SIPA reads zero either way and correctly stays unfunded.
-  const total =
-    observed > 0n
-      ? observed
-      : await deposits.readBalance(sipa, record.depositToken as Address).catch(() => 0n)
-  const funded = total > 0n && total >= floor
+  // Funded is what the address holds now: a recovery leaves the incoming transfers behind, so
+  // their sum overstates a refunded address. An unreadable balance decides nothing this tick.
+  const funded = balance !== undefined && balance > 0n && balance >= floor
   const swept = sweeps.length > 0
 
   if (swept && record.sweptAt === undefined) {
@@ -793,6 +821,7 @@ async function resumeTickBody(
     return backoff(RESUME_DETECT_POLL_MS)
   }
   if (funded && record.fundedAt === undefined) {
+    const funding = await deposits.readFunding(sipa, depositToken).catch(() => [])
     await pendingStore
       .upsert(account, { fundedAt: now(), fundingTxHash: funding[0]?.txHash, phase: "funded" })
       .catch(() => {})
@@ -807,6 +836,11 @@ async function resumeTickBody(
   // read, a funded record is nudged on the window as before.
   // Paced off the last broadcast, not off `fundedAt`: `fundedAt` never moves, so keying the nudge
   // on it re-broadcasts on EVERY poll once the window has passed — a client proof each time.
+  // A record whose predecessor spent the rail has nothing to re-broadcast, whatever the note
+  // read says: only a manual sweep registers it. Its sign half serves the reservation alone, so
+  // only a forced tick (the user renewing a lapsed claim) runs it.
+  const spent = record.replaced?.broadcastSpent === true
+  if (spent && !opts.force) return backoff(RESUME_DETECT_POLL_MS)
   const lastNudge = record.lastBroadcastAt ?? record.fundedAt
   const windowPassed = lastNudge !== undefined && now() - lastNudge > AWAITING_SWEEP_WINDOW_MS
   let needsBroadcast = !record.broadcast
@@ -921,6 +955,8 @@ async function resumeTickBody(
     )
     return backoff(RESUME_TRANSIENT_RETRY_MS)
   }
+  // The renewed claim is all a spent rail gets: nothing to publish.
+  if (spent) return backoff(RESUME_DETECT_POLL_MS)
 
   try {
     const consentSig = await consentFor(signDeps.masterSecret, derivation, env, l1)

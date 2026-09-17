@@ -19,6 +19,7 @@ export interface RegistrationSheetProps {
   payment?: {
     chainLabel: string
     minimum: bigint
+    fpcCut?: bigint
     fee: bigint
     free: boolean
     tokenSymbol: string
@@ -70,7 +71,7 @@ export function RegistrationSheet({
             <strong>@{tag}</strong>
             <span>.zk.money</span>
           </span>
-          {deadline !== undefined && (
+          {deadline !== undefined && deadline > 0 && (
             <span className="ww-reserved-until">
               Reserved until {formatDateLabel(deadline * 1000)}, {formatTimeLabel(deadline * 1000)}
             </span>
@@ -138,15 +139,17 @@ function RegistrationSheetPayment({
             <>
               The tag is free.{" "}
               {terms.fee > 0n
-                ? `Send ${fmt(total)} or more: ${fmt(terms.fee)} covers the registration relay.`
+                ? `Send ${fmt(total)} or more: ${fmt(
+                    terms.fee,
+                  )} covers the registration relay. Network funding is deducted separately as shown below.`
                 : `${
                     total > 0n ? `Send ${fmt(total)} or more` : `Send any amount of ${tokenSymbol}`
-                  } and it all lands in your wallet.`}
+                  }. Network deductions are shown below.`}
             </>
           ) : total > 0n ? (
-            <>Send {fmt(total)} or more. Anything above the tag price lands in your wallet.</>
+            <>Send {fmt(total)} or more. Your opening balance after deductions is shown below.</>
           ) : (
-            <>Send any amount of {tokenSymbol}. It all lands in your wallet.</>
+            <>Send {tokenSymbol}. Network deductions are shown below.</>
           )}
         </span>
       </p>

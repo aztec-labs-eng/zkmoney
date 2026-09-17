@@ -11,6 +11,13 @@
  * into `claimTag`'s `AccountServiceClient` before its gated routes will pass (tracked
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
+import { forgetDepositAdmission, refundedEntry } from "../identity/admission"
+import { assertEarnedQuote } from "./earnedQuote"
+import {
+  assertRegistrationRefunded,
+  assertRegistrationUnfunded,
+  reopenRefundedDeposit,
+} from "./registrationQuoteRecovery"
 import { Fr } from "@aztec/aztec.js/fields"
 import { keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
@@ -33,6 +40,8 @@ import {
   StoredAddressMismatchError,
   type AnchorTier,
   type BootstrapKeyProvider,
+  NameClaimStore,
+  type PendingRegistrationRecord,
   type NameClaimResponse,
   type NameTakenReason,
   type OxideL1Reader,
@@ -46,8 +55,16 @@ import {
 } from "@obsidion/front-core"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
-import { readRegistrationAmounts, resolveBeneficiary } from "./registrationTerms"
-import { getPendingStore } from "./webRegistration"
+import {
+  readRegistrationAmounts,
+  resolveBeneficiary,
+  saveRegistrationTerms,
+} from "./registrationTerms"
+import {
+  archiveReplacedRegistration,
+  forgetReplacedRegistration,
+  getPendingStore,
+} from "./webRegistration"
 import { createWebRegistrationBroadcaster } from "./webRegistrationBroadcast"
 import {
   ContractService,
@@ -746,10 +763,11 @@ export function accountServiceFor(
   config: WebWalletConfig,
   keys: Pick<OnboardingKeys, "secretKey">,
 ): AccountServiceClient {
+  // The bootstrap key names the subject in test mode too, so the sandbox binds claims (and earned
+  // entitlements) to the same subject production does.
   return new AccountServiceClient(config.accountServiceUrl, {
-    ...(config.accountServiceTestMode
-      ? { testMode: true }
-      : { bootstrapProvider: bootstrapProviderFor(keys.secretKey) }),
+    testMode: config.accountServiceTestMode,
+    bootstrapProvider: bootstrapProviderFor(keys.secretKey),
     grantToken: nameGrantToken(),
   })
 }
@@ -845,8 +863,101 @@ export async function claimTag(
   config: WebWalletConfig,
   wallet?: ObsidionWallet,
   onStage?: (stage: OxideRegistrationStage) => void,
+  requireEarnedQuote = false,
+  refundedRecord?: PendingRegistrationRecord,
+  replacedRecord?: PendingRegistrationRecord,
 ): Promise<ClaimTagOutcome> {
+  let entry: PendingRegistrationRecord["refundedEntry"]
+  if (refundedRecord) {
+    if (
+      handle !== refundedRecord.tag ||
+      keys.account.getAddress().toString() !== refundedRecord.l2Address
+    ) {
+      throw new Error("Use the original wallet to restart this registration.")
+    }
+    entry = refundedEntry(refundedRecord, await assertRegistrationRefunded(refundedRecord, config))
+  }
   const deps = await registrationSessionDeps(handle, keys, config, wallet, onStage)
+  // Entry rides on the replacement record from its checkpoint: the receipt a sign-out clears cannot
+  // be rebuilt from an address that holds nothing, and a session that dies after the checkpoint
+  // must not lose it.
+  if (entry) deps.refundedEntry = entry
+  const prior = refundedRecord ?? replacedRecord
+  if (prior) {
+    // The checkpoint overwrites the old record; a deposit reaching its address later is recovered
+    // off this copy, kept even when the name is refused before anything derives. The old address
+    // spent the account's one-shot broadcast only if it recorded one, or inherited that: a refund
+    // moves L1 funds and says nothing about it.
+    archiveReplacedRegistration(prior)
+    deps.replaced = {
+      sipaAddress: prior.sipaAddress,
+      refunded: refundedRecord !== undefined,
+      broadcastSpent: prior.broadcast || prior.replaced?.broadcastSpent === true,
+    }
+  }
+  // The address commits the fee, so a quote that only lowered the minimum re-derives the old
+  // address: the session re-enters that record under the corrected quote instead of replacing it.
+  const sameAddress = (sipaAddress: string) =>
+    prior !== undefined && sipaAddress.toLowerCase() === prior.sipaAddress.toLowerCase()
+  if (refundedRecord) {
+    const derive = deps.deriveRegistrationSipa
+    deps.deriveRegistrationSipa = async (args) => {
+      const result = await derive(args)
+      await assertRegistrationRefunded(refundedRecord, config)
+      const reentry = sameAddress(result.sipaAddress)
+      if (
+        args.owner.toLowerCase() !== refundedRecord.account.toLowerCase() ||
+        (reentry && (refundedRecord.fee === undefined || args.fee !== BigInt(refundedRecord.fee)))
+      ) {
+        throw new Error("The earned quote did not produce a new address for this wallet.")
+      }
+      if (reentry) {
+        // The refund emptied the address the deposit receipt vouches for; entry stays on the record.
+        if (entry && !refundedRecord.refundedEntry) {
+          await getPendingStore().upsert(refundedRecord.account, { refundedEntry: entry })
+        }
+        forgetDepositAdmission(refundedRecord)
+        forgetReplacedRegistration(refundedRecord.sipaAddress)
+        await reopenRefundedDeposit(refundedRecord)
+      }
+      return result
+    }
+  }
+  if (replacedRecord && !refundedRecord) {
+    const derive = deps.deriveRegistrationSipa
+    deps.deriveRegistrationSipa = async (args) => {
+      const result = await derive(args)
+      // A deposit landing at the old address during the quote fetch would be stranded once the
+      // checkpoint overwrites its record. Re-check emptiness here, right before that write: a
+      // funded old address aborts the replace and keeps its recoverable record instead.
+      await assertRegistrationUnfunded(replacedRecord, config)
+      if (sameAddress(result.sipaAddress)) forgetReplacedRegistration(replacedRecord.sipaAddress)
+      return result
+    }
+  }
+  let quoted: NameClaimResponse | undefined
+  const accountService = deps.accountService
+  deps.accountService = {
+    signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
+      const claim = await accountService.signDomain(...args)
+      if (requireEarnedQuote || refundedRecord) assertEarnedQuote(claim.terms)
+      quoted = claim
+      return claim
+    },
+  }
+  // The quote goes durable with the record: a session that dies past its checkpoint leaves a
+  // record whose stored terms would otherwise still price the address it replaced.
+  deps.onCheckpoint = async (record) => {
+    if (!quoted) return
+    saveRegistrationTerms({
+      account: record.account,
+      tag: handle,
+      deadline: Number(quoted.deadline),
+      ...(quoted.terms ? { fee: quoted.terms.fee, minDeposit: quoted.terms.minDeposit } : {}),
+      feeWaived: quoted.terms?.reduced === true,
+      ...(requireEarnedQuote ? { earnedExpected: true } : {}),
+    })
+  }
   const result = await startOxideRegistrationSession(deps)
   switch (result.status) {
     case "taken":
@@ -862,13 +973,26 @@ export async function claimTag(
     // awaiting_deposit: the deposit address is derived + the claim is in hand; the sender must fund
     // it before the name registers. Presented as pending — the onboarding screen's deposit panel
     // shows the address + claim, and the detection loop confirms once the relayer sweeps.
-    case "awaiting_deposit":
+    case "awaiting_deposit": {
+      // A manual sweep needs the claim cached, and this session's own broadcast may never cache it.
+      if (prior) {
+        await NameClaimStore.get().put({
+          address: prior.l2Address,
+          handle,
+          nameHash: prior.nameHash,
+          signature: result.claim.signature,
+          nonce: result.claim.nonce,
+          deadline: result.claim.deadline,
+          terms: result.claim.terms,
+        })
+      }
       return {
         kind: "pending",
         oxideAccount: result.oxideAccount,
         claim: result.claim,
         broadcastDone: result.broadcastDone,
       }
+    }
   }
 }
 

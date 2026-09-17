@@ -11,6 +11,22 @@ import {
 const BASE = "http://localhost:5173"
 
 describe("buildWalletHandoffUrl", () => {
+  it("carries the earned-tag hint after invites, even when the earlier reservation was paid", () => {
+    const reservation = {
+      handle: "alice",
+      free: false,
+      terms: {
+        fee: "10000000000000000000",
+        minDeposit: "5000000000000000000",
+        nonce: "1",
+        deadline: "1790000000",
+        signature: "0xabc",
+      },
+    } as const
+    const earned = new URL(buildWalletHandoffUrl(BASE, "alice", reservation, null, true))
+    expect(earned.searchParams.get("fee")).toBe("waived")
+  })
+
   it("always marks the passkey entry and encodes the handle", () => {
     expect(buildWalletHandoffUrl(BASE, "al ice", null, null, false)).toBe(
       `${BASE}/claim/al%20ice?entry=passkey&src=campaign&rp=localhost`,
@@ -52,7 +68,11 @@ describe("buildWalletHandoffUrl", () => {
       },
     } as const
     const paid = new URL(buildWalletHandoffUrl(BASE, "alice", reservation, null, false))
-    expect(Object.fromEntries(paid.searchParams)).toEqual({ entry: "passkey", src: "campaign", rp: "localhost" })
+    expect(Object.fromEntries(paid.searchParams)).toEqual({
+      entry: "passkey",
+      src: "campaign",
+      rp: "localhost",
+    })
     // The same reservation, taken through an earned route, keeps both hints.
     const earned = new URL(buildWalletHandoffUrl(BASE, "alice", reservation, null, true))
     expect(earned.searchParams.get("fee")).toBe("waived")
@@ -61,7 +81,13 @@ describe("buildWalletHandoffUrl", () => {
 
   it("omits what it does not know: no waiver, no deadline, no public key", () => {
     const url = new URL(
-      buildWalletHandoffUrl(BASE, "alice", { handle: "alice", free: false }, { credentialId: "x" }, false),
+      buildWalletHandoffUrl(
+        BASE,
+        "alice",
+        { handle: "alice", free: false },
+        { credentialId: "x" },
+        false,
+      ),
     )
     expect(Object.fromEntries(url.searchParams)).toEqual({
       entry: "passkey",

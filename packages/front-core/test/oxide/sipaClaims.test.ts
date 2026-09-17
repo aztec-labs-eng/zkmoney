@@ -843,6 +843,73 @@ describe("syncSipaDeposits self-initiated records", () => {
     })
     expect(store.records.get(SIPA_A)).toBeUndefined()
   })
+
+  it("scans every record sharing a salt: a restarted registration's replacement claims its own sweep", async () => {
+    const store = makeStore()
+    // Listed newest first: the replacement, then the recovered original it restarted from.
+    store.records.set(SIPA_B, {
+      phase: "broadcast",
+      messageSecret: SECRET_C.toString(),
+      recipientL2Address: RECIPIENT_HEX,
+      intent: "registration",
+      startTime: 2,
+    })
+    store.records.set(SIPA_A, {
+      phase: "recovered",
+      messageSecret: SECRET_C.toString(),
+      recipientL2Address: RECIPIENT_HEX,
+      intent: "registration",
+      recoveryTxHash: TX_HASH,
+      startTime: 1,
+    })
+    const { deps, tokenService } = makeDeps(store)
+    // Both broadcasts share the salt; only their intents differ.
+    mocks.fetchSipaNotes.mockResolvedValue([
+      note(SECRET_C, `0x${"0a".repeat(32)}`),
+      note(SECRET_C, `0x${"0b".repeat(32)}`),
+    ])
+    mocks.readSweepEvents.mockImplementation(async (_pc: unknown, sipa: string) =>
+      sipa === SIPA_B ? [{ index: 8n, amount: 975_000n, blockNumber: 1n, txHash: TX_HASH }] : [],
+    )
+    mocks.readSipaFundingStatus.mockResolvedValue({ balance: 0n, fee: 100n, sweepable: false })
+
+    const result = await syncSipaDeposits(deps)
+
+    expect(result).toMatchObject({ claimed: 1, failed: 0 })
+    expect(mocks.computeSIPAAddress).not.toHaveBeenCalled()
+    expect(tokenService.claimSweptDeposit).toHaveBeenCalledOnce()
+    expect(store.records.get(SIPA_B)).toMatchObject({
+      phase: "claimed",
+      claimedInboxIndexes: ["8"],
+    })
+    expect(store.records.get(SIPA_A)).toMatchObject({ phase: "recovered", recoveryTxHash: TX_HASH })
+  })
+
+  it("scans two unsettled records sharing a salt when neither has a note", async () => {
+    const store = makeStore()
+    for (const sipa of [SIPA_B, SIPA_C]) {
+      store.records.set(sipa, {
+        phase: "broadcast",
+        messageSecret: SECRET_B.toString(),
+        recipientL2Address: RECIPIENT_HEX,
+        startTime: 1,
+        amount: "0",
+      })
+    }
+    const { deps, tokenService } = makeDeps(store)
+    mocks.fetchSipaNotes.mockResolvedValue([])
+    mocks.readSweepEvents.mockImplementation(async (_pc: unknown, sipa: string) =>
+      sipa === SIPA_C ? [{ index: 9n, amount: 975_000n, blockNumber: 1n, txHash: TX_HASH }] : [],
+    )
+    mocks.readSipaFundingStatus.mockResolvedValue({ balance: 0n, fee: 100n, sweepable: false })
+
+    const result = await syncSipaDeposits(deps)
+
+    expect(result).toMatchObject({ claimed: 1, failed: 0 })
+    expect(mocks.readSweepEvents.mock.calls.map((c) => c[1])).toEqual([SIPA_B, SIPA_C])
+    expect(tokenService.claimSweptDeposit).toHaveBeenCalledOnce()
+    expect(store.records.get(SIPA_C)).toMatchObject({ phase: "claimed" })
+  })
 })
 
 describe("syncSipaDeposits scan rationing", () => {

@@ -318,7 +318,7 @@ export class DomainService {
    * entitlement and the campaign cap has room, the standard one otherwise. Degrades to "no terms" rather than failing the whole sign —
    * the NameClaim above is the essential grant, and absent terms the contract's immutable schedule
    * still lets the caller register. The signature binds the persisted nonce and amounts, so a
-   * re-sign after a config change re-quotes the ORIGINAL schedule with a fresh deadline. A persisted
+   * re-sign after a config change re-quotes the persisted schedule with a fresh deadline. A persisted
    * schedule the sweep could never clear is never signed: the claim goes out without terms.
    */
   private async maybeSignTerms(

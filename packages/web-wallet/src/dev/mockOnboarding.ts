@@ -7,7 +7,8 @@ import { parseUnits } from "viem"
  * `funded` render the campaign deposit panel (registration-fee.md Campaign) over a synthetic record
  * and claim, never the real store; `deposit-wrong-chain` is that record started on another L1 chain
  * and `deposit-expired` one whose reservation deadline has passed with no deposit — see OnboardingScreen's `mockRecord`/`freshClaim` seeding;
- * `&min=<tokens>&fee=<tokens>` sets the quoted amounts (defaults 5 and 10, 18 decimals).
+ * `&min=<tokens>&fee=<tokens>` sets the quoted amounts (defaults 5 and 10, 18 decimals; a free
+ * preview's fee defaults to the 0.5 relayer cut).
  * `import.meta.env.DEV` is a build-time literal — production drops this.
  */
 const MOCKS = {
@@ -58,6 +59,6 @@ export function mockOnboarding(): {
     ...mock,
     handle: q.get("handle") ?? "honktheg00se",
     minimum: parseUnits(q.get("min") ?? "5", 18),
-    fee: parseUnits(q.get("fee") ?? "10", 18),
+    fee: parseUnits(q.get("fee") ?? ("free" in mock && mock.free ? "0.5" : "10"), 18),
   }
 }

@@ -5,7 +5,7 @@
  * fake, so what these tests assert is the wiring.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { Address, Hex } from "viem"
+import { encodeAbiParameters, encodeEventTopics, erc20Abi, type Address, type Hex } from "viem"
 import type { SIPADepositRecord } from "@obsidion/front-core"
 
 const SIPA = `0x${"11".repeat(20)}` as Address
@@ -123,7 +123,7 @@ describe("recoverSipaDeposit", () => {
     waitForReceipt: vi.fn(async () => true),
   }
   const run = vi.fn(async () => HASH)
-  const store = { upsert: vi.fn() }
+  const store = { get: vi.fn(() => null), upsert: vi.fn() }
   const stealthKey = { scalar: 7n, publicKey: { x: 1n, y: 2n } }
 
   const deployment = {
@@ -136,6 +136,21 @@ describe("recoverSipaDeposit", () => {
     chainId: 11155111,
     token: TUPLE_TOKEN,
     readBalance,
+    readReceipt: async () =>
+      ({
+        status: "success",
+        logs: [
+          {
+            address: RECORD_TOKEN,
+            topics: encodeEventTopics({
+              abi: erc20Abi,
+              eventName: "Transfer",
+              args: { from: SIPA, to: WALLET },
+            }),
+            data: encodeAbiParameters([{ type: "uint256" }], [5n]),
+          },
+        ],
+      } as never),
     deployment,
     store,
     stealthKey: async () => stealthKey as never,
@@ -204,6 +219,47 @@ describe("recoverSipaDeposit", () => {
     await expect(recoverSipaDeposit(record(), deps(readBalance))).resolves.toBe(HASH)
     expect(readBalance).toHaveBeenCalledWith(SIPA, TUPLE_TOKEN)
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ token: TUPLE_TOKEN }))
+  })
+
+  it("remembers a registration deposit's recovery as its refund, whatever surface ran it", async () => {
+    const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
+    const { registrationRefunded } = await import(
+      "../src/features/onboarding/registrationQuoteRecovery"
+    )
+    localStorage.clear()
+    const pending = await getPendingStore().upsert(
+      WALLET,
+      {},
+      {
+        tag: "demo",
+        nameHash: HASH,
+        l2Address: "0xaa",
+        l1ChainId: 11155111,
+        sipaAddress: SIPA,
+        fee: "1",
+        beneficiary: WALLET,
+        depositToken: RECORD_TOKEN,
+        broadcast: true,
+        phase: "funded",
+        fundedAt: NOW,
+        retries: 0,
+        startTime: NOW,
+      },
+    )
+    expect(registrationRefunded(pending)).toBe(false)
+    // Another token recovered off the address is not the registration's refund.
+    await recoverSipaDeposit(
+      record(),
+      deps(async () => 5n),
+    )
+    expect(registrationRefunded(pending)).toBe(false)
+    expect(getPendingStore().get(WALLET)?.phase).toBe("funded")
+    await recoverSipaDeposit(
+      record({ tokenAddress: RECORD_TOKEN }),
+      deps(async () => 5n),
+    )
+    expect(registrationRefunded(pending)).toBe(true)
+    expect(getPendingStore().get(WALLET)).toMatchObject({ phase: "awaiting_deposit" })
   })
 })
 

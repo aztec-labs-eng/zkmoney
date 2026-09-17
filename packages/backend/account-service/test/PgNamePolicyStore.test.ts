@@ -152,6 +152,24 @@ describe("PgNamePolicyStore.getOrCreateTerms", () => {
     expect(await store.getOrCreateTerms(NAME, nonceB, STANDARD, REDUCED, 1, false)).toEqual(earned)
   })
 
+  it("lowers a reduced row's minimum to the current reduced schedule, keeping nonce and fee", async () => {
+    const older = { fee: 500n, minDeposit: 5_000n }
+    const current = { fee: 500n, minDeposit: 4_500n }
+    const first = await store.getOrCreateTerms(NAME, nonceA, STANDARD, older, 1, true)
+    expect(first).toEqual({ nonce: nonceA, ...older, reduced: true })
+    // The row is already reduced, so the lowering does not wait for a fresh attestation.
+    const lowered = await store.getOrCreateTerms(NAME, nonceB, STANDARD, current, 1, false)
+    expect(lowered).toEqual({ nonce: nonceA, ...current, reduced: true })
+    // A higher reduced minimum never raises it back.
+    expect(await store.getOrCreateTerms(NAME, nonceB, STANDARD, older, 1, true)).toEqual(lowered)
+    // A schedule with another fee lowers only to its total less the persisted fee: 500 + 4_500 already
+    // totals 1_000 + 4_000, and a total the fee would exhaust leaves the row alone.
+    const otherFee = { fee: 1_000n, minDeposit: 4_000n }
+    expect(await store.getOrCreateTerms(NAME, nonceB, STANDARD, otherFee, 1, true)).toEqual(lowered)
+    const tiny = { fee: 100n, minDeposit: 300n }
+    expect(await store.getOrCreateTerms(NAME, nonceB, STANDARD, tiny, 1, true)).toEqual(lowered)
+  })
+
   it("quotes every name the standard schedule when the cap is 0", async () => {
     const grant = await store.getOrCreateTerms(NAME, nonceA, STANDARD, REDUCED, 0, true)
     expect(grant).toEqual({

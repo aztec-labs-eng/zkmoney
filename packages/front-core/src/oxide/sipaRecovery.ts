@@ -13,7 +13,7 @@
  *      with the CREATE2 args predict-checked against the record's address,
  *   4. submit through the caller's channel (any EOA can submit; the
  *      connected wallet pays gas and `target` receives the funds),
- *   5. flip the record to `recovered` once the transaction confirms.
+ *   5. stamp the submitted hash, then flip the record to `recovered` once it confirms.
  *
  * Pure over injected collaborators so the sequence is testable without a
  * wallet or RPC.
@@ -42,8 +42,9 @@ import type {
 export interface SipaRecoveryDeps {
   record: Pick<
     SIPADepositRecord,
-    "sipaAddress" | "messageSecret" | "recoveryAddress" | "tokenAddress"
-  >
+    "sipaAddress" | "phase" | "messageSecret" | "recoveryAddress" | "tokenAddress"
+  > &
+    Partial<Pick<SIPADepositRecord, "tokenSymbol" | "tokenDecimals">>
   /** The user's stealth keypair (`deriveStealthKey(masterSecret)`). */
   stealthKey: { scalar: bigint; publicKey: SipaK1Point }
   /** Where the recovered funds go — the connected wallet's address. */
@@ -70,7 +71,7 @@ export interface SipaRecoveryDeps {
   sendTransaction: (to: Address, data: Hex) => Promise<Hex>
   /** Confirmation wait; throws or returns false on a reverted tx. */
   waitForReceipt: (hash: Hex) => Promise<boolean>
-  store: Pick<SIPADepositStore, "upsert">
+  store: Pick<SIPADepositStore, "get" | "upsert">
   /** Injectable for tests; defaults to crypto.getRandomValues. */
   makeNonce?: () => Uint8Array
 }
@@ -189,12 +190,26 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
     )}… (awaiting wallet signature)`,
   )
   const hash = await deps.sendTransaction(call.to, call.data)
+  // Stamped before the receipt wait: a session that ends mid-wait must still find the hash. The
+  // live phase is kept — a sweep may have been claimed while the wallet signature was pending.
+  await deps.store.upsert(record.sipaAddress, {
+    phase: deps.store.get(record.sipaAddress)?.phase ?? record.phase,
+    recoveryTxHash: hash,
+  })
   logger.log(`[sipaRecovery] recovery tx ${hash} sent — awaiting receipt`)
   const confirmed = await deps.waitForReceipt(hash)
   if (!confirmed) {
     throw new Error(`recovery transaction ${hash} reverted`)
   }
-  await deps.store.upsert(record.sipaAddress, { phase: "recovered", recoveryTxHash: hash })
+  // The record names the token the recovery moved; what it displayed may have been another token
+  // that reached the address.
+  await deps.store.upsert(record.sipaAddress, {
+    phase: "recovered",
+    recoveryTxHash: hash,
+    tokenAddress: token,
+    ...(record.tokenSymbol !== undefined ? { tokenSymbol: record.tokenSymbol } : {}),
+    ...(record.tokenDecimals !== undefined ? { tokenDecimals: record.tokenDecimals } : {}),
+  })
   logger.log(`[sipaRecovery] recovered ${record.sipaAddress.slice(0, 10)}… in tx ${hash}`)
   return hash
 }

@@ -1,15 +1,12 @@
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { useNavigate } from "react-router-dom"
-import {
-  REGISTRATION_EARNED_DEPOSIT_TOTAL,
-  WALLET_TOKEN_SYMBOL,
-  tokenDecimalsForNetwork,
-} from "@obsidion/core/constants"
+import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { formatDateLabel, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import { getConfig } from "../../config/env"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { useDepositAdmission } from "../identity/admission"
 import {
   getPendingStore,
   useRegistrationEscalated,
@@ -18,10 +15,13 @@ import {
 import {
   signedRegistrationAmounts,
   termsUnpriced,
+  useDepositSkim,
   useRegistrationAmounts,
   useRegistrationTerms,
 } from "./registrationTerms"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
+
+import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
 
 const CLOCK_MS = 60_000
 
@@ -62,8 +62,11 @@ export function SecureNameNoticeCard() {
   )
   const account = key === null ? null : awaitingDepositRecord()?.account ?? null
   const record = account === null ? null : awaitingDepositRecord()
+  const depositAdmitted = useDepositAdmission(record)
+  const refunded = useRegistrationRefunded(record)
   const terms = useRegistrationTerms(record?.account, record?.tag)
   const amounts = useRegistrationAmounts(config, record !== null)
+  const sweepFee = useDepositSkim(config, record !== null)
   const [nowMs, setNowMs] = useState(() => Date.now())
   useEffect(() => {
     if (!record) return
@@ -100,13 +103,44 @@ export function SecureNameNoticeCard() {
   }
 
   if (!record) return null
+  const needsRefund =
+    (depositAdmitted || (refunded && terms?.earnedExpected === true)) &&
+    registrationNeedsRefund(record, terms, true, sweepFee || undefined)
+  // A past refund holds this hero only while the restart it calls for is still owed: a registration
+  // resumed under the corrected quote wants its deposit again.
+  if (depositAdmitted || needsRefund) {
+    return (
+      <button
+        type="button"
+        className="zkm-btn-reset ww-banner ww-banner--activate ww-banner--registration-pending"
+        data-testid="registration-pending-notice"
+        aria-label={`Check registration for @${record.tag}`}
+        onClick={() => navigate(`/claim/${record.tag}?recovery=1`)}
+      >
+        <span className="ww-banner__text">
+          <span className="ww-banner__title">
+            {needsRefund ? "Registration needs recovery" : "Deposit received"}
+          </span>
+          <span className="ww-banner__body">
+            {needsRefund
+              ? refunded
+                ? "Your wallet is open. The old deposit was recovered. Register at the earned price."
+                : "Your wallet is open. Recover the old deposit, then register at the earned price."
+              : `Your wallet is open. Registration for @${record.tag} is still pending. Check its status. Do not send another deposit.`}
+          </span>
+        </span>
+        <img src={paylinkCoins} alt="" />
+        <span className="ww-banner__chevron">
+          <Icon name="chevron-right" size={12} color="#fff" />
+        </span>
+      </button>
+    )
+  }
   // An unpriced quote cannot waive a fee it never priced, and cannot price this hero either.
   const feeWaived = !termsUnpriced(terms) && terms?.feeWaived === true
   const signed = signedRegistrationAmounts(terms)
-  // A free tag before its quote is signed: the campaign's promised total, its split unknown.
-  const hinted = feeWaived ? { minimum: REGISTRATION_EARNED_DEPOSIT_TOTAL, fee: 0n } : amounts
-  const fee = signed?.fee ?? hinted.fee
-  const minimum = signed?.minimum ?? hinted.minimum
+  const fee = signed?.fee ?? amounts.fee
+  const minimum = signed?.minimum ?? amounts.minimum
   const total = minimum + fee
   const decimals = tokenDecimalsForNetwork(config.network)
   const label = (v: bigint) => formatTokenAmount(v, decimals, WALLET_TOKEN_SYMBOL)
@@ -136,11 +170,9 @@ export function SecureNameNoticeCard() {
                 : `Deposit ${amount} to keep @${record.tag}.`}
               <br />
               {feeWaived
-                ? fee > 0n
-                  ? `Deposit ${label(total)}: ${label(fee)} network fee plus ${label(
-                      minimum,
-                    )} opening balance. The tag is free.`
-                  : `Deposit ${label(total)} to claim it free.`
+                ? `Deposit ${label(total)}: ${label(fee)} network fee plus ${label(
+                    minimum,
+                  )} opening balance. The tag is free.`
                 : `Deposit ${label(total)}: ${label(fee)} tag plus ${label(
                     minimum,
                   )} opening balance.`}

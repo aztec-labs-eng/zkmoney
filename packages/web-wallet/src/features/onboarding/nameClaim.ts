@@ -16,6 +16,7 @@ import {
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { accountServiceFor, type OnboardingKeys } from "./oxideOnboarding"
+import { rememberReissuedClaim } from "./registrationTerms"
 
 /** Shown while a self-clearing refusal is waited out: nothing has failed yet. */
 export const CLAIM_WAIT_NOTICE = "Waiting for this name's reservation to clear…"
@@ -38,7 +39,8 @@ function selfClearingMessage(reason: string | undefined): string | undefined {
 
 /** The record's claim, from cache or re-requested; a refreshed claim is re-cached for the subscribe leg. */
 export async function requireNameClaim(
-  record: Pick<PendingRegistrationRecord, "account" | "tag" | "nameHash" | "l2Address">,
+  record: Pick<PendingRegistrationRecord, "account" | "tag" | "nameHash" | "l2Address"> &
+    Partial<Pick<PendingRegistrationRecord, "fee">>,
   keys: Pick<OnboardingKeys, "secretKey">,
   opts: { onNotice?: (message: string) => void } = {},
 ): Promise<NameClaimRecord> {
@@ -47,6 +49,7 @@ export async function requireNameClaim(
   if (
     cached &&
     cached.nameHash?.toLowerCase() === record.nameHash.toLowerCase() &&
+    (record.fee === undefined || cached.terms === undefined || cached.terms.fee === record.fee) &&
     Number(cached.deadline) * 1000 > Date.now()
   ) {
     return cached
@@ -83,5 +86,6 @@ export async function requireNameClaim(
     ...(fresh.terms ? { terms: { ...fresh.terms } } : {}),
   }
   await store.put(claim)
+  rememberReissuedClaim(record, fresh)
   return claim
 }
