@@ -272,6 +272,47 @@ describe("earned registration refund", () => {
     expect(h.receipt).toHaveBeenCalledTimes(2)
     expect(h.balance).not.toHaveBeenCalled()
   })
+  it("keeps a funded record's stamp while a refund read before the qualifying one buys no entry", async () => {
+    const unread = async () => {
+      throw new Error("rpc down")
+    }
+    const small = `0x${"77".repeat(32)}` as Hex
+    await getPendingStore().upsert(account, { phase: "funded", fundedAt: 5 })
+    await registrationRefundConfirmed(sipa, token, 11155111, hash, unread)
+    await registrationRefundConfirmed(sipa, token, 11155111, small, moved(dai / 5n))
+    expect(getPendingStore().get(account)).toMatchObject({ phase: "funded", fundedAt: 5 })
+    expect(getPendingStore().get(account)?.refundedEntry).toBeUndefined()
+    h.receipt.mockRejectedValue(new Error("rpc down"))
+    await reconcileRegistrationRefund(record, config)
+    expect(getPendingStore().get(account)).toMatchObject({ phase: "funded", fundedAt: 5 })
+    h.receipt.mockImplementation(moved(15n * dai))
+    await reconcileRegistrationRefund(record, config)
+    expect(getPendingStore().get(account)).toMatchObject({
+      phase: "awaiting_deposit",
+      refundedEntry: { sipaAddress: sipa, recoveryTxHash: hash, amount: String(15n * dai) },
+    })
+    // Both unsized at once: the readable smaller one settles nothing either.
+    localStorage.clear()
+    await getPendingStore().upsert(account, {
+      phase: "funded",
+      fundedAt: 5,
+      refundedEntry: undefined,
+    })
+    await registrationRefundConfirmed(sipa, token, 11155111, hash, unread)
+    await registrationRefundConfirmed(sipa, token, 11155111, small, unread)
+    h.receipt.mockImplementation(async ({ hash: wanted }: { hash: Hex }) => {
+      if (wanted === hash) throw new Error("rpc down")
+      return moved(dai / 5n)()
+    })
+    await reconcileRegistrationRefund(record, config)
+    expect(getPendingStore().get(account)).toMatchObject({ phase: "funded", fundedAt: 5 })
+    h.receipt.mockImplementation(moved(15n * dai))
+    await reconcileRegistrationRefund(record, config)
+    expect(getPendingStore().get(account)).toMatchObject({
+      phase: "awaiting_deposit",
+      refundedEntry: { sipaAddress: sipa, recoveryTxHash: hash, amount: String(15n * dai) },
+    })
+  })
   it("settles a funded record off the refund the rail reports for it", async () => {
     await getPendingStore().upsert(account, { phase: "funded", fundedAt: 5 })
     await markRefunded()

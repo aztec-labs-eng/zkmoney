@@ -186,7 +186,9 @@ function rememberRefund(
 
 /**
  * The live record of a refunded address is funded no longer, and holds the entry a refund of the
- * earned total bought as `refundedEntry`, so the wallet stays open before any restart.
+ * earned total bought as `refundedEntry`, so the wallet stays open before any restart. The funded
+ * stamp is that entry until a marker replaces it: a refund that buys none leaves it alone while
+ * another, still unsized, may.
  */
 async function settleRefundedRegistration(
   record: PendingRegistrationRecord,
@@ -203,6 +205,7 @@ async function settleRefundedRegistration(
   const funded = live.fundedAt !== undefined || live.phase === "funded"
   const entry = refundedEntry(live, { amount, txHash })
   if (!funded && !entry) return
+  if (funded && !entry && unsizedRefunds(record).some((hash) => hash !== txHash)) return
   await getPendingStore()
     .upsert(record.account, {
       ...(funded
