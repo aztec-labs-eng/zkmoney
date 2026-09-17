@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import vm from "node:vm"
 import { describe, expect, it } from "vitest"
-import { BASIC_AUTH_CHALLENGE, isPublicInvitePath } from "../lib/basicAuth"
+import { BASIC_AUTH_CHALLENGE, isPublicBasicAuthPath } from "../lib/basicAuth"
 import { INVITE_CODE_ALPHABET, INVITE_CODE_LENGTH } from "../lib/invite/constants"
 import { EDGE_VIEWER_IP_HEADER, ORIGIN_VERIFY_HEADER } from "../lib/originTrust"
 
@@ -116,7 +116,7 @@ describe("basic auth", () => {
     expect(isResponse(right)).toBe(false)
   })
 
-  it("agrees with isPublicInvitePath on what stays public", async () => {
+  it("agrees with isPublicBasicAuthPath on what stays public", async () => {
     const handler = loadHandler(ALL_KEYS)
     const paths = [
       "/",
@@ -138,7 +138,7 @@ describe("basic auth", () => {
     for (const path of paths) {
       const result = await handler(viewerRequest(path))
       const gated = isResponse(result) && result.statusCode === 401
-      expect(gated, path).toBe(!isPublicInvitePath(path))
+      expect(gated, path).toBe(!isPublicBasicAuthPath(path))
     }
   })
 })
@@ -170,9 +170,11 @@ describe("API paths", () => {
     expect(result.headers["accept-language"]?.value).toBe("en-GB")
   })
 
-  it("stamps the public invite landing the same way", async () => {
+  it("stamps the authenticated invite landing the same way", async () => {
     const handler = loadHandler(ALL_KEYS)
-    const result = (await handler(viewerRequest("/invite/k7mv2xq"))) as CfRequest
+    const result = (await handler(
+      viewerRequest("/invite/k7mv2xq", { authorization: BASIC }),
+    )) as CfRequest
     expect(isResponse(result)).toBe(false)
     expect(result.uri).toBe("/invite/k7mv2xq")
     expect(result.headers[ORIGIN_VERIFY_HEADER]?.value).toBe(SECRET)
@@ -186,7 +188,9 @@ describe("API paths", () => {
     ]) {
       const api = await handler(viewerRequest("/api/eligibility/root", { authorization: BASIC }))
       expect(isResponse(api) && api.statusCode).toBe(503)
-      const invite = await handler(viewerRequest("/invite/k7mv2xq"))
+      const invite = await handler(
+        viewerRequest("/invite/k7mv2xq", { authorization: BASIC }),
+      )
       expect(isResponse(invite) && invite.statusCode).toBe(503)
       const page = await handler(viewerRequest("/", { authorization: BASIC }))
       expect(isResponse(page)).toBe(false)
@@ -279,12 +283,13 @@ describe("invite host", () => {
   }
 
   it("rewrites <host>/<code> to the landing page, stamped for the site it belongs to", async () => {
-    const handler = loadHandler(
-      { "origin-secret": SECRET },
-      { mode: "invite", siteHost: SITE_HOST },
-    )
+    const handler = loadHandler(ALL_KEYS, { mode: "invite", siteHost: SITE_HOST })
     const result = (await handler(
-      inviteRequest("/k7mv2xq", { "x-forwarded-host": "evil.example", "cookie": "ref=1" }),
+      inviteRequest("/k7mv2xq", {
+        "authorization": BASIC,
+        "x-forwarded-host": "evil.example",
+        "cookie": "ref=1",
+      }),
     )) as CfRequest
     expect(isResponse(result)).toBe(false)
     expect(result.uri).toBe("/invite/k7mv2xq")
@@ -294,10 +299,34 @@ describe("invite host", () => {
     expect(result.headers.cookie?.value).toBe("ref=1")
   })
 
-  it("stays public: no basic-auth key and no credential still serves a link", async () => {
+  it("fails closed until the basic-auth credential exists", async () => {
     const handler = loadHandler(
       { "origin-secret": SECRET },
       { mode: "invite", siteHost: SITE_HOST },
+    )
+    const result = await handler(inviteRequest("/k7mv2xq"))
+    expect(isResponse(result) && result.statusCode).toBe(503)
+  })
+
+  it("challenges invite links without matching credentials", async () => {
+    const handler = loadHandler(ALL_KEYS, { mode: "invite", siteHost: SITE_HOST })
+    const anonymous = await handler(inviteRequest("/k7mv2xq"))
+    expect(isResponse(anonymous) && anonymous.statusCode).toBe(401)
+    expect(isResponse(anonymous) && anonymous.headers?.["www-authenticate"]?.value).toBe(
+      BASIC_AUTH_CHALLENGE,
+    )
+    const wrong = await handler(
+      inviteRequest("/k7mv2xq", { authorization: "Basic bm90OnRoaXM=" }),
+    )
+    expect(isResponse(wrong) && wrong.statusCode).toBe(401)
+    const right = await handler(inviteRequest("/k7mv2xq", { authorization: BASIC }))
+    expect(isResponse(right)).toBe(false)
+  })
+
+  it("serves invite links without credentials once the gate is intentionally off", async () => {
+    const handler = loadHandler(
+      { "origin-secret": SECRET },
+      { basicAuthRequired: false, mode: "invite", siteHost: SITE_HOST },
     )
     const result = await handler(inviteRequest("/k7mv2xq"))
     expect(isResponse(result)).toBe(false)
@@ -322,8 +351,8 @@ describe("invite host", () => {
   })
 
   it("fails closed without the origin secret", async () => {
-    const handler = loadHandler({}, { mode: "invite", siteHost: SITE_HOST })
-    const result = await handler(inviteRequest("/k7mv2xq"))
+    const handler = loadHandler({ "basic-auth": BASIC }, { mode: "invite", siteHost: SITE_HOST })
+    const result = await handler(inviteRequest("/k7mv2xq", { authorization: BASIC }))
     expect(isResponse(result) && result.statusCode).toBe(503)
   })
 })

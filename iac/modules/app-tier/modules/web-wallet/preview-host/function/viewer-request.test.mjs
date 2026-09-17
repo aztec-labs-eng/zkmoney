@@ -78,14 +78,17 @@ test("wallet hosts: preview credential required except on /bridge.html; campaign
 
 test("campaign hosts: credential required except on the campaign's public paths; /svc does not exist", async () => {
   const handler = load(KEYS)
-  for (const u of ["/", "/api/auth/get-session", "/invite/nope", "/bridge.html"]) {
+  for (const u of ["/", "/api/auth/get-session", "/invite/nope", "/invite/bcdfghj", "/api/invite-visit/bcdfghj", "/bridge.html"]) {
     const out = await handler(request(CAMPAIGN, u))
     assert.equal(out.statusCode, 401, u)
     assert.equal(out.headers["www-authenticate"].value, 'Basic realm="zk.money launch campaign"')
   }
   assert.equal(await uri(handler, CAMPAIGN, "/og.png"), "/campaign/previews/launch-pr-812/og.png")
-  for (const u of ["/api/admission/verify", "/api/og-images/abc.png", "/invite/bcdfghj", "/api/invite-visit/bcdfghj"]) {
+  for (const u of ["/api/admission/verify", "/api/og-images/abc.png"]) {
     assert.equal(await uri(handler, CAMPAIGN, u), u, u)
+  }
+  for (const u of ["/invite/bcdfghj", "/api/invite-visit/bcdfghj"]) {
+    assert.equal(await uri(handler, CAMPAIGN, u, CREDENTIAL), u, u)
   }
   assert.equal(await uri(handler, CAMPAIGN, "/invites", CREDENTIAL), "/campaign/previews/launch-pr-812/index.html")
   assert.equal(await uri(handler, CAMPAIGN, "/assets/i.js", CREDENTIAL), "/campaign/previews/launch-pr-812/assets/i.js")

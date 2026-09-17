@@ -2,5 +2,5 @@
 # carrying their own lists; whether a consumer counts or blocks is the consumer's call.
 locals {
   countries = ["CU", "GB", "IR", "KP"]
-  regions   = ["UA-09", "UA-14", "UA-23", "UA-40", "UA-43", "UA-65"]
+  regions   = ["UA-09", "UA-14", "UA-23", "UA-40", "UA-43", "UA-65", "US-NY"]
 }

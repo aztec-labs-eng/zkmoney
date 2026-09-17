@@ -30,6 +30,23 @@ data "aws_sns_topic" "prod_us_east_1_alerts" {
   name     = "obsidion-prod-alerts-us-east-1"
 }
 
+# The campaign API reaches account-service through its one public NAT. Discover the live gateway
+# from the campaign VPC rather than pinning an EIP or reading the other root's whole state. Both
+# lookups require exactly one match, so a missing campaign stack or a later move to HA NAT fails the
+# plan instead of silently putting the wrong address into the WAF trust boundary.
+data "aws_vpc" "launch_campaign" {
+  provider = aws.us_east_1
+
+  tags = { Name = "launch-campaign-${var.environment}" }
+}
+
+data "aws_nat_gateway" "launch_campaign" {
+  provider = aws.us_east_1
+
+  vpc_id = data.aws_vpc.launch_campaign.id
+  state  = "available"
+}
+
 # A thin instantiation of modules/app-tier — one call, per-tier values inline as
 # environment ternaries. Operator knobs stay variables (variables.tf).
 
@@ -70,6 +87,9 @@ module "app_tier" {
   backend_waf_count_mode          = coalesce(var.backend_waf_count_mode, var.environment != "prod")
   backend_waf_log_retention_days  = var.environment == "prod" ? 30 : 7
   backend_waf_rate_limit_per_5min = var.backend_waf_rate_limit_per_5min
+  backend_forwarded_viewer_proxy_ips = [
+    data.aws_nat_gateway.launch_campaign.public_ip,
+  ]
   # The fixed tier egress is allowed by identity before geo evaluation, so prod can enforce the
   # viewer policy without blocking the wallet's /svc proxy (#1632).
   backend_geo_enforce = var.environment == "prod"
@@ -83,14 +103,10 @@ module "app_tier" {
   account_service_chain_id     = var.environment == "prod" ? "1" : "11155111"
   address_registry_bucket_name = var.environment == "prod" ? "obsidion-prod-address-registry" : "obsidion-address-registry-staging"
 
-  # zkmoney-api and paylink run the same in both tiers. The profile-dependent services do not:
-  # jwk-cron boots from a profile document and account-service profile mode reads one, so both stay
-  # off on prod until a mainnet profile is authored and a config-service store serves it — which is
-  # also why config-service itself is staging-only for now.
-  enable_oidc_jwk_cron = var.environment == "prod" ? false : true
+  # The cron boots from the tier's config profile; both tiers publish that store.
+  enable_oidc_jwk_cron = true
   enable_zkmoney_api   = true
-  # The store stands up on every tier, including prod: creating the bucket and its distribution is
-  # what a first publish needs, and nothing reads prod's until the consumer gate below flips.
+  # The profile store is the boot source for profile-backed workloads in both tiers.
   enable_config_service = true
   # Flip per tier when the wallet host stands up (staging rehearsal first) — see
   # docs/deploy-runbook.md Part 3.
