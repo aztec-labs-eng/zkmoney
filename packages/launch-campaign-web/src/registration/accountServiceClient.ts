@@ -58,6 +58,10 @@ export interface NameClaimResponse {
 export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string): string =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${userAddress.toLowerCase()}`
 
+/** Byte-identical to the backend's `DOMAIN_RESERVATION_PREIMAGE`. */
+export const DOMAIN_RESERVATION_PREIMAGE = (keyId: string, timestamp: number): string =>
+  `OBSIDION_ACCT_AUTH_V1:DOMAIN_RESERVATION:${keyId.toLowerCase()}:${timestamp}`
+
 export class AccountServiceError extends Error {
   constructor(
     readonly status: number,
@@ -136,6 +140,33 @@ export async function reserveName(
   const body = await res.json().catch(() => ({} as Record<string, unknown>))
   if (!res.ok) throw refusalFrom(res, body)
   return body as NameClaimResponse
+}
+
+/**
+ * Asks the campaign to record a reservation the claim server holds for `bootstrap` but the campaign
+ * never wrote (`/api/registration/reservation`), signing account-service's timestamped lookup
+ * preimage the way `reserveName` signs its claim. True once the handle is bound; false when the
+ * claim server holds no such name for this key.
+ */
+export async function recoverReservation(
+  bootstrap: Pick<PrivateKeyAccount, "address" | "sign">,
+  handle: string,
+): Promise<boolean> {
+  const keyId = bootstrap.address.toLowerCase()
+  const timestamp = Math.floor(Date.now() / 1000)
+  const preimage = DOMAIN_RESERVATION_PREIMAGE(keyId, timestamp)
+  const clientDataHash = await sha256(new TextEncoder().encode(preimage))
+  const signature = await bootstrap.sign({ hash: toHex(clientDataHash) })
+
+  const res = await fetch("/api/registration/reservation", {
+    method: "POST",
+    headers: { "content-type": "application/json", [BOOTSTRAP_SIGNATURE_HEADER]: signature },
+    body: JSON.stringify({ keyId, timestamp, handle }),
+  })
+  if (res.ok) return true
+  const body = await res.json().catch(() => ({} as Record<string, unknown>))
+  if (res.status === 404 || res.status === 409) return false
+  throw refusalFrom(res, body)
 }
 
 function refusalFrom(res: Response, body: Record<string, unknown>): AccountServiceError {

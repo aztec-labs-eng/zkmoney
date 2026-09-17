@@ -14,6 +14,7 @@ import type { OgImageService } from "../src/api/og-image"
 import { recordReservation } from "../src/api/reservations"
 import {
   BOOTSTRAP_SIGNATURE_HEADER,
+  DOMAIN_RESERVATION_PREIMAGE,
   DOMAIN_SIGN_PREIMAGE,
 } from "../src/registration/accountServiceClient"
 
@@ -124,6 +125,28 @@ export async function reserveViaProxy(
   )
 }
 
+/**
+ * The client's recovery call: the bootstrap key signs the timestamped lookup preimage, and the body
+ * names the handle the campaign should bind from the claim server's ledger.
+ */
+export async function recoverViaProxy(
+  backend: TestBackend,
+  signer: ReturnType<typeof testSigner>,
+  handle: string,
+  timestamp = Math.floor(Date.now() / 1000),
+): Promise<Response> {
+  const keyId = signer.address.toLowerCase()
+  const digest = createHash("sha256").update(DOMAIN_RESERVATION_PREIMAGE(keyId, timestamp)).digest()
+  const signature = await signer.sign({ hash: `0x${digest.toString("hex")}` })
+  return backend.handler(
+    new Request(`${backend.baseURL}/api/registration/reservation`, {
+      method: "POST",
+      headers: { "content-type": "application/json", [BOOTSTRAP_SIGNATURE_HEADER]: signature },
+      body: JSON.stringify({ keyId, timestamp, handle }),
+    }),
+  )
+}
+
 export interface ClaimServerRequest {
   method: string
   url: string
@@ -138,9 +161,10 @@ export interface ClaimServerReply {
 }
 
 /** A claim server stand-in on an ephemeral port (the proxy dials node:http, so a fetch stub would
- * never see it); `respond` answers per request, and every request is kept in `seen`. */
+ * never see it); `respond` answers per request, or leaves it open forever with "hang", and every
+ * request is kept in `seen`. */
 export async function fakeClaimServer(
-  respond: (req: ClaimServerRequest) => ClaimServerReply,
+  respond: (req: ClaimServerRequest) => ClaimServerReply | "hang",
 ): Promise<{ url: string; server: Server; seen: ClaimServerRequest[] }> {
   const seen: ClaimServerRequest[] = []
   const server = createServer((req, res) => {
@@ -156,6 +180,7 @@ export async function fakeClaimServer(
       }
       seen.push(request)
       const reply = respond(request)
+      if (reply === "hang") return
       res.writeHead(reply.status, { "content-type": "application/json", ...reply.headers })
       res.end(JSON.stringify(reply.body))
     })

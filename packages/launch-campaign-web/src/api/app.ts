@@ -12,7 +12,7 @@ import { setCookie } from "hono/cookie"
 import { cors } from "hono/cors"
 import { HTTPException } from "hono/http-exception"
 import type { ContentfulStatusCode } from "hono/utils/http-status"
-import { isAddress, toHex, type Hex } from "viem"
+import { isAddress, namehash, toHex, type Hex } from "viem"
 import {
   ELIGIBLE_ADDRESS_CATEGORY_ID,
   type EligibleAddressCategoryId,
@@ -59,12 +59,15 @@ import { acceptedStamps, originStampMatches, stampsOverlap } from "./originStamp
 import { admissionState, awardReward, CATEGORY_REWARD_TYPE } from "./rewards"
 import {
   BOOTSTRAP_SIGNATURE_HEADER,
+  ENTITLEMENT_PUSH_TIMEOUT_MS,
   grantEntitlement,
   proxyCheckAvailability,
   proxyPredictAccount,
+  proxyReservationLookup,
   proxyReserveName,
 } from "./registration"
 import { recordReservation, reservedHandle } from "./reservations"
+import { isBareTag } from "../tagShape"
 
 /** h3-shaped JSON error ({statusCode, statusMessage}), rendered as-is by the app's onError. */
 function apiError(statusCode: 400 | 401 | 403 | 404 | 409, statusMessage: string): HTTPException {
@@ -171,6 +174,7 @@ const CAMPAIGN_DEFAULTS: Omit<CampaignContext, "background"> = {
   trustedProxyToken: "",
   rateLimitPepper: "launch-campaign-dev-pepper",
   entitlementsToken: "",
+  entitlementsTimeoutMs: ENTITLEMENT_PUSH_TIMEOUT_MS,
 }
 
 /**
@@ -274,7 +278,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     if (!subject) return
     const granted = await grantEntitlement(
       { accountServiceUrl: ctx.accountServiceUrl },
-      { subject, camp, token: ctx.entitlementsToken },
+      { subject, camp, token: ctx.entitlementsToken, timeoutMs: ctx.entitlementsTimeoutMs },
     )
     if (granted) {
       await dbRun(db, `update "user" set "entitlement_camp" = ? where "id" = ?`, [camp, userId])
@@ -335,7 +339,8 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
    * their inviter (src/api/reservations.ts); any refusal is relayed with nothing written, so a
    * referral stays pending until a reserve succeeds. The relayed status never changes on a
    * recording failure: the reservation exists in the claim server regardless, and a client retry
-   * would burn one of its claim attempts.
+   * would burn one of its claim attempts; `/api/registration/reservation` records it from the
+   * claim server's ledger instead.
    */
   app.post("/api/registration/reserve", async (c) => {
     const body = (await c.req.json().catch(() => null)) as {
@@ -375,6 +380,49 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       c.header("Retry-After", String(result.retryAfterSec))
     }
     return c.json(result.body as object, result.status as ContentfulStatusCode)
+  })
+
+  /**
+   * Records a reservation the claim server holds but the campaign never wrote (a reserve whose
+   * recording failed after the claim server's 200), without another `/domain/sign`. Same
+   * authentication as reserve: the key's own signature, here over account-service's timestamped
+   * reservation preimage, which its gate verifies before it lists the names that key claimed. The
+   * handle is bound only when its namehash is among them.
+   */
+  app.post("/api/registration/reservation", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as {
+      keyId?: unknown
+      timestamp?: unknown
+      handle?: unknown
+    } | null
+    const keyId = typeof body?.keyId === "string" ? body.keyId : ""
+    const handle = typeof body?.handle === "string" ? body.handle : ""
+    if (!isBareTag(handle)) throw apiError(400, "handle must be a bare tag, 3-30 chars")
+    if (!ctx.ensDomain) throw apiError(400, "ensDomain is not configured")
+    const result = await proxyReservationLookup(
+      { accountServiceUrl: ctx.accountServiceUrl, trustedProxyToken: ctx.trustedProxyToken },
+      {
+        keyId,
+        timestamp: typeof body?.timestamp === "number" ? body.timestamp : NaN,
+        signature: c.req.header(BOOTSTRAP_SIGNATURE_HEADER),
+        viewerAddress: clientAddress(c, originTrust),
+      },
+    )
+    if (result.status < 200 || result.status >= 300) {
+      if (result.retryAfterSec !== undefined) {
+        c.header("Retry-After", String(result.retryAfterSec))
+      }
+      return c.json(result.body as object, result.status as ContentfulStatusCode)
+    }
+    const held = (result.body as { nameHashes?: unknown } | null)?.nameHashes
+    const nameHash = namehash(`${handle}.${ctx.ensDomain}`)
+    if (!Array.isArray(held) || !held.some((h) => String(h).toLowerCase() === nameHash)) {
+      throw apiError(409, "The claim server holds no reservation of this name for the key")
+    }
+    const recorded = await recordReservation(db, { keyId, handle, holdDeadline: undefined })
+    if (!recorded) throw apiError(404, "No campaign user signs in with this key")
+    if (recorded.inviterId) await syncEntitlement(recorded.inviterId)
+    return c.json({ handle })
   })
 
   app.get("/api/registration/account", async (c) => {

@@ -50,6 +50,7 @@ import {
   isNameReserved,
   isRateLimited,
   isTransientConflict,
+  recoverReservation,
   reserveName as reserveNameOnAccountService,
   type NameClaimResponse,
 } from "./accountServiceClient"
@@ -357,11 +358,17 @@ export interface SessionUser {
 export async function completeReservation(handle: string): Promise<SessionUser | undefined> {
   const identity = requireIdentity()
   await signIn(identity)
-  const res = await fetch("/api/auth/update-user", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ handle, bootstrapAddress: identity.address }),
-  })
+  const save = () =>
+    fetch("/api/auth/update-user", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ handle, bootstrapAddress: identity.address }),
+    })
+  let res = await save()
+  // A 409 may be a reservation the campaign failed to record on the claim server's 200: the claim
+  // server's ledger restores it, and the write runs once more.
+  if (res.status === 409 && (await recoverReservation(identity.bootstrap, handle)))
+    res = await save()
   if (res.status === 409) {
     const refusal = (await res.json().catch(() => null)) as { statusMessage?: unknown } | null
     const why =

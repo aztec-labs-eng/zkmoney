@@ -3,9 +3,13 @@ import { generatePrivateKey } from "viem/accounts"
 import { afterEach, describe, expect, it } from "vitest"
 import { INVITE_COOKIE_NAME, INVITE_LINK_SOURCE_TYPE } from "../lib/invite/constants"
 import { FRIENDS_FOR_FREE_TAG } from "../lib/rewards/constants"
+import type { CampaignContext } from "../src/api/auth"
+import { BOOTSTRAP_SIGNATURE_HEADER } from "../src/registration/accountServiceClient"
 import {
   createTestBackend,
   fakeClaimServer,
+  pickName,
+  recoverViaProxy,
   reserveViaProxy,
   signInWithSiwe,
   testSigner,
@@ -18,28 +22,56 @@ import {
 const CLAIM = { signature: `0x${"ab".repeat(65)}`, nonce: "1", deadline: "1790000000" }
 const ENTITLEMENTS_TOKEN = "campaign-to-account-service"
 
-type Replies = Partial<Record<"/domain/sign" | "/domain/entitlements", ClaimServerReply>>
+type Route = "/domain/sign" | "/domain/entitlements" | "/domain/reservation"
+type Replies = Partial<Record<Route, ClaimServerReply | "hang">>
 
 let close: (() => void) | undefined
 afterEach(() => close?.())
 
-/** A backend fronting a claim server that answers `replies` (200 with a claim / `{created}` by
- * default), with the entitlement push configured unless `token` is empty. */
-async function backendWithClaimServer(replies: Replies = {}, token = ENTITLEMENTS_TOKEN) {
+/**
+ * A backend fronting a claim server that answers `replies`: by default a claim on sign, `{created}`
+ * on the entitlement push, and on the reservation lookup the names this server signed for the key,
+ * as the real ledger would. The entitlement push is configured unless `token` is empty.
+ */
+async function backendWithClaimServer(
+  replies: Replies = {},
+  token = ENTITLEMENTS_TOKEN,
+  campaign: Partial<CampaignContext> = {},
+) {
   const { url, server, seen } = await fakeClaimServer((req: ClaimServerRequest) => {
-    if (req.url === "/domain/sign") return replies["/domain/sign"] ?? { status: 200, body: CLAIM }
-    if (req.url === "/domain/entitlements") {
-      return replies["/domain/entitlements"] ?? { status: 200, body: { created: true } }
+    const reply = replies[req.url as Route]
+    if (reply) return reply
+    if (req.url === "/domain/sign") return { status: 200, body: CLAIM }
+    if (req.url === "/domain/entitlements") return { status: 200, body: { created: true } }
+    if (req.url === "/domain/reservation") {
+      const { keyId } = req.body as { keyId: string }
+      const nameHashes = seen
+        .filter((r) => r.url === "/domain/sign" && (r.body as { keyId: string }).keyId === keyId)
+        .map((r) => (r.body as { nameHash: string }).nameHash)
+      return { status: 200, body: { nameHashes } }
     }
     return { status: 404, body: { error: "not found" } }
   })
-  close = () => server.close()
+  close = () => {
+    server.closeAllConnections()
+    server.close()
+  }
   const backend = await createTestBackend("http://localhost:3000", {
-    campaign: { accountServiceUrl: url, entitlementsToken: token },
+    campaign: { accountServiceUrl: url, entitlementsToken: token, ...campaign },
   })
   const signs = () => seen.filter((r) => r.url === "/domain/sign")
   const grants = () => seen.filter((r) => r.url === "/domain/entitlements")
-  return { backend, seen, signs, grants }
+  const lookups = () => seen.filter((r) => r.url === "/domain/reservation")
+  return { backend, seen, signs, grants, lookups }
+}
+
+/** Makes the next handle write on "user" fail, as a database outage during recording would. */
+function failNextRecording(backend: TestBackend) {
+  backend.db.database.exec(
+    `CREATE TRIGGER fail_record BEFORE UPDATE OF "handle" ON "user"
+     BEGIN SELECT raise(ABORT, 'recording failed'); END`,
+  )
+  return () => backend.db.database.exec("DROP TRIGGER fail_record")
 }
 
 /** An inviter with their general invite link's cookie for friends to arrive with. */
@@ -236,6 +268,32 @@ describe("POST /api/registration/reserve", () => {
     expect(userRow(backend, host.signer.address).entitlement_camp).toBe("invites")
   })
 
+  it("relays the 200 with the credit kept when the entitlement push never answers", async () => {
+    const { backend, grants } = await backendWithClaimServer(
+      { "/domain/entitlements": "hang" },
+      ENTITLEMENTS_TOKEN,
+      { entitlementsTimeoutMs: 200 },
+    )
+    const host = await inviter(backend)
+    for (let n = 1; n <= FRIENDS_FOR_FREE_TAG; n++) {
+      const friend = await invitedFriend(backend, host.cookie)
+      const started = Date.now()
+      expect((await reserveViaProxy(backend, friend, `friend${n}`)).status).toBe(200)
+      expect(Date.now() - started).toBeLessThan(3_000)
+    }
+    expect(grants()).toHaveLength(1)
+    expect(counts(backend)).toEqual({
+      credited: FRIENDS_FOR_FREE_TAG,
+      pending: 0,
+      rewards: FRIENDS_FOR_FREE_TAG,
+    })
+    // Unsynced, so the inviter's next poll pushes again.
+    expect(userRow(backend, host.signer.address)).toMatchObject({
+      invite_count_general: FRIENDS_FOR_FREE_TAG,
+      entitlement_camp: null,
+    })
+  })
+
   it("skips the entitlement push when no token is configured", async () => {
     const { backend, grants } = await backendWithClaimServer({}, "")
     const host = await inviter(backend)
@@ -248,5 +306,77 @@ describe("POST /api/registration/reserve", () => {
       invite_count_general: FRIENDS_FOR_FREE_TAG,
       entitlement_camp: null,
     })
+  })
+})
+
+describe("POST /api/registration/reservation", () => {
+  it("records a reservation the claim server holds when recording it on the 200 failed", async () => {
+    const { backend, signs, lookups } = await backendWithClaimServer()
+    const host = await inviter(backend)
+    const friend = testSigner(generatePrivateKey())
+    const jar = await signInWithSiwe(backend, friend, { extraCookies: host.cookie })
+
+    const restore = failNextRecording(backend)
+    expect((await reserveViaProxy(backend, friend, "alice")).status).toBe(200)
+    expect(userRow(backend, friend.address).handle).toBeNull()
+    expect(counts(backend)).toEqual({ credited: 0, pending: 1, rewards: 0 })
+    // The name-confirming write has nothing to confirm against.
+    expect((await pickName(backend, jar.header(), "alice", friend.address)).status).toBe(409)
+    restore()
+
+    const recovered = await recoverViaProxy(backend, friend, "alice")
+    expect(recovered.status).toBe(200)
+    expect(await recovered.json()).toEqual({ handle: "alice" })
+    // Restored from the ledger, with no second claim.
+    expect(signs()).toHaveLength(1)
+    expect(lookups()).toHaveLength(1)
+    expect(lookups()[0].body).toEqual({
+      keyId: friend.address.toLowerCase(),
+      timestamp: expect.any(Number),
+    })
+    expect(lookups()[0].headers[BOOTSTRAP_SIGNATURE_HEADER]).toMatch(/^0x/)
+    expect(userRow(backend, friend.address)).toMatchObject({
+      handle: "alice",
+      reserved_at: expect.any(String),
+      reservation_ends_at: expect.any(String),
+    })
+    expect(userRow(backend, host.signer.address).invite_count_general).toBe(1)
+    expect(counts(backend)).toEqual({ credited: 1, pending: 0, rewards: 1 })
+    expect((await pickName(backend, jar.header(), "alice", friend.address)).status).toBe(200)
+  })
+
+  it("binds nothing for a name the ledger does not hold for the key", async () => {
+    const { backend } = await backendWithClaimServer()
+    const signer = testSigner(generatePrivateKey())
+    await signInWithSiwe(backend, signer)
+    expect((await reserveViaProxy(backend, signer, "alice")).status).toBe(200)
+
+    const res = await recoverViaProxy(backend, signer, "bob")
+    expect(res.status).toBe(409)
+    expect(userRow(backend, signer.address).handle).toBe("alice")
+  })
+
+  it("relays the claim server's refusal of the lookup", async () => {
+    const { backend } = await backendWithClaimServer({
+      "/domain/reservation": { status: 401, body: { error: "stale credential" } },
+    })
+    const signer = testSigner(generatePrivateKey())
+    await signInWithSiwe(backend, signer)
+
+    const res = await recoverViaProxy(backend, signer, "alice", 1)
+    expect(res.status).toBe(401)
+    expect(await res.json()).toEqual({ error: "stale credential" })
+    expect(userRow(backend, signer.address).handle).toBeNull()
+  })
+
+  it("answers 404 for a key no campaign user signs in with", async () => {
+    const { backend } = await backendWithClaimServer({
+      "/domain/reservation": {
+        status: 200,
+        body: { nameHashes: [namehash(`ghost.${TEST_ENS_DOMAIN}`)] },
+      },
+    })
+    const stranger = testSigner(generatePrivateKey())
+    expect((await recoverViaProxy(backend, stranger, "ghost")).status).toBe(404)
   })
 })

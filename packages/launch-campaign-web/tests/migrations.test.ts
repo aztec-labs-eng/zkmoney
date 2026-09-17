@@ -6,8 +6,9 @@ import { REWARD_ACTION_TYPES } from "../lib/rewards/constants"
 import { grantAccess, listQueue } from "../src/api/access"
 import { authSchemaOptions, createCampaignSiwePlugin } from "../src/api/auth"
 import { dbAll, dbGet, dbRun, type Db } from "../src/api/db"
+import { confirmReferral } from "../src/api/invites"
 import { dropAllTables, listMigrations, migrate } from "../src/api/migrate"
-import { admissionState } from "../src/api/rewards"
+import { admissionState, awardReward } from "../src/api/rewards"
 
 const ALL_MIGRATIONS = [
   "0001_init.sql",
@@ -85,7 +86,8 @@ describe("sqlite migrations", () => {
     expect(await migrate(db)).toEqual([])
   })
 
-  // Inviters credited under the sign-in rule keep the progress their friends' names represent.
+  // Inviters credited under the sign-in rule keep the progress their friends' names represent, and
+  // no more: the tally drops a friend who never reserved and counts them once when they do.
   it("0019 backfills the reservation stamp for referrals whose invited user holds a name", async () => {
     const db: Db = { kind: "sqlite", database: new DatabaseSync(":memory:") }
     const files = listMigrations("sqlite")
@@ -119,16 +121,35 @@ describe("sqlite migrations", () => {
          values (?, 'l1', 'inviter', ?, ?)`,
         [`r-${invited}`, invited, at],
       )
+      // The sign-in rule counted and rewarded both at sign-up.
+      await dbRun(
+        db,
+        `update "user" set "invite_count_general" = "invite_count_general" + 1 where "id" = 'inviter'`,
+      )
+      await awardReward(db, { userId: "inviter", typeId: "invite-signup", invitedUserId: invited })
     }
     expect(await migrate(db, files)).toEqual(["0019_reservation_credit.sql"])
-    const rows = await dbAll<{ invited: string; reservedAt: string | null }>(
-      db,
-      `select "invited_user_id" as "invited", "reserved_at" as "reservedAt" from "invite_referral" order by "invited_user_id"`,
-    )
-    expect(rows).toEqual([
+    const referrals = () =>
+      dbAll<{ invited: string; reservedAt: string | null }>(
+        db,
+        `select "invited_user_id" as "invited", "reserved_at" as "reservedAt" from "invite_referral" order by "invited_user_id"`,
+      )
+    const inviter = () =>
+      dbGet<{ tally: number; rewards: number }>(
+        db,
+        `select "invite_count_general" as "tally",
+                (select count(*) from "reward_action" where "user_id" = 'inviter') as "rewards"
+         from "user" where "id" = 'inviter'`,
+      )
+    expect(await referrals()).toEqual([
       { invited: "named", reservedAt: at },
       { invited: "nameless", reservedAt: null },
     ])
+    expect(await inviter()).toEqual({ tally: 1, rewards: 2 })
+
+    expect(await confirmReferral(db, "nameless", "latecomer")).toBe("inviter")
+    expect((await referrals())[1]).toEqual({ invited: "nameless", reservedAt: expect.any(String) })
+    expect(await inviter()).toEqual({ tally: 2, rewards: 2 })
   })
 
   it("dropAllTables tears everything down for a from-scratch migrate (db:reset)", async () => {

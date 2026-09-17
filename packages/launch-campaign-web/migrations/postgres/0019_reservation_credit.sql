@@ -14,3 +14,15 @@ update "invite_referral" set "reserved_at" = "created_at"
     and "invited_user_id" in (select "id" from "user" where "handle" is not null);
 
 update "reward_action_type" set "label" = 'Invited friend reserved a tag' where "id" = 'invite-signup';
+
+-- The tallies count reserved referrals. A referral counted at sign-in whose invited user never
+-- reserved leaves the tally here and is counted when they do.
+update "user" set
+  "invite_count_general" = (
+    select count(*) from "invite_referral" r join "invite_link" l on l."id" = r."invite_link_id"
+    where r."inviter_user_id" = "user"."id" and r."reserved_at" is not null
+      and l."source_type" = 'general-invite'),
+  "invite_count_share_on_x" = (
+    select count(*) from "invite_referral" r join "invite_link" l on l."id" = r."invite_link_id"
+    where r."inviter_user_id" = "user"."id" and r."reserved_at" is not null
+      and l."source_type" = 'share-tag-on-x');

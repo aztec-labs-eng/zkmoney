@@ -79,6 +79,9 @@ Routes:
   (`packages/backend/account-service`), proxied so the browser never dials its port-5060 origin
   directly (`src/api/registration.ts`). On a 200 it binds the handle to the caller's user, stamps
   the reservation window, and credits the caller's inviter (see "Invite links" below).
+- `POST /api/registration/reservation` — records a reservation the claim server holds but the
+  campaign never wrote (a 200 whose recording failed), from the claim server's own ledger
+  (`POST /domain/reservation`, signed by the same key) and without another claim.
 - `GET /api/invites/mine`, `GET /invite/:code` — invite links (see "Invite links" below).
 - `GET /api/admission` (the admission state: queue position, or granted), `POST /api/actions/:action` — reward actions (see "Reward actions" below). The signed-in client fetches admission immediately, refreshes when a visible tab regains focus after at least one minute, and uses a jittered 5–10 minute fallback while visible; polling stops once access is granted.
 
@@ -195,7 +198,11 @@ the user who signs in with that key (`src/api/reservations.ts`) along with the r
 successful reservation returns a real signed `NameClaim` (plus a waiver when the "first 500 free"
 cap has room); the response's blocked/reserved-by-another/rate-limited cases map to Register's
 taken/blocked/retry steps via `isNameBlocked`/`isNameReserved`/`isTransientConflict`/
-`isRateLimited`.
+`isRateLimited`. The claim server's 200 is relayed even when the campaign fails to record it, since
+a retry would spend a claim attempt on a name the claim server already holds; the name-confirming
+write then finds no bound handle (409) and the client recovers the record through
+`POST /api/registration/reservation` (`recoverReservation`), which binds the handle only when the
+claim server lists its namehash among the key's claims, and saves once more.
 
 **Hand-off** (`src/registration/handoff.ts`) is a plain deep link, `<wallet origin>/claim/<handle>`
 — the wallet's existing signup wizard (`OnboardingScreen`, `/claim/:handle`). The wallet asserts the
@@ -316,7 +323,7 @@ Every user gets two links at sign-up (created lazily by `GET /api/invites/mine` 
 
 **Visits and attribution.** `GET /invite/:code` records an `invite_link_visit` row (ip, user agent, referer, accept-language, the edge's geo headers: CloudFront's, else Vercel's), sets the `lcw_invite` cookie (Domain from `INVITE_COOKIE_DOMAIN` so it spans invite.zk.money → zk.money; the redirect also carries `?invite=<code>`, which the app re-sets first-party as a fallback), and serves an HTML page whose OG tags carry the link's card, with an instant redirect to the site for humans. On first sign-up the Better Auth `user.create` after-hook reads that cookie and records the referral: `referred_by_invite_code` on the new user row (denormalised for easy reading) and a pending `invite_referral` row referencing both users. The invited-user unique key means a user is attributable exactly once, ever; later sign-ins re-attribute nothing. Migration 0006 holds the tables.
 
-**Credit.** The inviter earns the referral when the invited user reserves a tag, not when they sign in: a reserve that the claim server refuses (taken, blocked, rate-limited) or that never happens adds nothing. On a `/api/registration/reserve` 200, `confirmReferral` (`src/api/invites.ts`) stamps `invite_referral.reserved_at` where it is still null, and only when that touches a row bumps the inviter's per-source-type tally on their own user row (`invite_count_general` / `invite_count_share_on_x`, migration 0007, both starting at 0) and awards the invite-signup reward — once per invitee for life, whatever they reserve later. All of it commits with the handle binding in one transaction. `FRIENDS_FOR_FREE_TAG` credited referrals put the inviter in the invites camp (`src/api/campaignStatus.ts`), which pushes their entitlement to account-service inside the invitee's request, so the inviter's next `/domain/sign` from the wallet quotes the reduced schedule without them visiting the campaign. Nothing revokes a credit when a friend's hold lapses. `GET /api/admission` returns the credited count as `friendsReserved`, which the queue screens count against `FRIENDS_FOR_FREE_TAG`.
+**Credit.** The inviter earns the referral when the invited user reserves a tag, not when they sign in: a reserve that the claim server refuses (taken, blocked, rate-limited) or that never happens adds nothing. On a `/api/registration/reserve` 200, `confirmReferral` (`src/api/invites.ts`) stamps `invite_referral.reserved_at` where it is still null, and only when that touches a row bumps the inviter's per-source-type tally on their own user row (`invite_count_general` / `invite_count_share_on_x`, migration 0007, both starting at 0) and awards the invite-signup reward — once per invitee for life, whatever they reserve later. All of it commits with the handle binding in one transaction; migration 0019 recomputes the tallies from reserved referrals, so a friend counted at sign-in who never reserved is counted once, when they do. `FRIENDS_FOR_FREE_TAG` credited referrals put the inviter in the invites camp (`src/api/campaignStatus.ts`), which pushes their entitlement to account-service inside the invitee's request, bounded by `entitlementsTimeoutMs` so a silent claim server cannot hold the invitee's reserve; the push is retried on the inviter's next poll. The inviter's next `/domain/sign` from the wallet then quotes the reduced schedule without them visiting the campaign. Nothing revokes a credit when a friend's hold lapses. `GET /api/admission` returns the credited count as `friendsReserved`, which the queue screens count against `FRIENDS_FOR_FREE_TAG`.
 
 ## Web push
 

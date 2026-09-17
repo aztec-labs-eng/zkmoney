@@ -16,6 +16,7 @@ import {
 } from "./invites"
 import { migrate } from "./migrate"
 import { createOgImageService, type OgImageService } from "./og-image"
+import { ENTITLEMENT_PUSH_TIMEOUT_MS } from "./registration"
 import { awardReward } from "./rewards"
 
 export interface AuthConfig {
@@ -312,6 +313,8 @@ export interface CampaignContext {
   rateLimitPepper: string
   /** Shared bearer token for account-service's entitlements route; "" skips the write. */
   entitlementsToken: string
+  /** Bound on one entitlement push (src/api/registration.ts); the push runs inside user requests. */
+  entitlementsTimeoutMs: number
   /** True only for the in-process vite dev server, which is what gates the dev-only routes. */
   localDev: boolean
 }
@@ -376,6 +379,7 @@ export async function createServerContext(deps: ServerContextDeps): Promise<Serv
     trustedProxyToken: env.trustedProxyToken,
     rateLimitPepper: env.authSecret,
     entitlementsToken: env.entitlementsToken,
+    entitlementsTimeoutMs: ENTITLEMENT_PUSH_TIMEOUT_MS,
     localDev: !env.deployed,
   }
   return { auth, db, campaign }
