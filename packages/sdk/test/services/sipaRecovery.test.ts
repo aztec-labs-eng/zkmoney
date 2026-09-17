@@ -196,14 +196,14 @@ it("recovers a saved account deposit with both contracts initially undeployed, t
       },
       sendTransaction,
       waitForReceipt,
-      store: { upsert },
+      store: { get: () => undefined, upsert },
     })
     expect(await balance(target)).toBe(before + amount)
     expect(await balance(sipa)).toBe(0n)
-    expect(upsert).toHaveBeenCalledWith(sipa, {
-      phase: "recovered",
-      recoveryTxHash: expect.any(String),
-    })
+    expect(upsert).toHaveBeenCalledWith(
+      sipa,
+      expect.objectContaining({ phase: "recovered", recoveryTxHash: expect.any(String) }),
+    )
   }
 })
 
@@ -293,14 +293,14 @@ describe.each([false, true])("historical persisted deposit (resweepable=%s)", (r
         },
         sendTransaction,
         waitForReceipt,
-        store: { upsert },
+        store: { get: () => undefined, upsert },
       })
       expect(await balance(target)).toBe(before + amount)
       expect(await balance(sipa)).toBe(0n)
-      expect(upsert).toHaveBeenCalledWith(sipa, {
-        phase: "recovered",
-        recoveryTxHash: expect.any(String),
-      })
+      expect(upsert).toHaveBeenCalledWith(
+        sipa,
+        expect.objectContaining({ phase: "recovered", recoveryTxHash: expect.any(String) }),
+      )
     }
   })
 })
