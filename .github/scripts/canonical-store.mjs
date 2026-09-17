@@ -243,9 +243,16 @@ export function canonicalStore(request, dependencies = {}) {
       throw new Error("Canonical account task does not retain the tier database")
     const database = aws(["ssm", "get-parameter", "--name", api.databaseParameter]).Parameter
     if (database.Type !== "SecureString") throw new Error("Canonical database reference is not a secret parameter")
+    const registeredAt = new Date(definition.registeredAt)
+    if (
+      typeof definition.registeredAt !== "string" ||
+      !/(Z|[+-]\d{2}:\d{2})$/.test(definition.registeredAt) ||
+      Number.isNaN(registeredAt.getTime())
+    )
+      throw new Error("Canonical account task registration timestamp is invalid")
     const account = {
       taskDefinition: service.taskDefinition,
-      definitionSha256: hash(canonical(definition)),
+      definitionSha256: hash(canonical({ ...definition, registeredAt: registeredAt.toISOString() })),
       images: [...new Set(running.tasks.flatMap((task) => task.containers.map((c) => c.imageDigest)))].sort(),
       database: { name: database.Name, version: database.Version },
       health,
