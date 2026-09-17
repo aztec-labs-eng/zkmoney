@@ -470,15 +470,7 @@ completed actions that nothing tracks. Until the real services land
 
 Basic auth is an edge-only pre-launch curtain: Vercel reads `BASIC_AUTH_USER`/`BASIC_AUTH_PASS`, and CloudFront reads its KVS `basic-auth` key. Vercel credential changes require redeployment. Separately, API Gateway and the app require the edge origin stamp; direct API calls without it are rejected. Better Auth sessions still protect user operations. Local `pnpm dev` runs without the edge curtain and may omit the origin secret.
 
-Two things stay reachable without credentials while the gate is on. The wallet's admission check,
-`POST /api/admission/verify` (every method, so the CORS preflight passes): the wallet calls it
-cross-origin on each campaign hand-off and cannot answer a 401, and the route is cookie-free and
-signature-authenticated. And shared invite links
-(`isPublicInvitePath` in `lib/basicAuth.ts`): the invite landing page (`/invite/:code`, the legacy
-`/api/invite-visit/:code`, and the dedicated invite domain's `/<code>` flavor) plus the OG card
-images it references (`/og.png` and the dev-only `/api/og-images/*`). Link-preview crawlers
-(Slack, iMessage, X) fetch those anonymously, and a 401 would kill the card. Everything else,
-including the SPA the landing redirects to, still pays the gate.
+Two things stay reachable without credentials while the gate is on. The wallet's admission check, `POST /api/admission/verify` (every method, so the CORS preflight passes): the wallet calls it cross-origin on each campaign hand-off and cannot answer a 401, and the route is cookie-free and signature-authenticated. And the OG card images (`/og.png` and the dev-only `/api/og-images/*`): link-preview crawlers (Slack, iMessage, X) fetch those anonymously, and a 401 would prevent the image from loading. Invite landing pages pay the gate in every flavor — `/invite/:code`, the legacy `/api/invite-visit/:code`, and the dedicated invite domain's `/<code>` — so link previews intentionally remain unavailable until the curtain is removed at launch. Everything else, including the SPA the landing redirects to, also pays the gate.
 
 The root landing page (`/` exactly) additionally accepts the credentials as query params:
 `/?user=<BASIC_AUTH_USER>&pass=<BASIC_AUTH_PASS>` renders without the header, so the landing

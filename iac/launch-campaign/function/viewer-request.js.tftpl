@@ -17,18 +17,16 @@ const PREVIEW_HOST_SUFFIX = "${preview_host_suffix}"
 // Same names as lib/originTrust.ts; tests/cloudfront-function.test.ts fails when they drift.
 const ORIGIN_VERIFY_HEADER = "x-campaign-origin-verify"
 const EDGE_VIEWER_IP_HEADER = "x-campaign-viewer-ip"
-// Same shape as isPublicInvitePath in lib/basicAuth.ts: INVITE_CODE_ALPHABET, INVITE_CODE_LENGTH.
-const PUBLIC_INVITE = /^\/(?:invite|api\/invite-visit)\/[bcdfghjkmnpqrstvwxz23456789]{7}$/
 // The invite host's one real path: inviteDomainRewrite in middleware.ts.
 const INVITE_HOST_CODE = /^\/([bcdfghjkmnpqrstvwxz23456789]{7})$/
 
-// The wallet's admission check posts here cross-origin and cannot answer a challenge.
+// Keep this in step with isPublicBasicAuthPath in lib/basicAuth.ts. The wallet's admission check
+// posts cross-origin and cannot answer a challenge; card images must load for preview crawlers.
 function isPublicPath(uri) {
   return (
     uri === "/og.png" ||
     uri === "/api/admission/verify" ||
-    uri.startsWith("/api/og-images/") ||
-    PUBLIC_INVITE.test(uri)
+    uri.startsWith("/api/og-images/")
   )
 }
 
@@ -56,6 +54,24 @@ async function readKey(key) {
   } catch (error) {
     return ""
   }
+}
+
+async function basicAuth(request, publicPath) {
+  const expected = await readKey("basic-auth")
+  if (!expected && BASIC_AUTH_REQUIRED) return unavailable()
+  if (expected && !publicPath) {
+    const authorization = request.headers.authorization
+    if (!authorization || authorization.value !== expected) {
+      return {
+        statusCode: 401,
+        statusDescription: "Unauthorized",
+        headers: {
+          "www-authenticate": { value: 'Basic realm="zk.money launch campaign"' },
+        },
+      }
+    }
+  }
+  return null
 }
 
 // The API believes a viewer address only behind the stamp (lib/originTrust.ts). Unstamped, it would
@@ -92,6 +108,8 @@ async function inviteHost(event) {
       headers: { location: { value: "https://" + SITE_HOST + request.uri } },
     }
   }
+  const authResponse = await basicAuth(request, false)
+  if (authResponse) return authResponse
   request.uri = "/invite/" + match[1]
   return stampForApi(request, event.viewer.ip, SITE_HOST)
 }
@@ -104,20 +122,8 @@ async function handler(event) {
     return { statusCode: 404, statusDescription: "Not Found" }
   }
 
-  const expected = await readKey("basic-auth")
-  if (!expected && BASIC_AUTH_REQUIRED) return unavailable()
-  if (expected && !isPublicPath(request.uri)) {
-    const authorization = request.headers.authorization
-    if (!authorization || authorization.value !== expected) {
-      return {
-        statusCode: 401,
-        statusDescription: "Unauthorized",
-        headers: {
-          "www-authenticate": { value: 'Basic realm="zk.money launch campaign"' },
-        },
-      }
-    }
-  }
+  const authResponse = await basicAuth(request, isPublicPath(request.uri))
+  if (authResponse) return authResponse
 
   if (isApiPath(request.uri)) {
     return stampForApi(request, event.viewer.ip, request.headers.host.value)

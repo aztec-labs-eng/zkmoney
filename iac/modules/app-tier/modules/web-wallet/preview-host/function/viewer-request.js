@@ -1,7 +1,7 @@
 // Prod-backed preview distribution: wallet-pr-<n> → previews/<label>/, launch-pr-<n> →
 // campaign/previews/<label>/, other hosts 404. Gate = KVS "preview-basic-auth", no public mode. Campaign
-// hosts mirror iac/launch-campaign's edge (public paths ungated, API requests stamped with "origin-secret");
-// wallet hosts exempt /bridge.html for the paired campaign frame. Cross-app paths 404.
+// hosts mirror iac/launch-campaign's edge (admission/card paths ungated, API requests stamped with
+// "origin-secret"); wallet hosts exempt /bridge.html for the paired campaign frame. Cross-app paths 404.
 import cf from 'cloudfront';
 
 const kvs = cf.kvs();
@@ -14,8 +14,6 @@ const ORIGIN_SECRET_KEY = 'origin-secret';
 const ORIGIN_VERIFY_HEADER = 'x-campaign-origin-verify';
 const EDGE_VIEWER_IP_HEADER = 'x-campaign-viewer-ip';
 const BRIDGE_PATH = '/bridge.html';
-// Same shape as isPublicInvitePath in packages/launch-campaign-web/lib/basicAuth.ts.
-const PUBLIC_INVITE = /^\/(?:invite|api\/invite-visit)\/[bcdfghjkmnpqrstvwxz23456789]{7}$/;
 
 function notFound() {
   return { statusCode: 404, statusDescription: 'Not Found' };
@@ -56,8 +54,7 @@ function isCampaignPublicPath(uri) {
   return (
     uri === '/og.png' ||
     uri === '/api/admission/verify' ||
-    uri.startsWith('/api/og-images/') ||
-    PUBLIC_INVITE.test(uri)
+    uri.startsWith('/api/og-images/')
   );
 }
 
