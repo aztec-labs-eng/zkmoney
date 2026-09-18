@@ -137,11 +137,11 @@ export function offerableTransports(
 }
 
 /**
- * Every hint list a laptop sends names a security key, after the route the consumer asked for. A
- * password manager's browser extension reads a request's hints to decide whether to take it over,
- * and 1Password's stands aside only when a security key is named; otherwise it answers a laptop's
- * QR route from its synced copy, which the route rule then refuses. The browser opens its sheet on
- * the first hint, so the consumer's route still comes first.
+ * Name a security key after the route the consumer asked for. A password manager's browser
+ * extension reads a request's hints to decide whether to take it over, and 1Password's stands aside
+ * only when a security key is named; otherwise it answers a laptop's QR route from its synced copy,
+ * which the route rule then refuses. The browser opens its sheet on the first hint, so the
+ * consumer's route still comes first.
  */
 const namingSecurityKey = (hints: readonly PasskeyHint[]): readonly PasskeyHint[] =>
   hints.includes("security-key") ? hints : [...hints, "security-key"]
@@ -180,17 +180,18 @@ export function creationHintsFor(
 const LAPTOP_SIGN_IN_HINTS: readonly PasskeyHint[] = ["hybrid", "security-key"]
 
 /**
- * Steering when the device's own copy IS admitted: open the sheet on this computer, still naming a
- * security key so a manager's browser extension stands aside (`namingSecurityKey`'s condition).
+ * Steering when the device's own copy IS admitted: open the sheet on this computer. No security key
+ * is named, so a password manager's browser extension answers for a synced passkey; one is named
+ * beside it only for a credential the consumer knows to be a hardware key.
  */
-const LAPTOP_LOCAL_HINTS: readonly PasskeyHint[] = ["client-device", "security-key"]
+const LAPTOP_LOCAL_HINTS: readonly PasskeyHint[] = ["client-device"]
 
 /**
  * Steering for a sign-in. Without `localAllowed` a laptop names the two cross-device routes it
- * accepts, because `checkAssertionRoute` refuses a local answer there; with `localAllowed` it opens
- * on this computer and still names a security key. Both are named either way: `hybrid` alone risks a
- * sheet that hides the security-key option. A consumer's own hints still win, and `null` still
- * sends none.
+ * accepts, because `checkAssertionRoute` refuses a local answer there — both, since `hybrid` alone
+ * risks a sheet that hides the security-key option. With `localAllowed` it opens on this computer,
+ * naming a security key only when `securityKey` says the credential is one. A consumer's own hints
+ * still win, and `null` still sends none.
  *
  * A phone sends none. Its sign-in legitimately accepts another phone over QR, so steering there
  * would push those users off the route they need.
@@ -199,8 +200,10 @@ export function signInHintsFor(
   posture: DevicePosture,
   laptopHints?: readonly PasskeyHint[] | null,
   localAllowed = false,
+  securityKey = false,
 ): readonly PasskeyHint[] | undefined {
   if (posture !== "laptop" || laptopHints === null) return undefined
   if (laptopHints?.length) return namingSecurityKey(laptopHints)
-  return localAllowed ? LAPTOP_LOCAL_HINTS : LAPTOP_SIGN_IN_HINTS
+  if (!localAllowed) return LAPTOP_SIGN_IN_HINTS
+  return securityKey ? namingSecurityKey(LAPTOP_LOCAL_HINTS) : LAPTOP_LOCAL_HINTS
 }

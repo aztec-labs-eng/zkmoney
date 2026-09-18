@@ -801,7 +801,8 @@ describe("runPasskeyAssertion", () => {
     expect(candidatesFrom(raw).second).toBeDefined()
     // No restriction: a hybrid-only record must not exclude the device's own copy.
     expect(ceremony.assertRequests[0]!.transports).toBeUndefined()
-    expect(ceremony.assertRequests[0]!.hints).toEqual(["client-device", "security-key"])
+    // No security key named, so a manager's extension may answer for the synced copy.
+    expect(ceremony.assertRequests[0]!.hints).toEqual(["client-device"])
   })
 
   it("laptop: the local route with suppressed hints sends neither hints nor transports and still passes", async () => {

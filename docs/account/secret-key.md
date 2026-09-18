@@ -306,8 +306,8 @@ provider id is the only route evidence and is self-reported, so a manager report
 from its local copy would pass and bind a cell no QR read reproduces. That is the accepted limit of
 the gate, and why the real-device gate records the provider actually chosen. In practice no such
 local answer reaches it: Google Password Manager is not a Safari provider, and 1Password's browser
-extension stands aside because every laptop hint list names a security key, and returns no PRF in
-any case, so its answer would be refused as incomplete rather than bound. Inside the window the
+extension stands aside because every laptop creation hint list names a security key. Inside the
+window the
 route check cannot refuse such a creation; the provider, backup and PRF gates are what remain. An
 absent or zero id, an unmeasured provider's, or transports without `hybrid`, are left as they were:
 a local answer that cannot be told from a phone's would bind a cell no QR read reproduces, and a
@@ -330,8 +330,10 @@ it checks eligibility, not whether a backup has happened. By default laptop requ
 hint at creation: both routes the policy accepts — a phone over QR, a security key over USB — are
 offered by the browser's own sheet, and a hint opens it past whichever route it does not name; when
 the user picked a route in the steps, that route is sent as the hint. At sign-in a laptop picks no
-route: the sheet is asked to open on this computer's copy first (`client-device`, with a security
-key still named) and the browser's own prompt offers the rest. A sign-in hint is advisory only —
+route: the sheet is asked to open on this computer's copy first (`client-device`), and a security
+key is named beside it only for a credential this browser recorded as one, so a password manager's
+extension answers for a synced passkey and stands aside for a key; the browser's own prompt offers
+the rest. A sign-in hint is advisory only —
 the browser lists every passkey it can reach and cannot be made to open on one device — so the
 wallet does not promise one. A phone's creation names its own passkey and a security key
 (`client-device`, `security-key`), never `hybrid`.
@@ -461,7 +463,7 @@ wallet refuses if it fails.
 | Provider · phone OS               | Create on phone, open on Mac Chrome and Mac Safari over QR | Create on Mac over QR, open in the phone's browser | Create on phone, open on the Mac's own synced copy                 | Mandatory |
 | --------------------------------- | ---------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------ | --------- |
 | iCloud Keychain · iOS 26.x        | —                                                          | —                                                  | — (macOS 26.4+; a Mac below 26.4 is the wrong-key card)            | yes       |
-| 1Password · iOS 26.x              | —                                                          | —                                                  | — (desktop extension: expected the no-PRF card)                    | yes       |
+| 1Password · iOS 26.x              | —                                                          | —                                                  | 2026-09-18 ✅ Mac Chrome through the 1Password extension: PRF returned, a transaction signed (phone OS unrecorded) | yes       |
 | Google Password Manager · Android | —                                                          | —                                                  | — (Chrome on a Mac signed into the same account)                   | no        |
 
 Also to record: the prompt count on the laptop creation route (whether hybrid `create()` returns PRF
@@ -557,7 +559,7 @@ symptoms; a reader that conflates them will apply the wrong fix.
 | --- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1   | **Reader-side divergence** (Apple `CredRandom` sync) | A Mac reading its synced iCloud copy of a credential minted on iOS 26.x, on macOS 26.0–26.3 or 15.6.1–15.7.4. iPhone-minted, Mac-read only: Mac-minted credentials read on iPhones never diverged (`prf-compat-v2`). One forum report of an iOS 18.6.2 phone reader. | PRF matches **neither** slot; intermittent per credential. Measured in `prf-compat` (7 of 7 affected users, ~88% of in-window recoveries).                                                                                                        | Apple, undocumented. Clean from macOS 26.4 and 15.7.5. Not observable in Safari 26 (frozen version token). | Creation never binds from a laptop's local copy; at sign-in the user may pick it, and verify-before-commit refuses a diverged value wherever one appears. Divergence is named with certainty only where this browser holds the account's own record (or on the unlock path); the tag can confirm a passkey belongs to an account but not, from the chain alone, tell a diverged key from a non-root one, so it never asserts divergence. |
 | 2   | **Responder-side divergence over hybrid**            | An iPhone on iOS 18.0–18.3 answering a QR / hybrid request.                                                                                                                                                                                                          | The phone returns a different value over hybrid than it returns locally. [Apple thread 764730](https://developer.apple.com/forums/thread/764730); the Safari-initiated side in [thread 774112](https://developer.apple.com/forums/thread/774112). | Fixed in iOS 18.4 / macOS 15.4.                                                                            | Over hybrid the wallet cannot see the phone's version, so verify-before-commit is the backstop; the phone's own browser shows an iOS 18.4 warning.   |
-| 3   | **No PRF at all** (1Password desktop extension)      | 1Password's browser extension on macOS as the authenticator.                                                                                                                                                                                                         | The ceremony succeeds and `prf.results` is absent. Measured in `prf-compat`: 9 of 9 ceremonies, three testers. Not a wrong value — nothing to derive from.                                                                                        | Provider-side; unresolved as of the last measurement. The phone-side 1Password app returns PRF normally.   | A sign-in answered by the extension reads no PRF and is refused with the no-PRF card; the user retries and picks the phone in the browser's prompt. Absence anywhere else is a hard stop, never zeros. |
+| 3   | **No PRF at all** (1Password desktop extension)      | 1Password's browser extension on macOS as the authenticator.                                                                                                                                                                                                         | The ceremony succeeds and `prf.results` is absent. Measured in `prf-compat`: 9 of 9 ceremonies, three testers. Not a wrong value — nothing to derive from.                                                                                        | Provider-side; returned PRF when re-measured 2026-09-18 (a laptop sign-in through the extension opened the account and signed a transaction on staging). The phone-side 1Password app returns PRF normally. | A laptop sign-in lets the extension answer for a synced passkey (no security key is named), which is how a current extension gets measured; an answer without PRF is refused with the no-PRF card. Absence anywhere else is a hard stop, never zeros. |
 
 Not on this list because it is not a bug: the route-dependent contextualization of 1Password and GPM
 (Layer 1). A report filed as FB22434584 (GPM on iOS 26.3.1 answering Windows Chrome over QR) is that
@@ -576,8 +578,8 @@ detect-and-fail-closed**.
 | ------------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **iCloud Keychain**                                                 | ✅ Supported             | The default Apple path. Returns the same pair on both routes. A phone-made and a QR-made account are different accounts (`K²(C)` vs `K(C)`); each opens on both routes. Reading the synced copy on a macOS < 26.4 Mac is subject to the Apple sync bug (Layer 2), which is why a laptop never creates from it; a sign-in read there is verified before commit. |
 | **Google Password Manager**                                         | ✅ Supported             | The account's value is `G(K²(C))` on both routes: `second` in the phone's browser, `first` over QR. **Desktop availability is doubly-gated** (the Google sync-passphrase + iOS→desktop propagation lag), which on the web only touches a sign-in on this computer: a copy that has not arrived answers nothing, and the user picks the phone instead. Android-made passkeys unmeasured. |
-| **1Password**                                                       | ✅ Supported             | The account's value is `H(K(C))` on both routes: `second` in the phone's browser, `first` over QR. The desktop browser extension returned **no PRF** in every measured ceremony (9 of 9, three testers); a sign-in it answers gets the no-PRF refusal, and the user picks the phone in the browser's prompt instead.       |
-| **FIDO2 security keys (YubiKey 5)**                                 | ⚠️ Wired, pending smoke  | Recognized by transports, admitted by the YubiKey 5 AAGUID set, exempt from the backup gate, binds `first`. Not yet verified on a physical key on the web — see [below](#security-keys-yubikey).                                                                                                                              |
+| **1Password**                                                       | ✅ Supported             | The account's value is `H(K(C))` on both routes: `second` in the phone's browser, `first` over QR. The desktop browser extension returned **no PRF** in every ceremony measured in 2026-06 (9 of 9, three testers) and **PRF** on 2026-09-18, when a laptop sign-in through it opened a phone-made account and signed a transaction on staging; a laptop sign-in lets it answer for a synced passkey, and an answer without PRF still gets the no-PRF refusal. |
+| **FIDO2 security keys (YubiKey 5)**                                 | ✅ Signup verified       | Recognized by transports, admitted by the YubiKey 5 AAGUID set, exempt from the backup gate, binds `first`. Signup verified on the web 2026-09-19 with a YubiKey 5 NFC from a laptop and from a phone's Chrome — see [below](#security-keys-yubikey).                                                                          |
 | **Proton Pass / LastPass**                                          | ❌ Refused (fail-closed) | Reported not to produce a usable/reproducible PRF.                                                                                                                                                                                                                                                                            |
 | **Bitwarden, Dashlane, NordPass, Samsung Pass**                     | ❌ Refused (fail-closed) | Software managers; unmeasured contextualization → fail closed.                                                                                                                                                                                                                                                                |
 | **Windows Hello, Chrome-profile, Apple-managed (MDM), any unknown** | ❌ Refused (fail-closed) | Unmeasured → fail closed. Windows Hello is also device-bound and would fail the backup gate.                                                                                                                                                                                                                                  |
@@ -597,9 +599,12 @@ every cross-device answer).
 
 What's true about the security-key path on the web:
 
-- **Verified once, off the web:** `prf-compat` tester `loud-ember` round-tripped a **YubiKey 5 NFC**
-  on **iOS 26.4+**, matching on the once-hashed value. The web ceremony is wired end-to-end but
-  has not been run against a physical key.
+- **Verified on the web (2026-09-19):** a **YubiKey 5 NFC** signed up from a laptop and from a
+  phone's Chrome (create → chained assertion). On a phone, insert the key, or hold it to NFC, only
+  once the browser's security-key sheet is up: the phone's FIDO stack enumerates the key when the
+  sheet opens, so a key already plugged in is never detected. Earlier, off the web, `prf-compat`
+  tester `loud-ember` round-tripped a YubiKey 5 NFC on **iOS 26.4+**, matching on the once-hashed
+  value.
 - **Two gestures at create.** CTAP2 `hmac-secret` (FIDO 2.1) only evaluates PRF on _assertion_ — at
   create it just provisions the secret. So a security-key signup is **create → immediate chained
   assertion** (touch + PIN twice), not one tap. (Only YubiKey fw 5.8's `hmac-secret-mc` returns PRF
@@ -752,9 +757,9 @@ What bounds it:
 - **Both PRF slots are consumed by the MSK design.** Neither output is a spare, route-stable secret
   for another purpose; a second key that must be independent of the MSK needs its own salt pair,
   its own ceremony, and its own anchor.
-- **Some providers return no PRF at all** (1Password's desktop browser extension, every measured
-  ceremony). The wallet must treat absence as a hard stop and steer to another provider, never as a
-  value to derive from.
+- **Some providers may return no PRF at all** (1Password's desktop browser extension did in every
+  ceremony measured in 2026-06, and returned it in 2026-09). The wallet must treat absence as a hard
+  stop and steer to another provider, never as a value to derive from.
 - **Provider fail-closed is a UX cliff** for non-supported defaults — softened (not removed) by the
   refusal copy, which names the provider where the id is known and steers to a supported one.
 - **The AAGUID is a self-reported hint** under `attestation: "none"`, absent on assertions and
