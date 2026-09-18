@@ -650,7 +650,8 @@ button {
 
 /* ---- Tag card ------------------------------------------------------------ */
 
-/* Reserved-tag pill over a coin cluster on the blue-to-purple gradient; the labelled variant is
+/* One Figma component (Tag Card): black at the top, blue on the left, purple on the right; the
+   pill centred in the upper third, the coins rising from the bottom edge. The labelled variant is
    also the visual of the X share card. */
 .lcw-tagcard {
   position: relative;
@@ -660,20 +661,20 @@ button {
   flex: none;
   border-radius: 16px;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  background: radial-gradient(90% 90% at 18% 110%, rgba(6, 147, 255, 0.75), transparent 70%),
-    radial-gradient(110% 110% at 85% 115%, rgba(156, 4, 255, 0.85), transparent 72%), #131317;
+  background: radial-gradient(110% 125% at 0% 88%, rgba(6, 147, 255, 0.8), transparent 62%),
+    radial-gradient(125% 135% at 100% 88%, rgba(156, 4, 255, 0.85), transparent 66%), #0c0c10;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  padding-top: 18px;
+  padding-top: 15px;
 }
 
 .lcw-tagcard--hero {
   width: 415px;
   height: 218px;
-  padding-top: 36px;
+  padding-top: 22px;
 }
 
 .lcw-tagcard__label {
