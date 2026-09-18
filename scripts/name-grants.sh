@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Run the local name-grant CLI against a deployed account-service database through an SSM tunnel.
-# Status stays on stderr so stdout can be redirected directly to a JSON file.
+# Status stays on stderr so stdout carries nothing but the grants JSON.
 
 set -euo pipefail
 
@@ -20,8 +20,9 @@ Environment:
   AWS_PROFILE             Optional override; defaults to zkmoney-<target>
   NAME_GRANTS_LOCAL_PORT  Optional tunnel port; defaults to 15432
 
---out writes the grant tokens to a new 0600 file and refuses to overwrite one. Without it the JSON
-goes to stdout, which must be redirected — the tokens are the only copy that will ever exist.
+--out writes the grant tokens to a new 0600 file, created before any grant exists and never
+overwritten. Without it they go to stdout, which must be a pipe: a terminal keeps them in
+scrollback and a shell redirect creates the file at your umask, and both are refused.
 EOF
 }
 

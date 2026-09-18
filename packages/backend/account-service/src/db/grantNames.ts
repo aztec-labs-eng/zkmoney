@@ -5,12 +5,14 @@
  *   DATABASE_URL=... ENS_DOMAIN=zk.money pnpm --silent db:grant:names -- --csv names.csv > grants.json
  *
  * CSV input must contain one `name` column. Only token hashes are stored, so the emitted JSON is
- * the sole copy of the bearer tokens: `--out` writes it 0600 and refuses to overwrite, and a bare
- * run refuses a terminal rather than leaving tokens in scrollback.
+ * the sole copy of the bearer tokens. `--out` creates the file 0600 and exclusively BEFORE any
+ * grant exists, because a grant whose token cannot be delivered still holds its name. Without
+ * `--out` the tokens may only go to a pipe: a terminal keeps them in scrollback and a shell
+ * redirect creates the file at the caller's umask.
  */
 
 import { createHash, randomBytes } from "node:crypto"
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { closeSync, fstatSync, openSync, readFileSync, unlinkSync, writeSync } from "node:fs"
 import { resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
@@ -33,7 +35,7 @@ function usage(): string {
   pnpm --silent db:grant:names -- --csv <one-column-csv> [--out <path>]
 
 Options:
-  --out   write the grants JSON to a new 0600 file instead of stdout
+  --out   write the grants JSON to a new 0600 file; required unless stdout is a pipe
 
 Required environment:
   DATABASE_URL  account-service Postgres connection string
@@ -82,6 +84,24 @@ function validateNames(names: readonly string[]): void {
   }
 }
 
+/** Tokens may only be handed to a consumer that owns their protection, never to a file the shell made. */
+function pipedStdout(): boolean {
+  const stdout = fstatSync(1)
+  return stdout.isFIFO() || stdout.isSocket()
+}
+
+/** Creates the output file empty, 0600 and exclusively, so delivery is settled before the mint. */
+function reserveOutput(path: string): number {
+  try {
+    return openSync(path, "wx", 0o600)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    throw new Error(
+      code === "EEXIST" ? `refusing to overwrite ${path}` : `cannot write ${path}: ${code}`,
+    )
+  }
+}
+
 function prepareGrant(name: string, ensDomain: string): Grant {
   const grantToken = randomBytes(32).toString("base64url")
   return {
@@ -127,13 +147,9 @@ async function main(): Promise<void> {
   }
   if (values.name && values.csv) throw new Error("pass --name or --csv, not both")
 
-  // Settled before anything is minted: a grant whose token cannot be delivered is unrecoverable.
   const outPath = values.out ? fromInvocationDirectory(values.out) : undefined
-  if (outPath && existsSync(outPath)) throw new Error(`refusing to overwrite ${outPath}`)
-  if (!outPath && process.stdout.isTTY) {
-    throw new Error(
-      "refusing to print grant tokens to a terminal; pass --out <path> or redirect stdout",
-    )
+  if (!outPath && !pipedStdout()) {
+    throw new Error("pass --out <path>, or pipe stdout into something that protects the tokens")
   }
 
   let names: string[]
@@ -150,8 +166,21 @@ async function main(): Promise<void> {
   const ensDomain = process.env.ENS_DOMAIN?.trim()
   if (!ensDomain) throw new Error("ENS_DOMAIN is required")
 
+  // The destination is reserved before the grants exist, so a full disk, a missing directory or a
+  // racing writer fails while there is still nothing to lose.
+  const outFd = outPath === undefined ? undefined : reserveOutput(outPath)
+
   const grants = names.map((name) => prepareGrant(name, ensDomain))
-  const ids = await insertGrants(grants)
+  let ids: Map<string, string>
+  try {
+    ids = await insertGrants(grants)
+  } catch (error) {
+    if (outFd !== undefined && outPath !== undefined) {
+      closeSync(outFd)
+      unlinkSync(outPath)
+    }
+    throw error
+  }
 
   // id revokes the grant without the token; nameHash is what the revocation query keys on.
   const output = grants.map(({ name, grantToken, tokenHash, nameHash }) => ({
@@ -161,8 +190,9 @@ async function main(): Promise<void> {
     nameHash,
   }))
   const payload = `${JSON.stringify({ grants: output }, null, 2)}\n`
-  if (outPath) {
-    writeFileSync(outPath, payload, { mode: 0o600, flag: "wx" })
+  if (outFd !== undefined) {
+    writeSync(outFd, payload)
+    closeSync(outFd)
     process.stderr.write(`wrote ${grants.length} grant token(s) to ${outPath}\n`)
   } else {
     process.stdout.write(payload)
