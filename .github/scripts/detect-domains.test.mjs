@@ -98,6 +98,10 @@ test("the CI scripts with a node --test suite in ci-unit book that suite", () =>
   }
 })
 
+test("a ci-unit workflow change books the unit suite", () => {
+  assert.equal(computeFlags([".github/workflows/ci-unit.yml"]).app, true)
+})
+
 // ── listChangedFiles ─────────────────────────────────────────────────────────────────────
 // `ci-draft` reaches ci.yml by workflow_dispatch, and a dispatch carries no diff of its own.
 // Resolving the pull request at the dispatched SHA is what keeps a labelled draft to its own
