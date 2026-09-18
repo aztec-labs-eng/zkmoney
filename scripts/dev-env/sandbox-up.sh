@@ -116,7 +116,16 @@ else
   else
     ANVIL_FLAGS="--hardfork osaka"
   fi
-  nohup anvil $ANVIL_FLAGS --host 0.0.0.0 --port 8545 --chain-id 31337 > "$LOG_DIR/anvil.log" 2>&1 &
+  if [ "${SANDBOX_ANVIL_DETERMINISTIC_FEES:-0}" = "1" ]; then
+    # Shared E2E runs several transaction-heavy suites concurrently. A large block limit keeps
+    # those blocks below the EIP-1559 target; the one-wei floor prevents live swap quotes from
+    # becoming hundreds of sandbox tokens as the base fee compounds across the run.
+    say "using deterministic Anvil fees for shared E2E"
+    nohup anvil $ANVIL_FLAGS --base-fee 1 --gas-price 1 --gas-limit 1000000000 \
+      --host 0.0.0.0 --port 8545 --chain-id 31337 > "$LOG_DIR/anvil.log" 2>&1 &
+  else
+    nohup anvil $ANVIL_FLAGS --host 0.0.0.0 --port 8545 --chain-id 31337 > "$LOG_DIR/anvil.log" 2>&1 &
+  fi
   for _ in $(seq 1 15); do anvil_up && break; sleep 1; done
   anvil_up || { echo "anvil did not come up (see $LOG_DIR/anvil.log)"; exit 1; }
 fi

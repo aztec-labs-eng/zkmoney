@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "composite": false,
+    "rootDir": "../..",
+    "resolveJsonModule": true,
+    "types": ["node"]
+  },
+  "include": [
+    "test/shared-stack/**/*.ts",
+    "../../scripts/e2e/**/*.ts",
+    "../../scripts/e2e/**/*.mts"
+  ],
+  "exclude": ["node_modules", "dist"]
+}
