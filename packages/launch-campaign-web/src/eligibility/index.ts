@@ -147,6 +147,31 @@ export async function isNullifierClaimed(
   }
 }
 
+// The claim ledger is keyed by a signature-derived nullifier the server never links to an
+// address, so an input-time "already claimed" verdict can only come from what this device itself
+// learned at signature time. Kept on-device, consistent with "your address stays on your device".
+const CLAIMED_ADDRESSES_KEY = "lcw.claimed-addresses"
+
+export function rememberClaimedAddress(address: string): void {
+  try {
+    const seen = new Set<string>(JSON.parse(localStorage.getItem(CLAIMED_ADDRESSES_KEY) ?? "[]"))
+    seen.add(address.toLowerCase())
+    localStorage.setItem(CLAIMED_ADDRESSES_KEY, JSON.stringify([...seen]))
+  } catch {
+    // Best-effort: without it the claimed verdict still surfaces after signing.
+  }
+}
+
+export function isAddressKnownClaimed(address: string): boolean {
+  if (DEV_TOOLS_ENABLED && devKnobs.lookup === "claimed") return true
+  try {
+    const seen = JSON.parse(localStorage.getItem(CLAIMED_ADDRESSES_KEY) ?? "[]") as string[]
+    return seen.includes(address.toLowerCase())
+  } catch {
+    return false
+  }
+}
+
 /** Submit a generated proof; awarded=false means this (category, nullifier) was already claimed. */
 export async function submitClaim(result: ProofResult): Promise<{ awarded: boolean }> {
   const res = await fetch("/api/eligibility/claim", {

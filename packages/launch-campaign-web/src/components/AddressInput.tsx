@@ -6,14 +6,17 @@ export type LookupState =
   | { kind: "loading" }
   | { kind: "not-found" }
   | { kind: "found" }
-  /** Committed text that isn't an address at all (paste, blur or Enter). */
+  /** Text that can no longer become an address. */
   | { kind: "invalid" }
   /** The lookup request itself failed; editing or re-pasting the address retries. */
   | { kind: "error" }
-  /** Residual state after dismissing the already-claimed modal; never a lookup result. */
+  /** The address already claimed its tag (known to this device from signature time). */
   | { kind: "claimed" }
 
-/** Truncated address: muted 0x, bold head and tail, ellipsis in between (0x4a88…a6A9f). */
+/** Complete EVM address: only then does the truncated display replace the raw input. */
+const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/
+
+/** Truncated address: muted 0x, bold head and tail, ellipsis in between (0x19E7…Aff2A). */
 export function FormattedAddress({ address }: { address: string }) {
   const hex = address.startsWith("0x") ? address.slice(2) : address
   if (hex.length <= 12) {
@@ -39,14 +42,11 @@ export function AddressInput({
   state,
   onAddress,
   onClear,
-  onCommit,
 }: {
   address: string
   state: LookupState
   onAddress: (address: string) => void
   onClear: () => void
-  /** Paste, blur and Enter each ask the owner to render a verdict for what's in the field. */
-  onCommit: () => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [editing, setEditing] = useState(false)
@@ -54,18 +54,17 @@ export function AddressInput({
   const paste = async () => {
     try {
       const text = await navigator.clipboard.readText()
-      if (text.trim()) {
-        onAddress(text.trim())
-        onCommit()
-      } else inputRef.current?.focus()
+      if (text.trim()) onAddress(text.trim())
+      else inputRef.current?.focus()
     } catch {
       inputRef.current?.focus()
     }
   }
 
-  // The raw input stays mounted while empty or focused; the truncated display takes over on blur
-  // and hands editing back on click. The claimed residual state is clear-only (ULT-563).
-  const showRaw = !address || editing
+  // The raw input stays mounted only while the value is incomplete or being edited; a complete
+  // address always shows as the single-line truncated display, and clicking it hands editing back.
+  const complete = ADDRESS_RE.test(address)
+  const showRaw = !complete || editing
 
   const inputMod =
     state.kind === "not-found" || state.kind === "error" || state.kind === "invalid"
@@ -86,21 +85,19 @@ export function AddressInput({
             value={address}
             autoFocus
             onFocus={() => setEditing(true)}
-            onBlur={() => {
-              setEditing(false)
-              onCommit()
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                onCommit()
+            onBlur={() => setEditing(false)}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            onChange={(e) => {
+              const value = e.target.value.trim()
+              onAddress(value)
+              // A completed address swaps to the truncated display right away.
+              if (ADDRESS_RE.test(value)) {
+                setEditing(false)
                 e.currentTarget.blur()
               }
             }}
-            onChange={(e) => onAddress(e.target.value.trim())}
             spellCheck={false}
           />
-        ) : state.kind === "claimed" ? (
-          <FormattedAddress address={address} />
         ) : (
           <button className="lcw-field__edit" onClick={() => setEditing(true)} title="Edit address">
             <FormattedAddress address={address} />

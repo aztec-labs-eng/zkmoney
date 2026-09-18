@@ -15,8 +15,10 @@ import {
   devLatency,
   devSignOutcome,
   ensureFreshChecker,
+  isAddressKnownClaimed,
   isNullifierClaimed,
   lookupEligibleRoles,
+  rememberClaimedAddress,
   submitClaim,
 } from "../eligibility"
 import { useApp } from "../state/app"
@@ -29,6 +31,9 @@ const HELPER_SIGN_ACTIVE =
 
 /** Complete EVM address; partial or malformed input never reaches the lookup. */
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/
+
+/** Text that can still become an address as the user types; anything else is invalid right away. */
+const ADDRESS_PREFIX_RE = /^0(x[0-9a-fA-F]{0,40})?$/
 
 /** How long the check on the Sign button stays visible before the success page takes over. */
 const CHECK_BEAT_MS = 900
@@ -82,20 +87,23 @@ export function VerifyFlow() {
     return () => clearTimeout(timer)
   }, [step.id, setScreen, closeFlow])
 
-  // Paste or typing triggers the eligibility check automatically, no submit step. The check is
-  // local (downloaded tree), so the 350ms debounce only smooths typing; bumping the sequence
-  // invalidates any in-flight check.
+  // Paste or typing triggers the check automatically, no submit step: text that can no longer
+  // become an address is invalid immediately; a complete address is first checked against the
+  // claimed addresses this device has seen, then against the eligibility tree. The tree check is
+  // local, so the 350ms debounce only smooths typing; bumping the sequence invalidates any
+  // in-flight check.
   useEffect(() => {
     if (step.id !== "entry") return
-    if (lookup.kind === "claimed") {
-      lookupSeq.current++
-      return
-    }
     if (!ADDRESS_RE.test(address)) {
       lookupSeq.current++
-      // An empty field is back to the Empty state; a committed invalid verdict otherwise sticks
-      // (the commit ran before this effect, and wiping it here would undo the paste-time check).
-      setLookup((prev) => (address && prev.kind === "invalid" ? prev : { kind: "idle" }))
+      setLookup(
+        address && !ADDRESS_PREFIX_RE.test(address) ? { kind: "invalid" } : { kind: "idle" },
+      )
+      return
+    }
+    if (isAddressKnownClaimed(address)) {
+      lookupSeq.current++
+      setLookup({ kind: "claimed" })
       return
     }
     const seq = ++lookupSeq.current
@@ -116,11 +124,6 @@ export function VerifyFlow() {
   const clearAddress = () => {
     setAddress("")
     setLookup({ kind: "idle" })
-  }
-
-  /** Paste, blur and Enter each render a verdict: text that isn't an address gets the error state. */
-  const commitAddress = () => {
-    if (address && !ADDRESS_RE.test(address)) setLookup({ kind: "invalid" })
   }
 
   // Connect row: the AppKit (WalletConnect) modal opens only from here; once connected, the
@@ -154,7 +157,12 @@ export function VerifyFlow() {
     if (mocked) {
       setStep({ id: "signing" })
       await devLatency()
-      setStep(mocked === "already-claimed" ? { id: "claimed" } : { id: "error" })
+      if (mocked === "already-claimed") {
+        if (ADDRESS_RE.test(address)) rememberClaimedAddress(address)
+        setStep({ id: "claimed" })
+        return
+      }
+      setStep({ id: "error" })
       return
     }
 
@@ -189,8 +197,10 @@ export function VerifyFlow() {
       }
 
       // The nullifier is signature-derived, so a burned pair is knowable right here: skip the
-      // expensive proving for a wallet that already claimed.
+      // expensive proving for a wallet that already claimed. The signer address is remembered so
+      // the input-time check can answer for it from now on.
       if (await isNullifierClaimed(category, eligibilityNullifier(signature))) {
+        rememberClaimedAddress(signer)
         setStep({ id: "claimed" })
         return
       }
@@ -205,6 +215,7 @@ export function VerifyFlow() {
         markRolesVerified(["past-zk-user"])
         setStep({ id: "success" })
       } else {
+        rememberClaimedAddress(signer)
         setStep({ id: "claimed" })
       }
     } catch (err) {
@@ -221,11 +232,9 @@ export function VerifyFlow() {
     }
   }
 
-  const dismissClaimed = () => {
-    // Address stays populated with the inline amber warning; the (X) affordance clears it.
-    setLookup({ kind: "claimed" })
-    setStep({ id: "entry" })
-  }
+  // Back to the entry sheet; the address is now remembered as claimed, so the lookup re-renders
+  // the amber verdict and the (X) affordance clears it.
+  const dismissClaimed = () => setStep({ id: "entry" })
 
   if (step.id === "error") {
     return (
@@ -307,7 +316,6 @@ export function VerifyFlow() {
           state={lookup}
           onAddress={setAddress}
           onClear={clearAddress}
-          onCommit={commitAddress}
         />
         {showSign && (
           <div className="lcw-verify__sign">

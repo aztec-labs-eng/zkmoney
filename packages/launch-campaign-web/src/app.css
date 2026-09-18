@@ -1588,6 +1588,7 @@ button {
 .lcw-addr {
   font-size: 11px;
   line-height: 20px;
+  white-space: nowrap;
   color: var(--text-primary);
 }
 

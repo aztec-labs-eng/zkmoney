@@ -93,7 +93,7 @@ export function DevPanel() {
 
       <label>Next address lookup</label>
       <div className="lcw-dev__row">
-        {(["auto", "not-found", "one-role"] as const).map((value) => (
+        {(["auto", "not-found", "one-role", "claimed"] as const).map((value) => (
           <button
             key={value}
             className={devKnobs.lookup === value ? "is-active" : ""}

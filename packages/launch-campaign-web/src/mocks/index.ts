@@ -63,7 +63,7 @@ export type WaiverPolicy = "auto" | "free" | "expired"
 
 export interface DevKnobs {
   /** Outcome of the next address lookup. "auto" runs the real local tree check (src/eligibility). */
-  lookup: "auto" | "not-found" | "one-role"
+  lookup: "auto" | "not-found" | "one-role" | "claimed"
   /** Free-tag window for the deposit quote. */
   waiver: WaiverPolicy
   /** Outcome of the next signature attempt. "success" runs the real sign/prove/submit flow. */
@@ -95,7 +95,8 @@ const params = new URLSearchParams(window.location.search)
 if (DEV_TOOLS_ENABLED) {
   if (params.get("reset") === "1") resetAllPersistence()
   const lookup = params.get("lookup")
-  if (lookup === "not-found" || lookup === "one-role") devKnobs.lookup = lookup
+  if (lookup === "not-found" || lookup === "one-role" || lookup === "claimed")
+    devKnobs.lookup = lookup
   const sign = params.get("sign")
   if (sign === "already-claimed" || sign === "failure" || sign === "success") devKnobs.sign = sign
   const waiver = params.get("waiver")
