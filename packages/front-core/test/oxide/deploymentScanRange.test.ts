@@ -79,6 +79,15 @@ describe("deploymentScanRange", () => {
     expect(getBlock).not.toHaveBeenCalled()
   })
 
+  it("collapses onto the head rather than inverting when deployedAtBlock is above it", async () => {
+    // An RPC behind a freshly published manifest. An inverted range is skipped whole by
+    // chunkedContractEvents, which reads as a clean scan that found nothing.
+    const { client } = chain()
+    await expect(
+      deploymentScanRange(client, tuple({ deployedAtBlock: "30000" }), 25_000n),
+    ).resolves.toEqual({ fromBlock: 25_000n, toBlock: 25_000n })
+  })
+
   it("falls back to the block of deployedAt, not of the later updatedAt", async () => {
     const { client } = chain()
     await expect(deploymentScanRange(client, tuple(), 25_000n)).resolves.toEqual({

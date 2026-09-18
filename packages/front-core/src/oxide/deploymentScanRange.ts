@@ -4,7 +4,7 @@ import type { PublicClient } from "viem"
 type BlockReader = Pick<PublicClient, "getBlock" | "getBlockNumber">
 
 /**
- * Finds the first block at or after `timestampSec`.
+ * Finds the first block at or after `timestampSec`, in whole seconds.
  * Returns `undefined` if the chain has not reached `timestampSec` yet.
  */
 export async function findBlockAtTime(
@@ -75,14 +75,17 @@ export async function deploymentScanRange(
   const toBlock = head ?? (await publicClient.getBlockNumber({ cacheTime: 0 }))
 
   // If the deployment has a known block number, use it.
-  if (tuple.deployedAtBlock !== undefined) {
-    return { fromBlock: BigInt(tuple.deployedAtBlock), toBlock }
-  }
+  const start =
+    tuple.deployedAtBlock !== undefined
+      ? BigInt(tuple.deployedAtBlock)
+      : await cached(tuple, (deployedAtMs) =>
+          findBlockAtTime(publicClient, Math.floor(deployedAtMs / 1000), toBlock),
+        )
 
-  const fromBlock = await cached(tuple, (deployedAtMs) =>
-    findBlockAtTime(publicClient, Math.floor(deployedAtMs / 1000), toBlock),
-  )
+  // The deployment starts above the head — an RPC behind it, or a chain that has not reached
+  // `deployedAt`. Either way nothing about it can be below the head, so the window collapses onto
+  // the head.
+  const fromBlock = start === undefined || start > toBlock ? toBlock : start
 
-  // If nothing has reached `deployedAt` yet, the deployment's window holds only the head.
-  return { fromBlock: fromBlock ?? toBlock, toBlock }
+  return { fromBlock, toBlock }
 }

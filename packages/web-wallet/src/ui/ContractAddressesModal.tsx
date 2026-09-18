@@ -22,6 +22,7 @@ type TupleNonAddress =
   | "gitSha"
   | "timestamp"
   | "deployedAt"
+  | "deployedAtBlock"
   | "chainId"
   | "enclaveUrl"
   | "pcr0"
