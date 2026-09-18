@@ -20,7 +20,8 @@ const MINT_KEY =
 const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../backend")
 
 /** anvil #9 — never a deployer or relayer key, so a withdrawal to it is unambiguous. */
-export const L1_RECIPIENT = "0xa0Ee7A142d267C1f36714E4a8F75612F20a79720"
+export const L1_RECIPIENT =
+  process.env.E2E_L1_RECIPIENT ?? "0xa0Ee7A142d267C1f36714E4a8F75612F20a79720"
 
 export interface ManifestDeployment {
   portal: string

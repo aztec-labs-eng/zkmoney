@@ -1,3 +1,4 @@
+import { suiteHandle } from "../../../../scripts/e2e/suite-client"
 import { expect, test } from "@playwright/test"
 import { mineBlocks } from "../support/chain"
 import {
@@ -74,7 +75,7 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   page,
 }) => {
   test.setTimeout(FLOW_TIMEOUT * 2)
-  const handle = `fd${Date.now().toString(36)}`
+  const handle = suiteHandle("fd")
   await addVirtualAuthenticator(context, page)
   forwardBrowserProblems(page, "device A")
   page.on("console", (m) => {

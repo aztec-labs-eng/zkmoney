@@ -84,7 +84,9 @@ it("account holder claims a direct paylink as USDC through the running relayer",
     }
     const creator = await createAccount()
     const recipient = await createAccount()
-    const l1Recipient = privateKeyToAccount(generatePrivateKey()).address
+    const l1Recipient =
+      (process.env.E2E_L1_RECIPIENT as `0x${string}` | undefined) ??
+      privateKeyToAccount(generatePrivateKey()).address
     const deductions = {
       processorTip: 10n ** 17n,
       proverTip: 0n,

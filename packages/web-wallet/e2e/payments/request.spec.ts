@@ -1,3 +1,4 @@
+import { suiteHandle } from "../../../../scripts/e2e/suite-client"
 import { expect, test } from "@playwright/test"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
 import { onboard } from "../support/onboarding"
@@ -25,7 +26,7 @@ test("request link: minted from Receive, read by a browser with no account", asy
   forwardBrowserProblems(page)
   await context.grantPermissions(["clipboard-read", "clipboard-write"])
 
-  const tag = `rq${Date.now().toString(36)}`
+  const tag = suiteHandle("rq")
   await onboard(page, tag, FLOW_TIMEOUT)
 
   // Minting derives and publishes a FRESH SIPA for the payee rather than drawing on the pool, so

@@ -1,3 +1,4 @@
+import { suiteHandle } from "../../../../scripts/e2e/suite-client"
 import { expect, test } from "@playwright/test"
 import {
   addVirtualAuthenticator,
@@ -27,7 +28,7 @@ test("a committed session reopens without a prompt, logs back in after a logout,
   page,
 }) => {
   test.setTimeout(FLOW_TIMEOUT)
-  const handle = `sc${Date.now().toString(36)}`
+  const handle = suiteHandle("sc")
   await addVirtualAuthenticator(context, page)
   forwardBrowserProblems(page)
   await onboard(page, handle, FLOW_TIMEOUT)

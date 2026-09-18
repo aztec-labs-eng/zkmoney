@@ -143,7 +143,9 @@ it("account holder claims an email paylink as USDC through the running relayer",
     const recipient = await createAccount()
 
     // The leg first: its escrow is what the proof must name, and the link only needs the vkey.
-    const l1Recipient = privateKeyToAccount(generatePrivateKey()).address
+    const l1Recipient =
+      (process.env.E2E_L1_RECIPIENT as `0x${string}` | undefined) ??
+      privateKeyToAccount(generatePrivateKey()).address
     const deductions = {
       processorTip: 10n ** 17n,
       proverTip: 0n,

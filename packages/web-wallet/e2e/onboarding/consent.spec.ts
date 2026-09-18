@@ -1,3 +1,4 @@
+import { suiteHandle } from "../../../../scripts/e2e/suite-client"
 import { expect, test, type Page } from "@playwright/test"
 import { addVirtualAuthenticator, FLOW_TIMEOUT } from "../support/browser"
 import { onboard } from "../support/onboarding"
@@ -28,7 +29,7 @@ test("consent granted: the funnel entry posts to the ingest API", async ({ conte
   })
   await addVirtualAuthenticator(context, page)
 
-  await onboard(page, `ag${Date.now().toString(36)}`, FLOW_TIMEOUT, { consent: "grant" })
+  await onboard(page, suiteHandle("ag"), FLOW_TIMEOUT, { consent: "grant" })
 
   // The funnel starts at the decision: onboarding_started fires once the prompt is answered.
   await expect.poll(() => events.map((e) => e.event)).toContain("onboarding_started")
@@ -48,7 +49,7 @@ test("consent declined: nothing is ever sent and the decline persists", async ({
   await interceptEvents(page, (method) => attempts.push(method))
   await addVirtualAuthenticator(context, page)
 
-  await onboard(page, `ad${Date.now().toString(36)}`, FLOW_TIMEOUT, { consent: "decline" })
+  await onboard(page, suiteHandle("ad"), FLOW_TIMEOUT, { consent: "decline" })
   const share = page.getByRole("button", { name: "Share anonymous data" })
   await expect(share).toHaveCount(0)
   expect(attempts).toEqual([])
