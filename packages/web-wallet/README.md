@@ -25,9 +25,7 @@ is idempotent — it completes a partially-up stack, detects a wiped chain under
 
 ### What the suite covers
 
-Specs live under `e2e/` in one folder per rail, and the folders are what CI shards on
-(`e2e/support/shards.json`). Everything shared — chain control, L1 funding, the onboarding walk,
-balance reads — lives in `e2e/support/` and holds no specs of its own.
+Specs live under `e2e/` in one folder per rail. CI schedules them through [`scripts/e2e/suites.json`](../../scripts/e2e/suites.json): a provider-neutral runner sends ordinary suites through a configurable local lane pool against one shared sandbox, expiry suites run sequentially afterward, and migration has its own stack. See the [shared E2E runbook](../../docs/ci-shared-e2e.md). Shared helpers for chain control, L1 funding, onboarding and balance reads live in `e2e/support/` and hold no specs of their own.
 
 | Folder        | Rail                                                                                                   |
 | ------------- | ------------------------------------------------------------------------------------------------------ |
@@ -60,19 +58,12 @@ pnpm test:e2e:debug                     # Playwright Inspector, step through
 pnpm test:e2e:report                    # open the HTML report from the last run
 ```
 
-Every run leaves an HTML report in `playwright-report/`; a failing test additionally keeps a
-trace, a video and a screenshot under `test-results/` (open one with
-`pnpm exec playwright show-trace <trace.zip>`). CI uploads both as the `web-wallet-e2e-report`
-artifact. Retries are deliberately off — a red is a bug to fix, so the first failure has to carry
-enough evidence to diagnose it.
+Local runs leave an HTML report in `playwright-report/`; a failing test additionally keeps a trace, a video and a screenshot under `test-results/` (open one with `pnpm exec playwright show-trace <trace.zip>`). Shared CI runs keep separate report directories for each suite in the `shared-e2e-<run>-<attempt>` artifact; migration uploads `web-wallet-e2e-report-migration`. Retries are deliberately off — a red is a bug to fix, so the first failure has to carry enough evidence to diagnose it.
 
 `PW_REUSE_SERVER=1` reuses whatever already serves the port instead of rebuilding — worth it while
 iterating on a spec, wrong the moment you touch app source or a contract artifact.
 
-A sandbox that has been up a while has a chain clock behind wall time (it only advances when a
-block is mined), which makes every registration open already expired. The suite's global setup
-warps the chain up to now before the first spec, so a long-lived local stack behaves like a fresh
-CI one.
+A sandbox that has been up a while has a chain clock behind wall time (it only advances when a block is mined), which makes every registration open already expired. Local global setup warps the chain up to now before the first spec. Shared CI initializes the clock once on the host and coordinates subsequent mining and expiry warps across suites.
 
 ## Pointing it at another network
 
