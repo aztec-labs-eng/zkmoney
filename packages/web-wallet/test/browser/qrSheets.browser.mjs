@@ -35,13 +35,14 @@ after(async () => {
   console.info(`QR sheet evidence: ${output}`)
 })
 
+// Touch cases emulate a phone and scroll the sheet by swiping; the rest use the wheel.
 const cases = [
   { width: 1280, height: 832 },
-  { width: 390, height: 844 },
+  { width: 390, height: 844, touch: true },
   { width: 641, height: 667 },
-  { width: 640, height: 667 },
+  { width: 640, height: 667, touch: true },
   // Wide landscape phone: above the mobile breakpoint, shorter than the sheet.
-  { width: 844, height: 390, mustOverflow: true },
+  { width: 844, height: 390, touch: true, mustOverflow: true },
   { width: 1280, height: 480, mustOverflow: true },
 ]
 const near = (actual, expected, label) => assert.ok(Math.abs(actual - expected) < 1, `${label}: ${actual}, expected ${expected}`)
@@ -105,28 +106,47 @@ async function measure(dialog) {
   })
 }
 
-// A wheel gesture over the sheet: the sheet, not a shrunken child, owns the overflow.
-async function wheelToEnd(page, dialog) {
+// The sheet's entrance animation must end before its geometry is read.
+const animationsDone = (dialog) => dialog.locator(":scope > .ww-modal").evaluate((el) =>
+  Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished.catch(() => {}))))
+
+// A user gesture over the sheet (a swipe dispatched as touch points, or the wheel): the sheet, not a
+// shrunken child, owns the overflow.
+async function gestureToEnd(page, dialog, touch) {
   const sheet = dialog.locator(":scope > .ww-modal")
   const box = await sheet.boundingBox()
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  const x = box.x + box.width / 2
+  const cdp = touch ? await page.context().newCDPSession(page) : null
   for (let i = 0; i < 20; i += 1) {
-    await page.mouse.wheel(0, 400)
-    await page.waitForTimeout(50)
+    if (touch) {
+      const from = Math.round(box.y + box.height * 0.85)
+      const to = Math.round(box.y + box.height * 0.15)
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: from }] })
+      for (let y = from - 10; y >= to; y -= 10) {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y }] })
+      }
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+      await page.waitForTimeout(200)
+    } else {
+      await page.mouse.move(x, box.y + box.height / 2)
+      await page.mouse.wheel(0, 400)
+      await page.waitForTimeout(50)
+    }
     const atEnd = await sheet.evaluate((el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 1)
-    if (atEnd) return
+    if (atEnd) break
   }
+  await cdp?.detach()
 }
 
-for (const { width, height, mustOverflow } of cases) {
-  test(`QR sheets keep the square code and copy row reachable at ${width}x${height}`, { timeout: 180_000 }, async () => {
+for (const { width, height, touch = false, mustOverflow } of cases) {
+  test(`QR sheets keep the square code and copy row reachable at ${width}x${height}${touch ? " (touch)" : ""}`, { timeout: 180_000 }, async () => {
     const name = `${width}x${height}`
-    const report = { source, viewport: { width, height }, sheets: {}, ok: false }
+    const report = { source, viewport: { width, height, touch }, sheets: {}, ok: false }
     const failures = []
     try {
       for (const sheet of sheets) {
         const context = await browser.newContext({
-          viewport: { width, height }, deviceScaleFactor: 1, reducedMotion: "reduce",
+          viewport: { width, height }, deviceScaleFactor: 1, reducedMotion: "reduce", hasTouch: touch, isMobile: touch,
           colorScheme: "dark", serviceWorkers: "block", locale: "en-US", timezoneId: "UTC",
         })
         try {
@@ -139,10 +159,11 @@ for (const { width, height, mustOverflow } of cases) {
           const dialog = dialogFor(page, sheet.label)
           await dialog.locator(".ww-qr-card__code svg").waitFor({ state: "visible" })
           await settle(page)
+          await animationsDone(dialog)
           const top = await measure(dialog)
           const before = `${name}-${sheet.name}-top.png`
           const beforePixels = await page.screenshot({ path: path.join(output, before), animations: "disabled" })
-          await wheelToEnd(page, dialog)
+          await gestureToEnd(page, dialog, touch)
           const end = await measure(dialog)
           const after = `${name}-${sheet.name}-end.png`
           const afterPixels = await page.screenshot({ path: path.join(output, after), animations: "disabled" })
@@ -159,7 +180,7 @@ for (const { width, height, mustOverflow } of cases) {
             assert.ok(top.scrollWidth <= width, `${label} adds no horizontal page scroll`)
             if (mustOverflow) assert.equal(top.sheet.overflows, true, `${label} sheet content exceeds the viewport`)
             if (top.sheet.overflows) {
-              assert.ok(end.sheet.scrollTop > 0, `${label} wheel scrolls the sheet`)
+              assert.ok(end.sheet.scrollTop > 0, `${label} ${touch ? "swipe" : "wheel"} scrolls the sheet`)
               assert.equal(end.sheet.scrolledToEnd, true, `${label} sheet scrolls to its end`)
             }
             assert.equal(end.copy.withinSheet, true, `${label} copy row "${end.copy.name}" is within the scrolled sheet`)

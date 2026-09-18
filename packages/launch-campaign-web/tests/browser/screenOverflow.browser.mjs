@@ -72,6 +72,7 @@ const screens = [
     name: "landing", path: "/?screen=landing", ready: ".lcw-landing__content", first: ".lcw-landing__text",
     targets: [
       { name: "reserve", find: (page) => page.getByRole("button", { name: "Reserve your tag" }) },
+      { name: "terms", find: (page) => page.getByRole("link", { name: "TERMS AND CONDITIONS" }) },
       { name: "privacy", find: (page) => page.getByRole("link", { name: "PRIVACY POLICY" }) },
     ],
   },
