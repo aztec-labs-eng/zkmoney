@@ -182,7 +182,7 @@ export function publishKey(cacheKey: string, entry: CachedSipa): string {
  * SIPANote is on-chain and the relayer watches it with no listen timeout — so pooled entries are
  * good until popped. Each fill burns one sponsored-broadcast slot of the daily quota.
  */
-export const SIPA_POOL_TARGET = 5
+export const SIPA_POOL_TARGET = 1
 
 const poolStorageKey = (cacheKey: string) => `${cacheKey}.pool`
 
