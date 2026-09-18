@@ -1,0 +1,175 @@
+/**
+ * Create name-bound grant tokens in the account-service database.
+ *
+ *   DATABASE_URL=... ENS_DOMAIN=zk.money pnpm --silent db:grant:names -- --name alice > grants.json
+ *   DATABASE_URL=... ENS_DOMAIN=zk.money pnpm --silent db:grant:names -- --csv names.csv > grants.json
+ *
+ * CSV input must contain one `name` column. Only token hashes are stored, so the emitted JSON is
+ * the sole copy of the bearer tokens: `--out` writes it 0600 and refuses to overwrite, and a bare
+ * run refuses a terminal rather than leaving tokens in scrollback.
+ */
+
+import { createHash, randomBytes } from "node:crypto"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { resolve } from "node:path"
+import { parseArgs } from "node:util"
+import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
+import { namehash, normalize } from "viem/ens"
+
+import { createPool } from "./pool.js"
+
+const TAG_SHAPE = /^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/
+
+interface Grant {
+  name: string
+  grantToken: string
+  nameHash: string
+  tokenHash: string
+}
+
+function usage(): string {
+  return `Usage:
+  pnpm --silent db:grant:names -- --name <bare-name> [--out <path>]
+  pnpm --silent db:grant:names -- --csv <one-column-csv> [--out <path>]
+
+Options:
+  --out   write the grants JSON to a new 0600 file instead of stdout
+
+Required environment:
+  DATABASE_URL  account-service Postgres connection string
+  ENS_DOMAIN    wire domain, for example zk.money or oxidestaging.eth
+`
+}
+
+/** pnpm runs the script from the package directory; paths the operator typed are relative to theirs. */
+function fromInvocationDirectory(path: string): string {
+  return resolve(process.env.INIT_CWD ?? process.env.PWD ?? process.cwd(), path)
+}
+
+function namesFromCsv(path: string): string[] {
+  const [header, ...rows] = readFileSync(fromInvocationDirectory(path), "utf8")
+    .replace(/^\uFEFF/, "")
+    .split(/\r?\n/)
+
+  if (header !== "name") {
+    throw new Error(`${path}: expected a single CSV column headed "name"`)
+  }
+
+  return rows.filter((row) => row !== "")
+}
+
+function isEnsNormalized(name: string): boolean {
+  try {
+    return normalize(name) === name
+  } catch {
+    return false
+  }
+}
+
+function validateNames(names: readonly string[]): void {
+  if (names.length === 0) throw new Error("no names supplied")
+
+  const seen = new Set<string>()
+  for (const name of names) {
+    const hasCanonicalShape =
+      name === name.trim() && name.length <= MAX_TAG_LENGTH && TAG_SHAPE.test(name)
+
+    if (!hasCanonicalShape || !isEnsNormalized(name)) {
+      throw new Error(`invalid name "${name}": expected a canonical lowercase bare name`)
+    }
+    if (seen.has(name)) throw new Error(`duplicate name "${name}"`)
+    seen.add(name)
+  }
+}
+
+function prepareGrant(name: string, ensDomain: string): Grant {
+  const grantToken = randomBytes(32).toString("base64url")
+  return {
+    name,
+    grantToken,
+    nameHash: namehash(`${name}.${ensDomain}`).slice(2),
+    tokenHash: createHash("sha256").update(grantToken, "utf8").digest("hex"),
+  }
+}
+
+/** Returns each grant's operator-facing id, keyed by token hash — RETURNING has no ordering. */
+async function insertGrants(grants: readonly Grant[]): Promise<Map<string, string>> {
+  const pool = createPool()
+  try {
+    const result = await pool.query<{ id: string; token_hash: string }>(
+      `INSERT INTO name_grants (token_hash, name_hash)
+       SELECT decode(input.token_hash, 'hex'), decode(input.name_hash, 'hex')
+       FROM unnest($1::text[], $2::text[]) AS input(token_hash, name_hash)
+       RETURNING id, encode(token_hash, 'hex') AS token_hash`,
+      [grants.map((grant) => grant.tokenHash), grants.map((grant) => grant.nameHash)],
+    )
+    return new Map(result.rows.map((row) => [row.token_hash, row.id]))
+  } finally {
+    await pool.end()
+  }
+}
+
+async function main(): Promise<void> {
+  const rawArgs = process.argv.slice(2)
+  const { values } = parseArgs({
+    args: rawArgs[0] === "--" ? rawArgs.slice(1) : rawArgs,
+    options: {
+      name: { type: "string" },
+      csv: { type: "string" },
+      out: { type: "string" },
+      help: { type: "boolean", short: "h", default: false },
+    },
+  })
+
+  if (values.help) {
+    process.stdout.write(usage())
+    return
+  }
+  if (values.name && values.csv) throw new Error("pass --name or --csv, not both")
+
+  // Settled before anything is minted: a grant whose token cannot be delivered is unrecoverable.
+  const outPath = values.out ? fromInvocationDirectory(values.out) : undefined
+  if (outPath && existsSync(outPath)) throw new Error(`refusing to overwrite ${outPath}`)
+  if (!outPath && process.stdout.isTTY) {
+    throw new Error(
+      "refusing to print grant tokens to a terminal; pass --out <path> or redirect stdout",
+    )
+  }
+
+  let names: string[]
+  if (values.name) {
+    names = [values.name]
+  } else if (values.csv) {
+    names = namesFromCsv(values.csv)
+  } else {
+    throw new Error("pass either --name or --csv")
+  }
+  validateNames(names)
+
+  if (!process.env.DATABASE_URL?.trim()) throw new Error("DATABASE_URL is required")
+  const ensDomain = process.env.ENS_DOMAIN?.trim()
+  if (!ensDomain) throw new Error("ENS_DOMAIN is required")
+
+  const grants = names.map((name) => prepareGrant(name, ensDomain))
+  const ids = await insertGrants(grants)
+
+  // id revokes the grant without the token; nameHash is what the revocation query keys on.
+  const output = grants.map(({ name, grantToken, tokenHash, nameHash }) => ({
+    id: ids.get(tokenHash),
+    name,
+    grantToken,
+    nameHash,
+  }))
+  const payload = `${JSON.stringify({ grants: output }, null, 2)}\n`
+  if (outPath) {
+    writeFileSync(outPath, payload, { mode: 0o600, flag: "wx" })
+    process.stderr.write(`wrote ${grants.length} grant token(s) to ${outPath}\n`)
+  } else {
+    process.stdout.write(payload)
+  }
+}
+
+main().catch((error) => {
+  console.error(error instanceof Error ? error.message : error)
+  process.exitCode = 1
+})

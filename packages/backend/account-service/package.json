@@ -11,6 +11,8 @@
     "pretest:ts": "node ../../../scripts/build-oxide-tee.mjs",
     "test:ts": "vitest run",
     "db:migrate": "tsx src/db/migrate.ts",
+    "db:grant:names": "tsx src/db/grantNames.ts",
+    "db:revoke:name": "tsx src/db/revokeNames.ts",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down"
   },
