@@ -24,13 +24,25 @@ Legacy source tuples use the public Oxide legacy APIs for recovery-address predi
 
 Deploy a release with the current profile first. Its build stamp declares `profileCompatibility: history-v1`. A later release can append a profile version and move `current` only when that compatibility release is already the observed baseline. Historical entries and shared identity fields must remain unchanged.
 
+## Merges to next
+
+A merge to `next` that changes the wallet sources publishes this target again. Only a push to `next` composes a request. A run that an operator starts by hand must supply a reviewed request, because that operator chooses the branch, and an empty request would publish that branch through somebody else's approved release. The workflow and the composer both apply this rule. The merge does not compose new release inputs. It reads the canonical lock, loads the request that the last completed release saved, and keeps every approved value in it: the artifact catalog, the browser RPC pin, the profile bytes, the registration authority, the account API references and the viewer and node credential references. It replaces the Git revision with the merged commit, observes a fresh baseline for the conditional writes, and drops any `supersedes` from the release it cloned. A merge refuses any target except `canonical-staging`.
+
+The first merge after this behavior lands fails, because releases before it saved no request. It reports that the last release saved no request. Dispatch one reviewed release from a branch that contains this behavior, because only that code saves the request. A rerun of an older release does not store one. Later merges then publish without an operator.
+
+A merge also fails when no release owns the target, when the last release is unfinished, when the saved request does not hash to the request identifier that the lock names, or when another release completes between the two reads. Each failure stops before any write.
+
+The hash binds the request to the lock. It does not prove that a person approved the request. A writer who can change objects in the wallet bucket can write a request and the lock that names it, and a later merge then carries those values forward. IAM controls that write access; the release lock does not replace it.
+
+A merge accepts the cloud state it finds. It does not compare the distribution configuration, the proxy revision or the account task images against the last approved release, because a backend deploy changes them between releases. The approved identity pins still apply: the publisher checks the registration authority, the account test mode, the tier and the database parameter against the reviewed values, and it still refuses a change that happens during publication. Review an infrastructure change before you merge; the canonical lock does not block a Terraform apply.
+
 ## Publication and recovery
 
-The publisher saves every release object under its content hash, then writes an immutable request journal. It takes the canonical S3 lock with a conditional write. It verifies assets before it changes the profile or HTML entrypoints. It saves previous mutable bytes under `releases/rollback/<request-id>/`. It verifies origin bytes and authenticated CDN delivery before it marks the lock complete. Existing assets remain available to open tabs.
+The publisher saves every release object under its content hash, then writes an immutable request journal. It also saves the request itself beside that journal, so a later merge can clone its approved values. It takes the canonical S3 lock with a conditional write. It verifies assets before it changes the profile or HTML entrypoints. It saves previous mutable bytes under `releases/rollback/<request-id>/`. It verifies origin bytes and authenticated CDN delivery before it marks the lock complete. Existing assets remain available to open tabs.
 
 The SQLite WASM and worker files use shared URLs. Their bytes must remain unchanged. A future runtime update must introduce versioned URLs before it can change this pair. The canonical publisher retains the proxy function; proxy changes require a separate reviewed plan.
 
-Rerun the same saved plan after an interruption. The producer reloads the exact saved release objects, so a changed rebuild cannot replace them. A completed retry verifies the release and performs no object writes. Missing saved bytes, a changed environment or a concurrent object write stops the release.
+Rerun the same saved plan after an interruption. The producer reloads the exact saved release objects, so a changed rebuild cannot replace them. A completed retry verifies the release and writes no bundle object. A release that ran before the publisher saved requests writes its saved request on the retry, and nothing else. Missing saved bytes, a changed environment or a concurrent object write stops the release.
 
 If the original request cannot continue, capture a fresh baseline and create a residual plan with `supersedes` set to the observed request ID. This is an explicit ownership transition. It accepts only the exact observed lock and object versions. It retains both journals and rollback copies. An older request cannot resume after this transition.
 

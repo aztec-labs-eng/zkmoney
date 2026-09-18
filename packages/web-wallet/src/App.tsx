@@ -1,5 +1,5 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { Network } from "@obsidion/sdk"
+import { ContractService, Network, createNode } from "@obsidion/sdk"
 import { lazy, Suspense, useEffect, useState } from "react"
 import {
   AccountProvider,
@@ -97,6 +97,7 @@ import { SettingsScreen } from "./ui/screens/SettingsScreen"
 function createAppServices() {
   const config = getConfig()
   const storageAdapter = webStorage
+  const node = createNode(config.nodeUrl, config.nodeApiKey)
   // Construct the ContactStorage singleton first so it carries the cross-tab write lock and the
   // storage-event invalidation seam; ObsidionCoreProvider's later get() reuses this instance.
   ContactStorage.get(storageAdapter, contactsWriteLock)
@@ -127,6 +128,17 @@ function createAppServices() {
         l1RpcUrl: config.l1RpcUrl,
         l1Chain: config.l1Chain,
         transformEnclaveUrl: (url) => (config.enclaveUrl ? `${config.enclaveUrl}/rpc` : url),
+        // The pinned enclave must be approved on the active token before it is handed to the
+        // services. Same node the PXE boots against; the token resolves once the contract
+        // service is up, so the connect skips until then.
+        getNode: () => node,
+        getTokenAddress: async () => {
+          try {
+            return await ContractService.getInstance().getContractAddress("oxideToken")
+          } catch {
+            return undefined // getInstance throws before the provider constructs the singleton
+          }
+        },
       }),
     },
   }

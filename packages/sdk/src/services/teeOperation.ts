@@ -1,4 +1,5 @@
 import { BatchCall, Contract, ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
+import type { AztecNode } from "@aztec/aztec.js/node"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { Capsule } from "@aztec/stdlib/tx"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -36,6 +37,7 @@ import {
   type PayloadFinalizer,
 } from "../obsidion/stagedExecution.js"
 import { benchmarkRegistry } from "../obsidion/benchmark/benchmarkRegistry.js"
+import { assertSigningKeyApproved, assertTeeSignerApproved } from "./teeSignerApproval.js"
 import { benchNow } from "../obsidion/benchmark/proveTimingExtract.js"
 import { readTimingBenchFlag } from "../obsidion/proving-progress-helpers.js"
 
@@ -79,6 +81,12 @@ export interface LoadTeeSignerOptions {
   timeouts?: Partial<Timeouts>
   /** Attempts (obtain a pin, then send) per operation before giving up. Defaults to 3. */
   maxAttempts?: number
+  /**
+   * Refuse the pinned enclave unless the token approved its key, read at the `latest` block. The
+   * connect otherwise verifies the L1 binding only, and a wallet handed an unapproved pin would only
+   * learn at sign time. Retrying the connect re-pins and can land on an approved enclave.
+   */
+  l2Approval?: { node: AztecNode; tokenAddress: AztecAddress }
 }
 
 /**
@@ -93,6 +101,8 @@ export interface LoadTeeSignerOptions {
  *   - the attestation's `(secp256k1 pubkey, P-256 encryption pubkey)` do not match
  *     the binding's keys
  *   - the underlying HTTP `getAttestation` call times out or rejects
+ *   - `opts.l2Approval` is set and the pinned key is not in the token's `approved_signers`
+ *     (`TeeSignerNotApprovedError`); no signer is returned
  *
  * NOTE: the full Nitro COSE_Sign1 attestation is NOT re-verified client-side
  * by `connect()`. That verification was done L1-side at register-enclave
@@ -115,10 +125,22 @@ export async function loadTeeSigner(
   opts?: LoadTeeSignerOptions,
 ): Promise<TeeSigner> {
   const portal = new OxidePortalContract(viemClient, portalAddress)
-  return await FleetSigner.connect(url, portal, {
+  const signer = await FleetSigner.connect(url, portal, {
     ...(opts?.timeouts ? { timeouts: opts.timeouts } : {}),
     ...(opts?.maxAttempts !== undefined ? { maxAttempts: opts.maxAttempts } : {}),
   })
+  if (opts?.l2Approval) {
+    const { node, tokenAddress } = opts.l2Approval
+    const latest = await node.getBlockData("latest")
+    if (!latest) throw new Error("loadTeeSigner: no latest block to read the enclave approval at")
+    await assertTeeSignerApproved({
+      node,
+      tokenAddress,
+      publicKey: signer.publicKey,
+      blockHash: await latest.header.hash(),
+    })
+  }
+  return signer
 }
 
 /**
@@ -282,6 +304,9 @@ export function requireSpendMetadataResolver(
  *     objects: kept local to the finalizer closure and never returned.
  *     Callers must not log, persist, or propagate them beyond the immediate
  *     dispatch site.
+ *   - The finalizer rejects with `TeeSignerNotApprovedError` when the key that
+ *     signed is not in the token's `approved_signers` at the anchor block; no
+ *     capsule or batch is built and nothing reaches `send`.
  */
 export async function buildTeeOperation(
   ctx: L2SubmitContext,
@@ -488,6 +513,15 @@ export async function buildTeeOperation(
     const { createdNotes, withdrawals } = tokenOperation
     const opAnchorBlockHeader = tokenOperation.anchorBlockHeader
 
+    // The key that signed, checked before any capsule or batch exists; the recipient's PXE would
+    // drop every note signed by an unapproved key. The TEE metadata capsule carries this same key.
+    const signerPublicKey = await assertSigningKeyApproved({
+      signer,
+      node,
+      tokenAddress: tokenContract.address,
+      blockHash: anchorBlockHash,
+    })
+
     // 2c. Assemble the production batch.
     // Real signature capsules cover post-squash insertions; dummies cover transient pairs.
     const sigCapsules = await Promise.all(
@@ -532,10 +566,7 @@ export async function buildTeeOperation(
       ...withdrawalSigCapsules,
     ]
 
-    const teeMetadata = TEEMetadata.fromPublicKey(
-      signer.publicKey,
-      await opAnchorBlockHeader.hash(),
-    )
+    const teeMetadata = TEEMetadata.fromPublicKey(signerPublicKey, await opAnchorBlockHeader.hash())
     const realBatchCalls: ContractFunctionInteraction[] = []
     for (const op of operations) {
       realBatchCalls.push(buildOperationCall(op, realCallCapsules))

@@ -64,7 +64,14 @@ function fixture(production = false) {
     kvsEtag: "reviewed-etag",
   }
   const calls = [],
-    requests = []
+    requests = [],
+    s3calls = []
+  const s3 = async (name, input) => {
+    s3calls.push({ name, input })
+    if (name === "HeadBucket") return {}
+    if (name === "GetObject") throw Object.assign(new Error("missing"), { name: "NoSuchKey" })
+    throw new Error(`Unexpected S3 command ${name}`)
+  }
   const aws = (args) => {
     calls.push(args)
     const command = args.slice(0, 2).join(" ")
@@ -105,7 +112,6 @@ function fixture(production = false) {
         },
       }
     }
-    if (command === "s3api head-bucket") return {}
     if (command === "lambda get-function-configuration")
       return { RevisionId: state.proxyRevision, CodeSha256: "proxy-sha" }
     if (command === "ecs describe-services")
@@ -146,8 +152,6 @@ function fixture(production = false) {
           },
         ],
       }
-    if (command === "s3api get-object")
-      throw Object.assign(new Error("missing"), { stderr: "(NoSuchKey)" })
     throw new Error(`Unexpected command ${command}`)
   }
   const fetch = async (url, options) => {
@@ -166,25 +170,27 @@ function fixture(production = false) {
         : {}
     return new Response(JSON.stringify(body), { status: state.status })
   }
-  return { request, state, calls, requests, store: canonicalStore(request, { aws, fetch }) }
+  return {
+    request,
+    state,
+    calls,
+    requests,
+    s3calls,
+    store: canonicalStore(request, { aws, fetch, s3 }),
+  }
 }
 
 test("retains the canonical account task, database parameter and actual test mode without mutations", async () => {
   const f = fixture()
-  try {
-    const before = await f.store.observe()
-    assert.equal(before.environment.account.database.version, 2)
-    assert.equal(before.environment.account.health.testMode, false)
-    f.request.before = before
-    await f.store.assertEnvironment()
-    assert.ok(f.calls.every((args) => !/put|update|delete|deploy|execute/.test(args[1])))
-    const database = f.calls.find((args) =>
-      args.includes(f.request.accountService.databaseParameter),
-    )
-    assert.ok(!database.includes("--with-decryption"))
-  } finally {
-    f.store.close()
-  }
+  const before = await f.store.observe()
+  assert.equal(before.environment.account.database.version, 2)
+  assert.equal(before.environment.account.health.testMode, false)
+  f.request.before = before
+  await f.store.assertEnvironment()
+  assert.ok(f.calls.every((args) => !/put|update|delete|deploy|execute/.test(args[1])))
+  assert.ok(f.s3calls.every((call) => call.name === "GetObject" || call.name === "HeadBucket"))
+  const database = f.calls.find((args) => args.includes(f.request.accountService.databaseParameter))
+  assert.ok(!database.includes("--with-decryption"))
 })
 
 for (const [name, mutate] of [
@@ -227,37 +233,29 @@ for (const [name, mutate] of [
 ])
   test(`refuses a changed ${name}`, async () => {
     const f = fixture()
-    try {
-      f.request.before = await f.store.observe()
-      mutate(f)
-      await assert.rejects(f.store.assertEnvironment())
-    } finally {
-      f.store.close()
-    }
+    f.request.before = await f.store.observe()
+    mutate(f)
+    await assert.rejects(f.store.assertEnvironment())
   })
 
 test("uses versioned viewer authorization only for the wallet origin and fails on HTTP 401", async () => {
   const f = fixture()
-  try {
-    await f.store.http("https://wallet.staging.zk.money/build-target.json")
-    await f.store.http(f.request.profileUrl)
-    assert.equal(f.requests[0].options.headers.Authorization, "Basic reviewed-secret")
-    assert.equal(f.requests[1].options.headers.Authorization, undefined)
-    assert.ok(
-      f.calls.some(
-        (args) =>
-          args.includes(`${f.request.viewerAuthorization.name}:3`) &&
-          args.includes("--with-decryption"),
-      ),
-    )
-    f.state.status = 401
-    await assert.rejects(
-      f.store.http("https://wallet.staging.zk.money/passkey-target.json"),
-      /HTTP 401/,
-    )
-  } finally {
-    f.store.close()
-  }
+  await f.store.http("https://wallet.staging.zk.money/build-target.json")
+  await f.store.http(f.request.profileUrl)
+  assert.equal(f.requests[0].options.headers.Authorization, "Basic reviewed-secret")
+  assert.equal(f.requests[1].options.headers.Authorization, undefined)
+  assert.ok(
+    f.calls.some(
+      (args) =>
+        args.includes(`${f.request.viewerAuthorization.name}:3`) &&
+        args.includes("--with-decryption"),
+    ),
+  )
+  f.state.status = 401
+  await assert.rejects(
+    f.store.http("https://wallet.staging.zk.money/passkey-target.json"),
+    /HTTP 401/,
+  )
 })
 
 for (const changed of [false, true])
@@ -271,80 +269,60 @@ for (const changed of [false, true])
       functionName: "obsidion-staging-web-wallet-viewer-request",
     }
     if (changed) f.state.kvsEtag = "changed"
-    try {
-      if (changed) {
-        await assert.rejects(
-          f.store.http("https://wallet.staging.zk.money/build-target.json"),
-          /authorization changed/,
-        )
-        assert.equal(f.requests.length, 0)
-      } else {
-        await f.store.http("https://wallet.staging.zk.money/build-target.json")
-        assert.equal(f.requests[0].options.headers.Authorization, "Basic reviewed-secret")
-        assert.equal(f.calls.filter((args) => args[1] === "describe-key-value-store").length, 2)
-      }
-    } finally {
-      f.store.close()
+    if (changed) {
+      await assert.rejects(
+        f.store.http("https://wallet.staging.zk.money/build-target.json"),
+        /authorization changed/,
+      )
+      assert.equal(f.requests.length, 0)
+    } else {
+      await f.store.http("https://wallet.staging.zk.money/build-target.json")
+      assert.equal(f.requests[0].options.headers.Authorization, "Basic reviewed-secret")
+      assert.equal(f.calls.filter((args) => args[1] === "describe-key-value-store").length, 2)
     }
   })
 
 for (const registeredAt of ["2026-09-16T15:46:25.140000+00:00", "2026-09-16T15:46:25.140Z"]) {
   test(`accepts the same task registration instant as ${registeredAt}`, async () => {
     const f = fixture()
-    try {
-      f.request.before = await f.store.observe()
-      f.state.registeredAt = registeredAt
-      await f.store.assertEnvironment()
-    } finally {
-      f.store.close()
-    }
+    f.request.before = await f.store.observe()
+    f.state.registeredAt = registeredAt
+    await f.store.assertEnvironment()
   })
 }
 
 for (const registeredAt of ["2026-09-16T15:46:26.140Z", "invalid", undefined]) {
   test(`refuses a changed or invalid task registration timestamp: ${registeredAt}`, async () => {
     const f = fixture()
-    try {
-      f.request.before = await f.store.observe()
-      f.state.registeredAt = registeredAt
-      await assert.rejects(f.store.assertEnvironment())
-    } finally {
-      f.store.close()
-    }
+    f.request.before = await f.store.observe()
+    f.state.registeredAt = registeredAt
+    await assert.rejects(f.store.assertEnvironment())
   })
 }
 
 test("production observes retained services and uses viewer credentials only at the wallet origin", async () => {
   const f = fixture(true)
-  try {
-    f.request.before = await f.store.observe()
-    await f.store.assertEnvironment()
-    await f.store.http(f.request.frontendUrl)
-    await f.store.http(f.request.profileUrl)
-    const wallet = f.requests.find((r) => r.url === f.request.frontendUrl)
-    assert.equal(wallet.options.headers.Authorization, "Basic reviewed-secret")
-    assert.ok(
-      f.requests
-        .filter((r) => r.url !== f.request.frontendUrl)
-        .every((r) => !r.options.headers.Authorization),
-    )
-    assert.ok(f.calls.every((a) => !a.some((v) => String(v).includes("/staging/"))))
-    f.state.taskTier = "staging"
-    await assert.rejects(f.store.assertEnvironment(), /tier database/)
-  } finally {
-    f.store.close()
-  }
+  f.request.before = await f.store.observe()
+  await f.store.assertEnvironment()
+  await f.store.http(f.request.frontendUrl)
+  await f.store.http(f.request.profileUrl)
+  const wallet = f.requests.find((r) => r.url === f.request.frontendUrl)
+  assert.equal(wallet.options.headers.Authorization, "Basic reviewed-secret")
+  assert.ok(
+    f.requests
+      .filter((r) => r.url !== f.request.frontendUrl)
+      .every((r) => !r.options.headers.Authorization),
+  )
+  assert.ok(f.calls.every((a) => !a.some((v) => String(v).includes("/staging/"))))
+  f.state.taskTier = "staging"
+  await assert.rejects(f.store.assertEnvironment(), /tier database/)
 })
 test("production refuses a staging viewer credential reference", async () => {
   const f = fixture(true)
-  try {
-    f.request.viewerAuthorization = {
-      name: "/obsidion/staging/web-wallet/CANONICAL_VIEWER_AUTHORIZATION",
-      version: 1,
-    }
-    await assert.rejects(f.store.http(f.request.frontendUrl), /authorization parameter/)
-    assert.equal(f.requests.length, 0)
-  } finally {
-    f.store.close()
+  f.request.viewerAuthorization = {
+    name: "/obsidion/staging/web-wallet/CANONICAL_VIEWER_AUTHORIZATION",
+    version: 1,
   }
+  await assert.rejects(f.store.http(f.request.frontendUrl), /authorization parameter/)
+  assert.equal(f.requests.length, 0)
 })

@@ -54,5 +54,8 @@
     "patchedDependencies": {
       "@aztec/aztec": "patches/@aztec__aztec.patch"
     }
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.658.0"
   }
 }

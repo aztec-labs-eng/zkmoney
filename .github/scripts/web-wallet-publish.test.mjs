@@ -65,6 +65,20 @@ else if(args[0] === 'ssm') {
  console.log(JSON.stringify({Distribution:{DistributionConfig:{Enabled:true,Aliases:{Items:[process.env.WRONG_HOST ? '*.other.zk.money' : '*.staging.zk.money']},DefaultCacheBehavior:{TargetOriginId:'s3'},Origins:{Items:[{Id:'s3',DomainName:process.env.WRONG_BUCKET ? 'other.s3.eu-west-2.amazonaws.com' : 'wallet-bucket.s3.eu-west-2.amazonaws.com',OriginPath:''}]}}}}));
 } else if(args[0] === 's3api' && args[1] === 'head-bucket') {
  if(value('--expected-bucket-owner') !== '482881544723') throw Error('owner missing');
+} else if(args[0] === 's3' && args[1] === 'sync' && args[2].startsWith('s3://')) {
+ const prefix = path.join('objects', args[2].slice('s3://wallet-bucket/'.length));
+ const read = dir => {
+  for(const item of fs.readdirSync(dir, {withFileTypes:true})) {
+   const file = path.join(dir, item.name);
+   if(item.isDirectory()) {read(file);continue;}
+   const rel = path.relative(prefix, file);
+   if(process.env.FAIL_READ && rel.endsWith(process.env.FAIL_READ)) process.exit(1);
+   const dest = path.join(args[3], rel);
+   fs.mkdirSync(path.dirname(dest), {recursive:true});
+   fs.copyFileSync(file, dest);
+   if(process.env.CORRUPT && rel.endsWith(process.env.CORRUPT)) fs.appendFileSync(dest,'corrupt');
+  }
+ }; read(prefix);
 } else if(args[0] === 's3' && args[1] === 'sync') {
  const excluded = args.flatMap((arg,i) => arg === '--exclude' ? [args[i+1]] : []);
  const walk = dir => {
@@ -84,14 +98,7 @@ else if(args[0] === 'ssm') {
  }; walk(args[2]);
 } else if(args[0] === 's3' && args[1] === 'cp') put(args[2],args[3]);
 else if(args[0] === 's3' && args[1] === 'rm') fs.rmSync(path.join('objects', args[2].slice('s3://wallet-bucket/'.length)), {force:true});
-else if(args[0] === 's3api' && args[1] === 'get-object') {
- if(process.env.FAIL_READ && value('--key').endsWith(process.env.FAIL_READ)) process.exit(1);
- const file = path.join('objects', value('--key'));
- const dest = args.at(-1);
- fs.copyFileSync(file,dest);
- if(process.env.CORRUPT && value('--key').endsWith(process.env.CORRUPT)) fs.appendFileSync(dest,'corrupt');
- console.log('{}');
-} else throw Error('unexpected AWS command: '+args.join(' '));
+else throw Error('unexpected AWS command: '+args.join(' '));
 `,
     { mode: 0o700 },
   )
@@ -124,14 +131,9 @@ test("generation publish verifies every uploaded object before its completion st
   const f = fixture(t)
   await f.run()
   const calls = f.calls()
-  const reads = calls.filter((a) => a[1] === "get-object").map((a) => a[a.indexOf("--key") + 1])
-  assert.deepEqual(
-    reads.sort(),
-    Object.keys(f.files)
-      .filter((k) => k !== "build-target.json")
-      .map((k) => "generations/wallet-gen-fresh/" + k)
-      .sort(),
-  )
+  const verified = calls.filter((a) => a[1] === "sync" && a[2].startsWith("s3://"))
+  assert.equal(verified.length, 1)
+  assert.equal(verified[0][2], "s3://wallet-bucket/generations/wallet-gen-fresh")
   const last = calls.at(-1)
   assert.equal(last[1], "cp")
   assert.equal(last[3], "s3://wallet-bucket/generations/wallet-gen-fresh/build-target.json")

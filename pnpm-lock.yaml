@@ -19,7 +19,11 @@ patchedDependencies:
 
 importers:
 
-  .: {}
+  .:
+    dependencies:
+      '@aws-sdk/client-s3':
+        specifier: ^3.658.0
+        version: 3.1063.0
 
   packages/auth-web:
     devDependencies:
@@ -854,6 +858,9 @@ importers:
       '@hono/vite-dev-server':
         specifier: ^0.21.1
         version: 0.21.1(hono@4.13.2)
+      '@playwright/test':
+        specifier: ^1.61.1
+        version: 1.61.1
       '@types/debug':
         specifier: ^4.1.13
         version: 4.1.13

@@ -232,6 +232,46 @@ test("an interrupted release resumes its saved bytes even when a rebuild differs
   await publishCanonical(f.request, saved.files, saved.profileBytes, f.store)
   assert.equal(JSON.parse(f.db.get(`wallet/${lockKey}`).bytes).state, "complete")
 })
+test("a completed release saves the request a later merge clones", async () => {
+  const f = fixture()
+  const id = await f.run()
+  const saved = f.db.get(`wallet/releases/requests/${id}.request.json`)
+  assert.ok(saved, "the accepted request is stored beside its journal")
+  assert.equal(requestId(JSON.parse(saved.bytes)), id)
+  const before = f.writes()
+  await f.run()
+  assert.equal(f.writes(), before)
+})
+
+test("a release interrupted before this change resumes and backfills its saved request", async () => {
+  const f = fixture()
+  f.store.assertDelivery = async () => {
+    throw new Error("edge unavailable")
+  }
+  await assert.rejects(f.run(), /edge unavailable/)
+  const id = requestId(f.request)
+  f.db.delete(`wallet/releases/requests/${id}.request.json`)
+  assert.ok(f.db.get(`wallet/releases/requests/${id}.json`), "the old journal survives untouched")
+  f.store.assertDelivery = async () => {}
+  const saved = await loadCanonicalRelease(f.request, f.store)
+  await publishCanonical(f.request, saved.files, saved.profileBytes, f.store)
+  assert.equal(JSON.parse(f.db.get(`wallet/${lockKey}`).bytes).state, "complete")
+  assert.equal(
+    requestId(JSON.parse(f.db.get(`wallet/releases/requests/${id}.request.json`).bytes)),
+    id,
+  )
+})
+
+test("objects that share bytes are stored as one blob", async () => {
+  const f = fixture()
+  f.files.set("assets/copy.js", f.files.get("assets/new.js"))
+  await f.run()
+  assert.equal(
+    [...f.db.keys()].filter((name) => name.startsWith("wallet/releases/blobs/")).length,
+    new Set([...f.files.values(), f.profileBytes].map(hash)).size,
+  )
+})
+
 test("missing saved bytes cannot resume a canonical release", async () => {
   const f = fixture()
   await f.run()
