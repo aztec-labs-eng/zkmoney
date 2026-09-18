@@ -18,7 +18,7 @@ import { Modal } from "../Modal"
 import { unsweepableCopy } from "../../features/deposit/unsweepableCopy"
 import { l2TxUrl } from "../../lib/explorer"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"
-import { shortAddr, usdFigure } from "../format"
+import { shortAddr, tokenFigure, usdFigure } from "../format"
 import { depositAttribution, depositHeadline, neverCreditsL2 } from "./activityView"
 import { DepositFact } from "./DepositFact"
 import { DepositHashFact } from "./DepositHashFact"
@@ -36,12 +36,6 @@ const PHASE_STATUS: Record<SIPADepositPhase, { label: string; badge: StatusBadge
   recovered: { label: "Recovered", badge: "cancelled" },
   recoverable: { label: "Needs recovery", badge: "failed" },
   failed: { label: "Cancelled", badge: "failed" },
-}
-
-/** `100.50 USDC`: an amount in its own token's units, for a deposit whose token changed on the way in. */
-function tokenFigure(display: string, symbol: string): string {
-  const n = Number(display)
-  return `${Number.isFinite(n) ? n.toFixed(2) : display} ${symbol}`
 }
 
 export function depositStatus(record: Pick<SIPADepositRecord, "phase" | "sweepTxHash">): {

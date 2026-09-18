@@ -6,7 +6,14 @@ import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@ob
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { amountError, decimalInput, parseAmount, shortAddr, usdFigure } from "../../ui/format"
+import {
+  amountError,
+  decimalInput,
+  parseAmount,
+  shortAddr,
+  tokenFigure,
+  usdFigure,
+} from "../../ui/format"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { useCopy } from "../../ui/hooks"
@@ -190,33 +197,37 @@ export function DepositFromWalletModal({
   const from = bridgeMode
     ? "Your browser wallet"
     : `${l1.walletName ?? "Wallet"} · ${l1.account ? shortAddr(l1.account) : ""}`
+  // A swapped deposit debits one token and credits another, so each figure names its own unit.
+  const figure = (display: string | undefined, symbol: string) =>
+    display == null ? "--" : converts ? tokenFigure(display, symbol) : usdFigure(display)
   const breakdown = (
     <>
       <div className="ww-deposit__fact">
         <span>Sent</span>
-        <b>{charged ? usdFigure(charged) : "$--"}</b>
+        <b>{figure(charged, token.symbol)}</b>
       </div>
       <div className="ww-deposit__fact">
         <span>Fee</span>
-        <b>{fee != null ? usdFigure(fee) : "—"}</b>
+        <b>{figure(fee, "DAI")}</b>
       </div>
       <hr className="ww-divider" />
       <div className="ww-deposit__fact">
         <span>{converts ? "Received (est.)" : "Received"}</span>
-        <b>{valid ? usdFigure(amount) : "$--"}</b>
+        <b>{figure(valid ? amount : undefined, "DAI")}</b>
       </div>
       {converts && (
         <div className="ww-deposit__fact">
           <span>Minimum</span>
-          <b>{floor ? usdFigure(floor) : "$--"}</b>
+          <b>{figure(floor, "DAI")}</b>
         </div>
       )}
     </>
   )
   const conversionNote = converts && (
     <p className="ww-deposit__note">
-      {token.symbol} is converted to DAI when it arrives, so the amount received is an estimate. The
-      conversion accepts at most a 1% loss, so you receive no less than the minimum.
+      {token.symbol} is converted to DAI when it arrives and the fee is taken in DAI, so the amount
+      received is an estimate. The conversion accepts at most a 1% loss, so you receive no less than
+      the minimum.
     </p>
   )
   const button =

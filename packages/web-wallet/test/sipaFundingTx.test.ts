@@ -63,9 +63,59 @@ describe("stampFundingTx", () => {
     const store = makeStore()
     store.records.set(SIPA, { sipaAddress: SIPA, phase: "sweeping", tokenSymbol: "DAI" })
 
-    await stampFundingTx(store as never, pending, SIPA, { fundingTxHash: HASH, tokenSymbol: undefined })
+    await stampFundingTx(store as never, pending, SIPA, {
+      fundingTxHash: HASH,
+      tokenSymbol: undefined,
+    })
 
     expect(store.records.get(SIPA)).toMatchObject({ tokenSymbol: "DAI", fundingTxHash: HASH })
+  })
+
+  it("keeps the credited token on a record the sweep already restated, and names the sent one", async () => {
+    const store = makeStore()
+    store.records.set(SIPA, {
+      sipaAddress: SIPA,
+      phase: "claimed",
+      tokenSymbol: "DAI",
+      tokenDecimals: 18,
+      netAmount: "99899500000000000000",
+    })
+
+    await stampFundingTx(store as never, pending, SIPA, {
+      fundingTxHash: HASH,
+      tokenSymbol: "USDC",
+      fundedAmount: "100.5",
+      fundedTokenSymbol: "USDC",
+    })
+
+    expect(store.records.get(SIPA)).toMatchObject({
+      tokenSymbol: "DAI",
+      tokenDecimals: 18,
+      fundedAmount: "100.5",
+      fundedTokenSymbol: "USDC",
+      fundingTxHash: HASH,
+    })
+  })
+
+  it("drains a stashed stamp onto a swept record the same way", async () => {
+    const store = makeStore()
+    await stampFundingTx(store as never, pending, SIPA, {
+      fundingTxHash: HASH,
+      tokenSymbol: "USDC",
+      fundedAmount: "100.5",
+      fundedTokenSymbol: "USDC",
+    })
+
+    store.records.set(SIPA, {
+      sipaAddress: SIPA,
+      phase: "pendingClaim",
+      tokenSymbol: "DAI",
+      netAmount: "1",
+    })
+    await drainFundingTxStash(store as never, pending)
+
+    expect(store.records.get(SIPA)).toMatchObject({ tokenSymbol: "DAI", fundedTokenSymbol: "USDC" })
+    expect(pending.size).toBe(0)
   })
 
   it("carries the record's reorg epoch, so the store's fence cannot silently drop the stamp", async () => {

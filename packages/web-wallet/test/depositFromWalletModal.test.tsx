@@ -209,18 +209,24 @@ describe("DepositFromWalletModal", () => {
     await render("0.5", { address: USDC, symbol: "USDC", decimals: 6, icon: "" })
     expect(useL1TokenBalance).toHaveBeenCalledWith(expect.objectContaining({ token: USDC }))
     await type("2")
+    // The pool swaps it into DAI: the debit is in USDC, the fee and the credit in DAI, and the credit
+    // is an estimate over a floor of 2.5 × 0.99 − 0.5 fee, truncated to the cent.
+    const denominated = () => {
+      expect(container.textContent).toContain("Sent2.50 USDC")
+      expect(container.textContent).toContain("Fee0.50 DAI")
+      expect(container.textContent).toContain("Received (est.)2.00 DAI")
+      expect(container.textContent).toContain("Minimum1.97 DAI")
+      expect(container.textContent).toContain("USDC is converted to DAI")
+    }
+    denominated()
     await act(async () => button("Deposit money").click())
+    denominated()
     await act(async () => button("Confirm deposit").click())
     expect(deposit.mock.calls[0][0]).toMatchObject({
       amountDisplay: "2.5",
       tokenSymbol: "USDC",
       token: { address: USDC, decimals: 6 },
     })
-    // The pool swaps it into DAI, so the receipt is an estimate over a floor: 2.5 × 0.99 − 0.5 fee,
-    // truncated to the cent.
-    expect(container.textContent).toContain("Received (est.)")
-    expect(container.textContent).toContain("Minimum$1.97")
-    expect(container.textContent).toContain("USDC is converted to DAI")
   })
 
   it("floors a swapped receipt at the slippage cap less the fee, never rounding it up", () => {
@@ -232,6 +238,8 @@ describe("DepositFromWalletModal", () => {
   it("keeps the manifest token's receipt exact", async () => {
     await render("0.5")
     await type("2")
+    expect(container.textContent).toContain("Sent$2.50")
+    expect(container.textContent).toContain("Fee$0.50")
     expect(container.textContent).toContain("Received$2")
     expect(container.textContent).not.toContain("est.")
     expect(container.textContent).not.toContain("Minimum")

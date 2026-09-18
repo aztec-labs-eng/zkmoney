@@ -1205,7 +1205,12 @@ async function patchFundingTx(
   const record = store.get(sipa)
   if (!record) return false
   // Upsert spreads the patch over the record, so an undefined field here would blank a stored one.
-  const defined = Object.fromEntries(Object.entries(stamp).filter(([, v]) => v !== undefined))
+  // A stamp landing after the sweep restated the record in the credited token keeps that token;
+  // the one the user sent is `fundedTokenSymbol`.
+  const swept = record.netAmount != null
+  const defined = Object.fromEntries(
+    Object.entries(stamp).filter(([k, v]) => v !== undefined && !(swept && k === "tokenSymbol")),
+  )
   await store.upsert(record.sipaAddress, {
     ...defined,
     phase: record.phase,

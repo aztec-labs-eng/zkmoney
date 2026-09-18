@@ -41,6 +41,12 @@ export function usd(amount: number): string {
   return `$${amount.toFixed(2)}`
 }
 
+/** `100.50 USDC` — a two-decimal amount in its own token's units, where the token is the point. */
+export function tokenFigure(display: string, symbol: string): string {
+  const n = Number(display)
+  return `${Number.isFinite(n) ? n.toFixed(2) : display} ${symbol}`
+}
+
 /** `$115` / `$0.50` / `<$0.01` — dollars from a decimal display string; whole amounts drop the cents. */
 export function usdFigure(display: string): string {
   const n = Number(display)
