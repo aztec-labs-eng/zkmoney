@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
 import { canonicalTarget } from "./canonical-target.mjs"
+import { pool } from "./pool.mjs"
 
 export const hash = (bytes) => createHash("sha256").update(bytes).digest("hex")
 export const canonical = (value) => {
@@ -167,9 +168,13 @@ export async function loadCanonicalRelease(request, store) {
     throw new Error("Invalid canonical release journal")
   const files = new Map()
   let profileBytes
-  for (const object of journal.objects) {
+  for (const object of journal.objects)
     if (!/^[a-f0-9]{64}$/.test(object.sha256)) throw new Error("Invalid canonical release checksum")
-    const blob = await store.get(request.storage.walletBucket, `releases/blobs/${object.sha256}`)
+  const blobs = await pool(journal.objects, (object) =>
+    store.get(request.storage.walletBucket, `releases/blobs/${object.sha256}`),
+  )
+  for (const [index, object] of journal.objects.entries()) {
+    const blob = blobs[index]
     if (blob?.sha256 !== object.sha256 || hash(blob.bytes) !== object.sha256)
       throw new Error("Saved canonical release bytes are missing or corrupt")
     if (
@@ -212,15 +217,22 @@ export async function publishCanonical(request, files, profileBytes, store) {
   if (existing && !isDeepStrictEqual(JSON.parse(existing.bytes), journal))
     throw new Error("The producer rebuilt different release bytes; save a new request")
   if (!existing) {
-    for (const object of objects) {
-      const key = `releases/blobs/${hash(object.bytes)}`
+    const blobs = new Map(objects.map((object) => [hash(object.bytes), object.bytes]))
+    await pool([...blobs], async ([sha256, bytes]) => {
+      const key = `releases/blobs/${sha256}`
       const saved = await store.get(walletBucket, key)
-      if (saved && saved.sha256 !== hash(object.bytes))
-        throw new Error("Canonical release blob is corrupt")
-      if (!saved) await store.put(walletBucket, key, object.bytes, null)
-    }
+      if (saved && saved.sha256 !== sha256) throw new Error("Canonical release blob is corrupt")
+      if (!saved) await store.put(walletBucket, key, bytes, null)
+    })
     await store.put(walletBucket, journalKey, Buffer.from(canonical(journal)), null)
   }
+  await store.put(
+    walletBucket,
+    `releases/requests/${id}.request.json`,
+    Buffer.from(canonical(request)),
+    null,
+    true,
+  )
   let lock = await store.get(walletBucket, lockKey)
   if (lock && JSON.parse(lock.bytes).requestId !== id) {
     if (
@@ -240,14 +252,13 @@ export async function publishCanonical(request, files, profileBytes, store) {
     )
     lock = await store.get(walletBucket, lockKey)
   }
-  for (const object of objects) {
-    if (!object.immutable) await store.assertEnvironment(request)
+  const publishObject = async (object) => {
     const owner = await store.get(walletBucket, lockKey)
     if (!owner || JSON.parse(owner.bytes).requestId !== id)
       throw new Error("Canonical release lost publication ownership")
     const current = await store.get(object.bucket, object.key)
     const wanted = hash(object.bytes)
-    if (current?.sha256 === wanted) continue
+    if (current?.sha256 === wanted) return
     if (object.immutable ? current !== null : !matches(current, object.before))
       throw new Error(`Canonical object changed outside the request: ${object.key}`)
     if (current)
@@ -262,6 +273,14 @@ export async function publishCanonical(request, files, profileBytes, store) {
     const actual = await store.get(object.bucket, object.key)
     if (actual?.sha256 !== wanted)
       throw new Error(`Canonical object readback differs: ${object.key}`)
+  }
+  await pool(
+    objects.filter((object) => object.immutable),
+    publishObject,
+  )
+  for (const object of objects.filter((object) => !object.immutable)) {
+    await store.assertEnvironment(request)
+    await publishObject(object)
   }
   await store.invalidate(request)
   await store.assertDelivery(request, objects)

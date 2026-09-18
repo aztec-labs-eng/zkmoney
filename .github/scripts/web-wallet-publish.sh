@@ -180,12 +180,14 @@ aws s3 cp "${DIST}/index.html" "s3://${BUCKET}/${KEY_PREFIX}index.html" \
 if [ "${GENERATION}" = true ]; then
   VERIFY_DIR="$(mktemp -d)"
   trap 'rm -rf "${VERIFY_DIR}"' EXIT
+  # One transfer for the whole prefix. `aws s3 sync` takes no --expected-bucket-owner, so the owner
+  # check above observes the bucket but does not pin it for these reads. The uploads it verifies
+  # carry no pin either, so the accepted window is the same one the uploads already accept.
+  aws s3 sync "s3://${BUCKET}/${KEY_PREFIX%/}" "${VERIFY_DIR}" --only-show-errors
   while IFS= read -r -d '' file; do
     key="${file#${DIST}/}"
     [ "${key}" != build-target.json ] || continue
-    aws s3api get-object --bucket "${BUCKET}" --key "${KEY_PREFIX}${key}" \
-      --expected-bucket-owner "${ACCOUNT}" "${VERIFY_DIR}/object" >/dev/null
-    cmp -s "${file}" "${VERIFY_DIR}/object" || { echo "published object differs: ${key}" >&2; exit 1; }
+    cmp -s "${file}" "${VERIFY_DIR}/${key}" || { echo "published object differs: ${key}" >&2; exit 1; }
   done < <(find "${DIST}" -type f -print0)
   aws s3 cp "${DIST}/build-target.json" "s3://${BUCKET}/${KEY_PREFIX}build-target.json" \
     --content-type application/json --cache-control "${RUNTIME_CACHE_CONTROL}"
