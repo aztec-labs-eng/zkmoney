@@ -1,7 +1,4 @@
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs"
-import { tmpdir } from "node:os"
-import path from "node:path"
 import { isDeepStrictEqual } from "node:util"
 import {
   canonical,
@@ -13,9 +10,36 @@ import {
 } from "./canonical-release.mjs"
 
 import { canonicalTarget } from "./canonical-target.mjs"
+import { pool } from "./pool.mjs"
 
 const pin = (object) =>
   object ? { sha256: object.sha256, etag: object.etag, versionId: object.versionId } : null
+
+export function canonicalObjects(region, accountId, dependencies = {}) {
+  let sdk, client
+  const s3 =
+    dependencies.s3 ??
+    (async (name, input) => {
+      sdk ??= await import("@aws-sdk/client-s3")
+      client ??= new sdk.S3Client({ region })
+      return client.send(new sdk[`${name}Command`](input))
+    })
+  const get = async (bucket, key) => {
+    try {
+      const result = await s3("GetObject", {
+        Bucket: bucket,
+        Key: key,
+        ExpectedBucketOwner: accountId,
+      })
+      const bytes = Buffer.from(await result.Body.transformToByteArray())
+      return { bytes, sha256: hash(bytes), etag: result.ETag, versionId: result.VersionId ?? null }
+    } catch (error) {
+      if (error.name === "NoSuchKey") return null
+      throw new Error(`Cannot observe canonical object ${key}`)
+    }
+  }
+  return { s3, get }
+}
 
 export function canonicalStore(request, dependencies = {}) {
   validateCanonicalRequest(request, false)
@@ -34,30 +58,9 @@ export function canonicalStore(request, dependencies = {}) {
           },
         ) || "{}",
       ))
-  const directory = mkdtempSync(path.join(tmpdir(), "canonical-release-"))
-  const get = async (bucket, key) => {
-    try {
-      const result = aws([
-        "s3api",
-        "get-object",
-        "--bucket",
-        bucket,
-        "--key",
-        key,
-        "--expected-bucket-owner",
-        request.accountId,
-        path.join(directory, "object"),
-      ])
-      const bytes = readFileSync(path.join(directory, "object"))
-      return { bytes, sha256: hash(bytes), etag: result.ETag, versionId: result.VersionId ?? null }
-    } catch (error) {
-      if (String(error.stderr).includes("(NoSuchKey)")) return null
-      throw new Error(`Cannot observe canonical object ${key}`)
-    }
-  }
+  const { s3, get } = canonicalObjects(request.region, request.accountId, dependencies)
   const put = async (bucket, key, bytes, expected, idempotent = false) => {
     if (idempotent && (await get(bucket, key))?.sha256 === hash(bytes)) return
-    writeFileSync(path.join(directory, "upload"), bytes, { mode: 0o600 })
     const type = key.endsWith(".json")
       ? "application/json"
       : key.endsWith(".html")
@@ -77,25 +80,18 @@ export function canonicalStore(request, dependencies = {}) {
       : key.endsWith(".webp")
       ? "image/webp"
       : "application/octet-stream"
-    aws([
-      "s3api",
-      "put-object",
-      "--bucket",
-      bucket,
-      "--key",
-      key,
-      "--body",
-      path.join(directory, "upload"),
-      "--expected-bucket-owner",
-      request.accountId,
-      "--content-type",
-      type,
-      "--cache-control",
-      key.startsWith("assets/") && !runtimeFiles.includes(key)
-        ? "public,max-age=31536000,immutable"
-        : "no-cache",
-      ...(expected ? ["--if-match", expected.etag] : ["--if-none-match", "*"]),
-    ])
+    await s3("PutObject", {
+      Bucket: bucket,
+      Key: key,
+      Body: bytes,
+      ExpectedBucketOwner: request.accountId,
+      ContentType: type,
+      CacheControl:
+        key.startsWith("assets/") && !runtimeFiles.includes(key)
+          ? "public,max-age=31536000,immutable"
+          : "no-cache",
+      ...(expected ? { IfMatch: expected.etag } : { IfNoneMatch: "*" }),
+    })
   }
   let authorization
   const http = async (url) => {
@@ -211,14 +207,10 @@ export function canonicalStore(request, dependencies = {}) {
       ["wallet", new URL(target.frontendUrl).hostname],
       ["profile", new URL(target.profileUrl).hostname],
     ]) {
-      aws([
-        "s3api",
-        "head-bucket",
-        "--bucket",
-        storage[`${kind}Bucket`],
-        "--expected-bucket-owner",
-        request.accountId,
-      ])
+      await s3("HeadBucket", {
+        Bucket: storage[`${kind}Bucket`],
+        ExpectedBucketOwner: request.accountId,
+      })
       const config = aws([
         "cloudfront",
         "get-distribution-config",
@@ -357,14 +349,15 @@ export function canonicalStore(request, dependencies = {}) {
   }
   const observe = async () => {
     const current = await environment()
-    const objects = {}
-    for (const key of [...mutableFiles, ...runtimeFiles])
-      objects[key] = pin(await get(request.storage.walletBucket, key))
-    objects.profile = pin(
-      await get(request.storage.profileBucket, `profiles/${request.profileId}.json`),
-    )
-    const lock = await get(request.storage.walletBucket, lockKey)
-    const build = await get(request.storage.walletBucket, "build-target.json")
+    const names = [...mutableFiles, ...runtimeFiles]
+    const [stored, profile, lock] = await Promise.all([
+      pool(names, (key) => get(request.storage.walletBucket, key)),
+      get(request.storage.profileBucket, `profiles/${request.profileId}.json`),
+      get(request.storage.walletBucket, lockKey),
+    ])
+    const objects = Object.fromEntries(names.map((key, index) => [key, pin(stored[index])]))
+    objects.profile = pin(profile)
+    const build = stored[names.indexOf("build-target.json")]
     return {
       environment: current,
       objects,
@@ -385,7 +378,6 @@ export function canonicalStore(request, dependencies = {}) {
     http,
     observe,
     assertEnvironment,
-    close: () => rmSync(directory, { recursive: true, force: true }),
     invalidate: async () => {
       for (const [id, paths] of [
         [request.storage.walletDistribution, ["/", ...mutableFiles.map((key) => `/${key}`)]],
@@ -395,12 +387,13 @@ export function canonicalStore(request, dependencies = {}) {
     },
     assertDelivery: async (_request, objects) => {
       const deadline = Date.now() + 300000
-      for (const object of objects.filter(
+      const delivered = objects.filter(
         (o) =>
           mutableFiles.includes(o.key) ||
           o.bucket === request.storage.profileBucket ||
           runtimeFiles.includes(o.key),
-      )) {
+      )
+      await pool(delivered, async (object) => {
         const url =
           object.bucket === request.storage.profileBucket
             ? request.profileUrl
@@ -409,7 +402,7 @@ export function canonicalStore(request, dependencies = {}) {
           if (Date.now() >= deadline) throw new Error(`Canonical delivery differs at ${object.key}`)
           await new Promise((resolve) => setTimeout(resolve, 5000))
         }
-      }
+      })
     },
   }
 }

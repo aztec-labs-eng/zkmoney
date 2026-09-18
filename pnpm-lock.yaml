@@ -19,7 +19,11 @@ patchedDependencies:
 
 importers:
 
-  .: {}
+  .:
+    dependencies:
+      '@aws-sdk/client-s3':
+        specifier: ^3.658.0
+        version: 3.1063.0
 
   packages/auth-web:
     devDependencies:
