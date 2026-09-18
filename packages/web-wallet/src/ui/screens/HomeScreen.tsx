@@ -207,7 +207,7 @@ export function HomeScreen() {
               onClick={() => navigate("/links/new")}
             >
               <span className="ww-banner__text">
-                <span className="ww-banner__title">Send money via paylink</span>
+                <span className="ww-banner__title">Send cash via paylink</span>
                 <span className="ww-banner__body">
                   Generate a shareable paylink. You can pay anyone, no account needed.
                 </span>
