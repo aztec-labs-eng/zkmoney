@@ -47,12 +47,7 @@ export function Waitlist() {
       <LandingHeader />
       <main className="lcw-waitlist__content">
         <h1 className="lcw-waitlist__headline">You reserved</h1>
-        <TagCard handle={user.handle} hero />
-        <p className="lcw-claim-until">
-          <span className="lcw-status__dot" />
-          <span className="lcw-claim-until__label">CLAIM UNTIL</span>
-          <span className="lcw-claim-until__value">{deadlineFormat.format(reservedUntil)}</span>
-        </p>
+        <TagCard handle={user.handle} />
         <p className="lcw-waitlist__subhead">Earn it free, or buy it and get in today.</p>
         <div className="lcw-waitlist__earn">
           <div className="lcw-waitlist__earn-actions">
@@ -100,6 +95,11 @@ export function Waitlist() {
             </svg>
             Remind me before my reservation ends
           </button>
+          <p className="lcw-claim-until">
+            <span className="lcw-status__dot" />
+            <span className="lcw-claim-until__label">CLAIM UNTIL</span>
+            <span className="lcw-claim-until__value">{deadlineFormat.format(reservedUntil)}</span>
+          </p>
         </div>
       </main>
     </div>

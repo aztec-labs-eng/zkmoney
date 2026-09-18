@@ -650,51 +650,67 @@ button {
 
 /* ---- Tag card ------------------------------------------------------------ */
 
-/* One Figma component (Tag Card): black at the top, blue on the left, purple on the right; the
-   pill centred in the upper third, the coins rising from the bottom edge. The labelled variant is
-   also the visual of the X share card. */
+/* The Figma Tag Card component, per spec: 414x217, #181818 under the gradient layer, the coins
+   ring rendered large and sunk so only its top arc rises from the bottom edge. */
 .lcw-tagcard {
   position: relative;
-  width: 368px;
+  width: 414px;
   max-width: 100%;
-  height: 194px;
+  height: 217px;
   flex: none;
-  border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: radial-gradient(110% 125% at 0% 88%, rgba(6, 147, 255, 0.8), transparent 62%),
-    radial-gradient(125% 135% at 100% 88%, rgba(156, 4, 255, 0.85), transparent 66%), #0c0c10;
+  border-radius: 15.5px;
+  border: 1.3px solid rgba(239, 243, 244, 0.1);
+  background: #181818;
+  box-shadow: 0 16px 129.7px 18px rgba(255, 255, 255, 0.1);
   overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  padding-top: 15px;
 }
 
-.lcw-tagcard--hero {
-  width: 415px;
-  height: 218px;
-  padding-top: 22px;
+.lcw-tagcard__gradient {
+  position: absolute;
+  left: -75px;
+  top: 64px;
+  width: 615px;
+  height: 306px;
+  max-width: none;
+}
+
+.lcw-tagcard__coins {
+  position: absolute;
+  left: 50%;
+  top: 50px;
+  width: 541px;
+  height: 541px;
+  max-width: none;
+  transform: translateX(-50%) rotate(10deg);
+  pointer-events: none;
 }
 
 .lcw-tagcard__label {
+  position: absolute;
+  top: 10px;
+  left: 0;
+  right: 0;
   margin: 0;
-  position: relative;
-  z-index: 1;
+  text-align: center;
   font-size: 13px;
   color: rgba(255, 255, 255, 0.75);
+  z-index: 1;
 }
 
 .lcw-tagcard__pill {
+  position: absolute;
+  top: 33px;
+  left: 50%;
+  transform: translateX(-50%);
   margin: 0;
   display: flex;
   align-items: center;
-  gap: 1px;
-  padding: 9px 22px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  box-shadow: inset -1.3px 0 20.8px 0 rgba(255, 255, 255, 0.25);
-  font-size: 15px;
+  padding: 9px 28px;
+  border-radius: 22.6px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset -1.5px 0 24px rgba(255, 255, 255, 0.25);
+  font-size: 18px;
+  white-space: nowrap;
   backdrop-filter: blur(4px);
   z-index: 1;
 }
@@ -705,21 +721,8 @@ button {
 }
 
 .lcw-tagcard__pill span {
-  color: rgba(255, 255, 255, 0.65);
-}
-
-.lcw-tagcard__coins {
-  position: absolute;
-  left: 50%;
-  bottom: -92px;
-  width: 236px;
-  transform: translateX(-50%);
-  pointer-events: none;
-}
-
-.lcw-tagcard--hero .lcw-tagcard__coins {
-  width: 262px;
-  bottom: -100px;
+  font-weight: 400;
+  color: #bfc2d7;
 }
 
 .lcw-tagcard__chip {
