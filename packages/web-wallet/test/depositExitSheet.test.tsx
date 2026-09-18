@@ -31,6 +31,7 @@ const h = vi.hoisted(() => ({
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
   getConfig: () => ({
+    network: "mainnet",
     l1ChainId: 11155111,
     l1RpcUrl: "http://127.0.0.1:8545",
     l1Chain: { name: "Sepolia", blockExplorers: { default: { url: EXPLORER } } },
@@ -128,6 +129,14 @@ const dai = (display: string) => parseUnits(display, 18).toString()
 /** Funded and scanned: the sync stamped the sweep fee plus the portal's cut, and the cut itself. */
 const stuckWithCut: SIPADepositRecord = { ...stuck, fee: dai("0.5"), fpcFundingCut: dai("0.25") }
 const stuckWithoutCut: SIPADepositRecord = { ...stuck, fee: dai("0.25"), fpcFundingCut: "0" }
+/** Funded in a 6-decimal stable the sweep swaps into DAI; the fee and cut are already DAI. */
+const stuckSwapped = (tokenSymbol: string): SIPADepositRecord => ({
+  ...stuck,
+  tokenSymbol,
+  tokenDecimals: 6,
+  fee: dai("0.35"),
+  fpcFundingCut: dai("0.1"),
+})
 
 describe("waitedLabel", () => {
   it("counts whole minutes, and hours once there are any", () => {
@@ -224,6 +233,26 @@ describe("DepositExitModal — stuck deposit", () => {
     expect(container.textContent).toContain("the 0.25 DAI tip returns to 0x0000…00aa")
     expect(container.textContent).not.toContain("18 DAI is on its way")
   })
+
+  it.each(["USDC", "USDT"])(
+    "prices a %s deposit's tip, cut and estimated credit in DAI, and never claims an exact credit",
+    async (symbol) => {
+      await render(passThroughScreener, stuckSwapped(symbol))
+      expect(container.textContent).toContain(`Amount18 ${symbol}`)
+      expect(container.textContent).toContain("Credited to balanceabout 17.65 DAI")
+      expect(container.textContent).toContain("Tip returned0.25 DAI")
+      expect(container.textContent).toContain("Portal fee0.1 DAI")
+      expect(container.textContent).not.toContain(`17.65 ${symbol}`)
+      expect(container.textContent).not.toContain(`0.25 ${symbol}`)
+      expect(container.textContent).not.toContain(`0.1 ${symbol}`)
+
+      await act(async () => button("Sweep now")!.click())
+      expect(container.textContent).toContain(
+        `18 ${symbol} is on its way into your private balance as DAI, less the deposit fee, and the 0.25 DAI tip returns to 0x0000…00aa`,
+      )
+      expect(container.textContent).not.toContain("17.65")
+    },
+  )
 
   it("keeps the gas-only claim and no portal row for a zero cut", async () => {
     await render(passThroughScreener, stuckWithoutCut)

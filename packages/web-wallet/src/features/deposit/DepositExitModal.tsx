@@ -39,6 +39,7 @@ import {
   registrationRecordForSipa,
 } from "../onboarding/registrationSweep"
 import { isWalletRejection, useL1Wallet } from "./l1Wallet"
+import { depositTokensFor, type DepositTokenOption } from "./loadDepositFacts"
 import { recoverDeposit, type L1ExitStage, type RecoveryReason } from "./sipaRecovery"
 import { selfSweep } from "./sipaSweep"
 import { unsweepableCopy } from "./unsweepableCopy"
@@ -79,15 +80,21 @@ const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 /**
  * Where a self-swept deposit goes: the net credits the balance, the sweep fee returns to the
  * sweeper as the tip, and the portal keeps its cut. The cut is zero until the record carries one.
+ *
+ * A deposit in another token (mainnet USDC/USDT) is swapped into the settlement token before the
+ * fee comes off, so the fee, cut and credit are in that token, and the credit is an estimate: the
+ * swap's output moves within its tolerance.
  */
-export function sweepSplit(record: SIPADepositRecord) {
+export function sweepSplit(record: SIPADepositRecord, settlement: DepositTokenOption) {
   const { feeKnown, netAtomic, feeAtomic } = depositAmounts(record)
   const cutAtomic = record.fpcFundingCut != null ? BigInt(record.fpcFundingCut) : 0n
   const tipAtomic = feeAtomic > cutAtomic ? feeAtomic - cutAtomic : 0n
-  const display = (atomic: bigint) =>
-    `${formatUnits(atomic, DEFAULT_DECIMALS)} ${record.tokenSymbol}`
+  const swapped = record.tokenDecimals != null && record.tokenDecimals !== settlement.decimals
+  const symbol = swapped ? settlement.symbol : record.tokenSymbol
+  const display = (atomic: bigint) => `${formatUnits(atomic, DEFAULT_DECIMALS)} ${symbol}`
   return {
     feeKnown,
+    swapped,
     cutAtomic,
     tipAtomic,
     net: display(netAtomic),
@@ -140,7 +147,8 @@ export function DepositExitModal({
   const { verdict, cleared, rescreen } = useScreenedAddress(target, "deposit-exit")
   const gross = depositAmounts(record).grossDisplay
   const amount = `${gross} ${record.tokenSymbol}`
-  const split = sweepSplit(record)
+  const settlement = depositTokensFor(config.network)[0]
+  const split = sweepSplit(record, settlement)
   // The registration sweep's fee is the name's price, not a tip that comes back.
   const showSplit = canSweep && !registration && split.feeKnown
   const ready = !!target && (bridgeMode || !l1.wrongChain) && cleared
@@ -215,6 +223,17 @@ export function DepositExitModal({
       )
     }
   }
+
+  // The plain route credits exactly gross − fee; the swap route's credit depends on the swap.
+  const sweptCopy = !split.feeKnown
+    ? `${amount} is on its way into your private balance, less the deposit fee`
+    : split.swapped
+    ? `${amount} is on its way into your private balance as ${settlement.symbol}, less the deposit fee`
+    : `${split.net} is on its way into your private balance`
+  const tipCopy =
+    split.feeKnown && split.tipAtomic > 0n
+      ? `, and the ${split.tip} tip returns to ${target ? short(target) : "your wallet"}`
+      : ""
 
   const title =
     phase === "done"
@@ -316,7 +335,11 @@ export function DepositExitModal({
           <div>
             {showSplit ? (
               <>
-                <ConfirmationSheetDetailRow label="Credited to balance" value={split.net} />
+                {split.swapped && <ConfirmationSheetDetailRow label="Amount" value={amount} />}
+                <ConfirmationSheetDetailRow
+                  label="Credited to balance"
+                  value={split.swapped ? `about ${split.net}` : split.net}
+                />
                 <ConfirmationSheetDetailRow label="Tip returned" value={split.tip} />
                 {split.cutAtomic > 0n && (
                   <ConfirmationSheetDetailRow label="Portal fee" value={split.cut} />
@@ -427,15 +450,7 @@ export function DepositExitModal({
               {action === "sweep"
                 ? registration
                   ? `Your name is registering, and what is left of ${amount} after the fee is on its way into your private balance.`
-                  : split.feeKnown
-                  ? `${split.net} is on its way into your private balance${
-                      split.tipAtomic > 0n
-                        ? `, and the ${split.tip} tip returns to ${
-                            target ? short(target) : "your wallet"
-                          }`
-                        : ""
-                    }. It should arrive within a few minutes.`
-                  : `${amount} is on its way into your private balance, less the deposit fee. It should arrive within a few minutes.`
+                  : `${sweptCopy}${tipCopy}. It should arrive within a few minutes.`
                 : `${amount} sent to ${target ? short(target) : "your wallet"}.`}
             </p>
           </div>
