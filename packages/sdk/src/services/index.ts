@@ -1,6 +1,7 @@
 export * from "./ServiceBase.js"
 export * from "./teeOperation.js"
 export * from "./sponsoredTeeOperation.js"
+export * from "./claimFpcIdentityCatalog.js"
 export * from "./claimSponsor.js"
 export * from "./OidcKeyRegistryService.js"
 export * from "./paylink/index.js"
@@ -27,3 +28,5 @@ export * from "./transferMeta.js"
 export * from "./transferEventSource.js"
 export * from "./withdrawMeta.js"
 export * from "./withdrawEventSource.js"
+
+export type { WithdrawalBroadcastOptions } from "./withdrawalBroadcasts.js"

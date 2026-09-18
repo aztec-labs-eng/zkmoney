@@ -22,18 +22,24 @@ cd "${REPO_ROOT}"
 
 TARGET="${1:?target required (staging|prod)}"
 PREVIEW="${2:-}"
+GENERATION=false
+[[ "${PREVIEW}" =~ ^wallet-gen-[a-z0-9][a-z0-9-]{0,23}$ ]] && GENERATION=true
 PROD_BACKED=false
 case "${3:-}" in
   "") ;;
   --prod-backed) PROD_BACKED=true ;;
   *) echo "unknown argument '${3}' (only --prod-backed is accepted after the handle)" >&2; exit 1 ;;
 esac
+if [ "${GENERATION}" = true ] && { [ "${TARGET}" != staging ] || [ "${PROD_BACKED}" = true ]; }; then
+  echo "generation hosts require staging and cannot use the prod-backed host" >&2
+  exit 1
+fi
 DIST="packages/web-wallet/dist"
 LAMBDA_SRC="iac/modules/app-tier/modules/web-wallet/lambda"
 
 if [ -n "${PREVIEW}" ]; then
-  [[ "${PREVIEW}" =~ ^wallet-pr-[0-9]+$ ]] || {
-    echo "preview handle '${PREVIEW}' must match wallet-pr-<n>" >&2
+  [[ "${PREVIEW}" =~ ^wallet-pr-[0-9]+$ ]] || [ "${GENERATION}" = true ] || {
+    echo "preview handle '${PREVIEW}' must match wallet-pr-<n> or wallet-gen-<generation>" >&2
     exit 1
   }
   [ "${TARGET}" != prod ] || {
@@ -67,6 +73,13 @@ METRICS_SLOT="${TARGET}"
 node scripts/metrics/build.mjs "${DIST}/metrics-target.json" "${METRICS_SLOT}"
 
 REGION="$(jq -r .awsRegion "targets/${TARGET}.json")"
+if [ "${GENERATION}" = true ]; then
+  [ -f "${DIST}/build-target.json" ] || { echo "generation build stamp missing" >&2; exit 1; }
+  ACCOUNT="$(jq -r .awsAccountId "targets/${TARGET}.json")"
+  [ "$(aws sts get-caller-identity --query Account --output text)" = "${ACCOUNT}" ] || {
+    echo "AWS account differs from the staging target" >&2; exit 1
+  }
+fi
 
 PROXY_FN=""
 if [ "${PROD_BACKED}" = true ]; then
@@ -101,11 +114,29 @@ else
   fi
 fi
 
+if [ "${GENERATION}" = true ]; then
+  aws s3api head-bucket --bucket "${BUCKET}" --expected-bucket-owner "${ACCOUNT}"
+  aws cloudfront get-distribution --id "${DIST_ID}" --output json | jq -e --arg bucket "${BUCKET}" --arg region "${REGION}" '
+    .Distribution.DistributionConfig as $c |
+    $c.Enabled == true and
+    ($c.Aliases.Items | index("*.staging.zk.money") != null) and
+    ($c.DefaultCacheBehavior.TargetOriginId as $id |
+      any($c.Origins.Items[]; .Id == $id and
+        .DomainName == ($bucket + ".s3." + $region + ".amazonaws.com") and
+        (.OriginPath // "") == ""))
+  ' >/dev/null || { echo "generation distribution does not serve the checked staging bucket and host" >&2; exit 1; }
+fi
+
 # The bucket prefix the viewer-request function maps the preview host to; empty for the tier host.
 KEY_PREFIX=""
 [ -z "${PREVIEW}" ] || KEY_PREFIX="previews/${PREVIEW}/"
+[ "${GENERATION}" != true ] || KEY_PREFIX="generations/${PREVIEW}/"
 RUNTIME_CACHE_CONTROL="no-cache"
 [ -z "${PREVIEW}" ] || RUNTIME_CACHE_CONTROL="no-store,max-age=0"
+
+if [ -z "${PREVIEW}" ] && [ "${TARGET}" = staging ]; then
+  .github/scripts/assert-canonical-unmanaged.sh "$BUCKET" "$REGION"
+fi
 
 if [ -z "${PREVIEW}" ]; then
   echo "== roll svc-proxy code (${PROXY_FN})"
@@ -133,11 +164,32 @@ aws s3 cp "${DIST}/assets/sqlite3.wasm" "s3://${BUCKET}/${KEY_PREFIX}assets/sqli
 aws s3 cp "${DIST}/assets/sqlite3-opfs-async-proxy.js" "s3://${BUCKET}/${KEY_PREFIX}assets/sqlite3-opfs-async-proxy.js" \
   --content-type application/javascript --cache-control "${RUNTIME_CACHE_CONTROL}"
 
-echo "== root files, index.html LAST"
+echo "== root files, then index.html"
+STAMP_EXCLUDES=()
+if [ "${GENERATION}" = true ]; then
+  # The stamp marks a complete generation. Remove it before the first root write, so a retry
+  # over a completed prefix never shows the old stamp beside files that are still changing.
+  STAMP_EXCLUDES=(--exclude "build-target.json")
+  aws s3 rm "s3://${BUCKET}/${KEY_PREFIX}build-target.json"
+fi
 aws s3 sync "${DIST}" "s3://${BUCKET}/${KEY_PREFIX%/}" \
-  --exclude "assets/*" --exclude "index.html" --cache-control "${RUNTIME_CACHE_CONTROL}"
+  --exclude "assets/*" --exclude "index.html" "${STAMP_EXCLUDES[@]}" --cache-control "${RUNTIME_CACHE_CONTROL}"
 aws s3 cp "${DIST}/index.html" "s3://${BUCKET}/${KEY_PREFIX}index.html" \
   --content-type "text/html; charset=utf-8" --cache-control "${RUNTIME_CACHE_CONTROL}"
+
+if [ "${GENERATION}" = true ]; then
+  VERIFY_DIR="$(mktemp -d)"
+  trap 'rm -rf "${VERIFY_DIR}"' EXIT
+  while IFS= read -r -d '' file; do
+    key="${file#${DIST}/}"
+    [ "${key}" != build-target.json ] || continue
+    aws s3api get-object --bucket "${BUCKET}" --key "${KEY_PREFIX}${key}" \
+      --expected-bucket-owner "${ACCOUNT}" "${VERIFY_DIR}/object" >/dev/null
+    cmp -s "${file}" "${VERIFY_DIR}/object" || { echo "published object differs: ${key}" >&2; exit 1; }
+  done < <(find "${DIST}" -type f -print0)
+  aws s3 cp "${DIST}/build-target.json" "s3://${BUCKET}/${KEY_PREFIX}build-target.json" \
+    --content-type application/json --cache-control "${RUNTIME_CACHE_CONTROL}"
+fi
 
 echo "== invalidate"
 if [ -n "${PREVIEW}" ]; then

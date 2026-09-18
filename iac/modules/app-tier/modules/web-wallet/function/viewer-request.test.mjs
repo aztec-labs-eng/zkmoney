@@ -48,7 +48,10 @@ const request = (host, uri, authorization, method = "GET") => ({
 test("required gate: a missing or unreadable credential fails closed", async () => {
   for (const [condition, handler] of [
     ["missing", load({})],
-    ["unreadable", load({ "basic-auth": CREDENTIAL }, CANONICAL, true, new Error("KVS unavailable"))],
+    [
+      "unreadable",
+      load({ "basic-auth": CREDENTIAL }, CANONICAL, true, new Error("KVS unavailable")),
+    ],
   ]) {
     for (const [host, uri] of [
       [CANONICAL, "/"],
@@ -134,7 +137,10 @@ test("preview key: previews gate on preview-basic-auth whatever the canonical st
   )
   // Both keys present: the preview key wins outright, the canonical credential is refused there.
   const both = load({ "basic-auth": CREDENTIAL, "preview-basic-auth": PREVIEW_CREDENTIAL })
-  assert.equal((await both(request("wallet-pr-12.staging.zk.money", "/", CREDENTIAL))).statusCode, 401)
+  assert.equal(
+    (await both(request("wallet-pr-12.staging.zk.money", "/", CREDENTIAL))).statusCode,
+    401,
+  )
   assert.equal(
     (await both(request("wallet-pr-12.staging.zk.money", "/", PREVIEW_CREDENTIAL))).uri,
     "/previews/wallet-pr-12/index.html",
@@ -155,7 +161,10 @@ test("preview key: previews gate on preview-basic-auth whatever the canonical st
     true,
     new Error("KVS unavailable"),
   )
-  assert.equal((await unreadable(request("wallet-pr-12.staging.zk.money", "/", CREDENTIAL))).statusCode, 503)
+  assert.equal(
+    (await unreadable(request("wallet-pr-12.staging.zk.money", "/", CREDENTIAL))).statusCode,
+    503,
+  )
 })
 
 test("explicit public mode: an existing credential keeps the curtain armed", async () => {
@@ -165,12 +174,7 @@ test("explicit public mode: an existing credential keeps the curtain armed", asy
 })
 
 test("explicit public mode: an unreadable credential still fails closed", async () => {
-  const handler = load(
-    { "basic-auth": CREDENTIAL },
-    CANONICAL,
-    false,
-    new Error("KVS unavailable"),
-  )
+  const handler = load({ "basic-auth": CREDENTIAL }, CANONICAL, false, new Error("KVS unavailable"))
   assert.equal((await handler(request(CANONICAL, "/"))).statusCode, 503)
 })
 
@@ -194,9 +198,17 @@ test("the bucket root is served on the exact wallet alias only", async () => {
   const handler = load({ "preview-basic-auth": CREDENTIAL }, CANONICAL, false)
   assert.equal((await handler(request(CANONICAL, "/"))).uri, "/index.html")
   // A left-most label of "wallet" is not the alias: such a host must not mirror the root under the RP.
-  for (const host of ["wallet.wallet.staging.zk.money", "wallet.zk.money", "wallet.preview.zk.money"]) {
+  for (const host of [
+    "wallet.wallet.staging.zk.money",
+    "wallet.zk.money",
+    "wallet.preview.zk.money",
+  ]) {
     assert.equal((await handler(request(host, "/", CREDENTIAL))).statusCode, 404, host)
-    assert.equal((await handler(request(host, "/svc/usage/events", CREDENTIAL))).statusCode, 404, host)
+    assert.equal(
+      (await handler(request(host, "/svc/usage/events", CREDENTIAL))).statusCode,
+      404,
+      host,
+    )
   }
 })
 
@@ -247,4 +259,69 @@ test("metrics: only the two exact POST paths on the wallet alias bypass basic au
   ]) {
     assert.equal((await handler(request(CANONICAL, path, undefined, "POST"))).statusCode, 401, path)
   }
+})
+
+test("generation hosts use a persistent prefix and retain the preview credential gate", async () => {
+  const host = "wallet-gen-fresh.staging.zk.money"
+  const handler = load({ "preview-basic-auth": CREDENTIAL }, CANONICAL, false)
+  assert.equal((await handler(request(host, "/"))).statusCode, 401)
+  assert.equal(
+    (await handler(request(host, "/", CREDENTIAL))).uri,
+    "/generations/wallet-gen-fresh/index.html",
+  )
+  assert.equal(
+    (await handler(request(host, "/assets/app.js", CREDENTIAL))).uri,
+    "/generations/wallet-gen-fresh/assets/app.js",
+  )
+  assert.equal((await handler(request(host, "/svc/usage", CREDENTIAL))).uri, "/svc/usage")
+  assert.equal((await load({}, CANONICAL, false)(request(host, "/"))).statusCode, 503)
+  assert.equal((await handler(request(CANONICAL, "/", CREDENTIAL))).uri, "/index.html")
+  assert.equal(
+    (await handler(request("wallet-pr-12.staging.zk.money", "/", CREDENTIAL))).uri,
+    "/previews/wallet-pr-12/index.html",
+  )
+})
+
+test("only a generation build stamp is readable without the site credential", async () => {
+  const handler = load({}, CANONICAL, false)
+  const host = "wallet-gen-fresh.staging.zk.money"
+  assert.equal(
+    (await handler(request(host, "/build-target.json"))).uri,
+    "/generations/wallet-gen-fresh/build-target.json",
+  )
+  assert.equal(
+    (await handler(request(host, "/build-target.json", undefined, "HEAD"))).uri,
+    "/generations/wallet-gen-fresh/build-target.json",
+  )
+  assert.equal(
+    (await handler(request(host, "/build-target.json", undefined, "POST"))).statusCode,
+    503,
+  )
+  assert.equal((await handler(request(host, "/assets/app.js"))).statusCode, 503)
+  assert.equal(
+    (await handler(request("wallet-pr-12.staging.zk.money", "/build-target.json"))).statusCode,
+    503,
+  )
+})
+
+test("generation metadata exemption keeps bridge, assets and other methods gated", async () => {
+  const handler = load({ "preview-basic-auth": CREDENTIAL })
+  const host = "wallet-gen-fresh.staging.zk.money"
+  for (const uri of ["/bridge.html", "/assets/app.js", "/", "/build-target.json/", "/svc/usage"]) {
+    assert.equal((await handler(request(host, uri))).statusCode, 401, uri)
+  }
+  for (const method of ["POST", "PUT", "DELETE", "OPTIONS"]) {
+    assert.equal(
+      (await handler(request(host, "/build-target.json", undefined, method))).statusCode,
+      401,
+      method,
+    )
+  }
+  for (const method of ["GET", "HEAD"]) {
+    assert.equal(
+      (await handler(request(host, "/build-target.json", undefined, method))).uri,
+      "/generations/wallet-gen-fresh/build-target.json",
+    )
+  }
+  assert.equal((await handler(request(CANONICAL, "/build-target.json"))).statusCode, 503)
 })

@@ -38,3 +38,10 @@ resource "aws_ssm_parameter" "fact" {
   type  = "String"
   value = each.value
 }
+
+resource "aws_ssm_parameter" "account_generation_bootstrap" {
+  count = var.environment == "staging" ? 1 : 0
+  name  = "/obsidion/staging/facts/account-generations/bootstrap"
+  type  = "String"
+  value = jsonencode(module.app_tier.account_generation_bootstrap)
+}

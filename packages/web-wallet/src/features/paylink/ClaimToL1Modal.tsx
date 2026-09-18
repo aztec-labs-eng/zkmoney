@@ -27,10 +27,15 @@ import {
   FEE_UNAVAILABLE_COPY,
   swapFloorAtomic,
   useSwapSimulation,
+  simulateSwapForTuple,
+  type SimulateSwap,
   WithdrawalEstimate,
   withdrawalFeeDisplay,
   type WithdrawalQuoteState,
 } from "../withdraw/withdrawQuote"
+import { paylinkTuple } from "./paylinkSource"
+import { fpcFundingCut } from "../fees/fpcFundingCut"
+import { l1PublicClient } from "../../config/oxideTuple"
 import type { PaymentLink } from "./types"
 import { obtainEmailL1Proof, type EmailClaimStage } from "./emailClaim"
 
@@ -165,7 +170,11 @@ export function ClaimToL1Modal({
     try {
       const proof = await obtainEmailL1Proof(
         swapLeg?.leg.plan.escrow ?? getAddress(recipient),
-        { paylinkType: DEFAULT_CONTRACTS.paylinkEmail, email: link.email, commitment: link.commitment },
+        {
+          paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
+          email: link.email,
+          commitment: link.commitment,
+        },
         (s) => {
           if (isActive()) setEmailStage(s)
         },
@@ -188,11 +197,26 @@ export function ClaimToL1Modal({
   // No amount until the escrow note is read; the burn cannot be priced before then.
   const amountAtomic = link.amount ? parseUnits(link.amount, DEFAULT_DECIMALS) : undefined
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
+  const readSource = useCallback(async () => {
+    if (!link.tokenAddress) throw new Error("The link token is not available yet")
+    return paylinkTuple(link.tokenAddress)
+  }, [link.tokenAddress])
+  const simulateSourceSwap = useCallback<SimulateSwap>(
+    async (args) => simulateSwapForTuple(args, await readSource()),
+    [readSource],
+  )
+  const readSourceCut = useCallback(async () => {
+    const tuple = await readSource()
+    return fpcFundingCut(l1PublicClient(getConfig()), tuple.portal as Address)
+  }, [readSource])
   const quote = useSwapSimulation({
     receiveAsset,
     amountAtomic,
     recipient: valid ? getAddress(recipient) : undefined,
     network: config.network,
+    sourceKey: link.tokenAddress ?? "unresolved-paylink",
+    simulate: simulateSourceSwap,
+    readCut: readSourceCut,
   })
   // A planned leg fixes the escrow the proof binds to, so the sheet keeps showing the quote that
   // leg was planned on; a fresher simulation would show figures the burn does not commit to.

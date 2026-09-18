@@ -270,7 +270,10 @@ describe("sponsored paylink dispatch — tag sender", () => {
   it("claimSponsoredPaylink refuses a link made against another class or chain", async () => {
     const { service, sendTx } = makeService()
     await expect(
-      service.claimSponsoredPaylink({ ...linkParams, classId: { __fake: "other" } as any }, sponsor),
+      service.claimSponsoredPaylink(
+        { ...linkParams, classId: { __fake: "other" } as any },
+        sponsor,
+      ),
     ).rejects.toThrow(/another version/)
     await expect(
       service.claimSponsoredPaylink({ ...linkParams, chainId: 1 }, sponsor),
@@ -303,7 +306,19 @@ describe("sponsored paylink dispatch — tag sender", () => {
     const result = await service.claimSponsoredPaylinkToL1(
       linkParams,
       l1Recipient,
-      { processorTip: 5n, proverTip: 0n },
+      {
+        processorTip: 5n,
+        proverTip: 0n,
+
+        withdrawal: {
+          tuple: {
+            portal: `0x${"11".repeat(20)}`,
+            token: `0x${"22".repeat(20)}`,
+            l2Token: TOKEN_ADDR.toString(),
+            withdrawalProtocol: "legacy",
+          },
+        },
+      },
       sponsor,
       { operationId: "op-l1" },
     )

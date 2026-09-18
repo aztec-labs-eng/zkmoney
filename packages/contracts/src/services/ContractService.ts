@@ -1,3 +1,4 @@
+import { resolveInstanceArtifact } from "./classArtifactCatalog.js"
 //purpose of this class is to get all of the artifacts when they are needed within the app.
 
 import { Fr } from "@aztec/aztec.js/fields"
@@ -8,6 +9,7 @@ import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"
 import {
   CompleteAddress,
   computePartialAddress,
+  getContractClassFromArtifact,
   ContractInstanceWithAddress,
   ContractInstancePreimageWithAddress,
 } from "@aztec/stdlib/contract"
@@ -577,9 +579,31 @@ export class ContractService {
 
     // 3. An explicit address asks for the INSTANCE's artifact, so the PXE probe outranks the
     //    bundle — mid-transition the bundle is already the incoming class.
-    if (address) {
+    if (address && !this.options.resolveClassArtifact) {
       const pxeArtifact = await this.tryGetArtifactFromPXE(address)
       if (pxeArtifact) return pxeArtifact
+    }
+
+    if (this.options.resolveClassArtifact) {
+      const instance = address ? await this.getContractInstanceFromNode(address) : undefined
+      if (address && !instance) throw new Error("Historical contract instance is missing")
+      const classId =
+        instance?.currentContractClassId.toString() ??
+        (resolvedName ? this.config?.contracts[resolvedName]?.classId : undefined)
+      if (!classId) throw new Error("Historical artifact lookup requires a pinned contract class")
+      if (address) {
+        const cached = await this.tryGetArtifactFromPXE(address)
+        if (cached && (await getContractClassFromArtifact(cached)).id.toString() === classId)
+          return cached
+      }
+      if (resolvedName) {
+        const bundled = await getHardcodedArtifact(resolvedName, this.options)
+        if ((await getContractClassFromArtifact(bundled)).id.toString() === classId) return bundled
+      }
+      const artifact = await this.options.resolveClassArtifact(classId)
+      if ((await getContractClassFromArtifact(artifact)).id.toString() !== classId)
+        throw new Error(`Historical artifact differs from class ${classId}`)
+      return artifact
     }
 
     // 4. The bundled artifact, which every name resolves against — throws when none is bundled.
@@ -598,6 +622,13 @@ export class ContractService {
    * `knownAddress` anchors the fetch so the caller's (name, address) pair stays one generation's;
    * an anchored fetch bypasses the shared cache in BOTH directions.
    */
+  public getArtifactForInstance(
+    address: AztecAddress,
+    fallback: () => Promise<ContractArtifact>,
+  ): Promise<ContractArtifact> {
+    return resolveInstanceArtifact(this.node, address, fallback, this.options.resolveClassArtifact)
+  }
+
   public async getArtifactForContract(
     contract: ContractName,
     knownAddress?: AztecAddress,

@@ -86,6 +86,7 @@ export async function setupSipaDiscovery(deps: {
    * `msg_sender`, so the notes they mint are tagged with it — a PXE that did not mint them locally
    * discovers them only once the FPC is a registered sender.
    */
+  artifactFor?: (address: AztecAddress) => Promise<ContractArtifact>
   sponsorFpc?: AztecAddress
 }): Promise<SipaDiscoverySetup> {
   const { pxe, node, publicClient, tuple, network } = deps
@@ -132,7 +133,9 @@ export async function setupSipaDiscovery(deps: {
   if (!instance) {
     throw new Error(`SIPABroadcaster instance not found at ${l2SipaBroadcaster}`)
   }
-  const artifact = await getGenerationSipaBroadcasterArtifact()
+  const artifact = deps.artifactFor
+    ? await deps.artifactFor(broadcaster)
+    : await getGenerationSipaBroadcasterArtifact()
   if (canonicalGenerationStack() === "v4") {
     await pxe.registerContract({ instance, artifact })
   } else {

@@ -1,7 +1,5 @@
 /**
- * Apply SQL migrations from src/db/migrations/ in lexical order. Idempotent —
- * each file uses `IF NOT EXISTS`, and any `already exists` / `does not exist`
- * error is treated as a skip. Mirrors ens-gateway/src/db/migrate.ts.
+ * Apply SQL migrations from src/db/migrations/ in lexical order.
  *
  * Runs as a one-off ECS task on the image about to be deployed (.github/scripts/db-migrate.sh), so
  * it resolves DATABASE_URL from SSM exactly as app.ts does rather than expecting it in the task
@@ -11,7 +9,8 @@ import { readFileSync, readdirSync } from "fs"
 import { resolve, dirname } from "path"
 import { fileURLToPath } from "url"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "@obsidion/service-runtime/secrets"
-import { createPool } from "./pool.js"
+import { migrateGeneration } from "./migrateGeneration.js"
+import { createPool, databaseSchema } from "./pool.js"
 import { resolveBlocklistDomain, seedBlocklist } from "./seed/blocklist.js"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -28,6 +27,22 @@ async function loadTierSecrets(): Promise<void> {
 async function migrate() {
   await loadTierSecrets()
   const pool = createPool()
+  const schema = databaseSchema()
+  if (schema) {
+    try {
+      const ensDomain = await resolveBlocklistDomain(process.env)
+      await migrateGeneration(pool, schema, {
+        image: process.env.ACCOUNT_API_IMAGE ?? "",
+        profileSha256: process.env.CONFIG_PROFILE_SHA256 ?? "",
+        versionId: process.env.CONFIG_VERSION ?? "",
+        ensDomain: ensDomain ?? "",
+        seed: () => seedBlocklistForDeployment(pool, ensDomain),
+      })
+    } finally {
+      await pool.end()
+    }
+    return
+  }
   const migrationsDir = resolve(__dirname, "migrations")
   const files = readdirSync(migrationsDir)
     .filter((f) => f.endsWith(".sql"))
@@ -69,8 +84,11 @@ async function migrate() {
  * roll seeds it here under the deployment's own wire domain. A deployed task always has a profile;
  * a local database without one is left unseeded, loudly.
  */
-async function seedBlocklistForDeployment(pool: ReturnType<typeof createPool>): Promise<void> {
-  const ensDomain = await resolveBlocklistDomain(process.env)
+async function seedBlocklistForDeployment(
+  pool: ReturnType<typeof createPool>,
+  domain?: string,
+): Promise<void> {
+  const ensDomain = domain ?? (await resolveBlocklistDomain(process.env))
   if (!ensDomain) {
     if (process.env.OBSIDION_TIER) {
       throw new Error(
