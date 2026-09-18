@@ -1,10 +1,5 @@
 import { useState } from "react"
-import {
-  devKnobs,
-  resetAllPersistence,
-  setNotificationsModalSeen,
-  type DevKnobs,
-} from "../mocks"
+import { devKnobs, resetAllPersistence, type DevKnobs } from "../mocks"
 import { useApp } from "../state/app"
 
 /**
@@ -82,7 +77,7 @@ export function DevPanel() {
 
       <label>Screen</label>
       <div className="lcw-dev__row">
-        {(["landing", "queue"] as const).map((screen) => (
+        {(["landing", "queue", "verified"] as const).map((screen) => (
           <button
             key={screen}
             className={app.screen === screen ? "is-active" : ""}
@@ -98,7 +93,7 @@ export function DevPanel() {
 
       <label>Next address lookup</label>
       <div className="lcw-dev__row">
-        {(["auto", "not-found", "one-role", "two-roles"] as const).map((value) => (
+        {(["auto", "not-found", "one-role"] as const).map((value) => (
           <button
             key={value}
             className={devKnobs.lookup === value ? "is-active" : ""}
@@ -156,7 +151,6 @@ export function DevPanel() {
       <label>Row states</label>
       <div className="lcw-dev__row">
         <button onClick={() => app.markRolesVerified(["past-zk-user"])}>zk verified</button>
-        <button onClick={() => app.markRolesVerified(["aztec-sale"])}>aztec verified</button>
         <button onClick={app.markTagShared}>tag shared</button>
       </div>
       {/* Distinct numbers on purpose: swapped column wiring would show immediately. */}
@@ -167,14 +161,6 @@ export function DevPanel() {
 
       <label>Notifications modal</label>
       <div className="lcw-dev__row">
-        <button
-          onClick={() => {
-            setNotificationsModalSeen(false)
-            rerender()
-          }}
-        >
-          re-arm auto-open
-        </button>
         <button onClick={() => app.openFlow("notifications")}>open now</button>
       </div>
 

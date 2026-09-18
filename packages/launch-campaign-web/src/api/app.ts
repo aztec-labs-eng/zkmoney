@@ -44,6 +44,7 @@ import {
   createInlineBackgroundTasks,
   ensureInviteLinks,
   findInviteByCode,
+  findInviteByHandle,
   recordInviteVisit,
 } from "./invites"
 import {
@@ -84,7 +85,6 @@ const OG_KEY_RE = /^og\/[a-z0-9_.-]{1,64}\.png$/
 const ELIGIBILITY_CATEGORIES: number[] = Object.values(ELIGIBLE_ADDRESS_CATEGORY_ID)
 
 const MINUTE = 60_000
-
 
 /** The transport peer: the dev server's Node socket or the API Gateway event, duck-typed off c.env
  * (no AWS imports). Unspoofable, but behind the Vercel rewrite it is the edge, not the viewer. */
@@ -288,7 +288,10 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
    * moved again. Writes without a handle (the contact email) pass through to better-auth untouched.
    */
   app.post("/api/auth/update-user", async (c, next) => {
-    const body = (await c.req.raw.clone().json().catch(() => null)) as Record<string, unknown> | null
+    const body = (await c.req.raw
+      .clone()
+      .json()
+      .catch(() => null)) as Record<string, unknown> | null
     if (!body || typeof body !== "object" || !("handle" in body)) return next()
     const { bootstrapAddress, ...rest } = body
     if (typeof bootstrapAddress !== "string" || !isAddress(bootstrapAddress)) {
@@ -612,7 +615,11 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
    */
   const inviteVisit = async (c: Context) => {
     const code = c.req.param("code") ?? ""
-    const link = INVITE_CODE_RE.test(code) ? await findInviteByCode(db, code) : null
+    // The public form of the link is invite.zk.money/{tag}; a tag resolves to its owner's
+    // general-invite link, so attribution still rides the coded cookie.
+    const link = INVITE_CODE_RE.test(code)
+      ? await findInviteByCode(db, code)
+      : await findInviteByHandle(db, code)
     const siteUrl = requestSiteUrl(c, ctx)
     if (!link) return c.redirect(siteUrl, 302)
 
@@ -659,7 +666,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta property="og:site_name" content="zk.money" />
 <meta property="og:title" content="You&rsquo;re invited to zk.money" />
-<meta property="og:description" content="Private payments with public tags. Join the waitlist for the new zk.money." />
+<meta property="og:description" content="Private payments with public tags. Reserve your zk.money tag." />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="${escapeHtml(`${ctx.inviteBaseUrl}/${link.code}`)}" />
 <meta property="og:image" content="${escapeHtml(ogImageUrl)}" />

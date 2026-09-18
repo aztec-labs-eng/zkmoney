@@ -18,12 +18,10 @@ import {
   getVerifiedRoles,
   initialScreenParam,
   isJoined,
-  isNotificationsModalSeen,
   isTagShared,
   mockUser,
   setJoined,
   setLastUserHandle,
-  setNotificationsModalSeen,
   setTagShared,
   setVerifiedRoles,
   tagForHandle,
@@ -32,10 +30,11 @@ import {
 } from "../mocks"
 import { useAdmission } from "./useAdmission"
 
-export type Screen = "landing" | "queue"
+/** "verified" is the one-time full-page success after a past-user verification. */
+export type Screen = "landing" | "queue" | "verified"
 
 /** Sub-flows presented as modals over Queue Actions. */
-export type Flow = "verify-zk" | "verify-aztec" | "share-tag" | "invite" | "notifications" | null
+export type Flow = "verify-zk" | "invite" | "notifications" | null
 
 interface AppState {
   screen: Screen
@@ -43,8 +42,6 @@ interface AppState {
   verifiedRoles: RoleId[]
   tagShared: boolean
   flow: Flow
-  /** True when the notifications modal was auto-opened on first arrival (vs the footer link). */
-  notificationsAutoOpened: boolean
   /** True only for the render right after joining, so the celebration does not repeat on return. */
   justJoined: boolean
   /** True while a `?joined=1` page load waits for get-session before painting. */
@@ -76,7 +73,9 @@ const AppContext = createContext<AppState | null>(null)
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const devScreen =
-    initialScreenParam === "landing" || initialScreenParam === "queue"
+    initialScreenParam === "landing" ||
+    initialScreenParam === "queue" ||
+    initialScreenParam === "verified"
       ? initialScreenParam
       : null
   // A joined user reloading resumes at Queue Actions; the one-time verified screen is not repeated.
@@ -92,7 +91,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [verifiedRoles, setVerified] = useState<RoleId[]>(getVerifiedRoles)
   const [tagShared, setShared] = useState<boolean>(isTagShared)
   const [flow, setFlow] = useState<Flow>(null)
-  const [notificationsAutoOpened, setNotificationsAutoOpened] = useState(false)
   // Confetti belongs to the moment of joining, not to every later visit.
   const [justJoined, setJustJoined] = useState(false)
   const { admissionStatus, queuePosition, settled, setAdmissionStatus } = useAdmission(
@@ -105,11 +103,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setUser(joined)
     setJustJoined(true)
     setScreen("queue")
-    if (!isNotificationsModalSeen()) {
-      setNotificationsModalSeen(true)
-      setNotificationsAutoOpened(true)
-      setFlow("notifications")
-    }
   }, [])
 
   const arriveAtQueue = useCallback((sharedTag: boolean) => {
@@ -118,21 +111,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setTagShared(true)
     }
     setScreen("queue")
-    if (!isNotificationsModalSeen()) {
-      setNotificationsModalSeen(true)
-      setNotificationsAutoOpened(true)
-      setFlow("notifications")
-    }
-  }, [])
-
-  // Mounting on the queue (dev jump or restored session) counts as a first arrival.
-  useEffect(() => {
-    if (initialScreen === "queue" && !isNotificationsModalSeen()) {
-      setNotificationsModalSeen(true)
-      setNotificationsAutoOpened(true)
-      setFlow("notifications")
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // Reconcile with the backend session. The localStorage flag renders the
@@ -202,10 +180,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const openFlow = useCallback((next: Flow) => {
-    setNotificationsAutoOpened(false)
-    setFlow(next)
-  }, [])
+  const openFlow = useCallback((next: Flow) => setFlow(next), [])
 
   const closeFlow = useCallback(() => setFlow(null), [])
 
@@ -247,7 +222,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       verifiedRoles,
       tagShared,
       flow,
-      notificationsAutoOpened,
       justJoined,
       completingSignIn,
       booting: booting || (user !== null && !settled),
@@ -272,7 +246,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       verifiedRoles,
       tagShared,
       flow,
-      notificationsAutoOpened,
       justJoined,
       completingSignIn,
       booting,

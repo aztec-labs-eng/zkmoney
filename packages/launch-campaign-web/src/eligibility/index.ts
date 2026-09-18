@@ -10,16 +10,11 @@ import {
 import { EligibilityChecker } from "../../lib/eligibility/local-check"
 import type { ProofResult } from "../../lib/eligibility/prover"
 import type { EligibleAddressTreeJson } from "../../lib/eligibility/tree"
-import { DEV_TOOLS_ENABLED, ROLE_ORDER, devKnobs, type RoleId, type SignOutcome } from "../mocks"
+import { DEV_TOOLS_ENABLED, devKnobs, type RoleId, type SignOutcome } from "../mocks"
 
+// The campaign verifies one role; the token-sale category exists server-side but has no surface.
 export const ROLE_CATEGORY: Record<RoleId, EligibleAddressCategoryId> = {
   "past-zk-user": ELIGIBLE_ADDRESS_CATEGORY_ID.ZKMONEY_USER,
-  "aztec-sale": ELIGIBLE_ADDRESS_CATEGORY_ID.AZTEC_TOKEN_SALE_PARTICIPANT,
-}
-
-export const CATEGORY_ROLE: Record<EligibleAddressCategoryId, RoleId> = {
-  [ELIGIBLE_ADDRESS_CATEGORY_ID.ZKMONEY_USER]: "past-zk-user",
-  [ELIGIBLE_ADDRESS_CATEGORY_ID.AZTEC_TOKEN_SALE_PARTICIPANT]: "aztec-sale",
 }
 
 let checkerPromise: Promise<EligibilityChecker> | null = null
@@ -112,12 +107,13 @@ const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 export async function lookupEligibleRoles(address: string, flavorRole: RoleId): Promise<RoleId[]> {
   if (DEV_TOOLS_ENABLED && devKnobs.lookup !== "auto") {
     await delay(devKnobs.latencyMs)
-    if (devKnobs.lookup === "not-found") return []
-    if (devKnobs.lookup === "two-roles") return [...ROLE_ORDER]
-    return [flavorRole]
+    return devKnobs.lookup === "not-found" ? [] : [flavorRole]
   }
   const checker = await getChecker()
-  return checker.categoriesFor(address).map((category) => CATEGORY_ROLE[category])
+  return checker
+    .categoriesFor(address)
+    .filter((category) => category === ELIGIBLE_ADDRESS_CATEGORY_ID.ZKMONEY_USER)
+    .map(() => "past-zk-user" as const)
 }
 
 /** Forced signature outcome from the dev knobs, or null for the real flow. */
@@ -175,24 +171,6 @@ export async function fetchClaimedRoles(): Promise<RoleId[]> {
   if (!res.ok) throw new Error(`claims fetch failed: ${res.status}`)
   const { categories } = (await res.json()) as { categories: number[] }
   return categories
-    .filter((c): c is EligibleAddressCategoryId => c === 1 || c === 2)
-    .map((c) => CATEGORY_ROLE[c])
-}
-
-// Carries the entered address across the verify-modal switch ("eligible as X, click to switch"):
-// the flows are separate component instances, so the new modal picks the address up on mount.
-// Peek/clear are separate because StrictMode double-invokes state initializers; a consuming read
-// there would lose the address on the second call.
-let handoffAddress: string | null = null
-
-export function setHandoffAddress(address: string): void {
-  handoffAddress = address
-}
-
-export function peekHandoffAddress(): string | null {
-  return handoffAddress
-}
-
-export function clearHandoffAddress(): void {
-  handoffAddress = null
+    .filter((c) => c === ELIGIBLE_ADDRESS_CATEGORY_ID.ZKMONEY_USER)
+    .map(() => "past-zk-user" as const)
 }

@@ -59,6 +59,37 @@ export function LandingHeader({ onSignIn }: { onSignIn?: () => void }) {
   )
 }
 
+/** Verified header: gradient letter avatar + @handle over .zk.money, docs link, Sign in pill. */
+export function VerifiedHeader({ user, onSignIn }: { user: WaitlistUser; onSignIn?: () => void }) {
+  const { toggleDevWindow } = useApp()
+  return (
+    <header className="lcw-header">
+      <div className="lcw-logo-group">
+        <span
+          className="lcw-avatar lcw-avatar--letter"
+          onClick={DEV_TOOLS_ENABLED ? toggleDevWindow : undefined}
+          style={DEV_TOOLS_ENABLED ? { cursor: "pointer" } : undefined}
+        >
+          {user.handle.charAt(0).toUpperCase()}
+        </span>
+        <div className="lcw-logo-text">
+          <span className="lcw-logo-text__name">@{user.handle}</span>
+          <span className="lcw-logo-text__tag">.zk.money</span>
+        </div>
+      </div>
+      <div className="lcw-header__actions">
+        <DocsLink />
+        {onSignIn && (
+          <GlassPill className="lcw-header__signin" onClick={onSignIn}>
+            Sign in
+            <img src={iconKey} alt="" width={16} height={16} />
+          </GlassPill>
+        )}
+      </div>
+    </header>
+  )
+}
+
 /** Header once the user has joined: avatar + @handle + tag. Avatar toggles the dev window. */
 export function UserHeader({ user, status }: { user: WaitlistUser; status?: ReactNode }) {
   const { toggleDevWindow } = useApp()

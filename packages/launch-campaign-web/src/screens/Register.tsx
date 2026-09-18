@@ -189,8 +189,7 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
     attempt.current = { entry, handle: normalized }
     setStep({
       id: "busy",
-      label:
-        entry === "create" ? "Creating account with passkey…" : "Signing in with your passkey…",
+      label: entry === "create" ? "Creating account..." : "Signing in with your passkey…",
     })
     ping("campaign_reserve_started")
     try {
@@ -290,10 +289,13 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
         </h2>
         <div className="lcw-field">
           <p className="lcw-field__label">Your tag</p>
+          {/* Red marks invalid input only; a tag that exists is an info state, not an error. */}
           <div
             className={
               "lcw-field__input" +
-              ((handle && !validFormat) || liveTaken ? " lcw-field__input--error" : "") +
+              (handle && !validFormat ? " lcw-field__input--error" : "") +
+              (live.status === "reserved" ? " lcw-field__input--info" : "") +
+              (live.status === "blocked" ? " lcw-field__input--error" : "") +
               (live.status === "available" ? " lcw-field__input--ok" : "")
             }
           >
@@ -325,7 +327,18 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
                 </svg>
               </span>
             )}
-            {liveTaken && (
+            {live.status === "reserved" && (
+              <span
+                className="lcw-field__status lcw-field__status--info"
+                aria-label="Tag found"
+                role="img"
+              >
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                  <path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Zm1 9h-2v6h2v-6Zm0-4h-2v2h2V7Z" />
+                </svg>
+              </span>
+            )}
+            {live.status === "blocked" && (
               <span
                 className="lcw-field__status lcw-field__status--taken"
                 aria-label="Not available"
@@ -341,12 +354,12 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
           {handle && !validFormat && <p className="lcw-field__error">{bareTagError(handle)}</p>}
           {live.status === "available" && <p className="lcw-field__ok">Tag available</p>}
           {live.status === "reserved" && (
-            <p className="lcw-field__error">
-              Tag not available.{" "}
+            <p className="lcw-field__info">
+              Tag found.{" "}
               {/* The holder (no session: expired, cleared, another browser) refreshes it with the
                   same passkey; the claim server only refuses a DIFFERENT key. */}
               <button className="lcw-field__link" onClick={() => void beginEntry("passkey")}>
-                Yours? Sign in with your passkey
+                Sign in
               </button>
             </p>
           )}

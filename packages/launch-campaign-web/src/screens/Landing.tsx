@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import coinsHero from "../assets/coins-hero.webp"
+import coinsHero from "../assets/hero-coin-stack.webp"
 import { Backdrop, GradientButton, LandingHeader } from "../components/Chrome"
 import { Spinner } from "../components/Modal"
 import { SignInFlow } from "../flows/SignInFlow"

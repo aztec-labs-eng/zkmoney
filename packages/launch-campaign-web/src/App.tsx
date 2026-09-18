@@ -5,10 +5,10 @@ import { DevWindow } from "./dev/DevWindow"
 import { DEV_TOOLS_ENABLED } from "./mocks"
 import { InviteFlow } from "./flows/InviteFlow"
 import { NotificationsFlow } from "./flows/NotificationsFlow"
-import { ShareTagFlow } from "./flows/ShareTagFlow"
 import { VerifyFlow } from "./flows/VerifyFlow"
 import { Granted } from "./screens/Granted"
 import { Landing, SigningIn } from "./screens/Landing"
+import { Verified } from "./screens/Verified"
 import { Waitlist } from "./screens/Waitlist"
 import { AppProvider, useApp } from "./state/app"
 
@@ -32,9 +32,8 @@ function Shell() {
     <>
       {screen === "landing" && (completingSignIn ? <SigningIn /> : <Landing />)}
       {screen === "queue" && (admissionStatus === "granted" ? <Granted /> : <Waitlist />)}
-      {flow === "verify-zk" && <VerifyFlow flavor="zk" />}
-      {flow === "verify-aztec" && <VerifyFlow flavor="aztec" />}
-      {flow === "share-tag" && <ShareTagFlow />}
+      {screen === "verified" && <Verified />}
+      {flow === "verify-zk" && <VerifyFlow />}
       {flow === "invite" && <InviteFlow />}
       {flow === "notifications" && <NotificationsFlow />}
       {DEV_TOOLS_ENABLED && <DevPanel />}
