@@ -138,7 +138,7 @@ async function mintAndDeliver(grants: readonly Grant[], outFd: number | undefine
        RETURNING id, encode(token_hash, 'hex') AS token_hash`,
       [grants.map((grant) => grant.tokenHash), grants.map((grant) => grant.nameHash)],
     )
-    deliver(grants, new Map(result.rows.map((row) => [row.token_hash, row.id])), outFd)
+    await deliver(grants, new Map(result.rows.map((row) => [row.token_hash, row.id])), outFd)
     await client.query("COMMIT")
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {})
@@ -150,11 +150,11 @@ async function mintAndDeliver(grants: readonly Grant[], outFd: number | undefine
 }
 
 /** id revokes the grant without the token; nameHash is what the revocation query keys on. */
-function deliver(
+async function deliver(
   grants: readonly Grant[],
   ids: Map<string, string>,
   outFd: number | undefined,
-): void {
+): Promise<void> {
   const output = grants.map(({ name, grantToken, tokenHash, nameHash }) => ({
     id: ids.get(tokenHash),
     name,
@@ -162,15 +162,38 @@ function deliver(
     nameHash,
   }))
   const payload = `${JSON.stringify({ grants: output }, null, 2)}\n`
-  // writeSync, not process.stdout.write: a buffered write to a pipe reports its failure long after
-  // this process has decided the tokens were delivered.
   if (outFd === undefined) {
-    writeSync(1, payload)
+    await writeStdout(payload)
     return
   }
-  writeSync(outFd, payload)
+  writeFully(outFd, payload)
   fsyncSync(outFd)
   closeSync(outFd)
+}
+
+/**
+ * Resolves once the kernel holds the whole payload, and rejects on a broken pipe, so the caller
+ * learns the outcome while it can still roll the grants back. A pipe accepts one buffer at a time,
+ * and a fire-and-forget write would report neither the backpressure nor the failure in time.
+ */
+function writeStdout(payload: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    // The listener stays attached: stdout re-emits the failure after the callback has reported it,
+    // and an unhandled `error` there takes the process down with a stack dump mid-rollback.
+    process.stdout.on("error", reject)
+    process.stdout.write(payload, (error) => (error ? reject(error) : resolve()))
+  })
+}
+
+/** writeSync accepts as many bytes as it likes; the count is what says the payload is out. */
+function writeFully(fd: number, payload: string): void {
+  const bytes = Buffer.from(payload)
+  let offset = 0
+  while (offset < bytes.length) {
+    const written = writeSync(fd, bytes, offset, bytes.length - offset)
+    if (written === 0) throw new Error("grant tokens were not fully written")
+    offset += written
+  }
 }
 
 /** Drops the reserved file after a failed run; its fd may or may not still be open. */
