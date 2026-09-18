@@ -191,6 +191,12 @@ jobs:
           INPUT_REQUEST_ID: ${{ inputs.desired_request_id }}
         run: |
           if [ -z "${INPUT_REQUEST}" ]; then
+            # Only a merge composes its own request. A dispatch chooses its ref, so an empty
+            # request there would publish that ref by cloning somebody else's reviewed release.
+            [ "${GITHUB_EVENT_NAME}" = push ] && [ "${GITHUB_REF}" = refs/heads/next ] || {
+              echo "::error::supply desired_request when you start this workflow by hand"
+              exit 1
+            }
             node .github/scripts/canonical-push.mjs
             exit 0
           fi

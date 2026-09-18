@@ -7,6 +7,13 @@ import { canonicalTarget } from "./canonical-target.mjs"
 
 const pushTarget = "canonical-staging"
 
+export function assertMergeProvenance(event, ref) {
+  if (event !== "push" || ref !== "refs/heads/next")
+    throw new Error(
+      "Only a merge to next composes a request; a dispatch must supply a reviewed one",
+    )
+}
+
 export async function acceptedRequest(walletBucket, get) {
   const lock = await get(walletBucket, lockKey)
   if (!lock)
@@ -43,6 +50,7 @@ export function pushRequest(accepted, revision, walletBucket) {
 }
 
 async function main() {
+  assertMergeProvenance(process.env.GITHUB_EVENT_NAME, process.env.GITHUB_REF)
   const target = canonicalTarget(pushTarget)
   const region = "eu-west-2"
   const walletBucket = execFileSync(

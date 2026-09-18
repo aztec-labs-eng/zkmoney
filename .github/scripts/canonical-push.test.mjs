@@ -1,7 +1,12 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { canonical, lockKey, requestId } from "./canonical-release.mjs"
-import { acceptedRequest, assertSameRelease, pushRequest } from "./canonical-push.mjs"
+import {
+  acceptedRequest,
+  assertMergeProvenance,
+  assertSameRelease,
+  pushRequest,
+} from "./canonical-push.mjs"
 import { canonicalTarget } from "./canonical-target.mjs"
 
 const target = canonicalTarget("canonical-staging")
@@ -67,6 +72,20 @@ test("a merge refuses a baseline that another release completed meanwhile", asyn
   assertSameRelease({ completion: { requestId: f.id, state: "complete" } }, accepted)
   for (const completion of [null, { requestId: "0".repeat(64), state: "complete" }])
     assert.throws(() => assertSameRelease({ completion }, accepted), /completed while the merge/)
+})
+
+test("only a merge to next composes a request", () => {
+  assertMergeProvenance("push", "refs/heads/next")
+  for (const [event, ref] of [
+    ["workflow_dispatch", "refs/heads/next"],
+    ["workflow_dispatch", "refs/heads/release/1.2"],
+    ["workflow_dispatch", "refs/heads/mitch/desired-staging-rehearsal"],
+    ["workflow_dispatch", "refs/tags/v1.2.3-desired"],
+    ["push", "refs/heads/release/1.2"],
+    ["push", "refs/heads/main"],
+    [undefined, undefined],
+  ])
+    assert.throws(() => assertMergeProvenance(event, ref), /dispatch must supply a reviewed one/)
 })
 
 test("a merge refuses a production request", async () => {
