@@ -65,6 +65,11 @@ function dollars(units: bigint): string {
   return `$${formatUnits(units, REGISTRATION_TOKEN_DECIMALS)}`
 }
 
+/** "$5" — what an earned tag still deposits to activate; null while nothing is quoted. */
+export function earnedDepositDollars(): string | null {
+  return REGISTRATION_EARNED_DEPOSIT_TOTAL > 0n ? dollars(REGISTRATION_EARNED_DEPOSIT_TOTAL) : null
+}
+
 /** "$15 total · $10 tag + $5 opening balance", under the Buy CTA; null while nothing is quoted. */
 export function buyTagHelper(): string | null {
   if (REGISTRATION_DEPOSIT_TOTAL <= 0n) return null

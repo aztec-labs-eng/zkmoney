@@ -5,7 +5,7 @@ import { Backdrop, GradientButton, LandingHeader } from "../components/Chrome"
 import { ConfettiBurst } from "../components/ConfettiBurst"
 import { TagCard } from "../components/TagCard"
 import { pingOncePerVisit } from "../lib/metrics"
-import { freeTagWindowEndsAt } from "../registration/handoff"
+import { FREE_TAG_WINDOW_MS, freeTagWindowEndsAt } from "../registration/handoff"
 import { buyTagHelper } from "../registration/registrationFee"
 import { mountWalletBridge, openWalletHandoff } from "../registration/walletBridge"
 import { useApp } from "../state/app"
@@ -33,10 +33,12 @@ export function Waitlist() {
   }, [])
   if (!user) return null
 
-  const reservedUntil = freeTagWindowEndsAt(user.handle)
+  // The local reservation hint knows the real deadline; a session restored without it (another
+  // browser, cleared storage) still shows the pill, quoting the full hold from now. Follow-up:
+  // read the true deadline from the session once the backend exposes it.
+  const reservedUntil = freeTagWindowEndsAt(user.handle) ?? Date.now() + FREE_TAG_WINDOW_MS
   const friends = user.inviteCountGeneral + user.inviteCountShareOnX
   const zkVerified = verifiedRoles.includes("past-zk-user")
-  const tagEarned = zkVerified || friends >= FRIENDS_FOR_FREE_TAG
 
   return (
     <div className="lcw-screen lcw-waitlist">
@@ -46,13 +48,11 @@ export function Waitlist() {
       <main className="lcw-waitlist__content">
         <h1 className="lcw-waitlist__headline">You reserved</h1>
         <TagCard handle={user.handle} hero />
-        {reservedUntil && (
-          <p className="lcw-claim-until">
-            <span className="lcw-status__dot" />
-            <span className="lcw-claim-until__label">CLAIM UNTIL</span>
-            <span className="lcw-claim-until__value">{deadlineFormat.format(reservedUntil)}</span>
-          </p>
-        )}
+        <p className="lcw-claim-until">
+          <span className="lcw-status__dot" />
+          <span className="lcw-claim-until__label">CLAIM UNTIL</span>
+          <span className="lcw-claim-until__value">{deadlineFormat.format(reservedUntil)}</span>
+        </p>
         <p className="lcw-waitlist__subhead">Earn it free, or buy it and get in today.</p>
         <div className="lcw-waitlist__earn">
           <div className="lcw-waitlist__earn-actions">
@@ -85,15 +85,15 @@ export function Waitlist() {
           <div className="lcw-waitlist__or">
             <span>or</span>
           </div>
+          {/* One layout: always the Buy CTA. A verified user still gets the earned-route hints on
+              the hand-off; the wallet quotes the real amounts either way. */}
           <GradientButton
             className="lcw-waitlist__instant"
-            onClick={() => openWalletHandoff(user.handle, tagEarned)}
+            onClick={() => openWalletHandoff(user.handle, zkVerified)}
           >
-            {tagEarned ? "Claim your free tag" : "Buy tag, get in today"}
+            Buy tag, get in today
           </GradientButton>
-          {!tagEarned && buyTagHelper() && (
-            <p className="lcw-waitlist__buy-helper">{buyTagHelper()}</p>
-          )}
+          {buyTagHelper() && <p className="lcw-waitlist__buy-helper">{buyTagHelper()}</p>}
           <button className="lcw-waitlist__remind" onClick={() => openFlow("notifications")}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
               <path d="M20 17h2v2H2v-2h2v-7a8 8 0 1 1 16 0v7Zm-2 0v-7a6 6 0 1 0-12 0v7h12Zm-9 4h6v2H9v-2Z" />

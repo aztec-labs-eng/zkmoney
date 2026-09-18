@@ -126,7 +126,8 @@ export const mockUser: WaitlistUser = {
   handle: "honktheg00se",
   tag: tagForHandle("honktheg00se"),
   avatarUrl: new URL("../assets/avatar-goose.png", import.meta.url).href,
-  inviteCountGeneral: 3,
+  // Mid-progress by default, so a dev jump lands on Tag Reserved, not Tag Claimed.
+  inviteCountGeneral: 1,
   inviteCountShareOnX: 0,
 }
 

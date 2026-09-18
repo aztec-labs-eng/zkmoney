@@ -24,6 +24,7 @@ export type CampaignEvent =
   | "campaign_queue_viewed" // queue hub rendered, once per visit
   | "campaign_granted_seen" // granted state rendered, once per visit
   | "campaign_verified_seen" // past-user verified success page rendered, once per visit
+  | "campaign_tag_claimed_seen" // 3-of-3-friends Tag Claimed page rendered, once per visit
   | "campaign_launch_app_clicked" // "Launch app" CTA → wallet hand-off
 
 export type CampaignProps = Record<string, string | boolean | undefined>

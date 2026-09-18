@@ -679,6 +679,8 @@ button {
 
 .lcw-tagcard__label {
   margin: 0;
+  position: relative;
+  z-index: 1;
   font-size: 13px;
   color: rgba(255, 255, 255, 0.75);
 }
@@ -708,34 +710,16 @@ button {
 
 .lcw-tagcard__coins {
   position: absolute;
-  inset: 0;
+  left: 50%;
+  bottom: -92px;
+  width: 236px;
+  transform: translateX(-50%);
   pointer-events: none;
 }
 
-.lcw-tagcard__coin {
-  position: absolute;
-  width: 128px;
-  height: auto;
-}
-
-.lcw-tagcard__coin--a {
-  left: 50%;
-  bottom: -34px;
-  transform: translateX(-118%) rotate(-14deg);
-}
-
-.lcw-tagcard__coin--b {
-  left: 50%;
-  bottom: -22px;
-  width: 148px;
-  transform: translateX(-50%);
-  z-index: 1;
-}
-
-.lcw-tagcard__coin--c {
-  left: 50%;
-  bottom: -40px;
-  transform: translateX(24%) rotate(18deg) scaleX(-1);
+.lcw-tagcard--hero .lcw-tagcard__coins {
+  width: 262px;
+  bottom: -100px;
 }
 
 .lcw-tagcard__chip {
@@ -981,6 +965,18 @@ button {
 
 .lcw-verified__share {
   gap: 8px;
+}
+
+.lcw-claimed__status {
+  margin: 0;
+  font-family: var(--lcw-mono);
+  font-size: 13px;
+  color: var(--accent-green);
+}
+
+.lcw-claimed__link {
+  width: 368px;
+  max-width: 100%;
 }
 
 /* ---- Modal ------------------------------------------------------------- */
@@ -2067,6 +2063,34 @@ button {
   background: #101012;
 }
 
+/* ---- Tablet (768-1023): the desktop split layout, tightened so the coins, CTA column and
+   footer links never collide. ------------------------------------------------------------- */
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .lcw-landing__content {
+    padding: 160px 48px 56px;
+  }
+
+  .lcw-landing__text,
+  .lcw-landing__terms {
+    width: min(440px, 58%);
+  }
+
+  .lcw-landing__headline {
+    font-size: 44px;
+  }
+
+  .lcw-landing__subhead {
+    font-size: 18px;
+  }
+
+  .lcw-landing__coins {
+    top: 160px;
+    left: -160px;
+    width: 460px;
+  }
+}
+
 /* ---- Mobile ------------------------------------------------------------- */
 /* From the 402px mobile Figma frames: centered hero under a 200px top inset, coins full-bleed
    below the text, header sign-in pill hidden. */
@@ -2106,52 +2130,9 @@ button {
     white-space: nowrap;
   }
 
-  .lcw-landing__content {
-    padding: min(200px, 24svh) 16px 20px;
-    align-items: center;
-    justify-content: flex-start;
-  }
-
-  .lcw-landing__text {
-    width: 100%;
-    max-width: 370px;
-    align-items: center;
-    text-align: center;
-    /* The feature card is hidden here; content packs to the top per the mobile frame. */
-    margin: 0;
-  }
-
-  .lcw-landing__headline {
-    font-size: clamp(40px, 12vw, 48px);
-  }
-
-  .lcw-landing__subhead {
-    font-size: 16px;
-    max-width: 282px;
-  }
-
-  .lcw-landing__cta {
-    max-width: 100%;
-  }
-
   .lcw-btn-gradient {
     max-width: 100%;
     padding: 12px min(58px, 12vw);
-  }
-
-  .lcw-landing__coins {
-    top: 440px;
-    left: 50%;
-    width: 360px;
-    transform: translateX(-50%);
-  }
-
-  .lcw-header__signin {
-    display: none;
-  }
-
-  .lcw-landing__terms {
-    justify-content: center;
   }
 
   .lcw-waitlist__content {
@@ -2195,6 +2176,53 @@ button {
   /* 16px stops iOS Safari from auto-zooming focused inputs. */
   .lcw-field__raw {
     font-size: 16px;
+  }
+}
+
+@media (max-width: 767px) {
+  .lcw-landing__content {
+    padding: min(200px, 24svh) 16px 20px;
+    align-items: center;
+    justify-content: flex-start;
+  }
+
+  .lcw-landing__text {
+    width: 100%;
+    max-width: 370px;
+    align-items: center;
+    text-align: center;
+    /* The feature card is hidden here; content packs to the top per the mobile frame. */
+    margin: 0;
+  }
+
+  .lcw-landing__headline {
+    font-size: clamp(40px, 12vw, 48px);
+  }
+
+  .lcw-landing__subhead {
+    font-size: 16px;
+    max-width: 282px;
+  }
+
+  .lcw-landing__cta {
+    max-width: 100%;
+  }
+
+  .lcw-landing__coins {
+    top: 440px;
+    left: 50%;
+    width: 360px;
+    transform: translateX(-50%);
+  }
+
+  .lcw-header__signin {
+    display: none;
+  }
+
+  /* Terms pinned to the screen bottom, clear of the CTA column above. */
+  .lcw-landing__terms {
+    justify-content: center;
+    margin-top: auto;
   }
 }
 
