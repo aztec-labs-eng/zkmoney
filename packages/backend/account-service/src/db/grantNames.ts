@@ -12,7 +12,15 @@
  */
 
 import { createHash, randomBytes } from "node:crypto"
-import { closeSync, fstatSync, openSync, readFileSync, unlinkSync, writeSync } from "node:fs"
+import {
+  closeSync,
+  fstatSync,
+  fsyncSync,
+  openSync,
+  readFileSync,
+  unlinkSync,
+  writeSync,
+} from "node:fs"
 import { resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
@@ -112,20 +120,70 @@ function prepareGrant(name: string, ensDomain: string): Grant {
   }
 }
 
-/** Returns each grant's operator-facing id, keyed by token hash — RETURNING has no ordering. */
-async function insertGrants(grants: readonly Grant[]): Promise<Map<string, string>> {
+/**
+ * Mints the grants and hands over their tokens in one transaction: the rows commit only once
+ * delivery has succeeded, so a write that fails leaves no grant holding a name whose token nobody
+ * has. A crash between delivery and commit loses the grant instead, which is the harmless way round.
+ */
+async function mintAndDeliver(grants: readonly Grant[], outFd: number | undefined): Promise<void> {
   const pool = createPool()
+  const client = await pool.connect()
   try {
-    const result = await pool.query<{ id: string; token_hash: string }>(
+    await client.query("BEGIN")
+    // RETURNING has no ordering, so the ids come back keyed by token hash.
+    const result = await client.query<{ id: string; token_hash: string }>(
       `INSERT INTO name_grants (token_hash, name_hash)
        SELECT decode(input.token_hash, 'hex'), decode(input.name_hash, 'hex')
        FROM unnest($1::text[], $2::text[]) AS input(token_hash, name_hash)
        RETURNING id, encode(token_hash, 'hex') AS token_hash`,
       [grants.map((grant) => grant.tokenHash), grants.map((grant) => grant.nameHash)],
     )
-    return new Map(result.rows.map((row) => [row.token_hash, row.id]))
+    deliver(grants, new Map(result.rows.map((row) => [row.token_hash, row.id])), outFd)
+    await client.query("COMMIT")
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {})
+    throw error
   } finally {
+    client.release()
     await pool.end()
+  }
+}
+
+/** id revokes the grant without the token; nameHash is what the revocation query keys on. */
+function deliver(
+  grants: readonly Grant[],
+  ids: Map<string, string>,
+  outFd: number | undefined,
+): void {
+  const output = grants.map(({ name, grantToken, tokenHash, nameHash }) => ({
+    id: ids.get(tokenHash),
+    name,
+    grantToken,
+    nameHash,
+  }))
+  const payload = `${JSON.stringify({ grants: output }, null, 2)}\n`
+  // writeSync, not process.stdout.write: a buffered write to a pipe reports its failure long after
+  // this process has decided the tokens were delivered.
+  if (outFd === undefined) {
+    writeSync(1, payload)
+    return
+  }
+  writeSync(outFd, payload)
+  fsyncSync(outFd)
+  closeSync(outFd)
+}
+
+/** Drops the reserved file after a failed run; its fd may or may not still be open. */
+function discardOutput(fd: number, path: string): void {
+  try {
+    closeSync(fd)
+  } catch {
+    // already closed by deliver
+  }
+  try {
+    unlinkSync(path)
+  } catch {
+    // never created
   }
 }
 
@@ -166,36 +224,19 @@ async function main(): Promise<void> {
   const ensDomain = process.env.ENS_DOMAIN?.trim()
   if (!ensDomain) throw new Error("ENS_DOMAIN is required")
 
-  // The destination is reserved before the grants exist, so a full disk, a missing directory or a
-  // racing writer fails while there is still nothing to lose.
+  // The destination is reserved before the grants exist, so a missing directory, a taken path or an
+  // unwritable one fails while there is still nothing to lose.
   const outFd = outPath === undefined ? undefined : reserveOutput(outPath)
 
   const grants = names.map((name) => prepareGrant(name, ensDomain))
-  let ids: Map<string, string>
   try {
-    ids = await insertGrants(grants)
+    await mintAndDeliver(grants, outFd)
   } catch (error) {
-    if (outFd !== undefined && outPath !== undefined) {
-      closeSync(outFd)
-      unlinkSync(outPath)
-    }
+    if (outFd !== undefined && outPath !== undefined) discardOutput(outFd, outPath)
     throw error
   }
-
-  // id revokes the grant without the token; nameHash is what the revocation query keys on.
-  const output = grants.map(({ name, grantToken, tokenHash, nameHash }) => ({
-    id: ids.get(tokenHash),
-    name,
-    grantToken,
-    nameHash,
-  }))
-  const payload = `${JSON.stringify({ grants: output }, null, 2)}\n`
-  if (outFd !== undefined) {
-    writeSync(outFd, payload)
-    closeSync(outFd)
+  if (outPath !== undefined) {
     process.stderr.write(`wrote ${grants.length} grant token(s) to ${outPath}\n`)
-  } else {
-    process.stdout.write(payload)
   }
 }
 
