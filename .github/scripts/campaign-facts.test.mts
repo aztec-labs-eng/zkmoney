@@ -198,7 +198,7 @@ const importCall = (id: string) =>
   "import -input=false -lock-timeout=120s -var environment=staging " +
   `aws_scheduler_schedule.facts[0] ${id}`
 
-test("an existing default-group schedule is imported before migration", () => {
+test("an existing default-group schedule is imported with its group and live state", () => {
   const schedule = existing
   const { root, env, fake, calls } = sandbox({
     FAKE_SCHEDULES: JSON.stringify({ Schedules: [schedule] }),
@@ -211,6 +211,8 @@ test("an existing default-group schedule is imported before migration", () => {
   assert.match(result.stdout, /Existing facts schedule: default\/existing-facts, state=ENABLED/)
   assert.deepEqual(JSON.parse(readFileSync(join(root, ADOPTION_TFVARS), "utf8")), {
     facts_schedule_name: "existing-facts",
+    facts_schedule_group: "default",
+    facts_schedule_enabled: true,
   })
   assert.deepEqual(calls(), ["show -json", importCall("default/existing-facts")])
 })
@@ -228,6 +230,11 @@ test("a schedule in the Terraform-named group imports the group first, once", ()
   const result = sh(launcher, ["adopt", "staging"], root, env)
   assert.equal(result.status, 0, result.stderr)
   assert.deepEqual(calls(), ["show -json", importCall(`${group}/${group}`)])
+  assert.deepEqual(JSON.parse(readFileSync(join(root, ADOPTION_TFVARS), "utf8")), {
+    facts_schedule_name: group,
+    facts_schedule_group: group,
+    facts_schedule_enabled: false,
+  })
 })
 
 test("state owning a different schedule, or plan-only without adoption, refuses", () => {

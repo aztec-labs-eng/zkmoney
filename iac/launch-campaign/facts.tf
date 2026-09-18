@@ -5,7 +5,7 @@ variable "facts_worker_enabled" {
 }
 
 variable "facts_schedule_enabled" {
-  description = "Enable only after worker deployment, migrations, and a successful dry-run readiness check. False pauses forwarding."
+  description = "Enable only after worker deployment, migrations, and a successful dry-run readiness check. False pauses forwarding. Adoption carries the live state unless set explicitly."
   type        = bool
   default     = false
   nullable    = false
@@ -31,9 +31,16 @@ variable "facts_schedule_name" {
   default     = null
 }
 
+variable "facts_schedule_group" {
+  description = "Group of the adopted schedule. Null uses the worker name; any other group stays unmanaged."
+  type        = string
+  default     = null
+}
+
 locals {
   facts_schedule_name = coalesce(var.facts_schedule_name, local.facts_function_name)
-  facts_group_name    = local.facts_function_name
+  facts_group_name    = coalesce(var.facts_schedule_group, local.facts_function_name)
+  facts_group_managed = local.facts_group_name == local.facts_function_name
   facts_group_arn     = "arn:aws:scheduler:${local.region}:${data.aws_caller_identity.current.account_id}:schedule-group/${local.facts_group_name}"
   facts_enabled       = coalesce(var.facts_worker_enabled, var.environment != "dev")
   facts_function_name = "launch-campaign-facts-${var.environment}"
@@ -173,7 +180,7 @@ resource "aws_lambda_function_event_invoke_config" "facts" {
 }
 
 resource "aws_scheduler_schedule_group" "facts" {
-  count = local.facts_enabled ? 1 : 0
+  count = local.facts_enabled && local.facts_group_managed ? 1 : 0
   name  = local.facts_group_name
 }
 

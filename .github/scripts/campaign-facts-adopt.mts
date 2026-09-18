@@ -1,5 +1,6 @@
 // Adopts one existing campaign facts schedule into Terraform state before a plan or apply, so a
-// schedule created outside Terraform is managed instead of duplicated.
+// schedule created outside Terraform is managed instead of duplicated. It keeps the schedule's
+// name, group and state.
 import { rmSync, writeFileSync } from "node:fs"
 import { aws, awsRegion, run, runJson } from "./campaign-facts-command.mts"
 
@@ -98,7 +99,14 @@ export function adopt(tier: string, planOnly: boolean): void {
   }
   const { Name: name, GroupName: group } = selected
   const scheduleId = `${group}/${name}`
-  writeFileSync(ADOPTION_TFVARS, JSON.stringify({ facts_schedule_name: name }))
+  writeFileSync(
+    ADOPTION_TFVARS,
+    JSON.stringify({
+      facts_schedule_name: name,
+      facts_schedule_group: group,
+      facts_schedule_enabled: selected.State === "ENABLED",
+    }),
+  )
 
   const state = runJson<TerraformState>("Terraform show", "terraform", ["show", "-json"])
   const resources = new Map(

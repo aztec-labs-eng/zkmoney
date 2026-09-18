@@ -91,9 +91,29 @@ run "dev_opt_in" {
 
 run "adopted_schedule" {
   command = plan
-  variables { facts_schedule_name = "existing-hourly-facts" }
+  variables {
+    facts_schedule_name    = "existing-hourly-facts"
+    facts_schedule_group   = "default"
+    facts_schedule_enabled = true
+  }
   assert {
-    condition     = aws_scheduler_schedule.facts[0].name == "existing-hourly-facts" && aws_scheduler_schedule.facts[0].group_name == "launch-campaign-facts-staging" && aws_scheduler_schedule.facts[0].state == "DISABLED"
-    error_message = "Adopted schedules retain their name and move into the dedicated monitoring group while disabled."
+    condition     = aws_scheduler_schedule.facts[0].name == "existing-hourly-facts" && aws_scheduler_schedule.facts[0].group_name == "default" && aws_scheduler_schedule.facts[0].state == "ENABLED"
+    error_message = "Adopted schedules keep their name, group and live state."
+  }
+  assert {
+    condition     = length(aws_scheduler_schedule_group.facts) == 0 && strcontains(aws_iam_role.facts_scheduler[0].assume_role_policy, "schedule-group/default")
+    error_message = "A group outside the worker name stays unmanaged and still scopes the scheduler role."
+  }
+}
+
+run "adopted_schedule_in_worker_group" {
+  command = plan
+  variables {
+    facts_schedule_name  = "existing-hourly-facts"
+    facts_schedule_group = "launch-campaign-facts-staging"
+  }
+  assert {
+    condition     = length(aws_scheduler_schedule_group.facts) == 1 && aws_scheduler_schedule.facts[0].group_name == "launch-campaign-facts-staging" && aws_scheduler_schedule.facts[0].state == "DISABLED"
+    error_message = "The worker-named group stays managed and adoption without a live state pauses."
   }
 }
