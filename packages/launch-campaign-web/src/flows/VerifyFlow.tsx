@@ -93,7 +93,9 @@ export function VerifyFlow() {
     }
     if (!ADDRESS_RE.test(address)) {
       lookupSeq.current++
-      setLookup((prev) => (prev.kind === "invalid" ? prev : { kind: "idle" }))
+      // An empty field is back to the Empty state; a committed invalid verdict otherwise sticks
+      // (the commit ran before this effect, and wiping it here would undo the paste-time check).
+      setLookup((prev) => (address && prev.kind === "invalid" ? prev : { kind: "idle" }))
       return
     }
     const seq = ++lookupSeq.current
