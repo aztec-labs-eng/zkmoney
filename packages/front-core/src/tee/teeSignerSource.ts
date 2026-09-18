@@ -1,4 +1,6 @@
 import { createPublicClient, fallback, http, type Chain, type Hex } from "viem"
+import type { AztecNode } from "@aztec/aztec.js/node"
+import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService, loadTeeSigner, type TeeSigner } from "@obsidion/sdk"
 import { logger } from "src/utils/logger"
 
@@ -34,6 +36,14 @@ export interface OxideTeeSignerSourceOptions {
    * environment-agnostic module knowing about device-specific URL rewriting itself.
    */
   transformEnclaveUrl?(url: string): string
+  /**
+   * Node the pinned enclave's L2 approval is read from. Supplied together with `getTokenAddress`;
+   * `undefined` while the app has no node yet (degraded boot) makes `load()` skip, like a missing
+   * manifest tuple. Without the pair the connect verifies the L1 binding only.
+   */
+  getNode?(): AztecNode | undefined
+  /** Active OxideToken the approval is read on; `undefined` until the contract service resolves it. */
+  getTokenAddress?(): Promise<AztecAddress | undefined>
 }
 
 /**
@@ -42,11 +52,18 @@ export interface OxideTeeSignerSourceOptions {
  * source reads the current tuple per `load()` so a fresh enclave URL is never
  * mixed with a stale portal. `subscribe` refires on manifest rolls.
  *
+ * With `getNode` and `getTokenAddress`, an enclave whose key the token has not approved is refused
+ * at connect (`TeeSignerNotApprovedError`) and never reaches `TokenService`; the caller's retry
+ * re-pins, so on a mixed fleet the connect settles on an approved enclave without user action.
+ *
  * The client is resolved lazily inside each method — never at construction —
  * so the source can be built before `ContractService` has its singleton.
  */
 export function createOxideTeeSignerSource(options: OxideTeeSignerSourceOptions): TeeSignerSource {
-  const { l1RpcUrl, l1Chain, transformEnclaveUrl } = options
+  const { l1RpcUrl, l1Chain, transformEnclaveUrl, getNode, getTokenAddress } = options
+  if (!!getNode !== !!getTokenAddress) {
+    throw new Error("[teeSignerSource] getNode and getTokenAddress must be supplied together")
+  }
 
   const getClient = () => {
     try {
@@ -72,6 +89,13 @@ export function createOxideTeeSignerSource(options: OxideTeeSignerSourceOptions)
         })
         return undefined
       }
+      let l2Approval: { node: AztecNode; tokenAddress: AztecAddress } | undefined
+      if (getNode && getTokenAddress) {
+        const node = getNode()
+        const tokenAddress = await getTokenAddress()
+        if (!node || !tokenAddress) return undefined // degraded boot — nothing to check the pin against
+        l2Approval = { node, tokenAddress }
+      }
       // `@aztec/ethereum`'s `ViemClient` requires
       // `FallbackTransport<HttpTransport[]>` — wrap the single http transport
       // in `fallback([...])` to match what `loadTeeSigner` (and
@@ -88,7 +112,9 @@ export function createOxideTeeSignerSource(options: OxideTeeSignerSourceOptions)
         transport: fallback([http(l1RpcUrl, { timeout: 10_000 })]),
       }) as unknown as Parameters<typeof loadTeeSigner>[2]
       const resolvedEnclaveUrl = transformEnclaveUrl ? transformEnclaveUrl(enclaveUrl) : enclaveUrl
-      return await loadTeeSigner(resolvedEnclaveUrl, portal as Hex, viemClient)
+      return l2Approval
+        ? await loadTeeSigner(resolvedEnclaveUrl, portal as Hex, viemClient, { l2Approval })
+        : await loadTeeSigner(resolvedEnclaveUrl, portal as Hex, viemClient)
     },
     subscribe(onChange) {
       const client = getClient()

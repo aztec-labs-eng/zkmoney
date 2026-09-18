@@ -69,7 +69,10 @@ vi.mock("../../src/feePaymentMethod/index.js", async (importOriginal) => {
 import { fetchSignerApprovalWitness } from "@oxide/oxide-client/signer_approval.js"
 import { buildTokenOperation } from "../../src/oxide/index.js"
 import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOperation.js"
-import { TeeSignerNotApprovedError } from "../../src/services/teeSignerApproval.js"
+import {
+  onTeeSignerRefused,
+  TeeSignerNotApprovedError,
+} from "../../src/services/teeSignerApproval.js"
 
 const TOKEN = AztecAddress.fromStringUnsafe("0x" + "11".repeat(31) + "01")
 const USER = AztecAddress.fromStringUnsafe("0x" + "22".repeat(31) + "02")
@@ -174,6 +177,24 @@ describe("buildSponsoredTeeOperation approval gate", () => {
     // Only the simulation-shape payload exists; the finalized payload was never assembled.
     expect(sponsoredPayloads).toHaveLength(1)
     expect(sponsoredPayloads[0]!.innerCalls).toEqual(["op-call"])
+  })
+
+  it("tells the signer's owner about the refusal before rejecting", async () => {
+    const slot = await computeSignerApprovalLeafSlot(TOKEN, KEY)
+    vi.mocked(fetchSignerApprovalWitness).mockResolvedValue(
+      witness(new Fr(slot.toBigInt() - 1n), new Fr(1)),
+    )
+    const { signer } = makeSigner()
+    const refused = vi.fn()
+    const off = onTeeSignerRefused(refused)
+    try {
+      const { error } = await buildAndFinalize(signer)
+      expect(error).toBeInstanceOf(TeeSignerNotApprovedError)
+      expect(refused).toHaveBeenCalledTimes(1)
+      expect(refused).toHaveBeenCalledWith(signer, error)
+    } finally {
+      off()
+    }
   })
 
   it("checks the key at the operation anchor and reads it exactly once, after signing", async () => {
