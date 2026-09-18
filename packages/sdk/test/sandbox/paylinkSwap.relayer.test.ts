@@ -3,9 +3,6 @@
  * oxide-relayer. No manual release/deploy calls: only the relayer can deliver the L1 payout.
  * Run: pnpm --dir packages/sdk test:paylink-relayer
  */
-import { execFile } from "node:child_process"
-import { promisify } from "node:util"
-import { fileURLToPath } from "node:url"
 import { expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
@@ -25,6 +22,8 @@ import {
   sendEmptyTxs,
 } from "../../src/index.js"
 import { setupTest, getChainTimestamp, waitForPaylinkDepositMined } from "../utils/index.js"
+import { fundOxideDeposit } from "../utils/oxideDeposit.js"
+import { sharedProgress, sharedStack } from "../../../../scripts/e2e/suite-client.js"
 import {
   setupClaimFPC,
   makeTestClaimFpcConfig,
@@ -100,24 +99,7 @@ it("account holder claims a direct paylink as USDC through the running relayer",
       }),
       { output: "USDC", amount: 20n * 10n ** 18n, recipient: l1Recipient, deductions },
     )
-    const { stdout } = await promisify(execFile)(
-      "pnpm",
-      [
-        "exec",
-        "tsx",
-        "scripts/fundSandboxOxideDeposit.ts",
-        creator.account.getAddress().toString(),
-        amount.toString(),
-      ],
-      {
-        cwd: fileURLToPath(new URL("../../../backend/", import.meta.url)),
-        timeout: 240_000,
-        maxBuffer: 16 * 1024 * 1024,
-      },
-    )
-    const match = stdout.match(/DEPOSIT_PARAMS: (\{.*\})/)
-    if (!match) throw new Error(`Funding returned no deposit parameters: ${stdout.slice(-2000)}`)
-    const deposit = JSON.parse(match[1]!)
+    const deposit = await fundOxideDeposit(creator.account.getAddress().toString(), amount)
     await (
       await creator.token.getTokenContract()
     ).methods.store_deposit!(
@@ -179,7 +161,8 @@ it("account holder claims a direct paylink as USDC through the running relayer",
     await expect
       .poll(
         async () => {
-          await sendEmptyTxs(wallet, accounts[0]!, 1, sponsoredFeePaymentMethod)
+          if (sharedStack()) await sharedProgress()
+          else await sendEmptyTxs(wallet, accounts[0]!, 1, sponsoredFeePaymentMethod)
           return (await balance(usdc, l1Recipient)) - before
         },
         { timeout: 240_000, interval: 10_000 },
