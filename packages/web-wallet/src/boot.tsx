@@ -6,6 +6,7 @@
 // VITE_PROFILER folds the comparison to a literal false and drops the zone.js load out of the
 // bundle — which is why the flag is spelled inline rather than imported (src/profiling/README.md).
 async function boot() {
+  console.info(`[boot] commit ${__BUILD_COMMIT__}`)
   if (import.meta.env.VITE_PROFILER === "true") {
     await import("zone.js")
     const Zone = (globalThis as typeof globalThis & { Zone?: { current: { name: string } } }).Zone
