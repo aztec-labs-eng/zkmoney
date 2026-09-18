@@ -657,13 +657,16 @@ async function syncOneNote(
     // Capture the gross funding + fee here — the third-party flow has no hook
     // to stamp them, and this is the only point both are in hand before a
     // sweep overwrites `amount` with the net.
+    const fundedAmount = formatUnits(funding.balance, fundedWith.decimals)
     const funded = {
-      amount: formatUnits(funding.balance, fundedWith.decimals),
+      amount: fundedAmount,
       fee: (bigMax(funding.fee, BigInt(record?.registrationFee ?? 0)) + cut).toString(),
       fpcFundingCut: cut.toString(),
       tokenAddress: fundedWith.address,
       tokenSymbol: fundedWith.symbol,
       tokenDecimals: fundedWith.decimals,
+      fundedAmount,
+      fundedTokenSymbol: fundedWith.symbol,
     }
     const scanned = { lastScannedBlock: run.head.toString(), lastScanAt: run.now }
     if (funding.balance > 0n && !funding.sweepable) {

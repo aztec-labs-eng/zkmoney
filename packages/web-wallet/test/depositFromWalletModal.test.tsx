@@ -69,7 +69,9 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { DepositFromWalletModal } = await import("../src/features/deposit/DepositFromWalletModal")
+const { DepositFromWalletModal, minimumReceived } = await import(
+  "../src/features/deposit/DepositFromWalletModal"
+)
 
 const l1 = {
   account: ACCOUNT,
@@ -214,6 +216,25 @@ describe("DepositFromWalletModal", () => {
       tokenSymbol: "USDC",
       token: { address: USDC, decimals: 6 },
     })
+    // The pool swaps it into DAI, so the receipt is an estimate over a floor: 2.5 × 0.99 − 0.5 fee,
+    // truncated to the cent.
+    expect(container.textContent).toContain("Received (est.)")
+    expect(container.textContent).toContain("Minimum$1.97")
+    expect(container.textContent).toContain("USDC is converted to DAI")
+  })
+
+  it("floors a swapped receipt at the slippage cap less the fee, never rounding it up", () => {
+    // 100.50 × 0.99 − 0.50 = 98.995
+    expect(minimumReceived("100.5", "0.5")).toBe("98.99")
+    expect(minimumReceived("0.5", "0.5")).toBe("0")
+  })
+
+  it("keeps the manifest token's receipt exact", async () => {
+    await render("0.5")
+    await type("2")
+    expect(container.textContent).toContain("Received$2")
+    expect(container.textContent).not.toContain("est.")
+    expect(container.textContent).not.toContain("Minimum")
   })
 
   it("hands off once broadcast and reports a later confirmation failure to the caller", async () => {

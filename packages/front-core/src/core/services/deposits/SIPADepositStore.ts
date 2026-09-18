@@ -77,6 +77,12 @@ export interface SIPADepositRecord {
   tokenAddress?: Address
   /** Decimals of `tokenAddress` (6 for the mainnet USDC/USDT swap route, else 18). */
   tokenDecimals?: number
+  /**
+   * What the sender paid in, in `fundedTokenSymbol` display units. Written when the funding is
+   * observed and never by the sweep writes, which restate `amount` in the credited token.
+   */
+  fundedAmount?: string
+  fundedTokenSymbol?: string
   /** Sweep log values — the claim inputs. Strings for JSON-safe bigints. */
   inboxIndex?: string
   /**

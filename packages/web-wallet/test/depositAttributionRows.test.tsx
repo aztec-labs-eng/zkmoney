@@ -121,6 +121,36 @@ describe("DepositDetailModal", () => {
     expect(container.querySelector<HTMLAnchorElement>("a[href*='tx']")?.href).toContain(FUNDING_TX)
   })
 
+  it("keeps what a swapped deposit was paid in apart from the DAI it credited", async () => {
+    // 100.50 USDC swapped at 0.999, less the 0.50 DAI fee: 99.8995 DAI credited.
+    await show(
+      record({
+        fundedAmount: "100.5",
+        fundedTokenSymbol: "USDC",
+        amount: "99.8995",
+        netAmount: "99899500000000000000",
+        fee: "500000000000000000",
+        fpcFundingCut: "100000000000000000",
+      }),
+    )
+
+    expect(container.textContent).toContain("$100.50")
+    expect(valueOf("Token")).toBe("USDC")
+    expect(valueOf("Sent")).toBe("100.50 USDC")
+    expect(valueOf("Converted to DAI")).toBe("100.40 DAI")
+    expect(valueOf("Fee")).toBe("$0.50")
+    expect(valueOf("Received")).toBe("99.90 DAI")
+  })
+
+  it("reads Sent from the funded fields and shows no conversion for a DAI deposit", async () => {
+    await show(record({ fundedAmount: "115", fundedTokenSymbol: "DAI" }))
+
+    expect(valueOf("Token")).toBe("DAI")
+    expect(valueOf("Sent")).toBe("$115")
+    expect(valueOf("Received")).toBe("$114.25")
+    expect(container.textContent).not.toContain("Converted")
+  })
+
   it("keeps the deposit address and every on-chain leg as explorer rows", async () => {
     const sweep = `0x${"5e".repeat(32)}` as Hash
     const recovery = `0x${"4e".repeat(32)}` as Hash

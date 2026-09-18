@@ -972,6 +972,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const token = params.token?.address ?? (requireTupleField(tuple, "token") as Address)
     const decimals = params.token?.decimals ?? meta.decimals
     const amount = parseUnits(params.amountDisplay, decimals)
+    const funded = {
+      fundedAmount: params.amountDisplay,
+      fundedTokenSymbol: params.tokenSymbol ?? meta.symbol,
+    }
 
     // Below the quoted fee there is nothing left to credit, and below the relayer half the sweep
     // itself hard-reverts (`Pool.relayedDeposit`) and the funds strand. The quote is the stricter
@@ -1033,6 +1037,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         fundingTxHash: txHash,
         walletName: params.walletName,
         tokenSymbol: params.tokenSymbol,
+        ...funded,
       })
       onStage("done")
       return { txHash, address, name }
@@ -1075,6 +1080,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       walletName: params.walletName,
       walletAddress: account,
       tokenSymbol: params.tokenSymbol,
+      ...funded,
     })
     onStage("done")
     return { txHash, address, name }
@@ -1181,7 +1187,7 @@ export type FundingStamp = Pick<
   SIPADepositRecord,
   "fundingTxHash" | "walletName" | "walletAddress"
 > &
-  Partial<Pick<SIPADepositRecord, "tokenSymbol">> & {
+  Partial<Pick<SIPADepositRecord, "tokenSymbol" | "fundedAmount" | "fundedTokenSymbol">> & {
     fundingTxHash: Hex
   }
 

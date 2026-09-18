@@ -39,6 +39,24 @@ export function chargedAmount(amount: string, fee: string, decimals: number): st
   }
 }
 
+/** The largest loss the SIPA's stablecoin swap accepts, mirroring `ThreePoolLib.SWAP_MAX_SLIPPAGE_BPS`. */
+const SWAP_MAX_SLIPPAGE_BPS = 100n
+
+/**
+ * Floor of what a swapped deposit credits: the charged amount less the swap's slippage cap, less
+ * the fee, truncated to cents so the floor is never overstated. Display units.
+ */
+export function minimumReceived(charged: string, fee: string): string | undefined {
+  try {
+    const cent = 10n ** 16n
+    const floor =
+      (parseUnits(charged, 18) * (10_000n - SWAP_MAX_SLIPPAGE_BPS)) / 10_000n - parseUnits(fee, 18)
+    return formatUnits(floor > 0n ? floor - (floor % cent) : 0n, 18)
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Amount entry → confirmation → ERC-20 transfer from the connected L1 wallet (or, on the desktop
  * launcher, a helper page in the user's default browser) to the generated deposit address. `onSent`
@@ -98,6 +116,10 @@ export function DepositFromWalletModal({
   const valid = Number.isFinite(parsed) && parsed >= minimum
   // The typed amount is what lands; the wallet is charged that plus the fee.
   const charged = valid && fee != null ? chargedAmount(amount, fee, token.decimals) : undefined
+  // A non-manifest token (mainnet USDC/USDT) is swapped into DAI on arrival, so for it the typed
+  // amount is an estimate over a floor; the manifest token lands as typed.
+  const converts = token.address != null
+  const floor = converts && charged && fee != null ? minimumReceived(charged, fee) : undefined
   // ponytail: sandbox always mints (TestERC20 faucet); the deployer account must be the one connected.
   const ceiling = shortfall ?? balance
   const overspent =
@@ -180,10 +202,22 @@ export function DepositFromWalletModal({
       </div>
       <hr className="ww-divider" />
       <div className="ww-deposit__fact">
-        <span>Received</span>
+        <span>{converts ? "Received (est.)" : "Received"}</span>
         <b>{valid ? usdFigure(amount) : "$--"}</b>
       </div>
+      {converts && (
+        <div className="ww-deposit__fact">
+          <span>Minimum</span>
+          <b>{floor ? usdFigure(floor) : "$--"}</b>
+        </div>
+      )}
     </>
+  )
+  const conversionNote = converts && (
+    <p className="ww-deposit__note">
+      {token.symbol} is converted to DAI when it arrives, so the amount received is an estimate. The
+      conversion accepts at most a 1% loss, so you receive no less than the minimum.
+    </p>
   )
   const button =
     !bridgeMode && l1.wrongChain ? (
@@ -262,6 +296,7 @@ export function DepositFromWalletModal({
               </span>
             </label>
             <div className="ww-deposit__facts">{breakdown}</div>
+            {conversionNote}
             {l1.account && !cleared && (
               <ScreeningNotice
                 verdict={verdict}
@@ -303,6 +338,7 @@ export function DepositFromWalletModal({
               </div>
               {breakdown}
             </div>
+            {conversionNote}
             {stage === "awaiting-browser" && submitUrl && (
               <p className="ww-deposit__note">
                 A page opened in your regular browser at <code>{submitUrl}</code> —{" "}

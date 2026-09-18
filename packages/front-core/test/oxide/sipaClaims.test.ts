@@ -426,6 +426,50 @@ describe("syncSipaDeposits", () => {
     },
   )
 
+  it("keeps what the SIPA was funded with across the sweep's restatement in the credited token", async () => {
+    const { deps, store } = makeDeps()
+    const usdc = {
+      address: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as Address,
+      symbol: "USDC",
+      decimals: 6,
+    }
+    const syncDeps = {
+      ...deps,
+      token: { ...deps.token, decimals: 18 },
+      fundingTokens: [deps.token, usdc],
+    }
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus
+      .mockResolvedValueOnce({ balance: 0n, fee: 100n, sweepable: false })
+      .mockResolvedValueOnce({ balance: 100_500_000n, fee: 100n, sweepable: true })
+    await syncSipaDeposits(syncDeps)
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      phase: "sweeping",
+      amount: "100.5",
+      tokenSymbol: "USDC",
+      fundedAmount: "100.5",
+      fundedTokenSymbol: "USDC",
+    })
+
+    // The sweep swapped 100.50 USDC into 100.3995 DAI and forwarded it less the fee.
+    store.records.get(SIPA_A)!.lastScanAt = 0
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 7n, amount: 99_899_500_000_000_000_000n, blockNumber: HEAD, txHash: TX_HASH },
+    ])
+    await syncSipaDeposits(syncDeps)
+
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      phase: "claimed",
+      amount: "99.8995",
+      netAmount: "99899500000000000000",
+      tokenSymbol: "DAI",
+      tokenDecimals: 18,
+      fundedAmount: "100.5",
+      fundedTokenSymbol: "USDC",
+    })
+  })
+
   it("stamps the larger of the deposit fee and the seeded registration fee, plus the portal's cut", async () => {
     const store = makeStore()
     const pinned = (secret: ReturnType<typeof fr>, registrationFee: string) => ({

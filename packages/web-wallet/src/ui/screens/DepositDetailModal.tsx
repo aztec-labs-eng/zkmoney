@@ -38,6 +38,12 @@ const PHASE_STATUS: Record<SIPADepositPhase, { label: string; badge: StatusBadge
   failed: { label: "Cancelled", badge: "failed" },
 }
 
+/** `100.50 USDC`: an amount in its own token's units, for a deposit whose token changed on the way in. */
+function tokenFigure(display: string, symbol: string): string {
+  const n = Number(display)
+  return `${Number.isFinite(n) ? n.toFixed(2) : display} ${symbol}`
+}
+
 export function depositStatus(record: Pick<SIPADepositRecord, "phase" | "sweepTxHash">): {
   label: string
   badge: StatusBadgeStyle
@@ -71,12 +77,17 @@ export function DepositDetailModal({
   const status = depositStatus(record)
   const { fundingTxHash } = depositAttribution(record)
   const { title, address } = depositHeadline(record)
-  const amount = amounts.grossAtomic > 0n ? usdFigure(amounts.grossDisplay) : "--"
+  // What the sender paid in, where the funding was observed; else the gross the record holds.
+  const sentSymbol = record.fundedTokenSymbol ?? record.tokenSymbol
+  const sentDisplay =
+    record.fundedAmount ?? (amounts.grossAtomic > 0n ? amounts.grossDisplay : undefined)
+  // Mainnet USDC/USDT are swapped into the credited token on the sweep.
+  const converted = sentSymbol !== record.tokenSymbol && record.netAmount != null
+  const amount = sentDisplay != null ? usdFigure(sentDisplay) : "--"
+  const sent = converted && sentDisplay != null ? tokenFigure(sentDisplay, sentSymbol) : amount
   const funderUrl = address ? l1AddressUrl(address) : undefined
   const sipaUrl = l1AddressUrl(record.sipaAddress)
-  const tokenIcon = depositTokensFor(config.network).find(
-    (t) => t.symbol === record.tokenSymbol,
-  )?.icon
+  const tokenIcon = depositTokensFor(config.network).find((t) => t.symbol === sentSymbol)?.icon
 
   return (
     <Modal
@@ -130,7 +141,7 @@ export function DepositDetailModal({
         <DepositFact label="Token">
           <b>
             {tokenIcon && <img src={tokenIcon} alt="" width={16} height={16} />}
-            {record.tokenSymbol}
+            {sentSymbol}
           </b>
         </DepositFact>
         <DepositFact label="Network">
@@ -140,8 +151,13 @@ export function DepositDetailModal({
           </b>
         </DepositFact>
         <DepositFact label="Sent">
-          <b>{amount}</b>
+          <b>{sent}</b>
         </DepositFact>
+        {converted && (
+          <DepositFact label={`Converted to ${record.tokenSymbol}`}>
+            <b>{tokenFigure(amounts.grossDisplay, record.tokenSymbol)}</b>
+          </DepositFact>
+        )}
         {showBreakdown && (
           <DepositFact label="Fee">
             <b>{usdFigure(amounts.feeDisplay)}</b>
@@ -173,7 +189,11 @@ export function DepositDetailModal({
           <>
             <hr className="ww-divider" />
             <DepositFact label="Received">
-              <b>{usdFigure(amounts.netDisplay)}</b>
+              <b>
+                {converted
+                  ? tokenFigure(amounts.netDisplay, record.tokenSymbol)
+                  : usdFigure(amounts.netDisplay)}
+              </b>
             </DepositFact>
           </>
         )}
