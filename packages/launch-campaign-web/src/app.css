@@ -514,48 +514,42 @@ button {
 
 /* ---- Waitlist (the joined resting screen) ----------------------------------------------- */
 
-/* Centered while the screen has room; taller content extends the screen from the top padding
-   down, so nothing slides under the header. Padding is sized to the 832px design height. */
+/* The 500px content column, centred in the space under the 84px header; the per-block margins
+   below are the frame's exact gaps, so the whole column fits an 832 viewport with room to spare
+   and never scrolls at heights >= 800. */
 .lcw-waitlist__content {
   position: relative;
-  width: min(1280px, 100%);
+  width: min(500px, 100%);
   margin: 0 auto;
   flex: 1 0 auto;
-  padding: 88px 140px 56px;
+  padding: 84px 16px 12px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 24px;
   z-index: 2;
 }
 
-.lcw-waitlist__text {
-  width: 374px;
-  max-width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  text-align: center;
-}
-
 .lcw-waitlist__headline {
-  margin: 0;
+  margin: 0 0 24px;
   font-size: 40px;
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1;
   letter-spacing: 0.4px;
   color: #fff;
 }
 
-/* "● CLAIM UNTIL  Sep 9, 10:47" under the hero card. */
+.lcw-waitlist__content .lcw-tagcard {
+  margin-bottom: 32px;
+}
+
+/* "● CLAIM UNTIL  Sep 9, 10:47", last on the page. */
 .lcw-claim-until {
-  margin: 0;
+  margin: 20px 0 0;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 14px;
+  padding: 4px 14px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.06);
   font-size: 12px;
@@ -574,9 +568,9 @@ button {
 }
 
 .lcw-waitlist__subhead {
-  margin: 0;
+  margin: 0 0 12px;
   font-size: 16px;
-  line-height: 1.3;
+  line-height: 23px;
   text-align: center;
   color: var(--text-secondary);
 }
@@ -585,20 +579,20 @@ button {
    the button below span the full 472px content column. At 374 the rows compress and the titles
    collide with their CTAs. */
 .lcw-waitlist__earn {
-  width: 472px;
-  max-width: 100%;
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 12px;
 }
 
+/* 142px per the frame: 16px padding, two 39px rows, 15px around the 1px divider. */
 .lcw-waitlist__earn-actions {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  padding: 24px;
+  gap: 15px;
+  padding: 16px 24px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.05);
 }
@@ -621,11 +615,13 @@ button {
 }
 
 .lcw-waitlist__instant {
-  width: 100%;
+  width: 414px;
+  max-width: 100%;
 }
 
 .lcw-waitlist__buy-helper {
-  margin: 0;
+  /* Sits directly under the button: pulls most of the column's 12px gap back. */
+  margin: -8px 0 0;
   font-size: 12px;
   text-align: center;
   color: var(--text-secondary);
@@ -635,7 +631,7 @@ button {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 8px;
+  margin-top: 1px;
   padding: 4px;
   border: none;
   background: none;
@@ -843,7 +839,7 @@ button {
 .lcw-row__title {
   font-size: 20px;
   font-weight: 500;
-  line-height: 1.5;
+  line-height: 1.15;
   color: var(--text-primary);
   white-space: nowrap;
 }
@@ -2137,8 +2133,7 @@ button {
   }
 
   .lcw-waitlist__content {
-    padding: 120px 16px 40px;
-    gap: 32px;
+    padding: 100px 16px 24px;
   }
 
   .lcw-queue__content {
