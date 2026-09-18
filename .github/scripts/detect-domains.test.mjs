@@ -9,6 +9,13 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { ALL, computeFlags, listChangedFiles } from "./detect-domains.mjs"
 
+test("shared E2E orchestration changes reach the sandbox gate", () => {
+  assert.equal(computeFlags(["scripts/e2e/coordinator.ts"]).sbx_e2e, true)
+  assert.equal(computeFlags([".github/scripts/e2e-matrix.mjs"]).sbx_e2e, true)
+  // The suite client is on every sdk sandbox suite's import path, shared stack or not.
+  assert.equal(computeFlags(["scripts/e2e/suite-client.ts"]).sbx_sdk, true)
+})
+
 test("front-core/src/oxide sets backend, not just app", () => {
   const flags = computeFlags(["packages/front-core/src/oxide/loadOxideManifestTuple.ts"])
 

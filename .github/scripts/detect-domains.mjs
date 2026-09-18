@@ -261,7 +261,9 @@ function sandboxFlags(all, any, exact) {
 
     // oidc-jwk-cron is imported by the sdk email-paylink suites (OidcKeyRegistryServer source).
     // No shard imports front-core — the vitest `src` alias serves test/testnet only.
-    sbx_sdk: sandboxCi || all || chain || any("packages/backend/oidc-jwk-cron/"),
+    // scripts/e2e/ because test/utils/helper.ts imports the suite client, so every sdk sandbox
+    // suite loads it whether or not it is running against a shared stack.
+    sbx_sdk: sandboxCi || all || chain || any("packages/backend/oidc-jwk-cron/", "scripts/e2e/"),
 
     // Reads packages/backend's src/, scripts/ and test/ — not the nine service sub-packages.
     sbx_fpc:
@@ -294,11 +296,17 @@ function sandboxFlags(all, any, exact) {
     sbx_web_wallet: sandboxCi || all || chain || web,
 
     // sandbox:up starts anvil, an aztec node and seven backend services, so the whole backend
-    // tree counts here — the only job for which it does. The workflow itself is named too: it
-    // defines this suite, so a change to it has to be exercised by it, and nothing else books
-    // the suite for a CI-only change. That is narrower than the `.github/**` catch-all above,
-    // which stays absent on purpose.
-    sbx_e2e: sandboxCi || all || chain || web || any("packages/backend/"),
+    // tree counts here — the only job for which it does. The workflow itself is named too, as is
+    // the script that computes its matrix: they define this suite, so a change to either has to be
+    // exercised by it, and nothing else books the suite for a CI-only change. That is narrower
+    // than the `.github/**` catch-all above, which stays absent on purpose.
+    sbx_e2e:
+      sandboxCi ||
+      all ||
+      chain ||
+      web ||
+      any("packages/backend/", "scripts/e2e/") ||
+      exact(".github/scripts/e2e-matrix.mjs"),
   }
 }
 

@@ -108,6 +108,11 @@ jobs:
           - name: detect-domains
             run: node --test .github/scripts/detect-domains.test.mjs
 
+          # Validate the shared-E2E suite inventory and scheduling rules on a cheap runner.
+          - name: shared-e2e-harness
+            run:
+              node --test scripts/e2e/*.test.mjs
+
           - name: check-manifest-factory
             run: node --test .github/scripts/check-manifest-factory.test.mjs
 
