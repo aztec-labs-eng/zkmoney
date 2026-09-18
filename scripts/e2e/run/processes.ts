@@ -14,6 +14,16 @@ export type ManagedProcess = {
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+// Bright ANSI colours remain legible in both dark and light CI log viewers. The label hash keeps
+// a suite's colour stable across runs without coupling the runner to any CI provider.
+const labelColors = [91, 92, 93, 94, 95, 96] as const
+
+function logPrefix(label: string) {
+  if ("NO_COLOR" in process.env) return `[${label}]`
+  const hash = [...label].reduce((value, character) => value + character.charCodeAt(0), 0)
+  return `\u001b[${labelColors[hash % labelColors.length]}m[${label}]\u001b[0m`
+}
+
 function stopGroup(child: ChildProcess, signal: NodeJS.Signals = "SIGTERM") {
   if (!child.pid) return
   try {
@@ -25,8 +35,9 @@ function stopGroup(child: ChildProcess, signal: NodeJS.Signals = "SIGTERM") {
 
 function capture(stream: Readable, label: string, fd: number) {
   stream.on("data", (chunk) => appendFileSync(fd, chunk))
+  const prefix = logPrefix(label)
   createInterface({ input: stream, crlfDelay: Infinity }).on("line", (line) =>
-    console.log(`[${label}] ${line}`),
+    console.log(`${prefix} ${line}`),
   )
 }
 
