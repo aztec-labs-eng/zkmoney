@@ -175,7 +175,7 @@ export function DepositFromWalletModal({
         <b>{charged ? usdFigure(charged) : "$--"}</b>
       </div>
       <div className="ww-deposit__fact">
-        <span>Fee</span>
+        <span>Deposit fee</span>
         <b>{fee != null ? usdFigure(fee) : "—"}</b>
       </div>
       <hr className="ww-divider" />
@@ -184,6 +184,12 @@ export function DepositFromWalletModal({
         <b>{valid ? usdFigure(amount) : "$--"}</b>
       </div>
     </>
+  )
+  // The fee row is the token deduction only; the transfer's gas is the wallet's own cost.
+  const gasNote = (
+    <p className="ww-deposit__note">
+      Ethereum network gas is paid separately by your external wallet.
+    </p>
   )
   const button =
     !bridgeMode && l1.wrongChain ? (
@@ -262,6 +268,7 @@ export function DepositFromWalletModal({
               </span>
             </label>
             <div className="ww-deposit__facts">{breakdown}</div>
+            {gasNote}
             {l1.account && !cleared && (
               <ScreeningNotice
                 verdict={verdict}
@@ -303,6 +310,7 @@ export function DepositFromWalletModal({
               </div>
               {breakdown}
             </div>
+            {gasNote}
             {stage === "awaiting-browser" && submitUrl && (
               <p className="ww-deposit__note">
                 A page opened in your regular browser at <code>{submitUrl}</code> —{" "}

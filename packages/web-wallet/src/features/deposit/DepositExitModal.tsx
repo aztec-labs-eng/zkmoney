@@ -10,7 +10,8 @@ import { Modal } from "../../ui/Modal"
  * the user's default browser.
  */
 import { useState } from "react"
-import { isAddress, type Address, type Hex } from "viem"
+import { formatUnits, isAddress, type Address, type Hex } from "viem"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { depositAmounts, useAztecContext, type SIPADepositRecord } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
@@ -64,12 +65,36 @@ const STUCK_COPY =
 const SWEEP_COPY =
   "No relayer has picked this deposit up. You can finish it yourself: the funds continue into your private balance, the network tip comes back to your wallet, and you pay only the gas. If a relayer sweeps first this transaction fails harmlessly."
 
+/** A self-sweep skips the relayer, not the portal: with a cut, gas is not the only cost. */
+const SWEEP_WITH_CUT_COPY =
+  "No relayer has picked this deposit up. You can finish it yourself: the funds continue into your private balance and the network tip comes back to your wallet. The portal fee still comes off the deposit, and you pay the Ethereum gas on top. If a relayer sweeps first this transaction fails harmlessly."
+
 const REGISTRATION_SWEEP_COPY =
   "No relayer has picked this deposit up. You can finish it yourself: the sweep registers your name, what is left after the fee continues into your private balance, and the network tip comes back to your wallet. If a relayer sweeps first this transaction fails harmlessly."
 
 const RECOVER_SECONDARY_COPY = "Or send the funds back out to an Ethereum address instead."
 
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
+
+/**
+ * Where a self-swept deposit goes: the net credits the balance, the sweep fee returns to the
+ * sweeper as the tip, and the portal keeps its cut. The cut is zero until the record carries one.
+ */
+export function sweepSplit(record: SIPADepositRecord) {
+  const { feeKnown, netAtomic, feeAtomic } = depositAmounts(record)
+  const cutAtomic = record.fpcFundingCut != null ? BigInt(record.fpcFundingCut) : 0n
+  const tipAtomic = feeAtomic > cutAtomic ? feeAtomic - cutAtomic : 0n
+  const display = (atomic: bigint) =>
+    `${formatUnits(atomic, DEFAULT_DECIMALS)} ${record.tokenSymbol}`
+  return {
+    feeKnown,
+    cutAtomic,
+    tipAtomic,
+    net: display(netAtomic),
+    tip: display(tipAtomic),
+    cut: display(cutAtomic),
+  }
+}
 
 /** How long the deposit has been waiting: "12m" under the hour, "3h 05m" over it. */
 export function waitedLabel(ms: number): string {
@@ -115,6 +140,9 @@ export function DepositExitModal({
   const { verdict, cleared, rescreen } = useScreenedAddress(target, "deposit-exit")
   const gross = depositAmounts(record).grossDisplay
   const amount = `${gross} ${record.tokenSymbol}`
+  const split = sweepSplit(record)
+  // The registration sweep's fee is the name's price, not a tip that comes back.
+  const showSplit = canSweep && !registration && split.feeKnown
   const ready = !!target && (bridgeMode || !l1.wrongChain) && cleared
   const paidLabel = canSweep ? "Network tip to" : "Recovered to"
   // A deposit a sweep can still land on is waiting; an unsweepable one is in a permanent state.
@@ -231,6 +259,8 @@ export function DepositExitModal({
             {canSweep
               ? registration
                 ? REGISTRATION_SWEEP_COPY
+                : split.cutAtomic > 0n
+                ? SWEEP_WITH_CUT_COPY
                 : SWEEP_COPY
               : reason === "registration-quote"
               ? "This address uses the old registration price. Recover this deposit to your connected Ethereum wallet, then request a new address at the earned price. Recovery requires ETH for gas. Your zk.money wallet stays open."
@@ -284,7 +314,17 @@ export function DepositExitModal({
           )}
 
           <div>
-            <ConfirmationSheetDetailRow label="Amount" value={amount} />
+            {showSplit ? (
+              <>
+                <ConfirmationSheetDetailRow label="Credited to balance" value={split.net} />
+                <ConfirmationSheetDetailRow label="Tip returned" value={split.tip} />
+                {split.cutAtomic > 0n && (
+                  <ConfirmationSheetDetailRow label="Portal fee" value={split.cut} />
+                )}
+              </>
+            ) : (
+              <ConfirmationSheetDetailRow label="Amount" value={amount} />
+            )}
             {waiting && (
               <>
                 <ConfirmationSheetDetailRow label="Started" value={whenLabel(record.startTime)} />
@@ -387,7 +427,15 @@ export function DepositExitModal({
               {action === "sweep"
                 ? registration
                   ? `Your name is registering, and what is left of ${amount} after the fee is on its way into your private balance.`
-                  : `${amount} is on its way into your private balance. It should arrive within a few minutes.`
+                  : split.feeKnown
+                  ? `${split.net} is on its way into your private balance${
+                      split.tipAtomic > 0n
+                        ? `, and the ${split.tip} tip returns to ${
+                            target ? short(target) : "your wallet"
+                          }`
+                        : ""
+                    }. It should arrive within a few minutes.`
+                  : `${amount} is on its way into your private balance, less the deposit fee. It should arrive within a few minutes.`
                 : `${amount} sent to ${target ? short(target) : "your wallet"}.`}
             </p>
           </div>

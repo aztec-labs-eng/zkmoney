@@ -87,7 +87,7 @@ export function ExternalWalletPayModal({
               </div>
               <hr className="ww-divider" />
               <div className="ww-deposit__fact">
-                <span>Fee</span>
+                <span>Deposit fee</span>
                 <b>{usdFigure(fee)}</b>
               </div>
               {total && (
@@ -139,6 +139,9 @@ export function ExternalWalletPayModal({
                 fee,
               )} — that much is kept as the deposit fee, and anything at or below it is lost.`
             )}
+          </p>
+          <p className="ww-deposit__note">
+            Ethereum network gas is paid separately by your external wallet.
           </p>
         </div>
 

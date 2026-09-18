@@ -154,6 +154,18 @@ describe("DepositFromWalletModal", () => {
     expect(container.textContent).toContain("$10")
   })
 
+  it("names the token deduction the deposit fee and says gas is the wallet's own cost", async () => {
+    const gas = "Ethereum network gas is paid separately by your external wallet."
+    await render("0.5")
+    await type("2")
+    expect(container.textContent).toContain("Deposit fee")
+    expect(container.textContent).toContain(gas)
+    await act(async () => button("Deposit money").click())
+    expect(container.textContent).toContain("Confirm deposit")
+    expect(container.textContent).toContain("Deposit fee$0.50")
+    expect(container.textContent).toContain(gas)
+  })
+
   it("stays enabled when the balance could not be read", async () => {
     balance.current = undefined
     await render("0.5")

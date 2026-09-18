@@ -14,7 +14,7 @@ import {
   type PendingRegistrationRecord,
   type SIPADepositRecord,
 } from "@obsidion/front-core"
-import type { Address, Hex } from "viem"
+import { parseUnits, type Address, type Hex } from "viem"
 
 const EXPLORER = "https://sepolia.etherscan.io"
 const SWEEP_HASH = `0x${"5e".repeat(32)}` as Hex
@@ -124,6 +124,11 @@ const stuck = {
   startTime: STARTED_AT,
 } as SIPADepositRecord
 
+const dai = (display: string) => parseUnits(display, 18).toString()
+/** Funded and scanned: the sync stamped the sweep fee plus the portal's cut, and the cut itself. */
+const stuckWithCut: SIPADepositRecord = { ...stuck, fee: dai("0.5"), fpcFundingCut: dai("0.25") }
+const stuckWithoutCut: SIPADepositRecord = { ...stuck, fee: dai("0.25"), fpcFundingCut: "0" }
+
 describe("waitedLabel", () => {
   it("counts whole minutes, and hours once there are any", () => {
     expect(waitedLabel(0)).toBe("0m")
@@ -142,11 +147,11 @@ describe("DepositExitModal — stuck deposit", () => {
     Array.from(container.querySelectorAll("button")).find((b) => b.textContent === title)
 
   // The second act flushes the screening hook's zero-delay debounce timer.
-  const render = async (screener: AddressScreener = passThroughScreener) => {
+  const render = async (screener: AddressScreener = passThroughScreener, record = stuck) => {
     await act(async () => {
       root.render(
         <ScreeningProvider screener={screener}>
-          <DepositExitModal record={stuck} reason="stuck" canSweep onClose={vi.fn()} />
+          <DepositExitModal record={record} reason="stuck" canSweep onClose={vi.fn()} />
         </ScreeningProvider>,
       )
     })
@@ -196,6 +201,36 @@ describe("DepositExitModal — stuck deposit", () => {
     await act(async () => button("Sweep now")!.click())
     expect(h.selfSweep).toHaveBeenCalledTimes(2)
     expect(container.querySelector("a")?.getAttribute("href")).toBe(`${EXPLORER}/tx/${SWEEP_HASH}`)
+  })
+
+  it("shows the gross alone and claims only the gas while the fee is unknown", () => {
+    expect(container.textContent).toContain("Amount18 DAI")
+    expect(container.textContent).toContain("you pay only the gas")
+    expect(container.textContent).not.toContain("Portal fee")
+  })
+
+  it("splits the sweep into credit, tip and portal fee, and says gas is extra, with a cut", async () => {
+    await render(passThroughScreener, stuckWithCut)
+    expect(container.textContent).toContain("Credited to balance17.5 DAI")
+    expect(container.textContent).toContain("Tip returned0.25 DAI")
+    expect(container.textContent).toContain("Portal fee0.25 DAI")
+    expect(container.textContent).not.toContain("Amount18 DAI")
+    expect(container.textContent).toContain("The portal fee still comes off the deposit")
+    expect(container.textContent).toContain("you pay the Ethereum gas on top")
+    expect(container.textContent).not.toContain("only the gas")
+
+    await act(async () => button("Sweep now")!.click())
+    expect(container.textContent).toContain("17.5 DAI is on its way into your private balance")
+    expect(container.textContent).toContain("the 0.25 DAI tip returns to 0x0000…00aa")
+    expect(container.textContent).not.toContain("18 DAI is on its way")
+  })
+
+  it("keeps the gas-only claim and no portal row for a zero cut", async () => {
+    await render(passThroughScreener, stuckWithoutCut)
+    expect(container.textContent).toContain("Credited to balance17.75 DAI")
+    expect(container.textContent).toContain("Tip returned0.25 DAI")
+    expect(container.textContent).not.toContain("Portal fee")
+    expect(container.textContent).toContain("you pay only the gas")
   })
 
   it("disables both exits while the paid address is screened out", async () => {
