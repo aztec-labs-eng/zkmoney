@@ -1,4 +1,4 @@
-import cardCoins from "../assets/tag-card-coins.png"
+import cardCoins from "../assets/coins-ring.png"
 import cardGradient from "../assets/tag-card-gradient.svg"
 
 /**

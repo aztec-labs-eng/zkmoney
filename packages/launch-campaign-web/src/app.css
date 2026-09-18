@@ -405,13 +405,14 @@ button {
 
 /* ---- Landing ----------------------------------------------------------- */
 
-/* The cascading coin stack from the frame, anchored past the viewport's left edge so the coins
-   bleed off it. */
+/* The coins illustration per the frame (layer "coins (2) 1"): 1004x1004 at left -420 / top 87 in
+   the 1280 frame, so only its right arc shows past the viewport's left edge. Scales with the
+   viewport; the page's own overflow does the clipping. */
 .lcw-landing__coins {
   position: absolute;
-  top: 120px;
-  left: -120px;
-  width: 560px;
+  top: 6.8vw;
+  left: -32.81vw;
+  width: 78.44vw;
   height: auto;
   pointer-events: none;
   z-index: 1;
@@ -2083,10 +2084,11 @@ button {
     font-size: 18px;
   }
 
+  /* Same asset and bleed, shrunk so the visible arc clears the text column at 768px. */
   .lcw-landing__coins {
-    top: 160px;
-    left: -160px;
-    width: 460px;
+    top: 14vw;
+    left: -28vw;
+    width: 60vw;
   }
 }
 
