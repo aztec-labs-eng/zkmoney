@@ -21,6 +21,8 @@ const h = vi.hoisted(() => ({
   addWebauthnAccount: vi.fn(),
   tiers: [] as AnchorTier[],
   enterTiers: vi.fn(),
+  /** Lets a test hold the chain reads open while it checks what the passkey path already did. */
+  generationsGate: undefined as undefined | Promise<void>,
 }))
 
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
@@ -76,7 +78,10 @@ const published = {
   },
 }
 vi.mock("../src/features/onboarding/oxideGenerations", () => ({
-  loadOxideGenerations: async () => published,
+  loadOxideGenerations: async () => {
+    if (h.generationsGate) await h.generationsGate
+    return published
+  },
   generationFactories: () => [FACTORY, OTHER_FACTORY],
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -84,7 +89,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   AccountStorage: { get: () => ({ addWebauthnAccount: h.addWebauthnAccount }) },
 }))
 
-const { adoptHandoff, resolveHandoff, HANDOFF_POLICY_VERSION } = await import(
+const { adoptHandoff, resolveHandoff, HANDOFF_POLICY_VERSION, primeHandoffMaterial, __resetPrimedHandoffMaterialForTests, CeremonyRequiredError} = await import(
   "../src/features/onboarding/oxideOnboarding"
 )
 const { GateCancelledError, isGateCancelled } = await import(
@@ -140,6 +145,7 @@ const absent: CandidateProbe = async () => "absent"
 const tier = (name: string, probe: CandidateProbe): AnchorTier => ({ name, probes: [probe] })
 
 beforeEach(() => {
+  __resetPrimedHandoffMaterialForTests()
   vi.clearAllMocks()
   h.adoptKnownPasskey.mockResolvedValue(recovered())
   h.awaitHandoffMaterial.mockResolvedValue(null)
@@ -175,6 +181,65 @@ describe("resolveHandoff", () => {
     expect(registry.mock.calls.map(([, address]) => address)).toEqual(["0xnever", "0xnever"])
     expect(h.commitSecret).not.toHaveBeenCalled()
     expect(h.recordRecoveryMetadata).not.toHaveBeenCalled()
+  })
+
+  it("material that lands after the primed wait gave up is still taken at the tap", async () => {
+    // A minimal store for the real take; the wait itself stays the stub, answering empty.
+    const store = new Map<string, string>()
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    })
+    h.awaitHandoffMaterial.mockResolvedValueOnce(null)
+    h.recoverFromHandoffMaterial.mockResolvedValue(recovered())
+    h.tiers = [tier("registry", anchoring(SECOND_ADDR))]
+    try {
+      primeHandoffMaterial("cred")
+      await new Promise((r) => setTimeout(r, 0))
+      // The frame's write arrives after the wait ended.
+      store.set(
+        "webwallet.handoff",
+        JSON.stringify({
+          v: 1,
+          derivedAt: Date.now(),
+          rpId: "localhost",
+          credentialId: "cred",
+          pubkeyHex: `0x${"ab".repeat(64)}`,
+          candidates: { first: `0x${"11".repeat(32)}` },
+        }),
+      )
+      const resolved = await resolveHandoff(wallet, {} as never, config, hints, gate)
+      // Taken from storage, once: no ceremony was asked for.
+      expect(resolved.slot).toBe("second")
+      expect(h.recoverFromHandoffMaterial).toHaveBeenCalledTimes(1)
+      expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
+      expect(h.beginRecovery).not.toHaveBeenCalled()
+      expect(store.has("webwallet.handoff")).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("asks the passkey before the chain, so the tap that opened it still counts as activation", async () => {
+    // A passkey prompt may only open on a live user activation. Awaiting the tuple, the node and
+    // the FPC catalog first spends it, and the browser then offers another device instead of the
+    // passkey on this one.
+    let releaseChain!: () => void
+    h.generationsGate = new Promise<void>((r) => (releaseChain = r))
+    h.tiers = [tier("registry", anchoring(FIRST_ADDR))]
+    try {
+      const pending = resolveHandoff(wallet, {} as never, config, hints, gate)
+      await new Promise((r) => setTimeout(r, 0))
+      // The key was asked for while the chain reads are still outstanding.
+      expect(h.awaitHandoffMaterial).toHaveBeenCalled()
+
+      releaseChain()
+      const resolved = await pending
+      expect(resolved.slot).toBe("first")
+    } finally {
+      h.generationsGate = undefined
+    }
   })
 
   it("the Registry record wins over the campaign's answer", async () => {
@@ -276,6 +341,46 @@ describe("resolveHandoff", () => {
     expect(h.recoverFromHandoffMaterial).toHaveBeenCalledWith(material)
     expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
     expect(h.beginRecovery).not.toHaveBeenCalled()
+  })
+
+  it("a record left by a retired deployment does not send the hand-off to the ceremony", async () => {
+    // The same passkey onboarded here before a roll: the record's address is one no candidate
+    // derives any more. The material is good; only the cached address is stale.
+    h.awaitHandoffMaterial.mockResolvedValue({ credentialId: "cred" })
+    h.recoverFromHandoffMaterial.mockResolvedValue(
+      recovered({ expectedAddress: `0x${"de".repeat(32)}` }),
+    )
+    h.tiers = [tier("registry", anchoring(SECOND_ADDR))]
+    const resolved = await resolveHandoff(wallet, {} as never, config, hints, gate)
+    // The anchors named it, and no prompt was opened.
+    expect(resolved.slot).toBe("second")
+    expect(h.adoptKnownPasskey).not.toHaveBeenCalled()
+    expect(h.beginRecovery).not.toHaveBeenCalled()
+  })
+
+  it("a stale record still cannot pass material no anchor names", async () => {
+    h.awaitHandoffMaterial.mockResolvedValue({ credentialId: "cred" })
+    h.recoverFromHandoffMaterial.mockResolvedValue(
+      recovered({ expectedAddress: `0x${"de".repeat(32)}` }),
+    )
+    h.tiers = [tier("registry", absent)]
+    await expect(
+      resolveHandoff(wallet, {} as never, config, hints, gate, true),
+    ).rejects.toBeInstanceOf(CeremonyRequiredError)
+  })
+
+  it("a record the ceremony's own keys cannot derive either is stale, and fails nothing closed", async () => {
+    // One slot in the material, so a ceremony is still worth trying; it returns both, and the
+    // record matches neither — a retired deployment's address.
+    h.awaitHandoffMaterial.mockResolvedValue({ credentialId: "cred" })
+    const stale = `0x${"de".repeat(32)}`
+    h.recoverFromHandoffMaterial.mockResolvedValue(
+      recovered({ candidates: { first }, expectedAddress: stale }),
+    )
+    h.adoptKnownPasskey.mockResolvedValue(recovered({ expectedAddress: stale }))
+    h.tiers = [tier("registry", anchoring(SECOND_ADDR))]
+    const resolved = await resolveHandoff(wallet, {} as never, config, hints, gate)
+    expect(resolved.slot).toBe("second")
   })
 
   it("material no anchor names is spent once, then the ceremony decides", async () => {

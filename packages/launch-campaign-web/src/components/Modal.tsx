@@ -62,6 +62,16 @@ export function Modal({
     return () => window.removeEventListener("keydown", onKey)
   }, [onClose])
 
+  // The screen scrolls now, so hold it still while a sheet is over it.
+  useEffect(() => {
+    const root = document.documentElement
+    const previous = root.style.overflow
+    root.style.overflow = "hidden"
+    return () => {
+      root.style.overflow = previous
+    }
+  }, [])
+
   return (
     <div
       className="lcw-overlay"

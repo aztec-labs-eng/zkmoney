@@ -57,6 +57,10 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
 vi.mock("../src/features/onboarding/LostRegistrationNoticeCard", () => ({
   LostRegistrationNoticeCard: () => <div>Recover registration</div>,
 }))
+vi.mock("../src/features/onboarding/RegistrationDepositPrompt", () => ({
+  RegistrationDepositPrompt: () => null,
+  useAwaitingDepositRecord: () => null,
+}))
 vi.mock("../src/features/onboarding/SecureNameNoticeCard", () => ({
   SecureNameNoticeCard: () => <div>Secure name</div>,
   RegisterNameCard: () => <div>Register name</div>,

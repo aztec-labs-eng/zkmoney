@@ -9,7 +9,7 @@ import { DepositTermsRows, depositTotal, formatTokenAmount } from "./steps/Depos
 export interface RegistrationSheetProps {
   /** Bare tag, rendered as the @tag pill. */
   tag: string
-  /** Sheet heading. "Get instant access" when the tag is bought, "Activate account" when waived. */
+  /** Sheet heading. "Activate account" wherever a reservation is waiting on its deposit. */
   title: string
   /** NameClaim deadline, unix seconds. */
   deadline?: number
@@ -41,6 +41,8 @@ export interface RegistrationSheetProps {
   actions?: ReactNode
   /** Withheld while the gate is not dismissible: a queued user has nothing to close back to. */
   onClose?: () => void
+  /** The onboarding card's wide frame, or the wallet's standard sheet sizing. */
+  variant?: "onboarding" | "wallet"
 }
 
 /**
@@ -58,9 +60,15 @@ export function RegistrationSheet({
   notices,
   actions,
   onClose,
+  variant = "onboarding",
 }: RegistrationSheetProps) {
   return (
-    <OnboardingCard className="ww-modal--create ww-reg-sheet" onClose={onClose}>
+    <OnboardingCard
+      className={
+        variant === "wallet" ? "ww-reg-sheet ww-reg-sheet--wallet" : "ww-modal--create ww-reg-sheet"
+      }
+      onClose={onClose}
+    >
       <div className="ww-reg-sheet__card">
         <div className="ww-reg-sheet__head">
           <span className="ww-invite-modal-badge ww-invite-modal-badge--brand">

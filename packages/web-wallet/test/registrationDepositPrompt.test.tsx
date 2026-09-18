@@ -1,0 +1,284 @@
+import React, { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { MemoryRouter } from "react-router-dom"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  PendingRegistrationStore,
+  ScreeningProvider,
+  passThroughScreener,
+  type PendingRegistrationRecord,
+} from "@obsidion/front-core"
+import type { Hex } from "viem"
+
+const h = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  amounts: { minimum: 0n, fee: 0n },
+  /** What the fake token answers for balanceOf(sipa). */
+  balance: 0n,
+  /** The portal's cut off every credited deposit. */
+  fpcCut: 0n,
+}))
+
+vi.mock("react-router-dom", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react-router-dom")>()),
+  useNavigate: () => h.navigate,
+}))
+vi.mock("../src/features/deposit/l1Wallet", () => ({
+  useL1Wallet: () => ({ account: null, walletName: null, connect: vi.fn() }),
+}))
+vi.mock("../src/config/env", () => ({
+  getConfig: () => ({
+    network: "testnet",
+    l1ChainId: 11155111,
+    l1Chain: { name: "Sepolia" },
+    rpId: "localhost",
+  }),
+}))
+vi.mock("../src/config/oxideTuple", () => ({
+  getOxideTuple: async () => ({
+    registry: "0x00000000000000000000000000000000000000e4",
+    pool: "0x00000000000000000000000000000000000000e1",
+    sipaFactory: "0x00000000000000000000000000000000000000e7",
+    portal: "0x00000000000000000000000000000000000000e9",
+  }),
+  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
+  l1PublicClient: () => ({
+    readContract: async ({ functionName }: { functionName: string }) =>
+      functionName === "REGISTRATION_MIN"
+        ? h.amounts.minimum
+        : functionName === "REGISTRATION_FEE"
+        ? h.amounts.fee
+        : functionName === "implementationFor"
+        ? "0x00000000000000000000000000000000000000ea"
+        : functionName === "depositFee"
+        ? 0n
+        : functionName === "FPC_FUNDING_CUT"
+        ? h.fpcCut
+        : h.balance,
+  }),
+}))
+// The DS drags in liquid-glass optics jsdom can't render; this suite is about surface + wiring.
+vi.mock("@obsidion/web-ds", () => ({
+  Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  Icon: () => null,
+  Spinner: () => null,
+  GradientSpinner: () => null,
+  IconCircle: () => null,
+  PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
+    <button onClick={onClick}>{title}</button>
+  ),
+  TopNavIconButton: ({ onClick, ariaLabel }: { onClick?: () => void; ariaLabel?: string }) => (
+    <button aria-label={ariaLabel} onClick={onClick}>
+      x
+    </button>
+  ),
+  ConfirmationSheetDetailRow: ({
+    label,
+    value,
+  }: {
+    label: React.ReactNode
+    value: React.ReactNode
+  }) => (
+    <div>
+      {label}
+      {value}
+    </div>
+  ),
+}))
+
+const { RegistrationDepositPrompt } = await import(
+  "../src/features/onboarding/RegistrationDepositPrompt"
+)
+const {
+  activationPromptDismissed,
+  openActivationPrompt,
+  resetActivationPrompt,
+  closeActivationPrompt,
+} = await import("../src/features/onboarding/activationPrompt")
+const { saveRegistrationTerms } = await import("../src/features/onboarding/registrationTerms")
+const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
+const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
+
+const ACCOUNT = "0x00000000000000000000000000000000000000f1"
+const L2_ADDRESS = `0x${"22".repeat(32)}` as Hex
+const SIPA = "0x00000000000000000000000000000000000000c3"
+const DAY = 86_400_000
+
+const record = (over: Partial<PendingRegistrationRecord> = {}) => ({
+  tag: "taga",
+  nameHash: `0x${"11".repeat(32)}` as Hex,
+  l2Address: L2_ADDRESS,
+  l1ChainId: 11155111,
+  sipaAddress: SIPA as Hex,
+  depositToken: "0x00000000000000000000000000000000000000d4" as Hex,
+  broadcast: true,
+  phase: "awaiting_deposit" as const,
+  retries: 0,
+  startTime: Date.now(),
+  ...over,
+})
+
+let container: HTMLDivElement
+let root: Root
+
+const render = () =>
+  act(async () => {
+    root.render(
+      <MemoryRouter>
+        <ScreeningProvider screener={passThroughScreener}>
+          <RegistrationDepositPrompt />
+        </ScreeningProvider>
+      </MemoryRouter>,
+    )
+  })
+const settleReads = () => act(async () => new Promise((r) => setTimeout(r, 0)))
+const button = (label: string) =>
+  Array.from(container.querySelectorAll("button")).find((b) => b.textContent === label)
+
+const pendingName = async (over: Partial<PendingRegistrationRecord> = {}) => {
+  saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+  await act(async () => {
+    await getPendingStore().upsert(ACCOUNT, {}, record(over))
+  })
+}
+
+beforeEach(async () => {
+  vi.clearAllMocks()
+  vi.stubEnv("VITE_REGISTRATION_MIN", "")
+  vi.stubEnv("VITE_REGISTRATION_FEE", "")
+  ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+  localStorage.clear()
+  resetActivationPrompt()
+  await getPendingStore().load()
+  h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+  h.balance = 0n
+  h.fpcCut = 0n
+  container = document.createElement("div")
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+
+afterEach(async () => {
+  await act(async () => root.unmount())
+  container.remove()
+  vi.unstubAllEnvs()
+})
+
+describe("activation prompt store", () => {
+  it("a dismissal holds for the tab and the record it was dismissed for, and no other", () => {
+    const mine = { ...record(), account: ACCOUNT } as PendingRegistrationRecord
+    expect(activationPromptDismissed(mine)).toBe(false)
+    closeActivationPrompt(mine)
+    expect(activationPromptDismissed(mine)).toBe(true)
+    expect(
+      activationPromptDismissed({
+        ...mine,
+        account: "0x00000000000000000000000000000000000000f2",
+      } as PendingRegistrationRecord),
+    ).toBe(false)
+    expect(activationPromptDismissed(null)).toBe(false)
+  })
+})
+
+describe("RegistrationDepositPrompt", () => {
+  it("renders nothing without a pending identity waiting on its deposit, or once this tab said later", async () => {
+    await render()
+    expect(container.textContent).toBe("")
+
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1 })
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, {}, record())
+    })
+    await render()
+    expect(container.textContent).toBe("")
+
+    await pendingName()
+    closeActivationPrompt(getPendingStore().current())
+    await render()
+    expect(container.textContent).toBe("")
+
+    // Asked for, it opens regardless of the dismissal.
+    await act(async () => openActivationPrompt())
+    expect(container.textContent).toContain("Activate account")
+  })
+
+  it("asks for the deposit with the account's own signed terms and the address it reserved", async () => {
+    await pendingName()
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
+      fee: "10000000000000000000",
+      minDeposit: "5000000000000000000",
+      feeWaived: false,
+    })
+    await render()
+    await settleReads()
+    const text = container.textContent!
+    expect(text).toContain("Activate account")
+    expect(text).toContain("@taga")
+    expect(text).toContain("Reserved until")
+    expect(text).toContain("Send 15 DAI or more")
+    expect(text).toContain("Tag price10 DAI")
+    expect(text).toContain("Opening balance5 DAI")
+    expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
+
+    await act(async () => button("Later")!.click())
+    expect(container.textContent).toBe("")
+    expect(activationPromptDismissed(getPendingStore().current())).toBe(true)
+    expect(h.navigate).not.toHaveBeenCalled()
+  })
+
+  it("a waived fee activates: only the minimum is asked for", async () => {
+    await pendingName()
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
+      fee: "0",
+      minDeposit: "5000000000000000000",
+      feeWaived: true,
+    })
+    await render()
+    await settleReads()
+    expect(container.textContent).toContain("Activate account")
+    expect(container.textContent).toContain("The tag is free.")
+    expect(container.textContent).toContain("Tag priceWaived")
+  })
+
+  it("a deposit at the address reports itself instead of asking again", async () => {
+    await pendingName()
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
+      fee: "10000000000000000000",
+      minDeposit: "5000000000000000000",
+      feeWaived: false,
+    })
+    h.balance = 15n * 10n ** 18n
+    await render()
+    await settleReads()
+    await settleReads()
+    expect(container.textContent).toContain("Deposit received")
+    expect(container.textContent).not.toContain("Send 15 DAI or more")
+  })
+
+  it("an expired reservation hides the address and leads to registering again", async () => {
+    await pendingName()
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor((Date.now() - DAY) / 1000),
+      fee: "10000000000000000000",
+      minDeposit: "5000000000000000000",
+      feeWaived: false,
+    })
+    await render()
+    await settleReads()
+    expect(container.textContent).toContain("Your reservation for @taga ended")
+    expect(container.querySelector('[aria-label^="Copy deposit address"]')).toBeNull()
+    await act(async () => button("Register @taga again")!.click())
+    expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
+  })
+})

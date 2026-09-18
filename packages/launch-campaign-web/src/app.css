@@ -37,6 +37,19 @@
   box-sizing: border-box;
 }
 
+/* Tags run to 30 characters, so every surface that renders one must be able to break it. */
+.lcw-screen,
+.lcw-sheet {
+  overflow-wrap: anywhere;
+}
+
+:root {
+  --lcw-safe-top: env(safe-area-inset-top, 0px);
+  --lcw-safe-right: env(safe-area-inset-right, 0px);
+  --lcw-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --lcw-safe-left: env(safe-area-inset-left, 0px);
+}
+
 html,
 body {
   margin: 0;
@@ -75,6 +88,7 @@ button {
   min-height: 100vh;
   min-height: 100dvh;
   overflow: clip;
+  padding-bottom: var(--lcw-safe-bottom);
 }
 
 .lcw-bg {
@@ -119,7 +133,8 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 20px 40px;
+  padding: calc(20px + var(--lcw-safe-top)) calc(40px + var(--lcw-safe-right)) 20px
+    calc(40px + var(--lcw-safe-left));
   z-index: 10;
 }
 
@@ -257,7 +272,7 @@ button {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 56px;
+  min-height: 56px;
   padding: 12px 58px;
   border: none;
   border-radius: 9999px;
@@ -635,8 +650,11 @@ button {
   margin: 0;
   display: flex;
   align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 1px;
-  padding: 8px 24px;
+  padding: 8px 16px;
   border-radius: 20px;
   background: rgba(255, 255, 255, 0.05);
   box-shadow: inset -1.3px 0 20.8px 0 rgba(255, 255, 255, 0.25);
@@ -1030,16 +1048,19 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: calc(24px + var(--lcw-safe-top)) calc(24px + var(--lcw-safe-right))
+    calc(24px + var(--lcw-safe-bottom)) calc(24px + var(--lcw-safe-left));
   background: rgba(0, 0, 0, 0.6);
 }
 
 .lcw-sheet {
   position: relative;
   width: min(500px, 100%);
-  max-height: calc(100dvh - 48px);
+  max-height: calc(100dvh - 48px - var(--lcw-safe-top) - var(--lcw-safe-bottom));
   overflow-y: auto;
   overflow-x: hidden;
+  /* A tall sheet must not chain its scroll into the page behind it. */
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1186,6 +1207,7 @@ button {
 /* Wraps to two lines, as drawn. */
 .lcw-sheet-form__title--narrow {
   width: 250px;
+  max-width: 100%;
 }
 
 .lcw-sheet-form__actions {
@@ -1495,6 +1517,16 @@ button {
   font-weight: 500;
   line-height: 1.5;
   color: var(--text-secondary);
+}
+
+/* iOS zooms the page whenever a focused control is under 16px. The viewport no longer forbids
+   zoom (pinch-to-zoom is an accessibility right), so the floor lives here instead. */
+@media (max-width: 640px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
 }
 
 .lcw-field__input {
@@ -1907,7 +1939,8 @@ button {
 
 .lcw-notif__art {
   width: 277px;
-  height: 222px;
+  max-width: 100%;
+  height: auto;
   object-fit: contain;
   margin-bottom: 32px;
 }
@@ -2032,12 +2065,16 @@ button {
 /* Five targets spread across the field's width, as the design spaces them. */
 .lcw-invite__targets {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
+  gap: 12px;
 }
 
 .lcw-invite__target {
   display: flex;
+  flex: 0 0 auto;
+  min-width: 0;
   flex-direction: column;
   align-items: center;
   gap: 4px;
@@ -2310,6 +2347,9 @@ button {
   .lcw-btn-gradient {
     max-width: 100%;
     padding: 12px min(58px, 12vw);
+    white-space: normal;
+    line-height: 1.2;
+    font-size: clamp(15px, 4.6vw, 18px);
   }
 
   .lcw-landing__coins {
@@ -2325,11 +2365,13 @@ button {
   .lcw-waitlist__content {
     padding: 120px 16px 40px;
     gap: 32px;
+    justify-content: flex-start;
   }
 
   .lcw-queue__content {
     padding: 110px 16px 40px;
     gap: 32px;
+    justify-content: flex-start;
   }
 
   .lcw-waitlist__earn-actions {
@@ -2353,7 +2395,7 @@ button {
   }
 
   .lcw-sheet {
-    max-height: calc(100dvh - 32px);
+    max-height: calc(100dvh - 32px - var(--lcw-safe-top) - var(--lcw-safe-bottom));
   }
 
   .lcw-privacy {

@@ -161,7 +161,7 @@ export function clearAdmission(): void {
   window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
 }
 
-/** The admission gate arms on its own flag; the config refuses the flag without a campaign to ask. */
+/** Always false in a built wallet: entry asks no waitlist. Tests arm it to cover the gated paths. */
 export function admissionGateEnabled(): boolean {
   return getConfig().admissionGate
 }

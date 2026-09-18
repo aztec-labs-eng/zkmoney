@@ -14,6 +14,10 @@ const state = vi.hoisted(() => ({
   listeners: new Set<() => void>(),
   markAllRead: vi.fn(),
 }))
+vi.mock("../src/features/onboarding/RegistrationDepositPrompt", () => ({
+  RegistrationDepositPrompt: () => null,
+  useAwaitingDepositRecord: () => null,
+}))
 vi.mock("@obsidion/front-core", () => ({
   useAccountContext: () => ({ obsidionAccount: state.unlocked ? {} : undefined }),
   useAppNotifications: () => ({

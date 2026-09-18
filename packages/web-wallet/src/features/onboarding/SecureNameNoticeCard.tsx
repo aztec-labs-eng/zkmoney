@@ -35,7 +35,7 @@ function claimingRecord(): PendingRegistrationRecord | null {
 }
 
 /** The active wallet's registration still waiting for its deposit, if any. */
-function awaitingDepositRecord(): PendingRegistrationRecord | null {
+export function awaitingDepositRecord(): PendingRegistrationRecord | null {
   const identity = loadWalletIdentity()
   const record = getPendingStore().current()
   if (!identity?.pending || !record || record.phase !== "awaiting_deposit") return null
@@ -45,9 +45,10 @@ function awaitingDepositRecord(): PendingRegistrationRecord | null {
 /**
  * The standing reminder for a name entered before its deposit (registration-fee.md Campaign:
  * Free names enter at once, and a waived reload may enter early): what to send and how long is
- * left. Leads back to the pending step, which holds the address. Gone once the deposit is seen.
+ * left. Opens the deposit prompt (`onActivate`), else leads to the pending step, which holds the
+ * address. Gone once the deposit is seen.
  */
-export function SecureNameNoticeCard() {
+export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void } = {}) {
   const navigate = useNavigate()
   const config = getConfig()
   const claiming = useTagPresentationPending()
@@ -154,7 +155,7 @@ export function SecureNameNoticeCard() {
       className="zkm-btn-reset ww-banner ww-banner--activate"
       data-testid="secure-name-notice"
       aria-label={`Activate @${record.tag}`}
-      onClick={() => navigate(`/claim/${record.tag}`)}
+      onClick={() => (onActivate && !expired ? onActivate() : navigate(`/claim/${record.tag}`))}
     >
       <span className="ww-banner__text">
         <span className="ww-banner__title">
