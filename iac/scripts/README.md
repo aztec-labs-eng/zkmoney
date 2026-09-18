@@ -5,6 +5,7 @@ Operator scripts for the jobs Terraform does not do: running Terraform per tier,
 | Script | Does | When | Needs |
 | --- | --- | --- | --- |
 | [`tf.sh`](#tfsh) | Runs Terraform for one tier of an app root | Any local plan or apply | `terraform`, SSO login |
+| [`lock-providers.sh`](#lock-providerssh) | Regenerates every root's `.terraform.lock.hcl` | Moving a provider version | `terraform` |
 | [`bootstrap-tfstate.sh`](#bootstrap-tfstatesh) | Creates a Terraform state bucket | Once per account | `aws` |
 | [`seed-secrets.sh`](#seed-secretssh) | Writes SSM secrets from the manifest | Bring-up, adding or rotating a secret | `aws`, `jq`, `openssl`, `cast` |
 | [`validate-secrets.sh`](#validate-secretssh) | Fails if a required secret is missing | Before a deploy (CI runs it too) | `aws`, `jq` |
@@ -24,6 +25,7 @@ iac/scripts/tf.sh <dev|staging|prod> <launch-campaign|zkmoney-app> <terraform ar
 ```
 
 - Picks the state bucket and key, and passes them on `init`.
+- Runs `init` with `-lockfile=readonly`. `init -upgrade` is the one exception; run [`lock-providers.sh`](#lock-providerssh) after it and commit the locks.
 - Keeps each tier's local data in `.terraform-<env>` (gitignored), so all tiers stay initialized side by side.
 - Sets `AWS_PROFILE=zkmoney-<env>` unless you set one.
 - Adds `-var environment=<env>` to `plan`, `apply`, `destroy`, `refresh`, `import` and `console`.
@@ -36,6 +38,17 @@ iac/scripts/tf.sh dev zkmoney-app state list
 ```
 
 Account roots are not supported; use plain `terraform` there. CI does not use this script (it uses `.github/scripts/tf-plan.sh` and `tf-apply.sh`).
+
+## lock-providers.sh
+
+```sh
+iac/scripts/lock-providers.sh            # re-record checksums, keep the pinned versions
+iac/scripts/lock-providers.sh --upgrade  # move to the newest versions the constraints allow
+```
+
+Rewrites the `.terraform.lock.hcl` of all five roots. Needs the registry, not AWS credentials. Commit what it writes. CI's `tf-check.sh` inits every root against its lock, so a missing or stale lock fails the PR.
+
+Locks record `linux_amd64` and `darwin_arm64`. The `zh:` checksums already cover every platform; `darwin_arm64` is there so an operator's own `init` does not rewrite the tracked file.
 
 ## bootstrap-tfstate.sh
 
