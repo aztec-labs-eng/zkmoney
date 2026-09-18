@@ -41,12 +41,16 @@ export function ClaimProgressModal({
   // Only a finished swap delivered the output asset; every other settled phase holds or moved the
   // DAI the portal released, so that is the asset and amount those sheets name.
   const asset = withdrawalReceiveAsset(delivered && record.swapOutput ? record.swapOutput : "DAI")
+  const amounts = withdrawalAmounts(record)
   // The release is the burn less the processor tip and the portal's cut. A swap escrow holds all
   // of it, relayer tip included, until the swap runs, and `recoverERC20` moves the whole balance.
+  // A swap record missing a deduction has no honest release figure to show.
   const received =
     delivered && swap?.estimate
       ? `${tokenAmount(swap.estimate.outDisplay)} ${asset.symbol}`
-      : usdFigure(withdrawalAmounts(record).netDisplay)
+      : swap && !delivered && !amounts.feeKnown
+      ? "—"
+      : usdFigure(amounts.netDisplay)
   const destination = recovered && record.recoveryTarget ? record.recoveryTarget : record.recipient
   const l1Hash = delivered
     ? record.swapExecuteTxHash ?? record.finalizeTxHash

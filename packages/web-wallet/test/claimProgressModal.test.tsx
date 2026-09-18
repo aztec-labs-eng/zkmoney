@@ -132,6 +132,38 @@ describe("ClaimProgressModal", () => {
     )
   })
 
+  it("shows no figure for a swap record missing a deduction, but a stored zero cut counts", () => {
+    const swap = {
+      phase: "recovered",
+      swapOutput: "USDC",
+      swapRelayerTip: "200000000000000000",
+      recoveryTarget: `0x${"77".repeat(20)}`,
+    }
+    act(() =>
+      root.render(
+        <ClaimProgressModal
+          record={record({ ...swap, fpcFundingCut: undefined })}
+          onClose={onClose}
+        />,
+      ),
+    )
+    expect(container.textContent).toContain("Recovered—")
+    expect(container.textContent).not.toContain("$20")
+    act(() =>
+      root.render(
+        <ClaimProgressModal
+          record={record({ ...swap, phase: "recoverable", processorTip: undefined })}
+          onClose={onClose}
+        />,
+      ),
+    )
+    expect(container.textContent).toContain("Amount—")
+    expect(container.textContent).not.toContain("$20")
+    // The default record's cut is a stored "0": a known figure, so 20 − 0.10 is the release.
+    act(() => root.render(<ClaimProgressModal record={record(swap)} onClose={onClose} />))
+    expect(container.textContent).toContain("$19.90")
+  })
+
   it("shows the claimed detail with the L1 release linked out", () => {
     act(() =>
       root.render(
