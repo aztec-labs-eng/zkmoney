@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { describe, expect, it, vi } from "vitest"
 import {
   ConfigProfileError,
@@ -424,5 +425,50 @@ describe("pinnedProfileUrl", () => {
     expect(pinnedProfileUrl("https://cdn.example/profiles/v5/current.json")).toBe(
       "https://cdn.example/profiles/v5/current.json",
     )
+  })
+})
+
+describe("profile byte pin", () => {
+  const bytes = JSON.stringify(stagingDoc())
+  const expectedSha256 = createHash("sha256").update(bytes).digest("hex")
+  it("accepts exactly the reviewed bytes with a single fetch", async () => {
+    const fetchImpl = vi.fn(async () => new Response(bytes))
+    expect((await fetchConfigProfile(PROFILE_URL, { fetchImpl, expectedSha256 })).profileId).toBe(
+      "staging-v5",
+    )
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+  it("treats changed bytes as fatal before parsing", async () => {
+    expect(
+      await errorCode(
+        fetchConfigProfile(PROFILE_URL, {
+          fetchImpl: async () => new Response(bytes + " "),
+          expectedSha256,
+        }),
+      ),
+    ).toBe("INVALID_PROFILE")
+  })
+  it("rejects a malformed pin before fetching", async () => {
+    const fetchImpl = vi.fn()
+    expect(
+      await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl, expectedSha256: "bad" })),
+    ).toBe("INVALID_PROFILE")
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+  it("applies the body deadline while reading bytes for the checksum", async () => {
+    const fetchImpl: typeof fetch = async (_url, init) =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            init!.signal!.addEventListener("abort", () => controller.error(new Error("aborted")))
+          },
+        }),
+      )
+    await expect(
+      fetchConfigProfile(PROFILE_URL, { fetchImpl, expectedSha256, timeoutMs: 5 }),
+    ).rejects.toMatchObject({
+      code: "UNREACHABLE",
+      message: expect.stringContaining("no complete response within 5ms"),
+    })
   })
 })

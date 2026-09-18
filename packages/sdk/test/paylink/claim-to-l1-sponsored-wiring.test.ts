@@ -164,7 +164,19 @@ describe("claimSponsoredPaylinkToL1 wiring", () => {
     const result = await service.claimSponsoredPaylinkToL1(
       linkParams,
       ESCROW,
-      { processorTip: 7n, proverTip: 0n, teeUnsignedInteractions: [BROADCAST] },
+      {
+        processorTip: 7n,
+        proverTip: 0n,
+        teeUnsignedInteractions: [BROADCAST],
+        withdrawal: {
+          tuple: {
+            portal: `0x${"11".repeat(20)}`,
+            token: `0x${"22".repeat(20)}`,
+            l2Token: TOKEN_ADDR.toString(),
+            withdrawalProtocol: "legacy",
+          },
+        },
+      },
       sponsor,
       { operationId: "op-1" },
     )

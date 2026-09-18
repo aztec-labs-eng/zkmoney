@@ -10,7 +10,11 @@ if [[ ! "${VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "::error::version must be bare semver with no prefix (e.g. 1.2.0)"
   exit 1
 fi
-V_TAG="v${VERSION}"
+case "${RELEASE_MODE:-full}" in
+  full) V_TAG="v${VERSION}" ;;
+  desired) V_TAG="v${VERSION}-desired" ;;
+  *) echo "::error::RELEASE_MODE must be full or desired"; exit 1 ;;
+esac
 
 # A commit, not a ref: "release this branch" is ambiguous once the branch moves.
 if [ -n "${COMMIT:-}" ] && [[ ! "${COMMIT}" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
@@ -49,6 +53,10 @@ git cat-file -e "${TARGET_SHA}:.github/workflows/deploy-prod-release.yml" 2>/dev
   echo "Tagging it would create the tag and start no deployment. Choose a later commit."
   exit 1
 }
+
+if [ "${RELEASE_MODE:-full}" = desired ]; then
+  git cat-file -e "${TARGET_SHA}:.github/workflows/deploy-canonical-production.yml" || exit 1
+fi
 
 echo "${V_TAG} -> ${TARGET_SHA} (next tip: $(git rev-parse refs/remotes/origin/next))"
 

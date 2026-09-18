@@ -1,3 +1,4 @@
+import { resolveInstanceArtifact } from "./classArtifactCatalog.js"
 //purpose of this class is to get all of the artifacts when they are needed within the app.
 
 import { Fr } from "@aztec/aztec.js/fields"
@@ -8,6 +9,7 @@ import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"
 import {
   CompleteAddress,
   computePartialAddress,
+  getContractClassFromArtifact,
   ContractInstanceWithAddress,
   ContractInstancePreimageWithAddress,
 } from "@aztec/stdlib/contract"
@@ -528,6 +530,19 @@ export class ContractService {
   }
 
   /**
+   * The class an instance runs today. The node answers for published instances and tracks
+   * upgrades; a privately deployed instance (a user account) exists only in the PXE, which
+   * stores the original class — the wallet never upgrades those.
+   */
+  private async instanceClassId(address: AztecAddress): Promise<string | undefined> {
+    const published = await this.getContractInstanceFromNode(address)
+    if (published) return published.currentContractClassId.toString()
+    if (!this.pxe) return undefined
+    const local = await this.getContractInstanceFromPXE(address)
+    return local?.originalContractClassId.toString()
+  }
+
+  /**
    * Look the artifact up in the PXE cache. Both lookups answer `undefined` when
    * the entry is simply absent, so anything thrown is a real failure — a dead
    * store or an undecodable buffer — and propagates rather than being reported
@@ -577,9 +592,31 @@ export class ContractService {
 
     // 3. An explicit address asks for the INSTANCE's artifact, so the PXE probe outranks the
     //    bundle — mid-transition the bundle is already the incoming class.
-    if (address) {
+    if (address && !this.options.resolveClassArtifact) {
       const pxeArtifact = await this.tryGetArtifactFromPXE(address)
       if (pxeArtifact) return pxeArtifact
+    }
+
+    if (this.options.resolveClassArtifact) {
+      const instanceClassId = address ? await this.instanceClassId(address) : undefined
+      if (address && !instanceClassId) throw new Error("Historical contract instance is missing")
+      const classId =
+        instanceClassId ??
+        (resolvedName ? this.config?.contracts[resolvedName]?.classId : undefined)
+      if (!classId) throw new Error("Historical artifact lookup requires a pinned contract class")
+      if (address) {
+        const cached = await this.tryGetArtifactFromPXE(address)
+        if (cached && (await getContractClassFromArtifact(cached)).id.toString() === classId)
+          return cached
+      }
+      if (resolvedName) {
+        const bundled = await getHardcodedArtifact(resolvedName, this.options)
+        if ((await getContractClassFromArtifact(bundled)).id.toString() === classId) return bundled
+      }
+      const artifact = await this.options.resolveClassArtifact(classId)
+      if ((await getContractClassFromArtifact(artifact)).id.toString() !== classId)
+        throw new Error(`Historical artifact differs from class ${classId}`)
+      return artifact
     }
 
     // 4. The bundled artifact, which every name resolves against — throws when none is bundled.
@@ -598,6 +635,13 @@ export class ContractService {
    * `knownAddress` anchors the fetch so the caller's (name, address) pair stays one generation's;
    * an anchored fetch bypasses the shared cache in BOTH directions.
    */
+  public getArtifactForInstance(
+    address: AztecAddress,
+    fallback: () => Promise<ContractArtifact>,
+  ): Promise<ContractArtifact> {
+    return resolveInstanceArtifact(this.node, address, fallback, this.options.resolveClassArtifact)
+  }
+
   public async getArtifactForContract(
     contract: ContractName,
     knownAddress?: AztecAddress,

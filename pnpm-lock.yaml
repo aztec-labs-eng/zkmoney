@@ -19,7 +19,11 @@ patchedDependencies:
 
 importers:
 
-  .: {}
+  .:
+    dependencies:
+      '@aws-sdk/client-s3':
+        specifier: ^3.658.0
+        version: 3.1063.0
 
   packages/auth-web:
     devDependencies:
@@ -68,12 +72,18 @@ importers:
       '@aztec/stdlib':
         specifier: v5.2.0
         version: 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/wallets':
+        specifier: v5.2.0
+        version: 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@noble/curves':
         specifier: ^1.9.0
         version: 1.9.7
       '@noble/hashes':
         specifier: ^1.6.0
         version: 1.8.0
+      '@obsidion/config-client':
+        specifier: workspace:^
+        version: link:../config-client
       '@obsidion/contracts':
         specifier: workspace:*
         version: link:../contracts
@@ -639,6 +649,9 @@ importers:
       '@oxide/l1-contracts':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/l1-contracts
+      '@oxide/oxide-lib':
+        specifier: workspace:*
+        version: link:../../vendor/oxide/yarn-project/oxide-lib
       '@react-oauth/google':
         specifier: ^0.12.1
         version: 0.12.2(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
@@ -845,6 +858,9 @@ importers:
       '@hono/vite-dev-server':
         specifier: ^0.21.1
         version: 0.21.1(hono@4.13.2)
+      '@playwright/test':
+        specifier: ^1.61.1
+        version: 1.61.1
       '@types/debug':
         specifier: ^4.1.13
         version: 4.1.13

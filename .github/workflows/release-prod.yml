@@ -5,11 +5,20 @@
 name: Release Prod
 
 # The approver sees only this line before clicking, so it has to name the commit.
-run-name: Release v${{ inputs.version }} @ ${{ inputs.commit || github.sha }}
+run-name:
+  Release ${{ inputs.release_mode || 'full' }} v${{ inputs.version }} @ ${{ inputs.commit ||
+  github.sha }}
 
 on:
   workflow_dispatch:
     inputs:
+      release_mode:
+        description:
+          "full deploys legacy products; desired creates an approved ref for saved plans only"
+        required: true
+        type: choice
+        default: full
+        options: [full, desired]
       version:
         description: "Version, no prefix (e.g. 1.2.0)"
         required: true
@@ -55,6 +64,7 @@ jobs:
       - name: Validate release
         env:
           VALIDATE_ONLY: "true"
+          RELEASE_MODE: ${{ inputs.release_mode || 'full' }}
           VERSION: ${{ inputs.version }}
           COMMIT: ${{ inputs.commit }}
           EXPECTED_NEXT_SHA: ${{ github.sha }}
@@ -84,6 +94,7 @@ jobs:
 
       - name: Run production release
         env:
+          RELEASE_MODE: ${{ inputs.release_mode || 'full' }}
           VERSION: ${{ inputs.version }}
           COMMIT: ${{ inputs.commit }}
           EXPECTED_NEXT_SHA: ${{ github.sha }}

@@ -4,6 +4,9 @@
  * refuses. Every scenario runs the plugin's own functions against a fetch double — no build.
  */
 import { createHash } from "node:crypto"
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
 import { describe, expect, it, vi } from "vitest"
 import {
   BAKED_PROFILE_MODULE_ID,
@@ -223,5 +226,30 @@ describe("the vite plugin", () => {
     const emitFile = vi.fn()
     ;(plugin.generateBundle as Hook).call({ emitFile } as never)
     expect(JSON.parse(emitFile.mock.calls[0][0].source).bakedProfile).toBeNull()
+  })
+})
+
+describe("reviewed profile snapshots", () => {
+  it("builds the reviewed bytes without contacting the mutable URL", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "wallet-profile-"))
+    try {
+      const file = path.join(root, "profile.json")
+      const bytes = JSON.stringify(sandboxProfile())
+      writeFileSync(file, bytes)
+      const fetchImpl = vi.fn()
+      const env = {
+        ...ENV,
+        VITE_CONFIG_PROFILE_SNAPSHOT: file,
+        VITE_CONFIG_PROFILE_SHA256: createHash("sha256").update(bytes).digest("hex"),
+      }
+      const baked = await bakeConfigProfile(env, fetchImpl)
+      expect(baked?.payload).toBe(bytes)
+      expect(fetchImpl).not.toHaveBeenCalled()
+      writeFileSync(file, bytes + " ")
+      await expect(bakeConfigProfile(env, fetchImpl)).rejects.toThrow(/checksum/)
+      expect(fetchImpl).not.toHaveBeenCalled()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })

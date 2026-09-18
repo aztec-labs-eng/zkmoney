@@ -66,10 +66,14 @@ button {
 
 /* ---- Screen scaffold + background ------------------------------------- */
 
-/* Screens are designed to fit the viewport: exactly 100vh, never scrolled. */
+/* A screen fills the viewport and grows with its content, so a short viewport scrolls the document
+   to the rest of it. The clip only trims the off-canvas art (glow, coins), never in-flow content. */
 .lcw-screen {
   position: relative;
-  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
   overflow: clip;
 }
 
@@ -417,7 +421,7 @@ button {
   position: relative;
   width: min(1280px, 100%);
   margin: 0 auto;
-  height: 100%;
+  flex: 1 0 auto;
   padding: 200px 140px 82px;
   display: flex;
   flex-direction: column;
@@ -509,14 +513,13 @@ button {
 
 /* ---- Waitlist (the joined resting screen) ----------------------------------------------- */
 
-/* The screen is exactly 100vh and never scrolls, so the blocks must not shrink to fit: without
-   flex:none below they compress and the text squashes together. Padding is sized so the whole
-   column clears the 832px design height. */
+/* Centered while the screen has room; taller content extends the screen from the top padding
+   down, so nothing slides under the header. Padding is sized to the 832px design height. */
 .lcw-waitlist__content {
   position: relative;
   width: min(1280px, 100%);
   margin: 0 auto;
-  height: 100%;
+  flex: 1 0 auto;
   padding: 88px 140px 56px;
   display: flex;
   flex-direction: column;
@@ -524,10 +527,6 @@ button {
   justify-content: center;
   gap: 24px;
   z-index: 2;
-}
-
-.lcw-waitlist__content > * {
-  flex: none;
 }
 
 .lcw-waitlist__text {
@@ -743,7 +742,7 @@ button {
   position: relative;
   width: min(1280px, 100%);
   margin: 0 auto;
-  height: 100%;
+  flex: 1 0 auto;
   padding: 120px 140px 60px;
   display: flex;
   flex-direction: column;
@@ -918,7 +917,7 @@ button {
   position: relative;
   width: min(1280px, 100%);
   margin: 0 auto;
-  height: 100%;
+  flex: 1 0 auto;
   padding: 100px 140px 56px;
   display: flex;
   flex-direction: column;
@@ -926,10 +925,6 @@ button {
   justify-content: center;
   gap: 20px;
   z-index: 2;
-}
-
-.lcw-verified__content > * {
-  flex: none;
 }
 
 .lcw-verified__headline {
@@ -2180,8 +2175,9 @@ button {
 }
 
 @media (max-width: 767px) {
+  /* The 84px floor is the header's height, which a short landscape viewport's 24svh undercuts. */
   .lcw-landing__content {
-    padding: min(200px, 24svh) 16px 20px;
+    padding: max(84px, min(200px, 24svh)) 16px 20px;
     align-items: center;
     justify-content: flex-start;
   }

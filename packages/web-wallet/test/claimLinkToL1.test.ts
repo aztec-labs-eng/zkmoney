@@ -14,6 +14,7 @@ const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 // What the stubbed portal reads back as FPC_FUNDING_CUT — half the fee on every route.
 const CUT = 250_000_000_000_000_000n
 const SWAP_TUPLE = {
+  l2Token: `0x${"11".repeat(32)}`,
   swapEscrowFactory: `0x${"fa".repeat(20)}`,
   portal: `0x${"70".repeat(20)}`,
   token: `0x${"da".repeat(20)}`,
@@ -39,7 +40,7 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 }))
 // The portal alone resolves no withdrawal wiring, so the chain watcher is skipped, and it is what
 // every route's FPC-cut read needs; swap tests override the tuple.
-const PORTAL_ONLY = { portal: `0x${"70".repeat(20)}` }
+const PORTAL_ONLY = { portal: `0x${"70".repeat(20)}`, l2Token: SWAP_TUPLE.l2Token }
 const mockTuple = vi.fn<() => Record<string, string>>(() => ({ ...PORTAL_ONLY }))
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
@@ -84,6 +85,10 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     claimSponsoredPaylinkToL1 = claimToL1
   },
   decodePaylinkInline: () => linkParams,
+  readPaylinkEscrowNote: async () => ({
+    amount: escrowAmount,
+    tokenAddress: { toString: () => SWAP_TUPLE.l2Token },
+  }),
   ensureContractRegisteredInPXE: vi.fn(async () => {}),
   getSipaBroadcasterArtifact: vi.fn(async () => ({})),
   SIPABroadcasterContract: {
@@ -117,7 +122,7 @@ const burnArgs = () => {
   const [, recipient, opts] = claimToL1.mock.calls[0]! as unknown as [
     unknown,
     { toString(): string },
-    { teeUnsignedInteractions?: unknown[] },
+    { teeUnsignedInteractions?: unknown[]; withdrawal: { tuple: unknown; swap?: unknown } },
   ]
   return { recipient: recipient.toString().toLowerCase(), opts }
 }
@@ -187,8 +192,10 @@ describe("claimLinkToL1", () => {
     expect(record.recipientAlias).toBe("Rainbow")
     expect(record.swapEscrow?.toLowerCase()).toBe(recipient)
     expect(recipient).not.toBe(RECIPIENT.toLowerCase())
-    expect(broadcastTier).toHaveBeenCalledTimes(1)
-    expect(opts.teeUnsignedInteractions).toEqual([BROADCAST_INTERACTION])
+    expect(opts.withdrawal).toEqual({
+      tuple: SWAP_TUPLE,
+      swap: expect.objectContaining({ relayerTip: RELAYER_TIP }),
+    })
 
     const stored = getWithdrawalStore().get(record.localId)
     expect(stored?.swapOutput).toBe("USDC")
@@ -204,6 +211,7 @@ describe("claimLinkToL1", () => {
     const escrow = `0x${"ee".repeat(20)}` as Address
     const leg = {
       output: "USDC",
+      source: PORTAL_ONLY,
       plan: {
         escrow,
         escrowArgs: {
@@ -232,7 +240,10 @@ describe("claimLinkToL1", () => {
     )
     const { recipient, opts } = burnArgs()
     expect(recipient).toBe(escrow)
-    expect(opts.teeUnsignedInteractions).toEqual([BROADCAST_INTERACTION])
+    expect(opts.withdrawal).toEqual({
+      tuple: PORTAL_ONLY,
+      swap: expect.objectContaining({ relayerTip: RELAYER_TIP }),
+    })
     expect(broadcastTier).not.toHaveBeenCalled()
     expect(record.swapEscrow).toBe(escrow)
     expect(record.swapOutput).toBe("USDC")
@@ -258,6 +269,7 @@ describe("claimLinkToL1", () => {
   })
 
   it("fails before any record exists when the manifest names no factory", async () => {
+    mockTuple.mockReturnValue({ ...PORTAL_ONLY, l2SipaBroadcaster: SWAP_TUPLE.l2SipaBroadcaster })
     await expect(
       claimLinkToL1(
         deps(),

@@ -93,6 +93,13 @@ variable "backend_waf_rate_limit_per_5min" {
   nullable    = false
 }
 
+variable "backend_forwarded_viewer_proxy_ips" {
+  description = "Public IPv4 addresses of trusted server-side proxies that send x-obsidion-viewer-ip."
+  type        = list(string)
+  default     = []
+  nullable    = false
+}
+
 variable "backend_waf_log_retention_days" {
   description = "CloudWatch retention for redacted shared-backend WAF logs."
   type        = number
@@ -301,6 +308,18 @@ variable "observability_actions_enabled" {
   description = "Publish alarm and recovery transitions to the alert topic."
   type        = bool
   default     = false
+}
+
+variable "observability_notification_topic_arn" {
+  description = "Existing SNS topic ARN for regional alarm delivery. Null uses the observability module-owned topic."
+  type        = string
+  default     = null
+}
+
+variable "edge_observability_notification_topic_arn" {
+  description = "Existing us-east-1 SNS topic ARN for CloudFront alarm delivery. Null uses the edge observability module-owned topic."
+  type        = string
+  default     = null
 }
 
 variable "web_wallet_prod_preview_zone" {

@@ -1,3 +1,4 @@
+import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 /**
  * Manual sweep for a funded registration deposit: the user submits the relayer's own
  * register-deploy-and-sweep for a SIPA no relayer picked up. It registers the name, pays the
@@ -20,7 +21,9 @@ import {
   createRegistrationSipaDeriver,
   SIPADepositStore,
   type SIPADepositPhase,
-  signRegistrationConsent,
+  signAccountDigest,
+  deriveBootstrapKey,
+  consentDigest,
   type AddressScreener,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
@@ -82,7 +85,7 @@ export async function assertScreened(
 
 export interface ManualRegistrationSweepOptions {
   /** Recovered account keys — the caller runs the passkey assertion so the prompt has UI context. */
-  keys: Pick<OnboardingKeys, "secretKey">
+  keys: Pick<OnboardingKeys, "secretKey" | "account">
   /** Bridge mode: the address the pool tip is paid to. */
   destination?: Address
   /** Injected-wallet mode: pins the submitting account. */
@@ -167,13 +170,21 @@ export async function manualRegistrationSweep(
 
   // The controller resolves the metadata registry off the NameRegistry at sweep time, and checks
   // the committed SIPA against its own caller, so both are read the same way the sweep will.
-  const consentSig = await signRegistrationConsent(
-    opts.keys.secretKey,
-    derivation.recordData,
-    env.l1ChainId,
-    await createOxideL1Reader(publicClient).readAccountMetadataRegistry(env.registry),
-    record.sipaAddress as Address,
-  )
+  const reader = createOxideL1Reader(publicClient)
+  const bootstrap = deriveBootstrapKey(opts.keys.secretKey)
+  const consentSig = await signAccountDigest({
+    account: record.account as Address,
+    chainId: env.l1ChainId,
+    bootstrap,
+    reader,
+    passkey: await oxideAccountPasskey(opts.keys.account.getAuthProvider()),
+    hash: consentDigest(
+      derivation.recordData,
+      env.l1ChainId,
+      await reader.readAccountMetadataRegistry(env.registry),
+      record.sipaAddress as Address,
+    ),
+  })
   const signedTerms: SignedTermsArg = claim.terms
     ? {
         fee: BigInt(claim.terms.fee),
@@ -207,6 +218,7 @@ export async function manualRegistrationSweep(
       sipaArgs: derivation.sipaArgs,
       registrationData: derivation.registrationData,
       consentSig,
+      bootstrap: bootstrap.address,
       domainAuth: {
         nonce: BigInt(claim.nonce),
         deadline: BigInt(claim.deadline),

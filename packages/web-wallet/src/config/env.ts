@@ -1,5 +1,5 @@
 import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
-import { Network } from "@obsidion/sdk"
+import { Network, createClassArtifactResolver } from "@obsidion/sdk"
 import { admissionGateFrom, campaignOriginFrom } from "./campaignOrigin"
 import {
   resolveWalletProfile,
@@ -441,6 +441,13 @@ export async function resolveBootConfig(
     contractServiceOptions: {
       source: "profile",
       config: boot.snapshot,
+      ...(env.VITE_CLASS_ARTIFACT_CATALOG
+        ? {
+            resolveClassArtifact: createClassArtifactResolver(
+              JSON.parse(env.VITE_CLASS_ARTIFACT_CATALOG),
+            ),
+          }
+        : {}),
       // The same pointer `getConfig()` now serves, so ContractService and every other oxide
       // consumer read one value.
       oxideEnvProfile: merged.oxideProfile,

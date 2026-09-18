@@ -5,6 +5,7 @@ import {
   normalizeTag,
   useAccountContext,
   useAztecContext,
+  useContractServiceContext,
   type PasskeyCredentialCandidate,
 } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
@@ -143,6 +144,7 @@ export function EnterAppScreen() {
   const [params] = useSearchParams()
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
+  const { contractService } = useContractServiceContext()
   const { setObsidionAccount } = useAccountContext()
   // Router state normally, and the URL when this screen replaced its own document. Only a path
   // inside the wallet counts: as a URL the destination is anyone's to write.
@@ -383,6 +385,7 @@ export function EnterAppScreen() {
       let result: EnterResult
       try {
         result = await enterWithPasskey(obsidionWallet!, config, tag || undefined, {
+          contractService: contractService!,
           gate,
           chooser: chooserRef.current,
           strictTag: strict,
@@ -468,6 +471,7 @@ export function EnterAppScreen() {
         let result: EnterResult
         try {
           result = await enterWithPasskey(obsidionWallet!, config, target.tag, {
+            contractService: contractService!,
             gate,
             hints: target.candidate,
             signal: op.signal,
@@ -543,7 +547,7 @@ export function EnterAppScreen() {
 
   // Once the wallet is ready. Restartable: StrictMode replays this effect, and only the replayed
   // invocation may complete, so each setup starts its own and the cleanup ends only that one.
-  const walletReady = !!obsidionWallet
+  const walletReady = !!obsidionWallet && !!contractService
   useEffect(() => {
     if (!walletReady || mock) return
     const op = enter()

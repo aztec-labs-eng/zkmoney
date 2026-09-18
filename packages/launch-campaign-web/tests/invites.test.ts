@@ -493,21 +493,39 @@ describe("invite domain middleware rewrite", () => {
   })
 })
 
-describe("basic auth skips shared-invite surfaces", () => {
+describe("basic auth protects invite landing pages", () => {
   afterEach(() => vi.unstubAllEnvs())
 
-  it("the edge middleware lets crawlers through to invite links and card images", () => {
+  it("gates every invite-link flavor while leaving card images public", () => {
     vi.stubEnv("BASIC_AUTH_USER", "user")
     vi.stubEnv("BASIC_AUTH_PASS", "pass")
     vi.stubEnv("INVITE_LINK_BASE_URL", "https://invite.zk.money")
     vi.stubEnv("CAMPAIGN_API_ORIGIN", "https://api.campaign.zk.money")
 
-    // The path flavor on the app origin, and the fallback card its og:image can reference.
-    expect(middleware(new Request("https://zk.money/invite/k7mv2xq"))).toBeUndefined()
+    // Card images stay reachable by preview crawlers.
     expect(middleware(new Request("https://zk.money/og.png"))).toBeUndefined()
 
-    // The dedicated-domain flavor rewrites instead of challenging.
-    const rewrite = middleware(new Request("https://invite.zk.money/k7mv2xq"))
+    // Every landing-page mount challenges anonymous visitors.
+    for (const url of [
+      "https://zk.money/invite/k7mv2xq",
+      "https://zk.money/api/invite-visit/k7mv2xq",
+      "https://invite.zk.money/k7mv2xq",
+    ]) {
+      const res = middleware(new Request(url))
+      expect(res?.status, url).toBe(401)
+      expect(res?.headers.get("WWW-Authenticate"), url).toContain("Basic")
+    }
+
+    // Correct credentials let both the path flavor through and the dedicated flavor rewrite.
+    const authorization = `Basic ${btoa("user:pass")}`
+    expect(
+      middleware(
+        new Request("https://zk.money/invite/k7mv2xq", { headers: { authorization } }),
+      ),
+    ).toBeUndefined()
+    const rewrite = middleware(
+      new Request("https://invite.zk.money/k7mv2xq", { headers: { authorization } }),
+    )
     expect(rewrite?.headers.get("x-middleware-rewrite")).toBe(
       "https://api.campaign.zk.money/invite/k7mv2xq",
     )

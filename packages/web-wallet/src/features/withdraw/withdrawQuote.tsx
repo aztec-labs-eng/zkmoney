@@ -97,9 +97,14 @@ function swapSimulator(client: PublicClient, tuple: OxideEnvTuple): SwapOnWithdr
  * is always answered: an amount the fee leaves nothing of gets its floor back without an estimate, and
  * no amount at all prices the route on a reference amount.
  */
-const simulateSwap: SimulateSwap = async (args) => {
+const simulateSwap: SimulateSwap = async (args) =>
+  simulateSwapForTuple(args, await getOxideTuple(getConfig()))
+
+export async function simulateSwapForTuple(
+  args: Parameters<SimulateSwap>[0],
+  tuple: OxideEnvTuple,
+): Promise<SwapQuote> {
   const config = getConfig()
-  const tuple = await getOxideTuple(config)
   const client = l1PublicClient(config)
   const cut = await fpcFundingCut(client, requireTupleField(tuple, "portal") as Address)
   const simulator = swapSimulator(client, tuple)
@@ -147,6 +152,7 @@ export function useSwapSimulation({
   amountAtomic,
   recipient,
   network,
+  sourceKey = "active",
   simulate = simulateSwap,
   readCut = currentFpcFundingCut,
   debounceMs = 300,
@@ -157,27 +163,36 @@ export function useSwapSimulation({
   amountAtomic?: bigint
   recipient?: Address
   network: Network
+  sourceKey?: string
   simulate?: SimulateSwap
   /** The direct route's whole pricing input. */
   readCut?: () => Promise<bigint>
   debounceMs?: number
   refreshMs?: number
 }): WithdrawalQuoteState {
-  const requestKey = JSON.stringify([receiveAsset, amountAtomic?.toString(), recipient, network])
+  const scope = JSON.stringify([network, sourceKey])
+  const requestKey = JSON.stringify([receiveAsset, amountAtomic?.toString(), recipient, scope])
   // A fee and a tip belong to the asset that priced them: another asset's route never inherits
   // them, so a swap's relayer tip cannot be charged on the direct route while its cut is read.
   const [snapshot, setSnapshot] = useState<{
     key: string
+    scope: string
     asset: WithdrawalReceiveAsset
     state: WithdrawalQuoteState
-  }>({ key: requestKey, asset: receiveAsset, state: { status: "idle" } })
-  const lastTip = useRef<{ asset: WithdrawalReceiveAsset; tip: bigint } | undefined>(undefined)
+  }>({ key: requestKey, scope, asset: receiveAsset, state: { status: "idle" } })
+  const lastTip = useRef<{ scope: string; asset: WithdrawalReceiveAsset; tip: bigint } | undefined>(
+    undefined,
+  )
 
   useEffect(() => {
     const setState = (state: WithdrawalQuoteState) =>
-      setSnapshot({ key: requestKey, asset: receiveAsset, state })
-    const carriedFee = (current: { asset: WithdrawalReceiveAsset; state: WithdrawalQuoteState }) =>
-      current.asset === receiveAsset ? current.state.fee : undefined
+      setSnapshot({ key: requestKey, scope, asset: receiveAsset, state })
+    const carriedFee = (current: {
+      scope: string
+      asset: WithdrawalReceiveAsset
+      state: WithdrawalQuoteState
+    }) =>
+      current.scope === scope && current.asset === receiveAsset ? current.state.fee : undefined
     const amount = amountAtomic !== undefined && amountAtomic > 0n ? amountAtomic : undefined
     if (receiveAsset === "DAI") {
       let live = true
@@ -186,6 +201,7 @@ export function useSwapSimulation({
       // on the portal's cut.
       setSnapshot((current) => ({
         key: requestKey,
+        scope,
         asset: receiveAsset,
         state: { status: "ready", fee: carriedFee(current), estimate },
       }))
@@ -221,6 +237,7 @@ export function useSwapSimulation({
     let inFlight = false
     setSnapshot((current) => ({
       key: requestKey,
+      scope,
       asset: receiveAsset,
       state: { status: "loading", fee: carriedFee(current) },
     }))
@@ -232,10 +249,13 @@ export function useSwapSimulation({
           output: receiveAsset,
           amountAtomic: amount,
           recipient,
-          previousTip: lastTip.current?.asset === receiveAsset ? lastTip.current.tip : undefined,
+          previousTip:
+            lastTip.current?.scope === scope && lastTip.current.asset === receiveAsset
+              ? lastTip.current.tip
+              : undefined,
         })
         if (!active) return
-        lastTip.current = { asset: receiveAsset, tip: quote.fee.swapRelayerTip }
+        lastTip.current = { scope, asset: receiveAsset, tip: quote.fee.swapRelayerTip }
         setState({ status: "ready", ...quote })
       } catch {
         if (active) setState({ status: "unavailable" })
@@ -260,13 +280,15 @@ export function useSwapSimulation({
     refreshMs,
     simulate,
     requestKey,
+    scope,
   ])
 
   // Effects in consumers run before this hook's state reset is rendered. Never expose a ready
   // quote from the previous inputs during that render, even if its simulation already finished.
   // The direct route's estimate is the new amount itself, so it answers without waiting.
   if (snapshot.key === requestKey) return snapshot.state
-  const fee = snapshot.asset === receiveAsset ? snapshot.state.fee : undefined
+  const fee =
+    snapshot.scope === scope && snapshot.asset === receiveAsset ? snapshot.state.fee : undefined
   return receiveAsset === "DAI"
     ? { status: "ready", fee, estimate: echoEstimate(amountAtomic) }
     : { status: "loading", fee }

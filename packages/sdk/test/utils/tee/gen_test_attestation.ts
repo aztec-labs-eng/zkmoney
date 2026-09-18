@@ -129,6 +129,8 @@ export interface TestAttestationOptions {
    *  on-chain `StaleTEEAttestation` check (which compares against `block.timestamp`, not
    *  wall-clock) sees a fresh attestation. */
   timestampMillis?: number;
+  /** Reuse a chain already deployed on L1 so a second enclave attests under the same root. */
+  chain?: TestCertChain;
 }
 
 /**
@@ -171,6 +173,8 @@ export interface TestAttestationFixture {
   cabundleDers: Buffer[];
   rootArgs: RootArgs;
   summary: Summary;
+  /** The chain (with signing keys) this fixture was minted under; pass it back to attest another enclave. */
+  chain: TestCertChain;
 }
 
 /** PCR0 measurement used by the local-mode TEE. Stable across calls so the on-chain
@@ -501,7 +505,7 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
   // warped L1 chain pass an explicit `timestampMillis` and override this.
   const timestampMillis = opts.timestampMillis ?? Date.now() + 2_000;
 
-  const chain = generateTestCertChain({ cabundleCount: opts.cabundleCount });
+  const chain = opts.chain ?? generateTestCertChain({ cabundleCount: opts.cabundleCount });
 
   const userData = computeAttestationUserData({
     publicKeyX,
@@ -539,6 +543,7 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
     cabundleDers: chain.cabundleDers,
     rootArgs: chain.rootArgs,
     summary,
+    chain,
   };
 }
 

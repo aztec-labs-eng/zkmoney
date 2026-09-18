@@ -3,23 +3,18 @@
 // landing page. Returning undefined lets the request through. This middleware is the ONLY basic
 // auth enforcement: the AWS API runs ungated (its data endpoints carry session auth), so the
 // gate is a pre-launch curtain over the site origin, not an access control.
-// Shared invite links and their OG card images skip the gate (isPublicInvitePath): link-preview
-// crawlers fetch them anonymously, and so does the wallet's admission check (ADMISSION_VERIFY_PATH):
-// the wallet calls it cross-origin on every campaign hand-off, cannot answer a 401, and the route
-// is cookie-free and signature-authenticated. The root landing page additionally accepts the
-// credentials as ?user=&pass= query params (checkRootQueryAuth), so its own OG card can be
-// previewed too.
+// OG card images skip the gate so link-preview crawlers can fetch them. The wallet's admission
+// check does too: it is cross-origin, cannot answer a 401, and is cookie-free and signature-
+// authenticated. Invite landing pages pay the gate until launch. The root landing page additionally
+// accepts credentials as ?user=&pass= query params so its own OG card can be previewed.
 import {
   BASIC_AUTH_CHALLENGE,
   checkBasicAuth,
   checkRootQueryAuth,
-  isPublicInvitePath,
+  isPublicBasicAuthPath,
 } from "./lib/basicAuth.js"
 import { ORIGIN_VERIFY_HEADER } from "./lib/originTrust.js"
 import { INVITE_CODE_RE } from "./lib/invite/constants.js"
-
-/** The wallet's cross-origin admission check (src/api/app.ts), every method so the preflight passes. */
-const ADMISSION_VERIFY_PATH = "/api/admission/verify"
 
 export const config = {
   // Assets and API paths still pay the basic-auth gate in production; nothing here needs the
@@ -88,12 +83,8 @@ function passThrough(request: Request): Response | undefined {
 }
 
 export default function middleware(request: Request): Response | undefined {
-  // The invite-domain rewrite runs before the gate: <invite-domain>/<code> is the same public
-  // share surface as /invite/<code>, just in its dedicated-domain flavor.
-  const rewrite = inviteDomainRewrite(request)
-  if (rewrite) return rewrite
   const url = new URL(request.url)
-  if (isPublicInvitePath(url.pathname) || url.pathname === ADMISSION_VERIFY_PATH) {
+  if (isPublicBasicAuthPath(url.pathname)) {
     return passThrough(request)
   }
   if (checkBasicAuth(request.headers.get("authorization")) === "challenge") {
@@ -103,5 +94,7 @@ export default function middleware(request: Request): Response | undefined {
       headers: { "WWW-Authenticate": BASIC_AUTH_CHALLENGE },
     })
   }
+  const rewrite = inviteDomainRewrite(request)
+  if (rewrite) return rewrite
   return passThrough(request)
 }

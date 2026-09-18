@@ -52,17 +52,22 @@ const {
 const { recoverAddress } = await import("viem")
 const { sha256 } = await import("@aztec/foundation/crypto/sha256")
 
+const GENERATIONS = {} as never
+
 describe("anchorTiers", () => {
   it("adds the campaign's signup record after the Registry wherever a campaign is configured, gate or no gate", async () => {
     const withCampaign = {
       campaignUrl: "https://launch.test.invalid",
       admissionGate: false,
     } as never
-    expect((await anchorTiers(withCampaign)).map((t) => t.name)).toEqual(["registry", "campaign"])
+    expect(anchorTiers(withCampaign, GENERATIONS).map((t) => t.name)).toEqual([
+      "registry",
+      "campaign",
+    ])
   })
 
   it("is the Registry record and nothing else where no campaign is configured", async () => {
-    const tiers = await anchorTiers({ campaignUrl: "", admissionGate: false } as never)
+    const tiers = await anchorTiers({ campaignUrl: "", admissionGate: false } as never, GENERATIONS)
     expect(tiers.map((t) => t.name)).toEqual(["registry"])
     expect(tiers[0]!.probes).toHaveLength(1)
   })
@@ -76,13 +81,13 @@ describe("enterTiers", () => {
       campaignUrl: "https://launch.test.invalid",
       accountServiceTestMode: false,
     }
-    expect((await enterTiers(withCampaign as never)).map((t) => t.name)).toEqual([
+    expect(enterTiers(withCampaign as never, GENERATIONS).map((t) => t.name)).toEqual([
       "registry",
       "campaign",
       "reservation",
     ])
     const noCampaign = { campaignUrl: "", accountServiceTestMode: false }
-    expect((await enterTiers(noCampaign as never)).map((t) => t.name)).toEqual([
+    expect(enterTiers(noCampaign as never, GENERATIONS).map((t) => t.name)).toEqual([
       "registry",
       "reservation",
     ])
@@ -90,7 +95,7 @@ describe("enterTiers", () => {
 
   it("leaves the claim ledger out in account-service test mode", async () => {
     const testMode = { campaignUrl: "https://launch.test.invalid", accountServiceTestMode: true }
-    expect((await enterTiers(testMode as never)).map((t) => t.name)).toEqual([
+    expect(enterTiers(testMode as never, GENERATIONS).map((t) => t.name)).toEqual([
       "registry",
       "campaign",
     ])
@@ -98,13 +103,15 @@ describe("enterTiers", () => {
 
   it("keeps the hand-off's anchors free of the claim ledger", async () => {
     const config = { campaignUrl: "https://launch.test.invalid", accountServiceTestMode: false }
-    expect((await anchorTiers(config as never)).map((t) => t.name)).not.toContain("reservation")
+    expect(anchorTiers(config as never, GENERATIONS).map((t) => t.name)).not.toContain(
+      "reservation",
+    )
   })
 
   it("sends nothing while the tiers are built", async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal("fetch", fetchMock)
-    await enterTiers({ campaignUrl: "", accountServiceTestMode: false } as never)
+    await enterTiers({ campaignUrl: "", accountServiceTestMode: false } as never, GENERATIONS)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })

@@ -17,6 +17,9 @@ import { loadOxideManifest } from "./oxideManifest.js"
 import { createRetryingFetch } from "./retryingFetch.js"
 
 export interface ProfileBootEnv {
+  CONFIG_PROFILE_SHA256?: string
+  ACCOUNT_DATABASE_SCHEMA?: string
+  ENS_DOMAIN?: string
   CONFIG_PROFILE_URL?: string
   CONFIG_EXPECTED_PROFILE_ID?: string
   NETWORK?: string
@@ -52,9 +55,9 @@ const readRegistrationControllerFromRegistry: RegistrationControllerReader = asy
   return isAllZeroHex(controller) ? undefined : controller
 }
 
-/** Where each value came from. `manifestGitSha` cannot be recovered once the resolver returns, and
- *  the boot event is the only record of which deployment a process is enforcing. */
 export interface ProfileProvenance {
+  ensDomain?: string
+  profileSha256?: string
   profileId: string
   versionId: string
   network: string
@@ -109,15 +112,18 @@ export async function resolveProfileConfig(
     readRegistrationController?: RegistrationControllerReader
   } = {},
 ): Promise<ResolvedProfileConfig> {
+  if (env.ACCOUNT_DATABASE_SCHEMA !== undefined) {
+    required(env, "CONFIG_PROFILE_SHA256")
+    required(env, "CONFIG_VERSION")
+  }
   const profileUrl = required(env, "CONFIG_PROFILE_URL")
   required(env, "CONFIG_EXPECTED_PROFILE_ID")
   const network = required(env, "NETWORK") as Network
 
   const fetchImpl = createRetryingFetch({ fetchImpl: deps.fetchImpl })
-  // A pin is the version's own document beside current.json; resolveVersion below still checks
-  // the served document carries it.
   const profile = await fetchConfigProfile(pinnedProfileUrl(profileUrl, env.CONFIG_VERSION), {
     fetchImpl,
+    expectedSha256: env.CONFIG_PROFILE_SHA256,
   })
   assertIdentity(profile, env, profileUrl)
 
@@ -178,6 +184,12 @@ export async function resolveProfileConfig(
     }
   }
 
+  if (
+    env.ACCOUNT_DATABASE_SCHEMA &&
+    (!tuple.ensDomain?.trim() ||
+      (env.ENS_DOMAIN?.trim() && env.ENS_DOMAIN.trim() !== tuple.ensDomain.trim()))
+  )
+    throw new Error("Generation seed domain is missing or differs from the profile deployment")
   return Object.freeze({
     chainId: profileChainId,
     l1RpcUrl: version.l1RpcUrl,
@@ -186,6 +198,8 @@ export async function resolveProfileConfig(
     accountFactory,
     ensDomain: tuple.ensDomain?.trim() || undefined,
     provenance: Object.freeze({
+      ...(env.ACCOUNT_DATABASE_SCHEMA ? { ensDomain: tuple.ensDomain!.trim() } : {}),
+      ...(env.CONFIG_PROFILE_SHA256 ? { profileSha256: env.CONFIG_PROFILE_SHA256 } : {}),
       profileId: profile.profileId,
       versionId,
       network: profile.network,
