@@ -811,9 +811,9 @@ describe("WebAlphaAuthService.recoverPasskey", () => {
     const request = ceremony.assertRequests.at(-1)!
     expect(request.prfFirstSalt).toBeDefined()
     expect(request.prfSecondSalt).toBeDefined()
-    // A laptop sign-in admits its own copy: the sheet is steered to this device first, and the
-    // security key is named so a manager's extension stands aside.
-    expect(request.hints).toEqual(["client-device", "security-key"])
+    // A laptop sign-in admits its own copy: the sheet is steered to this device, and no security
+    // key is named for a synced passkey, so a manager's extension may answer.
+    expect(request.hints).toEqual(["client-device"])
   })
 
   it("laptop: a locally answered assertion is admitted, and the recovery alone commits nothing", async () => {
@@ -1561,6 +1561,36 @@ describe("WebAlphaAuthService — one prompt, no picker", () => {
     await service.adoptKnownPasskey({ credentialId: created.credentialId, pubkeyHex: created.pubkey })
     // The inference steers signatures (`steeringFor`); the recovery assertion sends only a creation list.
     expect(ceremony.assertRequests.at(-1)!.transports).toBeUndefined()
+  })
+
+  it("adoptKnownPasskey names a security key on a laptop only for a credential known to be one", async () => {
+    // A recorded hardware key: named, so the sheet keeps its row and a manager's extension stands aside.
+    const key = laptop(KEY)
+    const created = await key.service.createPasskey("@alice")
+    await record(key.service, created, "0xalice")
+    key.service.clear()
+    await key.service.adoptKnownPasskey({
+      credentialId: created.credentialId,
+      pubkeyHex: created.pubkey,
+    })
+    expect(key.ceremony.assertRequests.at(-1)!.hints).toEqual(["client-device", "security-key"])
+
+    // A synced record: not named, so the extension may answer from its copy.
+    const synced = laptop({ transports: ["hybrid", "internal"] })
+    const made = await synced.service.createPasskey("@alice")
+    await record(synced.service, made, "0xalice")
+    synced.service.clear()
+    await synced.service.adoptKnownPasskey({ credentialId: made.credentialId, pubkeyHex: made.pubkey })
+    expect(synced.ceremony.assertRequests.at(-1)!.hints).toEqual(["client-device"])
+
+    // No record: not named either. The key that answers teaches the session, so the next request names one.
+    const unseen = laptop(KEY)
+    const fresh = await unseen.service.createPasskey("@alice")
+    unseen.service.clear()
+    await unseen.service.adoptKnownPasskey({ credentialId: fresh.credentialId, pubkeyHex: fresh.pubkey })
+    expect(unseen.ceremony.assertRequests.at(-1)!.hints).toEqual(["client-device"])
+    await unseen.service.adoptKnownPasskey({ credentialId: fresh.credentialId, pubkeyHex: fresh.pubkey })
+    expect(unseen.ceremony.assertRequests.at(-1)!.hints).toEqual(["client-device", "security-key"])
   })
 
   it("adoptKnownPasskey on a phone passes a record's list through, as beginRecovery does", async () => {
@@ -2523,6 +2553,17 @@ describe("WebAlphaAuthService laptop recovery", () => {
     expect(recovered.candidates.second).toBeDefined()
     const request = ceremony.assertRequests.at(-1)!
     expect(request.transports).toBeUndefined()
+    expect(request.hints).toEqual(["client-device"])
+  })
+
+  it("a laptop names a security key beside the local route for a recorded hardware key", async () => {
+    const { service, ceremony } = laptop(KEY)
+    const created = await service.createPasskey("@alice")
+    await record(service, created, "0xabc")
+    service.clear()
+    await service.recoverPasskey({ credentialId: created.credentialId })
+    const request = ceremony.assertRequests.at(-1)!
+    expect(request.transports).toEqual(["usb"])
     expect(request.hints).toEqual(["client-device", "security-key"])
   })
 

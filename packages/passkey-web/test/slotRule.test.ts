@@ -247,12 +247,21 @@ describe("hints", () => {
     expect(signInHintsFor("laptop", null)).toBeUndefined()
   })
 
-  it("a laptop sign-in that admits its own copy opens on this computer, still naming a security key", () => {
-    expect(signInHintsFor("laptop", undefined, true)).toEqual(["client-device", "security-key"])
+  it("a laptop sign-in that admits its own copy opens on this computer, naming a security key only for one", () => {
+    // No security key named: a manager's extension may answer for a synced passkey.
+    expect(signInHintsFor("laptop", undefined, true)).toEqual(["client-device"])
+    expect(signInHintsFor("laptop", undefined, true, false)).toEqual(["client-device"])
+    // A credential known to be a hardware key names one, so the extension stands aside.
+    expect(signInHintsFor("laptop", undefined, true, true)).toEqual([
+      "client-device",
+      "security-key",
+    ])
     // A consumer's own hints still win, even with the local route open.
     expect(signInHintsFor("laptop", ["hybrid"], true)).toEqual(["hybrid", "security-key"])
+    expect(signInHintsFor("laptop", ["hybrid"], true, true)).toEqual(["hybrid", "security-key"])
     // Suppression still wins too.
     expect(signInHintsFor("laptop", null, true)).toBeUndefined()
+    expect(signInHintsFor("laptop", null, true, true)).toBeUndefined()
   })
 
   it("a phone sign-in sends none: another phone over QR is an answer it accepts", () => {

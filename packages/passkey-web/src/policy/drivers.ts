@@ -245,6 +245,9 @@ export type PasskeyAssertionOptions = {
   /** Admit the laptop's own passkey: open the sheet on this device, send no transport restriction,
    *  and let a `platform` answer through the route check. Default false keeps today's rule. */
   localAllowed?: boolean
+  /** The credentials are a hardware key's, as far as the consumer knows: a security key is named
+   *  beside the local route, so the sheet keeps that row and a manager's extension stands aside. */
+  securityKey?: boolean
   observe?: CeremonyObserver
   /** Ends the assertion wherever it is; see `PasskeyAssertRequest.signal`. */
   signal?: AbortSignal
@@ -264,7 +267,12 @@ export async function runPasskeyAssertion(
     challenge: options.challenge,
     credentialIds: options.credentialIds,
     transports: offerableTransports(options.posture, options.transports, options.localAllowed),
-    hints: signInHintsFor(options.posture, options.laptopHints, options.localAllowed),
+    hints: signInHintsFor(
+      options.posture,
+      options.laptopHints,
+      options.localAllowed,
+      options.securityKey,
+    ),
     ...(options.signal ? { signal: options.signal } : {}),
     ...(await prfSalts()),
   })

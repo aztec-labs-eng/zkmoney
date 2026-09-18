@@ -283,24 +283,36 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   /**
-   * Steering for a signature. A creation list decides by itself: a hardware key's is sent, a
-   * synced passkey's sends nothing so the local copy can answer. Without one, what this browser
-   * inferred is sent, unless the browser refused it.
+   * The transports a hardware key is reached over, when this browser knows the credential to be
+   * one. A creation list decides by itself: a hardware key's is returned, a synced passkey's
+   * nothing, so the local copy can answer. Without one, what this browser inferred, unless the
+   * browser refused it.
    */
+  private async keyTransports(
+    credentialId: string,
+  ): Promise<{ transports: readonly string[]; inferred: boolean } | undefined> {
+    const record = await this.identityMap.get(credentialId)
+    if (record?.transports) {
+      return isPhysicalOnly(record.transports)
+        ? { transports: record.transports, inferred: false }
+        : undefined
+    }
+    const implied = this.implied.get(credentialId)
+    if (implied === "refused") return undefined
+    const transports = record?.inferredTransports ?? implied
+    return transports ? { transports, inferred: true } : undefined
+  }
+
+  /** Whether this browser knows the credential to be a hardware key; a synced passkey, and a
+   *  credential it never saw, are not. */
+  private async knownSecurityKey(credentialId: string): Promise<boolean> {
+    return (await this.keyTransports(credentialId)) !== undefined
+  }
+
+  /** Steering for a signature: the sheet opens on the hardware key a credential is known to be. */
   private steeringFor(credentialId: string): SigningSteering {
     return {
-      transports: async () => {
-        const record = await this.identityMap.get(credentialId)
-        if (record?.transports) {
-          return isPhysicalOnly(record.transports)
-            ? { transports: record.transports, inferred: false }
-            : undefined
-        }
-        const implied = this.implied.get(credentialId)
-        if (implied === "refused") return undefined
-        const transports = record?.inferredTransports ?? implied
-        return transports ? { transports, inferred: true } : undefined
-      },
+      transports: () => this.keyTransports(credentialId),
       learned: (assertion) => void this.learn(assertion),
       refused: () => {
         this.implied.set(credentialId, "refused")
@@ -330,14 +342,17 @@ export class WebAlphaAuthService implements AlphaAuthService {
    * One PRF-reading assertion over `challenge`. On a laptop the browser's own account chooser
    * decides which device answers — this computer's synced copy, a phone over QR, or a security key —
    * so the assertion admits the local copy (`localAllowed`) and sends no transport restriction; a
-   * `platform` or a cross-device answer is accepted either way, and the anchors settle it. `signal`
-   * can end it.
+   * `platform` or a cross-device answer is accepted either way, and the anchors settle it.
+   * `securityKey` names a hardware key in the hints, so the sheet keeps that row and a password
+   * manager's extension stands aside; for anything else the extension may answer. `signal` can end
+   * it.
    */
   private async assertForRecovery(
     posture: DevicePosture,
     challenge: Buffer,
     credentialIds?: string[],
     transports?: readonly string[],
+    securityKey = false,
     signal?: AbortSignal,
   ): Promise<PasskeyAssertResult> {
     const localAllowed = posture === "laptop"
@@ -350,6 +365,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       laptopHints: this.signInHints(),
       misreportsCrossDevice: this.misreportsCrossDevice(),
       localAllowed,
+      securityKey,
       ...(signal ? { signal } : {}),
       observe: async ({ result }) => {
         void this.learn(result, () => !signal?.aborted)
@@ -851,6 +867,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       randomChallenge(),
       rootId ? [rootId] : undefined,
       known?.transports,
+      rootId ? await this.knownSecurityKey(rootId) : false,
       asked?.signal,
     )
     const record = await this.rootRecord(assertion.credentialId)
@@ -932,6 +949,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       randomChallenge(),
       [hint.credentialId],
       known?.transports,
+      await this.knownSecurityKey(hint.credentialId),
       hint.signal,
     )
     const record = await this.rootRecord(assertion.credentialId)
