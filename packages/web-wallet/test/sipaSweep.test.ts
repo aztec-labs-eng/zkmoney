@@ -20,7 +20,8 @@ const SIPA_FACTORY = `0x${"77".repeat(20)}` as Address
 const POOL = `0x${"77".repeat(20)}` as Address
 const SUBSIDY = `0x${"aa".repeat(20)}` as Address
 const COMMITMENT = `0x${"1f".repeat(32)}` as Hex
-const RECOVERY_ADDRESS = `0x${"bb".repeat(20)}` as Address
+const RECOVERY_ACCOUNT = `0x${"bb".repeat(20)}` as Address
+const MESSAGE_SECRET = `0x${"1b".repeat(32)}` as Hex
 const IMPL = `0x${"ee".repeat(20)}` as Address
 const HASH = `0x${"ab".repeat(32)}` as Hex
 const FEE = 10n
@@ -39,6 +40,7 @@ const {
   SELF_BROADCAST_RESWEEPABLE,
   TX_AMOUNT_CAP,
   buildDepositIntent,
+  deriveRecoveryCommitment,
   encodeSweep,
   MULTICALL3_ADDRESS,
 } = await import("@obsidion/sdk")
@@ -68,9 +70,9 @@ const record = (patch: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
   ({
     sipaAddress: SIPA,
     recipientL2Address: "0xaa",
-    messageSecret: "0x1",
+    messageSecret: MESSAGE_SECRET,
     recipientHash: COMMITMENT,
-    recoveryAddress: RECOVERY_ADDRESS,
+    recoveryAccount: RECOVERY_ACCOUNT,
     l1ChainId: 11155111,
     amount: "0.5",
     tokenSymbol: "DAI",
@@ -104,10 +106,16 @@ const tuple = {
 } satisfies OxideEnvTuple
 
 describe("canSelfSweep", () => {
-  it("offers the sweep to a stuck deposit, with or without the note's message secret", () => {
+  it("offers the sweep to a stuck deposit that carries its derived fields", () => {
     // A sweep carries no signature — only the deploy args and the sweep args.
     expect(canSelfSweep(record(), NOW)).toBe(true)
-    expect(canSelfSweep(record({ messageSecret: "" }), NOW)).toBe(true)
+  })
+
+  it("withholds it from a record that cannot rebuild the SIPA's recovery commitment", () => {
+    // The commitment is derived from the message secret and the account, so the deploy args —
+    // and with them the address the sweep would deploy to — are unbuildable without both.
+    expect(canSelfSweep(record({ messageSecret: "" }), NOW)).toBe(false)
+    expect(canSelfSweep(record({ recoveryAccount: "" }), NOW)).toBe(false)
   })
 
   it("withholds it from a sweep the relayer may still land", () => {
@@ -126,7 +134,7 @@ describe("canSelfSweep", () => {
 
   it("withholds it without the derived inputs the CREATE2 address is bound to", () => {
     expect(canSelfSweep(record({ recipientHash: "" }), NOW)).toBe(false)
-    expect(canSelfSweep(record({ recoveryAddress: "" }), NOW)).toBe(false)
+    expect(canSelfSweep(record({ recoveryAccount: "" }), NOW)).toBe(false)
   })
 
   it("offers it to a stale broadcast record no relayer ever acknowledged", () => {
@@ -179,7 +187,7 @@ describe("sweepDeployArgs", () => {
     expect(sweepDeployArgs(record(), manifest, IMPL)).toEqual({
       implementation: IMPL,
       intentHash: depositIntent.intentHash,
-      recoveryAddress: RECOVERY_ADDRESS,
+      recoveryCommitment: deriveRecoveryCommitment(MESSAGE_SECRET, RECOVERY_ACCOUNT),
       rollupVersion: 4127419662n,
       resweepable: SELF_BROADCAST_RESWEEPABLE,
     })

@@ -7,14 +7,15 @@
 // barrels re-export node/backend-only modules that break the Metro bundle.
 import { Buffer32 } from "@aztec/foundation/buffer"
 import { sha256 } from "@aztec/foundation/crypto/sha256"
-import type { Fr } from "@aztec/foundation/curves/bn254"
+import { Fr } from "@aztec/foundation/curves/bn254"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { BlockHash } from "@aztec/stdlib/block"
+import { computeL2ToL1MessageHash } from "@aztec/stdlib/hash"
 import type { AztecNode } from "@aztec/stdlib/interfaces/client"
 import type { TxHash } from "@aztec/stdlib/tx"
 
-import { computeWithdrawMessageHash } from "@oxide/oxide-lib/hash.js"
+import { getWithdrawContentHash } from "@oxide/oxide-lib/content_hash.js"
 import type { OutboxWithdrawal, PortalContext } from "@oxide/oxide-lib/types.js"
 import {
   type PublishedWithdrawal,
@@ -52,6 +53,30 @@ function toOxidePortalContext(ctx: WithdrawalPortalContext): PortalContext {
     rollupVersion: ctx.rollupVersion,
     l1ChainId: ctx.l1ChainId,
   }
+}
+
+/**
+ * The L2->L1 message hash the portal emits for `withdrawal`. Oxide composes this from its two
+ * primitives at each call site rather than exporting a helper; the wallet derives it in three
+ * places, so it is composed once here.
+ */
+export function computeWithdrawMessageHash(
+  portal: PortalContext,
+  withdrawal: OutboxWithdrawal,
+): Fr {
+  return computeL2ToL1MessageHash({
+    l2Sender: portal.l2Portal,
+    l1Recipient: portal.l1Portal,
+    content: getWithdrawContentHash(
+      withdrawal.l1Recipient,
+      withdrawal.amount,
+      withdrawal.processorTip,
+      withdrawal.proverTip,
+      withdrawal.randomness,
+    ),
+    rollupVersion: new Fr(portal.rollupVersion),
+    chainId: new Fr(portal.l1ChainId),
+  })
 }
 
 /**

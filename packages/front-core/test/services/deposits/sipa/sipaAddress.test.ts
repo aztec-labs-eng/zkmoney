@@ -32,7 +32,10 @@ const INPUTS = {
     "2d2b85117fb7b9c18c24f74d964a952070dc83713469c0493c8ac1bcbed0e171",
     "hex",
   ),
-  recoveryAddress: EthAddress.fromString("0xfd9df8ea9d7350063da52e60e7e1b6d78449786a"),
+  recoveryCommitment: Buffer.from(
+    "00b3d4e70f1a2c5d8e9f0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f",
+    "hex",
+  ),
   rollupVersion: 4127419662n,
   resweepable: false,
 }
@@ -54,9 +57,9 @@ function cloneInitCode(implementation: EthAddress, args: Hex): Hex {
 }
 
 function abiEncodedArgs(inputs: typeof INPUTS): Hex {
-  return encodeAbiParameters(parseAbiParameters("bytes32, address, uint256, bool"), [
+  return encodeAbiParameters(parseAbiParameters("bytes32, bytes32, uint256, bool"), [
     `0x${inputs.intentHash.toString("hex")}`,
-    inputs.recoveryAddress.toString() as `0x${string}`,
+    `0x${inputs.recoveryCommitment.toString("hex")}`,
     inputs.rollupVersion,
     inputs.resweepable,
   ])
@@ -112,7 +115,10 @@ describe("computeSIPAAddress (ERC-1167 clone)", () => {
         "c493a14e74c21b283959e52d05f602454837493ccf9d0416f161e5baeefaa2cf",
         "hex",
       ),
-      recoveryAddress: EthAddress.fromString("0xe118d9d8866ca6bfa5abc6301a74857ba854baf1"),
+      recoveryCommitment: Buffer.from(
+        "00e118d9d8866ca6bfa5abc6301a74857ba854baf1000000000000000000000f",
+        "hex",
+      ),
       rollupVersion: 3685977955n,
       resweepable: true,
     }
@@ -120,10 +126,10 @@ describe("computeSIPAAddress (ERC-1167 clone)", () => {
     const generationC = EthAddress.fromString("0x02df3a3f960393f5b349e40a599feda91a7cc1a7")
 
     expect(computeSIPAAddress({ ...rolled, implementation: generationA }).toString()).toBe(
-      "0x18910ce5ac36eb3a6e65a9605ac2602fdc879bc1",
+      "0xd98eab89f1bd958efee2a3671763a5d1a2ec2a2c",
     )
     expect(computeSIPAAddress({ ...rolled, implementation: generationC }).toString()).toBe(
-      "0x8c9c6e8134ce978f753dc22597b8bd80f11fb498",
+      "0x2e779bec897a3d7eb500bde7cc117694c0ddf131",
     )
   })
 })
@@ -160,7 +166,7 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live predictSIPA parity", () => 
       tuple.sipaFactory as never,
       inputs.implementation.toString() as never,
       `0x${inputs.intentHash.toString("hex")}` as never,
-      inputs.recoveryAddress.toString() as never,
+      `0x${inputs.recoveryCommitment.toString("hex")}` as never,
       inputs.rollupVersion,
       inputs.resweepable,
     )

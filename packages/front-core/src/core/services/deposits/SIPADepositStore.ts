@@ -28,14 +28,18 @@ export interface SIPADepositRecord {
   /**
    * The note's message_secret (Fr hex). Everything else re-derives from it;
    * persisting it lets a claim resume across restarts. Device-local like the
-   * rest of the store; it is half the recovery key (the other half is the
-   * user's stealth scalar, which is never persisted).
+   * rest of the store. With {@link recoveryAccount} it is also the recovery
+   * commitment's preimage, which `recoverERC20` takes as its first two arguments.
    */
   messageSecret: string
   /** Derived recipient hash (Fr hex) the SIPA is bound to. */
   recipientHash: string
-  /** Derived recovery address (the recoverERC20 signer identity). */
-  recoveryAddress: string
+  /**
+   * The L1 OxideAccount whose ERC-1271 signature authorizes recovery; the SIPA address commits to
+   * `deriveRecoveryCommitment(messageSecret, recoveryAccount)`. Absent on records written before
+   * recovery moved to the account, which the new `recoverERC20` cannot serve.
+   */
+  recoveryAccount?: string
   /** L1 chain the SIPA lives on. */
   l1ChainId: number
   /** L2 network the record was created on (rollup L1 address). Unset only pre-boot. */

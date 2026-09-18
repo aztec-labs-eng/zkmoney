@@ -381,7 +381,7 @@ describe("depositRowAmount", () => {
       recipientL2Address: L2_ADDR,
       messageSecret: "0x01",
       recipientHash: "0x02",
-      recoveryAddress: ETH_ADDR,
+      recoveryAccount: ETH_ADDR,
       l1ChainId: 11155111,
       amount: "0",
       tokenSymbol: "DAI",

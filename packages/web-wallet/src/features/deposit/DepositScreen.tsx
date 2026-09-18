@@ -82,7 +82,6 @@ function pendingDepositRecord(
     recipientL2Address: "",
     messageSecret: "",
     recipientHash: "",
-    recoveryAddress: "",
   }
 }
 

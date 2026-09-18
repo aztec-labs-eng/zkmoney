@@ -5,7 +5,7 @@
  *   1. page the discovered SIPANotes (`shared_secret_salt` + `resweepable`)
  *      off the registered Publisher (requires `setupSipaDiscovery` to have
  *      run in this PXE),
- *   2. per note, derive the recipient commitment + recoveryAddress and compute
+ *   2. per note, derive the recipient commitment + recovery commitment and compute
  *      the SIPA address offline — that address locates the L1 `Sweep` log that
  *      supplies the claim inputs,
  *   3. for each unclaimed `Sweep`, extract the L1→L2 message key from the
@@ -40,9 +40,10 @@ import { EthAddress } from "@aztec/foundation/eth-address"
 import { keccak256 } from "@aztec/foundation/crypto/keccak"
 import { Fr } from "@aztec/aztec.js/fields"
 import { canonicalGenerationStack } from "src/core"
-import { formatUnits, type Address, type PublicClient } from "viem"
+import { formatUnits, type Address, type Hex, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  deriveRecoveryCommitment,
   fetchSipaNotes,
   readBlockTimeMs,
   readDepositFee,
@@ -63,7 +64,6 @@ import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
 import { depositSipaImplementation, registrationSipaImplementation } from "./sipaImplementations"
 import {
   computeStealthRecipientHash,
-  deriveRecoveryAddress,
   type SipaK1Point,
 } from "../core/services/deposits/sipa/stealth"
 import {
@@ -159,6 +159,8 @@ export interface SipaDepositSyncDeps {
   recipient: AztecAddress
   /** The user's stealth public key (`deriveStealthKey(masterSecret).publicKey`). */
   stealthPublicKey: SipaK1Point
+  /** The user's L1 OxideAccount — every SIPA's recovery commitment binds to it. */
+  oxideAccount: Address
   /** L1 token the deposits are credited in (the fee's denomination; display metadata for the record). */
   token: SipaFundingToken
   /**
@@ -459,7 +461,10 @@ async function syncOneNote(
   const { tuple } = deps
   const sharedSecretSalt = note.sharedSecretSalt
   const recipientCommitment = await computeStealthRecipientHash(sharedSecretSalt, deps.recipient)
-  const recoveryAddress = deriveRecoveryAddress(deps.stealthPublicKey, sharedSecretSalt)
+  const recoveryCommitment = deriveRecoveryCommitment(
+    sharedSecretSalt.toString() as Hex,
+    deps.oxideAccount,
+  )
   // The intent comes from the record when it holds one, else the note.
   const fromNote = note.intentHash === NO_NOTE_INTENT ? null : noteIntent(note, recipientCommitment)
   const intent = (local && deps.store.get(local)?.intent) || fromNote?.intent
@@ -471,7 +476,7 @@ async function syncOneNote(
       sipaFactory: EthAddress.fromString(tuple.sipaFactory!),
       implementation,
       intentHash: fromNote!.intentHash,
-      recoveryAddress,
+      recoveryCommitment: Buffer.from(recoveryCommitment.slice(2), "hex"),
       rollupVersion: BigInt(tuple.rollupVersion),
       resweepable: note.resweepable,
     }).toString() as Address)
@@ -481,7 +486,7 @@ async function syncOneNote(
     recipientL2Address: deps.recipient.toString(),
     messageSecret: sharedSecretSalt.toString(),
     recipientHash: recipientCommitment.toString(),
-    recoveryAddress: recoveryAddress.toString(),
+    recoveryAccount: deps.oxideAccount,
     l1ChainId: deps.l1ChainId,
     amount: "0",
     tokenSymbol: deps.token.symbol,
@@ -502,7 +507,7 @@ async function syncOneNote(
     const backfill: Partial<SIPADepositRecord> = {}
     if (!existing.messageSecret) backfill.messageSecret = fallback.messageSecret
     if (!existing.recipientHash) backfill.recipientHash = fallback.recipientHash
-    if (!existing.recoveryAddress) backfill.recoveryAddress = fallback.recoveryAddress
+    if (!existing.recoveryAccount) backfill.recoveryAccount = fallback.recoveryAccount
     if (intent && !existing.intent) backfill.intent = intent
     if (Object.keys(backfill).length > 0) {
       await deps.store.upsert(sipaAddress, { phase: existing.phase, ...backfill })

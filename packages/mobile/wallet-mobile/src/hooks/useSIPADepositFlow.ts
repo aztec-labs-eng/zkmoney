@@ -46,6 +46,8 @@ import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createRegistrationSipaDeriver,
+  deriveBootstrapKey,
+  deriveOxideAccountAddress,
   deriveStealthKey,
   fetchSignupResolverOperator,
   getGenerationSipaBroadcasterArtifact,
@@ -258,6 +260,14 @@ export function useSIPADepositFlow({
     return stealthKeyRef.current
   }, [getSecretKey])
 
+  /** The user's L1 OxideAccount — every SIPA's recovery commitment binds to it. */
+  const getOxideAccount = useCallback(async () => {
+    if (!tuple) throw new Error("oxide manifest not loaded")
+    const masterSecret = await getSecretKey()
+    if (!masterSecret) throw new Error("Secret key not available")
+    return deriveOxideAccountAddress(masterSecret, resolveOxideAccountFactory({ tuple }))
+  }, [getSecretKey, tuple])
+
   const discoveryDoneRef = useRef(false)
   useEffect(() => {
     if (!enabled || !tuple || !obsidionWallet || !obsidionAccount || !tokenService) return
@@ -301,6 +311,7 @@ export function useSIPADepositFlow({
           tuple,
           recipient: obsidionAccount.getAddress() as never,
           stealthPublicKey: stealthKey.publicKey,
+          oxideAccount: await getOxideAccount(),
           token: {
             address: tuple.token as Address,
             symbol: WALLET_TOKEN_SYMBOL,
@@ -336,7 +347,16 @@ export function useSIPADepositFlow({
       cancelled = true
       clearInterval(interval)
     }
-  }, [enabled, tuple, obsidionWallet, obsidionAccount, tokenService, publicClient, getStealthKey])
+  }, [
+    enabled,
+    tuple,
+    obsidionWallet,
+    obsidionAccount,
+    tokenService,
+    publicClient,
+    getStealthKey,
+    getOxideAccount,
+  ])
 
   // ────────────────────────────────────────────────────────────────────────
   // Flow navigation
@@ -407,7 +427,6 @@ export function useSIPADepositFlow({
         // until broadcast); discovery fills it in when the note arrives.
         messageSecret: "",
         recipientHash: "",
-        recoveryAddress: "",
         l1ChainId: TARGET_CHAIN.id,
         amount: "0",
         tokenSymbol: WALLET_TOKEN_SYMBOL,
@@ -810,9 +829,11 @@ export function useSIPADepositFlow({
             args: derivation.sipaArgs,
           })
         }
+        const masterSecretForRecovery = await getSecretKey()
+        if (!masterSecretForRecovery) throw new Error("Secret key not available")
         const hash = await runSipaRecovery({
           record,
-          stealthKey,
+          bootstrap: deriveBootstrapKey(masterSecretForRecovery),
           target,
           token: tuple.token as Address,
           chainId: TARGET_CHAIN.id,
@@ -826,7 +847,7 @@ export function useSIPADepositFlow({
                 candidate.sipaFactory,
                 candidate.args.implementation,
                 candidate.args.intentHash,
-                candidate.args.recoveryAddress,
+                candidate.args.recoveryCommitment,
                 candidate.args.rollupVersion,
                 candidate.args.resweepable,
               ),

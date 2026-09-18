@@ -53,7 +53,7 @@ const sipaArgs = {
 }
 const deposit: SIPADepositRecord = {
   sipaAddress: sipa, recipientL2Address: l2Address, messageSecret: nameHash,
-  recipientHash: nameHash, recoveryAddress: owner, l1ChainId: 31337,
+  recipientHash: nameHash, recoveryAccount: owner, l1ChainId: 31337,
   amount: "1", tokenSymbol: "DAI", phase: "recoverable", startTime: 1,
 }
 

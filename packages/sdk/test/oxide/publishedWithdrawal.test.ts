@@ -6,8 +6,9 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { BlockHash } from "@aztec/stdlib/block"
 import type { AztecNode } from "@aztec/stdlib/interfaces/client"
 import { SiloedTag, Tag } from "@aztec/stdlib/logs"
+import { computeL2ToL1MessageHash } from "@aztec/stdlib/hash"
 import { TxHash } from "@aztec/stdlib/tx"
-import { computeWithdrawMessageHash } from "@oxide/oxide-lib/hash.js"
+import { getWithdrawContentHash } from "@oxide/oxide-lib/content_hash.js"
 import {
   TEE_METADATA_DA_TAG,
   WITHDRAWAL_PUBLISHING_TAG,
@@ -49,7 +50,13 @@ function makeWithdrawal(overrides: Partial<OutboxWithdrawal> = {}): OutboxWithdr
 
 /** Independent reconstruction mirroring the enclave (byte concat of the two buffers). */
 function expectedId(ctx: PortalContext, txHash: TxHash, w: OutboxWithdrawal): Buffer32 {
-  const messageHash = computeWithdrawMessageHash(ctx, w)
+  const messageHash = computeL2ToL1MessageHash({
+    l2Sender: ctx.l2Portal,
+    l1Recipient: ctx.l1Portal,
+    content: getWithdrawContentHash(w.l1Recipient, w.amount, w.processorTip, w.proverTip, w.randomness),
+    rollupVersion: new Fr(ctx.rollupVersion),
+    chainId: new Fr(ctx.l1ChainId),
+  })
   return new Buffer32(sha256(Buffer.concat([txHash.toBuffer(), messageHash.toBuffer()])))
 }
 

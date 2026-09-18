@@ -274,7 +274,7 @@ describe("SecureNameNoticeCard — deposit admission", () => {
         tokenSymbol: "DAI",
         l1ChainId: 11155111,
         messageSecret: legacy.nameHash,
-        recoveryAddress: ACCOUNT,
+        recoveryAccount: ACCOUNT,
         recipientHash: legacy.nameHash,
         amount: "5",
         recoveryTxHash: legacy.nameHash,

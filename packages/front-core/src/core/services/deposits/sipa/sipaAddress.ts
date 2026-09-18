@@ -41,7 +41,8 @@ export interface SipaAddressInputs {
   implementation: EthAddress
   /** `keccak256(intentData)` — the single committed word, as its raw 32 bytes. */
   intentHash: Buffer
-  recoveryAddress: EthAddress
+  /** `deriveRecoveryCommitment(sharedSecretSalt, account)`, as its raw 32 bytes. */
+  recoveryCommitment: Buffer
   rollupVersion: bigint
   /** Whether the SIPA may be swept more than once; part of the CREATE2 commitment. */
   resweepable: boolean
@@ -49,19 +50,19 @@ export interface SipaAddressInputs {
 
 const ZERO_SALT = Buffer.alloc(32)
 
-/** An address as one 32-byte abi.encode word (left-padded). */
-function addressWord(address: EthAddress): Buffer {
-  return Buffer.concat([Buffer.alloc(12), address.toBuffer()])
-}
-
 export function computeSIPAAddress(inputs: SipaAddressInputs): EthAddress {
   if (inputs.intentHash.length !== 32) {
     throw new Error(`computeSIPAAddress: intentHash must be 32 bytes, got ${inputs.intentHash.length}`)
   }
+  if (inputs.recoveryCommitment.length !== 32) {
+    throw new Error(
+      `computeSIPAAddress: recoveryCommitment must be 32 bytes, got ${inputs.recoveryCommitment.length}`,
+    )
+  }
   // abi.encode(SIPABase.Args{...}) — a static tuple, so each field is one 32-byte word in order.
   const args = Buffer.concat([
     inputs.intentHash,
-    addressWord(inputs.recoveryAddress),
+    inputs.recoveryCommitment,
     toBufferBE(inputs.rollupVersion, 32),
     toBufferBE(inputs.resweepable ? 1n : 0n, 32),
   ])

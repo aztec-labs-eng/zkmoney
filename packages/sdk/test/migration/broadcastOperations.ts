@@ -77,7 +77,7 @@ export async function broadcastOperations(operations: EmittedL1Operation[]): Pro
         op.payoutToken,
         bytesLen,
         fields,
-        L1OperationCondition.broadcastBlockProven(),
+        L1OperationCondition.messageInOutbox(),
       )
     })
     // Wait for the broadcast to mine — the relayer scans the v5 rollup's logs for it.

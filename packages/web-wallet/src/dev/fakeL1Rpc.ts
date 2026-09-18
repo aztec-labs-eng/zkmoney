@@ -43,7 +43,7 @@ const SELECTOR = {
   depositFee: toFunctionSelector("depositFee()"),
   fpcFundingCut: toFunctionSelector("FPC_FUNDING_CUT()"),
   implementationFor: toFunctionSelector("implementationFor(address,uint8)"),
-  predictSIPA: toFunctionSelector("predictSIPA(address,bytes32,address,uint256,bool)"),
+  predictSIPA: toFunctionSelector("predictSIPA(address,bytes32,bytes32,uint256,bool)"),
   isWithdrawalSpent: toFunctionSelector("$isWithdrawalSpent(bytes32)"),
   decimals: toFunctionSelector("decimals()"),
   symbol: toFunctionSelector("symbol()"),

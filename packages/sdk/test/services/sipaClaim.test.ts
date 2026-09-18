@@ -296,12 +296,16 @@ describe("readSipaFundingStatus", () => {
 })
 
 describe("encodeRecoverErc20Call", () => {
-  it("targets the SIPA with recoverERC20(signature, target, token, nonce) calldata", async () => {
+  it("targets the SIPA with recoverERC20(salt, account, signature, target, token, nonce)", async () => {
     const { decodeFunctionData: decode } = await import("viem")
     const { SIPAAbi } = await import("@oxide/l1-contracts")
     const signature = `0x${"cd".repeat(65)}` as Hex
+    const sharedSecretSalt = `0x${"1b".repeat(32)}` as Hex
+    const account = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as Address
     const call = encodeRecoverErc20Call({
       sipa: SIPA,
+      sharedSecretSalt,
+      account,
       signature,
       target: "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b",
       token: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
@@ -313,8 +317,12 @@ describe("encodeRecoverErc20Call", () => {
       args: readonly unknown[]
     }
     expect(decoded.functionName).toBe("recoverERC20")
-    expect(decoded.args[0]).toBe(signature)
-    expect(String(decoded.args[1]).toLowerCase()).toBe("0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b")
+    // The salt and the account come first: the SIPA re-derives its recovery commitment from them
+    // before it asks the account to validate the signature.
+    expect(decoded.args[0]).toBe(sharedSecretSalt)
+    expect(String(decoded.args[1]).toLowerCase()).toBe(account)
+    expect(decoded.args[2]).toBe(signature)
+    expect(String(decoded.args[3]).toLowerCase()).toBe("0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b")
   })
 })
 
@@ -337,7 +345,7 @@ describe("buildSipaSweepCall", () => {
   const deployArgs: SipaDeployArgs = {
     implementation: "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4",
     intentHash: `0x${"22".repeat(32)}`,
-    recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
+    recoveryCommitment: `0x00${"c7".repeat(31)}`,
     rollupVersion: 4127419662n,
     resweepable: false,
   }
@@ -388,7 +396,7 @@ describe("buildRegistrationSweepCall", () => {
   const deployArgs: SipaDeployArgs = {
     implementation: "0x9a1e3c2f5d7b8046a1c2e3f4d5b6a7089c0d1e2f",
     intentHash: `0x${"33".repeat(32)}`,
-    recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
+    recoveryCommitment: `0x00${"c7".repeat(31)}`,
     rollupVersion: 4127419662n,
     resweepable: false,
   }
@@ -396,6 +404,7 @@ describe("buildRegistrationSweepCall", () => {
   const token = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address
   const relayer = "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b" as Address
   const consentSig = `0x${"cd".repeat(65)}` as Hex
+  const bootstrap = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as Address
   const domainAuth = { nonce: 7n, deadline: 1893456000n, signature: `0x${"ee".repeat(65)}` as Hex }
   const r1Install = {
     qx: `0x${"a1".repeat(32)}` as Hex,
@@ -409,6 +418,7 @@ describe("buildRegistrationSweepCall", () => {
     deployArgs,
     registrationData,
     consentSig,
+    bootstrap,
     domainAuth,
     signedTerms: EMPTY_SIGNED_TERMS,
     r1Install,
@@ -422,6 +432,7 @@ describe("buildRegistrationSweepCall", () => {
     intentData: registrationData,
     proofs: encodeRegistrationProofs({
       consentSig,
+      bootstrap,
       domainAuth,
       signedTerms: EMPTY_SIGNED_TERMS,
       r1Install,

@@ -24,6 +24,8 @@ import { privateKeyToAccount } from "viem/accounts"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { OXIDE_L1_BOOTSTRAP_KEY_LABEL } from "@obsidion/core/constants"
 
+import { accountPersonalSignHash, predictAccountAddressLocally } from "@oxide/l1-contracts"
+
 import { consentDigest } from "./oxideRegistrationData"
 
 /** Aztec `Fr` (or any field element); only `.toString()` (0x-hex) is used, matching oxide. */
@@ -80,19 +82,35 @@ export function deriveBootstrapKey(masterSecret: FieldLike): PrivateKeyAccount {
  * `accountMetadataRegistry` is the live `NameRegistry.accountMetadataRegistry()` — see
  * {@link ./oxideRegistrationData.consentDigest} for why it must be read on chain.
  *
- * A RAW ECDSA signature over the digest (no EIP-191/712 prefix): the contract calls
- * `ECDSA.recover(consentDigest, consentSig)` on the bare hash. `bootstrap.sign({ hash })` produces
- * exactly that. Deterministic in the inputs, so a resumed flow re-signs the identical bytes.
+ * The controller checks consent through `IERC1271(owner).isValidSignature`, so the bootstrap key
+ * signs the account's ERC-7739 PersonalSign wrapper around the digest rather than the digest itself.
+ * Deterministic in the inputs, so a resumed flow re-signs the identical bytes. `bootstrap` travels
+ * with the signature because the registration proofs carry it for the account to recover against.
  */
+/**
+ * The user's L1 OxideAccount — what `factory` deploys for the master secret's bootstrap key, and
+ * what a SIPA's recovery commitment binds to. Pure create2 prediction, so no RPC.
+ */
+export function deriveOxideAccountAddress(masterSecret: FieldLike, factory: Address): Address {
+  return predictAccountAddressLocally(factory, deriveBootstrapKey(masterSecret).address)
+}
+
 export async function signRegistrationConsent(
   masterSecret: FieldLike,
   recordData: Hex,
   chainId: number | bigint,
   accountMetadataRegistry: Hex,
   sipa: Hex,
-): Promise<Hex> {
+  owner: Address,
+): Promise<{ signature: Hex; bootstrap: Address }> {
   const bootstrap = deriveBootstrapKey(masterSecret)
-  return bootstrap.sign({ hash: consentDigest(recordData, chainId, accountMetadataRegistry, sipa) })
+  const digest = consentDigest(recordData, chainId, accountMetadataRegistry, sipa)
+  return {
+    signature: await bootstrap.sign({
+      hash: accountPersonalSignHash(owner, Number(chainId), digest),
+    }),
+    bootstrap: bootstrap.address,
+  }
 }
 
 /**

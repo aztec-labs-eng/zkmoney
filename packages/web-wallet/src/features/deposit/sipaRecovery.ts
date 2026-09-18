@@ -21,7 +21,7 @@ import {
 import {
   createRegistrationSipaDeriver,
   depositAmounts,
-  deriveStealthKey,
+  deriveBootstrapKey,
   runSipaRecovery,
   sipaDeployArgCandidates,
   SIPADepositStore,
@@ -107,7 +107,8 @@ export interface RecoveryDeps {
   /** Deploy capability for an undeployed SIPA (see `SipaRecoveryDeps.deployment`). */
   deployment: SipaRecoveryDeps["deployment"]
   store: Pick<SIPADepositStore, "get" | "upsert">
-  stealthKey: () => Promise<SipaRecoveryDeps["stealthKey"]>
+  /** Signs as the record's OxideAccount; unavailable while the session is locked. */
+  bootstrap: () => Promise<SipaRecoveryDeps["bootstrap"]>
   /** Injectable for tests. */
   run?: typeof runSipaRecovery
 }
@@ -139,7 +140,7 @@ export async function recoverSipaDeposit(
   }
   const hash = await (deps.run ?? runSipaRecovery)({
     record,
-    stealthKey: await deps.stealthKey(),
+    bootstrap: await deps.bootstrap(),
     target: deps.channel.target,
     token,
     chainId: deps.chainId,
@@ -239,11 +240,11 @@ export function desktopBridgeChannel(params: DesktopBridgeChannelParams): L1Exit
   }
 }
 
-/** The user's stealth keypair; unavailable while the session is locked. */
-async function webStealthKey(): Promise<SipaRecoveryDeps["stealthKey"]> {
+/** The account's bootstrap signer; unavailable while the session is locked. */
+async function webBootstrapSigner(): Promise<SipaRecoveryDeps["bootstrap"]> {
   const msk = await getAuthService().getSecretKey()
   if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
-  return deriveStealthKey(msk)
+  return deriveBootstrapKey(msk)
 }
 
 export interface RecoverDepositOptions {
@@ -298,7 +299,7 @@ export async function recoverDeposit(
     readReceipt: (hash) => publicClient.getTransactionReceipt({ hash }),
     deployment: await recoveryDeployment(publicClient, record, tuple),
     store: SIPADepositStore.get(new WebStorageAdapter()),
-    stealthKey: webStealthKey,
+    bootstrap: webBootstrapSigner,
   })
 }
 
@@ -343,7 +344,7 @@ async function recoveryDeployment(
         candidate.sipaFactory,
         candidate.args.implementation,
         candidate.args.intentHash,
-        candidate.args.recoveryAddress,
+        candidate.args.recoveryCommitment,
         candidate.args.rollupVersion,
         candidate.args.resweepable,
       ),

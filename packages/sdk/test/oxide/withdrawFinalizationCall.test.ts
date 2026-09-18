@@ -101,10 +101,9 @@ function publishedWithdrawal() {
   }
 }
 
-function enclaveOutput(messageHash: Fr = MESSAGE_HASH) {
+function enclaveOutput() {
   return {
     withdrawalId: WITHDRAWAL_ID,
-    messageHash,
     finalDigest: WITHDRAWAL_ID,
     signature: { toString: () => TEE_SIGNATURE },
   }
@@ -319,10 +318,13 @@ describe("buildWithdrawFinalizationCall", () => {
       )
     })
 
-    it("refuses a signature over a message hash the portal will not rebuild", async () => {
-      const s = scenario({ signs: async () => enclaveOutput(new Fr(0xbadn)) })
-      await expect(buildWithdrawFinalizationCall(s.deps, { burnTxHash: BURN_TX })).rejects.toThrow(
-        /message hash does not match/,
+    it("asks the enclave to sign the published withdrawal's own message hash", async () => {
+      // The enclave rejects a hash the burn tx did not attest, so handing it the right one is the
+      // whole of the wallet's side of that check.
+      const s = scenario()
+      await buildWithdrawFinalizationCall(s.deps, { burnTxHash: BURN_TX })
+      expect(s.signer.signWithdrawalFinalization).toHaveBeenCalledWith(
+        expect.objectContaining({ messageHash: MESSAGE_HASH }),
       )
     })
   })

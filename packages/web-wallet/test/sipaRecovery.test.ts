@@ -124,7 +124,7 @@ describe("recoverSipaDeposit", () => {
   }
   const run = vi.fn(async () => HASH)
   const store = { get: vi.fn(() => null), upsert: vi.fn() }
-  const stealthKey = { scalar: 7n, publicKey: { x: 1n, y: 2n } }
+  const bootstrap = { sign: vi.fn(async () => "0xsig" as `0x${string}`) }
 
   const deployment = {
     readDeployed: vi.fn(async () => true),
@@ -153,7 +153,7 @@ describe("recoverSipaDeposit", () => {
       } as never),
     deployment,
     store,
-    stealthKey: async () => stealthKey as never,
+    bootstrap: async () => bootstrap,
     run: run as never,
   })
 
@@ -205,7 +205,7 @@ describe("recoverSipaDeposit", () => {
         target: WALLET,
         token: RECORD_TOKEN,
         chainId: 11155111,
-        stealthKey,
+        bootstrap,
         store,
         deployment,
         sendTransaction: channel.sendTransaction,

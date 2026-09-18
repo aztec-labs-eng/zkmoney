@@ -85,6 +85,7 @@
     "@aztec/bb.js": "v5.2.0",
     "@aztec/noir-noir_js": "v5.2.0",
     "@aztec/standard-contracts": "v5.2.0",
+    "@oxide/resolver-lib": "workspace:*",
     "@oxide/tee-enclave": "workspace:*",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/lodash-es": "^4.17.12",

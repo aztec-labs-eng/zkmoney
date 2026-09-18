@@ -133,7 +133,7 @@ function depositDetailOffer(record: SIPADepositRecord): ReturnType<typeof deposi
   const clocked = depositExitOffer(record)
   if (clocked) return clocked
   if (isSettledSipaPhase(record.phase) || record.phase === "recoverable") return null
-  if (!record.recipientHash || !record.recoveryAddress) return null
+  if (!record.recipientHash || !record.messageSecret || !record.recoveryAccount) return null
   const registration = registrationRecordForSipa(record.sipaAddress)
   if (registration && !canManualRegistrationSweep(registration)) return null
   return { reason: null, canSweep: true, waiting: true, title: "Sweep manually" }

@@ -415,13 +415,20 @@ export interface SipaSweepCall {
 }
 
 /**
- * `SIPA.recoverERC20(signature, target, token, nonce)` calldata — the
+ * `SIPA.recoverERC20(sharedSecretSalt, account, signature, target, token, nonce)` calldata — the
  * escape hatch for funds that cannot be swept (sub-fee funding, over-cap).
- * The signature comes from the derived recovery key (front-core
- * `signSipaRecovery`); any EOA can submit the transaction.
+ *
+ * The SIPA re-derives its recovery commitment from `(sharedSecretSalt, account)` and then asks
+ * `account` to validate `signature` over the recovery digest through `IERC1271.isValidSignature`,
+ * so the account must already have code. Any EOA can submit the transaction.
  */
 export function encodeRecoverErc20Call(params: {
   sipa: Address
+  /** The deposit's message secret; with `account` it is the recovery commitment's preimage. */
+  sharedSecretSalt: Hex
+  /** The OxideAccount that authorizes the recovery. */
+  account: Address
+  /** The account's ERC-1271 signature over `accountPersonalSignHash(account, chainId, digest)`. */
   signature: Hex
   target: Address
   token: Address
@@ -432,7 +439,14 @@ export function encodeRecoverErc20Call(params: {
     data: encodeFunctionData({
       abi: SIPAAbi,
       functionName: "recoverERC20",
-      args: [params.signature, params.target, params.token, params.nonce],
+      args: [
+        params.sharedSecretSalt,
+        params.account,
+        params.signature,
+        params.target,
+        params.token,
+        params.nonce,
+      ],
     } as never),
   }
 }
@@ -528,7 +542,10 @@ export function buildRegistrationSweepCall(params: {
   deployArgs: SipaDeployArgs
   /** ABI-encoded registration intent — the sweep's revealed `intentData`. */
   registrationData: Hex
+  /** The account's ERC-1271 signature over `accountPersonalSignHash(owner, chainId, consentDigest)`. */
   consentSig: Hex
+  /** The account's bootstrap key, which the controller recovers the consent signature against. */
+  bootstrap: Address
   domainAuth: DomainAuthArg
   /** {@link EMPTY_SIGNED_TERMS} to register on the contract's immutable schedule. */
   signedTerms: SignedTermsArg
@@ -550,6 +567,7 @@ export function buildRegistrationSweepCall(params: {
       intentData: params.registrationData,
       proofs: encodeRegistrationProofs({
         consentSig: params.consentSig,
+        bootstrap: params.bootstrap,
         domainAuth: params.domainAuth,
         signedTerms: params.signedTerms,
         r1Install: params.r1Install,

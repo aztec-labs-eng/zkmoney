@@ -1296,10 +1296,10 @@ is already set, it skips deployment and only writes config from those supplied a
           `${hostUrl}:${SERVICE_PORTS.configService}/oxide/sandbox.json`,
         ),
         OXIDE_PORTAL: outputs.portal,
-        // Sandbox baseline is deposits-only (no enclave yet); run.sh passes --modes explicitly and
-        // the relayer reads the subsidy managers from the pinned entry — this value just documents
-        // the default.
-        OXIDE_RELAYER_MODES: "deposits,l1-operations",
+        // The relayer's only work channel: deposit sweeps and withdrawal completions are both
+        // broadcast L1 operations. run.sh passes --modes explicitly and the relayer reads the
+        // subsidy managers from the pinned entry — this value just documents the default.
+        OXIDE_RELAYER_MODES: "l1-operations",
         OXIDE_RELAYER_ALLOW_UNPROFITABLE: "true",
         L1_PRIVATE_KEY: env("L1_PRIVATE_KEY", DEFAULT_RELAYER_KEY),
       }),
@@ -1314,6 +1314,11 @@ is already set, it skips deployment and only writes config from those supplied a
         OXIDE_RESOLVER_ADDRESS: outputs.sipaResolver,
         OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: outputs.sipaFactory,
         OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS: outputs.l2SipaBroadcaster,
+        // The watcher broadcasts a funded SIPA's deploy-and-sweep as an ordinary L1 operation, so
+        // it needs the executor the sweep must pay. The subsidy manager is optional: without it the
+        // sweep earns the deposit fee alone, which a sandbox relayer absorbing its own gas accepts.
+        OXIDE_RESOLVER_OPERATION_EXECUTOR: outputs.operationExecutor,
+        OXIDE_RESOLVER_DEPOSIT_SUBSIDY_MANAGER: outputs.depositSubsidyManager,
         OXIDE_RESOLVER_L2_ACCOUNT_SECRET: env(
           "OXIDE_RESOLVER_L2_ACCOUNT_SECRET",
           DEFAULT_RESOLVER_L2_ACCOUNT_SECRET,

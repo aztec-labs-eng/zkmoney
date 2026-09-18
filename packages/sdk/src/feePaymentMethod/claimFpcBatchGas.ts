@@ -37,7 +37,7 @@ import {
   PROOF_FIELD_COUNT,
   VKEY_FIELD_COUNT,
 } from "@obsidion/core/constants"
-import { SIPA_INTENT_BROADCAST_TIERS } from "@oxide/oxide-lib/intent_payload.js"
+import { L1_OPERATION_BROADCAST_TIERS } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import {
   CLAIM_FPC_GATE_FUNCTIONS,
   claimFpcPolicySponsorsAnyCall,
@@ -47,6 +47,15 @@ import {
 import { deriveClaimFpcGasBudgets } from "./claimFpcGasBudgets.js"
 import { privateSideEffectGas, registrationGateEffects } from "./claimFpcGasModel.js"
 import type { ClaimFpcMeasuredTx } from "./claimFpcGasTable.js"
+
+/**
+ * Every SIPABroadcaster entrypoint the wallet broadcasts through: a deposit's note-bearing
+ * `broadcast_sipa`, plus every L1-operation tier a registration or a v4 exit can land on.
+ */
+export const SIPA_BROADCASTER_METHODS = [
+  "broadcast_sipa",
+  ...L1_OPERATION_BROADCAST_TIERS.map((tier) => tier.method),
+] as const
 
 /** A batched call as the gas inventory sees it: the policy-matched name plus the flattened
  * args, which disambiguate the flavors that share a name. */
@@ -66,9 +75,9 @@ export const CLAIM_FPC_BATCH_CAPS: ClaimFpcMeasuredTx = {
 const MARGINAL_BY_FUNCTION: Record<string, keyof ReturnType<typeof deriveClaimFpcGasBudgets>> = {
   authorize_intents: "mAuth",
   gift_voucher: "mGift",
-  // Every broadcast payload tier, all on one budget: they meter the same shape
-  // (`sipaBroadcastEffects`), and the deploy commits an entry per tier off the same list.
-  ...Object.fromEntries(SIPA_INTENT_BROADCAST_TIERS.map((tier) => [tier.method, "mSipa"] as const)),
+  // Every broadcast entrypoint, all on one budget: they meter the same shape
+  // (`sipaBroadcastEffects`), and the deploy commits an entry per method off the same list.
+  ...Object.fromEntries(SIPA_BROADCASTER_METHODS.map((method) => [method, "mSipa"] as const)),
   transfer: "mTransfer",
   withdraw: "mWithdraw",
   deposit: "mPaylinkDeposit",

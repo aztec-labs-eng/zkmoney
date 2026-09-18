@@ -4,7 +4,11 @@
  * Never signs L1.
  */
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { deploymentScanRange, deriveStealthKey } from "@obsidion/front-core"
+import {
+  deploymentScanRange,
+  deriveOxideAccountAddress,
+  deriveStealthKey,
+} from "@obsidion/front-core"
 import {
   fetchSipaResolverOperators,
   IntraRollupMigrationService,
@@ -17,7 +21,7 @@ import {
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
-import type { Hex } from "viem"
+import type { Address, Hex } from "viem"
 import { getConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -62,6 +66,7 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
   const selfResolver = new SipaSelfResolver(
     deriveStealthKey(msk).scalar,
     resolver.resolverPublicKey,
+    deriveOxideAccountAddress(msk, requireTupleField(params.current, "accountFactory") as Address),
   )
 
   const { tokenService: fromTokenService } = await historicTokenContext(

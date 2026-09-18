@@ -12,7 +12,7 @@ import {
   type CheckSpent,
   deploymentScanRange,
   deriveRefundableSipaSources,
-  deriveStealthKey,
+  deriveOxideAccountAddress,
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
   setupSipaDiscovery,
@@ -30,7 +30,7 @@ import {
 } from "@obsidion/sdk"
 import { erc20Abi, type Address } from "viem"
 import { getConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { latestChainSeconds } from "../paylink/chainTime"
@@ -90,7 +90,6 @@ export async function probeAccountResiduals(
     console.info("[migration] wallet locked — probe skipped")
     return null
   }
-  const stealthPublicKey = deriveStealthKey(msk).publicKey
   const recipient = account.getAddress()
   const depositMetadata = await (
     await account.makeDepositSpendMetadataResolver()
@@ -128,7 +127,10 @@ export async function probeAccountResiduals(
             resweepable: note.resweepable,
           })),
           recipientL2Address: recipient.toString(),
-          stealthPublicKey,
+          oxideAccount: deriveOxideAccountAddress(
+            msk,
+            requireTupleField(tuple, "accountFactory") as Address,
+          ),
           tuple,
         })
       },

@@ -6,12 +6,10 @@ import { EthAddress } from "@aztec/foundation/eth-address"
 import { isAllZeroHex } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
-import {
-  computeSIPAAddress,
-  computeStealthRecipientHash,
-  deriveRecoveryAddress,
-  type SipaK1Point,
-} from "./sipa"
+import { deriveRecoveryCommitment } from "@obsidion/sdk"
+import type { Address, Hex } from "viem"
+
+import { computeSIPAAddress, computeStealthRecipientHash } from "./sipa"
 import type { RefundableSipaNote, RefundableSipaSource } from "./refundableDeposits"
 
 /**
@@ -28,7 +26,8 @@ import type { RefundableSipaNote, RefundableSipaSource } from "./refundableDepos
 export async function deriveRefundableSipaSources(args: {
   notes: readonly RefundableSipaNote[]
   recipientL2Address: string
-  stealthPublicKey: SipaK1Point
+  /** The user's L1 OxideAccount — every SIPA's recovery commitment binds to it. */
+  oxideAccount: Address
   tuple: OxideEnvTuple
 }): Promise<RefundableSipaSource[]> {
   const { sipaFactory, rollupVersion, depositSIPAImplementation } = args.tuple
@@ -53,7 +52,10 @@ export async function deriveRefundableSipaSources(args: {
     if (seen.has(secretKey)) continue
     seen.add(secretKey)
     const recipientCommitment = await computeStealthRecipientHash(secret, recipient)
-    const recoveryAddress = deriveRecoveryAddress(args.stealthPublicKey, secret)
+    const recoveryCommitment = deriveRecoveryCommitment(
+      secret.toString() as Hex,
+      args.oxideAccount,
+    )
     // Deposit intentData is the 32-byte recipient commitment; intentHash = keccak256 of it.
     const intentHash = keccak256(recipientCommitment.toBuffer())
     out.push({
@@ -61,7 +63,7 @@ export async function deriveRefundableSipaSources(args: {
         sipaFactory: EthAddress.fromString(sipaFactory),
         implementation,
         intentHash,
-        recoveryAddress,
+        recoveryCommitment: Buffer.from(recoveryCommitment.slice(2), "hex"),
         rollupVersion: BigInt(rollupVersion),
         resweepable: note.resweepable,
       }).toString(),

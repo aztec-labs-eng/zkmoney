@@ -18,6 +18,8 @@ import {
   registrationCommitment,
   consentDigest,
 } from "../../src/oxide/oxideRegistrationData"
+import { accountPersonalSignHash } from "@oxide/l1-contracts"
+
 import { deriveBootstrapKey, signRegistrationConsent } from "../../src/oxide/oxideAccountKeys"
 import { AccountServiceError } from "../../src/oxide/accountServiceClient"
 import {
@@ -146,13 +148,27 @@ describe("registrationData encoding", () => {
 })
 
 describe("signRegistrationConsent", () => {
-  it("is a raw ECDSA over the consent digest, recovering to the bootstrap key", async () => {
-    const sig = await signRegistrationConsent(MSK, RECORD_DATA, 31337, AMR, SIPA)
+  const OWNER = `0x${"5a".repeat(20)}` as const
+
+  it("signs the account's PersonalSign wrapper, recovering to the bootstrap key it reports", async () => {
+    // The controller checks consent through `isValidSignature`, which validates the ERC-7739
+    // wrapper — a signature over the bare digest is exactly what upstream now rejects.
+    const consent = await signRegistrationConsent(MSK, RECORD_DATA, 31337, AMR, SIPA, OWNER)
     const recovered = await recoverAddress({
-      hash: consentDigest(RECORD_DATA, 31337, AMR, SIPA),
-      signature: sig,
+      hash: accountPersonalSignHash(OWNER, 31337, consentDigest(RECORD_DATA, 31337, AMR, SIPA)),
+      signature: consent.signature,
     })
     expect(recovered.toLowerCase()).toBe(deriveBootstrapKey(MSK).address.toLowerCase())
+    expect(consent.bootstrap.toLowerCase()).toBe(recovered.toLowerCase())
+  })
+
+  it("does not sign the bare digest", async () => {
+    const consent = await signRegistrationConsent(MSK, RECORD_DATA, 31337, AMR, SIPA, OWNER)
+    const recovered = await recoverAddress({
+      hash: consentDigest(RECORD_DATA, 31337, AMR, SIPA),
+      signature: consent.signature,
+    })
+    expect(recovered.toLowerCase()).not.toBe(deriveBootstrapKey(MSK).address.toLowerCase())
   })
 })
 

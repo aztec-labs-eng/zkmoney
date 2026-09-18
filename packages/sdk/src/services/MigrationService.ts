@@ -8,7 +8,7 @@
  * older escape-door API is reached by runtime feature detection, so the exit methods work
  * unchanged when executed in the v4 subprocess.
  */
-import type { AztecAddress, CompleteAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import type { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr, type GrumpkinScalar } from "@aztec/aztec.js/fields"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
@@ -22,6 +22,7 @@ import type {
   NullificationEffectData,
   SpendMetadataResolver,
 } from "@oxide/oxide-client/token_operations_collector.js"
+import type { RefundOwner } from "@oxide/oxide-lib/refund_authorization.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 import type {
   ExitBundleRequest,
@@ -160,9 +161,8 @@ export interface DepositRefundInputs {
   /** The deposit's escrowed amount — the sweep's NET amount, not the gross funding amount. */
   amount: bigint
   sharedSecretSalt: Fr
-  l2Recipient: AztecAddress
-  l2RecipientAddressPreimage: CompleteAddress
-  l2RecipientMasterFallbackSecretKey: GrumpkinScalar
+  /** The recipient plus the preimage and authorization the refund circuit re-derives its address from. */
+  l2Recipient: RefundOwner
   l2RecipientMasterNullifierHidingKey: GrumpkinScalar
   messageLeafIndex: bigint
   advanceChain?: () => Promise<void>
@@ -189,8 +189,8 @@ export interface NotesExitInputs {
 interface ExitContext {
   portal: FrozenNotesPortal
   teeSigner: TeeSigner
-  /** L2 account whose notes are being exited. */
-  owner: AztecAddress
+  /** L2 account whose notes are being exited, with what authorizes their refund. */
+  owner: RefundOwner
   resolveSpendMetadata: SpendMetadataResolver
 }
 
@@ -277,7 +277,7 @@ export class MigrationService {
    * @param notes              the escrow note(s), discovered via the paylink refund simulation
    */
   async exitPaylinkEscrow(
-    args: NotesExitInputs & { owner: AztecAddress; resolveSpendMetadata: SpendMetadataResolver },
+    args: NotesExitInputs & { owner: RefundOwner; resolveSpendMetadata: SpendMetadataResolver },
   ): Promise<{ amount: bigint }> {
     const { portal, teeSigner } = this.exit
     return this.buildProofForNotes(
@@ -342,8 +342,6 @@ export class MigrationService {
         processorTip: 0n,
         sharedSecretSalt: args.sharedSecretSalt,
         l2Recipient: args.l2Recipient,
-        l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-        l2RecipientMasterFallbackSecretKey: args.l2RecipientMasterFallbackSecretKey,
         l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
         messageKey: args.messageKey,
         messageLeafIndex: args.messageLeafIndex,
@@ -361,7 +359,7 @@ export class MigrationService {
   private async claimNullifierIsInFrozenTree(args: {
     amount: bigint
     sharedSecretSalt: Fr
-    l2Recipient: AztecAddress
+    l2Recipient: Pick<RefundOwner, "address">
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar
     messageLeafIndex: bigint
     advanceChain?: () => Promise<void>
@@ -380,7 +378,7 @@ export class MigrationService {
       { l1Portal: portal.address, l1ChainId: portal.getChainId(), l2Portal, rollupVersion },
       {
         sharedSecretSalt: args.sharedSecretSalt,
-        recipient: args.l2Recipient,
+        recipient: args.l2Recipient.address,
         amount: args.amount,
         messageLeafIndex: new Fr(args.messageLeafIndex),
       },
@@ -535,8 +533,6 @@ export class MigrationService {
         processorTip: 0n,
         sharedSecretSalt: args.sharedSecretSalt,
         l2Recipient: args.l2Recipient,
-        l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-        l2RecipientMasterFallbackSecretKey: args.l2RecipientMasterFallbackSecretKey,
         l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
         messageLeafIndex: args.messageLeafIndex,
       },
@@ -690,6 +686,7 @@ export class MigrationService {
       {
         l1Recipient: args.l1Recipient,
         notesToRefund: args.notes,
+        owner: this.exit.owner,
         processorTip: 0n,
         resolveSpendMetadata: args.resolveSpendMetadata ?? this.exit.resolveSpendMetadata,
       },

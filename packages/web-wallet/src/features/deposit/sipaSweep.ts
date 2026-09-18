@@ -21,6 +21,7 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   buildDepositIntent,
   buildSipaSweepCall,
+  deriveRecoveryCommitment,
   readDepositSIPAImplementation,
   readSipaFundingStatus,
   SELF_BROADCAST_RESWEEPABLE,
@@ -63,11 +64,16 @@ import {
 export function canSelfSweep(
   record: Pick<
     SIPADepositRecord,
-    "phase" | "startTime" | "sweepTxHash" | "recipientHash" | "recoveryAddress"
+    "phase" | "startTime" | "sweepTxHash" | "recipientHash" | "messageSecret" | "recoveryAccount"
   >,
   now: number = Date.now(),
 ): boolean {
-  return isStuckSweep(record, now) && !!record.recipientHash && !!record.recoveryAddress
+  return (
+    isStuckSweep(record, now) &&
+    !!record.recipientHash &&
+    !!record.messageSecret &&
+    !!record.recoveryAccount
+  )
 }
 
 /** The manifest surface the derivation and the sweep bind to. */
@@ -105,7 +111,7 @@ export interface SweepDeps {
  * stranger's address.
  */
 export function sweepDeployArgs(
-  record: Pick<SIPADepositRecord, "recipientHash" | "recoveryAddress">,
+  record: Pick<SIPADepositRecord, "recipientHash" | "messageSecret" | "recoveryAccount">,
   manifest: SweepManifest,
   implementation: Address,
 ): SipaDeployArgs {
@@ -116,7 +122,10 @@ export function sweepDeployArgs(
   return {
     implementation,
     intentHash,
-    recoveryAddress: record.recoveryAddress as Address,
+    recoveryCommitment: deriveRecoveryCommitment(
+      record.messageSecret as Hex,
+      record.recoveryAccount as Address,
+    ),
     rollupVersion: manifest.rollupVersion,
     resweepable: SELF_BROADCAST_RESWEEPABLE,
   }
@@ -129,7 +138,7 @@ export function sweepDeployArgs(
  */
 export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDeps): Promise<Hex> {
   const { manifest } = deps
-  if (!record.recipientHash || !record.recoveryAddress) {
+  if (!record.recipientHash || !record.messageSecret || !record.recoveryAccount) {
     throw new Error(
       "This wallet is still looking up this deposit's details. Sweeping becomes available once it has them.",
     )
@@ -303,7 +312,7 @@ function sipaAddressFromArgs(sipaFactory: Address, args: SipaDeployArgs): Addres
     sipaFactory: EthAddress.fromString(sipaFactory),
     implementation: EthAddress.fromString(args.implementation),
     intentHash: Buffer.from(args.intentHash.slice(2), "hex"),
-    recoveryAddress: EthAddress.fromString(args.recoveryAddress),
+    recoveryCommitment: Buffer.from(args.recoveryCommitment.slice(2), "hex"),
     rollupVersion: args.rollupVersion,
     resweepable: args.resweepable,
   }).toString() as Address

@@ -6,19 +6,18 @@
  * The batch carries no account call and needs no signature: the account has no setup step, and
  * the subscribe leg's eligibility is the NameClaim.
  *
- * The plain-SIPA analogue is `sipaGateway.broadcastSipa`; registration rides the same generic
- * `broadcast_sipa` — it is just one more intent (the registration record + its consent/domain/waiver
- * proofs) — and caches the fresh claim here so the subscribe leg can find it (it can't be recovered
- * from the `NameClaimed` log before registration).
+ * The plain-SIPA analogue is `sipaGateway.broadcastSipa`. Registration takes the tiered
+ * `broadcast_l1_operation_*` rather than `broadcast_sipa`: its consent/domain/waiver proofs push the
+ * deploy-and-sweep bundle past that entrypoint's fixed calldata array, and nobody discovers a
+ * registration by note. The fresh claim is cached here so the subscribe leg can find it (it can't be
+ * recovered from the `NameClaimed` log before registration).
  */
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
 import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
-  buildSipaBroadcast,
+  buildRegistrationBroadcast,
   claimFpcSponsoredFee,
   encodeRegistrationProofs,
   getSipaBroadcasterArtifact,
@@ -34,6 +33,8 @@ import {
   type RegistrationBroadcaster,
   type RegistrationBroadcastPayload,
 } from "@obsidion/front-core"
+
+import type { Address } from "viem"
 
 import { claimSponsorContext } from "./claimSponsorship"
 import { RAIL_REGISTRATION_BROADCAST } from "./rails"
@@ -112,27 +113,31 @@ export function createWebRegistrationBroadcaster(
     }
     const broadcaster = SIPABroadcasterContract.at(broadcasterAddress, artifact, wallet as never)
     // The registration intent: intentData is the record encoding (`registrationData`), proofs are the
-    // consent/domain/waiver the intent's `_execute` consumes. It publishes over the same tiered
-    // `broadcast_sipa_*` entrypoints as a deposit, on whichever tier its payload fits.
+    // consent/domain/waiver the intent's `_execute` consumes. A registration SIPA is only ever
+    // deployed by its own sweep, and it is not resweepable, so the operation always deploys.
     const broadcastCall = (
-      await buildSipaBroadcast(broadcaster, {
-        recipient: AztecAddress.fromStringUnsafe(payload.recipient),
-        sharedSecretSalt: Fr.fromString(payload.sharedSecretSalt),
-        implementation: EthAddress.fromString(payload.sipaArgs.implementation),
-        recoveryAddress: EthAddress.fromString(payload.sipaArgs.recoveryAddress),
-        depositPool: EthAddress.fromString(requireTupleField(tuple, "pool")),
-        resweepable: payload.sipaArgs.resweepable,
-        intent: {
-          intentHash: payload.sipaArgs.intentHash,
+      await buildRegistrationBroadcast(
+        broadcaster,
+        {
+          sipa: payload.sipaAddress,
+          sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+          deployArgs: payload.sipaArgs,
+          token: requireTupleField(tuple, "token") as Address,
+          chainId: BigInt(config.l1ChainId),
+          operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
+          depositSubsidyManager: tuple.subsidyManager as Address | undefined,
+        },
+        {
           intentData: payload.registrationData,
           proofs: encodeRegistrationProofs({
             consentSig: payload.consentSig,
+            bootstrap: payload.bootstrap,
             domainAuth: payload.domainAuth,
             signedTerms: payload.signedTerms,
             r1Install: payload.r1Install,
           }),
         },
-      }).request()
+      ).request()
     ).calls[0]!
 
     const common = {

@@ -167,12 +167,13 @@ export async function manualRegistrationSweep(
 
   // The controller resolves the metadata registry off the NameRegistry at sweep time, and checks
   // the committed SIPA against its own caller, so both are read the same way the sweep will.
-  const consentSig = await signRegistrationConsent(
+  const consent = await signRegistrationConsent(
     opts.keys.secretKey,
     derivation.recordData,
     env.l1ChainId,
     await createOxideL1Reader(publicClient).readAccountMetadataRegistry(env.registry),
     record.sipaAddress as Address,
+    record.account as Address,
   )
   const signedTerms: SignedTermsArg = claim.terms
     ? {
@@ -206,7 +207,8 @@ export async function manualRegistrationSweep(
       sipaAddress: record.sipaAddress as Address,
       sipaArgs: derivation.sipaArgs,
       registrationData: derivation.registrationData,
-      consentSig,
+      consentSig: consent.signature,
+      bootstrap: consent.bootstrap,
       domainAuth: {
         nonce: BigInt(claim.nonce),
         deadline: BigInt(claim.deadline),

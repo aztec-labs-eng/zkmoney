@@ -2,7 +2,7 @@
  * ClaimFPC subscription-gated SIPA self-broadcast e2e, against a live sandbox + Anvil:
  *
  *  1. The user self-resolves a SIPA (SipaSelfResolver: own stealth key × resolver pubkey ECDH).
- *  2. `SIPABroadcaster.broadcast_sipa_*` is a whitelisted batched call, so a FIRST-EVER broadcast
+ *  2. `SIPABroadcaster.broadcast_sipa` is a whitelisted batched call, so a FIRST-EVER broadcast
  *     rides `subscribe` on the open rail: ONE tx consumes the NamePortal's L1->L2 message (the
  *     shipped open rail's gate), mints the rail's subscription and publishes the deposit
  *     address. The batch carries no account call and no user signature. Later ones ride
@@ -35,7 +35,6 @@ import { secp256k1 } from "@noble/curves/secp256k1"
 import { keccak256, parseUnits, toBytes, type Address, type Hex } from "viem"
 import { foundry } from "viem/chains"
 import { encodeDeploySIPA, encodeSweep } from "@oxide/l1-contracts"
-import { SIPA_INTENT_BROADCAST_TIERS } from "@oxide/oxide-lib/intent_payload.js"
 import { SIPABroadcasterContract, getHardcodedArtifact } from "@obsidion/contracts"
 import {
   SELF_BROADCAST_RESWEEPABLE,
@@ -55,6 +54,7 @@ import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   claimFpcCallGas,
+  SIPA_BROADCASTER_METHODS,
   padIntentHashes,
   type ClaimFpcRailPolicy,
 } from "../../src/feePaymentMethod/index.js"
@@ -336,16 +336,16 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
 
     beforeAll(async () => {
       const { wallet, sponsoredFeePaymentMethod } = sandbox
-      // One entry per payload tier, off oxide's own tier list, because the client picks the tier
-      // from the payload and a selector the policy does not carry is not sponsorable. Each is priced
-      // from the per-call budgets, which budget the tiers alike.
+      // One entry per broadcast entrypoint, because the client picks the L1-operation tier from
+      // the calldata and a selector the policy does not carry is not sponsorable. Each is priced
+      // from the per-call budgets, which budget them alike.
       const broadcastEntries = await Promise.all(
-        SIPA_INTENT_BROADCAST_TIERS.map(async (tier) => {
-          const sipaGas = claimFpcCallGas({ name: tier.method })
+        SIPA_BROADCASTER_METHODS.map(async (method) => {
+          const sipaGas = claimFpcCallGas({ name: method })
           return {
             kind: KIND_BY_ADDRESS,
             target: broadcaster.address.toField(),
-            selector: (await broadcaster.methods[tier.method]!.selector()).toField(),
+            selector: (await broadcaster.methods[method]!.selector()).toField(),
             max_fee: (BigInt(sipaGas.daGas) + BigInt(sipaGas.l2Gas)) * TEST_MAX_FEE_PER_GAS,
           }
         }),

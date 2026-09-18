@@ -13,13 +13,12 @@ vi.mock("../../../src/core/services/deposits/sipa", async (importOriginal) => ({
 
 import { computeSIPAAddress } from "../../../src/core/services/deposits/sipa"
 import { deriveRefundableSipaSources } from "../../../src/core/services/deposits/refundableSipaDiscovery"
-import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
 
 const RECIPIENT = AztecAddress.fromStringUnsafe("0x" + "00".repeat(30) + "1234")
 const SIPA_FACTORY = EthAddress.fromString("0x" + "11".repeat(20))
 const IMPLEMENTATION = EthAddress.fromString("0x" + "22".repeat(20))
 const POOL = EthAddress.fromString("0x" + "33".repeat(20))
-const STEALTH_KEY = deriveStealthKey(new Fr(5)).publicKey
+const OXIDE_ACCOUNT = ("0x" + "a1".repeat(20)) as `0x${string}`
 
 const tuple = (over: Record<string, unknown> = {}) => ({
   version: "v5",
@@ -47,7 +46,7 @@ describe("deriveRefundableSipaSources", () => {
         { messageSecret: secret.toString(), resweepable: true },
       ],
       recipientL2Address: RECIPIENT.toString(),
-      stealthPublicKey: STEALTH_KEY,
+      oxideAccount: OXIDE_ACCOUNT,
       tuple: tuple() as never,
     })
 
@@ -68,7 +67,7 @@ describe("deriveRefundableSipaSources", () => {
     await deriveRefundableSipaSources({
       notes: [{ messageSecret: new Fr(99).toString(), resweepable: true }],
       recipientL2Address: RECIPIENT.toString(),
-      stealthPublicKey: STEALTH_KEY,
+      oxideAccount: OXIDE_ACCOUNT,
       tuple: tuple({ depositSIPAImplementation: historic.toString() }) as never,
     })
 
@@ -82,7 +81,7 @@ describe("deriveRefundableSipaSources", () => {
       deriveRefundableSipaSources({
         notes: [{ messageSecret: new Fr(1).toString(), resweepable: true }],
         recipientL2Address: RECIPIENT.toString(),
-        stealthPublicKey: STEALTH_KEY,
+        oxideAccount: OXIDE_ACCOUNT,
         tuple: tuple({ rollupVersion: "" }) as never,
       }),
     ).rejects.toThrow(/lacks sipaFactory/)
@@ -93,7 +92,7 @@ describe("deriveRefundableSipaSources", () => {
       deriveRefundableSipaSources({
         notes: [{ messageSecret: new Fr(1).toString(), resweepable: true }],
         recipientL2Address: RECIPIENT.toString(),
-        stealthPublicKey: STEALTH_KEY,
+        oxideAccount: OXIDE_ACCOUNT,
         tuple: tuple({ depositSIPAImplementation: undefined }) as never,
       }),
     ).rejects.toThrow(/no depositSIPAImplementation/)
@@ -104,7 +103,7 @@ describe("deriveRefundableSipaSources", () => {
       deriveRefundableSipaSources({
         notes: [{ messageSecret: new Fr(1).toString(), resweepable: true }],
         recipientL2Address: RECIPIENT.toString(),
-        stealthPublicKey: STEALTH_KEY,
+        oxideAccount: OXIDE_ACCOUNT,
         tuple: tuple({ depositSIPAImplementation: "0x" + "00".repeat(20) }) as never,
       }),
     ).rejects.toThrow(/no depositSIPAImplementation/)

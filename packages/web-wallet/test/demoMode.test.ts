@@ -10,6 +10,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PaylinkTransaction } from "@obsidion/front-core"
+import { deriveRecoveryCommitment } from "@obsidion/sdk"
 import type { Hex } from "viem"
 
 // Every test re-imports the aztec + front-core graph; the first one pays the cold transform.
@@ -357,25 +358,20 @@ describe("recovery scenario", () => {
     expect(sweepManifestFrom(tuple).sipaFactory).toBe(tuple.sipaFactory)
   })
 
-  it("derives each recovery address from the record's own secret", async () => {
+  it("binds every recovery to the demo session's own L1 account", async () => {
     await seed("recovery")
-    const { Fr } = await import("@aztec/aztec.js/fields")
-    const { deriveRecoveryAddress } = await import("@obsidion/sdk")
     const { SIPADepositStore } = await import("@obsidion/front-core")
     const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
-    const { demoStealthKey } = await import("../src/dev/demoFixtures")
+    const { demoOxideAccount } = await import("../src/dev/demoFixtures")
     await SIPADepositStore.get(new WebStorageAdapter()).load()
 
     const records = SIPADepositStore.get().list()
-    // Discovery derives the secret and the address together, so every record carries both.
+    // Discovery derives the secret and the account together, so every record carries both.
     expect(records.every((record) => record.messageSecret)).toBe(true)
     for (const record of records) {
-      // The equality runSipaRecovery fails closed on before it ever asks for a signature.
-      const derived = deriveRecoveryAddress(
-        demoStealthKey().publicKey,
-        Fr.fromHexString(record.messageSecret),
-      )
-      expect(derived.toString()).toBe(record.recoveryAddress.toLowerCase())
+      // The account runSipaRecovery asks to authorize the recovery, and the commitment its SIPA
+      // address is bound to; both fail closed before any signature is requested.
+      expect(record.recoveryAccount).toBe(demoOxideAccount())
     }
   })
 
@@ -787,7 +783,7 @@ describe("fake L1", () => {
     const cutAbi = parseAbi(["function FPC_FUNDING_CUT() view returns (uint256)"])
     const balanceAbi = parseAbi(["function balanceOf(address owner) view returns (uint256)"])
     const predictAbi = parseAbi([
-      "function predictSIPA(address implementation, bytes32 intentHash, address recoveryAddress, uint256 rollupVersion, bool resweepable) view returns (address)",
+      "function predictSIPA(address implementation, bytes32 intentHash, bytes32 recoveryCommitment, uint256 rollupVersion, bool resweepable) view returns (address)",
     ])
 
     // Balance strictly above the sweep fee and the portal's cut together — the funding guard reads
@@ -814,7 +810,10 @@ describe("fake L1", () => {
         args: [
           "0xde9050000000000000000000000000000000117e",
           stuck.recipientHash as `0x${string}`,
-          stuck.recoveryAddress as `0x${string}`,
+          deriveRecoveryCommitment(
+            stuck.messageSecret as `0x${string}`,
+            stuck.recoveryAccount as `0x${string}`,
+          ),
           1n,
           true,
         ],

@@ -172,7 +172,8 @@ export interface RegistrationSipaSeed {
   messageSecret: Hex
   /** The stealth recipient commitment — the rail's `recipientHash`. */
   recipientHash: Hex
-  recoveryAddress: Hex
+  /** The OxideAccount the SIPA's recovery commitment binds to — the rail's `recoveryAccount`. */
+  recoveryAccount: Hex
   recipientL2Address: Hex
   /** Registration fee the sweep takes, base units. */
   registrationFee: bigint
@@ -190,7 +191,10 @@ export interface RegistrationBroadcastPayload {
   sipaAddress: Address
   sipaArgs: SipaDeployArgs
   registrationData: Hex
+  /** The account's ERC-1271 signature over `accountPersonalSignHash(owner, chainId, consentDigest)`. */
   consentSig: Hex
+  /** The account's bootstrap key, which the controller recovers the consent signature against. */
+  bootstrap: Address
   domainAuth: DomainAuthArg
   /** {@link EMPTY_SIGNED_TERMS} to register on the contract's immutable schedule. */
   signedTerms: SignedTermsArg
@@ -204,10 +208,11 @@ export interface RegistrationBroadcastPayload {
 }
 
 /**
- * Publishes a registration SIPA to relayers so one can sweep it (D3a). Registration rides the one
- * generic `SIPABroadcaster.broadcast_sipa` — it is just one more intent, the registration record plus
- * its consent/domain/terms proofs packed as the intent payload. Platform-specific (the send rides a
- * sponsored L2 tx): web's impl is `createWebRegistrationBroadcaster`, over `buildSipaBroadcast` in the sdk.
+ * Publishes a registration SIPA to relayers so one can sweep it (D3a). The deploy-and-sweep rides the
+ * tiered `SIPABroadcaster.broadcast_l1_operation_*` rather than `broadcast_sipa`: the registration
+ * record plus its consent/domain/terms proofs overrun that entrypoint's fixed calldata array, and no
+ * recipient discovers a registration by note. Platform-specific (the send rides a sponsored L2 tx):
+ * web's impl is `createWebRegistrationBroadcaster`, over `buildRegistrationBroadcast` in the sdk.
  */
 export type RegistrationBroadcaster = (payload: RegistrationBroadcastPayload) => Promise<void>
 
@@ -245,6 +250,7 @@ function assemblePayload(
   derivation: RegistrationDerivation,
   claim: NameClaimResponse,
   consentSig: Hex,
+  bootstrap: Address,
   r1Install: R1InstallArg,
 ): RegistrationBroadcastPayload {
   return {
@@ -252,6 +258,7 @@ function assemblePayload(
     sipaArgs: derivation.sipaArgs,
     registrationData: derivation.registrationData,
     consentSig,
+    bootstrap,
     domainAuth: {
       nonce: BigInt(claim.nonce),
       deadline: BigInt(claim.deadline),
@@ -311,7 +318,8 @@ async function consentFor(
   derivation: RegistrationDerivation,
   env: OxideRegistrationEnv,
   l1: Pick<RegistrationL1Reads, "readAccountMetadataRegistry">,
-): Promise<Hex> {
+  owner: Address,
+): Promise<{ signature: Hex; bootstrap: Address }> {
   const accountMetadataRegistry = await l1.readAccountMetadataRegistry(env.registry)
   return signRegistrationConsent(
     masterSecret,
@@ -319,6 +327,7 @@ async function consentFor(
     env.l1ChainId,
     accountMetadataRegistry,
     derivation.sipaAddress,
+    owner,
   )
 }
 
@@ -582,7 +591,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
       sipaAddress: derivation.sipaAddress,
       messageSecret: derivation.sharedSecretSalt,
       recipientHash: derivation.recipientCommitment,
-      recoveryAddress: derivation.sipaArgs.recoveryAddress as Hex,
+      recoveryAccount: oxideAccount as Hex,
       recipientL2Address: deps.l2Address,
       registrationFee: fee,
     })
@@ -640,7 +649,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     logger.warn("[oxideRegistration] persistStealthScalar failed (re-derivable):", err)
   }
 
-  const consentSig = await consentFor(deps.masterSecret, derivation, env, l1)
+  const consent = await consentFor(deps.masterSecret, derivation, env, l1, oxideAccount)
   const r1Install = await buildRegistrationR1Install(
     deps.masterSecret,
     oxideAccount,
@@ -649,7 +658,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     deps.r1Key,
     deps.credentialId,
   )
-  const payload = assemblePayload(derivation, claim, consentSig, r1Install)
+  const payload = assemblePayload(derivation, claim, consent.signature, consent.bootstrap, r1Install)
 
   deps.onStage?.("broadcast")
   // A failed broadcast is resumable, not fatal: the deposit address is valid (funds wait at the
@@ -921,7 +930,7 @@ async function resumeTickBody(
       sipaAddress: derivation.sipaAddress,
       messageSecret: derivation.sharedSecretSalt,
       recipientHash: derivation.recipientCommitment,
-      recoveryAddress: derivation.sipaArgs.recoveryAddress as Hex,
+      recoveryAccount: account as Hex,
       recipientL2Address: record.l2Address,
       registrationFee: committed.fee,
     })
@@ -959,7 +968,7 @@ async function resumeTickBody(
   if (spent) return backoff(RESUME_DETECT_POLL_MS)
 
   try {
-    const consentSig = await consentFor(signDeps.masterSecret, derivation, env, l1)
+    const consent = await consentFor(signDeps.masterSecret, derivation, env, l1, account)
     const r1Install = await buildRegistrationR1Install(
       signDeps.masterSecret,
       account,
@@ -968,7 +977,9 @@ async function resumeTickBody(
       signDeps.r1Key,
       signDeps.credentialId,
     )
-    await signDeps.broadcast(assemblePayload(derivation, claim, consentSig, r1Install))
+    await signDeps.broadcast(
+      assemblePayload(derivation, claim, consent.signature, consent.bootstrap, r1Install),
+    )
     await signDeps.persistStealthScalar?.(derivation.stealthScalar)
     await pendingStore.upsert(account, { broadcast: true, lastBroadcastAt: now() }).catch(() => {})
   } catch (err) {

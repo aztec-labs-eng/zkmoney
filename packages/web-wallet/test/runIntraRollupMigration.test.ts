@@ -27,6 +27,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   deriveStealthKey: () => ({ scalar: 1n }),
+  deriveOxideAccountAddress: () => `0x${"ac".repeat(20)}`,
 }))
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
@@ -66,6 +67,7 @@ const tuple = (version: string, l2Token: string) => ({
   accountMetadataRegistry: "0xamr",
   pool: "0xpool",
   sipaFactory: "0xfactory",
+  accountFactory: `0x${"ac".repeat(20)}`,
   resolverGatewayUrl: "https://resolver.test",
 })
 const HISTORIC = tuple("v6", `0x${"01".repeat(32)}`)

@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# Runs oxide's upstream relayer against the local SANDBOX only. It sweeps SIPA
-# deposits AND finalizes zero-tip L2->L1 withdrawals via the Atlatl Pool, from
-# source at the vendor/oxide pin (configuration only, no fork). Production and
-# staging withdrawal finalization is run by OXIDE's own hosted relayer; this
-# script is sandbox tooling and has no production path.
+# Runs oxide's upstream relayer against the local SANDBOX only, from source at
+# the vendor/oxide pin (configuration only, no fork). Production and staging are
+# run by OXIDE's own hosted relayer; this script is sandbox tooling and has no
+# production path.
 #
-# Withdrawals ride --allow-unprofitable: the relayer EOA (a local anvil key)
-# absorbs the finalization gas, so the subsidy managers the relayer reads from
-# the pinned manifest entry need no reward funding.
+# The relayer has one work channel: l1-operations. It knows nothing of SIPAs or
+# withdrawals — it executes the (target, payoutToken, calldata, condition) tuples
+# a SIPABroadcaster broadcast publishes, through the OperationExecutor. A deposit
+# sweep and a withdrawal completion are both just operations.
+#
+# Everything rides --allow-unprofitable: the relayer EOA (a local anvil key)
+# absorbs the gas, so the subsidy managers the relayer reads from the pinned
+# manifest entry need no reward funding.
 #
 # The relayer is built and run from a SELF-CONTAINED COPY of
 # vendor/oxide/yarn-project under ./runtime (gitignored). Building it
@@ -21,12 +25,9 @@
 # Usage:
 #   ./run.sh [--rebuild | --build-only] [extra relayer args…]
 #   Config comes from a gitignored .env.sandbox (written by deploySandboxOxide.ts,
-#   which sets OXIDE_RELAYER_MODES=deposits,l1-operations — l1-operations submits
-#   broadcast L1 operations such as swap-on-withdraw escrow deploys, with the
-#   caveat on --allow-unprofitable below); inline env
-#   vars still override it. Withdrawals additionally need a registered enclave
-#   (FleetSigner.connect fails without one), so add them once one is registered
-#   (start-servers-sandbox.sh --with-enclave does this).
+#   which sets OXIDE_RELAYER_MODES=l1-operations); inline env vars still override
+#   it. Completing a withdrawal needs a registered enclave (FleetSigner.connect
+#   fails without one), so run start-servers-sandbox.sh --with-enclave for those.
 #
 # Env (any of these can live in .env.sandbox instead of the command line):
 #   L1_PRIVATE_KEY         required — the relayer EOA key (a local anvil key;
@@ -139,23 +140,19 @@ DEPLOYMENT_TAG="$(echo "$L2_TOKEN" | cut -c3-10 | tr '[:upper:]' '[:lower:]')"
 echo "== manifest: $ENV_REGISTRY_URL (portal $PORTAL) =="
 echo "== state db tag: $DEPLOYMENT_TAG =="
 
-# The Pool draws deposit and withdrawal subsidies from distinct manager contracts,
-# both read by the relayer from the pinned manifest entry and left unfunded —
-# --allow-unprofitable covers withdrawals too, so the relayer finalizes exits by
-# absorbing the gas itself instead of drawing a subsidy reward.
+# The Pool draws deposit and withdrawal subsidies from distinct manager contracts, both read by the
+# relayer from the pinned manifest entry and left unfunded — --allow-unprofitable drops the payout
+# floor, so the relayer executes by absorbing the gas itself instead of drawing a subsidy reward.
+# It cannot simply be turned off: ChainlinkPriceOracle resolves to the MAINNET feed address on a
+# local devnet and nothing etches a stub there, so pricing a minPayout would throw.
 #
-# The flag also removes the floor for l1-operations, and there it is currently HARMFUL: the
-# submitter accepts a zero-payout quote, so it fires the escrow `deploy` while the withdrawal is
-# still in flight. That call is a balance-gated no-op, mines successfully, and the operation is
-# marked `executed` for good — so the swap never runs once the funds land. It cannot simply be
-# turned off either: ChainlinkPriceOracle resolves to the MAINNET feed address on a local devnet
-# and nothing etches a stub there, so pricing a minPayout would throw. The fix is upstream (defer a
-# zero-payout operation under every policy); until the pin carries it, complete a sandbox swap by
-# calling SwapEscrowFactory.deploy yourself.
+# Dropping the floor no longer lets a no-op operation settle permanently: the submitter estimates
+# gas with the QUOTED payout as the executor minimum, so an operation whose execution would pay out
+# nothing (a balance-gated call fired early) fails the estimate and is deferred for retry rather
+# than mined and marked `executed`.
 #
-# deposits-only is the baseline; withdrawals additionally need a registered
-# enclave. --resolver-scope all is the relayer's own CLI default, stated explicitly.
-MODES="${OXIDE_RELAYER_MODES:-deposits}"
+# --resolver-scope all is the relayer's own CLI default, stated explicitly.
+MODES="${OXIDE_RELAYER_MODES:-l1-operations}"
 ARGS=(run
   --deployment-env-manifest "$ENV_REGISTRY_URL" --portal "$PORTAL"
   --read-l1-rpc "${L1_RPC_URL:-http://localhost:8545}"

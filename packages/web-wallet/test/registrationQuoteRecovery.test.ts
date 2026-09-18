@@ -92,7 +92,7 @@ beforeEach(async () => {
     { phase: "broadcast" },
     {
       messageSecret: hash,
-      recoveryAddress: target,
+      recoveryAccount: target,
       recipientHash: hash,
       recipientL2Address: l2,
       tokenAddress: token,

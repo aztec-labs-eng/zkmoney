@@ -9,8 +9,12 @@
  */
 import { quotedDepositFee, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Fr, Point } from "@aztec/aztec.js/fields"
-import { deriveRecoveryAddress, encodePaylinkInline } from "@obsidion/sdk"
-import { deriveStealthKey, isSettledSipaPhase } from "@obsidion/front-core"
+import { encodePaylinkInline } from "@obsidion/sdk"
+import {
+  deriveOxideAccountAddress,
+  deriveStealthKey,
+  isSettledSipaPhase,
+} from "@obsidion/front-core"
 import type {
   Contact,
   PaylinkTransaction,
@@ -97,9 +101,17 @@ const daiToken = (amount: number) => ({
   price: 1,
 })
 
-/** The stealth keypair a demo session unlocks to — half of every recovery key below. */
+/** The stealth keypair a demo session unlocks to. */
 export function demoStealthKey() {
   return deriveStealthKey(Fr.fromHexString(DEMO_MSK_HEX))
+}
+
+/** The account factory a demo session's L1 account is predicted from. */
+export const DEMO_ACCOUNT_FACTORY = "0xfac70000000000000000000000000000000fac70" as Address
+
+/** The L1 OxideAccount a demo session's SIPA recoveries authorize through. */
+export function demoOxideAccount(): Address {
+  return deriveOxideAccountAddress(Fr.fromHexString(DEMO_MSK_HEX), DEMO_ACCOUNT_FACTORY)
 }
 
 interface DepositSpec {
@@ -121,10 +133,6 @@ interface DepositSpec {
 
 function depositFrom(spec: DepositSpec, now: number): SIPADepositRecord {
   const messageSecret = Fr.random()
-  const recoveryAddress = deriveRecoveryAddress(
-    demoStealthKey().publicKey,
-    messageSecret,
-  ).toString()
   const startTime = now - spec.ageMs
   const settled = isSettledSipaPhase(spec.phase)
   return {
@@ -132,7 +140,7 @@ function depositFrom(spec: DepositSpec, now: number): SIPADepositRecord {
     recipientL2Address: DEMO_L2_ADDRESS,
     messageSecret: messageSecret.toString(),
     recipientHash: Fr.random().toString(),
-    recoveryAddress,
+    recoveryAccount: demoOxideAccount(),
     l1ChainId: 11155111,
     amount: spec.amount,
     tokenSymbol: WALLET_TOKEN_SYMBOL,

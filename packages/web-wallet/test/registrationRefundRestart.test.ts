@@ -182,7 +182,7 @@ beforeEach(async () => {
       tokenSymbol: "DAI",
       l1ChainId: 11155111,
       messageSecret: HASH,
-      recoveryAddress: OWNER,
+      recoveryAccount: OWNER,
       recipientHash: HASH,
       amount: "5",
       recoveryTxHash: HASH,
@@ -347,7 +347,7 @@ describe("refund then restart the earned registration", () => {
         readReceipt: (hash) => h.receipt({ hash }),
         deployment: {} as never,
         store: rail,
-        stealthKey: async () => ({} as never),
+        bootstrap: async () => ({ sign: async () => "0x" }) as never,
         run,
       }),
     ).resolves.toBe(HASH)
@@ -390,7 +390,7 @@ describe("refund then restart the earned registration", () => {
         readReceipt: (hash) => h.receipt({ hash }),
         deployment: {} as never,
         store: rail,
-        stealthKey: async () => ({} as never),
+        bootstrap: async () => ({ sign: async () => "0x" }) as never,
         run: vi.fn(async () => {
           await rail.upsert(OLD, { phase: "recovered", recoveryTxHash: HASH })
           return HASH
@@ -432,7 +432,7 @@ describe("refund then restart the earned registration", () => {
         readReceipt: (hash) => h.receipt({ hash }),
         deployment: {} as never,
         store: rail,
-        stealthKey: async () => ({} as never),
+        bootstrap: async () => ({ sign: async () => "0x" }) as never,
         run: vi.fn(async () => {
           await rail.upsert(OLD, { phase: "recovered", recoveryTxHash: later })
           return later

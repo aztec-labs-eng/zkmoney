@@ -79,6 +79,16 @@ The SIPA's intent implementation pins a flat `depositFee()` in raw token units, 
 
 If the balance is equal to or below that floor, the sweep reverts and the wallet marks the record `recoverable` instead of retrying forever. Recovery also handles other unsweepable conditions, such as a deposit that cannot pass the deployed transaction cap. The recipient derives the SIPA recovery private key from its stealth private scalar plus the note secret, verifies that it maps to the SIPA's committed recovery address, and signs the EIP-191 digest over `(SIPA address, chain id, target, token, nonce)`. The SIPA checks the signer, consumes the nonce once, and transfers its entire token balance to `target`. Any EOA may submit that signed `recoverERC20` call; the submitter only pays gas and cannot redirect the signed target.
 
+### Mirrored exception: `deriveRecoveryCommitment`
+
+A SIPA's address commits to a recovery *commitment* rather than a recovery address, and the wallet must derive that commitment offline to rebuild a counterfactual SIPA's constructor arguments. Oxide owns the derivation in `resolver-lib/src/resolution.ts`, but that module sits beside `libsecp256k1.ts`, which loads a native secp256k1 addon through `createRequire` at import scope. Metro bundles this code path for the mobile app, so importing the upstream function pulls in a native addon that React Native cannot resolve.
+
+[`deriveRecoveryCommitment`](../../packages/sdk/src/services/sipaIntents.ts) is therefore a mirror of the upstream implementation, kept under the repository's copy-exception bar:
+
+- **Drift test** — [`sipaRecoveryCommitmentParity.test.ts`](../../packages/sdk/test/oxide/sipaRecoveryCommitmentParity.test.ts) imports Oxide's own implementation under Node and fails if the two disagree on any vector.
+- **Upstream ask** — move `deriveRecoveryCommitment` into `@oxide/oxide-lib`, which carries no secp256k1 dependency, and export it from a subpath the mobile bundler can follow. Not yet filed against Oxide.
+- **Removal condition** — whoever lands that upstream move deletes the mirror and its parity test, and imports the function directly.
+
 ## Permissionless processing and self-sweep
 
 Oxide's hosted processor normally handles production deposits, but it is not required. `SIPA.sweep` and Pool deposit processing are permissionless. If hosted processing is delayed, the recipient can use [`buildSipaSweepCall`](../../packages/sdk/src/services/sipaClaim.ts) and an external L1 wallet to process the same address:

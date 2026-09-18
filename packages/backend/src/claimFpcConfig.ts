@@ -31,7 +31,6 @@ import { FunctionSelector, type ContractArtifact } from "@aztec/stdlib/abi"
 import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { domainSeparator, toBytes, type Hex, type PublicClient } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
-import { SIPA_INTENT_BROADCAST_TIERS } from "@oxide/oxide-lib/intent_payload.js"
 import {
   claimFpcOverheadGas,
   deriveClaimFpcGasBudgets,
@@ -46,6 +45,7 @@ import {
   gateSelector,
   padClaimFpcRails,
   serializeClaimFpcPolicyManifest,
+  SIPA_BROADCASTER_METHODS,
   type ClaimFpcConfig,
   type ClaimFpcGateKind,
   type ClaimFpcRail,
@@ -209,7 +209,7 @@ export interface ClaimFpcPerCallPolicyInputs {
     paylinkDirect: ContractArtifact
     paylinkEmail: ContractArtifact
     account: ContractArtifact
-    /** The vendored SIPABroadcaster — every `broadcast_sipa_*` tier is committed BY_ADDRESS. */
+    /** The vendored SIPABroadcaster — every broadcast entrypoint is committed BY_ADDRESS. */
     sipaBroadcaster: ContractArtifact
   }
   /**
@@ -258,8 +258,8 @@ async function selectorField(artifact: ContractArtifact, name: string): Promise<
  * The per-call sponsorable set: oxide-token spends the wallet needs to move value (including the
  * L2→L1 `withdraw` exit, authorized via the token's `#[authorize_once]` authwit), the direct and
  * email paylink create/claim/refund pairs plus both flavors’ `claim_to_l1`, the alpha
- * account's intent-authorization entrypoint, and every payload tier of the vendored
- * `broadcast_sipa_*`.
+ * account's intent-authorization entrypoint, and every broadcast entrypoint of the vendored
+ * SIPABroadcaster.
  *
  * Every `max_fee` is DERIVED: the gas — and every model-vs-measured cross-check behind it — comes
  * from the sdk's `deriveClaimFpcGasBudgets`, which clients under such a policy declare as their
@@ -370,14 +370,14 @@ export async function buildClaimFpcPerCallEntries(
       selector: await selectorField(artifacts.account, "authorize_intents"),
       max_fee: pricedFee(mAuth),
     },
-    // One entry per broadcast payload tier: a deposit's intent fits the small one, a registration
-    // takes the large one. They share a budget because they meter the same shape — the payload
+    // One entry per broadcast entrypoint: `broadcast_sipa` for a deposit, an L1-operation tier for
+    // a registration or an exit. They share a budget because they meter the same shape — the payload
     // rides the enqueued call's arguments, which nothing charges (see `sipaBroadcastEffects`).
     ...(await Promise.all(
-      SIPA_INTENT_BROADCAST_TIERS.map(async (tier) => ({
+      SIPA_BROADCASTER_METHODS.map(async (method) => ({
         kind: KIND_BY_ADDRESS,
         target: sipa.broadcaster.toField(),
-        selector: await selectorField(artifacts.sipaBroadcaster, tier.method),
+        selector: await selectorField(artifacts.sipaBroadcaster, method),
         max_fee: pricedFee(mSipa),
       })),
     )),

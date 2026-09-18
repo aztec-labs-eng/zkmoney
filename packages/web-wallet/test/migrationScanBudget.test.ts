@@ -122,6 +122,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   TransactionStorage: { get: () => ({ getTransactions: async () => [] }) },
   WithdrawalStorage: { get: () => ({ load: async () => {}, list: () => [] }) },
   deriveStealthKey: () => ({ publicKey: "pk" }),
+  deriveOxideAccountAddress: () => `0x${"ac".repeat(20)}`,
   deriveRefundableSipaSources: h.sources,
   setupSipaDiscovery: async () => ({ broadcaster: "0x" + "bb".repeat(20) }),
 }))
@@ -148,6 +149,7 @@ vi.mock("../src/config/env", () => ({
 }))
 vi.mock("../src/config/oxideTuple", () => ({
   l1PublicClient: () => (h.active.current as CountingClient).client,
+  requireTupleField: () => `0x${"ac".repeat(20)}`,
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: async () => "0x01" }),

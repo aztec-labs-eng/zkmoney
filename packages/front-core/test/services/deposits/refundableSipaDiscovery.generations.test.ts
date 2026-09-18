@@ -11,10 +11,9 @@ import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { deriveRefundableSipaSources } from "../../../src/core/services/deposits/refundableSipaDiscovery"
-import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
 
 const RECIPIENT = AztecAddress.fromStringUnsafe("0x" + "00".repeat(30) + "1234")
-const STEALTH_KEY = deriveStealthKey(new Fr(5)).publicKey
+const OXIDE_ACCOUNT = ("0x" + "a1".repeat(20)) as `0x${string}`
 const NOTES = [
   { messageSecret: new Fr(11).toString(), resweepable: true },
   { messageSecret: new Fr(12).toString(), resweepable: false },
@@ -40,7 +39,7 @@ const derive = (tuple: OxideEnvTuple) =>
   deriveRefundableSipaSources({
     notes: NOTES,
     recipientL2Address: RECIPIENT.toString(),
-    stealthPublicKey: STEALTH_KEY,
+    oxideAccount: OXIDE_ACCOUNT,
     tuple,
   })
 

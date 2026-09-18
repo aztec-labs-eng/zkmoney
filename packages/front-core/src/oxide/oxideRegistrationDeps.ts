@@ -204,7 +204,12 @@ export function createRegistrationSipaDeriver(deps: {
     const operator = await getResolverOperator()
     const stealth = deriveStealthKey(input.masterSecret)
     const { day, nonce } = registrationDayNonce(input.nameHash)
-    const selfResolver = new SipaSelfResolver(stealth.scalar, operator.resolverPublicKey)
+    // `input.owner` is the predicted OxideAccount; the SIPA's recovery commitment binds to it.
+    const selfResolver = new SipaSelfResolver(
+      stealth.scalar,
+      operator.resolverPublicKey,
+      input.owner,
+    )
     const resolution = await selfResolver.resolve(
       AztecAddress.fromStringUnsafe(input.l2Address),
       day,
@@ -237,11 +242,10 @@ export function createRegistrationSipaDeriver(deps: {
       sipaFactory,
       pool as Address,
     )
-    const recoveryAddress = resolution.recoveryAddress.toString() as Address
     const sipaArgs: SipaDeployArgs = {
       implementation,
       intentHash: registration,
-      recoveryAddress,
+      recoveryCommitment: resolution.recoveryCommitment,
       rollupVersion: deps.env.rollupVersion,
       resweepable: false,
     }
@@ -250,7 +254,7 @@ export function createRegistrationSipaDeriver(deps: {
       sipaFactory,
       implementation,
       registration,
-      recoveryAddress,
+      sipaArgs.recoveryCommitment,
       deps.env.rollupVersion,
       false,
     )

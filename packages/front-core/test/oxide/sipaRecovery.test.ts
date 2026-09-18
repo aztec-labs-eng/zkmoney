@@ -1,23 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
-  deriveRecoveryAddress: vi.fn(),
-  deriveRecoveryPrivateKey: vi.fn(),
   buildRecoverErc20Digest: vi.fn(),
-  signSipaRecovery: vi.fn(),
   buildSipaRecoverCall: vi.fn(),
+  deriveRecoveryCommitment: vi.fn(),
+  accountPersonalSignHash: vi.fn(),
+  buildDepositIntent: vi.fn(),
 }))
 
 vi.mock("../../src/core/services/deposits/sipa/recoverySignature", () => ({
   buildRecoverErc20Digest: mocks.buildRecoverErc20Digest,
-  signSipaRecovery: mocks.signSipaRecovery,
 }))
-vi.mock("../../src/core/services/deposits/sipa/stealth", () => ({
-  deriveRecoveryAddress: mocks.deriveRecoveryAddress,
-  deriveRecoveryPrivateKey: mocks.deriveRecoveryPrivateKey,
+vi.mock("@oxide/l1-contracts", () => ({
+  accountPersonalSignHash: mocks.accountPersonalSignHash,
 }))
 vi.mock("@obsidion/sdk", () => ({
   buildSipaRecoverCall: mocks.buildSipaRecoverCall,
+  buildDepositIntent: mocks.buildDepositIntent,
+  deriveRecoveryCommitment: mocks.deriveRecoveryCommitment,
 }))
 vi.mock("@aztec/aztec.js/fields", () => ({
   Fr: { fromHexString: (value: string) => ({ toString: () => value }) },
@@ -29,7 +29,8 @@ vi.mock("@aztec/foundation/eth-address", () => ({
 import { runSipaRecovery } from "../../src/oxide/sipaRecovery"
 
 const SIPA = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-const RECOVERY = "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a"
+const ACCOUNT = "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a"
+const PERSONAL_SIGN_HASH = `0x${"7e".repeat(32)}`
 const TARGET = "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b"
 const TOKEN = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b"
 const HASH = `0x${"ab".repeat(32)}`
@@ -41,10 +42,10 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
       sipaAddress: SIPA,
       phase: "recoverable",
       messageSecret: `0x${"11".repeat(32)}`,
-      recoveryAddress: RECOVERY,
+      recoveryAccount: ACCOUNT,
       tokenAddress: undefined,
     },
-    stealthKey: { scalar: 0x5eedn, publicKey: { x: 1n, y: 2n } },
+    bootstrap: { sign: vi.fn(async () => `0x${"cd".repeat(65)}`) },
     target: TARGET,
     token: TOKEN,
     chainId: 11155111,
@@ -64,10 +65,8 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   for (const mock of Object.values(mocks)) mock.mockReset()
-  mocks.deriveRecoveryAddress.mockReturnValue({ toString: () => RECOVERY })
-  mocks.deriveRecoveryPrivateKey.mockReturnValue(0xfeedn)
   mocks.buildRecoverErc20Digest.mockReturnValue(Buffer.alloc(32, 1))
-  mocks.signSipaRecovery.mockReturnValue(`0x${"cd".repeat(65)}`)
+  mocks.accountPersonalSignHash.mockReturnValue(PERSONAL_SIGN_HASH)
   mocks.buildSipaRecoverCall.mockReturnValue({ to: SIPA, data: "0xdeadbeef" })
 })
 
@@ -77,16 +76,16 @@ describe("runSipaRecovery", () => {
     const hash = await runSipaRecovery(deps)
 
     expect(hash).toBe(HASH)
-    expect(mocks.deriveRecoveryPrivateKey).toHaveBeenCalledWith(
-      0x5eedn,
-      expect.objectContaining({ toString: expect.any(Function) }),
-    )
-    expect(mocks.signSipaRecovery).toHaveBeenCalledWith(expect.any(Buffer), 0xfeedn)
+    // The account validates the ERC-7739 wrapper, so that — not the bare digest — is what is signed.
+    expect(mocks.accountPersonalSignHash).toHaveBeenCalledWith(ACCOUNT, 11155111, `0x${"01".repeat(32)}`)
+    expect(deps.bootstrap.sign).toHaveBeenCalledWith({ hash: PERSONAL_SIGN_HASH })
     expect(mocks.buildSipaRecoverCall).toHaveBeenCalledWith(
       expect.objectContaining({
         deployed: true,
         recover: expect.objectContaining({
           sipa: SIPA,
+          sharedSecretSalt: `0x${"11".repeat(32)}`,
+          account: ACCOUNT,
           target: TARGET,
           token: TOKEN,
           nonce: `0x${"07".repeat(32)}`,
@@ -108,7 +107,7 @@ describe("runSipaRecovery", () => {
         sipaAddress: SIPA,
         phase: "recoverable",
         messageSecret: `0x${"11".repeat(32)}`,
-        recoveryAddress: RECOVERY,
+        recoveryAccount: ACCOUNT,
         tokenAddress: recordToken,
         tokenSymbol: "DAI",
         tokenDecimals: 18,
@@ -149,14 +148,31 @@ describe("runSipaRecovery", () => {
     void pending
   })
 
-  it("fails closed before signing when the derived recovery address mismatches", async () => {
-    mocks.deriveRecoveryAddress.mockReturnValue({
-      toString: () => "0x9999999999999999999999999999999999999999",
+  it("fails closed before signing when the authorizing account has no code", async () => {
+    // `isValidSignature` cannot answer from a codeless address, so the recovery would revert.
+    const { deps, store, send } = makeDeps({
+      deployment: {
+        readDeployed: vi.fn(async () => false),
+        candidates: [],
+        predict: vi.fn(async () => SIPA),
+      },
     })
-    const { deps, store, send } = makeDeps()
-    await expect(runSipaRecovery(deps)).rejects.toThrow(/does not match/)
+    await expect(runSipaRecovery(deps)).rejects.toThrow(/is not deployed yet/)
     expect(send).not.toHaveBeenCalled()
     expect(store.upsert).not.toHaveBeenCalled()
+  })
+
+  it("fails closed on a record written before account-authorized recovery", async () => {
+    const { deps, send } = makeDeps({
+      record: {
+        sipaAddress: SIPA,
+        phase: "recoverable",
+        messageSecret: `0x${"11".repeat(32)}`,
+        tokenAddress: undefined,
+      },
+    })
+    await expect(runSipaRecovery(deps)).rejects.toThrow(/predates account-authorized recovery/)
+    expect(send).not.toHaveBeenCalled()
   })
 
   it("does not mark recovered when the transaction reverts", async () => {
@@ -174,7 +190,7 @@ describe("runSipaRecovery", () => {
       record: {
         sipaAddress: SIPA,
         messageSecret: `0x${"11".repeat(32)}`,
-        recoveryAddress: RECOVERY,
+        recoveryAccount: ACCOUNT,
         tokenAddress: recordToken,
       },
     })
@@ -187,7 +203,7 @@ describe("runSipaRecovery", () => {
   it("fails closed on an undeployed SIPA no candidate predicts, without submitting", async () => {
     const { deps, store, send } = makeDeps({
       deployment: {
-        readDeployed: vi.fn(async () => false),
+        readDeployed: vi.fn(async (a: string) => a.toLowerCase() === ACCOUNT.toLowerCase()),
         candidates: [{ sipaFactory: TARGET, args: { resweepable: true } }],
         predict: vi.fn(async () => "0x9999999999999999999999999999999999999999"),
       },
@@ -205,7 +221,7 @@ describe("runSipaRecovery", () => {
     )
     const { deps } = makeDeps({
       deployment: {
-        readDeployed: vi.fn(async () => false),
+        readDeployed: vi.fn(async (a: string) => a.toLowerCase() === ACCOUNT.toLowerCase()),
         candidates: [decoy, candidate],
         predict,
       },

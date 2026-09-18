@@ -284,7 +284,6 @@ export function useReceiveFromEth({
         recipientL2Address: obsidionAccount?.getAddress().toString() ?? "",
         messageSecret: "",
         recipientHash: "",
-        recoveryAddress: "",
         l1ChainId: TARGET_CHAIN.id,
         amount: "0",
         tokenSymbol: WALLET_TOKEN_SYMBOL,

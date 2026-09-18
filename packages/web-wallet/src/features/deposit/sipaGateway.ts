@@ -22,7 +22,6 @@
  * the credit.
  */
 import { NO_FROM } from "@aztec/aztec.js/account"
-import { EthAddress } from "@aztec/aztec.js/addresses"
 import type { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
@@ -54,7 +53,6 @@ import {
   readDepositFee,
   resolverSelectionPolicy,
   selectManifestResolverOperator,
-  SELF_BROADCAST_RESWEEPABLE,
   selfSipaNonce,
   type SelfResolvedSipa,
   SIPABroadcasterContract,
@@ -65,6 +63,7 @@ import {
 import {
   deploymentScanRange,
   depositSipaImplementation,
+  deriveOxideAccountAddress,
   deriveStealthKey,
   setupSipaDiscovery,
   syncSipaDeposits,
@@ -384,6 +383,14 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     return { account: this.account, msk }
   }
 
+  /**
+   * The user's L1 OxideAccount. Every SIPA this gateway derives commits its recovery to it, and
+   * `recoverERC20` asks that account to authorize. Predicted locally — pure, no RPC.
+   */
+  private oxideAccount(tuple: OxideEnvTuple, msk: Fr): Address {
+    return deriveOxideAccountAddress(msk, requireTupleField(tuple, "accountFactory") as Address)
+  }
+
   async tokenMeta(): Promise<{ address: Address; symbol: string; decimals: number }> {
     if (this.meta) return this.meta
     const tuple = await getOxideTuple(this.config)
@@ -503,6 +510,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const selfResolver = new SipaSelfResolver(
       deriveStealthKey(keys.msk).scalar,
       resolver.resolverPublicKey,
+      this.oxideAccount(tuple, keys.msk),
     )
     let used = 0
     while (
@@ -712,7 +720,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     await this.ensureDiscovery(wallet, tuple)
     const resolver = await this.getResolverRecord(tuple)
     const stealth = deriveStealthKey(keys.msk)
-    const selfResolver = new SipaSelfResolver(stealth.scalar, resolver.resolverPublicKey)
+    const selfResolver = new SipaSelfResolver(
+      stealth.scalar,
+      resolver.resolverPublicKey,
+      this.oxideAccount(tuple, keys.msk),
+    )
     const user = keys.account.getAddress()
     const {
       sipaAddress: address,
@@ -737,6 +749,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       stealth,
       user,
       intent,
+      sipaArgs,
       implementation: sipaArgs.implementation,
     }
   }
@@ -809,7 +822,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     prebuiltSponsor?: ClaimSponsorContext,
   ): Promise<void> {
     const { day } = entry
-    const { address, resolution, user, intent, implementation } = await this.deriveSipa(
+    const { address, resolution, user, intent, sipaArgs } = await this.deriveSipa(
       wallet,
       tuple,
       keys,
@@ -843,10 +856,16 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       await buildSipaBroadcast(broadcasterContract, {
         recipient: user,
         sharedSecretSalt: resolution.messageSecret,
-        implementation: EthAddress.fromString(implementation),
-        recoveryAddress: resolution.recoveryAddress,
-        depositPool: EthAddress.fromString(requireTupleField(tuple, "pool")),
-        resweepable: SELF_BROADCAST_RESWEEPABLE,
+        // A freshly derived address has never been funded, so its clone has no code yet.
+        plan: {
+          sipa: address,
+          sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+          deployArgs: sipaArgs,
+          token: requireTupleField(tuple, "token") as Address,
+          chainId: BigInt(this.config.l1ChainId),
+          operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
+          depositSubsidyManager: tuple.subsidyManager as Address | undefined,
+        },
         intent,
       }).request()
     ).calls[0]!
@@ -1057,6 +1076,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       tuple,
       recipient: keys.account.getAddress(),
       stealthPublicKey: deriveStealthKey(keys.msk).publicKey,
+      oxideAccount: this.oxideAccount(tuple, keys.msk),
       token,
       // The picker's non-manifest entries (mainnet USDC/USDT) fund the same SIPA in another ERC-20.
       fundingTokens: [

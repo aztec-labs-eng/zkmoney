@@ -219,8 +219,8 @@ export async function readFpcFundingCut(
 /**
  * The L1-operation broadcast completing a swap plan: `SwapEscrowFactory` is the target, the
  * withdrawn token is the relayer's payout, the escrow `deployAndExecute` calldata is the payload,
- * executable once the broadcast block is proven and the withdrawal sits in the Outbox. The encoder
- * owns the tier→method mapping; dispatching on `tier.method` is the same call oxide-client's
+ * executable once the burn tx's own L2->L1 message is in the Outbox. The encoder owns the
+ * tier→method mapping; dispatching on `tier.method` is the same call oxide-client's
  * `broadcastL1Operation` makes.
  */
 export function swapBroadcastCall(
@@ -237,6 +237,6 @@ export function swapBroadcastCall(
     EthAddress.fromString(addresses.dai),
     bytesLen,
     fields,
-    L1OperationCondition.broadcastBlockProven(),
+    L1OperationCondition.messageInOutbox(),
   ) as ContractFunctionInteraction
 }

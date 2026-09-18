@@ -8,20 +8,19 @@
  */
 
 import type { Fr } from "@aztec/foundation/curves/bn254"
-import type { EthAddress } from "@aztec/foundation/eth-address"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { predictSIPA, type SipaDeployArgs } from "@oxide/l1-contracts"
 import type { Address, Hex, PublicClient } from "viem"
 import {
   buildDepositIntent,
+  deriveRecoveryCommitment,
   readDepositSIPAImplementation,
   type SipaIntent,
 } from "./sipaIntents.js"
 import {
   MAX_NONCE,
   computeStealthRecipientHash,
-  deriveRecoveryAddress,
   deriveSharedSecret,
   type SipaK1Point,
 } from "./sipaStealth.js"
@@ -39,7 +38,8 @@ export interface SipaSelfResolution {
   /** The ECDH shared secret — the broadcast SIPANote's `shared_secret_salt`. */
   messageSecret: Fr
   recipientHash: Fr
-  recoveryAddress: EthAddress
+  /** Binds the SIPA to the user's L1 account, which authorizes recovery through ERC-1271. */
+  recoveryCommitment: Hex
 }
 
 /**
@@ -58,7 +58,12 @@ export function selfSipaNonce(slot: number): number {
 export class SipaSelfResolver {
   readonly userPublicKey: SipaK1Point
 
-  constructor(private readonly userPrivateKey: bigint, readonly resolverPublicKey: SipaK1Point) {
+  /** `oxideAccount` is the user's L1 OxideAccount; every SIPA this resolver derives commits to it. */
+  constructor(
+    private readonly userPrivateKey: bigint,
+    readonly resolverPublicKey: SipaK1Point,
+    private readonly oxideAccount: Address,
+  ) {
     const point = secp256k1.ProjectivePoint.BASE.multiply(userPrivateKey).toAffine()
     this.userPublicKey = { x: point.x, y: point.y }
   }
@@ -76,14 +81,17 @@ export class SipaSelfResolver {
       nonce,
       messageSecret,
       recipientHash: await computeStealthRecipientHash(messageSecret, user),
-      recoveryAddress: deriveRecoveryAddress(this.userPublicKey, messageSecret),
+      recoveryCommitment: deriveRecoveryCommitment(
+        messageSecret.toString() as Hex,
+        this.oxideAccount,
+      ),
     }
   }
 
   /**
    * {@link resolve} + the SIPAFactory's CREATE2 prediction in one step — the standard self-generated
    * deposit address, shaped exactly as `SIPABroadcaster.broadcast_sipa` publishes it (resweepable,
-   * derived recovery key). The one method here that reads L1. Deterministic in `(day, nonce)`,
+   * recoverable through the user's L1 account). The one method here that reads L1. Deterministic in `(day, nonce)`,
    * so callers re-derive rather than persisting the secret.
    */
   async resolveAddress(args: {
@@ -112,7 +120,7 @@ export class SipaSelfResolver {
     const sipaArgs: SipaDeployArgs = {
       implementation,
       intentHash: intent.intentHash,
-      recoveryAddress: resolution.recoveryAddress.toString() as Address,
+      recoveryCommitment: resolution.recoveryCommitment,
       rollupVersion: args.rollupVersion,
       resweepable: SELF_BROADCAST_RESWEEPABLE,
     }
@@ -121,7 +129,7 @@ export class SipaSelfResolver {
       args.sipaFactory,
       sipaArgs.implementation,
       sipaArgs.intentHash,
-      sipaArgs.recoveryAddress,
+      sipaArgs.recoveryCommitment,
       sipaArgs.rollupVersion,
       sipaArgs.resweepable,
     )

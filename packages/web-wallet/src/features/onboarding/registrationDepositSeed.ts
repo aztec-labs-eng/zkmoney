@@ -44,7 +44,7 @@ export function makeRegistrationDepositSeeder(env: {
         recipientL2Address: seed.recipientL2Address,
         messageSecret: seed.messageSecret,
         recipientHash: seed.recipientHash,
-        recoveryAddress: seed.recoveryAddress,
+        recoveryAccount: seed.recoveryAccount,
         l1ChainId: env.l1ChainId,
         amount: "0",
         tokenSymbol: WALLET_TOKEN_SYMBOL,
@@ -115,7 +115,7 @@ export async function healRegistrationDeposits(config: WebWalletConfig): Promise
         sipaAddress: derivation.sipaAddress,
         messageSecret: derivation.sharedSecretSalt,
         recipientHash: derivation.recipientCommitment,
-        recoveryAddress: derivation.sipaArgs.recoveryAddress as `0x${string}`,
+        recoveryAccount: record.account as `0x${string}`,
         recipientL2Address: record.l2Address,
         registrationFee: BigInt(record.fee),
       })

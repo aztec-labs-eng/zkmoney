@@ -193,7 +193,7 @@ describe("swapBroadcastCall", () => {
     expect(Array.isArray(fields)).toBe(true)
     // The escrow deploy spends the withdrawn funds, which reach L1 only once the block is proven.
     expect((condition as L1OperationCondition).kind).toBe(
-      L1OperationConditionKind.BroadcastBlockProven,
+      L1OperationConditionKind.MessageInOutbox,
     )
   })
 })

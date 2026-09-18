@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   readDepositSIPAImplementation: vi.fn(),
   readRegistrationSIPAImplementation: vi.fn(),
   computeStealthRecipientHash: vi.fn(),
-  deriveRecoveryAddress: vi.fn(),
+  deriveRecoveryCommitment: vi.fn(),
   computeSIPAAddress: vi.fn(),
   isL1ToL2MessageReady: vi.fn(),
   canonicalGenerationStack: vi.fn(() => "v5"),
@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => ({
 // The composition's collaborators are all unit-tested in their own modules
 // (sdk reads, front-core crypto); here they are mocked so the test pins the
 // ORCHESTRATION: sequencing, store patches, dedup, and failure isolation.
+const OXIDE_ACCOUNT = ("0x" + "a1".repeat(20)) as Address
+
 vi.mock("@obsidion/sdk", () => ({
   fetchSipaNotes: mocks.fetchSipaNotes,
   readSweepEvents: mocks.readSweepEvents,
@@ -37,13 +39,13 @@ vi.mock("@obsidion/sdk", () => ({
   readFpcFundingCut: mocks.readFpcFundingCut,
   readDepositSIPAImplementation: mocks.readDepositSIPAImplementation,
   readRegistrationSIPAImplementation: mocks.readRegistrationSIPAImplementation,
+  deriveRecoveryCommitment: mocks.deriveRecoveryCommitment,
 }))
 vi.mock("../../src/core/services/deposits/sipa/sipaAddress", () => ({
   computeSIPAAddress: mocks.computeSIPAAddress,
 }))
 vi.mock("../../src/core/services/deposits/sipa/stealth", () => ({
   computeStealthRecipientHash: mocks.computeStealthRecipientHash,
-  deriveRecoveryAddress: mocks.deriveRecoveryAddress,
 }))
 vi.mock("src/core", () => ({
   canonicalGenerationStack: mocks.canonicalGenerationStack,
@@ -141,6 +143,7 @@ function makeDeps(store = makeStore()) {
     tuple: TUPLE,
     recipient: { toString: () => RECIPIENT_HEX } as never,
     stealthPublicKey: { x: 1n, y: 2n },
+    oxideAccount: OXIDE_ACCOUNT,
     token: {
       address: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address,
       symbol: "DAI",
@@ -173,9 +176,7 @@ beforeEach(() => {
   mocks.computeStealthRecipientHash.mockImplementation((secret: { toString(): string }) =>
     fr(`0xhash${secret.toString().slice(4, 8)}`),
   )
-  mocks.deriveRecoveryAddress.mockImplementation(() => ({
-    toString: () => "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
-  }))
+  mocks.deriveRecoveryCommitment.mockReturnValue(`0x00${"ab".repeat(31)}`)
   mocks.computeSIPAAddress.mockImplementation(() => ({ toString: () => SIPA_A }))
   mocks.isL1ToL2MessageReady.mockResolvedValue(true)
   mocks.readDepositMessageKey.mockResolvedValue(fr(`0x${"0a".repeat(32)}`))
@@ -566,7 +567,7 @@ describe("syncSipaDeposits", () => {
       phase: "funded",
       messageSecret: "",
       recipientHash: "",
-      recoveryAddress: "",
+      recoveryAccount: "",
       amount: "1.0",
     })
     const { deps } = makeDeps(store)
@@ -585,7 +586,7 @@ describe("syncSipaDeposits", () => {
       phase: "funded",
       messageSecret: SECRET_A.toString(),
       recipientHash: `0xhash1111`,
-      recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
+      recoveryAccount: OXIDE_ACCOUNT,
       amount: "1.0",
     })
   })

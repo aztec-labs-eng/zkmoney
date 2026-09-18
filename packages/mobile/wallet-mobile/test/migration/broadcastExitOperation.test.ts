@@ -116,7 +116,7 @@ describe("broadcastExitOperations", () => {
     for (const call of h.batchInstances[0].calls as { __interaction: unknown[] }[]) {
       const condition = call.__interaction[4] as L1OperationCondition
       expect(condition).toBeInstanceOf(L1OperationCondition)
-      expect(condition.kind).toBe(L1OperationConditionKind.BroadcastBlockProven)
+      expect(condition.kind).toBe(L1OperationConditionKind.MessageInOutbox)
     }
 
     expect(out).toHaveLength(4)
