@@ -3,8 +3,6 @@ name: CI — Unit + Isolation Tests
 # Reached only through ci.yml, which owns the triggers and path and draft gating — a direct
 # trigger here would double every run.
 #
-# The suites below used to be nineteen matrix jobs. Their test commands take only a few minutes in
-# aggregate, while every job repeated checkout, cache restore, workspace install and cache save.
 # Keep the one genuinely heavy setup (mobile + oxide) separate, and run independent suites as
 # parallel steps after their shared prerequisites have been built once.
 
