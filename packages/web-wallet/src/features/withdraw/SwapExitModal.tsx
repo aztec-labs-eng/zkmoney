@@ -10,7 +10,7 @@
  */
 import { useState } from "react"
 import { isAddress, type Address, type Hex } from "viem"
-import { truncateMiddle, type WithdrawalRecord } from "@obsidion/front-core"
+import { truncateMiddle, withdrawalAmounts, type WithdrawalRecord } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
   DoubleCheckIcon,
@@ -24,6 +24,7 @@ import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1TxUrl, whenLabel } from "../../ui/detailRows"
+import { tokenAmount } from "../../ui/format"
 import { useCopy } from "../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { waitedLabel } from "../deposit/DepositExitModal"
@@ -81,7 +82,9 @@ export function SwapExitModal({
   const target = typedValid ? (destination as Address) : null
   // The recovered-to address is screened like the recipient was at withdraw time.
   const { verdict, cleared, rescreen } = useScreenedAddress(target, "withdraw")
-  const amount = `${record.amount} ${record.tokenSymbol}`
+  // What the escrow holds and a recovery sends: the burn less the processor tip and the portal's
+  // cut, the relayer tip still inside since no swap ran.
+  const amount = `${tokenAmount(withdrawalAmounts(record).netDisplay)} ${record.tokenSymbol}`
   const connected = bridgeMode || (!!l1.account && !l1.wrongChain)
   const readyToExecute = connected
   const readyToRecover = connected && !!target && cleared

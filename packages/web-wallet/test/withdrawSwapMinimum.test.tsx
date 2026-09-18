@@ -1,9 +1,10 @@
 /**
  * A swap route has to leave the escrow something to swap after the processor tip, the portal's FPC
  * cut and the escrow's relayer tip. Below that floor `planSwapOnWithdraw` throws at submit, so the
- * form must refuse the amount instead. The relayer tip comes from a live simulation, so the floor is
- * whatever the simulator answers — here a fake with the sdk's contract — and the boundaries derive
- * from it.
+ * form must refuse the amount instead. The burn is the typed amount plus the processor tip, so the
+ * typed minimum sits one tip under the floor. The relayer tip comes from a live simulation, so the
+ * floor is whatever the simulator answers — here a fake with the sdk's contract — and the boundaries
+ * derive from it.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -18,9 +19,12 @@ const RELAYER_TIP = 3n * 10n ** 18n
 // What the mocked portal reads back as FPC_FUNDING_CUT.
 const CUT = 250_000_000_000_000_000n
 const FLOOR = WITHDRAW_PROCESSOR_TIP + CUT + RELAYER_TIP
-const AT_FLOOR = formatUnits(FLOOR, 18)
-const BELOW_FLOOR = formatUnits(FLOOR - 10n ** 18n, 18)
-const ABOVE_FLOOR = formatUnits(FLOOR + 10n ** 18n, 18)
+// The typed amounts: the burn adds the processor tip on top of them.
+const TYPED_FLOOR = FLOOR - WITHDRAW_PROCESSOR_TIP
+const STEP = 10n ** 16n
+const AT_FLOOR = formatUnits(TYPED_FLOOR, 18)
+const BELOW_FLOOR = formatUnits(TYPED_FLOOR - STEP, 18)
+const ABOVE_FLOOR = formatUnits(TYPED_FLOOR + STEP, 18)
 
 const control = vi.hoisted<FakeSwapControl>(() => ({ relayerTip: 3n * 10n ** 18n, calls: [] }))
 
@@ -105,6 +109,8 @@ describe("WithdrawToWalletModal — swap floor", () => {
     Array.from(container.querySelectorAll("button")).find((b) => b.textContent === title) as
       | HTMLButtonElement
       | undefined
+  const estimate = () => container.querySelector(".ww-withdraw__estimate b")?.textContent
+  const sublabel = () => container.querySelector(".ww-fund__amount small")?.textContent
 
   // The screening verdict and the simulated floor both settle asynchronously, the latter behind
   // the quote debounce.
@@ -151,23 +157,36 @@ describe("WithdrawToWalletModal — swap floor", () => {
     container.remove()
   })
 
-  it("refuses an amount at or below the floor the escrow needs", async () => {
+  // The gate and the estimate read the same burn, so they agree on both sides of the floor: no
+  // estimate is ever shown for a refused amount, and an accepted one always has its estimate.
+  it("refuses an amount at or below the typed floor, with no estimate", async () => {
     await type(BELOW_FLOOR)
     expect(button("Withdraw money")?.disabled).toBe(true)
+    expect(estimate()).toBe("—")
     await type(AT_FLOOR)
     expect(button("Withdraw money")?.disabled).toBe(true)
+    expect(estimate()).toBe("—")
   })
 
-  it("accepts an amount that leaves the escrow something to swap", async () => {
+  it("accepts an amount just above the typed floor, with its estimate", async () => {
     await type(ABOVE_FLOOR)
     expect(button("Withdraw money")?.disabled).toBe(false)
+    expect(estimate()).toMatch(/^0\.0099 USDC$/)
+  })
+
+  it("states the typed minimum and prints a valid amount below it", async () => {
+    expect(input().placeholder).toBe(`Minimum ${usdFigure(formatUnits(TYPED_FLOOR, 18))}`)
+    await type(BELOW_FLOOR)
+    expect(sublabel()).toBe(`$${Number(BELOW_FLOOR)}`)
+    await type("2-")
+    expect(sublabel()).toBe("$0")
   })
 
   it("simulates the burned amount for the typed recipient", async () => {
     await type(ABOVE_FLOOR)
     const last = control.calls.at(-1)!
     expect(last.recipient).toBe(RECIPIENT)
-    expect(last.amount).toBe(FLOOR + 10n ** 18n + WITHDRAW_PROCESSOR_TIP)
+    expect(last.amount).toBe(FLOOR + STEP)
     expect(last.deductions).toEqual({
       processorTip: WITHDRAW_PROCESSOR_TIP,
       proverTip: 0n,

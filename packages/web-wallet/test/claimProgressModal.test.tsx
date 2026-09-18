@@ -97,8 +97,10 @@ describe("ClaimProgressModal", () => {
     expect(container.textContent).not.toContain("USDC")
     expect(container.textContent).toContain("Amount")
     expect(container.textContent).toContain("DAI")
-    // 20 − 0.10 processor tip − 0.05 FPC cut − 0.20 relayer tip: what the escrow actually holds.
-    expect(container.textContent).toContain("$19.65")
+    // 20 − 0.10 processor tip − 0.05 FPC cut: the escrow holds the whole release, the unspent
+    // 0.20 relayer tip inside it.
+    expect(container.textContent).toContain("$19.85")
+    expect(container.textContent).not.toContain("$19.65")
     expect(container.textContent).not.toContain("$19.90")
   })
 
@@ -120,7 +122,9 @@ describe("ClaimProgressModal", () => {
       ),
     )
     expect(container.textContent).toContain("Claim recovered")
-    expect(container.textContent).toContain("$19.65")
+    // `recoverERC20` moved the escrow's whole balance: no swap ran, so no relayer tip came out.
+    expect(container.textContent).toContain("$19.85")
+    expect(container.textContent).not.toContain("$19.65")
     expect(container.textContent).toContain("Recovered to")
     expect(container.textContent).toContain(`${target.slice(0, 6)}…${target.slice(-4)}`)
     expect(container.querySelector("a")?.getAttribute("href")).toBe(

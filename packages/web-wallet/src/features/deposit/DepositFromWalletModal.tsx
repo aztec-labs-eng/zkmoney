@@ -253,7 +253,7 @@ export function DepositFromWalletModal({
                 <small>
                   {overspent
                     ? `Not enough funds — your wallet holds ${ceiling!.display}`
-                    : amountError(amount) ?? `$${valid ? parsed : 0}`}
+                    : amountError(amount) ?? `$${Number.isFinite(parsed) ? parsed : 0}`}
                 </small>
               </span>
               <span className="ww-deposit__pill">

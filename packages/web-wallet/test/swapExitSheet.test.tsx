@@ -100,6 +100,9 @@ const record = {
   recipient: RECIPIENT,
   recipientProvenance: "saved-recipient",
   amount: "210",
+  rawAmount: "210000000000000000000",
+  processorTip: "100000000000000000",
+  fpcFundingCut: "250000000000000000",
   tokenSymbol: "DAI",
   phase: "swapping",
   startTime: Date.now() - 6 * 60_000,
@@ -154,6 +157,9 @@ describe("SwapExitModal", () => {
 
     it("offers the swap first, and recovery as the alternative", () => {
       expect(container.textContent).toContain("Swap taking too long")
+      // 210 − 0.10 processor tip − 0.25 portal cut: the escrow's balance, relayer tip included.
+      expect(container.textContent).toContain("Amount209.65 DAI")
+      expect(container.textContent).not.toContain("210 DAI")
       expect(button(/^Run the swap now$/)).toBeTruthy()
       expect(button(/^Recover DAI to/)).toBeTruthy()
       expect(container.textContent).toMatch(/instead of swapping it/)
@@ -211,7 +217,7 @@ describe("SwapExitModal", () => {
         expect.objectContaining({ phase: "recoverable" }),
         expect.objectContaining({ destination: RECIPIENT }),
       )
-      expect(container.textContent).toContain("210 DAI sent to")
+      expect(container.textContent).toContain("209.65 DAI sent to")
       expect(container.textContent).toContain("Transaction ID")
     })
 

@@ -135,16 +135,19 @@ export function WithdrawToWalletModal({
     chargeDisplay !== undefined ? chargedAmount(amount, chargeDisplay, DEFAULT_DECIMALS) : undefined
   const chargedAtomic = charged !== undefined ? parseUnits(charged, DEFAULT_DECIMALS) : undefined
   // A swap route must leave the escrow something to swap once the tips and the portal's FPC cut come
-  // out, or the plan throws at submit. That floor is priced live, off the relayer's simulated gas.
-  // The direct route charges its fee on top of the typed amount, so the flat $1 is its whole
-  // minimum. A route that cannot be priced has no fee to charge and no tip to commit to, so it
-  // never validates.
+  // out of the burn, or the plan throws at submit. That floor is priced live, off the relayer's
+  // simulated gas, and the burn is what clears it. The processor tip is added to the typed amount,
+  // so the typed minimum is the floor less that tip. The direct route charges its fee on top of the
+  // typed amount, so the flat $1 is its whole minimum. A route that cannot be priced has no fee to
+  // charge and no tip to commit to, so it never validates.
   const swapMinimumAtomic = receiveOption.direct ? 0n : swapFloorAtomic(quote)
-  const minimum = Math.max(1, Number(formatUnits(swapMinimumAtomic, DEFAULT_DECIMALS)))
+  const typedMinimumAtomic = bigIntMax(swapMinimumAtomic - WITHDRAW_PROCESSOR_TIP, 0n)
+  const minimum = Math.max(1, Number(formatUnits(typedMinimumAtomic, DEFAULT_DECIMALS)))
   const valid =
     charged !== undefined &&
+    chargedAtomic !== undefined &&
     parsed >= 1 &&
-    parseUnits(amount, DEFAULT_DECIMALS) > swapMinimumAtomic &&
+    chargedAtomic > swapMinimumAtomic &&
     quote.fee !== undefined
   // The tip the burn commits to is the one on screen: a swap confirms only off a settled simulation.
   const swapCommit =
@@ -337,7 +340,7 @@ export function WithdrawToWalletModal({
                   value={amount}
                   onChange={(e) => setAmount(decimalInput(e.target.value))}
                 />
-                <small>${valid ? parsed : 0}</small>
+                <small>${Number.isFinite(parsed) ? parsed : 0}</small>
               </span>
               <span className="ww-withdraw__amount-side">
                 <button
