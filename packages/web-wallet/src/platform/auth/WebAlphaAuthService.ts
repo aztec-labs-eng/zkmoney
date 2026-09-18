@@ -828,9 +828,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
 
   /**
    * A recovery result from material the campaign bridge left, with no ceremony: the candidates
-   * the campaign evaluated, a provider for its passkey, and this browser's own record as the
-   * first anchor when it has one. A record for the credential that names another key is the
-   * rotated-credential refusal, the same as after a ceremony. The anchors decide, as always.
+   * the campaign evaluated, a provider for its passkey, the creation transports the material
+   * carried, and this browser's own record as the first anchor when it has one. A record for the
+   * credential that names another key is the rotated-credential refusal, the same as after a
+   * ceremony. The anchors decide, as always.
    */
   async recoverFromHandoffMaterial(material: HandoffMaterial): Promise<RecoverPasskeyResult> {
     const record = await this.rootRecord(material.credentialId)
@@ -857,6 +858,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       candidateSource: "webauthn",
       expectedAddress: record?.l2Address,
       authenticatorType: record?.authenticatorType ?? "platform",
+      ...(material.transports ? { transports: material.transports } : {}),
     }
   }
 

@@ -342,7 +342,10 @@ what, if anything, it opens; the device's own answer is still refused. That same
 sign-in, unlock and signature that sees it keeps USB, NFC and smart card as the credential's
 transports and, where this browser's record for it carries no list from creation, writes them
 beside the record as a best-effort hint. Never `ble`: Chrome reads it as the phone route and opens
-its picker again. A signature sends a hardware key's transports so the browser's sheet opens on the
+its picker again. When adopted bridge material from a campaign hand-off includes the creation
+transports and this browser's record holds no creation list yet, the browser records that list as
+the credential's own, as it is, and needs no inference; a list already recorded stays. A signature
+sends a hardware key's transports so the browser's sheet opens on the
 key instead of asking where the passkey is; a synced passkey's signature sends nothing, so the copy
 on this device can answer. A signature steered by that inference that ends without an answer, for
 any reason, drops the inference, so the next attempt shows the picker again; a steer from a

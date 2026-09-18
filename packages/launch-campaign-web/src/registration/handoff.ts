@@ -70,6 +70,8 @@ export interface PasskeyHint {
   credentialId: string
   /** raw 64-byte x||y public key, hex, no 0x; absent when only an assertion was seen */
   pubkeyHex?: string
+  /** the transports the creation response reported; absent when only an assertion was seen */
+  transports?: readonly string[]
 }
 
 export function rememberReservation(hint: ReservationHint): void {

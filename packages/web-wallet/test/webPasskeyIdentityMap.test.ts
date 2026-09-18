@@ -21,6 +21,47 @@ const stored = (credentialId: string) =>
     credentialId
   ]
 
+describe("WebPasskeyIdentityMap creation list", () => {
+  beforeEach(() => localStorage.clear())
+
+  it("lands on a fresh entry, and a fresh entry without one stores no key", async () => {
+    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
+    await map.upsert({ ...entry("a"), transports: ["usb"] })
+    expect((await map.get("a"))?.transports).toEqual(["usb"])
+    await map.upsert(entry("b"))
+    expect(stored("b")).not.toHaveProperty("transports")
+    await map.upsert({ ...entry("c"), transports: undefined })
+    expect(stored("c")).not.toHaveProperty("transports")
+  })
+
+  it("a stored list survives a re-record with another list or with none", async () => {
+    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
+    await map.upsert({ ...entry("a"), transports: ["hybrid", "internal"] })
+    await map.upsert({ ...entry("a"), transports: ["usb"] })
+    expect((await map.get("a"))?.transports).toEqual(["hybrid", "internal"])
+    await map.upsert({ ...entry("a"), transports: undefined })
+    expect((await map.get("a"))?.transports).toEqual(["hybrid", "internal"])
+    await map.upsert({ ...entry("a"), l2Address: "0xmoved" })
+    expect(await map.get("a")).toMatchObject({
+      l2Address: "0xmoved",
+      transports: ["hybrid", "internal"],
+    })
+  })
+
+  it("two writers racing with different lists: the first to take the lock is kept", async () => {
+    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
+    expect(await map.get("a")).toBeUndefined()
+    await Promise.all([
+      map.upsert({ ...entry("a"), transports: ["hybrid", "internal"] }),
+      map.upsert({ ...entry("a"), l2Address: "0xlater", transports: ["usb"] }),
+    ])
+    expect(await map.get("a")).toMatchObject({
+      l2Address: "0xlater",
+      transports: ["hybrid", "internal"],
+    })
+  })
+})
+
 describe("WebPasskeyIdentityMap under concurrent writers", () => {
   beforeEach(() => localStorage.clear())
 

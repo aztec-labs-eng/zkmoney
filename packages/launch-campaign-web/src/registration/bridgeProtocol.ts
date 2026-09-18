@@ -24,6 +24,8 @@ export type BridgeMessage = {
   pubkeyHex: string
   /** Master-key candidates by PRF slot, each `0x` + 64 hex. */
   candidates: { first?: string; second?: string }
+  /** The transports the creation response reported, omitted when this origin has none. */
+  transports?: readonly string[]
 }
 
 export type BridgeAck = { v: typeof BRIDGE_VERSION; type: typeof ACK_TYPE; nonce: string }

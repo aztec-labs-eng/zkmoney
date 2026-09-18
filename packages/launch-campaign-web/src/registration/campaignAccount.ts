@@ -189,9 +189,11 @@ async function createIdentity(
   // Every slot the ceremony returned rides to the bridge; the route's slot is the account.
   const candidates = deriveCandidates(candidatesFrom(creation.chained ?? creation.created))
   candidates[creation.slot] = deriveMskHexFromPrf(creation.prfOutput)
+  const transports = creation.created.transports
   const passkey: PasskeyHint = {
     credentialId: creation.created.credentialId,
     pubkeyHex: bytesToHex(creation.created.pubkey),
+    ...(transports?.length ? { transports } : {}),
   }
   return identityFrom(candidates, creation.slot, passkey)
 }
@@ -221,13 +223,14 @@ async function assertIdentity(
   const known = verdicts.filter(({ verdict }) => verdict === "known")
   if (known.length === 0) throw new NoWalletForPasskeyError()
   if (known.length > 1) throw new AmbiguousPasskeyError()
-  // An assertion carries no public key; reuse the one recorded if this is the passkey we made.
+  // An assertion carries no public key and no transports; reuse what was recorded if this is the
+  // passkey we made.
   const stored = storedPasskeyHint()
+  const made = stored?.credentialId === assertion.credentialId ? stored : undefined
   const passkey: PasskeyHint = {
     credentialId: assertion.credentialId,
-    ...(stored?.credentialId === assertion.credentialId && stored.pubkeyHex
-      ? { pubkeyHex: stored.pubkeyHex }
-      : {}),
+    ...(made?.pubkeyHex ? { pubkeyHex: made.pubkeyHex } : {}),
+    ...(made?.transports ? { transports: made.transports } : {}),
   }
   return identityFrom(candidates, known[0]!.slot, passkey)
 }

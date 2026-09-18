@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { validateBridgeMessage } from "../../web-wallet/src/bridge/protocol"
 import validFixture from "../../web-wallet/src/bridge/fixtures/valid-both-slots.json"
+import keyFixture from "../../web-wallet/src/bridge/fixtures/valid-transports-key.json"
 import { FakePasskeyCeremony } from "../../passkey-web/test/support/fakePasskeyCeremony"
 import {
   __setCeremonyForTests,
@@ -101,6 +102,20 @@ function stubKnownAdmission(knownAddress: string): void {
 async function createPhoneIdentity() {
   __setCeremonyForTests(new FakePasskeyCeremony({ manager: "gpm", route: "local" }))
   __setPostureForTests("phone")
+  return selectCampaignIdentity("create", "alice")
+}
+
+/** A create on a security key from a laptop: the creation reports the key's transports. */
+async function createKeyIdentity() {
+  __setCeremonyForTests(
+    new FakePasskeyCeremony({
+      manager: "security-key",
+      route: "cross-device",
+      transports: ["usb"],
+      backupEligible: false,
+    }),
+  )
+  __setPostureForTests("laptop")
   return selectCampaignIdentity("create", "alice")
 }
 
@@ -231,6 +246,22 @@ describe("openWalletHandoff", () => {
     expect(Object.keys(message.candidates as object).sort()).toEqual(
       Object.keys(validFixture.message.candidates).sort(),
     )
+  })
+
+  it("posts a key's creation transports, shaped like the wallet's key fixture", async () => {
+    await createKeyIdentity()
+    const { host, frames } = fakeHost()
+    mountWalletBridge(host)
+    frames[0].fireLoad()
+    openWalletHandoff("alice", false, host)
+    const [message] = frames[0].posted[0] as [Record<string, unknown>]
+
+    expect(message.transports).toEqual(["usb"])
+    expect(validateBridgeMessage(message, { rpId: "localhost" })).toMatchObject({
+      ok: true,
+      message: { transports: ["usb"] },
+    })
+    expect(Object.keys(message).sort()).toEqual(Object.keys(keyFixture.message).sort())
   })
 
   it("posts nothing for a passkey whose public key this browser never saw", async () => {

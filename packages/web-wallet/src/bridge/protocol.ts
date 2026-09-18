@@ -25,6 +25,11 @@ export type BridgeMessage = {
   /** Raw 64-byte `x||y` public key, 128 hex, no `0x`. */
   pubkeyHex: string
   candidates: BridgeCandidates
+  /**
+   * The transports the creation response reported, when the campaign has them: the wallet's
+   * record of how the authenticator is reached, never filtered here.
+   */
+  transports?: readonly string[]
 }
 
 /** BN254's scalar field order: the master key is an `Fr`, so a candidate at or above it is no key. */
@@ -43,6 +48,7 @@ export type BridgeRejection =
   | "candidates"
   | "candidate-hex"
   | "candidate-order"
+  | "transports"
 
 export type BridgeVerdict =
   | { ok: true; message: BridgeMessage }
@@ -53,9 +59,22 @@ const NONCE = /^[A-Za-z0-9_-]{1,64}$/
 const BASE64URL = /^[A-Za-z0-9_-]{1,1364}$/
 const HEX_128 = /^[0-9a-fA-F]{128}$/
 const FIELD_HEX = /^0x[0-9a-fA-F]{64}$/
+/** A WebAuthn transport token; the browser may report one the wallet has never seen. */
+const TRANSPORT = /^[a-z][a-z0-9-]{0,15}$/
+const MAX_TRANSPORTS = 8
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
+
+/**
+ * A non-empty, bounded list of transport tokens: the one shape the wire and the stored material
+ * admit. Checked over a dense copy, so a hole counts as a non-token.
+ */
+export const isTransportList = (value: unknown): value is readonly string[] =>
+  Array.isArray(value) &&
+  value.length > 0 &&
+  value.length <= MAX_TRANSPORTS &&
+  Array.from(value).every((t) => typeof t === "string" && TRANSPORT.test(t))
 
 /** Shape checks only; the wallet's anchors decide what the material is worth. */
 export function validateBridgeMessage(input: unknown, expected: { rpId: string }): BridgeVerdict {
@@ -91,6 +110,9 @@ export function validateBridgeMessage(input: unknown, expected: { rpId: string }
     candidates[slot] = value
   }
   if (!candidates.first && !candidates.second) return { ok: false, reason: "candidates" }
+  if (input.transports !== undefined && !isTransportList(input.transports)) {
+    return { ok: false, reason: "transports" }
+  }
   return {
     ok: true,
     message: {
@@ -102,6 +124,7 @@ export function validateBridgeMessage(input: unknown, expected: { rpId: string }
       credentialId: input.credentialId,
       pubkeyHex: input.pubkeyHex,
       candidates,
+      ...(input.transports ? { transports: [...input.transports] } : {}),
     },
   }
 }

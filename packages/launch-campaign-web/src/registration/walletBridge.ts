@@ -87,6 +87,7 @@ function postToWalletBridge(identity: CampaignIdentity): boolean {
     credentialId: identity.passkey.credentialId,
     pubkeyHex: identity.passkey.pubkeyHex,
     candidates: identity.candidates,
+    ...(identity.passkey.transports ? { transports: identity.passkey.transports } : {}),
   }
   frame.pending = message.nonce
   frame.acked = false

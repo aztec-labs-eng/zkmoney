@@ -199,10 +199,12 @@ shared credential is the link.
 
 **Bridge** (`src/registration/walletBridge.ts`): the completion screens also mount a hidden frame of
 the wallet's `/bridge.html` while this page still holds the identity it derived, and the hand-off
-click posts the passkey's public key and the derived master-key candidate into it (`postMessage`,
-targeted at the wallet origin only) before opening the wallet, so the wallet enters without a second
-passkey prompt. The material never touches this origin's storage or the URL; a reloaded screen has
-none and posts nothing. The wallet accepts the frame only from the campaign origin it was built with
+click posts the passkey's public key, the derived master-key candidates and, when the creation
+reported them, the passkey's transports into it (`postMessage`, targeted at the wallet origin only)
+before opening the wallet, so the wallet enters without a second passkey prompt and records how the
+passkey is reached before its first signature. The master-key candidates never touch this origin's
+storage or the URL (the public key and transports live on the stored passkey hint, and the public
+key also rides the deep link); a reloaded screen holds no candidates and posts nothing. The wallet accepts the frame only from the campaign origin it was built with
 (`VITE_CAMPAIGN_URL`, web-wallet) and answers with an ack the campaign never waits for, so a wallet
 without the page, or one built for another campaign, degrades to the deep link above. So does every WebKit browser (Safari, all of iOS): WebKit gives a cross-origin frame storage keyed on the top-level origin, so the wallet tab never sees the write. Accepted for now.
 
