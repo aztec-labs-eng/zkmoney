@@ -543,7 +543,8 @@ button {
   margin-bottom: 12px;
 }
 
-/* "● CLAIM UNTIL  Sep 9, 10:47", directly under the Tag Card. */
+/* "🔔 CLAIM TAG UNTIL  Sep 9, 10:47 ●", directly under the Tag Card; clicking it opens the
+   reminder options. */
 .lcw-claim-until {
   margin: 0 0 32px;
   display: flex;
@@ -555,15 +556,18 @@ button {
   border: 1px solid rgba(255, 255, 255, 0.05);
   font-size: 12px;
   font-weight: 500;
+  transition: background-color 0.15s ease;
+}
+
+.lcw-claim-until:hover {
+  background-color: rgba(255, 255, 255, 0.07);
 }
 
 .lcw-claim-until__label {
-  letter-spacing: 1px;
   color: var(--text-secondary);
 }
 
 .lcw-claim-until__value {
-  font-weight: 600;
   color: #fff;
 }
 
@@ -625,24 +629,6 @@ button {
   font-size: 12px;
   text-align: center;
   color: var(--text-secondary);
-}
-
-.lcw-waitlist__remind {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 1px;
-  padding: 4px;
-  border: none;
-  background: none;
-  color: #fff;
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.lcw-waitlist__remind:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 
 /* ---- Tag card ------------------------------------------------------------ */

@@ -1,4 +1,5 @@
 import { useEffect } from "react"
+import iconBell from "../assets/icon-bell.svg"
 import { FRIENDS_FOR_FREE_TAG } from "../../lib/rewards/constants"
 import { ActionRow, personIcon, windowIcon } from "../components/ActionRow"
 import { Backdrop, GradientButton, LandingHeader } from "../components/Chrome"
@@ -48,11 +49,17 @@ export function Waitlist() {
       <main className="lcw-waitlist__content">
         <h1 className="lcw-waitlist__headline">You reserved</h1>
         <TagCard handle={user.handle} />
-        <p className="lcw-claim-until">
-          <span className="lcw-status__dot" />
-          <span className="lcw-claim-until__label">CLAIM UNTIL</span>
+        {/* Also the one entry point to the reminder options. */}
+        <button
+          className="lcw-claim-until"
+          title="Remind me before my reservation ends"
+          onClick={() => openFlow("notifications")}
+        >
+          <img src={iconBell} alt="" width={14} height={14} />
+          <span className="lcw-claim-until__label">CLAIM TAG UNTIL</span>
           <span className="lcw-claim-until__value">{deadlineFormat.format(reservedUntil)}</span>
-        </p>
+          <span className="lcw-status__dot" />
+        </button>
         <p className="lcw-waitlist__subhead">Earn it free, or buy it and get in today.</p>
         <div className="lcw-waitlist__earn">
           <div className="lcw-waitlist__earn-actions">
@@ -94,12 +101,6 @@ export function Waitlist() {
             Buy tag, get in today
           </GradientButton>
           {buyTagHelper() && <p className="lcw-waitlist__buy-helper">{buyTagHelper()}</p>}
-          <button className="lcw-waitlist__remind" onClick={() => openFlow("notifications")}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-              <path d="M20 17h2v2H2v-2h2v-7a8 8 0 1 1 16 0v7Zm-2 0v-7a6 6 0 1 0-12 0v7h12Zm-9 4h6v2H9v-2Z" />
-            </svg>
-            Remind me before my reservation ends
-          </button>
         </div>
       </main>
     </div>
