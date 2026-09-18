@@ -31,6 +31,7 @@
     "test:contacts-layout": "node --test --test-concurrency=1 test/browser/contactsGeometry.browser.mjs",
     "test:wallet-modal": "node --test test/browser/rainbowkitModal.browser.mjs",
     "test:modal-badges": "node --test --test-concurrency=1 test/browser/modalBadges.browser.mjs",
+    "test:qr-sheets": "node --test --test-concurrency=1 test/browser/qrSheets.browser.mjs",
     "test:qr": "vitest run --config vitest.qr.config.ts",
     "test:reports": "vitest run --config vitest.reports.config.ts",
     "test:passkey-rp-browser": "pnpm run build:passkey-web && node test/browser/passkeyRp.browser.mjs"
