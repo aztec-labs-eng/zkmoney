@@ -559,8 +559,67 @@ button {
   transition: background-color 0.15s ease;
 }
 
+.lcw-claim-until {
+  position: relative;
+}
+
 .lcw-claim-until:hover {
   background-color: rgba(255, 255, 255, 0.07);
+}
+
+/* Styled tooltip above the pill; hover-capable pointers and keyboard focus only, so touch taps go
+   straight to the reminder options. */
+.lcw-tooltip {
+  position: absolute;
+  bottom: calc(100% + 9px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #181818;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 120ms ease, visibility 120ms;
+}
+
+.lcw-tooltip::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  margin-top: -5px;
+  transform: translateX(-50%) rotate(45deg);
+  background: #181818;
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+@media (hover: hover) {
+  .lcw-claim-until:hover .lcw-tooltip {
+    opacity: 1;
+    visibility: visible;
+    transition-delay: 150ms;
+  }
+}
+
+.lcw-claim-until:focus-visible .lcw-tooltip {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 150ms;
+}
+
+.lcw-claim-until--tip-off .lcw-tooltip {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  transition-delay: 0ms !important;
 }
 
 .lcw-claim-until__label {

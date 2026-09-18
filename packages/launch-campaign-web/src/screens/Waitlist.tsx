@@ -1,4 +1,4 @@
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 import iconBell from "../assets/icon-bell.svg"
 import { FRIENDS_FOR_FREE_TAG } from "../../lib/rewards/constants"
 import { ActionRow, userSharedLineIcon, walletLineIcon } from "../components/ActionRow"
@@ -28,9 +28,16 @@ export const deadlineFormat = new Intl.DateTimeFormat("en-US", {
 export function Waitlist() {
   const { user, verifiedRoles, openFlow } = useApp()
   const { justJoined } = useApp()
+  const [tipSuppressed, setTipSuppressed] = useState(false)
   useEffect(() => {
     pingOncePerVisit("campaign_queue_viewed")
     mountWalletBridge()
+  }, [])
+  // Escape hides the tooltip even when the pill is only hovered, not focused.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setTipSuppressed(true)
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
   }, [])
   if (!user) return null
 
@@ -49,16 +56,23 @@ export function Waitlist() {
       <main className="lcw-waitlist__content">
         <h1 className="lcw-waitlist__headline">You reserved</h1>
         <TagCard handle={user.handle} />
-        {/* Also the one entry point to the reminder options. */}
+        {/* Also the one entry point to the reminder options. The tooltip is hover/focus-driven in
+            CSS (none on touch, where hover never matches); Escape suppresses it until the pointer
+            leaves. */}
         <button
-          className="lcw-claim-until"
-          title="Remind me before my reservation ends"
+          className={"lcw-claim-until" + (tipSuppressed ? " lcw-claim-until--tip-off" : "")}
+          aria-label="Remind me before my reservation ends"
           onClick={() => openFlow("notifications")}
+          onMouseLeave={() => setTipSuppressed(false)}
+          onBlur={() => setTipSuppressed(false)}
         >
           <img src={iconBell} alt="" width={14} height={14} />
           <span className="lcw-claim-until__label">CLAIM TAG UNTIL</span>
           <span className="lcw-claim-until__value">{deadlineFormat.format(reservedUntil)}</span>
           <span className="lcw-status__dot" />
+          <span className="lcw-tooltip" role="tooltip" aria-hidden>
+            Remind me before my reservation ends
+          </span>
         </button>
         <p className="lcw-waitlist__subhead">Earn it free, or buy it and get in today.</p>
         <div className="lcw-waitlist__earn">
