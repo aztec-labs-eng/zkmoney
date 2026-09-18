@@ -1,7 +1,7 @@
 import { useEffect } from "react"
 import iconBell from "../assets/icon-bell.svg"
 import { FRIENDS_FOR_FREE_TAG } from "../../lib/rewards/constants"
-import { ActionRow, personIcon, windowIcon } from "../components/ActionRow"
+import { ActionRow, userSharedLineIcon, walletLineIcon } from "../components/ActionRow"
 import { Backdrop, GradientButton, LandingHeader } from "../components/Chrome"
 import { ConfettiBurst } from "../components/ConfettiBurst"
 import { TagCard } from "../components/TagCard"
@@ -72,7 +72,7 @@ export function Waitlist() {
                   : {
                       kind: "cta",
                       label: "Verify",
-                      icon: windowIcon,
+                      icon: walletLineIcon,
                       onClick: () => openFlow("verify-zk"),
                     }
               }
@@ -84,7 +84,7 @@ export function Waitlist() {
               status={{
                 kind: "cta",
                 label: "Invite",
-                icon: personIcon,
+                icon: userSharedLineIcon,
                 onClick: () => openFlow("invite"),
               }}
             />
