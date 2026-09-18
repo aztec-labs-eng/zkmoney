@@ -60,7 +60,7 @@ jobs:
 
       # These suites have no sandbox, ports or shared mutable runtime state. GitHub runs at most ten
       # background steps at once and queues the rest; the implicit wait reports a failure only after
-      # every suite has finished, retaining the old matrix's fail-fast: false behaviour.
+      # every suite has finished.
       - parallel:
           - name: config-client
             run: cd packages/config-client && pnpm test && pnpm typecheck:test
