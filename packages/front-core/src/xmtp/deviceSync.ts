@@ -34,6 +34,13 @@ export interface DeviceSyncLogger {
 export const ARCHIVE_PUBLISH_INTERVAL_MS = 15 * 60_000
 
 /**
+ * A browser SDK whose archive listing always throws would otherwise log a panic on every poll.
+ * After this many consecutive failures the importer stops asking and relies on the live sync
+ * request, which carries the same replies.
+ */
+export const ARCHIVE_LIST_FAILURE_LIMIT = 3
+
+/**
  * Pull history into a fresh installation. Must run before the inbox driver starts: archived
  * messages are older than anything live, so an advanced cursor would skip them.
  */
@@ -88,15 +95,31 @@ export function startHistoryImporter(
   let stopped = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let initialized = false
+  let listFailures = 0
   const seen = new Set<string>()
+  const listPins = async (): Promise<string[] | undefined> => {
+    if (listFailures >= ARCHIVE_LIST_FAILURE_LIMIT) return undefined
+    try {
+      const pins = await port.listSyncArchivePins()
+      listFailures = 0
+      return pins.filter((pin) => !pin.startsWith(archivePinPrefix(port)))
+    } catch (err) {
+      listFailures += 1
+      log.warn(
+        listFailures >= ARCHIVE_LIST_FAILURE_LIMIT
+          ? "[xmtp deviceSync] archive list keeps failing; replies now arrive by live sync only"
+          : "[xmtp deviceSync] archive list failed",
+        err,
+      )
+      return undefined
+    }
+  }
   const poll = async (): Promise<void> => {
     try {
       await port.syncAllDeviceSyncGroups()
       if (stopped) return
-      const pins = (await port.listSyncArchivePins()).filter(
-        (pin) => !pin.startsWith(archivePinPrefix(port)),
-      )
-      if (stopped) return
+      const pins = await listPins()
+      if (stopped || pins === undefined) return
       if (!initialized) {
         // Match initial recovery's newest-archive policy, without downloading a week's
         // worth of full-history snapshots on every mount. Subsequent replies are all handled.
