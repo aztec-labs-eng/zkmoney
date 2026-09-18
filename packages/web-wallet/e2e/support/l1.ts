@@ -11,6 +11,7 @@ import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { Page } from "@playwright/test"
 import { REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
+import { fixtureRequest, sharedStack } from "../../../../scripts/e2e/suite-client"
 
 const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
 export const L1_RPC = process.env.E2E_L1_RPC ?? "http://localhost:8545"
@@ -147,6 +148,10 @@ export async function fundRegistrationDeposit(depositAddress: string): Promise<v
 
 /** Send `amount` of the fee token to a SIPA deposit address, for the relayer to sweep. */
 export async function fundSipaAddress(depositAddress: string, amount: bigint): Promise<void> {
+  if (sharedStack()) {
+    await fixtureRequest("sipa", { to: depositAddress, amount: amount.toString() })
+    return
+  }
   mintToken((await pinnedDeployment()).token, depositAddress, amount)
 }
 
@@ -160,6 +165,14 @@ export async function fundSipaAddress(depositAddress: string, amount: bigint): P
  * deposit rail use it to get to a funded wallet fast.
  */
 export async function fundWalletBalance(page: Page, l2Address: string, amount: bigint) {
+  if (sharedStack()) {
+    const params = await fixtureRequest("deposit", { to: l2Address, amount: amount.toString() })
+    await page.evaluate(
+      (p) => localStorage.setItem("webwallet.pendingDeposits", JSON.stringify([p])),
+      params,
+    )
+    return
+  }
   const out = execSync(`pnpm exec tsx scripts/fundSandboxOxideDeposit.ts ${l2Address} ${amount}`, {
     cwd: BACKEND_DIR,
     stdio: "pipe",

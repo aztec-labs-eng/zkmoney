@@ -10,6 +10,8 @@
  * however many txs a helper happened to send.
  */
 
+import { fixtureRequest, sharedProgress, sharedStack } from "../../../../scripts/e2e/suite-client"
+
 const NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
 
 /**
@@ -90,6 +92,7 @@ async function nodeDebug(method: string, params: unknown[] = []): Promise<void> 
 
 /** Mines `count` empty L2 blocks, so pending L1→L2 messages ripen. */
 export async function mineBlocks(count = 1): Promise<void> {
+  if (sharedStack()) return sharedProgress(count)
   for (let i = 0; i < count; i++) {
     // The debug builder loses a race with the automine sequencer now and then ("buildEmptyBlock:
     // runBuild returned undefined"); one block later it wins, so retry briefly before failing.
@@ -111,10 +114,15 @@ export async function mineBlocks(count = 1): Promise<void> {
  * happens to move.
  */
 export async function warpChainBy(seconds: number): Promise<void> {
+  if (sharedStack()) {
+    await fixtureRequest("warp", { seconds })
+    return
+  }
   await nodeDebug("warpL2TimeAtLeastBy", [seconds])
 }
 
 /** Advances L1 and L2 time to at least `unixSeconds` — see {@link ./global-setup.ts}. */
 export async function warpChainTo(unixSeconds: number): Promise<void> {
+  if (sharedStack()) throw new Error("Shared chain time is initialized once by its host")
   await nodeDebug("warpL2TimeAtLeastTo", [unixSeconds])
 }

@@ -3,6 +3,7 @@ import { existsSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { warpChainTo } from "./chain"
+import { fixtureRequest, sharedStack } from "../../../../scripts/e2e/suite-client"
 
 const RELAYER_BIN = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -55,6 +56,10 @@ async function waitForRelayer(timeoutMs = 20 * 60 * 1000): Promise<void> {
  * has been up. A fresh sandbox (CI) is already there, so this is a no-op.
  */
 export default async function globalSetup() {
+  if (sharedStack()) {
+    await fixtureRequest("health")
+    return
+  }
   await warpChainTo(Math.floor(Date.now() / 1000))
   await waitForRelayer()
 }

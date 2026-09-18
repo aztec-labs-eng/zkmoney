@@ -108,10 +108,15 @@ jobs:
           - name: detect-domains
             run: node --test .github/scripts/detect-domains.test.mjs
 
-          # Validate the shared-E2E suite inventory and scheduling rules on a cheap runner.
+          # The shared-E2E harness: the chain coordinator's mining/warp/idempotency rules, the
+          # suite manifest and the matrix it emits. Pure node — no sandbox, no workspace build —
+          # so the rules that keep suites from racing each other are checked on a cheap runner
+          # rather than only at the moment a 45-minute E2E job depends on them.
+          # tsx, because the TypeScript modules import each other by `.js` specifier.
           - name: shared-e2e-harness
             run:
-              node --test scripts/e2e/*.test.mjs
+              node --test scripts/e2e/*.test.mjs && cd packages/backend && pnpm exec tsx --test
+              ../../scripts/e2e/*.test.ts
 
           - name: check-manifest-factory
             run: node --test .github/scripts/check-manifest-factory.test.mjs

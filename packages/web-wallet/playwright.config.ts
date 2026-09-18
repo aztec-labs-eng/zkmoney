@@ -1,5 +1,6 @@
 import { defineConfig, devices } from "@playwright/test"
 import { e2eBuildEnv } from "../../scripts/e2e/build-env"
+import { sharedStack } from "../../scripts/e2e/suite-client"
 
 // E2e against the LOCAL SANDBOX stack (bring it up first: `pnpm sandbox:up`).
 // Serves a production build via `vite preview` — the dev server's dep
@@ -74,11 +75,13 @@ export default defineConfig({
       slowMo: SLOW_MO,
     },
   },
-  webServer: {
-    command: `pnpm build && pnpm preview --port ${PORT} --strictPort`,
-    env: e2eBuildEnv,
-    port: PORT,
-    timeout: 420_000,
-    reuseExistingServer: !!process.env.PW_REUSE_SERVER,
-  },
+  webServer: sharedStack()
+    ? undefined
+    : {
+        command: `pnpm build && pnpm preview --port ${PORT} --strictPort`,
+        env: e2eBuildEnv,
+        port: PORT,
+        timeout: 420_000,
+        reuseExistingServer: !!process.env.PW_REUSE_SERVER,
+      },
 })
