@@ -184,17 +184,23 @@ export function isScheduledPayload(input: string | undefined): boolean {
   }
 }
 
-/** The managed schedule: the name this apply adopted if it found one, else the worker name. */
+/** The managed schedule: the identity this apply adopted if it found one, else the worker name. */
 export function scheduleIdentity(tier: string): ScheduleIdentity {
-  const group = workerName(tier)
+  const worker = workerName(tier)
   try {
-    const adopted: unknown = JSON.parse(readFileSync(ADOPTION_TFVARS, "utf8"))
-    const name = (adopted as { facts_schedule_name?: unknown } | null)?.facts_schedule_name
-    if (typeof name === "string" && name) return { name, group }
+    const adopted = JSON.parse(readFileSync(ADOPTION_TFVARS, "utf8")) as {
+      facts_schedule_name?: unknown
+      facts_schedule_group?: unknown
+    } | null
+    const name = adopted?.facts_schedule_name
+    const group = adopted?.facts_schedule_group
+    if (typeof name === "string" && name) {
+      return { name, group: typeof group === "string" && group ? group : worker }
+    }
   } catch {
-    // No adoption file: Terraform names the schedule after the worker.
+    // No adoption file: Terraform names the schedule and its group after the worker.
   }
-  return { name: group, group }
+  return { name: worker, group: worker }
 }
 
 /** Confirms from Scheduler, never from saved Terraform output, that the schedule is paused. */

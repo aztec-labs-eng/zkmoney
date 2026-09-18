@@ -222,13 +222,16 @@ test("verify reads the Terraform schedule output and accepts Terraform's key ord
 
 test("the paused command confirms the adopted schedule from Scheduler, not saved output", () => {
   const { root, env } = rollout({ FAKE_SCHEDULE: '{"State":"DISABLED"}' })
-  writeFileSync(join(root, ADOPTION_TFVARS), '{"facts_schedule_name":"legacy-hourly"}')
+  writeFileSync(
+    join(root, ADOPTION_TFVARS),
+    '{"facts_schedule_name":"legacy-hourly","facts_schedule_group":"default"}',
+  )
   const result = sh(launcher, ["paused", "staging"], root, env)
   assert.equal(result.status, 0, result.stderr)
-  assert.match(result.stdout, /launch-campaign-facts-staging\/legacy-hourly is paused/)
+  assert.match(result.stdout, /default\/legacy-hourly is paused/)
   assert.match(
     readFileSync(env.SCHEDULE_CALLS!, "utf8"),
-    /--name legacy-hourly --group-name launch-campaign-facts-staging/,
+    /--name legacy-hourly --group-name default/,
   )
 })
 
