@@ -9,7 +9,13 @@ import {
   wipeBrowserData,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
-import { depositRecords, navigateTo, SIPA_POOL_TARGET, waitForDepositPool } from "../support/wallet"
+import {
+  depositRecords,
+  navigateTo,
+  SIPA_POOL_TARGET,
+  waitForDepositAddress,
+  waitForDepositPool,
+} from "../support/wallet"
 
 /**
  * Self-resolved deposit addresses take per-day nonce slots counting down from the top of the nonce
@@ -76,27 +82,20 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   })
   await onboard(page, handle, FLOW_TIMEOUT)
 
-  // Device A: broadcast several slots today. The pool holds one address, so hand addresses out
-  // until enough have been broadcast; each hand-out pops the pool and the refill broadcasts the
-  // next. The slot entry only keeps the latest hand-out, so collect after every refill.
+  // Device A: broadcast several slots today. The pool holds one address, and opening the Deposit
+  // screen pops it (the screen shows the address, not Generate), so open it once per slot; the
+  // refill broadcasts the next. The slot entry only keeps the latest hand-out, so collect after
+  // every refill.
   await waitForDepositPool(page, SIPA_POOL_TARGET)
   const seenA = new Map<string, Derivation>()
   const collectA = async () => {
     for (const d of await derivations(page)) seenA.set(d.address.toLowerCase(), d)
   }
   await collectA()
-  await navigateTo(page, "Deposit")
-  await page
-    .getByRole("button", { name: "Got it!" })
-    .click({ timeout: 15_000 })
-    .catch(() => {})
-  // Opening the screen already handed one out.
-  await expect(page.getByTestId("deposit-address")).toBeVisible({ timeout: 300_000 })
-  await waitForDepositPool(page, SIPA_POOL_TARGET)
-  await collectA()
   while (seenA.size < SLOTS_A) {
-    await page.getByRole("button", { name: "Generate", exact: true }).click({ timeout: 15_000 })
-    await expect(page.getByTestId("deposit-address")).toBeVisible({ timeout: 300_000 })
+    await navigateTo(page, "Home")
+    await navigateTo(page, "Deposit")
+    await waitForDepositAddress(page)
     await waitForDepositPool(page, SIPA_POOL_TARGET)
     await collectA()
   }
