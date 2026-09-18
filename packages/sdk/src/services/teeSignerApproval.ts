@@ -1,0 +1,70 @@
+/**
+ * Wallet-side gate on the OxideToken's `approved_signers` map. Nothing on chain rejects a transfer
+ * signed by an enclave the token has not approved: the notes mine, then every recipient's PXE
+ * drops them in `validate_note` and the balance silently reads 0. The L1 portal binding a
+ * `FleetSigner` verifies at connect time is not this approval, so the wallet checks the L2 map
+ * itself, on the key that actually signed, before any tx is assembled.
+ *
+ * Consumes `fetchSignerApprovalWitness` from oxide-client; the slot derivation is not copied.
+ */
+
+import type { AztecNode } from "@aztec/aztec.js/node"
+import type { EthAddress } from "@aztec/foundation/eth-address"
+import { createLogger } from "@aztec/foundation/log"
+import type { AztecAddress } from "@aztec/stdlib/aztec-address"
+import type { BlockHash } from "@aztec/stdlib/block"
+import { fetchSignerApprovalWitness } from "@oxide/oxide-client/signer_approval.js"
+import { ethAddressFromSecpPublicKey } from "@oxide/oxide-lib/attestation/user_data.js"
+import { computeSignerApprovalLeafSlot } from "@oxide/oxide-lib/hash.js"
+import type { SecpPublicKey } from "@oxide/oxide-lib/types.js"
+
+const logger = createLogger("sdk:tee-signer-approval")
+
+/** The signing enclave is registered on L1 but not approved on the token, so its notes would be dropped. */
+export class TeeSignerNotApprovedError extends Error {
+  constructor(
+    readonly tokenAddress: AztecAddress,
+    readonly enclaveAddress: EthAddress,
+    /** secp256k1 x coordinate of the signing key, hex. */
+    readonly publicKeyX: string,
+  ) {
+    super(
+      `Signing enclave ${enclaveAddress.toString()} is not approved on token ${tokenAddress.toString()}; refusing to sign with it.`,
+    )
+    this.name = "TeeSignerNotApprovedError"
+  }
+}
+
+export interface AssertTeeSignerApprovedArgs {
+  node: Pick<AztecNode, "getPublicDataWitness">
+  tokenAddress: AztecAddress
+  /** The key that signed (or will sign), read from the signer once. */
+  publicKey: SecpPublicKey
+  /** Block the approval is read at: the operation anchor at sign time, `latest` at connect time. */
+  blockHash: BlockHash
+}
+
+/**
+ * Resolves when `publicKey` is approved on `tokenAddress` at `blockHash`. Approved means the
+ * witness leaf is the key's own slot and holds 1; a low leaf (slot never written) or a 0 value
+ * throws {@link TeeSignerNotApprovedError}. A missing witness (unknown block) propagates raw.
+ */
+export async function assertTeeSignerApproved(args: AssertTeeSignerApprovedArgs): Promise<void> {
+  const { node, tokenAddress, publicKey, blockHash } = args
+  const [leafSlot, witness] = await Promise.all([
+    computeSignerApprovalLeafSlot(tokenAddress, publicKey),
+    fetchSignerApprovalWitness(node, tokenAddress, publicKey, blockHash),
+  ])
+  const leaf = witness.leafPreimage.leaf
+  if (leaf.slot.equals(leafSlot) && leaf.value.toBigInt() === 1n) return
+
+  const enclaveAddress = ethAddressFromSecpPublicKey(publicKey)
+  const publicKeyX = publicKey.x.toString()
+  logger.warn("refusing TEE signer: not approved on token", {
+    token: tokenAddress.toString(),
+    enclave: enclaveAddress.toString(),
+    publicKeyX,
+    block: blockHash.toString(),
+  })
+  throw new TeeSignerNotApprovedError(tokenAddress, enclaveAddress, publicKeyX)
+}
