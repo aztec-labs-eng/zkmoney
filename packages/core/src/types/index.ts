@@ -64,7 +64,6 @@ export interface ContractServiceOptions {
    * compilation (the dual-stack mobile app supplies its vendored v4 set).
    */
   resolveGenerationArtifact?: (contract: ContractName) => unknown | null
-  resolveClassArtifact?: (classId: string) => Promise<ContractArtifact>
   onL1AddressesLoaded?: (addresses: { token: string; portal: string }) => void
 }
 
@@ -159,8 +158,6 @@ export interface OxideEnvTuple {
   ensDomain?: string
   /** SIPA stealth-deposit surface; `pool`, `subsidyManager`, `l2SipaBroadcaster` roll per deployment. */
   sipaFactory?: string
-  sipaRecoveryProtocol?: "legacy-eoa" | "account"
-  withdrawalProtocol?: "legacy" | "l1-operation"
   /** The latest CCIP resolution module (`NameRegistry.resolver`) — the `resolve` target. */
   sipaResolver?: string
   /** The blessed RegistrationController — the payment-policy contract holding the registration

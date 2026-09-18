@@ -28,7 +28,7 @@ vi.mock("../src/platform/storage/handoffMaterial", async (importOriginal) => ({
 }))
 vi.mock("../src/features/onboarding/recoveryProbes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/recoveryProbes")>()),
-  anchorTiers: () => h.tiers,
+  anchorTiers: async () => h.tiers,
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ rpId: "localhost" }) }))
 vi.mock("../src/config/oxideTuple", () => ({
@@ -39,32 +39,6 @@ vi.mock("../src/config/oxideTuple", () => ({
   }),
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   l1PublicClient: () => ({}),
-}))
-/** One published generation that admits, holding no name: the legitimate new-user control. */
-const unnamedGenerations = {
-  reader: {
-    predictAccountAddress: async () => `0x${"33".repeat(20)}`,
-    readNameOf: async () => `0x${"0".repeat(64)}`,
-    readAccountMetadataRegistry: async () => `0x${"23".repeat(20)}`,
-    readUserRecord: async () => null,
-    readNamePortalRegistry: async () => `0x${"22".repeat(20)}`,
-    readFactoryImplementation: async () => `0x${"11".repeat(19)}dd`,
-  },
-  registry: `0x${"22".repeat(20)}`,
-  rollupVersion: "1",
-  catalog: [
-    {
-      fpcAddress: `0x${"0b".repeat(32)}`,
-      accountFactory: `0x${"11".repeat(20)}`,
-      implementation: `0x${"11".repeat(19)}dd`,
-      namePortal: `0x${"11".repeat(19)}ee`,
-      rollupVersion: "1",
-    },
-  ],
-}
-vi.mock("../src/features/onboarding/oxideGenerations", () => ({
-  loadOxideGenerations: async () => unnamedGenerations,
-  generationFactories: () => [`0x${"11".repeat(20)}`],
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -171,7 +145,6 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     ])
     const { gate } = gateFor()
     const result = await enterWithPasskey(wallet as never, config, undefined, {
-      contractService: {} as never,
       gate,
       tiers: masterKeyOnly(created.secretKey),
       chooser: true,
@@ -195,7 +168,6 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     const { ceremony, created, wallet, deriveAccountAddress } = await freshBrowserWithPasskey()
     const { gate } = gateFor()
     const result = await enterWithPasskey(wallet as never, config, undefined, {
-      contractService: {} as never,
       gate,
       tiers: masterKeyOnly(created.secretKey),
       chooser: true,
@@ -228,7 +200,6 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     }
     const signIn = (wallet: unknown, tiers: AnchorTier[]) =>
       enterWithPasskey(wallet as never, config, undefined, {
-        contractService: {} as never,
         gate: gateFor().gate,
         tiers,
         chooser: true,
@@ -337,7 +308,6 @@ describe("a sign-in anchored only by the master key adopts the credential's real
         h.tiers = masterKeyOnly(created.secretKey)
         const resolved = await resolveHandoff(
           wallet as never,
-          {} as never,
           config,
           hintsFor(created),
           gateFor().gate,
@@ -355,7 +325,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
         h.tiers = [{ name: "campaign", probes: [async () => "absent"] }]
         const before = held()
         await expect(
-          resolveHandoff(wallet as never, {} as never, config, hintsFor(created), gateFor().gate),
+          resolveHandoff(wallet as never, config, hintsFor(created), gateFor().gate),
         ).rejects.toMatchObject({ name: "NoWalletForPasskeyError" })
         committedNothing(createObsidionAccount, before)
       })

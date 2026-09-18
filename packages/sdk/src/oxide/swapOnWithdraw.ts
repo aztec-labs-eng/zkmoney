@@ -10,10 +10,9 @@ import {
   type SwapEscrowArgs,
 } from "@oxide/l1-contracts"
 import {
-  type BroadcastL1Operation,
+  encodeL1OperationCalldata,
   L1OperationCondition,
 } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import { broadcastL1Operation } from "@oxide/oxide-client/broadcaster_calls.js"
 import { encodeFunctionData, multicall3Abi } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
 import type { SIPABroadcasterContract } from "@obsidion/contracts"
@@ -220,29 +219,24 @@ export async function readFpcFundingCut(
 /**
  * The L1-operation broadcast completing a swap plan: `SwapEscrowFactory` is the target, the
  * withdrawn token is the relayer's payout, the escrow `deployAndExecute` calldata is the payload,
- * executable once the escrow has a token balance. The encoder
+ * executable once the broadcast block is proven and the withdrawal sits in the Outbox. The encoder
  * owns the tier→method mapping; dispatching on `tier.method` is the same call oxide-client's
  * `broadcastL1Operation` makes.
  */
 export function swapBroadcastCall(
   broadcaster: SIPABroadcasterContract,
-  plan: Pick<SwapOnWithdrawPlan, "deployCalldata" | "escrow">,
+  plan: Pick<SwapOnWithdrawPlan, "deployCalldata">,
   addresses: { swapEscrowFactory: Address; dai: Address },
 ): ContractFunctionInteraction {
-  return broadcastL1Operation(broadcaster, swapL1Operation(plan, addresses))
-}
-
-export function swapL1Operation(
-  plan: Pick<SwapOnWithdrawPlan, "deployCalldata" | "escrow">,
-  addresses: { swapEscrowFactory: Address; dai: Address },
-): BroadcastL1Operation {
-  return {
-    target: EthAddress.fromString(addresses.swapEscrowFactory),
-    payoutToken: EthAddress.fromString(addresses.dai),
-    calldata: Buffer.from(plan.deployCalldata.slice(2), "hex"),
-    condition: L1OperationCondition.balance(
-      EthAddress.fromString(addresses.dai),
-      EthAddress.fromString(plan.escrow),
-    ),
-  }
+  const { tier, bytesLen, fields } = encodeL1OperationCalldata(
+    Buffer.from(plan.deployCalldata.slice(2), "hex"),
+  )
+  const method = (broadcaster.methods as Record<string, (...a: unknown[]) => unknown>)[tier.method]
+  return method!(
+    EthAddress.fromString(addresses.swapEscrowFactory),
+    EthAddress.fromString(addresses.dai),
+    bytesLen,
+    fields,
+    L1OperationCondition.broadcastBlockProven(),
+  ) as ContractFunctionInteraction
 }

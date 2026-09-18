@@ -232,34 +232,6 @@ export function broadcastAvmExecutionGas(
   )
 }
 
-export function operationBroadcastMarginal(
-  measured: ClaimFpcMeasuredTx,
-  publicCalls: 1 | 2,
-  budgetedBase: ClaimFpcMeasuredTx,
-): ClaimFpcMeasuredTx {
-  const execution = avmExecutionGas(
-    measured,
-    entrypointEffects(),
-    publicCalls,
-    "L1 operation broadcast",
-  )
-  const effects = mergeEffects(
-    entrypointEffects(),
-    authorizeIntentsEffects(),
-    registrationGateEffects(),
-    paylinkExitWorstEffects(),
-  )
-  const publicGas = txGasWithPublicCalls(effects, publicCalls)
-  const privateGas = privateSideEffectGas(effects)
-  const baseEffects = privateSideEffectGas(entrypointEffects())
-  const marginal = subGas(
-    addGas(publicGas, execution),
-    privateGas,
-    subGas(budgetedBase, baseEffects),
-  )
-  return { daGas: Math.max(0, marginal.daGas), l2Gas: Math.max(0, marginal.l2Gas) }
-}
-
 /**
  * The first deposit of a fresh account, as one tx: a subscribe through `gate` and the broadcast.
  * What `subscribe[registration,sipa_broadcaster.broadcast_sipa]` measures. The budgets assert the

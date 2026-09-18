@@ -8,7 +8,6 @@ import {
   normalizeTag,
   useAccountContext,
   useAztecContext,
-  useContractServiceContext,
   useConfigValue,
   type NameClaimResponse,
   type OxideResumeOutcome,
@@ -205,7 +204,6 @@ export function OnboardingScreen({
   const navigate = useNavigate()
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
-  const { contractService } = useContractServiceContext()
   const { createAccount, setObsidionAccount } = useAccountContext()
   const next = useNextRoute()
   // Omit empty `next` so a direct /claim visit doesn't write `{ next: undefined }` into history.
@@ -547,16 +545,8 @@ export function OnboardingScreen({
     }
     retryRef.current = enterPasskeyStep
     return acquireAndClaim(async (gen) => {
-      if (!obsidionWallet || !contractService) {
-        throw new Error("wallet is still starting, try again in a moment")
-      }
-      const resolved = await resolveHandoff(
-        obsidionWallet,
-        contractService!,
-        config,
-        passkeyHints,
-        gate,
-      )
+      if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
+      const resolved = await resolveHandoff(obsidionWallet, config, passkeyHints, gate)
       // Cancelled while the prompt was up: the ceremony cannot be aborted, but its result can be
       // dropped. Nothing is written yet, so the next click simply asks again. Past this point
       // Cancel is withdrawn: adoption runs to the end or fails on its own.
@@ -1653,19 +1643,22 @@ export function OnboardingScreen({
                   onRestart={needsRefund ? restartAfterRefund : replaceAtEarnedPrice}
                 />
               )}
-              {broadcastSpent && record && !wrongChain && canManualRegistrationSweep(record) && (
-                <section aria-label="Complete earned registration">
-                  <p>
-                    {custodyHeld || depositReceived || depositAdmitted
-                      ? "The new address has received your deposit. Choose Sweep manually to finish registration."
-                      : refundedFrom
-                      ? "The original deposit was refunded. Fund this new address with the earned 5 DAI total, then choose Sweep manually to finish registration."
-                      : "Fund this new address with the earned 5 DAI total, then choose Sweep manually to finish registration."}{" "}
-                    The connected Ethereum wallet pays gas.
-                  </p>
-                  <ManualSweepAction record={record} />
-                </section>
-              )}
+              {broadcastSpent &&
+                record &&
+                !wrongChain &&
+                canManualRegistrationSweep(record) && (
+                  <section aria-label="Complete earned registration">
+                    <p>
+                      {custodyHeld || depositReceived || depositAdmitted
+                        ? "The new address has received your deposit. Choose Sweep manually to finish registration."
+                        : refundedFrom
+                        ? "The original deposit was refunded. Fund this new address with the earned 5 DAI total, then choose Sweep manually to finish registration."
+                        : "Fund this new address with the earned 5 DAI total, then choose Sweep manually to finish registration."}{" "}
+                      The connected Ethereum wallet pays gas.
+                    </p>
+                    <ManualSweepAction record={record} />
+                  </section>
+                )}
               {pendingRefusal && (
                 <PasskeyRefusal
                   error={pendingRefusal}

@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto"
 import { describe, expect, it, vi } from "vitest"
 import { resolveProfileConfig } from "../src/profileBoot.js"
 import { configProfile, routedFetch } from "./fixtures/configProfile.js"
@@ -259,53 +258,5 @@ describe("resolveProfileConfig — refusals", () => {
     await expect(
       resolveProfileConfig(env({ CONFIG_VERSION: "0.0.9" }), { fetchImpl: bothDocuments() }),
     ).rejects.toThrow(/version "0.0.9" is not in profile/)
-  })
-})
-
-describe("generation profile identity", () => {
-  const profile = configProfile()
-  const checksum = createHash("sha256").update(JSON.stringify(profile)).digest("hex")
-  const generation = {
-    ACCOUNT_DATABASE_SCHEMA: "account_fresh",
-    CONFIG_PROFILE_SHA256: checksum,
-    CONFIG_VERSION: profile.current,
-  }
-  it.each(["CONFIG_PROFILE_SHA256", "CONFIG_VERSION"])(
-    "requires %s before fetching",
-    async (field) => {
-      const fetchImpl = vi.fn()
-      await expect(
-        resolveProfileConfig(env({ ...generation, [field]: undefined }), { fetchImpl }),
-      ).rejects.toThrow(field)
-      expect(fetchImpl).not.toHaveBeenCalled()
-    },
-  )
-  it("does not read a manifest after changed profile bytes", async () => {
-    const fetchImpl = vi.fn(bothDocuments({ ...profile, current: "changed" }))
-    await expect(resolveProfileConfig(env(generation), { fetchImpl })).rejects.toThrow(
-      "checksum differs",
-    )
-    expect(fetchImpl).toHaveBeenCalledTimes(1)
-  })
-  it("rejects a generation seed-domain override that differs from the profile deployment", async () => {
-    await expect(
-      resolveProfileConfig(env({ ...generation, ENS_DOMAIN: "other.eth" }), {
-        fetchImpl: bothDocuments(),
-      }),
-    ).rejects.toThrow("seed domain")
-    const resolved = await resolveProfileConfig(
-      env({ ...generation, ENS_DOMAIN: MANIFEST_ENTRY.ensDomain }),
-      { fetchImpl: bothDocuments() },
-    )
-    expect(resolved.provenance.ensDomain).toBe(MANIFEST_ENTRY.ensDomain)
-  })
-  it("reports the pin while exposing independently resolved manifest targets", async () => {
-    const registry = `0x${"45".repeat(20)}`
-    const resolved = await resolveProfileConfig(env(generation), {
-      fetchImpl: bothDocuments(profile, oxideManifest({ entry: { nameRegistry: registry } })),
-    })
-    expect(resolved.provenance.profileSha256).toBe(checksum)
-    expect(resolved.provenance.versionId).toBe(profile.current)
-    expect(resolved.registry).toBe(registry)
   })
 })

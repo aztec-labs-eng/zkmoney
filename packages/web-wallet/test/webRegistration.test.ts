@@ -96,7 +96,6 @@ function detectionDeps(store: PendingRegistrationStore, l1Over: Record<string, u
       l1ChainId: 11155111,
     },
     l1: {
-      getCode: vi.fn(async () => "0x"),
       predictAccountAddress: vi.fn(async () => ACCOUNT),
       readUserAddress: vi.fn(async () => zeroAddress),
       readNameOf: vi.fn(async () => `0x${"00".repeat(32)}`),

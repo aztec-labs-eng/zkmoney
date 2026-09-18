@@ -218,15 +218,15 @@ Wait until Home shows the notes, then run this.`)
   } else {
     console.log(`
 Relayers not restarted (--no-relayers). Start them by hand:
-  OXIDE_ENV_REGISTRY_URL=${configServiceUrl}/oxide/sandbox.historic.json OXIDE_PORTAL=${retiringTuple.portal} OXIDE_RELAYER_MODES=l1-operations ./oxide-relayer/run.sh
-  OXIDE_ENV_REGISTRY_URL=${configServiceUrl}/oxide/sandbox.json OXIDE_PORTAL=${rolledIn.portal} OXIDE_RELAYER_MODES=l1-operations ./oxide-relayer/run.sh`)
+  OXIDE_ENV_REGISTRY_URL=${configServiceUrl}/oxide/sandbox.historic.json OXIDE_PORTAL=${retiringTuple.portal} OXIDE_RELAYER_MODES=deposits,withdrawals ./oxide-relayer/run.sh
+  OXIDE_ENV_REGISTRY_URL=${configServiceUrl}/oxide/sandbox.json OXIDE_PORTAL=${rolledIn.portal} OXIDE_RELAYER_MODES=deposits,withdrawals ./oxide-relayer/run.sh`)
   }
   console.log(`
 Reload the web wallet in a fresh tab (a live tab caches the pre-roll FPC record; detection is boot-only).
 Do not restart mock-oxide-tee. Do not re-run oxide:sandbox:deploy.`)
 }
 
-/** Kill the pre-roll relayer and start two detached: historic (completes withdrawals on A) + current (completes withdrawals on B). The resolver's SIPA watcher sweeps deposits. */
+/** Kill the pre-roll relayer and start two detached: historic (finalizes burns on A) + current (sweeps into B). */
 function restartRelayers(
   registryUrl: string,
   portals: { historic: string; current: string },
@@ -252,7 +252,7 @@ function restartRelayers(
         ...process.env,
         OXIDE_ENV_REGISTRY_URL: `${registryUrl}/oxide/${manifest}`,
         OXIDE_PORTAL: portal,
-        OXIDE_RELAYER_MODES: "l1-operations",
+        OXIDE_RELAYER_MODES: "deposits,withdrawals",
       },
     })
     child.unref()

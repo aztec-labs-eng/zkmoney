@@ -3,8 +3,12 @@
  * OxideToken notes from a demoted rollup's portal to L1, and the deposit→claim that brings
  * the recovered ERC20 balance onto the new rollup.
  *
+ * Source-compatible with BOTH trees — this tree and the v4 (alpha) worktree the migration
+ * runner copies it into. Types are this tree's (refund-era oxide); the alpha-pinned oxide's
+ * older escape-door API is reached by runtime feature detection, so the exit methods work
+ * unchanged when executed in the v4 subprocess.
  */
-import type { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import type { AztecAddress, CompleteAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr, type GrumpkinScalar } from "@aztec/aztec.js/fields"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
@@ -18,7 +22,6 @@ import type {
   NullificationEffectData,
   SpendMetadataResolver,
 } from "@oxide/oxide-client/token_operations_collector.js"
-import type { RefundOwner } from "@oxide/oxide-lib/refund_authorization.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 import type {
   ExitBundleRequest,
@@ -157,7 +160,9 @@ export interface DepositRefundInputs {
   /** The deposit's escrowed amount — the sweep's NET amount, not the gross funding amount. */
   amount: bigint
   sharedSecretSalt: Fr
-  l2Recipient: RefundOwner
+  l2Recipient: AztecAddress
+  l2RecipientAddressPreimage: CompleteAddress
+  l2RecipientMasterFallbackSecretKey: GrumpkinScalar
   l2RecipientMasterNullifierHidingKey: GrumpkinScalar
   messageLeafIndex: bigint
   advanceChain?: () => Promise<void>
@@ -185,7 +190,7 @@ interface ExitContext {
   portal: FrozenNotesPortal
   teeSigner: TeeSigner
   /** L2 account whose notes are being exited. */
-  owner: RefundOwner
+  owner: AztecAddress
   resolveSpendMetadata: SpendMetadataResolver
 }
 
@@ -235,18 +240,12 @@ export class MigrationService {
     if (api.getRefundableFrozenNotes) {
       // Judges candidates against the portal's freeze archive (the caller has already frozen it),
       // so it needs the node to check archive membership and pre-freeze spentness.
-      notes = await api.getRefundableFrozenNotes(
-        portal,
-        token,
-        node,
-        owner.address,
-        resolveSpendMetadata,
-      )
+      notes = await api.getRefundableFrozenNotes(portal, token, node, owner, resolveSpendMetadata)
     } else {
       // Alpha-pinned oxide: candidates include notes already withdrawn on L1; filter them out.
       const candidates: NullificationEffectData[] = await api.getFrozenNotesEscapeDoorCandidates(
         token,
-        owner.address,
+        owner,
       )
       const withdrawn = await Promise.all(
         candidates.map((note) =>
@@ -278,7 +277,7 @@ export class MigrationService {
    * @param notes              the escrow note(s), discovered via the paylink refund simulation
    */
   async exitPaylinkEscrow(
-    args: NotesExitInputs & { owner: RefundOwner; resolveSpendMetadata: SpendMetadataResolver },
+    args: NotesExitInputs & { owner: AztecAddress; resolveSpendMetadata: SpendMetadataResolver },
   ): Promise<{ amount: bigint }> {
     const { portal, teeSigner } = this.exit
     return this.buildProofForNotes(
@@ -343,6 +342,8 @@ export class MigrationService {
         processorTip: 0n,
         sharedSecretSalt: args.sharedSecretSalt,
         l2Recipient: args.l2Recipient,
+        l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
+        l2RecipientMasterFallbackSecretKey: args.l2RecipientMasterFallbackSecretKey,
         l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
         messageKey: args.messageKey,
         messageLeafIndex: args.messageLeafIndex,
@@ -360,7 +361,7 @@ export class MigrationService {
   private async claimNullifierIsInFrozenTree(args: {
     amount: bigint
     sharedSecretSalt: Fr
-    l2Recipient: RefundOwner
+    l2Recipient: AztecAddress
     l2RecipientMasterNullifierHidingKey: GrumpkinScalar
     messageLeafIndex: bigint
     advanceChain?: () => Promise<void>
@@ -379,7 +380,7 @@ export class MigrationService {
       { l1Portal: portal.address, l1ChainId: portal.getChainId(), l2Portal, rollupVersion },
       {
         sharedSecretSalt: args.sharedSecretSalt,
-        recipient: args.l2Recipient.address,
+        recipient: args.l2Recipient,
         amount: args.amount,
         messageLeafIndex: new Fr(args.messageLeafIndex),
       },
@@ -534,6 +535,8 @@ export class MigrationService {
         processorTip: 0n,
         sharedSecretSalt: args.sharedSecretSalt,
         l2Recipient: args.l2Recipient,
+        l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
+        l2RecipientMasterFallbackSecretKey: args.l2RecipientMasterFallbackSecretKey,
         l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
         messageLeafIndex: args.messageLeafIndex,
       },
@@ -687,7 +690,6 @@ export class MigrationService {
       {
         l1Recipient: args.l1Recipient,
         notesToRefund: args.notes,
-        owner: this.exit.owner,
         processorTip: 0n,
         resolveSpendMetadata: args.resolveSpendMetadata ?? this.exit.resolveSpendMetadata,
       },

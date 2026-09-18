@@ -5,18 +5,11 @@ name: CD — App Tier IAC
 #
 # The account roots (iac/accounts/**) are not here and have no apply job: they are applied from a
 # workstation. See iac/README.md, "Account infra".
-#
-# This root applies on dispatch only. It owns the wallet distribution, the viewer-request function
-# and the service proxy, which a canonical release pins and checks. Its mutex is separate from the
-# wallet publish mutex, and the apply does not read the canonical release lock, so an apply on
-# every merge can change the serving path under a release that is part way through publication.
-# Coordinate an infrastructure change with the release instead.
 
 on:
   workflow_dispatch:
     inputs:
-      staging_app:
-        { description: "Apply iac/zkmoney-app as staging", type: boolean, default: false }
+      staging_app: { description: "Apply iac/zkmoney-app as staging", type: boolean, default: false }
       plan_only: { description: "Plan only; skip the apply", type: boolean, default: false }
 
 permissions:

@@ -1,306 +1,227 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { readFileSync } from "node:fs"
-import { createExtendedL1Client } from "@aztec/ethereum/client"
-import { deployMulticall3 } from "@aztec/ethereum/contracts"
-import { startAnvil } from "@aztec/ethereum/test"
-import { createLogger } from "@aztec/foundation/log"
+/**
+ * `recoverERC20` against the real L1 stack — the recovery escape hatch's only chain-backed proof.
+ * Every other layer stops at a stand-in: forge tests (vendor) recover from a pre-deployed SIPA,
+ * front-core pins the digest against viem's encoder, and the orchestration tests mock submission.
+ * This spec closes the seams: the shipped key derivation and calldata, an independently encoded
+ * digest, and the deploy-and-recover Multicall3 path (`buildSipaRecoverCall`) all run against a
+ * freshly deployed registry/pool/portal on the sandbox's anvil.
+ *
+ * The deploy path is load-bearing: relayers deploy a SIPA only as part of a sweep, so the
+ * `recoverable` population (sub-fee/over-cap) is counterfactual — and a plain `recoverERC20` sent
+ * to a codeless address confirms while moving nothing, which this spec pins as the failure the
+ * atomic deploy-and-recover exists to prevent.
+ *
+ * L1-only: needs the sandbox for the node's rollup wiring, but runs no L2 transaction and proves
+ * nothing — fast next to the specs beside it.
+ */
+import { beforeAll, describe, expect, it } from "vitest"
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import type { AztecNode } from "@aztec/aztec.js/node"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
-import { EthAddress } from "@aztec/foundation/eth-address"
+import { EthAddress as TeeEthAddress } from "@aztec/foundation/eth-address"
+import { createEthereumChain } from "@aztec/ethereum/chain"
+import { createExtendedL1Client } from "@aztec/ethereum/client"
+import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
+import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
+import { encodeDeploySIPA } from "@oxide/l1-contracts"
 import { secp256k1 } from "@noble/curves/secp256k1"
-import {
-  createPublicClient,
-  createWalletClient,
-  http,
-  keccak256,
-  toBytes,
-  erc20Abi,
-  type Address,
-  type Hex,
-  type PublicClient,
-  type WalletClient,
-} from "viem"
+import { encodeAbiParameters, keccak256, parseAbiParameters } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
-import { foundry } from "viem/chains"
+import type { Address, Hex } from "viem"
+import { L1_CHAIN_ID, L1_RPC_URL } from "@obsidion/core/constants"
+
 import {
-  deployContract,
-  deployMockDepositPool,
-  deploySIPAFactory,
-  deploySIPAImplementations,
-  deployOxideAccountFactory,
-  predictAccountAddress,
-  encodeAccountInitCode,
-  TestERC20Abi,
-  TestERC20Bytecode,
-  predictSIPA,
-  getAuthKeys,
-} from "@oxide/l1-contracts"
-import { predictLegacySIPA } from "@oxide/l1-contracts/legacy_sipa.js"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
-import { deriveRecoveryAddress } from "../../src/services/sipaStealth.js"
-import { buildDepositIntent } from "../../src/services/sipaIntents.js"
+  buildSipaRecoverCall,
+  deriveRecoveryAddress,
+  deriveRecoveryPrivateKey,
+  encodeRecoverErc20Call,
+  SipaSelfResolver,
+  type SelfResolvedSipa,
+  type SipaK1Point,
+} from "../../src/index.js"
+import type { SandboxTeePortalStack } from "../utils/oxideTokenSandbox.js"
+import { mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
 import {
-  runSipaRecovery,
-  sipaDeployArgCandidates,
-} from "../../../front-core/src/oxide/sipaRecovery"
-import { signAccountDigest } from "../../../front-core/src/oxide/accountSignature"
+  deployHarnessTeePortalStack,
+  erc20BalanceOf,
+  MIGRATION_RELAYER_KEY,
+} from "../migration/oxideStackHarness.js"
 
-const deployer = privateKeyToAccount(
-  "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
-)
-const bootstrap = privateKeyToAccount(`0x${"42".repeat(32)}`)
-const target = privateKeyToAccount(`0x${"77".repeat(32)}`).address
-const salt = new Fr(123n)
-const stealth = { scalar: 55n, publicKey: secp256k1.ProjectivePoint.BASE.multiply(55n).toAffine() }
-const rollupVersion = 7n
-const amount = 1000n
+const SANDBOX_URL = "http://localhost:8080"
+const STEP_TIMEOUT = 600_000
+const AMOUNT = 10n ** 17n
 
-let stop: () => Promise<void>
-let client: PublicClient
-let wallet: WalletClient
-let token: Address
-let accountFactory: Address
-let factory: Address
-let implementation: Address
-let pool: Address
+describe("SIPA recoverERC20 on the real L1 stack", () => {
+  let node: AztecNode
+  let stack: SandboxTeePortalStack
+  let extendedClient: ExtendedViemWalletClient
+  let rollupVersion: bigint
+  /** The user's stealth keypair — the shipped recovery-key derivation runs off this. */
+  let stealth: { scalar: bigint; publicKey: SipaK1Point }
+  let resolver: SipaSelfResolver
+  let day: number
 
-beforeAll(async () => {
-  const anvil = await startAnvil({ port: 0, hardfork: "osaka" })
-  stop = anvil.stop
-  client = createPublicClient({ chain: foundry, transport: http(anvil.rpcUrl) })
-  wallet = createWalletClient({ account: deployer, chain: foundry, transport: http(anvil.rpcUrl) })
-  await deployMulticall3(
-    createExtendedL1Client([anvil.rpcUrl], deployer, foundry),
-    createLogger("wallet-recovery"),
-  )
-  token = await deployContract(wallet, client, TestERC20Abi, TestERC20Bytecode, [
-    "Test",
-    "T",
-    deployer.address,
-  ])
-  accountFactory = await deployOxideAccountFactory(wallet, client)
-  pool = await deployMockDepositPool(wallet, client, rollupVersion)
-  factory = await deploySIPAFactory(wallet, client, deployer.address)
-  ;({ depositSIPAImplementation: implementation } = await deploySIPAImplementations(
-    wallet,
-    client,
-    { sipaFactory: factory, depositPool: pool },
-  ))
-}, 120_000)
-afterAll(async () => {
-  await stop?.()
-})
-
-async function balance(address: Address) {
-  return client.readContract({
-    address: token,
-    abi: erc20Abi,
-    functionName: "balanceOf",
-    args: [address],
-  })
-}
-async function mint(address: Address) {
-  await client.waitForTransactionReceipt({
-    hash: await wallet.writeContract({
-      account: deployer,
-      chain: foundry,
-      address: token,
-      abi: TestERC20Abi,
-      functionName: "mint",
-      args: [address, amount],
-    }),
-  })
-}
-const readDeployed = async (address: Address) =>
-  !!(await client.getCode({ address }))?.replace(/^0x$/, "")
-const sendTransaction = (to: Address, data: Hex) =>
-  wallet.sendTransaction({ account: deployer, chain: foundry, to, data })
-const waitForReceipt = async (hash: Hex) =>
-  (await client.waitForTransactionReceipt({ hash })).status === "success"
-
-it("recovers a saved account deposit with both contracts initially undeployed, then recovers a later deposit", async () => {
-  const account = await predictAccountAddress(client, accountFactory, bootstrap.address)
-  const intentHash = keccak256(toBytes("current-recovery"))
-  const recoveryCommitment = deriveRecoveryCommitment(
-    salt,
-    EthAddress.fromString(account),
-  ).toString() as Hex
-  const sipa = await predictSIPA(
-    client,
-    factory,
-    implementation,
-    intentHash,
-    recoveryCommitment,
-    rollupVersion,
-    true,
-  )
-  const record = JSON.parse(
-    JSON.stringify({
-      sipaAddress: sipa,
-      messageSecret: salt.toString(),
-      recoveryAddress: "",
-      recipientHash: new Fr(1n).toString(),
-      tokenAddress: token,
-      origin: {
-        protocol: "account",
-        sipaFactory: factory,
-        implementation,
-        intentHash,
-        rollupVersion: String(rollupVersion),
-        resweepable: true,
-        recoveryCommitment,
-        recoveryAccount: account,
-        accountFactory,
-      },
-    }),
-  )
-  expect(await readDeployed(sipa)).toBe(false)
-  expect(await readDeployed(account)).toBe(false)
-  for (let attempt = 0; attempt < 2; attempt++) {
-    await mint(sipa)
-    const before = await balance(target)
-    const upsert = vi.fn(async () => undefined)
-    await runSipaRecovery({
-      record,
-      stealthKey: stealth,
-      target,
-      token,
-      chainId: foundry.id,
-      accountInitCode:
-        attempt === 0 ? encodeAccountInitCode(accountFactory, bootstrap.address) : undefined,
-      signAccount: (account, hash) =>
-        signAccountDigest({
-          account,
-          hash,
-          chainId: foundry.id,
-          bootstrap,
-          reader: {
-            getCode: (address) => client.getCode({ address }),
-            readAuthKeys: (address) => getAuthKeys(client, address),
-          },
-        }),
-      deployment: {
-        readDeployed,
-        candidates: sipaDeployArgCandidates(record, []),
-        predict: (candidate) =>
-          candidate.protocol === "account"
-            ? predictSIPA(
-                client,
-                candidate.sipaFactory,
-                candidate.args.implementation,
-                candidate.args.intentHash,
-                candidate.args.recoveryCommitment,
-                candidate.args.rollupVersion,
-                candidate.args.resweepable,
-              )
-            : predictLegacySIPA(client, candidate.sipaFactory, candidate.args),
-      },
-      sendTransaction,
-      waitForReceipt,
-      store: { get: () => undefined, upsert },
-    })
-    expect(await balance(target)).toBe(before + amount)
-    expect(await balance(sipa)).toBe(0n)
-    expect(upsert).toHaveBeenCalledWith(
-      sipa,
-      expect.objectContaining({ phase: "recovered", recoveryTxHash: expect.any(String) }),
-    )
-  }
-})
-
-describe.each([false, true])("historical persisted deposit (resweepable=%s)", (resweepable) => {
-  it("reconstructs a codeless address and moves its funds through the old recovery protocol", async () => {
-    const fixture = JSON.parse(
-      readFileSync(
-        new URL(
-          "../../../../vendor/oxide/yarn-project/end-to-end/src/test_utils/fixtures/legacy_sipa.json",
-          import.meta.url,
-        ),
-        "utf8",
-      ),
-    )
-    const legacyFactory = await deployContract(
-      wallet,
-      client,
-      fixture.contracts.SIPAFactory.abi,
-      fixture.contracts.SIPAFactory.bytecode,
-      [deployer.address],
-    )
-    const legacyImplementation = await deployContract(
-      wallet,
-      client,
-      fixture.contracts.DepositSIPA.abi,
-      fixture.contracts.DepositSIPA.bytecode,
-      [pool, 1n],
-    )
-    await client.waitForTransactionReceipt({
-      hash: await wallet.writeContract({
-        account: deployer,
-        chain: foundry,
-        address: legacyFactory,
-        abi: fixture.contracts.SIPAFactory.abi,
-        functionName: "bless",
-        args: [legacyImplementation],
-      }),
-    })
-    const recipientHash = new Fr(2n).toString() as Hex
-    const recoveryAddress = deriveRecoveryAddress(stealth.publicKey, salt).toString() as Address
-    const intent = buildDepositIntent({
-      implementation: legacyImplementation,
-      recipientCommitment: recipientHash,
-    })
-    const sipa = await predictLegacySIPA(client, legacyFactory, {
-      implementation: legacyImplementation,
-      intentHash: intent.intentHash,
-      recoveryAddress,
+  /** Self-resolve a fresh SIPA under the deployed stack, exactly as the receive flow derives it. */
+  async function resolveSipa(nonce: number): Promise<SelfResolvedSipa> {
+    return resolver.resolveAddress({
+      user: await AztecAddress.random(),
+      day,
+      nonce,
+      publicClient: stack.publicClient,
+      sipaFactory: stack.l1Deployment.sipaFactory as Address,
+      depositPool: stack.l1Deployment.pool as Address,
       rollupVersion,
-      resweepable,
     })
-    const record = JSON.parse(
-      JSON.stringify({
-        sipaAddress: sipa,
-        recipientHash,
-        messageSecret: salt.toString(),
-        recoveryAddress,
-        tokenAddress: token,
-      }),
-    )
-    expect(record.origin).toBeUndefined()
-    expect(await readDeployed(sipa)).toBe(false)
-    for (let attempt = 0; attempt < 2; attempt++) {
-      await mint(sipa)
-      const before = await balance(target)
-      const upsert = vi.fn(async () => undefined)
-      await runSipaRecovery({
-        record,
-        stealthKey: stealth,
+  }
+
+  /**
+   * The shipped signing composition: recovery key from the stealth scalar + message secret, the
+   * `keccak256(abi.encode(sipa, chainId, target, token, nonce))` digest encoded independently of
+   * front-core's builder (whose own test pins it to this same encoding), EIP-191-signed.
+   */
+  function signRecovery(
+    sipa: SelfResolvedSipa,
+    target: Address,
+    token: Address,
+    nonce: Hex,
+  ): Promise<Hex> {
+    const recoveryKey = deriveRecoveryPrivateKey(stealth.scalar, sipa.resolution.messageSecret)
+    const digest = keccak256(
+      encodeAbiParameters(parseAbiParameters("address, uint256, address, address, bytes32"), [
+        sipa.sipaAddress,
+        BigInt(L1_CHAIN_ID.LOCAL),
         target,
         token,
-        chainId: foundry.id,
-        deployment: {
-          readDeployed,
-          candidates: sipaDeployArgCandidates(record, [
-            {
-              sipaFactory: legacyFactory,
-              implementation: legacyImplementation,
-              pool,
-              rollupVersion,
-            },
-          ]),
-          predict: (candidate) => {
-            if (candidate.protocol !== "legacy-eoa") throw new Error("Unexpected protocol")
-            return predictLegacySIPA(client, candidate.sipaFactory, candidate.args)
-          },
-        },
-        sendTransaction,
-        waitForReceipt,
-        store: { get: () => undefined, upsert },
+        nonce,
+      ]),
+    )
+    const account = privateKeyToAccount(`0x${recoveryKey.toString(16).padStart(64, "0")}`)
+    return account.signMessage({ message: { raw: digest } })
+  }
+
+  beforeAll(async () => {
+    node = createAztecNodeClient(SANDBOX_URL)
+    rollupVersion = BigInt((await node.getNodeInfo()).rollupVersion)
+    const teeSigner = await LocalTeeSigner.random({
+      l1Portal: TeeEthAddress.ZERO,
+      l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
+      l2Portal: AztecAddress.ZERO,
+      rollupVersion,
+    })
+    stack = await deployHarnessTeePortalStack(node, teeSigner, MIGRATION_RELAYER_KEY)
+    extendedClient = createExtendedL1Client(
+      [L1_RPC_URL.LOCAL],
+      MIGRATION_RELAYER_KEY,
+      createEthereumChain([L1_RPC_URL.LOCAL], L1_CHAIN_ID.LOCAL).chainInfo,
+    )
+    const scalar = Fr.random().toBigInt()
+    const point = secp256k1.ProjectivePoint.BASE.multiply(scalar).toAffine()
+    stealth = { scalar, publicKey: { x: point.x, y: point.y } }
+    const resolverPoint = secp256k1.ProjectivePoint.BASE.multiply(Fr.random().toBigInt()).toAffine()
+    resolver = new SipaSelfResolver(scalar, { x: resolverPoint.x, y: resolverPoint.y })
+    const block = await stack.publicClient.getBlock()
+    day = Number(block.timestamp / 86_400n)
+  }, STEP_TIMEOUT)
+
+  it(
+    "a plain recoverERC20 to an undeployed SIPA confirms while moving nothing",
+    async () => {
+      // The trap the atomic deploy-and-recover exists for: the address has no code, so the
+      // transaction is a successful no-op — a client that stops here settles the record as
+      // recovered while the funds never move.
+      const sipa = await resolveSipa(1)
+      const token = stack.l1Deployment.testToken as Address
+      await mintTestTokens(stack.relayerWallet, stack.publicClient, token, sipa.sipaAddress, AMOUNT)
+
+      const target = privateKeyToAccount(`0x${"77".repeat(32)}`).address
+      const nonce = `0x${"01".repeat(32)}` as Hex
+      const call = encodeRecoverErc20Call({
+        sipa: sipa.sipaAddress,
+        signature: await signRecovery(sipa, target, token, nonce),
+        target,
+        token,
+        nonce,
       })
-      expect(await balance(target)).toBe(before + amount)
-      expect(await balance(sipa)).toBe(0n)
-      expect(upsert).toHaveBeenCalledWith(
-        sipa,
-        expect.objectContaining({ phase: "recovered", recoveryTxHash: expect.any(String) }),
-      )
-    }
-  })
+      const hash = await extendedClient.sendTransaction({ to: call.to, data: call.data })
+      const receipt = await extendedClient.waitForTransactionReceipt({ hash })
+      expect(receipt.status).toBe("success")
+      expect(await erc20BalanceOf(stack.publicClient, token, target)).toBe(0n)
+      expect(await erc20BalanceOf(stack.publicClient, token, sipa.sipaAddress)).toBe(AMOUNT)
+    },
+    STEP_TIMEOUT,
+  )
+
+  it(
+    "deploy-and-recovers an undeployed SIPA atomically through Multicall3",
+    async () => {
+      const sipa = await resolveSipa(2)
+      const token = stack.l1Deployment.testToken as Address
+      await mintTestTokens(stack.relayerWallet, stack.publicClient, token, sipa.sipaAddress, AMOUNT)
+      // Sanity: the resolver embedded the recovery address our stealth key re-derives.
+      expect(
+        deriveRecoveryAddress(stealth.publicKey, sipa.resolution.messageSecret).toString(),
+      ).toBe(sipa.sipaArgs.recoveryAddress.toLowerCase())
+      expect(await stack.publicClient.getCode({ address: sipa.sipaAddress })).toBeUndefined()
+
+      const target = privateKeyToAccount(`0x${"78".repeat(32)}`).address
+      const nonce = `0x${"02".repeat(32)}` as Hex
+      const call = buildSipaRecoverCall({
+        deployed: false,
+        sipaFactory: stack.l1Deployment.sipaFactory as Address,
+        deployArgs: sipa.sipaArgs,
+        recover: {
+          sipa: sipa.sipaAddress,
+          signature: await signRecovery(sipa, target, token, nonce),
+          target,
+          token,
+          nonce,
+        },
+      })
+      const hash = await extendedClient.sendTransaction({
+        to: call.to,
+        data: call.data,
+        gas: 2_000_000n,
+      })
+      const receipt = await extendedClient.waitForTransactionReceipt({ hash })
+      expect(receipt.status).toBe("success")
+      expect(await stack.publicClient.getCode({ address: sipa.sipaAddress })).toBeDefined()
+      expect(await erc20BalanceOf(stack.publicClient, token, target)).toBe(AMOUNT)
+      expect(await erc20BalanceOf(stack.publicClient, token, sipa.sipaAddress)).toBe(0n)
+    },
+    STEP_TIMEOUT,
+  )
+
+  it(
+    "recovers a deployed SIPA directly",
+    async () => {
+      const sipa = await resolveSipa(3)
+      const token = stack.l1Deployment.testToken as Address
+      const deployHash = await extendedClient.sendTransaction({
+        to: stack.l1Deployment.sipaFactory as Address,
+        data: encodeDeploySIPA(sipa.sipaArgs),
+      })
+      await extendedClient.waitForTransactionReceipt({ hash: deployHash })
+      await mintTestTokens(stack.relayerWallet, stack.publicClient, token, sipa.sipaAddress, AMOUNT)
+
+      const target = privateKeyToAccount(`0x${"79".repeat(32)}`).address
+      const nonce = `0x${"03".repeat(32)}` as Hex
+      const call = buildSipaRecoverCall({
+        deployed: true,
+        recover: {
+          sipa: sipa.sipaAddress,
+          signature: await signRecovery(sipa, target, token, nonce),
+          target,
+          token,
+          nonce,
+        },
+      })
+      const hash = await extendedClient.sendTransaction({ to: call.to, data: call.data })
+      const receipt = await extendedClient.waitForTransactionReceipt({ hash })
+      expect(receipt.status).toBe("success")
+      expect(await erc20BalanceOf(stack.publicClient, token, target)).toBe(AMOUNT)
+      expect(await erc20BalanceOf(stack.publicClient, token, sipa.sipaAddress)).toBe(0n)
+    },
+    STEP_TIMEOUT,
+  )
 })

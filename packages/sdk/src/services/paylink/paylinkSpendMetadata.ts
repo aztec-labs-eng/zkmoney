@@ -1,7 +1,12 @@
 import { TxHash } from "@aztec/stdlib/tx"
 import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
+import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
 import { deriveMasterNullifierHidingSecretKey } from "@aztec/stdlib/keys"
-import { buildPaylinkCompleteAddress, type PaylinkKeyMaterial } from "./paylinkKeys.js"
+import {
+  buildPaylinkCompleteAddress,
+  derivePaylinkFallbackSecretKey,
+  type PaylinkKeyMaterial,
+} from "./paylinkKeys.js"
 import type {
   SpendMetadata,
   SpendMetadataResolver,
@@ -69,5 +74,11 @@ async function buildPaylinkSpendMetadata(input: {
     creationTxHash: input.creationTxHash,
     ownerAddressPreimage,
     masterNullifierHidingKey: deriveMasterNullifierHidingSecretKey(input.paylinkKeys.secretKey),
+    // Second authorization factor for the creator-only escape-door refund, which the circuit
+    // verifies under the paylink's fbpk_m. A link holder has no fallback secret; the TEE
+    // claim/refund spend ignores this field (it authorizes via nhk_m alone), so a zero stands in.
+    masterFallbackSecretKey: input.paylinkKeys.fallbackSecret
+      ? derivePaylinkFallbackSecretKey(input.paylinkKeys.fallbackSecret)
+      : new GrumpkinScalar(0n),
   }
 }

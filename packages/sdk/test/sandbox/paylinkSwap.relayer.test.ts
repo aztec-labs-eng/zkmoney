@@ -19,9 +19,12 @@ import {
   TokenService,
   PaylinkService,
   loadTeeSigner,
+  SIPABroadcasterContract,
+  getSipaBroadcasterArtifact,
   planSwapOnWithdraw,
   readFpcFundingCut,
   SwapOnWithdrawSimulator,
+  swapBroadcastCall,
   sendEmptyTxs,
 } from "../../src/index.js"
 import { setupTest, getChainTimestamp, waitForPaylinkDepositMined } from "../utils/index.js"
@@ -39,11 +42,19 @@ import { fetchPublishedWithdrawals } from "@oxide/oxide-client/published_withdra
 import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
 
 it("account holder claims a direct paylink as USDC through the running relayer", async () => {
-  const { tuple, portal, token, client, factory, usdc, balance } = await liveSwapSandbox()
+  const {
+    tuple,
+    portal,
+    token,
+    broadcaster: broadcasterL2,
+    client,
+    factory,
+    usdc,
+    balance,
+  } = await liveSwapSandbox()
   const { wallet, node, accounts, contractService, sponsoredFeePaymentMethod } = await setupTest()
   try {
     const tokenAddress = AztecAddress.fromStringUnsafe(tuple.l2Token)
-    const broadcasterAddress = AztecAddress.fromStringUnsafe(tuple.l2SipaBroadcaster!)
     await contractService.setContractAddress(DEFAULT_CONTRACTS.oxideToken, tokenAddress)
     const signerClient = createPublicClient({
       chain: foundry,
@@ -124,6 +135,12 @@ it("account holder claims a direct paylink as USDC through the running relayer",
       creator.sponsor,
     )
     await waitForPaylinkDepositMined(node, link)
+    const broadcasterAddress = AztecAddress.fromStringUnsafe(broadcasterL2)
+    const artifact = await getSipaBroadcasterArtifact()
+    const instance = await node.getContract(broadcasterAddress)
+    if (!instance) throw new Error("Sandbox broadcaster is not deployed")
+    await wallet.registerContract(instance, artifact)
+    const broadcaster = SIPABroadcasterContract.at(broadcasterAddress, artifact, wallet)
     const l1Recipient = privateKeyToAccount(generatePrivateKey()).address
     const deductions = {
       processorTip: 10n ** 17n,
@@ -153,7 +170,9 @@ it("account holder claims a direct paylink as USDC through the running relayer",
       {
         processorTip: deductions.processorTip,
         proverTip: deductions.proverTip,
-        withdrawal: { tuple, swap: plan.escrowArgs },
+        teeUnsignedInteractions: [
+          swapBroadcastCall(broadcaster, plan, { swapEscrowFactory: factory, dai: token }),
+        ],
       },
       recipient.sponsor,
     )
@@ -181,7 +200,9 @@ it("account holder claims a direct paylink as USDC through the running relayer",
       )
       .toBe(quote.amountOut)
     expect(await balance(token, plan.escrow)).toBe(0n)
-    expect(await recipient.paylink.isPaylinkClaimed(link)).toBe(true)
+    expect(
+      await recipient.paylink.isPaylinkClaimed(link),
+    ).toBe(true)
   } finally {
     await wallet.stop()
   }

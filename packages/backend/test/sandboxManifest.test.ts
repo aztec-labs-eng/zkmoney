@@ -140,9 +140,6 @@ describe("sandboxDeployment", () => {
     expect(tuple.registry).toBe(L1("3"))
     expect(tuple.swapEscrowFactory).toBe(L1("5"))
     expect(tuple.gitSha).toBe("a".repeat(40))
-    // The wallet takes the account and L1-operation paths only when the entry names them.
-    expect(tuple.sipaRecoveryProtocol).toBe("account")
-    expect(tuple.withdrawalProtocol).toBe("l1-operation")
   })
 })
 

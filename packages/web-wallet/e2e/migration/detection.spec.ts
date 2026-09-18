@@ -16,12 +16,7 @@ import {
 import { CHAIN_READ_POLL, pacedMiner } from "../support/chain"
 import { fundSipaAddress, fundWalletBalance } from "../support/l1"
 import { onboard } from "../support/onboarding"
-import {
-  navigateTo,
-  pollBalance,
-  waitForDepositAddress,
-  waitForDepositPool,
-} from "../support/wallet"
+import { navigateTo, pollBalance, waitForDepositAddress, waitForDepositPool } from "../support/wallet"
 
 // Same-rollup portal migration, end to end in the browser against REAL rolls of the sandbox
 // deployment (`oxide:sandbox:roll-portal`): onboard + fund on deployment A, leave value in every
@@ -329,7 +324,7 @@ function logPath(name: string): string {
   return resolve(LOG_DIR, name)
 }
 
-/** One oxide relayer (L1 operations, which complete withdrawals) against the `portal` entry of `manifestUrl`, in its
+/** One oxide relayer (deposits + withdrawals) against the `portal` entry of `manifestUrl`, in its
  *  own process group so run.sh's `exec`'d node dies with it. */
 function startRelayer(name: string, manifestUrl: string, portal: string): ChildProcess {
   const log = openSync(logPath(`relayer-${name}.log`), "w")
@@ -340,7 +335,7 @@ function startRelayer(name: string, manifestUrl: string, portal: string): ChildP
     env: {
       ...process.env,
       OXIDE_ENV_REGISTRY_URL: manifestUrl,
-      OXIDE_RELAYER_MODES: "l1-operations",
+      OXIDE_RELAYER_MODES: "deposits,withdrawals",
       OXIDE_PORTAL: portal,
     },
   })

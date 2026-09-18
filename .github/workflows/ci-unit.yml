@@ -51,9 +51,7 @@ jobs:
           # rides the opt-in sandbox FPC lane, so this one keeps the store write under the PR gate.
           - name: publish-manifest
             build_core: true
-            run:
-              pnpm --filter @obsidion/config-client build && cd packages/backend && pnpm exec vitest run --config
-              vitest.unit.config.ts test/publishManifestContracts.test.ts
+            run: pnpm --filter @obsidion/config-client build && cd packages/backend && pnpm exec vitest run --config vitest.unit.config.ts test/publishManifestContracts.test.ts
 
           # Boot-time plumbing every backend service loads before it serves: the SSM secrets
           # loader and the fail-closed FPC password check. Node-only, no workspace build.
@@ -110,11 +108,6 @@ jobs:
 
           - name: check-manifest-factory
             run: node --test .github/scripts/check-manifest-factory.test.mjs
-
-          - name: desired-wallet-publication
-            run:
-              node --test .github/scripts/canonical-*.test.mjs .github/scripts/desired-web-wallet.test.mjs
-              .github/scripts/assert-canonical-unmanaged.test.mjs .github/scripts/pool.test.mjs
 
           - name: seed-envelope
             run: node --test .github/scripts/publish-manifest.seed-envelope.test.mjs

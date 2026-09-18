@@ -1,4 +1,3 @@
-import { getWebSipaBroadcasterArtifact } from "../../config/classArtifacts"
 /**
  * The wallet-bound half of a detection tick: what lets the background loop re-broadcast a
  * registration SIPA whose broadcast never mined, and tell that case from a slow relayer.
@@ -6,7 +5,12 @@ import { getWebSipaBroadcasterArtifact } from "../../config/classArtifacts"
  */
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { Address } from "viem"
-import { fetchSipaNotes, SIPABroadcasterContract, type ObsidionWallet } from "@obsidion/sdk"
+import {
+  fetchSipaNotes,
+  getSipaBroadcasterArtifact,
+  SIPABroadcasterContract,
+  type ObsidionWallet,
+} from "@obsidion/sdk"
 import {
   SIPADepositStore,
   type OxideResumeDeps,
@@ -50,7 +54,7 @@ export async function registrationBroadcastSeen(
   const tuple = await getOxideTuple(config)
   const broadcaster = SIPABroadcasterContract.at(
     AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2SipaBroadcaster")),
-    await getWebSipaBroadcasterArtifact(wallet, requireTupleField(tuple, "l2SipaBroadcaster")),
+    await getSipaBroadcasterArtifact(),
     wallet as never,
   )
   const notes = await fetchSipaNotes(broadcaster, AztecAddress.fromStringUnsafe(record.l2Address))

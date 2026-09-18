@@ -420,9 +420,12 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
   fi
 fi
 
-# 6. Oxide relayer — broadcast L1 operations (withdrawal completion, swap-on-withdraw escrow
-# deploys). Withdrawal completion needs the registered enclave. The resolver service sweeps deposits.
-RELAYER_MODES="l1-operations"
+# 6. Oxide relayer — deposits + broadcast L1 operations (swap-on-withdraw escrow deploys)
+# baseline; withdrawals additionally need the registered enclave.
+RELAYER_MODES="deposits,l1-operations"
+if [ "$WITH_ENCLAVE" = "1" ]; then
+  RELAYER_MODES="deposits,withdrawals,l1-operations"
+fi
 # Pin the deposit poll rather than inheriting the upstream default: the e2e sizes its sweep waits
 # against this number, and a wait tuned to a value nobody set silently changes on a vendor bump.
 (cd "$BACKEND_DIR/oxide-relayer" && NETWORK=sandbox OXIDE_RELAYER_MODES="$RELAYER_MODES" \

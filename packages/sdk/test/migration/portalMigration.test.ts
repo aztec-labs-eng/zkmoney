@@ -299,11 +299,7 @@ describe("same-rollup portal migration: A → B → C", () => {
       node,
       fromTokenService: from.tokenService,
       toTokenService: to.tokenService,
-      from: {
-        portal: from.stack.l1Deployment.tokenPortal,
-        token: underlying,
-        l2Token: from.token.address.toString(),
-      },
+      from: { portal: from.stack.l1Deployment.tokenPortal as Hex },
       selfResolver: new SipaSelfResolver(Fr.random().toBigInt(), resolverPub),
       to: {
         portal: to.stack.l1Deployment.tokenPortal as Hex,
@@ -451,7 +447,6 @@ describe("same-rollup portal migration: A → B → C", () => {
           EthAddress.fromString(WITHDRAW_EOA),
           IN_FLIGHT_WITHDRAWAL.toString(),
           {
-            withdrawal: sandbox.withdrawal,
             userAccount: holder,
             useRawAmount: true,
             resolveSpendMetadata,

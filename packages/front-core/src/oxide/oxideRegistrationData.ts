@@ -15,7 +15,7 @@
  * differently derives a SIPA address no relayer can sweep, stranding the deposit at an address only
  * the payer ever knew.
  *
- * `consentSig` uses the account signature rules for `consentDigest` over
+ * `consentSig` (see {@link ./oxideAccountKeys.signRegistrationConsent}) signs `consentDigest` over
  * `recordData` alone plus the chain and the AccountMetadataRegistry: binding a registry rather than
  * the controller keeps a consent valid across a controller roll, and it cannot be replayed across
  * chains or registries.

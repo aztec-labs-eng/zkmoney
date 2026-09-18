@@ -15,7 +15,6 @@ const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 const ESCROW = parseUnits("25", 18)
 // What the stubbed portal reads back as FPC_FUNDING_CUT — the other half of the fee.
 const CUT = 250_000_000_000_000_000n
-const SOURCE = { portal: `0x${"70".repeat(20)}`, l2Token: `0x${"11".repeat(32)}` }
 
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
@@ -27,18 +26,13 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 // while the fee's portal half still reads back.
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
-  getOxideTuple: async () => SOURCE,
+  getOxideTuple: async () => ({ portal: `0x${"70".repeat(20)}` }),
   l1PublicClient: () => ({ readContract: async () => CUT }),
 }))
 const { claimSponsorRail } = vi.hoisted(() => ({
   claimSponsorRail: vi.fn(async () => ({ sponsor: { railId: 2 }, rail: { railId: 2 } })),
 }))
 vi.mock("../src/features/onboarding/claimSponsorship", () => ({ claimSponsorRail }))
-
-vi.mock("../src/features/migration/historicTokenContext", () => ({
-  findHistoricTuple: vi.fn(async () => null),
-  historicTeeSigner: vi.fn(async () => ({ _id: "enclave" })),
-}))
 
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: vi.fn() }))
 
@@ -49,7 +43,6 @@ const { planSwapLeg } = vi.hoisted(() => ({
       ? undefined
       : {
           output: receiveAsset,
-          source: SOURCE,
           plan: {
             escrow: `0x${"ee".repeat(20)}`,
             escrowArgs: {
@@ -77,10 +70,7 @@ const { exitPaylinkWithVoucher, paylinkVoucherUses, readPaylinkEscrowNote } = vi
   })),
   paylinkVoucherUses: vi.fn(async () => 1),
   // The escrow note the burn spends; the link itself carries no amount.
-  readPaylinkEscrowNote: vi.fn(async () => ({
-    amount: ESCROW,
-    tokenAddress: { toString: () => SOURCE.l2Token },
-  })),
+  readPaylinkEscrowNote: vi.fn(async () => ({ amount: ESCROW })),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -126,18 +116,13 @@ describe("cashOutLink", () => {
       ESCROW,
       quote,
       RECIPIENT,
-      SOURCE,
     )
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
       l1Recipient: { toString(): string }
       teeUnsignedInteractions?: unknown[]
-      withdrawal: { tuple: unknown; swap?: unknown }
     }
     expect(args.l1Recipient.toString().toLowerCase()).toBe(SWAP_ESCROW)
-    expect(args.withdrawal).toEqual({
-      tuple: SOURCE,
-      swap: expect.objectContaining({ relayerTip: 5n }),
-    })
+    expect(args.teeUnsignedInteractions).toEqual([{ _id: "swap-broadcast" }])
     expect(record).toMatchObject({
       recipient: RECIPIENT,
       swapOutput: "USDC",
@@ -149,7 +134,6 @@ describe("cashOutLink", () => {
   it("burns to a pre-planned leg's escrow without planning again", async () => {
     const leg = {
       output: "USDC",
-      source: SOURCE,
       plan: {
         escrow: SWAP_ESCROW,
         escrowArgs: { nonce: "0x01", recoveryAddress: RECIPIENT, relayerTip: 5n },
@@ -171,13 +155,9 @@ describe("cashOutLink", () => {
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
       l1Recipient: { toString(): string }
       teeUnsignedInteractions?: unknown[]
-      withdrawal: { tuple: unknown; swap?: unknown }
     }
     expect(args.l1Recipient.toString().toLowerCase()).toBe(SWAP_ESCROW)
-    expect(args.withdrawal).toEqual({
-      tuple: SOURCE,
-      swap: expect.objectContaining({ nonce: "0x01" }),
-    })
+    expect(args.teeUnsignedInteractions).toEqual([{ _id: "planned-broadcast" }])
     expect(record.swapEscrow).toBe(SWAP_ESCROW)
   })
 
@@ -186,7 +166,6 @@ describe("cashOutLink", () => {
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
       l1Recipient: { toString(): string }
       teeUnsignedInteractions?: unknown[]
-      withdrawal: { tuple: unknown; swap?: unknown }
     }
     expect(args.l1Recipient.toString().toLowerCase()).toBe(RECIPIENT)
     expect(args.teeUnsignedInteractions).toBeUndefined()
@@ -214,7 +193,7 @@ describe("cashOutLink", () => {
   it("burns through the voucher rail with the link's escrow as the only identity", async () => {
     await cashOutLink(deps(), "fragment", RECIPIENT)
 
-    expect(claimSponsorRail).toHaveBeenCalledWith(expect.anything(), "voucher", { tuple: SOURCE })
+    expect(claimSponsorRail).toHaveBeenCalledWith(expect.anything(), "voucher")
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as unknown as Record<string, unknown>
     expect(args.sponsor).toEqual({ railId: 2 })
     expect(args.signer).toEqual({ _id: "enclave" })
@@ -288,7 +267,7 @@ describe("cashOutLink", () => {
 describe("linkVoucherUses", () => {
   it("asks the escrow, on the voucher rail", async () => {
     expect(await linkVoucherUses(deps(), "fragment")).toBe(1)
-    expect(claimSponsorRail).toHaveBeenCalledWith(expect.anything(), "voucher", { tuple: SOURCE })
+    expect(claimSponsorRail).toHaveBeenCalledWith(expect.anything(), "voucher")
   })
 })
 

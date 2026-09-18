@@ -156,7 +156,6 @@ describe("PaylinkDirect: claim_to_l1", () => {
     const instance = await escrowInstance(receiverPaylinkService, params)
     const result = await receiverPaylinkService.claimPaylinkToL1(params, {
       l1Recipient,
-      withdrawal: sandbox.withdrawal,
       ...tips,
     })
     const { txHash } = await result.txPromise

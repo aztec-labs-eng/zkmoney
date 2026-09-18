@@ -31,15 +31,8 @@ REPO_NAME="${ECR_URL##*/}"
 BUILDCACHE="$("${HERE}/read-ssm-facts.sh" "${TARGET}" backend/buildcache-url)"
 
 ECR_ERR="$(mktemp)"
+trap 'rm -f "${ECR_ERR}"' EXIT
 logged_in=false
-metadata="$(mktemp)"
-trap 'rm -f "${ECR_ERR}" "${metadata}"' EXIT
-if [ -n "${DESIRED_REVISION:-}" ]; then
-  [ "${TARGET}" = staging ] && [ "${REQUESTED}" = account-service ] && [ "${SOURCE_COMMIT}" = "${DESIRED_REVISION}" ] ||
-    { echo "invalid desired image build scope" >&2; exit 1; }
-  [[ "${GITHUB_RUN_ID:-}" =~ ^[1-9][0-9]*$ ]] && [[ "${GITHUB_RUN_ATTEMPT:-}" =~ ^[1-9][0-9]*$ ]] ||
-    { echo "desired image builds require a workflow attempt" >&2; exit 1; }
-fi
 
 for svc in $("${HERE}/backend-services.sh" "${TARGET}" "${REQUESTED}"); do
   dir="$(jq -r --arg s "${svc}" '.[$s].dir // empty' packages/backend/images.json)"
@@ -50,15 +43,8 @@ for svc in $("${HERE}/backend-services.sh" "${TARGET}" "${REQUESTED}"); do
 
   # The source-derived tag is immutable, so a retry should reuse it instead of pushing it again.
   tag="${svc}-${SHA}"
-  if [ -n "${DESIRED_REVISION:-}" ]; then
-    tag="${tag}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-  fi
   if digest="$(aws ecr describe-images --repository-name "${REPO_NAME}" \
     --image-ids imageTag="${tag}" --query 'imageDetails[0].imageDigest' --output text 2>"${ECR_ERR}")"; then
-    if [ -n "${DESIRED_REVISION:-}" ]; then
-      echo "desired image attempt already exists; rerun the workflow to create fresh producer evidence" >&2
-      exit 1
-    fi
     echo "image ${ECR_URL}:${tag} already exists (${digest}); reusing"
     continue
   else
@@ -86,18 +72,11 @@ for svc in $("${HERE}/backend-services.sh" "${TARGET}" "${REQUESTED}"); do
     --file packages/backend/Dockerfile.service \
     --platform linux/amd64 \
     --provenance=false \
-    --metadata-file "${metadata}" \
     --build-arg "SERVICE_DIR=${dir}" \
     --build-arg "ENTRY=${entry}" \
     --build-arg "MAX_BYTES=${max_bytes}" \
     --tag "${ECR_URL}:${tag}" \
     --push \
     ${cache_args[@]+"${cache_args[@]}"} # empty-array guard: macOS bash 3.2 + set -u
-  if [ -n "${DESIRED_REVISION:-}" ]; then
-    pushed_digest="$(aws ecr describe-images --repository-name "${REPO_NAME}" --image-ids imageTag="${tag}" --query 'imageDetails[0].imageDigest' --output text)"
-    [ "${pushed_digest}" = "$(jq -r '."containerimage.digest"' "${metadata}")" ] ||
-      { echo "pushed image digest does not match the build result" >&2; exit 1; }
-    node .github/scripts/backend-image-evidence.mjs "${metadata}" "${ECR_URL}" backend-image-evidence.json
-  fi
   echo "pushed ${ECR_URL}:${tag}"
 done

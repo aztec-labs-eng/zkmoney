@@ -71,7 +71,6 @@ import { createPublicClient, http } from "viem"
 import type { Hex } from "viem"
 import {
   buildClaimFpcConfig,
-  assertClaimFpcConfigMatches,
   hashClaimFpcConfig,
   loadOxideTupleForDeploy,
   resolveClaimFpcPerCallPins,
@@ -168,6 +167,63 @@ function padJwkIds(jwkIds: bigint[]): bigint[] {
     throw new Error(`Too many JWKs for issuer: ${jwkIds.length} > ${MAX_KEYS_PER_ISSUER}`)
   }
   return [...jwkIds, ...Array(MAX_KEYS_PER_ISSUER - jwkIds.length).fill(0n)]
+}
+
+/**
+ * `configure` is one-shot, so a live configured instance whose config differs from the intended
+ * one cannot be fixed in place — the network's pinned salt (or password) must move. Silently keeping the stale
+ * config would record a fresh configHash beside an instance that does not carry it.
+ */
+export function assertClaimFpcConfigMatches(
+  intended: Record<string, unknown>,
+  onchain: Record<string, unknown>,
+  fpcAddress: AztecAddress,
+): void {
+  const scalar = (value: unknown): bigint => {
+    if (typeof value === "bigint") return value
+    if (typeof value === "number") return BigInt(value)
+    const asObject = value as { toBigInt?: () => bigint; toString: () => string }
+    if (typeof asObject?.toBigInt === "function") return asObject.toBigInt()
+    return BigInt(asObject.toString())
+  }
+  // Structural: `rails` is an array of structs, and every field of every rail is part of the
+  // deployment's sponsorship offer. Leaves normalize to bigint because the intended config holds
+  // `Fr`s while `get_config` decodes the same values as plain numbers.
+  const normalize = (value: unknown): string => {
+    if (Array.isArray(value)) return `[${value.map(normalize).join(",")}]`
+    const isStruct =
+      value !== null &&
+      typeof value === "object" &&
+      typeof (value as { toBigInt?: unknown }).toBigInt !== "function"
+    if (isStruct) {
+      const record = value as Record<string, unknown>
+      return `{${Object.keys(record)
+        .sort()
+        .map((key) => `${key}:${normalize(record[key])}`)
+        .join(",")}}`
+    }
+    return scalar(value).toString()
+  }
+  const drifted = Object.keys(intended).filter(
+    (key) => normalize(intended[key]) !== normalize(onchain[key]),
+  )
+  if (drifted.length > 0) {
+    // A factory move is the expected drift shape now that oxide owns the factory: their manifest
+    // moved while this instance stays bound to the old address. Name both and the full roll.
+    const asAddress = (value: unknown) => `0x${scalar(value).toString(16).padStart(40, "0")}`
+    const factoryDetail = drifted.includes("factory_address")
+      ? ` The manifest's factory is ${asAddress(intended.factory_address)} but this instance is ` +
+        `bound to ${asAddress(onchain.factory_address)}; a factory move needs a coordinated ` +
+        `roll — a fresh ClaimFPC salt from oxide, an FPCFunderDAI redeploy, and a new instance.`
+      : ""
+    throw new Error(
+      `ClaimFPC at ${fpcAddress.toString()} is already configured and its config drifted ` +
+        `(${drifted.join(
+          ", ",
+        )}) — configure is one-shot, so a new config needs a fresh instance: ask oxide to seed a new ClaimFPC salt.` +
+        factoryDetail,
+    )
+  }
 }
 
 interface ResolvedEnv {

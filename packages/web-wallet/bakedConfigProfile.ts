@@ -1,10 +1,8 @@
 import { createHash } from "node:crypto"
-import { readFileSync } from "node:fs"
 import type { Plugin } from "vite"
 import {
   ConfigProfileError,
   fetchConfigProfile,
-  configProfileSchema,
   resolveWalletProfileDocument,
 } from "@obsidion/config-client"
 import { assertProfilePolicy, parseNetwork } from "./src/config/profilePolicy.js"
@@ -49,11 +47,7 @@ export async function bakeConfigProfile(
   fetchImpl?: typeof fetch,
 ): Promise<BakedProfile | undefined> {
   const profileUrl = env.VITE_CONFIG_PROFILE_URL
-  if (!profileUrl) {
-    if (env.VITE_CONFIG_PROFILE_SNAPSHOT || env.VITE_CONFIG_PROFILE_SHA256)
-      throw new Error("Pinned profile requires a public profile URL")
-    return undefined
-  }
+  if (!profileUrl) return undefined
   const expectedProfileId = env.VITE_CONFIG_EXPECTED_PROFILE_ID
   if (!expectedProfileId) {
     throw new Error(
@@ -64,31 +58,14 @@ export async function bakeConfigProfile(
   const network = parseNetwork(env.VITE_NETWORK)
   let profile
   try {
-    if (env.VITE_CONFIG_PROFILE_SNAPSHOT) {
-      const bytes = readFileSync(env.VITE_CONFIG_PROFILE_SNAPSHOT)
-      if (
-        !env.VITE_CONFIG_PROFILE_SHA256 ||
-        createHash("sha256").update(bytes).digest("hex") !== env.VITE_CONFIG_PROFILE_SHA256
-      ) {
-        throw new Error("Pinned profile checksum differs")
-      }
-      profile = configProfileSchema.parse(JSON.parse(bytes.toString()))
-    } else {
-      if (env.VITE_CONFIG_PROFILE_SHA256)
-        throw new Error("Pinned profile checksum requires a snapshot file")
-      profile = await fetchConfigProfile(profileUrl, { fetchImpl })
-    }
+    profile = await fetchConfigProfile(profileUrl, { fetchImpl })
   } catch (e) {
     // A profile id the store has never held: a MANIFEST_AZTEC_VERSION bump, or a tier's first
     // stand-up. The baked copy only boots the wallet when the config service is unreachable, so
     // refusing to build for a fallback that cannot exist yet deadlocks the deploy that would
     // publish it. Every other failure still fails the build. This is build time only — at boot a
     // 404 stays fatal, because there a missing document means one that was torn down.
-    if (
-      !env.VITE_CONFIG_PROFILE_SNAPSHOT &&
-      e instanceof ConfigProfileError &&
-      e.code === "NOT_FOUND"
-    ) {
+    if (e instanceof ConfigProfileError && e.code === "NOT_FOUND") {
       console.warn(
         `[bakedConfigProfile] ${profileUrl} does not exist yet — building with no baked profile`,
       )
@@ -165,13 +142,6 @@ export function bakedConfigProfile(options: BakedConfigProfileOptions = {}): Plu
             VITE_CONFIG_PROFILE_URL: env.VITE_CONFIG_PROFILE_URL ?? "",
             VITE_CONFIG_EXPECTED_PROFILE_ID: env.VITE_CONFIG_EXPECTED_PROFILE_ID ?? "",
             bakedProfile: baked?.stamp ?? null,
-            sourceRevision: env.VITE_APP_VERSION ?? null,
-            profileCompatibility: "history-v1",
-            desiredRequest: env.VITE_DESIRED_REQUEST ?? null,
-            profileSnapshotSha256: env.VITE_CONFIG_PROFILE_SHA256 ?? null,
-            l1RpcOverrideSha256: env.VITE_L1_RPC_URL
-              ? createHash("sha256").update(env.VITE_L1_RPC_URL).digest("hex")
-              : null,
           },
           null,
           2,

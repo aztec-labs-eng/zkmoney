@@ -13,10 +13,6 @@ vi.mock("../../../src/core/services/deposits/sipa", async (importOriginal) => ({
 
 import { computeSIPAAddress } from "../../../src/core/services/deposits/sipa"
 import { deriveRefundableSipaSources } from "../../../src/core/services/deposits/refundableSipaDiscovery"
-import { keccak256 } from "@aztec/foundation/crypto/keccak"
-import { computeSIPAAddress as computeAccountSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
-import { computeStealthRecipientHash } from "../../../src/core/services/deposits/sipa"
 import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
 
 const RECIPIENT = AztecAddress.fromStringUnsafe("0x" + "00".repeat(30) + "1234")
@@ -112,43 +108,5 @@ describe("deriveRefundableSipaSources", () => {
         tuple: tuple({ depositSIPAImplementation: "0x" + "00".repeat(20) }) as never,
       }),
     ).rejects.toThrow(/no depositSIPAImplementation/)
-  })
-
-  it("commits an account deployment's SIPAs to the owner's recovery account", async () => {
-    vi.mocked(computeSIPAAddress).mockClear()
-    const secret = new Fr(7)
-    const recoveryAccount = EthAddress.fromString("0x" + "cd".repeat(20))
-
-    const sources = await deriveRefundableSipaSources({
-      notes: [{ messageSecret: secret.toString(), resweepable: false }],
-      recipientL2Address: RECIPIENT.toString(),
-      stealthPublicKey: STEALTH_KEY,
-      tuple: tuple({ sipaRecoveryProtocol: "account" }) as never,
-      recoveryAccount: recoveryAccount.toString(),
-    })
-
-    const recipientCommitment = await computeStealthRecipientHash(secret, RECIPIENT)
-    expect(sources.map((s) => s.sipaAddress)).toEqual([
-      computeAccountSIPAAddress({
-        sipaFactory: SIPA_FACTORY,
-        implementation: IMPLEMENTATION,
-        intentHash: keccak256(recipientCommitment.toBuffer()),
-        recoveryCommitment: deriveRecoveryCommitment(secret, recoveryAccount),
-        rollupVersion: 5n,
-        resweepable: false,
-      }).toString(),
-    ])
-    expect(vi.mocked(computeSIPAAddress)).not.toHaveBeenCalled()
-  })
-
-  it("fails closed on an account deployment without the recovery account", async () => {
-    await expect(
-      deriveRefundableSipaSources({
-        notes: [{ messageSecret: new Fr(1).toString(), resweepable: true }],
-        recipientL2Address: RECIPIENT.toString(),
-        stealthPublicKey: STEALTH_KEY,
-        tuple: tuple({ sipaRecoveryProtocol: "account" }) as never,
-      }),
-    ).rejects.toThrow(/recovery account/)
   })
 })

@@ -207,7 +207,6 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       exitPaylinkWithVoucher({
         wallet: holder,
         contractService: sandbox.contractService,
-        withdrawal: sandbox.withdrawal,
         sponsor: sponsorOn(voucherRail),
         params,
         tokenAddress,
@@ -247,7 +246,9 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       expect(withdrawal.proverTip).toBe(0n)
       expect(withdrawal.signedByEnclave).toBe(true)
 
-      expect(await paylinkService.isPaylinkClaimed(params)).toBe(true)
+      expect(
+        await paylinkService.isPaylinkClaimed(params),
+      ).toBe(true)
       // The voucher is spent with the escrow; nothing is left to pay a second attempt.
       expect(await usesOf(holder, params)).toBe(0)
       await expect(exit(holder, params)).rejects.toThrow()
@@ -326,7 +327,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         paylinkService.claimSponsoredPaylinkToL1(
           registered,
           L1_RECIPIENT,
-          { processorTip: WITHDRAW_PROCESSOR_TIP, proverTip: 0n, withdrawal: sandbox.withdrawal },
+          { processorTip: WITHDRAW_PROCESSOR_TIP, proverTip: 0n },
           sponsorOn(openRail),
           { zkProof },
         ),

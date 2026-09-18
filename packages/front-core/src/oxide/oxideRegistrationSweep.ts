@@ -32,7 +32,6 @@ export function buildRegistrationSelfSweepCall(
     | "sipaArgs"
     | "registrationData"
     | "consentSig"
-    | "bootstrap"
     | "domainAuth"
     | "signedTerms"
     | "r1Install"
@@ -46,7 +45,6 @@ export function buildRegistrationSelfSweepCall(
     deployArgs: payload.sipaArgs,
     registrationData: payload.registrationData,
     consentSig: payload.consentSig,
-    bootstrap: payload.bootstrap,
     domainAuth: payload.domainAuth,
     signedTerms: payload.signedTerms,
     r1Install: payload.r1Install,

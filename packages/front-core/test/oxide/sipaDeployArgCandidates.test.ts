@@ -43,7 +43,7 @@ describe("sipaDeployArgCandidates", () => {
     ] as const) {
       expect(candidate.sipaFactory).toBe(deployment.sipaFactory)
       expect(candidate.args.implementation).toBe(deployment.implementation)
-      expect(candidate.protocol).toBe("legacy-eoa")
+      expect(candidate.args.depositPool).toBe(deployment.pool)
       expect(candidate.args.rollupVersion).toBe(deployment.rollupVersion)
       expect(candidate.args.recoveryAddress).toBe(RECOVERY)
     }

@@ -98,7 +98,6 @@ export async function preparePaylinkClaimSubmit(args: {
   interaction: ContractFunctionInteraction
   batchSender: AztecAddress
   submitContext: ClaimSubmitContext
-  teeUnsignedInteractions?: ContractFunctionInteraction[]
   options?: MethodOptions
 }): Promise<PreparedPaylinkClaimSubmit> {
   const { wallet, node, interaction, batchSender, submitContext, options } = args
@@ -147,7 +146,6 @@ export async function preparePaylinkClaimSubmit(args: {
       {
         tokenContract,
         signer: teeSigner,
-        teeUnsignedInteractions: args.teeUnsignedInteractions,
         operations: [
           {
             kind: "outerCall",

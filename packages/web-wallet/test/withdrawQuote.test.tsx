@@ -45,7 +45,6 @@ function Harness({
   receiveAsset,
   amountAtomic,
   network = Network.MAINNET,
-  sourceKey,
   simulate,
   readCut = readPortalCut,
   onState,
@@ -53,7 +52,6 @@ function Harness({
   receiveAsset: WithdrawalReceiveAsset
   amountAtomic?: bigint
   network?: Network
-  sourceKey?: string
   simulate: SimulateSwap
   readCut?: () => Promise<bigint>
   /** Every render's status, so a one-frame flash the DOM no longer holds is still catchable. */
@@ -64,7 +62,6 @@ function Harness({
     amountAtomic,
     recipient: RECIPIENT,
     network,
-    sourceKey,
     simulate,
     readCut,
     debounceMs: 300,
@@ -112,18 +109,6 @@ describe("useSwapSimulation", () => {
   const state = () =>
     container.querySelector("[data-quote-state]")?.getAttribute("data-quote-state")
   const floor = () => BigInt(container.querySelector("[data-testid=floor]")!.textContent!)
-
-  it("does not carry a fee or prior tip to another source deployment", async () => {
-    const simulate = vi.fn<SimulateSwap>().mockResolvedValue(usdc(12n))
-    const props = { receiveAsset: "USDC" as const, amountAtomic: 100n * 10n ** 18n, simulate }
-    await render({ ...props, sourceKey: "old-token" })
-    await tick(300)
-    const frames: WithdrawalQuoteState[] = []
-    await render({ ...props, sourceKey: "new-token", onState: (state) => frames.push(state) })
-    expect(frames.every((state) => state.fee === undefined && state.status !== "ready")).toBe(true)
-    await tick(300)
-    expect(simulate.mock.lastCall?.[0].previousTip).toBeUndefined()
-  })
 
   it("exposes idle, loading, and exact stablecoin ready states", async () => {
     const pending = deferred<SwapQuote>()

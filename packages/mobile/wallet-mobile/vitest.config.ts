@@ -45,7 +45,10 @@ export default defineConfig({
       // at evaluation time. `@obsidion/react-native-keys` is shimmed to
       // a throw-on-call stub instead of aliased to source — tests must
       // explicitly `vi.mock` the package if they need real behavior.
-      "@obsidion/proving-progress": path.resolve(__dirname, "../../proving-progress/src/index.ts"),
+      "@obsidion/proving-progress": path.resolve(
+        __dirname,
+        "../../proving-progress/src/index.ts",
+      ),
       // Same missing-dist story: CI never builds the config-profile leaf, whose package entry is
       // `dist/`. profileBoot's tests run the real helper (only `fetch` is injected), so this
       // resolves to source rather than being mocked away.
@@ -77,14 +80,6 @@ export default defineConfig({
       "@oxide/l1-contracts/oxide_portal.js": path.resolve(
         __dirname,
         "../../../vendor/oxide/yarn-project/l1-contracts/dest/oxide_portal.js",
-      ),
-      "@oxide/l1-contracts/legacy_sipa.js": path.resolve(
-        __dirname,
-        "../../../vendor/oxide/yarn-project/l1-contracts/dest/legacy_sipa.js",
-      ),
-      "@oxide/l1-contracts/sipa_recovery.js": path.resolve(
-        __dirname,
-        "../../../vendor/oxide/yarn-project/l1-contracts/dest/sipa_recovery.js",
       ),
       "@oxide/l1-contracts": path.resolve(
         __dirname,
@@ -121,7 +116,10 @@ export default defineConfig({
       // is satisfied; tests needing real behavior `vi.mock` the package.
       "@aztec/noir-acvm_js": path.resolve(__dirname, "./test/shims/aztecNoirAcvm.ts"),
       "@aztec/noir-noirc_abi": path.resolve(__dirname, "./test/shims/aztecNoirNoircAbi.ts"),
-      "@obsidion/react-native-keys": path.resolve(__dirname, "./test/shims/reactNativeKeys.ts"),
+      "@obsidion/react-native-keys": path.resolve(
+        __dirname,
+        "./test/shims/reactNativeKeys.ts",
+      ),
       // op-sqlite is externalized, so its `require("react-native")` bypasses the
       // react-native shim below and hits RN's Flow source. `SqliteStorageAdapter`
       // opens lazily, so a throw-on-call `open` keeps import-only paths safe.

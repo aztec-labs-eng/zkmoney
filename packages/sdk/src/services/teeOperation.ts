@@ -337,7 +337,6 @@ export async function buildTeeOperation(
      *  simulation. Required for paylink flavour where `batchSender =
      *  claimer.account` but the spent notes are owned by `paylink.address`. */
     additionalScopes?: AztecAddress[]
-    teeUnsignedInteractions?: ContractFunctionInteraction[]
   },
 ): Promise<BuildTeeOperationResult> {
   const {
@@ -353,11 +352,14 @@ export async function buildTeeOperation(
     throw new Error("buildTeeOperation called with no operations")
   }
 
-  const batchCallCount = operations.length + (args.teeUnsignedInteractions?.length ?? 0) + 1
+  // The finalized batch is [reset_randomness_index, ...ops, publish_da], and the wallet merges one
+  // more fee call (sponsor-ZK FPC) into the same AppPayload. Overflowing ACCOUNT_MAX_CALLS fails
+  // deep in payload encoding with an unhelpful error, so guard here before any proving work.
+  const batchCallCount = operations.length + 2
   if (batchCallCount + 1 > ACCOUNT_MAX_CALLS) {
     throw new Error(
       `TEE batch of ${operations.length} operation(s) needs ${batchCallCount} entrypoint calls ` +
-        `(operations + broadcasts + publish_da) plus the fee call, exceeding ACCOUNT_MAX_CALLS = ` +
+        `(reset_randomness_index + ops + publish_da) plus the fee call, exceeding ACCOUNT_MAX_CALLS = ` +
         `${ACCOUNT_MAX_CALLS}. Split the operations across transactions.`,
     )
   }
@@ -397,8 +399,6 @@ export async function buildTeeOperation(
   for (const op of operations) {
     simBatchCalls.push(buildOperationCall(op, [seedCapsule]))
   }
-
-  simBatchCalls.push(...(args.teeUnsignedInteractions ?? []))
 
   // 2. Finalizer: consumes the wallet's simulation result and produces the
   // production payload. Everything TEE-related (effects collection, spend
@@ -571,7 +571,6 @@ export async function buildTeeOperation(
     for (const op of operations) {
       realBatchCalls.push(buildOperationCall(op, realCallCapsules))
     }
-    realBatchCalls.push(...(args.teeUnsignedInteractions ?? []))
     realBatchCalls.push(
       tokenContract.methods.publish_da!().with({
         capsules: [

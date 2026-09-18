@@ -106,10 +106,6 @@ export function sandboxDeployment(
     gitSha: FULL_SHA.test(gitSha) ? gitSha : "0".repeat(40),
     rollupVersion: outputs.rollupVersion,
     chainId: meta.chainId,
-    // The deployed factory and broadcaster speak the account and L1-operation protocols. Without
-    // these fields the wallet takes the legacy protocol paths, whose calls revert on them.
-    sipaRecoveryProtocol: "account",
-    withdrawalProtocol: "l1-operation",
     pool: outputs.pool,
     ...(outputs.depositSIPAImplementation
       ? { depositSIPAImplementation: outputs.depositSIPAImplementation }

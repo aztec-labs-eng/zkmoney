@@ -1,4 +1,3 @@
-import { withdrawalBroadcasts, type WithdrawalBroadcastOptions } from "./withdrawalBroadcasts.js"
 // This is an MVP for a service that will be used for all the repeatable
 // boilerplate code for all the different paylink types
 
@@ -206,7 +205,6 @@ export type PaylinkSponsorContext = ClaimSponsorContext
  * {@link PaylinkService.claimSponsoredPaylinkToL1} for the broadcast half.
  */
 export type ClaimToL1Args = {
-  withdrawal?: WithdrawalBroadcastOptions
   l1Recipient: EthAddress
   /** Deducted from the L1 payout by the portal; the token rejects `tips > amount`. */
   processorTip: bigint
@@ -318,8 +316,7 @@ export class PaylinkService extends ServiceBase {
     paylinkType: ContractName,
     args: PaylinkInitParams,
     meta: Fr[] = this.depositMeta(paylinkType, args),
-  ): DepositArg[] {
-    // TODO: we can probs do the same here for the other paylink types to make it cleaner.
+  ): DepositArg[] {    // TODO: we can probs do the same here for the other paylink types to make it cleaner.
     // with the paylink type as a key
     // Validate input parameters
     assert(typeof args.amount === "bigint", "amount must be a bigint")
@@ -547,15 +544,6 @@ export class PaylinkService extends ServiceBase {
       batchSender: this.sender.getAddress(),
       submitContext,
       options,
-      teeUnsignedInteractions: await withdrawalBroadcasts(
-        this.wallet,
-        this.contractService,
-        (
-          await this.tokenService.getTokenContract()
-        ).address,
-        args.l1Recipient,
-        args.withdrawal,
-      ),
     })
     return this.sendAndWait(initFn, buildResult, {
       sendOptions,
@@ -629,12 +617,7 @@ export class PaylinkService extends ServiceBase {
     assertLinkClass(params, instance)
     assertLinkChain(params, await linkChainInfo(this.wallet))
 
-    await registerPaylinkContractWithKeys({
-      wallet: this.wallet,
-      instance,
-      artifact,
-      keyMaterial: keys,
-    })
+    await registerPaylinkContractWithKeys({ wallet: this.wallet, instance, artifact, keyMaterial: keys })
     // The escrow tags its own PaylinkNote (`with_sender(self.address)` in `deposit`); this is what
     // makes that tag scannable here. PXE skips it when the escrow is already a local account.
     await this.wallet.registerSender(instance.address)
@@ -651,6 +634,7 @@ export class PaylinkService extends ServiceBase {
     const deposit = await findEscrowDepositTx(this.wallet.node, instance)
     return { contract, instance, keys, depositTxHash: deposit?.txHash }
   }
+
 
   /** The link a create or a recovery hands out for this escrow. */
   private async linkParams(
@@ -1494,7 +1478,6 @@ export class PaylinkService extends ServiceBase {
     args: Omit<ClaimToL1Args, "l1Recipient"> & {
       /** Non-token calls riding the burn tx unsigned by the TEE. */
       teeUnsignedInteractions?: ContractFunctionInteraction[]
-      withdrawal?: WithdrawalBroadcastOptions
     },
     sponsor: PaylinkSponsorContext,
     options?: { operationId?: string; zkProof?: PaylinkL1Proof },
@@ -1510,16 +1493,7 @@ export class PaylinkService extends ServiceBase {
     assert(amount > args.processorTip + args.proverTip, "Paylink amount must cover tips")
     const interaction = prepared.escrow.methods.claim_to_l1!(...claimArgs)
     return this.sendSponsoredEscrowCall(prepared, interaction, sponsor, options, {
-      teeUnsignedInteractions: await withdrawalBroadcasts(
-        this.wallet,
-        this.contractService,
-        (
-          await this.tokenService.getTokenContract()
-        ).address,
-        l1Recipient,
-        args.withdrawal,
-        args.teeUnsignedInteractions,
-      ),
+      teeUnsignedInteractions: args.teeUnsignedInteractions,
       // The escrow note sizes any swap escrow the caller planned; a burn of anything else would
       // strand it in an escrow that never executes.
       expectedWithdrawalAmount: amount,

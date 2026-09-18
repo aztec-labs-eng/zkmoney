@@ -30,7 +30,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAccountContext: () => ({ setObsidionAccount: vi.fn() }),
   useAztecContext: () => ({ obsidionWallet: { wallet: true } }),
-  useContractServiceContext: () => ({ contractService: { service: true } }),
 }))
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),

@@ -876,8 +876,7 @@ describe("syncSipaDeposits self-initiated records", () => {
     const result = await syncSipaDeposits(deps)
 
     expect(result).toMatchObject({ claimed: 1, failed: 0 })
-    // The pinned addresses decide which records sync; the derivation only tags a record's origin.
-    expect([...store.records.keys()].sort()).toEqual([SIPA_A, SIPA_B].sort())
+    expect(mocks.computeSIPAAddress).not.toHaveBeenCalled()
     expect(tokenService.claimSweptDeposit).toHaveBeenCalledOnce()
     expect(store.records.get(SIPA_B)).toMatchObject({
       phase: "claimed",

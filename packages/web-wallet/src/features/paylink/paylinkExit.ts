@@ -17,12 +17,14 @@ import {
   exitPaylinkWithVoucher,
   nextOperationId,
   paylinkVoucherUses,
+  readPaylinkEscrowNote,
   type ContractService,
   type ObsidionWallet,
   type TeeSigner,
   type PaylinkL1Proof,
 } from "@obsidion/sdk"
 import {
+  DEFAULT_CONTRACTS,
   tokenDecimalsForNetwork,
   WALLET_TOKEN_SYMBOL,
   WITHDRAW_PROCESSOR_TIP,
@@ -40,10 +42,7 @@ import { withTimeout } from "../../lib/withTimeout"
 import { claimSponsorRail } from "../onboarding/claimSponsorship"
 import { RAIL_VOUCHER } from "../onboarding/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { fpcFundingCut } from "../fees/fpcFundingCut"
-import { l1PublicClient } from "../../config/oxideTuple"
-import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
-import { historicTeeSigner } from "../migration/historicTokenContext"
+import { currentFpcFundingCut } from "../fees/fpcFundingCut"
 import { runUserFlow } from "../provingGate"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
@@ -70,13 +69,12 @@ async function voucherDeps(
   deps: Pick<PaylinkExitDeps, "wallet" | "contractService">,
   fragment: string,
 ) {
-  const source = await readPaylinkSource(deps, fragment)
-  const { sponsor } = await claimSponsorRail(deps, RAIL_VOUCHER, { tuple: source.tuple })
+  const { sponsor } = await claimSponsorRail(deps, RAIL_VOUCHER)
   return {
     wallet: deps.wallet,
     contractService: deps.contractService,
     sponsor,
-    ...source,
+    params: decodePaylinkInline(fragment),
   }
 }
 
@@ -92,7 +90,7 @@ export async function linkVoucherUses(
   deps: Pick<PaylinkExitDeps, "wallet" | "contractService">,
   fragment: string,
 ): Promise<number> {
-  const { params, note: _note, tuple: _tuple, ...rest } = await voucherDeps(deps, fragment)
+  const { params, ...rest } = await voucherDeps(deps, fragment)
   return withTimeout(paylinkVoucherUses(rest, params), VOUCHER_READ_TIMEOUT_MS)
 }
 
@@ -140,17 +138,14 @@ export function cashOutLink(
  * The swap leg of a bearer cash-out, sized off the escrow note's `amount` (the link carries none).
  * A bearer has no passkey secret; its destination wallet owns escrow recovery.
  */
-export async function planCashOutSwap(
-  deps: Pick<PaylinkExitDeps, "wallet" | "contractService">,
-  fragment: string,
+export function planCashOutSwap(
+  deps: Pick<PaylinkExitDeps, "wallet">,
   amount: bigint,
   recipient: Address,
   receiveAsset: WithdrawalReceiveAsset,
   quote?: SwapCommit,
 ): Promise<SwapLeg | undefined> {
-  const { note, tuple } = await readPaylinkSource(deps, fragment)
-  if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
-  return planSwapLeg(deps.wallet, receiveAsset, recipient, amount, quote, recipient, tuple)
+  return planSwapLeg(deps.wallet, receiveAsset, recipient, amount, quote, recipient)
 }
 
 async function cashOutLinkFlow(
@@ -176,19 +171,17 @@ async function cashOutLinkFlow(
     throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
   }
 
-  const { params, note, tuple, ...voucher } = await voucherDeps(deps, fragment)
-  const { amount } = note
-  const cut = await fpcFundingCut(l1PublicClient(getConfig()), tuple.portal as Address)
-  if (amount <= WITHDRAW_PROCESSOR_TIP + cut) {
+  const { params, ...voucher } = await voucherDeps(deps, fragment)
+  const { amount } = await readPaylinkEscrowNote(voucher, params)
+  const fpcFundingCut = await currentFpcFundingCut()
+  if (amount <= WITHDRAW_PROCESSOR_TIP + fpcFundingCut) {
     throw new Error("This link holds too little to cover the withdrawal fee")
   }
-  const tokenAddress = note.tokenAddress
-  const signer = await historicTeeSigner(tuple)
+  const tokenAddress = await deps.contractService.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
+  if (!tokenAddress) throw new Error("The token isn't available on this network")
   // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
   // A bearer has no passkey secret; its destination wallet owns escrow recovery.
-  const swap =
-    planned ?? (await planCashOutSwap(deps, fragment, amount, recipient, receiveAsset, quote))
-  assertPaylinkSwapSource(swap, tuple)
+  const swap = planned ?? (await planCashOutSwap(deps, amount, recipient, receiveAsset, quote))
 
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const operationId = nextOperationId("paylink-claim")
@@ -201,14 +194,14 @@ async function cashOutLinkFlow(
     recipientProvenance: "saved-recipient",
     source: "paylink",
     paylinkId: paylinkIdentity(params),
-    amount: formatUnits(cashOutNet(amount, cut), decimals),
+    amount: formatUnits(cashOutNet(amount, fpcFundingCut), decimals),
     rawAmount: amount.toString(),
     processorTip: WITHDRAW_PROCESSOR_TIP.toString(),
-    fpcFundingCut: cut.toString(),
+    fpcFundingCut: fpcFundingCut.toString(),
     tokenSymbol: WALLET_TOKEN_SYMBOL,
     phase: "submitting",
     startTime: Date.now(),
-    deployment: await currentDeployment(tuple),
+    deployment: await currentDeployment(),
     ...swapRecordFields(swap, quote),
   })
 
@@ -221,10 +214,10 @@ async function cashOutLinkFlow(
       ...voucher,
       params,
       tokenAddress,
-      signer,
+      signer: deps.teeSigner,
       // Off the persisted record, so what the burn pays can never drift from what was written.
       l1Recipient: EthAddress.fromString(withdrawalRecipients(record).release),
-      withdrawal: { tuple, ...(swap ? { swap: swap.plan.escrowArgs } : {}) },
+      ...(swap ? { teeUnsignedInteractions: [swap.broadcast] } : {}),
       operationId,
       zkProof,
     })
@@ -247,7 +240,7 @@ async function cashOutLinkFlow(
   // From here the burn is mined. A storage/tracker failure must never make it retryable.
   onStage?.("submitting")
   // The burn's own figures, not the link packet's: the escrow note is what was spent.
-  const published = await publishedBurn(deps.wallet.node, exit.txHash, tuple).catch(() => undefined)
+  const published = await publishedBurn(deps.wallet.node, exit.txHash).catch(() => undefined)
   const mined = await store.markMined(
     localId,
     exit.txHash,

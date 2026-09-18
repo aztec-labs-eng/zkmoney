@@ -1,4 +1,3 @@
-import { predictLegacySIPA, type LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
 /**
  * Wiring helpers that assemble the real collaborators the registration session and
  * resume tick consume: the a1 environment from the resolved OxideEnvTuple, and the
@@ -6,15 +5,12 @@ import { predictLegacySIPA, type LegacySipaDeployArgs } from "@oxide/l1-contract
  */
 
 import { type Address, type Hex, type PublicClient } from "viem"
-import { EthAddress } from "@aztec/foundation/eth-address"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   type AuthKeyEntry,
   type R1PublicKeyArg,
   type SipaDeployArgs,
-  NamePortalAbi,
   OxideAccountAbi,
-  OxideAccountFactoryAbi,
   getAccountNonce,
   getAuthKeys,
   getUserOpHash,
@@ -32,7 +28,6 @@ import { REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
 import { deploymentScanRange } from "./deploymentScanRange"
 import {
   MAX_NONCE,
-  deriveRecoveryAddress,
   Network,
   SipaSelfResolver,
   fetchSipaResolverOperators,
@@ -214,7 +209,6 @@ export function createRegistrationSipaDeriver(deps: {
       AztecAddress.fromStringUnsafe(input.l2Address),
       day,
       nonce,
-      EthAddress.fromString(input.owner),
     )
     const intent: RegistrationIntent = {
       owner: input.owner,
@@ -243,55 +237,27 @@ export function createRegistrationSipaDeriver(deps: {
       sipaFactory,
       pool as Address,
     )
-    const recoveryCommitment = resolution.recoveryCommitment.toString() as Hex
-    const common = {
+    const recoveryAddress = resolution.recoveryAddress.toString() as Address
+    const sipaArgs: SipaDeployArgs = {
       implementation,
       intentHash: registration,
+      recoveryAddress,
       rollupVersion: deps.env.rollupVersion,
       resweepable: false,
     }
-    const sipaArgs: SipaDeployArgs | LegacySipaDeployArgs =
-      (deps.tuple.sipaRecoveryProtocol ?? "legacy-eoa") === "legacy-eoa"
-        ? {
-            ...common,
-            recoveryAddress: deriveRecoveryAddress(
-              stealth.publicKey,
-              resolution.messageSecret,
-            ).toString() as Address,
-          }
-        : { ...common, recoveryCommitment }
-    const sipaAddress =
-      "recoveryAddress" in sipaArgs
-        ? await predictLegacySIPA(deps.publicClient, sipaFactory, sipaArgs)
-        : await predictSIPA(
-            deps.publicClient,
-            sipaFactory,
-            implementation,
-            registration,
-            recoveryCommitment,
-            deps.env.rollupVersion,
-            false,
-          )
+    const sipaAddress = await predictSIPA(
+      deps.publicClient,
+      sipaFactory,
+      implementation,
+      registration,
+      recoveryAddress,
+      deps.env.rollupVersion,
+      false,
+    )
     return {
       sipaAddress,
       recipientCommitment: resolution.recipientHash.toString() as Hex,
       sipaArgs,
-      origin:
-        "recoveryAddress" in sipaArgs
-          ? {
-              protocol: "legacy-eoa",
-              sipaFactory,
-              ...sipaArgs,
-              rollupVersion: sipaArgs.rollupVersion.toString(),
-            }
-          : {
-              protocol: "account",
-              sipaFactory,
-              ...sipaArgs,
-              rollupVersion: sipaArgs.rollupVersion.toString(),
-              recoveryAccount: input.owner,
-              accountFactory: deps.env.factory,
-            },
       registrationData,
       recordData,
       registration,
@@ -426,18 +392,6 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
     getAuthKeys: (account) => getAuthKeys(client, account),
     readAuthKeys: (account, max) => readAuthKeysBounded(publicClient, account, max),
     getCode: (address) => publicClient.getCode({ address }),
-    readNamePortalRegistry: (namePortal) =>
-      publicClient.readContract({
-        address: namePortal,
-        abi: NamePortalAbi,
-        functionName: "NAME_REGISTRY",
-      }),
-    readFactoryImplementation: (accountFactory) =>
-      publicClient.readContract({
-        address: accountFactory,
-        abi: OxideAccountFactoryAbi,
-        functionName: "implementation",
-      }),
   }
 }
 

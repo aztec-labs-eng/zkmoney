@@ -237,9 +237,12 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     )
     expect(record.swapEscrowFactory).toBe(SWAP_TUPLE.swapEscrowFactory)
 
-    expect((exitCall[3] as { withdrawal?: { swap: unknown } }).withdrawal).toEqual({
-      swap: expect.objectContaining({ relayerTip: RELAYER_TIP }),
-    })
+    // ONE sponsored tx: the escrow deploy fits the smallest broadcast tier and the interaction is
+    // handed to the burn as a TEE-unsigned batch member — a mined burn implies a mined broadcast.
+    expect(broadcastTier).toHaveBeenCalledTimes(1)
+    expect(
+      (exitCall[3] as { teeUnsignedInteractions?: unknown[] }).teeUnsignedInteractions,
+    ).toEqual([BROADCAST_INTERACTION])
 
     // The burn's Withdraw event carries the escrow args, so a rescan rebuilds this record.
     expect(decodeWithdrawMeta((exitCall[3] as { meta?: bigint[] }).meta)).toEqual({
@@ -337,7 +340,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
   })
 
   it("fails before any record exists when the manifest names no factory", async () => {
-    mockTuple.mockReturnValue({ l2SipaBroadcaster: SWAP_TUPLE.l2SipaBroadcaster })
+    mockTuple.mockReturnValue({})
     await expect(
       submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), undefined, "ETH", SWAP_COMMIT),
     ).rejects.toThrow(/swapEscrowFactory/)

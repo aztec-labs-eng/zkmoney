@@ -73,11 +73,7 @@ async function runClaim(
     if (link.flavor === "email") {
       zkProof = await obtainEmailClaimProof(
         deps.account.getAddress(),
-        {
-          paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
-          email: link.email,
-          commitment: link.commitment,
-        },
+        { paylinkType: DEFAULT_CONTRACTS.paylinkEmail, email: link.email, commitment: link.commitment },
         onStage,
       )
     }
@@ -310,7 +306,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         onConfirm={claimToL1}
         planSwap={(recipient, receiveAsset, quote, amount) =>
           claimDeps
-            ? planLinkClaimSwap(claimDeps, fragment, amount, recipient, receiveAsset, quote)
+            ? planLinkClaimSwap(claimDeps, amount, recipient, receiveAsset, quote)
             : Promise.reject(new Error("The wallet is still loading — try again in a moment"))
         }
       />

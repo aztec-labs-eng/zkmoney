@@ -169,13 +169,13 @@ export async function broadcastExitOperations(
     )
     // `broadcastL1Operation` is typed over the structural `L1OperationBroadcaster`, so the wallet's
     // own codegen'd bindings satisfy it — no `@oxide/noir-contracts.js` in the import chain.
-    // The frozen-chain refund already contains its withdrawal proof.
+    // The refund reads the Outbox, which holds the L2→L1 message once the broadcast block is proven.
     const interactions = encoded.map(({ payload, calldata }) =>
       broadcastL1Operation(broadcaster, {
         target: EthAddress.fromString(payload.target),
         payoutToken: EthAddress.fromString(payload.payoutToken),
         calldata,
-        condition: L1OperationCondition.immediate(),
+        condition: L1OperationCondition.broadcastBlockProven(),
       }),
     )
     // One entrypoint transaction: the fee call plus these calls fill the 5-slot payload. All

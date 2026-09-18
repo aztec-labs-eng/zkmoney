@@ -4,11 +4,10 @@
  * Never signs L1.
  */
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { deploymentScanRange, deriveBootstrapKey, deriveStealthKey } from "@obsidion/front-core"
+import { deploymentScanRange, deriveStealthKey } from "@obsidion/front-core"
 import {
   fetchSipaResolverOperators,
   IntraRollupMigrationService,
-  predictAccountAddress,
   resolverSelectionPolicy,
   selectManifestResolverOperator,
   SipaSelfResolver,
@@ -75,15 +74,9 @@ async function migrateFlow(params: MigrationParams): Promise<IntraRollupMigratio
     node: params.wallet.node as never,
     fromTokenService,
     toTokenService: params.toTokenService,
-    from: params.historic,
+    from: { portal: params.historic.portal as Hex },
     selfResolver,
-    recoveryAccount: await predictAccountAddress(
-      publicClient,
-      requireTupleField(params.current, "accountFactory") as Hex,
-      deriveBootstrapKey(msk).address,
-    ),
     to: {
-      recoveryProtocol: params.current.sipaRecoveryProtocol ?? "legacy-eoa",
       portal: requireTupleField(params.current, "portal") as Hex,
       sipaFactory: requireTupleField(params.current, "sipaFactory") as Hex,
       pool: requireTupleField(params.current, "pool") as Hex,

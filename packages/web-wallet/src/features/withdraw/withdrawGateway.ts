@@ -12,9 +12,10 @@
  * `useWithdrawals` whenever a wallet is available.
  */
 import { EthAddress } from "@aztec/aztec.js/addresses"
+import type { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxHash } from "@aztec/stdlib/tx"
-import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
 import { createPublicClient, parseUnits } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
@@ -22,11 +23,15 @@ import {
   buildWithdrawMeta,
   ContractService,
   createWithdrawEventSource,
+  ensureContractRegisteredInPXE,
   fetchWithdrawalsWithIds,
+  getSipaBroadcasterArtifact,
   L1SwapEscrowReader,
   L1WithdrawalFinalizationReader,
   nextOperationId,
   planSwapOnWithdraw,
+  SIPABroadcasterContract,
+  swapBroadcastCall,
   type ObsidionAccount,
   type ObsidionWallet,
   type SwapOnWithdrawOutput,
@@ -47,11 +52,11 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { getConfig, l1Transport } from "../../config/env"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
-import { currentFpcFundingCut, fpcFundingCut } from "../fees/fpcFundingCut"
+import { currentFpcFundingCut } from "../fees/fpcFundingCut"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RAIL_REGISTERED } from "../onboarding/rails"
@@ -77,11 +82,9 @@ function l1Client() {
 }
 
 /** The live deployment's withdrawal coordinates, stamped on every new record. */
-export async function currentDeployment(
-  source?: OxideEnvTuple,
-): Promise<WithdrawalDeployment | undefined> {
+export async function currentDeployment(): Promise<WithdrawalDeployment | undefined> {
   const config = getConfig()
-  const tuple = source ?? (await getOxideTuple(config))
+  const tuple = await getOxideTuple(config)
   const wiring = resolveWithdrawalWiring(tuple, BigInt(config.l1ChainId))
   return wiring ? { portal: wiring.portal, pool: wiring.pool, l2Token: tuple.l2Token } : undefined
 }
@@ -90,16 +93,9 @@ export async function currentDeployment(
  * The withdrawal a burn tx published, read from its tx effect — the authoritative amount and tip,
  * as opposed to whatever the caller believed it was burning. Undefined off the oxide rails.
  */
-export async function publishedBurn(
-  node: ObsidionWallet["node"],
-  l2TxHash: string,
-  source?: OxideEnvTuple,
-) {
+export async function publishedBurn(node: ObsidionWallet["node"], l2TxHash: string) {
   const config = getConfig()
-  const wiring = resolveWithdrawalWiring(
-    source ?? (await getOxideTuple(config)),
-    BigInt(config.l1ChainId),
-  )
+  const wiring = resolveWithdrawalWiring(await getOxideTuple(config), BigInt(config.l1ChainId))
   if (!wiring) return undefined
   const { withdrawals } = await fetchWithdrawalsWithIds(
     node,
@@ -234,11 +230,11 @@ export function submitSponsoredWithdrawal(
 /** The swap leg, fully built during planning: the plan the record persists and the broadcast riding
  *  the burn tx. */
 export interface SwapLeg {
-  source: { portal: string; l2Token: string }
   output: SwapOnWithdrawOutput
   plan: SwapOnWithdrawPlan
   /** The factory the escrow address was derived from; stored so a later exit targets the same one. */
   factory: Address
+  broadcast: ContractFunctionInteraction
   /** Recovery metadata carried by account withdrawals. */
   meta: Fr[]
 }
@@ -251,20 +247,18 @@ export interface SwapLeg {
  * nothing persisted and the escrow args land on the record pre-sign. Undefined for DAI.
  */
 export async function planSwapLeg(
-  _wallet: ObsidionWallet,
+  wallet: ObsidionWallet,
   receiveAsset: WithdrawalReceiveAsset,
   recipient: Address,
   amount: bigint,
   commit?: SwapCommit,
   recoveryAddress?: Address,
-  source?: OxideEnvTuple,
 ): Promise<SwapLeg | undefined> {
   if (receiveAsset === "DAI") return undefined
   if (!commit) throw new Error("Swap fee unavailable, withdraw DAI instead.")
-  const tuple = source ?? (await getOxideTuple(getConfig()))
-  requireTupleField(tuple, "l2SipaBroadcaster")
+  const tuple = await getOxideTuple(getConfig())
   const swapEscrowFactory = requireTupleField(tuple, "swapEscrowFactory") as Address
-  const cut = await fpcFundingCut(l1PublicClient(getConfig()), tuple.portal as Address)
+  const fpcFundingCut = await currentFpcFundingCut()
   const nonce = Fr.random().toString() as Hex
   const recovery = recoveryAddress ?? (await swapRecoveryAddress(nonce))
   const plan = planSwapOnWithdraw({
@@ -274,16 +268,20 @@ export async function planSwapLeg(
     amount,
     processorTip: WITHDRAW_PROCESSOR_TIP,
     proverTip: 0n,
-    fpcFundingCut: cut,
+    fpcFundingCut,
     relayerTip: commit.relayerTip,
     recoveryAddress: recovery,
     nonce,
   })
-
+  const broadcast = await buildSwapBroadcast(wallet, plan, {
+    swapEscrowFactory,
+    dai: requireTupleField(tuple, "token") as Address,
+    broadcaster: requireTupleField(tuple, "l2SipaBroadcaster"),
+  })
   return {
     output: receiveAsset,
-    source: { portal: tuple.portal, l2Token: tuple.l2Token },
     plan,
+    broadcast,
     factory: swapEscrowFactory,
     meta: buildWithdrawMeta({
       swap: {
@@ -386,7 +384,7 @@ async function submitSponsoredWithdrawalFlow(
       {
         operationId,
         userAccount: deps.account,
-        ...(swap ? { withdrawal: { swap: swap.plan.escrowArgs }, meta: swap.meta } : {}),
+        ...(swap ? { teeUnsignedInteractions: [swap.broadcast], meta: swap.meta } : {}),
       },
     )
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
@@ -427,4 +425,25 @@ async function swapRecoveryAddress(nonce: Hex): Promise<Address> {
   const msk = await getAuthService().getSecretKey()
   if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
   return deriveSwapEscrowRecoveryKey(msk, nonce).address
+}
+
+/**
+ * Build the L1-operation broadcast that rides the burn batch as a TEE-unsigned call: a
+ * permissionless SIPABroadcaster call (no authwit, no TEE leg) carrying the factory `deploy`
+ * calldata for `l1-operations` relayers.
+ */
+async function buildSwapBroadcast(
+  wallet: ObsidionWallet,
+  plan: SwapOnWithdrawPlan,
+  addresses: { swapEscrowFactory: Address; dai: Address; broadcaster: string },
+): Promise<ContractFunctionInteraction> {
+  const address = AztecAddress.fromStringUnsafe(addresses.broadcaster)
+  const artifact = await getSipaBroadcasterArtifact()
+  // Withdraw is reachable without the deposit feature's SIPA-discovery boot, so the broadcaster
+  // may not be in this PXE yet.
+  await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, address, () =>
+    Promise.resolve(artifact),
+  )
+  const broadcaster = SIPABroadcasterContract.at(address, artifact as never, wallet as never)
+  return swapBroadcastCall(broadcaster, plan, addresses)
 }

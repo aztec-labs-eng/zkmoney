@@ -1,4 +1,3 @@
-import { getWebSipaBroadcasterArtifact } from "../../config/classArtifacts"
 /**
  * D3a: publish a registration SIPA to relayers (registration-fee.md §Relayers). It rides the
  * one-shot `registration-broadcast` rail, so the tx that subscribes against the NameClaim also pays
@@ -12,17 +11,17 @@ import { getWebSipaBroadcasterArtifact } from "../../config/classArtifacts"
  * proofs) — and caches the fresh claim here so the subscribe leg can find it (it can't be recovered
  * from the `NameClaimed` log before registration).
  */
-import type { Address } from "viem"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
-  buildSipaSweepBroadcasts,
+  buildSipaBroadcast,
   claimFpcSponsoredFee,
   encodeRegistrationProofs,
-  encodeLegacyRegistrationProofs,
+  getSipaBroadcasterArtifact,
   ContractService,
   SIPABroadcasterContract,
   type ObsidionAccount,
@@ -98,10 +97,7 @@ export function createWebRegistrationBroadcaster(
     const broadcasterAddress = AztecAddress.fromStringUnsafe(
       requireTupleField(tuple, "l2SipaBroadcaster"),
     )
-    const artifact = await getWebSipaBroadcasterArtifact(
-      wallet,
-      requireTupleField(tuple, "l2SipaBroadcaster"),
-    )
+    const artifact = await getSipaBroadcasterArtifact()
     const instance = await wallet.node.getContract(broadcasterAddress)
     if (!instance) throw new Error(`SIPABroadcaster instance not found at ${broadcasterAddress}`)
     const pxe = wallet.pxe as never as {
@@ -115,33 +111,29 @@ export function createWebRegistrationBroadcaster(
       await pxe.registerContract(instance)
     }
     const broadcaster = SIPABroadcasterContract.at(broadcasterAddress, artifact, wallet as never)
-    const interactions = buildSipaSweepBroadcasts(broadcaster, {
-      broadcasterProtocol: tuple.withdrawalProtocol === "l1-operation" ? "conditional" : "legacy",
-      recipient: AztecAddress.fromStringUnsafe(payload.recipient),
-      sharedSecretSalt: Fr.fromString(payload.sharedSecretSalt),
-      resweepable: payload.sipaArgs.resweepable,
-      intentHash: payload.sipaArgs.intentHash,
-      sipa: payload.sipaAddress,
-      sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
-      deployArgs: payload.sipaArgs,
-      intentData: payload.registrationData,
-      proofs: ("recoveryAddress" in payload.sipaArgs
-        ? encodeLegacyRegistrationProofs
-        : encodeRegistrationProofs)({
-        consentSig: payload.consentSig,
-        bootstrap: payload.bootstrap,
-        domainAuth: payload.domainAuth,
-        signedTerms: payload.signedTerms,
-        r1Install: payload.r1Install,
-      }),
-      operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
-      depositSubsidyManager: requireTupleField(tuple, "subsidyManager") as Address,
-      chainId: BigInt(config.l1ChainId),
-      tokens: [requireTupleField(tuple, "token") as Address],
-    })
-    const broadcastCalls = (await Promise.all(interactions.map((call) => call.request()))).flatMap(
-      (payload) => payload.calls,
-    )
+    // The registration intent: intentData is the record encoding (`registrationData`), proofs are the
+    // consent/domain/waiver the intent's `_execute` consumes. It publishes over the same tiered
+    // `broadcast_sipa_*` entrypoints as a deposit, on whichever tier its payload fits.
+    const broadcastCall = (
+      await buildSipaBroadcast(broadcaster, {
+        recipient: AztecAddress.fromStringUnsafe(payload.recipient),
+        sharedSecretSalt: Fr.fromString(payload.sharedSecretSalt),
+        implementation: EthAddress.fromString(payload.sipaArgs.implementation),
+        recoveryAddress: EthAddress.fromString(payload.sipaArgs.recoveryAddress),
+        depositPool: EthAddress.fromString(requireTupleField(tuple, "pool")),
+        resweepable: payload.sipaArgs.resweepable,
+        intent: {
+          intentHash: payload.sipaArgs.intentHash,
+          intentData: payload.registrationData,
+          proofs: encodeRegistrationProofs({
+            consentSig: payload.consentSig,
+            domainAuth: payload.domainAuth,
+            signedTerms: payload.signedTerms,
+            r1Install: payload.r1Install,
+          }),
+        },
+      }).request()
+    ).calls[0]!
 
     const common = {
       fpcAddress,
@@ -149,7 +141,7 @@ export function createWebRegistrationBroadcaster(
       railId,
       policy,
       user: address,
-      innerCalls: broadcastCalls,
+      innerCalls: [broadcastCall],
       classWitnesses: [],
     }
     const txPayload = subscribe

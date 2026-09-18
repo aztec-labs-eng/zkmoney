@@ -25,11 +25,13 @@ import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { getSipaBroadcasterArtifact } from "../../src/services/utils.js"
 import { liveInstanceClassId } from "./liveClassId.js"
 
-// Pinned at vendor/oxide 6c0dabcb. The broadcaster links oxide_lib, whose WebAuthn P-256 signature
-// normalisation is part of the compiled private functions, so the class id commits to it. Every
-// deployment from that oxide revision runs this class; older instances (prod v3, staging v10)
-// resolve their own class through the artifact catalog.
-const EXPECTED_CLASS_ID = "0x2430ee57e9b2e5b6e61ce37c5d1aa5e91ab46e59b1e46f58e258bd4a70aa5b63"
+// Pinned at vendor/oxide 4050c5df. Every broadcast_l1_operation_* entrypoint takes a `condition`
+// (kind, token, recipient) gating when a relayer may execute the operation, and the L1-operation
+// metadata carries it. The class id commits to the private function signatures, so the new argument
+// moves it. The SIPA intent tier sizes (8 / 80 / 800 payload fields) and the registration payload
+// are unchanged.
+// VERIFY_ONCHAIN_CLASS_ID can't confirm here yet: this broadcaster isn't deployed to staging.
+const EXPECTED_CLASS_ID = "0x01fd1bc54ab8657016b35ac2dc71bb0689bdffa9134ef41f889d5c725802024c"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 

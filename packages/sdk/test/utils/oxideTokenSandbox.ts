@@ -36,7 +36,6 @@ import {
   Network,
   TokenService,
 } from "../../src/index.js"
-import type { WithdrawalBroadcastOptions } from "../../src/services/withdrawalBroadcasts.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import type { ITEESigner } from "./tee/ITEESigner.js"
@@ -262,7 +261,6 @@ export type OxideTokenSandbox = {
   /** All `setupTest` accounts, ordered as returned by `getInitialTestAccountsData`. */
   accounts: BaseAccount[]
   tokenService: TokenService
-  withdrawal: WithdrawalBroadcastOptions
   tokenContract: OxideTokenContract
   /** TEE signer already `withPortalContext`-ed against the deployed token. */
   teeSigner: LocalTeeSigner
@@ -419,7 +417,9 @@ export async function setupOxideTokenSandbox(
 
   await contractService.setContractAddress(DEFAULT_CONTRACTS.oxideToken, tokenContract.address)
 
-  const bridgeArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken)
+  const bridgeArtifact = await contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.oxideToken,
+  )
   await initializePortalAndRegisterTeeForOxideToken({
     teeSigner,
     oxideStack,
@@ -461,16 +461,6 @@ export async function setupOxideTokenSandbox(
     sponsoredFeePaymentMethod,
     accounts,
     tokenService,
-    // These fixtures finalize burns themselves and do not run an operation relayer.
-    withdrawal: {
-      tuple: {
-        portal: oxideStack.l1Deployment.tokenPortal,
-        token: oxideStack.l1Deployment.testToken,
-        l2Token: tokenContract.address.toString(),
-        pool: oxideStack.l1Deployment.pool,
-        withdrawalProtocol: "legacy",
-      },
-    },
     tokenContract,
     teeSigner,
     oxideStack,

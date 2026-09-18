@@ -2,27 +2,40 @@ import type { Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import {
   AccountServiceClient,
+  createOxideL1Reader,
   deriveBootstrapKey,
   registryCandidateProbe,
+  resolveOxideAccountFactory,
   type AnchorTier,
   type BootstrapKeyProvider,
   type CandidateProbe,
-  type OxideIdentityDeps,
   type ResolvedMsk,
 } from "@obsidion/front-core"
 import { getConfig, type WebWalletConfig } from "../../config/env"
+import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { AmbiguousPasskeyError, NoWalletForPasskeyError } from "@obsidion/passkey-web"
 import { verifyAdmission } from "../identity/admission"
 
 /**
  * The on-chain anchor a browser that has never held an account can ask: the L1 Registry record
  * registration wrote. The account contract is private, so nothing on L2 can be looked up, and a
- * nameless account has no record here at all. Every generation the deployment still publishes is
- * asked, because the factory of the generation a user registered under predicts their account and
- * a later factory does not.
+ * nameless account has no record here at all.
  */
-function registryTier(generations: OxideIdentityDeps): AnchorTier[] {
-  return [{ name: "registry", probes: [registryCandidateProbe(generations)] }]
+async function registryTier(config: WebWalletConfig): Promise<AnchorTier[]> {
+  const tuple = await getOxideTuple(config)
+  const reader = createOxideL1Reader(l1PublicClient(config))
+  return [
+    {
+      name: "registry",
+      probes: [
+        registryCandidateProbe({
+          reader,
+          accountFactory: resolveOxideAccountFactory({ tuple }),
+          registry: requireTupleField(tuple, "registry") as Hex,
+        }),
+      ],
+    },
+  ]
 }
 
 /**
@@ -48,8 +61,8 @@ export function campaignCandidateProbe(verify = verifyAdmission): CandidateProbe
  * no account at all. The Registry decides first, so a campaign that cannot answer only ever reaches
  * the keys it has never seen registered.
  */
-export function anchorTiers(config: WebWalletConfig, generations: OxideIdentityDeps): AnchorTier[] {
-  const tiers = registryTier(generations)
+export async function anchorTiers(config: WebWalletConfig): Promise<AnchorTier[]> {
+  const tiers = await registryTier(config)
   if (config.campaignUrl) tiers.push({ name: "campaign", probes: [campaignCandidateProbe()] })
   return tiers
 }
@@ -87,8 +100,8 @@ export function reservationCandidateProbe(lookup = reservedNameHashes): Candidat
  * every earlier tier named no one. Left out in account-service test mode, where every web claim
  * shares one keyId and both candidates would look like its holder.
  */
-export function enterTiers(config: WebWalletConfig, generations: OxideIdentityDeps): AnchorTier[] {
-  const tiers = anchorTiers(config, generations)
+export async function enterTiers(config: WebWalletConfig): Promise<AnchorTier[]> {
+  const tiers = await anchorTiers(config)
   if (!config.accountServiceTestMode) {
     tiers.push({ name: "reservation", probes: [reservationCandidateProbe()] })
   }
