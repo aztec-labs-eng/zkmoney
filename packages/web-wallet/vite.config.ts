@@ -7,6 +7,7 @@ import { defineConfig, loadEnv, type Connect, type Plugin } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
 import { BASIC_AUTH_CHALLENGE, checkBasicAuth } from "./basicAuth.js"
 import { bakedConfigProfile } from "./bakedConfigProfile.js"
+import { resolveBuildCommit } from "./buildCommit.js"
 import { metricsBuildPlugin } from "../../scripts/metrics/build.mjs"
 import { assertCampaignEnv, campaignOriginFrom } from "./src/config/campaignOrigin"
 
@@ -188,6 +189,7 @@ export default defineConfig(({ mode }) => {
     // builds emit circuit/oracle traces.
     define: {
       "process.env.LOG_LEVEL": JSON.stringify(process.env.PXE_LOG_LEVEL ?? "info"),
+      __BUILD_COMMIT__: JSON.stringify(resolveBuildCommit(env)),
     },
     ...(buildTarget ? { build: { target: buildTarget } } : {}),
     plugins: [
