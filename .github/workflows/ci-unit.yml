@@ -115,8 +115,7 @@ jobs:
             run: node --test .github/scripts/publish-manifest.seed-envelope.test.mjs
 
           - name: web-wallet-viewer-request
-            run:
-              node --test iac/modules/app-tier/modules/web-wallet/function/viewer-request.test.mjs
+            run: node --test iac/modules/app-tier/modules/web-wallet/function/viewer-request.test.mjs
 
   mobile-sdk:
     name: Mobile + SDK suites

@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest"
 import { parseConfigProfile } from "@obsidion/config-client"
 import {
   assertCompatible,
+  domainOwnerKeySource,
   selectPinnedDeployment,
+  withoutUrlCredentials,
   type DeploymentFacts,
 } from "../src/profileCompatibility.js"
 
@@ -12,6 +14,8 @@ const FACTORY = "0x" + "02".repeat(20)
 const REGISTRY = "0x" + "03".repeat(20)
 const NAME_PORTAL = "0x" + "04".repeat(20)
 const OTHER_L1 = "0x" + "09".repeat(20)
+const AZTEC_REGISTRY = "0x" + "0e".repeat(20)
+const AZTEC_ROLLUP = "0x" + "0f".repeat(20)
 const CLAIM_FPC = "0x" + "0c".repeat(32)
 const CLAIM_FPC_CLASS = "0x" + "1c".repeat(32)
 const CONFIG_HASH = "0x" + "3c".repeat(32)
@@ -110,7 +114,13 @@ const manifestEntry = (gitSha = OXIDE_SHA) => ({
 const compatible: DeploymentFacts = {
   entry,
   l1ChainId: 11155111,
-  node: { l1ChainId: 11155111, rollupVersion: "1821665230" },
+  node: {
+    l1ChainId: 11155111,
+    rollupVersion: "1821665230",
+    registry: AZTEC_REGISTRY,
+    rollup: AZTEC_ROLLUP,
+  },
+  pinnedAztec: { registry: AZTEC_REGISTRY, rollup: AZTEC_ROLLUP },
   bundledClasses: { claimFpc: CLAIM_FPC_CLASS, token: TOKEN_CLASS, broadcaster: BROADCASTER_CLASS },
   instanceClasses: {
     l2Token: TOKEN_CLASS,
@@ -132,24 +142,30 @@ const runtime = (patch: Partial<DeploymentFacts>) => () =>
 const service = (patch: Partial<NonNullable<DeploymentFacts["accountService"]>>) =>
   runtime({ accountService: { ...compatible.accountService!, ...patch } })
 
-type Predicate = { predicate: string } & ({ refuses: () => unknown } | { excluded: string })
+const EXCLUSIONS = {
+  documentIsAuthority: "The composed document is the authority for the fact.",
+  desiredGraph: "The fact came from the desired graph that the standard path does not have.",
+  generationHost: "The fact exists only on a #1831 generation host.",
+  coveredElsewhere: "Another check in this gate, or its own suite, covers the predicate.",
+} as const
+
+type Exclusion = keyof typeof EXCLUSIONS
+
+type Predicate = { predicate: string } & ({ refuses: () => unknown } | { excluded: Exclusion })
 
 const oldGateRefusals: Record<string, Predicate[]> = {
   "The profile does not select the desired Oxide deployment": [
     {
       predicate: "current !== versionId",
-      excluded:
-        "The composed document is the version; finalize refuses a document that is not its own current (publish-manifest.sh finalize).",
+      excluded: "coveredElsewhere",
     },
     {
       predicate: "accountServiceUrl !== desired",
-      excluded:
-        "The document is the authority for its own service URL; the standard path has no desired graph.",
+      excluded: "documentIsAuthority",
     },
     {
       predicate: "nodeUrl !== desired",
-      excluded:
-        "The document is the authority for its own node URL; the standard path has no desired graph.",
+      excluded: "documentIsAuthority",
     },
     {
       predicate: "portal !== desired",
@@ -206,21 +222,19 @@ const oldGateRefusals: Record<string, Predicate[]> = {
   "The profile and Aztec node networks differ": [
     {
       predicate: "node.l1ChainId !== shared.l1ChainId",
-      refuses: runtime({ node: { l1ChainId: 1, rollupVersion: "1821665230" } }),
+      refuses: runtime({ node: { ...compatible.node, l1ChainId: 1 } }),
     },
     {
       predicate: "node.rollupVersion !== shared.rollupVersion",
-      refuses: runtime({ node: { l1ChainId: 11155111, rollupVersion: "1" } }),
+      refuses: runtime({ node: { ...compatible.node, rollupVersion: "1" } }),
     },
     {
       predicate: "node registryAddress !== desired",
-      excluded:
-        "No standard-path authority carries the Aztec registry address; the rollup version and the pinned ClaimFPC instance on the node bind the node (accepted risk, decisions.local.md).",
+      refuses: runtime({ node: { ...compatible.node, registry: OTHER_L1 } }),
     },
     {
       predicate: "node rollupAddress !== desired",
-      excluded:
-        "No standard-path authority carries the Aztec rollup address; the rollup version and the pinned ClaimFPC instance on the node bind the node (accepted risk, decisions.local.md).",
+      refuses: runtime({ node: { ...compatible.node, rollup: OTHER_L1 } }),
     },
   ],
   "The account service identity is unavailable": [
@@ -232,8 +246,7 @@ const oldGateRefusals: Record<string, Predicate[]> = {
   "The account service differs from the desired registration authority": [
     {
       predicate: "domainOwner !== registrationOwner",
-      excluded:
-        "The owner address is derived from the owner key; the key comparison below covers it.",
+      excluded: "coveredElsewhere",
     },
     {
       predicate: "domainOwnerPubKey !== desired key",
@@ -248,28 +261,25 @@ const oldGateRefusals: Record<string, Predicate[]> = {
   "The generation account API differs from its reviewed deployment identity": [
     {
       predicate: "testMode !== true",
-      excluded:
-        "#1831 generation hosts run in test mode; a production account service must not (credential.ts gating).",
+      excluded: "generationHost",
     },
     {
       predicate: "deployment absent",
-      excluded: "/health carries a deployment block only on #1831 generation hosts.",
+      excluded: "generationHost",
     },
     {
       predicate: "deployment.profileId/versionId/profileSha256/schema",
-      excluded: "#1831 generation identity; the standard path has no generation hosts.",
+      excluded: "generationHost",
     },
     { predicate: "deployment.chainId", refuses: service({ chainId: "1" }) },
     { predicate: "deployment.registry", refuses: service({ registry: OTHER_L1 }) },
     {
       predicate: "deployment.registrationController",
-      excluded:
-        "/health carries the controller only on #1831 generation hosts; the ClaimFPC configuration hash binds the pinned deployment's controller surface.",
+      excluded: "generationHost",
     },
     {
       predicate: "deployment.accountFactory",
-      excluded:
-        "/health carries the factory only on #1831 generation hosts; validateFactoryOnChain and the ClaimFPC configuration hash bind the pinned factory.",
+      excluded: "generationHost",
     },
   ],
   "The ClaimFPC instance is absent or has another class": [
@@ -303,15 +313,13 @@ const oldGateRefusals: Record<string, Predicate[]> = {
   "validateFactoryOnChain": [
     {
       predicate: "factory chain, code or derivation",
-      excluded:
-        "The gate calls validateFactoryOnChain itself; its refusals are tested in accountFactoryValidation.test.ts.",
+      excluded: "coveredElsewhere",
     },
   ],
   "assertDesiredFrontendInput": [
     {
       predicate: "desired input shape",
-      excluded:
-        "The desired input does not exist in the standard path; the profile schema and resolveWalletProfileDocument validate the document.",
+      excluded: "desiredGraph",
     },
   ],
 }
@@ -325,17 +333,19 @@ describe("profile compatibility gate", () => {
     expect(selectPinnedDeployment(profile, manifest(manifestEntry())).portal).toBe(PORTAL)
   })
 
-  it("refuses every predicate the old gate refused, or names why the predicate has no standard-path source", () => {
+  it("refuses every predicate the old gate refused, except the 11 whose fact the standard path has no source for", () => {
+    const excluded: string[] = []
     for (const [refusal, predicates] of Object.entries(oldGateRefusals)) {
       for (const row of predicates) {
         const label = `${refusal}: ${row.predicate}`
         if ("refuses" in row) expect(row.refuses, label).toThrow()
-        else
-          expect(row.excluded, label).toMatch(
-            /#1831|desired graph|no standard-path authority|derived from|does not exist|tested in|finalize/i,
-          )
+        else {
+          expect(Object.keys(EXCLUSIONS), label).toContain(row.excluded)
+          excluded.push(label)
+        }
       }
     }
+    expect(excluded).toHaveLength(11)
   })
 
   it("covers every refusal of desiredPreflight.ts", () => {
@@ -354,6 +364,7 @@ describe("profile compatibility gate", () => {
   it("refuses a pinned entry on another network, and on mainnet another Oxide commit", () => {
     expect(runtime({ entry: { ...entry, chainId: "1" } })).toThrow()
     expect(runtime({ entry: { ...entry, rollupVersion: "1" } })).toThrow()
+    expect(runtime({ node: { ...compatible.node, registry: OTHER_L1 } })).toThrow(/rollup/)
     const production = parseConfigProfile(document("mainnet"))
     expect(() => selectPinnedDeployment(production, manifest(manifestEntry()))).not.toThrow()
     expect(() =>
@@ -368,5 +379,28 @@ describe("profile compatibility gate", () => {
     expect(() =>
       assertCompatible(profile, { ...compatible, accountService: undefined }, "prepare"),
     ).not.toThrow()
+  })
+})
+
+describe("the gate's account-service and log seams", () => {
+  it("offers the account service as a key source at runtime only", () => {
+    expect(domainOwnerKeySource("runtime", "https://account.example/")).toEqual({
+      accountServiceUrl: "https://account.example/",
+    })
+    expect(domainOwnerKeySource("prepare", "https://account.example/")).toEqual({})
+  })
+
+  it("keeps a URL's credentials, query and path out of a failure message", () => {
+    expect(
+      withoutUrlCredentials(
+        'HTTP request failed: https://user:pw@eth.example/v2/SECRET?key=SECRET and "https://m.example/a/b.json"',
+      ),
+    ).toBe('HTTP request failed: https://eth.example and "https://m.example"')
+  })
+
+  it("keeps a path credential that carries a quote out of a failure message", () => {
+    expect(withoutUrlCredentials("HTTP failed: https://rpc.example/v2/key'SECRET.")).toBe(
+      "HTTP failed: https://rpc.example.",
+    )
   })
 })

@@ -1,8 +1,10 @@
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { getFeeJuiceBalance } from "@aztec/aztec.js/utils"
+import { RegistryArtifact } from "@aztec/ethereum/l1-artifacts"
 import { EmbeddedWallet } from "@aztec/wallets/embedded"
 import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
+import { NamePortalAbi } from "@oxide/l1-contracts"
 import { createPublicClient, http, getContractAddress, type Hex } from "viem"
 import {
   configProfileSchema,
@@ -43,7 +45,8 @@ export interface ProfileCompatibilityInput {
 export interface DeploymentFacts {
   entry: OxideEnvTuple
   l1ChainId: number
-  node: { l1ChainId: number; rollupVersion: string }
+  node: { l1ChainId: number; rollupVersion: string; registry: string; rollup: string }
+  pinnedAztec: { registry: string; rollup: string }
   bundledClasses: { claimFpc: string; token: string; broadcaster: string }
   instanceClasses: { l2Token?: string; l2SipaBroadcaster?: string; claimFpc?: string }
   claimFpc: { feeJuice: bigint; configured: boolean; configHash: string }
@@ -111,6 +114,11 @@ export function assertCompatible(
     facts.node.rollupVersion !== shared.rollupVersion
   )
     throw new Error("The profile and Aztec node networks differ")
+  if (
+    !same(facts.node.registry, facts.pinnedAztec.registry) ||
+    !same(facts.node.rollup, facts.pinnedAztec.rollup)
+  )
+    throw new Error("The Aztec node serves another rollup than the pinned deployment resolves")
   const pin = claimFpcPin(version)
   if (!same(pin.address, entry.fpcBeneficiary))
     throw new Error("The profile ClaimFPC differs from the pinned deployment's beneficiary")
@@ -151,6 +159,23 @@ async function fetchJson(url: string | URL): Promise<Record<string, unknown> | u
 
 const asString = (value: unknown) => (typeof value === "string" ? value : undefined)
 
+export function domainOwnerKeySource(check: CompatibilityCheck, accountServiceUrl: string) {
+  return check === "runtime" ? { accountServiceUrl } : {}
+}
+
+export function withoutUrlCredentials(text: string) {
+  return text.replace(/https?:\/\/\S+/gi, (match) => {
+    const trailing = /[.,;:!?)\]}'"<>]+$/.exec(match)?.[0] ?? ""
+    const candidate = match.slice(0, match.length - trailing.length)
+    try {
+      const url = new URL(candidate)
+      return `${url.protocol}//${url.host}${trailing}`
+    } catch {
+      return `[url removed]${trailing}`
+    }
+  })
+}
+
 async function accountServiceFacts(accountServiceUrl: string) {
   const health = await fetchJson(new URL("health", accountServiceUrl))
   const domain = await fetchJson(new URL("domain/info", accountServiceUrl))
@@ -169,13 +194,31 @@ async function gatherFacts(
   nodeApiKey?: string,
 ): Promise<DeploymentFacts> {
   const manifest = await fetchJson(version.oxide.manifestUrl)
-  if (!manifest) throw new Error(`The Oxide manifest ${version.oxide.manifestUrl} is unavailable`)
+  if (!manifest)
+    throw new Error(
+      `The Oxide manifest at ${withoutUrlCredentials(version.oxide.manifestUrl)} is unavailable`,
+    )
   const entry = selectPinnedDeployment(profile, manifest)
   const pin = claimFpcPin(version)
   const l1 = createPublicClient({ transport: http(version.l1RpcUrl) })
   const l1ChainId = await l1.getChainId()
   const factory = entry.accountFactory as Hex
   await validateFactoryOnChain(l1, factory, profile.shared.l1ChainId)
+  if (!entry.namePortal)
+    throw new Error(
+      "The pinned Oxide deployment carries no NamePortal, so its Aztec registry is unknown",
+    )
+  const aztecRegistry = await l1.readContract({
+    address: entry.namePortal as Hex,
+    abi: NamePortalAbi,
+    functionName: "AZTEC_REGISTRY",
+  })
+  const aztecRollup = await l1.readContract({
+    address: aztecRegistry,
+    abi: RegistryArtifact.contractAbi,
+    functionName: "getRollup",
+    args: [BigInt(profile.shared.rollupVersion)],
+  })
   const node = createNode(version.nodeUrl, nodeApiKey)
   const info = await node.getNodeInfo()
   const claimFpcArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.claimFpc)
@@ -187,7 +230,9 @@ async function gatherFacts(
     return instance?.currentContractClassId.toString()
   }
   const accountServiceUrl = version.accountServiceUrl.replace(/\/?$/, "/")
-  const domainOwnerPubKey = await resolveDomainOwnerPubKey({ accountServiceUrl })
+  const domainOwnerPubKey = await resolveDomainOwnerPubKey(
+    domainOwnerKeySource(check, accountServiceUrl),
+  )
   const intended = await buildClaimFpcConfig({
     l1,
     chainId: profile.shared.l1ChainId,
@@ -231,7 +276,13 @@ async function gatherFacts(
   return {
     entry,
     l1ChainId,
-    node: { l1ChainId: info.l1ChainId, rollupVersion: String(info.rollupVersion) },
+    node: {
+      l1ChainId: info.l1ChainId,
+      rollupVersion: String(info.rollupVersion),
+      registry: info.l1ContractAddresses.registryAddress.toString(),
+      rollup: info.l1ContractAddresses.rollupAddress.toString(),
+    },
+    pinnedAztec: { registry: String(aztecRegistry), rollup: String(aztecRollup) },
     bundledClasses: {
       claimFpc: await classIdOf(claimFpcArtifact),
       token: await classIdOf(tokenArtifact),

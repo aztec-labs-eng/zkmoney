@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs"
-import { assertProfileCompatibility } from "../src/profileCompatibility.js"
+import { assertProfileCompatibility, withoutUrlCredentials } from "../src/profileCompatibility.js"
 
 const [profilePath, profileId, network, check] = process.argv.slice(2)
 const nodeApiKey = process.env.AZTEC_NODE_API_KEY || undefined
@@ -17,7 +17,9 @@ try {
   })
   console.log(`PROFILE_COMPATIBILITY=${JSON.stringify(result)}`)
 } catch (error) {
-  let message = error instanceof Error ? error.message : "Unknown compatibility failure"
+  let message = withoutUrlCredentials(
+    error instanceof Error ? error.message : "Unknown compatibility failure",
+  )
   if (nodeApiKey)
     message = message
       .replaceAll(nodeApiKey, "[redacted]")

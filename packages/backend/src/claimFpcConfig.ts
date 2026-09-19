@@ -601,7 +601,9 @@ export async function resolveDomainOwnerPubKey(opts: {
   if (privateKey) return privateKeyToAccount(privateKey as Hex).publicKey
 
   if (opts.accountServiceUrl) {
-    const response = await fetch(`${opts.accountServiceUrl}/domain/info`)
+    const response = await fetch(
+      new URL("domain/info", opts.accountServiceUrl.replace(/\/?$/, "/")),
+    )
     if (!response.ok) {
       throw new Error(`account-service /domain/info HTTP ${response.status}`)
     }

@@ -540,6 +540,10 @@ jobs:
           name: profile-contracts
           path: .deploy-state/profiles
 
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -547,10 +551,6 @@ jobs:
       - name: Build @obsidion/config-client
         run: pnpm --filter @obsidion/config-client build
 
-      - name: Init oxide submodule
-        env:
-          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: .github/scripts/init-oxide-submodule.sh
       - uses: actions/download-artifact@v4
         with:
           name: contract-artifacts
@@ -645,6 +645,10 @@ jobs:
 
       # finalize runs the config-service validator over the composed document; it loads
       # @obsidion/config-client from its built dist.
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -652,10 +656,6 @@ jobs:
       - name: Build @obsidion/config-client
         run: pnpm --filter @obsidion/config-client build
 
-      - name: Init oxide submodule
-        env:
-          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: .github/scripts/init-oxide-submodule.sh
       - uses: actions/download-artifact@v4
         with:
           name: contract-artifacts

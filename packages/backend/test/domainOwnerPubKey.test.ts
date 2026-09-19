@@ -20,7 +20,11 @@ const Y = Buffer.alloc(32, 0x22)
 const SPKI = Buffer.concat([Buffer.alloc(23, 0x30), Buffer.from([0x04]), X, Y])
 
 function kmsResponds(overrides: Record<string, unknown> = {}) {
-  kmsSend.mockResolvedValue({ PublicKey: new Uint8Array(SPKI), KeySpec: "ECC_SECG_P256K1", ...overrides })
+  kmsSend.mockResolvedValue({
+    PublicKey: new Uint8Array(SPKI),
+    KeySpec: "ECC_SECG_P256K1",
+    ...overrides,
+  })
 }
 
 describe("resolveDomainOwnerPubKey via KMS", () => {
@@ -53,5 +57,38 @@ describe("resolveDomainOwnerPubKey via KMS", () => {
   it("rejects an SPKI without the uncompressed-point marker", async () => {
     kmsResponds({ PublicKey: new Uint8Array(Buffer.alloc(88, 0x30)) })
     await expect(resolveDomainOwnerPubKey({})).rejects.toThrow(/uncompressed/)
+  })
+})
+
+describe("resolveDomainOwnerPubKey via the account service", () => {
+  const fetchMock = vi.fn()
+
+  beforeEach(() => {
+    delete process.env.CLAIM_FPC_DOMAIN_OWNER_KMS_KEY_ARN
+    delete process.env.CLAIM_FPC_DOMAIN_OWNER_PUBKEY
+    delete process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY
+    fetchMock.mockReset()
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ domainOwnerPubKey: "0x04feed" }),
+    })
+    vi.stubGlobal("fetch", fetchMock)
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it.each(["https://account.example", "https://account.example/", "https://host/account/"])(
+    "requests one /domain/info path from the service root %s",
+    async (root) => {
+      expect(await resolveDomainOwnerPubKey({ accountServiceUrl: root })).toBe("0x04feed")
+      expect(new URL(String(fetchMock.mock.calls[0]?.[0])).pathname).toMatch(
+        /^\/(account\/)?domain\/info$/,
+      )
+    },
+  )
+
+  it("refuses when no key source is configured and no service is given", async () => {
+    await expect(resolveDomainOwnerPubKey({})).rejects.toThrow(/cannot resolve the domain owner/)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
