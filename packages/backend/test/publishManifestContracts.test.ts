@@ -290,6 +290,7 @@ describe("finalize: the store accepts only what the validator accepts", () => {
       MANIFEST_AZTEC_VERSION: "v5",
       MANIFEST_DIR: outDir,
       READ_SSM_FACTS_BIN: join(dir, "bin", "read-ssm-facts.sh"),
+      PROFILE_COMPATIBILITY_BIN: join(dir, "bin", "profile-compatibility.sh"),
       PATH: `${join(dir, "bin")}:${process.env.PATH}`,
       ...overrides,
     }
@@ -358,16 +359,22 @@ describe("finalize: the store accepts only what the validator accepts", () => {
       stored = fullProfile(),
       put = "ok",
       canonical = "unmanaged",
+      compatible = true,
     }: {
       state: "present" | "absent"
       owner?: string
       stored?: unknown
       put?: "ok" | "conflict" | "denied"
       canonical?: "unmanaged" | "owned"
+      compatible?: boolean
     }) => {
       mkdirSync(outDir, { recursive: true })
       writeFileSync(join(dir, "store.json"), JSON.stringify(stored))
       stub(join(dir, "bin", "read-ssm-facts.sh"), "echo test-bucket\necho DIST1")
+      stub(
+        join(dir, "bin", "profile-compatibility.sh"),
+        `printf '%s\\n' "$@" > "${dir}/compatibility-args"\nexit ${compatible ? 0 : 1}`,
+      )
       stub(
         join(dir, "bin", "aws"),
         `case "$1 $2" in
@@ -387,7 +394,7 @@ describe("finalize: the store accepts only what the validator accepts", () => {
     printf '%s\\n' "$@" > "${dir}/put-args"
     if [ "${put}" = conflict ]; then echo "An error occurred (PreconditionFailed) when calling the PutObject operation: At least one of the pre-conditions you specified did not hold" >&2; exit 254; fi
     if [ "${put}" = denied ]; then echo "An error occurred (AccessDenied) when calling the PutObject operation: Access Denied" >&2; exit 254; fi
-    touch "${dir}/written" ;;
+    touch "${dir}/written"; echo '{"ETag":"\\"etag-put\\""}' ;;
   "s3api copy-object") printf '%s\\n' "$@" > "${dir}/copy-args" ;;
   "cloudfront create-invalidation") printf '%s\\n' "$@" >> "${dir}/invalidations"; echo I-1 ;;
   "cloudfront wait") printf '%s\\n' "$@" > "${dir}/wait-args" ;;
@@ -405,10 +412,28 @@ esac`,
       expect(existsSync(join(dir, "put-args"))).toBe(false)
     })
 
+    it("refuses before any write when the composed document does not fit the deployment it pins", () => {
+      for (const [env, check] of [
+        [{}, "prepare"],
+        [{ PROMOTE: "true", EXPECTED_CURRENT_ETAG: "ABSENT" }, "runtime"],
+      ] as const) {
+        stubStore({ state: "absent", compatible: false })
+        const { status, stderr } = runFinalize(env)
+        expect(status).not.toBe(0)
+        expect(stderr).toContain("does not fit the Oxide deployment it pins")
+        expect(recorded("compatibility-args")).toBe(
+          `${join(outDir, PROFILE)}\n${TARGET}-v5\n${NETWORK}\n${check}\n`,
+        )
+        expect(existsSync(join(dir, "put-args"))).toBe(false)
+        expect(existsSync(join(dir, "copy-args"))).toBe(false)
+      }
+    })
+
     it("creates the version object with If-None-Match and this commit's gitsha when the store has none", () => {
       stubStore({ state: "absent" })
       const { status, stderr, stdout } = runFinalize()
       expect(status, stderr).toBe(0)
+      expect(recorded("compatibility-args")).toContain(`${TARGET}-v5\n${NETWORK}\nprepare\n`)
       expect(recorded("put-args")).toContain(`--key\n${VERSION_KEY}`)
       expect(recorded("put-args")).toContain("--if-none-match\n*")
       expect(recorded("put-args")).toContain(`--metadata\ngitsha=${SHA}`)
@@ -497,7 +522,21 @@ esac`,
       expect(status, stderr).toBe(0)
       expect(recorded("put-args")).toContain("--if-none-match\n*")
       expect(recorded("copy-args")).toContain(`--copy-source\ntest-bucket/${VERSION_KEY}`)
+      expect(recorded("copy-args")).toContain('--copy-source-if-match\n"etag-put"')
       expect(recorded("copy-args")).toContain("--if-none-match\n*")
+    })
+
+    it("promotes only under the ETag of the bytes it checked, never one read again later", () => {
+      stubStore({ state: "present" })
+      const { status, stderr } = runFinalize({ PROMOTE: "true", EXPECTED_CURRENT_ETAG: '"cur-1"' })
+      expect(status, stderr).toBe(0)
+      expect(recorded("compatibility-args")).toContain("runtime\n")
+      expect(recorded("copy-args")).toContain('--copy-source-if-match\n"etag-1"')
+      const source = readFileSync(SCRIPT, "utf8")
+      const promote = source.slice(
+        source.indexOf('if [ "${PROMOTE:-false}" = true ]; then\n    expected_current_etag'),
+      )
+      expect(promote).not.toContain("head_key")
     })
   })
 })

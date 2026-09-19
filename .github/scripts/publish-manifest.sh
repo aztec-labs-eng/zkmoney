@@ -296,6 +296,17 @@ if [ "${ACTION}" = finalize ]; then
   abs_out="$(cd "$(dirname "${OUT_FILE}")" && pwd)/$(basename "${OUT_FILE}")"
   pnpm --dir packages/backend/config-service --silent validate "${abs_out}" ||
     { echo "finalize: composed profile fails validation — refusing to publish" >&2; exit 1; }
+  { read -r domain_owner_key_arn; } < <(
+    "${READ_SSM_FACTS}" -o "${TARGET}" services/account-service/domain-owner-key-arn
+  )
+  [ "${domain_owner_key_arn}" = NONE ] ||
+    export CLAIM_FPC_DOMAIN_OWNER_KMS_KEY_ARN="${domain_owner_key_arn}"
+  node_api_key="${AZTEC_NODE_API_KEY:-$(aws ssm get-parameter --with-decryption \
+    --name "${SSM_PREFIX}/common/AZTEC_NODE_API_KEY" --query Parameter.Value --output text 2>/dev/null || true)}"
+  AZTEC_NODE_API_KEY="${node_api_key}" \
+    "${PROFILE_COMPATIBILITY_BIN:-${HERE}/profile-compatibility.sh}" "${abs_out}" "${PROFILE_ID}" "${NETWORK}" \
+      "$([ "${PROMOTE:-false}" = true ] && echo runtime || echo prepare)" ||
+    { echo "finalize: composed profile does not fit the Oxide deployment it pins — refusing to publish" >&2; exit 1; }
 
   if [ "${CS_BUCKET}" = NONE ]; then
     echo "::warning::config-service infra disabled for ${TARGET} — profile composed at ${OUT_FILE} but NOT persisted"
@@ -312,6 +323,7 @@ if [ "${ACTION}" = finalize ]; then
     --metadata "gitsha=${SHA}")
   write_version=false
   corrected_version=false
+  checked_etag=""
   rc=0; meta="$(head_key "${vkey}")" || rc=$?
   case "${rc}" in
     0)
@@ -330,6 +342,7 @@ if [ "${ACTION}" = finalize ]; then
         corrected_version=true
       else
         rm -f "${stored_tmp}"
+        checked_etag="$(jq -r .ETag <<< "${meta}")"
       fi
       ;;
     1)
@@ -340,7 +353,7 @@ if [ "${ACTION}" = finalize ]; then
   esac
   if [ "${write_version}" = true ]; then
     put_err="$(mktemp)"
-    if ! aws s3api put-object "${put_args[@]}" >/dev/null 2>"${put_err}"; then
+    if ! put_out="$(aws s3api put-object "${put_args[@]}" --output json 2>"${put_err}")"; then
       if grep -q 'PreconditionFailed\|412' "${put_err}"; then
         echo "s3://${CS_BUCKET}/${vkey} changed since it was read (another publish?); re-run" >&2
       else
@@ -349,6 +362,7 @@ if [ "${ACTION}" = finalize ]; then
       rm -f "${put_err}"; exit 1
     fi
     rm -f "${put_err}"
+    checked_etag="$(jq -r '.ETag // empty' <<< "${put_out}")"
     echo "published s3://${CS_BUCKET}/${vkey}"
   else
     echo "unchanged s3://${CS_BUCKET}/${vkey}"
@@ -365,19 +379,20 @@ if [ "${ACTION}" = finalize ]; then
   fi
   [ -z "${GITHUB_OUTPUT:-}" ] || echo "version=${ver}" >> "${GITHUB_OUTPUT}"
 
-  # Promotion copies the stored bytes to current.json; the version object is not rewritten after
-  # the services have rolled on it. The destination guard
-  # is the pointer this deployment observed before it began: a changed pointer means another
-  # deployment won, and retrying with its new ETag would re-authorize the stale promotion.
+  # Promotion copies the stored bytes to current.json under the ETag of the exact bytes the gates
+  # above checked; the version object is not rewritten after the services have rolled on it. The
+  # destination guard is the pointer this deployment observed before it began: a changed pointer
+  # means another deployment won, and retrying with its new ETag would re-authorize the stale
+  # promotion.
   if [ "${PROMOTE:-false}" = true ]; then
     expected_current_etag="${EXPECTED_CURRENT_ETAG:?EXPECTED_CURRENT_ETAG unset — snapshot current before beginning the deploy}"
-    meta="$(head_key "${vkey}")" ||
-      { echo "finalize: cannot read ${vkey} for promotion" >&2; exit 1; }
+    [ -n "${checked_etag}" ] ||
+      { echo "finalize: no ETag for the ${vkey} bytes that passed the gates — refusing to promote" >&2; exit 1; }
     destination_guard=(--if-match "${expected_current_etag}")
     [ "${expected_current_etag}" != ABSENT ] || destination_guard=(--if-none-match '*')
     copy_err="$(mktemp)"
     if ! aws s3api copy-object --bucket "${CS_BUCKET}" --key "${CURRENT_KEY}" \
-      --copy-source "${CS_BUCKET}/${vkey}" --copy-source-if-match "$(jq -r .ETag <<< "${meta}")" \
+      --copy-source "${CS_BUCKET}/${vkey}" --copy-source-if-match "${checked_etag}" \
       "${destination_guard[@]}" --metadata-directive REPLACE --content-type application/json \
       --cache-control "public, max-age=60, must-revalidate" >/dev/null 2>"${copy_err}"; then
       if grep -qE 'PreconditionFailed|ConditionalRequestConflict|412|409' "${copy_err}"; then

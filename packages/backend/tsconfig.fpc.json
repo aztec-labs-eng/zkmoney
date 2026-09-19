@@ -32,6 +32,8 @@
     "scripts/desired-preflight.ts",
     "scripts/canonical-preflight.ts",
     "scripts/desired-allowlist.ts",
+    "src/profileCompatibility.ts",
+    "scripts/profile-compatibility.ts",
     "src/accountFactory.ts",
     "src/manifestSlice.ts",
     "src/paylinkCodegen.ts",

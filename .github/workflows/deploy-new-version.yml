@@ -547,6 +547,19 @@ jobs:
       - name: Build @obsidion/config-client
         run: pnpm --filter @obsidion/config-client build
 
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts
+      - name: Install Foundry
+        run: .github/scripts/install-foundry.sh
+      - name: Build @obsidion/sdk
+        run: pnpm --filter @obsidion/sdk build
+
       - name: Publish this deploy's version, leaving current alone
         id: publish
         env:
@@ -638,6 +651,19 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
       - name: Build @obsidion/config-client
         run: pnpm --filter @obsidion/config-client build
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts
+      - name: Install Foundry
+        run: .github/scripts/install-foundry.sh
+      - name: Build @obsidion/sdk
+        run: pnpm --filter @obsidion/sdk build
 
       - name: Promote — the single store write
         env:
