@@ -75,6 +75,12 @@ function importSpecifiers(path) {
     ) {
       imports.push(node.moduleReference.expression.text)
     } else if (
+      ts.isImportTypeNode(node) &&
+      ts.isLiteralTypeNode(node.argument) &&
+      ts.isStringLiteralLike(node.argument.literal)
+    ) {
+      imports.push(node.argument.literal.text)
+    } else if (
       ts.isCallExpression(node) &&
       node.arguments.length > 0 &&
       ts.isStringLiteralLike(node.arguments[0]) &&
@@ -198,7 +204,12 @@ for (const { name, root, manifest } of packages) {
   const declared = dependenciesByName.get(name)
   for (const task of ["build", "prebuild", "postbuild", "test", "pretest", "typecheck"]) {
     const command = manifest.scripts?.[task]
-    if (command && /pnpm\s+(?:--filter|--prefix|--dir|-C)\b/.test(command)) {
+    if (
+      command &&
+      /pnpm\s+(?:--filter|--prefix|--dir|-C|-r|--recursive|recursive|-w|--workspace-root)\b/.test(
+        command,
+      )
+    ) {
       errors.push(`${name} ${task} orchestrates another package: ${command}`)
     }
   }
