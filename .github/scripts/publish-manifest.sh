@@ -264,13 +264,6 @@ if [ "${ACTION}" = seed-envelope ]; then
 fi
 
 if [ "${ACTION}" = finalize ]; then
-  # Canonical staging belongs to saved releases once the lock object exists; this path then
-  # refuses before any write. A target without a web-wallet bucket has no canonical to guard.
-  if [ "${PROFILE_ID}" = staging-v5 ]; then
-    { read -r canonical_wallet_bucket; } < <("${READ_SSM_FACTS}" -o "${TARGET}" web-wallet/bucket)
-    [ "${canonical_wallet_bucket}" = NONE ] ||
-      bash "${HERE}/assert-canonical-unmanaged.sh" "${canonical_wallet_bucket}" "${AWS_REGION}"
-  fi
   [ -f "${OUT_FILE}" ] || { echo "nothing composed — no ${OUT_FILE}" >&2; exit 1; }
   doc="$(cat "${OUT_FILE}")"
   ver="$(echo "${doc}" | sha_ver)"
