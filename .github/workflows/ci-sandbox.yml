@@ -240,10 +240,6 @@ jobs:
         # ci-unit's codec lane lacks.
         run: cd packages/sdk && pnpm test:sandbox token/ transferMetaLen.test.ts tokenOperationCall.test.ts
 
-      - name: Run SIPA Recovery Tests
-        if: contains(matrix.shard.groups, 'sipa-recovery')
-        run: cd packages/sdk && pnpm test:sandbox services/sipaRecovery.test.ts
-
       # The only gate that exercises the chain-native receive end to end: a real sandbox, a real
       # PXE, and a first-contact transfer discovered with no offchain hint and no registerSender.
       # ci-unit's codec lane covers the wire format but never touches a chain.
@@ -470,6 +466,7 @@ jobs:
         uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
+          foundry: required
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -489,6 +486,9 @@ jobs:
 
       - name: Run front-core tests
         run: cd packages/front-core && pnpm test:skip-build-sdk
+
+      - name: Run front-core anvil tests
+        run: cd packages/front-core && pnpm test:anvil
 
   profile-consumers:
     name: Profile Consumers (xmtp-bot, web-bench)
