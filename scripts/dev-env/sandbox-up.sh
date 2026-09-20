@@ -55,7 +55,7 @@ if [ "${SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD:-0}" = "1" ]; then
   say "skipping @obsidion/config-client build (SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD=1)"
 else
   say "building @obsidion/config-client"
-  (cd "$REPO_ROOT/packages/backend" && pnpm build:config-client) > "$LOG_DIR/config-build.log" 2>&1 || {
+  (cd "$REPO_ROOT" && pnpm build:config-client) > "$LOG_DIR/config-build.log" 2>&1 || {
     echo "@obsidion/config-client build failed (see $LOG_DIR/config-build.log)"; exit 1; }
 fi
 

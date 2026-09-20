@@ -158,7 +158,7 @@ jobs:
 
       - name: Build sdk chain (cache miss only)
         if: steps.cache-sdk-build.outputs.cache-hit != 'true'
-        run: cd packages/front-core && pnpm build:sdk
+        run: pnpm build:sdk
 
       - name: Run reorg e2e
         run: cd packages/front-core && pnpm test:e2e:reorg

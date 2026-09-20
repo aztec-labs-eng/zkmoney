@@ -353,7 +353,7 @@ jobs:
       # already has: the ClaimFPC config-fingerprint cases.
       - name: Build @obsidion/config-client
         if: matrix.group.name == 'helpers + bench'
-        run: pnpm --filter @obsidion/config-client build
+        run: pnpm build:config-client
 
       - name: Build @obsidion/service-runtime
         if: matrix.group.name == 'helpers + bench'
@@ -535,10 +535,10 @@ jobs:
 
       # front-core is not in the sdk chain cache above, and xmtp-bot imports it from dist/.
       - name: Build @obsidion/front-core
-        run: pnpm --filter @obsidion/front-core build
+        run: pnpm build:front-core
 
       - name: Build @obsidion/config-client
-        run: pnpm --filter @obsidion/config-client build
+        run: pnpm build:config-client
 
       # Here rather than ci-unit: both resolve @obsidion/sdk, whose dist/ needs the contract
       # artifacts this workflow's build-contracts job produces. ci-unit has no such producer.

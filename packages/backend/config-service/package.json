@@ -11,7 +11,6 @@
     "validate": "tsx src/validate.ts",
     "generate:sandbox": "tsx src/generateSandboxProfile.ts",
     "publish:profile": "tsx src/publish.ts",
-    "pretest": "pnpm --filter @obsidion/config-client build",
     "test": "vitest run"
   },
   "dependencies": {

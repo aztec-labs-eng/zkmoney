@@ -21,7 +21,7 @@
     }
   },
   "scripts": {
-    "build": "pnpm --filter @obsidion/proving-progress build && pnpm --filter @obsidion/contracts build && node ../../scripts/build-oxide-tee.mjs && rm -rf dist && tsc -b",
+    "build": "rm -rf dist && tsc -b",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "u9:fund": "tsx scripts/u9-fund-live.ts",
     "verify-live-decimals": "tsx scripts/verify-live-decimals.ts",
@@ -86,6 +86,7 @@
     "@aztec/noir-noir_js": "v5.2.0",
     "@aztec/standard-contracts": "v5.2.0",
     "@oxide/tee-enclave": "workspace:*",
+    "@obsidion/oxide-build": "workspace:*",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/lodash-es": "^4.17.12",
     "@types/node": "^18.19.83",
