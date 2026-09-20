@@ -1,8 +1,7 @@
 ## Scripts
 
-just a collection of useful scripts for testing, debugging, and development
+Just a collection of useful scripts for testing, debugging, and development.
 
-run `pnpm test ./scripts/<file-name>.test.ts`
+Sandbox-free scripts included by `vitest.unit.config.ts` run with `pnpm test -- scripts/<file-name>.test.ts`. Live-node and generated-artifact scripts run with `pnpm test:sandbox scripts/<file-name>.test.ts` after their prerequisites are available.
 
-\*run ur local pxe first. \*this is not test but .test.ts cuz .ts doesn't seem to work well with
-aztec.js
+Some live scripts require a local PXE. They use `.test.ts` because Vitest supplies the Aztec-compatible module transform.

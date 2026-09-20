@@ -102,6 +102,7 @@ in docs and code.
 | Lifecycle     | Document                                                               | Scope                                                                                     |
 | ------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `contributor` | [`conventions/sequence-diagrams.md`](conventions/sequence-diagrams.md) | Repository rules and preflight checklist for GitHub-renderable Mermaid sequence diagrams. |
+| `contributor` | [`conventions/package-graph.md`](conventions/package-graph.md)         | pnpm-owned non-mobile task graph, atomic package scripts, the Oxide build adapter, graph checks, and affected-task commands. |
 
 ## Historical retired bridge stack
 
