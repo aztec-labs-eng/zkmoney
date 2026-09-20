@@ -483,6 +483,7 @@ jobs:
       - name: Build SDK dist chain
         uses: ./.github/actions/build-dist-chain
         with:
+          scope: web
           oxide-sha: ${{ env.OXIDE_SHA }}
           aztec-version: ${{ env.AZTEC_VERSION }}
 
