@@ -81,6 +81,9 @@ importers:
       '@noble/hashes':
         specifier: ^1.6.0
         version: 1.8.0
+      '@obsidion/account-service':
+        specifier: workspace:*
+        version: link:account-service
       '@obsidion/config-client':
         specifier: workspace:^
         version: link:../config-client
@@ -660,6 +663,9 @@ importers:
 
   packages/desktop-download-web:
     dependencies:
+      '@obsidion/web-ds':
+        specifier: workspace:*
+        version: link:../design-system
       marked:
         specifier: ^18.0.9
         version: 18.0.9
@@ -902,6 +908,9 @@ importers:
       '@obsidion/passkey-web':
         specifier: workspace:*
         version: link:../passkey-web
+      '@obsidion/web-ds':
+        specifier: workspace:*
+        version: link:../design-system
       '@reown/appkit':
         specifier: ^1.8.19
         version: 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.74)(ws@8.20.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)))(bufferutil@4.1.0)(debug@4.4.3)(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(utf-8-validate@5.0.10)(zod@4.4.3)
@@ -1410,6 +1419,9 @@ importers:
       '@obsidion/config-client':
         specifier: workspace:*
         version: link:../config-client
+      '@obsidion/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@obsidion/core':
         specifier: workspace:*
         version: link:../core
@@ -1462,6 +1474,9 @@ importers:
       '@aztec/sqlite3mc-wasm':
         specifier: v5.2.0
         version: 5.2.0
+      '@obsidion/zkmoney-api':
+        specifier: workspace:*
+        version: link:../backend/zkmoney-api
       '@playwright/test':
         specifier: ^1.61.1
         version: 1.61.1

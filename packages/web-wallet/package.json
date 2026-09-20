@@ -46,6 +46,7 @@
     "@noble/curves": "^1.7.0",
     "@noble/hashes": "^1.7.0",
     "@obsidion/config-client": "workspace:*",
+    "@obsidion/contracts": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/front-core": "workspace:*",
     "@obsidion/passkey-web": "workspace:*",
@@ -64,6 +65,7 @@
     "wagmi": "^2"
   },
   "devDependencies": {
+    "@obsidion/zkmoney-api": "workspace:*",
     "@aztec/sqlite3mc-wasm": "v5.2.0",
     "@playwright/test": "^1.61.1",
     "@types/jsdom": "^21.1.7",

@@ -44,6 +44,7 @@
     "@noir-lang/noir_js": "1.0.0-beta.20",
     "@obsidion/core": "workspace:*",
     "@obsidion/passkey-web": "workspace:*",
+    "@obsidion/web-ds": "workspace:*",
     "@reown/appkit": "^1.8.19",
     "@reown/appkit-adapter-wagmi": "^1.8.19",
     "@tanstack/react-query": "^5.90.0",

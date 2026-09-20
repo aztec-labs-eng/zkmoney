@@ -173,7 +173,7 @@ describe("deriveMskFromPrfOutput", () => {
 // that wallet-mobile duplicates in its own copy of this module.
 describe("golden-fixture parity (shared with wallet-mobile)", () => {
   const fixture = JSON.parse(
-    readFileSync(resolve(__dirname, "fixtures/mskPrfParity.json"), "utf8"),
+    readFileSync(resolve(__dirname, "../../../test/fixtures/mskPrfParity.json"), "utf8"),
   ) as {
     saltLabel: string
     saltHex: string

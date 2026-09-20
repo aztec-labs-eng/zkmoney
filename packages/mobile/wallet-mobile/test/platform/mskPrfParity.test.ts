@@ -26,7 +26,7 @@ import {
 // Core owns the salt constants; this fixture pins the contextualization and provider-slot behavior
 // this module duplicates from @obsidion/sdk.
 const fixture = JSON.parse(
-  readFileSync(resolve(__dirname, "../../../../sdk/scripts/fixtures/mskPrfParity.json"), "utf8"),
+  readFileSync(resolve(__dirname, "../../../../../test/fixtures/mskPrfParity.json"), "utf8"),
 ) as {
   saltLabel: string
   saltHex: string
