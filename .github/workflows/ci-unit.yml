@@ -92,6 +92,9 @@ jobs:
           - name: core-isolation
             run: node scripts/verify-core-isolation.mjs
 
+          - name: graph-check
+            run: pnpm graph:check
+
           - name: core-prf-salt
             # The package test script starts by rebuilding core; the shared build above already
             # produced the dist that this test deliberately imports.
