@@ -8,7 +8,7 @@
  * Uses ObsidionAccountAlphaTest (K256) for Node.js-compatible benchmarking.
  *
  * Run:
- *   PROFILE=true pnpm test test/alpha_account/alpha_account.test.ts
+ *   PROFILE=true pnpm test:sandbox test/alpha_account/alpha_account.test.ts
  */
 import { beforeAll, it, describe, expect } from "vitest"
 import { BaseAccount } from "@aztec/aztec.js/account"
@@ -39,10 +39,7 @@ import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 import { SANDBOX_URL } from "../utils/constants.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
-import {
-  createAlphaTeeHelpers,
-  teeContextFromSandbox,
-} from "./helpers.js"
+import { createAlphaTeeHelpers, teeContextFromSandbox } from "./helpers.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 
 // Length of the entrypoint `intent_hashes` array. Unused slots are padded

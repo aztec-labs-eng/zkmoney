@@ -174,9 +174,9 @@ jobs:
             run: cd packages/mobile/wallet-mobile && pnpm test
 
           - name: sdk-transfer-meta
-            run: cd packages/sdk && CI=true pnpm exec vitest run transferMeta.test.ts
+            run: cd packages/sdk && CI=true pnpm exec vitest run transferMeta.unit.test.ts
 
           - name: sdk-msk-prf
             run:
-              cd packages/sdk && CI=true pnpm exec vitest run scripts/mskPrf.test.ts
-              scripts/mskPrfReduction.test.ts
+              cd packages/sdk && CI=true pnpm exec vitest run scripts/mskPrf.unit.test.ts
+              scripts/mskPrfReduction.unit.test.ts

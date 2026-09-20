@@ -228,21 +228,21 @@ jobs:
 
       - name: Run Alpha Account Tests
         if: contains(matrix.shard.groups, 'alpha-account')
-        run: cd packages/sdk && pnpm test -- alpha_account/
+        run: cd packages/sdk && pnpm test:sandbox alpha_account/
 
       - name: Run OidcKeyRegistry Tests
         if: contains(matrix.shard.groups, 'oidc')
-        run: cd packages/sdk && pnpm test -- oidcKeyRegistry.test.ts
+        run: cd packages/sdk && pnpm test:sandbox oidcKeyRegistry.test.ts
 
       - name: Run Token Service Tests
         if: contains(matrix.shard.groups, 'token')
         # transferMetaLen and tokenOperationCall need the downloaded contract artifacts, which
         # ci-unit's codec lane lacks.
-        run: cd packages/sdk && pnpm test -- token/ transferMetaLen.test.ts tokenOperationCall.test.ts
+        run: cd packages/sdk && pnpm test:sandbox token/ transferMetaLen.test.ts tokenOperationCall.test.ts
 
       - name: Run SIPA Recovery Tests
         if: contains(matrix.shard.groups, 'sipa-recovery')
-        run: cd packages/sdk && pnpm test -- services/sipaRecovery.test.ts
+        run: cd packages/sdk && pnpm test:sandbox services/sipaRecovery.test.ts
 
       # The only gate that exercises the chain-native receive end to end: a real sandbox, a real
       # PXE, and a first-contact transfer discovered with no offchain hint and no registerSender.
@@ -251,27 +251,27 @@ jobs:
         if: contains(matrix.shard.groups, 'handshake')
         # Scoped to this file, not the whole handshake/ dir: nonInteractiveHandshake.test.ts has
         # never run in CI and is not known green, so widening the glob would gate on it blind.
-        run: cd packages/sdk && pnpm test -- handshake/pureSyncDiscovery.test.ts
+        run: cd packages/sdk && pnpm test:sandbox handshake/pureSyncDiscovery.test.ts
 
       - name: Run Paylink Email Tests
         if: contains(matrix.shard.groups, 'paylink-email')
-        run: cd packages/sdk && pnpm test -- paylink/email
+        run: cd packages/sdk && pnpm test:sandbox paylink/email
 
       # recovery.test.ts covers both flavors, so it sits in test/paylink/ rather than either
       # flavor's folder; it rides the direct shard because it is the lighter of the two.
       - name: Run Paylink Direct + Recovery Tests
         if: contains(matrix.shard.groups, 'paylink-direct')
-        run: cd packages/sdk && pnpm test -- paylink/direct paylink/recovery.test.ts
+        run: cd packages/sdk && pnpm test:sandbox paylink/direct paylink/recovery.test.ts
 
       - name: Run Paylink Service Tests
         if: contains(matrix.shard.groups, 'paylink-service')
-        run: cd packages/sdk && pnpm test -- paylinkService.test.ts
+        run: cd packages/sdk && pnpm test:sandbox paylinkService.test.ts
 
       # Sandbox-free (stub PXE/node); here for the contract artifacts and sdk dist chain that
       # ci-unit's sdk lane lacks.
       - name: Run ObsidionWallet Unit Tests
         if: contains(matrix.shard.groups, 'obsidion-wallet')
-        run: cd packages/sdk && pnpm test -- obsidion-wallet/
+        run: cd packages/sdk && pnpm test
 
       - name: Stop background processes
         if: always()
@@ -374,7 +374,7 @@ jobs:
         if: matrix.group.name == 'helpers + bench'
         env:
           CI: true
-        run: cd packages/sdk && pnpm test -- feePaymentMethod/
+        run: cd packages/sdk && pnpm test
 
       - name: Run FPC helper tests
         if: matrix.group.backend != ''
@@ -384,7 +384,7 @@ jobs:
 
       # Here rather than in the sdk-tests matrix: same sandbox and sdk build.
       - name: Run Claim FPC Tests
-        run: cd packages/sdk && pnpm test -- ${{ matrix.group.sdk }}
+        run: cd packages/sdk && pnpm test:sandbox ${{ matrix.group.sdk }}
 
       # claimFpcBench.test.ts (part of the fpc/ run above) writes gates + metered gas +
       # mined fee per batch shape; render its table in the job summary and keep the raw
