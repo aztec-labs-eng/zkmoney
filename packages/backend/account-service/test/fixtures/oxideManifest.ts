@@ -1,8 +1,4 @@
-/**
- * One manifest fixture, fed to both this service's loader and front-core's, so the parity test can
- * prove the two produce the same tuple. Shaped after the live staging document: schema v4, one
- * self-contained deployment entry per portal, and `chainId` as a decimal STRING.
- */
+/** Shaped after the live staging document: schema v4, one entry, decimal-string `chainId`. */
 
 export const MANIFEST_ENTRY = {
   schemaVersion: "1",

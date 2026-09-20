@@ -2,63 +2,99 @@
  * Vitest global setup — spins up a throwaway Docker Postgres for the store tests
  * and applies the account-service migrations. Forked from ens-gateway's setup.
  *
- * - Port 5434 (avoids the dev DB on 5432 and ens-gateway's test DB on 5433); override with
- *   ACCOUNT_SERVICE_TEST_DB_PORT on a box whose sandbox stack holds 5434 (zkmoney-api's compose)
+ * - Docker assigns a free loopback host port; ACCOUNT_SERVICE_TEST_DB_PORT can pin one for debugging
  * - tmpfs storage (ephemeral), container removed on teardown
- * - A missing Docker/Postgres is a HARD FAILURE, not a silent skip — the CI job
- *   (ci-postgres.yml) relies on this bring-up, and skipping would let the
+ * - A missing Docker/Postgres is a HARD FAILURE, not a silent skip — the canonical package test
+ *   relies on this bring-up, and skipping would let the
  *   concurrency-sensitive store tests pass green without ever running.
  */
 
-import { execSync } from "node:child_process"
+import { execFileSync } from "node:child_process"
 import { readFileSync, readdirSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import pg from "pg"
 
-const CONTAINER_NAME = "account-service-test-db"
-const HOST_PORT = Number(process.env.ACCOUNT_SERVICE_TEST_DB_PORT ?? 5434)
+const CONTAINER_NAME = `account-service-test-db-${process.pid}`
+const REQUESTED_HOST_PORT = process.env.ACCOUNT_SERVICE_TEST_DB_PORT
 const DB_USER = "postgres"
 const DB_PASS = "postgres"
 const DB_NAME = "account_service_test"
-const DATABASE_URL = `postgres://${DB_USER}:${DB_PASS}@localhost:${HOST_PORT}/${DB_NAME}`
+let databaseUrl: string | undefined
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
 export async function setup() {
   try {
-    execSync(`docker rm -f ${CONTAINER_NAME} 2>/dev/null || true`, { stdio: "pipe" })
-    execSync(
+    const hostPort = requestedHostPort()
+    execFileSync(
+      "docker",
       [
-        "docker run -d",
-        `--name ${CONTAINER_NAME}`,
-        `-e POSTGRES_USER=${DB_USER}`,
-        `-e POSTGRES_PASSWORD=${DB_PASS}`,
-        `-e POSTGRES_DB=${DB_NAME}`,
-        `-p ${HOST_PORT}:5432`,
-        "--tmpfs /var/lib/postgresql/data",
+        "run",
+        "-d",
+        "--name",
+        CONTAINER_NAME,
+        "-e",
+        `POSTGRES_USER=${DB_USER}`,
+        "-e",
+        `POSTGRES_PASSWORD=${DB_PASS}`,
+        "-e",
+        `POSTGRES_DB=${DB_NAME}`,
+        "-p",
+        `127.0.0.1:${hostPort ?? ""}:5432`,
+        "--tmpfs",
+        "/var/lib/postgresql/data",
         "postgres:16-alpine",
-      ].join(" "),
+      ],
       { stdio: "pipe" },
     )
+    const published = execFileSync("docker", ["port", CONTAINER_NAME, "5432/tcp"], {
+      encoding: "utf8",
+    }).trim()
+    const assignedPort = Number(published.match(/:(\d+)$/)?.[1])
+    if (!Number.isSafeInteger(assignedPort) || assignedPort <= 0) {
+      throw new Error(`could not parse the published Postgres port from "${published}"`)
+    }
+    databaseUrl = `postgres://${DB_USER}:${DB_PASS}@127.0.0.1:${assignedPort}/${DB_NAME}`
     await waitForPostgres()
     await runMigrations()
-    process.env.DATABASE_URL = DATABASE_URL
+    process.env.DATABASE_URL = databaseUrl
   } catch (err) {
+    removeContainer()
     throw new Error(
-      `[globalSetup] failed to bring up Postgres on port ${HOST_PORT}: ${
-        err instanceof Error ? err.message : String(err)
-      }`,
+      `[globalSetup] failed to bring up Postgres${
+        REQUESTED_HOST_PORT ? ` on requested port ${REQUESTED_HOST_PORT}` : ""
+      }: ${err instanceof Error ? err.message : String(err)}`,
     )
   }
 }
 
 export async function teardown() {
+  removeContainer()
+}
+
+function requestedHostPort(): number | undefined {
+  if (!REQUESTED_HOST_PORT) return undefined
+  const port = Number(REQUESTED_HOST_PORT)
+  if (!Number.isSafeInteger(port) || port <= 0 || port > 65_535) {
+    throw new Error(
+      `ACCOUNT_SERVICE_TEST_DB_PORT must be a valid TCP port, got "${REQUESTED_HOST_PORT}"`,
+    )
+  }
+  return port
+}
+
+function removeContainer(): void {
   try {
-    execSync(`docker stop ${CONTAINER_NAME} && docker rm ${CONTAINER_NAME}`, { stdio: "pipe" })
+    execFileSync("docker", ["rm", "-f", CONTAINER_NAME], { stdio: "pipe" })
   } catch {
     // best-effort — container may already be gone
   }
+}
+
+function getDatabaseUrl(): string {
+  if (!databaseUrl) throw new Error("Postgres container has not published a port")
+  return databaseUrl
 }
 
 async function runMigrations(): Promise<void> {
@@ -66,7 +102,7 @@ async function runMigrations(): Promise<void> {
   const files = readdirSync(migrationsDir)
     .filter((f) => f.endsWith(".sql"))
     .sort()
-  const pool = new pg.Pool({ connectionString: DATABASE_URL })
+  const pool = new pg.Pool({ connectionString: getDatabaseUrl() })
   try {
     for (const file of files) {
       await pool.query(readFileSync(resolve(migrationsDir, file), "utf-8"))
@@ -80,7 +116,10 @@ async function waitForPostgres(maxWaitMs = 30_000): Promise<void> {
   const deadline = Date.now() + maxWaitMs
   while (Date.now() < deadline) {
     try {
-      const pool = new pg.Pool({ connectionString: DATABASE_URL, connectionTimeoutMillis: 1_000 })
+      const pool = new pg.Pool({
+        connectionString: getDatabaseUrl(),
+        connectionTimeoutMillis: 1_000,
+      })
       await pool.query("SELECT 1")
       await pool.end()
       return
@@ -88,5 +127,5 @@ async function waitForPostgres(maxWaitMs = 30_000): Promise<void> {
       await new Promise((r) => setTimeout(r, 500))
     }
   }
-  throw new Error(`Postgres did not become ready on port ${HOST_PORT} within ${maxWaitMs}ms`)
+  throw new Error(`Postgres did not become ready at ${getDatabaseUrl()} within ${maxWaitMs}ms`)
 }

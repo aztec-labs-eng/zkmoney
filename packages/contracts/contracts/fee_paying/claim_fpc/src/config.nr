@@ -463,7 +463,7 @@ fn policy_merkle_proof_rejects_an_index_outside_the_fixed_tree() {
 
 #[test]
 fn policy_root_matches_typescript_builder() {
-    // packages/sdk/test/feePaymentMethod/claimFpcPolicy.test.ts: the second leaf in its three-entry
+    // packages/sdk/test/feePaymentMethod/claimFpcPolicy.unit.test.ts: the second leaf in its three-entry
     // policy, padded with 61 canonical empty leaves. This catches separator, field-order,
     // padding, index-bit, and sibling-order drift across the ABI boundary.
     let witness = PolicyMerkleProof {

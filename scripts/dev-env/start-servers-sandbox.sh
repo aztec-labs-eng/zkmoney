@@ -129,7 +129,7 @@ CONTRACTS_DIST="$BACKEND_DIR/../contracts/dist/index.js"
 SDK_DIST="$BACKEND_DIR/../sdk/dist/index.js"
 if [ ! -f "$CONTRACTS_DIST" ] || [ ! -f "$SDK_DIST" ]; then
   echo "Building @obsidion/sdk (missing compiled contracts/sdk dist)..."
-  (cd "$BACKEND_DIR" && "${PNPM[@]}" build:sdk)
+  (cd "$REPO_ROOT" && "${PNPM[@]}" build:sdk)
   echo ""
 fi
 
@@ -137,7 +137,7 @@ fi
 CONFIG_LEAF_DIST="$REPO_ROOT/packages/config-client/dist/index.js"
 if [ ! -f "$CONFIG_LEAF_DIST" ]; then
   echo "Building @obsidion/config-client (missing compiled leaf dist)..."
-  (cd "$BACKEND_DIR" && "${PNPM[@]}" build:config-client)
+  (cd "$REPO_ROOT" && "${PNPM[@]}" build:config-client)
   echo ""
 fi
 

@@ -14,7 +14,24 @@
     "metrics:check": "node scripts/metrics/check.mjs",
     "preview:backend": "pnpm --filter ./packages/backend preview",
     "transfer:anvil": "pnpm --dir packages/backend transfer:anvil",
-    "build:backend": "pnpm --filter ./packages/backend build",
+    "graph:check": "node scripts/check-package-graph.mjs",
+    "ci:plan": "node scripts/ci-plan.mjs",
+    "ci:run-plan": "node scripts/run-ci-plan.mjs",
+    "build:core": "pnpm --filter '@obsidion/core...' --filter '!@oxide/*' -r --if-present run build",
+    "build:contracts": "pnpm --filter '@obsidion/contracts...' --filter '!@oxide/*' -r --if-present run build",
+    "build:service-runtime": "pnpm --filter '@obsidion/service-runtime...' --filter '!@oxide/*' -r --if-present run build",
+    "build:config-client": "pnpm --filter '@obsidion/config-client...' --filter '!@oxide/*' -r --if-present run build",
+    "build:oxide-manifest": "pnpm --filter '@obsidion/oxide-manifest...' --filter '!@oxide/*' -r --if-present run build",
+    "build:passkey-web": "pnpm --filter '@obsidion/passkey-web...' --filter '!@oxide/*' -r --if-present run build",
+    "build:sdk": "pnpm --filter '@obsidion/sdk...' --filter '!@oxide/*' -r --if-present run build",
+    "build:front-core": "pnpm --filter '@obsidion/front-core...' --filter '!@oxide/*' -r --if-present run build",
+    "build:mobile-deps": "pnpm --filter '@obsidion/config-client...' --filter '@obsidion/front-core...' --filter '!@oxide/*' -r --if-present run build",
+    "build:web-deps": "pnpm --filter '@obsidion/config-client...' --filter '@obsidion/front-core...' --filter '@obsidion/passkey-web...' --filter '@obsidion/web-ds...' --filter '!@oxide/*' -r --if-present run build",
+    "build:web-wallet": "pnpm --filter '@obsidion/web-wallet...' --filter '!@oxide/*' -r --if-present run build",
+    "build:launch-deps": "pnpm --filter '@obsidion/passkey-web...' --filter '@obsidion/web-ds...' --filter '!@oxide/*' -r --if-present run build",
+    "build:launch-campaign": "pnpm --filter '@obsidion/launch-campaign-web...' --filter '!@oxide/*' -r --if-present run build",
+    "build:backend": "pnpm --filter '{packages/backend/**}...' --filter '!@oxide/*' -r --if-present run build",
+    "build:non-mobile": "pnpm --filter './packages/**' --filter '!@oxide/*' -r --if-present run build",
     "build": "pnpm build:backend",
     "clean-build": "./scripts/nuke-and-rebuild.sh",
     "launch:ios": "./packages/mobile/wallet-mobile/scripts/dev-up.sh --network sandbox --target device",
@@ -54,6 +71,9 @@
     "patchedDependencies": {
       "@aztec/aztec": "patches/@aztec__aztec.patch"
     }
+  },
+  "devDependencies": {
+    "typescript": "5.7.3"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.658.0"

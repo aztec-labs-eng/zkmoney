@@ -9,7 +9,7 @@ const PXE_URL = AZTEC_NODE_URL
 // const PXE_URL = "https://pxe.obsidion.xyz"
 const pxe = createPXEClient(PXE_URL)
 
-// pnpm test scripts/fetchTokenBalance.test.ts
+// pnpm test:sandbox -- scripts/advanceBlocks.test.ts
 
 export async function fetchTokenBalance() {
   const acc = (await getDeployedTestAccountsWallets(pxe))[0]

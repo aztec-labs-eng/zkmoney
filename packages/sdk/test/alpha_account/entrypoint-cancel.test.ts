@@ -8,7 +8,7 @@
  * fee call which spends as the account leaves the tx without a fee payer, which the kernel refuses.
  *
  * Run:
- *   pnpm test test/alpha_account/entrypoint-cancel.test.ts
+ *   pnpm test:sandbox -- test/alpha_account/entrypoint-cancel.test.ts
  */
 import { beforeAll, it, describe, expect } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -168,9 +168,11 @@ describe("Alpha Account: entrypoint_cancel master-key check", () => {
     "rejects a fee call that spends as the account: the tx has no fee payer",
     async () => {
       const owner = alphaAccount.getAddress()
-      const token = (await deployTestToken(obsidionWallet, deployer, deployer, owner, BigInt(10e18)))
-        .contract as TestTokenContract
-      const balance = async () => (await token.methods.balance_of(owner).simulate({ from: owner })).result
+      const token = (
+        await deployTestToken(obsidionWallet, deployer, deployer, owner, BigInt(10e18))
+      ).contract as TestTokenContract
+      const balance = async () =>
+        (await token.methods.balance_of(owner).simulate({ from: owner })).result
       const before = await balance()
 
       const transfer = await token.methods

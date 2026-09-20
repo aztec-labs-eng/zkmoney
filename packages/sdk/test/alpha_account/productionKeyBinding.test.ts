@@ -9,7 +9,7 @@
  * class, and `assertProvenGasWithinLimits` fails the send when the stub under-estimates.
  *
  * Run:
- *   pnpm test test/alpha_account/productionKeyBinding.test.ts
+ *   pnpm test:sandbox -- test/alpha_account/productionKeyBinding.test.ts
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -100,8 +100,7 @@ async function authorizeThrough(
   const artifact = await ContractService.getInstance().getArtifactForContract(
     DEFAULT_CONTRACTS.obsidionAccountAlpha,
   )
-  await Contract.at(from, artifact, wallet)
-    .methods.authorize_intents!(intents)
+  await Contract.at(from, artifact, wallet).methods.authorize_intents!(intents)
     .with({ authWitnesses: [innerWitness] })
     .send({ from, fee: { paymentMethod } })
 }

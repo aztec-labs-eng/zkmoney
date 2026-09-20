@@ -50,6 +50,8 @@ export default defineConfig({
       // `dist/`. profileBoot's tests run the real helper (only `fetch` is injected), so this
       // resolves to source rather than being mocked away.
       "@obsidion/config-client": path.resolve(__dirname, "../../config-client/src/index.ts"),
+      // front-core's manifest loader re-exports this leaf, whose package entry is also `dist/`.
+      "@obsidion/oxide-manifest": path.resolve(__dirname, "../../oxide-manifest/src/index.ts"),
       // Same missing-dist story: these ship only ./dest entries, which the
       // mobile CI runner never builds. Resolve to source TS.
       "@obsidion/aztec-react-native-prover": path.resolve(

@@ -1,0 +1,374 @@
+// Planner and executor invariants over a synthetic package graph. These pin the safety semantics
+// (ownership, closures, fail-open, rename handling, capability translation, plan schema) without
+// snapshotting the real package inventory, which pnpm owns.
+import assert from "node:assert/strict"
+import { dirname, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import { test } from "node:test"
+
+import {
+  PAGE_BUDGET,
+  capabilitiesFor,
+  classifyFiles,
+  createPlan,
+  emitGithubOutputs,
+  githubChangedFiles,
+  packageTasks,
+  parseArgs,
+} from "./ci-plan.mjs"
+import { commandsForPlan, formatCommand } from "./run-ci-plan.mjs"
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..")
+
+const pkg = (name, path, { scripts = {}, deps = [] } = {}) => ({
+  name,
+  path,
+  root: resolve(repoRoot, path),
+  manifest: {
+    name,
+    scripts,
+    dependencies: Object.fromEntries(deps.map((d) => [d, "workspace:*"])),
+  },
+})
+
+// A shape, not the inventory: the planner names a few packages by string (external inputs and
+// capability owners), so those keep their real names.
+const graph = [
+  pkg("@x/core", "packages/core", {
+    scripts: { build: "tsc -b", typecheck: "tsc --noEmit", test: "node --test" },
+  }),
+  pkg("@obsidion/contracts", "packages/contracts", {
+    scripts: { build: "tsc -b", test: "vitest run" },
+    deps: ["@x/core"],
+  }),
+  pkg("@obsidion/oxide-build", "packages/oxide-build", { scripts: { build: "node build" } }),
+  pkg("@x/sdk", "packages/sdk", {
+    scripts: { build: "tsc -b", test: "vitest run" },
+    deps: ["@obsidion/contracts", "@obsidion/oxide-build"],
+  }),
+  pkg("@obsidion/backend", "packages/backend", {
+    scripts: { build: "tsc --noEmit", typecheck: "tsc --noEmit", test: "vitest run" },
+    deps: ["@x/sdk"],
+  }),
+  pkg("@x/account-service", "packages/backend/account-service", {
+    scripts: { build: "tsc --noEmit", test: "vitest run" },
+    deps: ["@x/core"],
+  }),
+  pkg("@x/front-core", "packages/front-core", {
+    scripts: { build: "tsc -b", test: "vitest run" },
+    deps: ["@x/sdk"],
+  }),
+  pkg("@obsidion/desktop-download-web", "packages/desktop-download-web", {
+    scripts: { build: "vite build", test: "vitest run" },
+  }),
+  pkg("@obsidion/ci-postgres", "packages/ci-postgres", { deps: ["@x/account-service"] }),
+  pkg("@obsidion/ci-sandbox-front-core", "packages/ci-sandbox-front-core", {
+    deps: ["@x/front-core"],
+  }),
+  pkg("@obsidion/ci-sandbox-e2e", "packages/ci-sandbox-e2e", {
+    deps: ["@x/front-core", "@obsidion/backend"],
+  }),
+  pkg("@obsidion/ci-mobile-unit", "packages/ci-mobile-unit", { deps: ["@x/front-core"] }),
+]
+
+// pnpm filter semantics over the fixture: `...name` is the package and its dependents, `name...`
+// the package and its dependencies.
+function selectorFor(projects) {
+  const byName = new Map(projects.map((p) => [p.name, p]))
+  const deps = (name) => Object.keys(byName.get(name)?.manifest.dependencies ?? {})
+  const dependents = (name) =>
+    projects.filter((p) => deps(p.name).includes(name)).map((p) => p.name)
+  const closure = (start, next) => {
+    const seen = new Set()
+    const stack = [start]
+    while (stack.length > 0) {
+      const name = stack.pop()
+      if (seen.has(name)) continue
+      seen.add(name)
+      stack.push(...next(name))
+    }
+    return seen
+  }
+  return (filters) => {
+    const selected = new Set()
+    for (const filter of filters) {
+      if (filter.startsWith("..."))
+        for (const n of closure(filter.slice(3), dependents)) selected.add(n)
+      else if (filter.endsWith("..."))
+        for (const n of closure(filter.slice(0, -3), deps)) selected.add(n)
+      else selected.add(filter)
+    }
+    return projects.filter((p) => selected.has(p.name)).sort((a, b) => a.path.localeCompare(b.path))
+  }
+}
+
+const plan = (files) =>
+  createPlan({ files }, { projects: graph, selectProjects: selectorFor(graph) })
+const classify = (files) => classifyFiles(files, graph)
+const enabled = (capabilities) =>
+  Object.entries(capabilities)
+    .filter(([, on]) => on)
+    .map(([name]) => name)
+    .sort()
+
+test("a file belongs to the most specific package containing it", () => {
+  const result = classify([
+    "packages/backend/account-service/src/app.ts",
+    "packages/backend/src/deploy.ts",
+  ])
+  assert.deepEqual(result.directPackages, ["@obsidion/backend", "@x/account-service"])
+  assert.deepEqual(
+    result.packageFiles.map((f) => f.package),
+    ["@x/account-service", "@obsidion/backend"],
+  )
+})
+
+test("documentation schedules nothing; bundled product markdown resolves to its package", () => {
+  const docs = classify(["docs/README.md", "README.md", "packages/sdk/README.md"])
+  assert.equal(docs.documentationFiles.length, 3)
+  assert.deepEqual(docs.directPackages, [])
+  assert.deepEqual(enabled(plan(["docs/README.md"]).capabilities), [])
+
+  const bundled = classify([
+    "packages/web-wallet-desktop/USER-GUIDE.md",
+    "packages/desktop-download-web/content/guide.md",
+  ])
+  assert.deepEqual(bundled.documentationFiles, [])
+  assert.deepEqual(bundled.directPackages, ["@obsidion/desktop-download-web"])
+})
+
+test("structural inputs outside package directories seed their real owner", () => {
+  const result = classify([
+    "vendor/oxide/yarn-project/oxide-lib/src/x.ts",
+    "scripts/build_contracts.sh",
+    "scripts/dev-env/sandbox-up.sh",
+  ])
+  assert.deepEqual(result.directPackages, [
+    "@obsidion/ci-sandbox-e2e",
+    "@obsidion/contracts",
+    "@obsidion/oxide-build",
+  ])
+  assert.deepEqual(result.outsideWorkspaceFiles, [])
+})
+
+test("GitHub automation runs repository invariants without widening selection", () => {
+  const files = [
+    ".github/workflows/ci.yml",
+    ".github/workflows/ci-sandbox.yml",
+    ".github/workflows/ci-bb-rn.yml",
+    ".github/workflows/ci-unit.yml",
+    ".github/workflows/ci-infra.yml",
+    ".github/workflows/deploy-infra.yml",
+    ".github/workflows/deploy-web-wallet.yml",
+    ".github/scripts/bbrn-run-parity.sh",
+    ".github/scripts/pick-ios-simulator.sh",
+    ".github/scripts/select-xcode.sh",
+    ".github/scripts/tf-check.sh",
+    ".github/scripts/tf-plan.sh",
+    ".github/scripts/tf-apply.sh",
+    ".github/scripts/publish-manifest.sh",
+    ".github/actions/setup-pnpm/action.yml",
+  ]
+  const result = classify(files)
+  assert.deepEqual(result.repositoryFiles, files)
+  assert.deepEqual(result.workspaceGlobalFiles, [])
+  assert.deepEqual(result.directPackages, [])
+  const p = plan(files)
+  assert.deepEqual(p.affectedPackages, [])
+  assert.deepEqual(enabled(p.capabilities), ["repoChecks"])
+})
+
+test("external source and operator inputs still select their independently managed targets", () => {
+  assert.deepEqual(
+    classify(["packages/mobile/aztec/bb-rn.js/native/Rust/src/lib.rs"]).externalTargets,
+    ["mobile", "mobile-native"],
+  )
+  assert.deepEqual(classify(["scripts/deployctl"]).externalTargets, ["iac"])
+  const mobile = plan(["packages/mobile/wallet-mobile/src/config.ts"])
+  assert.deepEqual(mobile.externalTargets, ["mobile"])
+  assert.deepEqual(enabled(mobile.capabilities), ["mobileUnit", "repoChecks"])
+  assert.deepEqual(mobile.repositoryFiles, [])
+})
+
+test("known developer tooling and self-triggering harnesses are repository-only", () => {
+  const files = [
+    "scripts/ci-plan.test.mjs",
+    "scripts/metrics/check.mjs",
+    "scripts/passkeys/assert-target.mjs",
+    "scripts/reorg-l1.mjs",
+    "scripts/verify-core-isolation.mjs",
+  ]
+  const result = classify(files)
+  assert.deepEqual(result.repositoryFiles, files)
+  assert.deepEqual(result.outsideWorkspaceFiles, [])
+})
+
+test("root manifests and the planner select the whole graph without external fail-open", () => {
+  for (const file of ["pnpm-lock.yaml", "package.json", "patches/x.patch", "scripts/ci-plan.mjs"]) {
+    const p = plan([file])
+    assert.deepEqual(p.workspaceGlobalFiles, [file])
+    assert.equal(p.affectedPackages.length, graph.length, file)
+    assert.equal(p.capabilities.mobileNative, false, file)
+    assert.equal(p.capabilities.iac, false, file)
+    assert.equal(p.capabilities.desktop, false, file)
+    assert.equal(p.capabilities.sandboxSdk, true, file)
+  }
+})
+
+test("an unknown non-documentation input fails open everywhere", () => {
+  const p = plan(["scripts/some-new-tool.sh"])
+  assert.deepEqual(p.outsideWorkspaceFiles, ["scripts/some-new-tool.sh"])
+  assert.equal(p.affectedPackages.length, graph.length)
+  assert.equal(p.capabilities.mobileNative, true)
+  assert.equal(p.capabilities.iac, true)
+  assert.equal(p.capabilities.desktop, true)
+})
+
+test("a package change selects dependents, then the closure needed to build their tasks", () => {
+  const p = plan(["packages/core/src/index.ts"])
+  assert.deepEqual(p.directPackages, ["@x/core"])
+  assert.ok(p.affectedPackages.includes("@x/sdk"))
+  assert.ok(p.affectedPackages.includes("@obsidion/backend"))
+  assert.ok(p.affectedPackages.includes("@obsidion/ci-postgres"))
+  assert.ok(!p.affectedPackages.includes("@obsidion/desktop-download-web"))
+  assert.ok(p.buildPackages.includes("@obsidion/oxide-build"), "build closure reaches the adapter")
+  assert.ok(!p.buildPackages.includes("@obsidion/desktop-download-web"))
+  assert.deepEqual(p.requirements, { oxide: true, contractArtifacts: true })
+})
+
+test("only declared scripts become tasks and a duplicate typecheck is dropped", () => {
+  const p = plan(["packages/core/src/index.ts"])
+  const names = (script) => p.tasks[script].map((t) => t.package)
+  assert.ok(
+    !names("build").some((n) => n.startsWith("@obsidion/ci-")),
+    "graph owners have no tasks",
+  )
+  assert.ok(names("test").includes("@x/core"))
+  assert.ok(!names("test").includes("@obsidion/oxide-build"))
+  assert.ok(names("typecheck").includes("@x/core"))
+  assert.ok(!names("typecheck").includes("@obsidion/backend"), "byte-identical to build")
+  assert.deepEqual(packageTasks([graph[0]], "missing"), [])
+})
+
+test("environment suites come from affected graph owners", () => {
+  const p = plan(["packages/front-core/src/x.ts"])
+  assert.deepEqual(enabled(p.capabilities), [
+    "mobileUnit",
+    "packageTasks",
+    "repoChecks",
+    "sandbox",
+    "sandboxE2e",
+    "sandboxFrontCore",
+  ])
+  const caps = capabilitiesFor(
+    { affectedPackages: ["@obsidion/ci-postgres"], externalTargets: [], repositoryFiles: [] },
+    { selectAll: false, failOpenAll: false },
+  )
+  assert.equal(caps.postgres, true)
+  assert.equal(caps.sandbox, false)
+})
+
+test("an explicit file list is isolated from the working tree", () => {
+  const p = plan(["packages/sdk/src/x.ts"])
+  assert.deepEqual(p.changedFiles, ["packages/sdk/src/x.ts"])
+  assert.equal(p.source.workingTree, false)
+  assert.equal(p.version, 3)
+})
+
+function fakeGithub({ eventName, items = [], payload = {}, sha = "abc" }) {
+  const context = { eventName, payload, sha, repo: { owner: "o", repo: "r" } }
+  const github = {
+    paginate: async () => items,
+    rest: {
+      pulls: { listFiles: {} },
+      repos: {
+        listPullRequestsAssociatedWithCommit: async () => ({ data: payload.associated ?? [] }),
+        compareCommitsWithBasehead: async () => ({ data: { files: items } }),
+      },
+    },
+  }
+  return { github, context }
+}
+
+test("a rename affects both the old and the new owner", async () => {
+  const files = await githubChangedFiles(
+    fakeGithub({
+      eventName: "pull_request",
+      payload: { pull_request: { number: 1 } },
+      items: [{ filename: "packages/sdk/moved.ts", previous_filename: "packages/core/moved.ts" }],
+    }),
+  )
+  assert.deepEqual(files.sort(), ["packages/core/moved.ts", "packages/sdk/moved.ts"])
+})
+
+test("an incomplete diff fails open", async () => {
+  const tooMany = Array.from({ length: PAGE_BUDGET }, (_, i) => ({
+    filename: `packages/sdk/${i}.ts`,
+  }))
+  assert.equal(
+    await githubChangedFiles(
+      fakeGithub({
+        eventName: "pull_request",
+        payload: { pull_request: { number: 1 } },
+        items: tooMany,
+      }),
+    ),
+    null,
+  )
+  assert.equal(
+    await githubChangedFiles(
+      fakeGithub({ eventName: "push", payload: { before: "0".repeat(40), after: "abc" } }),
+    ),
+    null,
+  )
+  assert.equal(
+    await githubChangedFiles(
+      fakeGithub({ eventName: "workflow_dispatch", payload: { associated: [] } }),
+    ),
+    null,
+  )
+  const dispatched = await githubChangedFiles(
+    fakeGithub({
+      eventName: "workflow_dispatch",
+      sha: "head",
+      payload: { associated: [{ state: "open", head: { sha: "head" }, number: 7 }] },
+      items: [{ filename: "packages/sdk/a.ts" }],
+    }),
+  )
+  assert.deepEqual(dispatched, ["packages/sdk/a.ts"])
+})
+
+test("GitHub outputs carry every capability and the requirements as booleans", () => {
+  const outputs = new Map()
+  const core = { setOutput: (k, v) => outputs.set(k, v), info: () => {} }
+  emitGithubOutputs(plan(["packages/front-core/src/x.ts"]), core)
+  assert.equal(outputs.get("sandbox_front_core"), "true")
+  assert.equal(outputs.get("postgres"), "false")
+  assert.equal(outputs.get("requires_oxide"), "true")
+  assert.equal(JSON.parse(outputs.get("plan")).version, 3)
+  for (const [key, value] of outputs) {
+    if (key !== "plan") assert.ok(value === "true" || value === "false", `${key}=${value}`)
+  }
+})
+
+test("the executor rejects unknown plan schemas and orders build before test before typecheck", () => {
+  assert.throws(() => commandsForPlan({ version: 2, tasks: {} }), /unsupported CI plan version/)
+  assert.deepEqual(
+    commandsForPlan({ version: 3, tasks: { build: [], test: [], typecheck: [] } }),
+    [],
+  )
+  const commands = commandsForPlan(plan(["packages/core/src/index.ts"]))
+  assert.deepEqual(
+    commands.map((c) => c.args.at(-1)),
+    ["build", "test", "typecheck"],
+  )
+  assert.ok(commands[0].args.includes("@obsidion/oxide-build"))
+  assert.match(formatCommand(commands[0]), /^pnpm --filter /)
+})
+
+test("the CLI defaults to the working tree only when given nothing else", () => {
+  assert.equal(parseArgs([]).workingTree, true)
+  assert.equal(parseArgs(["--file", "a"]).workingTree, undefined)
+  assert.equal(parseArgs(["--base", "origin/next"]).base, "origin/next")
+  assert.throws(() => parseArgs(["--bogus"]), /unknown argument/)
+})

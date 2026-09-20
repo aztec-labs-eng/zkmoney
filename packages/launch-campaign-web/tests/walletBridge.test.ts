@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { validateBridgeMessage } from "../../web-wallet/src/bridge/protocol"
-import validFixture from "../../web-wallet/src/bridge/fixtures/valid-both-slots.json"
-import keyFixture from "../../web-wallet/src/bridge/fixtures/valid-transports-key.json"
+import { validateBridgeMessage } from "@obsidion/passkey-web"
 import { FakePasskeyCeremony } from "../../passkey-web/test/support/fakePasskeyCeremony"
 import {
   __setCeremonyForTests,
@@ -86,7 +84,10 @@ function stubKnownAdmission(knownAddress: string): void {
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input), "http://localhost:3000")
       const json = (body: unknown, status = 200) =>
-        new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { "content-type": "application/json" },
+        })
       if (url.pathname === "/api/admission/verify") {
         const { address } = JSON.parse(String(init?.body)) as { address: string }
         return address.toLowerCase() === knownAddress.toLowerCase()
@@ -233,7 +234,7 @@ describe("openWalletHandoff", () => {
     expect(message.nonce).toMatch(/^[A-Za-z0-9_-]{1,64}$/)
   })
 
-  it("emits what the wallet's validator accepts, shaped like its both-slots fixture", async () => {
+  it("emits what the shared validator accepts with both slots", async () => {
     await createPhoneIdentity()
     const { host, frames } = fakeHost()
     mountWalletBridge(host)
@@ -242,13 +243,13 @@ describe("openWalletHandoff", () => {
     const [message] = frames[0].posted[0] as [Record<string, unknown>]
 
     expect(validateBridgeMessage(message, { rpId: "localhost" })).toMatchObject({ ok: true })
-    expect(Object.keys(message).sort()).toEqual(Object.keys(validFixture.message).sort())
-    expect(Object.keys(message.candidates as object).sort()).toEqual(
-      Object.keys(validFixture.message.candidates).sort(),
+    expect(Object.keys(message).sort()).toEqual(
+      ["candidates", "credentialId", "derivedAt", "nonce", "pubkeyHex", "rpId", "type", "v"].sort(),
     )
+    expect(Object.keys(message.candidates as object).sort()).toEqual(["first", "second"])
   })
 
-  it("posts a key's creation transports, shaped like the wallet's key fixture", async () => {
+  it("posts a key's creation transports in the shared wire shape", async () => {
     await createKeyIdentity()
     const { host, frames } = fakeHost()
     mountWalletBridge(host)
@@ -261,7 +262,19 @@ describe("openWalletHandoff", () => {
       ok: true,
       message: { transports: ["usb"] },
     })
-    expect(Object.keys(message).sort()).toEqual(Object.keys(keyFixture.message).sort())
+    expect(Object.keys(message).sort()).toEqual(
+      [
+        "candidates",
+        "credentialId",
+        "derivedAt",
+        "nonce",
+        "pubkeyHex",
+        "rpId",
+        "transports",
+        "type",
+        "v",
+      ].sort(),
+    )
   })
 
   it("posts nothing for a passkey whose public key this browser never saw", async () => {
