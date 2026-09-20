@@ -16,7 +16,7 @@
 #                   `manifests` is checksum-keyed, so identical manifests hit
 #                   even though `manifests` itself re-ran. (A bind-mount RUN
 #                   was tried for this and keys on the WHOLE context.)
-#   3. `build`    — TypeScript compile of the @obsidion/sdk chain plus the two
+#   3. `build`    — TypeScript compile of the @obsidion/sdk chain plus the three
 #                   leaves beside it. Invalidates only when one of those
 #                   packages changes, never on a service-only commit.
 #   4. `deploy`   — `pnpm deploy --prod` for this ONE service: a self-contained
@@ -90,8 +90,8 @@ COPY --from=manifests /repo /repo
 RUN pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --reporter=silent
 
 # ── Stage 3: build ───────────────────────────────────────────────────────────
-# Compile @obsidion/{core, contracts, proving-progress, sdk} plus the two leaves beside that chain,
-# config-client and service-runtime. `deploy` below resolves each service against the resulting
+# Compile @obsidion/{core, contracts, proving-progress, sdk} plus the three leaves beside that chain,
+# config-client, oxide-manifest and service-runtime. `deploy` below resolves each service against the resulting
 # dist/ trees; nothing re-compiles later.
 #
 # Inputs: node_modules from `deps` + those packages' sources. Invalidates when one of them or a
@@ -162,12 +162,13 @@ COPY vendor vendor
 # Only the packages the compile below reads, so a commit that touches nothing but a service
 # directory keeps the compile CACHED. None of these declare tsc project references — each is built
 # by its own script resolving the others' dist through node_modules — so the set is exactly the
-# @obsidion/sdk build chain plus the two leaves beside it.
+# @obsidion/sdk build chain plus the three leaves beside it.
 COPY packages/core packages/core
 COPY packages/contracts packages/contracts
 COPY packages/proving-progress packages/proving-progress
 COPY packages/sdk packages/sdk
 COPY packages/config-client packages/config-client
+COPY packages/oxide-manifest packages/oxide-manifest
 COPY packages/service-runtime packages/service-runtime
 
 # tsbuildinfo is captured in each dist/ so an incremental rebuild on the same cache hit can
@@ -181,7 +182,11 @@ RUN pnpm build:sdk \
 # services that resolve their addresses from a served profile import its dist.
 RUN pnpm --filter @obsidion/config-client build
 
-# Second leaf outside the SDK chain. Every entrypoint imports its dist before it serves, so
+# Platform-neutral Oxide manifest acquisition is shared by account-service and front-core. It is
+# outside the SDK chain and publishes dist/ like the other leaves.
+RUN pnpm --filter @obsidion/oxide-manifest build
+
+# Third leaf outside the SDK chain. Every entrypoint imports its dist before it serves, so
 # leaving it unbuilt is a boot crash, not a typecheck failure.
 RUN pnpm --filter @obsidion/service-runtime build
 

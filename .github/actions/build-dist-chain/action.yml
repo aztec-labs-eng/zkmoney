@@ -1,12 +1,12 @@
 name: Build the @obsidion package graph
 description: >-
   The SDK dependency closure (including the vendored @oxide adapter), restored from cache or built
-  on a miss. `scope: web` widens it to config-client, passkey-web and front-core.
+  on a miss. `scope: web` widens it to config-client, passkey-web, oxide-manifest and front-core.
 
 # One action for every job that needs this graph, so the path list and the key live in one place.
 # Two scopes because the sets genuinely differ: widening the sdk scope to the web superset would
 # make sdk-tests, fpc-helpers, front-core and profile-consumers miss on every front-core edit and
-# build more than they need. `web` adds three paths (blank lines in a cache `path` are ignored) and
+# build more than they need. `web` adds four paths (blank lines in a cache `path` are ignored) and
 # selects its own key shape.
 #
 # Deliberately a cache rather than a producer job the consumers depend on: consumers already run
@@ -23,7 +23,7 @@ description: >-
 inputs:
   scope:
     description:
-      "`sdk` for the SDK closure; `web` to also cache config-client, passkey-web and front-core."
+      "`sdk` for the SDK closure; `web` to also cache config-client, passkey-web, oxide-manifest and front-core."
     default: sdk
   oxide-sha:
     description: Vendored oxide commit, from init-oxide-submodule.sh.
@@ -65,6 +65,7 @@ runs:
           vendor/oxide/noir-projects/unprocessed_deposit_refund/target
           ${{ inputs.scope == 'web' && 'packages/config-client/dist' || '' }}
           ${{ inputs.scope == 'web' && 'packages/passkey-web/dist' || '' }}
+          ${{ inputs.scope == 'web' && 'packages/oxide-manifest/dist' || '' }}
           ${{ inputs.scope == 'web' && 'packages/front-core/dist' || '' }}
         # Two key shapes, not one templated string: both must stay byte-identical to the keys
         # these jobs used before this action existed, or every warm cache is thrown away.
@@ -73,6 +74,7 @@ runs:
           inputs.aztec-version, hashFiles('packages/core/src/**', 'packages/core/package.json',
           'packages/config-client/src/**', 'packages/config-client/package.json',
           'packages/passkey-web/src/**', 'packages/passkey-web/package.json',
+          'packages/oxide-manifest/src/**', 'packages/oxide-manifest/package.json',
           'packages/contracts/src/**/*.ts', 'packages/contracts/contracts/**/src/**/*.nr',
           'packages/contracts/contracts/**/Nargo.toml',
           'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
