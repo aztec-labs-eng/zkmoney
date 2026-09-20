@@ -79,7 +79,7 @@ runs:
           'packages/contracts/package.json', 'packages/proving-progress/src/**',
           'packages/proving-progress/package.json', 'packages/sdk/src/**',
           'packages/sdk/package.json', 'packages/front-core/src/**',
-          'packages/front-core/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml')) ||
+          'packages/front-core/package.json', 'packages/oxide-build/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml')) ||
           format('sdk-build-{0}-{1}-{2}', inputs.oxide-sha, inputs.aztec-version,
           hashFiles('packages/core/src/**',
           'packages/core/package.json', 'packages/contracts/src/**/*.ts',
@@ -87,7 +87,7 @@ runs:
           'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
           'packages/contracts/package.json', 'packages/proving-progress/src/**',
           'packages/proving-progress/package.json', 'packages/sdk/src/**',
-          'packages/sdk/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml')) }}
+          'packages/sdk/package.json', 'packages/oxide-build/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml')) }}
 
     # pnpm follows the declared SDK dependency closure. The private oxide-build node adapts the
     # supported vendored subset instead of invoking the incompatible upstream build graph.
