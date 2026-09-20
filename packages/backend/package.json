@@ -25,7 +25,7 @@
     "sandbox:fund-oxide": "tsx scripts/fundSandboxOxideDeposit.ts",
     "sandbox:drive-blocks": "tsx scripts/driveSandboxBlocks.ts",
     "bridge:fee-juice": "rm -rf pxe-* && tsx scripts/bridgeFeeJuice.ts",
-    "test": "vitest run",
+    "test": "vitest run --config vitest.unit.config.ts",
     "test:unit": "vitest run --config vitest.unit.config.ts",
     "test:fpc": "rm -rf pxe-* && vitest run --config test/fpc/vitest.config.ts"
   },

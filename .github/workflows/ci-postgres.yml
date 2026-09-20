@@ -75,7 +75,7 @@ jobs:
 
       # Store + unit tests; globalSetup brings up a throwaway Docker Postgres.
       - name: Run account-service tests
-        run: pnpm --filter @obsidion/account-service test:ts
+        run: pnpm --filter @obsidion/account-service test:pg
 
   # Pins the paylink reporting views' privacy algorithm (k=5 floors, link_opened exclusion,
   # grant surface) on a throwaway Docker Postgres via the package's vitest globalSetup.
