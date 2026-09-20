@@ -88,7 +88,8 @@ describe("a missing profile URL", () => {
 
 describe("profile mode", () => {
   it("seeds the version + shared endpoints and hands the provider the snapshot", async () => {
-    const result = await boot(PROFILE_ENV, serve(sandboxProfile()))
+    const fetchImpl = serve(sandboxProfile())
+    const result = await boot(PROFILE_ENV, fetchImpl)
 
     expect(result.config.nodeUrl).toBe("http://profile-node.test")
     expect(result.config.l1RpcUrl).toBe("http://profile-l1.test")
@@ -100,6 +101,12 @@ describe("profile mode", () => {
     expect(result.contractServiceOptions.config?.contracts.paylinkDirect).toEqual({
       classId: F32(106),
     })
+    expect(result.contractServiceOptions.resolveClassArtifact).toBeTypeOf("function")
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    await expect(result.contractServiceOptions.resolveClassArtifact!(F32(999))).rejects.toThrow(
+      /has no artifact manifest pin/,
+    )
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 
   it("an explicitly-set VITE_* still wins over the profile", async () => {
