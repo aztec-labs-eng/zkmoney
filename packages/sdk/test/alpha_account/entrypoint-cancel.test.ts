@@ -8,7 +8,7 @@
  * fee call which spends as the account leaves the tx without a fee payer, which the kernel refuses.
  *
  * Run:
- *   pnpm test:sandbox -- test/alpha_account/entrypoint-cancel.test.ts
+ *   pnpm test:sandbox test/alpha_account/entrypoint-cancel.test.ts
  */
 import { beforeAll, it, describe, expect } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"

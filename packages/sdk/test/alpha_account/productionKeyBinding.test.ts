@@ -9,7 +9,7 @@
  * class, and `assertProvenGasWithinLimits` fails the send when the stub under-estimates.
  *
  * Run:
- *   pnpm test:sandbox -- test/alpha_account/productionKeyBinding.test.ts
+ *   pnpm test:sandbox test/alpha_account/productionKeyBinding.test.ts
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"

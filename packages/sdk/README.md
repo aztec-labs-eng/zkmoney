@@ -49,7 +49,7 @@ AZTEC_VERSION=2.0.3 ./run-tests.sh
 
 ```shell
 pnpm test -- test/transferMeta.unit.test.ts
-pnpm test:sandbox -- test/alpha_account/alpha_account.test.ts
+pnpm test:sandbox test/alpha_account/alpha_account.test.ts
 ```
 
 #### Run mulitple PXEs

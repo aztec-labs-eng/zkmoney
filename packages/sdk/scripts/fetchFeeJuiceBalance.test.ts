@@ -9,7 +9,7 @@ const TARGET_ADDRESS = "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c049
 
 const node = createAztecNodeClient(TESTNET_NODE_URL)
 
-// pnpm test:sandbox -- scripts/fetchFeeJuiceBalance.test.ts
+// pnpm test:sandbox scripts/fetchFeeJuiceBalance.test.ts
 
 export async function fetchFeeJuiceBalance() {
   const target = AztecAddress.fromStringUnsafe(TARGET_ADDRESS)

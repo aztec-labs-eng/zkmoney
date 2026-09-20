@@ -5,7 +5,7 @@ import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contra
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 
-// pnpm test:sandbox -- scripts/computeBridgeAddress.test.ts
+// pnpm test:sandbox scripts/computeBridgeAddress.test.ts
 
 describe("computeBridgeAddress", () => {
   it("compute deterministic bridge address", async () => {

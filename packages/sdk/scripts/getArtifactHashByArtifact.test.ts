@@ -3,7 +3,7 @@ import { computeArtifactHash, getContractClassFromArtifact } from "@aztec/stdlib
 import { describe, it } from "vitest"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 
-// pnpm test:sandbox -- scripts/getArtifactHashByArtifact.test.ts
+// pnpm test:sandbox scripts/getArtifactHashByArtifact.test.ts
 
 describe("Script", async () => {
   it("compute webauthnModule artifact hash, class id, and preimage", async () => {

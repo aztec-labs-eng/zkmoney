@@ -17,7 +17,7 @@
  * ObsidionAccountEntrypoint end-to-end.
  *
  * Run:
- *   pnpm test:sandbox -- test/alpha_account/alpha_paylink_deposit.test.ts
+ *   pnpm test:sandbox test/alpha_account/alpha_paylink_deposit.test.ts
  */
 
 import { beforeAll, afterAll, it, describe, expect } from "vitest"

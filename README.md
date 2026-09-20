@@ -41,8 +41,8 @@ pnpm build-contracts -c alpha_account  # Compile specific contract
 ```shell
 cd packages/sdk
 pnpm test                                                   # Sandbox-free unit tests
-pnpm test:sandbox -- test/alpha_account/alpha_account.test.ts
-pnpm test:sandbox -- test/alpha_account/entrypoint-cancel.test.ts
+pnpm test:sandbox test/alpha_account/alpha_account.test.ts
+pnpm test:sandbox test/alpha_account/entrypoint-cancel.test.ts
 ```
 
 The `test:sandbox` commands require a running sandbox on `localhost:8080`.

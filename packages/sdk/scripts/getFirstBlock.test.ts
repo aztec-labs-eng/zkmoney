@@ -3,7 +3,7 @@ import { describe, it } from "vitest"
 
 const node = createAztecNodeClient("https://https://aztec-testnet-fullnode.zkv.xyz")
 
-// pnpm test:sandbox -- scripts/getFirstBlock.test.ts
+// pnpm test:sandbox scripts/getFirstBlock.test.ts
 
 async function getFirstBlock() {
   console.log("Getting first block...")

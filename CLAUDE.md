@@ -112,7 +112,7 @@ pnpm build:contracts                            # From a clean checkout: build c
 cd packages/contracts && pnpm test             # Contract tests (Vitest)
 pnpm build:sdk                                  # From a clean checkout: build the complete SDK closure
 cd packages/sdk && pnpm test                   # SDK sandbox-free unit tests
-cd packages/sdk && pnpm test:sandbox -- <path> # Selected SDK integration tests (needs a sandbox)
+cd packages/sdk && pnpm test:sandbox <path> # Selected SDK integration tests (needs a sandbox)
 cd packages/front-core && pnpm test            # Front-core tests (Vitest)
 cd packages/front-core && pnpm test:anvil      # L1 recovery tests against a local anvil (needs Foundry)
 cd packages/backend/account-service && pnpm test:pg   # Store + route tests on a throwaway Docker Postgres

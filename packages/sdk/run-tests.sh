@@ -314,7 +314,7 @@ run_test() {
     fi
     
     # Run test with configured environment
-    if eval "$env_vars pnpm test:sandbox -- \"$test_file\""; then
+    if eval "$env_vars pnpm test:sandbox \"$test_file\""; then
         print_success "$test_name completed successfully"
     else
         print_error "$test_name failed"

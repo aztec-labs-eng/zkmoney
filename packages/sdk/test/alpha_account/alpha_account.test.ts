@@ -8,7 +8,7 @@
  * Uses ObsidionAccountAlphaTest (K256) for Node.js-compatible benchmarking.
  *
  * Run:
- *   PROFILE=true pnpm test:sandbox -- test/alpha_account/alpha_account.test.ts
+ *   PROFILE=true pnpm test:sandbox test/alpha_account/alpha_account.test.ts
  */
 import { beforeAll, it, describe, expect } from "vitest"
 import { BaseAccount } from "@aztec/aztec.js/account"
