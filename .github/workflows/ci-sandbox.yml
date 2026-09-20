@@ -11,28 +11,19 @@ name: CI — Sandbox Tests
 on:
   workflow_dispatch:
   workflow_call:
-    # One input per job. build-contracts has none — it produces the artifact every other job
+    # One input per environment-backed job. build-contracts has none — it produces the artifact every other job
     # downloads, so it runs whenever this workflow is called and dependents skip via `needs`.
     inputs:
-      run_contracts_unit:
-        type: boolean
-        default: true
       run_sdk:
         type: boolean
         default: true
       run_fpc:
         type: boolean
         default: true
-      run_front_core:
-        type: boolean
-        default: true
-      run_profile_consumers:
-        type: boolean
-        default: true
-      run_web_wallet:
-        type: boolean
-        default: true
       run_e2e:
+        type: boolean
+        default: true
+      run_front_core:
         type: boolean
         default: true
     secrets:
@@ -127,44 +118,6 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  contracts-unit:
-    name: Contracts Unit Tests
-    needs: [build-contracts]
-    runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' || inputs.run_contracts_unit
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Init oxide submodule
-        env:
-          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: .github/scripts/init-oxide-submodule.sh
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Download contract artifacts
-        # utils.ts top-level imports contract JSONs from src/artifacts/target/*;
-        # without these on disk, loading ContractService throws at module init.
-        uses: actions/download-artifact@v4
-        with:
-          name: contract-artifacts
-          path: packages/contracts/src/artifacts/target
-
-      - name: Setup pnpm + install workspace
-        uses: ./.github/actions/setup-pnpm
-
-      - name: Build @obsidion/core
-        # This job runs vitest directly, so nothing builds core transitively for it — and
-        # the exports map resolves @obsidion/core/constants out of core's dist/.
-        run: pnpm --filter @obsidion/core build
-
-      - name: Run ContractService unit tests
-        run: cd packages/contracts && pnpm test
-
   sdk-tests:
     name: SDK Integration Tests (${{ matrix.shard.name }})
     needs: [build-contracts]
@@ -175,12 +128,12 @@ jobs:
       fail-fast: false
       matrix:
         shard:
-          # Nine suites over four runners, balanced by measured duration, so wall time is
+          # Seven integration suites over four runners, balanced by measured duration, so wall time is
           # the slowest group rather than the sum. Each `groups` token gates its step below
           # via contains(), so tokens have to stay collision-free substrings.
           - { name: "alpha-account + handshake", groups: "alpha-account handshake" }
-          - { name: "oidc + token + sipa-recovery", groups: "oidc token sipa-recovery" }
-          - { name: "paylink-email + obsidion-wallet", groups: "paylink-email obsidion-wallet" }
+          - { name: "oidc + token", groups: "oidc token" }
+          - { name: "paylink-email", groups: "paylink-email" }
           - { name: "paylink-direct + service", groups: "paylink-direct paylink-service" }
 
     steps:
@@ -226,6 +179,8 @@ jobs:
       - name: Wait for sandbox readiness
         run: .github/scripts/wait-for-sandbox.sh 120
 
+      # No `--` before the filters: pnpm forwards it to custom scripts, and Vitest then treats
+      # everything after it as non-filter arguments and runs the whole inventory.
       - name: Run Alpha Account Tests
         if: contains(matrix.shard.groups, 'alpha-account')
         run: cd packages/sdk && pnpm test:sandbox alpha_account/
@@ -237,12 +192,12 @@ jobs:
       - name: Run Token Service Tests
         if: contains(matrix.shard.groups, 'token')
         # transferMetaLen and tokenOperationCall need the downloaded contract artifacts, which
-        # ci-unit's codec lane lacks.
+        # the canonical SDK unit task deliberately excludes.
         run: cd packages/sdk && pnpm test:sandbox token/ transferMetaLen.test.ts tokenOperationCall.test.ts
 
       # The only gate that exercises the chain-native receive end to end: a real sandbox, a real
       # PXE, and a first-contact transfer discovered with no offchain hint and no registerSender.
-      # ci-unit's codec lane covers the wire format but never touches a chain.
+      # The canonical SDK unit task covers the wire format but never touches a chain.
       - name: Run Handshake Discovery Tests
         if: contains(matrix.shard.groups, 'handshake')
         # Scoped to this file, not the whole handshake/ dir: nonInteractiveHandshake.test.ts has
@@ -262,12 +217,6 @@ jobs:
       - name: Run Paylink Service Tests
         if: contains(matrix.shard.groups, 'paylink-service')
         run: cd packages/sdk && pnpm test:sandbox paylinkService.test.ts
-
-      # Sandbox-free (stub PXE/node); here for the contract artifacts and sdk dist chain that
-      # ci-unit's sdk lane lacks.
-      - name: Run ObsidionWallet Unit Tests
-        if: contains(matrix.shard.groups, 'obsidion-wallet')
-        run: cd packages/sdk && pnpm test
 
       - name: Stop background processes
         if: always()
@@ -345,32 +294,14 @@ jobs:
       - name: Wait for sandbox readiness
         run: .github/scripts/wait-for-sandbox.sh 120
 
-      # Sandbox-free, but they need the contract artifacts and the built sdk this runner
-      # already has: the ClaimFPC config-fingerprint cases.
+      # The backend FPC helper task imports these leaves from dist; only its matrix group needs them.
       - name: Build @obsidion/config-client
         if: matrix.group.name == 'helpers + bench'
-        run: pnpm build:config-client
+        run: pnpm --filter @obsidion/config-client build
 
       - name: Build @obsidion/service-runtime
         if: matrix.group.name == 'helpers + bench'
         run: pnpm --filter @obsidion/service-runtime build
-
-      - name: Run backend unit tests
-        if: matrix.group.name == 'helpers + bench'
-        env:
-          CI: true
-        run: cd packages/backend && pnpm test:unit
-
-      # The ClaimFPC gas inventory: the derivation canary (contract's CLAIM_FPC_OVERHEAD_GAS == the
-      # TS metering derivation == the measured table) plus the declared-limits arithmetic, which the
-      # sandbox suites below CANNOT catch — sandbox fees are ~200,000x under testnet's, so a limit
-      # that overshoots a whitelist ceiling still sails through there.
-      # One group, not all three: it is unrelated to the fpc/ split and cheap enough to ride along.
-      - name: Run ClaimFPC gas inventory tests
-        if: matrix.group.name == 'helpers + bench'
-        env:
-          CI: true
-        run: cd packages/sdk && pnpm test
 
       - name: Run FPC helper tests
         if: matrix.group.backend != ''
@@ -443,10 +374,13 @@ jobs:
           pkill -f "aztec start" || true
           jobs -p | xargs -r kill || true
 
-  front-core:
-    name: Front Core
+  # front-core's L1 recovery suite starts its own anvil; no Aztec sandbox is involved. It sits in
+  # this workflow because it needs the same submodule, Foundry and dist chain as the suites above.
+  front-core-anvil:
+    name: front-core (anvil)
     needs: [build-contracts]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     if: github.event_name == 'workflow_dispatch' || inputs.run_front_core
 
     steps:
@@ -462,11 +396,8 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Setup Aztec toolchain
-        uses: ./.github/actions/setup-aztec
-        with:
-          version: ${{ env.AZTEC_VERSION }}
-          foundry: required
+      - name: Install Foundry
+        run: .github/scripts/install-foundry.sh
 
       - name: Download contract artifacts
         uses: actions/download-artifact@v4
@@ -477,118 +408,6 @@ jobs:
       - name: Setup pnpm + install workspace
         uses: ./.github/actions/setup-pnpm
 
-      - name: Build SDK dist chain
-        uses: ./.github/actions/build-dist-chain
-        with:
-          scope: web
-          oxide-sha: ${{ env.OXIDE_SHA }}
-          aztec-version: ${{ env.AZTEC_VERSION }}
-
-      - name: Run front-core tests
-        run: cd packages/front-core && pnpm test:skip-build-sdk
-
-      - name: Run front-core anvil tests
-        run: cd packages/front-core && pnpm test:anvil
-
-  profile-consumers:
-    name: Profile Consumers (xmtp-bot, web-bench)
-    needs: [build-contracts]
-    runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' || inputs.run_profile_consumers
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Init oxide submodule
-        env:
-          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: .github/scripts/init-oxide-submodule.sh
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Setup Aztec toolchain
-        uses: ./.github/actions/setup-aztec
-        with:
-          version: ${{ env.AZTEC_VERSION }}
-          # `required`, not the default `on-cache-miss`: that keys on the AZTEC cache, while the SDK
-          # build below is gated on a different one. Warm Aztec + cold SDK cache would run
-          # build-oxide-tee.mjs, which shells out to `forge`, with no Foundry installed. This stack
-          # touches pnpm-lock.yaml, so that combination is likely on the first run.
-          foundry: required
-
-      - name: Download contract artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: contract-artifacts
-          path: packages/contracts/src/artifacts/target
-
-      - name: Setup pnpm + install workspace
-        uses: ./.github/actions/setup-pnpm
-
-      - name: Build SDK dist chain
-        uses: ./.github/actions/build-dist-chain
-        with:
-          oxide-sha: ${{ env.OXIDE_SHA }}
-          aztec-version: ${{ env.AZTEC_VERSION }}
-
-      # front-core is not in the sdk chain cache above, and xmtp-bot imports it from dist/.
-      - name: Build @obsidion/front-core
-        run: pnpm build:front-core
-
-      - name: Build @obsidion/config-client
-        run: pnpm build:config-client
-
-      # Here rather than ci-unit: both resolve @obsidion/sdk, whose dist/ needs the contract
-      # artifacts this workflow's build-contracts job produces. ci-unit has no such producer.
-      - name: Run xmtp-bot tests
-        run: cd packages/cli/xmtp-bot && pnpm test && pnpm typecheck
-
-      - name: Run web-bench tests
-        run: cd packages/web-bench && pnpm test && pnpm typecheck
-
-  web-wallet:
-    name: Web Wallet
-    needs: [build-contracts]
-    runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' || inputs.run_web_wallet
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Init oxide submodule
-        env:
-          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: .github/scripts/init-oxide-submodule.sh
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Setup Aztec toolchain
-        uses: ./.github/actions/setup-aztec
-        with:
-          version: ${{ env.AZTEC_VERSION }}
-
-      - name: Download contract artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: contract-artifacts
-          path: packages/contracts/src/artifacts/target
-
-      - name: Setup pnpm + install workspace
-        uses: ./.github/actions/setup-pnpm
-
-      # web-wallet resolves @obsidion/{config-client,core,sdk,front-core} from built dist (only
-      # @obsidion/web-ds is aliased to source), so build the front-core chain first
-      # — build:sdk pulls in contracts + the vendored @oxide/* via build-oxide-tee.
-      # The leaf goes first: its build rebuilds @obsidion/core's dist, which the chain then
-      # consumes.
-      # Restored from cache when the sources are unchanged; see the action for why this is a
-      # cache and not a producer job, and why its key is load-bearing.
       - name: Build @obsidion dist chain
         uses: ./.github/actions/build-dist-chain
         with:
@@ -596,11 +415,8 @@ jobs:
           oxide-sha: ${{ env.OXIDE_SHA }}
           aztec-version: ${{ env.AZTEC_VERSION }}
 
-      - name: Typecheck web-wallet
-        run: cd packages/web-wallet && pnpm typecheck
-
-      - name: Run web-wallet unit tests
-        run: cd packages/web-wallet && pnpm test
+      - name: Run front-core anvil tests
+        run: pnpm --filter @obsidion/front-core test:anvil
 
   # Seconds-long gate that turns e2e/support/shards.json into the matrix below, failing if a spec
   # file is in no shard (it would silently never run) or in two. Its own job because a matrix
@@ -780,9 +596,9 @@ jobs:
 
       - name: Resolve Playwright version
         id: pw
-        run:
-          echo "version=$(node -p "require('@playwright/test/package.json').version")" >>
-          $GITHUB_OUTPUT
+        run: |
+          version=$(node -p "require('@playwright/test/package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
         working-directory: packages/web-wallet
 
       - name: Cache Playwright browsers
@@ -825,8 +641,7 @@ jobs:
 
       - name: SDK paylink swap through relayer
         if: matrix.shard.sdk
-        # pnpm passes `--` through to colon-named scripts; Vitest then stops parsing file filters
-        # and runs both suites from vitest.relayer.config.ts instead of the selected shard.
+        # No `--`: pnpm forwards it to custom scripts and Vitest stops reading file filters.
         run: set -o pipefail; pnpm test:paylink-relayer ${{ matrix.shard.sdk }} 2>&1 | tee /tmp/webwallet-sandbox-logs/paylink-sdk.log
         working-directory: packages/sdk
         timeout-minutes: 10
