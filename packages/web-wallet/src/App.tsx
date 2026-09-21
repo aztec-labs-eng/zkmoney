@@ -30,7 +30,12 @@ import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
 import { hasWalletEntry, reportGateBounce } from "./features/identity/admission"
 import { loadOnboardedIdentity, loadWalletIdentity } from "./features/identity/walletIdentity"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
-import { buildWebDetectionDeps, runBootDetection, startDetectionLoop } from "./features/onboarding/webRegistration"
+import {
+  buildWebDetectionDeps,
+  runBootDetection,
+  startDetectionLoop,
+  syncPendingStoreAcrossTabs,
+} from "./features/onboarding/webRegistration"
 import { walletResumeExtras } from "./features/onboarding/registrationResume"
 import { useSponsoredRailPending } from "./features/onboarding/sponsoredRailReadiness"
 import { UnlockGate } from "./features/identity/UnlockGate"
@@ -158,6 +163,7 @@ function RegistrationDetectionMount() {
   useEffect(() => {
     void runBootDetection(getConfig()).catch(() => {})
   }, [])
+  useEffect(() => syncPendingStoreAcrossTabs(), [])
   useEffect(() => {
     const config = getConfig()
     return startDetectionLoop(
