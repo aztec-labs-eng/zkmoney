@@ -61,6 +61,7 @@
   },
   "devDependencies": {
     "@hono/vite-dev-server": "^0.21.1",
+    "@obsidion/metrics-policy": "workspace:*",
     "@playwright/test": "^1.61.1",
     "@types/debug": "^4.1.13",
     "@types/node": "^22.19.20",

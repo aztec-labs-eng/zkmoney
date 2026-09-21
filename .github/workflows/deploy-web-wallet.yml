@@ -39,7 +39,7 @@ on:
     # the tier mutex for a bundle that would be byte-identical.
     paths:
       - packages/web-wallet/**
-      - "scripts/metrics/**"
+      - "packages/metrics-policy/**"
       - packages/front-core/**
       - packages/design-system/**
       - packages/sdk/**

@@ -26,7 +26,7 @@ const plannerFiles = new Set([
 // GitHub automation only runs the repository invariants: it never widens package or environment
 // selection, and CODEOWNERS review protects it instead. Developer tooling with no product output
 // and harnesses whose workflows trigger on their own paths are classified the same way.
-const repositoryOnlyPrefixes = [".github/", "scripts/metrics/", "scripts/passkeys/"]
+const repositoryOnlyPrefixes = [".github/", "scripts/passkeys/"]
 const repositoryOnlyFiles = new Set([
   "scripts/ci-plan.test.mjs",
   "scripts/nuke-and-rebuild.sh",

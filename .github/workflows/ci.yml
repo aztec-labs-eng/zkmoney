@@ -132,6 +132,7 @@ jobs:
       run_fpc: ${{ needs.plan.outputs.sandbox_fpc == 'true' }}
       run_e2e: ${{ needs.plan.outputs.sandbox_e2e == 'true' }}
       run_front_core: ${{ needs.plan.outputs.sandbox_front_core == 'true' }}
+      e2e_mode: shared
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 
