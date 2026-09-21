@@ -750,6 +750,34 @@ describe("startDetectionLoop", () => {
   })
 })
 
+describe("the chooser exit and a pending registration", () => {
+  it("the sign-out behind Show passkeys leaves the record under its storage id, where a recovery of the account finds it", async () => {
+    const { getActiveCredentialId, getActiveStorageId, setActiveCredentialId, setActiveStorageId } =
+      await import("../src/platform/storage/activeStorage")
+    const { signOut } = await import("../src/features/identity/signOut")
+    const reopen = async () => {
+      ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+      await getPendingStore().load()
+      return getPendingStore()
+    }
+    const store = resetStore()
+    setActiveStorageId("aaa")
+    setActiveCredentialId("cred")
+    await store.upsert(ACCOUNT, {}, record())
+
+    await signOut()
+    expect(getActiveStorageId()).toBeNull()
+    expect(getActiveCredentialId()).toBeNull()
+    // The document that boots after the navigation has no active id, so nothing pending shows.
+    expect((await reopen()).list()).toEqual([])
+
+    // A recovery of the same account moves the pointer back; the record is still on disk under it.
+    // The watcher's reattachment on that move is the reload after login, not this store's.
+    setActiveStorageId("aaa")
+    expect((await reopen()).get(ACCOUNT)?.tag).toBe("alice")
+  })
+})
+
 describe("forced resume tick — re-broadcast wiring (the pending step's retry path)", () => {
   const MASTER_SECRET = `0x${"11".repeat(32)}`
   const PIN = { account: ACCOUNT, nameHash: NAME_HASH }

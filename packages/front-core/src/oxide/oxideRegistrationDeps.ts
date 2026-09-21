@@ -50,6 +50,7 @@ import { logger } from "src/utils/logger"
 
 import { AccountStorage } from "../core/storages/AccountStorage"
 import type {
+  BoundedAuthKeys,
   OxideL1Reader,
   OxideRegistrationEnv,
   RegistrationDepositReader,
@@ -424,7 +425,9 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
     getUserOpHash: (entryPoint, op) =>
       getUserOpHash(client, entryPoint, op as Parameters<typeof getUserOpHash>[2]),
     getAuthKeys: (account) => getAuthKeys(client, account),
-    readAuthKeys: (account, max) => readAuthKeysBounded(publicClient, account, max),
+    readAuthKeys: async (account, max) =>
+      (await readAuthKeysBounded(publicClient, account, max)).entries,
+    readAuthKeysCounted: (account, max) => readAuthKeysBounded(publicClient, account, max),
     getCode: (address) => publicClient.getCode({ address }),
     readNamePortalRegistry: (namePortal) =>
       publicClient.readContract({
@@ -441,22 +444,29 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
   }
 }
 
-/** `OxideAccount.authKeyCount`, then either the whole array (when it fits) or the first `max` by index. */
+/**
+ * `OxideAccount.authKeyCount`, then either the whole array (when it fits) or the first `max` by
+ * index. The count travels back so the caller can tell a full read from a truncated one; a whole
+ * array that grew past `max` between the two reads is reported by its own length and capped.
+ */
 async function readAuthKeysBounded(
   publicClient: PublicClient,
   account: Address,
   max: number,
-): Promise<readonly AuthKeyEntry[]> {
-  const count = Number(
+): Promise<BoundedAuthKeys> {
+  const authKeyCount = Number(
     await publicClient.readContract({
       address: account,
       abi: OxideAccountAbi,
       functionName: "authKeyCount",
     }),
   )
-  if (count === 0) return []
-  if (count <= max) return getAuthKeys(publicClient as Parameters<typeof getAuthKeys>[0], account)
-  return Promise.all(
+  if (authKeyCount === 0) return { entries: [], authKeyCount }
+  if (authKeyCount <= max) {
+    const all = await getAuthKeys(publicClient as Parameters<typeof getAuthKeys>[0], account)
+    return { entries: all.slice(0, max), authKeyCount: all.length }
+  }
+  const entries = await Promise.all(
     Array.from({ length: max }, (_, index) =>
       publicClient.readContract({
         address: account,
@@ -466,6 +476,7 @@ async function readAuthKeysBounded(
       }),
     ),
   )
+  return { entries, authKeyCount }
 }
 
 /**

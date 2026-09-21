@@ -68,7 +68,7 @@ vi.mock("../src/features/onboarding/registrationSweep", async (importOriginal) =
   manualRegistrationSweep: h.manualRegistrationSweep,
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ probePhoneReach: async () => "unknown", useLaptopRoute: () => {} }),
+  getAuthService: () => ({ probePhoneReach: async () => "unknown" }),
 }))
 vi.mock("@obsidion/web-ds", () => ({
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
@@ -299,7 +299,7 @@ describe("RegistrationDepositDetailModal", () => {
 
   const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
   const flush = () => act(() => new Promise((r) => setTimeout(r, 0)))
-  type Gate = () => Promise<AbortSignal | undefined>
+  type Gate = (opts?: unknown) => Promise<{ signal: AbortSignal; route?: string; reach: string }>
   const gatedRecovery = (then: () => unknown) =>
     h.reusePasskeyAccount.mockImplementation(
       async (_w: unknown, _a: unknown, _h: unknown, gate: Gate) => {
@@ -312,14 +312,14 @@ describe("RegistrationDepositDetailModal", () => {
     let attempt: AbortSignal | undefined
     h.reusePasskeyAccount.mockImplementation(
       async (_w: unknown, _a: unknown, _h: unknown, gate: Gate) => {
-        attempt = await gate()
+        attempt = (await gate()).signal
         await new Promise(() => {})
       },
     )
     await render(<RegistrationDepositDetailModal record={record()} {...base} />)
     await act(async () => byTestId("manual-sweep")!.click())
     await flush()
-    await act(async () => byTestId("phone-steps-continue")!.click())
+    await act(async () => byTestId("sign-in-continue")!.click())
     await flush()
     expect(attempt?.aborted).toBe(false)
     await act(async () => root.unmount())
@@ -328,17 +328,35 @@ describe("RegistrationDepositDetailModal", () => {
     expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
   })
 
+  it("closing the modal while the held key is being adopted ends that too", async () => {
+    let scope: AbortSignal | undefined
+    h.reusePasskeyAccount.mockImplementation(
+      async (_w: unknown, _a: unknown, _h: unknown, _gate: Gate, signal: AbortSignal) => {
+        scope = signal
+        await new Promise(() => {})
+      },
+    )
+    await render(<RegistrationDepositDetailModal record={record()} {...base} />)
+    await act(async () => byTestId("manual-sweep")!.click())
+    await flush()
+    expect(scope?.aborted).toBe(false)
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    expect(scope?.aborted).toBe(true)
+    expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
+  })
+
   it("the manual sweep holds at the phone steps until Continue", async () => {
     gatedRecovery(() => ({ secretKey: "0x1" }))
     await render(<RegistrationDepositDetailModal record={record()} {...base} />)
     await act(async () => byTestId("manual-sweep")!.click())
     await flush()
-    expect(byTestId("phone-steps")).not.toBeNull()
+    expect(byTestId("sign-in-sheet")).not.toBeNull()
     expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
-    await act(async () => byTestId("phone-steps-continue")!.click())
+    await act(async () => byTestId("sign-in-continue")!.click())
     await flush()
     expect(h.manualRegistrationSweep).toHaveBeenCalledOnce()
-    expect(byTestId("phone-steps")).toBeNull()
+    expect(byTestId("sign-in-sheet")).toBeNull()
   })
 
   it("a policy refusal on the manual sweep renders in place with a retry", async () => {
@@ -349,14 +367,14 @@ describe("RegistrationDepositDetailModal", () => {
     await render(<RegistrationDepositDetailModal record={record()} {...base} />)
     await act(async () => byTestId("manual-sweep")!.click())
     await flush()
-    await act(async () => byTestId("phone-steps-continue")!.click())
+    await act(async () => byTestId("sign-in-continue")!.click())
     await flush()
     expect(byTestId("manual-sweep-refused")?.dataset.reason).toBe("PhoneRequiredError")
     expect(byTestId("manual-sweep-error")).toBeNull()
     expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
     await act(async () => byTestId("manual-sweep-retry")!.click())
     await flush()
-    expect(byTestId("phone-steps")).not.toBeNull()
+    expect(byTestId("sign-in-sheet")).not.toBeNull()
   })
 
   it("a refusal another attempt cannot fix hides the sweep link and offers no retry", async () => {
@@ -367,7 +385,7 @@ describe("RegistrationDepositDetailModal", () => {
     await render(<RegistrationDepositDetailModal record={record()} {...base} />)
     await act(async () => byTestId("manual-sweep")!.click())
     await flush()
-    await act(async () => byTestId("phone-steps-continue")!.click())
+    await act(async () => byTestId("sign-in-continue")!.click())
     await flush()
     expect(byTestId("manual-sweep-refused")?.dataset.reason).toBe("RotatedCredentialError")
     expect(byTestId("manual-sweep-retry")).toBeNull()

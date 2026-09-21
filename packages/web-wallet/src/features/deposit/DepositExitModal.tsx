@@ -9,7 +9,7 @@ import { Modal } from "../../ui/Modal"
  * injected wallet, so the paid address is typed and the transaction is approved on a helper page in
  * the user's default browser.
  */
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { isAddress, type Address, type Hex } from "viem"
 import { depositAmounts, useAztecContext, type SIPADepositRecord } from "@obsidion/front-core"
 import {
@@ -101,6 +101,15 @@ export function DepositExitModal({
   const [destination, setDestination] = useState("")
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
+  // Leaving the sheet ends a registration sign-in wherever it is, prompt or held key, before it sweeps.
+  const op = useRef<AbortController | undefined>(undefined)
+  useEffect(
+    () => () => {
+      cancelGate()
+      op.current?.abort()
+    },
+    [cancelGate],
+  )
   const [refusal, setRefusal] = useState<RefusalState>()
   const [action, setAction] = useState<ExitAction>(canSweep ? "sweep" : "recover")
   const [stage, setStage] = useState<L1ExitStage>()
@@ -146,7 +155,15 @@ export function DepositExitModal({
           "This deposit's registration has moved on, so the sweep was stopped before signing. Close and reopen the deposit for its current options.",
         )
       }
-      const keys = await reusePasskeyAccount(obsidionWallet, reg.l2Address, undefined, gate)
+      op.current?.abort()
+      op.current = new AbortController()
+      const keys = await reusePasskeyAccount(
+        obsidionWallet,
+        reg.l2Address,
+        undefined,
+        gate,
+        op.current.signal,
+      )
       return manualRegistrationSweep(reg, { keys, ...opts, onNotice: setNotice })
     }
     try {
@@ -338,7 +355,7 @@ export function DepositExitModal({
       )}
 
       {phase === "working" && gateState.kind === "awaiting-action" && (
-        <GateStep state={gateState} onCancel={cancelGate} choose />
+        <GateStep state={gateState} onCancel={cancelGate} />
       )}
       {phase === "working" && gateState.kind !== "awaiting-action" && (
         <div style={{ padding: "24px 0" }}>

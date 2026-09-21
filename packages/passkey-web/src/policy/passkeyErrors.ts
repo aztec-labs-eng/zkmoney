@@ -134,8 +134,8 @@ export class SingleSaltProviderError extends PasskeyPolicyError {
 export class NoWalletForPasskeyError extends PasskeyPolicyError {
   constructor() {
     super(
-      "No wallet was found for this passkey from this device. Open zk.money on the device you " +
-        "signed up on, or contact support.",
+      "No wallet was found for this passkey. Open zk.money on the device you signed up on, or " +
+        "contact support.",
     )
     this.name = "NoWalletForPasskeyError"
   }

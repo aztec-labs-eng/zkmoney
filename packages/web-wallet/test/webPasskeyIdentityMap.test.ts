@@ -1,8 +1,9 @@
 /** Two writers of the breadcrumb map never erase each other: every mutation runs under one lock. */
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   WebPasskeyIdentityMap,
   hasRecordFor,
+  listUsertagCandidates,
   rememberUsertag,
   usertagFor,
 } from "../src/platform/auth/WebPasskeyIdentityMap"
@@ -142,6 +143,16 @@ describe("WebPasskeyIdentityMap under concurrent writers", () => {
     expect((await map.getMskRoot())?.credentialId).toBe("new")
   })
 
+  it("the root for an account is the one that opened it, not the newest; none when this browser has no root for it", async () => {
+    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
+    await map.upsert(entry("old"))
+    await new Promise((resolve) => setTimeout(resolve, 2))
+    await map.upsert(entry("new"))
+    expect((await map.getMskRoot(entry("old").l2Address))?.credentialId).toBe("old")
+    expect((await map.getMskRoot(entry("old").l2Address.toUpperCase()))?.credentialId).toBe("old")
+    expect(await map.getMskRoot(`0x${"ff".repeat(32)}`)).toBeUndefined()
+  })
+
   it("a creation list that lands first vetoes a heal issued against an older snapshot", async () => {
     const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
     await map.upsert(entry("a"))
@@ -162,6 +173,20 @@ describe("WebPasskeyIdentityMap under concurrent writers", () => {
     expect((await map.get("a"))?.inferredTransports).toEqual(["nfc"])
   })
 
+  it("rememberUsertag asks stillOwns under the lock", async () => {
+    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
+    await map.upsert(entry("a"))
+    let owns = true
+    const writes = Promise.all([
+      map.upsert(entry("b")),
+      rememberUsertag(RP, "a", "alice", () => owns),
+    ])
+    owns = false
+    await writes
+    expect(usertagFor(RP, "a")).toBeUndefined()
+    expect(hasRecordFor(RP, "b")).toBe(true)
+  })
+
   it("a clear racing an upsert leaves the map empty or whole, never half", async () => {
     const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
     await map.upsert(entry("a"))
@@ -169,5 +194,62 @@ describe("WebPasskeyIdentityMap under concurrent writers", () => {
     const raw = localStorage.getItem("obsidion.obsidion_web_passkey_identity_map")
     const entries = raw ? Object.keys(JSON.parse(raw).entries) : []
     expect([[], ["a", "b"]]).toContainEqual(entries.sort())
+  })
+})
+
+describe("the remembered accounts a sign-in screen lists", () => {
+  beforeEach(() => localStorage.clear())
+
+  /** Upsert `credentialId` at a fixed clock, so the newest-first order is deterministic. */
+  const upsertAt = async (map: WebPasskeyIdentityMap, at: number, meta = entry("x")) => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(at)
+    try {
+      await map.upsert(meta)
+    } finally {
+      now.mockRestore()
+    }
+  }
+
+  it("every root record with a claimed tag, newest first, in the candidate's key form", async () => {
+    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
+    await upsertAt(map, 1000, { ...entry("a"), pubkey: `0x${"AB".repeat(64)}` })
+    await upsertAt(map, 2000, entry("b"))
+    await upsertAt(map, 3000, entry("c"))
+    await rememberUsertag(RP, "a", "alice")
+    await rememberUsertag(RP, "c", "carol")
+    expect(listUsertagCandidates(RP)).toEqual([
+      { credentialId: "c", usertag: "carol", l2Address: entry("c").l2Address, pubkeyHex: "ab".repeat(64) },
+      { credentialId: "a", usertag: "alice", l2Address: entry("a").l2Address, pubkeyHex: "ab".repeat(64) },
+    ])
+  })
+
+  it("a hundred records come back whole; no cap here — the screen scrolls them", async () => {
+    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
+    for (let i = 0; i < 100; i++) {
+      await upsertAt(map, i, entry(`k${i}`))
+      await rememberUsertag(RP, `k${i}`, `user${i}`)
+    }
+    const listed = listUsertagCandidates(RP)
+    expect(listed).toHaveLength(100)
+    expect(listed[0]!.usertag).toBe("user99")
+    expect(listed[99]!.usertag).toBe("user0")
+  })
+
+  it("another RP, a non-root record, a record with no address and one with no tag are left out", async () => {
+    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
+    await map.upsert(entry("untagged"))
+    await map.upsert({ ...entry("nonroot"), isMskRoot: false })
+    await rememberUsertag(RP, "nonroot", "nobody")
+    await map.upsert({ ...entry("homeless"), l2Address: "" })
+    await rememberUsertag(RP, "homeless", "drifter")
+    await new WebPasskeyIdentityMap(new WebStorageAdapter(), "auth.zk.money").upsert(entry("z"))
+    await rememberUsertag("auth.zk.money", "z", "zed")
+    await map.upsert(entry("kept"))
+    await rememberUsertag(RP, "kept", "keeper")
+    expect(listUsertagCandidates(RP).map((c) => c.usertag)).toEqual(["keeper"])
+  })
+
+  it("an empty browser lists nothing", () => {
+    expect(listUsertagCandidates(RP)).toEqual([])
   })
 })

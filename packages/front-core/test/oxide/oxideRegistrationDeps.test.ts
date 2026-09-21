@@ -202,6 +202,14 @@ describe("createOxideL1Reader.readAuthKeys", () => {
     expect(calls.map((c) => c.functionName)).toEqual(["authKeyCount", "getAuthKeys"])
   })
 
+  it("a whole array that grew past the bound between the reads is capped, and counted by its own length", async () => {
+    const all = Array.from({ length: 9 }, (_, i) => entry(i + 1))
+    const { client } = clientWith(8, all)
+    const read = await createOxideL1Reader(client).readAuthKeysCounted(ACCOUNT, 8)
+    expect(read.entries).toEqual(all.slice(0, 8))
+    expect(read.authKeyCount).toBe(9)
+  })
+
   it("more keys than the bound: only the first `max`, by index", async () => {
     const all = Array.from({ length: 12 }, (_, i) => entry(i + 1))
     const { client, calls } = clientWith(12, all)

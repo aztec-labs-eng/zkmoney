@@ -24,6 +24,7 @@ const h = vi.hoisted(() => ({
   addWebauthnAccount: vi.fn(),
   readNameOf: vi.fn(),
   readAuthKeys: vi.fn(),
+  readAuthKeysCounted: vi.fn(),
   getCode: vi.fn(),
   awaitHandoffMaterial: vi.fn(),
   resolveTagForCommit: vi.fn(),
@@ -86,6 +87,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     readNameOf: h.readNameOf,
 
     readAuthKeys: h.readAuthKeys,
+    readAuthKeysCounted: h.readAuthKeysCounted,
     getCode: h.getCode,
   }),
 }))
@@ -93,7 +95,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 const { enterWithPasskey, PasskeyMismatchError } = await import(
   "../src/features/onboarding/oxideOnboarding"
 )
-const { diagnoseUnknown, lookupPasskeyByTag } = await import(
+const { diagnoseMiss, diagnoseUnknown, lookupPasskeyByTag } = await import(
   "../src/features/onboarding/findPasskeyByTag"
 )
 const { composeWireNameHash, credentialIdToMetadata } = await import("@obsidion/front-core")
@@ -143,6 +145,28 @@ function phone() {
   return { service, ceremony, storage, map }
 }
 
+/**
+ * A laptop whose own copy answers a this-device request and another device answers the rest;
+ * `divergent` makes the local copy return a key the account never used.
+ */
+function laptop(over: { divergent?: boolean; assertAttachment?: "cross-platform" } = {}) {
+  const ceremony = new FakePasskeyCeremony({
+    route: "cross-device",
+    routeFromRequest: true,
+    ...over,
+  })
+  const storage = new MemoryStorage()
+  const service = new WebAlphaAuthService({
+    storage,
+    rpId: "localhost",
+    ceremony,
+    posture: () => "laptop",
+  })
+  h.service = service
+  const map = new WebPasskeyIdentityMap(storage, "localhost")
+  return { service, ceremony, storage, map }
+}
+
 async function record(service: WebAlphaAuthService, created: Created, l2Address: string) {
   await service.recordRecoveryMetadata({
     credentialId: created.credentialId,
@@ -183,7 +207,7 @@ function remember(created: Created, usertag: string) {
 /** A gate that starts one attempt, as the real hook does on a phone. */
 function gateFor() {
   const controller = new AbortController()
-  const gate = vi.fn(async () => controller.signal)
+  const gate = vi.fn(async () => ({ signal: controller.signal, reach: "unknown" as const }))
   return { gate, controller }
 }
 
@@ -408,7 +432,9 @@ describe("enterWithPasskey under a credential hint", () => {
       entered: false,
       reason: "unknown",
       credentialId: a.credentialId,
+      pubkey: a.pubkey,
       addresses: expect.arrayContaining([ADDR, OTHER]),
+      observed: expect.objectContaining({ credentialId: a.credentialId }),
       storedAddressMismatch: false,
     })
     if (result.entered || result.reason !== "unknown") throw new Error("unreachable")
@@ -431,16 +457,76 @@ describe("enterWithPasskey under a credential hint", () => {
       tiers: registry,
       hints: hint(a),
     })
+    // A phone's own passkey answers as `platform` too; only a laptop's own copy is the certain
+    // wrong key, so a phone stays the weaker not-reproduced.
     expect(result).toMatchObject({
       entered: false,
       reason: "unknown",
       credentialId: a.credentialId,
       storedAddressMismatch: true,
+      verdict: "not-reproduced",
     })
     if (result.entered || result.reason !== "unknown") throw new Error("unreachable")
     expect(result.addresses).toContain(ADDR)
     expect(diagnoseUnknown(result, ADDR)).toBe("PASSKEY_KEY_MISMATCH")
     nothingAdopted(wallet)
+  })
+
+  it("a laptop's own copy returning the wrong key is the certain verdict", async () => {
+    const { service } = laptop({ divergent: true })
+    const a = await service.createPasskey("@alice")
+    await record(service, a, ADDR)
+    const wallet = walletFor(a.secretKey)
+    // A laptop sign-in admits the local copy, so the browser answers with a `platform` attachment;
+    // a bound-slot mismatch from it is the certain wrong key.
+    const result = await enterWithPasskey(wallet, config, "alice", {
+      contractService: {} as never,
+      gate: gateFor().gate,
+      tiers: registry,
+      hints: hint(a),
+    })
+    expect(result).toMatchObject({
+      entered: false,
+      reason: "unknown",
+      storedAddressMismatch: true,
+      verdict: "wrong-key",
+      observed: { credentialId: a.credentialId, attachment: "platform" },
+    })
+    nothingAdopted(wallet)
+  })
+
+  it("a cancel while the account is persisted after the commit hands nothing back, on any route", async () => {
+    for (const named of [true, false]) {
+      const { service } = phone()
+      const a = await service.createPasskey("@alice")
+      h.readNameOf.mockResolvedValue(named ? nameOf("alice") : `0x${"0".repeat(64)}`)
+      const cancel = new AbortController()
+      h.addWebauthnAccount.mockImplementationOnce(async () => cancel.abort())
+      await expect(
+        enterWithPasskey(walletFor(a.secretKey), config, "alice", {
+          contractService: {} as never,
+          gate: gateFor().gate,
+          tiers: registry,
+          hints: hint(a),
+          signal: cancel.signal,
+        }),
+      ).rejects.toSatisfy(isGateCancelled)
+      // The commit stood; the result that would have entered or resumed a signup did not.
+      expect(service.isUnlocked()).toBe(true)
+    }
+  })
+
+  it("a laptop sign-in another device answered (a cross-platform attachment) enters", async () => {
+    const { service } = laptop({ assertAttachment: "cross-platform" })
+    const a = await service.createPasskey("@alice")
+    await record(service, a, ADDR)
+    const result = await enterWithPasskey(walletFor(a.secretKey), config, "alice", {
+      contractService: {} as never,
+      gate: gateFor().gate,
+      tiers: registry,
+      hints: hint(a),
+    })
+    expect(result).toMatchObject({ entered: true, handle: "alice" })
   })
 
   it("an address derivation that fails keeps its own error, not the diagnosis", async () => {
@@ -462,7 +548,7 @@ describe("enterWithPasskey under a credential hint", () => {
     ).rejects.toThrow(/pxe down/)
   })
 
-  it("without a hint the unknown result carries nothing extra", async () => {
+  it("a plain enter's unknown carries the answering credential and its evidence, no verdict", async () => {
     const { service } = phone()
     const a = await service.createPasskey("@alice")
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
@@ -472,7 +558,16 @@ describe("enterWithPasskey under a credential hint", () => {
       tiers: [],
       chooser: true,
     })
-    expect(result).toEqual({ entered: false, reason: "unknown" })
+    expect(result).toMatchObject({
+      entered: false,
+      reason: "unknown",
+      credentialId: a.credentialId,
+      pubkey: a.pubkey,
+    })
+    if (result.entered || result.reason !== "unknown") throw new Error("unreachable")
+    // No record was mismatched, so there is no verdict — the tag path diagnoses it instead.
+    expect(result.verdict).toBeUndefined()
+    expect(result.observed).toBeDefined()
     expect(h.getCode).toHaveBeenCalled()
     expect(warn).not.toHaveBeenCalled()
     warn.mockRestore()
@@ -678,7 +773,10 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     }
     const name = deferred<string>()
     h.readNameOf.mockImplementationOnce(() => name.promise)
-    const gate = vi.fn(async () => undefined)
+    const gate = vi.fn(async () => ({
+      signal: new AbortController().signal,
+      reach: "unknown" as const,
+    }))
     const cancel = new AbortController()
     const wallet = walletFor(a.secretKey)
     const entering = enterWithPasskey(wallet, config, "alice", {
@@ -739,10 +837,13 @@ describe("lookupPasskeyByTag", () => {
 
   it("two keys on-chain: the first in order is the candidate, and more were there", async () => {
     resolved()
-    h.readAuthKeys.mockResolvedValue([
-      { key: key(0x10), metadata: credentialIdToMetadata(id(1)) },
-      { key: key(0x20), metadata: credentialIdToMetadata(id(2)) },
-    ])
+    h.readAuthKeysCounted.mockResolvedValue({
+      entries: [
+        { key: key(0x10), metadata: credentialIdToMetadata(id(1)) },
+        { key: key(0x20), metadata: credentialIdToMetadata(id(2)) },
+      ],
+      authKeyCount: 2,
+    })
     expect(await lookupPasskeyByTag("alice")).toEqual({
       kind: "resolved",
       tag: "alice",
@@ -751,12 +852,15 @@ describe("lookupPasskeyByTag", () => {
       moreKeys: true,
     })
     expect(h.resolveTagForCommit).toHaveBeenCalledWith("alice")
-    expect(h.readAuthKeys).toHaveBeenCalledWith(ACCOUNT, 8)
+    expect(h.readAuthKeysCounted).toHaveBeenCalledWith(ACCOUNT, 8)
   })
 
   it("one key: no more keys", async () => {
     resolved()
-    h.readAuthKeys.mockResolvedValue([{ key: key(0x10), metadata: credentialIdToMetadata(id(1)) }])
+    h.readAuthKeysCounted.mockResolvedValue({
+      entries: [{ key: key(0x10), metadata: credentialIdToMetadata(id(1)) }],
+      authKeyCount: 1,
+    })
     expect(await lookupPasskeyByTag("alice")).toMatchObject({ kind: "resolved", moreKeys: false })
   })
 
@@ -764,9 +868,115 @@ describe("lookupPasskeyByTag", () => {
     h.resolveTagForCommit.mockResolvedValue({ status: "notFound" })
     expect(await lookupPasskeyByTag("nobody")).toEqual({ kind: "notFound" })
     resolved()
-    h.readAuthKeys.mockResolvedValue([])
+    h.readAuthKeysCounted.mockResolvedValue({ entries: [], authKeyCount: 0 })
     expect(await lookupPasskeyByTag("alice")).toEqual({ kind: "noKeyInstalled", account: ACCOUNT })
-    h.readAuthKeys.mockRejectedValue(new Error("rpc down"))
+    h.readAuthKeysCounted.mockRejectedValue(new Error("rpc down"))
     await expect(lookupPasskeyByTag("alice")).rejects.toThrow(/rpc down/)
+  })
+})
+
+describe("diagnoseMiss", () => {
+  const ACCOUNT = `0x${"55".repeat(20)}`
+  const id = (fill: number) => Buffer.alloc(16, fill).toString("base64url")
+  const key = (fill: number) => ({
+    qx: `0x${fill.toString(16).padStart(2, "0").repeat(32)}`,
+    qy: `0x${(fill + 1).toString(16).padStart(2, "0").repeat(32)}`,
+  })
+  const pubkeyOf = (fill: number) =>
+    `${fill.toString(16).padStart(2, "0").repeat(32)}${(fill + 1)
+      .toString(16)
+      .padStart(2, "0")
+      .repeat(32)}`
+  const entry = (fill: number, credFill: number) => ({
+    key: key(fill),
+    metadata: credentialIdToMetadata(id(credFill)),
+  })
+  const resolve = () =>
+    h.resolveTagForCommit.mockResolvedValue({
+      status: "resolved",
+      account: ACCOUNT,
+      l2Address: ADDR,
+      rollupId: "1",
+      sipaStealthPublicKey: { x: 1n, y: 2n },
+      xmtpAddress: "0xeoa",
+    })
+  const evidence = (
+    over: Partial<{ credentialId: string; pubkey: string; addresses: string[] }> = {},
+  ) => ({
+    credentialId: id(1),
+    pubkey: pubkeyOf(0x10),
+    addresses: ["0xsomewhere"],
+    ...over,
+  })
+
+  it("a matching entry whose account an address reproduces is a lagged registry probe", async () => {
+    resolve()
+    h.readAuthKeysCounted.mockResolvedValue({ entries: [entry(0x10, 1)], authKeyCount: 1 })
+    expect(await diagnoseMiss(evidence({ addresses: [ADDR] }), "alice")).toBe("REGISTRY_UNANCHORED")
+  })
+
+  it("a matching entry that reproduces nothing is not-reproduced-here, never a divergence claim", async () => {
+    resolve()
+    h.readAuthKeysCounted.mockResolvedValue({ entries: [entry(0x10, 1)], authKeyCount: 1 })
+    expect(await diagnoseMiss(evidence(), "alice")).toBe("NOT_REPRODUCED_HERE")
+  })
+
+  it("a credential absent from a complete set is a different passkey", async () => {
+    resolve()
+    h.readAuthKeysCounted.mockResolvedValue({ entries: [entry(0x20, 2)], authKeyCount: 1 })
+    expect(await diagnoseMiss(evidence(), "alice")).toBe("DIFFERENT_PASSKEY")
+  })
+
+  it("an entry naming our credential but carrying another key is no match", async () => {
+    resolve()
+    // metadata is our credential id, but the key differs — id alone is not a match.
+    h.readAuthKeysCounted.mockResolvedValue({ entries: [entry(0x20, 1)], authKeyCount: 1 })
+    expect(await diagnoseMiss(evidence(), "alice")).toBe("DIFFERENT_PASSKEY")
+  })
+
+  it("a credential absent from an incomplete set is inconclusive, not a different passkey", async () => {
+    resolve()
+    // Eight read, nine installed: ours could be the ninth.
+    const eight = Array.from({ length: 8 }, (_, i) => entry(0x30 + i, 20 + i))
+    h.readAuthKeysCounted.mockResolvedValue({ entries: eight, authKeyCount: 9 })
+    expect(await diagnoseMiss(evidence(), "alice")).toBe("INCONCLUSIVE")
+  })
+
+  it("eight ineligible entries hiding a later eligible one are inconclusive, not unreadable", async () => {
+    resolve()
+    const ineligible = Array.from({ length: 8 }, () => ({
+      key: key(0x10),
+      metadata: "0x" as const,
+    }))
+    h.readAuthKeysCounted.mockResolvedValue({ entries: ineligible, authKeyCount: 9 })
+    expect(await diagnoseMiss(evidence(), "alice")).toBe("INCONCLUSIVE")
+  })
+
+  it("no eligible entry in a complete set is unreadable; an account holding no key has none installed", async () => {
+    resolve()
+    h.readAuthKeysCounted.mockResolvedValue({
+      entries: [{ key: key(0x10), metadata: "0x" as const }],
+      authKeyCount: 1,
+    })
+    expect(await diagnoseMiss(evidence(), "alice")).toBe("unreadable")
+    h.readAuthKeysCounted.mockResolvedValue({ entries: [], authKeyCount: 0 })
+    expect(await diagnoseMiss(evidence(), "alice")).toBe("noKeyInstalled")
+  })
+
+  it("added key B, original A removed, a fresh browser answering B stays not-reproduced-here", async () => {
+    // The account now holds only B. B is what answered, and it derives nothing the account uses.
+    resolve()
+    h.readAuthKeysCounted.mockResolvedValue({ entries: [entry(0x10, 1)], authKeyCount: 1 })
+    const out = await diagnoseMiss(evidence(), "alice")
+    expect(out).toBe("NOT_REPRODUCED_HERE")
+    // Never the strong record-anchored verdict — the chain marks no root.
+    expect(out).not.toBe("WRONG_KEY_HERE")
+  })
+
+  it("the by-tag non-answers pass through", async () => {
+    h.resolveTagForCommit.mockResolvedValue({ status: "notFound" })
+    expect(await diagnoseMiss(evidence(), "nobody")).toBe("notFound")
+    h.resolveTagForCommit.mockResolvedValue({ status: "staleRollup" })
+    expect(await diagnoseMiss(evidence(), "alice")).toBe("staleRollup")
   })
 })

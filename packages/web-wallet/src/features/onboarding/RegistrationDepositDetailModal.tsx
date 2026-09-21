@@ -1,5 +1,5 @@
 import { Modal } from "../../ui/Modal"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import { useDepositAdmission } from "../identity/admission"
 import type { Address } from "viem"
@@ -229,8 +229,16 @@ export function ManualSweepAction({ record }: { record: PendingRegistrationRecor
   const { obsidionWallet } = useAztecContext()
   const screener = useScreener()
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
-  // Closing the modal is the user's cancel: a sign-in still short of its keys must not go on to sweep.
-  useEffect(() => cancelGate, [cancelGate])
+  // Closing the modal is the user's cancel: a sign-in still short of its keys must not go on to
+  // sweep, whether it is at a prompt or adopting the key this tab already holds.
+  const op = useRef<AbortController | undefined>(undefined)
+  useEffect(
+    () => () => {
+      cancelGate()
+      op.current?.abort()
+    },
+    [cancelGate],
+  )
   const [stage, setStage] = useState<"idle" | "destination" | "passkey" | L1ExitStage>("idle")
   const [destination, setDestination] = useState("")
   const [notice, setNotice] = useState<string>()
@@ -252,7 +260,15 @@ export function ManualSweepAction({ record }: { record: PendingRegistrationRecor
     }
     try {
       setStage("passkey")
-      const keys = await reusePasskeyAccount(obsidionWallet, record.l2Address, undefined, gate)
+      op.current?.abort()
+      op.current = new AbortController()
+      const keys = await reusePasskeyAccount(
+        obsidionWallet,
+        record.l2Address,
+        undefined,
+        gate,
+        op.current.signal,
+      )
       const opts = isDesktopL1SubmitActive() ? { destination: destination as Address } : {}
       // The paid address (typed destination or the connected account) is only known once the
       // channel resolves, so it is screened at submit rather than in the form.
