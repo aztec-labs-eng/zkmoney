@@ -48,13 +48,15 @@ export interface RegistrationTerms {
   depositAmount?: string
 }
 
+/** Prefix of every per-registration terms key; the account and tag follow. */
+const TERMS_KEY_PREFIX = "webwallet.registration.terms"
 /** Terms written before the per-registration keys existed. Read as a fallback, migrated on write. */
 const LEGACY_TERMS_KEY = "webwallet.registration.terms"
 const listeners = new Set<() => void>()
 
 /** One key per registration, so a second one on the same device cannot evict the first's schedule. */
 function termsKey(account: string, tag: string): string {
-  return `${LEGACY_TERMS_KEY}:${account.toLowerCase()}:${tag.toLowerCase()}`
+  return `${TERMS_KEY_PREFIX}:${account.toLowerCase()}:${tag.toLowerCase()}`
 }
 
 function readTerms(key: string): RegistrationTerms | null {
@@ -105,7 +107,7 @@ export function loadRegistrationTerms(
   if (tag !== undefined) {
     return readTerms(termsKey(account, tag)) ?? legacyTerms(account, tag)
   }
-  const prefix = `${LEGACY_TERMS_KEY}:${account.toLowerCase()}:`
+  const prefix = `${TERMS_KEY_PREFIX}:${account.toLowerCase()}:`
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i)
     if (key?.startsWith(prefix)) return readTerms(key)
@@ -342,7 +344,8 @@ export function useRegistrationSchedule(
 ): RegistrationSchedule | null | undefined {
   const [schedule, setSchedule] = useState<RegistrationSchedule | null>()
   useEffect(() => {
-    if (!enabled) return
+    // An immutable already read is not read again on a retry bump; null is an answer too.
+    if (!enabled || schedule !== undefined) return
     let live = true
     readWithRetry(() => readRegistrationSchedule(config))
       .then((read) => {
@@ -353,7 +356,7 @@ export function useRegistrationSchedule(
       live = false
     }
     // Keyed on the deployment, not the config object: callers may build it per render.
-  }, [enabled, refreshKey, config.network, config.l1RpcUrl])
+  }, [enabled, refreshKey, schedule, config.network, config.l1RpcUrl])
   if (schedule == null) return schedule
   if (sweepFee === undefined) return undefined
   return schedule.fee < sweepFee ? null : schedule
@@ -407,7 +410,8 @@ export function useDepositSkim(
 ): bigint | undefined {
   const [skim, setSkim] = useState<bigint>()
   useEffect(() => {
-    if (!enabled) return
+    // An immutable already read is not read again on a retry bump.
+    if (!enabled || skim !== undefined) return
     let live = true
     const publicClient = l1PublicClient(config)
     readWithRetry(async () => {
@@ -426,7 +430,7 @@ export function useDepositSkim(
     return () => {
       live = false
     }
-  }, [enabled, refreshKey, config.network, config.l1RpcUrl])
+  }, [enabled, refreshKey, skim, config.network, config.l1RpcUrl])
   return skim
 }
 
@@ -443,11 +447,14 @@ export function useSweepDeductions(
 ): SweepDeductions | undefined {
   const [deductions, setDeductions] = useState<SweepDeductions>()
   useEffect(() => {
-    if (!enabled) return
+    // An immutable already read is not read again on a retry bump.
+    if (!enabled || deductions !== undefined) return
     let live = true
     const publicClient = l1PublicClient(config)
-    getOxideTuple(config)
-      .then((tuple) => fpcFundingCut(publicClient, requireTupleField(tuple, "portal") as Address))
+    readWithRetry(async () => {
+      const tuple = await getOxideTuple(config)
+      return fpcFundingCut(publicClient, requireTupleField(tuple, "portal") as Address)
+    })
       .then((fpcCut) => {
         if (live) setDeductions((prev) => (prev?.fpcCut === fpcCut ? prev : { fpcCut }))
       })
@@ -455,7 +462,7 @@ export function useSweepDeductions(
     return () => {
       live = false
     }
-  }, [enabled, token, refreshKey, config.network, config.l1RpcUrl])
+  }, [enabled, token, refreshKey, deductions, config.network, config.l1RpcUrl])
   return deductions
 }
 

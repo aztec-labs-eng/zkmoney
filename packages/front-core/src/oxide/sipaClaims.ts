@@ -157,6 +157,17 @@ export interface SipaFundingWalletDetected {
   lastUsedAt?: number
 }
 
+/**
+ * What a wallet can say about a registration SIPA's pricing:
+ *
+ * - a `RegistrationSchedule` — ours, and its sweep is priced against these amounts;
+ * - `"unsweepable"` — ours, and no schedule can ever sweep it (the controller pays exactly the fee
+ *   the address commits to), so any balance there is recoverable;
+ * - `null` — ours, schedule not in hand; hold the phase for a pass that can price it;
+ * - `undefined` — not ours: a plain deposit, classified on the fee and the cut alone.
+ */
+export type RegistrationScheduleAnswer = RegistrationSchedule | "unsweepable" | null | undefined
+
 export interface SipaDepositSyncDeps {
   publicClient: PublicClient
   /** Node handle for the settlement check (`isSweepMessageReady`). */
@@ -190,12 +201,8 @@ export interface SipaDepositSyncDeps {
    * The schedule a registration SIPA's sweep is priced against, for the addresses this wallet
    * registered. Without it a deposit short of the schedule's floor reads as sweepable and is
    * stamped with a credit the chain will never pay.
-   *
-   * Undefined for an address this wallet did not register: a plain deposit, classified on the fee
-   * and the cut alone. Null for one it did whose schedule is not in hand, which holds the phase for
-   * a later pass.
    */
-  registrationScheduleFor?: (sipa: Address) => RegistrationSchedule | null | undefined
+  registrationScheduleFor?: (sipa: Address) => RegistrationScheduleAnswer
 }
 
 export interface SipaDepositSyncResult {
@@ -626,6 +633,39 @@ async function syncOneNote(
     toBlock,
   )
 
+  // A deposit swept before the wallet's first scan skips the funding probe entirely, so the sweep
+  // writes are where its fee lands. Both reads are run-level immutables. Neither may fail the
+  // write it decorates: the claim it follows has already landed on L2, and a throw here would
+  // leave the record marked unclaimed until a later pass reconciles it.
+  const feeBreakdown = async (): Promise<Partial<SIPADepositRecord>> => {
+    const stored = deps.store.get(sipaAddress) ?? record
+    if (stored?.fee != null && stored.fpcFundingCut != null) return {}
+    const [sweepFee, cut] = await Promise.allSettled([
+      run.feeFor(implementation),
+      run.fpcFundingCut(),
+    ])
+    if (sweepFee.status !== "fulfilled" || cut.status !== "fulfilled") return {}
+    return {
+      fee: (bigMax(sweepFee.value, BigInt(stored?.registrationFee ?? 0)) + cut.value).toString(),
+      fpcFundingCut: cut.value.toString(),
+    }
+  }
+
+  // Stamps a fee a failed read lost, so the deposit can show its net. The fee is the sweep fee
+  // plus the cut and owes nothing to the log, so it retries on every tick until it lands — the
+  // cursor moves past the sweep that would otherwise carry it.
+  const repriceIfUnpriced = async () => {
+    const stored = deps.store.get(sipaAddress) ?? record
+    if (!stored || stored.fee != null) return
+    const patch = await feeBreakdown()
+    if (Object.keys(patch).length === 0) return
+    await deps.store.upsert(sipaAddress, { ...patch, phase: stored.phase })
+  }
+
+  // Phases past a claim: every earlier one is priced by the funding probe below.
+  const settledPhase = (deps.store.get(sipaAddress) ?? record)?.phase
+  if (settledPhase === "claimed" || settledPhase === "pendingClaim") await repriceIfUnpriced()
+
   if (discovered) {
     const block = fundingBlock ?? sweeps[0]?.blockNumber
     const startTime =
@@ -662,13 +702,18 @@ async function syncOneNote(
       feeRead.status === "fulfilled" ? feeRead.value : 0n,
       BigInt(record?.registrationFee ?? 0),
     )
-    const schedule =
+    const answer =
       intent === "registration" ? deps.registrationScheduleFor?.(sipaAddress) : undefined
+    // No schedule can sweep this address, so its balance is the user's to recover whatever the
+    // floor reads say.
+    const unsweepable = answer === "unsweepable"
+    const schedule = answer === "unsweepable" ? undefined : answer
     // The floor cannot be priced: an unread immutable would floor it at zero and make dust look
     // sweepable, or the registration's schedule is not in hand. The balance is recorded and the
     // phase held for a pass that can price it.
     const undecided = !priced || schedule === null
-    const accepted = (balance: bigint) => !schedule || balance >= registrationFloor(schedule, cut)
+    const accepted = (balance: bigint) =>
+      !unsweepable && (!schedule || balance >= registrationFloor(schedule, cut))
     // `sweepable` covers the per-transaction window alone. The portal meters a global rate-limited
     // cap besides, which nothing here reads, so a balance inside the window can still be refused.
     const classify = (status: SipaFundingStatus): SipaFundingStatus =>
@@ -717,7 +762,16 @@ async function syncOneNote(
       tokenDecimals: fundedWith.decimals,
     }
     const scanned = { lastScannedBlock: toBlock.toString(), lastScanAt: run.now }
-    if (undecided && funding.balance > 0n) {
+    if (unsweepable && funding.balance > 0n) {
+      // recoverERC20 is the only exit and it owes nothing to the fee reads, so this outranks an
+      // unpriced pass — holding here would pin the record short of every recovery entry point.
+      await deps.store.upsert(
+        sipaAddress,
+        { phase: "recoverable", ...funded, ...scanned },
+        fallback,
+      )
+      result.recoverable += 1
+    } else if (undecided && funding.balance > 0n) {
       await deps.store.upsert(sipaAddress, { phase, ...funded, ...scanned }, fallback)
     } else if (funding.balance > 0n && !funding.sweepable) {
       // Outside the sweep window — the balance is at or below the sweep fee plus the portal's
@@ -753,9 +807,11 @@ async function syncOneNote(
       const latest = deps.store.get(sipaAddress)
       const current = latest?.phase ?? phase
       // Only `recoverERC20` empties a SIPA without emitting a `Sweep`, so a `recoverable` one
-      // now at zero was recovered — including by a submission whose receipt wait never returned.
-      // The hash stamped at submission survives the merge; none is invented here.
-      const healed = current === "recoverable" && !latest?.claimedInboxIndexes?.length
+      // now at zero was recovered — including by a submission whose receipt wait never returned —
+      // as long as the scan reached the head, since a partial chunk can leave a later top-up and
+      // its sweep unread. The hash stamped at submission survives the merge; none is invented here.
+      const healed =
+        current === "recoverable" && !latest?.claimedInboxIndexes?.length && toBlock === run.head
       await deps.store.upsert(
         sipaAddress,
         { phase: healed ? "recovered" : current, ...scanned },
@@ -777,34 +833,6 @@ async function syncOneNote(
   // already holds — claimed before the store write landed — is reconciled
   // into the record instead of retried forever.
   const claimedIndexes = new Set(record?.claimedInboxIndexes ?? [])
-
-  // A deposit swept before the wallet's first scan skips the funding probe entirely, so the sweep
-  // writes are the only place its fee can land. Both reads are run-level immutables. Neither may
-  // fail the write it decorates: the claim it follows has already landed on L2, and a throw here
-  // would leave the record marked unclaimed until a later pass reconciles it.
-  const feeBreakdown = async (): Promise<Partial<SIPADepositRecord>> => {
-    const stored = deps.store.get(sipaAddress) ?? record
-    if (stored?.fee != null && stored.fpcFundingCut != null) return {}
-    const [sweepFee, cut] = await Promise.allSettled([
-      run.feeFor(implementation),
-      run.fpcFundingCut(),
-    ])
-    if (sweepFee.status !== "fulfilled" || cut.status !== "fulfilled") return {}
-    return {
-      fee: (bigMax(sweepFee.value, BigInt(stored?.registrationFee ?? 0)) + cut.value).toString(),
-      fpcFundingCut: cut.value.toString(),
-    }
-  }
-
-  // A claimed sweep is skipped from here on, so a fee its own pass lost to a failed read has no
-  // other pass to land in, and the deposit never shows its net.
-  const repriceIfUnpriced = async () => {
-    const stored = deps.store.get(sipaAddress) ?? record
-    if (!stored || stored.fee != null) return
-    const patch = await feeBreakdown()
-    if (Object.keys(patch).length === 0) return
-    await deps.store.upsert(sipaAddress, { ...patch, phase: stored.phase })
-  }
 
   for (const sweep of sweeps) {
     const indexKey = sweep.index.toString()

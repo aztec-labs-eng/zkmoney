@@ -847,6 +847,7 @@ async function resumeTickBody(
     balance === undefined || floor === undefined
       ? undefined
       : floor !== null && balance > 0n && balance >= floor
+  const unreadDeposit = balance === undefined || floor === undefined
   const swept = sweeps.length > 0
 
   if (swept && record.sweptAt === undefined) {
@@ -887,7 +888,10 @@ async function resumeTickBody(
       ? !(await deps.broadcastSeen(record).catch(() => true))
       : funded ?? (balance !== undefined && balance > 0n)
   }
-  if (!needsBroadcast) return backoff(RESUME_DETECT_POLL_MS)
+  // A tick that learned nothing and could not read the deposit asks for the transient window: the
+  // detect cadence would only hammer an RPC that just failed to answer.
+  if (!needsBroadcast)
+    return backoff(unreadDeposit ? RESUME_TRANSIENT_RETRY_MS : RESUME_DETECT_POLL_MS)
   if (escalated && !opts.force) return backoff(RESUME_TRANSIENT_RETRY_MS)
 
   let signDeps: OxideSignDeps | null = null

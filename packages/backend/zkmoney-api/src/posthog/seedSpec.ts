@@ -133,6 +133,7 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "fulfills_request",
   "funding",
   "kernel_witgen_ms",
+  "kind",
   "l1_wait_ms",
   "lane",
   "named",

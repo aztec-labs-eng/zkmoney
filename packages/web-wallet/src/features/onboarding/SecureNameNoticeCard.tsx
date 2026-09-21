@@ -174,20 +174,17 @@ export function SecureNameNoticeCard() {
   const decimals = tokenDecimalsForNetwork(config.network)
   const label = (v: bigint) => formatTokenAmount(v, decimals, WALLET_TOKEN_SYMBOL)
   const amount = total === undefined ? "the deposit" : `at least ${label(total)}`
-  // The fee and the opening balance come from reads the total does not. Each clause waits for its
-  // own input rather than quoting a figure that would move once the read lands.
+  // What the deposit is spent on, and the balance it leaves, both wait on the funding cut, which is
+  // a read the total does not need. Until it lands the banner names the total alone.
   const spent = fee === undefined || fpcCut === undefined ? undefined : fee + fpcCut
   const opening =
     spent === undefined || total === undefined ? undefined : total > spent ? total - spent : 0n
-  const priced =
-    fee === undefined ? undefined : feeWaived ? `${label(fee)} network fee` : `${label(fee)} tag`
+  const priced = spent === undefined ? undefined : `${label(spent)} fee`
   const split =
     total === undefined
       ? "Confirming your deposit amount."
-      : priced === undefined
+      : priced === undefined || opening === undefined
       ? `Deposit ${label(total)}.`
-      : opening === undefined
-      ? `Deposit ${label(total)}, including the ${priced}.`
       : `Deposit ${label(total)}: ${priced} plus ${label(opening)} opening balance.`
   const body = feeWaived && total !== undefined ? `${split} The tag is free.` : split
   // Past the stored deadline the resume path signs a fresh quote, so the banner leads back there.

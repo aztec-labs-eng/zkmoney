@@ -18,6 +18,12 @@ describe("earned registration quote", () => {
     expect(() => assertEarnedQuote(terms, CUT)).toThrow(EARNED_QUOTE_ERROR)
   })
 
+  it("refuses a quote that prices nothing, whatever the cut is", () => {
+    const unpriced = { reduced: true, fee: "0", minDeposit: "0" }
+    expect(() => assertEarnedQuote(unpriced, CUT)).toThrow(EARNED_QUOTE_ERROR)
+    expect(() => assertEarnedQuote(unpriced, undefined)).toThrow(EARNED_QUOTE_ERROR)
+  })
+
   it("accepts a signed earned quote inside the earned ask", () => {
     expect(() => assertEarnedQuote(EARNED, CUT)).not.toThrow()
   })

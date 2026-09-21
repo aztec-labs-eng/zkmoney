@@ -2280,12 +2280,10 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
 
     expect(container.textContent).toContain("@taga is reserved for you")
     expect(container.textContent).toContain("Tag priceWaived")
-    // The relayer's cut is what the free tag still costs, and the total carries it.
+    // The schedule fee is what the free tag still costs, and the total carries it.
     expect(container.textContent).toContain("Network fee0.5 DAI")
     expect(termsValue("total")).toBe(ask("earned_tag"))
-    expect(container.textContent).toContain(
-      "Send 5 DAI or more: 0.5 DAI covers the registration relay.",
-    )
+    expect(container.textContent).toContain("Send 5 DAI or more: 0.5 DAI network fee.")
     expect(button("Enter now, deposit later")).toBeTruthy()
     expect(container.textContent).not.toContain("all-set")
   })
@@ -2352,7 +2350,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(text).toContain("Network funding0.25 DAI")
     expect(text).toContain("Opening balance4.25 DAI")
     expect(termsValue("total")).toBe(ask("earned_tag"))
-    expect(text).toContain("Send 5 DAI or more: 0.5 DAI covers the registration relay.")
+    expect(text).toContain("Send 5 DAI or more: 0.5 DAI network fee.")
     expect(termsValue("total")).toBe(ask("earned_tag"))
   })
 
@@ -2497,6 +2495,21 @@ describe("pending step — a reload with no signed quote left", () => {
     // The claim carried no schedule, so the controller's immutables are what price it.
     expect(h.scheduleReads).toBeGreaterThan(0)
     expect(container.textContent).toContain("Tag price10 DAI")
+  })
+
+  it("drops the split once the controller answers a fee this address is not committed to", async () => {
+    // The schedule landed and prices another fee, so it cannot price this record and no further
+    // read will: the rows it prices go, rather than holding a placeholder for good.
+    h.amounts = { min: 5n * 10n ** 18n, fee: 7n * 10n ** 18n }
+    await seedRecord({ fee: String(5n * 10n ** 18n) })
+    unsignedTerms()
+    await render("/claim/taga")
+    await settleReads()
+    expect(h.scheduleReads).toBeGreaterThan(0)
+    expect(termsValue("total")).toBe(ask("standard"))
+    for (const row of ["tag-price", "network-funding", "opening-balance"]) {
+      expect(termsValue(row)).toBeUndefined()
+    }
   })
 
   it("a registration whose sign never landed asks the total alone and reads no schedule", async () => {

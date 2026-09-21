@@ -22,12 +22,12 @@ import {
   type OxideResumeDeps,
   type OxideResumeOutcome,
   type PendingRegistrationRecord,
+  type RegistrationScheduleAnswer,
   type ResumeOptions,
 } from "@obsidion/front-core"
 import { readNameClaimLog } from "@obsidion/sdk"
 import { loadRegistrationTerms, scheduleSource, signedSchedule } from "./registrationTerms"
 import type { Address, Hex, PublicClient } from "viem"
-import type { RegistrationSchedule } from "@obsidion/core/types"
 
 import {
   getOxideTuple,
@@ -67,17 +67,19 @@ export function registrationRecordForSipa(sipaAddress: string): PendingRegistrat
  * committed to, since one priced otherwise cannot register that address.
  *
  * Undefined for an address this wallet never registered, which the lane classifies as a plain
- * deposit. Null for one it did whose terms are missing or name another fee: the floor is this
- * wallet's to know, so the lane holds rather than classifying against a floor it does not have.
+ * deposit. Unsweepable for a closed record, and for a live one whose terms moved off the committed
+ * fee: neither can be registered at the fee its address commits to, so recovery is the only exit
+ * left. Null only while a live record's terms are simply missing — the floor is this wallet's to
+ * know, so the lane holds rather than classifying against a floor it does not have.
  */
-export function registrationScheduleForSipa(
-  sipaAddress: string,
-): RegistrationSchedule | null | undefined {
+export function registrationScheduleForSipa(sipaAddress: string): RegistrationScheduleAnswer {
   const record = registrationRecordForSipa(sipaAddress)
   if (!record) return undefined
+  if (isTerminalRegistrationPhase(record.phase)) return "unsweepable"
   const amounts = signedSchedule(loadRegistrationTerms(record.account, record.tag))
   if (!amounts) return null
-  return record.fee === undefined || amounts.fee === BigInt(record.fee) ? amounts : null
+  if (record.fee !== undefined && amounts.fee !== BigInt(record.fee)) return "unsweepable"
+  return amounts
 }
 
 const REPLACED_KEY = "webwallet.registration.replaced"

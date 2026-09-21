@@ -211,7 +211,10 @@ export function createAuth(config: AuthConfig) {
             handle: u.handle ?? null,
             inviteCountGeneral: u.inviteCountGeneral ?? 0,
             inviteCountShareOnX: u.inviteCountShareOnX ?? 0,
-            tagEarned: (await resolveCamp(config.db, u.id)) !== null,
+            // A failed read prices the standard ask; it never signs the user out.
+            tagEarned: await resolveCamp(config.db, u.id)
+              .then((c) => c !== null)
+              .catch(() => false),
           },
         }
       }),

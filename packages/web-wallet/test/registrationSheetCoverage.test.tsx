@@ -56,11 +56,7 @@ const termsValue = (id: string) =>
 const payBlock = () => container.querySelector('[data-testid="pay-block"]')
 
 const render = (
-  over: Partial<typeof payment> & {
-    received?: bigint
-    scheduleUnavailable?: boolean
-    relayerFee?: bigint
-  },
+  over: Partial<typeof payment> & { received?: bigint; scheduleUnavailable?: boolean },
 ) =>
   act(() => {
     root.render(
@@ -133,26 +129,42 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
   })
 
   describe("what a free schedule waives, from the figures", () => {
-    const earned = { kind: "earned_tag" as RegistrationKind, fee: dai(0.5), total: dai(5) }
+    const earned = {
+      kind: "earned_tag" as RegistrationKind,
+      fee: dai(0.5),
+      fpcCut: dai(0.1),
+      total: dai(5),
+    }
 
-    it("calls the tag waived when the whole fee is the relayer's", async () => {
-      await render({ ...earned, relayerFee: dai(0.5) })
+    it("waives the tag and names the schedule fee as the network fee", async () => {
+      await render({ ...earned })
       expect(termsValue("tag-price")).toBe("Waived")
       expect(termsValue("network-fee")).toBe("0.5 DAI")
+      expect(termsValue("network-funding")).toBe("0.1 DAI")
+      expect(termsValue("opening-balance")).toBe("4.4 DAI")
     })
 
-    it("prices the tag at what the fee carries above the relayer's cut", async () => {
-      // An operator can set the earned fee above the sweep fee; the tag is then not free.
-      await render({ ...earned, fee: dai(2), relayerFee: dai(0.5) })
-      expect(termsValue("tag-price")).toBe("1.5 DAI")
-      expect(termsValue("network-fee")).toBe("0.5 DAI")
+    it("keeps the tag waived however the schedule prices the fee", async () => {
+      await render({ ...earned, fee: dai(1) })
+      expect(termsValue("tag-price")).toBe("Waived")
+      expect(termsValue("network-fee")).toBe("1 DAI")
+      expect(termsValue("network-funding")).toBe("0.1 DAI")
+      expect(termsValue("opening-balance")).toBe("3.9 DAI")
     })
 
-    it("waits for the relayer's cut rather than promising a waiver it cannot see", async () => {
-      await render({ ...earned, relayerFee: undefined })
-      expect(termsValue("tag-price")).toBe(DEPOSIT_TERMS_PENDING)
+    it("holds the network fee open until the schedule is read, the waiver already certain", async () => {
+      await render({ ...earned, fee: undefined })
+      expect(termsValue("tag-price")).toBe("Waived")
       expect(termsValue("network-fee")).toBe(DEPOSIT_TERMS_PENDING)
     })
+  })
+
+  it("prices the tag at the schedule fee on a standard schedule, with no network fee row", async () => {
+    await render({ fee: dai(4.9), fpcCut: dai(0.1), total: dai(15) })
+    expect(termsValue("tag-price")).toBe("4.9 DAI")
+    expect(termsValue("network-fee")).toBeUndefined()
+    expect(termsValue("network-funding")).toBe("0.1 DAI")
+    expect(termsValue("opening-balance")).toBe("10 DAI")
   })
 
   it("withholds the balance while only the funding cut is missing", async () => {

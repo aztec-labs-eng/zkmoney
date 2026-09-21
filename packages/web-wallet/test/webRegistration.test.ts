@@ -21,6 +21,7 @@ vi.mock("../src/lib/analytics", () => ({ fireEvent }))
 import {
   abandonPendingRegistration,
   acknowledgeLostRegistration,
+  archiveReplacedRegistration,
   applyIdentityOutcome,
   getPendingStore,
   hasCustody,
@@ -407,12 +408,23 @@ describe("registrationScheduleForSipa", () => {
     expect(registrationScheduleForSipa(SIPA)).toEqual({ min: 5n, fee: 1n })
   })
 
-  it("holds one of ours whose terms are missing or name another fee", async () => {
+  it("holds a live one of ours whose terms are missing", async () => {
     await getPendingStore().upsert(ACCOUNT, {}, record({ fee: "1" }))
     // Ours, but nothing prices it: the floor is unknown, which is not "classify as a plain deposit".
     expect(registrationScheduleForSipa(SIPA)).toBeNull()
+  })
+
+  it("gives up on one whose terms name another fee than its address commits to", async () => {
+    await getPendingStore().upsert(ACCOUNT, {}, record({ fee: "1" }))
     priced("2", "5")
-    expect(registrationScheduleForSipa(SIPA)).toBeNull()
+    expect(registrationScheduleForSipa(SIPA)).toBe("unsweepable")
+  })
+
+  it("gives up on an archived registration the earned quote replaced", () => {
+    archiveReplacedRegistration({ account: ACCOUNT, ...record({ fee: "1" }) })
+    // The replacement overwrote the terms for this account:tag, so they never price it again.
+    priced("2", "5")
+    expect(registrationScheduleForSipa(SIPA)).toBe("unsweepable")
   })
 })
 

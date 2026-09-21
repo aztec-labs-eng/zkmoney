@@ -18,7 +18,6 @@ import {
   registrationDepositGross,
   registrationQuote,
   scheduleForRecord,
-  signedSchedule,
   signedWithoutSchedule,
   useChainReadRetry,
   useDepositSkim,
@@ -141,7 +140,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   useEffect(() => {
     if (record && live > 0n) recordRegistrationDeposit(record.account, record.tag, live)
   }, [record, live])
-  const funding = useFundingTransfer(record)
+  const funding = useFundingTransfer(record, readAttempt)
   const deductions = useSweepDeductions(config, record?.depositToken, undefined, readAttempt)
   useChainReadRetry(
     record !== null &&
@@ -168,14 +167,14 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   const decimals = tokenDecimalsForNetwork(config.network)
   const committedFee = record.fee !== undefined ? BigInt(record.fee) : undefined
   const amounts = unsignedFallback ? chainAmounts ?? undefined : undefined
-  // No schedule is coming: none is signed and none is being read, or the deployment answered that
-  // it prices none. The row names what was deposited instead of a placeholder no read will replace.
-  const scheduleUnavailable =
-    signedSchedule(terms) === undefined && (!unsignedFallback || chainAmounts === null)
   // A schedule prices this record only while it names the fee the address committed to. Committed
   // fee on the record wins; the schedule is only for pre-intent records. A waived tag still owes
   // that fee (the relayer's cut).
   const schedule = scheduleForRecord(terms, amounts, committedFee)
+  // Nothing prices this record and no read is outstanding, so no placeholder will be replaced. The
+  // row names what was deposited instead.
+  const scheduleUnavailable =
+    schedule === undefined && !(unsignedFallback && chainAmounts === undefined)
   const feeOwed = committedFee ?? schedule?.fee
   // Both figures wait on the kind: the floor decides whether the deposit is taken, the asked total
   // is what a row still waiting for one quotes.

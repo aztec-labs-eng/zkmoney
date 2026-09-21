@@ -194,7 +194,8 @@ describe("SecureNameNoticeCard", () => {
     expect(body).toContain("to keep @taga")
     const earned = askedTotal("earned_tag")
     expect(body).toContain(dai(earned))
-    expect(body).toContain(dai(5n * 10n ** 17n))
+    // The priced clause is everything the sweep takes: the schedule fee and the funding cut.
+    expect(body).toContain(dai(5n * 10n ** 17n + h.deductions!.fpcCut))
     expect(body).toContain(dai(earned - 5n * 10n ** 17n - h.deductions!.fpcCut))
     await act(async () => container.querySelector("button")!.click())
     expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
@@ -219,8 +220,8 @@ describe("SecureNameNoticeCard", () => {
     const earned = askedTotal("earned_tag")
     const body = notice("secure-name-notice")!
     expect(body).toContain(dai(earned))
-    // The waived tag still owes the relay fee, and the banner names it.
-    expect(body).toContain(dai(5n * 10n ** 17n))
+    // The waived tag still owes the sweep fee, and the banner names it with the funding cut.
+    expect(body).toContain(dai(5n * 10n ** 17n + h.deductions!.fpcCut))
     expect(body).toContain(dai(earned - 5n * 10n ** 17n - h.deductions!.fpcCut))
   })
 
@@ -306,8 +307,9 @@ describe("SecureNameNoticeCard", () => {
     await settleReads()
     const body = notice("secure-name-notice")!
     expect(body).toContain(dai(askedTotal("standard")))
-    expect(body).toContain(dai(10n * 10n ** 18n))
-    // The balance is netted off the cut, so it waits for it rather than quoting a figure that moves.
+    // Both halves of the split are netted off the cut, so both wait for it rather than quoting a
+    // figure that moves once it lands.
+    expect(body).not.toContain(dai(10n * 10n ** 18n))
     expect(body).not.toContain("opening balance")
   })
 
@@ -329,6 +331,60 @@ describe("SecureNameNoticeCard", () => {
     expect(notice("secure-name-notice")).toContain(
       dai(askedTotal("standard") - 10n * 10n ** 18n - h.deductions!.fpcCut),
     )
+  })
+
+  it("splits the standard ask into everything the sweep takes and the balance left", async () => {
+    const fee = 49n * 10n ** 17n
+    h.deductions = { fpcCut: 10n ** 17n }
+    h.amounts = { min: 5n * 10n ** 18n, fee }
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor((Date.now() + 5 * 3_600_000) / 1000),
+      feeWaived: false,
+    })
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, {}, record())
+    })
+    await render()
+    await settleReads()
+    const total = askedTotal("standard")
+    const cut = h.deductions!.fpcCut
+    expect(notice("secure-name-notice")).toContain(
+      `Deposit ${dai(total)}: ${dai(fee + cut)} fee plus ${dai(
+        total - fee - cut,
+      )} opening balance.`,
+    )
+  })
+
+  it("names the earned split as a fee, the tag free", async () => {
+    const fee = 5n * 10n ** 17n
+    h.deductions = { fpcCut: 10n ** 17n }
+    h.amounts = { min: 45n * 10n ** 17n, fee }
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor((Date.now() + 5 * 3_600_000) / 1000),
+      fee: String(fee),
+      minDeposit: String(45n * 10n ** 17n),
+      feeWaived: true,
+    })
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, {}, record())
+    })
+    await render()
+    await settleReads()
+    const total = askedTotal("earned_tag")
+    const cut = h.deductions!.fpcCut
+    const body = notice("secure-name-notice")!
+    expect(body).toContain(
+      `Deposit ${dai(total)}: ${dai(fee + cut)} fee plus ${dai(
+        total - fee - cut,
+      )} opening balance.`,
+    )
+    expect(body).toContain("The tag is free.")
   })
 })
 
@@ -532,6 +588,32 @@ describe("registration deposit entry — deposit admission", () => {
     await settleReads()
 
     expect(h.scheduleReads).toBe(0)
+    expect(notice("registration-row-amount")).toBe("$5")
+  })
+
+  it("names the deposited gross once the chain answers a fee this address is not committed to", async () => {
+    // The read landed and prices another fee, so nothing will price this record: the row is
+    // settled at what arrived instead of holding the placeholder.
+    h.amounts = { min: 5n * 10n ** 18n, fee: 7n * 10n ** 18n }
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: 4102444800,
+      feeWaived: false,
+      depositAmount: String(5n * 10n ** 18n),
+    })
+    await getPendingStore().upsert(ACCOUNT, {}, record({ fee: String(5n * 10n ** 18n) }))
+    await act(async () =>
+      root.render(
+        <MemoryRouter>
+          <DepositFeed />
+        </MemoryRouter>,
+      ),
+    )
+    await settleReads()
+
+    expect(h.scheduleReads).toBeGreaterThan(0)
     expect(notice("registration-row-amount")).toBe("$5")
   })
 

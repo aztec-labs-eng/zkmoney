@@ -217,6 +217,20 @@ describe("get-session response minimization", () => {
     )
     expect((await sessionUser()).tagEarned).toBe(true)
   })
+
+  it("keeps the session when the camp read fails", async () => {
+    const backend = await createTestBackend()
+    const jar = await signInWithSiwe(backend)
+    await dbRun(backend.db, `drop table "eligibility_claim"`, [])
+    const res = await backend.handler(
+      new Request(`${backend.baseURL}/api/auth/get-session`, {
+        headers: { cookie: jar.header() },
+      }),
+    )
+    expect(res.status).toBe(200)
+    const user = ((await res.json()) as { user: Record<string, unknown> }).user
+    expect(user.tagEarned).toBe(false)
+  })
 })
 
 describe("update-user", () => {

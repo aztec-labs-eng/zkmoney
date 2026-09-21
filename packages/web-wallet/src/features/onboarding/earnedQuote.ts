@@ -1,4 +1,4 @@
-import { floorExceedsAsk } from "./registrationAsk"
+import { floorExceedsAsk, termsUnpriced } from "./registrationAsk"
 
 export const EARNED_QUOTE_ERROR =
   "Your earned tag price has not been confirmed yet. Return to the campaign to sync your eligibility, then try again."
@@ -16,7 +16,7 @@ export function assertEarnedQuote(
   terms: { reduced?: boolean; fee: string; minDeposit: string } | undefined,
   fpcFundingCut: bigint | undefined,
 ): void {
-  if (terms?.reduced !== true) throw new Error(EARNED_QUOTE_ERROR)
+  if (terms?.reduced !== true || termsUnpriced(terms)) throw new Error(EARNED_QUOTE_ERROR)
   const exceeds = floorExceedsAsk(
     { min: BigInt(terms.minDeposit), fee: BigInt(terms.fee) },
     "earned_tag",

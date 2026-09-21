@@ -576,14 +576,14 @@ describe("resumeOxideRegistration", () => {
     expect(store.get(OWNER)!.phase).toBe("funded")
   })
 
-  it("survives a floor read that rejects", async () => {
+  it("survives a floor read that rejects, and backs off instead of polling fast", async () => {
     const { deps, store, deposits } = resumeDeps({})
     ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockResolvedValue(50n)
     ;(deposits.floor as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("rpc"))
     expect(await resumeOxideRegistration(deps)).toBe("pending")
     expect(store.get(OWNER)!.fundedAt).toBeUndefined()
-    // The 5s detect poll off the 5_000 clock, not the transient retry a thrown tick would schedule.
-    expect(store.get(OWNER)!.nextAttemptAt).toBe(10_000)
+    // The transient window off the 5_000 clock: the detect cadence would hammer a failing read.
+    expect(store.get(OWNER)!.nextAttemptAt).toBe(35_000)
   })
 
   it("re-broadcasts an un-broadcast record when sign deps are available", async () => {

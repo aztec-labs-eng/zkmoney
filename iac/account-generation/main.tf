@@ -102,8 +102,6 @@ resource "aws_ecs_task_definition" "candidate" {
       ALLOW_TEST_MODE                              = "true"
       ACCOUNT_REGISTRATION_FEE                     = var.registration_fee
       ACCOUNT_REGISTRATION_MIN                     = var.registration_min
-      ACCOUNT_WAIVED_REGISTRATION_FEE              = var.registration_fee
-      ACCOUNT_WAIVED_REGISTRATION_MIN              = var.registration_min
       ACCOUNT_FREE_WAIVER_MAX                      = "0"
       ACCOUNT_RESERVATION_HOLD_SECONDS             = "1296000"
       ALLOW_RAW_KEYS                               = "false"

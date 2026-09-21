@@ -321,6 +321,41 @@ describe("syncSipaDeposits", () => {
     expect(mocks.readFpcFundingCut).not.toHaveBeenCalled()
   })
 
+  it("backfills a fee the claiming pass lost on a later tick that reads no sweep", async () => {
+    const { deps, store } = makeDeps()
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 7n, amount: 990_000n, blockNumber: HEAD - 1_000n, txHash: TX_HASH },
+    ])
+    mocks.readSipaFundingStatus.mockResolvedValue({
+      balance: 0n,
+      scaledBalance: 0n,
+      fee: 100n,
+      fpcFundingCut: 40n,
+      sweepable: false,
+    })
+    mocks.readFpcFundingCut.mockRejectedValueOnce(new Error("temporary RPC failure"))
+
+    await syncSipaDeposits(deps)
+
+    const claimed = store.records.get(SIPA_A)!
+    expect(claimed).toMatchObject({ phase: "claimed", lastScannedBlock: HEAD.toString() })
+    expect(claimed.fee).toBeUndefined()
+
+    // Off the slow lane's near side, and the cursor sits past the sweep: nothing in this window
+    // carries the fee, so only the per-tick backfill can land it.
+    claimed.lastScanAt = Date.now() - 6 * 60_000
+    mocks.readSweepEvents.mockResolvedValue([])
+
+    await syncSipaDeposits(deps)
+
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      phase: "claimed",
+      fee: "140",
+      fpcFundingCut: "40",
+    })
+  })
+
   it("flips a funding outside the sweep window to recoverable at either end; in-window stays sweeping", async () => {
     const { deps, store } = makeDeps()
     mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A), note(SECRET_B), note(SECRET_C)])
@@ -660,6 +695,38 @@ describe("syncSipaDeposits", () => {
     expect(store.records.get(SIPA_A)).toMatchObject({ phase: "recoverable", amount: "0.0005" })
   })
 
+  it("recovers a registration SIPA no schedule can ever sweep", async () => {
+    const store = makeStore()
+    store.records.set(SIPA_A, {
+      phase: "broadcast",
+      intent: "registration",
+      registrationFee: "140",
+      startTime: 1,
+      messageSecret: SECRET_A.toString(),
+      recipientL2Address: RECIPIENT_HEX,
+      recipientHash: "0xset",
+      recoveryAddress: "0xset",
+    })
+    const deps: SipaDepositSyncDeps = {
+      ...makeDeps(store).deps,
+      // Ours, and closed: the claim cannot be re-issued at the fee its address commits to.
+      registrationScheduleFor: () => "unsweepable",
+    }
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({
+      balance: 500n,
+      scaledBalance: 500n,
+      fee: 140n,
+      sweepable: true,
+    })
+
+    const result = await syncSipaDeposits(deps)
+
+    expect(result).toMatchObject({ recoverable: 1 })
+    expect(store.records.get(SIPA_A)).toMatchObject({ phase: "recoverable", amount: "0.0005" })
+  })
+
   it("classifies a SIPA this wallet never registered on the fee and the cut alone", async () => {
     const store = makeStore()
     const deps: SipaDepositSyncDeps = {
@@ -748,6 +815,51 @@ describe("syncSipaDeposits", () => {
     // is not knowable from here.
     expect(store.records.get(SIPA_A)).toMatchObject({ phase: "recovered" })
     expect(store.records.get(SIPA_A)).not.toHaveProperty("recoveryTxHash")
+  })
+
+  it("holds a recoverable SIPA at zero balance while the chunk stopped below the head", async () => {
+    const swept = HEAD - 5_000n
+    const store = makeStore()
+    store.records.set(SIPA_A, {
+      phase: "recoverable",
+      startTime: 1,
+      amount: "0.4",
+      messageSecret: SECRET_A.toString(),
+      lastScannedBlock: (HEAD - 60_000n).toString(),
+    })
+    const { deps } = makeDeps(store)
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readSweepEvents.mockImplementation(
+      async (_client: unknown, _sipa: string, from: bigint, to: bigint) =>
+        from <= swept && swept <= to
+          ? [{ index: 7n, amount: 990_000n, blockNumber: swept, txHash: TX_HASH }]
+          : [],
+    )
+    mocks.readSipaFundingStatus.mockResolvedValue({
+      balance: 0n,
+      scaledBalance: 0n,
+      fee: 100n,
+      fpcFundingCut: 40n,
+      sweepable: false,
+    })
+
+    await syncSipaDeposits(deps)
+
+    // The chunk ends 10k below the head, so the top-up's sweep is still unread: zero balance
+    // here proves nothing about a recovery.
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      phase: "recoverable",
+      lastScannedBlock: (HEAD - 60_128n + 50_000n).toString(),
+    })
+
+    store.records.get(SIPA_A)!.lastScanAt = Date.now() - 6 * 60_000
+
+    await syncSipaDeposits(deps)
+
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      phase: "claimed",
+      lastScannedBlock: HEAD.toString(),
+    })
   })
 
   it("settles a SIPA with a Recovered log as recovered, stamping its tx", async () => {

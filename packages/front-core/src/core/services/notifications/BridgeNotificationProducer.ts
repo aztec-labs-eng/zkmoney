@@ -136,11 +136,12 @@ function amountLabel(item: BridgeActivityItem): string {
 
 /**
  * Net, except where it would overstate the credit: `recoverERC20` returns the whole balance with no
- * fee taken, and an unpriced record reads its net as its gross.
+ * fee taken, and a record with neither a fee nor a net reads its net as its gross.
  */
 function depositFigure(record: SIPADepositRecord): string {
   const amounts = depositAmounts(record)
-  if (record.phase === "recovered" || !amounts.feeKnown) return amounts.grossDisplay
+  if (record.phase === "recovered" || !(amounts.feeKnown || record.netAmount != null))
+    return amounts.grossDisplay
   return amounts.netDisplay
 }
 

@@ -132,22 +132,6 @@ export function freeTagWindowEndsAt(handle: string): number | null {
   return reservedAt === undefined ? null : reservedAt + FREE_TAG_WINDOW_MS
 }
 
-/**
- * Whether `handle` registers for free. The operator's signed terms decide it when present, exactly
- * as the wallet does; the free-tag window only stands in until a claim has been signed.
- */
-export function reservationIsFree(handle: string, now = Date.now()): boolean {
-  const hint = storedReservation(handle)
-  if (hint?.terms) return hint.terms.reduced === true
-  const endsAt = freeTagWindowEndsAt(handle)
-  return endsAt !== null && now < endsAt
-}
-
-/** The signed terms held for `handle`, if a claim has been made under it. */
-export function reservationTerms(handle: string): SignedTermsResponse | null {
-  return storedReservation(handle)?.terms ?? null
-}
-
 export function walletHandoffUrl(handle: string, tagEarned = false): string {
   return buildWalletHandoffUrl(
     walletBaseUrl(),

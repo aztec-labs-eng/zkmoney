@@ -349,6 +349,21 @@ describe("POST /events", () => {
         { action: "admission_check", code: "admission_unreachable" },
       ])
 
+      // The shown lap carries which schedule the ask was quoted on; a value outside the schedule
+      // vocabulary drops like any other out-of-enum value.
+      capture.mockClear()
+      await post2({
+        event: "registration_deposit_shown",
+        session_id: sid,
+        props: { kind: "earned_tag" },
+      })
+      await post2({
+        event: "registration_deposit_shown",
+        session_id: sid,
+        props: { kind: "smuggled_schedule" },
+      })
+      expect(capture.mock.calls.map((c) => c[0].properties)).toEqual([{ kind: "earned_tag" }, {}])
+
       // Find my passkey by tag: the resolved lookup, the by-tag action and every outcome code
       // forward intact; a tag, credential id or address riding along is stripped.
       capture.mockClear()

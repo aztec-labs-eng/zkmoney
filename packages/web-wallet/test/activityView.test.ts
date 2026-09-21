@@ -418,6 +418,11 @@ describe("depositRowAmount", () => {
     expect(depositRowAmount(record, false)).toBe("+$249")
   })
 
+  it("credits a record that carries its own net without a fee", () => {
+    const record = deposit({ phase: "claimed", amount: "249", netAmount: "249000000000000000000" })
+    expect(depositRowAmount(record, false)).toBe("+$249")
+  })
+
   it.each(["sweeping", "pendingClaim"] as const)(
     "shows an unpriced %s deposit as its deposited gross, not as a credit",
     (phase) => {

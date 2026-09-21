@@ -714,7 +714,7 @@ export function OnboardingScreen({
     if (mock) return
     // The hand-off's hint, not a verdict: the authoritative waiver rides onboarding_completed.
     fireEvent("registration_terms_accepted", {
-      fee_waived_hinted: freeHint,
+      fee_waived: freeHint,
       deposit_intent: wantsDeposit,
     })
     if (passkeyEntry) void enterPasskeyStep()
@@ -1186,8 +1186,6 @@ export function OnboardingScreen({
   const refundedFrom = record?.replaced?.refunded ? record.replaced.sipaAddress : undefined
   const broadcastSpent = record?.replaced?.broadcastSpent === true
   const readChain = (step === "terms" || step === "pending") && !mock
-  // The relayer's cut on a sweep: the floor a committed fee must clear, and what a free tag costs.
-  // A preview reads no chain, and its schedule's fee is that cut for the waived tag it previews.
   const readRelayerFee = useDepositSkim(config, readChain, readAttempt)
   const relayerFee = mock ? mock.fee : readRelayerFee
   const restartAfterRefund = async (keys: OnboardingKeys) => {
@@ -1282,10 +1280,10 @@ export function OnboardingScreen({
         readChainSchedule ? chainAmounts ?? undefined : undefined,
         committedFee,
       )
-  // No schedule is coming: none is being read, or the deployment answered that it prices none. The
-  // rows it prices are dropped rather than held open on a placeholder no read will replace.
+  // No schedule prices this registration and none is on its way: no read is outstanding, so nothing
+  // will replace a placeholder. The rows it prices are dropped rather than held open on one.
   const scheduleUnavailable =
-    !mock && amounts === undefined && (!readChainSchedule || chainAmounts === null)
+    !mock && amounts === undefined && !(readChainSchedule && chainAmounts === undefined)
   const registrationsPaused = readChainSchedule && chainAmounts === null
   const liveDeductions = useSweepDeductions(config, record?.depositToken, readChain, readAttempt)
   const sweepDeductions = mock ? { fpcCut: mock.cut } : liveDeductions
@@ -1583,7 +1581,6 @@ export function OnboardingScreen({
                   total: termsQuote?.total,
                   fee: termsQuote?.fee,
                   fpcCut: sweepDeductions?.fpcCut,
-                  relayerFee,
                   floor: termsQuote?.floor,
                   scheduleUnavailable,
                   kind: termsKind ?? registrationKind(termsFree),
@@ -1714,7 +1711,6 @@ export function OnboardingScreen({
                   total: pendingQuote?.total,
                   fee: pendingQuote?.fee,
                   fpcCut: sweepDeductions?.fpcCut,
-                  relayerFee,
                   floor: pendingQuote?.floor,
                   scheduleUnavailable,
                   kind: quotedKind ?? registrationKind(feeWaived),

@@ -130,8 +130,9 @@ export function depositRowAmount(record: SIPADepositRecord, exitable: boolean): 
   const amounts = depositAmounts(record)
   const gross = usdFigure(amounts.grossDisplay)
   if (neverCreditsL2(record.phase)) return gross
-  // Only a priced record has a real net; crediting an unpriced one would hand the user the fee.
-  if (amounts.feeKnown && amounts.netAtomic > 0n) return `+${usdFigure(amounts.netDisplay)}`
+  // An exact net needs a stored fee or a stored net; crediting a record with neither hands the user the fee.
+  if ((amounts.feeKnown || record.netAmount != null) && amounts.netAtomic > 0n)
+    return `+${usdFigure(amounts.netDisplay)}`
   // Net zero on a phase still headed for L2 means the L1 amount is not read yet, never a real zero.
   return exitable || (!amounts.feeKnown && amounts.grossAtomic > 0n) ? gross : DETECTING_AMOUNT
 }

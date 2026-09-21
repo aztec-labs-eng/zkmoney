@@ -24,8 +24,6 @@ export interface RegistrationSheetProps {
     total?: bigint
     fpcCut?: bigint
     fee?: bigint
-    /** The relayer's sweep fee, the part of `fee` no schedule can waive. */
-    relayerFee?: bigint
     /** The least deposit the chain accepts; at or above it the sheet stops asking. */
     floor?: bigint
     /** No schedule is being read: the sheet asks the total alone, with no fee or balance rows. */
@@ -173,7 +171,7 @@ function RegistrationSheetPayment({
               {fee !== undefined && fee > 0n
                 ? `Send ${fmt(total)} or more: ${fmt(
                     fee,
-                  )} covers the registration relay. Network funding is deducted separately as shown below.`
+                  )} network fee. Network funding is deducted separately as shown below.`
                 : `Send ${fmt(total)} or more. Network deductions are shown below.`}
             </>
           ) : (

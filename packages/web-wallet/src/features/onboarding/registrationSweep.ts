@@ -146,7 +146,13 @@ export async function manualRegistrationSweep(
     )
   }
 
-  const claim = await requireNameClaim(record, opts.keys, { onNotice: opts.onNotice })
+  // Read before the claim: the controller's own fee is what tells a terms-less cached claim apart
+  // from one that cannot price this address, so it decides whether the service is asked at all.
+  const controllerSchedule = await readRegistrationSchedule(config).catch(() => undefined)
+  const claim = await requireNameClaim(record, opts.keys, {
+    onNotice: opts.onNotice,
+    controllerFee: controllerSchedule?.fee,
+  })
 
   const balance = await publicClient.readContract({
     address: record.depositToken as Address,
@@ -168,8 +174,8 @@ export async function manualRegistrationSweep(
 
   const schedule = claim.terms
     ? { fee: BigInt(claim.terms.fee), min: BigInt(claim.terms.minDeposit) }
-    : await readRegistrationSchedule(config)
-  if (schedule.fee !== BigInt(record.fee)) {
+    : controllerSchedule
+  if (schedule === undefined || schedule.fee !== BigInt(record.fee)) {
     // A signed schedule naming another fee is the price this address is shut out of; a claim that
     // carried none fell back to the deployment's own figures and a re-signed one may yet price it.
     throw new Error(claim.terms ? SWEEP_PRICE_COMMITTED : SWEEP_QUOTE_UNUSABLE)

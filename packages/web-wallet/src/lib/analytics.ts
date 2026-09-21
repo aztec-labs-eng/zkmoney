@@ -88,7 +88,7 @@ export type AnalyticsEvent =
   // onboarding_account_created and onboarding_tag_claimed. terms → shown → funded → swept, plus
   // the lapse terminal for a quote that ran out unfunded. No event carries an address or an amount
   // (the ask is a fixed figure per kind, nothing to bucket). `registration_terms_accepted` carries
-  // `fee_waived_hinted`, whether the hand-off hinted the campaign price; `registration_deposit_shown`
+  // `fee_waived`, whether the hand-off hinted the campaign price; `registration_deposit_shown`
   // carries `kind`, which schedule was signed.
   | "registration_terms_accepted"
   | "registration_deposit_shown"

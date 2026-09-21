@@ -131,11 +131,11 @@ export function buildChatMessages(
         id: deposit.sipaAddress,
         dateLabel: formatDateLabel(deposit.startTime),
         timeLabel: sipaTimeLabel(deposit, status),
-        // The "+" marks a credit. A deposit that credits nothing, or whose fee is not read yet,
-        // shows the whole sum that sits at (or left) the deposit address, unsigned. An unpriced
-        // record reads its net as its gross, so a "+" there would credit the user the fee.
+        // The "+" marks a credit. A deposit that credits nothing, or that carries neither a fee nor
+        // a net, shows the whole sum that sits at (or left) the deposit address, unsigned: with
+        // neither, its net reads as its gross, and a "+" there would credit the fee.
         amount:
-          neverCreditsL2(deposit.phase) || !amounts.feeKnown
+          neverCreditsL2(deposit.phase) || !(amounts.feeKnown || deposit.netAmount != null)
             ? `$${formatAmount(amounts.grossDisplay)}`
             : `+$${formatAmount(amounts.netDisplay)}`,
         role: transferRole("received", status),

@@ -1,10 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   buildWalletHandoffUrl,
-  FREE_TAG_WINDOW_DAYS,
-  reservationTerms,
   rememberReservation,
-  reservationIsFree,
   walletHandoffUrl,
 } from "../src/registration/handoff"
 import { depositAmount, depositDollars } from "../src/registration/registrationFee"
@@ -139,18 +136,6 @@ describe("walletHandoffUrl", () => {
     expect(new URL(walletHandoffUrl("alice")).searchParams.has("fee")).toBe(false)
   })
 
-  // The queue's deposit row quotes the minimum alone off this, so the window has to bound it.
-  it("keeps the tag free until the window closes, per name", () => {
-    const reservedAt = 1_760_000_000_000
-    const day = 24 * 60 * 60 * 1000
-    expect(reservationIsFree("alice", reservedAt)).toBe(false)
-    rememberReservation({ handle: "alice", free: true, reservedAt })
-    expect(reservationIsFree("alice", reservedAt + day)).toBe(true)
-    expect(reservationIsFree("alice", reservedAt + FREE_TAG_WINDOW_DAYS * day)).toBe(false)
-    expect(reservationIsFree("bob", reservedAt + day)).toBe(false)
-  })
-
-  // The reservation still holds the signed terms locally for this site's own prompts.
   it("keeps the signed terms off the wallet link", () => {
     const terms = {
       fee: "500000000000000000",
@@ -161,7 +146,6 @@ describe("walletHandoffUrl", () => {
       reduced: true,
     }
     rememberReservation({ handle: "alice", free: true, reservedAt: Date.now(), terms })
-    expect(reservationTerms("alice")).toEqual(terms)
     expect(new URL(walletHandoffUrl("alice", true)).searchParams.get("terms")).toBeNull()
   })
 
@@ -182,7 +166,6 @@ describe("walletHandoffUrl", () => {
       reservedAt,
       terms: signed("5000000000000000000", "9500000000000000000", false),
     })
-    expect(reservationIsFree("alice", reservedAt)).toBe(false)
     expect(depositAmount("standard")).toBe("15 DAI")
 
     rememberReservation({
@@ -191,7 +174,6 @@ describe("walletHandoffUrl", () => {
       reservedAt,
       terms: signed("500000000000000000", "4400000000000000000", true),
     })
-    expect(reservationIsFree("alice", reservedAt)).toBe(true)
     expect(depositAmount("earned_tag")).toBe("5 DAI")
   })
 
@@ -204,25 +186,6 @@ describe("walletHandoffUrl", () => {
       vi.unstubAllEnvs()
     }
     expect(depositDollars("standard")).toBe("$15")
-  })
-
-  // The signed fee outranks the window: a claim that priced the tag is the authority.
-  it("lets the signed terms decide free, not the window", () => {
-    const reservedAt = Date.now()
-    rememberReservation({
-      handle: "alice",
-      free: true,
-      reservedAt,
-      terms: {
-        fee: "5000000000000000000",
-        minDeposit: "10000000000000000000",
-        nonce: "1",
-        deadline: "1790000000",
-        signature: `0x${"cd".repeat(65)}` as `0x${string}`,
-        reduced: false,
-      },
-    })
-    expect(reservationIsFree("alice", reservedAt)).toBe(false)
   })
 
   // The hint is per-name, so a stale one cannot waive a different reservation. The wallet's own

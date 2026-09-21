@@ -14,13 +14,11 @@ export const DEPOSIT_TERMS_PENDING = "Checking…"
 export interface DepositTerms {
   /** The deposit to send. Unknown while the schedule it is quoted on is still being settled. */
   total?: bigint
-  /** Owed out of the total: the tag price, or for a free tag the relayer's sweep fee, which no
-   *  signed fee can dip below. Unknown until the schedule is read. */
+  /** The schedule fee owed out of the total: the tag price on a standard schedule, the network fee
+   *  on a free one. Unknown until the schedule is read. */
   fee?: bigint
   /** Portal funding deduction, unknown until the deployed contract is read. */
   fpcCut?: bigint
-  /** The relayer's sweep fee, the part of `fee` no schedule can waive. Unknown until it is read. */
-  relayerFee?: bigint
   tokenSymbol: string
   tokenDecimals: number
   /** The schedule this registration is quoted on. */
@@ -52,26 +50,13 @@ export function DepositTermsRows({
   /** The chain the deposit is sent on, e.g. "Ethereum (ERC20)". */
   networkLabel?: string
 }) {
-  const { total, fee, tokenSymbol, tokenDecimals, kind, fpcCut, relayerFee, scheduleUnavailable } =
-    terms
+  const { total, fee, tokenSymbol, tokenDecimals, kind, fpcCut, scheduleUnavailable } = terms
   const amount = (v: bigint) => formatTokenAmount(v, tokenDecimals, tokenSymbol)
   const spent = fee === undefined || fpcCut === undefined ? undefined : fee + fpcCut
   const opening =
     spent === undefined || total === undefined ? undefined : total > spent ? total - spent : 0n
   const priced = !scheduleUnavailable
   const free = kind === "earned_tag"
-  // What the tag itself costs on a waived schedule: whatever the fee carries above the relayer's
-  // cut. An operator can price the earned fee above that cut, and then the tag is not waived. With
-  // no schedule at all there is no such figure, and the waiver is all the kind says.
-  const tagPrice = !free
-    ? fee
-    : fee === undefined
-    ? 0n
-    : relayerFee === undefined
-    ? undefined
-    : fee > relayerFee
-    ? fee - relayerFee
-    : 0n
   return (
     <div className="ww-deposit-terms">
       <TermsRow
@@ -84,21 +69,21 @@ export function DepositTermsRows({
           id="tag-price"
           label="Tag price"
           value={
-            tagPrice === undefined ? (
-              DEPOSIT_TERMS_PENDING
-            ) : free && tagPrice === 0n ? (
+            free ? (
               <span style={{ color: "var(--accent-green)" }}>Waived</span>
+            ) : fee === undefined ? (
+              DEPOSIT_TERMS_PENDING
             ) : (
-              amount(tagPrice)
+              amount(fee)
             )
           }
         />
       )}
-      {priced && free && relayerFee !== 0n && (
+      {priced && free && fee !== 0n && (
         <TermsRow
           id="network-fee"
           label="Network fee"
-          value={relayerFee === undefined ? DEPOSIT_TERMS_PENDING : amount(relayerFee)}
+          value={fee === undefined ? DEPOSIT_TERMS_PENDING : amount(fee)}
         />
       )}
       {priced && (

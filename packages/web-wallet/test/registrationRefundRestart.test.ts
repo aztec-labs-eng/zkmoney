@@ -46,6 +46,8 @@ const h = vi.hoisted(() => ({
   receipt: vi.fn(),
   metadataRegistry: vi.fn(),
   cut: vi.fn(),
+  /** The controller's immutable schedule, counted: the sweep reads it exactly once. */
+  schedule: vi.fn(async () => ({ fee: 10n * DAI, min: 5n * DAI })),
   config: {} as WebWalletConfig,
 }))
 vi.mock("@obsidion/front-core", async (original) => ({
@@ -88,7 +90,7 @@ vi.mock("../src/config/oxideTuple", async (original) => ({
 vi.mock("../src/features/onboarding/registrationTerms", async (original) => ({
   ...(await original<object>()),
   resolveBeneficiary: async () => OWNER,
-  readRegistrationSchedule: async () => ({ fee: 10n * DAI, min: 5n * DAI }),
+  readRegistrationSchedule: h.schedule,
 }))
 vi.mock("../src/features/onboarding/registrationDepositSeed", () => ({
   makeRegistrationDepositSeeder: () => vi.fn().mockResolvedValue(undefined),
@@ -794,10 +796,13 @@ describe("refund then restart the earned registration", () => {
     await NameClaimStore.get().remove(L2)
     const { terms: _signed, ...unpriced } = claim()
     h.sign.mockResolvedValue(unpriced)
+    h.schedule.mockClear()
     // The deployment's own fee is not this address's; a re-signed claim may yet price it.
     await expect(manualRegistrationSweep(replacement, { keys })).rejects.toThrow(
       SWEEP_QUOTE_UNUSABLE,
     )
+    // One read prices both the claim decision and the check it feeds.
+    expect(h.schedule).toHaveBeenCalledTimes(1)
     expect(h.send).not.toHaveBeenCalled()
     // The schedule the earlier claim signed is still what prices this registration.
     expect(loadRegistrationTerms(OWNER, "demo")).toMatchObject({
