@@ -326,9 +326,9 @@ describe("PgNamePolicyStore.getOrCreateTerms — golden ticket binding", () => {
     termsConsumed: unspent,
     ...over,
   })
-  const withTicket = (nullifier: Hex, over = {}, unreconciled = false) => ({
+  const withTicket = (nullifier: Hex, over = {}) => ({
     ...ctx(over),
-    ticket: { nullifier, userAddress: OWNER, ...(unreconciled ? { unreconciled } : {}) },
+    ticket: { nullifier, userAddress: OWNER },
   })
 
   async function redeem(nullifier: Hex, subject = SUBJECT): Promise<void> {
@@ -377,7 +377,6 @@ describe("PgNamePolicyStore.getOrCreateTerms — golden ticket binding", () => {
         userAddress: OWNER,
         boundNameHash: NAME,
         boundDeadline: FRESH_DEADLINE,
-        unreconciled: false,
       },
     ])
   })
@@ -701,82 +700,6 @@ describe("PgNamePolicyStore.getOrCreateTerms — golden ticket binding", () => {
     const kept = await row(NAME)
     expect(kept.retired_at).toBeNull()
     expect(kept.consumed_at).toBeNull()
-  })
-
-  it("an unreconciled ticket adopts the reduced row it re-signs, and only then opens a slot", async () => {
-    await pool.query("UPDATE golden_tickets SET unreconciled = TRUE WHERE nullifier = $1", [
-      buf(TICKET),
-    ])
-    await expect(
-      store.getOrCreateTerms(
-        OTHER_NAME,
-        2n,
-        STANDARD,
-        REDUCED,
-        5,
-        true,
-        withTicket(TICKET, {}, true),
-      ),
-    ).rejects.toMatchObject({ name: "TicketUnreconciledError", nullifier: TICKET })
-    expect(await row(OTHER_NAME)).toBeUndefined()
-
-    // The pre-binding grant: reduced, unbound, on a name this holder reserved.
-    await store.checkAndReserve(NAME, "device-1", BigInt(NOW - 10), NOW - 20)
-    await pool.query(
-      "INSERT INTO terms_grants (name_hash, nonce, fee, min_deposit, reduced) VALUES ($1, 1, 500, 0, true)",
-      [buf(NAME)],
-    )
-    const adopted = await store.getOrCreateTerms(
-      NAME,
-      3n,
-      STANDARD,
-      REDUCED,
-      5,
-      true,
-      withTicket(TICKET, {}, true),
-    )
-    expect(adopted).toEqual({ nonce: 1n, fee: 500n, minDeposit: 0n, reduced: true })
-    expect((await row(NAME)).ticket_nullifier).toEqual(buf(TICKET))
-    expect((await tickets.ticketsFor(SUBJECT))[0].unreconciled).toBe(false)
-
-    // Bound, it moves like any other ticket once the claim lapsed.
-    const later = { nowSeconds: NOW + 3601, deadline: BigInt(NOW + 7200) }
-    const moved = await store.getOrCreateTerms(
-      OTHER_NAME,
-      4n,
-      STANDARD,
-      REDUCED,
-      5,
-      true,
-      withTicket(TICKET, later),
-    )
-    expect(moved.reduced).toBe(true)
-    expect(await liveReduced()).toBe(1)
-  })
-
-  it("never releases a ticket-bound grant whose claim deadline the ledger never kept", async () => {
-    await pool.query(
-      `INSERT INTO terms_grants (name_hash, nonce, fee, min_deposit, reduced, ticket_nullifier)
-       VALUES ($1, 1, 500, 0, true, $2)`,
-      [buf(NAME), buf(TICKET)],
-    )
-    const later = { nowSeconds: NOW + 30 * DAY, deadline: BigInt(NOW + 30 * DAY + 3600) }
-    await expect(
-      store.getOrCreateTerms(OTHER_NAME, 2n, STANDARD, REDUCED, 5, true, withTicket(TICKET, later)),
-    ).rejects.toMatchObject({ name: "TicketBoundError", nameHash: NAME })
-    await store.checkAndReserve(NAME, "device-2", BigInt(NOW + 31 * DAY), NOW + 30 * DAY)
-    await expect(
-      store.getOrCreateTerms(
-        NAME,
-        3n,
-        STANDARD,
-        REDUCED,
-        5,
-        false,
-        ctx({ ...later, keyId: "device-2" }),
-      ),
-    ).rejects.toMatchObject({ name: "TicketBoundError", nameHash: NAME })
-    expect((await row(NAME)).retired_at).toBeNull()
   })
 
   it("a burst of registered-name refusals at pool capacity holds one connection each", async () => {

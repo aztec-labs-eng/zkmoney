@@ -195,20 +195,8 @@ means the name registered: the grant is stamped `consumed_at` (on the sign's own
 burst of refusals never waits on a second one), stays live and charged for good, the ticket's move
 is refused with `ticket_bound`, and a stranger signing the lapsed name is refused with
 `name_registered` (409). Without an L1 client the service cannot rule a registration out, so it
-never releases a lapsed reduced grant; a ticket-bound grant whose claim deadline the ledger never
-kept is treated the same way. A registration therefore always keeps its slot, whether or not the
-wallet ever reports it.
-
-Migration 022 covers reduced grants issued before binding existed: a live reduced grant that cites
-no ticket, on a name a ticket's subject claimed (`domain_claims`) or reserved under its bootstrap
-key, is bound to that subject's ticket when the subject holds exactly one ticket and one such grant,
-and inherits the latest NameClaim deadline issued for the name so an authorization that outlives the
-reservation hold is still honoured. Every other pre-existing ticket without a live bound grant is
-marked `unreconciled`: the claim ledger and the reservations are swept after their deadlines, so a
-missing attribution row is no evidence that a ticket was never spent. Such a ticket may still adopt
-a reduced grant it re-signs (which binds it and clears the mark), but a sign that would open a fresh
-slot with it is refused with `ticket_unreconciled` (409); an operator clears the mark for a ticket
-shown never to have signed.
+never releases a lapsed reduced grant. A registration therefore always keeps its slot, whether or
+not the wallet ever reports it.
 
 The reduced fee must be above 0 and at least the registration sweep fee
 (`ACCOUNT_REGISTRATION_SWEEP_FEE`, default oxide's pinned 0.5): the service refuses to boot

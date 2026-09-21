@@ -5,7 +5,6 @@ import type { WebWalletConfig } from "../../config/env"
 import { readDepositFee, readFpcFundingCut } from "@obsidion/sdk"
 import { registrationSipaImplementation } from "@obsidion/front-core"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { linkIdentity } from "../paylink/linkIdentity"
 
 /**
  * What a fresh NameClaim told the user about their reservation: the deadline and the signed
@@ -61,35 +60,13 @@ export function loadRegistrationTerms(
   const raw = localStorage.getItem(TERMS_KEY)
   if (!raw) return null
   try {
-    const terms = scrubLinkSecret(JSON.parse(raw) as StoredTerms)
+    const terms = JSON.parse(raw) as RegistrationTerms
     if (terms.account.toLowerCase() !== account.toLowerCase()) return null
     if (tag !== undefined && terms.tag.toLowerCase() !== tag.toLowerCase()) return null
     return terms
   } catch {
     return null
   }
-}
-
-/** A record written while the binding still held the fragment itself. */
-type StoredTerms = RegistrationTerms & { paylinkFragment?: string }
-
-/**
- * A stored fragment carries the link's bearer secret, which belongs in the tab's stash and nowhere
- * durable: it is replaced by the link's identity (or dropped when it no longer decodes) and the
- * record rewritten on read.
- */
-function scrubLinkSecret(stored: StoredTerms): RegistrationTerms {
-  if (stored.paylinkFragment === undefined) return stored
-  const { paylinkFragment, ...terms } = stored
-  let paylinkId: string | undefined
-  try {
-    paylinkId = linkIdentity(paylinkFragment)
-  } catch {
-    paylinkId = undefined
-  }
-  const scrubbed = { ...terms, ...(paylinkId ? { paylinkId } : {}) }
-  localStorage.setItem(TERMS_KEY, JSON.stringify(scrubbed))
-  return scrubbed
 }
 
 /** Stamp the deposit the L1 watcher saw onto the account's terms (a missing terms record gets a bare one). */

@@ -5,13 +5,15 @@
 -- no longer counts against the reduced cap and is re-priced on its next sign. `consumed_at` marks a
 -- grant whose terms nonce the RegistrationController burned: that registration happened, so the row
 -- is never retired and counts against the cap for good. `last_deadline` is the latest signed
--- NameClaim deadline for the name (unix seconds, chain time).
+-- NameClaim deadline for the name (unix seconds, chain time); a ticket-bound grant always has one.
 -- Table names are unqualified: the schema is per generation.
 ALTER TABLE terms_grants
   ADD COLUMN IF NOT EXISTS ticket_nullifier BYTEA NULL REFERENCES golden_tickets(nullifier),
   ADD COLUMN IF NOT EXISTS retired_at       TIMESTAMPTZ NULL,
   ADD COLUMN IF NOT EXISTS consumed_at      TIMESTAMPTZ NULL,
-  ADD COLUMN IF NOT EXISTS last_deadline    BIGINT NULL;
+  ADD COLUMN IF NOT EXISTS last_deadline    BIGINT NULL,
+  ADD CONSTRAINT terms_grants_bound_deadline_chk
+    CHECK (ticket_nullifier IS NULL OR last_deadline IS NOT NULL);
 
 CREATE UNIQUE INDEX IF NOT EXISTS terms_grants_live_ticket_idx
   ON terms_grants (ticket_nullifier)

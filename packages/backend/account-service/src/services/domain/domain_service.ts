@@ -21,7 +21,6 @@ import type { PgGoldenTicketStore } from "../../stores/PgGoldenTicketStore.js"
 import {
   NameRegisteredError,
   TicketBoundError,
-  TicketUnreconciledError,
   type AvailabilityStatus,
   type PgNamePolicyStore,
   type ReservationOutcome,
@@ -376,11 +375,7 @@ export class DomainService {
       tickets.find((t) => t.boundNameHash === null) ??
       tickets[0]
     if (!chosen) return undefined
-    return {
-      nullifier: chosen.nullifier,
-      userAddress: owner,
-      ...(chosen.unreconciled ? { unreconciled: true } : {}),
-    }
+    return { nullifier: chosen.nullifier, userAddress: owner }
   }
 
   /**
@@ -388,8 +383,8 @@ export class DomainService {
    * entitlement and the campaign cap has room, the standard one otherwise. A store or signer fault
    * degrades to "no terms" rather than failing the whole sign — the NameClaim above is the
    * essential grant, and absent terms the contract's immutable schedule still lets the caller
-   * register. A refusal (a ticket bound elsewhere or not yet reconciled, a name whose terms already
-   * registered, a reduced quote that cannot register) fails the sign instead. The signature binds
+   * register. A refusal (a ticket bound elsewhere, a name whose terms already registered, a
+   * reduced quote that cannot register) fails the sign instead. The signature binds
    * the persisted nonce and amounts, so a re-sign after a config change re-quotes the ORIGINAL
    * schedule with a fresh deadline.
    */
@@ -424,11 +419,6 @@ export class DomainService {
         if (err instanceof TicketBoundError) {
           throw new HttpError(409, "this golden ticket is bound to a live grant for another name", {
             details: { reason: "ticket_bound", boundNameHash: err.nameHash },
-          })
-        }
-        if (err instanceof TicketUnreconciledError) {
-          throw new HttpError(409, "this golden ticket must first re-sign the name it paid for", {
-            details: { reason: "ticket_unreconciled" },
           })
         }
         if (err instanceof NameRegisteredError) {

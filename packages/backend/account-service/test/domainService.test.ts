@@ -6,11 +6,7 @@ import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 
 import { DomainService } from "../src/services/domain/domain_service.js"
 import type { PgGoldenTicketStore, RedeemedTicket } from "../src/stores/PgGoldenTicketStore.js"
-import {
-  NameRegisteredError,
-  TicketBoundError,
-  TicketUnreconciledError,
-} from "../src/stores/PgNamePolicyStore.js"
+import { NameRegisteredError, TicketBoundError } from "../src/stores/PgNamePolicyStore.js"
 import type { DomainConfig } from "../src/services/domain/config.js"
 import type { OperatorSigner } from "../src/signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../src/stores/PgClaimStore.js"
@@ -646,40 +642,30 @@ describe("DomainService — the reduced path", () => {
     })
   })
 
-  it("hands the store the controller's nonce read, and the ticket's reconciliation state", async () => {
+  it("hands the store the controller's nonce read", async () => {
     const termsConsumed = async () => true
     const ticket: RedeemedTicket = {
       nullifier: TICKET,
       userAddress: null,
       boundNameHash: null,
       boundDeadline: null,
-      unreconciled: true,
     }
     const { service, getOrCreateTerms } = entitled({ tickets: [ticket], termsConsumed })
     await signAsSubject(service)
-    const context = getOrCreateTerms.mock.calls[0][6] as {
-      ticket?: { unreconciled?: boolean }
-      termsConsumed?: unknown
-    }
-    expect(context.ticket?.unreconciled).toBe(true)
+    const context = getOrCreateTerms.mock.calls[0][6] as { termsConsumed?: unknown }
     expect(context.termsConsumed).toBe(termsConsumed)
   })
 
-  it("maps an unreconciled ticket and a registered name to their own 409 reasons", async () => {
-    for (const [error, reason] of [
-      [new TicketUnreconciledError(TICKET), "ticket_unreconciled"],
-      [new NameRegisteredError(NAME_HASH), "name_registered"],
-    ] as const) {
-      const { service } = entitled({
-        getOrCreateTerms: async () => {
-          throw error
-        },
-      })
-      await expect(signAsSubject(service)).rejects.toMatchObject({
-        status: 409,
-        options: { details: { reason } },
-      })
-    }
+  it("maps a registered name to its own 409 reason", async () => {
+    const { service } = entitled({
+      getOrCreateTerms: async () => {
+        throw new NameRegisteredError(NAME_HASH)
+      },
+    })
+    await expect(signAsSubject(service)).rejects.toMatchObject({
+      status: 409,
+      options: { details: { reason: "name_registered" } },
+    })
   })
 
   it("refuses the reduced sign when the ticket store is unreadable", async () => {

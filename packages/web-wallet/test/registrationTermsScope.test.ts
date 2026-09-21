@@ -212,25 +212,4 @@ describe("a paylink-funded registration names its link without its secret", () =
       PAYLINK_FRAGMENT,
     )
   })
-
-  it("a record that still holds the fragment is rewritten to the identity on read, or dropped when it no longer decodes", () => {
-    const base = {
-      account: ACCOUNT_A,
-      tag: "taga",
-      deadline: 1_100,
-      feeWaived: true,
-      paylinkFunded: true,
-    }
-    localStorage.setItem(TERMS_KEY, JSON.stringify({ ...base, paylinkFragment: PAYLINK_FRAGMENT }))
-    expect(loadRegistrationTerms(ACCOUNT_A, "taga")).toMatchObject({
-      paylinkId: linkIdentity(PAYLINK_FRAGMENT),
-    })
-    expect(localStorage.getItem(TERMS_KEY)).not.toContain(PAYLINK_FRAGMENT)
-    expect(localStorage.getItem(TERMS_KEY)).not.toContain("paylinkFragment")
-
-    localStorage.setItem(TERMS_KEY, JSON.stringify({ ...base, paylinkFragment: "not-a-link" }))
-    const scrubbed = loadRegistrationTerms(ACCOUNT_A, "taga")
-    expect(scrubbed?.paylinkId).toBeUndefined()
-    expect(localStorage.getItem(TERMS_KEY)).not.toContain("not-a-link")
-  })
 })

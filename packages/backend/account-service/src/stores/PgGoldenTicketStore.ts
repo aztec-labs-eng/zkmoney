@@ -10,14 +10,11 @@ export type RedeemedTicket = {
   userAddress: string | null
   boundNameHash: Hex | null
   boundDeadline: bigint | null
-  /** Redeemed before binding existed and not attributable to a grant (migration 022). */
-  unreconciled: boolean
 }
 
 type TicketRow = {
   nullifier: Buffer
   user_address: string | null
-  unreconciled: boolean
   name_hash: Buffer | null
   last_deadline: string | null
 }
@@ -31,7 +28,7 @@ export class PgGoldenTicketStore {
   /** The tickets `subject` redeemed, oldest first, each with its live binding. */
   async ticketsFor(subject: string): Promise<RedeemedTicket[]> {
     const result = await this.pool.query<TicketRow>(
-      `SELECT t.nullifier, t.user_address, t.unreconciled, g.name_hash, g.last_deadline
+      `SELECT t.nullifier, t.user_address, g.name_hash, g.last_deadline
          FROM golden_tickets t
          LEFT JOIN terms_grants g ON g.ticket_nullifier = t.nullifier AND g.retired_at IS NULL
         WHERE t.subject = $1
@@ -43,7 +40,6 @@ export class PgGoldenTicketStore {
       userAddress: r.user_address,
       boundNameHash: r.name_hash ? bufToHex(r.name_hash) : null,
       boundDeadline: r.last_deadline === null ? null : BigInt(r.last_deadline),
-      unreconciled: r.unreconciled,
     }))
   }
 
