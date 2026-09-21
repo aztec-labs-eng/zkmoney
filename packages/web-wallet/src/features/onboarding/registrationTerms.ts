@@ -5,6 +5,7 @@ import type { WebWalletConfig } from "../../config/env"
 import { readDepositFee, readFpcFundingCut } from "@obsidion/sdk"
 import { registrationSipaImplementation } from "@obsidion/front-core"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { linkIdentity } from "../paylink/linkIdentity"
 
 /**
  * What a fresh NameClaim told the user about their reservation: the deadline and the signed
@@ -26,8 +27,9 @@ export interface RegistrationTerms {
   feeWaived: boolean
   /** A paylink's golden ticket bought this schedule; the link's claim funds the SIPA. */
   paylinkFunded?: boolean
-  /** That link. Only a stashed marker for this fragment continues the signup, on Home or here. */
-  paylinkFragment?: string
+  /** That link, as `linkIdentity` names it: never the fragment, whose secret spends the link. Only
+   *  a stashed marker for this link continues the signup, on Home or on the pending step. */
+  paylinkId?: string
   /** The deposit seen at the SIPA, base units as a decimal string; the sweep empties the address
    *  so the feed keeps the number from here. */
   depositAmount?: string
@@ -55,13 +57,35 @@ export function loadRegistrationTerms(
   const raw = localStorage.getItem(TERMS_KEY)
   if (!raw) return null
   try {
-    const terms = JSON.parse(raw) as RegistrationTerms
+    const terms = scrubLinkSecret(JSON.parse(raw) as StoredTerms)
     if (terms.account.toLowerCase() !== account.toLowerCase()) return null
     if (tag !== undefined && terms.tag.toLowerCase() !== tag.toLowerCase()) return null
     return terms
   } catch {
     return null
   }
+}
+
+/** A record written while the binding still held the fragment itself. */
+type StoredTerms = RegistrationTerms & { paylinkFragment?: string }
+
+/**
+ * A stored fragment carries the link's bearer secret, which belongs in the tab's stash and nowhere
+ * durable: it is replaced by the link's identity (or dropped when it no longer decodes) and the
+ * record rewritten on read.
+ */
+function scrubLinkSecret(stored: StoredTerms): RegistrationTerms {
+  if (stored.paylinkFragment === undefined) return stored
+  const { paylinkFragment, ...terms } = stored
+  let paylinkId: string | undefined
+  try {
+    paylinkId = linkIdentity(paylinkFragment)
+  } catch {
+    paylinkId = undefined
+  }
+  const scrubbed = { ...terms, ...(paylinkId ? { paylinkId } : {}) }
+  localStorage.setItem(TERMS_KEY, JSON.stringify(scrubbed))
+  return scrubbed
 }
 
 /** Stamp the deposit the L1 watcher saw onto the account's terms (a missing terms record gets a bare one). */

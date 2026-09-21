@@ -2,9 +2,14 @@
  * Which stashed link Home claims with the registration burn: only the one whose ticket paid for
  * this account's still-unfunded signup.
  */
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { PendingRegistrationStore, type PendingRegistrationRecord } from "@obsidion/front-core"
 import type { Hex } from "viem"
+
+// Fake fragments never decode; the binding only needs a stable name for one.
+vi.mock("../src/features/paylink/linkIdentity", () => ({
+  linkIdentity: (fragment: string) => `id:${fragment}`,
+}))
 import { saveRegistrationTerms } from "../src/features/onboarding/registrationTerms"
 import { stashClaimLink, stashTicketSignup } from "../src/features/paylink/claimStash"
 import {
@@ -42,7 +47,7 @@ const terms = (over: Partial<Parameters<typeof saveRegistrationTerms>[0]> = {}) 
     minDeposit: "0",
     feeWaived: true,
     paylinkFunded: true,
-    paylinkFragment: "paylink-frag",
+    paylinkId: "id:paylink-frag",
     ...over,
   })
 const stash = (fragment = "paylink-frag") =>
@@ -111,7 +116,7 @@ describe("ticketSignupContinuation", () => {
     // Another visitor picked link B on this tab and walked away; A's terms are still the last signed.
     stash("link-b")
     expect(ticketSignupContinuation("link-b", L2_ADDRESS)).toBeNull()
-    terms({ paylinkFragment: undefined })
+    terms({ paylinkId: undefined })
     stash()
     expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS)).toBeNull()
   })
@@ -131,13 +136,13 @@ describe("boundTicketSignup / ticketSignupCommitted", () => {
       deadline: 1,
       feeWaived: true,
       paylinkFunded: true,
-      paylinkFragment: "paylink-frag",
+      paylinkId: "id:paylink-frag",
     }
     expect(boundTicketSignup(bound)).toBeNull()
     stash()
     expect(boundTicketSignup(bound)?.fragment).toBe("paylink-frag")
-    expect(boundTicketSignup({ ...bound, paylinkFragment: "other" })).toBeNull()
-    expect(boundTicketSignup({ ...bound, paylinkFragment: undefined })).toBeNull()
+    expect(boundTicketSignup({ ...bound, paylinkId: "id:other" })).toBeNull()
+    expect(boundTicketSignup({ ...bound, paylinkId: undefined })).toBeNull()
     expect(boundTicketSignup(null)).toBeNull()
   })
 

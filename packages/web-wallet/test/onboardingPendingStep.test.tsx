@@ -124,6 +124,10 @@ vi.mock("../src/features/identity/ceremonyGate", async (importOriginal) => ({
   },
 }))
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about surface + wiring.
+// Fake fragments never decode; the binding only needs a stable name for one.
+vi.mock("../src/features/paylink/linkIdentity", () => ({
+  linkIdentity: (fragment: string) => `id:${fragment}`,
+}))
 vi.mock("@obsidion/web-ds", () => ({
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   PrimaryGradientButton: ({
@@ -2014,7 +2018,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         minDeposit: "0",
         feeWaived: true,
         paylinkFunded: true,
-        paylinkFragment: "paylink-frag",
+        paylinkId: "id:paylink-frag",
       })
       ticketStash({ fragment: "other-link", amount: 20n * ONE })
       await render("/claim")
@@ -2025,6 +2029,70 @@ describe("deposit terms step — before any passkey prompt", () => {
       await render("/claim")
       await settleReads()
       expect(container.textContent).toContain("Claim your payment")
+    })
+
+    /** Expired paylink-funded terms plus a forced tick whose re-sign answers `quote`. */
+    const renewal = async (quote: { fee: bigint; minDeposit: bigint; reduced: boolean }) => {
+      screenProps = {}
+      await seedRecord()
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: Math.floor(Date.now() / 1000) - 60,
+        fee: (ONE / 2n).toString(),
+        minDeposit: "0",
+        feeWaived: true,
+        paylinkFunded: true,
+        paylinkId: "id:paylink-frag",
+      })
+      ticketStash({ amount: 20n * ONE })
+      await render()
+      const deadline = Math.floor(Date.now() / 1000) + 7200
+      const signDomain = vi.fn(async (_req: unknown) => ({
+        ...CLAIM,
+        deadline: String(deadline),
+        terms: {
+          fee: quote.fee.toString(),
+          minDeposit: quote.minDeposit.toString(),
+          reduced: quote.reduced,
+        },
+      }))
+      h.buildRetrySignDeps.mockReturnValue({ accountService: { signDomain } })
+      h.runDetectionTick.mockImplementation(
+        async (deps: {
+          getSignDeps: () => Promise<{ accountService: { signDomain: typeof signDomain } }>
+        }) => {
+          const sign = await deps.getSignDeps()
+          await sign.accountService.signDomain({ nameHash: NAME_HASH, userAddress: ACCOUNT })
+          await getPendingStore().upsert(ACCOUNT, { broadcast: true })
+          return "pending"
+        },
+      )
+      await click("Register @taga again")
+      return deadline
+    }
+
+    it("renewing the signed claim keeps the ticket continuation while the quote still funds it", async () => {
+      const deadline = await renewal({ fee: ONE / 2n, minDeposit: 0n, reduced: true })
+      expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({
+        deadline,
+        paylinkFunded: true,
+        paylinkId: "id:paylink-frag",
+      })
+      expect(container.textContent).toContain("Claim your payment")
+      expect(button("Claim your payment")).toBeTruthy()
+    })
+
+    it("a renewed quote the link can no longer pay for ends the continuation, and says so", async () => {
+      await renewal({ fee: 5n * ONE, minDeposit: 10n * ONE, reduced: false })
+      expect(h.showReportableError).toHaveBeenCalledWith(
+        expect.objectContaining({ message: expect.stringMatching(/did not waive the tag price/) }),
+        "registration:deposit",
+      )
+      const terms = loadRegistrationTerms(ACCOUNT, "taga")
+      expect(terms?.paylinkFunded).toBeUndefined()
+      expect(terms?.paylinkId).toBeUndefined()
+      expect(container.textContent).not.toContain("Claim your payment")
     })
 
     it("a marker left in the tab never turns another wizard into the ticket signup", async () => {
@@ -2081,7 +2149,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({
         feeWaived: true,
         paylinkFunded: true,
-        paylinkFragment: "paylink-frag",
+        paylinkId: "id:paylink-frag",
       })
 
       // The wizard handed its ticket in: the claim redeems it, not a marker read off the tab.

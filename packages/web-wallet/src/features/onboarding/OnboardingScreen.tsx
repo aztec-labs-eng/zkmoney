@@ -34,6 +34,7 @@ import {
   saveWalletIdentity,
 } from "../identity/walletIdentity"
 import { clearClaimStash, peekClaimStash, peekTicketSignup } from "../paylink/claimStash"
+import { linkIdentity } from "../paylink/linkIdentity"
 import { boundTicketSignup } from "../paylink/ticketContinuation"
 import {
   claimSponsoredLink,
@@ -780,7 +781,7 @@ export function OnboardingScreen({
           }
         : {}),
       feeWaived: signedTermsWaiveTag(outcome.claim.terms),
-      ...(ticket ? { paylinkFunded: true, paylinkFragment: ticket.fragment } : {}),
+      ...(ticket ? { paylinkFunded: true, paylinkId: linkIdentity(ticket.fragment) } : {}),
     })
     setFreshClaim(outcome.claim)
     if (ticket) {
@@ -1019,12 +1020,17 @@ export function OnboardingScreen({
         if (!keysRef.current) return null
         const signDeps = await buildRetrySignDeps(rec.tag, keysRef.current, config, obsidionWallet)
         // A re-issued claim carries a new deadline (and maybe a waiver); the terms shown follow it.
+        // A paylink-funded signup keeps its link as long as the new quote can still be paid by
+        // the link; a quote that cannot ends the continuation, and says so.
         const { accountService } = signDeps
         return {
           ...signDeps,
           accountService: {
             signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
               const claim = await accountService.signDomain(...args)
+              const previous = loadRegistrationTerms(rec.account, rec.tag)
+              const stillFunded =
+                previous?.paylinkFunded === true && signedTermsFundableByPaylink(claim.terms)
               saveRegistrationTerms({
                 account: rec.account,
                 tag: rec.tag,
@@ -1033,8 +1039,14 @@ export function OnboardingScreen({
                   ? { fee: claim.terms.fee, minDeposit: claim.terms.minDeposit }
                   : {}),
                 feeWaived: signedTermsWaiveTag(claim.terms),
-                depositAmount: loadRegistrationTerms(rec.account, rec.tag)?.depositAmount,
+                ...(stillFunded ? { paylinkFunded: true, paylinkId: previous.paylinkId } : {}),
+                depositAmount: previous?.depositAmount,
               })
+              if (previous?.paylinkFunded && !stillFunded) {
+                throw new Error(
+                  "this payment's ticket did not waive the tag price, so the deposit is still the paid schedule",
+                )
+              }
               return claim
             },
           },

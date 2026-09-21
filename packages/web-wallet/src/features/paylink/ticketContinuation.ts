@@ -8,6 +8,7 @@ import {
 } from "../onboarding/registrationTerms"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { peekTicketSignup, type TicketSignupStash } from "./claimStash"
+import { linkIdentity } from "./linkIdentity"
 
 export interface TicketSignupContinuation {
   stash: TicketSignupStash
@@ -23,14 +24,15 @@ export function boundTicketSignup(
   terms: RegistrationTerms | null | undefined,
 ): TicketSignupStash | null {
   const stash = peekTicketSignup()
-  if (!stash || !terms?.paylinkFragment || terms.paylinkFragment !== stash.fragment) return null
+  if (!stash || !terms?.paylinkId || terms.paylinkId !== linkIdentity(stash.fragment)) return null
   return stash
 }
 
 /** The link's ticket has been redeemed into a registration: the signup is past the point of return. */
 export function ticketSignupCommitted(fragment: string): boolean {
   const record = PendingRegistrationStore.get(webStorage).current()
-  return loadRegistrationTerms(record?.account, record?.tag)?.paylinkFragment === fragment
+  const terms = loadRegistrationTerms(record?.account, record?.tag)
+  return terms?.paylinkId !== undefined && terms.paylinkId === linkIdentity(fragment)
 }
 
 /**
@@ -48,7 +50,7 @@ export function ticketSignupContinuation(
   const record = PendingRegistrationStore.get(webStorage).current(l2Address)
   if (!record || record.phase !== "awaiting_deposit" || record.fundedAt !== undefined) return null
   const terms = loadRegistrationTerms(record.account, record.tag)
-  if (!terms?.paylinkFunded || terms.paylinkFragment !== fragment) return null
+  if (!terms?.paylinkFunded || terms.paylinkId !== linkIdentity(fragment)) return null
   if (!signedTermsFundableByPaylink(terms)) return null
   const amounts = signedRegistrationAmounts(terms)
   return amounts ? { stash, record, amounts } : null

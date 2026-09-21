@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { keccak256, toBytes } from "viem"
 import {
   clearRegistrationTerms,
   loadRegistrationTerms,
@@ -9,6 +10,21 @@ import {
   signedTermsWaiveTag,
   termsUnpriced,
 } from "../src/features/onboarding/registrationTerms"
+import { stashTicketSignup } from "../src/features/paylink/claimStash"
+import { linkIdentity } from "../src/features/paylink/linkIdentity"
+import { boundTicketSignup } from "../src/features/paylink/ticketContinuation"
+import { signOutNow } from "../src/features/identity/signOut"
+
+// The real codec needs a node realm (see linkIdentity.test.ts); here a hash stands in for it,
+// with the one property the binding relies on: the identity carries nothing of the fragment.
+vi.mock("../src/features/paylink/linkIdentity", () => ({
+  linkIdentity: (fragment: string) => {
+    if (fragment === "not-a-link") throw new Error("Invalid paylink link")
+    return keccak256(toBytes(`link:${fragment}`))
+  },
+}))
+
+const PAYLINK_FRAGMENT = "inline-bearer-secret"
 
 const ACCOUNT_A = "0x00000000000000000000000000000000000000aa"
 const ACCOUNT_B = "0x00000000000000000000000000000000000000bb"
@@ -152,5 +168,69 @@ describe("registrationDepositCredit", () => {
         deductions: { skim: dai(0.5), fpcCut: dai(0.25) },
       }),
     ).toBe(dai(9.75))
+  })
+})
+
+describe("a paylink-funded registration names its link without its secret", () => {
+  const TERMS_KEY = "webwallet.registration.terms"
+  const funded = () =>
+    saveRegistrationTerms({
+      account: ACCOUNT_A,
+      tag: "taga",
+      deadline: 1_100,
+      fee: "1",
+      minDeposit: "0",
+      feeWaived: true,
+      paylinkFunded: true,
+      paylinkId: linkIdentity(PAYLINK_FRAGMENT),
+    })
+
+  beforeEach(() => {
+    localStorage.clear()
+    sessionStorage.clear()
+  })
+
+  it("survives sign-out and a closed tab in localStorage, with no bearer secret in it", () => {
+    stashTicketSignup({
+      fragment: PAYLINK_FRAGMENT,
+      threshold: "2",
+      schedule: { fee: "1", minDeposit: "0" },
+    })
+    funded()
+    signOutNow()
+    sessionStorage.clear()
+    const stored = localStorage.getItem(TERMS_KEY)!
+    expect(stored).not.toContain(PAYLINK_FRAGMENT)
+    expect(stored).toContain(linkIdentity(PAYLINK_FRAGMENT))
+    // The link reopened in the tab binds again by identity alone.
+    stashTicketSignup({
+      fragment: PAYLINK_FRAGMENT,
+      threshold: "2",
+      schedule: { fee: "1", minDeposit: "0" },
+    })
+    expect(boundTicketSignup(loadRegistrationTerms(ACCOUNT_A, "taga"))?.fragment).toBe(
+      PAYLINK_FRAGMENT,
+    )
+  })
+
+  it("a record that still holds the fragment is rewritten to the identity on read, or dropped when it no longer decodes", () => {
+    const base = {
+      account: ACCOUNT_A,
+      tag: "taga",
+      deadline: 1_100,
+      feeWaived: true,
+      paylinkFunded: true,
+    }
+    localStorage.setItem(TERMS_KEY, JSON.stringify({ ...base, paylinkFragment: PAYLINK_FRAGMENT }))
+    expect(loadRegistrationTerms(ACCOUNT_A, "taga")).toMatchObject({
+      paylinkId: linkIdentity(PAYLINK_FRAGMENT),
+    })
+    expect(localStorage.getItem(TERMS_KEY)).not.toContain(PAYLINK_FRAGMENT)
+    expect(localStorage.getItem(TERMS_KEY)).not.toContain("paylinkFragment")
+
+    localStorage.setItem(TERMS_KEY, JSON.stringify({ ...base, paylinkFragment: "not-a-link" }))
+    const scrubbed = loadRegistrationTerms(ACCOUNT_A, "taga")
+    expect(scrubbed?.paylinkId).toBeUndefined()
+    expect(localStorage.getItem(TERMS_KEY)).not.toContain("not-a-link")
   })
 })
