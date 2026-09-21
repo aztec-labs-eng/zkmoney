@@ -23,7 +23,7 @@ Two amounts come out of what you withdraw, and the address you entered receives 
 
 - **A tip of 0.10 DAI** pays whoever sends the last Ethereum transaction. Anybody may do that job,
   and nobody must.
-- **About 0.25 DAI** goes to the contract that pays your network fees.
+- **0.10 DAI** goes to the contract that pays your network fees.
 
 ## What to watch for
 

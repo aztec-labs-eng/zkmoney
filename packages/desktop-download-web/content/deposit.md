@@ -31,10 +31,9 @@ treats the deposit as late and offers you the exit described in Troubleshooting 
 
 ## What a deposit costs
 
-Every deposit pays two fixed fees, each 0.25 in the token you deposited — about $0.50 in
-total. One goes to the relayer that moves your deposit; the other tops up the contract that covers
-your network fees inside zk.money. The deposit screen shows them as a single number before you
-send.
+Every deposit pays two fixed fees in the token you deposited — about $0.35 in total. 0.25 goes to
+the relayer that moves your deposit; 0.10 tops up the contract that covers your network fees inside
+zk.money. The deposit screen shows them as a single number before you send.
 
 Note that USDC and USDT are swapped to DAI on entry, so the Curve exchange rate applies as well.
 

@@ -33,22 +33,23 @@ zk.money system, inside of the Aztec Network.** See [Privacy](/docs/privacy).
 ## What you need to get started
 
 - A passkey that supports the WebAuthn PRF extension.
-- A first deposit of $15 in DAI. $5 of this covers the fees: the one-time tag fee and a small network
-  fee. The remaining $10 opens your balance.
-  - Note: the sign-up flow has two ways to avoid the one-time tag fee. (1) Prove that you own a
+- A first deposit of $15 in DAI. The tag costs $4.90, and $0.10 funds the contract that pays your
+  network fees, so the remaining $10 opens your balance.
+  - Note: the sign-up flow has two ways to avoid the one-time tag price. (1) Prove that you own a
     wallet from the prior zk.money system that sunset in 2024. (2) Get three people to claim
-    zk.money tags through your share link. Either one claims your tag for free. The first deposit of
-    at least $5 is still required.
+    zk.money tags through your share link. Either one claims your tag for free. A first deposit of
+    $5 in DAI is still required: the relayer's $0.50 and the $0.10 come out of it, so $4.40 opens
+    your balance.
 
 ## How to get started
 
 1. Navigate to the sign-up flow.
 2. You type the tag you want.
 3. You create a passkey. You confirm with your face, your fingerprint, or your key.
-4. You make a first deposit of $15 in DAI, of which $5 is the network fee plus the one-time tag fee, unless
-   that tag fee has been waived by proving ownership of a wallet from the prior zk.money system or by
-   three people claiming tags through your share link. You pay the
-   Ethereum gas on that deposit. The fees come out of the deposit, and the rest becomes your balance.
+4. You make a first deposit of $15 in DAI, of which $5 is the tag price plus the network funding,
+   unless the tag price has been waived by proving ownership of a wallet from the prior zk.money
+   system or by three people claiming tags through your share link. You pay the Ethereum gas on that
+   deposit. The fees come out of the deposit, and the rest becomes your balance.
 5. Your tag becomes active. The claim usually settles in about one minute. The wallet tells you when
    it takes longer.
 

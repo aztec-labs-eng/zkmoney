@@ -29,13 +29,12 @@ The caps exist for two reasons. They hold down the loss in the failure described
 
 ## What it costs
 
-**Funds in.** Two fixed amounts come out of a deposit. The first pays 0.25 to the relayer that moves your
-deposit from its arrival address into the network. The second funds 0.10 to the contract that pays your
-network fees. So about $0.35 leaves a deposit
-before it reaches your balance.
+**Funds in.** Two fixed amounts come out of a deposit: 0.25 pays the relayer that moves your deposit
+from its arrival address into the network, and 0.10 funds the contract that pays your network fees.
+So about $0.35 leaves a deposit before it reaches your balance.
 
-**Funds out.** A withdrawal pays 0.10 to whoever sends the last Ethereum transaction, and
-0.10 to the fee contract. Both come out of the amount you withdraw. You receive the rest.
+**Funds out.** A withdrawal pays 0.10 to whoever sends the last Ethereum transaction, and 0.10 to
+the fee contract. Both come out of the amount you withdraw. You receive the rest.
 
 **The swap.** If you deposit USDC or USDT, the deposit contract swaps it to DAI through Curve. You
 pay the price of that swap. The swap sets no price floor. You take the market price at that moment,
@@ -53,9 +52,11 @@ balance instead, so your transactions wait until sponsorship resumes.
 a job yourself: "Sweep now" on a late deposit, the last transaction of a withdrawal that no relayer
 finalises, or sending a failed deposit back to an address you control.
 
-**The tag.** Claiming a tag costs a one-time fee of $4.4. It comes out of your first deposit,
-which must be at least $15 DAI. The sign-up flow can waive the fee: see
-[Get started](/docs/get-started).
+**The tag.** Claiming a tag costs a one-time price of $4.90, shown as the tag price on the deposit
+screen. With the $0.10 that funds the fee contract, $5 comes out of a first deposit of $15 in DAI,
+and the remaining $10 opens your balance. The sign-up flow can waive the tag price: see
+[Get started](/docs/get-started). A waived claim asks for $5 and opens a balance of $4.40, because
+the relayer's $0.50 and the $0.10 still come out.
 
 There is no charge beyond the amounts above.
 
