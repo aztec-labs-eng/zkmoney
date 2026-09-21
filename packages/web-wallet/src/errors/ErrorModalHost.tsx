@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react"
 import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { showReportableError, subscribeErrorModal, type ErrorModalPayload } from "./errorModal"
 import { copyErrorReport, sendErrorReport } from "./shareErrorReport"
+import { isExtensionError } from "./extensionError"
 
 /** Uncaught errors and promise rejections — nothing caught them, so no screen Toast owns them. */
 function surfaceUncaught(raw: unknown): void {
@@ -39,8 +40,12 @@ export function ErrorModalHost() {
   )
 
   useEffect(() => {
-    const onError = (e: ErrorEvent) => surfaceUncaught(e.error ?? e.message)
+    const onError = (e: ErrorEvent) => {
+      if (isExtensionError(e.filename, e.error)) return
+      surfaceUncaught(e.error ?? e.message)
+    }
     const onRejection = (e: PromiseRejectionEvent) => {
+      if (isExtensionError(undefined, e.reason)) return
       e.preventDefault() // handled: keep the default console spam down
       surfaceUncaught(e.reason)
     }
