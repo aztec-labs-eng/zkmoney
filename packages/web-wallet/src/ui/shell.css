@@ -3732,7 +3732,7 @@
   line-height: 1.3;
   color: var(--text-primary);
 }
-.ww-send-option__text > span:last-child {
+.ww-send-option__text > span + span {
   font-size: 12px;
   font-weight: 400;
   line-height: 14px;
