@@ -114,6 +114,31 @@ describe("ActivityFeed (withdrawal + SIPA union)", () => {
     ).toBe(false)
   })
 
+  it("surfaces a self-funded SIPA deposit that needs the user: failed, recoverable, or a failed burn", async () => {
+    const registrationSipa = "0x0FC0000000000000000000000000000000000414" as Address
+    for (const phase of ["failed", "recoverable"] as const) {
+      const { sipa, withdrawals } = await stores()
+      const feed = ActivityFeed.get(sipa, withdrawals)
+      await sipa.upsert(registrationSipa, { phase }, sipaFallback(300))
+      await withdrawals.create(
+        withdrawalRecord({ localId: "burn", recipient: registrationSipa, startTime: 400 }),
+      )
+      expect(feed.list().map((i) => i.kind)).toEqual(["bridge.withdrawal", "bridge.sipaDeposit"])
+    }
+    const { sipa, withdrawals } = await stores()
+    const feed = ActivityFeed.get(sipa, withdrawals)
+    await sipa.upsert(registrationSipa, { phase: "pendingClaim" }, sipaFallback(300))
+    await withdrawals.create(
+      withdrawalRecord({
+        localId: "burn",
+        recipient: registrationSipa,
+        startTime: 400,
+        phase: "failed",
+      }),
+    )
+    expect(feed.list().map((i) => i.kind)).toEqual(["bridge.withdrawal", "bridge.sipaDeposit"])
+  })
+
   it("keeps working with the SIPA store alone (withdrawal store optional)", async () => {
     resetAll()
     const sipa = SIPADepositStore.get(new InMemoryStorageAdapter())

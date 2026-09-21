@@ -69,13 +69,10 @@ export class ActivityFeed {
    */
   list(): ActivityItem[] {
     const withdrawals = this.withdrawals?.list() ?? []
-    // A SIPA this wallet funded with its own burn (a paylink-paid registration): the withdrawal
-    // row is the story, so the deposit record stays off the feed while it still drives the claim.
-    const selfFunded = new Set(withdrawals.map((w) => w.recipient.toLowerCase()))
     const items: ActivityItem[] = [
       ...this.sipaDeposits
         .list()
-        .filter((record) => !selfFunded.has(record.sipaAddress.toLowerCase()))
+        .filter((record) => !hiddenBehindOwnWithdrawal(record, withdrawals))
         .map<ActivityItem>((record) => ({ kind: "bridge.sipaDeposit", record })),
       ...withdrawals.map<ActivityItem>((record) => ({ kind: "bridge.withdrawal", record })),
     ]
@@ -118,6 +115,22 @@ export class ActivityFeed {
 }
 
 export const BridgeActivityFeed = ActivityFeed
+
+/**
+ * A SIPA this wallet funded with its own burn (a paylink-paid registration) reads as one story:
+ * the withdrawal row. The deposit record stays off the feed only while it needs nothing from the
+ * user; a failed or recoverable deposit, or one whose funding burn failed, surfaces so its error
+ * and recovery actions are reachable. The hidden record still drives the claim in the background.
+ */
+function hiddenBehindOwnWithdrawal(
+  record: SIPADepositRecord,
+  withdrawals: readonly WithdrawalRecord[],
+): boolean {
+  if (record.phase === "failed" || record.phase === "recoverable") return false
+  const sipa = record.sipaAddress.toLowerCase()
+  const funding = withdrawals.filter((w) => w.recipient.toLowerCase() === sipa)
+  return funding.length > 0 && funding.some((w) => w.phase !== "failed")
+}
 
 export function itemStartTime(item: ActivityItem): number {
   if ("record" in item) return item.record.startTime
