@@ -749,6 +749,63 @@ button {
   z-index: 1;
 }
 
+/* Hover/focus only: the card explains the invite route and opens it. Sits above the pill, which
+   it covers on purpose — the card is showing one thing at a time. */
+.lcw-tagcard__share {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 0 32px;
+  border: none;
+  text-align: center;
+  cursor: pointer;
+  background: rgba(10, 10, 14, 0.82);
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.lcw-tagcard:hover .lcw-tagcard__share,
+.lcw-tagcard__share:focus-visible {
+  opacity: 1;
+}
+
+.lcw-tagcard__share-title {
+  color: #fff;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.lcw-tagcard__share-body {
+  max-width: 300px;
+  color: #bfc2d7;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.lcw-tagcard__share-cta {
+  margin-top: 2px;
+  padding: 9px 26px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #8c30f5 0%, #1d9bf0 100%);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* No hover to reveal it with: the Share on Socials row is the route on a phone. */
+@media (hover: none) {
+  .lcw-tagcard__share {
+    display: none;
+  }
+}
+
 .lcw-tagcard__pill b {
   font-weight: 600;
   color: #fff;

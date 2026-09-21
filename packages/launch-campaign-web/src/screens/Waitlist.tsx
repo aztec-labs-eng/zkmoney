@@ -55,7 +55,11 @@ export function Waitlist() {
       <LandingHeader />
       <main className="lcw-waitlist__content">
         <h1 className="lcw-waitlist__headline">You reserved</h1>
-        <TagCard handle={user.handle} />
+        <TagCard
+          handle={user.handle}
+          friendsNeeded={FRIENDS_FOR_FREE_TAG}
+          onShare={() => openFlow("invite")}
+        />
         {/* Also the one entry point to the reminder options. The tooltip is hover/focus-driven in
             CSS (none on touch, where hover never matches); Escape suppresses it until the pointer
             leaves. */}
