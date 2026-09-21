@@ -10,6 +10,7 @@ import { useDepositAdmission } from "../identity/admission"
 import {
   getPendingStore,
   useRegistrationEscalated,
+  useRegistrationPublishStalled,
   useTagPresentationPending,
 } from "./webRegistration"
 import {
@@ -65,6 +66,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   const record = account === null ? null : awaitingDepositRecord()
   const depositAdmitted = useDepositAdmission(record)
   const refunded = useRegistrationRefunded(record)
+  const publishStalled = useRegistrationPublishStalled(record)
   const terms = useRegistrationTerms(record?.account, record?.tag)
   const amounts = useRegistrationAmounts(config, record !== null)
   const sweepFee = useDepositSkim(config, record !== null)
@@ -157,11 +159,13 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   const label = (v: bigint) => formatDepositAmount(v, decimals)
   const amount = total > 0n ? `at least ${label(total)}` : "any amount"
   const expired = terms !== null && terms.deadline > 0 && nowMs > terms.deadline * 1000
+  // An unpublished address is not asked for: the pending step's retry publishes it first.
+  const stalled = !expired && publishStalled
   /**
    * The L1 watcher stamped a deposit at the address, which a detection tick has not promoted yet.
    * The money is in: the hero says so and spins, rather than asking again for what was just sent.
    */
-  const detected = !expired && record.fundedAt !== undefined
+  const detected = !expired && !stalled && record.fundedAt !== undefined
   const reservedUntil = terms?.deadline ? formatDateLabel(terms.deadline * 1000) : ""
 
   return (
@@ -170,7 +174,9 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
       className="zkm-btn-reset ww-banner ww-banner--activate"
       data-testid="secure-name-notice"
       aria-label={`Activate @${record.tag}`}
-      onClick={() => (onActivate && !expired ? onActivate() : navigate(`/claim/${record.tag}`))}
+      onClick={() =>
+        onActivate && !expired && !stalled ? onActivate() : navigate(`/claim/${record.tag}`)
+      }
     >
       <span className="ww-banner__text">
         <span className="ww-banner__title">
@@ -179,6 +185,10 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
         <span className="ww-banner__body">
           {expired ? (
             `Your reservation ended. Reserve it again if it is still available.`
+          ) : stalled ? (
+            `${
+              reservedUntil ? `Reserved until ${reservedUntil}. ` : ""
+            }Your deposit address was not published. Check on it to try again.`
           ) : detected ? (
             `Confirming it and registering @${record.tag}. This only takes a moment.`
           ) : (

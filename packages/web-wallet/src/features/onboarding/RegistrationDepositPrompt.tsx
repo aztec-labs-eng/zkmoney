@@ -20,7 +20,7 @@ import {
   useSweepDeductions,
 } from "./registrationTerms"
 import { useDepositWatch } from "./useDepositWatch"
-import { getPendingStore } from "./webRegistration"
+import { getPendingStore, useRegistrationPublishStalled } from "./webRegistration"
 import {
   activationPromptDismissed,
   closeActivationPrompt,
@@ -66,6 +66,7 @@ export function RegistrationDepositPrompt() {
   const depositAdmitted = useDepositAdmission(record)
   const refunded = useRegistrationRefunded(record)
   const sweepFee = useDepositSkim(config, record !== null && open)
+  const publishStalled = useRegistrationPublishStalled(record)
   // The deadline is checked against the clock as read on this render, so a sheet reopened after
   // the reservation lapsed never offers the address; the interval only keeps an open sheet current.
   const [, tick] = useReducer((n: number) => n + 1, 0)
@@ -90,6 +91,8 @@ export function RegistrationDepositPrompt() {
     { depositAdmitted, refunded, reached: received > 0n || record.fundedAt !== undefined },
     sweepFee || undefined,
   )
+  // An unpublished address is not asked for: the pending step's retry publishes it first.
+  const stalled = publishStalled && !wrongChain && !recovery && !expired
   const claimPage = () => navigate(`/claim/${record.tag}`)
   const recoveryPage = () => navigate(`/claim/${record.tag}?recovery=1`)
 
@@ -101,6 +104,8 @@ export function RegistrationDepositPrompt() {
       : "The old deposit address cannot use the earned price. Recover its funds before requesting a new address. Do not send more to it."
     : expired
     ? `Your reservation for @${record.tag} ended. Register it again if it is still available.`
+    : stalled
+    ? "Your deposit address was not published, so a deposit cannot be processed yet. Check on the registration to try again."
     : undefined
 
   return (
@@ -112,7 +117,7 @@ export function RegistrationDepositPrompt() {
       note={note}
       onClose={onClose}
       payment={
-        wrongChain || recovery || expired
+        wrongChain || recovery || expired || stalled
           ? undefined
           : {
               address: record.sipaAddress as Address,
@@ -140,6 +145,7 @@ export function RegistrationDepositPrompt() {
           {expired && !recovery && !wrongChain && (
             <PrimaryGradientButton title={`Register @${record.tag} again`} onClick={claimPage} />
           )}
+          {stalled && <PrimaryGradientButton title="Check registration" onClick={claimPage} />}
           <button
             type="button"
             className="zkm-btn-reset ww-deposit-actions__link"

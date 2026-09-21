@@ -500,6 +500,16 @@ export function useRegistrationEscalated(): boolean {
   )
 }
 
+/**
+ * True for an open record whose address the relayer never heard about and whose background driver
+ * has stopped re-sending it. Only the pending step's forced retry publishes it now, so no surface
+ * may ask for a deposit at it: money sent there is not swept until the claim is published.
+ */
+export function useRegistrationPublishStalled(record: PendingRegistrationRecord | null): boolean {
+  const escalated = useRegistrationEscalated()
+  return record !== null && !record.broadcast && escalated
+}
+
 // ── Logout gate ────────────────────────────────────────────────────────────────
 
 /**

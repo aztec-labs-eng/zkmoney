@@ -383,3 +383,54 @@ describe("RegistrationDepositPrompt", () => {
     expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
   })
 })
+
+const paidTerms = (over: { minDeposit?: string; deadline?: number } = {}) =>
+  saveRegistrationTerms({
+    account: ACCOUNT,
+    tag: "taga",
+    deadline: Math.floor((Date.now() + DAY) / 1000),
+    fee: "10000000000000000000",
+    minDeposit: "5000000000000000000",
+    feeWaived: false,
+    ...over,
+  })
+
+describe("RegistrationDepositPrompt — unpublished registration", () => {
+  it("withholds the address once nothing re-sends it, and leads to the pending step's retry", async () => {
+    await pendingName({ broadcast: false, retries: 3, startTime: Date.now() - 3_600_000 })
+    paidTerms()
+    await render()
+    await settleReads()
+    const text = container.textContent!
+    expect(text).toContain("Activate account")
+    expect(text).toContain("Reserved until")
+    expect(text).toContain("Your deposit address was not published")
+    expect(text).not.toContain("Send $15.00 or more")
+    expect(container.querySelector('[aria-label^="Copy deposit address"]')).toBeNull()
+    expect(button("Connect your wallet")).toBeUndefined()
+    await act(async () => button("Check registration")!.click())
+    expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
+  })
+
+  it("an unpublished registration still being re-sent in the background asks for its deposit", async () => {
+    await pendingName({ broadcast: false, retries: 1 })
+    paidTerms()
+    await render()
+    await settleReads()
+    expect(container.textContent).toContain("Send $15.00 or more")
+    expect(container.textContent).not.toContain("was not published")
+    expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
+    expect(button("Check registration")).toBeUndefined()
+  })
+
+  it("an unpublished registration whose reservation ended leads to registering again", async () => {
+    await pendingName({ broadcast: false, retries: 3 })
+    paidTerms({ deadline: Math.floor((Date.now() - DAY) / 1000) })
+    await render()
+    await settleReads()
+    expect(container.textContent).toContain("Your reservation for @taga ended")
+    expect(container.textContent).not.toContain("was not published")
+    expect(button("Check registration")).toBeUndefined()
+    expect(button("Register @taga again")).toBeDefined()
+  })
+})

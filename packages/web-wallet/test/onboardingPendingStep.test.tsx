@@ -678,6 +678,18 @@ describe("pending step — the whole surface pins the record's tag", () => {
   })
 })
 
+describe("pending step — an escalated unpublished claim keeps its retry", () => {
+  it("the route Home leads to still offers Retry, and one click runs a forced tick", async () => {
+    await seedRecord({ broadcast: false, retries: 3, startTime: Date.now() - 3_600_000 })
+    await render("/claim/taga")
+    expect(button("Retry")).toBeTruthy()
+    await click("Retry")
+    expect(h.reusePasskeyAccount).toHaveBeenCalledTimes(1)
+    expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
+    expect(h.runDetectionTick.mock.calls[0][1]).toMatchObject({ force: true })
+  })
+})
+
 describe("pending step — an unbroadcast claim re-publishes beside the check", () => {
   it("one click reuses the pinned passkey and ticks", async () => {
     await seedRecord({ broadcast: false })

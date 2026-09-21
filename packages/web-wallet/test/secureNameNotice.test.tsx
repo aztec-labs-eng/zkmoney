@@ -419,3 +419,85 @@ describe("formatRemaining", () => {
     expect(formatRemaining(now, now)).toBe("")
   })
 })
+
+describe("SecureNameNoticeCard — unpublished registration", () => {
+  const liveTerms = () =>
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor((Date.now() + DAY) / 1000),
+      fee: String(10n * 10n ** 18n),
+      minDeposit: String(5n * 10n ** 18n),
+      feeWaived: false,
+    })
+  const renderHome = (onActivate: () => void) =>
+    act(async () => {
+      root.render(
+        <MemoryRouter>
+          <SecureNameNoticeCard onActivate={onActivate} />
+        </MemoryRouter>,
+      )
+    })
+
+  it.each([
+    ["past its retries", { retries: 3, startTime: Date.now() - 3_600_000 }],
+    ["past its age", { retries: 0, startTime: Date.now() - 3 * DAY }],
+  ])(
+    "an unpublished registration %s leads to the pending step's retry, not the payment sheet",
+    async (_, over) => {
+      h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+      saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+      liveTerms()
+      await getPendingStore().upsert(ACCOUNT, {}, record({ broadcast: false, ...over }))
+      const onActivate = vi.fn()
+      await renderHome(onActivate)
+      await settleReads()
+      const text = container.textContent!
+      expect(text).toContain("Activate account")
+      expect(text).toContain("Reserved until")
+      expect(text).toContain("Your deposit address was not published. Check on it to try again.")
+      expect(text).not.toContain("Deposit $15.00")
+      await act(async () => container.querySelector("button")!.click())
+      expect(onActivate).not.toHaveBeenCalled()
+      expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
+    },
+  )
+
+  it.each([
+    ["published", { broadcast: true }],
+    ["still being re-sent in the background", { broadcast: false, retries: 1 }],
+  ])("a registration %s opens the payment sheet", async (_, over) => {
+    h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    liveTerms()
+    await getPendingStore().upsert(ACCOUNT, {}, record(over))
+    const onActivate = vi.fn()
+    await renderHome(onActivate)
+    await settleReads()
+    expect(container.textContent).toContain(
+      "Deposit $15.00: $10.00 tag plus $5.00 opening balance.",
+    )
+    expect(container.textContent).not.toContain("was not published")
+    await act(async () => container.querySelector("button")!.click())
+    expect(onActivate).toHaveBeenCalledTimes(1)
+    expect(h.navigate).not.toHaveBeenCalled()
+  })
+
+  it("an unpublished registration whose reservation ended is free again first", async () => {
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor(Date.now() / 1000) - 60,
+      feeWaived: false,
+    })
+    await getPendingStore().upsert(ACCOUNT, {}, record({ broadcast: false, retries: 3 }))
+    const onActivate = vi.fn()
+    await renderHome(onActivate)
+    expect(container.textContent).toContain("@taga is free again")
+    expect(container.textContent).not.toContain("was not published")
+    await act(async () => container.querySelector("button")!.click())
+    expect(onActivate).not.toHaveBeenCalled()
+    expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
+  })
+})
