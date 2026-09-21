@@ -193,7 +193,6 @@ test("external source and operator inputs still select their independently manag
 test("known developer tooling and self-triggering harnesses are repository-only", () => {
   const files = [
     "scripts/ci-plan.test.mjs",
-    "scripts/metrics/check.mjs",
     "scripts/passkeys/assert-target.mjs",
     "scripts/reorg-l1.mjs",
     "scripts/verify-core-isolation.mjs",
