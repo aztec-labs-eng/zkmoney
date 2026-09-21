@@ -35,6 +35,7 @@ import {
   nameClaimGate,
 } from "../utils/claimFpcFixture.js"
 import { liveSwapSandbox } from "../utils/liveSwapSandbox.js"
+import { quoteFundedSandboxSwap } from "../utils/quoteFundedSandboxSwap.js"
 import { fetchPublishedWithdrawals } from "@oxide/oxide-client/published_withdrawal.js"
 import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
 
@@ -83,7 +84,20 @@ it("account holder claims a direct paylink as USDC through the running relayer",
     }
     const creator = await createAccount()
     const recipient = await createAccount()
-    const amount = 20n * 10n ** 18n
+    const l1Recipient = privateKeyToAccount(generatePrivateKey()).address
+    const deductions = {
+      processorTip: 10n ** 17n,
+      proverTip: 0n,
+      fpcFundingCut: await readFpcFundingCut(client, portal),
+    }
+    const { amount, quote } = await quoteFundedSandboxSwap(
+      new SwapOnWithdrawSimulator(client, {
+        swapEscrowFactory: factory,
+        operationExecutor: tuple.operationExecutor as `0x${string}`,
+        token,
+      }),
+      { output: "USDC", amount: 20n * 10n ** 18n, recipient: l1Recipient, deductions },
+    )
     const { stdout } = await promisify(execFile)(
       "pnpm",
       [
@@ -124,17 +138,6 @@ it("account holder claims a direct paylink as USDC through the running relayer",
       creator.sponsor,
     )
     await waitForPaylinkDepositMined(node, link)
-    const l1Recipient = privateKeyToAccount(generatePrivateKey()).address
-    const deductions = {
-      processorTip: 10n ** 17n,
-      proverTip: 0n,
-      fpcFundingCut: await readFpcFundingCut(client, portal),
-    }
-    const quote = await new SwapOnWithdrawSimulator(client, {
-      swapEscrowFactory: factory,
-      operationExecutor: tuple.operationExecutor as `0x${string}`,
-      token,
-    }).simulate({ output: "USDC", amount, recipient: l1Recipient, deductions })
     const plan = planSwapOnWithdraw({
       swapEscrowFactory: factory,
       output: "USDC",

@@ -51,6 +51,7 @@ import {
   nameClaimGate,
 } from "../utils/claimFpcFixture.js"
 import { liveSwapSandbox } from "../utils/liveSwapSandbox.js"
+import { quoteFundedSandboxSwap } from "../utils/quoteFundedSandboxSwap.js"
 import { generateZkJwtFixtureForCaller } from "../utils/generateZkJwtFixture.js"
 import {
   fixtureVkeyHash,
@@ -140,7 +141,6 @@ it("account holder claims an email paylink as USDC through the running relayer",
     }
     const creator = await createAccount()
     const recipient = await createAccount()
-    const amount = 20n * 10n ** 18n
 
     // The leg first: its escrow is what the proof must name, and the link only needs the vkey.
     const l1Recipient = privateKeyToAccount(generatePrivateKey()).address
@@ -149,11 +149,14 @@ it("account holder claims an email paylink as USDC through the running relayer",
       proverTip: 0n,
       fpcFundingCut: await readFpcFundingCut(client, portal),
     }
-    const quote = await new SwapOnWithdrawSimulator(client, {
-      swapEscrowFactory: factory,
-      operationExecutor: tuple.operationExecutor as `0x${string}`,
-      token,
-    }).simulate({ output: "USDC", amount, recipient: l1Recipient, deductions })
+    const { amount, quote } = await quoteFundedSandboxSwap(
+      new SwapOnWithdrawSimulator(client, {
+        swapEscrowFactory: factory,
+        operationExecutor: tuple.operationExecutor as `0x${string}`,
+        token,
+      }),
+      { output: "USDC", amount: 20n * 10n ** 18n, recipient: l1Recipient, deductions },
+    )
     expect(quote.amountOut).toBeGreaterThan(0n)
     const plan = planSwapOnWithdraw({
       swapEscrowFactory: factory,
