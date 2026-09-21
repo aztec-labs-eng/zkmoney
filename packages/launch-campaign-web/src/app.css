@@ -570,7 +570,7 @@ button {
   margin-bottom: 12px;
 }
 
-/* "🔔 CLAIM TAG UNTIL  Sep 9, 10:47 ●", directly under the Tag Card; clicking it opens the
+/* "🔔 CLAIM TAG BEFORE  Sep 9, 10:47 ●", directly under the Tag Card; clicking it opens the
    reminder options. */
 .lcw-claim-until {
   margin: 0 0 32px;

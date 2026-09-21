@@ -67,14 +67,14 @@ export function Waitlist() {
           onBlur={() => setTipSuppressed(false)}
         >
           <img src={iconBell} alt="" width={14} height={14} />
-          <span className="lcw-claim-until__label">CLAIM TAG UNTIL</span>
+          <span className="lcw-claim-until__label">CLAIM TAG BEFORE</span>
           <span className="lcw-claim-until__value">{deadlineFormat.format(reservedUntil)}</span>
           <span className="lcw-status__dot" />
           <span className="lcw-tooltip" role="tooltip" aria-hidden>
             Remind me before my reservation ends
           </span>
         </button>
-        <p className="lcw-waitlist__subhead">Earn it free, or buy it and get in today.</p>
+        <p className="lcw-waitlist__subhead">Claim a free tag</p>
         <div className="lcw-waitlist__earn">
           <div className="lcw-waitlist__earn-actions">
             <ActionRow
@@ -93,11 +93,11 @@ export function Waitlist() {
             />
             <hr className="lcw-waitlist__divider" />
             <ActionRow
-              title="Claim tag for free"
-              subtext={`Invite ${FRIENDS_FOR_FREE_TAG} friends · Get it when ${friends} of ${FRIENDS_FOR_FREE_TAG} joined`}
+              title="Share on Socials"
+              subtext={`Signup ${FRIENDS_FOR_FREE_TAG} friends for a free tag · ${friends} of ${FRIENDS_FOR_FREE_TAG} joined`}
               status={{
                 kind: "cta",
-                label: "Invite",
+                label: "Share",
                 icon: userSharedLineIcon,
                 onClick: () => openFlow("invite"),
               }}
@@ -112,7 +112,7 @@ export function Waitlist() {
             className="lcw-waitlist__instant"
             onClick={() => openWalletHandoff(user.handle, zkVerified)}
           >
-            Buy tag, get in today
+            Buy your tag
           </GradientButton>
           {buyTagHelper() && <p className="lcw-waitlist__buy-helper">{buyTagHelper()}</p>}
         </div>

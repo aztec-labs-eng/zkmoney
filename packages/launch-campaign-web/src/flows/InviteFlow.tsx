@@ -24,7 +24,7 @@ export function InviteFlow() {
 
   const inviteUrl = ready ? tagInviteUrl(linkUrl, user.handle) : ""
   const friends = user.inviteCountGeneral + user.inviteCountShareOnX
-  // Same value the CLAIM TAG UNTIL pill quotes: the local hint, or the full hold from now.
+  // Same value the CLAIM TAG BEFORE pill quotes: the local hint, or the full hold from now.
   const deadline = freeTagWindowEndsAt(user.handle) ?? Date.now() + FREE_TAG_WINDOW_MS
 
   const copy = async () => {

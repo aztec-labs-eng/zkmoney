@@ -64,7 +64,7 @@ const screens = [
   {
     name: "waitlist", path: "/?screen=queue", ready: ".lcw-waitlist__content", first: ".lcw-waitlist__position",
     targets: [
-      { name: "invite", find: (page) => page.getByRole("button", { name: "Invite", exact: true }) },
+      { name: "invite", find: (page) => page.getByRole("button", { name: "Share", exact: true }) },
       { name: "instant-access", find: (page) => page.locator(".lcw-waitlist__instant") },
     ],
   },
