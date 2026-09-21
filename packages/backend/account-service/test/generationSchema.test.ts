@@ -6,7 +6,7 @@ import { withServer } from "./harness/withServer.js"
 import type { ProfileProvenance } from "../src/profileBoot.js"
 import { createPool, createLimiterPool } from "../src/db/pool.js"
 import { assertGenerationReady, migrateGeneration } from "../src/db/migrateGeneration.js"
-import { readFileSync } from "node:fs"
+import { readFileSync, readdirSync } from "node:fs"
 import { PgClaimStore, type ReserveParams } from "../src/stores/PgClaimStore.js"
 import { IdentityHasher } from "../src/stores/identityHash.js"
 
@@ -47,7 +47,11 @@ it("runs concurrent fresh migrations without modifying the old schema", async ()
   try {
     await Promise.all([migrateGeneration(first, schema), migrateGeneration(second, schema)])
     const history = await first.query("SELECT name FROM schema_migrations ORDER BY name")
-    expect(history.rows).toHaveLength(19)
+    expect(history.rows.map((row) => row.name)).toEqual(
+      readdirSync(new URL("../src/db/migrations/", import.meta.url))
+        .filter((name) => name.endsWith(".sql"))
+        .sort(),
+    )
     expect((await first.query("SELECT current_schema() AS schema")).rows[0].schema).toBe(schema)
     expect(
       (await first.query("SELECT to_regclass('generation_preservation_probe') AS table_name"))
