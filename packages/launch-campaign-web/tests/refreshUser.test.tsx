@@ -183,6 +183,31 @@ describe("refreshUser", () => {
     expect(quotedDeposit()).toBe("earned")
   })
 
+  it("ignores an older refresh that answers after a newer one", async () => {
+    await render()
+    expect(quotedDeposit()).toBe("standard")
+
+    // The first refresh read the session before the award landed and answers last.
+    let answerStale: (value: ReturnType<typeof user>) => void = () => {}
+    session.fetch
+      .mockImplementationOnce(() => new Promise((resolve) => (answerStale = resolve)))
+      .mockResolvedValueOnce(user(true))
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"))
+      document.dispatchEvent(new Event("visibilitychange"))
+    })
+    await flush()
+    expect(quotedDeposit()).toBe("earned")
+
+    await act(async () => {
+      answerStale(user(false))
+    })
+    await flush()
+
+    expect(session.fetch).toHaveBeenCalledTimes(3)
+    expect(quotedDeposit()).toBe("earned")
+  })
+
   it("keeps the signed-in user when the refresh fails or the session answers nothing", async () => {
     await render()
 

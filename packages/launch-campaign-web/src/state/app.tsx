@@ -243,11 +243,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [])
 
   // Only fresh values, never routing: signing a stale client out belongs to the boot check, which
-  // knows a missing session from an unreachable backend.
+  // knows a missing session from an unreachable backend. Refreshes overlap, and an older one can
+  // answer last with a session read before an award landed, so only the newest answer is applied.
+  const refreshSeq = useRef(0)
   const refreshUser = useCallback(async () => {
     if (devScreen) return
+    const seq = ++refreshSeq.current
     try {
       const sessionUser = await fetchSessionUser()
+      if (seq !== refreshSeq.current) return
       // A different handle means another account signed in elsewhere; the boot check clears the
       // completion state for that on the next load, so a refresh must not adopt it here.
       if (sessionUser) {
