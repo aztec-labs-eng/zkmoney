@@ -26,12 +26,12 @@ zk.money system, inside of the Aztec Network.** See [Privacy](/docs/privacy).
 ## What you need to get started
 
 - A passkey that supports the WebAuthn PRF extension.
-- A first deposit of $15 in DAI. The tag costs $4.90, and $0.10 goes to the contract that covers
-  network fees, so you start with $10.
-  - Note: the sign-up flow has two ways to avoid the $4.90. (1) Prove that you own a wallet from the
-    prior zk.money system that sunset in 2024. (2) Get three people to claim zk.money tags through
-    your share link. Either one claims your tag for free. A first deposit of $5 in DAI is still
-    required, and $0.60 of it goes on fees, so you start with $4.40.
+- A first deposit of $15 in DAI. Claiming a tag costs $4.90, and an additional $0.10 goes to the
+  fee-paying contract, so that total of $5 comes out of the deposit and you start with $10.
+  - Note: the sign-up flow has two ways to waive the $4.90 tag fee. (1) Prove that you own a wallet
+    from the prior zk.money system that sunset in 2024. (2) Get three people to claim zk.money tags
+    through your share link. A first deposit of $5 in DAI is still required, and you'll pay $0.60 in
+    fees, so you start with $4.40.
 
 ## How to get started
 

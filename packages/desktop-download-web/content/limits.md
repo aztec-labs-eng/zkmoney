@@ -29,19 +29,18 @@ The caps exist for two reasons. They hold down the loss in the failure described
 
 ## What it costs
 
-**The tag.** Claiming a tag costs $4.90, and another $0.10 goes to the fee-paying contract. Both
-come out of your first deposit of $15 in DAI, so you start with $10. The sign-up flow can waive the
-$4.90: see [Get started](/docs/get-started). A waived claim asks for $5 and takes $0.60 in fees, so
-you start with $4.40.
+**The tag.** Claiming a tag costs $4.90, and an additional $0.10 goes to a fee-paying contract. The
+total of $5 comes out of your first deposit. You can waive the $4.90 tag fee in the sign-up flow if
+you're eligible; see [Get started](/docs/get-started). If your tag claim fee is waived, you'll pay
+$0.60 in fees in your first deposit.
 
-**Deposits.** Two fixed amounts come out of every deposit. 0.25 pays whoever moves your deposit into
-zk.money, because they pay the Ethereum gas for it. 0.10 tops up the fee-paying contract, a
-standalone contract that covers network fees for everyone using zk.money. So about $0.35 comes off a
-deposit before the rest reaches your balance.
+**Deposits.** Depositing into zk.money costs $0.35. This is split into two fixed amounts: $0.25 for
+relayers who move your deposit into zk.money, to subsidise their Ethereum gas costs, and $0.10 to
+top up the fee-paying contract, which covers network fees for everyone using the zk.money system.
 
-**Withdrawals.** Two amounts come out of what you withdraw, both 0.10. One pays for the Ethereum
-transaction that releases your funds. The other tops up the fee-paying contract. You receive the
-rest.
+**Withdrawals.** Withdrawing from zk.money costs $0.20. This is split into two fixed amounts: $0.10
+for the Ethereum transaction that releases your funds on the portal side, and $0.10 to top up the
+fee-paying contract, which covers network fees for everyone using the system.
 
 **The swap.** If you deposit USDC or USDT, the deposit contract swaps it to DAI through Curve. You
 pay the price of that swap. The swap sets no price floor. You take the market price at that moment,
