@@ -70,7 +70,7 @@ node packages/web-wallet/scripts/assert-bridge-standalone.mjs standalone
 # Every preview is a staging-metrics bundle, whichever backend it was built against.
 METRICS_SLOT="${TARGET}"
 [ -z "${PREVIEW}" ] || METRICS_SLOT=preview
-node scripts/metrics/build.mjs "${DIST}/metrics-target.json" "${METRICS_SLOT}"
+node packages/metrics-policy/build.mjs "${DIST}/metrics-target.json" "${METRICS_SLOT}"
 
 REGION="$(jq -r .awsRegion "targets/${TARGET}.json")"
 if [ "${GENERATION}" = true ]; then
