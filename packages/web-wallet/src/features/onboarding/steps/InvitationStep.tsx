@@ -202,7 +202,7 @@ export function InvitationStep({
       )}
       {onLogIn && (
         <p className="ww-invite__footer">
-          Already have an account,{" "}
+          Already have an account?{" "}
           <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
             Log in
           </button>
