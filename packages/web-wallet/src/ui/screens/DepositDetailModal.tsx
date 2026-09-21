@@ -71,7 +71,13 @@ export function DepositDetailModal({
   const status = depositStatus(record)
   const { fundingTxHash } = depositAttribution(record)
   const { title, address } = depositHeadline(record)
-  const amount = amounts.grossAtomic > 0n ? usdFigure(amounts.grossDisplay) : "--"
+  const sentFigure = amounts.grossAtomic > 0n ? usdFigure(amounts.grossDisplay) : "--"
+  // The sheet leads with what lands on L2; the gross the wallet was charged is the Sent row. A
+  // deposit that never credits L2 has no net anyone is owed, so it leads with that gross instead.
+  const headline =
+    !neverCreditsL2(record.phase) && amounts.netAtomic > 0n
+      ? usdFigure(amounts.netDisplay)
+      : sentFigure
   const funderUrl = address ? l1AddressUrl(address) : undefined
   const sipaUrl = l1AddressUrl(record.sipaAddress)
   const depositTokens = depositTokensFor(config.network)
@@ -89,7 +95,7 @@ export function DepositDetailModal({
       </span>
       <div className="ww-sheet__title">
         <GradientText size={32} weight={700}>
-          {amount}
+          {headline}
         </GradientText>
         <small>{record.endTime ? whenLabel(record.endTime) : "--"}</small>
       </div>
@@ -139,7 +145,7 @@ export function DepositDetailModal({
           </b>
         </DepositFact>
         <DepositFact label="Sent">
-          <b>{amount}</b>
+          <b>{sentFigure}</b>
         </DepositFact>
         {showBreakdown && (
           <DepositFact label="Fee">
