@@ -3,6 +3,7 @@ import { quotedDepositFee } from "@obsidion/core/constants"
 import { Network, readDepositFee } from "@obsidion/sdk"
 import { depositSipaImplementation } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
+import { isDemoMode } from "../../dev/demoFlag"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 import daiIcon from "../../assets/deposit/dai.svg"
@@ -18,30 +19,36 @@ export interface DepositTokenOption {
   icon: string
 }
 
+const MAINNET_TOKENS: DepositTokenOption[] = [
+  { symbol: "DAI", decimals: 18, icon: daiIcon },
+  {
+    address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    symbol: "USDC",
+    decimals: 6,
+    icon: usdcIcon,
+  },
+  {
+    address: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+    symbol: "USDT",
+    decimals: 6,
+    icon: usdtIcon,
+  },
+]
+
 /**
  * Picker entries per network. The first entry is always the manifest token the pool settles in: DAI
  * on mainnet, the registry's deployed test ERC-20 elsewhere. USDC/USDT are swapped to DAI via the
  * Curve 3pool in `Pool.sol` on `chainid == 1` only, so no other network offers them — a non-manifest
  * token sent anywhere else strands until `recoverERC20`.
+ *
+ * A dev demo shows the mainnet shape whatever network it booted on, so the picker, the per-token
+ * fee copy and the non-DAI Received row are reviewable offline.
  */
 export function depositTokensFor(network: Network): DepositTokenOption[] {
+  if (import.meta.env.DEV && isDemoMode()) return MAINNET_TOKENS
   switch (network) {
     case Network.MAINNET:
-      return [
-        { symbol: "DAI", decimals: 18, icon: daiIcon },
-        {
-          address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
-          symbol: "USDC",
-          decimals: 6,
-          icon: usdcIcon,
-        },
-        {
-          address: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
-          symbol: "USDT",
-          decimals: 6,
-          icon: usdtIcon,
-        },
-      ]
+      return MAINNET_TOKENS
     default:
       return [{ symbol: "TEST", decimals: 18, icon: testIcon }]
   }

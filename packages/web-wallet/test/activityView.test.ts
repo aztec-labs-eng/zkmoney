@@ -14,6 +14,7 @@ import {
   depositRowAmount,
   linkFragmentOf,
   txNoteFor,
+  DETECTING_AMOUNT,
 } from "../src/ui/screens/activityView"
 
 const L2_ADDR = "0x" + "0a".repeat(32)
@@ -417,9 +418,18 @@ describe("depositRowAmount", () => {
     expect(depositRowAmount(record, false)).toBe("+$249")
   })
 
+  it.each(["sweeping", "pendingClaim"] as const)(
+    "shows an unpriced %s deposit as its deposited gross, not as a credit",
+    (phase) => {
+      // A pass that could not read the fee writes the gross alone; crediting it would hand the user
+      // the fee back on the row.
+      expect(depositRowAmount(deposit({ phase, amount: "100.35" }), false)).toBe("$100.35")
+    },
+  )
+
   it("reads a netless deposit as detecting, and as the gross where an exit is offered", () => {
     expect(depositRowAmount(deposit({ phase: "pendingClaim", amount: "0" }), false)).toBe(
-      "Detecting amount…",
+      DETECTING_AMOUNT,
     )
     expect(
       depositRowAmount(

@@ -5,7 +5,7 @@
  * the SIPA-intents encoder (the local mirror until it vendors).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { decodeFunctionData, multicall3Abi, type Address, type Hex } from "viem"
+import { decodeFunctionData, multicall3Abi, parseEther, type Address, type Hex } from "viem"
 import type { SIPADepositRecord } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
@@ -198,6 +198,8 @@ describe("selfSweepDeposit", () => {
   const deps = (
     over: {
       balance?: bigint
+      /** `10^(feeDecimals - sentDecimals)`, as `readSipaFundingStatus` is given it. */
+      scale?: bigint
       fee?: bigint
       cut?: bigint
       deployed?: boolean
@@ -205,6 +207,7 @@ describe("selfSweepDeposit", () => {
     } = {},
   ) => {
     const balance = over.balance ?? 1_000n
+    const scaledBalance = balance * (over.scale ?? 1n)
     const fee = over.fee ?? FEE
     const fpcFundingCut = over.cut ?? CUT
     const floor = fee + fpcFundingCut
@@ -215,10 +218,11 @@ describe("selfSweepDeposit", () => {
       readDeployed: vi.fn(async () => over.deployed ?? false),
       readFunding: vi.fn(async () => ({
         balance,
+        scaledBalance,
         fee,
         fpcFundingCut,
         // The fee and the cut come off first, and only what is forwarded meets the cap.
-        sweepable: balance > floor && balance - floor <= TX_AMOUNT_CAP,
+        sweepable: scaledBalance > floor && scaledBalance - floor <= TX_AMOUNT_CAP,
       })),
       predict: predict.mockResolvedValue(over.predicted ?? SIPA),
       store,
@@ -276,6 +280,21 @@ describe("selfSweepDeposit", () => {
     await expect(
       selfSweepDeposit(record(), deps({ balance: TX_AMOUNT_CAP + FEE + CUT })),
     ).resolves.toBe(HASH)
+  })
+
+  it("blames the cap on a 6-decimal deposit measured against the 18-decimal fee it swaps into", async () => {
+    // 5,000 USDC. In raw token units the balance reads as dust below the fee floor; in the fee's
+    // own denomination it is far over the cap, which is what the sender has to be told.
+    const usdc = deps({
+      balance: 5_000_000_000n,
+      scale: 10n ** 12n,
+      fee: parseEther("0.25"),
+      cut: parseEther("0.1"),
+    })
+    await expect(selfSweepDeposit(record(), usdc)).rejects.toThrow(
+      /over the network's per-transaction deposit cap/,
+    )
+    expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
 
   it("deploy-and-sweeps an undeployed SIPA through Multicall3, tipping the channel's target", async () => {

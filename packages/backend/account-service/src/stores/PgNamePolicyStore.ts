@@ -155,7 +155,7 @@ export class PgNamePolicyStore {
    * One exception: a reduced minimum falls until the row totals the current reduced schedule, so
    * an earned quote issued under an older schedule still totals what the campaign promises.
    * The reduced schedule needs BOTH: `earned` (the subject holds an entitlement) and room under
-   * `reducedMax`. Without one a name is quoted the standard schedule, so a free tag can never be
+   * `earnedTagMax`. Without one a name is quoted the standard schedule, so a free tag can never be
    * issued to someone who has not reached a qualifying state.
    *
    * A standard row upgrades to reduced once the user earns it — the amounts only ever fall, the
@@ -176,7 +176,7 @@ export class PgNamePolicyStore {
     freshNonce: bigint,
     standard: TermsSchedule,
     reduced: TermsSchedule,
-    reducedMax: number,
+    earnedTagMax: number,
     earned: boolean,
   ): Promise<TermsGrant> {
     const buf = hexToBuf(nameHash)
@@ -216,7 +216,7 @@ export class PgNamePolicyStore {
           [
             buf,
             nonce.toString(),
-            reducedMax,
+            earnedTagMax,
             reduced.fee.toString(),
             reduced.minDeposit.toString(),
             standard.fee.toString(),

@@ -23,6 +23,8 @@ export interface WaitlistUser {
    * invite_count_general / invite_count_share_on_x columns). */
   inviteCountGeneral: number
   inviteCountShareOnX: number
+  /** The tag registers free. Set by the session, never derived on the client. */
+  tagEarned: boolean
 }
 
 export interface QueueStats {
@@ -142,6 +144,7 @@ export const mockUser: WaitlistUser = {
   avatarUrl: new URL("../assets/avatar-goose.png", import.meta.url).href,
   inviteCountGeneral: 3,
   inviteCountShareOnX: 0,
+  tagEarned: false,
 }
 
 export function referralLink(user: WaitlistUser): string {

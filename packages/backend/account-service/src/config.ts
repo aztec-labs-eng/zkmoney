@@ -8,7 +8,12 @@
  * claim server itself.
  */
 
-import { REGISTRATION_EARNED_DEPOSIT_TOTAL, SERVICE_PORTS } from "@obsidion/core/constants"
+import {
+  REGISTRATION_ASK_DEPOSIT_TOTAL,
+  registrationFloor,
+  SERVICE_PORTS,
+} from "@obsidion/core/constants"
+import type { RegistrationKind } from "@obsidion/core/types"
 import { REGISTRATION_SWEEP_FEE } from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
 
@@ -73,16 +78,17 @@ export interface AccountServiceConfig {
   /**
    * Reduced schedule for earned tags. The fee cannot sign away entirely: the registration sweep pays
    * the relayer `registrationSweepFee` out of it and the controller rejects a fee below that, so
-   * the fee defaults to exactly the sweep fee. The minimum keeps the standard opening balance.
+   * the fee defaults to exactly the sweep fee. The minimum has no default: every deployment states
+   * the opening balance it enforces.
    */
-  waivedFee: bigint
-  waivedMin: bigint
+  earnedFee: bigint
+  earnedMin: bigint
   /**
-   * Total reduced-schedule grants ever issued (registration-fee.md Campaign: "first Y names free").
+   * Total earned-tag grants ever issued (registration-fee.md Campaign: "first Y names free").
    * 0 (default) quotes every name the standard schedule. Env stays ACCOUNT_FREE_WAIVER_MAX for
    * deploy compatibility.
    */
-  reducedTermsMax: number
+  earnedTagMax: number
 
   /**
    * Keys limiter counters so client identifiers are never stored in the clear. Must be the SAME
@@ -186,14 +192,41 @@ function assertExactlyOneKey(
 }
 
 /**
- * A signed fee below the relayer's cut is a registration that can never land:
- * `RegistrationController._checkPayment` reverts the sweep, after the user has deposited.
+ * `names` are the env vars this kind's schedule was read from; every refusal names them, so an
+ * operator reading the boot log knows which value to adjust.
  */
-function assertFeeClearsSweep(envName: string, fee: bigint, sweepFee: bigint): void {
+function assertCorrectSchedule(
+  kind: RegistrationKind,
+  min: bigint,
+  fee: bigint,
+  sweepFee: bigint,
+  names: { min: string; fee: string },
+) {
+  if (min <= 0n) {
+    throw new Error(
+      `the ${kind} registration minimum (${min}) must be positive; the signer refuses a schedule ` +
+        `with no opening balance; raise ${names.min}`,
+    )
+  }
+
   if (fee < sweepFee) {
     throw new Error(
-      `${envName}=${fee} is below the registration sweep fee ${sweepFee}; every ` +
-        "registration sweep on that schedule would revert with RegistrationController__FeeBelowRelayerFee",
+      `the ${kind} registration fee (${fee}) is below the sweep fee (${sweepFee}); every ` +
+        "registration sweep on that schedule would revert with RegistrationController__FeeBelowRelayerFee" +
+        `; raise ${names.fee}`,
+    )
+  }
+
+  // A zero cut prices the floor as the minimum plus the fee: the portal's cut only moves the floor
+  // once it reaches the minimum, today it's far below any schedule this service signs. The wallets
+  // price the live cut, and report a quote whose floor outgrew the ask.
+  const cut = 0n
+  const ask = REGISTRATION_ASK_DEPOSIT_TOTAL[kind]
+  const floor = registrationFloor({ min, fee }, cut)
+  if (floor > ask) {
+    throw new Error(
+      `the ${kind} registration floor (${floor}) exceeds the deposit asked for (${ask}); every ` +
+        `deposit of the ask would be refused; lower ${names.min} or ${names.fee}`,
     )
   }
 }
@@ -266,25 +299,17 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     "ACCOUNT_REGISTRATION_SWEEP_FEE",
     REGISTRATION_SWEEP_FEE,
   )
-  const waivedFee = parseBigIntEnv("ACCOUNT_WAIVED_REGISTRATION_FEE", registrationSweepFee)
-  const waivedMin = parseBigIntEnv(
-    "ACCOUNT_WAIVED_REGISTRATION_MIN",
-    registrationController ? REGISTRATION_EARNED_DEPOSIT_TOTAL - waivedFee : 0n,
-  )
+  const earnedFee = parseBigIntEnv("ACCOUNT_REGISTRATION_EARNED_FEE", registrationSweepFee)
+  const earnedMin = parseBigIntEnv("ACCOUNT_REGISTRATION_EARNED_MIN", standardFallback)
   if (registrationController) {
-    assertFeeClearsSweep("ACCOUNT_REGISTRATION_FEE", registrationFee, registrationSweepFee)
-    assertFeeClearsSweep("ACCOUNT_WAIVED_REGISTRATION_FEE", waivedFee, registrationSweepFee)
-    // Both schedules need a positive opening balance: maybeSignTerms refuses to sign a zero
-    // minimum, so a zero standard min boots cleanly then hands every standard claim no terms — the
-    // caller silently falls back to the controller's immutable schedule and can be overcharged.
-    if (registrationMin <= 0n) {
-      throw new Error("ACCOUNT_REGISTRATION_MIN must be positive so the deposit exceeds the fee")
-    }
-    if (waivedMin <= 0n) {
-      throw new Error(
-        "ACCOUNT_WAIVED_REGISTRATION_MIN must be positive so the deposit exceeds the fee",
-      )
-    }
+    assertCorrectSchedule("standard", registrationMin, registrationFee, registrationSweepFee, {
+      min: "ACCOUNT_REGISTRATION_MIN",
+      fee: "ACCOUNT_REGISTRATION_FEE",
+    })
+    assertCorrectSchedule("earned_tag", earnedMin, earnedFee, registrationSweepFee, {
+      min: "ACCOUNT_REGISTRATION_EARNED_MIN",
+      fee: "ACCOUNT_REGISTRATION_EARNED_FEE",
+    })
   }
 
   // The ONE value the env wins over the profile on, and the exception is load-bearing: a keyed RPC
@@ -318,9 +343,9 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     registrationMin,
     registrationSweepFee,
     entitlementsToken: process.env.ACCOUNT_ENTITLEMENTS_TOKEN?.trim() ?? "",
-    waivedFee,
-    waivedMin,
-    reducedTermsMax: parseInt(process.env.ACCOUNT_FREE_WAIVER_MAX ?? "0", 10),
+    earnedFee,
+    earnedMin,
+    earnedTagMax: parseInt(process.env.ACCOUNT_FREE_WAIVER_MAX ?? "0", 10),
     // No default: a shared constant would be no secret at all, and a per-process random value
     // would silently un-share the counters. Only needed outside test mode, where the limiters
     // are pass-throughs and the store is never constructed.

@@ -4,6 +4,7 @@ import {
   type PendingRegistrationRecord,
   type SIPADepositRecord,
 } from "@obsidion/front-core"
+import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { DepositExitModal } from "../deposit/DepositExitModal"
@@ -13,6 +14,8 @@ import { PasskeyRefusal, type RefusalState } from "../identity/PasskeyRefusal"
 import { isPasskeyCancelled, isPasskeyPolicyError } from "@obsidion/passkey-web"
 import { reusePasskeyAccount, type OnboardingKeys } from "./oxideOnboarding"
 import { prepareRegistrationRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
+import { askedTotal } from "./registrationAsk"
+import { formatTokenAmount } from "./steps/DepositTermsRows"
 
 /**
  * The way off an address the earned quote cannot use. A funded one is recovered first, then
@@ -35,6 +38,11 @@ export function RegistrationRefundAction({
   const { gate, state, cancel } = useCeremonyGate()
   const recovered = useRegistrationRefunded(record)
   const restart = !holdsFunds && (recovered || unfunded)
+  const earnedAsk = formatTokenAmount(
+    askedTotal("earned_tag"),
+    tokenDecimalsForNetwork(getConfig().network),
+    WALLET_TOKEN_SYMBOL,
+  )
   useEffect(() => cancel, [cancel])
   const [deposit, setDeposit] = useState<SIPADepositRecord>()
   const [busy, setBusy] = useState(false)
@@ -72,10 +80,10 @@ export function RegistrationRefundAction({
     <section aria-label="Registration refund">
       <p>
         {unfunded
-          ? "Nothing was sent to this address, and its price is not the earned one. Request a new address at the earned 5 DAI price, then fund that new address."
+          ? `Nothing was sent to this address, and its price is not the earned one. Request a new address at the earned ${earnedAsk} price, then fund that new address.`
           : restart
-          ? "Your deposit was recovered. Request a new address at the earned 5 DAI price, then fund that new address. Your wallet access is unchanged."
-          : "This deposit cannot complete the old registration price. Recover it to your Ethereum wallet first, then register at the earned 5 DAI price. Do not send more to this address. Recovery requires ETH for gas."}
+          ? `Your deposit was recovered. Request a new address at the earned ${earnedAsk} price, then fund that new address. Your wallet access is unchanged.`
+          : `This deposit cannot complete the old registration price. Recover it to your Ethereum wallet first, then register at the earned ${earnedAsk} price. Do not send more to this address. Recovery requires ETH for gas.`}
       </p>
       {refusal ? (
         <PasskeyRefusal error={refusal} onRetry={() => void run()} />

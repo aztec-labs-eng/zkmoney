@@ -104,6 +104,12 @@ export function useSipaDeposits(): void {
         // Locked sessions return null; a healthy tick logs its counts so
         // silence always means "not running", never "ran and found nothing".
         if (result) console.debug("[sipaDeposits] sync:", result)
+        // Per-note failures are swallowed by the pass so one bad note can't stop the others, which
+        // leaves a deposit stuck with nothing said. Report the run, not each note.
+        if (result && result.failed > 0) {
+          console.warn("[sipaDeposits] sync left", result.failed, "note(s) unclaimed")
+          fireEvent("action_failed", { action: "deposit:sync", code: "note_sync_failed" })
+        }
         if (result && result.active === 0) nextDelay = IDLE_SYNC_INTERVAL_MS
         // A claim (or a reconciled crash-claim) changed the balance — sync the chain view.
         if (result && result.claimed + result.reconciled > 0) await loadAssets()

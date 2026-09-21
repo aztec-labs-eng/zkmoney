@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   buildWalletHandoffUrl,
   FREE_TAG_WINDOW_DAYS,
@@ -7,6 +7,7 @@ import {
   reservationIsFree,
   walletHandoffUrl,
 } from "../src/registration/handoff"
+import { depositAmount, depositDollars } from "../src/registration/registrationFee"
 
 const BASE = "http://localhost:5173"
 
@@ -73,10 +74,10 @@ describe("buildWalletHandoffUrl", () => {
       src: "campaign",
       rp: "localhost",
     })
-    // The same reservation, taken through an earned route, keeps both hints.
+    // The same reservation, taken through an earned route, keeps the hint.
     const earned = new URL(buildWalletHandoffUrl(BASE, "alice", reservation, null, true))
     expect(earned.searchParams.get("fee")).toBe("waived")
-    expect(earned.searchParams.get("terms")).toBeTruthy()
+    expect(earned.searchParams.get("terms")).toBeNull()
   })
 
   it("omits what it does not know: no waiver, no deadline, no public key", () => {
@@ -149,9 +150,8 @@ describe("walletHandoffUrl", () => {
     expect(reservationIsFree("bob", reservedAt + day)).toBe(false)
   })
 
-  // The controller verifies this struct, so it must reach the wallet byte-for-byte. Quoted on the
-  // reduced schedule, it only travels the earned route.
-  it("hands the operator-signed terms to the wallet", () => {
+  // The reservation still holds the signed terms locally for this site's own prompts.
+  it("keeps the signed terms off the wallet link", () => {
     const terms = {
       fee: "500000000000000000",
       minDeposit: "4500000000000000000",
@@ -162,13 +162,48 @@ describe("walletHandoffUrl", () => {
     }
     rememberReservation({ handle: "alice", free: true, reservedAt: Date.now(), terms })
     expect(reservationTerms("alice")).toEqual(terms)
+    expect(new URL(walletHandoffUrl("alice", true)).searchParams.get("terms")).toBeNull()
+  })
 
-    const encoded = new URL(walletHandoffUrl("alice", true)).searchParams.get("terms")
-    expect(encoded).toBeTruthy()
-    const decoded = JSON.parse(
-      atob((encoded as string).replace(/-/g, "+").replace(/_/g, "/")),
-    ) as typeof terms
-    expect(decoded).toEqual(terms)
+  // The deposit prompt is what a visitor is asked to send, not the floor the signed terms set.
+  it("prompts for the deposit each kind is asked for, not the floor behind it", () => {
+    const reservedAt = Date.now()
+    const signed = (fee: string, minDeposit: string, reduced: boolean) => ({
+      fee,
+      minDeposit,
+      nonce: "1",
+      deadline: "1790000000",
+      signature: `0x${"ef".repeat(65)}` as `0x${string}`,
+      reduced,
+    })
+    rememberReservation({
+      handle: "alice",
+      free: false,
+      reservedAt,
+      terms: signed("5000000000000000000", "9500000000000000000", false),
+    })
+    expect(reservationIsFree("alice", reservedAt)).toBe(false)
+    expect(depositAmount("standard")).toBe("15 DAI")
+
+    rememberReservation({
+      handle: "alice",
+      free: true,
+      reservedAt,
+      terms: signed("500000000000000000", "4400000000000000000", true),
+    })
+    expect(reservationIsFree("alice", reservedAt)).toBe(true)
+    expect(depositAmount("earned_tag")).toBe("5 DAI")
+  })
+
+  it("names no deposit at all when this build asks for none", () => {
+    vi.stubEnv("VITE_REGISTRATION_ASK_DEPOSIT_TOTAL", "0")
+    try {
+      expect(depositAmount("standard")).toBeNull()
+      expect(depositDollars("standard")).toBeNull()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    expect(depositDollars("standard")).toBe("$15")
   })
 
   // The signed fee outranks the window: a claim that priced the tag is the authority.

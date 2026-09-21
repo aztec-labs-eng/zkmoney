@@ -33,7 +33,7 @@ minDeposit, uint256 nonce, uint256 deadline, bytes signature)`. Worst-case broad
 
 **account-service** (`packages/backend/account-service`): `/domain/sign` responses carry `terms`
 whenever `OXIDE_REGISTRATION_CONTROLLER` is configured — the reduced schedule
-(`ACCOUNT_WAIVED_REGISTRATION_FEE/MIN`, default 0/0) while the `ACCOUNT_FREE_WAIVER_MAX` cap has
+(`ACCOUNT_REGISTRATION_EARNED_FEE/MIN`, default 0/0) while the `ACCOUNT_FREE_WAIVER_MAX` cap has
 room, the standard one (`ACCOUNT_REGISTRATION_FEE/MIN`, required with the contract set) after. The
 waiver ledger becomes the terms ledger (`terms_grants`): one row per name, nonce globally unique
 across ALL signed terms, amounts recorded at first issuance so a re-sign reproduces identical values

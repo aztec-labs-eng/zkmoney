@@ -41,7 +41,8 @@ import { keccak256 } from "@aztec/foundation/crypto/keccak"
 import { Fr } from "@aztec/aztec.js/fields"
 import { canonicalGenerationStack } from "src/core"
 import { formatUnits, type Address, type Hex, type PublicClient } from "viem"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
+import { registrationFloor } from "@obsidion/core/constants"
 import {
   fetchSipaNotes,
   readBlockTimeMs,
@@ -52,6 +53,7 @@ import {
   readRecoveredEvents,
   readSipaFundingStatus,
   readSweepEvents,
+  type SipaFundingStatus,
   type SipaFundingTransfer,
   type SipaNote,
   type SIPABroadcasterContract,
@@ -89,6 +91,12 @@ export interface SipaClaimsNode {
  * nothing (inbox-index dedup); missing one strands the deposit.
  */
 const SCAN_REORG_OVERLAP_BLOCKS = 128n
+
+/**
+ * Floor under the resumed window. An unresolved sweep pins the cursor while the head runs on, so
+ * without this the window grows without bound and costs another `getLogs` chunk every tick.
+ */
+const MAX_SCAN_SPAN_BLOCKS = 50_000n
 
 /** How long a SIPA stays on the per-tick lane after discovery. */
 const FRESH_SCAN_WINDOW_MS = 10 * 60_000
@@ -177,6 +185,16 @@ export interface SipaDepositSyncDeps {
    * only when the funder matches the record's connected-session wallet.
    */
   onFundingWalletDetected?: (params: SipaFundingWalletDetected) => Promise<void>
+  /**
+   * The schedule a registration SIPA's sweep is priced against, for the addresses this wallet
+   * registered. Without it a deposit short of the schedule's floor reads as sweepable and is
+   * stamped with a credit the chain will never pay.
+   *
+   * Undefined for an address this wallet did not register: a plain deposit, classified on the fee
+   * and the cut alone. Null for one it did whose schedule is not in hand, which holds the phase for
+   * a later pass.
+   */
+  registrationScheduleFor?: (sipa: Address) => RegistrationSchedule | null | undefined
 }
 
 export interface SipaDepositSyncResult {
@@ -282,13 +300,19 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
   const now = Date.now()
 
   // Priced off the implementation the address derives from, one read per implementation per run —
-  // and none at all if no SIPA reaches the probe.
+  // and none at all if no SIPA reaches the probe. A failed read is dropped from the map, so one
+  // transient RPC error leaves only its own note unpriced.
   const fees = new Map<string, Promise<bigint>>()
   const feeFor = (implementation: EthAddress) => {
     const key = implementation.toString() as Address
-    let fee = fees.get(key)
-    if (!fee) fees.set(key, (fee = readDepositFee(deps.publicClient, key)))
-    return fee
+    const cached = fees.get(key)
+    if (cached) return cached
+    const pending = readDepositFee(deps.publicClient, key)
+    fees.set(key, pending)
+    pending.catch(() => {
+      if (fees.get(key) === pending) fees.delete(key)
+    })
+    return pending
   }
   const registrationImplementation = () =>
     registrationSipaImplementation(
@@ -298,8 +322,15 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     ).then((address) => EthAddress.fromString(address))
   // The other half of the deposit floor. A per-deployment immutable, so one lazy read per run.
   let cutRead: Promise<bigint> | undefined
-  const fpcFundingCut = () =>
-    (cutRead ??= readFpcFundingCut(deps.publicClient, tuple.portal as Address))
+  const fpcFundingCut = () => {
+    if (!cutRead) {
+      const pending = (cutRead = readFpcFundingCut(deps.publicClient, tuple.portal as Address))
+      pending.catch(() => {
+        if (cutRead === pending) cutRead = undefined
+      })
+    }
+    return cutRead
+  }
   const fundingTokens = deps.fundingTokens?.length ? deps.fundingTokens : [deps.token]
   const run: SyncRunContext = {
     head,
@@ -564,12 +595,7 @@ async function syncOneNote(
 
   // Resume where the last scan stopped; the full look-back runs only for a SIPA never scanned.
   const scannedThrough = record?.lastScannedBlock ? BigInt(record.lastScannedBlock) : undefined
-  const fromBlock =
-    scannedThrough === undefined
-      ? undefined
-      : scannedThrough > SCAN_REORG_OVERLAP_BLOCKS
-      ? scannedThrough - SCAN_REORG_OVERLAP_BLOCKS
-      : 0n
+  const fromBlock = scannedThrough === undefined ? undefined : resumeFrom(scannedThrough, run.head)
 
   // Funding attribution: the token-level sender of the first Transfer into the
   // SIPA — the data the retired gateway's Transfer scan used to report. Shares
@@ -622,51 +648,77 @@ async function syncOneNote(
         )}… has no sweeps on L1 yet (sweep in flight, or derived address mismatch)`,
       )
     }
+    // Both halves of the floor at once, and settled: an RPC failure on either must not cost the
+    // note its funding and sweep reads.
+    const [feeRead, cutRead] = await Promise.allSettled([
+      run.feeFor(implementation),
+      run.fpcFundingCut(),
+    ])
+    const priced = feeRead.status === "fulfilled" && cutRead.status === "fulfilled"
+    const cut = cutRead.status === "fulfilled" ? cutRead.value : 0n
+    // A registration SIPA routes the schedule fee, which is at least the implementation's own.
+    const fee = bigMax(
+      feeRead.status === "fulfilled" ? feeRead.value : 0n,
+      BigInt(record?.registrationFee ?? 0),
+    )
+    const schedule =
+      intent === "registration" ? deps.registrationScheduleFor?.(sipaAddress) : undefined
+    // The floor cannot be priced: an unread immutable would floor it at zero and make dust look
+    // sweepable, or the registration's schedule is not in hand. The balance is recorded and the
+    // phase held for a pass that can price it.
+    const undecided = !priced || schedule === null
+    const accepted = (balance: bigint) => !schedule || balance >= registrationFloor(schedule, cut)
+    // `sweepable` covers the per-transaction window alone. The portal meters a global rate-limited
+    // cap besides, which nothing here reads, so a balance inside the window can still be refused.
+    const classify = (status: SipaFundingStatus): SipaFundingStatus =>
+      status.sweepable && !accepted(status.scaledBalance) ? { ...status, sweepable: false } : status
     // Prefer a sweepable token, otherwise the largest normalized balance for recovery.
-    // Dust in an earlier token must not hide funding in another accepted token.
-    const fee = await run.feeFor(implementation)
-    const cut = await run.fpcFundingCut()
+    // Dust in an earlier token must not hide funding in another accepted token. An undecided pass
+    // prices the floor at zero, so `sweepable` means nothing: every token is probed and the
+    // largest balance wins.
     let fundedWith = deps.token
-    let funding = await readSipaFundingStatus(deps.publicClient as never, {
-      sipa: sipaAddress as never,
-      token: deps.token.address as never,
-      implementation: implementation.toString() as never,
-      fee,
-      fpcFundingCut: cut,
-    })
-    for (const fundingToken of run.fundingTokens) {
-      if (funding.sweepable) break
-      if (fundingToken.address.toLowerCase() === deps.token.address.toLowerCase()) continue
-      const status = await readSipaFundingStatus(deps.publicClient as never, {
+    let funding = classify(
+      await readSipaFundingStatus(deps.publicClient as never, {
         sipa: sipaAddress as never,
-        token: fundingToken.address as never,
+        token: deps.token.address as never,
         implementation: implementation.toString() as never,
         fee,
         fpcFundingCut: cut,
-        balanceScale: feeScale(deps.token, fundingToken),
-      })
-      if (
-        status.sweepable ||
-        status.balance * feeScale(deps.token, fundingToken) >
-          funding.balance * feeScale(deps.token, fundedWith)
-      ) {
+      }),
+    )
+    for (const fundingToken of run.fundingTokens) {
+      if (!undecided && funding.sweepable) break
+      if (fundingToken.address.toLowerCase() === deps.token.address.toLowerCase()) continue
+      const status = classify(
+        await readSipaFundingStatus(deps.publicClient as never, {
+          sipa: sipaAddress as never,
+          token: fundingToken.address as never,
+          implementation: implementation.toString() as never,
+          fee,
+          fpcFundingCut: cut,
+          balanceScale: feeScale(deps.token, fundingToken),
+        }),
+      )
+      if ((!undecided && status.sweepable) || status.scaledBalance > funding.scaledBalance) {
         funding = status
         fundedWith = fundingToken
       }
     }
     // Capture the gross funding + fee here — the third-party flow has no hook
     // to stamp them, and this is the only point both are in hand before a
-    // sweep overwrites `amount` with the net.
+    // sweep overwrites `amount` with the net. An unpriced pass writes neither, and the UI shows
+    // the gross until a later pass reads the fee.
     const funded = {
       amount: formatUnits(funding.balance, fundedWith.decimals),
-      fee: (bigMax(funding.fee, BigInt(record?.registrationFee ?? 0)) + cut).toString(),
-      fpcFundingCut: cut.toString(),
+      ...(priced ? { fee: (fee + cut).toString(), fpcFundingCut: cut.toString() } : {}),
       tokenAddress: fundedWith.address,
       tokenSymbol: fundedWith.symbol,
       tokenDecimals: fundedWith.decimals,
     }
     const scanned = { lastScannedBlock: run.head.toString(), lastScanAt: run.now }
-    if (funding.balance > 0n && !funding.sweepable) {
+    if (undecided && funding.balance > 0n) {
+      await deps.store.upsert(sipaAddress, { phase, ...funded, ...scanned }, fallback)
+    } else if (funding.balance > 0n && !funding.sweepable) {
       // Outside the sweep window — the balance is at or below the sweep fee plus the portal's
       // funding cut, or what clears both exceeds the per-transaction cap. No sweep moves it.
       await deps.store.upsert(
@@ -726,20 +778,39 @@ async function syncOneNote(
   const claimedIndexes = new Set(record?.claimedInboxIndexes ?? [])
 
   // A deposit swept before the wallet's first scan skips the funding probe entirely, so the sweep
-  // writes are the only place its fee can land. Both reads are run-level immutables.
+  // writes are the only place its fee can land. Both reads are run-level immutables. Neither may
+  // fail the write it decorates: the claim it follows has already landed on L2, and a throw here
+  // would leave the record marked unclaimed until a later pass reconciles it.
   const feeBreakdown = async (): Promise<Partial<SIPADepositRecord>> => {
     const stored = deps.store.get(sipaAddress) ?? record
     if (stored?.fee != null && stored.fpcFundingCut != null) return {}
-    const [sweepFee, cut] = await Promise.all([run.feeFor(implementation), run.fpcFundingCut()])
+    const [sweepFee, cut] = await Promise.allSettled([
+      run.feeFor(implementation),
+      run.fpcFundingCut(),
+    ])
+    if (sweepFee.status !== "fulfilled" || cut.status !== "fulfilled") return {}
     return {
-      fee: (bigMax(sweepFee, BigInt(stored?.registrationFee ?? 0)) + cut).toString(),
-      fpcFundingCut: cut.toString(),
+      fee: (bigMax(sweepFee.value, BigInt(stored?.registrationFee ?? 0)) + cut.value).toString(),
+      fpcFundingCut: cut.value.toString(),
     }
+  }
+
+  // A claimed sweep is skipped from here on, so a fee its own pass lost to a failed read has no
+  // other pass to land in, and the deposit never shows its net.
+  const repriceIfUnpriced = async () => {
+    const stored = deps.store.get(sipaAddress) ?? record
+    if (!stored || stored.fee != null) return
+    const patch = await feeBreakdown()
+    if (Object.keys(patch).length === 0) return
+    await deps.store.upsert(sipaAddress, { ...patch, phase: stored.phase })
   }
 
   for (const sweep of sweeps) {
     const indexKey = sweep.index.toString()
-    if (claimedIndexes.has(indexKey)) continue
+    if (claimedIndexes.has(indexKey)) {
+      await repriceIfUnpriced()
+      continue
+    }
 
     // A replayed deposit settles at its sweep block whether this device claims it or an earlier one
     // did; a deposit already on record settles when its claim lands.
@@ -840,4 +911,10 @@ async function syncOneNote(
 
 function bigMax(a: bigint, b: bigint): bigint {
   return a > b ? a : b
+}
+
+/** The resumed scan's lower bound: the cursor with its reorg overlap, never below the span floor. */
+function resumeFrom(scannedThrough: bigint, head: bigint): bigint {
+  const overlapped = bigMax(scannedThrough - SCAN_REORG_OVERLAP_BLOCKS, 0n)
+  return bigMax(overlapped, bigMax(head - MAX_SCAN_SPAN_BLOCKS, 0n))
 }

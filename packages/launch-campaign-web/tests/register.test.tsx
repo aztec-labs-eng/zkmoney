@@ -81,6 +81,7 @@ beforeEach(() => {
     handle: "alice",
     inviteCountGeneral: 0,
     inviteCountShareOnX: 0,
+    tagEarned: false,
   })
   metrics.ping.mockReset()
   join.mockReset()

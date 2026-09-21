@@ -60,9 +60,9 @@ describe("domainOnlyConfig", () => {
       registrationFee: 0n,
       registrationMin: 0n,
       registrationSweepFee: 0n,
-      waivedFee: 0n,
-      waivedMin: 0n,
-      reducedTermsMax: 0,
+      earnedFee: 0n,
+      earnedMin: 0n,
+      earnedTagMax: 0,
       rateLimitPepper: TEST_PEPPER,
       acceptedCredentials: ["bootstrap-key"],
     })

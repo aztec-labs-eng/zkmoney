@@ -1,6 +1,6 @@
 /**
  * The wallet-funding sheet's gates: the charged total (amount + fee) against the wallet's balance,
- * the fee having loaded, screening, and the confirm step — the guards the Receive screen used to own.
+ * the fee having loaded, the per-transaction cap, screening, and the confirm step.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -165,6 +165,26 @@ describe("DepositFromWalletModal", () => {
     await render(undefined)
     await type("5")
     expect(button("Deposit money").disabled).toBe(true)
+  })
+
+  it("refuses a send over the cap and names the maximum it will take", async () => {
+    const { TX_AMOUNT_CAP } = await import("@obsidion/sdk")
+    const { DEFAULT_DECIMALS } = await import("@obsidion/core/constants")
+    const { formatUnits } = await import("viem")
+    const { usdFigure } = await import("../src/ui/format")
+    const cap = formatUnits(TX_AMOUNT_CAP, DEFAULT_DECIMALS)
+    balance.current = holds("5000")
+
+    await render("0.5")
+    await type(String(Number(cap) + 1))
+    expect(button("Deposit money").disabled).toBe(true)
+    expect(container.textContent).toContain(`Deposit up to ${usdFigure(cap)} at a time`)
+    // Nothing lands, so nothing is quoted as received either.
+    expect(container.textContent).toContain("$--")
+
+    await type(cap)
+    expect(container.textContent).not.toContain("Deposit up to")
+    expect(button("Deposit money").disabled).toBe(false)
   })
 
   it("is gated on the sender clearing screening", async () => {

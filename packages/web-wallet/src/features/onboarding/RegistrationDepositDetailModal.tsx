@@ -3,6 +3,7 @@ import { useEffect, useState } from "react"
 import { Link } from "react-router-dom"
 import { useDepositAdmission } from "../identity/admission"
 import type { Address } from "viem"
+import type { RegistrationKind } from "@obsidion/core/types"
 import { useAztecContext, useScreener, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { readSweepEvents } from "@obsidion/sdk"
 import {
@@ -30,7 +31,7 @@ import { GateStep } from "../identity/PhoneSteps"
 import { reusePasskeyAccount } from "./oxideOnboarding"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrationSweep"
-import { useDepositSkim, type RegistrationTerms } from "./registrationTerms"
+import type { RegistrationTerms, SweepDeductions } from "./registrationTerms"
 import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import { DepositAddressRow, DepositPayBlock } from "./steps/DepositAddress"
 import type { RegistrationFunding } from "./registrationFunding"
@@ -80,39 +81,51 @@ export function RegistrationDepositDetailModal({
   record,
   terms,
   funding,
+  sweepFee,
+  deductions,
   amount,
   deposited,
   feeLabel,
-  skimLabel,
   cutLabel,
   pay,
   onClose,
 }: {
   record: PendingRegistrationRecord
   terms: RegistrationTerms | null
-  funding?: RegistrationFunding
+  /** Undefined while the funding read is out; null when nothing reached the address. The gross row
+   *  waits for a value. */
+  funding?: RegistrationFunding | null
+  /** The relayer's cut on a sweep, and the portal's. Undefined until they are known; the refund
+   *  verdict waits on them rather than guessing. */
+  sweepFee?: bigint
+  deductions?: SweepDeductions
   /** Headline figure, as the feed row shows it: the credit the sweep produces. */
   amount: string
   /** What the sender actually put at the address (gross), when known. */
   deposited?: string
-  /** The fee the deposit covers; an earned tag's says the tag price was waived. */
-  feeLabel: string
-  /** The bridge's sweep skim, once the deposit covers the total. */
-  skimLabel?: string
+  /** The fee the deposit covers; an earned tag's says the tag price was waived. Absent until the
+   *  schedule that prices it is known. */
+  feeLabel?: string
   /** Portal cut that funds sponsored gas. */
   cutLabel?: string
   /** Set while the address still needs funds: renders the pay QR + address inline. */
-  pay?: { token: Address; chainId: number; total: bigint; tokenSymbol: string }
+  pay?: {
+    token: Address
+    chainId: number
+    total: bigint
+    tokenSymbol: string
+    kind?: RegistrationKind
+  }
   onClose: () => void
 }) {
   const depositAdmitted = useDepositAdmission(record)
   const refunded = useRegistrationRefunded(record)
-  const sweepFee = useDepositSkim(getConfig())
   const needsRefund = registrationNeedsRefund(
     record,
     terms,
     depositAdmitted || refunded,
-    sweepFee || undefined,
+    sweepFee,
+    deductions?.fpcCut,
   )
   const status = needsRefund
     ? { label: "Refund needed for earned price", badge: "pending" as const }
@@ -150,14 +163,27 @@ export function RegistrationDepositDetailModal({
       )}
       <ConfirmationSheetDetailRow
         label="Deposited"
-        value={deposited ?? amount.replace(/^\+/, "")}
+        value={
+          <span data-testid="registration-detail-deposited">
+            {deposited ?? amount.replace(/^\+/, "")}
+          </span>
+        }
       />
-      <ConfirmationSheetDetailRow label="Registration fee" value={feeLabel} />
-      {skimLabel && <ConfirmationSheetDetailRow label="Deposit fee" value={skimLabel} />}
-      {cutLabel && <ConfirmationSheetDetailRow label="Gas sponsorship" value={cutLabel} />}
+      {feeLabel && (
+        <ConfirmationSheetDetailRow
+          label="Registration fee"
+          value={<span data-testid="registration-detail-fee">{feeLabel}</span>}
+        />
+      )}
+      {cutLabel && (
+        <ConfirmationSheetDetailRow
+          label="Gas sponsorship"
+          value={<span data-testid="registration-detail-cut">{cutLabel}</span>}
+        />
+      )}
       {terms && terms.deadline > 0 && (
         <ConfirmationSheetDetailRow
-          label="Reserved until"
+          label="Amount held until"
           value={whenLabel(terms.deadline * 1000)}
         />
       )}
@@ -182,7 +208,7 @@ export function RegistrationDepositDetailModal({
       )}
       {pay && !depositAdmitted && !needsRefund && (
         <div style={{ marginTop: 16 }}>
-          <DepositAddressRow address={record.sipaAddress as Address} />
+          <DepositAddressRow address={record.sipaAddress as Address} kind={pay.kind} />
           <DepositPayBlock
             address={record.sipaAddress as Address}
             token={pay.token}

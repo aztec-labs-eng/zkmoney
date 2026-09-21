@@ -26,9 +26,9 @@ import {
   readNameOf,
   readUserAddress,
 } from "@oxide/l1-contracts"
-import type { OxideEnvTuple, RegistrationIntent } from "@obsidion/core/types"
+import type { OxideEnvTuple, RegistrationIntent, RegistrationSchedule } from "@obsidion/core/types"
+import { registrationFloor } from "@obsidion/core/constants"
 import { requireNonZeroL1Address } from "@obsidion/core/oxide"
-import { REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
 import { deploymentScanRange } from "./deploymentScanRange"
 import {
   MAX_NONCE,
@@ -322,31 +322,30 @@ const REGISTRATION_IMMUTABLES_ABI = [
 ] as const
 
 /**
- * L1 deposit/sweep reads for the detection tick. The `floor` prices the registry's own requirement
- * (the signed terms when held, else `REGISTRATION_MIN` + `REGISTRATION_FEE`), never below the least
- * balance the sweep accepts — one unit over the implementation's `depositFee()` plus the portal's
- * funding cut — so a deposit the sweep would refuse never reads funded. The immutables come from the chain
- * (read once, cached); the mirrored constants only answer a failed read. The floor is a progress
- * signal — the Registry read is the authoritative confirmation.
+ * L1 deposit/sweep reads for the detection tick. The `floor` is the bar a registration sweep
+ * accepts: the schedule (the signed terms when held, else the immutable one read from the chain)
+ * priced against the portal's funding cut, so a deposit the sweep would refuse never reads funded.
+ * The schedule, the portal's cut and the implementation's sweep fee are each read once and cached;
+ * a failed read drops its cache, and until it lands the floor stays unknown. The floor is a
+ * progress signal — the Registry read is the authoritative confirmation.
  */
 export function createRegistrationDepositReader(deps: {
   publicClient: PublicClient
-  /** The blessed RegistrationSIPA implementation. Its `depositFee()` is the skim this rail's own
-   *  sweep pays — a heavier one than a plain deposit's, and the reason the two are read apart. */
+  /** The blessed RegistrationSIPA implementation, the one a registration address derives from. */
   registrationImplementation: Address
-  /** NameRegistry — holds the schedule immutables on pre-controller-split pins. */
+  /** NameRegistry. Deployments older than the RegistrationController keep the schedule immutables here. */
   registry: Address
-  /** OxidePortal, for the funding cut the sweep pays on top of `depositFee()`. */
+  /** OxidePortal, for the funding cut the floor is priced against. */
   portal: Address
-  /** The blessed RegistrationController; when present its immutables price the default floor
-   *  (the schedule moved off the registry at the controller split). */
+  /** The blessed RegistrationController, which holds the schedule immutables on deployments that
+   *  have one. */
   registrationController?: Address
   /** This account's signed-terms amounts when the wallet holds them (the record has no bearer
    *  material); undefined prices the floor off the immutable schedule. */
   termsFor?: (account: string) => { fee: bigint; minDeposit: bigint } | undefined
 }): RegistrationDepositReader {
   const scheduleHolder = deps.registrationController ?? deps.registry
-  let immutables: Promise<{ min: bigint; fee: bigint }> | undefined
+  let immutables: Promise<RegistrationSchedule | undefined> | undefined
   const registrationImmutables = () =>
     (immutables ??= Promise.all([
       deps.publicClient.readContract({
@@ -363,10 +362,30 @@ export function createRegistrationDepositReader(deps: {
       ([min, fee]) => ({ min, fee }),
       (err) => {
         immutables = undefined
-        logger.warn("registration immutables read failed; floor falls back to mirrored constants", {
+        logger.warn("registration immutables read failed; the schedule stays unknown", {
           error: String(err),
         })
-        return { min: REGISTRATION_MIN, fee: REGISTRATION_FEE }
+        return undefined
+      },
+    ))
+  let fundingCut: Promise<bigint | undefined> | undefined
+  const portalFundingCut = () =>
+    (fundingCut ??= readFpcFundingCut(deps.publicClient, deps.portal).catch((err) => {
+      fundingCut = undefined
+      logger.warn("portal funding cut read failed; the floor stays unknown", {
+        error: String(err),
+      })
+      return undefined
+    }))
+  let sweepFee: Promise<bigint | undefined> | undefined
+  const implementationSweepFee = () =>
+    (sweepFee ??= readDepositFee(deps.publicClient, deps.registrationImplementation).catch(
+      (err) => {
+        sweepFee = undefined
+        logger.warn("registration sweep fee read failed; the floor stays unknown", {
+          error: String(err),
+        })
+        return undefined
       },
     ))
   return {
@@ -389,20 +408,22 @@ export function createRegistrationDepositReader(deps: {
       (await readSweepEvents(deps.publicClient, sipa)).map((s) => ({ txHash: s.txHash })),
     floor: async (token, account) => {
       const terms = deps.termsFor?.(account)
-      const [schedule, sweepFee, cut] = await Promise.all([
+      const [schedule, cut, sweep] = await Promise.all([
         terms
           ? Promise.resolve({ min: terms.minDeposit, fee: terms.fee })
           : registrationImmutables(),
-        readDepositFee(deps.publicClient, deps.registrationImplementation),
-        readFpcFundingCut(deps.publicClient, deps.portal),
+        portalFundingCut(),
+        implementationSweepFee(),
       ])
-      const owed = schedule.min + schedule.fee
-      // A sweep needs strictly more than its own take, so the least balance it accepts is one unit
-      // above the skim.
-      const sweepable = sweepFee + cut + 1n
-      return owed > sweepable ? owed : sweepable
+      if (schedule === undefined || cut === undefined || sweep === undefined) return undefined
+      if (schedule.fee < sweep) return null
+      return registrationFloor(schedule, cut)
     },
-    scheduleFee: () => registrationImmutables().then((schedule) => schedule.fee),
+    scheduleFee: () =>
+      registrationImmutables().then((schedule) => {
+        if (schedule === undefined) throw new Error("registration schedule unreadable")
+        return schedule.fee
+      }),
   }
 }
 

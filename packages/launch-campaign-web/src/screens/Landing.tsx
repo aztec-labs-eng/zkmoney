@@ -7,6 +7,7 @@ import { Backdrop, GradientButton, LandingHeader } from "../components/Chrome"
 import { Spinner } from "../components/Modal"
 import { arrivedViaInvite } from "../invites"
 import { FREE_TAG_WINDOW_DAYS } from "../registration/handoff"
+import { depositDollars } from "../registration/registrationFee"
 import { pingOncePerVisit } from "../lib/metrics"
 import { trafficSource } from "../lib/trafficSource"
 import { Register } from "./Register"
@@ -49,6 +50,7 @@ function FeatureCallout({
 export function Landing() {
   const stats = useQueueStats()
   const [picking, setPicking] = useState(false)
+  const deposit = depositDollars()
   useEffect(() => {
     pingOncePerVisit("campaign_landing_view", {
       source: trafficSource(),
@@ -87,12 +89,16 @@ export function Landing() {
             title="Earn it free"
             text="Invite 3 friends, or verify as a past zk.money user."
           />
-          <span className="lcw-landing__divider" />
-          <FeatureCallout
-            icon={<img src={iconWalletLine} alt="" width={14} height={14} />}
-            title="Instant access"
-            text="Get in today for $15. $5 of it stays in your wallet."
-          />
+          {deposit !== null && (
+            <>
+              <span className="lcw-landing__divider" />
+              <FeatureCallout
+                icon={<img src={iconWalletLine} alt="" width={14} height={14} />}
+                title="Instant access"
+                text={`Get in today for ${deposit}.`}
+              />
+            </>
+          )}
         </div>
         <p className="lcw-landing__terms">
           <a href="/terms">TERMS AND CONDITIONS</a>

@@ -125,19 +125,23 @@ function notificationTimestamp(item: BridgeActivityItem): number | undefined {
 
 /**
  * The figure the push names. A withdrawal names the burn, the same figure its activity row carries;
- * a deposit names what credits the balance once the fee has come off. A recovered deposit is the
- * exception, since `recoverERC20` returns the whole balance and no fee was ever taken.
+ * a deposit names what credits the balance once the fee has come off.
  */
 function amountLabel(item: BridgeActivityItem): string {
-  const amount =
-    item.kind === "bridge.withdrawal"
-      ? item.record.amount
-      : item.record.phase === "recovered"
-      ? depositAmounts(item.record).grossDisplay
-      : depositAmounts(item.record).netDisplay
+  const amount = item.kind === "bridge.withdrawal" ? item.record.amount : depositFigure(item.record)
   // At cents like the activity row; a sweep is stamped at the pool token's full precision.
   const cents = formatUnits(parseUnits(amount, AMOUNT_MAX_DECIMALS), AMOUNT_MAX_DECIMALS)
   return `${cents} ${item.record.tokenSymbol}`
+}
+
+/**
+ * Net, except where it would overstate the credit: `recoverERC20` returns the whole balance with no
+ * fee taken, and an unpriced record reads its net as its gross.
+ */
+function depositFigure(record: SIPADepositRecord): string {
+  const amounts = depositAmounts(record)
+  if (record.phase === "recovered" || !amounts.feeKnown) return amounts.grossDisplay
+  return amounts.netDisplay
 }
 
 function targetForItem(item: BridgeActivityItem): BridgeNotificationTarget {

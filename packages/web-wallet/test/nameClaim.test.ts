@@ -86,11 +86,47 @@ describe("requireNameClaim", () => {
     expect(loadRegistrationTerms(RECORD.account, "alice")?.deadline).toBe(1)
   })
 
+  it("keeps the signed schedule when the re-issued claim carries none", async () => {
+    saveRegistrationTerms({
+      account: RECORD.account,
+      tag: "alice",
+      deadline: 1,
+      fee: "1",
+      minDeposit: "4",
+      feeWaived: true,
+      depositAmount: "5",
+    })
+    const deadline = String(Math.floor(Date.now() / 1000) + 3600)
+    mocks.signDomain.mockResolvedValue({ signature: "0xbeef", nonce: "2", deadline })
+    await requireNameClaim({ ...RECORD, fee: "1" }, KEYS)
+    // A claim with no terms is not evidence the earlier ones were wrong; only the deadline moves.
+    expect(loadRegistrationTerms(RECORD.account, "alice")).toMatchObject({
+      deadline: Number(deadline),
+      fee: "1",
+      minDeposit: "4",
+      feeWaived: true,
+      depositAmount: "5",
+    })
+  })
+
   it("returns a live matching cached claim without touching the server", async () => {
     await NameClaimStore.get().put(cachedClaim())
     const claim = await requireNameClaim(RECORD, KEYS)
     expect(claim.signature).toBe("0xcafe")
     expect(mocks.signDomain).not.toHaveBeenCalled()
+  })
+
+  it("treats a cached claim with no schedule as a miss for a record with a committed fee", async () => {
+    await NameClaimStore.get().put(cachedClaim())
+    mocks.signDomain.mockResolvedValue({
+      signature: "0xbeef",
+      nonce: "2",
+      deadline: "9999999999",
+      terms: { fee: "1", minDeposit: "4", nonce: "2", deadline: "9999999999", signature: "0xcd" },
+    })
+    // The cached claim prices nothing, so it cannot register an address committed to a fee.
+    expect((await requireNameClaim({ ...RECORD, fee: "1" }, KEYS)).terms?.fee).toBe("1")
+    expect(mocks.signDomain).toHaveBeenCalledTimes(1)
   })
 
   it("does not reuse the old quote for a replacement address with a different committed fee", async () => {

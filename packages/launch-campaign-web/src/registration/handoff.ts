@@ -98,12 +98,10 @@ function storedReservation(handle: string): ReservationHint | null {
 }
 
 /**
- * `/claim/<handle>?entry=passkey&src=campaign[&fee=waived&until=…&cred=…&pk=…&terms=…]` on the
- * wallet's origin. `entry` says the passkey exists; `src` is a constant cohort label for the
- * wallet's analytics entry breakdown (never a per-user id); the rest are the hints above, each
- * omitted when unknown.
- * `terms` is the operator-signed SignedTerms struct, base64url JSON: the amounts the controller
- * verifies, so the wallet can quote this name without re-deriving them.
+ * `/claim/<handle>?entry=passkey&src=campaign[&fee=waived&until=…&cred=…&pk=…]` on the wallet's
+ * origin. `entry` says the passkey exists; `src` is a constant cohort label for the wallet's
+ * analytics entry breakdown (never a per-user id); the rest are the hints above, each omitted when
+ * unknown. The wallet re-signs the schedule with the claim server, so no amounts ride the link.
  *
  * `tagEarned` says which route the user took. The free-tag hints ride on it, so the paid route
  * cannot hand the wallet a waiver: a reservation may carry a free quote from before the tag was
@@ -120,10 +118,6 @@ export function buildWalletHandoffUrl(
   // Earning happens after reservation. Its old quote cannot suppress the earned-route hint;
   // the wallet re-signs against account-service's entitlement before revealing a deposit address.
   if (tagEarned) params.set("fee", "waived")
-  const freeTerms = reservation?.terms?.reduced === true
-  if (reservation?.terms && (tagEarned || !freeTerms)) {
-    params.set("terms", encodeTerms(reservation.terms))
-  }
   if (reservation?.deadline) params.set("until", reservation.deadline)
   if (passkey) {
     params.set("cred", passkey.credentialId)
@@ -152,11 +146,6 @@ export function reservationIsFree(handle: string, now = Date.now()): boolean {
 /** The signed terms held for `handle`, if a claim has been made under it. */
 export function reservationTerms(handle: string): SignedTermsResponse | null {
   return storedReservation(handle)?.terms ?? null
-}
-
-/** base64url so the struct survives a query string unescaped. */
-function encodeTerms(terms: SignedTermsResponse): string {
-  return btoa(JSON.stringify(terms)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
 }
 
 export function walletHandoffUrl(handle: string, tagEarned = false): string {

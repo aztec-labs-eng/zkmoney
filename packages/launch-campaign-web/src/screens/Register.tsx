@@ -130,6 +130,8 @@ export function Register({ onClose }: { onClose: () => void }) {
     avatarUrl: new URL("../assets/avatar-goose.png", import.meta.url).href,
     inviteCountGeneral: 0,
     inviteCountShareOnX: 0,
+    // A name just reserved has earned nothing yet; the next session read settles it.
+    tagEarned: false,
   })
 
   /** A dismissed sheet surfaces as NotAllowedError: return to where the click came from, quietly. */

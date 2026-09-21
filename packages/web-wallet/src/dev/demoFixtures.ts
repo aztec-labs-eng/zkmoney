@@ -160,10 +160,10 @@ function depositFrom(spec: DepositSpec, now: number): SIPADepositRecord {
 }
 
 /**
- * What a deposit costs: 0.5 DAI in all, the relayer's 0.25 sweep fee plus the portal's 0.25 funding
- * cut, with `DEMO_CUT` naming the portal's share of it. Every funded fixture carries both, because
- * the sync stamps them with the gross the moment it reads L1 — and both come off the fake chain's
- * own reads, so the seeded records and the Deposit screen quote the same floor.
+ * What a deposit costs in the demo: 0.35 DAI in all, with `DEMO_CUT` naming the portal's share of
+ * it. Every funded fixture carries both, because the sync stamps them with the gross the moment it
+ * reads L1 — and both come off the fake chain's own reads, so the seeded records and the Deposit
+ * screen quote the same floor.
  */
 const DEMO_FEE = quotedDepositFee(DEMO_DEPOSIT_FEE, DEMO_FPC_FUNDING_CUT).toString()
 const DEMO_CUT = DEMO_FPC_FUNDING_CUT.toString()
@@ -179,7 +179,7 @@ export function recoveryDeposits(now: number): SIPADepositRecord[] {
     {
       seed: "d1",
       phase: "recoverable" as const,
-      amount: "0.4",
+      amount: "0.2",
       ageMs: 3 * HOUR,
       fee: DEMO_FEE,
       fpcFundingCut: DEMO_CUT,
@@ -225,9 +225,9 @@ export function recoveryDeposits(now: number): SIPADepositRecord[] {
       seed: "d5",
       phase: "claimed" as const,
       // amount is the net: the sweep write overwrites the gross with formatUnits(net).
-      amount: "249.5",
+      amount: "249.65",
       ageMs: 5 * DAY,
-      netAmount: atomic("249.5"),
+      netAmount: atomic("249.65"),
       fee: DEMO_FEE,
       fpcFundingCut: DEMO_CUT,
       sweepTxHash: hash("7b"),
@@ -795,9 +795,9 @@ export function activityDeposits(now: number): SIPADepositRecord[] {
     {
       seed: "e3",
       phase: "pendingClaim" as const,
-      amount: "74.5",
+      amount: "74.65",
       ageMs: 2 * MINUTE,
-      netAmount: atomic("74.5"),
+      netAmount: atomic("74.65"),
       fee: DEMO_FEE,
       fpcFundingCut: DEMO_CUT,
       inboxIndex: "12",
@@ -806,7 +806,7 @@ export function activityDeposits(now: number): SIPADepositRecord[] {
     {
       seed: "e4",
       phase: "recoverable" as const,
-      amount: "0.4",
+      amount: "0.2",
       ageMs: 5 * HOUR,
       fee: DEMO_FEE,
       fpcFundingCut: DEMO_CUT,

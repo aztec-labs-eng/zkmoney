@@ -6,7 +6,11 @@
  */
 import { beforeEach, describe, expect, it } from "vitest"
 import type { Address, Hex } from "viem"
+import { formatUnits, parseUnits } from "viem"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { TX_AMOUNT_CAP } from "@obsidion/sdk"
 import {
+  depositWindowError,
   drainFundingTxStash,
   stampFundingTx,
   type FundingStamp,
@@ -117,5 +121,40 @@ describe("stampFundingTx", () => {
 
     expect(store.records.get(OTHER)).toMatchObject({ fundingTxHash: OTHER_HASH })
     expect([...pending]).toEqual([[SIPA, { fundingTxHash: HASH }]])
+  })
+})
+
+/**
+ * The gate every funding path runs through, including the desktop bridge. The bridge has no form of
+ * its own, so this gate is all that stands between a browser-approved transfer and a stranded
+ * deposit.
+ */
+describe("depositWindowError", () => {
+  const CAP = formatUnits(TX_AMOUNT_CAP, DEFAULT_DECIMALS)
+  const dai = (display: string) => parseUnits(display, 18)
+  const FEE = dai("0.35")
+
+  it("refuses a send at or below the quoted fee", () => {
+    expect(depositWindowError(FEE, FEE, 18, "DAI")).toContain(
+      "must exceed the deposit fee (0.35 DAI)",
+    )
+    expect(depositWindowError(dai("0.34"), FEE, 18, "DAI")).toBeDefined()
+  })
+
+  it("refuses a send whose credited amount would exceed the cap, naming the maximum", () => {
+    // The fee rides on top of what the portal meters, so the cap plus the fee is still accepted.
+    expect(depositWindowError(dai(CAP) + FEE, FEE, 18, "DAI")).toBeUndefined()
+    expect(depositWindowError(dai(CAP) + FEE + 1n, FEE, 18, "DAI")).toBe(
+      `Deposit up to ${CAP} DAI at a time`,
+    )
+  })
+
+  it("measures a 6-decimal token in its own units", () => {
+    const usdc = (display: string) => parseUnits(display, 6)
+    const fee = usdc("0.35")
+    expect(depositWindowError(usdc("100"), fee, 6, "USDC")).toBeUndefined()
+    expect(depositWindowError(usdc(CAP) + fee + 1n, fee, 6, "USDC")).toBe(
+      `Deposit up to ${CAP} USDC at a time`,
+    )
   })
 })

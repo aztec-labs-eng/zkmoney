@@ -9,6 +9,7 @@ import type { WebWalletConfig } from "../src/config/env"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
 import { getPendingStore } from "../src/features/onboarding/webRegistration"
 import { hasDepositAdmission, recordDepositAdmission } from "../src/features/identity/admission"
+import { saveRegistrationTerms } from "../src/features/onboarding/registrationTerms"
 import {
   assertRegistrationRefunded,
   assertRegistrationUnfunded,
@@ -19,10 +20,14 @@ import {
   registrationRefunded,
 } from "../src/features/onboarding/registrationQuoteRecovery"
 
-const h = vi.hoisted(() => ({ balance: vi.fn(), receipt: vi.fn(), heal: vi.fn() }))
+const h = vi.hoisted(() => ({ balance: vi.fn(), receipt: vi.fn(), heal: vi.fn(), cut: vi.fn() }))
 vi.mock("../src/config/oxideTuple", async (original) => ({
   ...(await original<object>()),
   l1PublicClient: () => ({ readContract: h.balance, getTransactionReceipt: h.receipt }),
+}))
+vi.mock("../src/features/fees/fpcFundingCut", () => ({
+  currentFpcFundingCut: h.cut,
+  fpcFundingCut: h.cut,
 }))
 vi.mock("../src/features/onboarding/registrationDepositSeed", () => ({
   healRegistrationDeposits: h.heal,
@@ -34,6 +39,8 @@ const target = `0x${"44".repeat(20)}` as Address
 const l2 = `0x${"55".repeat(32)}` as Hex
 const hash = `0x${"66".repeat(32)}` as Hex
 const dai = 10n ** 18n
+/** Staging's portal funding cut, which every minimum here outranks. */
+const CUT = dai / 10n
 const config = { l1ChainId: 11155111 } as WebWalletConfig
 const record: PendingRegistrationRecord = {
   account,
@@ -50,6 +57,7 @@ const record: PendingRegistrationRecord = {
   retries: 3,
   startTime: 1,
 }
+/** A campaign registration quoted the standard schedule: the state the earned price recovers from. */
 const terms = {
   account,
   tag: "demo",
@@ -57,6 +65,7 @@ const terms = {
   fee: String(10n * dai),
   minDeposit: String(5n * dai),
   feeWaived: false,
+  earnedExpected: true,
   depositAmount: String(5n * dai),
 }
 const transfer = {
@@ -104,29 +113,57 @@ beforeEach(async () => {
   )
   h.balance.mockResolvedValue(0n)
   h.receipt.mockResolvedValue({ status: "success", logs: [transfer] })
+  h.cut.mockResolvedValue(CUT)
 })
 describe("earned registration refund", () => {
   it("offers recovery for a 5 DAI receipt at the 15 DAI address, including incompatible refreshed metadata", () => {
-    expect(registrationNeedsRefund(record, terms, true)).toBe(true)
+    expect(registrationNeedsRefund(record, terms, true, undefined, CUT)).toBe(true)
     expect(
       registrationNeedsRefund(
         record,
         { ...terms, fee: String(dai / 2n), minDeposit: String((45n * dai) / 10n) },
         true,
+        undefined,
+        CUT,
       ),
     ).toBe(true)
-    expect(registrationNeedsRefund(record, terms, false)).toBe(false)
-    expect(registrationNeedsRefund({ ...record, phase: "confirmed" }, terms, true)).toBe(false)
+    expect(registrationNeedsRefund(record, terms, false, undefined, CUT)).toBe(false)
     expect(
-      registrationNeedsRefund(record, { ...terms, depositAmount: String(15n * dai) }, true),
+      registrationNeedsRefund({ ...record, phase: "confirmed" }, terms, true, undefined, CUT),
+    ).toBe(false)
+    // A deposit already clearing this schedule's floor completes at the price it committed to.
+    expect(
+      registrationNeedsRefund(
+        record,
+        { ...terms, depositAmount: String(15n * dai) },
+        true,
+        undefined,
+        CUT,
+      ),
     ).toBe(false)
     expect(
       registrationNeedsRefund(
         { ...record, fee: String(dai / 2n) },
         { ...terms, fee: String(dai / 2n), minDeposit: String((45n * dai) / 10n) },
         true,
+        undefined,
+        CUT,
       ),
     ).toBe(false)
+  })
+
+  it("never calls for a refund on an address already priced at the earned fee", () => {
+    const earned = {
+      ...terms,
+      fee: String(dai / 2n),
+      minDeposit: String((45n * dai) / 10n),
+      feeWaived: true,
+    }
+    const earnedRecord = { ...record, fee: earned.fee }
+    // A short deposit here is topped up, whatever the cut makes of the floor.
+    expect(registrationNeedsRefund(earnedRecord, earned, true, undefined, 5n * dai)).toBe(false)
+    expect(registrationNeedsRefund(earnedRecord, earned, true, undefined, CUT)).toBe(false)
+    expect(registrationNeedsRefund(earnedRecord, earned, true)).toBe(false)
   })
   it("prepares the original deposit and displays its live amount without replacing the registration", async () => {
     h.balance.mockResolvedValue(5n * dai)
@@ -151,10 +188,29 @@ describe("earned registration refund", () => {
   })
   it("offers the restart from the persisted refund alone, with no admission receipt", async () => {
     expect(registrationRefunded(record)).toBe(false)
-    expect(registrationNeedsRefund(record, terms, registrationRefunded(record))).toBe(false)
+    expect(
+      registrationNeedsRefund(record, terms, registrationRefunded(record), undefined, CUT),
+    ).toBe(false)
     await markRefunded()
     expect(registrationRefunded(record)).toBe(true)
-    expect(registrationNeedsRefund(record, terms, registrationRefunded(record))).toBe(true)
+    expect(
+      registrationNeedsRefund(record, terms, registrationRefunded(record), undefined, CUT),
+    ).toBe(true)
+  })
+
+  it("names no refund while the portal's cut is still unread", () => {
+    // The floor the deposit is judged against is priced from the cut, so an unfunded record is
+    // undecided until it lands: offering a recovery here would take back a wallet that qualifies.
+    expect(registrationNeedsRefund(record, terms, true)).toBe(false)
+    expect(registrationNeedsRefund(record, terms, true, undefined, CUT)).toBe(true)
+    // What fails on the fee alone needs no cut: a fee under the relayer's sweep cut, and one the
+    // terms disagree with, both stand on their own.
+    expect(registrationNeedsRefund(record, terms, true, 20n * dai)).toBe(true)
+    expect(registrationNeedsRefund(record, { ...terms, fee: String(3n * dai) }, true)).toBe(true)
+    // A funded record has already had the covering branch's say; the committed fee decides it.
+    const unpriced = { ...terms, minDeposit: undefined }
+    expect(registrationNeedsRefund({ ...record, phase: "funded" }, unpriced, true)).toBe(true)
+    expect(registrationNeedsRefund(record, unpriced, true)).toBe(false)
   })
   it("keeps the confirmed refund once the rail rewrites the address for another token", async () => {
     await markRefunded()
@@ -232,7 +288,12 @@ describe("earned registration refund", () => {
     expect(registrationRefunded(record)).toBe(true)
   })
   it("takes the deposit receipt with the refund it settles, entry staying on the record", async () => {
-    const earned = { ...terms, fee: String(dai / 2n), minDeposit: String((9n * dai) / 2n) }
+    const earned = {
+      ...terms,
+      fee: String(dai / 2n),
+      minDeposit: String((9n * dai) / 2n),
+      feeWaived: true,
+    }
     await getPendingStore().upsert(account, { fee: earned.fee })
     recordDepositAdmission(record, 5n * dai)
     await registrationRefundConfirmed(sipa, token, 11155111, hash, readReceipt)
@@ -322,6 +383,27 @@ describe("earned registration refund", () => {
       phase: "awaiting_deposit",
       refundedEntry: { sipaAddress: sipa, recoveryTxHash: hash, amount: String(15n * dai) },
     })
+  })
+  it("leaves a funded record and its wallet access alone while the portal's cut cannot be read", async () => {
+    await getPendingStore().upsert(account, { phase: "funded", fundedAt: 5 })
+    recordDepositAdmission(record, 5n * dai)
+    h.cut.mockRejectedValue(new Error("rpc down"))
+
+    await registrationRefundConfirmed(sipa, token, 11155111, hash, readReceipt)
+
+    // The entry the refund buys is priced against the cut, so settling here would clear the stamp
+    // and the receipt while crediting nothing.
+    expect(getPendingStore().get(account)).toMatchObject({ phase: "funded", fundedAt: 5 })
+    expect(getPendingStore().get(account)?.refundedEntry).toBeUndefined()
+    expect(hasDepositAdmission(record)).toBe(true)
+
+    h.cut.mockResolvedValue(CUT)
+    await reconcileRegistrationRefund(record, config)
+    expect(getPendingStore().get(account)).toMatchObject({
+      phase: "awaiting_deposit",
+      refundedEntry: { sipaAddress: sipa, recoveryTxHash: hash, amount: String(5n * dai) },
+    })
+    expect(hasDepositAdmission(record)).toBe(false)
   })
   it("settles a funded record off the refund the rail reports for it", async () => {
     await getPendingStore().upsert(account, { phase: "funded", fundedAt: 5 })
@@ -413,6 +495,38 @@ describe("earned registration refund", () => {
       txHash: hash,
     })
   })
+  it("goes ahead past an unread receipt on a refund that clears the floor entry is priced at", async () => {
+    // The signed floor, not the ask, is what a refund had to reach to buy entry: a refund between
+    // the two qualifies on its own, so an unread receipt cannot hold the restart.
+    saveRegistrationTerms({
+      account,
+      tag: "demo",
+      deadline: 0,
+      fee: String(dai / 2n),
+      minDeposit: String((44n * dai) / 10n),
+      feeWaived: true,
+      earnedExpected: true,
+    })
+    const later = `0x${"88".repeat(32)}` as Hex
+    h.receipt.mockImplementation(async ({ hash: wanted }: { hash: Hex }) => {
+      if (wanted === later) throw new Error("rpc down")
+      return {
+        status: "success",
+        logs: [
+          { ...transfer, data: encodeAbiParameters([{ type: "uint256" }], [(495n * dai) / 100n]) },
+        ],
+      }
+    })
+    await markRefunded()
+    expect(registrationRefunded(record)).toBe(true)
+    await rail().upsert(sipa, { phase: "recoverable" })
+    await rail().upsert(sipa, { phase: "recovered", recoveryTxHash: later })
+    await expect(assertRegistrationRefunded(record, config)).resolves.toEqual({
+      amount: (495n * dai) / 100n,
+      txHash: hash,
+    })
+  })
+
   it("attributes a confirmed hash the rail holds under another token's name", async () => {
     await rail().upsert(sipa, {
       phase: "recovered",
@@ -482,7 +596,7 @@ describe("earned registration refund", () => {
 
 describe("a committed fee below the deployed sweep floor", () => {
   const legacy = { ...record, fee: "0" }
-  const legacyTerms = { ...terms, fee: "0", minDeposit: String(5n * dai) }
+  const legacyTerms = { ...terms, fee: "0", minDeposit: String(5n * dai), feeWaived: true }
   it("needs the refund however well the deposit covers its own quote", () => {
     expect(registrationNeedsRefund(legacy, legacyTerms, true)).toBe(false)
     expect(registrationNeedsRefund(legacy, legacyTerms, true, dai / 2n)).toBe(true)
@@ -497,8 +611,38 @@ describe("a committed fee below the deployed sweep floor", () => {
   })
   it("is not a fee that meets the floor", () => {
     const priced = { ...record, fee: String(dai / 2n) }
-    const pricedTerms = { ...terms, fee: String(dai / 2n), minDeposit: String((45n * dai) / 10n) }
+    const pricedTerms = {
+      ...terms,
+      fee: String(dai / 2n),
+      minDeposit: String((45n * dai) / 10n),
+      feeWaived: true,
+    }
     expect(registrationNeedsRefund(priced, pricedTerms, true, dai / 2n)).toBe(false)
+  })
+})
+
+describe("a registration nobody promised the earned price", () => {
+  // A standard registration is never measured against the earned price.
+  const fee = String(5n * dai)
+  const standard = { ...record, fee }
+  const standardTerms = {
+    account,
+    tag: "demo",
+    deadline: 0,
+    fee,
+    minDeposit: String(10n * dai),
+    feeWaived: false,
+  }
+  it("is not flagged for a refund at the standard fee", () => {
+    expect(registrationNeedsRefund(standard, standardTerms, true, dai / 10n, CUT)).toBe(false)
+  })
+  it("still needs one when its fee cannot pay the deployed sweep", () => {
+    expect(registrationNeedsRefund(standard, standardTerms, true, 10n * dai, CUT)).toBe(true)
+  })
+  it("still needs one when the re-issued quote prices a different fee", () => {
+    expect(
+      registrationNeedsRefund(standard, { ...standardTerms, fee: String(3n * dai) }, true),
+    ).toBe(true)
   })
 })
 

@@ -19,6 +19,11 @@ const l1Clients = vi.hoisted(() => ({ getL1Clients: vi.fn() }))
 const bridge = vi.hoisted(() => ({ submitViaDesktopBridge: vi.fn() }))
 
 vi.mock("../src/features/deposit/l1Wallet", () => l1Clients)
+// The refund settle prices the entry it buys against the portal's cut, and will not decide without.
+vi.mock("../src/features/fees/fpcFundingCut", () => ({
+  currentFpcFundingCut: async () => 10n ** 17n,
+  fpcFundingCut: async () => 10n ** 17n,
+}))
 vi.mock("../src/platform/desktopBridge", () => ({
   isDesktopL1SubmitActive: () => false,
   ...bridge,

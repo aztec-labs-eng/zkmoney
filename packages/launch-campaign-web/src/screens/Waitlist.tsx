@@ -7,7 +7,7 @@ import { Backdrop, GradientButton, UserHeader } from "../components/Chrome"
 import { ConfettiBurst } from "../components/ConfettiBurst"
 import { pingOncePerVisit } from "../lib/metrics"
 import { freeTagWindowEndsAt } from "../registration/handoff"
-import { depositAmountOnly } from "../registration/registrationFee"
+import { depositAmount, registrationKind } from "../registration/registrationFee"
 import { mountWalletBridge, openWalletHandoff } from "../registration/walletBridge"
 import { useApp } from "../state/app"
 
@@ -46,8 +46,8 @@ export function Waitlist() {
   const friends = user.inviteCountGeneral + user.inviteCountShareOnX
   const zkVerified = verifiedRoles.includes("past-zk-user")
   // Either route earns the tag; both still owe the activation deposit, so the CTA stays.
-  const tagEarned = zkVerified || friends >= FRIENDS_FOR_FREE_TAG
-  const dueNow = depositAmountOnly(tagEarned)
+  const tagEarned = user.tagEarned
+  const dueNow = depositAmount(registrationKind(tagEarned))
 
   return (
     <div className="lcw-screen lcw-waitlist">

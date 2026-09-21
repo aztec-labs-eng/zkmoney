@@ -93,7 +93,17 @@ function stubApi(options: ApiOptions = {}): Seen {
           if (options.updateStatus && options.updateStatus !== 200) {
             return json({ statusCode: options.updateStatus }, options.updateStatus)
           }
-          return json({ user: { id: "u1", name: "n", image: null, handle: "alice", inviteCountGeneral: 0, inviteCountShareOnX: 0 } })
+          return json({
+            user: {
+              id: "u1",
+              name: "n",
+              image: null,
+              handle: "alice",
+              inviteCountGeneral: 0,
+              inviteCountShareOnX: 0,
+              tagEarned: false,
+            },
+          })
         default:
           throw new Error(`unexpected fetch ${url.pathname}`)
       }

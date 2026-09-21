@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { generatePrivateKey } from "viem/accounts"
 import { createTestBackend, pickName, signInWithSiwe, testSigner } from "./helpers"
+import { ELIGIBLE_ADDRESS_CATEGORY_ID } from "../lib/eligibility/constants"
+import { dbRun } from "../src/api/db"
 import { CAMPAIGN_SIWE_CHAIN_ID, buildSiweMessage } from "../src/registration/siweMessage"
 
 describe("campaign sign-in (siwe)", () => {
@@ -189,7 +191,31 @@ describe("get-session response minimization", () => {
       "inviteCountGeneral",
       "inviteCountShareOnX",
       "name",
+      "tagEarned",
     ])
+    expect(user.tagEarned).toBe(false)
+  })
+
+  it("says the tag is earned off the same rows the entitlement push counts", async () => {
+    const backend = await createTestBackend()
+    const jar = await signInWithSiwe(backend)
+    const sessionUser = async () => {
+      const res = await backend.handler(
+        new Request(`${backend.baseURL}/api/auth/get-session`, {
+          headers: { cookie: jar.header() },
+        }),
+      )
+      return (await res.json()).user as Record<string, unknown>
+    }
+    const before = await sessionUser()
+    expect(before.tagEarned).toBe(false)
+    await dbRun(
+      backend.db,
+      `insert into "eligibility_claim" ("id", "user_id", "category", "nullifier", "merkle_root", "proof", "created_at")
+       values ('c1', ?, ?, '0x01', '0x00', '0x00', ?)`,
+      [before.id as string, ELIGIBLE_ADDRESS_CATEGORY_ID.ZKMONEY_USER, new Date().toISOString()],
+    )
+    expect((await sessionUser()).tagEarned).toBe(true)
   })
 })
 

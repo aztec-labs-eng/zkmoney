@@ -30,16 +30,16 @@ const CONFIG: DomainConfig = {
   registrationFee: 2n * REGISTRATION_SWEEP_FEE,
   registrationMin: 10_000n,
   registrationSweepFee: REGISTRATION_SWEEP_FEE,
-  waivedFee: REGISTRATION_SWEEP_FEE,
-  waivedMin: 10_000n,
-  reducedTermsMax: 0,
+  earnedFee: REGISTRATION_SWEEP_FEE,
+  earnedMin: 10_000n,
+  earnedTagMax: 0,
 }
 
-/** CONFIG with terms signing on: the terms contract set and the reduced cap open. */
+/** CONFIG with terms signing on: the terms contract set and the earned-tag cap open. */
 const TERMS_CONFIG: DomainConfig = {
   ...CONFIG,
   registrationController: TERMS_CONTRACT,
-  reducedTermsMax: 500,
+  earnedTagMax: 500,
 }
 
 const NAME_HASH = `0x${"ab".repeat(32)}` as Hex
@@ -371,8 +371,8 @@ describe("DomainService — signed registration terms", () => {
       NAME_HASH,
       expect.any(BigInt),
       { fee: TERMS_CONFIG.registrationFee, minDeposit: TERMS_CONFIG.registrationMin },
-      { fee: TERMS_CONFIG.waivedFee, minDeposit: TERMS_CONFIG.waivedMin },
-      TERMS_CONFIG.reducedTermsMax,
+      { fee: TERMS_CONFIG.earnedFee, minDeposit: TERMS_CONFIG.earnedMin },
+      TERMS_CONFIG.earnedTagMax,
       false,
     )
   })

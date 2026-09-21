@@ -117,6 +117,9 @@ export function neverCreditsL2(phase: SIPADepositPhase): boolean {
   return phase === "recoverable" || phase === "recovered"
 }
 
+/** The amount a deposit shows before any read has settled its figure. */
+export const DETECTING_AMOUNT = "Detecting amount\u2026"
+
 /**
  * The figure a deposit shows in the feed and in its detail modal. The leading "+" is what renders
  * an amount as a credit, so only a deposit whose net is on its way into the L2 balance carries one —
@@ -127,9 +130,10 @@ export function depositRowAmount(record: SIPADepositRecord, exitable: boolean): 
   const amounts = depositAmounts(record)
   const gross = usdFigure(amounts.grossDisplay)
   if (neverCreditsL2(record.phase)) return gross
-  if (amounts.netAtomic > 0n) return `+${usdFigure(amounts.netDisplay)}`
+  // Only a priced record has a real net; crediting an unpriced one would hand the user the fee.
+  if (amounts.feeKnown && amounts.netAtomic > 0n) return `+${usdFigure(amounts.netDisplay)}`
   // Net zero on a phase still headed for L2 means the L1 amount is not read yet, never a real zero.
-  return exitable ? gross : "Detecting amount…"
+  return exitable || (!amounts.feeKnown && amounts.grossAtomic > 0n) ? gross : DETECTING_AMOUNT
 }
 
 /**

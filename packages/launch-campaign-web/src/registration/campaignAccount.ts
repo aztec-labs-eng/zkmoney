@@ -343,6 +343,8 @@ export interface SessionUser {
   handle: string | null
   inviteCountGeneral: number
   inviteCountShareOnX: number
+  /** The tag registers free. Resolved server-side by the session. */
+  tagEarned: boolean
 }
 
 /**

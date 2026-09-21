@@ -368,7 +368,14 @@ export interface PendingRegistrationStoreLike {
   remove(account: string): Promise<void>
 }
 
-/** L1 deposit/sweep reads for a registration SIPA — the progress signal behind the registry read. */
+/**
+ * L1 deposit/sweep reads for a registration SIPA — the progress signal behind the registry read.
+ *
+ * What the tick expects of the set: `readBalance` and `floor` may each come back without a figure.
+ * Either gap leaves the funding verdict unknown, so the record keeps its phase and only a positive
+ * balance nudges a re-broadcast. `readSweeps` and `scheduleFee` must produce a value; a rejection
+ * there ends the tick on its transient retry.
+ */
 export interface RegistrationDepositReader {
   /** ERC-20 transfers of `token` into `sipa` (bounded window): names the funding tx. */
   readFunding(sipa: Address, token: Address): Promise<{ amount: bigint; txHash: Hex }[]>
@@ -376,10 +383,10 @@ export interface RegistrationDepositReader {
   readBalance(sipa: Address, token: Address): Promise<bigint>
   /** `Sweep` events on `sipa`. */
   readSweeps(sipa: Address): Promise<{ txHash: Hex }[]>
-  /** The floor `account`'s deposit must clear in `token` base units: the signed terms' min + fee
-   *  when the claim carries terms, else the contract's immutable schedule; never below the bridge
-   *  skim. */
-  floor(token: Address, account: string): Promise<bigint>
+  /** The least `account`'s deposit must hold, in `token` base units. Undefined while a read
+   *  is outstanding. Null when the schedule's fee is below the SIPA's sweep fee: the controller
+   *  rejects that sweep, so no balance can ever fund it. */
+  floor(token: Address, account: string): Promise<bigint | null | undefined>
   /** The controller's current schedule fee, base units: what a terms-less quote commits. */
   scheduleFee(): Promise<bigint>
 }
@@ -830,11 +837,16 @@ async function resumeTickBody(
   const [balance, sweeps, floor] = await Promise.all([
     deposits.readBalance(sipa, depositToken).catch(() => undefined),
     deposits.readSweeps(sipa),
-    deposits.floor(depositToken, record.account),
+    deposits.floor(depositToken, record.account).catch(() => undefined),
   ])
   // Funded is what the address holds now: a recovery leaves the incoming transfers behind, so
-  // their sum overstates a refunded address. An unreadable balance decides nothing this tick.
-  const funded = balance !== undefined && balance > 0n && balance >= floor
+  // their sum overstates a refunded address. An unread balance or an unknown floor leaves the
+  // verdict undefined: the record keeps its phase and the nudge below falls back to a positive
+  // balance. A null floor stamps nothing and nudges nothing.
+  const funded =
+    balance === undefined || floor === undefined
+      ? undefined
+      : floor !== null && balance > 0n && balance >= floor
   const swept = sweeps.length > 0
 
   if (swept && record.sweptAt === undefined) {
@@ -845,7 +857,7 @@ async function resumeTickBody(
       .catch(() => {})
     return backoff(RESUME_DETECT_POLL_MS)
   }
-  if (funded && record.fundedAt === undefined) {
+  if (funded === true && record.fundedAt === undefined) {
     const funding = await deposits.readFunding(sipa, depositToken).catch(() => [])
     await pendingStore
       .upsert(account, { fundedAt: now(), fundingTxHash: funding[0]?.txHash, phase: "funded" })
@@ -858,7 +870,8 @@ async function resumeTickBody(
   // has passed with no sweep, the mined SIPANote decides: absent means the tx never landed and the
   // one-shot registration rail is still unspent, so broadcast again; present means the relayer
   // already heard it, and a second broadcast the rail would refuse buys nothing. Without the note
-  // read, a funded record is nudged on the window as before.
+  // read, a funded record is nudged on the window, and one whose verdict is unknown is nudged on
+  // any positive balance.
   // Paced off the last broadcast, not off `fundedAt`: `fundedAt` never moves, so keying the nudge
   // on it re-broadcasts on EVERY poll once the window has passed — a client proof each time.
   // A record whose predecessor spent the rail has nothing to re-broadcast, whatever the note
@@ -872,7 +885,7 @@ async function resumeTickBody(
   if (!needsBroadcast && windowPassed && !swept) {
     needsBroadcast = deps.broadcastSeen
       ? !(await deps.broadcastSeen(record).catch(() => true))
-      : funded
+      : funded ?? (balance !== undefined && balance > 0n)
   }
   if (!needsBroadcast) return backoff(RESUME_DETECT_POLL_MS)
   if (escalated && !opts.force) return backoff(RESUME_TRANSIENT_RETRY_MS)

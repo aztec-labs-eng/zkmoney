@@ -35,7 +35,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
-import { quotedDepositFee } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, quotedDepositFee } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   buildClaimSponsorPayload,
@@ -61,6 +61,7 @@ import {
   type SipaResolverOperatorRecord,
   SipaSelfResolver,
   type TokenService,
+  TX_AMOUNT_CAP,
 } from "@obsidion/sdk"
 import {
   deploymentScanRange,
@@ -84,6 +85,7 @@ import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
 import { RegistrationPendingError } from "../onboarding/registrationRail"
+import { registrationScheduleForSipa } from "../onboarding/webRegistration"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { trackBackgroundProve, userFlowActive } from "../provingGate"
 import { getL1Clients } from "./l1Wallet"
@@ -257,6 +259,27 @@ export type SipaCacheDecision = "republish" | "derive"
 export function decideSipaCache(cached: CachedSipa | null, fresh: boolean): SipaCacheDecision {
   if (fresh || !cached || cached.published) return "derive"
   return "republish"
+}
+
+/**
+ * Why a send cannot be swept, or undefined when it can. Below the quoted fee nothing is left to
+ * credit and the sweep itself hard-reverts (`Pool.relayedDeposit`), stranding the funds; above the
+ * cap the portal refuses what it would forward. `amount` and `fee` must be in the same token's
+ * units, which `decimals` and `symbol` name.
+ */
+export function depositWindowError(
+  amount: bigint,
+  fee: bigint,
+  decimals: number,
+  symbol: string,
+): string | undefined {
+  if (amount <= fee)
+    return `Amount must exceed the deposit fee (${formatUnits(fee, decimals)} ${symbol})`
+  const capDisplay = formatUnits(TX_AMOUNT_CAP, DEFAULT_DECIMALS)
+  if (amount - fee > parseUnits(capDisplay, decimals)) {
+    return `Deposit up to ${capDisplay} ${symbol} at a time`
+  }
+  return undefined
 }
 
 export interface SipaDepositGateway {
@@ -973,15 +996,16 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const decimals = params.token?.decimals ?? meta.decimals
     const amount = parseUnits(params.amountDisplay, decimals)
 
-    // Below the quoted fee there is nothing left to credit, and below the relayer half the sweep
-    // itself hard-reverts (`Pool.relayedDeposit`) and the funds strand. The quote is the stricter
-    // of the two and the only number the user saw, so gate on it.
     const fee = await this.quotedFee(tuple)
     // Fee is quoted in the manifest token; every picker token is a dollar stable, so compare 1:1.
     const feeDisplay = formatUnits(fee, meta.decimals)
-    if (amount <= parseUnits(feeDisplay, decimals)) {
-      throw new Error(`Amount must exceed the deposit fee (${feeDisplay} ${meta.symbol})`)
-    }
+    const outside = depositWindowError(
+      amount,
+      parseUnits(feeDisplay, decimals),
+      decimals,
+      meta.symbol,
+    )
+    if (outside) throw new Error(outside)
 
     // Form gate should have stopped a known shortfall. Re-check before waiting on publish / mint so
     // an overspend never burns a long prove-and-broadcast wait then a reportable modal.
@@ -1136,6 +1160,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
           .map(({ address, symbol, decimals }) => ({ address, symbol, decimals })),
       ],
       l1ChainId: this.config.l1ChainId,
+      registrationScheduleFor: registrationScheduleForSipa,
       onFundingWalletDetected: upsertDepositL1WalletContact,
     })
     // This pass is what creates the records the funding hashes were waiting on.

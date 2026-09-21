@@ -7,8 +7,15 @@ import { CHAIN_POLL, mineBlocks } from "./chain"
 import { continuePastPhoneSteps, readAccountStorage } from "./browser"
 import { fundRegistrationDeposit } from "./l1"
 
-// registrationTerms.ts TERMS_KEY: the signed schedule stored beside the reservation.
+// registrationTerms.ts: one key per `account:tag`, all under this prefix (the legacy single key
+// is the prefix itself).
 const TERMS_KEY = "webwallet.registration.terms"
+
+/** Runs in the page: the stored quote, whichever registration on this device holds one. */
+const termsSnapshot = (prefix: string) => {
+  const key = Object.keys(localStorage).find((k) => k.startsWith(prefix))
+  return key === undefined ? null : localStorage.getItem(key)
+}
 
 /** The signed schedule the wallet stored at claim time, once it is there. */
 export async function storedRegistrationTerms(
@@ -16,11 +23,9 @@ export async function storedRegistrationTerms(
   timeoutMs = 30_000,
 ): Promise<{ fee: string; minDeposit: string; feeWaived: boolean }> {
   await expect
-    .poll(() => page.evaluate((key) => localStorage.getItem(key), TERMS_KEY), {
-      timeout: timeoutMs,
-    })
+    .poll(() => page.evaluate(termsSnapshot, TERMS_KEY), { timeout: timeoutMs })
     .not.toBeNull()
-  return page.evaluate((key) => JSON.parse(localStorage.getItem(key)!) as never, TERMS_KEY)
+  return JSON.parse((await page.evaluate(termsSnapshot, TERMS_KEY))!) as never
 }
 
 // PendingRegistrationStore key; WebStorageAdapter scopes it as `obsidion.<storageId>.<key>`.

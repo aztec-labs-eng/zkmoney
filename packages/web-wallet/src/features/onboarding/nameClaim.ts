@@ -49,7 +49,8 @@ export async function requireNameClaim(
   if (
     cached &&
     cached.nameHash?.toLowerCase() === record.nameHash.toLowerCase() &&
-    (record.fee === undefined || cached.terms === undefined || cached.terms.fee === record.fee) &&
+    // A record with a committed fee needs a claim that prices it; a cached terms-less one cannot.
+    (record.fee === undefined || cached.terms?.fee === record.fee) &&
     Number(cached.deadline) * 1000 > Date.now()
   ) {
     return cached
