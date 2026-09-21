@@ -252,7 +252,6 @@ export function TxDetailModal({
       {isLink ? (
         <div className="ww-txd__card">
           <ConfirmationSheetDetailRow label="Type" value="Send" />
-          <ConfirmationSheetDetailRow label="Charged amount" value={amountFace} />
           {note && <ConfirmationSheetDetailRow label="Note" value={note} />}
           {row.paylinkRow?.to && (
             <ConfirmationSheetDetailRow label="Validation" value={row.paylinkRow.to} />
