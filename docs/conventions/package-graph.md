@@ -35,7 +35,7 @@ Run:
 pnpm graph:check
 ```
 
-The guard parses non-mobile TypeScript and JavaScript imports and fails when a workspace edge is undeclared, when the workspace graph contains a cycle, when an atomic task orchestrates another package, or when an Oxide consumer cannot reach the build adapter. It also pins repository-wide parity fixtures outside any one consumer package.
+The guard parses non-mobile TypeScript and JavaScript imports and fails when a workspace edge is undeclared, when a relative import escapes into an unowned repository path, when the workspace graph contains a cycle, when an atomic task orchestrates another package, or when an Oxide consumer cannot reach the build adapter. Obsidion packages are the audit surface, while every root-workspace package—including vendored `@oxide/*` packages—is a resolvable import target. Generated standalone Oxide runtime copies are excluded. The importable zero-dependency reorg driver is the sole explicit unowned-relative-import exception because its dedicated workflow owns invalidation for both the CLI and front-core's environment-backed test. The guard also pins repository-wide parity fixtures outside any one consumer package.
 
 ## Environment capability owners
 

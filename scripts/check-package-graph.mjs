@@ -24,6 +24,25 @@ const ignoredGeneratedRoots = new Set([
   resolve(packageRoot, "backend/oxide-relayer/runtime"),
   resolve(packageRoot, "backend/resolver-service/runtime"),
 ])
+const allowedUnownedRelativeImports = new Map([
+  [
+    "packages/front-core/test/e2e/reorgSandbox.e2e.ts",
+    new Set(["scripts/reorg-l1.mjs"]),
+  ],
+])
+
+const normalizePath = (path) => path.split(sep).join("/")
+
+function isWithin(directory, path) {
+  const rel = relative(directory, path)
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`))
+}
+
+function allowsUnownedRelativeImport(sourcePath, targetPath) {
+  const source = normalizePath(relative(repoRoot, sourcePath))
+  const target = normalizePath(relative(repoRoot, targetPath))
+  return allowedUnownedRelativeImports.get(source)?.has(target) ?? false
+}
 
 function workspacePackages(directory = repoRoot) {
   const args = directory === repoRoot ? [] : ["--dir", directory]
@@ -158,7 +177,9 @@ const packagesByName = new Map(packages.map((entry) => [entry.name, entry]))
 // Product packages are the audit surface, but every root-workspace package is a valid import
 // target. In particular, vendored @oxide/* packages live outside packages/ and must not become
 // invisible merely because we deliberately do not enforce Obsidion conventions inside them.
-const importTargetsByName = new Map(allPackages.map((entry) => [entry.name, entry]))
+const importTargets = allPackages.filter(({ root }) => root !== repoRoot)
+const importTargetsByName = new Map(importTargets.map((entry) => [entry.name, entry]))
+const importTargetsByRoot = [...importTargets].sort((a, b) => b.root.length - a.root.length)
 const workspaceNames = [...importTargetsByName.keys()].sort((a, b) => b.length - a.length)
 const dependenciesByName = new Map(
   packages.map(({ name, manifest }) => [name, declaredDependencies(manifest)]),
@@ -232,10 +253,19 @@ for (const { name, root, manifest } of packages) {
       let target
       if (specifier.startsWith(".")) {
         const targetPath = resolve(dirname(path), specifier)
-        target = packagesByRoot.find(
+        target = importTargetsByRoot.find(
           (candidate) =>
             targetPath === candidate.root || targetPath.startsWith(`${candidate.root}${sep}`),
         )
+        if (!target && !allowsUnownedRelativeImport(path, targetPath)) {
+          const targetDescription = isWithin(repoRoot, targetPath)
+            ? normalizePath(relative(repoRoot, targetPath))
+            : targetPath
+          errors.push(
+            `${normalizePath(relative(repoRoot, path))} imports unowned path ${targetDescription}`,
+          )
+          continue
+        }
       } else {
         const targetName = workspaceNames.find(
           (candidate) => specifier === candidate || specifier.startsWith(`${candidate}/`),

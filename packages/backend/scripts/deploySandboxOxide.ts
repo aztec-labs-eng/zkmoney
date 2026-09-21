@@ -89,7 +89,7 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { SIPABroadcasterContract } from "../../../vendor/oxide/yarn-project/noir-contracts.js/dest/SIPABroadcaster.js"
+import { SIPABroadcasterContract } from "@oxide/noir-contracts.js/SIPABroadcaster"
 
 const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/
 
