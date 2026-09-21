@@ -21,21 +21,34 @@ export interface InviteLinkInfo {
 
 let cached: InviteLinkInfo[] | null = null
 let pending: Promise<InviteLinkInfo[] | null> | null = null
+// Bumped by a reset, so a fetch that was in flight for the previous account is dropped when it lands.
+let generation = 0
+
+/** Drops the cached links: they belong to the account that fetched them, and a different one has
+ * signed in. A fetch still in flight is dropped with them. */
+export function resetInviteLinks(): void {
+  cached = null
+  pending = null
+  generation++
+}
 
 /** Fetches the user's invite links once per session; a failed fetch retries on the next call. */
 export function prefetchInviteLinks(): Promise<InviteLinkInfo[] | null> {
   if (cached) return Promise.resolve(cached)
-  pending ??= (async () => {
+  if (pending) return pending
+  const asked = generation
+  pending = (async () => {
     try {
       const res = await fetch("/api/invites/mine", { headers: { accept: "application/json" } })
       if (!res.ok) return null
       const { links } = (await res.json()) as { links: InviteLinkInfo[] }
+      if (asked !== generation) return null
       cached = links
       return links
     } catch {
       return null
     } finally {
-      if (!cached) pending = null
+      if (asked === generation && !cached) pending = null
     }
   })()
   return pending
