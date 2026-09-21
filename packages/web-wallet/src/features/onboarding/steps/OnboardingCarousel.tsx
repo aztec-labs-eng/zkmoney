@@ -19,8 +19,8 @@ const slides = (handle: string) => [
   },
   {
     img: slide3,
-    title: "Early access means priority access to new features",
-    body: "Shape zk.money and make payments private the default.",
+    title: "Payments inside zk.money are free",
+    body: "No gas and no ETH to hold. The network fee on your payments is covered.",
   },
 ]
 
