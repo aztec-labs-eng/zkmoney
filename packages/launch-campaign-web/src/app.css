@@ -662,15 +662,6 @@ button {
   color: #fff;
 }
 
-/* Heading over the options card. */
-.lcw-waitlist__earn-heading {
-  margin: 0 0 12px;
-  font-size: 18px;
-  line-height: 1.4;
-  text-align: center;
-  color: var(--text-secondary);
-}
-
 /* Wider than the text block above it: the design's modal body is 374px, but the actions panel and
    the button below span the full 472px content column. At 374 the rows compress and the titles
    collide with their CTAs. */

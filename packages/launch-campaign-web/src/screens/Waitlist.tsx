@@ -81,7 +81,6 @@ export function Waitlist() {
             Remind me before my reservation ends
           </span>
         </button>
-        <p className="lcw-waitlist__earn-heading">Claim a free tag</p>
         <div className="lcw-waitlist__earn">
           <div className="lcw-waitlist__earn-actions">
             <ActionRow
@@ -99,8 +98,6 @@ export function Waitlist() {
               }
             />
             <hr className="lcw-waitlist__divider" />
-            {/* Where this CTA lands (the invite sheet vs. the X intent directly) is an open design
-                question; it keeps the invite sheet, row 2's previous target, until design answers. */}
             <ActionRow
               title="Share on socials"
               subtext={`Signup ${FRIENDS_FOR_FREE_TAG} friends for a free tag · ${friends} of ${FRIENDS_FOR_FREE_TAG} joined`}
