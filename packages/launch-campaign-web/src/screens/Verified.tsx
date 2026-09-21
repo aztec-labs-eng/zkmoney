@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react"
+import { useEffect } from "react"
 import { INVITE_LINK_SOURCE_TYPE } from "../../lib/invite/constants"
 import iconX from "../assets/icon-x.svg"
 import { Backdrop, ConfettiBackdrop, GlassPill, GradientButton, VerifiedHeader } from "../components/Chrome"
 import { ShareCard } from "../components/ShareCard"
-import { SignInFlow } from "../flows/SignInFlow"
 import { tagInviteUrl, useInviteUrl } from "../invites"
 import { pingOncePerVisit } from "../lib/metrics"
+import { openWalletEnter } from "../registration/handoff"
 import { mountWalletBridge, openWalletHandoff } from "../registration/walletBridge"
 import { openXCompose } from "../share"
 import { useApp } from "../state/app"
@@ -16,7 +16,6 @@ import { useApp } from "../state/app"
  */
 export function Verified() {
   const { user, tagEarned } = useApp()
-  const [signingIn, setSigningIn] = useState(false)
   const { url: inviteUrl, ready } = useInviteUrl(INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE, user)
   useEffect(() => {
     pingOncePerVisit("campaign_verified_seen")
@@ -28,7 +27,7 @@ export function Verified() {
     <div className="lcw-screen lcw-verified">
       <Backdrop dim />
       <ConfettiBackdrop />
-      <VerifiedHeader user={user} onSignIn={() => setSigningIn(true)} />
+      <VerifiedHeader user={user} onSignIn={openWalletEnter} />
       <main className="lcw-verified__content">
         <h1 className="lcw-verified__headline">
           Welcome back
@@ -57,7 +56,6 @@ export function Verified() {
           </GradientButton>
         </div>
       </main>
-      {signingIn && <SignInFlow onClose={() => setSigningIn(false)} />}
     </div>
   )
 }
