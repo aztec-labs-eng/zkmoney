@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react"
-import { GlassPill, GradientButton, XGlyph } from "../components/Chrome"
+import iconX from "../assets/icon-x.svg"
+import { GlassPill, GradientButton } from "../components/Chrome"
 import { Modal } from "../components/Modal"
 import { ShareCard } from "../components/ShareCard"
 import { FRIENDS_FOR_FREE_TAG } from "../../lib/rewards/constants"
 import { INVITE_LINK_SOURCE_TYPE } from "../../lib/invite/constants"
 import { displayInviteUrl, tagInviteUrl, useInviteUrl } from "../invites"
-import { freeTagWindowEndsAt } from "../registration/handoff"
+import { FREE_TAG_WINDOW_MS, freeTagWindowEndsAt } from "../registration/handoff"
 import { openXCompose } from "../share"
 import { useApp } from "../state/app"
 import { deadlineFormat } from "../screens/Waitlist"
@@ -23,7 +24,8 @@ export function InviteFlow() {
 
   const inviteUrl = ready ? tagInviteUrl(linkUrl, user.handle) : ""
   const friends = user.inviteCountGeneral + user.inviteCountShareOnX
-  const deadline = freeTagWindowEndsAt(user.handle)
+  // Same value the CLAIM TAG UNTIL pill quotes: the local hint, or the full hold from now.
+  const deadline = freeTagWindowEndsAt(user.handle) ?? Date.now() + FREE_TAG_WINDOW_MS
 
   const copy = async () => {
     if (!ready) return
@@ -38,21 +40,20 @@ export function InviteFlow() {
   }
 
   return (
-    <Modal onClose={closeFlow} className="lcw-sheet--invite">
+    <Modal onClose={closeFlow}>
       <div className="lcw-invite">
         <div className="lcw-invite__head">
           <h2 className="lcw-invite__title">Invite friends</h2>
           <p className="lcw-invite__progress">
-            {friends} of {FRIENDS_FOR_FREE_TAG} friends
-            {deadline ? ` · by ${deadlineFormat.format(deadline)}` : ""}
+            {friends} of {FRIENDS_FOR_FREE_TAG} friends · by {deadlineFormat.format(deadline)}
           </p>
         </div>
-        <ShareCard
-          handle={user.handle}
-          label="I reserved my zk.money tag"
-          chip="Reserve your zk.money tag"
-        />
-        <div className="lcw-invite__share">
+        <div className="lcw-invite__group">
+          <ShareCard
+            handle={user.handle}
+            label="I reserved my zk.money tag"
+            chip="Reserve your zk.money tag"
+          />
           <div className="lcw-referral">
             <span className="lcw-referral__label">Referral link</span>
             <span className="lcw-referral__value">
@@ -69,18 +70,18 @@ export function InviteFlow() {
               </svg>
             </button>
           </div>
-          <div className="lcw-invite__actions">
-            <GlassPill className="lcw-invite__copy" onClick={() => void copy()} disabled={!ready}>
-              {copyState === "copied" ? "✓ Copied!" : "Copy link"}
-            </GlassPill>
-            <GradientButton
-              className="lcw-invite__x"
-              onClick={() => openXCompose(inviteUrl)}
-              disabled={!ready}
-            >
-              Share on <XGlyph size={18} />
-            </GradientButton>
-          </div>
+        </div>
+        <div className="lcw-invite__actions">
+          <GlassPill className="lcw-invite__copy" onClick={() => void copy()} disabled={!ready}>
+            {copyState === "copied" ? "✓ Copied!" : "Copy link"}
+          </GlassPill>
+          <GradientButton
+            className="lcw-invite__x"
+            onClick={() => openXCompose(inviteUrl)}
+            disabled={!ready}
+          >
+            Share on <img src={iconX} alt="X" width={24} height={24} />
+          </GradientButton>
         </div>
         {copyState === "failed" && (
           <p className="lcw-field__error">Couldn&rsquo;t copy. Select the link text above.</p>

@@ -94,9 +94,20 @@ export function displayInviteUrl(url: string): string {
 
 /** The public form of an invite link: the invite host with the tag as the path instead of the
  * code. The server resolves a tag back to the owner's general-invite link, so attribution still
- * rides the coded cookie. */
+ * rides the coded cookie. A link served under the campaign host (launch.staging.zk.money/invite/…)
+ * is rewritten to its public invite domain (invite.staging.zk.money/{tag}); any other host — the
+ * dedicated invite domain, or localhost's /invite path — keeps its base and swaps only the code. */
 export function tagInviteUrl(linkUrl: string, handle: string): string {
-  return linkUrl.replace(/[^/]+$/, encodeURIComponent(handle))
+  const tagged = linkUrl.replace(/[^/]+$/, encodeURIComponent(handle))
+  try {
+    const url = new URL(tagged)
+    if (url.hostname.startsWith("launch.")) {
+      return `https://${url.hostname.replace(/^launch\./, "invite.")}/${encodeURIComponent(handle)}`
+    }
+  } catch {
+    // Not absolute; the swapped-code form is all there is.
+  }
+  return tagged
 }
 
 /**

@@ -169,11 +169,3 @@ export function GlassPill({
     </button>
   )
 }
-
-export function XGlyph({ size = 24 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-      <path d="M17.9 2h3.4l-7.6 8.7L22.7 22h-6.9l-5.4-7.1L4.2 22H.8l8.1-9.3L1.4 2h7.1l4.9 6.5L17.9 2Zm-1.2 18h1.9L6.4 3.9H4.3L16.7 20Z" />
-    </svg>
-  )
-}
