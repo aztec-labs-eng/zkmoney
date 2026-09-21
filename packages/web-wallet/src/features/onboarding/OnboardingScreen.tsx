@@ -81,8 +81,9 @@ import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
 import { claimErrorMessage, enterErrorMessage, passkeyErrorMessage } from "./onboardingErrorCopy"
 import { passkeysSupported, UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
-import { formatTokenAmount } from "./steps/DepositTermsRows"
+import { formatDepositAmount } from "./steps/DepositTermsRows"
 import { RegistrationSheet } from "./RegistrationSheet"
+import { fundingAssetsLabel } from "./steps/DepositTermsRows"
 import {
   assertRegistrationUnfunded,
   registrationNeedsRefund,
@@ -1613,11 +1614,7 @@ export function OnboardingScreen({
   // Cancel hides a spinner without aborting its request; only the initial terms gain a new exit.
   const termsDismissible = !termsBusy && (step === "terms" || gateDismissible)
   const termsTotal = amounts.minimum + amounts.fee
-  const termsTotalLabel = formatTokenAmount(
-    termsTotal,
-    tokenDecimalsForNetwork(config.network),
-    WALLET_TOKEN_SYMBOL,
-  )
+  const termsTotalLabel = formatDepositAmount(termsTotal, tokenDecimalsForNetwork(config.network))
 
   const modals = step !== "invite" && (
     // Close through the card's X only; outside clicks and Escape must leave onboarding open.
@@ -1642,6 +1639,7 @@ export function OnboardingScreen({
                   fpcCut: sweepDeductions?.fpcCut,
                   free: termsFree,
                   tokenSymbol: WALLET_TOKEN_SYMBOL,
+                  fundingAssets: fundingAssetsLabel(config.network),
                   tokenDecimals: tokenDecimalsForNetwork(config.network),
                 }
           }
@@ -1764,6 +1762,7 @@ export function OnboardingScreen({
                   fpcCut: sweepDeductions?.fpcCut,
                   free: feeWaived,
                   tokenSymbol: WALLET_TOKEN_SYMBOL,
+                  fundingAssets: fundingAssetsLabel(config.network),
                   tokenDecimals: tokenDecimalsForNetwork(config.network),
                   received: depositSeenAny ? depositSeen : undefined,
                   funded: record.phase === "funded",
@@ -1785,11 +1784,7 @@ export function OnboardingScreen({
                     {depositSeenAny && (
                       <p>
                         Deposit detected:{" "}
-                        {formatTokenAmount(
-                          depositSeen,
-                          tokenDecimalsForNetwork(config.network),
-                          WALLET_TOKEN_SYMBOL,
-                        )}
+                        {formatDepositAmount(depositSeen, tokenDecimalsForNetwork(config.network))}
                       </p>
                     )}
                     {custodyHeld && <p>Your deposit is being processed.</p>}
@@ -1812,8 +1807,8 @@ export function OnboardingScreen({
                     {custodyHeld || depositReceived || depositAdmitted
                       ? "The new address has received your deposit. Choose Sweep manually to finish registration."
                       : refundedFrom
-                      ? "The original deposit was refunded. Fund this new address with the earned 5 DAI total, then choose Sweep manually to finish registration."
-                      : "Fund this new address with the earned 5 DAI total, then choose Sweep manually to finish registration."}{" "}
+                      ? "The original deposit was refunded. Fund this new address with the earned $5.00 total, then choose Sweep manually to finish registration."
+                      : "Fund this new address with the earned $5.00 total, then choose Sweep manually to finish registration."}{" "}
                     The connected Ethereum wallet pays gas.
                   </p>
                   <ManualSweepAction record={record} />

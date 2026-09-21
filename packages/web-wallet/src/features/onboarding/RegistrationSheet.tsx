@@ -4,7 +4,7 @@ import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
 import { OnboardingCard } from "./OnboardingCard"
 import { DepositAddressRow, DepositPayBlock } from "./steps/DepositAddress"
-import { DepositTermsRows, depositTotal, formatTokenAmount } from "./steps/DepositTermsRows"
+import { DepositTermsRows, depositTotal, formatDepositAmount } from "./steps/DepositTermsRows"
 
 export interface RegistrationSheetProps {
   /** Bare tag, rendered as the @tag pill. */
@@ -23,6 +23,8 @@ export interface RegistrationSheetProps {
     fee: bigint
     free: boolean
     tokenSymbol: string
+    /** What the user may send: the settlement token and anything the pool swaps into it. */
+    fundingAssets: string
     tokenDecimals: number
     /** The reserved address, once the claim has published one. */
     address?: Address
@@ -103,13 +105,14 @@ function RegistrationSheetPayment({
   token,
   chainId,
   chainLabel,
+  fundingAssets,
   received,
   funded,
   checkNote,
   ...terms
 }: NonNullable<RegistrationSheetProps["payment"]>) {
-  const { tokenSymbol, tokenDecimals } = terms
-  const fmt = (v: bigint) => formatTokenAmount(v, tokenDecimals, tokenSymbol)
+  const { tokenDecimals } = terms
+  const fmt = (v: bigint) => formatDepositAmount(v, tokenDecimals)
   const total = depositTotal(terms)
   const seen = received !== undefined && received > 0n ? received : undefined
   const remaining = seen !== undefined && total > seen ? total - seen : undefined
@@ -128,7 +131,7 @@ function RegistrationSheetPayment({
     <p className="ww-reg-sheet__warn">
       <Icon name="info-circle" size={16} color="var(--text-secondary)" />
       <span>
-        Send only {tokenSymbol} on {chainLabel}. Other tokens or networks can&apos;t be recovered.
+        Fund with {fundingAssets} on {chainLabel}. Other tokens or networks can&apos;t be recovered.
       </span>
     </p>
   )
@@ -140,7 +143,7 @@ function RegistrationSheetPayment({
         <span>
           {remaining ? (
             <>
-              {fmt(seen!).replace(` ${tokenSymbol}`, "")} of {fmt(total)} received. Send at least{" "}
+              {fmt(seen!)} of {fmt(total)} received. Send at least{" "}
               <strong>{fmt(remaining)}</strong> more to the address below.
             </>
           ) : terms.free ? (
@@ -151,13 +154,13 @@ function RegistrationSheetPayment({
                     terms.fee,
                   )} covers the registration relay. Network funding is deducted separately as shown below.`
                 : `${
-                    total > 0n ? `Send ${fmt(total)} or more` : `Send any amount of ${tokenSymbol}`
+                    total > 0n ? `Send ${fmt(total)} or more` : "Send any amount"
                   }. Network deductions are shown below.`}
             </>
           ) : total > 0n ? (
             <>Send {fmt(total)} or more. Your opening balance after deductions is shown below.</>
           ) : (
-            <>Send {tokenSymbol}. Network deductions are shown below.</>
+            <>Send any amount. Network deductions are shown below.</>
           )}
         </span>
       </p>

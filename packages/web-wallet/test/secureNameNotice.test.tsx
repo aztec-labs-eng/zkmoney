@@ -169,7 +169,7 @@ describe("SecureNameNoticeCard", () => {
     expect(container.textContent).toContain("Activate account")
     expect(container.textContent).toContain("Reserved until")
     expect(container.textContent).toContain(
-      "Deposit 5.5 DAI: 0.5 DAI network fee plus 5 DAI opening balance. The tag is free.",
+      "Deposit $5.50: $0.50 network fee plus $5.00 opening balance. The tag is free.",
     )
     await act(async () => container.querySelector("button")!.click())
     expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
@@ -192,7 +192,7 @@ describe("SecureNameNoticeCard", () => {
     await render()
     await settleReads()
     expect(container.textContent).toContain(
-      "Deposit 5 DAI: 0.5 DAI network fee plus 4.5 DAI opening balance. The tag is free.",
+      "Deposit $5.00: $0.50 network fee plus $4.50 opening balance. The tag is free.",
     )
   })
 
@@ -211,7 +211,7 @@ describe("SecureNameNoticeCard", () => {
     await render()
     await settleReads()
     expect(container.textContent).toContain(
-      "Deposit 15 DAI: 10 DAI tag plus 5 DAI opening balance.",
+      "Deposit $15.00: $10.00 tag plus $5.00 opening balance.",
     )
 
     await act(async () => {
@@ -241,7 +241,7 @@ describe("SecureNameNoticeCard — deposit admission", () => {
       if (state === "mounted") {
         await render()
         await settleReads()
-        expect(container.textContent).toContain("Deposit 15 DAI")
+        expect(container.textContent).toContain("Deposit $15.00")
       }
       await act(async () => {
         recordDepositAdmission(original, 5n * 10n ** 18n)
@@ -249,7 +249,7 @@ describe("SecureNameNoticeCard — deposit admission", () => {
       if (state !== "mounted") await render()
       expect(container.textContent).toContain("Registration needs recovery")
       expect(container.textContent).toContain("Recover the old deposit")
-      expect(container.textContent).not.toContain("Deposit 15 DAI")
+      expect(container.textContent).not.toContain("Deposit $15.00")
       expect(container.textContent).not.toContain("is free again")
       await act(async () => container.querySelector("button")!.click())
       expect(h.navigate).toHaveBeenCalledWith("/claim/taga?recovery=1")
@@ -301,7 +301,7 @@ describe("SecureNameNoticeCard — deposit admission", () => {
     })
     await settleReads()
     expect(container.textContent).toContain(
-      "Deposit 5 DAI: 0.5 DAI network fee plus 4.5 DAI opening balance. The tag is free.",
+      "Deposit $5.00: $0.50 network fee plus $4.50 opening balance. The tag is free.",
     )
     expect(container.textContent).not.toContain("Do not send another deposit")
   })
@@ -316,7 +316,7 @@ describe("SecureNameNoticeCard — deposit admission", () => {
     )
     await render()
     await settleReads()
-    expect(container.textContent).toContain("Deposit 15 DAI")
+    expect(container.textContent).toContain("Deposit $15.00")
     expect(container.textContent).not.toContain("Registration needs recovery")
   })
 })

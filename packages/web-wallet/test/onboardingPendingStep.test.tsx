@@ -446,7 +446,7 @@ const clickCheck = () =>
     target.click()
   })
 const button = (label: string) => buttons().find((b) => b.textContent === label)
-/** The terms CTA carries the quote ("Deposit 11 DAI"), so the walks click it by its verb. */
+/** The terms CTA carries the quote ("Deposit $11.00"), so the walks click it by its verb. */
 const clickDeposit = () =>
   act(async () => {
     const target = buttons().find((b) => b.textContent?.startsWith("Deposit"))
@@ -1632,7 +1632,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(container.querySelector('[aria-label="Existing deposit status"]')).not.toBeNull()
     expect(container.textContent).toContain(original.sipaAddress)
     expect(checkControl()).not.toBeNull()
-    expect(container.textContent).not.toContain("Total to send15 DAI")
+    expect(container.textContent).not.toContain("Total to send$15.00")
     expect(container.textContent).not.toContain("Return to the campaign")
     expect(button("Retry earned price")).toBeUndefined()
     if (balance >= 5n * 10n ** 18n) {
@@ -1817,7 +1817,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       fee: TERMS.fee,
       minDeposit: "4500000000000000000",
     })
-    expect(container.textContent).toContain("Total to send5 DAI")
+    expect(container.textContent).toContain("Total to send$5.00")
     expect(button("Sweep manually")).toBeDefined()
     expect(button("Back to wallet")).toBeDefined()
     expect(button("Retry")).toBeUndefined()
@@ -1910,7 +1910,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       expect.objectContaining({ sipaAddress: original.sipaAddress }),
     )
     expect(getPendingStore().current()?.sipaAddress).toBe(newAddress)
-    expect(container.textContent).toContain("Total to send5 DAI")
+    expect(container.textContent).toContain("Total to send$5.00")
     expect(container.textContent).toContain("The original deposit was refunded")
     expect(button("Sweep manually")).toBeDefined()
     expect(button("Back to wallet")).toBeDefined()
@@ -1994,7 +1994,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     await render("/claim/taga?recovery=1")
     await settleReads()
     expect(button("Register at earned price")).toBeUndefined()
-    expect(container.textContent).toContain("Total to send15 DAI")
+    expect(container.textContent).toContain("Total to send$15.00")
     expect(container.textContent).not.toContain("earned price")
     expect(h.claimTag).not.toHaveBeenCalled()
   })
@@ -2094,9 +2094,9 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(h.runDetectionTick).not.toHaveBeenCalled()
     expect(getPendingStore().current()?.sipaAddress).toBe(newAddress)
     expect(loadRegistrationTerms(ACCOUNT)).toMatchObject({ fee: TERMS.fee })
-    expect(container.textContent).toContain("Total to send5 DAI")
+    expect(container.textContent).toContain("Total to send$5.00")
     expect(container.textContent).toContain(
-      "Fund this new address with the earned 5 DAI total, then choose Sweep manually",
+      "Fund this new address with the earned $5.00 total, then choose Sweep manually",
     )
     expect(container.textContent).not.toContain("The original deposit was refunded")
     expect(button("Sweep manually")).toBeDefined()
@@ -2126,10 +2126,10 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     })
     await render("/claim/taga")
     await settleReads()
-    expect(container.textContent).toContain("Total to send5 DAI")
+    expect(container.textContent).toContain("Total to send$5.00")
     expect(container.textContent).not.toContain("request a new one")
     expect(container.textContent).toContain(
-      "Fund this new address with the earned 5 DAI total, then choose Sweep manually",
+      "Fund this new address with the earned $5.00 total, then choose Sweep manually",
     )
     expect(button("Sweep manually")).toBeDefined()
     expect(button("Retry")).toBeUndefined()
@@ -2153,7 +2153,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     await render("/claim/taga?fee=waived")
     await settleReads()
     expect(container.textContent).toContain("Recover deposit for @taga")
-    expect(container.textContent).toContain("Deposit detected: 1 DAI")
+    expect(container.textContent).toContain("Deposit detected: $1.00")
     expect(container.textContent).not.toContain("Your wallet is open")
     expect(container.textContent).not.toContain("Total to send")
     expect(button("Recover deposit")).toBeDefined()
@@ -2183,7 +2183,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       }
       await render("/claim")
       await settleReads()
-      expect(container.textContent).not.toContain("Total to send15 DAI")
+      expect(container.textContent).not.toContain("Total to send$15.00")
       expect(container.textContent).not.toContain("Send at least")
       expect(container.textContent).not.toContain("01 January")
       expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
@@ -2215,10 +2215,10 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(container.textContent).toContain("@taga is reserved for you")
     expect(container.textContent).toContain("Tag priceWaived")
     // The relayer's cut is what the free tag still costs, and the total carries it.
-    expect(container.textContent).toContain("Network fee0.5 DAI")
-    expect(container.textContent).toContain("Total to send5 DAI")
+    expect(container.textContent).toContain("Network fee$0.50")
+    expect(container.textContent).toContain("Total to send$5.00")
     expect(container.textContent).toContain(
-      "Send 5 DAI or more: 0.5 DAI covers the registration relay.",
+      "Send $5.00 or more: $0.50 covers the registration relay.",
     )
     expect(button("Enter now, deposit later")).toBeTruthy()
     expect(container.textContent).not.toContain("all-set")
@@ -2254,11 +2254,11 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       await settleReads()
       const text = container.textContent!
       expect(text).toContain("@taga is reserved for you")
-      expect(text).toContain("Send 15 DAI or more")
+      expect(text).toContain("Send $15.00 or more")
       expect(text).toContain("NetworkSepolia")
-      expect(text).toContain("Opening balance4.75 DAI")
-      expect(text).toContain("Tag price10 DAI")
-      expect(text).toContain("Total to send15 DAI")
+      expect(text).toContain("Opening balance$4.75")
+      expect(text).toContain("Tag price$10.00")
+      expect(text).toContain("Total to send$15.00")
       expect(text).toContain("Reserved until")
       expect(checkControl()).toBeTruthy()
       expect(button("Register @taga")).toBeUndefined()
@@ -2282,12 +2282,12 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     await render()
     const text = container.textContent!
     expect(text).toContain("Tag priceWaived")
-    expect(text).toContain("Network fee0.5 DAI")
-    expect(text).toContain("Network funding0.25 DAI")
-    expect(text).toContain("Opening balance4.25 DAI")
-    expect(text).toContain("Total to send5 DAI")
-    expect(text).toContain("Send 5 DAI or more: 0.5 DAI covers the registration relay.")
-    expect(text).not.toContain("Total to send4.5 DAI")
+    expect(text).toContain("Network fee$0.50")
+    expect(text).toContain("Network funding$0.25")
+    expect(text).toContain("Opening balance$4.25")
+    expect(text).toContain("Total to send$5.00")
+    expect(text).toContain("Send $5.00 or more: $0.50 covers the registration relay.")
+    expect(text).not.toContain("Total to send$4.50")
   })
 
   it("a waived reload shows the fee as waived and can enter now, deposit later", async () => {
@@ -2302,7 +2302,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     })
     await render()
     expect(container.textContent).toContain("Tag priceWaived")
-    expect(container.textContent).toContain("Network fee0.5 DAI")
+    expect(container.textContent).toContain("Network fee$0.50")
     expect(container.textContent).toContain("The tag is free.")
     expect(button("Enter now, deposit later")).toBeTruthy()
 
@@ -2328,7 +2328,7 @@ describe("pending step — deposit feedback", () => {
       await vi.advanceTimersByTimeAsync(5_500)
     })
     expect(container.textContent).toContain("Deposit received for @taga")
-    expect(container.textContent).toContain("Deposit received: 15 DAI")
+    expect(container.textContent).toContain("Deposit received: $15.00")
     expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
     expect(h.runDetectionTick.mock.calls[0][1]).toMatchObject({ force: true })
     h.balance = 0n
@@ -2344,8 +2344,8 @@ describe("pending step — deposit feedback", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5_500)
     })
-    expect(container.textContent).toContain("5 of 11 DAI received. Send at least")
-    expect(container.textContent).toContain("6 DAI")
+    expect(container.textContent).toContain("$5.00 of $11.00 received. Send at least")
+    expect(container.textContent).toContain("$6.00")
     expect(container.textContent).not.toContain("Deposit received")
     expect(container.textContent).not.toContain("Confirming your name")
     await act(async () => {
@@ -2359,7 +2359,7 @@ describe("pending step — deposit feedback", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5_500)
     })
-    expect(container.textContent).toContain("Deposit received: 11 DAI")
+    expect(container.textContent).toContain("Deposit received: $11.00")
     h.balance = 0n
     h.amounts = { minimum: 0n, fee: 0n }
   })
@@ -2380,8 +2380,8 @@ describe("pending step — a reload with no signed quote left", () => {
     // No quote to disagree with, and the stamped deadline 0 is unknown, not lapsed: the promised
     // total is quoted at the existing address and the reservation stays live.
     expect(container.textContent).toContain("Tag priceWaived")
-    expect(container.textContent).toContain("Total to send5 DAI")
-    expect(container.textContent).not.toContain("Total to send15 DAI")
+    expect(container.textContent).toContain("Total to send$5.00")
+    expect(container.textContent).not.toContain("Total to send$15.00")
     expect(container.textContent).not.toContain("Original deposit address")
     expect(container.textContent).not.toContain("Reservation expired")
     expect(button("Enter now, deposit later")).toBeTruthy()
@@ -2396,8 +2396,8 @@ describe("pending step — a reload with no signed quote left", () => {
     await seedRecord()
     await render("/claim/taga")
     await settleReads()
-    expect(container.textContent).toContain("Total to send15 DAI")
-    expect(container.textContent).toContain("Tag price10 DAI")
+    expect(container.textContent).toContain("Total to send$15.00")
+    expect(container.textContent).toContain("Tag price$10.00")
   })
 })
 
@@ -2425,7 +2425,7 @@ describe("pending step — an expired reservation", () => {
     await render()
     expect(container.textContent).toContain("Reservation expired")
     expect(container.textContent).toContain("ended before a deposit arrived")
-    expect(container.textContent).not.toContain("Send 15 DAI or more")
+    expect(container.textContent).not.toContain("Send $15.00 or more")
     expect(button("Register @taga again")).toBeTruthy()
     expect(button("Register @taga")).toBeUndefined()
   })
@@ -2453,7 +2453,7 @@ describe("pending step — an expired reservation", () => {
     expect(loadRegistrationTerms(ACCOUNT)?.deadline).toBe(Number(freshDeadline))
     expect(getPendingStore().current()?.broadcast).toBe(true)
     expect(container.textContent).not.toContain("Reservation expired")
-    expect(container.textContent).toContain("Send 15 DAI or more")
+    expect(container.textContent).toContain("Send $15.00 or more")
   })
 
   it("a spent-rail replacement renews its reservation through the forced tick and keeps its manual sweep", async () => {
@@ -2510,7 +2510,7 @@ describe("pending step — an expired reservation", () => {
     expect(loadRegistrationTerms(ACCOUNT)?.deadline).toBe(Number(freshDeadline))
     expect(getPendingStore().current()?.broadcast).toBe(false)
     expect(container.textContent).not.toContain("Reservation expired")
-    expect(container.textContent).toContain("Total to send5 DAI")
+    expect(container.textContent).toContain("Total to send$5.00")
     expect(button("Sweep manually")).toBeDefined()
   })
 
@@ -2748,7 +2748,7 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
       expect(container.textContent).toContain("@newtag.zk.money")
 
       await leaveIntro()
-      expect(container.textContent).toContain("Total to send15 DAI")
+      expect(container.textContent).toContain("Total to send$15.00")
       expect(container.textContent).not.toContain("Tag priceWaived")
       expect(button("I'll do this later")).toBeUndefined()
 
@@ -2916,16 +2916,16 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(text).toContain("Activate account")
       expect(text).toContain("@taga.zk.money")
       expect(text).toContain("The tag is free.")
-      expect(text).toContain("Opening balance4.25 DAI")
-      expect(text).toContain("Network fee0.5 DAI")
+      expect(text).toContain("Opening balance$4.25")
+      expect(text).toContain("Network fee$0.50")
       expect(text).toContain("Tag priceWaived")
-      expect(text).toContain("Total to send5 DAI")
+      expect(text).toContain("Total to send$5.00")
       expect(text).toContain("Reserved until")
       expect(text).not.toContain("create-modal")
       expect(h.createAccount).not.toHaveBeenCalled()
       expect(button("I'll do this later")).toBeTruthy()
 
-      await click("Deposit 5 DAI")
+      await click("Deposit $5.00")
       expect(h.createAccount).toHaveBeenCalledTimes(1)
     } finally {
       h.amounts = { minimum: 0n, fee: 0n }

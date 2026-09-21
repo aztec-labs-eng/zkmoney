@@ -6,6 +6,7 @@ import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/con
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { RegistrationSheet } from "./RegistrationSheet"
+import { fundingAssetsLabel } from "./steps/DepositTermsRows"
 import { awaitingDepositRecord } from "./SecureNameNoticeCard"
 import {
   depositChainLabel,
@@ -101,6 +102,7 @@ export function RegistrationDepositPrompt() {
               fpcCut: sweepDeductions?.fpcCut,
               free: feeWaived,
               tokenSymbol: WALLET_TOKEN_SYMBOL,
+              fundingAssets: fundingAssetsLabel(config.network),
               tokenDecimals: tokenDecimalsForNetwork(config.network),
               received,
             }

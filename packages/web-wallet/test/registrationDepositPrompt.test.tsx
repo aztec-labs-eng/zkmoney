@@ -218,9 +218,9 @@ describe("RegistrationDepositPrompt", () => {
     expect(text).toContain("Activate account")
     expect(text).toContain("@taga")
     expect(text).toContain("Reserved until")
-    expect(text).toContain("Send 15 DAI or more")
-    expect(text).toContain("Tag price10 DAI")
-    expect(text).toContain("Opening balance5 DAI")
+    expect(text).toContain("Send $15.00 or more")
+    expect(text).toContain("Tag price$10.00")
+    expect(text).toContain("Opening balance$5.00")
     expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
 
     await act(async () => button("Later")!.click())
@@ -261,7 +261,7 @@ describe("RegistrationDepositPrompt", () => {
     await settleReads()
     await settleReads()
     expect(container.textContent).toContain("Deposit received")
-    expect(container.textContent).not.toContain("Send 15 DAI or more")
+    expect(container.textContent).not.toContain("Send $15.00 or more")
   })
 
   it("an expired reservation hides the address and leads to registering again", async () => {
