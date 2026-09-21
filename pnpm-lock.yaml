@@ -378,89 +378,89 @@ importers:
         specifier: ^3.0.0
         version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
 
-  packages/ci-drift-paylink:
+  packages/ci/drift-paylink:
     dependencies:
       '@obsidion/backend':
         specifier: workspace:*
-        version: link:../backend
+        version: link:../../backend
 
-  packages/ci-launch-campaign:
+  packages/ci/launch-campaign:
     dependencies:
       '@obsidion/launch-campaign-web':
         specifier: workspace:*
-        version: link:../launch-campaign-web
+        version: link:../../launch-campaign-web
 
-  packages/ci-mobile-unit:
+  packages/ci/mobile-unit:
     dependencies:
       '@obsidion/config-client':
         specifier: workspace:*
-        version: link:../config-client
+        version: link:../../config-client
       '@obsidion/core':
         specifier: workspace:*
-        version: link:../core
+        version: link:../../core
       '@obsidion/front-core':
         specifier: workspace:*
-        version: link:../front-core
+        version: link:../../front-core
       '@obsidion/proving-progress':
         specifier: workspace:*
-        version: link:../proving-progress
+        version: link:../../proving-progress
       '@obsidion/sdk':
         specifier: workspace:*
-        version: link:../sdk
+        version: link:../../sdk
 
-  packages/ci-postgres:
+  packages/ci/postgres:
     dependencies:
       '@obsidion/account-service':
         specifier: workspace:*
-        version: link:../backend/account-service
+        version: link:../../backend/account-service
       '@obsidion/web-wallet':
         specifier: workspace:*
-        version: link:../web-wallet
+        version: link:../../web-wallet
       '@obsidion/zkmoney-api':
         specifier: workspace:*
-        version: link:../backend/zkmoney-api
+        version: link:../../backend/zkmoney-api
 
-  packages/ci-sandbox-e2e:
+  packages/ci/sandbox-e2e:
     dependencies:
       '@obsidion/account-service':
         specifier: workspace:*
-        version: link:../backend/account-service
+        version: link:../../backend/account-service
       '@obsidion/backend':
         specifier: workspace:*
-        version: link:../backend
+        version: link:../../backend
       '@obsidion/config-service-host':
         specifier: workspace:*
-        version: link:../backend/config-service
+        version: link:../../backend/config-service
       '@obsidion/web-wallet':
         specifier: workspace:*
-        version: link:../web-wallet
+        version: link:../../web-wallet
       '@obsidion/zkmoney-api':
         specifier: workspace:*
-        version: link:../backend/zkmoney-api
+        version: link:../../backend/zkmoney-api
       oidc-jwk-cron:
         specifier: workspace:*
-        version: link:../backend/oidc-jwk-cron
+        version: link:../../backend/oidc-jwk-cron
 
-  packages/ci-sandbox-fpc:
+  packages/ci/sandbox-fpc:
     dependencies:
       '@obsidion/backend':
         specifier: workspace:*
-        version: link:../backend
+        version: link:../../backend
       '@obsidion/sdk':
         specifier: workspace:*
-        version: link:../sdk
+        version: link:../../sdk
 
-  packages/ci-sandbox-front-core:
+  packages/ci/sandbox-front-core:
     dependencies:
       '@obsidion/front-core':
         specifier: workspace:*
-        version: link:../front-core
+        version: link:../../front-core
 
-  packages/ci-sandbox-sdk:
+  packages/ci/sandbox-sdk:
     dependencies:
       '@obsidion/sdk':
         specifier: workspace:*
-        version: link:../sdk
+        version: link:../../sdk
 
   packages/cli/xmtp-bot:
     dependencies:

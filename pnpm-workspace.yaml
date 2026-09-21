@@ -25,14 +25,7 @@ packages:
   - packages/design-system
   # Graph-only CI capability owners. They have no runtime code or tasks; their dependencies state
   # which package changes can invalidate each environment-backed suite.
-  - packages/ci-postgres
-  - packages/ci-sandbox-e2e
-  - packages/ci-drift-paylink
-  - packages/ci-launch-campaign
-  - packages/ci-mobile-unit
-  - packages/ci-sandbox-fpc
-  - packages/ci-sandbox-sdk
-  - packages/ci-sandbox-front-core
+  - packages/ci/*
   # packages/web-wallet-desktop is deliberately NOT a member: it's the Electron launcher
   # around web-wallet's built dist, with its own npm lockfile, so the Electron toolchain
   # stays out of the pnpm graph (and out of every root `pnpm i`).
