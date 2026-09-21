@@ -525,7 +525,7 @@ beforeEach(async () => {
   // The default hand-off holds no bridge material: the attempt made with no tap is refused, and
   // the tap's own attempt resolves.
   h.resolveHandoff.mockImplementation((...args: unknown[]) =>
-    args[5] ? Promise.reject(new CeremonyRequiredError()) : Promise.resolve(fakeResolved),
+    args[6] ? Promise.reject(new CeremonyRequiredError()) : Promise.resolve(fakeResolved),
   )
   h.adoptHandoff.mockImplementation(
     async (_wallet, _resolved, beforeCommit?: () => Promise<void>) => {
@@ -2698,7 +2698,7 @@ describe("campaign hand-off — the bridge's material needs no tap", () => {
     await act(async () => new Promise((r) => setTimeout(r, 0)))
     // No tap yet: the material was taken with no prompt, and the name was claimed.
     expect(h.resolveHandoff).toHaveBeenCalledTimes(1)
-    expect(h.resolveHandoff.mock.calls[0][5]).toBe(true)
+    expect(h.resolveHandoff.mock.calls[0][6]).toBe(true)
     expect(h.claimTag).toHaveBeenCalledTimes(1)
     expect(container.querySelector('[data-testid="carousel-next"]')).not.toBeNull()
 
@@ -2719,7 +2719,7 @@ describe("campaign hand-off — the bridge's material needs no tap", () => {
 
     await enterHandoff()
     expect(h.resolveHandoff).toHaveBeenCalledTimes(2)
-    expect(h.resolveHandoff.mock.calls[1][5]).toBeFalsy()
+    expect(h.resolveHandoff.mock.calls[1][6]).toBeFalsy()
     expect(h.claimTag).toHaveBeenCalledTimes(1)
   })
 })
@@ -3060,7 +3060,7 @@ describe("deposit terms step — before any passkey prompt", () => {
 
   it("a laptop's ceremony asks for its tap over the intro, which is the whole screen there", async () => {
     h.gateHook = () => ({
-      gate: () => new Promise<void>(() => {}),
+      gate: () => new Promise<{ signal: AbortSignal; reach: "unknown" }>(() => {}),
       state: { kind: "awaiting-action", proceed: () => {} },
       cancel: () => {},
       dismiss: () => {},

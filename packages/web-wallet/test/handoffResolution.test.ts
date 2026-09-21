@@ -367,7 +367,7 @@ describe("resolveHandoff", () => {
     )
     h.tiers = [tier("registry", absent)]
     await expect(
-      resolveHandoff(wallet, {} as never, config, hints, gate, true),
+      resolveHandoff(wallet, {} as never, config, hints, gate, undefined, true),
     ).rejects.toBeInstanceOf(CeremonyRequiredError)
   })
 

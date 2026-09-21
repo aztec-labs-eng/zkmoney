@@ -112,7 +112,7 @@ export function SignInFlow({ onClose }: { onClose: () => void }) {
     return (
       <Modal onClose={onClose}>
         <div className="lcw-sheet-form">
-          <PhoneSteps onContinue={() => void run()} onCancel={onClose} reach={step.reach} />
+          <PhoneSteps onContinue={() => void run()} onCancel={onClose} />
         </div>
       </Modal>
     )
