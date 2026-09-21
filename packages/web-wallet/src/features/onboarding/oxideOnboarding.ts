@@ -12,7 +12,7 @@
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
 import { Fr } from "@aztec/aztec.js/fields"
-import { keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
+import { keccak256, concatHex, toBytes, toHex, type Address, type Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import { L2_BINDING_MESSAGE_PREFIX } from "@obsidion/core/constants"
 import { isAllZeroHex } from "@obsidion/core/oxide"
@@ -44,10 +44,12 @@ import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
 import { readRegistrationAmounts, resolveBeneficiary } from "./registrationTerms"
 import { getPendingStore } from "./webRegistration"
-import { peekClaimStash } from "../paylink/claimStash"
+import { peekTicketSignup, updateTicketSignup } from "../paylink/claimStash"
+import { registrationSliceGross } from "../paylink/paylinkSignupQuote"
 import { redeemGoldenTicketForLink } from "./goldenTicket"
 import { createWebRegistrationBroadcaster } from "./webRegistrationBroadcast"
 import {
+  readFpcFundingCut,
   ContractService,
   type ObsidionWallet,
   type ObsidionAccount,
@@ -682,31 +684,51 @@ async function registrationSessionDeps(
   }
 }
 
-/** A link signup redeems its golden ticket first, so the claim below quotes the reduced schedule.
- *  Missing PXE or a prove failure must not fall through to the paid quote — that looks like an L1
- *  deposit the link was meant to cover. Unavailable / below-threshold also fail: a paid quote cannot
- *  be funded by the paylink that was supposed to waive it. */
+/**
+ * A ticket-funded signup (the visitor chose to receive the link into a new account on a network
+ * that issues tickets) redeems its golden ticket first, so the claim below quotes the reduced
+ * schedule. Every refusal fails closed before the ticket is spent: a missing PXE, a network that
+ * stopped issuing tickets, a note below the threshold or one that cannot cover the registration
+ * slice all surface here, never as a paid quote the link was meant to cover. A link stashed for an
+ * ordinary claim on Home carries no ticket intent and leaves the signup untouched.
+ */
 export async function redeemLinkedGoldenTicket(
   keys: OnboardingKeys,
   config: WebWalletConfig,
   wallet?: ObsidionWallet,
 ): Promise<void> {
-  const fragment = peekClaimStash()
-  if (!fragment) return
+  const ticket = peekTicketSignup()
+  if (!ticket) return
   if (!wallet) throw new Error("wallet is still starting, try again in a moment")
   const outcome = await redeemGoldenTicketForLink({
     wallet,
     accountService: accountServiceFor(config, keys),
     secretKey: keys.secretKey,
-    fragment,
+    fragment: ticket.fragment,
+    covers: async (amount) => amount > (await ticketRegistrationSlice(config, ticket.schedule)),
   })
-  console.log("[golden-ticket]", outcome)
-  if (outcome === "unavailable") {
-    throw new Error("this network is not issuing paylink tickets — the tag price was not waived")
+  if (outcome.amount !== undefined) updateTicketSignup({ amount: outcome.amount.toString() })
+  switch (outcome.status) {
+    case "unavailable":
+      throw new Error("this network is not issuing paylink tickets — the tag price was not waived")
+    case "below_threshold":
+      throw new Error("this payment is below the amount that waives the tag price")
+    case "cannot_cover":
+      throw new Error("this payment cannot cover the account deposit")
   }
-  if (outcome === "below_threshold") {
-    throw new Error("this payment is below the amount that waives the tag price")
-  }
+}
+
+/** The burn the reduced schedule needs, priced with the portal's live funding cut. */
+async function ticketRegistrationSlice(
+  config: WebWalletConfig,
+  schedule: { fee: string; minDeposit: string },
+): Promise<bigint> {
+  const tuple = await getOxideTuple(config)
+  const fundingCut = await readFpcFundingCut(
+    l1PublicClient(config),
+    requireTupleField(tuple, "portal") as Address,
+  )
+  return registrationSliceGross(BigInt(schedule.minDeposit), BigInt(schedule.fee), fundingCut)
 }
 
 export async function claimTag(

@@ -125,7 +125,7 @@ describe("SecureNameNoticeCard", () => {
 
     expect(container.textContent).toContain("Activate account")
     expect(container.textContent).toContain("Reserved until")
-    expect(container.textContent).toContain("Deposit 5 DAI to claim it free.")
+    expect(container.textContent).toContain("Deposit 5 DAI to keep it. The tag price is waived.")
     await act(async () => container.querySelector("button")!.click())
     expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
   })

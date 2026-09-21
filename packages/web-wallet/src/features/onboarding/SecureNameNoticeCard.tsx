@@ -6,6 +6,8 @@ import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import { getConfig } from "../../config/env"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { peekTicketSignup } from "../paylink/claimStash"
+import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import {
   getPendingStore,
   useRegistrationEscalated,
@@ -101,12 +103,27 @@ export function SecureNameNoticeCard() {
   const signed = signedRegistrationAmounts(terms)
   const fee = signed?.fee ?? amounts.fee
   const minimum = signed?.minimum ?? amounts.minimum
-  const total = minimum + (feeWaived ? 0n : fee)
+  // A signed waiver's fee is the relayer's sweep, owed with the deposit; the chain schedule's fee
+  // is the tag price a campaign hint waives.
+  const total = minimum + (feeWaived && !signed ? 0n : fee)
   const decimals = tokenDecimalsForNetwork(config.network)
   const label = (v: bigint) => formatTokenAmount(v, decimals, WALLET_TOKEN_SYMBOL)
   const amount = total > 0n ? `at least ${label(total)}` : `some ${WALLET_TOKEN_SYMBOL}`
   const expired = terms !== null && terms.deadline > 0 && nowMs > terms.deadline * 1000
   const reservedUntil = terms?.deadline ? formatDateLabel(terms.deadline * 1000) : ""
+  // A paylink-funded registration is never asked for an L1 deposit: its payment funds the SIPA.
+  // Unclaimed, the link is still on this tab (or has to be reopened); claimed, the burn is in
+  // flight and registration follows the sweep.
+  const paylinkFunded = terms?.paylinkFunded === true && !expired
+  const paylinkClaimed =
+    paylinkFunded &&
+    getWithdrawalStore()
+      .list()
+      .some(
+        (w) =>
+          w.recipient.toLowerCase() === record.sipaAddress.toLowerCase() && w.phase !== "failed",
+      )
+  const paylinkWaiting = paylinkFunded && !paylinkClaimed && peekTicketSignup() !== null
 
   return (
     <button
@@ -118,11 +135,31 @@ export function SecureNameNoticeCard() {
     >
       <span className="ww-banner__text">
         <span className="ww-banner__title">
-          {expired ? `@${record.tag} is free again` : "Activate account"}
+          {expired
+            ? `@${record.tag} is free again`
+            : paylinkClaimed
+            ? "Registration pending"
+            : paylinkFunded
+            ? "Claim your payment"
+            : "Activate account"}
         </span>
         <span className="ww-banner__body">
           {expired ? (
             `Your reservation ended. Reserve it again if it is still available.`
+          ) : paylinkClaimed ? (
+            <>
+              Payment claimed. @{record.tag} registers once the network sweeps the deposit.
+              <br />
+              Nothing to send.
+            </>
+          ) : paylinkFunded ? (
+            <>
+              @{record.tag} is reserved{reservedUntil ? ` until ${reservedUntil}` : ""}.
+              <br />
+              {paylinkWaiting
+                ? "The payment you were sent funds it — claim it to finish."
+                : "Open the payment link you were sent again to claim it and fund the tag."}
+            </>
           ) : (
             <>
               {reservedUntil
@@ -130,7 +167,9 @@ export function SecureNameNoticeCard() {
                 : `Deposit ${amount} to keep @${record.tag}.`}
               <br />
               {feeWaived
-                ? `Deposit ${label(minimum)} to claim it free.`
+                ? total > 0n
+                  ? `Deposit ${label(total)} to keep it. The tag price is waived.`
+                  : "Nothing more to deposit."
                 : `Deposit ${label(total)}: ${label(fee)} tag plus ${label(
                     minimum,
                   )} opening balance.`}

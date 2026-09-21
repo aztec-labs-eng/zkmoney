@@ -22,8 +22,10 @@ export interface RegistrationTerms {
    *  immutable schedule prices the floor. */
   fee?: string
   minDeposit?: string
-  /** The signed fee is zero — kept stored (not derived) so pre-terms records stay readable. */
+  /** The tag price is waived — kept stored (not derived) so pre-terms records stay readable. */
   feeWaived: boolean
+  /** A paylink's golden ticket bought this schedule; the link's claim funds the SIPA. */
+  paylinkFunded?: boolean
   /** The deposit seen at the SIPA, base units as a decimal string; the sweep empties the address
    *  so the feed keeps the number from here. */
   depositAmount?: string
@@ -115,7 +117,7 @@ export interface RegistrationAmounts {
 }
 
 /** The shape both a fresh NameClaim and the stored terms share: the signed schedule, or nothing. */
-type SignedSchedule = { fee?: string; minDeposit?: string } | null | undefined
+type SignedSchedule = { fee?: string; minDeposit?: string; reduced?: boolean } | null | undefined
 
 /**
  * A signed quote that prices the tag at nothing. That is a claim server running without a
@@ -127,13 +129,24 @@ export function termsUnpriced(terms: SignedSchedule): boolean {
 }
 
 /**
- * The $10 tag price is waived. The signed fee may still be the registration SIPA sweep (0.5 DAI);
- * that is the relayer's cut, not the tag.
+ * The tag price is waived. The claim server says so when it marks the schedule `reduced`; a server
+ * that does not carry the flag is read by its fee, which every reduced schedule sets below the tag
+ * price. The signed fee may still be the registration SIPA sweep (0.5 DAI): the relayer's cut, not
+ * the tag, and still part of the deposit.
  */
 export function signedTermsWaiveTag(terms: SignedSchedule): boolean {
   if (terms?.fee === undefined) return false
   if (termsUnpriced(terms)) return false
+  if (terms.reduced !== undefined) return terms.reduced
   return BigInt(terms.fee) < REGISTRATION_FEE
+}
+
+/**
+ * A paylink can fund this registration: the tag is waived and the signed fee clears the relayer's
+ * floor. A zero fee never sweeps, so it cannot be paid for by a burn to the SIPA.
+ */
+export function signedTermsFundableByPaylink(terms: SignedSchedule): boolean {
+  return signedTermsWaiveTag(terms) && BigInt(terms!.fee!) > 0n
 }
 
 /**

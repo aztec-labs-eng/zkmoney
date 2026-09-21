@@ -5,6 +5,7 @@ import {
   registrationDepositCredit,
   saveRegistrationTerms,
   signedRegistrationAmounts,
+  signedTermsFundableByPaylink,
   signedTermsWaiveTag,
   termsUnpriced,
 } from "../src/features/onboarding/registrationTerms"
@@ -92,6 +93,30 @@ describe("an unpriced quote prices nothing", () => {
   it("terms carrying no schedule at all fall through without claiming to be unpriced", () => {
     expect(termsUnpriced({})).toBe(false)
     expect(signedRegistrationAmounts({})).toBeUndefined()
+  })
+
+  it("the claim server's own reduced flag outranks the fee heuristic", () => {
+    const paid = { fee: String(10n * 10n ** 18n), minDeposit: String(5n * 10n ** 18n) }
+    expect(signedTermsWaiveTag({ ...paid, reduced: true })).toBe(true)
+    const discounted = { fee: String(9n * 10n ** 18n), minDeposit: "0" }
+    expect(signedTermsWaiveTag({ ...discounted, reduced: false })).toBe(false)
+    expect(signedTermsWaiveTag({ fee: "0", minDeposit: "0", reduced: true })).toBe(false)
+  })
+
+  it("a paylink funds a waived schedule only when its fee can sweep", () => {
+    expect(signedTermsFundableByPaylink({ fee: String(5n * 10n ** 17n), minDeposit: "0" })).toBe(
+      true,
+    )
+    expect(signedTermsFundableByPaylink({ fee: "0", minDeposit: String(5n * 10n ** 18n) })).toBe(
+      false,
+    )
+    expect(
+      signedTermsFundableByPaylink({
+        fee: String(10n * 10n ** 18n),
+        minDeposit: String(5n * 10n ** 18n),
+      }),
+    ).toBe(false)
+    expect(signedTermsFundableByPaylink(undefined)).toBe(false)
   })
 })
 

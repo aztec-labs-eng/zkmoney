@@ -33,7 +33,7 @@ import {
   loadWalletIdentity,
   saveWalletIdentity,
 } from "../identity/walletIdentity"
-import { clearClaimStash, peekClaimStash } from "../paylink/claimStash"
+import { clearClaimStash, peekClaimStash, peekTicketSignup } from "../paylink/claimStash"
 import {
   claimSponsoredLink,
   viewLink,
@@ -78,11 +78,15 @@ import { formatTokenAmount } from "./steps/DepositTermsRows"
 import { RegistrationSheet } from "./RegistrationSheet"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
 import { AllSetModal, ClaimTagModal } from "./steps/ClaimTagModal"
+import { ChooseTagStep } from "./steps/ChooseTagStep"
+import { ClaimReviewStep } from "./steps/ClaimReviewStep"
+import { WelcomeStep } from "./steps/WelcomeStep"
 import { OnboardingCarousel } from "./steps/OnboardingCarousel"
 import { useDepositWatch } from "./useDepositWatch"
 import {
   depositChainLabel,
   loadRegistrationTerms,
+  signedTermsFundableByPaylink,
   recordRegistrationDeposit,
   clearRegistrationTerms,
   saveRegistrationTerms,
@@ -98,7 +102,16 @@ import {
   reportRegistrationDepositSwept,
 } from "./registrationFunnel"
 
-type Step = "invite" | "terms" | "create" | "claim" | "allset" | "carousel" | "pending"
+type Step =
+  | "invite"
+  | "tag"
+  | "terms"
+  | "create"
+  | "claim"
+  | "review"
+  | "allset"
+  | "carousel"
+  | "pending"
 
 // Age past which a funded-but-unconfirmed claim warrants the retry lead and the urgency copy.
 // Presentation only; the machine guards the claim budget. A record still waiting for its deposit
@@ -144,10 +157,13 @@ const subscribePendingStore = (onChange: () => void) => getPendingStore().onList
 export function OnboardingScreen({
   embedded = false,
   inviteHeader,
+  onExit,
 }: {
   embedded?: boolean
   /** Landing-layout content above the invitation step (the /link paylink summary). */
   inviteHeader?: ReactNode
+  /** Where closing the first step of a ticket-funded signup goes: back to the host's page. */
+  onExit?: () => void
 }) {
   // `/claim/:handle` is the only tag source that skips the invitation step's own check, and with
   // `entry=passkey` it opens straight on terms. Folded because registration hashes a tag as typed
@@ -211,8 +227,9 @@ export function OnboardingScreen({
   // The snapshot only seeds the initial step/handle — the pending surface reads the live record.
   // A hand-off names the tag and the passkey to use; a record this origin left in flight for
   // ANOTHER tag does not capture it (the record stays tracked, and is abandoned below if it can be).
-  // A paylink visitor is choosing a name: a leftover reservation must not skip the tag field.
-  const [fromPaylink] = useState(() => Boolean(peekClaimStash()) && !passkeyEntry && !routeHandle)
+  // A ticket-funded signup (the visitor chose to receive the link into a new account) runs the
+  // three-step modal and is choosing a name: a leftover reservation must not skip the tag field.
+  const [fromPaylink] = useState(() => Boolean(peekTicketSignup()) && !passkeyEntry && !routeHandle)
   const [leftoverTag] = useState(() => getPendingStore().current()?.tag)
   const [openRecord] = useState(() => {
     const open = getPendingStore().current()
@@ -221,7 +238,9 @@ export function OnboardingScreen({
   })
   const [mock] = useState(mockOnboarding)
   const [step, setStep] = useState<Step>(
-    () => mock?.step ?? (openRecord ? "pending" : passkeyEntry ? "terms" : "invite"),
+    () =>
+      mock?.step ??
+      (openRecord ? "pending" : passkeyEntry ? "terms" : fromPaylink ? "tag" : "invite"),
   )
   // The field's text, so "" rather than null when nothing usable was handed in.
   const [handle, setHandle] = useState(
@@ -371,8 +390,10 @@ export function OnboardingScreen({
       fireEvent("onboarding_handle_checked", { duration_ms: elapsed(), claim_status: status })
       if (status === "claimed") setInviteNotice({ kind: "taken", handle: chosenHandle })
       else {
+        // The ticket pays for one name: a reservation this visitor left for another one is dropped
+        // so the new claim, not the leftover, is the SIPA the burn targets.
         const open = getPendingStore().current()
-        if (open && open.tag !== chosenHandle && !hasCustody(open)) {
+        if (fromPaylink && open && open.tag !== chosenHandle && !hasCustody(open)) {
           await abandonPendingRegistration()
         }
         if (keysRef.current) {
@@ -523,8 +544,8 @@ export function OnboardingScreen({
         throw new Error("resuming through the recovery screen")
       }
       // Creation is always a ceremony, so it holds at the gate like every other flow.
-      // A paylink signup proves its golden ticket in this PXE before the NameClaim.
-      if (peekClaimStash() && !obsidionWallet) {
+      // A ticket-funded signup proves its golden ticket in this PXE before the NameClaim.
+      if (peekTicketSignup() && !obsidionWallet) {
         throw new Error("wallet is still starting, try again in a moment")
       }
       await gate()
@@ -715,10 +736,10 @@ export function OnboardingScreen({
 
   /**
    * Route a claim outcome: custody completes the signup; pending is resumable, never failure copy.
-   * A waived fee with no deposit intent has no gate: the wallet opens once the SIPA is published
-   * and reminds the user to deposit the minimum before the claim deadline. A stashed paylink waits
-   * for that same broadcast, then claims the link (burning the registration slice to the SIPA)
-   * before entry so Home is not left holding an unclaimed inbound sheet.
+   * A ticket-funded signup waits for the SIPA broadcast (the burn must target an address the
+   * relayer can see), then reviews the payment split before the one batch that claims the link and
+   * funds the registration. Every other waived signup keeps its deferred broadcast and enters the
+   * wallet at once when the user chose to deposit later.
    */
   const applyClaimOutcome = async (outcome: ClaimTagOutcome) => {
     oxideAccountRef.current = outcome.oxideAccount
@@ -726,8 +747,8 @@ export function OnboardingScreen({
       completeSignup(handle)
       return
     }
-    const fragment = peekClaimStash()
-    if (fragment && !signedTermsWaiveTag(outcome.claim.terms)) {
+    const ticket = fromPaylink ? peekTicketSignup() : null
+    if (ticket && !signedTermsFundableByPaylink(outcome.claim.terms)) {
       await abandonPendingRegistration()
       throw new Error(
         "this payment's ticket did not waive the tag price, so the deposit is still the paid schedule",
@@ -738,14 +759,19 @@ export function OnboardingScreen({
       tag: handle,
       deadline: Number(outcome.claim.deadline),
       ...(outcome.claim.terms
-        ? { fee: outcome.claim.terms.fee, minDeposit: outcome.claim.terms.minDeposit }
+        ? {
+            fee: outcome.claim.terms.fee,
+            minDeposit: outcome.claim.terms.minDeposit,
+            ...(outcome.claim.terms.reduced !== undefined
+              ? { reduced: outcome.claim.terms.reduced }
+              : {}),
+          }
         : {}),
       feeWaived: signedTermsWaiveTag(outcome.claim.terms),
+      ...(ticket ? { paylinkFunded: true } : {}),
     })
     setFreshClaim(outcome.claim)
-    const skipDepositGate =
-      Boolean(fragment) || (signedTermsWaiveTag(outcome.claim.terms) && !depositIntentRef.current)
-    if (skipDepositGate) {
+    if (ticket) {
       if (outcome.broadcastDone) {
         setCreateBusyPhase("broadcast")
         const published = await outcome.broadcastDone
@@ -758,20 +784,47 @@ export function OnboardingScreen({
           return
         }
       }
-      if (fragment) {
-        paylinkSettleRef.current = true
-        try {
-          await consumeStashedPaylink(fragment, keysRef.current?.account)
-        } catch (err) {
-          paylinkSettleRef.current = false
-          throw err
-        }
-      }
-      await finishSignup(handle)
+      setStep("review")
       return
     }
     watchDeferredBroadcast(outcome.broadcastDone)
+    if (signedTermsWaiveTag(outcome.claim.terms) && !depositIntentRef.current) {
+      await finishSignup(handle)
+      return
+    }
     setStep("pending")
+  }
+
+  /**
+   * The review step's Claim: the one batch that claims the link into this account and burns the
+   * registration slice to the SIPA, then wallet entry. Keys are still in memory from the ceremony.
+   */
+  const claimReviewedPaylink = () => {
+    const ticket = peekTicketSignup()
+    if (!ticket || paylinkSettleRef.current) return
+    paylinkSettleRef.current = true
+    setModalError(undefined)
+    setModalBusy(true)
+    const gen = ++opGen.current
+    void (async () => {
+      try {
+        await consumeStashedPaylink(ticket.fragment, keysRef.current?.account)
+        await finishSignup(handle)
+      } catch (err) {
+        paylinkSettleRef.current = false
+        fireEvent("action_failed", { action: "paylink_settle", code: failureCode(err) })
+        if (gen !== opGen.current) return
+        setModalError(claimErrorMessage(err, { tag: handle, until: untilHint }))
+      } finally {
+        if (gen === opGen.current) setModalBusy(false)
+      }
+    })()
+  }
+
+  /** The review step's Close: enter with the payment unclaimed; Home leads back to the claim. */
+  const closeReview = () => {
+    if (modalBusy) return
+    void finishSignup(handle)
   }
 
   /**
@@ -852,7 +905,7 @@ export function OnboardingScreen({
     cancelGate()
     setModalRefusal(undefined)
     setInviteNotice(notice)
-    setStep("invite")
+    setStep(fromPaylink ? "tag" : "invite")
     if (pathname.startsWith("/claim")) go(resuming ? "/claim?resume=1" : "/claim")
   }
 
@@ -1252,17 +1305,21 @@ export function OnboardingScreen({
   const quoteLive = terms?.deadline === undefined || terms.deadline * 1000 > nowMs
   const claimQuote = freshClaim?.terms && signedRegistrationAmounts(freshClaim.terms)
   const storedQuote = quoteLive ? signedRegistrationAmounts(terms) : undefined
+  const signedAmounts = claimQuote ?? storedQuote
   const amounts = mock
     ? { minimum: mock.minimum, fee: mock.fee }
     : claimQuote ?? storedQuote ?? chainAmounts
-  const paylinkStashed = Boolean(peekClaimStash())
-  // The reduced link carries no amount, so the split is quoted without the note until it is read.
+  // A ticket-funded claim waiting on this tab: the link pays for the registration.
+  const ticketStash = peekTicketSignup()
+  const paylinkStashed = ticketStash !== null
   const deductions = useSweepDeductions(config, paylinkStashed)
-  const signedPaylinkAmounts = claimQuote ?? storedQuote
-  const paylinkQuote = paylinkStashed
+  // Before the witness reads the note the split is quoted without an amount; after it, `covers` is
+  // the real check against the slice.
+  const paylinkQuote = ticketStash
     ? paylinkSignupQuote({
-        minimum: signedPaylinkAmounts?.minimum ?? 0n,
-        fee: signedPaylinkAmounts?.fee ?? deductions?.skim ?? 0n,
+        ...(ticketStash.amount !== undefined ? { paylink: BigInt(ticketStash.amount) } : {}),
+        minimum: signedAmounts?.minimum ?? BigInt(ticketStash.schedule.minDeposit),
+        fee: signedAmounts?.fee ?? BigInt(ticketStash.schedule.fee),
         fundingCut: deductions?.fpcCut ?? 0n,
       })
     : undefined
@@ -1278,7 +1335,10 @@ export function OnboardingScreen({
   const depositSeenAny = awaitingDeposit && depositSeen > 0n
   // Celebration is reserved for a deposit that covers the quote; a short one keeps the panel,
   // which prices the top-up. The machine's own floor stays the funded authority.
-  const quotedTotal = amounts.minimum + (feeWaived ? 0n : amounts.fee)
+  // A signed waiver's fee is the relayer's sweep, owed with the deposit; the chain schedule's fee
+  // is the tag price a campaign hint waives.
+  const networkFee = feeWaived && signedAmounts ? signedAmounts.fee : undefined
+  const quotedTotal = amounts.minimum + (feeWaived ? 0n : amounts.fee) + (networkFee ?? 0n)
   const depositReceived = depositSeenAny && (quotedTotal === 0n || depositSeen >= quotedTotal)
   const nudgedRef = useRef(false)
   useEffect(() => {
@@ -1428,136 +1488,164 @@ export function OnboardingScreen({
   const gateDismissible = hasCachedAdmission() || freeHint || feeWaived || Boolean(mock?.free)
   // The terms frame quotes the hand-off's hints (campaign `fee=waived`, or a stashed paylink);
   // the claim after the passkey is what decides.
-  const termsFree = freeHint || Boolean(mock?.free) || Boolean(peekClaimStash())
+  const termsFree = freeHint || Boolean(mock?.free)
   const termsBusy = step === "create" && modalBusy
   // Cancel hides a spinner without aborting its request; only the initial terms gain a new exit.
   const termsDismissible = !termsBusy && (step === "terms" || gateDismissible)
-  const termsTotal = amounts.minimum + (termsFree ? 0n : amounts.fee)
+  const termsTotal = amounts.minimum + (termsFree ? 0n : amounts.fee) + (networkFee ?? 0n)
   const termsTotalLabel = formatTokenAmount(
     termsTotal,
     tokenDecimalsForNetwork(config.network),
     WALLET_TOKEN_SYMBOL,
   )
 
+  // The ceremony's own surface, shared by the terms sheet and the ticket signup's welcome step:
+  // refusals and errors above, then the CTA or whatever the ceremony shows in its place.
+  const termsNotices = (
+    <>
+      {step === "create" && <IosFloorNotice />}
+      {step === "create" && modalRefusal && (
+        <PasskeyRefusal
+          error={modalRefusal}
+          onRetry={() => retryRef.current?.()}
+          busy={modalBusy}
+          testId="create-refused"
+          retryTestId="create-retry"
+          exits={
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-pressable ww-invite-pill"
+              data-testid="create-start-over"
+              onClick={logOut}
+            >
+              Start over
+            </button>
+          }
+        />
+      )}
+      {step === "create" && modalError && (
+        <p className="ww-invite-modal-error" role="alert">
+          {modalError}
+        </p>
+      )}
+      {!passkeysSupported() && (
+        <p className="ww-invite-modal-error" role="alert">
+          <Icon name="alert-triangle" size={14} color="var(--accent-pink)" />{" "}
+          {UNSUPPORTED_BROWSER_MESSAGE}
+        </p>
+      )}
+    </>
+  )
+  const termsActions =
+    termsBusy && gateState.kind === "awaiting-action" ? (
+      <GateStep state={gateState} onCancel={cancelModalOp} choose={!passkeyEntry} />
+    ) : termsBusy ? (
+      <OnboardingSpinnerBody
+        label={
+          adopting
+            ? "Finishing sign-in..."
+            : createBusyPhase === "broadcast"
+            ? "Publishing your deposit address..."
+            : createBusyPhase === "paylink"
+            ? "Claiming your payment..."
+            : createBusyPhase === "claim"
+            ? peekTicketSignup()
+              ? "Using your paylink..."
+              : "Preparing deposit address..."
+            : passkeyEntry
+            ? "Confirming with your passkey..."
+            : "Creating your passkey..."
+        }
+        cancelLabel="Cancel"
+        onCancel={adopting ? undefined : cancelModalOp}
+      />
+    ) : modalRefusal && !refusalFor(modalRefusal).retry ? null : (
+      // A refusal another attempt cannot fix leaves only its exit.
+      <div className="ww-deposit-actions">
+        <PrimaryGradientButton
+          title={
+            fromPaylink
+              ? "Create account with passkey"
+              : termsTotal > 0n
+              ? `Deposit ${termsTotalLabel}`
+              : "Deposit"
+          }
+          isDisabled={!passkeysSupported()}
+          onClick={() => leaveTerms(!fromPaylink)}
+        />
+        {termsFree && !fromPaylink && (
+          <button
+            type="button"
+            className="zkm-btn-reset ww-deposit-actions__link"
+            onClick={() => leaveTerms(false)}
+            disabled={!passkeysSupported()}
+          >
+            I&apos;ll do this later
+          </button>
+        )}
+      </div>
+    )
+
   const modals = step !== "invite" && (
     // Close through the card's X only; outside clicks and Escape must leave onboarding open.
     <ModalFrame label="Account setup">
       {/* One frame from the terms through the ceremony + claim: the same sheet the address
           lands in, so nothing swaps out under the user mid-registration. */}
-      {(step === "terms" || step === "create") && (
-        <RegistrationSheet
-          tag={handle}
-          title={termsFree ? "Activate account" : "Get instant access"}
-          deadline={untilHint}
-          onClose={termsDismissible ? () => steerToInvite() : undefined}
-          // One thing at a time, as on the pending step: the terms stand aside while the passkey
-          // runs, and come back under the deposit address the claim returns.
-          payment={
-            step === "create" || paylinkQuote?.covers === true
-              ? undefined
-              : {
-                  chainLabel,
-                  minimum: amounts.minimum,
-                  fee: amounts.fee,
-                  free: termsFree,
-                  tokenSymbol: WALLET_TOKEN_SYMBOL,
-                  tokenDecimals: tokenDecimalsForNetwork(config.network),
-                }
-          }
-          settlement={
-            step === "create" || paylinkQuote?.covers !== true
-              ? undefined
-              : {
-                  ...paylinkQuote,
-                  tokenSymbol: WALLET_TOKEN_SYMBOL,
-                  tokenDecimals: tokenDecimalsForNetwork(config.network),
-                }
-          }
-          notices={
-            <>
-              {step === "create" && <IosFloorNotice />}
-              {step === "create" && modalRefusal && (
-                <PasskeyRefusal
-                  error={modalRefusal}
-                  onRetry={() => retryRef.current?.()}
-                  busy={modalBusy}
-                  testId="create-refused"
-                  retryTestId="create-retry"
-                  exits={
-                    <button
-                      type="button"
-                      className="zkm-btn-reset zkm-pressable ww-invite-pill"
-                      data-testid="create-start-over"
-                      onClick={logOut}
-                    >
-                      Start over
-                    </button>
+      {(step === "terms" || step === "create") &&
+        (fromPaylink ? (
+          <WelcomeStep
+            tag={handle}
+            onClose={termsDismissible ? () => steerToInvite() : undefined}
+            notices={termsNotices}
+            actions={termsActions}
+          />
+        ) : (
+          <RegistrationSheet
+            tag={handle}
+            title={termsFree ? "Activate account" : "Get instant access"}
+            deadline={untilHint}
+            onClose={termsDismissible ? () => steerToInvite() : undefined}
+            // One thing at a time, as on the pending step: the terms stand aside while the passkey
+            // runs, and come back under the deposit address the claim returns.
+            payment={
+              step === "create"
+                ? undefined
+                : {
+                    chainLabel,
+                    minimum: amounts.minimum,
+                    fee: amounts.fee,
+                    networkFee,
+                    free: termsFree,
+                    tokenSymbol: WALLET_TOKEN_SYMBOL,
+                    tokenDecimals: tokenDecimalsForNetwork(config.network),
                   }
-                />
-              )}
-              {step === "create" && modalError && (
-                <p className="ww-invite-modal-error" role="alert">
-                  {modalError}
-                </p>
-              )}
-              {!passkeysSupported() && (
-                <p className="ww-invite-modal-error" role="alert">
-                  <Icon name="alert-triangle" size={14} color="var(--accent-pink)" />{" "}
-                  {UNSUPPORTED_BROWSER_MESSAGE}
-                </p>
-              )}
-            </>
-          }
-          actions={
-            termsBusy && gateState.kind === "awaiting-action" ? (
-              <GateStep state={gateState} onCancel={cancelModalOp} choose={!passkeyEntry} />
-            ) : termsBusy ? (
-              <OnboardingSpinnerBody
-                label={
-                  adopting
-                    ? "Finishing sign-in..."
-                    : createBusyPhase === "broadcast"
-                    ? "Publishing your deposit address..."
-                    : createBusyPhase === "paylink"
-                    ? "Claiming your payment..."
-                    : createBusyPhase === "claim"
-                    ? peekClaimStash()
-                      ? "Using your paylink..."
-                      : "Preparing deposit address..."
-                    : passkeyEntry
-                    ? "Confirming with your passkey..."
-                    : "Creating your passkey..."
-                }
-                cancelLabel="Cancel"
-                onCancel={adopting ? undefined : cancelModalOp}
-              />
-            ) : modalRefusal && !refusalFor(modalRefusal).retry ? null : (
-              // A refusal another attempt cannot fix leaves only its exit.
-              <div className="ww-deposit-actions">
-                <PrimaryGradientButton
-                  title={
-                    paylinkQuote?.covers
-                      ? "Create passkey"
-                      : termsTotal > 0n
-                      ? `Deposit ${termsTotalLabel}`
-                      : "Deposit"
-                  }
-                  isDisabled={!passkeysSupported()}
-                  onClick={() => leaveTerms(!paylinkQuote?.covers)}
-                />
-                {termsFree && !paylinkQuote?.covers && (
-                  <button
-                    type="button"
-                    className="zkm-btn-reset ww-deposit-actions__link"
-                    onClick={() => leaveTerms(false)}
-                    disabled={!passkeysSupported()}
-                  >
-                    I&apos;ll do this later
-                  </button>
-                )}
-              </div>
-            )
-          }
+            }
+            notices={termsNotices}
+            actions={termsActions}
+          />
+        ))}
+      {step === "tag" && (
+        <ChooseTagStep
+          initialHandle={handle || undefined}
+          busy={inviteBusy}
+          notice={inviteNotice}
+          resuming={resuming || leftoverTag !== undefined}
+          onClaim={(h) => void unlockAccess(h)}
+          onLogIn={logIn}
+          onCancel={cancelUnlock}
+          onClose={() => onExit?.()}
+        />
+      )}
+      {step === "review" && paylinkQuote && (
+        <ClaimReviewStep
+          quote={paylinkQuote}
+          tokenSymbol={WALLET_TOKEN_SYMBOL}
+          tokenDecimals={tokenDecimalsForNetwork(config.network)}
+          memo={ticketStash?.memo}
+          busy={modalBusy}
+          error={modalError}
+          onClaim={claimReviewedPaylink}
+          onClose={closeReview}
         />
       )}
       {step === "claim" && (
@@ -1594,6 +1682,7 @@ export function OnboardingScreen({
                   chainLabel,
                   minimum: amounts.minimum,
                   fee: amounts.fee,
+                  networkFee,
                   free: feeWaived,
                   tokenSymbol: WALLET_TOKEN_SYMBOL,
                   tokenDecimals: tokenDecimalsForNetwork(config.network),
@@ -1697,8 +1786,9 @@ export function OnboardingScreen({
     </ModalFrame>
   )
 
-  // The invitation page stays as the backdrop behind every modal step.
-  const invitation = (
+  // The invitation page stays as the backdrop behind every modal step. A ticket-funded signup
+  // has no page of its own: the paylink the visitor opened stays behind its modal.
+  const invitation = fromPaylink ? null : (
     <>
       {step === "invite" && <LostRegistrationNoticeCard />}
       <InvitationStep

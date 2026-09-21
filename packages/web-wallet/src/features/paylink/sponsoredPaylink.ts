@@ -61,7 +61,7 @@ import {
 import {
   loadRegistrationTerms,
   signedRegistrationAmounts,
-  signedTermsWaiveTag,
+  signedTermsFundableByPaylink,
 } from "../onboarding/registrationTerms"
 import { registrationSliceGross } from "./paylinkSignupQuote"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -625,10 +625,7 @@ async function claimSponsoredLinkFlow(
   onStage?.("building")
   const svc = service(deps)
   const params = decodePaylinkInline(fragment)
-  // The voucher the creator gifted the link pays first: it is the claimer's whether or not they
-  // hold an allowance of their own, and an account fresh from signup holds none.
-  const voucherRail = await linkVoucher(deps, params)
-  const sponsor = voucherRail ?? (await claimSponsorContext(deps, RAIL_REGISTERED))
+  const { sponsor, voucherRail } = await claimRail(deps, params, Boolean(opts?.fundRegistration))
   const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
   if (isEmail && !zkProof) {
     throw new Error("This link is locked to an email — sign in first to prove ownership")
@@ -684,6 +681,32 @@ async function claimSponsoredLinkFlow(
 }
 
 /**
+ * Who pays for the claim. A registered account rides its own rail, as every sponsored flow does.
+ * The voucher the creator gifted the link is for an account that has no rail yet: the one fresh
+ * from signup, whose claim it also funds (`fundRegistration`), or one whose name has not reached
+ * L2. A funding claim with no voucher left cannot proceed: the burn needs the escrow to pay.
+ */
+async function claimRail(
+  deps: SponsoredPaylinkDeps,
+  params: ReturnType<typeof decodePaylinkInline>,
+  fundRegistration: boolean,
+): Promise<{ sponsor: ClaimSponsorContext; voucherRail: ClaimSponsorContext | undefined }> {
+  if (fundRegistration) {
+    const voucherRail = await linkVoucher(deps, params)
+    if (!voucherRail)
+      throw new Error("this link's voucher is spent, so it cannot pay for the account")
+    return { sponsor: voucherRail, voucherRail }
+  }
+  try {
+    return { sponsor: await claimSponsorContext(deps, RAIL_REGISTERED), voucherRail: undefined }
+  } catch (err) {
+    const voucherRail = await linkVoucher(deps, params)
+    if (!voucherRail) throw err
+    return { sponsor: voucherRail, voucherRail }
+  }
+}
+
+/**
  * Same-batch L1 burn to the pending registration SIPA. Required when a stashed paylink is paying
  * for the tag: skipping it would credit the whole note and leave the name unfunded.
  */
@@ -702,7 +725,7 @@ export async function registrationSlice(
     )
   }
   const terms = loadRegistrationTerms(record.account, record.tag)
-  if (!signedTermsWaiveTag(terms)) {
+  if (!signedTermsFundableByPaylink(terms)) {
     throw new Error(
       "this payment's ticket did not waive the tag price — renew the reservation before claiming",
     )

@@ -338,7 +338,9 @@ const { loadWalletIdentity, saveWalletIdentity } = await import(
 const { loadRegistrationTerms, saveRegistrationTerms } = await import(
   "../src/features/onboarding/registrationTerms"
 )
-const { CLAIM_STASH_KEY } = await import("../src/features/paylink/claimStash")
+const { CLAIM_STASH_KEY, TICKET_STASH_KEY, stashTicketSignup } = await import(
+  "../src/features/paylink/claimStash"
+)
 
 const fakeAccount = {
   getAddress: () => ({ toString: () => L2_ADDRESS }),
@@ -1916,189 +1918,232 @@ describe("deposit terms step — before any passkey prompt", () => {
     }
   })
 
-  it("a stashed paylink splits the note instead of asking for an L1 deposit", async () => {
-    sessionStorage.setItem(
-      CLAIM_STASH_KEY,
-      "2QEDqQEBAgADWCAfna2J_oRxiEkiCC2KcrpzoCAqHSiXBWV-RQrD5D9qrwRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABVggGWtrMQQF9Zajb2-iAOQ2pi509ysvhl12ylVQ9o6oIIsGUAAAAAAAAAAAiscjBInoAAAIWEApKRIW2t5SrEUwTnBOsFX6O_68hkh1UH-yQ6pgkzy7SRID6qSmqTJkH8mFzbDdNQI9GAfZ1knFG3NN6oEaBGXUClhAJGe8YeeooQu8tR9rBgjklRyONGwP0TXKNTN42EAGOa0ju3Vh1HazD-G-E8uunahdeq_JFDtdf0YjlY0Ot31_aQtlMC4wLjE",
-    )
+  it("a link stashed for an ordinary claim on Home leaves the signup on its own schedule", async () => {
+    sessionStorage.setItem(CLAIM_STASH_KEY, "paylink-frag")
     h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     try {
       await render("/claim/taga")
       await click("landing-signin")
       await settleReads()
       const text = container.textContent!
-      expect(text).toContain("Activate account")
-      expect(text).toContain("This payment covers your account")
-      expect(text).not.toContain("You'll receive")
-      expect(text).toContain("Tag priceWaived")
-      expect(text).toContain("Network fee0.1 DAI")
-      expect(text).toContain("Proving fee1 DAI")
-      expect(text).not.toContain("Opening balance")
-      expect(text).not.toContain("Send 5 DAI")
-      expect(text).not.toContain("Get instant access")
-      expect(button("Create passkey")).toBeTruthy()
-      expect(button("I'll do this later")).toBeUndefined()
+      expect(text).toContain("Get instant access")
+      expect(text).toContain("Total to send15 DAI")
+      expect(text).not.toContain("This payment covers your account")
+      expect(text).not.toContain("Welcome")
+      expect(button("Deposit 15 DAI")).toBeTruthy()
+      expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("paylink-frag")
     } finally {
       h.amounts = { minimum: 0n, fee: 0n }
     }
   })
 
-  it("a stashed paylink asks for a tag instead of resuming a leftover reservation", async () => {
+  it("an ordinary stashed link resumes a leftover reservation like any other reload", async () => {
     sessionStorage.setItem(CLAIM_STASH_KEY, "paylink-frag")
     await seedRecord({ tag: "hmm2" })
     await render("/claim")
     await settleReads()
     expect(h.claimSponsoredLink).not.toHaveBeenCalled()
-    expect(button("landing-signin")).toBeTruthy()
-    expect(container.textContent).not.toContain("Get instant access")
+    expect(container.textContent).toContain("@hmm2.zk.money")
     expect(container.textContent).not.toContain("Claim your payment")
-    expect(container.textContent).not.toContain("@hmm2.zk.money")
-    expect(container.querySelector("dialog")).toBeNull()
   })
 
-  it("a paid NameClaim with a stashed paylink is refused and the reservation is dropped", async () => {
-    sessionStorage.setItem(CLAIM_STASH_KEY, "paylink-frag")
-    h.claimTag.mockImplementation(async (tag: string) => {
-      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
-      return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
-    })
-    await render("/claim/taga")
-    await click("landing-signin")
-    await click("Create passkey")
-    expect(container.textContent).toMatch(/did not waive the tag price/)
-    expect(h.claimSponsoredLink).not.toHaveBeenCalled()
-    expect(getPendingStore().current()).toBeNull()
-    expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("paylink-frag")
-  })
+  describe("a ticket-funded signup (the link pays for the account)", () => {
+    const ONE = 10n ** 18n
+    const ticketStash = (over: { fragment?: string; amount?: bigint } = {}) =>
+      stashTicketSignup({
+        fragment: over.fragment ?? "paylink-frag",
+        threshold: (2n * ONE).toString(),
+        schedule: { fee: (ONE / 2n).toString(), minDeposit: "0" },
+        memo: "Pizza dinner",
+        ...(over.amount !== undefined ? { amount: over.amount.toString() } : {}),
+      })
+    const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!
+      .set!
+    const typeTag = (tag: string) =>
+      act(async () => {
+        const input = container.querySelector<HTMLInputElement>('input[aria-label="Your tag"]')
+        if (!input) throw new Error("no tag field")
+        setValue.call(input, tag)
+        input.dispatchEvent(new Event("input", { bubbles: true }))
+      })
+    /** Tag step → welcome step → the ceremony's CTA. */
+    const walkToPasskey = async () => {
+      await render("/claim")
+      expect(container.textContent).toContain("Choose your")
+      await typeTag("taga")
+      await click("Claim tag")
+      expect(container.textContent).toContain("Welcome taga!")
+      expect(container.textContent).not.toContain("Deposit")
+      await click("Create account with passkey")
+    }
+    const pendingClaim = (claim: unknown, recordOver: Partial<PendingRegistrationRecord> = {}) =>
+      h.claimTag.mockImplementation(async (tag: string) => {
+        await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag, ...recordOver }))
+        return { kind: "pending", claim, oxideAccount: ACCOUNT }
+      })
 
-  it("a stashed paylink claims into the SIPA after the tag is reserved, then opens the wallet", async () => {
-    sessionStorage.setItem(CLAIM_STASH_KEY, "paylink-frag")
-    h.claimTag.mockImplementation(async (tag: string) => {
-      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
-      return { kind: "pending", claim: WAIVED_CLAIM, oxideAccount: ACCOUNT }
+    it("opens on the choose-tag step over the link, ignoring a leftover reservation", async () => {
+      ticketStash()
+      await seedRecord({ tag: "hmm2" })
+      await render("/claim")
+      await settleReads()
+      expect(container.querySelector("dialog")).not.toBeNull()
+      expect(container.textContent).toContain("Choose your")
+      expect(container.textContent).not.toContain("@hmm2.zk.money")
+      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
     })
-    await render("/claim/taga")
-    await click("landing-signin")
-    await click("Create passkey")
-    expect(h.claimSponsoredLink).toHaveBeenCalledWith(
-      expect.objectContaining({ wallet: true }),
-      "paylink-frag",
-      undefined,
-      undefined,
-      { fundRegistration: true },
-    )
-    expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBeNull()
-    expect(container.textContent).toContain("all-set")
-    expect(container.textContent).not.toContain("@taga is reserved for you")
-    expect(loadWalletIdentity()).toMatchObject({
-      handle: "taga",
-      address: L2_ADDRESS,
-      pending: true,
-    })
-  })
 
-  it("proves a stashed email link using its resolved commitment before claiming", async () => {
-    sessionStorage.setItem(CLAIM_STASH_KEY, "reduced-email-frag")
-    h.viewLink.mockResolvedValue({
-      flavor: "email",
-      commitment: "0x123",
-      email: "recipient@example.com",
+    it("refuses a paid NameClaim and drops the reservation, keeping the link", async () => {
+      ticketStash()
+      pendingClaim(CLAIM)
+      await walkToPasskey()
+      expect(container.textContent).toMatch(/did not waive the tag price/)
+      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
+      expect(getPendingStore().current()).toBeNull()
+      expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("paylink-frag")
+      expect(sessionStorage.getItem(TICKET_STASH_KEY)).not.toBeNull()
     })
-    h.claimTag.mockImplementation(async (tag: string) => {
-      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
-      return { kind: "pending", claim: WAIVED_CLAIM, oxideAccount: ACCOUNT }
+
+    it("reviews the full split before the claim, then claims into the SIPA and opens the wallet", async () => {
+      ticketStash({ amount: 20n * ONE })
+      pendingClaim(WAIVED_CLAIM)
+      await walkToPasskey()
+      const text = container.textContent!
+      expect(text).toContain("Someone sent you")
+      expect(text).toContain("20 DAI")
+      expect(text).toContain("Pizza dinner")
+      expect(text).toContain("Tag priceWaived")
+      expect(text).toContain("Network fee0.6 DAI")
+      expect(text).toContain("Proving fee1 DAI")
+      expect(text).toContain("You'll receive18.4 DAI")
+      expect(text).toContain("Unclaimed")
+      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
+      expect(loadWalletIdentity()).toBeNull()
+      expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({
+        feeWaived: true,
+        paylinkFunded: true,
+      })
+
+      await click("Claim")
+      expect(h.claimSponsoredLink).toHaveBeenCalledWith(
+        expect.objectContaining({ wallet: true }),
+        "paylink-frag",
+        undefined,
+        undefined,
+        { fundRegistration: true },
+      )
+      expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBeNull()
+      expect(sessionStorage.getItem(TICKET_STASH_KEY)).toBeNull()
+      expect(container.textContent).toContain("all-set")
+      expect(loadWalletIdentity()).toMatchObject({
+        handle: "taga",
+        address: L2_ADDRESS,
+        pending: true,
+      })
     })
-    await render("/claim/taga")
-    await click("landing-signin")
-    await click("Create passkey")
-    expect(h.obtainEmailClaimProof).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
+
+    it("closing the review enters the wallet with the payment unclaimed and the link kept", async () => {
+      ticketStash({ amount: 20n * ONE })
+      pendingClaim(WAIVED_CLAIM)
+      await walkToPasskey()
+      await click("Close")
+      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
+      expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("paylink-frag")
+      expect(loadWalletIdentity()).toMatchObject({ handle: "taga", pending: true })
+    })
+
+    it("proves a stashed email link using its resolved commitment before claiming", async () => {
+      ticketStash({ fragment: "reduced-email-frag" })
+      h.viewLink.mockResolvedValue({
+        flavor: "email",
         commitment: "0x123",
         email: "recipient@example.com",
-      }),
-    )
-    expect(h.claimSponsoredLink).toHaveBeenCalledWith(
-      expect.anything(),
-      "reduced-email-frag",
-      undefined,
-      { vkey: [], proof: [], public_inputs: [] },
-      { fundRegistration: true },
-    )
-    expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBeNull()
-  })
-
-  it("keeps the stashed email link when ownership verification fails", async () => {
-    sessionStorage.setItem(CLAIM_STASH_KEY, "reduced-email-frag")
-    h.viewLink.mockResolvedValue({ flavor: "email", commitment: "0x123" })
-    h.obtainEmailClaimProof.mockRejectedValueOnce(new Error("email ownership was not proved"))
-    h.claimTag.mockImplementation(async (tag: string) => {
-      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
-      return { kind: "pending", claim: WAIVED_CLAIM, oxideAccount: ACCOUNT }
+      })
+      pendingClaim(WAIVED_CLAIM)
+      await walkToPasskey()
+      await click("Claim")
+      expect(h.obtainEmailClaimProof).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ commitment: "0x123", email: "recipient@example.com" }),
+      )
+      expect(h.claimSponsoredLink).toHaveBeenCalledWith(
+        expect.anything(),
+        "reduced-email-frag",
+        undefined,
+        { vkey: [], proof: [], public_inputs: [] },
+        { fundRegistration: true },
+      )
+      expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBeNull()
     })
-    await render("/claim/taga")
-    await click("landing-signin")
-    await click("Create passkey")
-    expect(h.claimSponsoredLink).not.toHaveBeenCalled()
-    expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("reduced-email-frag")
-    expect(container.textContent).toContain("email ownership was not proved")
-  })
 
-  it("holds the wallet closed until the SIPA broadcast lands, then claims the paylink", async () => {
-    sessionStorage.setItem(CLAIM_STASH_KEY, "paylink-frag")
-    let release!: (ok: boolean) => void
-    h.claimTag.mockImplementation(async (tag: string) => {
-      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag, broadcast: false }))
-      return {
-        kind: "pending",
-        claim: WAIVED_CLAIM,
-        oxideAccount: ACCOUNT,
-        broadcastDone: new Promise<boolean>((r) => {
-          release = r
-        }),
-      }
+    it("keeps the stashed email link on the review when ownership verification fails", async () => {
+      ticketStash({ fragment: "reduced-email-frag" })
+      h.viewLink.mockResolvedValue({ flavor: "email", commitment: "0x123" })
+      h.obtainEmailClaimProof.mockRejectedValueOnce(new Error("email ownership was not proved"))
+      pendingClaim(WAIVED_CLAIM)
+      await walkToPasskey()
+      await click("Claim")
+      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
+      expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("reduced-email-frag")
+      expect(container.textContent).toContain("email ownership was not proved")
+      expect(button("Claim")).toBeTruthy()
     })
-    await render("/claim/taga")
-    await click("landing-signin")
-    await click("Create passkey")
-    expect(container.textContent).toContain("Publishing your deposit address")
-    expect(h.claimSponsoredLink).not.toHaveBeenCalled()
-    expect(loadWalletIdentity()).toBeNull()
 
-    await act(async () => release(true))
-    expect(h.claimSponsoredLink).toHaveBeenCalledWith(
-      expect.objectContaining({ wallet: true }),
-      "paylink-frag",
-      undefined,
-      undefined,
-      { fundRegistration: true },
-    )
-    expect(container.textContent).toContain("all-set")
-    expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBeNull()
-  })
+    it("holds the passkey step until the SIPA broadcast lands, then reviews the claim", async () => {
+      ticketStash()
+      let release!: (ok: boolean) => void
+      h.claimTag.mockImplementation(async (tag: string) => {
+        await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag, broadcast: false }))
+        return {
+          kind: "pending",
+          claim: WAIVED_CLAIM,
+          oxideAccount: ACCOUNT,
+          broadcastDone: new Promise<boolean>((r) => {
+            release = r
+          }),
+        }
+      })
+      await walkToPasskey()
+      expect(container.textContent).toContain("Publishing your deposit address")
+      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
+      expect(loadWalletIdentity()).toBeNull()
 
-  it("a failed SIPA broadcast does not claim the paylink or open the wallet", async () => {
-    sessionStorage.setItem(CLAIM_STASH_KEY, "paylink-frag")
-    let release!: (ok: boolean) => void
-    h.claimTag.mockImplementation(async (tag: string) => {
-      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag, broadcast: false }))
-      return {
-        kind: "pending",
-        claim: WAIVED_CLAIM,
-        oxideAccount: ACCOUNT,
-        broadcastDone: new Promise<boolean>((r) => {
-          release = r
-        }),
-      }
+      await act(async () => release(true))
+      expect(container.textContent).toContain("Someone sent you")
+      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
+      await click("Claim")
+      expect(h.claimSponsoredLink).toHaveBeenCalledWith(
+        expect.objectContaining({ wallet: true }),
+        "paylink-frag",
+        undefined,
+        undefined,
+        { fundRegistration: true },
+      )
+      expect(container.textContent).toContain("all-set")
     })
-    await render("/claim/taga")
-    await click("landing-signin")
-    await click("Create passkey")
-    await act(async () => release(false))
-    expect(h.claimSponsoredLink).not.toHaveBeenCalled()
-    expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("paylink-frag")
-    expect(container.textContent).not.toContain("all-set")
-    expect(loadWalletIdentity()).toBeNull()
+
+    it("a failed SIPA broadcast lands on the pending step without claiming or entering", async () => {
+      ticketStash()
+      let release!: (ok: boolean) => void
+      h.claimTag.mockImplementation(async (tag: string) => {
+        await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag, broadcast: false }))
+        return {
+          kind: "pending",
+          claim: WAIVED_CLAIM,
+          oxideAccount: ACCOUNT,
+          broadcastDone: new Promise<boolean>((r) => {
+            release = r
+          }),
+        }
+      })
+      await walkToPasskey()
+      await act(async () => release(false))
+      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
+      expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("paylink-frag")
+      expect(container.textContent).not.toContain("all-set")
+      expect(container.textContent).not.toContain("Deposit 0")
+      expect(loadWalletIdentity()).toBeNull()
+    })
   })
 
   it("a campaign hand-off opens on the terms and asserts the existing passkey in one step", async () => {

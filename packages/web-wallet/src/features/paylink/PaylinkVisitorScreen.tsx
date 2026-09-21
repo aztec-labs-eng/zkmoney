@@ -8,7 +8,13 @@ import { shortAddr, usdFigure } from "../../ui/format"
 import { withdrawalStatus } from "../../ui/screens/WithdrawalDetailModal"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
 import { OnboardingScreen } from "../onboarding/OnboardingScreen"
-import { stashClaimLink } from "./claimStash"
+import {
+  clearTicketSignup,
+  peekTicketSignup,
+  stashClaimLink,
+  stashTicketSignup,
+} from "./claimStash"
+import { useGoldenTicketOffer } from "./goldenTicketOffer"
 import { ClaimProgressModal } from "./ClaimProgressModal"
 import { ClaimToL1Modal } from "./ClaimToL1Modal"
 import { cashOutLink, planCashOutSwap } from "./paylinkExit"
@@ -41,6 +47,9 @@ export function PaylinkVisitorScreen({
   const [signup, setSignup] = useState(false)
   const [cashOut, setCashOut] = useState(false)
   const [progressOpen, setProgressOpen] = useState(true)
+  // The network's ticket offer decides what "Receive to zk.money" means: the link paying for the
+  // account (the three-step signup), or an ordinary signup with the link claimed on Home after.
+  const offer = useGoldenTicketOffer()
 
   useEffect(() => {
     stashClaimLink(link.fragment)
@@ -52,10 +61,20 @@ export function PaylinkVisitorScreen({
   const tracking = withdrawal && !cashOut
   // A link this browser cashed out reads as claimed on chain. Saying so plainly is the difference
   // between "your money is on its way" and "someone else took it".
-  const choosing = !tracking && !signup && (!known || canCashOut || cashOut)
+  const ticketSignup = signup && peekTicketSignup() !== null
+  // The ticket signup keeps this page as the backdrop of its modal steps.
+  const choosing = !tracking && (!signup || ticketSignup) && (!known || canCashOut || cashOut)
 
   const startSignup = () => {
-    fireEvent("paylink_visitor_chose", { choice: "account" })
+    fireEvent("paylink_visitor_chose", { choice: "account", ticket: Boolean(offer) })
+    if (offer) {
+      stashTicketSignup({
+        fragment: link.fragment,
+        threshold: offer.threshold,
+        schedule: offer.schedule,
+        ...(link.memo ? { memo: link.memo } : {}),
+      })
+    } else clearTicketSignup()
     setCashOut(false)
     setSignup(true)
   }
@@ -126,24 +145,29 @@ export function PaylinkVisitorScreen({
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod ww-paymethod--best"
+              disabled={signup}
               onClick={startSignup}
             >
               <span className="ww-paymethod__flag">
-                <span>Free</span>
+                <span>{offer === null ? "Private" : "Free"}</span>
               </span>
               <span className="ww-deposit__connect-icon">
                 <Icon name="lock-shield" size={24} color="#fff" />
               </span>
               <span className="ww-deposit__connect-text">
                 <b>Receive to zk.money</b>
-                <span>Free and instant. Your balance stays private.</span>
+                <span>
+                  {offer === null
+                    ? "Create an account to receive it. Your balance stays private."
+                    : "Free and instant. Your balance stays private."}
+                </span>
               </span>
               <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
             </button>
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod"
-              disabled={!known || !canCashOut || !deps}
+              disabled={!known || !canCashOut || !deps || signup}
               onClick={() => {
                 fireEvent("paylink_visitor_chose", { choice: "ethereum" })
                 setCashOut(true)
@@ -182,6 +206,7 @@ export function PaylinkVisitorScreen({
             </button>
           </p>
         </div>
+        {ticketSignup && <OnboardingScreen embedded onExit={() => setSignup(false)} />}
         {cashOut && deps && (
           <ClaimToL1Modal
             link={link}
