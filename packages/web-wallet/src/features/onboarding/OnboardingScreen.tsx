@@ -383,6 +383,28 @@ export function OnboardingScreen({
     fireEvent("onboarding_started", { has_claim_link: !!routeHandle, entry: entryCohort })
   }, [asked, routeHandle, entryCohort])
 
+  /**
+   * Signup lives on the campaign, so the wallet keeps no invitation to land on. A visit with
+   * nothing to act on — no name in the URL, no hand-off, no reservation in flight — leaves for the
+   * campaign's landing rather than offering a signup of its own, which is where closing a sheet
+   * used to strand people. A build with no campaign (a local pair, a self-hosted wallet) has
+   * nowhere to send them, so it keeps the step.
+   */
+  const leaveForCampaign = (): boolean => {
+    if (mock || embedded || !config.campaignUrl) return false
+    try {
+      window.location.assign(config.campaignUrl)
+    } catch {
+      return false
+    }
+    return true
+  }
+  useEffect(() => {
+    if (routeHandle || passkeyEntry || openRecord || recoveryVisit || resuming) return
+    leaveForCampaign()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a bare visit is decided at mount
+  }, [])
+
   const logIn = () => {
     const taken = inviteNotice?.kind === "taken" ? inviteNotice.handle : undefined
     go(taken ? `/enter?handle=${encodeURIComponent(taken)}` : "/enter")
@@ -991,6 +1013,9 @@ export function OnboardingScreen({
     setModalBusy(false)
     setCreateBusyPhase("passkey")
     setModalRefusal(undefined)
+    // Nothing to say and nothing to show: the campaign owns signup. A notice has to land
+    // somewhere, so the step stays to carry it.
+    if (!notice && leaveForCampaign()) return
     setInviteNotice(notice)
     setStep("invite")
     if (pathname.startsWith("/claim")) go(resuming ? "/claim?resume=1" : "/claim")
@@ -1323,12 +1348,12 @@ export function OnboardingScreen({
   // The whole pending surface pins the record's tag; the typed/route handle is only a fallback.
   const pendingTag = record?.tag ?? handle
   /**
-   * This browser completed onboarding for the pending name, so the wallet is already theirs to
-   * open: the sheet reports what the name still owes, it does not hold anyone. Without this a paid
-   * reservation left the sheet with no close and no way in — the deposit gate outliving the entry
-   * gate it was paired with.
+   * This browser has completed onboarding — for this name or any other — so the wallet is already
+   * theirs to open: the sheet reports what the name still owes, it does not hold anyone. Closing it
+   * must never land on the invitation, which is the signup for someone with no account: that is the
+   * loop where a passkey is touched, the sheet appears, and closing it returns to /claim.
    */
-  const alreadyEntered = loadOnboardedIdentity()?.handle === pendingTag
+  const alreadyEntered = loadOnboardedIdentity() !== null
   const wrongChain = record !== null && record.l1ChainId !== config.l1ChainId
   const openPending =
     record !== null && (record.phase === "awaiting_deposit" || record.phase === "funded")

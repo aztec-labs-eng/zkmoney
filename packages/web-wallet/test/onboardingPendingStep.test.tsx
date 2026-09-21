@@ -47,6 +47,8 @@ const h = vi.hoisted(() => ({
     accountServiceUrl: "http://127.0.0.1:5060",
     accountServiceTestMode: false,
     admissionGate: false,
+    /** Empty by default: a bare visit only leaves for a campaign a build actually names. */
+    campaignUrl: "" as string | undefined,
     rpId: "localhost",
     rpName: "zk.money",
     l1Chain: { name: "Sepolia" },
@@ -2661,6 +2663,41 @@ describe("the intro's spinner holds until there is something to enter on", () =>
     } finally {
       h.aztec = { obsidionWallet: { wallet: true } }
     }
+  })
+})
+
+describe("the wallet keeps no signup of its own", () => {
+  const withStubbedAssign = async (run: (assign: ReturnType<typeof vi.fn>) => Promise<void>) => {
+    h.config.campaignUrl = "https://launch.test.invalid"
+    const assign = vi.fn()
+    const real = window.location
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...real, assign, href: real.href, origin: real.origin, pathname: "/claim" },
+    })
+    try {
+      await run(assign)
+    } finally {
+      Object.defineProperty(window, "location", { configurable: true, value: real })
+      h.config.campaignUrl = ""
+    }
+  }
+
+  it("a bare visit leaves for the campaign's landing, which owns signup", async () => {
+    await withStubbedAssign(async (assign) => {
+      await render("/claim")
+      await act(async () => new Promise((r) => setTimeout(r, 0)))
+      expect(assign).toHaveBeenCalledWith("https://launch.test.invalid")
+    })
+  })
+
+  it("a hand-off has something to act on, and stays", async () => {
+    await withStubbedAssign(async (assign) => {
+      await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+      await act(async () => new Promise((r) => setTimeout(r, 0)))
+      expect(assign).not.toHaveBeenCalled()
+      expect(container.querySelector('[data-testid="carousel-next"]')).not.toBeNull()
+    })
   })
 })
 
