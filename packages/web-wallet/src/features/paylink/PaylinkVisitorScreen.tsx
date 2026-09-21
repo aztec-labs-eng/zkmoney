@@ -8,12 +8,7 @@ import { shortAddr, usdFigure } from "../../ui/format"
 import { withdrawalStatus } from "../../ui/screens/WithdrawalDetailModal"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
 import { OnboardingScreen } from "../onboarding/OnboardingScreen"
-import {
-  clearTicketSignup,
-  peekTicketSignup,
-  stashClaimLink,
-  stashTicketSignup,
-} from "./claimStash"
+import { clearTicketSignup, stashClaimLink, stashTicketSignup } from "./claimStash"
 import { useGoldenTicketOffer } from "./goldenTicketOffer"
 import { ClaimProgressModal } from "./ClaimProgressModal"
 import { ClaimToL1Modal } from "./ClaimToL1Modal"
@@ -45,6 +40,9 @@ export function PaylinkVisitorScreen({
   const { uses, deps, error, retry } = useLinkVoucher(link, { enabled: statusSettled })
   const withdrawal = useLinkWithdrawal(link)
   const [signup, setSignup] = useState(false)
+  // Decided once, when signup starts: the claim that ends the ticket signup clears its stash, and
+  // the wizard must not remount into an ordinary signup under the user while it finishes.
+  const [ticketSignup, setTicketSignup] = useState(false)
   const [cashOut, setCashOut] = useState(false)
   const [progressOpen, setProgressOpen] = useState(true)
   // The network's ticket offer decides what "Receive to zk.money" means: the link paying for the
@@ -61,7 +59,6 @@ export function PaylinkVisitorScreen({
   const tracking = withdrawal && !cashOut
   // A link this browser cashed out reads as claimed on chain. Saying so plainly is the difference
   // between "your money is on its way" and "someone else took it".
-  const ticketSignup = signup && peekTicketSignup() !== null
   // The ticket signup keeps this page as the backdrop of its modal steps.
   const choosing = !tracking && (!signup || ticketSignup) && (!known || canCashOut || cashOut)
 
@@ -75,6 +72,7 @@ export function PaylinkVisitorScreen({
         ...(link.memo ? { memo: link.memo } : {}),
       })
     } else clearTicketSignup()
+    setTicketSignup(Boolean(offer))
     setCashOut(false)
     setSignup(true)
   }
