@@ -340,7 +340,6 @@ export function NewLinkScreen() {
             {phase === "confirm" && (
               <div className="ww-pay__form">
                 <div className="ww-pay__summary">
-                  <ConfirmationSheetDetailRow label="Type" value="Send" />
                   <ConfirmationSheetDetailRow label="Amount" value={usd(parsed)} />
                   <ConfirmationSheetDetailRow label="Fee" value="Free" />
                   <ConfirmationSheetDetailRow
@@ -352,13 +351,13 @@ export function NewLinkScreen() {
                   )}
                   {note.trim() && <ConfirmationSheetDetailRow label="Note" value={note.trim()} />}
                   <ConfirmationSheetDetailRow
-                    label="Cash out to Ethereum"
+                    label="Recipient"
                     value={
                       voucher === undefined
                         ? "Checking…"
                         : voucher
                         ? "No account needed"
-                        : "Not on this link"
+                        : "Needs a zk.money account"
                     }
                   />
                 </div>

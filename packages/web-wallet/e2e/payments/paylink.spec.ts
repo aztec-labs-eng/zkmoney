@@ -62,7 +62,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await page.getByLabel("Amount", { exact: true }).fill("5")
   await page.getByRole("button", { name: "Next" }).click()
   await page.getByRole("button", { name: "Confirm" }).click()
-  await expect(page.getByText("Charged amount")).toBeVisible()
+  await expect(page.getByText("Recipient", { exact: true })).toBeVisible()
   // The CTA reads "Connecting…" until the background TEE signer connect lands.
   // Assert it flips within a bounded window — a bricked connect should fail
   // here in minutes, not eat the whole test timeout on the click below.

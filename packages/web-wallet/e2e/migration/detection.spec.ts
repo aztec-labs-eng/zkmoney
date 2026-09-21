@@ -92,7 +92,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     await page.getByLabel("Amount", { exact: true }).fill("5")
     await page.getByRole("button", { name: "Next" }).click()
     await page.getByRole("button", { name: "Confirm" }).click()
-    await expect(page.getByText("Charged amount")).toBeVisible()
+    await expect(page.getByText("Recipient", { exact: true })).toBeVisible()
     // The CTA reads "Connecting…" until the background TEE signer connect lands; bound that wait.
     await expect(page.getByRole("button", { name: "Create paylink" })).toBeEnabled({
       timeout: 180_000,
