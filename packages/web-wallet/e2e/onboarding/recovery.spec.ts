@@ -2,6 +2,8 @@ import { expect, test } from "@playwright/test"
 import { CHAIN_POLL, mineBlocks } from "../support/chain"
 import {
   addVirtualAuthenticator,
+  continueSignIn,
+  signInPrompt,
   continuePastPhoneSteps,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
@@ -124,19 +126,12 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   // session that held keys lands home open, and a fail-closed close routes to /enter. All three
   // lanes end at home with the settled tag.
   const home = page.getByText("Balance", { exact: true })
-  const accountFound = page.getByRole("textbox", { name: "Your tag" })
-  const unlock = page.getByRole("button", { name: "Unlock with passkey" })
-  // The /enter lane holds at the phone steps before it can ask for the tag.
-  const phoneSteps = page.getByTestId("phone-steps-continue")
-  await expect(home.or(accountFound).or(unlock).or(phoneSteps).first()).toBeVisible({
-    timeout: 180_000,
-  })
-  if (await unlock.isVisible()) {
-    await unlock.click()
-    await continuePastPhoneSteps(page)
-  } else if (await phoneSteps.isVisible()) {
-    await phoneSteps.click()
-  }
+  // The confirm step's field: the sign-in screen that precedes the prompt has one by the same name.
+  const accountFound = page.getByTestId("confirm-tag").getByRole("textbox", { name: "Your tag" })
+  // The locked pane and the /enter lane both hold at a sign-in prompt; pressing on drives them on.
+  const prompt = signInPrompt(page)
+  await expect(home.or(accountFound).or(prompt).first()).toBeVisible({ timeout: 180_000 })
+  if (await prompt.first().isVisible()) await continueSignIn(page)
   await expect(home.or(accountFound).first()).toBeVisible({ timeout: 180_000 })
   if (await accountFound.isVisible()) {
     await accountFound.fill(handle)

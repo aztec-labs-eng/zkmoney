@@ -316,8 +316,32 @@ export function OnboardingScreen({
   // The claim step runs after the account exists — thread the derived key material between them.
   const keysRef = useRef<OnboardingKeys | undefined>(undefined)
   // "Cancel sign-in" on a spinner stops WATCHING the in-flight op (WebAuthn and the claim POST have
-  // no client-side abort): bumping the generation makes the settled op's UI routing a no-op.
+  // no client-side abort): bumping the generation makes the settled op's UI routing a no-op. The
+  // scope beside it is what a passkey recovery runs under, so abandoning the op also ends any
+  // adoption still short of its keys, prompt or held key.
   const opGen = useRef(0)
+  const opScope = useRef<AbortController | undefined>(undefined)
+  const startOp = () => {
+    opScope.current?.abort()
+    const scope = new AbortController()
+    opScope.current = scope
+    return scope.signal
+  }
+  const abandonOp = () => {
+    opGen.current++
+    opScope.current?.abort()
+  }
+  // Leaving the screen ends whatever was running: the recovery's scope and the gate's attempt behind
+  // any open prompt, so nothing commits for a screen that is gone.
+  const cancelGateRef = useRef(cancelGate)
+  cancelGateRef.current = cancelGate
+  useEffect(
+    () => () => {
+      opScope.current?.abort()
+      cancelGateRef.current()
+    },
+    [],
+  )
   // Survives a reload from the durable record, so the pending step still knows which account it
   // is watching — including after a terminal close makes the record invisible to current().
   const oxideAccountRef = useRef<string | undefined>(openRecord?.account)
@@ -425,7 +449,7 @@ export function OnboardingScreen({
    * claim drops to ClaimTagModal so it can be retried independently.
    */
   const acquireAndClaim = async (
-    acquire: (gen: number) => Promise<OnboardingKeys>,
+    acquire: (gen: number, signal: AbortSignal) => Promise<OnboardingKeys>,
     mode: "create" | "enter",
   ) => {
     setModalError(undefined)
@@ -435,11 +459,12 @@ export function OnboardingScreen({
       return claimTagStep()
     }
     const gen = ++opGen.current
+    const signal = startOp()
     setCreateBusyPhase("passkey")
     setModalBusy(true)
     try {
       const elapsed = lapTimer()
-      const keys = await acquire(gen)
+      const keys = await acquire(gen, signal)
       keysRef.current = keys
       addressRef.current = keys.account.getAddress().toString()
       if (gen !== opGen.current) return
@@ -497,7 +522,7 @@ export function OnboardingScreen({
     const identity = loadWalletIdentity()
     const namelessAddress = identity && !identity.handle ? identity.address : undefined
     retryRef.current = createAccountStep
-    return acquireAndClaim(async (gen) => {
+    return acquireAndClaim(async (gen, signal) => {
       // The cache is proved against the account it names before it is handed back.
       const fromCache = async () => {
         const cached = await getAuthService()?.recoverFromCache?.()
@@ -508,6 +533,7 @@ export function OnboardingScreen({
           cached.expectedAddress,
           { credentialId: cached.credentialId },
           gate,
+          signal,
         )
         if (gen === opGen.current) setObsidionAccount(keys.account)
         return keys
@@ -523,14 +549,15 @@ export function OnboardingScreen({
         if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
         // The identity's own passkey is the one the session pointers name; a browser with several
         // roots must not be pinned to the newest. A session with no passkey opens the chooser; only
-        // a tab with no session falls back to the recorded root.
+        // a tab with no session falls back to the root recorded for this account, and to the open
+        // prompt when it holds none.
         const credentialId = getActiveCredentialId()
         const hints: PasskeyHints = getActiveStorageId()
           ? credentialId
             ? { credentialId }
             : { discover: true, chooser: true }
-          : { credentialId: await getAuthService()?.rootCredentialId?.() }
-        const keys = await reusePasskeyAccount(obsidionWallet, namelessAddress, hints, gate)
+          : { credentialId: await getAuthService()?.rootCredentialId?.(namelessAddress) }
+        const keys = await reusePasskeyAccount(obsidionWallet, namelessAddress, hints, gate, signal)
         if (gen === opGen.current) setObsidionAccount(keys.account)
         return keys
       }
@@ -547,14 +574,17 @@ export function OnboardingScreen({
         go(handle ? `/enter?handle=${encodeURIComponent(handle)}` : "/enter")
         // Abandon this attempt the way a cancel does, so leaving raises nothing and leaves no
         // spinner behind. Throwing is the only way out of an acquire that produces no keys.
-        opGen.current++
+        abandonOp()
         setModalBusy(false)
         setCreateBusyPhase("passkey")
         throw new Error("resuming through the recovery screen")
       }
-      // Creation is always a ceremony, so it holds at the gate like every other flow.
-      await gate()
-      const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, handle)
+      // Creation is always a ceremony, so it holds at the gate like every other flow; the route the
+      // user picks opens the browser on that device.
+      const { route } = await gate({ purpose: "create" })
+      const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, handle, undefined, {
+        route,
+      })
       return collectOnboardingKeys(account)
     }, "create")
   }
@@ -570,16 +600,17 @@ export function OnboardingScreen({
       return mockAdvance("allset")
     }
     retryRef.current = () => enterPasskeyStep()
-    return acquireAndClaim(async (gen) => {
+    return acquireAndClaim(async (gen, signal) => {
       if (!obsidionWallet || !contractService) {
         throw new Error("wallet is still starting, try again in a moment")
       }
       const resolved = await resolveHandoff(
         obsidionWallet,
-        contractService!,
+        contractService,
         config,
         passkeyHints,
         gate,
+        signal,
         silentOnly,
       )
       // Cancelled while the prompt was up: the ceremony cannot be aborted, but its result can be
@@ -928,7 +959,7 @@ export function OnboardingScreen({
     if (step === "create" && createBusyPhase === "passkey" && gateState.kind !== "idle") {
       setStep("terms")
     }
-    opGen.current++
+    abandonOp()
     cancelGate()
     setModalBusy(false)
     setCreateBusyPhase("passkey")
@@ -952,9 +983,13 @@ export function OnboardingScreen({
 
   /** Back to the invitation page, dropping a `/claim/:handle` pin so the input is editable. */
   const steerToInvite = (notice?: InviteNotice) => {
-    // Every way back to the invitation leaves no gate waiting behind the closed sheet, and no
-    // refusal from the last attempt hiding the next one's actions.
+    // Every way back to the invitation ends what the sheet was running: no gate waiting behind it,
+    // no adoption still short of its keys, and no refusal from the last attempt hiding the next
+    // one's actions.
+    abandonOp()
     cancelGate()
+    setModalBusy(false)
+    setCreateBusyPhase("passkey")
     setModalRefusal(undefined)
     setInviteNotice(notice)
     setStep("invite")
@@ -983,7 +1018,7 @@ export function OnboardingScreen({
     // The direct path and the store listener can both see the same loss; one restart is enough.
     if (lossHandledFor.current === tag) return
     lossHandledFor.current = tag
-    opGen.current++
+    abandonOp()
     setModalBusy(false)
     keysRef.current = undefined
     recoveredRef.current = false
@@ -1101,7 +1136,13 @@ export function OnboardingScreen({
             setBusyStage("passkey")
             let keys: OnboardingKeys
             try {
-              keys = await reusePasskeyAccount(obsidionWallet, rec.l2Address, passkeyHints, gate)
+              keys = await reusePasskeyAccount(
+                obsidionWallet,
+                rec.l2Address,
+                passkeyHints,
+                gate,
+                startOp(),
+              )
             } catch (err) {
               if (isGateCancelled(err)) return
               if (err instanceof PasskeyMismatchError) {
@@ -1582,7 +1623,7 @@ export function OnboardingScreen({
    * resumes), and the invitation landing is back for another tag or another passkey.
    */
   const logOut = () => {
-    opGen.current++
+    abandonOp()
     setModalBusy(false)
     keysRef.current = undefined
     recoveredRef.current = false
@@ -1680,7 +1721,7 @@ export function OnboardingScreen({
           }
           actions={
             termsBusy && gateState.kind === "awaiting-action" ? (
-              <GateStep state={gateState} onCancel={cancelModalOp} choose={!passkeyEntry} />
+              <GateStep state={gateState} onCancel={cancelModalOp} />
             ) : termsBusy ? (
               <OnboardingSpinnerBody
                 label={

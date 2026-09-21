@@ -1,5 +1,5 @@
 import { Fr } from "@aztec/aztec.js/fields"
-import type { PrfSlot } from "@obsidion/core/types"
+import type { PrfSlot, SignInRoute } from "@obsidion/core/types"
 import { AlphaAuthProvider } from "./AlphaAuthProvider.js"
 
 /** Both candidate MSKs from a dual-salt recovery, one per PRF slot. */
@@ -38,6 +38,11 @@ export type RecoverPasskeyResult = {
    * (guarded by "no current wallet"); `"platform"` ALWAYS requires the match.
    */
   authenticatorType?: "platform" | "security-key"
+  /**
+   * The transports the credential's creation reported, when the source carried them (a campaign
+   * hand-off); absent after a ceremony, which reports none.
+   */
+  transports?: readonly string[]
 }
 
 /** Recovery breadcrumb persisted at create. `isMskRoot:false` marks a credential whose PRF never derived the account MSK. */
@@ -121,7 +126,7 @@ export interface AlphaAuthService {
   createPasskey(
     accountName: string,
     updateStatus?: (status: string) => void,
-    opts?: { mode?: "combined" | "platform" | "security-key" },
+    opts?: { mode?: "combined" | "platform" | "security-key"; route?: SignInRoute },
   ): Promise<{
     authProvider: AlphaAuthProvider
     credentialId: string

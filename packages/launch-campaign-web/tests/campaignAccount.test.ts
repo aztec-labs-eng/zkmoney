@@ -288,6 +288,38 @@ describe("a wallet whose key lives on a security key", () => {
     expect(identity.candidates.first).toMatch(/^0x[0-9a-f]{64}$/)
   })
 
+  it("keeps the key's creation transports on the hint, and reuses them on a sign-in with that key", async () => {
+    stubApi()
+    __setCeremonyForTests(keyFake())
+    __setPostureForTests("laptop")
+    const created = await selectCampaignIdentity("create", "alice")
+    expect(created.passkey.transports).toEqual(["usb"])
+    expect(passkeyHandoffHint()?.transports).toEqual(["usb"])
+    const hint = JSON.parse(localStorage.getItem("lcw.passkey-hint") ?? "null")
+    expect(hint.hint.transports).toEqual(["usb"])
+
+    stubApi({ known: [created.address.toLowerCase()] })
+    const entered = await selectCampaignIdentity("passkey", "alice")
+    expect(entered.address).toBe(created.address)
+    expect(entered.passkey.transports).toEqual(["usb"])
+    expect(entered.passkey.pubkeyHex).toBe(created.passkey.pubkeyHex)
+
+    localStorage.removeItem("lcw.passkey-hint")
+    stubApi({ known: [created.address.toLowerCase()] })
+    const forgotten = await selectCampaignIdentity("passkey", "alice")
+    expect(forgotten.passkey).not.toHaveProperty("transports")
+    expect(forgotten.passkey).not.toHaveProperty("pubkeyHex")
+  })
+
+  it("a creation that reports no transports stores a hint without them", async () => {
+    stubApi()
+    __setCeremonyForTests(phoneFake({ transports: [] }))
+    __setPostureForTests("phone")
+    const identity = await selectCampaignIdentity("create", "alice")
+    expect(identity.passkey).not.toHaveProperty("transports")
+    expect(passkeyHandoffHint()).not.toHaveProperty("transports")
+  })
+
   it("takes a key on a phone too, on both the direct and the chained path", async () => {
     for (const over of [{}, { prfAtCreate: false }]) {
       stubApi()

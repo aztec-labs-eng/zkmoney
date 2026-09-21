@@ -89,12 +89,14 @@ const account = {
 }
 const config = { rpId: "localhost" } as never
 
-/** A gate that starts one attempt and lets the approve-again tap through. */
-function gateFor() {
+/** A gate that starts one attempt, picks `route`, and lets the approve-again tap through. */
+function gateFor(route?: "this-device" | "phone" | "security-key") {
   const controller = new AbortController()
-  const gate = vi.fn(
-    async (options?: { again?: AbortSignal }) => options?.again ?? controller.signal,
-  )
+  const gate = vi.fn(async (options?: { again?: AbortSignal }) => ({
+    signal: options?.again ?? controller.signal,
+    reach: "unknown" as const,
+    ...(route ? { route } : {}),
+  }))
   return { gate, controller }
 }
 
@@ -229,7 +231,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     const signIn = (wallet: unknown, tiers: AnchorTier[]) =>
       enterWithPasskey(wallet as never, config, undefined, {
         contractService: {} as never,
-        gate: gateFor().gate,
+        gate: gateFor("phone").gate,
         tiers,
         chooser: true,
       })
@@ -281,15 +283,13 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       expect(recorded.mock.calls[0]?.[0]).toMatchObject({ prfSlot: "second" })
     })
 
-    it("without the flag a local answer is refused before any anchor is asked", async () => {
-      const { wallet, createObsidionAccount } = await laptopSignIn("local", false)
-      const before = held()
-      const probe = vi.fn(async () => "anchored" as const)
-      await expect(signIn(wallet, [{ name: "campaign", probes: [probe] }])).rejects.toMatchObject({
-        name: "PhoneRequiredError",
-      })
-      expect(probe).not.toHaveBeenCalled()
-      committedNothing(createObsidionAccount, before)
+    it("without the flag a local answer is admitted too, and anchored from the local slot", async () => {
+      // The flag only corrects a mislabel; it no longer gates whether this Mac's own copy may answer.
+      const { created, wallet, recorded, createObsidionAccount } = await laptopSignIn("local", false)
+      const result = await signIn(wallet, masterKeyOnly(created.secretKey))
+      expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
+      await committedTheAccount(created, createObsidionAccount)
+      expect(recorded.mock.calls[0]?.[0]).toMatchObject({ prfSlot: "second" })
     })
 
     it("a diverged read matches no anchor and commits nothing", async () => {
@@ -340,7 +340,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
           {} as never,
           config,
           hintsFor(created),
-          gateFor().gate,
+          gateFor("phone").gate,
         )
         expect(resolved.msk.equals(created.secretKey)).toBe(true)
         expect(resolved.slot).toBe("first")
@@ -355,7 +355,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
         h.tiers = [{ name: "campaign", probes: [async () => "absent"] }]
         const before = held()
         await expect(
-          resolveHandoff(wallet as never, {} as never, config, hintsFor(created), gateFor().gate),
+          resolveHandoff(wallet as never, {} as never, config, hintsFor(created), gateFor("phone").gate),
         ).rejects.toMatchObject({ name: "NoWalletForPasskeyError" })
         committedNothing(createObsidionAccount, before)
       })

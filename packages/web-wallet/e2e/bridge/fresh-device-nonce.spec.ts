@@ -3,13 +3,19 @@ import { mineBlocks } from "../support/chain"
 import {
   addVirtualAuthenticator,
   afterOnePrompt,
-  continuePastPhoneSteps,
+  continueSignIn,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
   wipeBrowserData,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
-import { depositRecords, navigateTo, SIPA_POOL_TARGET, waitForDepositPool } from "../support/wallet"
+import {
+  depositRecords,
+  navigateTo,
+  SIPA_POOL_TARGET,
+  waitForDepositAddress,
+  waitForDepositPool,
+} from "../support/wallet"
 
 /**
  * Self-resolved deposit addresses take per-day nonce slots counting down from the top of the nonce
@@ -21,6 +27,9 @@ import { depositRecords, navigateTo, SIPA_POOL_TARGET, waitForDepositPool } from
  * IndexedDB, the OPFS PXE): a credential imported into a second Chromium context keeps its key but
  * loses its PRF, so no separate context can hold this wallet's master key.
  */
+
+/** Slots device A broadcasts before device B derives, so B has several to skip past. */
+const SLOTS_A = 3
 
 /** Mirrors `MAX_NONCE` in sdk's sipaStealth.ts; the e2e cannot import the browser module graph. */
 const MAX_NONCE = 1_000_000
@@ -73,12 +82,27 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   })
   await onboard(page, handle, FLOW_TIMEOUT)
 
-  // Device A: let the pool fill, so several slots are broadcast today and nothing is in flight.
+  // Device A: broadcast several slots today. The pool holds one address, and opening the Deposit
+  // screen pops it (the screen shows the address, not Generate), so open it once per slot; the
+  // refill broadcasts the next. The slot entry only keeps the latest hand-out, so collect after
+  // every refill.
   await waitForDepositPool(page, SIPA_POOL_TARGET)
-  const derivedA = await derivations(page)
+  const seenA = new Map<string, Derivation>()
+  const collectA = async () => {
+    for (const d of await derivations(page)) seenA.set(d.address.toLowerCase(), d)
+  }
+  await collectA()
+  while (seenA.size < SLOTS_A) {
+    await navigateTo(page, "Home")
+    await navigateTo(page, "Deposit")
+    await waitForDepositAddress(page)
+    await waitForDepositPool(page, SIPA_POOL_TARGET)
+    await collectA()
+  }
+  const derivedA = [...seenA.values()]
   const counterA = await slotCounter(page)
   expect(counterA).not.toBeNull()
-  expect(derivedA.length).toBeGreaterThanOrEqual(SIPA_POOL_TARGET)
+  expect(derivedA.length).toBeGreaterThanOrEqual(SLOTS_A)
   // The descending scheme is live: every slot A took sits below its counter.
   for (const d of derivedA) {
     expect(d.day).toBe(counterA!.day)
@@ -101,8 +125,9 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   await page.goto("/")
   await expect(page.getByTestId("unlock-access")).toBeVisible({ timeout: 180_000 })
   await page.goto("/enter")
-  await continuePastPhoneSteps(page, 180_000)
-  const accountFound = page.getByRole("textbox", { name: "Your tag" })
+  await continueSignIn(page, 180_000)
+  // The confirm step's field: the sign-in screen that precedes the prompt has one by the same name.
+  const accountFound = page.getByTestId("confirm-tag").getByRole("textbox", { name: "Your tag" })
   await afterOnePrompt(page, accountFound, 180_000)
   await accountFound.fill(handle)
   await page.getByRole("button", { name: "Login" }).click()
@@ -134,7 +159,7 @@ test("a fresh device skips every deposit slot this account already broadcast tod
       },
       { timeout: 180_000, intervals: [2_000] },
     )
-    .toBeGreaterThanOrEqual(SIPA_POOL_TARGET)
+    .toBeGreaterThanOrEqual(SLOTS_A)
 
   const derivedB = await derivations(page)
   const counterB = await slotCounter(page)
@@ -152,7 +177,7 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   // note on chain and is free for any device to take.
   const publishedA = new Set(derivedA.filter((d) => d.published).map((d) => slotOf(d.nonce)))
   const addressesA = new Set(derivedA.map((d) => d.address.toLowerCase()))
-  expect(publishedA.size).toBeGreaterThanOrEqual(SIPA_POOL_TARGET)
+  expect(publishedA.size).toBeGreaterThanOrEqual(SLOTS_A)
   // No burnt slot: every slot A's counter handed out was broadcast.
   expect([...publishedA].sort((a, b) => a - b)).toEqual([...Array(counterA!.next).keys()])
   expect(derivedB.length).toBeGreaterThan(0)

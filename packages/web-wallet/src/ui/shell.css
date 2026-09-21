@@ -1791,6 +1791,54 @@
   line-height: 1.45;
   text-align: center;
 }
+/* The sign-in screen's remembered accounts: five rows tall, the rest scroll inside the box. */
+.ww-account-list {
+  --ww-account-row: 48px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: calc(5 * var(--ww-account-row));
+  overflow-y: auto;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+}
+/* The separator is drawn inside the row, so five rows are exactly five row heights. */
+.ww-account-list li + li .ww-account-row {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.zkm-btn-reset.ww-account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: var(--ww-account-row);
+  padding: 0 12px;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+}
+.zkm-btn-reset.ww-account-row:not(:disabled):hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.zkm-btn-reset.ww-account-row:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ww-account-row__tag {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ww-account-row__domain {
+  color: var(--text-secondary);
+}
+.ww-account-row__go {
+  color: var(--text-secondary);
+  font-size: 20px;
+  line-height: 1;
+}
 
 /* Registration deposit reveal (Campaign: Reserve / Instant access / Free names) — inside the
    onboarding "pending" step, above its existing status/retry controls. */
@@ -3551,7 +3599,6 @@
   font-weight: 600;
   line-height: 1.3;
 }
-
 .ww-phone-steps__hero-title {
   margin: 0;
   font-size: 16px;
@@ -3582,6 +3629,7 @@
 }
 .ww-passkey-sheet .ww-invite-spinner {
   padding: 0;
+  gap: 14px;
 }
 
 .ww-passkey-refusal__title {

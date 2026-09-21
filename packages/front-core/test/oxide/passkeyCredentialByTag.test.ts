@@ -46,6 +46,8 @@ const resolved: RegistryTagResolution = {
 function reader(opts: {
   resolve?: RegistryTagResolution | Error
   keys?: readonly AuthKeyEntry[] | Error
+  /** The account's total key count, when the read is truncated (defaults to the entries' length). */
+  authKeyCount?: number
 }) {
   const resolveTag = vi.fn(async () => {
     if (opts.resolve instanceof Error) throw opts.resolve
@@ -53,7 +55,8 @@ function reader(opts: {
   })
   const readAuthKeys = vi.fn(async () => {
     if (opts.keys instanceof Error) throw opts.keys
-    return opts.keys ?? []
+    const entries = opts.keys ?? []
+    return { entries, authKeyCount: opts.authKeyCount ?? entries.length }
   })
   return { resolveTag, readAuthKeys }
 }
@@ -121,6 +124,7 @@ describe("readPasskeyCredentialsByTag", () => {
       account: ACCOUNT,
       l2Address: L2,
       candidates: [{ credentialId: toBase64Url(bytesOf(16, 1)), pubkeyHex: expect.any(String) }],
+      complete: true,
     })
     expect(deps.resolveTag).toHaveBeenCalledWith("Alice")
     expect(deps.readAuthKeys).toHaveBeenCalledWith(ACCOUNT)
@@ -152,7 +156,22 @@ describe("readPasskeyCredentialsByTag", () => {
   it("only ineligible entries → unreadable", async () => {
     const short = key(credentialIdToMetadata(toBase64Url(bytesOf(11))))
     const out = await readPasskeyCredentialsByTag("alice", reader({ keys: [key("0x"), short] }))
-    expect(out).toEqual({ kind: "unreadable", account: ACCOUNT })
+    expect(out).toEqual({ kind: "unreadable", account: ACCOUNT, complete: true })
+  })
+
+  it("a read the account's count outruns is marked incomplete", async () => {
+    // Eight ineligible entries read, but nine keys installed: the ninth went unread.
+    const eight = Array.from({ length: 8 }, () => key("0x"))
+    const out = await readPasskeyCredentialsByTag("alice", reader({ keys: eight, authKeyCount: 9 }))
+    expect(out).toEqual({ kind: "unreadable", account: ACCOUNT, complete: false })
+
+    // One eligible key read but more installed than fit: resolved, but not the full set.
+    const resolvedOut = await readPasskeyCredentialsByTag(
+      "alice",
+      reader({ keys: [eligible(1)], authKeyCount: 9 }),
+    )
+    expect(resolvedOut.kind).toBe("resolved")
+    if (resolvedOut.kind === "resolved") expect(resolvedOut.complete).toBe(false)
   })
 
   it("caps at eight candidates but scans past ineligible entries to find them", async () => {

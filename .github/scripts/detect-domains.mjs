@@ -110,6 +110,7 @@ export function computeFlags(rawFiles) {
         "packages/mobile/package.json",
         "packages/mobile/pnpm-lock.yaml",
         "packages/mobile/pnpm-workspace.yaml",
+        ".github/workflows/ci-unit.yml",
         ".github/scripts/detect-domains.mjs",
         ".github/scripts/detect-domains.test.mjs",
         ".github/scripts/check-manifest-factory.sh",
