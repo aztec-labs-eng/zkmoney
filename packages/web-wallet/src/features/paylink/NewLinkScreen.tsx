@@ -38,7 +38,7 @@ const MIN_AMOUNT = 1
 
 /**
  * Create a payment link as a modal over Send: amount → expiry/protect → review → passkey → share.
- * Sponsored, so the fee rows read free and the charged amount is the amount itself. The link exists
+ * Sponsored, so the fee row reads free. The link exists
  * before the passkey prompt, so the modal leaves as the ceremony ends: the link's own detail sheet
  * opens over Activity with the URL ready to copy, and the deposit proves behind it as a
  * notification row — the same hand-off a send makes.
@@ -190,11 +190,6 @@ export function NewLinkScreen() {
   const feeRows = (
     <div className="ww-pay__summary">
       <ConfirmationSheetDetailRow label="Fee" value="Free" />
-      <hr className="ww-divider" />
-      <ConfirmationSheetDetailRow
-        label="Charged amount"
-        value={validAmount ? usd(parsed) : "$--"}
-      />
     </div>
   )
 
@@ -366,8 +361,6 @@ export function NewLinkScreen() {
                         : "Not on this link"
                     }
                   />
-                  <hr className="ww-divider" />
-                  <ConfirmationSheetDetailRow label="Charged amount" value={usd(parsed)} />
                 </div>
                 {/* Reachable when the balance lands after Next — the CTA is dead without this. */}
                 {overspent && <span className="ww-pay__error">Balance not enough</span>}
