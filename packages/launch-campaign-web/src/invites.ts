@@ -8,6 +8,7 @@ import {
   INVITE_CODE_RE,
   INVITE_COOKIE_MAX_AGE_SECONDS,
   INVITE_COOKIE_NAME,
+  INVITE_TAG_PATH_PREFIX,
   type InviteLinkSourceType,
 } from "../lib/invite/constants"
 import { DEV_TOOLS_ENABLED, referralLink, type WaitlistUser } from "./mocks"
@@ -92,17 +93,19 @@ export function displayInviteUrl(url: string): string {
   return url.replace(/^https?:\/\//, "")
 }
 
-/** The public form of an invite link: the invite host with the tag as the path instead of the
- * code. The server resolves a tag back to the owner's general-invite link, so attribution still
- * rides the coded cookie. A link served under the campaign host (launch.staging.zk.money/invite/…)
- * is rewritten to its public invite domain (invite.staging.zk.money/{tag}); any other host — the
- * dedicated invite domain, or localhost's /invite path — keeps its base and swaps only the code. */
+/** The public form of an invite link: the invite host with `@{tag}` as the path instead of the
+ * code. The server resolves the tag back to the owner's general-invite link, so attribution still
+ * rides the coded cookie; the prefix keeps a tag that spells a code from resolving as one. A link
+ * served under the campaign host (launch.staging.zk.money/invite/…) is rewritten to its public
+ * invite domain (invite.staging.zk.money/@{tag}); any other host — the dedicated invite domain, or
+ * localhost's /invite path — keeps its base and swaps only the code. */
 export function tagInviteUrl(linkUrl: string, handle: string): string {
-  const tagged = linkUrl.replace(/[^/]+$/, encodeURIComponent(handle))
+  const segment = `${INVITE_TAG_PATH_PREFIX}${encodeURIComponent(handle)}`
+  const tagged = linkUrl.replace(/[^/]+$/, segment)
   try {
     const url = new URL(tagged)
     if (url.hostname.startsWith("launch.")) {
-      return `https://${url.hostname.replace(/^launch\./, "invite.")}/${encodeURIComponent(handle)}`
+      return `https://${url.hostname.replace(/^launch\./, "invite.")}/${segment}`
     }
   } catch {
     // Not absolute; the swapped-code form is all there is.

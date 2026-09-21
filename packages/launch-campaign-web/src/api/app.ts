@@ -25,6 +25,7 @@ import {
   INVITE_COOKIE_NAME,
   OG_IMAGE_HEIGHT,
   OG_IMAGE_WIDTH,
+  inviteTagFromPath,
   ogImageKey,
 } from "../../lib/invite/constants"
 import { EDGE_VIEWER_IP_HEADER, ORIGIN_VERIFY_HEADER } from "../../lib/originTrust"
@@ -703,17 +704,22 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   /**
    * The invite landing page: records the visit, drops the attribution cookie, and serves OG meta
    * tags (crawlers read these; the per-link card is the og:image, the static site card the
-   * fallback) with an instant redirect to the main site for humans. Unknown codes redirect without tracking. Mounted twice: /invite/:code
-   * is the public path (the Vercel rewrite and the invite-domain middleware both target it), and
+   * fallback) with an instant redirect to the main site for humans. Unknown codes and tags redirect
+   * without tracking. Mounted twice: /invite/:code is the public path (the Vercel rewrite and both
+   * invite-domain edges target it, for the coded and the @tag form alike), and
    * /api/invite-visit/:code keeps the pre-AWS URL working.
    */
   const inviteVisit = async (c: Context) => {
-    const code = c.req.param("code") ?? ""
-    // The public form of the link is invite.zk.money/{tag}; a tag resolves to its owner's
-    // general-invite link, so attribution still rides the coded cookie.
-    const link = INVITE_CODE_RE.test(code)
-      ? await findInviteByCode(db, code)
-      : await findInviteByHandle(db, code)
+    const segment = c.req.param("code") ?? ""
+    // The public form of the link is invite.zk.money/@{tag}: the prefix decides the lookup, so a
+    // tag that spells a code (or a code that spells a tag) never credits the other owner. A tag
+    // resolves to its owner's general-invite link, so attribution still rides the coded cookie.
+    const tag = inviteTagFromPath(segment)
+    const link = tag
+      ? await findInviteByHandle(db, tag)
+      : INVITE_CODE_RE.test(segment)
+      ? await findInviteByCode(db, segment)
+      : null
     const siteUrl = requestSiteUrl(c, ctx)
     if (!link) return c.redirect(siteUrl, 302)
 
