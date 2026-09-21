@@ -4,17 +4,18 @@ import { toHex, type Hex } from "viem"
 import { createTestBackend, signInWithSiwe, type TestBackend } from "./helpers"
 import { ELIGIBLE_ADDRESS_CATEGORY_ID, SIGN_MESSAGE } from "../lib/eligibility/constants"
 import { EligibilityChecker } from "../lib/eligibility/local-check"
-import { MerkleTree } from "../lib/eligibility/imt"
 import { buildEligibilityInputs } from "../lib/eligibility/prover/inputs"
 import { eligibilityNullifier } from "../lib/eligibility/prover/nullifier"
 import { proveEligibility } from "../lib/eligibility/prover/prove"
-import type { EligibleAddressTreeJson } from "../lib/eligibility/tree"
-import tree from "../lib/eligibility/data/eligible-addresses-tree.json"
-import { insertClaim } from "../src/api/eligibility"
+import { treeLeafBytes, type EligibleAddressTreeJson } from "../lib/eligibility/tree"
+import { FIELD_BYTES } from "../lib/eligibility/wire"
+import treeJson from "../lib/eligibility/data/eligible-addresses-tree.json"
+import { ELIGIBILITY_ROOT, insertClaim } from "../src/api/eligibility"
 
 // In both sample category lists, so one signature can claim category 1 and category 2.
 const account = privateKeyToAccount(`0x${"11".repeat(32)}`)
-const checker = new EligibilityChecker(tree as EligibleAddressTreeJson)
+const tree = treeJson as EligibleAddressTreeJson
+const checker = new EligibilityChecker({ root: tree.root, leaves: treeLeafBytes(tree) })
 
 async function proveClaim(signature: Hex, category: 1 | 2) {
   const { inputs, merkleRoot } = await buildEligibilityInputs({ signature, category, checker })
@@ -39,17 +40,21 @@ function postClaim(backend: TestBackend, cookie: string, body: unknown) {
 }
 
 describe("GET /api/eligibility/tree", () => {
-  it("serves the exact tree the claim endpoint trusts, without auth", async () => {
+  it("serves the leaf hashes the claim endpoint's root is built from, without auth", async () => {
     const backend = await createTestBackend()
     const res = await backend.handler(new Request(`${backend.baseURL}/api/eligibility/tree`))
     expect(res.status).toBe(200)
-    const served = (await res.json()) as EligibleAddressTreeJson
+    expect(res.headers.get("content-type")).toBe("application/octet-stream")
+    const leaves = new Uint8Array(await res.arrayBuffer())
 
-    // The served leaves must rebuild to the served root, and match the committed tree.
-    const rebuilt = new MerkleTree(served.leaves.map((l) => BigInt(l.leaf)))
-    expect(rebuilt.root.toString()).toBe(served.root)
-    expect(served.root).toBe(tree.root)
-    expect(toHex(BigInt(served.root), { size: 32 })).toBe(checker.root)
+    // Packed field elements and nothing else: no address is on the wire.
+    expect(leaves.byteLength).toBe(tree.leafCount * FIELD_BYTES)
+    // The served bytes must rebuild the one root the claim endpoint accepts, and answer for an
+    // address the client never sent.
+    const served = new EligibilityChecker({ root: ELIGIBILITY_ROOT, leaves })
+    expect(served.root).toBe(checker.root)
+    expect(toHex(BigInt(tree.root), { size: 32 })).toBe(ELIGIBILITY_ROOT)
+    expect(served.categoriesFor(account.address)).toEqual([1, 2])
   })
 })
 

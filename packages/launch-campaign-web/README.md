@@ -233,14 +233,16 @@ address (category 2). One Poseidon2 Merkle tree (depth 19) commits every eligibl
 
 - `lib/eligibility/` — shared constants (`ELIGIBLE_ADDRESS_CATEGORY_ID`, `TREE_DEPTH`,
   `ZERO_LEAF`, `SIGN_MESSAGE`), the Merkle tree implementation (`imt.ts`), the tree builder
-  (`tree.ts`, leaves sorted ascending by value), `local-check.ts` (`EligibilityChecker`: instant
-  membership + Merkle paths over a downloaded tree), and `prover/` (witness building from the
+  (`tree.ts`, leaves sorted ascending by value), `wire.ts` (the served form: leaf hashes packed as
+  32-byte big-endian field elements, plus the binary search over them), `local-check.ts`
+  (`EligibilityChecker`: instant membership + Merkle paths over a downloaded tree),
+  `layer-cache.ts` (the IndexedDB cache of hashed layers), and `prover/` (witness building from the
   wallet signature, the Poseidon2 nullifier, and UltraHonk proving/verification with bb.js;
   `worker.ts` runs proving in a Web Worker, single-threaded WASM so no cross-origin isolation is
   needed). `circuit/eligibility.json` is the compiled artifact both proving and verification load;
   regenerate it with `pnpm build:circuit` after any circuit change.
-- `scripts/generate-eligible-address-tree.ts` — builds the serialised tree JSON from
-  one-address-per-line lists (blank lines and `#` comments allowed):
+- `scripts/generate-eligible-address-tree.ts` — builds the tree file from one-address-per-line
+  lists (blank lines and `#` comments allowed):
 
   ```shell
   pnpm generate:eligibility-tree \
@@ -250,21 +252,34 @@ address (category 2). One Poseidon2 Merkle tree (depth 19) commits every eligibl
   ```
 
   Relative paths resolve against the directory pnpm was invoked from. The output path above is the
-  canonical committed location: the server imports that file as its trust anchor and serves it to
-  clients, so regenerating it and redeploying rotates the one valid root everywhere at once. Re-run
-  after removing an address (e.g. a leaked key). The committed tree is currently built from the
-  `data/*.sample.txt` fixtures (well-known dev keys, incl. private key 0x11..11 in both lists and
-  Hardhat #0/#1 in one each); swap in the real lists before launch.
+  canonical committed location: the server imports that file as its trust anchor and serves its
+  leaf hashes to clients, so regenerating it and redeploying rotates the one valid root everywhere
+  at once. The file holds the root, the leaf count and the sorted leaf hashes (base64 of the packed
+  bytes) and no address at all, so neither the deployed artifact nor the download can be read back
+  as the eligible list (a holder of a candidate address can still test it, exactly as the client
+  does). Re-run after removing an address (e.g. a leaked key). The committed tree is currently built from
+  the `data/*.sample.txt` fixtures (well-known dev keys, incl. private key 0x11..11 in both lists
+  and Hardhat #0/#1 in one each); swap in the real lists before launch.
+
+  The client downloads `leafCount × 32` bytes: 11.2 MB for the 348,996-leaf production list, which is
+  past what the API Lambda can answer with (API Gateway's Lambda integration caps a response at 6 MB,
+  and a binary body is base64-expanded before that cap applies). Serving a list that large means
+  moving those bytes off the Lambda onto a CDN object the client fetches by root; the trust anchor is
+  unaffected, because the root still comes from `/api/eligibility/root` and the client still refuses
+  bytes that do not reproduce it.
 
 - `circuits/eligibility/` — the Noir circuit (own README), one (category, address) per proof. The
   backend consumes only its public interface: `merkle_root`, `category`, `nullifier`.
 
 **Verify flow (the "Past zk.money user" / "$AZTEC sale participant" modals).** The client downloads
-the tree at app start (`prefetchEligibilityTree()` in `src/main.tsx`, idle-scheduled off the first
-paint) and hashes its Merkle layers in a dedicated worker (`lib/eligibility/tree-worker.ts`,
-seconds of Poseidon2 at production tree sizes that must not jank the UI thread); the finished
-checker is cached for the session, so by the time a verify modal opens, address checks answer
-instantly with zero network activity, visibly client-side. Every check is local: pasting an
+the tree's sorted leaf hashes at app start (`prefetchEligibilityTree()` in `src/main.tsx`,
+idle-scheduled off the first paint) and hashes its Merkle layers in a dedicated worker
+(`lib/eligibility/tree-worker.ts`, over a minute of Poseidon2 at production tree sizes that must
+not jank the UI thread); the layers are kept in IndexedDB keyed by the root
+(`lib/eligibility/layer-cache.ts`), so a returning device skips the build and a rotated root misses
+and rebuilds. The checker is handed out only once those layers reproduce the published root; from
+then on a lookup is one Poseidon2 hash and a binary search over the sorted hashes, so a verify modal
+answers instantly, with zero network activity, visibly client-side. Every check is local: pasting an
 address, or connecting a wallet (Reown AppKit over WalletConnect; the connected address auto-fills
 the same field), answers instantly from the tree, and the address never reaches our servers. An
 address eligible only for the other flow gets a "This address is eligible as a X. Click here to
@@ -278,7 +293,8 @@ at the fetch/sendBeacon layer, and wagmi state persists in localStorage, never c
 address can't ride along on authenticated same-origin requests. The dev-panel knobs still force
 lookup/sign outcomes for UI testing; their default values run this real path.
 
-**Endpoints.** `GET /api/eligibility/tree` (public) serves the committed tree. `POST
+**Endpoints.** `GET /api/eligibility/tree` (public) serves the committed tree's sorted leaf hashes
+as raw bytes (`application/octet-stream`). `POST
 /api/eligibility/claim` (session required) rebuilds the public inputs from the server's own root +
 the claimed category + the submitted nullifier, verifies the proof with bb.js, and inserts into
 `eligibility_claim` (migration 0003) where `(category, nullifier)` is unique: a replay still

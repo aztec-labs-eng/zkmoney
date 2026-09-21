@@ -36,8 +36,8 @@ import { dbGet, dbRun, dbTransaction, type Db } from "./db"
 import {
   claimedCategories,
   claimExists,
+  ELIGIBILITY_LEAVES,
   ELIGIBILITY_ROOT,
-  ELIGIBILITY_TREE,
   insertClaim,
   setUserCategoryFlag,
 } from "./eligibility"
@@ -464,12 +464,13 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     return c.json(result.body as object, result.status as ContentfulStatusCode)
   })
 
-  /** The full tree, downloaded by the client for local (address-never-leaves-the-browser)
-   * checks. Cacheable because the client keys its fetch URL by the current root (below), so a
-   * cached tree can never be paired with a rotated root. */
+  /** The tree's sorted leaf hashes, downloaded by the client for local
+   * (address-never-leaves-the-browser) checks. Cacheable because the client keys its fetch URL by
+   * the current root (below), so a cached body can never be paired with a rotated root. */
   app.get("/api/eligibility/tree", (c) => {
     c.header("Cache-Control", "public, max-age=300")
-    return c.json(ELIGIBILITY_TREE)
+    c.header("Content-Type", "application/octet-stream")
+    return c.body(ELIGIBILITY_LEAVES)
   })
 
   /** The current trust-anchor root, never cached: the client compares it on every page load and

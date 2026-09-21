@@ -10,13 +10,14 @@ import { eligibilityNullifier } from "../lib/eligibility/prover/nullifier"
 import { eligibilityPublicInputs } from "../lib/eligibility/prover/public-inputs"
 import { proveEligibility } from "../lib/eligibility/prover/prove"
 import { verifyEligibilityProof } from "../lib/eligibility/prover/verify"
-import tree from "../lib/eligibility/data/eligible-addresses-tree.json"
-import type { EligibleAddressTreeJson } from "../lib/eligibility/tree"
+import treeJson from "../lib/eligibility/data/eligible-addresses-tree.json"
+import { treeLeafBytes, type EligibleAddressTreeJson } from "../lib/eligibility/tree"
 
 // Private key 0x1111...1111: its address (0x19e7...f2a) is in both sample category lists, so the
 // committed sample tree can prove either category for it.
 const account = privateKeyToAccount(`0x${"11".repeat(32)}`)
-const checker = new EligibilityChecker(tree as EligibleAddressTreeJson)
+const tree = treeJson as EligibleAddressTreeJson
+const checker = new EligibilityChecker({ root: tree.root, leaves: treeLeafBytes(tree) })
 
 describe("UltraHonk eligibility proving (sample tree)", () => {
   it("proves and verifies a category 1 claim end to end", async () => {

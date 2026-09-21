@@ -6,13 +6,15 @@
 //     --output-merkle-tree eligible_addresses_merkle_tree.json
 //
 // Inputs are one-address-per-line text files (blank lines and # comments allowed). The output JSON
-// (lib/eligibility/tree.ts `EligibleAddressTreeJson`) holds the sorted leaves and the root; the
-// latest generated root is the only one the backend considers valid for proving.
+// (lib/eligibility/tree.ts `EligibleAddressTreeJson`) holds the root and the sorted leaf hashes,
+// base64-packed; GET /api/eligibility/tree serves those hashes as raw bytes and the latest
+// generated root is the only one the backend considers valid for proving.
 
 import { readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { ELIGIBLE_ADDRESS_CATEGORY_ID, TREE_DEPTH } from "../lib/eligibility/constants"
 import { buildEligibleAddressTree, parseAddressList } from "../lib/eligibility/tree"
+import { FIELD_BYTES } from "../lib/eligibility/wire"
 
 const FLAGS = [
   "--zkmoney-addresses",
@@ -57,8 +59,10 @@ function main() {
   ])
 
   writeFileSync(outputFile, JSON.stringify(tree, null, 2) + "\n")
+  const served = (tree.leafCount * FIELD_BYTES) / 1e6
   console.log(`Built tree: ${tree.leafCount} leaves, depth ${TREE_DEPTH}.`)
   console.log(`Root: ${tree.root}`)
+  console.log(`Client download: ${served.toFixed(1)} MB of leaf hashes.`)
   console.log(`Wrote ${outputFile}`)
 }
 

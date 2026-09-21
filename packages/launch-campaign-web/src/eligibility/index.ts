@@ -1,15 +1,17 @@
-// Front-end eligibility orchestration. The tree is downloaded once per session from the backend
-// (the same JSON the server verifies against), then every address check and Merkle path happens
-// locally, so an address is never sent to our servers. Dev knobs (src/mocks) can still force
-// lookup/sign outcomes for UI state testing; the default knob values take the real path.
+// Front-end eligibility orchestration. The tree's leaf hashes are downloaded once per session from
+// the backend (the leaves of the tree the server verifies against), then every address check and
+// Merkle path happens locally, so an address is never sent to our servers. Dev knobs (src/mocks)
+// can still force lookup/sign outcomes for UI state testing; the default knob values take the real
+// path.
 
 import {
   ELIGIBLE_ADDRESS_CATEGORY_ID,
   type EligibleAddressCategoryId,
 } from "../../lib/eligibility/constants"
+import { cacheLayers, readCachedLayers, type PackedLayers } from "../../lib/eligibility/layer-cache"
 import { EligibilityChecker } from "../../lib/eligibility/local-check"
 import type { ProofResult } from "../../lib/eligibility/prover"
-import type { EligibleAddressTreeJson } from "../../lib/eligibility/tree"
+import { unpackFields } from "../../lib/eligibility/wire"
 import { DEV_TOOLS_ENABLED, devKnobs, type RoleId, type SignOutcome } from "../mocks"
 
 // The campaign verifies one role; the token-sale category exists server-side but has no surface.
@@ -20,7 +22,7 @@ export const ROLE_CATEGORY: Record<RoleId, EligibleAddressCategoryId> = {
 let checkerPromise: Promise<EligibilityChecker> | null = null
 
 /** Hash the tree's Merkle layers in a worker so the build never janks the UI thread. */
-function buildLayersInWorker(treeJson: EligibleAddressTreeJson): Promise<bigint[][]> {
+function buildLayersInWorker(leaves: Uint8Array): Promise<PackedLayers> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL("../../lib/eligibility/tree-worker.ts", import.meta.url), {
       type: "module",
@@ -28,15 +30,28 @@ function buildLayersInWorker(treeJson: EligibleAddressTreeJson): Promise<bigint[
     worker.onmessage = (event: MessageEvent) => {
       worker.terminate()
       const { ok, layers, error } = event.data
-      if (ok) resolve(layers as bigint[][])
+      if (ok) resolve(layers as PackedLayers)
       else reject(new Error(error ?? "tree build failed"))
     }
     worker.onerror = () => {
       worker.terminate()
       reject(new Error("tree worker failed"))
     }
-    worker.postMessage(treeJson)
+    worker.postMessage(leaves)
   })
+}
+
+/**
+ * The tree's hashed layers: the device's cache when it holds this root, else a worker build that
+ * fills it. Undefined when the build itself failed, leaving the checker to hash inline.
+ */
+async function loadLayers(root: string, leaves: Uint8Array): Promise<bigint[][] | undefined> {
+  const cached = await readCachedLayers(root)
+  if (cached) return cached.map(unpackFields)
+  const built = await buildLayersInWorker(leaves).catch(() => null)
+  if (!built) return undefined
+  void cacheLayers(root, built)
+  return built.map(unpackFields)
 }
 
 /** The server's current trust-anchor root, bypassing every cache. */
@@ -60,12 +75,11 @@ export function getChecker(): Promise<EligibilityChecker> {
     checkerPromise = (async () => {
       const root = await fetchCurrentRoot()
       const res = await fetch(`/api/eligibility/tree?root=${encodeURIComponent(root)}`, {
-        headers: { accept: "application/json" },
+        headers: { accept: "application/octet-stream" },
       })
       if (!res.ok) throw new Error(`eligibility tree download failed: ${res.status}`)
-      const treeJson = (await res.json()) as EligibleAddressTreeJson
-      const layers = await buildLayersInWorker(treeJson).catch(() => undefined)
-      return new EligibilityChecker(treeJson, layers)
+      const leaves = new Uint8Array(await res.arrayBuffer())
+      return new EligibilityChecker({ root, leaves }, await loadLayers(root, leaves))
     })()
     checkerPromise.catch(() => {
       checkerPromise = null

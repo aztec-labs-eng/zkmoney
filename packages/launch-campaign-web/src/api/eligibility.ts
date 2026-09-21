@@ -1,9 +1,9 @@
-// Eligibility domain state. The tree JSON below is the single trust anchor: GET
-// /api/eligibility/tree hands the exact same tree to the client (which checks addresses and
-// builds Merkle paths locally, so no address ever reaches this server), and POST
-// /api/eligibility/claim (src/api/app.ts) only verifies proofs against that tree's root.
-// Regenerating the tree (pnpm generate:eligibility-tree) and redeploying rotates the one valid
-// root for both sides at once.
+// Eligibility domain state. The tree file below is the single trust anchor: GET
+// /api/eligibility/tree hands the client that tree's leaf hashes (from which it checks addresses
+// and builds Merkle paths locally, so no address ever reaches this server, and the download names
+// none either), and POST /api/eligibility/claim (src/api/app.ts) only verifies proofs against the
+// same tree's root. Regenerating the tree (pnpm generate:eligibility-tree) and redeploying rotates
+// the one valid root for both sides at once.
 
 import { randomUUID } from "node:crypto"
 import { toHex, type Hex } from "viem"
@@ -11,7 +11,8 @@ import {
   ELIGIBLE_ADDRESS_CATEGORY_ID,
   type EligibleAddressCategoryId,
 } from "../../lib/eligibility/constants"
-import type { EligibleAddressTreeJson } from "../../lib/eligibility/tree"
+import { treeLeafBytes, type EligibleAddressTreeJson } from "../../lib/eligibility/tree"
+import { FIELD_BYTES } from "../../lib/eligibility/wire"
 import treeJson from "../../lib/eligibility/data/eligible-addresses-tree.json"
 import { dbGet, type Db } from "./db"
 
@@ -19,6 +20,13 @@ export const ELIGIBILITY_TREE = treeJson as EligibleAddressTreeJson
 
 /** The only Merkle root a submitted proof is accepted against. */
 export const ELIGIBILITY_ROOT: Hex = toHex(BigInt(ELIGIBILITY_TREE.root), { size: 32 })
+
+/** GET /api/eligibility/tree's body: the tree's sorted leaf hashes, 32 big-endian bytes each. */
+export const ELIGIBILITY_LEAVES: ArrayBuffer = treeLeafBytes(ELIGIBILITY_TREE).buffer
+
+if (ELIGIBILITY_LEAVES.byteLength !== ELIGIBILITY_TREE.leafCount * FIELD_BYTES) {
+  throw new Error("eligibility tree leafCount does not match its packed leaves")
+}
 
 /** True when inserted; false when this (category, nullifier) was already claimed. */
 export async function insertClaim(
