@@ -825,6 +825,9 @@ importers:
       '@eslint/js':
         specifier: ^9.21.0
         version: 9.39.4
+      '@oxide/oxide-client':
+        specifier: workspace:*
+        version: link:../../vendor/oxide/yarn-project/oxide-client
       '@types/node':
         specifier: ^18.7.23
         version: 18.19.130

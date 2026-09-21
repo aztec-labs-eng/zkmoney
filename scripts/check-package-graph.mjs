@@ -20,6 +20,10 @@ const ignoredDirectories = new Set([
   "node_modules",
   "target",
 ])
+const ignoredGeneratedRoots = new Set([
+  resolve(packageRoot, "backend/oxide-relayer/runtime"),
+  resolve(packageRoot, "backend/resolver-service/runtime"),
+])
 
 function workspacePackages(directory = repoRoot) {
   const args = directory === repoRoot ? [] : ["--dir", directory]
@@ -43,6 +47,7 @@ function sourceFiles(root) {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       if (entry.isDirectory() && ignoredDirectories.has(entry.name)) continue
       const path = resolve(directory, entry.name)
+      if (entry.isDirectory() && ignoredGeneratedRoots.has(path)) continue
       if (entry.isDirectory()) visit(path)
       else if (sourceExtensions.has(extname(entry.name))) files.push(path)
     }
@@ -150,7 +155,11 @@ const packages = allPackages.filter(
 )
 const packagesByRoot = [...packages].sort((a, b) => b.root.length - a.root.length)
 const packagesByName = new Map(packages.map((entry) => [entry.name, entry]))
-const workspaceNames = [...packagesByName.keys()].sort((a, b) => b.length - a.length)
+// Product packages are the audit surface, but every root-workspace package is a valid import
+// target. In particular, vendored @oxide/* packages live outside packages/ and must not become
+// invisible merely because we deliberately do not enforce Obsidion conventions inside them.
+const importTargetsByName = new Map(allPackages.map((entry) => [entry.name, entry]))
+const workspaceNames = [...importTargetsByName.keys()].sort((a, b) => b.length - a.length)
 const dependenciesByName = new Map(
   packages.map(({ name, manifest }) => [name, declaredDependencies(manifest)]),
 )
@@ -231,7 +240,7 @@ for (const { name, root, manifest } of packages) {
         const targetName = workspaceNames.find(
           (candidate) => specifier === candidate || specifier.startsWith(`${candidate}/`),
         )
-        target = targetName ? packagesByName.get(targetName) : undefined
+        target = targetName ? importTargetsByName.get(targetName) : undefined
       }
       if (target && target.name !== name && !declared.has(target.name)) {
         errors.push(
