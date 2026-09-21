@@ -17,15 +17,11 @@ import { NO_FROM } from "@aztec/aztec.js/account"
 import { EthAddress as AztecEthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ContractInitializationStatus } from "@aztec/aztec.js/wallet"
-import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { EthAddress } from "@aztec/foundation/eth-address"
-import {
-  SponsoredFPCContract,
-  SponsoredFPCContractArtifact,
-} from "@aztec/noir-contracts.js/SponsoredFPC"
+import { SponsoredFPCContract } from "@aztec/noir-contracts.js/SponsoredFPC"
 import {
   CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
@@ -42,7 +38,8 @@ import {
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
 } from "@obsidion/sdk"
-import { ObsidionWalletTest as ObsidionWalletTestClass } from "@obsidion/sdk/test"
+import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
+export { createAztecDeploymentWallet }
 import {
   MockNitroValidatorAbi,
   MockNitroValidatorBytecode,
@@ -671,42 +668,6 @@ export async function ensureSandboxResolver(params: {
     params.accountMetadataRegistry,
     desired,
   )
-}
-
-export async function createAztecDeploymentWallet(aztecNodeUrl: string): Promise<{
-  node: ReturnType<typeof createAztecNodeClient>
-  wallet: any
-  from: any
-  paymentMethod: Awaited<ReturnType<typeof getSponsoredFeePaymentMethod>>
-}> {
-  const node = createAztecNodeClient(aztecNodeUrl)
-  const nodeInfo = await node.getNodeInfo()
-  const wallet = await ObsidionWalletTestClass.create(node, {
-    dataDirectory: `pxe-oxide-sandbox-${Date.now()}`,
-    proverEnabled: nodeInfo.realProofs,
-  })
-  const accountsData = await getInitialTestAccountsData()
-  const accounts = await Promise.all(
-    accountsData.map(async (accountData) => {
-      const manager = await wallet.createSchnorrAccount(
-        accountData.secret,
-        accountData.salt,
-        accountData.signingKey,
-        accountData.type,
-      )
-      const completeAddress = await manager.getCompleteAddress()
-      return manager.getAccountContract().getAccount(completeAddress)
-    }),
-  )
-  await wallet.setAccounts(accounts)
-  await wallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
-  await wallet.pxe.registerContract(await getSponsoredFPCInstance())
-  return {
-    node,
-    wallet,
-    from: accounts[0],
-    paymentMethod: await getSponsoredFeePaymentMethod(wallet.pxe),
-  }
 }
 
 /**
