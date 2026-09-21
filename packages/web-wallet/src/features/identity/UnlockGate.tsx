@@ -30,6 +30,8 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   const { busy, run } = useAsyncAction()
   const [refusal, setRefusal] = useState<RouteRefusal>()
   const [toEnter, setToEnter] = useState(false)
+  // The key was recovered but front-core could not install the account; its reason is shown.
+  const [installFailed, setInstallFailed] = useState(false)
   const attempt = useRef<AbortController | undefined>(undefined)
 
   // Leaving the screen ends the attempt behind its prompt: nothing commits for a pane that is gone.
@@ -46,6 +48,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
 
   const unlock = () => {
     setRefusal(undefined)
+    setInstallFailed(false)
     // A newer tap supersedes the attempt behind any open prompt: its abort tears that prompt down
     // and lets the service start a fresh flight rather than a second, competing one.
     attempt.current?.abort()
@@ -87,6 +90,9 @@ export function UnlockGate({ children }: { children: ReactNode }) {
       }
       if (controller.signal.aborted) return
       await retryUnlock()
+      // An installed account unmounts this pane; a pane still here means the install failed and
+      // front-core's `unlockError` now carries the reason.
+      setInstallFailed(true)
     }, "identity:unlock")
   }
 
@@ -156,6 +162,21 @@ export function UnlockGate({ children }: { children: ReactNode }) {
             Unlock with the passkey you signed up with. Transactions are approved with it
             afterwards.
           </p>
+          {installFailed && (
+            <p
+              role="alert"
+              data-testid="unlock-install-failed"
+              style={{
+                color: "var(--accent-gold)",
+                fontSize: 13,
+                lineHeight: 1.45,
+                margin: "16px 0 0",
+                overflowWrap: "anywhere",
+              }}
+            >
+              Your passkey worked, but the wallet could not load the account: {unlockError}
+            </p>
+          )}
           <div style={{ marginTop: 24 }}>
             <PrimaryGradientButton
               title="Unlock with passkey"
