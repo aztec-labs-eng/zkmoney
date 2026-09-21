@@ -247,7 +247,7 @@ describe("WithdrawToWalletModal", () => {
       await new Promise((r) => setTimeout(r, 350))
     })
     expect(container.textContent).toContain("Estimate unavailable")
-    expect(container.textContent).toContain("Swap fee unavailable, withdraw DAI instead.")
+    expect(container.textContent).toContain("Swap fee unavailable. Withdraw DAI instead.")
     // The dollar-denominated "You receive" row would restate the DAI INPUT, contradicting the
     // estimate directly above it. The estimate is the only honest statement of what a swap delivers.
     expect(container.textContent).not.toContain("You receive")
