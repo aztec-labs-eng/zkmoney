@@ -89,6 +89,20 @@ describe("usePolledChainSeconds", () => {
     for (const s of surfaces) expect(s.current()).toBe(1072)
   })
 
+  it("reports the tip to a surface that mounts after the last one left", async () => {
+    const chain = fakeNode()
+    const first = mountSurface(chain.node)
+    await tick(0)
+    expect(first.current()).toBe(1000)
+    first.unmount()
+
+    // The chain has not moved between the two mounts, so the tip probe alone tells the new surface
+    // nothing; it still has to learn the time it is gating on.
+    const second = mountSurface(chain.node)
+    await tick(0)
+    expect(second.current()).toBe(1000)
+  })
+
   it("stops polling once the last surface unmounts", async () => {
     const chain = fakeNode()
     const first = mountSurface(chain.node)

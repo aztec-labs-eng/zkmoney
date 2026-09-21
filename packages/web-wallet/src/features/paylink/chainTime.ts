@@ -83,6 +83,10 @@ function subscribeToChainSeconds(node: AztecNode, notify: Subscriber): () => voi
   // rather than acting on a timestamp that could be arbitrarily stale.
   if (live && clock.seconds !== undefined) notify(clock.seconds)
   if (!live) {
+    // Start cold: a surface mounting onto a clock nobody kept running has nothing to render, and
+    // the tip probe alone would report no change and tell it nothing. Forgetting the block makes
+    // the first read fetch the header, so the value arrives without waiting for the chain to move.
+    clock.block = null
     void readTip(node, clock)
     // Paused while the tab is hidden: the value's only consumer is a label on screen, and the
     // scheduler reads once on return so nothing renders against a stale tip.
