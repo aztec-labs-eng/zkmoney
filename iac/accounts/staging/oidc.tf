@@ -181,6 +181,19 @@ data "aws_iam_policy_document" "plan" {
     resources = ["*"]
   }
 
+  # The contracts deploy adds each oxide version's FPC funder as a registration-fee beneficiary,
+  # a call only the domainOwner sends. Sign is limited to that key by its alias.
+  statement {
+    sid       = "KmsSignDomainOwner"
+    actions   = ["kms:Sign"]
+    resources = ["*"]
+    condition {
+      test     = "ForAnyValue:StringEquals"
+      variable = "kms:ResourceAliases"
+      values   = ["alias/${local.name_prefix}-account-service-domain-owner"]
+    }
+  }
+
   statement {
     sid = "SsmRead"
     actions = [

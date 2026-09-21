@@ -19,6 +19,11 @@
       "import": "./dist/retry.js",
       "require": "./dist/retry.js"
     },
+    "./signers/kmsAccount": {
+      "types": "./dist/signers/kmsAccount.d.ts",
+      "import": "./dist/signers/kmsAccount.js",
+      "require": "./dist/signers/kmsAccount.js"
+    },
     "./logging": {
       "types": "./dist/logging/index.d.ts",
       "import": "./dist/logging/index.js",
@@ -32,7 +37,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@aws-sdk/client-ssm": "^3.620.0"
+    "@aws-sdk/client-kms": "^3.658.0",
+    "@aws-sdk/client-ssm": "^3.620.0",
+    "viem": "npm:@aztec/viem@2.38.2"
   },
   "devDependencies": {
     "@types/node": "^22.19.6",
