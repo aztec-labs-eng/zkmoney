@@ -43,10 +43,10 @@ import { GENERATIONS } from "@obsidion/core/constants"
 import type { GenerationManifestEntry } from "@obsidion/core/types"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
-import { ContractService, Network, L1WithdrawalFinalizationReader } from "@obsidion/sdk"
+import { ContractService, Network, L1WithdrawalFinalizationReader, createNode } from "@obsidion/sdk"
 import type { ContractServiceOptions, OxideEnvTuple } from "@obsidion/core/types"
 import { createPublicClient, http } from "viem"
-import { resolveWithdrawalWiring } from "@obsidion/front-core"
+import { getNodeApiKey, resolveWithdrawalWiring } from "@obsidion/front-core"
 import {
   handleWithdrawRaceTerminal,
   replayTerminalRaceRecords,
@@ -372,7 +372,16 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             })
             await initializePXE({ wallet })
           } else {
-            await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
+            await initializePXE({
+              // This effect re-runs per network, so the client it builds is the one for the
+              // network being booted rather than whichever was current when the app started.
+              node: createNode(currentNetwork.nodeUrl, getNodeApiKey()),
+              prover,
+              store,
+              simulator,
+              pendingTxStore,
+              masterKeyProvider,
+            })
           }
           logger.log("[_layout.tsx] PXE initialized")
           setPxeStage("Restoring activity…")
