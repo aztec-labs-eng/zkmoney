@@ -47,6 +47,9 @@ function withNodeInfoMemo(node: AztecNode): AztecNode {
 /**
  * The single node-client factory for the monorepo, so API-key threading lives in one place.
  *
+ * It builds a client per call, and who keeps one is the caller's business: a front's composition
+ * root builds one and passes it down, a backend that wants several builds several.
+ *
  * A node behind an API gateway rejects unauthenticated JSON-RPC with 403; the key rides every
  * request as {@link AZTEC_API_KEY_HEADER}, injected by wrapping the client's fetch. Passing no
  * key produces a plain unauthenticated client, which is what an open node (sandbox) wants.
