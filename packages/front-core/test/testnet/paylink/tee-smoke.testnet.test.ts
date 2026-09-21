@@ -16,8 +16,7 @@
  *     OXIDE_PORTAL=<portal> \
  *     TESTNET_BRIDGE_RELAYER_URL=https://<oxide-relayer-url> \
  *     TESTNET_L1_RPC_URL=https://<testnet-L1-rpc> \
- *     pnpm --prefix packages/sdk exec vitest run \
- *     test/testnet/paylink/tee-smoke.testnet.test.ts
+ *     pnpm --filter @obsidion/front-core test:testnet:tee-smoke
  *
  * The creator is a Schnorr account (like the fee-service admin) generated from
  * CREATOR_SK; its address is logged on run — fund it with testnet oxideToken.
@@ -28,17 +27,27 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { sepolia } from "viem/chains"
 import {
   benchmarkRegistry,
   DEFAULT_CONTRACTS,
   nextOperationId,
   PaylinkService,
   TokenService,
-} from "../../../src/index.js"
+} from "@obsidion/sdk"
 import type { BenchmarkSample } from "@obsidion/core/types"
-import { buildColdClaimReport, PhaseTimer, type PhaseSample } from "./coldClaimTimers.js"
-import { setupTestnet, skipUnlessTestnet, type TestnetSetupResult } from "../setupTestnet.js"
-import { getChainTimestamp, waitForPaylinkDepositMined } from "../../utils/index.js"
+import {
+  buildColdClaimReport,
+  PhaseTimer,
+  type PhaseSample,
+} from "../../../../sdk/test/testnet/paylink/coldClaimTimers.js"
+import {
+  setupTestnet,
+  skipUnlessTestnet,
+  type TestnetSetupResult,
+} from "../../../../sdk/test/testnet/setupTestnet.js"
+import { getChainTimestamp, waitForPaylinkDepositMined } from "../../../../sdk/test/utils/index.js"
+import { createOxideTeeSignerSource } from "../../../src/tee/teeSignerSource.js"
 
 const TEN_MINUTES = 10 * 60_000
 
@@ -66,8 +75,10 @@ const RELAYER_HEADERS: Record<string, string> | undefined = RELAYER_CLIENT_SECRE
 
 // Skip unless explicitly opted in AND a creator secret is present.
 // (Schnorr creator → signing key derives from the secret; no separate key.)
-// const skip = skipUnlessTestnet() || process.env.RUN_PAYLINK_TEE_SMOKE !== "1" || !CREATOR_SK
-const skip = false
+const skip = skipUnlessTestnet() || process.env.RUN_PAYLINK_TEE_SMOKE !== "1" || !CREATOR_SK
+
+const loadTeeSigner = (l1RpcUrl: string) =>
+  createOxideTeeSignerSource({ l1RpcUrl, l1Chain: sepolia }).load()
 
 describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () => {
   let creator: TestnetSetupResult
@@ -91,6 +102,7 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
       secretKey: Fr.fromString(CREATOR_SK!),
       dataDirectory: `pxe-paylink-smoke-creator`,
       attachTeeSigner: true,
+      loadTeeSigner,
       deployAccount: true,
     })
 
@@ -98,9 +110,10 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
     claimer = await setupTestnet({
       dataDirectory: `pxe-paylink-smoke-claimer-cold`,
       attachTeeSigner: true,
+      loadTeeSigner,
     })
 
-    const contractService = (await import("../../../src/index.js")).ContractService.getInstance()
+    const contractService = (await import("@obsidion/sdk")).ContractService.getInstance()
     const resolved = await contractService.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
     if (!resolved)
       throw new Error("[tee-smoke] oxideToken not resolvable through the oxide overlay")

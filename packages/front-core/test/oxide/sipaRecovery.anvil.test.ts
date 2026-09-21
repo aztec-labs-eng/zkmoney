@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { readFileSync } from "node:fs"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
@@ -36,13 +37,9 @@ import {
 } from "@oxide/l1-contracts"
 import { predictLegacySIPA } from "@oxide/l1-contracts/legacy_sipa.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
-import { deriveRecoveryAddress } from "../../src/services/sipaStealth.js"
-import { buildDepositIntent } from "../../src/services/sipaIntents.js"
-import {
-  runSipaRecovery,
-  sipaDeployArgCandidates,
-} from "../../../front-core/src/oxide/sipaRecovery"
-import { signAccountDigest } from "../../../front-core/src/oxide/accountSignature"
+import { buildDepositIntent, deriveRecoveryAddress } from "@obsidion/sdk"
+import { runSipaRecovery, sipaDeployArgCandidates } from "../../src/oxide/sipaRecovery"
+import { signAccountDigest } from "../../src/oxide/accountSignature"
 
 const deployer = privateKeyToAccount(
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",

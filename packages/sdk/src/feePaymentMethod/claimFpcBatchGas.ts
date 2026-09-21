@@ -8,7 +8,7 @@
  * three times the per-checkpoint processable maximum for a gas-estimation simulation — an order of
  * magnitude above a per-call inventory, which rejects every such tx outright, and ~3x the flat caps,
  * which leaves an open policy one fee uptick from the same fate (pinned in
- * claimFpcGasInventory.test.ts). Declaring the policy's own numbers makes the assert reduce to the
+ * claimFpcGasInventory.unit.test.ts). Declaring the policy's own numbers makes the assert reduce to the
  * one comparison it is meant to be: the tx's fee-per-gas against the fee-per-gas the FPC sponsors
  * at.
  *
@@ -84,7 +84,7 @@ const ZERO_MARGINAL_FUNCTIONS = new Set(["publish_da"])
 /**
  * What each gate's self-call adds to a `subscribe`, on top of the entrypoint overhead — the
  * contract's `#[abi(fpc_gate_gas)]` globals, metered here from the kernel's constants so a wallet
- * pricing a batch needs no contract artifact. `claimFpcGasInventory.test.ts` pins them against the
+ * pricing a batch needs no contract artifact. `claimFpcGasInventory.unit.test.ts` pins them against the
  * artifact and the measured table.
  *
  * A subscribe's shape names its gate as its first leg (`subscribe[registration,authorize_intents]`),

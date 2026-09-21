@@ -34,7 +34,7 @@ Two Aztec protocol versions can never share one `node_modules`, so the v4 phases
 
 **Migration semantics: key continuity, not address continuity.** The v5-compiled account artifact is a different contract class, so the same secret derives a different address on v5 — asserted explicitly. What the user carries across the migration is their keys.
 
-Both test files are env-gated (`MIGRATION_SEED` / `MIGRATION_HANDOFF`) and skip in normal `pnpm test` runs. `state/` is gitignored.
+The migration files are outside the canonical `pnpm test` unit suite and run only through `run-migration-tests.sh`; their individual phases are additionally env-gated (`MIGRATION_SEED` / `MIGRATION_HANDOFF`). `state/` is gitignored.
 
 ## Phase 2 (exit-and-reclaim) — design
 

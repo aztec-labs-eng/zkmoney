@@ -8,7 +8,7 @@ import { nodePolyfills } from "vite-plugin-node-polyfills"
 import { BASIC_AUTH_CHALLENGE, checkBasicAuth } from "./basicAuth.js"
 import { bakedConfigProfile } from "./bakedConfigProfile.js"
 import { resolveBuildCommit } from "./buildCommit.js"
-import { metricsBuildPlugin } from "../../scripts/metrics/build.mjs"
+import { metricsBuildPlugin } from "@obsidion/metrics-policy/build"
 import { assertCampaignEnv, campaignOriginFrom } from "./src/config/campaignOrigin"
 
 const require = createRequire(import.meta.url)

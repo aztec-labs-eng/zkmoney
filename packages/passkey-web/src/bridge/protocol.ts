@@ -1,7 +1,6 @@
 /**
- * The hand-off bridge's wire contract (`v: 1`): what the campaign posts into the wallet origin's
- * frame and what the frame answers. The wallet owns this file and the golden fixtures beside it;
- * the campaign keeps a copy of the types and proves its message against those fixtures.
+ * The hand-off bridge's wire contract (`v: 1`): what a web campaign posts into the wallet origin's
+ * frame and what the wallet frame answers. Both web fronts consume this one contract.
  */
 
 export const BRIDGE_VERSION = 1
@@ -30,6 +29,14 @@ export type BridgeMessage = {
    * record of how the authenticator is reached, never filtered here.
    */
   transports?: readonly string[]
+}
+
+export type BridgeAck = { v: typeof BRIDGE_VERSION; type: typeof ACK_TYPE; nonce: string }
+
+export function isBridgeAck(input: unknown): input is BridgeAck {
+  if (typeof input !== "object" || input === null) return false
+  const record = input as Record<string, unknown>
+  return record.v === BRIDGE_VERSION && record.type === ACK_TYPE && typeof record.nonce === "string"
 }
 
 /** BN254's scalar field order: the master key is an `Fr`, so a candidate at or above it is no key. */

@@ -25,4 +25,4 @@ rm -rf pxe-*
 CLAIMFPC_GAS_REPORT=1 CI=true npx vitest run test/fpc
 
 # The second pass re-records the budget rows it imported, so check the table it left behind.
-CI=true npx vitest run test/feePaymentMethod/claimFpcGasInventory.test.ts
+CI=true npx vitest run test/feePaymentMethod/claimFpcGasInventory.unit.test.ts

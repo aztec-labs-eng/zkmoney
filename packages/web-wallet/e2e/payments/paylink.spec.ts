@@ -1,3 +1,4 @@
+import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test, type Page } from "@playwright/test"
 import { mineBlocks, warpChainBy } from "../support/chain"
 import {
@@ -37,7 +38,7 @@ const FUND_AMOUNT = 100n * 10n ** 18n
 test("paylink: sponsored create → sponsored claim", async ({ browser, context, page }) => {
   // Two onboardings (creator + recipient), each a full registration round trip.
   test.setTimeout(2 * FLOW_TIMEOUT)
-  const handle = `pl${Date.now().toString(36)}`
+  const handle = suiteHandle("pl")
   forwardBrowserProblems(page, "creator")
   await addVirtualAuthenticator(context, page)
   await context.grantPermissions(["clipboard-read", "clipboard-write"])

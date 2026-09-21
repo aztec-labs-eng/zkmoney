@@ -1,16 +1,11 @@
-import path from "node:path"
-import { fileURLToPath } from "node:url"
 import { defineConfig } from "vitest/config"
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 // Coverage gate.
 //
-// The SDK's substantive tests live under `test/` and require a running Aztec
-// sandbox (TokenService, PaylinkService, ObsidionWallet — all spin up
-// PXE and execute real contract calls). Those are not part of the default
-// `pnpm test` run; they need infra. The `scripts/` directory holds the
-// sandbox-free unit tests (selector parity, hash helpers, etc.).
+// This is the SDK's full inventory config. It mixes sandbox-backed tests under `test/` with
+// sandbox-free source tests and legacy script checks; sandbox CI narrows it with file filters.
+// `vitest.unit.config.ts` is the proven sandbox-free subset. Do not widen that subset merely by
+// directory: `scripts/` also contains live-node and generated-artifact checks.
 //
 // Two consequences:
 //   1. Coverage measured from `pnpm test:coverage` (sandbox-free) is
@@ -23,14 +18,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 // either adding sandbox-driven coverage to CI or adding more sandbox-free
 // unit coverage.
 export default defineConfig({
-  // testnet/xmtp-transfer-lifecycle.testnet.test.ts deep-imports front-core
-  // source (SDK sits below front-core in the dep graph). Those files use the
-  // `src/*` tsconfig alias defined in packages/front-core/tsconfig.json.
-  resolve: {
-    alias: {
-      src: path.resolve(__dirname, "../front-core/src"),
-    },
-  },
   test: {
     globals: true,
     environment: "node",
@@ -68,10 +55,7 @@ export default defineConfig({
       provider: "v8",
       reporter: ["text", "json", "html"],
       include: ["src/**/*.ts"],
-      exclude: [
-        "src/**/*.d.ts",
-        "src/test.ts",
-      ],
+      exclude: ["src/**/*.d.ts", "src/test.ts"],
       // No `thresholds` block — see comment above. Enforcing the 80% target
       // depends on adding sandbox-driven coverage to CI.
     },
