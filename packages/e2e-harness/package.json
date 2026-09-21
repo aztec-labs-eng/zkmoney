@@ -27,7 +27,8 @@
     "clean": "rm -rf ./dist .tsbuildinfo",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.mjs && tsx --test test/*.test.ts",
-    "validate": "node src/suites.mjs"
+    "validate": "node src/suites.mjs",
+    "shared": "tsx src/run.mts"
   },
   "devDependencies": {
     "@types/node": "^18.19.83",
