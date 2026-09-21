@@ -29,6 +29,11 @@ import {
 import { useProvingOutcome } from "../../ui/hooks"
 import { useUserFlowActive } from "../provingGate"
 import { openNotificationsPanel } from "../../ui/NotificationsPanel"
+import {
+  advanceProvingSession,
+  endProvingSession,
+  startProvingSession,
+} from "../proving/provingSession"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
@@ -96,7 +101,10 @@ export function WithdrawToWalletModal({
     if (handedOff.current) return
     handedOff.current = true
     outcome.finish()
-    openNotificationsPanel()
+    // The proof outlives this sheet, so it moves to the shell's overlay rather than going headless.
+    startProvingSession("withdraw", () => {
+      cancelled.current = true
+    })
     onClose()
   }, [onClose, outcome])
 
@@ -195,9 +203,11 @@ export function WithdrawToWalletModal({
         recipient,
         charged,
         (s) => {
-          if (s === "proving" && cancelled.current) throw cancellation
+          // Every boundary, not just the one: a cancel is honoured at the next stage either way.
+          if (cancelled.current) throw cancellation
           outcome.updateStage(s)
           setStage(s)
+          advanceProvingSession(s)
         },
         walletName,
         receiveAsset,
@@ -211,7 +221,8 @@ export function WithdrawToWalletModal({
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
       })
       void upsertSavedL1WalletContact({ address: recipient, name: walletName })
-      if (handedOff.current) return
+      // Handed off: the sheet is gone, so the settled row in the panel is what the user returns to.
+      if (handedOff.current) return openNotificationsPanel()
       onDone(record)
     } catch (e) {
       if (e === cancellation || isPasskeyCancelled(e)) {
@@ -224,6 +235,8 @@ export function WithdrawToWalletModal({
       showReportableError(e, "withdraw:submit")
       setFailedOnce(true)
       setPhase("confirm")
+    } finally {
+      endProvingSession()
     }
   }
 

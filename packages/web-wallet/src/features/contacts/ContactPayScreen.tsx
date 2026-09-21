@@ -28,6 +28,11 @@ import { PayModalChrome } from "../../ui/PayModalChrome"
 import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { openNotificationsPanel } from "../../ui/NotificationsPanel"
+import {
+  advanceProvingSession,
+  endProvingSession,
+  startProvingSession,
+} from "../proving/provingSession"
 import { trackSendProgress } from "../notifications/txProgress"
 import { runContactPay, type PayStage } from "./contactPay"
 import { useUserFlowActive } from "../provingGate"
@@ -140,7 +145,13 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   useEffect(() => {
     if (phase !== "working" || !isSend) return
     const onSigning = () => setBeat("signing")
-    const onSigned = (e: { failed?: boolean }) => !e.failed && handOff()
+    const onSigned = (e: { failed?: boolean }) => {
+      if (e.failed) return
+      startProvingSession("send", () => {
+        cancelled.current = true
+      })
+      handOff()
+    }
     provingProgress.on("signing-start", onSigning)
     provingProgress.on("signing-end", onSigned)
     return () => {
@@ -208,10 +219,12 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
               note: note.trim() || undefined,
             },
         (s) => {
-          if (s === "proving" && cancelled.current) throw cancellation
+          // Every boundary, not just the one: a cancel is honoured at the next stage either way.
+          if (cancelled.current) throw cancellation
           outcome.updateStage(s)
           setStage(s)
           progress?.stage(s)
+          advanceProvingSession(s)
         },
       )
       outcome.finish()
@@ -257,6 +270,8 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
       showReportableError(e, isSend ? "contact:send" : "contact:request")
       setFailedOnce(true)
       setPhase("confirm")
+    } finally {
+      endProvingSession()
     }
   }
 
