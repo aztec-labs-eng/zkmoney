@@ -2046,18 +2046,24 @@
   width: 168px;
   margin-bottom: 24px;
 }
+/* The bar stays 8px; the padding grows the tap target around it without moving the row. */
 .ww-carousel__dot {
   position: relative;
   flex: 1;
   height: 8px;
+  box-sizing: content-box;
+  padding-block: 8px;
+  margin-block: -8px;
   border-radius: 999px;
   overflow: hidden;
   background: rgba(253, 253, 253, 0.25);
+  background-clip: content-box;
+  cursor: pointer;
 }
 .ww-carousel__dot::after {
   content: "";
   position: absolute;
-  inset: 0 auto 0 0;
+  inset: 8px auto 8px 0;
   width: 100%;
   border-radius: 999px;
   background: #fdfdfd;
@@ -2068,6 +2074,15 @@
   animation: ww-carousel-progress var(--carousel-slide-duration) linear forwards;
 }
 .ww-carousel__dot--complete::after {
+  transform: scaleX(1);
+}
+/* Picking a slide stops the timer: filling every dot up to the current one would then read as
+   elapsed time with nothing elapsing, so only the current slide's dot fills. */
+.ww-carousel__dot--static::after {
+  animation: none;
+  transform: scaleX(0);
+}
+.ww-carousel__dot--static.ww-carousel__dot--active::after {
   transform: scaleX(1);
 }
 @keyframes ww-carousel-progress {

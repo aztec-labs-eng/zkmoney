@@ -11,7 +11,7 @@ test("invitation page gates Unlock access on a valid handle", async ({ page }) =
   await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
   await expect(page.getByText("EARLY ACCESS")).toBeVisible()
 
-  const input = page.getByRole("textbox", { name: "Your handle" })
+  const input = page.getByRole("textbox", { name: "Your tag" })
   const unlock = page.getByTestId("unlock-access")
   await expect(page.getByText("Create your zk.money account")).toBeVisible()
   await expect(unlock).toBeDisabled()
