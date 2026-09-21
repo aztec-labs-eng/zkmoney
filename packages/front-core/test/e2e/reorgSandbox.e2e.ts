@@ -1,7 +1,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { NO_WAIT } from "@aztec/aztec.js/contracts"
+import { EthCheatCodes } from "@aztec/ethereum/test"
 import { Fr } from "@aztec/aztec.js/fields"
+import { DateProvider } from "@aztec/foundation/timer"
 import { setupTest } from "../../../sdk/test/utils/helper.js"
 // @ts-expect-error zero-dep .mjs script, no types
 import { healNonceGaps, makeRpc, reorgL1 } from "../../../../scripts/reorg-l1.mjs"
@@ -37,6 +39,7 @@ const L2_RPC = process.env.SANDBOX_URL ?? "http://localhost:8080"
 
 const l1 = makeRpc(L1_RPC)
 const l1Tip = async () => Number(await l1("eth_blockNumber"))
+const l1CheatCodes = new EthCheatCodes([L1_RPC], new DateProvider())
 const CHECKPOINT_PROPOSED_TOPIC =
   "0x6ff492bf2b4ca1b93a175167d14b3e46085b935cab3f39ca94013000799b93a0"
 
@@ -324,12 +327,21 @@ describe("reorg e2e (sandbox)", () => {
     // Polling an L1 tip beside the L2 receipt is racy: the receipt can lag the checkpoint by a
     // block, making a computed rollback one block too shallow. `extraDepth` is the deliberate
     // overshoot for no-recover legs, where the pool should evict the tx.
-    const depth = (await l1Tip()) - tx.checkpointL1Block + 1 + (opts.extraDepth ?? 0)
+    const currentL1Tip = await l1Tip()
+    const depth = currentL1Tip - tx.checkpointL1Block + 1 + (opts.extraDepth ?? 0)
     expect(depth).toBeGreaterThan(0)
+    console.log(
+      `[reorg e2e] ${kind} tx ${tx.hash}: L1 tip ${currentL1Tip}, checkpoint block ${tx.checkpointL1Block}, rollback depth ${depth}`,
+    )
     nonceHealingPaused = true
     try {
-      const { resume } = await reorgL1(L1_RPC, depth, { holdMining: true })
+      const { tip, newTip, resume } = await reorgL1(L1_RPC, depth, { holdMining: true })
       try {
+        // A lowered-but-static L1 tip is not enough: the archiver can wait forever for the
+        // missing heights it had already synced. Replace the entire removed range with empty
+        // blocks while publisher txs remain unmineable, so it can compare the old and new chain
+        // through the former tip without the checkpoint being immediately rebuilt.
+        await l1CheatCodes.mineEmptyBlock(tip - newTip)
         await waitForWithActivity(
           "wallet observed the L1 rollback while mining was held",
           async () =>

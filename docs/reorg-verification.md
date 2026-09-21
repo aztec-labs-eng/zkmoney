@@ -32,7 +32,7 @@ Hard-won mechanics baked into the harness (each was a live failure first):
   expiry. Both are designed alert paths and both are exercised — which is why rollback depth has to
   be deliberate, see below.
 - **Depth is measured from the checkpoint, not from before the send**: the rollback depth is `current L1 tip - checkpoint L1 block + 1`, so it removes the checkpoint regardless of how long the L2 receipt takes to reflect it. Sampling the L1 tip beside the receipt was racy and could stop one block too shallow. `extraDepth` is the only deliberate overshoot, for the no-recover legs.
-- **The unwind is observed before L1 mining resumes**: `reorgL1(..., { holdMining: true })` keeps anvil from immediately re-mining the rolled-back checkpoint. The harness drives the node until the wallet observes a demotion or terminal failure, then resumes mining and heals the publisher nonce gap.
+- **The unwind is observed before checkpoint publication resumes**: `reorgL1(..., { holdMining: true })` keeps anvil from immediately re-mining the rolled-back checkpoint, then the upstream `EthCheatCodes.mineEmptyBlock()` seam replaces the removed L1 range with empty blocks. Replacing the full range matters: if L1 simply stays at the lowered tip, the archiver can wait forever for heights it had already synced and never compare the fork. The harness drives the node until the wallet observes a demotion or terminal failure, then resumes mining and heals the publisher nonce gap.
 - **Reorg-restored txs ARE re-selected and re-included** (verified in CI: three demote →
   quiet-re-confirm cycles, zero fallbacks). An earlier note here claimed the sandbox block builder
   never re-proposes restored pool txs; that was wrong — it was this harness's over-deep rollback
@@ -69,7 +69,8 @@ Verified in **this repo's installed dependencies** (`@aztec/ethereum@5.2.0`, exp
 
 - `src/test/eth_cheat_codes.ts` — `EthCheatCodes.reorg(depth)` (~:430; `anvil_rollback` wrapped in
   `execWithPausedAnvil`, which pauses interval-mining + automine and restores them), `reorgTo(n)`
-  (~:440), `reorgWithReplacement(depth, txs)` (~:466; `anvil_reorg`).
+  (~:440), `reorgWithReplacement(depth, txs)` (~:466; `anvil_reorg`), and `mineEmptyBlock(n)`, which
+  preserves pending transactions while producing a same-height empty replacement chain.
 - `src/test/rollup_cheat_codes.ts` — `RollupCheatCodes` (`advanceToEpoch` ~:140,
   `advanceToNextEpoch` ~:160, `advanceSlots`, all via `EthCheatCodes.warp`; `markAsProven` ~:215
   storage-pokes the proven checkpoint tip — it is the control that **prevents** pruning).
