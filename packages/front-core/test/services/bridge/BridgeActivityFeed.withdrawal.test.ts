@@ -3,7 +3,7 @@
  * sources interleave newest-first in one feed.
  */
 
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import { resetSingleton } from "../../__test-helpers__/resetSingleton"
@@ -16,6 +16,7 @@ import {
   ActivityFeed,
   isBridgeActivityItem,
 } from "../../../src/core/services/bridge/BridgeActivityFeed"
+import { STUCK_SWEEP_MS } from "../../../src/core/services/deposits/sipaStuck"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 
 const SIPA_RECIPIENT = "0x2589c51355cabd0722def6dabd818a309c4a8fc2d4cbc3ce2bf2eaaf59318456"
@@ -65,6 +66,7 @@ async function stores(): Promise<{ sipa: SIPADepositStore; withdrawals: Withdraw
 
 describe("ActivityFeed (withdrawal + SIPA union)", () => {
   beforeEach(resetAll)
+  afterEach(() => vi.useRealTimers())
 
   it("interleaves withdrawal and SIPA rows newest-first and notifies on either store changing", async () => {
     const { sipa, withdrawals } = await stores()
@@ -137,6 +139,39 @@ describe("ActivityFeed (withdrawal + SIPA union)", () => {
       }),
     )
     expect(feed.list().map((i) => i.kind)).toEqual(["bridge.withdrawal", "bridge.sipaDeposit"])
+  })
+
+  it("surfaces a self-funded deposit once its sweep has stalled, and wakes listeners when it does", async () => {
+    vi.useFakeTimers()
+    const registrationSipa = "0x0FC0000000000000000000000000000000000414" as Address
+    const { sipa, withdrawals } = await stores()
+    const feed = ActivityFeed.get(sipa, withdrawals)
+    const seen: string[][] = []
+    feed.onChanged((items) => seen.push(items.map((i) => i.kind)))
+    const startTime = Date.now() - STUCK_SWEEP_MS + 1_000
+    await sipa.upsert(registrationSipa, { phase: "sweeping" }, sipaFallback(startTime))
+    await withdrawals.create(
+      withdrawalRecord({
+        localId: "burn",
+        recipient: registrationSipa,
+        phase: "done",
+        startTime: startTime + 1,
+      }),
+    )
+    seen.length = 0
+    // Still progressing: one story, the withdrawal row.
+    expect(feed.list().map((i) => i.kind)).toEqual(["bridge.withdrawal"])
+
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(seen).toEqual([["bridge.withdrawal", "bridge.sipaDeposit"]])
+    expect(feed.list().map((i) => i.kind)).toEqual(["bridge.withdrawal", "bridge.sipaDeposit"])
+
+    // A confirmed self-sweep is waiting on the next scan, not stuck: hidden again, no clock.
+    await sipa.upsert(registrationSipa, { phase: "sweeping", sweepTxHash: `0x${"ab".repeat(32)}` })
+    expect(feed.list().map((i) => i.kind)).toEqual(["bridge.withdrawal"])
+    seen.length = 0
+    await vi.advanceTimersByTimeAsync(STUCK_SWEEP_MS)
+    expect(seen).toEqual([])
   })
 
   it("keeps working with the SIPA store alone (withdrawal store optional)", async () => {
