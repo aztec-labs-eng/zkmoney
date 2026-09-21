@@ -66,6 +66,7 @@
   },
   "devDependencies": {
     "@aztec/sqlite3mc-wasm": "v5.2.0",
+    "@obsidion/metrics-policy": "workspace:*",
     "@obsidion/e2e-harness": "workspace:*",
     "@obsidion/zkmoney-api": "workspace:*",
     "@playwright/test": "^1.61.1",
