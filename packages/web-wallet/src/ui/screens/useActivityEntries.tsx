@@ -65,7 +65,7 @@ import { swapExitReasonFor, type SwapExitReason } from "../../features/withdraw/
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { rowTimestamp, shortAddr } from "../format"
+import { rowTimestamp, shortAddr, usdFigure } from "../format"
 import { writeClipboard } from "../hooks"
 import { usePhoneLayout } from "../usePhoneLayout"
 import {
@@ -596,7 +596,7 @@ export function useActivityEntries(): ActivityEntriesState {
     setLinkRecovery({
       action: row.creatorAction,
       fragment,
-      amount: token ? `${token.amount} ${token.symbol}` : row.amount,
+      amount: token ? usdFigure(String(token.amount)) : row.amount.replace(/^[+-]/, ""),
       createdMs: row.timestampMs,
       untilClaimableSec: row.paylinkRow.untilClaimable,
       refundableUntilSec: row.paylinkRow.refundableUntil,

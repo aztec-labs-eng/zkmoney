@@ -79,7 +79,7 @@ export function LinkRecoverModal({
   /** Undefined until the wallet finishes loading; submitting then refuses before anything moves. */
   deps: SponsoredPaylinkDeps | undefined
   fragment: string
-  /** Display amount with its symbol, e.g. "30 DAI". */
+  /** Display amount in dollars, e.g. "$30". */
   amount: string
   createdMs: number
   untilClaimableSec?: number
