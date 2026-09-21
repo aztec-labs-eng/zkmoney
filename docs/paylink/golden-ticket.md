@@ -181,15 +181,29 @@ paid path takes any owner.
 A ticket buys one signup slot. Migration 021 binds a reduced grant to the ticket that paid for it
 (`terms_grants.ticket_nullifier`, one live grant per ticket) and records the deadline of the latest
 NameClaim signed for the name. A re-sign of the bound name is idempotent. Signing another name with
-the same ticket first retires the bound grant, allowed only once that NameClaim lapsed and its
-holder no longer holds the reservation; otherwise the sign is refused with `ticket_bound` (409,
-`boundNameHash` says where the ticket is). A name whose bound claim lapsed and whose reservation
-passed to someone else is re-priced for the new holder and the ticket is free again. Retired grants
-stop counting against `ACCOUNT_FREE_WAIVER_MAX`; the cap is counted under one advisory lock, so
-concurrent signs for distinct names cannot overshoot it. Reduced grants the campaign granted without
-a ticket keep the name for good. The service cannot see registration on chain: a ticket whose bound
-claim lapsed after a successful registration can be rebound to a second name, and the registry
-decides whether that second registration succeeds.
+the same ticket first retires the bound grant, allowed only once that NameClaim lapsed, its terms
+went unspent on chain and its holder no longer holds the reservation; otherwise the sign is refused
+with `ticket_bound` (409, `boundNameHash` says where the ticket is). A name whose bound claim lapsed
+unspent and whose reservation passed to someone else is re-priced for the new holder and the ticket
+is free again. Retired grants stop counting against `ACCOUNT_FREE_WAIVER_MAX`; the cap is counted
+under one advisory lock, so concurrent signs for distinct names cannot overshoot it. Reduced grants
+the campaign granted without a ticket keep the name for good.
+
+Whether the terms were spent is read from the RegistrationController (`usedTermsNonces`, through the
+same L1 client that supplies the chain clock) at the moment a grant would be retired. A burned nonce
+means the name registered: the grant is stamped `consumed_at`, stays live and charged for good, the
+ticket's move is refused with `ticket_bound`, and a stranger signing the lapsed name is refused with
+`name_registered` (409). Without an L1 client the service cannot rule a registration out, so it
+never releases a lapsed reduced grant. A registration therefore always keeps its slot, whether or
+not the wallet ever reports it.
+
+Migration 022 covers reduced grants issued before binding existed: a live reduced grant that cites
+no ticket, on a name a ticket's subject claimed (`domain_claims`) or reserved under its bootstrap
+key, is bound to that subject's ticket when the subject holds exactly one ticket and one such grant.
+A subject whose grants cannot be attributed one to one has every ticket marked `unreconciled`: it
+may still adopt a reduced grant it re-signs (which binds it and clears the mark) but a sign that
+would open a fresh slot with it is refused with `ticket_unreconciled` (409). Tickets with no
+attributable grant were never spent and stay reconciled.
 
 The reduced fee must be above 0 and at least the registration sweep fee
 (`ACCOUNT_REGISTRATION_SWEEP_FEE`, default oxide's pinned 0.5): the service refuses to boot
@@ -216,8 +230,12 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
 
 - **Intent.** Only the visitor page turns a link into a ticket-funded signup, and only when the
   claim server advertises tickets: it stashes the link with the threshold and schedule
-  (`stashTicketSignup`). Everything the ticket signup does differently reads that marker, never the
-  plain link stash, so a link stashed for an ordinary claim on Home changes nothing about a signup.
+  (`stashTicketSignup`) and hosts the wizard with `ticketSignup`, which is what lets the wizard read
+  the marker and hand the ticket to `claimTag`; any other mount of the wizard, and every other
+  signup, ignores a marker left in the tab. The "Receive to zk.money" choice waits for the offer
+  read (`/domain/info`) before it can be taken, so a slow read never sends an eligible visitor down
+  the paid signup. Closing the choose-tag step drops the ticket intent (nothing is committed before
+  the tag is claimed) and keeps the link stashed for an ordinary claim on Home.
 - **Subject.** Every account-service call the signup makes carries the bootstrap subject as `keyId`,
   including in test mode where the HTTP gate is a pass-through. The ticket's entitlement and the
   NameClaim are then keyed by the same subject.
@@ -241,7 +259,16 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
 - **Review before the claim.** The third step shows the payment, the memo, the split and the opening
   balance, and its Claim runs the batch; Close enters the wallet with the payment unclaimed. Home's
   hero then says "Claim your payment" while the link is still on the tab, "Registration pending"
-  once the burn exists, and never asks for an L1 deposit a paylink is funding.
+  once the burn exists, and never asks for an L1 deposit a paylink is funding. Home's claim prompt
+  for that link is the same review (`ticketSignupContinuation`: the marker names the link and this
+  account's open registration carries the terms the ticket bought), and its Claim runs the same
+  batch with the burn; closing it keeps the link stashed. A stashed link that did not pay for this
+  account's signup is claimed the ordinary way.
+- **Stalled funding sweep.** A self-funded registration SIPA stays off the activity feed behind its
+  withdrawal row only while it needs nothing from the user; once its sweep has sat for the stuck
+  clock (`isStuckSweep`, shared by front-core's feed and the wallet's exits) the deposit row returns
+  with its manual sweep and recovery actions, and the feed re-emits on its own when that clock runs
+  out.
 - **Existing reservation.** A visitor who already holds an unfunded reservation and arrives with a
   ticket-funded link chooses a name in the tag step; a leftover reservation for another name is
   abandoned when they choose a different one. With an ordinary link the reservation resumes as on
