@@ -91,6 +91,7 @@ export function NewLinkScreen() {
 
   const parsed = parseAmount(amount)
   const validAmount = Number.isFinite(parsed) && parsed >= MIN_AMOUNT
+  const belowMin = Number.isFinite(parsed) && parsed < MIN_AMOUNT
   const trimmedEmail = email.trim()
   // Minimal address-shape check; the SDK enforces the 64-byte cap at create.
   const validEmail =
@@ -246,7 +247,12 @@ export function NewLinkScreen() {
                     value={amount}
                     onChange={(v) => setAmount(decimalInput(v))}
                     onSubmit={() => canNext && setPhase("options")}
-                    error={overspent ? "Balance not enough" : amountError(amount)}
+                    error={
+                      overspent
+                        ? "Balance not enough"
+                        : (amountError(amount) ??
+                          (belowMin ? `Amount too small (minimum $${MIN_AMOUNT})` : undefined))
+                    }
                     trailing={
                       <button
                         type="button"
