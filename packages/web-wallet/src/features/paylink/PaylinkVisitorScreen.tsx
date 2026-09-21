@@ -204,9 +204,7 @@ export function PaylinkVisitorScreen({
             </button>
           </p>
         </div>
-        {signup && ticketSignup && (
-          <OnboardingScreen embedded onExit={() => setSignup(false)} />
-        )}
+        {signup && ticketSignup && <OnboardingScreen embedded onExit={() => setSignup(false)} />}
         {cashOut && deps && (
           <ClaimToL1Modal
             link={link}
