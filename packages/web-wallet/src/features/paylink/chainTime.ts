@@ -6,10 +6,10 @@ import { pauseWhenHidden } from "../../platform/visibilityScheduler"
  * Chain timestamps move per block, not per wall-clock second — poll the tip so time gates stay
  * honest, but no faster than the thing being read can change.
  *
- * At one second this probe was 44% of every node call an idle wallet made, for 7% of its bytes.
+ * At one second this probe is 44% of every node call an idle wallet makes, for 7% of its bytes.
  * What it feeds is a boundary crossing — a row offering Cancel until a paylink's window shuts, then
  * Reclaim — so the cost of reading late is a control that changes label a few seconds after it
- * could have. Five seconds is still well inside a block on any network the wallet runs against.
+ * could have. Five seconds is well inside a block on any network the wallet runs against.
  */
 export const CHAIN_POLL_MS = 5000
 
