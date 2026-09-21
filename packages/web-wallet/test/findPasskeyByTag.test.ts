@@ -495,6 +495,53 @@ describe("enterWithPasskey under a credential hint", () => {
     nothingAdopted(wallet)
   })
 
+  it("with no record, a laptop's own copy returning the wrong key is still named, from the pin's own evidence", async () => {
+    const { service } = laptop({ divergent: true })
+    const a = await service.createPasskey("@alice")
+    const wallet = walletFor(a.secretKey)
+    const result = await enterWithPasskey(wallet, config, "alice", {
+      contractService: {} as never,
+      gate: gateFor().gate,
+      tiers: registry,
+      hints: hint(a),
+    })
+    expect(result).toMatchObject({
+      entered: false,
+      reason: "unknown",
+      observed: { credentialId: a.credentialId, attachment: "platform" },
+    })
+    if (result.entered || result.reason !== "unknown") throw new Error("unreachable")
+    expect(result.storedAddressMismatch).toBe(false)
+    // Both slots were evaluated and neither derived the account.
+    expect(result.addresses).toHaveLength(2)
+    expect(result.addresses).not.toContain(ADDR)
+    const pinned = { laptop: true, moreKeys: false }
+    expect(diagnoseUnknown(result, ADDR, pinned)).toBe("LOCAL_COPY_WRONG_KEY")
+    // Another key on the account could be its root, so the same miss stays the plain mismatch.
+    expect(diagnoseUnknown(result, ADDR, { laptop: true, moreKeys: true })).toBe(
+      "PASSKEY_KEY_MISMATCH",
+    )
+    // A phone's own passkey answers as `platform` too; the wrong-key verdict is a laptop's alone.
+    expect(diagnoseUnknown(result, ADDR, { laptop: false, moreKeys: false })).toBe(
+      "PASSKEY_KEY_MISMATCH",
+    )
+    // Without the evidence, as the plain path calls it, nothing changes.
+    expect(diagnoseUnknown(result, ADDR)).toBe("PASSKEY_KEY_MISMATCH")
+    // A one-slot answer proves nothing about the other slot.
+    expect(
+      diagnoseUnknown({ ...result, addresses: [result.addresses![0]!] }, ADDR, pinned),
+    ).toBe("PASSKEY_KEY_MISMATCH")
+    // Another device's answer is that device's, not this computer's copy.
+    expect(
+      diagnoseUnknown(
+        { ...result, observed: { credentialId: a.credentialId, attachment: "cross-platform" } },
+        ADDR,
+        pinned,
+      ),
+    ).toBe("PASSKEY_KEY_MISMATCH")
+    nothingAdopted(wallet)
+  })
+
   it("a cancel while the account is persisted after the commit hands nothing back, on any route", async () => {
     for (const named of [true, false]) {
       const { service } = phone()

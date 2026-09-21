@@ -104,21 +104,43 @@ export async function diagnoseMiss(evidence: MissEvidence, tag: string): Promise
   return reproduces ? "REGISTRY_UNANCHORED" : "NOT_REPRODUCED_HERE"
 }
 
-export type UnknownDiagnosis = "REGISTRY_UNANCHORED" | "PASSKEY_KEY_MISMATCH"
+export type UnknownDiagnosis =
+  | "REGISTRY_UNANCHORED"
+  | "PASSKEY_KEY_MISMATCH"
+  /** This computer's own copy of the account's one key returned the wrong PRF value. */
+  | "LOCAL_COPY_WRONG_KEY"
+
+/** What the pinned attempt knew besides its result, for the wrong-key verdict. */
+export interface PinnedEvidence {
+  laptop: boolean
+  /** The L1 read found keys beyond the one pinned. */
+  moreKeys: boolean
+}
 
 /**
  * Why a pinned sign-in ended `unknown`: a candidate derives the tag's account but no anchor named
- * it (the record could not be confirmed; worth a retry), or nothing the passkey derives is the
- * tag's account, which includes this browser's own record for the credential no longer reproducing.
+ * it (the record could not be confirmed; worth a retry); nothing the passkey derives is the tag's
+ * account, which includes this browser's own record for the credential no longer reproducing; or,
+ * with `evidence`, this computer's own copy returned the wrong key. That last verdict needs no
+ * record: the pin checked the answer's key against the account's installed key, so when this
+ * computer answered, both slots were evaluated, and the account holds no other key that could be
+ * its root, nothing is left to be wrong but the PRF value.
  */
 export function diagnoseUnknown(
   result: Extract<EnterResult, { reason: "unknown" }>,
   l2Address: string,
+  evidence?: PinnedEvidence,
 ): UnknownDiagnosis {
   if (result.storedAddressMismatch) return "PASSKEY_KEY_MISMATCH"
   const wanted = l2Address.toLowerCase()
   const derivesIt = result.addresses?.some((address) => address.toLowerCase() === wanted)
-  return derivesIt ? "REGISTRY_UNANCHORED" : "PASSKEY_KEY_MISMATCH"
+  if (derivesIt) return "REGISTRY_UNANCHORED"
+  const localCopyWrongKey =
+    evidence?.laptop === true &&
+    !evidence.moreKeys &&
+    result.observed?.attachment === "platform" &&
+    (result.addresses?.length ?? 0) >= 2
+  return localCopyWrongKey ? "LOCAL_COPY_WRONG_KEY" : "PASSKEY_KEY_MISMATCH"
 }
 
 /** The analytics code of each by-tag terminal outcome and diagnosis, keyed on the outcome, never on a display row. */
@@ -132,6 +154,7 @@ export const BY_TAG_FAILURE_CODES = {
   wrongCredential: "passkey_wrong_credential",
   REGISTRY_UNANCHORED: "registry_unanchored",
   PASSKEY_KEY_MISMATCH: "passkey_key_mismatch",
+  LOCAL_COPY_WRONG_KEY: "bytag_local_copy_wrong_key",
   NOT_REPRODUCED_HERE: "bytag_not_reproduced_here",
   DIFFERENT_PASSKEY: "bytag_different_passkey",
   INCONCLUSIVE: "bytag_inconclusive",
