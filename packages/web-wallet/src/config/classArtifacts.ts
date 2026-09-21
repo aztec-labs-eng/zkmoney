@@ -10,7 +10,7 @@ export type WebClassArtifactResolver = ReturnType<typeof createClassArtifactReso
 
 let resolveWebClassArtifact: WebClassArtifactResolver | undefined
 
-export function setWebClassArtifactResolver(resolve: WebClassArtifactResolver | undefined): void {
+export function setWebClassArtifactResolver(resolve: WebClassArtifactResolver): void {
   resolveWebClassArtifact = resolve
 }
 
