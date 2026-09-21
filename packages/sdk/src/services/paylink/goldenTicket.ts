@@ -3,11 +3,10 @@
  * at least `threshold` sits under a recent note-tree root, siloed to a paylink escrow, bound to one
  * L1 owner. The wallet proves it; the account-service verifies it and grants the reduced schedule.
  */
-import { NO_FROM } from "@aztec/aztec.js/account"
 import type { EthAddress } from "@aztec/aztec.js/addresses"
-import { Contract } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
+import type { NotesFilter, PXE } from "@aztec/pxe/client/lazy"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { computeUniqueNoteHash, siloNoteHash } from "@aztec/stdlib/hash"
@@ -22,16 +21,16 @@ import { registerEscrow } from "./paylinkVoucher.js"
 /** Both escrows keep the note in their first storage slot. */
 export const PAYLINK_NOTE_STORAGE_SLOT = 1n
 
-interface PxeNoteStore {
-  getNotes(
-    filter: {
-      contractAddress: AztecAddress
-      scopes: AztecAddress[]
-      owner?: AztecAddress
-      storageSlot?: Fr
-    },
-    jobId: string,
-  ): Promise<NoteDao[]>
+/**
+ * The chain, as this PXE sees it, does not hold the link's note where the witness needs it: not
+ * synced yet, pruned, or reorged. Nothing was redeemed; the wallet retries after the next block.
+ */
+export class GoldenTicketWitnessError extends Error {
+  readonly retryable = true
+  constructor(message: string) {
+    super(message)
+    this.name = "GoldenTicketWitnessError"
+  }
 }
 
 export interface GoldenTicketDeps {
@@ -54,6 +53,8 @@ export interface GoldenTicketWitness {
   /** ABI input map for `noir_js` / `abiEncode`. */
   inputs: Record<string, unknown>
   publicInputs: GoldenTicketPublicInputs
+  /** The note's leaf in the note-hash tree; the nullifier derives from it. */
+  uniqueNoteHash: Fr
   nullifier: Fr
   /** What the note holds; below `threshold` the proof can only fail. */
   amount: bigint
@@ -86,8 +87,32 @@ export function goldenTicketPublicInputVector(p: GoldenTicketPublicInputs, nulli
 }
 
 /**
+ * The escrow's settled paylink note as the PXE stores it, read through `PXE.debug.getNotes`, the one
+ * note-preimage read `@aztec/pxe` 5.2.0 exposes. Upstream marks it debug-only because a note layout
+ * is a contract's implementation detail; here the escrow contract and its note layout are
+ * wallet-owned, the read runs inside the PXE job queue behind its block sync and the escrow's own
+ * `sync_state`, and the `NotesFilter` / `NoteDao` types make a rename at the next repin a build
+ * error. An escrow utility returning the same preimage replaces this at the next escrow redeploy,
+ * since a new utility changes the class id.
+ */
+async function readSettledPaylinkNote(
+  pxe: PXE,
+  escrow: AztecAddress,
+): Promise<NoteDao | undefined> {
+  const filter: NotesFilter = {
+    contractAddress: escrow,
+    scopes: [escrow],
+    owner: escrow,
+    storageSlot: new Fr(PAYLINK_NOTE_STORAGE_SLOT),
+  }
+  const notes: NoteDao[] = await pxe.debug.getNotes(filter)
+  return notes[0]
+}
+
+/**
  * Rebuild the escrow in this PXE, read its settled paylink note, and fetch the note's membership
- * path under the block's note-tree root. `blockNumber` defaults to the node's latest block.
+ * path under the block's note-tree root. `blockNumber` defaults to the node's latest block. Throws
+ * `GoldenTicketWitnessError` while the chain disagrees with the PXE.
  */
 export async function buildGoldenTicketWitness(
   deps: GoldenTicketDeps,
@@ -96,39 +121,33 @@ export async function buildGoldenTicketWitness(
 ): Promise<GoldenTicketWitness> {
   const { instance, keys, artifact } = await registerEscrow(deps, params)
   const escrow = instance.address
-  // The escrow's own utility runs the PXE's private-state sync for it, which settles the note.
-  await Contract.at(escrow, artifact, deps.wallet).methods.sync_note!().simulate({
-    from: NO_FROM,
-    additionalScopes: [escrow],
-  })
-  // ponytail: the v5 PXE has no public note query; read the store behind the class until it grows one.
-  const store = (deps.wallet.pxe as unknown as { noteStore?: PxeNoteStore }).noteStore
-  if (!store)
-    throw new Error("PXE note store not reachable: the golden ticket needs an in-process PXE")
-  const daos = await store.getNotes(
-    {
-      contractAddress: escrow,
-      scopes: [escrow],
-      owner: escrow,
-      storageSlot: new Fr(PAYLINK_NOTE_STORAGE_SLOT),
-    },
-    "golden-ticket",
-  )
-  const dao = daos.find((d) => d.owner.equals(escrow))
-  if (!dao) throw new Error("the escrow holds no settled paylink note")
+  const dao = await readSettledPaylinkNote(deps.wallet.pxe, escrow)
+  if (!dao) {
+    throw new GoldenTicketWitnessError(
+      "The link's note is not in this wallet's view of the chain yet. Try again after the next block.",
+    )
+  }
 
   const node = deps.wallet.node
   const blockNumber = opts.blockNumber ?? Number(await node.getBlockNumber())
   const header = (await node.getBlockData(blockNumber as never))?.header
-  if (!header) throw new Error(`no block header at ${blockNumber}`)
+  if (!header) {
+    throw new GoldenTicketWitnessError(
+      `Block ${blockNumber} is not available from the node. Try again after the next block.`,
+    )
+  }
   const root = header.state.partial.noteHashTree.root
 
-  const unique = await computeUniqueNoteHash(
+  const uniqueNoteHash = await computeUniqueNoteHash(
     dao.noteNonce,
     await siloNoteHash(escrow, dao.noteHash),
   )
-  const witness = await node.getNoteHashMembershipWitness(blockNumber as never, unique)
-  if (!witness) throw new Error("paylink note has no membership witness under the chosen block")
+  const witness = await node.getNoteHashMembershipWitness(blockNumber as never, uniqueNoteHash)
+  if (!witness) {
+    throw new GoldenTicketWitnessError(
+      `The link's note is not under block ${blockNumber}. Try again after the next block.`,
+    )
+  }
 
   const classIds = await paylinkClassIds(deps.contractService)
   const classId = (await getContractClassFromArtifact(artifact)).id
@@ -170,7 +189,8 @@ export async function buildGoldenTicketWitness(
   return {
     inputs,
     publicInputs,
-    nullifier: await goldenTicketNullifier(unique),
+    uniqueNoteHash,
+    nullifier: await goldenTicketNullifier(uniqueNoteHash),
     amount: unpackPaylinkData(dao.note.items[2]!).amount,
   }
 }
