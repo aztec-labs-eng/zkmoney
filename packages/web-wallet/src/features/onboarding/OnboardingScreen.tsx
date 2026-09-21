@@ -1402,7 +1402,7 @@ export function OnboardingScreen({
       return `The reservation for @${pendingTag} ended before a deposit arrived. If it is still free you can reserve it again; if someone else took it, you start over with a new tag.`
     }
     if (awaitingDeposit) {
-      return `@${pendingTag} is reserved for you. Send the deposit below and it is yours as soon as it lands.`
+      return `@${pendingTag} is reserved for you. Send the deposit to the address below and the tag is yours when the deposit arrives on zk.money.`
     }
     return "Your claim is being confirmed. This can take a moment."
   })()

@@ -194,7 +194,7 @@ export function PaylinkVisitorScreen({
               className="zkm-btn-reset ww-invite__link"
               onClick={() => navigate("/enter")}
             >
-              Show passkeys
+              Log in
             </button>
           </p>
         </div>
