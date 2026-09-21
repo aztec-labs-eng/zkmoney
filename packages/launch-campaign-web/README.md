@@ -228,7 +228,7 @@ without the page, or one built for another campaign, degrades to the deep link a
 ## Eligibility
 
 Private proof that a user controls a past zk.money address (category 1) or an Aztec token sale
-address (category 2). One Poseidon2 Merkle tree (depth 16) commits every eligible pair as a leaf
+address (category 2). One Poseidon2 Merkle tree (depth 19) commits every eligible pair as a leaf
 `H(category, address)`; the pieces:
 
 - `lib/eligibility/` — shared constants (`ELIGIBLE_ADDRESS_CATEGORY_ID`, `TREE_DEPTH`,
