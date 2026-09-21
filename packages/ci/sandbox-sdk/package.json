@@ -4,6 +4,7 @@
   "private": true,
   "description": "Graph-only owner for the SDK sandbox integration capability.",
   "dependencies": {
+    "@obsidion/e2e-harness": "workspace:*",
     "@obsidion/sdk": "workspace:*"
   }
 }

@@ -16,7 +16,7 @@ function fixture(t, overrides = {}) {
     ".github/scripts/web-wallet-publish.sh",
     ".github/scripts/read-ssm-facts.sh",
     "packages/web-wallet/scripts/assert-bridge-standalone.mjs",
-    "scripts/metrics/build.mjs",
+    "packages/metrics-policy/build.mjs",
     "targets/staging.json",
   ]) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true })

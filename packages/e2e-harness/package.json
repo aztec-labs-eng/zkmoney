@@ -1,0 +1,38 @@
+{
+  "name": "@obsidion/e2e-harness",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Shared-sandbox E2E harness: the suite manifest, the fixture coordinator, the unprivileged suite client and the provider-neutral runner.",
+  "type": "module",
+  "exports": {
+    "./suite-client": {
+      "types": "./dist/suite-client.d.ts",
+      "import": "./dist/suite-client.js"
+    },
+    "./build-env": {
+      "types": "./dist/build-env.d.ts",
+      "import": "./dist/build-env.js"
+    },
+    "./manifest": {
+      "types": "./dist/manifest.d.ts",
+      "import": "./dist/manifest.js"
+    },
+    "./coordinator": {
+      "types": "./dist/coordinator.d.ts",
+      "import": "./dist/coordinator.js"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -b",
+    "clean": "rm -rf ./dist .tsbuildinfo",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs && tsx --test test/*.test.ts",
+    "validate": "node src/suites.mjs",
+    "shared": "tsx src/run.mts"
+  },
+  "devDependencies": {
+    "@types/node": "^18.19.83",
+    "tsx": "^4.21.0",
+    "typescript": "5.7.3"
+  }
+}
