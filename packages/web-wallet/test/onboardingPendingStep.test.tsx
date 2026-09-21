@@ -3071,6 +3071,22 @@ describe("the wallet keeps no signup of its own", () => {
     })
   })
 
+  it("a name in the path is not a hand-off, and goes back to the campaign", async () => {
+    await withStubbedAssign(async (assign) => {
+      await render("/claim/taga")
+      await act(async () => new Promise((r) => setTimeout(r, 0)))
+      expect(assign).toHaveBeenCalledWith("https://launch.test.invalid")
+    })
+  })
+
+  it("a hand-off naming another wallet's RP is no hand-off either", async () => {
+    await withStubbedAssign(async (assign) => {
+      await render("/claim/taga?entry=passkey&rp=wallet.zk.money&cred=cred-1&pk=ab12")
+      await act(async () => new Promise((r) => setTimeout(r, 0)))
+      expect(assign).toHaveBeenCalledWith("https://launch.test.invalid")
+    })
+  })
+
   it("a hand-off has something to act on, and stays", async () => {
     await withStubbedAssign(async (assign) => {
       await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")

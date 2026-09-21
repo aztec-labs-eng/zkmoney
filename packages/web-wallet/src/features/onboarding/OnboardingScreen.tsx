@@ -413,13 +413,13 @@ export function OnboardingScreen({
   }, [asked, routeHandle, entryCohort])
 
   /**
-   * Signup lives on the campaign, so the wallet keeps no invitation to land on. A visit with
-   * nothing to act on — no name in the URL, no hand-off, no reservation in flight, no account in
-   * this browser — leaves for the campaign's landing rather than offering a signup of its own,
-   * which is where closing a sheet used to strand people. An account already entered here stays:
-   * a nameless one registers its name on this step (RegisterNameCard), asserting the passkey it
-   * owns, and the campaign cannot sign that passkey in. A build with no campaign (a local pair, a
-   * self-hosted wallet) has nowhere to send them, so it keeps the step.
+   * Signup lives on the campaign, so the wallet keeps no invitation to land on. A visit that is
+   * not the campaign's hand-off and has no reservation in flight leaves for the campaign's landing
+   * rather than offering a signup of its own, which is where closing a sheet used to strand people.
+   * An account already entered here stays: a nameless one registers its name on this step
+   * (RegisterNameCard), asserting the passkey it owns, and the campaign cannot sign that passkey
+   * in. A build with no campaign (a local pair, a self-hosted wallet, the e2e) has nowhere to send
+   * them, so it keeps the step.
    */
   const leaveForCampaign = (): boolean => {
     if (mock || embedded || !config.campaignUrl) return false
@@ -431,7 +431,10 @@ export function OnboardingScreen({
     return true
   }
   useEffect(() => {
-    if (routeHandle || passkeyEntry || openRecord || recoveryVisit || resuming) return
+    // A name in the path is not an invitation to sign up: only the campaign's hand-off is, so a
+    // link typed, shared or kept from an older build goes back there. A signup already in flight
+    // stays — its record, its recovery and its resume are the wallet's own to finish.
+    if (passkeyEntry || openRecord || recoveryVisit || resuming) return
     if (loadWalletIdentity()) return
     leaveForCampaign()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a bare visit is decided at mount
