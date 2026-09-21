@@ -44,9 +44,7 @@ export function ReceiveScreen() {
             </span>
             <span className="ww-send-option__text">
               <span>Request via paylink</span>
-              <span>
-                Generate a shareable paylink. You can receive from anyone, no account needed.
-              </span>
+              <span>Generate a shareable paylink. Anyone can pay you, no account needed.</span>
             </span>
           </span>
           <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
@@ -73,8 +71,9 @@ export function ReceiveScreen() {
               ))}
             </div>
           ) : (
-            <span className="ww-contacts__label">
-              No contacts yet — find friends by their @tag from the Contacts page.
+            <span className="ww-contacts__label ww-contacts__empty">
+              No contacts inside of zk.money yet. Direct requests can only go to a @tag, or use a
+              paylink above.
             </span>
           )}
           <button
