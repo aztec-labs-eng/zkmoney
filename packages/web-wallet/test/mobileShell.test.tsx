@@ -7,12 +7,14 @@ const state = vi.hoisted(() => ({
   unlocked: true,
   handle: "alice" as string | undefined,
   pending: false,
+  blocked: false,
   onboarded: true,
   admitted: true,
   launcher: false,
   phone: true,
   listeners: new Set<() => void>(),
   markAllRead: vi.fn(),
+  logout: vi.fn(),
 }))
 vi.mock("../src/features/onboarding/RegistrationDepositPrompt", () => ({
   RegistrationDepositPrompt: () => null,
@@ -45,7 +47,10 @@ vi.mock("../src/platform/desktopBridge", () => ({ getDesktopL1Bridge: () => stat
 vi.mock("../src/features/scan/ScannerModal", () => ({
   ScannerModal: ({ onClose }: { onClose: () => void }) => <div role="dialog" aria-label="Scan QR code"><button onClick={onClose}>Close scanner</button></div>,
 }))
-vi.mock("../src/features/identity/logout", () => ({ logout: vi.fn() }))
+vi.mock("../src/features/identity/logout", () => ({ logout: state.logout }))
+vi.mock("../src/features/onboarding/webRegistration", () => ({
+  isLogoutBlockedByRegistration: () => state.blocked,
+}))
 vi.mock("../src/features/contacts/TagSearchBar", () => ({
   TagSearchBar: ({ autoFocus, onDismiss }: { autoFocus?: boolean; onDismiss?: () => void }) => (
     <input
@@ -59,7 +64,18 @@ vi.mock("../src/features/contacts/ShareTagModal", () => ({
   ShareTagModal: () => <div role="dialog" aria-label="Share @tag" />,
 }))
 vi.mock("../src/ui/LogoutModal", () => ({
-  LogoutModal: () => <div role="dialog" aria-label="Logout" />,
+  LogoutModal: ({ onConfirm }: { onConfirm: () => void }) => (
+    <div role="dialog" aria-label="Logout">
+      <button onClick={onConfirm}>Confirm logout</button>
+    </div>
+  ),
+}))
+vi.mock("../src/ui/LogoutBlockedModal", () => ({
+  LogoutBlockedModal: ({ onClose }: { onClose: () => void }) => (
+    <div role="dialog" aria-label="Registration in progress">
+      <button onClick={onClose}>OK</button>
+    </div>
+  ),
 }))
 vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 import { SidebarLayout, useShellActions } from "../src/ui/AppShell"
@@ -112,11 +128,13 @@ beforeEach(() => {
   state.unlocked = true
   state.handle = "alice"
   state.pending = false
+  state.blocked = false
   state.onboarded = true
   state.admitted = true
   state.launcher = false
   state.listeners.clear()
   state.markAllRead.mockClear()
+  state.logout.mockClear()
   vi.stubGlobal("matchMedia", () => ({
     get matches() { return state.phone },
     addEventListener: (_: string, fn: () => void) => state.listeners.add(fn),
@@ -348,5 +366,71 @@ describe("phone scanner entry guards", () => {
     state.unlocked = false
     render("/", [], false, true)
     expect(host.querySelector('[aria-label="Scan QR code"]')).toBeNull()
+  })
+})
+
+describe("logout gate", () => {
+  const dialog = (label: string) => host.querySelector(`[role="dialog"][aria-label="${label}"]`)
+  const openLogout = () => {
+    click("Open menu")
+    click("Logout")
+  }
+
+  it("confirms and logs out when no claim is in flight", () => {
+    render()
+    openLogout()
+    expect(menu()).toBeNull()
+    expect(dialog("Logout")).not.toBeNull()
+    expect(dialog("Registration in progress")).toBeNull()
+    click("Confirm logout")
+    expect(state.logout).toHaveBeenCalledTimes(1)
+  })
+
+  it("refuses while a claim is in flight and never reaches logout", () => {
+    state.blocked = true
+    render()
+    openLogout()
+    expect(menu()).toBeNull()
+    expect(dialog("Registration in progress")).not.toBeNull()
+    expect(dialog("Logout")).toBeNull()
+    click("OK")
+    expect(host.querySelector('[role="dialog"]')).toBeNull()
+    expect(state.logout).not.toHaveBeenCalled()
+  })
+
+  it("reads the claim at the click, not at the last render", () => {
+    render()
+    click("Open menu")
+    state.blocked = true
+    click("Logout")
+    expect(dialog("Registration in progress")).not.toBeNull()
+    click("OK")
+    click("Open menu")
+    state.blocked = false
+    click("Logout")
+    expect(dialog("Logout")).not.toBeNull()
+  })
+
+  it("keeps the open popup when the claim settles underneath it", () => {
+    state.blocked = true
+    render()
+    openLogout()
+    state.blocked = false
+    render()
+    expect(dialog("Registration in progress")).not.toBeNull()
+    expect(dialog("Logout")).toBeNull()
+    click("OK")
+    openLogout()
+    expect(dialog("Logout")).not.toBeNull()
+  })
+
+  it("leaves a locked wallet's Logout alone even with a claim in flight", () => {
+    state.unlocked = false
+    state.blocked = true
+    render()
+    openLogout()
+    expect(dialog("Logout")).not.toBeNull()
+    click("Confirm logout")
+    expect(state.logout).toHaveBeenCalledTimes(1)
   })
 })

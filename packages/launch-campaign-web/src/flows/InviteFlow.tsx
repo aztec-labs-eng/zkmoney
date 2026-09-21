@@ -15,7 +15,7 @@ type CopyState = "idle" | "copied" | "failed"
 
 /** Invite friends: the share card, the tag's referral link, and the two ways to send it. */
 export function InviteFlow() {
-  const { user, closeFlow } = useApp()
+  const { user, closeFlow, friendsReserved } = useApp()
   const [copyState, setCopyState] = useState<CopyState>("idle")
   const { url: linkUrl, ready } = useInviteUrl(INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE, user)
   const revertTimer = useRef<number>(undefined)
@@ -23,7 +23,6 @@ export function InviteFlow() {
   if (!user) return null
 
   const inviteUrl = ready ? tagInviteUrl(linkUrl, user.handle) : ""
-  const friends = user.inviteCountGeneral + user.inviteCountShareOnX
   // Same value the CLAIM TAG BEFORE pill quotes: the local hint, or the full hold from now.
   const deadline = freeTagWindowEndsAt(user.handle) ?? Date.now() + FREE_TAG_WINDOW_MS
 
@@ -45,7 +44,7 @@ export function InviteFlow() {
         <div className="lcw-invite__head">
           <h2 className="lcw-invite__title">Invite friends</h2>
           <p className="lcw-invite__progress">
-            {friends} of {FRIENDS_FOR_FREE_TAG} friends · by {deadlineFormat.format(deadline)}
+            {friendsReserved} of {FRIENDS_FOR_FREE_TAG} friends · by {deadlineFormat.format(deadline)}
           </p>
         </div>
         <div className="lcw-invite__group">

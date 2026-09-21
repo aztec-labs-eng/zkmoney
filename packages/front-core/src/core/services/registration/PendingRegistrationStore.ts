@@ -97,7 +97,7 @@ export interface PendingRegistrationRecord {
   endTime?: number
 }
 
-const KEY_PENDING_REGISTRATION = "@obsidion/pending-registration/records"
+export const PENDING_REGISTRATION_STORAGE_KEY = "@obsidion/pending-registration/records"
 
 /** Silent re-broadcasts stop being silent past either bound; detection continues. */
 export const ESCALATION_MAX_RETRIES = 3
@@ -169,7 +169,7 @@ export class PendingRegistrationStore {
   private constructor(storage: IStorageAdapter) {
     this.store = new RecordStorage<PendingRegistrationRecord>({
       storage,
-      storageKey: KEY_PENDING_REGISTRATION,
+      storageKey: PENDING_REGISTRATION_STORAGE_KEY,
       keyOf: (r) => r.account.toLowerCase(),
       sortBy: (r) => r.startTime,
       label: "PendingRegistrationStore",
@@ -191,6 +191,11 @@ export class PendingRegistrationStore {
 
   async load(): Promise<void> {
     return this.store.load()
+  }
+
+  /** Re-reads storage so records another tab wrote or closed are visible here. */
+  async reload(): Promise<void> {
+    return this.store.reload()
   }
 
   get(account: string): PendingRegistrationRecord | null {

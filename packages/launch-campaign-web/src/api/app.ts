@@ -12,7 +12,7 @@ import { setCookie } from "hono/cookie"
 import { cors } from "hono/cors"
 import { HTTPException } from "hono/http-exception"
 import type { ContentfulStatusCode } from "hono/utils/http-status"
-import { isAddress, toHex, type Hex } from "viem"
+import { isAddress, namehash, toHex, type Hex } from "viem"
 import {
   ELIGIBLE_ADDRESS_CATEGORY_ID,
   type EligibleAddressCategoryId,
@@ -54,17 +54,21 @@ import {
   savePushSubscription,
 } from "./push"
 import { setAccessGranted } from "./access"
-import { resolveCamp, subjectAddress } from "./campaignStatus"
+import { creditedReferrals, resolveCamp, subjectAddress } from "./campaignStatus"
 import { createRateLimiter } from "./rateLimit"
 import { acceptedStamps, originStampMatches, stampsOverlap } from "./originStamp"
 import { admissionState, awardReward, CATEGORY_REWARD_TYPE } from "./rewards"
 import {
   BOOTSTRAP_SIGNATURE_HEADER,
+  ENTITLEMENT_PUSH_TIMEOUT_MS,
   grantEntitlement,
   proxyCheckAvailability,
   proxyPredictAccount,
+  proxyReservationLookup,
   proxyReserveName,
 } from "./registration"
+import { recordReservation, reservedHandle } from "./reservations"
+import { isBareTag } from "../tagShape"
 
 /** h3-shaped JSON error ({statusCode, statusMessage}), rendered as-is by the app's onError. */
 function apiError(statusCode: 400 | 401 | 403 | 404 | 409, statusMessage: string): HTTPException {
@@ -170,6 +174,7 @@ const CAMPAIGN_DEFAULTS: Omit<CampaignContext, "background"> = {
   trustedProxyToken: "",
   rateLimitPepper: "launch-campaign-dev-pepper",
   entitlementsToken: "",
+  entitlementsTimeoutMs: ENTITLEMENT_PUSH_TIMEOUT_MS,
 }
 
 /**
@@ -273,7 +278,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     if (!subject) return
     const granted = await grantEntitlement(
       { accountServiceUrl: ctx.accountServiceUrl },
-      { subject, camp, token: ctx.entitlementsToken },
+      { subject, camp, token: ctx.entitlementsToken, timeoutMs: ctx.entitlementsTimeoutMs },
     )
     if (granted) {
       await dbRun(db, `update "user" set "entitlement_camp" = ? where "id" = ?`, [camp, userId])
@@ -285,7 +290,10 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
    * tab of this origin and can be replaced between the reservation and this write, so a session
    * whose user does not own `bootstrapAddress` is refused (409) rather than given the name, and the
    * answer is the user the name was bound to, so the client never re-reads a session that may have
-   * moved again. Writes without a handle (the contact email) pass through to better-auth untouched.
+   * moved again. The handle itself is bound by the reserve proxy on the claim server's 200; a write
+   * naming any other handle is refused (409), so a user's handle is only ever a tag the claim server
+   * reserved for their key. Writes without a handle (the contact email) pass through to better-auth
+   * untouched.
    */
   app.post("/api/auth/update-user", async (c, next) => {
     const body = (await c.req.raw
@@ -305,6 +313,10 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
       [session.user.id, bootstrapAddress.toLowerCase()],
     )
     if (!owned) throw apiError(409, "The session belongs to a different key")
+    const reserved = await reservedHandle(db, session.user.id)
+    if (!reserved || reserved !== rest.handle) {
+      throw apiError(409, "The handle does not match the reserved name")
+    }
     const written = await auth.handler(
       new Request(c.req.raw.url, {
         method: "POST",
@@ -322,29 +334,109 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
 
   app.all("/api/auth/*", (c) => auth.handler(c.req.raw))
 
-  /** Reserves a name through the claim server (registration-fee.md; src/api/registration.ts). No
+  /**
+   * Reserves a name through the claim server (registration-fee.md; src/api/registration.ts). No
    * session required — the request is authenticated by the caller's own bootstrap-key signature,
-   * the same credential account-service's gate checks. */
+   * the same credential account-service's gate checks, which is also what lets `keyId` name the
+   * campaign user the reservation is recorded for. A 200 binds the handle to that user and credits
+   * their inviter (src/api/reservations.ts); any refusal is relayed with nothing written, so a
+   * referral stays pending until a reserve succeeds. The relayed status never changes on a
+   * recording failure: the reservation exists in the claim server regardless, and a client retry
+   * would burn one of its claim attempts; `/api/registration/reservation` records it from the
+   * claim server's ledger instead.
+   */
   app.post("/api/registration/reserve", async (c) => {
     const body = (await c.req.json().catch(() => null)) as {
       keyId?: unknown
       nameHash?: unknown
       userAddress?: unknown
+      handle?: unknown
     } | null
+    const keyId = typeof body?.keyId === "string" ? body.keyId : ""
+    const handle = typeof body?.handle === "string" ? body.handle : ""
     const result = await proxyReserveName(
       { accountServiceUrl: ctx.accountServiceUrl, trustedProxyToken: ctx.trustedProxyToken },
       {
-        keyId: typeof body?.keyId === "string" ? body.keyId : "",
+        keyId,
         nameHash: typeof body?.nameHash === "string" ? body.nameHash : "",
         userAddress: typeof body?.userAddress === "string" ? body.userAddress : "",
+        handle,
+        ensDomain: ctx.ensDomain,
         signature: c.req.header(BOOTSTRAP_SIGNATURE_HEADER),
         viewerAddress: clientAddress(c, originTrust),
       },
     )
+    if (result.status >= 200 && result.status < 300) {
+      const hold = (result.body as { hold?: { deadline?: unknown } } | null)?.hold?.deadline
+      try {
+        const recorded = await recordReservation(db, {
+          keyId,
+          handle,
+          holdDeadline: typeof hold === "string" ? hold : undefined,
+        })
+        if (recorded?.inviterId) await syncEntitlement(recorded.inviterId)
+      } catch (error) {
+        console.error("[registration] recording the reservation failed:", error)
+      }
+    }
     if (result.retryAfterSec !== undefined) {
       c.header("Retry-After", String(result.retryAfterSec))
     }
     return c.json(result.body as object, result.status as ContentfulStatusCode)
+  })
+
+  /**
+   * Records a reservation the claim server holds but the campaign never wrote (a reserve whose
+   * recording failed after the claim server's 200), without another `/domain/sign`. Same
+   * authentication as reserve: the key's own signature, here over account-service's timestamped
+   * reservation preimage, which its gate verifies before it lists the names that key claimed. The
+   * handle is bound only when the claim server holds the name for the key with a signed claim
+   * (`issued`), and the record ends when that hold does, so a recovery days after the reserve
+   * never outlives the claim server's hold. A hold whose sign failed is listed too, and stays
+   * pending here as its refused reserve did.
+   */
+  app.post("/api/registration/reservation", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as {
+      keyId?: unknown
+      timestamp?: unknown
+      handle?: unknown
+    } | null
+    const keyId = typeof body?.keyId === "string" ? body.keyId : ""
+    const handle = typeof body?.handle === "string" ? body.handle : ""
+    if (!isBareTag(handle)) throw apiError(400, "handle must be a bare tag, 3-30 chars")
+    if (!ctx.ensDomain) throw apiError(400, "ensDomain is not configured")
+    const result = await proxyReservationLookup(
+      { accountServiceUrl: ctx.accountServiceUrl, trustedProxyToken: ctx.trustedProxyToken },
+      {
+        keyId,
+        timestamp: typeof body?.timestamp === "number" ? body.timestamp : NaN,
+        signature: c.req.header(BOOTSTRAP_SIGNATURE_HEADER),
+        viewerAddress: clientAddress(c, originTrust),
+      },
+    )
+    if (result.status < 200 || result.status >= 300) {
+      if (result.retryAfterSec !== undefined) {
+        c.header("Retry-After", String(result.retryAfterSec))
+      }
+      return c.json(result.body as object, result.status as ContentfulStatusCode)
+    }
+    const issued = (
+      result.body as { issued?: { nameHash?: unknown; hold?: { deadline?: unknown } }[] } | null
+    )?.issued
+    const nameHash = namehash(`${handle}.${ctx.ensDomain}`)
+    const entry = Array.isArray(issued)
+      ? issued.find((i) => String(i?.nameHash).toLowerCase() === nameHash)
+      : undefined
+    if (!entry) throw apiError(409, "The claim server issued no claim of this name to the key")
+    const deadline = entry.hold?.deadline
+    const recorded = await recordReservation(db, {
+      keyId,
+      handle,
+      holdDeadline: typeof deadline === "string" ? deadline : undefined,
+    })
+    if (!recorded) throw apiError(404, "No campaign user signs in with this key")
+    if (recorded.inviterId) await syncEntitlement(recorded.inviterId)
+    return c.json({ handle })
   })
 
   app.get("/api/registration/account", async (c) => {
@@ -515,15 +607,17 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     })
   })
 
-  /** The signed-in user's admission state (src/api/rewards.ts). */
+  /** The signed-in user's admission state (src/api/rewards.ts) plus their credited referral
+   * count, so the queue screens can flip to "3 of 3" on the poll rather than on a reload. */
   app.get("/api/admission", async (c) => {
     const userId = await requireUserId(c)
     await syncEntitlement(userId)
     const state = await admissionState(db, userId)
     // Sessions cascade away with their user row; reaching here without one is a delete race.
     if (!state) throw apiError(404, "Unknown user")
+    const friendsReserved = await creditedReferrals(db, userId)
     c.header("Cache-Control", "private, no-store")
-    return c.json(state)
+    return c.json({ ...state, friendsReserved })
   })
 
   /** Admission by key (src/api/admissionVerify.ts): signature-authenticated and cookie-free, so it

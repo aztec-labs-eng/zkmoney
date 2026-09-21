@@ -11,6 +11,7 @@ import { TagSearchBar } from "../features/contacts/TagSearchBar"
 import { loadOnboardedIdentity, loadWalletIdentity } from "../features/identity/walletIdentity"
 import { logout } from "../features/identity/logout"
 import { hasWalletEntry } from "../features/identity/admission"
+import { isLogoutBlockedByRegistration } from "../features/onboarding/webRegistration"
 import { getAuthService } from "../platform/auth/useAuthenticator"
 import { getDesktopL1Bridge } from "../platform/desktopBridge"
 import { ScannerModal } from "../features/scan/ScannerModal"
@@ -19,6 +20,7 @@ import { useScanNavigation } from "../features/scan/ScanNavigation"
 import { useScanShare } from "../features/scan/useScanShare"
 import glow from "../assets/home/glow.svg"
 import { BrandLockup } from "./BrandLockup"
+import { LogoutBlockedModal } from "./LogoutBlockedModal"
 import { LogoutModal } from "./LogoutModal"
 import { MobileMenu } from "./MobileMenu"
 import { PhoneIcon, type PhoneIconName } from "./PhoneIcon"
@@ -129,7 +131,7 @@ export function SidebarLayout({
   const [searchOpen, setSearchOpen] = useState(false)
   const searchButton = useRef<HTMLButtonElement>(null)
   const [notificationsOpen, setNotificationsOpen] = useNotificationsPanelOpen()
-  const [logoutPrompt, setLogoutPrompt] = useState(false)
+  const [logoutPrompt, setLogoutPrompt] = useState<null | "confirm" | "blocked">(null)
   const main = useRef<HTMLElement>(null)
   const menuOpener = useRef<HTMLElement | null>(null)
   const handoff = useScanNavigation()
@@ -278,7 +280,7 @@ export function SidebarLayout({
           setOpen(false)
           setSearchOpen(false)
           setNotificationsOpen(false)
-          setLogoutPrompt(true)
+          setLogoutPrompt(unlocked && isLogoutBlockedByRegistration() ? "blocked" : "confirm")
         }}
       >
         {phone ? <PhoneIcon name="logout" /> : <Icon name="logout" size={24} />}
@@ -392,7 +394,12 @@ export function SidebarLayout({
             <Outlet />
           </div>
         </main>
-        {logoutPrompt && <LogoutModal onClose={() => setLogoutPrompt(false)} onConfirm={logout} />}
+        {logoutPrompt === "blocked" && (
+          <LogoutBlockedModal onClose={() => setLogoutPrompt(null)} />
+        )}
+        {logoutPrompt === "confirm" && (
+          <LogoutModal onClose={() => setLogoutPrompt(null)} onConfirm={logout} />
+        )}
         {scanShare.session?.surface === "share" && (
           <ShareTagModal key={scanShare.session.id} onClose={() => scanShare.close(scanShare.session!.id)}
             onScan={scannerAvailable ? () => scanShare.switchTo(scanShare.session!.id, "scan") : undefined} />

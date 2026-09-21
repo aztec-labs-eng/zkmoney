@@ -28,11 +28,12 @@ function BootSplash() {
 }
 
 function Shell() {
-  const { screen, flow, admissionStatus, devWindowOpen, completingSignIn, booting, user } = useApp()
+  const { screen, flow, admissionStatus, devWindowOpen, completingSignIn, booting, user, friendsReserved } =
+    useApp()
   if (booting) return <BootSplash />
-  // The third friend earns the tag: that user never sees Tag Reserved again.
-  const tagClaimed =
-    user !== null && user.inviteCountGeneral + user.inviteCountShareOnX >= FRIENDS_FOR_FREE_TAG
+  // The third friend earns the tag: that user never sees Tag Reserved again. Friends count from
+  // the moment they reserve, the same ledger the invite sheet quotes.
+  const tagClaimed = user !== null && friendsReserved >= FRIENDS_FOR_FREE_TAG
   return (
     <>
       {screen === "landing" && (completingSignIn ? <SigningIn /> : <Landing />)}

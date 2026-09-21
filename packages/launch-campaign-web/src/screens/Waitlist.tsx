@@ -26,8 +26,7 @@ export const deadlineFormat = new Intl.DateTimeFormat("en-US", {
  * gradient CTA buys the tag outright.
  */
 export function Waitlist() {
-  const { user, verifiedRoles, openFlow } = useApp()
-  const { justJoined } = useApp()
+  const { user, friendsReserved, verifiedRoles, openFlow, justJoined } = useApp()
   const [tipSuppressed, setTipSuppressed] = useState(false)
   useEffect(() => {
     pingOncePerVisit("campaign_queue_viewed")
@@ -45,7 +44,6 @@ export function Waitlist() {
   // browser, cleared storage) still shows the pill, quoting the full hold from now. Follow-up:
   // read the true deadline from the session once the backend exposes it.
   const reservedUntil = freeTagWindowEndsAt(user.handle) ?? Date.now() + FREE_TAG_WINDOW_MS
-  const friends = user.inviteCountGeneral + user.inviteCountShareOnX
   const zkVerified = verifiedRoles.includes("past-zk-user")
 
   return (
@@ -100,7 +98,7 @@ export function Waitlist() {
             <hr className="lcw-waitlist__divider" />
             <ActionRow
               title="Share on socials"
-              subtext={`Signup ${FRIENDS_FOR_FREE_TAG} friends for a free tag · ${friends} of ${FRIENDS_FOR_FREE_TAG} joined`}
+              subtext={`Signup ${FRIENDS_FOR_FREE_TAG} friends for a free tag · ${friendsReserved} of ${FRIENDS_FOR_FREE_TAG} joined`}
               status={{
                 kind: "cta",
                 label: "Share on",

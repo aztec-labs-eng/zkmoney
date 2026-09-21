@@ -32,6 +32,7 @@ const h = vi.hoisted(() => ({
   suggestedRoute: vi.fn(async (_credentialId?: string) => "this-device"),
   clear: vi.fn(),
   retryUnlock: vi.fn(async () => {}),
+  unlockError: "locked",
   wallet: undefined as unknown,
   assign: vi.fn(),
 }))
@@ -41,7 +42,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useAccountContext: () => ({
     obsidionAccount: undefined,
     accountExists: true,
-    unlockError: "locked",
+    unlockError: h.unlockError,
     retryUnlock: h.retryUnlock,
   }),
   useAztecContext: () => ({ obsidionWallet: h.wallet }),
@@ -142,6 +143,7 @@ beforeEach(async () => {
   h.suggestedRoute.mockReset().mockResolvedValue("this-device")
   h.clear.mockClear()
   h.retryUnlock.mockClear()
+  h.unlockError = "locked"
   h.assign.mockClear()
   h.wallet = undefined
   Object.defineProperty(window, "location", { value: { assign: h.assign }, writable: true })
@@ -309,6 +311,27 @@ describe("UnlockGate", () => {
     expect(byTestId("unlock-refused")).toBeNull()
     expect(h.retryUnlock).not.toHaveBeenCalled()
     expect(unlockButton()).toBeDefined()
+  })
+
+  it("a passkey that worked but an account that would not install shows front-core's reason", async () => {
+    h.wallet = new FakeWallet()
+    await render()
+    expect(byTestId("unlock-install-failed")).toBeNull()
+
+    // The unlock succeeds and front-core's install fails: the pane stays and says why.
+    h.retryUnlock.mockImplementationOnce(async () => {
+      h.unlockError = "Historical contract instance is missing"
+    })
+    await tapUnlock()
+    expect(unlockButton()).toBeDefined()
+    expect(byTestId("unlock-install-failed")?.textContent).toContain(
+      "Historical contract instance is missing",
+    )
+
+    // The next tap starts clean.
+    h.unlock.mockRejectedValueOnce(Object.assign(new Error("closed"), { name: "NotAllowedError" }))
+    await tapUnlock()
+    expect(byTestId("unlock-install-failed")).toBeNull()
   })
 
   it("an unlock that finds no passkey session goes to /enter", async () => {

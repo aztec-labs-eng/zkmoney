@@ -3551,6 +3551,13 @@
   background: linear-gradient(90deg, #9c04ff, #0693ff);
   box-shadow: 0 0 17px 5px rgba(0, 0, 0, 0.1);
 }
+.ww-logout__body {
+  margin: 0;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.4;
+  opacity: 0.75;
+}
 .ww-logout__actions {
   display: flex;
   gap: 8px;

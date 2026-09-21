@@ -50,6 +50,7 @@ import {
   isNameReserved,
   isRateLimited,
   isTransientConflict,
+  recoverReservation,
   reserveName as reserveNameOnAccountService,
   type NameClaimResponse,
 } from "./accountServiceClient"
@@ -324,7 +325,12 @@ export async function reserveName(handle: string, ensDomain: string): Promise<Re
   const nameHash = composeWireNameHash(handle, ensDomain)
   try {
     const userAddress = await fetchReservationOwner(identity.bootstrap.address)
-    const claim = await reserveNameOnAccountService(identity.bootstrap, nameHash, userAddress)
+    const claim = await reserveNameOnAccountService(
+      identity.bootstrap,
+      nameHash,
+      userAddress,
+      handle,
+    )
     return { kind: "reserved", claim }
   } catch (err) {
     if (isNameBlocked(err)) return { kind: "blocked" }
@@ -351,20 +357,32 @@ export interface SessionUser {
 }
 
 /**
- * Bind the reserved `handle` to the selected identity's user. Signs in first so the cookie is this
- * key's; the write still names the key, and the server refuses (409) a session another tab moved in
- * between. Returns the user the server bound, so the caller never re-reads a session that may have
- * moved again.
+ * Confirm the reserved `handle` on the selected identity's user, which the reserve proxy bound on
+ * the claim server's 200. Signs in first so the cookie is this key's; the write still names the key,
+ * and the server refuses (409) a session another tab moved in between or a handle that is not the
+ * one it reserved. Returns the user the server bound, so the caller never re-reads a session that
+ * may have moved again.
  */
 export async function completeReservation(handle: string): Promise<SessionUser | undefined> {
   const identity = requireIdentity()
   await signIn(identity)
-  const res = await fetch("/api/auth/update-user", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ handle, bootstrapAddress: identity.address }),
-  })
-  if (res.status === 409) throw new Error("The session changed while saving the name. Try again.")
+  const save = () =>
+    fetch("/api/auth/update-user", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ handle, bootstrapAddress: identity.address }),
+    })
+  let res = await save()
+  // A 409 may be a reservation the campaign failed to record on the claim server's 200: the claim
+  // server's ledger restores it, and the write runs once more.
+  if (res.status === 409 && (await recoverReservation(identity.bootstrap, handle)))
+    res = await save()
+  if (res.status === 409) {
+    const refusal = (await res.json().catch(() => null)) as { statusMessage?: unknown } | null
+    const why =
+      typeof refusal?.statusMessage === "string" ? refusal.statusMessage : "The session changed"
+    throw new Error(`${why} while saving the name. Try again.`)
+  }
   if (!res.ok) throw new Error(`could not save the name (${res.status})`)
   // The name is saved by the time this answers; whether the answer carries the updated user is the
   // endpoint's business, and the caller names the reservation itself when it does not.

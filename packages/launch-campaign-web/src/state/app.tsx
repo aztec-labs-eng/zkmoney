@@ -51,6 +51,9 @@ interface AppState {
   booting: boolean
   admissionStatus: AdmissionStatus
   queuePosition: number | null
+  /** Invited friends who reserved a tag: the admission poll's count once it answers, the session
+   * user's tallies until then (and under the dev override). */
+  friendsReserved: number
   /** Dev-tools-only window toggled by clicking the header avatar. */
   devWindowOpen: boolean
   setScreen: (screen: Screen) => void
@@ -93,9 +96,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [flow, setFlow] = useState<Flow>(null)
   // Confetti belongs to the moment of joining, not to every later visit.
   const [justJoined, setJustJoined] = useState(false)
-  const { admissionStatus, queuePosition, settled, setAdmissionStatus } = useAdmission(
-    user !== null,
-  )
+  const {
+    admissionStatus,
+    queuePosition,
+    friendsReserved: polledFriends,
+    settled,
+    setAdmissionStatus,
+  } = useAdmission(user !== null)
+  const friendsReserved =
+    polledFriends ?? (user ? user.inviteCountGeneral + user.inviteCountShareOnX : 0)
   const [devWindowOpen, setDevWindowOpen] = useState(false)
 
   const join = useCallback((joined: WaitlistUser) => {
@@ -227,6 +236,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       booting: booting || (user !== null && !settled),
       admissionStatus,
       queuePosition,
+      friendsReserved,
       devWindowOpen,
       setScreen,
       join,
@@ -252,6 +262,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       settled,
       admissionStatus,
       queuePosition,
+      friendsReserved,
       devWindowOpen,
       join,
       arriveAtQueue,
