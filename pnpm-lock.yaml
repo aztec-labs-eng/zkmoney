@@ -612,6 +612,9 @@ importers:
         specifier: workspace:*
         version: link:../core
     devDependencies:
+      '@obsidion/oxide-build':
+        specifier: workspace:*
+        version: link:../oxide-build
       '@vitest/coverage-v8':
         specifier: ^2.1.5
         version: 2.1.9(vitest@2.1.9(@edge-runtime/vm@3.2.0)(@types/node@22.19.20)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0))
