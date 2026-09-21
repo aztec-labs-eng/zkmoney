@@ -9,6 +9,7 @@ import { displayInviteUrl, tagInviteUrl, useInviteUrl } from "../invites"
 import { FREE_TAG_WINDOW_MS, freeTagWindowEndsAt } from "../registration/handoff"
 import { openXCompose } from "../share"
 import { useApp } from "../state/app"
+import { useInvalidateAdmission } from "../state/useAdmission"
 import { deadlineFormat } from "../screens/Waitlist"
 
 type CopyState = "idle" | "copied" | "failed"
@@ -20,6 +21,10 @@ export function InviteFlow() {
   const { url: linkUrl, ready } = useInviteUrl(INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE, user)
   const revertTimer = useRef<number>(undefined)
   useEffect(() => () => clearTimeout(revertTimer.current), [])
+  // The credited-friends count is checked here more than anywhere else, and the admission poll
+  // that carries it only refires every few minutes: refetch it as the sheet opens.
+  const invalidateAdmission = useInvalidateAdmission()
+  useEffect(() => void invalidateAdmission(), [invalidateAdmission])
   if (!user) return null
 
   const inviteUrl = ready ? tagInviteUrl(linkUrl, user.handle) : ""
