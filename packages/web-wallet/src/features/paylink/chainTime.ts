@@ -2,8 +2,16 @@ import { useEffect, useState } from "react"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { pauseWhenHidden } from "../../platform/visibilityScheduler"
 
-/** Chain timestamps move per block, not per wall-clock second — poll the tip so time gates stay honest. */
-export const CHAIN_POLL_MS = 1000
+/**
+ * Chain timestamps move per block, not per wall-clock second — poll the tip so time gates stay
+ * honest, but no faster than the thing being read can change.
+ *
+ * At one second this probe was 44% of every node call an idle wallet made, for 7% of its bytes.
+ * What it feeds is a boundary crossing — a row offering Cancel until a paylink's window shuts, then
+ * Reclaim — so the cost of reading late is a control that changes label a few seconds after it
+ * could have. Five seconds is still well inside a block on any network the wallet runs against.
+ */
+export const CHAIN_POLL_MS = 5000
 
 /**
  * Unix seconds at the L2 tip. Paylink `from_claimable` / `until_claimable` are chain timestamps;
