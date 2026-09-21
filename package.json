@@ -75,8 +75,5 @@
   },
   "devDependencies": {
     "typescript": "5.7.3"
-  },
-  "dependencies": {
-    "@aws-sdk/client-s3": "^3.658.0"
   }
 }

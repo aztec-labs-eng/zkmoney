@@ -40,7 +40,6 @@ export interface FetchProfileOptions {
   now?: () => Date
   /** Bounds the fetch. A wallet blocked on a hung connection has no way forward. */
   timeoutMs?: number
-  expectedSha256?: string
 }
 
 /** Long enough for a cold CDN edge on a slow phone; short enough that a hang reaches the retry UI. */
@@ -119,12 +118,6 @@ export async function fetchConfigProfile(
   profileUrl: string,
   options: FetchProfileOptions = {},
 ): Promise<ConfigProfile> {
-  if (options.expectedSha256 !== undefined && !/^[a-f0-9]{64}$/.test(options.expectedSha256)) {
-    throw new ConfigProfileError(
-      "INVALID_PROFILE",
-      "Profile checksum must be a lowercase SHA-256 value",
-    )
-  }
   const fetchImpl = options.fetchImpl ?? fetch
   const now = options.now ?? (() => new Date())
   const timeoutMs = options.timeoutMs ?? DEFAULT_PROFILE_FETCH_TIMEOUT_MS
@@ -153,20 +146,7 @@ export async function fetchConfigProfile(
       )
     }
     try {
-      if (options.expectedSha256 !== undefined) {
-        const bytes = await response.arrayBuffer()
-        const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))
-        const actual = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")
-        if (actual !== options.expectedSha256) {
-          throw new ConfigProfileError(
-            "INVALID_PROFILE",
-            "Profile checksum differs from the reviewed deployment",
-          )
-        }
-        data = JSON.parse(new TextDecoder().decode(bytes))
-      } else {
-        data = await response.json()
-      }
+      data = await response.json()
     } catch (e) {
       // Abort is checked first: a body cut off by the deadline can surface as a SyntaxError.
       // Only a fully received body that is not JSON is invalid; a terminated stream is unreachable.

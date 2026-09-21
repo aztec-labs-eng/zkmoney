@@ -1,14 +1,10 @@
 # Builds the web wallet and publishes dist/ to the tier's S3+CloudFront host
-# (iac/modules/app-tier/modules/web-wallet). Fanned out like `Deploy zkMoney`'s web path: the Noir
-# compile runs credential-free on the aztec pool and the bundle builds from its artifact.
+# (iac/modules/app-tier/modules/web-wallet) via the deployctl publish script. Fanned out like
+# `Deploy zkMoney`'s web path: the Noir compile runs credential-free on the aztec pool and the
+# bundle builds from its artifact, so the two flows share one shape and one publish script.
 #
-# The canonical host publishes through a canonical release; a generation host publishes through
-# web-wallet-publish.sh. A dispatch carries a reviewed request. A merge to next clones the request
-# that the last completed release saved and observes its own baseline, so a merge carries the
-# artifact catalog, credential references and profile forward instead of composing new ones. That
-# binding is only as strong as write access to the wallet bucket, which IAM owns; see
-# docs/deployments/canonical-staging.md. Production publishes through Deploy zkMoney from a
-# protected release tag.
+# Staging publication requires an explicit dispatch. Production publishes through Deploy zkMoney
+# from a protected release tag.
 #
 # The build runs here, not on any hosting platform: it needs the PAT-authenticated vendor/oxide
 # submodule, the Aztec toolchain for the statically-imported Noir artifacts, Foundry for the
@@ -20,19 +16,9 @@
 # path here; the desktop release bakes the absolute URL instead (its loopback server has no
 # analytics proxy).
 name: CD — Web Wallet
-run-name: "Web wallet ${{ inputs.desired_request_id || github.sha }}"
 
 on:
   workflow_dispatch:
-    inputs:
-      desired_request:
-        description: Reviewed desired frontend request JSON
-        type: string
-        required: false
-      desired_request_id:
-        description: SHA-256 of the request JSON
-        type: string
-        required: false
   push:
     branches: [next]
     # Only the sources that reach the bundle. A backend, iac or docs merge must not queue behind
@@ -70,6 +56,7 @@ jobs:
   # Same job as deploy-new-version's `toolchain`: the aztec pool bakes the toolchain, so the Noir
   # compile costs a cache lookup here instead of a toolchain download on a hosted runner.
   toolchain:
+    if: github.event_name == 'workflow_dispatch'
     name: Compile contracts
     runs-on: gantry-aztec-8cpu
     timeout-minutes: 60
@@ -128,9 +115,7 @@ jobs:
 
       # A poisoned artifact cache would otherwise surface downstream as a wrong-class-id bundle.
       - name: Assert codegen matches the commit
-        run:
-          .github/scripts/assert-no-drift.sh "pnpm build-contracts && pnpm codegen"
-          packages/contracts/src/artifacts
+        run: .github/scripts/assert-no-drift.sh "pnpm build-contracts && pnpm codegen" packages/contracts/src/artifacts
 
       - uses: actions/upload-artifact@v4
         with:
@@ -140,12 +125,37 @@ jobs:
           if-no-files-found: error
 
   publish:
+    if: github.event_name == 'workflow_dispatch'
     name: Build + publish (staging)
     needs: toolchain
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: staging
     steps:
+      # An empty var bakes an empty string (loadConfig coalesces only on undefined), so refuse
+      # to build until the environment's config is complete. Mainnet-only requirements
+      # (Predicate pair, oxide profile, expectedGitSha) are enforced by the build itself.
+      - name: Check deploy configuration presence
+        env:
+          V_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
+          V_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
+          V_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
+          V_CAMPAIGN: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
+          V_ADMISSION: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
+        run: |
+          missing=""
+          for pair in V_NETWORK:WEB_WALLET_NETWORK V_PROFILE_URL:WEB_WALLET_CONFIG_PROFILE_URL \
+                      V_PROFILE_ID:WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID \
+                      V_CAMPAIGN:WEB_WALLET_CAMPAIGN_URL; do
+            var="${pair%%:*}"; name="${pair##*:}"
+            [ -n "${!var}" ] || missing="$missing $name"
+          done
+          [ -z "$missing" ] || { echo "::error::unset for this environment:$missing"; exit 1; }
+          [ "$V_ADMISSION" = true ] || {
+            echo "::error::WEB_WALLET_ADMISSION_GATE must be true for a canonical wallet deploy"
+            exit 1
+          }
+
       - uses: actions/checkout@v4
 
       - name: Init oxide submodule
@@ -175,56 +185,22 @@ jobs:
       - name: Build @obsidion deps
         run: pnpm build:web-deps
 
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      # Both entry points publish one reviewed release. A dispatch carries it. A merge clones the
-      # pins of the last completed release, keeps its artifact catalog and credential references,
-      # and observes its own baseline for the conditional writes.
-      - name: Select the release request
-        env:
-          INPUT_REQUEST: ${{ inputs.desired_request }}
-          INPUT_REQUEST_ID: ${{ inputs.desired_request_id }}
-        run: |
-          if [ -z "${INPUT_REQUEST}" ]; then
-            # Only a merge composes its own request. A dispatch chooses its ref, so an empty
-            # request there would publish that ref by cloning somebody else's reviewed release.
-            [ "${GITHUB_EVENT_NAME}" = push ] && [ "${GITHUB_REF}" = refs/heads/next ] || {
-              echo "::error::supply desired_request when you start this workflow by hand"
-              exit 1
-            }
-            node .github/scripts/canonical-push.mjs
-            exit 0
-          fi
-          # Both values reach GITHUB_ENV, so refuse anything that could open a second assignment.
-          case "${INPUT_REQUEST_ID}" in
-            *[!0-9a-f]* | "") echo "::error::desired_request_id must be 64 hex characters"; exit 1 ;;
-          esac
-          [ "${#INPUT_REQUEST_ID}" -eq 64 ] || {
-            echo "::error::desired_request_id must be 64 hex characters"; exit 1
-          }
-          end="request-$(openssl rand -hex 16)"
-          {
-            echo "DESIRED_REQUEST<<${end}"
-            printf '%s\n' "${INPUT_REQUEST}"
-            echo "${end}"
-            echo "DESIRED_REQUEST_ID=${INPUT_REQUEST_ID}"
-          } >> "$GITHUB_ENV"
-
       # Vite exposes ambient VITE_*-prefixed process env with priority over .env files, so the
       # step env IS the baked config.
-      - name: Prepare reviewed profile
-        run: node .github/scripts/desired-web-wallet.mjs prepare
-
       - name: Build web wallet
         env:
           VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
-          # No node URL or account API here: the served profile document carries both, and the
-          # prepared request writes the profile URL and id into GITHUB_ENV. A step value would
-          # shadow the prepared one.
-          VITE_NODE_API_KEY: ${{ env.VITE_NODE_API_KEY || secrets.WEB_WALLET_NODE_API_KEY }}
+          # The address source. Everything below it is an optional per-field override of what the
+          # served document already carries, so an unset endpoint var is normal, not a gap.
+          VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
+          VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
+          VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
+          VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
+          VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
+          # Optional; pairs with the tier's account_service_test_mode tfvar (sandbox-parity
+          # onboarding). Unset bakes "" and loadConfig treats anything but "true" as off; on
+          # mainnet loadConfig refuses "true" outright. Never set it on the production environment.
+          VITE_ACCOUNT_SERVICE_TEST_MODE: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_TEST_MODE }}
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           VITE_PASSKEY_ENVIRONMENT: staging
           VITE_ZKMONEY_API_URL: /svc/usage
@@ -240,51 +216,32 @@ jobs:
           VITE_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
           VITE_ADMISSION_GATE: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
         run: |
-          if [ -n "${DESIRED_L1_RPC_OVERRIDE_SHA256:-}" ]; then
-            node .github/scripts/canonical-rpc.mjs
-          else
-            unset VITE_L1_RPC_URL
-          fi
-          if [ "${DESIRED_FRONTEND_TARGET:-}" = canonical-staging ]; then
-            export VITE_ACCOUNT_SERVICE_TEST_MODE="$DESIRED_ACCOUNT_TEST_MODE"
-            [ -n "$VITE_CAMPAIGN_URL" ] && [ "$VITE_ADMISSION_GATE" = true ] || exit 1
-          else
-            export VITE_CAMPAIGN_URL="" VITE_ADMISSION_GATE=false VITE_ACCOUNT_SERVICE_TEST_MODE=true
-          fi
+          [ -n "$VITE_CAMPAIGN_URL" ] || { echo "::error::VITE_CAMPAIGN_URL is empty"; exit 1; }
+          [ "$VITE_ADMISSION_GATE" = true ] || {
+            echo "::error::VITE_ADMISSION_GATE must be true"
+            exit 1
+          }
           pnpm --filter @obsidion/web-wallet build
           node scripts/passkeys/assert-target.mjs packages/web-wallet/dist "$VITE_PASSKEY_ENVIRONMENT" --live
 
       - name: Assert baked config reached the bundle
         env:
+          WEB_WALLET_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
           WEB_WALLET_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           WEB_WALLET_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
           WEB_WALLET_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
           WEB_WALLET_CAMPAIGN_URL: ${{ vars.WEB_WALLET_CAMPAIGN_URL }}
         run: |
-          WEB_WALLET_NODE_URL="$(node -e 'const p=require(process.argv[1]); process.stdout.write(p.versions[p.current].nodeUrl)' "$VITE_CONFIG_PROFILE_SNAPSHOT")"
-          if [ -n "${DESIRED_L1_RPC_OVERRIDE_SHA256:-}" ]; then
-            VITE_L1_RPC_URL="$WEB_WALLET_L1_RPC_URL" node .github/scripts/canonical-rpc.mjs
-          else
-            WEB_WALLET_L1_RPC_URL="$(node -e 'const p=require(process.argv[1]); process.stdout.write(p.versions[p.current].l1RpcUrl)' "$VITE_CONFIG_PROFILE_SNAPSHOT")"
-          fi
-          [ "${DESIRED_FRONTEND_TARGET:-}" = canonical-staging ] || unset WEB_WALLET_CAMPAIGN_URL
-          export WEB_WALLET_NODE_URL WEB_WALLET_L1_RPC_URL
           .github/scripts/assert-bundle-baked.sh packages/web-wallet/dist
           # The bridge page is its own file, so its origin is asserted there, normalised as the
           # page bakes it.
-          if [ "${DESIRED_FRONTEND_TARGET:-}" = canonical-staging ]; then
-            origin="$(node -e 'console.log(new URL(process.argv[1]).origin)' "$WEB_WALLET_CAMPAIGN_URL")"
-            grep -qF "$origin" packages/web-wallet/dist/bridge.html || { echo "::error::campaign origin missing from bridge.html"; exit 1; }
-          fi
+          origin="$(node -e 'console.log(new URL(process.argv[1]).origin)' "$WEB_WALLET_CAMPAIGN_URL")"
+          grep -qF "$origin" packages/web-wallet/dist/bridge.html || { echo "::error::campaign origin missing from bridge.html"; exit 1; }
 
-      - name: Publish reviewed profile
-        if: env.DESIRED_FRONTEND_TARGET != 'canonical-staging'
-        run: node .github/scripts/desired-web-wallet.mjs publish-profile
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
 
       - name: Publish to CDN
-        run: |
-          if [ "${DESIRED_FRONTEND_TARGET:-}" = canonical-staging ]; then
-            node .github/scripts/canonical-wallet.mjs publish
-          else
-            .github/scripts/web-wallet-publish.sh staging "${DESIRED_FRONTEND_HANDLE:-}"
-          fi
+        run: .github/scripts/web-wallet-publish.sh staging

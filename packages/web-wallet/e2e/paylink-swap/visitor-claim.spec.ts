@@ -73,11 +73,26 @@ test("visitor with no account withdraws a direct paylink as USDC through the rel
           swapOutput?: string
           swapEscrow?: string
           swapEstimatedOut?: string
+          l2TxHash?: string
+          error?: string
         }[]
         return records.find((r) => r.recipient.toLowerCase() === address.toLowerCase()) ?? null
       }, payout)
-    await expect.poll(readSwap, { timeout: 300_000 }).toMatchObject({ swapOutput: "USDC" })
-    const swap = (await readSwap())!
+    const waitForSubmittedSwap = async () => {
+      const deadline = Date.now() + 300_000
+      while (Date.now() < deadline) {
+        const record = await readSwap()
+        if (record?.phase === "failed") {
+          throw new Error(record.error ?? "Visitor withdrawal failed before submission")
+        }
+        if (record?.l2TxHash) return record
+        await visitor.waitForTimeout(1_000)
+      }
+      throw new Error("Visitor withdrawal was not submitted within 300 seconds")
+    }
+    const swap = await waitForSubmittedSwap()
+    expect(swap).toMatchObject({ swapOutput: "USDC" })
+    expect(swap.l2TxHash).toMatch(/^0x/)
     expect(swap.swapEscrow).toMatch(/^0x[0-9a-fA-F]{40}$/)
     const expectedOutput = BigInt(swap.swapEstimatedOut!)
     await expect

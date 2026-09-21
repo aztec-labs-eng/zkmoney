@@ -20,10 +20,6 @@ patchedDependencies:
 importers:
 
   .:
-    dependencies:
-      '@aws-sdk/client-s3':
-        specifier: ^3.658.0
-        version: 3.1063.0
     devDependencies:
       typescript:
         specifier: 5.7.3
@@ -76,21 +72,12 @@ importers:
       '@aztec/stdlib':
         specifier: v5.2.0
         version: 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/wallets':
-        specifier: v5.2.0
-        version: 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@noble/curves':
         specifier: ^1.9.0
         version: 1.9.7
       '@noble/hashes':
         specifier: ^1.6.0
         version: 1.8.0
-      '@obsidion/account-service':
-        specifier: workspace:*
-        version: link:account-service
-      '@obsidion/config-client':
-        specifier: workspace:^
-        version: link:../config-client
       '@obsidion/contracts':
         specifier: workspace:*
         version: link:../contracts
