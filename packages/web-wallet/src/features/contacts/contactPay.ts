@@ -20,6 +20,8 @@ import {
   getActiveNetworkId,
   RequestBroadcaster,
   TransactionStorage,
+  trackSubmission,
+  TxInFlightError,
   resolveAssetConstants,
   type TokenTransaction,
   type Transaction,
@@ -27,11 +29,6 @@ import {
 import { parseUnits } from "viem"
 import { QueueStatus } from "@obsidion/core/constants"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import {
-  ProvingStage,
-  provingProgress,
-  type ProvingProgressEvent,
-} from "@obsidion/proving-progress"
 import { getConfig } from "../../config/env"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import {
@@ -174,16 +171,12 @@ async function sendToContactFlow(
       ;(tx as TokenTransaction).requestId = requestId
     })
   }
-  const onMining = (event: ProvingProgressEvent) => {
-    if (event.stage !== ProvingStage.Mining || event.operationId !== operationId) return
-    const minedHash = event.txHash
-    if (!minedHash) return
-    void patchRow((tx) => {
-      tx.txHash = minedHash
+  const submission = trackSubmission(operationId, (txHash) =>
+    patchRow((tx) => {
+      tx.txHash = txHash
       tx.detailedStatus = QueueStatus.MINING
-    })
-  }
-  provingProgress.on("stage-start", onMining)
+    }),
+  )
 
   // Resolves on the L2 receipt: the sponsored rail owns simulate/attest/prove/submit as one step,
   // so there is no pre-mine handle to broadcast against.
@@ -204,6 +197,12 @@ async function sendToContactFlow(
       },
     )
   } catch (err) {
+    // The send is only failed if it never reached the node, or a receipt says so. Anything else —
+    // a throttled timer, a dropped socket — rejects a transfer that is on its way, and calling
+    // that a failure is how a user is told to pay twice. The row stays at MINING and ReorgMonitor
+    // terminalizes it from the chain.
+    const inFlight = await submission.survived(deps.wallet.node).catch(() => submission.txHash)
+    if (inFlight) throw new TxInFlightError(inFlight, err)
     // A closed passkey prompt sent nothing: drop the row rather than leave a failed send behind.
     if (isPasskeyCancelled(err)) {
       await store.removeTransaction((tx) => tx.queueId === operationId).catch(() => {})
@@ -216,7 +215,7 @@ async function sendToContactFlow(
     }
     throw err
   } finally {
-    provingProgress.off("stage-start", onMining)
+    await submission.stop()
   }
   if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
   maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })

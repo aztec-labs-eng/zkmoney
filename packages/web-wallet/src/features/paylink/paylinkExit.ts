@@ -34,7 +34,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
-import { trackPaylinkSubmission } from "@obsidion/front-core"
+import { trackWithdrawalSubmission } from "@obsidion/front-core"
 import { withTimeout } from "../../lib/withTimeout"
 import { claimSponsorRail } from "../onboarding/claimSponsorship"
 import { RAIL_VOUCHER } from "../onboarding/rails"
@@ -213,7 +213,7 @@ async function cashOutLinkFlow(
   })
 
   let exit: Awaited<ReturnType<typeof exitPaylinkWithVoucher>>
-  const submission = trackPaylinkSubmission(store, localId, operationId)
+  const submission = trackWithdrawalSubmission(store, localId, operationId)
   try {
     if (getConfig().network !== network) throw new Error("Network changed — reopen the link")
     onStage?.("proving")

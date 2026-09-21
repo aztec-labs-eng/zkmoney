@@ -15,7 +15,7 @@ import { TxHash } from "@aztec/stdlib/tx"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import type { PaylinkL1Proof } from "@obsidion/sdk"
 import { paylinkIdentity } from "@obsidion/front-core"
-import { trackPaylinkSubmission } from "@obsidion/front-core"
+import { trackWithdrawalSubmission } from "@obsidion/front-core"
 import {
   PaylinkService,
   ContractService,
@@ -913,7 +913,7 @@ async function seedRegistrationBurn(
     startTime: Date.now(),
     deployment: await currentDeployment(tuple),
   })
-  const submission = trackPaylinkSubmission(store, localId, operationId)
+  const submission = trackWithdrawalSubmission(store, localId, operationId)
   const arm = (record: WithdrawalRecord) =>
     ensureWithdrawalTracker(deps.wallet)
       .then((tracker) => tracker?.watch(record))
@@ -1099,7 +1099,7 @@ async function claimLinkToL1Flow(
     ...swapRecordFields(swap, quote),
   })
   let burn: { txHash: string; blockNumber: number }
-  const submission = trackPaylinkSubmission(store, localId, operationId)
+  const submission = trackWithdrawalSubmission(store, localId, operationId)
   try {
     if (getConfig().network !== network) throw new Error("Network changed — reopen the link")
     onStage("proving")
