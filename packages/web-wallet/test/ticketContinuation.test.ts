@@ -10,7 +10,10 @@ import type { Hex } from "viem"
 vi.mock("../src/features/paylink/linkIdentity", () => ({
   linkIdentity: (fragment: string) => `id:${fragment}`,
 }))
-import { saveRegistrationTerms } from "../src/features/onboarding/registrationTerms"
+import {
+  loadRegistrationTerms,
+  saveRegistrationTerms,
+} from "../src/features/onboarding/registrationTerms"
 import { stashClaimLink, stashTicketSignup } from "../src/features/paylink/claimStash"
 import {
   boundTicketSignup,
@@ -72,7 +75,21 @@ describe("ticketSignupContinuation", () => {
     const found = ticketSignupContinuation("paylink-frag", L2_ADDRESS)
     expect(found?.stash.fragment).toBe("paylink-frag")
     expect(found?.record.tag).toBe("taga")
-    expect(found?.amounts).toEqual({ minimum: 0n, fee: ONE / 2n })
+    expect(found).toMatchObject({ blocked: false, amounts: { minimum: 0n, fee: ONE / 2n } })
+  })
+
+  it("a signup whose renewed quote the link cannot pay is blocked, never an ordinary claim", async () => {
+    stash()
+    await PendingRegistrationStore.get(webStorage).upsert(ACCOUNT, {}, record())
+    terms({
+      fee: (5n * ONE).toString(),
+      minDeposit: (10n * ONE).toString(),
+      feeWaived: false,
+      paylinkBlocked: true,
+    })
+    expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS)).toMatchObject({ blocked: true })
+    expect(boundTicketSignup(loadRegistrationTerms(ACCOUNT, "taga"))?.fragment).toBe("paylink-frag")
+    expect(ticketSignupCommitted("paylink-frag")).toBe(true)
   })
 
   it("is nothing for an ordinary stashed link, or a marker for another link", async () => {

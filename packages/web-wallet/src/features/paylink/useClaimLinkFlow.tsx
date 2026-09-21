@@ -17,7 +17,7 @@ import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { openNotificationsPanel } from "../../ui/NotificationsPanel"
 import { trackClaimProgress } from "../notifications/txProgress"
-import { useSweepDeductions } from "../onboarding/registrationTerms"
+import { PAYLINK_TICKET_REFUSED_MESSAGE, useSweepDeductions } from "../onboarding/registrationTerms"
 import { ClaimReviewStep } from "../onboarding/steps/ClaimReviewStep"
 import type { WithdrawStage } from "../withdraw/withdrawGateway"
 import { usePolledChainSeconds } from "./chainTime"
@@ -63,7 +63,10 @@ export interface ClaimLinkFlow {
  *
  * A link that paid for this account's signup and was left unclaimed at the review step prompts
  * with that review again: the same split, and a claim that burns the registration slice in the
- * batch. Closing it keeps the link stashed — the signup's funding waits for its claim.
+ * batch. Closing it keeps the link stashed — the signup's funding waits for its claim. A signup
+ * whose renewed quote the link can no longer pay shows the review with the refusal and no claim:
+ * the link is still that signup's, never an ordinary claim, until the signup is renewed or
+ * abandoned.
  */
 
 /** Fragments with a claim in flight. Module-level so a claim outlives the mount that started it. */
@@ -225,6 +228,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
 
   const claim = () => {
     if (!fragment || !link || running.has(fragment) || claimableInSec != null) return
+    if (continuation?.blocked) return
     if (!claimDeps) {
       showReportableError(
         new Error("The wallet is still loading — try again in a moment"),
@@ -351,15 +355,27 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
           ...(continuation.stash.amount !== undefined
             ? { paylink: BigInt(continuation.stash.amount) }
             : {}),
-          minimum: continuation.amounts.minimum,
-          fee: continuation.amounts.fee,
+          // A blocked signup has no fundable quote; the split it was offered stands in.
+          minimum: continuation.blocked
+            ? BigInt(continuation.stash.schedule.minDeposit)
+            : continuation.amounts.minimum,
+          fee: continuation.blocked
+            ? BigInt(continuation.stash.schedule.fee)
+            : continuation.amounts.fee,
           fundingCut: deductions?.fpcCut ?? 0n,
         })}
         tokenSymbol={WALLET_TOKEN_SYMBOL}
         tokenDecimals={tokenDecimalsForNetwork(config.network)}
         memo={continuation.stash.memo}
         busy={false}
-        error={claimableInSec != null ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE : undefined}
+        error={
+          continuation.blocked
+            ? PAYLINK_TICKET_REFUSED_MESSAGE
+            : claimableInSec != null
+            ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE
+            : undefined
+        }
+        claimable={!continuation.blocked}
         onClaim={claim}
         onClose={onDone}
       />

@@ -94,6 +94,7 @@ vi.mock("../src/features/paylink/ticketContinuation", () => ({
   ticketSignupContinuation: () => null,
 }))
 vi.mock("../src/features/onboarding/registrationTerms", () => ({
+  PAYLINK_TICKET_REFUSED_MESSAGE: "this payment's ticket did not waive the tag price",
   useSweepDeductions: () => undefined,
 }))
 vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({ ClaimReviewStep: () => null }))

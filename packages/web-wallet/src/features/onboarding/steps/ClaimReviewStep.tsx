@@ -21,6 +21,7 @@ export function ClaimReviewStep({
   busyLabel,
   error,
   notices,
+  claimable = true,
   onClaim,
   onClose,
 }: {
@@ -32,6 +33,8 @@ export function ClaimReviewStep({
   busyLabel?: string
   error?: string
   notices?: ReactNode
+  /** False while the claim is refused for a reason `error` gives; Close is the only way out. */
+  claimable?: boolean
   onClaim: () => void
   onClose: () => void
 }) {
@@ -88,7 +91,7 @@ export function ClaimReviewStep({
           </button>
           <PrimaryGradientButton
             title="Claim"
-            isDisabled={quote.covers === false}
+            isDisabled={quote.covers === false || !claimable}
             onClick={onClaim}
           />
         </div>

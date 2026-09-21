@@ -2031,10 +2031,17 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(container.textContent).toContain("Claim your payment")
     })
 
-    /** Expired paylink-funded terms plus a forced tick whose re-sign answers `quote`. */
+    /**
+     * Expired paylink-funded terms plus a forced tick whose re-sign answers `quote`. A reduced quote
+     * runs a stubbed tick (the real machine would go on to broadcast); a paid one runs the real
+     * resume machine, which reads such a claim as ordinary and backs off without reporting.
+     */
     const renewal = async (quote: { fee: bigint; minDeposit: bigint; reduced: boolean }) => {
       screenProps = {}
-      await seedRecord()
+      await seedRecord({
+        fee: (ONE / 2n).toString(),
+        beneficiary: "0x00000000000000000000000000000000000000b5",
+      })
       saveRegistrationTerms({
         account: ACCOUNT,
         tag: "taga",
@@ -2057,18 +2064,52 @@ describe("deposit terms step — before any passkey prompt", () => {
           reduced: quote.reduced,
         },
       }))
-      h.buildRetrySignDeps.mockReturnValue({ accountService: { signDomain } })
-      h.runDetectionTick.mockImplementation(
-        async (deps: {
-          getSignDeps: () => Promise<{ accountService: { signDomain: typeof signDomain } }>
-        }) => {
-          const sign = await deps.getSignDeps()
-          await sign.accountService.signDomain({ nameHash: NAME_HASH, userAddress: ACCOUNT })
-          await getPendingStore().upsert(ACCOUNT, { broadcast: true })
-          return "pending"
-        },
-      )
+      if (quote.reduced) {
+        h.buildRetrySignDeps.mockReturnValue({ accountService: { signDomain } })
+        h.runDetectionTick.mockImplementation(
+          async (deps: {
+            getSignDeps: () => Promise<{ accountService: { signDomain: typeof signDomain } }>
+          }) => {
+            const sign = await deps.getSignDeps()
+            await sign.accountService.signDomain({ nameHash: NAME_HASH, userAddress: ACCOUNT })
+            await getPendingStore().upsert(ACCOUNT, { broadcast: true })
+            return "pending"
+          },
+        )
+      } else {
+        const real = await vi.importActual<
+          typeof import("../src/features/onboarding/webRegistration")
+        >("../src/features/onboarding/webRegistration")
+        h.runDetectionTick.mockImplementation(real.runDetectionTick)
+        h.buildRetrySignDeps.mockReturnValue({
+          masterSecret: `0x${"11".repeat(32)}`,
+          accountService: { signDomain },
+          deriveRegistrationSipa: async () => ({
+            sipaAddress: "0x00000000000000000000000000000000000000c3",
+            sipaArgs: {},
+          }),
+          broadcast: vi.fn(),
+        })
+        h.buildWebDetectionDeps.mockImplementation(async (_config: unknown, extras = {}) => ({
+          ...extras,
+          env: { l1ChainId: 11155111, registry: ACCOUNT, factory: ACCOUNT, feeToken: ACCOUNT },
+          l1: {
+            readUserAddress: async () => "0x0000000000000000000000000000000000000000",
+            readNameOf: async () => `0x${"00".repeat(32)}`,
+            predictAccountAddress: async () => ACCOUNT,
+          },
+          deposits: {
+            readFunding: async () => [],
+            readSweeps: async () => [],
+            readBalance: async () => 0n,
+            floor: async () => ONE / 2n,
+          },
+          pendingStore: getPendingStore(),
+          publicClient: {},
+        }))
+      }
       await click("Register @taga again")
+      expect(signDomain).toHaveBeenCalledOnce()
       return deadline
     }
 
@@ -2079,20 +2120,64 @@ describe("deposit terms step — before any passkey prompt", () => {
         paylinkFunded: true,
         paylinkId: "id:paylink-frag",
       })
-      expect(container.textContent).toContain("Claim your payment")
+      expect(loadRegistrationTerms(ACCOUNT, "taga")?.paylinkBlocked).toBeUndefined()
       expect(button("Claim your payment")).toBeTruthy()
+      const { ticketSignupContinuation } = await import(
+        "../src/features/paylink/ticketContinuation"
+      )
+      expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS)).toMatchObject({ blocked: false })
     })
 
-    it("a renewed quote the link can no longer pay for ends the continuation, and says so", async () => {
+    it("a renewed quote the link can no longer pay for blocks the link on this signup, and says so", async () => {
       await renewal({ fee: 5n * ONE, minDeposit: 10n * ONE, reduced: false })
-      expect(h.showReportableError).toHaveBeenCalledWith(
-        expect.objectContaining({ message: expect.stringMatching(/did not waive the tag price/) }),
-        "registration:deposit",
+      // The machine swallowed the claim as ordinary; the sheet still says why nothing can be claimed.
+      expect(container.textContent).toContain("did not waive the tag price")
+      expect(h.showReportableError).not.toHaveBeenCalled()
+      expect(button("Claim your payment")).toBeUndefined()
+      expect(button("Enter now, deposit later")).toBeUndefined()
+      expect(container.textContent).not.toContain("Send 15 DAI")
+      expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({
+        paylinkFunded: true,
+        paylinkId: "id:paylink-frag",
+        paylinkBlocked: true,
+      })
+      const { ticketSignupContinuation, ticketSignupCommitted } = await import(
+        "../src/features/paylink/ticketContinuation"
       )
-      const terms = loadRegistrationTerms(ACCOUNT, "taga")
-      expect(terms?.paylinkFunded).toBeUndefined()
-      expect(terms?.paylinkId).toBeUndefined()
-      expect(container.textContent).not.toContain("Claim your payment")
+      expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS)).toMatchObject({ blocked: true })
+      expect(ticketSignupCommitted("paylink-frag")).toBe(true)
+      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
+
+      // A later re-sign that waives the tag again lifts the block.
+      h.runDetectionTick.mockImplementation(
+        async (deps: {
+          getSignDeps: () => Promise<{
+            accountService: { signDomain: (req: unknown) => Promise<unknown> }
+          }>
+        }) => {
+          const sign = await deps.getSignDeps()
+          await sign.accountService.signDomain({ nameHash: NAME_HASH, userAddress: ACCOUNT })
+          return "pending"
+        },
+      )
+      h.buildRetrySignDeps.mockReturnValue({
+        accountService: {
+          signDomain: async () => ({
+            ...CLAIM,
+            deadline: String(Math.floor(Date.now() / 1000) + 7200),
+            terms: { fee: (ONE / 2n).toString(), minDeposit: "0", reduced: true },
+          }),
+        },
+      })
+      saveRegistrationTerms({
+        ...loadRegistrationTerms(ACCOUNT, "taga")!,
+        deadline: Math.floor(Date.now() / 1000) - 60,
+      })
+      await settleReads()
+      await click("Register @taga again")
+      expect(loadRegistrationTerms(ACCOUNT, "taga")?.paylinkBlocked).toBeUndefined()
+      expect(button("Claim your payment")).toBeTruthy()
+      expect(container.textContent).not.toContain("did not waive the tag price")
     })
 
     it("a marker left in the tab never turns another wizard into the ticket signup", async () => {

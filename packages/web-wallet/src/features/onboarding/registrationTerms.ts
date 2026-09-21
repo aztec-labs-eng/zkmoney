@@ -30,6 +30,10 @@ export interface RegistrationTerms {
   /** That link, as `linkIdentity` names it: never the fragment, whose secret spends the link. Only
    *  a stashed marker for this link continues the signup, on Home or on the pending step. */
   paylinkId?: string
+  /** The last re-sign quoted a schedule the link cannot pay. The link stays this registration's,
+   *  and nothing claims it, until a re-sign quotes the waiver again or the registration is
+   *  abandoned. */
+  paylinkBlocked?: boolean
   /** The deposit seen at the SIPA, base units as a decimal string; the sweep empties the address
    *  so the feed keeps the number from here. */
   depositAmount?: string
@@ -166,6 +170,10 @@ export function signedTermsWaiveTag(terms: SignedSchedule): boolean {
   if (terms.reduced !== undefined) return terms.reduced
   return BigInt(terms.fee) < REGISTRATION_FEE
 }
+
+/** Why a ticket signup cannot go on: its quote no longer waives the tag. */
+export const PAYLINK_TICKET_REFUSED_MESSAGE =
+  "this payment's ticket did not waive the tag price, so the deposit is still the paid schedule"
 
 /**
  * A paylink can fund this registration: the tag is waived and the signed fee clears the relayer's

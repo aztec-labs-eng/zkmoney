@@ -88,6 +88,7 @@ import { useDepositWatch } from "./useDepositWatch"
 import {
   depositChainLabel,
   loadRegistrationTerms,
+  PAYLINK_TICKET_REFUSED_MESSAGE,
   signedTermsFundableByPaylink,
   recordRegistrationDeposit,
   clearRegistrationTerms,
@@ -334,6 +335,10 @@ export function OnboardingScreen({
   // all-set/carousel funnel — that funnel belongs to live signup sessions.
   const recoveredRef = useRef(false)
   const retryInFlight = useRef(false)
+  // A forced tick whose re-sign quoted a schedule the paylink cannot pay: the resume machine
+  // treats that claim as ordinary and reports nothing, so the wrapper leaves the refusal here
+  // for the tick to show once the machine has settled.
+  const renewalRefusedRef = useRef(false)
 
   // Bumped by the invite step's own cancel — the handle-availability read has no client-side abort,
   // so this just makes a settled response a no-op instead of resolving the busy state under it.
@@ -763,9 +768,7 @@ export function OnboardingScreen({
     const ticket = fromPaylink ? peekTicketSignup() : null
     if (ticket && !signedTermsFundableByPaylink(outcome.claim.terms)) {
       await abandonPendingRegistration()
-      throw new Error(
-        "this payment's ticket did not waive the tag price, so the deposit is still the paid schedule",
-      )
+      throw new Error(PAYLINK_TICKET_REFUSED_MESSAGE)
     }
     saveRegistrationTerms({
       account: outcome.oxideAccount,
@@ -1020,8 +1023,10 @@ export function OnboardingScreen({
         if (!keysRef.current) return null
         const signDeps = await buildRetrySignDeps(rec.tag, keysRef.current, config, obsidionWallet)
         // A re-issued claim carries a new deadline (and maybe a waiver); the terms shown follow it.
-        // A paylink-funded signup keeps its link as long as the new quote can still be paid by
-        // the link; a quote that cannot ends the continuation, and says so.
+        // A paylink-funded signup keeps its link either way: fundable, the continuation goes on;
+        // not, the link is blocked on this registration until a later quote waives the tag again
+        // or the registration is abandoned. The machine reads such a claim as ordinary, so the
+        // refusal is kept aside for the tick to report.
         const { accountService } = signDeps
         return {
           ...signDeps,
@@ -1029,8 +1034,8 @@ export function OnboardingScreen({
             signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
               const claim = await accountService.signDomain(...args)
               const previous = loadRegistrationTerms(rec.account, rec.tag)
-              const stillFunded =
-                previous?.paylinkFunded === true && signedTermsFundableByPaylink(claim.terms)
+              const funded = previous?.paylinkFunded === true
+              const fundable = signedTermsFundableByPaylink(claim.terms)
               saveRegistrationTerms({
                 account: rec.account,
                 tag: rec.tag,
@@ -1039,14 +1044,16 @@ export function OnboardingScreen({
                   ? { fee: claim.terms.fee, minDeposit: claim.terms.minDeposit }
                   : {}),
                 feeWaived: signedTermsWaiveTag(claim.terms),
-                ...(stillFunded ? { paylinkFunded: true, paylinkId: previous.paylinkId } : {}),
+                ...(funded
+                  ? {
+                      paylinkFunded: true,
+                      paylinkId: previous.paylinkId,
+                      ...(fundable ? {} : { paylinkBlocked: true }),
+                    }
+                  : {}),
                 depositAmount: previous?.depositAmount,
               })
-              if (previous?.paylinkFunded && !stillFunded) {
-                throw new Error(
-                  "this payment's ticket did not waive the tag price, so the deposit is still the paid schedule",
-                )
-              }
+              if (funded && !fundable) renewalRefusedRef.current = true
               return claim
             },
           },
@@ -1058,6 +1065,10 @@ export function OnboardingScreen({
       expectedRecord: { account: rec.account, nameHash: rec.nameHash },
     })
     if (routeSettledOutcome(outcome, rec)) return
+    if (renewalRefusedRef.current) {
+      renewalRefusedRef.current = false
+      setInlineNotice(PAYLINK_TICKET_REFUSED_MESSAGE)
+    }
     setNowMs(Date.now())
     setLastCheckedAt(Date.now())
   }
@@ -1130,7 +1141,8 @@ export function OnboardingScreen({
    */
   const settlePendingPaylink = () => {
     const rec = record
-    const fragment = rec && boundTicketSignup(loadRegistrationTerms(rec.account, rec.tag))?.fragment
+    const bound = rec && loadRegistrationTerms(rec.account, rec.tag)
+    const fragment = bound && !bound.paylinkBlocked ? boundTicketSignup(bound)?.fragment : undefined
     if (!fragment || !rec || rec.phase !== "awaiting_deposit" || paylinkSettleRef.current) return
     paylinkSettleRef.current = true
     return run(
@@ -1337,6 +1349,8 @@ export function OnboardingScreen({
   // wizard owns the marker outright; a pending reservation only the link its terms name.
   const ticketStash = fromPaylink ? peekTicketSignup() : boundTicketSignup(terms)
   const paylinkStashed = ticketStash !== null
+  // Bound but refused: no claim, no L1 send, the refusal on the sheet until renewed or abandoned.
+  const ticketBlocked = paylinkStashed && terms?.paylinkBlocked === true
   const deductions = useSweepDeductions(config, paylinkStashed)
   // Before the witness reads the note the split is quoted without an amount; after it, `covers` is
   // the real check against the slice.
@@ -1695,6 +1709,7 @@ export function OnboardingScreen({
             // One "scan this code" at a time: the deposit address steps aside for the phone steps.
             // A stashed paylink funds the SIPA — never offer an L1 send beside it.
             !paylinkPending &&
+            !ticketBlocked &&
             openPending &&
             !wrongChain &&
             !reservationExpired &&
@@ -1718,7 +1733,7 @@ export function OnboardingScreen({
               : undefined
           }
           settlement={
-            paylinkPending && paylinkQuote
+            paylinkPending && !ticketBlocked && paylinkQuote
               ? {
                   ...paylinkQuote,
                   tokenSymbol: WALLET_TOKEN_SYMBOL,
@@ -1752,6 +1767,9 @@ export function OnboardingScreen({
                 />
               )}
               {inlineNotice && <span className="ww-deposit-feedback">{inlineNotice}</span>}
+              {ticketBlocked && inlineNotice !== PAYLINK_TICKET_REFUSED_MESSAGE && (
+                <span className="ww-deposit-feedback">{PAYLINK_TICKET_REFUSED_MESSAGE}</span>
+              )}
               {queuedNote && <span className="ww-deposit-feedback">{queuedNote}</span>}
             </>
           }
@@ -1768,7 +1786,7 @@ export function OnboardingScreen({
                       onClick={reregisterAfterExpiry}
                     />
                   )}
-                  {paylinkPending && busy && (
+                  {paylinkPending && !ticketBlocked && busy && (
                     <OnboardingSpinnerBody
                       label={
                         busyStage === "passkey"
@@ -1777,7 +1795,7 @@ export function OnboardingScreen({
                       }
                     />
                   )}
-                  {paylinkPending && !busy && (
+                  {paylinkPending && !ticketBlocked && !busy && (
                     <PrimaryGradientButton
                       title="Claim your payment"
                       isDisabled={paylinkQuote?.covers === false}

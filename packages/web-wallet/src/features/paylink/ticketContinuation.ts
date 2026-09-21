@@ -10,11 +10,15 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { peekTicketSignup, type TicketSignupStash } from "./claimStash"
 import { linkIdentity } from "./linkIdentity"
 
-export interface TicketSignupContinuation {
-  stash: TicketSignupStash
-  record: PendingRegistrationRecord
-  amounts: RegistrationAmounts
-}
+/** A blocked continuation keeps the link but offers no claim (see `RegistrationTerms.paylinkBlocked`). */
+export type TicketSignupContinuation =
+  | {
+      stash: TicketSignupStash
+      record: PendingRegistrationRecord
+      blocked: false
+      amounts: RegistrationAmounts
+    }
+  | { stash: TicketSignupStash; record: PendingRegistrationRecord; blocked: true }
 
 /**
  * The stashed ticket signup these terms are bound to: the link whose ticket bought them, and no
@@ -51,7 +55,8 @@ export function ticketSignupContinuation(
   if (!record || record.phase !== "awaiting_deposit" || record.fundedAt !== undefined) return null
   const terms = loadRegistrationTerms(record.account, record.tag)
   if (!terms?.paylinkFunded || terms.paylinkId !== linkIdentity(fragment)) return null
+  if (terms.paylinkBlocked) return { stash, record, blocked: true }
   if (!signedTermsFundableByPaylink(terms)) return null
   const amounts = signedRegistrationAmounts(terms)
-  return amounts ? { stash, record, amounts } : null
+  return amounts ? { stash, record, blocked: false, amounts } : null
 }

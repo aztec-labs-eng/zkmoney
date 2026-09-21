@@ -74,6 +74,7 @@ vi.mock("../src/features/paylink/ticketContinuation", () => ({
   ticketSignupContinuation: (f: string, l2: string | undefined) => ticketSignupContinuation(f, l2),
 }))
 vi.mock("../src/features/onboarding/registrationTerms", () => ({
+  PAYLINK_TICKET_REFUSED_MESSAGE: "this payment's ticket did not waive the tag price",
   useSweepDeductions: () => ({ skim: 0n, fpcCut: 10n }),
 }))
 vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
@@ -81,12 +82,14 @@ vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
     quote,
     memo,
     error,
+    claimable = true,
     onClaim,
     onClose,
   }: {
     quote: { paylink?: bigint; youReceive?: bigint; slice: bigint }
     memo?: string
     error?: string
+    claimable?: boolean
     onClaim: () => void
     onClose: () => void
   }) => (
@@ -95,7 +98,9 @@ vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
       {memo && <span>{memo}</span>}
       {error && <span role="alert">{error}</span>}
       <button onClick={onClose}>Close</button>
-      <button onClick={onClaim}>Claim</button>
+      <button disabled={!claimable} onClick={onClaim}>
+        Claim
+      </button>
     </div>
   ),
 }))
@@ -403,6 +408,7 @@ describe("useClaimLinkFlow", () => {
       continuation.value = {
         stash: { fragment: "frag", amount: (20n * ONE).toString(), memo: "Pizza dinner" },
         record: { phase: "awaiting_deposit" },
+        blocked: false,
         amounts: { minimum: 0n, fee: ONE / 2n },
       }
     }
@@ -436,6 +442,29 @@ describe("useClaimLinkFlow", () => {
       expect(onDone).toHaveBeenCalledOnce()
       expect(clearClaimStash).not.toHaveBeenCalled()
       expect(claimSponsoredLink).not.toHaveBeenCalled()
+    })
+
+    it("a signup whose renewed quote the link cannot pay shows the refusal and claims nothing", async () => {
+      paylinkDeps = { account: { getAddress: () => "0xme" } }
+      continuation.value = {
+        stash: {
+          fragment: "frag",
+          amount: (20n * ONE).toString(),
+          schedule: { fee: (ONE / 2n).toString(), minDeposit: "0" },
+        },
+        record: { phase: "awaiting_deposit" },
+        blocked: true,
+      }
+      await render()
+      expect(container.querySelector('[data-testid="claim-review"]')).not.toBeNull()
+      expect(container.querySelector('[role="alert"]')?.textContent).toMatch(/did not waive/)
+      expect(button("Claim")?.disabled).toBe(true)
+      expect(button("Accept")).toBeUndefined()
+      await act(async () => button("Claim")!.click())
+      expect(claimSponsoredLink).not.toHaveBeenCalled()
+      await act(async () => button("Close")!.click())
+      expect(onDone).toHaveBeenCalledOnce()
+      expect(clearClaimStash).not.toHaveBeenCalled()
     })
 
     it("a link this account's signup did not leave claims the ordinary way", async () => {
