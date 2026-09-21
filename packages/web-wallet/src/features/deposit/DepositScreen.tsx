@@ -96,6 +96,8 @@ export function DepositScreen() {
   const [warning, setWarning] = useState<"copy" | "qr">()
   const [showQr, setShowQr] = useState(false)
   const [fundOpen, setFundOpen] = useState(false)
+  // A funding click made while disconnected, waiting on the wallet the picker is asking for.
+  const [fundOnConnect, setFundOnConnect] = useState(false)
   // After the wallet broadcasts a deposit the detail sheet tracks it: a client-side `funding` view
   // until note discovery creates the store record, then that record as it advances.
   const [sent, setSent] = useState<SentDeposit>()
@@ -237,6 +239,21 @@ export function DepositScreen() {
         setStage(undefined)
       })
   }, [gateway, handle, obsidionWallet, contractService])
+
+  /** Open the funding sheet. Funding needs the address the user is shown, so derive one first. */
+  const beginFunding = useCallback(() => {
+    if (fee == null) return
+    if (deposit) return setFundOpen(true)
+    if (!generating) void resolveAddress().then((ok) => ok && setFundOpen(true))
+  }, [fee, deposit, generating, resolveAddress])
+
+  // `l1.connect` only opens the wallet picker; the account lands renders later, so the click that
+  // asked to fund would otherwise stop at "Wallet connected" and need a second one.
+  useEffect(() => {
+    if (!fundOnConnect || !canFund) return
+    setFundOnConnect(false)
+    beginFunding()
+  }, [fundOnConnect, canFund, beginFunding])
 
   const ready = !!deposit && !generating && fee != null
   const qrToken = token.address ?? manifestToken
@@ -454,11 +471,11 @@ export function DepositScreen() {
         className="zkm-btn-reset zkm-pressable ww-deposit__connect"
         disabled={fee == null}
         onClick={() => {
-          if (!canFund) return void l1.connect()
-          if (fee == null) return
-          if (deposit) return setFundOpen(true)
-          // Funding needs the address the user is shown; the sheet opens once it exists.
-          if (!generating) void resolveAddress().then((ok) => ok && setFundOpen(true))
+          if (!canFund) {
+            setFundOnConnect(true)
+            return void l1.connect()
+          }
+          beginFunding()
         }}
       >
         <span className="ww-deposit__connect-icon">

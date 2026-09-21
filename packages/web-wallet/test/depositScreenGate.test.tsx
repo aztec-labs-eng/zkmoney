@@ -33,6 +33,14 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 vi.mock("../src/features/deposit/l1DepositTokenBalance", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/deposit/l1DepositTokenBalance")>()),
   readL1TokenBalance,
+  // The funding sheet reads the wallet's balance on mount; jsdom has no L1 to answer.
+  readL1DepositTokenBalance: async () => ({
+    raw: 10n ** 21n,
+    value: 1000,
+    display: "1000 TEST",
+    symbol: "TEST",
+    decimals: 18,
+  }),
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -325,5 +333,32 @@ describe("DepositScreen — claiming gate", () => {
     expect(disconnect).toBeDefined()
     await act(async () => disconnect!.click())
     expect(l1.disconnect).toHaveBeenCalledOnce()
+  })
+
+  it("carries one connect click through to the funding sheet when the wallet lands", async () => {
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+    localStorage.clear()
+    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    // A pool hit gives the sheet an address to fund without the Generate click.
+    pooledDepositAddress.mockImplementation(async () => ({
+      address: "0xp001ed",
+      name: "alice.oxide.eth",
+    }))
+    await render()
+
+    const connect = [...container.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Connect your wallet"),
+    )
+    expect(connect).toBeDefined()
+    await act(async () => connect!.click())
+
+    // The wallet picker is open and there is still nothing to fund from.
+    expect(l1.connect).toHaveBeenCalledOnce()
+    expect(container.textContent).not.toContain("Deposit money")
+
+    // The account arrives a render later; the held intent opens the sheet with no second click.
+    l1.account = ACCOUNT
+    await render()
+    expect(container.textContent).toContain("Deposit money")
   })
 })
