@@ -28,6 +28,7 @@ import {
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
 import { PayModalChrome } from "../PayModalChrome"
+import { usePhoneLayout } from "../usePhoneLayout"
 import { Modal } from "../Modal"
 import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
@@ -74,6 +75,7 @@ export function TxDetailModal({
   onClose: () => void
 }) {
   const { copied, copy } = useCopy()
+  const phone = usePhoneLayout()
   const navigate = useNavigate()
   const pathname = useLocation().pathname
   const deps = usePaylinkDeps()
@@ -289,7 +291,7 @@ export function TxDetailModal({
       {isLink ? (
         <>
           <div className="ww-txd__actions">
-            {canShare && (
+            {canShare && phone && (
               <PrimaryGradientButton
                 title="Share"
                 buttonStyle="dark"

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
   ActivityListRow,
@@ -66,6 +66,8 @@ import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp, shortAddr } from "../format"
+import { writeClipboard } from "../hooks"
+import { usePhoneLayout } from "../usePhoneLayout"
 import {
   buildActivityRows,
   depositRowAmount,
@@ -443,6 +445,18 @@ export function useActivityEntries(): ActivityEntriesState {
   const routerNotice = routerState?.notice
   // Set only when a notification opens a detail; every row tap clears it.
   const [notice, setNotice] = useState<string>()
+  // Desktop has no useful native share sheet, so a sent link's row copies instead; the id keeps the
+  // "Copied!" flash on the one row that was clicked.
+  const phone = usePhoneLayout()
+  const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null)
+  const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(copiedTimer.current), [])
+  const copyLink = useCallback(async (id: string, url: string) => {
+    if (!(await writeClipboard(url))) return
+    setCopiedLinkId(id)
+    clearTimeout(copiedTimer.current)
+    copiedTimer.current = setTimeout(() => setCopiedLinkId(null), 2000)
+  }, [])
   const openTxHash = routerState?.openTxHash
   const openPaylink = routerState?.openPaylink
   const openWithdrawalId = routerState?.openWithdrawalId
@@ -701,11 +715,17 @@ export function useActivityEntries(): ActivityEntriesState {
               : []),
             ...(row.paylink && row.paylinkStatus === "awaitingClaim"
               ? [
-                  {
-                    title: "Share",
-                    actionStyle: "gradient" as const,
-                    onClick: () => shareLink(row.paylink!),
-                  },
+                  phone
+                    ? {
+                        title: "Share",
+                        actionStyle: "gradient" as const,
+                        onClick: () => shareLink(row.paylink!),
+                      }
+                    : {
+                        title: copiedLinkId === row.id ? "Copied!" : "Copy link",
+                        actionStyle: "gradient" as const,
+                        onClick: () => void copyLink(row.id, row.paylink!),
+                      },
                 ]
               : []),
           ]}
