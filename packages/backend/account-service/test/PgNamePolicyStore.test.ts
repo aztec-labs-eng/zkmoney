@@ -753,4 +753,79 @@ describe("PgNamePolicyStore.getOrCreateTerms — golden ticket binding", () => {
     expect(moved.reduced).toBe(true)
     expect(await liveReduced()).toBe(1)
   })
+
+  it("never releases a ticket-bound grant whose claim deadline the ledger never kept", async () => {
+    await pool.query(
+      `INSERT INTO terms_grants (name_hash, nonce, fee, min_deposit, reduced, ticket_nullifier)
+       VALUES ($1, 1, 500, 0, true, $2)`,
+      [buf(NAME), buf(TICKET)],
+    )
+    const later = { nowSeconds: NOW + 30 * DAY, deadline: BigInt(NOW + 30 * DAY + 3600) }
+    await expect(
+      store.getOrCreateTerms(OTHER_NAME, 2n, STANDARD, REDUCED, 5, true, withTicket(TICKET, later)),
+    ).rejects.toMatchObject({ name: "TicketBoundError", nameHash: NAME })
+    await store.checkAndReserve(NAME, "device-2", BigInt(NOW + 31 * DAY), NOW + 30 * DAY)
+    await expect(
+      store.getOrCreateTerms(
+        NAME,
+        3n,
+        STANDARD,
+        REDUCED,
+        5,
+        false,
+        ctx({ ...later, keyId: "device-2" }),
+      ),
+    ).rejects.toMatchObject({ name: "TicketBoundError", nameHash: NAME })
+    expect((await row(NAME)).retired_at).toBeNull()
+  })
+
+  it("a burst of registered-name refusals at pool capacity holds one connection each", async () => {
+    const names: Hex[] = []
+    for (let i = 0; i < 10; i++) {
+      const nullifier = ("0x" + (i + 1).toString(16).padStart(64, "0")) as Hex
+      const subject = "0x" + (i + 1).toString(16).padStart(40, "0")
+      const name = ("0x" + (i + 101).toString(16).padStart(64, "0")) as Hex
+      names.push(name)
+      await redeem(nullifier, subject)
+      await store.getOrCreateTerms(
+        name,
+        BigInt(i + 1),
+        STANDARD,
+        REDUCED,
+        10,
+        true,
+        withTicket(nullifier),
+      )
+    }
+    // Every read parks until all ten signs hold a connection and wait on the chain.
+    let entered = 0
+    let release = (): void => {}
+    const barrier = new Promise<void>((resolve) => (release = resolve))
+    const burned = async () => {
+      if (++entered === names.length) release()
+      await barrier
+      return true
+    }
+    const later = { keyId: "device-2", nowSeconds: NOW + 3601, deadline: BigInt(NOW + 7200) }
+    const outcomes = await Promise.allSettled(
+      names.map((name, i) =>
+        store.getOrCreateTerms(
+          name,
+          BigInt(i + 50),
+          STANDARD,
+          REDUCED,
+          10,
+          false,
+          ctx({ ...later, termsConsumed: burned }),
+        ),
+      ),
+    )
+    expect(
+      outcomes.map((o) => (o.status === "rejected" ? (o.reason as Error).name : "ok")),
+    ).toEqual(Array(names.length).fill("NameRegisteredError"))
+    const stamped = await pool.query(
+      "SELECT count(*)::int AS n FROM terms_grants WHERE consumed_at IS NOT NULL AND retired_at IS NULL",
+    )
+    expect(stamped.rows[0].n).toBe(names.length)
+  })
 })

@@ -1,10 +1,13 @@
--- Reduced grants issued before ticket binding existed. A live reduced grant that cites no ticket, on
--- a name a ticket's subject claimed or reserved under its bootstrap key, is that subject's slot:
--- bound here when the subject holds exactly one ticket and one such grant. A subject whose slots
--- cannot be attributed that way has every ticket marked `unreconciled`: such a ticket may still
--- adopt a reduced grant it re-signs (which binds it and clears the mark) but never opens a fresh
--- slot, so no ticket buys a second one. Tickets with no attributable grant were never spent and
--- stay reconciled.
+-- Reduced grants issued before ticket binding existed, and the tickets that paid for them.
+-- Attribution: a live reduced grant that cites no ticket, on a name a ticket's subject claimed
+-- (domain_claims) or reserved under its bootstrap key, is that subject's slot. It is bound when the
+-- subject holds exactly one ticket and one such grant, and inherits the latest NameClaim deadline
+-- issued for the name, so an authorization still usable after the hold is honoured. Every other
+-- pre-existing ticket without a live bound grant is `unreconciled`: the claim ledger and the
+-- reservations are swept after their deadlines, so a missing attribution row is no evidence that a
+-- ticket was never spent. Such a ticket may still adopt a reduced grant it re-signs (which binds it
+-- and clears the mark) but never opens a fresh slot; an operator clears the mark for a ticket shown
+-- never to have signed.
 --
 -- Re-run-safe via migrate.ts's skip heuristic: the first ADD COLUMN has no IF NOT EXISTS, so a
 -- second run fails with "already exists" and the whole file, backfill included, is skipped.
@@ -29,9 +32,15 @@ UPDATE terms_grants g
    AND (SELECT count(*) FROM golden_tickets t2 WHERE t2.subject = s.subject) = 1
    AND (SELECT count(*) FROM pre_binding_slots s2 WHERE s2.subject = s.subject) = 1;
 
+UPDATE terms_grants g
+   SET last_deadline = c.deadline
+  FROM (SELECT name_hash, max(deadline) AS deadline
+          FROM domain_claims WHERE status = 'issued' GROUP BY name_hash) c
+ WHERE g.name_hash = c.name_hash
+   AND g.ticket_nullifier IS NOT NULL AND g.retired_at IS NULL AND g.last_deadline IS NULL;
+
 UPDATE golden_tickets t
    SET unreconciled = TRUE
- WHERE EXISTS (SELECT 1 FROM pre_binding_slots s WHERE s.subject = t.subject)
-   AND NOT EXISTS (
+ WHERE NOT EXISTS (
          SELECT 1 FROM terms_grants g
           WHERE g.ticket_nullifier = t.nullifier AND g.retired_at IS NULL);
