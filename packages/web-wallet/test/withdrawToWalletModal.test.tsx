@@ -177,7 +177,7 @@ describe("WithdrawToWalletModal", () => {
     await type("2")
     expect(container.textContent).toContain("$2.35")
     await click("Withdraw money")
-    await click("Confirm Withdrawal")
+    await click("Confirm withdrawal")
     expect(submit).toHaveBeenCalledTimes(1)
     const [, recipient, charged, , alias] = submit.mock.calls[0]
     expect(recipient).toBe(RECIPIENT)
@@ -282,7 +282,7 @@ describe("WithdrawToWalletModal", () => {
     submit.mockImplementation(() => new Promise((resolve) => (settle = resolve)))
     await type("2")
     await click("Withdraw money")
-    await click("Confirm Withdrawal")
+    await click("Confirm withdrawal")
 
     // The prepare beat holds the user until the ceremony starts, then names what it is waiting on.
     expect(container.textContent).toContain("Preparing transaction…")
@@ -321,7 +321,7 @@ describe("WithdrawToWalletModal", () => {
     onDone.mockImplementation(() => root.render(null))
     await type("2")
     await click("Withdraw money")
-    await click("Confirm Withdrawal")
+    await click("Confirm withdrawal")
     await act(async () => settle({ localId: "w1" }))
     expect(container.textContent).toBe("")
     expect(fireEvent).toHaveBeenCalledWith("withdraw_submitted", expect.anything())
@@ -338,10 +338,10 @@ describe("WithdrawToWalletModal", () => {
     })
     await type("2")
     await click("Withdraw money")
-    await click("Confirm Withdrawal")
+    await click("Confirm withdrawal")
     await click("Cancel")
     await act(async () => continueWithdrawal())
-    expect(button("Confirm Withdrawal")).toBeDefined()
+    expect(button("Confirm withdrawal")).toBeDefined()
     expect(onDone).not.toHaveBeenCalled()
     await act(async () => root.render(null))
     expect(
@@ -360,7 +360,7 @@ describe("WithdrawToWalletModal", () => {
     })
     await type("2")
     await click("Withdraw money")
-    await click("Confirm Withdrawal")
+    await click("Confirm withdrawal")
     const cancel = button("Cancel")
     expect(cancel.disabled).toBe(false)
     await act(async () => {

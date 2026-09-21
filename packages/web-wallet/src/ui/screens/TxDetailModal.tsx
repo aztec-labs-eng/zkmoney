@@ -1,6 +1,6 @@
 /**
  * Transaction detail modal — web's counterpart of mobile's activity TxDetail sheet: counterparty
- * avatar, Type / Amount / Note / Date / Tx Hash (Aztec Scan link) / Status card, and for creator
+ * avatar, Type / Amount / Note / Date / Tx hash (Aztec Scan link) / Status card, and for creator
  * paylink rows the share section: tap-to-copy claim URL and Share (Web Share API only — hidden when
  * the browser has no share sheet).
  *

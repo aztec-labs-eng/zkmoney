@@ -105,7 +105,7 @@ describe("DepositDetailModal", () => {
   it("holds the tx-hash row while the funding transfer is still unread", async () => {
     await show(record({ phase: "broadcast", endTime: undefined, fundingTxHash: undefined }))
 
-    expect(valueOf("Tx Hash")).toBe("--")
+    expect(valueOf("Tx hash")).toBe("--")
     expect(container.textContent).toContain("--")
     expect(valueOf("Status")).toContain("Detecting funds")
   })
