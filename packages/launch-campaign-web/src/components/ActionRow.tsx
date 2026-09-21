@@ -1,15 +1,15 @@
 import type { ReactNode } from "react"
 import iconWalletLine from "../assets/icon-wallet-line.svg"
-import iconUserSharedLine from "../assets/icon-user-shared-line.svg"
+import iconXLine from "../assets/icon-x-14.svg"
 
 export type RowStatus =
   | { kind: "cta"; label: string; icon: ReactNode; highlight?: boolean; onClick: () => void }
   | { kind: "done"; label: string }
 
-/** The frame's Remix line icons for the two option-row pills (Verify / Invite). */
+/** The frame's Remix line icons for the two option-row pills (Verify / Share on 𝕏). */
 export const walletLineIcon = <img src={iconWalletLine} alt="" width={14} height={14} />
 
-export const userSharedLineIcon = <img src={iconUserSharedLine} alt="" width={14} height={14} />
+export const xLineIcon = <img src={iconXLine} alt="X" width={14} height={14} />
 
 export function ActionRow({
   icon,

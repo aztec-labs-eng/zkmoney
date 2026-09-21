@@ -557,13 +557,29 @@ button {
   z-index: 2;
 }
 
-.lcw-waitlist__headline {
+.lcw-waitlist__heading {
   margin: 0 0 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.lcw-waitlist__headline {
+  margin: 0;
   font-size: 40px;
   font-weight: 800;
   line-height: 1;
   letter-spacing: 0.4px;
   color: #fff;
+}
+
+.lcw-waitlist__subhead {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--text-secondary);
 }
 
 .lcw-waitlist__content .lcw-tagcard {
@@ -626,6 +642,18 @@ button {
   display: none !important;
 }
 
+/* Badge on the bell's top-right corner. */
+.lcw-claim-until__dot {
+  position: absolute;
+  left: 14px;
+  top: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-green);
+  box-shadow: 0 0 4px rgba(86, 231, 157, 0.8);
+}
+
 .lcw-claim-until__label {
   color: var(--text-secondary);
 }
@@ -634,7 +662,8 @@ button {
   color: #fff;
 }
 
-.lcw-waitlist__subhead {
+/* Heading over the options card. */
+.lcw-waitlist__earn-heading {
   margin: 0 0 12px;
   font-size: 18px;
   line-height: 1.4;
@@ -687,8 +716,7 @@ button {
 }
 
 .lcw-waitlist__buy-helper {
-  /* Sits directly under the button: pulls most of the column's 12px gap back. */
-  margin: -8px 0 0;
+  margin: 0;
   font-size: 12px;
   text-align: center;
   color: var(--text-secondary);
@@ -731,11 +759,19 @@ button {
   pointer-events: none;
 }
 
-.lcw-tagcard__pill {
+.lcw-tagcard__head {
   position: absolute;
   top: 33px;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  z-index: 1;
+}
+
+.lcw-tagcard__pill {
   margin: 0;
   display: flex;
   align-items: center;
@@ -813,6 +849,13 @@ button {
 
 .lcw-tagcard__pill span {
   font-weight: 400;
+  color: #bfc2d7;
+}
+
+.lcw-tagcard__caption {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 500;
   color: #bfc2d7;
 }
 
@@ -1020,9 +1063,11 @@ button {
   white-space: nowrap;
 }
 
+/* Rows are one line each (39px in the frame); the subtext never wraps under the CTA pill. */
 .lcw-row__subtext {
   font-size: 12px;
   color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .lcw-row__cta {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import iconBell from "../assets/icon-bell.svg"
 import { FRIENDS_FOR_FREE_TAG } from "../../lib/rewards/constants"
-import { ActionRow, userSharedLineIcon, walletLineIcon } from "../components/ActionRow"
+import { ActionRow, walletLineIcon, xLineIcon } from "../components/ActionRow"
 import { Backdrop, GradientButton, LandingHeader } from "../components/Chrome"
 import { ConfettiBurst } from "../components/ConfettiBurst"
 import { TagCard } from "../components/TagCard"
@@ -54,7 +54,10 @@ export function Waitlist() {
       {justJoined && <ConfettiBurst />}
       <LandingHeader />
       <main className="lcw-waitlist__content">
-        <h1 className="lcw-waitlist__headline">You reserved</h1>
+        <div className="lcw-waitlist__heading">
+          <h1 className="lcw-waitlist__headline">Tag reserved</h1>
+          <p className="lcw-waitlist__subhead">Earn it free, or buy it and get in today</p>
+        </div>
         <TagCard
           handle={user.handle}
           friendsNeeded={FRIENDS_FOR_FREE_TAG}
@@ -71,14 +74,14 @@ export function Waitlist() {
           onBlur={() => setTipSuppressed(false)}
         >
           <img src={iconBell} alt="" width={14} height={14} />
+          <span className="lcw-claim-until__dot" />
           <span className="lcw-claim-until__label">CLAIM TAG BEFORE</span>
           <span className="lcw-claim-until__value">{deadlineFormat.format(reservedUntil)}</span>
-          <span className="lcw-status__dot" />
           <span className="lcw-tooltip" role="tooltip" aria-hidden>
             Remind me before my reservation ends
           </span>
         </button>
-        <p className="lcw-waitlist__subhead">Claim a free tag</p>
+        <p className="lcw-waitlist__earn-heading">Claim a free tag</p>
         <div className="lcw-waitlist__earn">
           <div className="lcw-waitlist__earn-actions">
             <ActionRow
@@ -96,13 +99,15 @@ export function Waitlist() {
               }
             />
             <hr className="lcw-waitlist__divider" />
+            {/* Where this CTA lands (the invite sheet vs. the X intent directly) is an open design
+                question; it keeps the invite sheet, row 2's previous target, until design answers. */}
             <ActionRow
-              title="Share on Socials"
+              title="Share on socials"
               subtext={`Signup ${FRIENDS_FOR_FREE_TAG} friends for a free tag · ${friends} of ${FRIENDS_FOR_FREE_TAG} joined`}
               status={{
                 kind: "cta",
-                label: "Share",
-                icon: userSharedLineIcon,
+                label: "Share on",
+                icon: xLineIcon,
                 onClick: () => openFlow("invite"),
               }}
             />
