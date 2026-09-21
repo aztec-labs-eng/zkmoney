@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { NO_WAIT } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -37,6 +37,10 @@ const L2_RPC = process.env.SANDBOX_URL ?? "http://localhost:8080"
 
 const l1 = makeRpc(L1_RPC)
 const l1Tip = async () => Number(await l1("eth_blockNumber"))
+const CHECKPOINT_PROPOSED_TOPIC =
+  "0x6ff492bf2b4ca1b93a175167d14b3e46085b935cab3f39ca94013000799b93a0"
+
+const uint256Topic = (value: number) => `0x${BigInt(value).toString(16).padStart(64, "0")}`
 
 const waitUntil = async (pred: () => Promise<boolean> | boolean, timeoutMs: number) => {
   const start = Date.now()
@@ -89,10 +93,13 @@ describe("reorg e2e (sandbox)", () => {
   let adminAddress: any
   let sendOptions: any
   let storage: TransactionStorage
+  let rollupAddress: string
 
   const txHashObjs = new Map<string, unknown>()
   const outcomes: ConfirmationOutcome[] = []
+  const activeMonitors = new Set<ReorgMonitor>()
   let healTimer: ReturnType<typeof setInterval> | null = null
+  let nonceHealingPaused = false
 
   const receiptNode = {
     getTxReceipt: async (txHash: string): Promise<ReorgTxReceiptLike> => {
@@ -119,6 +126,7 @@ describe("reorg e2e (sandbox)", () => {
       console.log("[reorg e2e] outcome", JSON.stringify(o))
     })
     monitor.start()
+    activeMonitors.add(monitor)
     return monitor
   }
 
@@ -171,29 +179,39 @@ describe("reorg e2e (sandbox)", () => {
     const sent = await sendAccountDeploy()
     const hash = sent.txHash.toString().toLowerCase()
     txHashObjs.set(hash, sent.txHash)
-    // The L1 tip from the latest poll that still saw the tx un-checkpointed. The checkpoint's
-    // L1 tx is therefore above it, so unwinding back to it is the SMALLEST rollback that
-    // removes the checkpoint. Read the tip before the receipt so a checkpoint landing between
-    // the two reads can only make this too low (still a valid unwind), never too high.
-    let tipBeforeCheckpoint = await l1Tip()
     // "proposed" is only the gossiped L2 block; the tx is not on L1 until its block is
     // CHECKPOINTED. Rolling back earlier cannot touch it, so wait for the checkpoint — keeping
     // the builder fed, since a chain left idle mid-reconcile can sit on a pending tx for minutes.
     await waitForWithActivity(
       `${label} checkpointed on L1`,
       async () => {
-        const tip = await l1Tip()
         const r = await receiptNode.getTxReceipt(hash)
         if (r.status === "checkpointed" || r.status === "proven" || r.status === "finalized") {
           return true
         }
-        tipBeforeCheckpoint = tip
         return false
       },
       420_000,
     )
     const receipt = await receiptNode.getTxReceipt(hash)
-    return { hash, blockNumber: receipt.blockNumber!, tipBeforeCheckpoint }
+    const checkpointNumber = receipt.blockNumber!
+    const logs = (await l1("eth_getLogs", [
+      {
+        address: rollupAddress,
+        fromBlock: "0x0",
+        toBlock: "latest",
+        topics: [CHECKPOINT_PROPOSED_TOPIC, uint256Topic(checkpointNumber)],
+      },
+    ])) as Array<{ blockNumber?: string }>
+    const checkpointL1Blocks = logs
+      .map((log) => (log.blockNumber ? Number(log.blockNumber) : Number.NaN))
+      .filter(Number.isFinite)
+    if (checkpointL1Blocks.length !== 1) {
+      throw new Error(
+        `expected one canonical L1 checkpoint log for checkpoint ${checkpointNumber}, got ${checkpointL1Blocks.length}`,
+      )
+    }
+    return { hash, blockNumber: checkpointNumber, checkpointL1Block: checkpointL1Blocks[0] }
   }
 
   const rowFor = async (hash: string) => {
@@ -232,7 +250,8 @@ describe("reorg e2e (sandbox)", () => {
     sendOptions = await wallet.getDefaultSendOptions(adminAddress)
 
     const info = await node.getNodeInfo()
-    setActiveNetworkId(String(info.l1ContractAddresses.rollupAddress))
+    rollupAddress = String(info.l1ContractAddresses.rollupAddress)
+    setActiveNetworkId(rollupAddress)
 
     const adapter = new InMemoryStorageAdapter()
     AccountStorage.get(adapter)
@@ -241,7 +260,14 @@ describe("reorg e2e (sandbox)", () => {
     // A rollback rewinds the sequencer publisher's L1 account nonce while its cached nonce
     // manager keeps counting; the next checkpoint parks behind the gap and the rollup
     // freezes. Heal continuously so post-reorg re-inclusion can actually happen.
-    healTimer = setInterval(() => void healNonceGaps(L1_RPC).catch(() => {}), 3_000)
+    healTimer = setInterval(() => {
+      if (!nonceHealingPaused) void healNonceGaps(L1_RPC).catch(() => {})
+    }, 3_000)
+  })
+
+  afterEach(() => {
+    for (const monitor of activeMonitors) monitor.stop()
+    activeMonitors.clear()
   })
 
   afterAll(async () => {
@@ -274,8 +300,8 @@ describe("reorg e2e (sandbox)", () => {
    * Send one tx, seed its row, wait for the monitor to stamp the block anchor,
    * then roll L1 back past the tx's checkpoint. One tx per cycle, reorged right after
    * checkpointing: the prover-delayed sandbox keeps recent blocks unproven and unwindable.
-   * No mining hold — the automine sequencer re-includes restored txs at the same height
-   * within milliseconds, and the hash-aware anchor compare is what detects it.
+   * Mining stays paused until the wallet observes the unwind. Otherwise anvil can re-mine the
+   * rolled-back checkpoint before the node sees the replacement chain, producing no reorg at all.
    */
   const includeAndReorg = async (
     kind: "send" | "receive",
@@ -293,16 +319,32 @@ describe("reorg e2e (sandbox)", () => {
     )
     const anchorHash = (await rowFor(tx.hash)).blockHash
 
-    // Unwind back to just under the checkpoint: the minimum that removes the tx from L1, so
-    // it regresses to pending in the pool and can be re-included. `extraDepth` is what
-    // deliberately overshoots the tx's proof anchor for the no-recover legs, making the pool
-    // evict it instead (dropped -> terminal failed). Anchoring depth to the checkpoint rather
-    // than to a pre-send tip keeps the two legs distinct no matter how many L1 blocks the
-    // checkpoint took to land — that span is wall-clock-dependent, and on a slow/cold chain it
-    // is deep enough to evict on its own, collapsing the recover leg into the failure path.
-    const depth = (await l1Tip()) - tx.tipBeforeCheckpoint + (opts.extraDepth ?? 0)
+    // Unwind back to just under the exact L1 block carrying the checkpoint: the minimum that
+    // removes the tx from L1, so it regresses to pending in the pool and can be re-included.
+    // Polling an L1 tip beside the L2 receipt is racy: the receipt can lag the checkpoint by a
+    // block, making a computed rollback one block too shallow. `extraDepth` is the deliberate
+    // overshoot for no-recover legs, where the pool should evict the tx.
+    const depth = (await l1Tip()) - tx.checkpointL1Block + 1 + (opts.extraDepth ?? 0)
     expect(depth).toBeGreaterThan(0)
-    await reorgL1(L1_RPC, depth)
+    nonceHealingPaused = true
+    try {
+      const { resume } = await reorgL1(L1_RPC, depth, { holdMining: true })
+      try {
+        await waitForWithActivity(
+          "wallet observed the L1 rollback while mining was held",
+          async () =>
+            outcomesFor(tx.hash).some(
+              (outcome) => outcome.type === "demoted" || outcome.type === "failed",
+            ) || (await finalizedDespiteRollback(tx.hash)),
+          REORG_DETECT_MS,
+        )
+      } finally {
+        await resume()
+      }
+    } finally {
+      nonceHealingPaused = false
+      await healNonceGaps(L1_RPC)
+    }
     return { monitor, tx, anchorHash }
   }
 

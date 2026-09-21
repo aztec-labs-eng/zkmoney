@@ -3,15 +3,14 @@ name: CI — Reorg E2E
 # Standalone shard for the forced-L1-rollback e2e. Shares ci-sandbox's contract-artifacts
 # and sdk-chain cache keys, so whichever workflow runs first on a commit warms the rest.
 #
-# Not a PR gate: the suite is reliable against a warmed local network but has three
-# deterministic failure modes on a virgin chain (docs/reorg-verification.md, "Known
-# fresh-chain instability"), and a CI runner is always one.
+# Kept as a dedicated shard because it owns a live sandbox and exercises multi-minute
+# reorg/grace-window behavior rather than the package-local sandbox-free test contract.
 
 on:
   workflow_dispatch:
   # workflow_dispatch only fires once the file is on the default branch, so until this
   # lands on `next` a PR event is the only way to exercise it. Scoped to the harness
-  # rather than the reorg sources, since the suite isn't a trustworthy gate yet.
+  # and its rollback driver; wallet behavior is covered by the package-local unit suite.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
