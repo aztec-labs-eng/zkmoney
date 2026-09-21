@@ -2,11 +2,13 @@ import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
 import { Network, createClassArtifactResolver } from "@obsidion/sdk"
 import { admissionGateFrom, campaignOriginFrom } from "./campaignOrigin"
 import {
+  createArtifactPinResolver,
   resolveWalletProfile,
   type ConfigProfileErrorCode,
   type WalletProfileBoot,
   type ResolveWalletProfileInput,
 } from "@obsidion/config-client"
+import { setWebClassArtifactResolver } from "./classArtifacts"
 import {
   DEFAULT_FPC_REFUEL_THRESHOLD,
   l1ChainIdForNetwork,
@@ -436,18 +438,30 @@ export async function resolveBootConfig(
   const runtime = input.runtime ?? runtimeEndpoints()
   const base = loadConfig(env, runtime)
   const merged = mergeProfileConfig(env, base, boot, runtime)
+  // Transitional cutover: a profile pin owns resolution as soon as it is published; until then,
+  // deployments keep the #1831 catalog baked into the bundle. The removal PR deletes this legacy
+  // branch only after production and staging have verified pinned manifests.
+  const resolveClassArtifact = boot.version.artifactManifestSha256
+    ? createClassArtifactResolver(
+        createArtifactPinResolver({
+          profileUrl,
+          profileId: boot.profile.profileId,
+          versionId: boot.versionId,
+          expectedSha256: boot.version.artifactManifestSha256,
+          fetchImpl: input.fetchImpl,
+        }),
+        input.fetchImpl,
+      )
+    : env.VITE_CLASS_ARTIFACT_CATALOG
+    ? createClassArtifactResolver(JSON.parse(env.VITE_CLASS_ARTIFACT_CATALOG), input.fetchImpl)
+    : undefined
+  setWebClassArtifactResolver(resolveClassArtifact)
   return seed(request, {
     config: merged,
     contractServiceOptions: {
       source: "profile",
       config: boot.snapshot,
-      ...(env.VITE_CLASS_ARTIFACT_CATALOG
-        ? {
-            resolveClassArtifact: createClassArtifactResolver(
-              JSON.parse(env.VITE_CLASS_ARTIFACT_CATALOG),
-            ),
-          }
-        : {}),
+      ...(resolveClassArtifact ? { resolveClassArtifact } : {}),
       // The same pointer `getConfig()` now serves, so ContractService and every other oxide
       // consumer read one value.
       oxideEnvProfile: merged.oxideProfile,

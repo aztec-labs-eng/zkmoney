@@ -290,6 +290,24 @@ if [ "${ACTION}" = finalize ]; then
   # again here: publish-profile and promote must agree on the exact bytes the new tasks rolled on.
   echo "${doc}" | jq . > "${OUT_FILE}"
 
+  artifact_manifest="${ARTIFACT_MANIFEST_PATH:-}"
+  if [ -n "${artifact_manifest}" ]; then
+    [ -f "${artifact_manifest}" ] ||
+      { echo "finalize: no artifact manifest at ${artifact_manifest}" >&2; exit 1; }
+    artifact_version="$(jq -er .versionId "${artifact_manifest}")" ||
+      { echo "finalize: ${artifact_manifest} has no versionId" >&2; exit 1; }
+    [ "${artifact_version}" = "${ver}" ] ||
+      { echo "finalize: artifact manifest version ${artifact_version} != profile version ${ver}" >&2; exit 1; }
+    artifact_profile="$(jq -er .profileId "${artifact_manifest}")" ||
+      { echo "finalize: ${artifact_manifest} has no profileId" >&2; exit 1; }
+    [ "${artifact_profile}" = "${PROFILE_ID}" ] ||
+      { echo "finalize: artifact manifest profile ${artifact_profile} != ${PROFILE_ID}" >&2; exit 1; }
+    artifact_manifest_sha="$(node -e 'const fs=require("fs"),c=require("crypto"); process.stdout.write(c.createHash("sha256").update(fs.readFileSync(process.argv[1])).digest("hex"))' "${artifact_manifest}")"
+    jq --arg ver "${ver}" --arg sha "${artifact_manifest_sha}" \
+      '.versions[$ver].artifactManifestSha256 = $sha' "${OUT_FILE}" > "${OUT_FILE}.artifact"
+    mv "${OUT_FILE}.artifact" "${OUT_FILE}"
+  fi
+
   # The store accepts only what the profile validator accepts — the same rulebook CI runs over
   # committed profiles (schema plus current-resolution), so finalize can never publish a document
   # no client could load.
@@ -300,6 +318,21 @@ if [ "${ACTION}" = finalize ]; then
   if [ "${CS_BUCKET}" = NONE ]; then
     echo "::warning::config-service infra disabled for ${TARGET} — profile composed at ${OUT_FILE} but NOT persisted"
     exit 0
+  fi
+
+  if [ -n "${artifact_manifest}" ]; then
+    artifact_args=(--profile "${OUT_FILE}" --generation "${GENERATION}" --bucket "${CS_BUCKET}"
+      --no-stamp --artifact-manifest "${artifact_manifest}"
+      --public-origin "${ARTIFACT_PUBLIC_ORIGIN:?ARTIFACT_PUBLIC_ORIGIN unset}" --artifacts-only)
+    if [ -n "${ARTIFACT_BLOB_DIR:-}" ]; then
+      [ -d "${ARTIFACT_BLOB_DIR}" ] ||
+        { echo "finalize: no artifact blob directory at ${ARTIFACT_BLOB_DIR}" >&2; exit 1; }
+      for artifact_blob in "${ARTIFACT_BLOB_DIR}"/*.json; do
+        [ -e "${artifact_blob}" ] || continue
+        artifact_args+=(--artifact-blob "${artifact_blob}")
+      done
+    fi
+    pnpm --dir packages/backend/config-service --silent publish:profile -- "${artifact_args[@]}"
   fi
 
   # A key another publish allocated is never overwritten. A re-run of this same commit may correct
