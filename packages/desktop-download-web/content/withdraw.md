@@ -21,9 +21,10 @@ taking longer than that.
 
 Two amounts come out of what you withdraw, and the address you entered receives what is left.
 
-- **A tip of 0.10 DAI** pays whoever sends the last Ethereum transaction. Anybody may do that job,
-  and nobody must.
-- **0.10 DAI** goes to the contract that pays your network fees.
+- **0.10 DAI** pays for the Ethereum transaction that releases your funds. Anybody can send that
+  transaction, and nobody has to.
+- **0.10 DAI** tops up the fee-paying contract, a standalone contract that covers network fees for
+  everyone using zk.money.
 
 ## What to watch for
 

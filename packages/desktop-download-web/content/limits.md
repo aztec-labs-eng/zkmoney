@@ -29,34 +29,35 @@ The caps exist for two reasons. They hold down the loss in the failure described
 
 ## What it costs
 
-**Funds in.** Two fixed amounts come out of a deposit: 0.25 pays the relayer that moves your deposit
-from its arrival address into the network, and 0.10 funds the contract that pays your network fees.
-So about $0.35 leaves a deposit before it reaches your balance.
+**The tag.** Claiming a tag costs $4.90, and another $0.10 goes to the fee-paying contract. Both
+come out of your first deposit of $15 in DAI, so you start with $10. The sign-up flow can waive the
+$4.90: see [Get started](/docs/get-started). A waived claim asks for $5 and takes $0.60 in fees, so
+you start with $4.40.
 
-**Funds out.** A withdrawal pays 0.10 to whoever sends the last Ethereum transaction, and 0.10 to
-the fee contract. Both come out of the amount you withdraw. You receive the rest.
+**Deposits.** Two fixed amounts come out of every deposit. 0.25 pays whoever moves your deposit into
+zk.money, because they pay the Ethereum gas for it. 0.10 tops up the fee-paying contract, a
+standalone contract that covers network fees for everyone using zk.money. So about $0.35 comes off a
+deposit before the rest reaches your balance.
+
+**Withdrawals.** Two amounts come out of what you withdraw, both 0.10. One pays for the Ethereum
+transaction that releases your funds. The other tops up the fee-paying contract. You receive the
+rest.
 
 **The swap.** If you deposit USDC or USDT, the deposit contract swaps it to DAI through Curve. You
 pay the price of that swap. The swap sets no price floor. You take the market price at that moment,
-whatever it is. A deposit of 100 USDC does not become 100 DAI.
+whatever it is. A deposit of 100 USDC does not necessarily become 100 DAI.
 
 **Network fees inside zk.money.** No network fees are paid in zk.money today. You get **100 free
-transactions per day**.
-A payment, a withdrawal, a payment link and a cancel each use one.
+transactions per day**. A payment, a withdrawal, a payment link and a cancel each use one
+transaction.
 
-Sponsorship is not guaranteed. It stops while the contract that funds it is empty, and while the
-Aztec Network's fee is higher than that contract will pay. You cannot pay a network fee out of your
+Sponsorship is not guaranteed. It stops while the fee-paying contract is empty, and while the Aztec
+Network's fee is higher than that contract will pay. You cannot pay a network fee out of your
 balance instead, so your transactions wait until sponsorship resumes.
 
 **Ethereum gas.** You pay the gas on your own deposit transaction. You pay gas again only if you do
 a job yourself: "Sweep now" on a late deposit, the last transaction of a withdrawal that no relayer
 finalises, or sending a failed deposit back to an address you control.
-
-**The tag.** Claiming a tag costs a one-time price of $4.90, shown as the tag price on the deposit
-screen. With the $0.10 that funds the fee contract, $5 comes out of a first deposit of $15 in DAI,
-and the remaining $10 opens your balance. The sign-up flow can waive the tag price: see
-[Get started](/docs/get-started). A waived claim asks for $5 and opens a balance of $4.40, because
-the relayer's $0.50 and the $0.10 still come out.
 
 There is no charge beyond the amounts above.
 
