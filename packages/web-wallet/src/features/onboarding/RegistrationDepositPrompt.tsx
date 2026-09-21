@@ -5,13 +5,16 @@ import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
+import { useDepositAdmission } from "../identity/admission"
 import { RegistrationSheet } from "./RegistrationSheet"
 import { fundingAssetsLabel } from "./steps/DepositTermsRows"
 import { awaitingDepositRecord } from "./SecureNameNoticeCard"
+import { registrationRecoveryNeeded, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import {
   depositChainLabel,
   signedRegistrationAmounts,
   termsUnpriced,
+  useDepositSkim,
   useRegistrationAmounts,
   useRegistrationTerms,
   useSweepDeductions,
@@ -58,6 +61,11 @@ export function RegistrationDepositPrompt() {
       ? { token: record.depositToken as Address, address: record.sipaAddress as Address }
       : null,
   )
+  // The same recovery rule as the Home hero and the pending step: an earned registration whose
+  // address something reached under a quote the earned price cannot use is recovered, never topped up.
+  const depositAdmitted = useDepositAdmission(record)
+  const refunded = useRegistrationRefunded(record)
+  const sweepFee = useDepositSkim(config, record !== null && open)
   const [nowMs, setNowMs] = useState(() => Date.now())
   useEffect(() => {
     if (!record || !open) return
@@ -73,10 +81,21 @@ export function RegistrationDepositPrompt() {
   const deadline = terms?.deadline && terms.deadline > 0 ? terms.deadline : undefined
   const expired = deadline !== undefined && nowMs > deadline * 1000
   const wrongChain = record.l1ChainId !== config.l1ChainId
+  const recovery = registrationRecoveryNeeded(
+    record,
+    terms,
+    { depositAdmitted, refunded, reached: received > 0n || record.fundedAt !== undefined },
+    sweepFee || undefined,
+  )
   const claimPage = () => navigate(`/claim/${record.tag}`)
+  const recoveryPage = () => navigate(`/claim/${record.tag}?recovery=1`)
 
   const note = wrongChain
     ? "This claim was started on a different network. Open the wallet on that network to finish it."
+    : recovery
+    ? refunded
+      ? "The original deposit was recovered. Request a new address at the earned price. Do not send more to the old address."
+      : "The old deposit address cannot use the earned price. Recover its funds before requesting a new address. Do not send more to it."
     : expired
     ? `Your reservation for @${record.tag} ended. Register it again if it is still available.`
     : undefined
@@ -85,12 +104,12 @@ export function RegistrationDepositPrompt() {
     <RegistrationSheet
       variant="wallet"
       tag={record.tag}
-      title="Activate account"
+      title={recovery && !wrongChain ? "Registration needs recovery" : "Activate account"}
       deadline={expired ? undefined : deadline}
       note={note}
       onClose={onClose}
       payment={
-        wrongChain || expired
+        wrongChain || recovery || expired
           ? undefined
           : {
               address: record.sipaAddress as Address,
@@ -109,7 +128,13 @@ export function RegistrationDepositPrompt() {
       }
       actions={
         <div className="ww-deposit-actions">
-          {expired && !wrongChain && (
+          {recovery && !wrongChain && (
+            <PrimaryGradientButton
+              title={refunded ? "Request a new address" : "Recover deposit"}
+              onClick={recoveryPage}
+            />
+          )}
+          {expired && !recovery && !wrongChain && (
             <PrimaryGradientButton title={`Register @${record.tag} again`} onClick={claimPage} />
           )}
           <button

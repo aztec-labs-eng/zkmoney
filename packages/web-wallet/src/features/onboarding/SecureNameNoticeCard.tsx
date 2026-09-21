@@ -21,7 +21,7 @@ import {
 } from "./registrationTerms"
 import { formatDepositAmount } from "./steps/DepositTermsRows"
 
-import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
+import { registrationRecoveryNeeded, useRegistrationRefunded } from "./registrationQuoteRecovery"
 
 const CLOCK_MS = 60_000
 
@@ -104,9 +104,12 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   }
 
   if (!record) return null
-  const needsRefund =
-    (depositAdmitted || (refunded && terms?.earnedExpected === true)) &&
-    registrationNeedsRefund(record, terms, true, sweepFee || undefined)
+  const needsRefund = registrationRecoveryNeeded(
+    record,
+    terms,
+    { depositAdmitted, refunded },
+    sweepFee || undefined,
+  )
   // A past refund holds this hero only while the restart it calls for is still owed: a registration
   // resumed under the corrected quote wants its deposit again.
   if (depositAdmitted || needsRefund) {

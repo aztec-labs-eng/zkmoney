@@ -98,6 +98,7 @@ const {
 const { saveRegistrationTerms } = await import("../src/features/onboarding/registrationTerms")
 const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
+const { recordDepositAdmission } = await import("../src/features/identity/admission")
 
 const ACCOUNT = "0x00000000000000000000000000000000000000f1"
 const L2_ADDRESS = `0x${"22".repeat(32)}` as Hex
@@ -262,6 +263,74 @@ describe("RegistrationDepositPrompt", () => {
     await settleReads()
     expect(container.textContent).toContain("Deposit received")
     expect(container.textContent).not.toContain("Send $15.00 or more")
+  })
+
+  it("an earned deposit against a quote the earned price cannot use is recovered, never topped up", async () => {
+    // $5 landed and admitted at an address committed to the paid $10 + $5 quote.
+    await pendingName({ fee: "10000000000000000000" })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
+      fee: "10000000000000000000",
+      minDeposit: "5000000000000000000",
+      feeWaived: false,
+      earnedExpected: true,
+    })
+    h.balance = 5n * 10n ** 18n
+    expect(recordDepositAdmission(getPendingStore().current()!, h.balance)).toBe(true)
+    await render()
+    await settleReads()
+    await settleReads()
+    const text = container.textContent!
+    expect(text).toContain("Registration needs recovery")
+    expect(text).toContain("Recover its funds before requesting a new address")
+    expect(text).not.toContain("Send at least")
+    expect(text).not.toContain("Send $")
+    expect(container.querySelector('[aria-label^="Copy deposit address"]')).toBeNull()
+    expect(button("Connect your wallet")).toBeUndefined()
+    await act(async () => button("Recover deposit")!.click())
+    expect(h.navigate).toHaveBeenCalledWith("/claim/taga?recovery=1")
+  })
+
+  it("a deposit the sheet itself sees at an incompatible address is recovered before it is admitted", async () => {
+    await pendingName({ fee: "10000000000000000000" })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
+      fee: "10000000000000000000",
+      minDeposit: "5000000000000000000",
+      feeWaived: false,
+      earnedExpected: true,
+    })
+    // Below the earned total: nothing admits it, the address still holds it.
+    h.balance = 3n * 10n ** 18n
+    await render()
+    await settleReads()
+    await settleReads()
+    expect(container.textContent).toContain("Registration needs recovery")
+    expect(container.textContent).not.toContain("Send at least")
+    expect(container.querySelector('[aria-label^="Copy deposit address"]')).toBeNull()
+  })
+
+  it("an earned deposit under the earned quote is received, not recovered", async () => {
+    await pendingName({ fee: "0" })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
+      fee: "0",
+      minDeposit: "5000000000000000000",
+      feeWaived: true,
+      earnedExpected: true,
+    })
+    h.balance = 5n * 10n ** 18n
+    await render()
+    await settleReads()
+    await settleReads()
+    expect(container.textContent).toContain("Deposit received")
+    expect(container.textContent).not.toContain("Registration needs recovery")
   })
 
   it("an expired reservation hides the address and leads to registering again", async () => {
