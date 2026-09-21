@@ -24,12 +24,16 @@ import { DepositFact } from "./DepositFact"
 import { DepositHashFact } from "./DepositHashFact"
 import { DepositStatusValue } from "./DepositStatusValue"
 
-/** Per-phase sheet status: a pending label while in flight, then Completed / Cancelled / Recovered. */
+/**
+ * Per-phase sheet status: a pending label while in flight, then Completed / Cancelled / Recovered.
+ * The phases where money is inbound but uncredited share the design's one word for that, Receiving;
+ * an address nobody has sent to yet has not received anything, and the legs past L1 name their step.
+ */
 const PHASE_STATUS: Record<SIPADepositPhase, { label: string; badge: StatusBadgeStyle }> = {
   resolved: { label: "Awaiting funds", badge: "pending" },
-  funding: { label: "Waiting for L1 confirmation", badge: "pending" },
-  funded: { label: "Detecting funds", badge: "pending" },
-  broadcast: { label: "Detecting funds", badge: "pending" },
+  funding: { label: "Receiving", badge: "pending" },
+  funded: { label: "Receiving", badge: "pending" },
+  broadcast: { label: "Receiving", badge: "pending" },
   sweeping: { label: "Sweeping into Aztec", badge: "pending" },
   pendingClaim: { label: "Claiming on Aztec", badge: "pending" },
   claimed: { label: "Completed", badge: "awaitingClaim" },
@@ -97,7 +101,7 @@ export function DepositDetailModal({
         <GradientText size={32} weight={700}>
           {headline}
         </GradientText>
-        <small>{record.endTime ? whenLabel(record.endTime) : "--"}</small>
+        <small>{whenLabel(record.endTime ?? record.startTime)}</small>
       </div>
 
       {notice && <p className="ww-txd__notice">{notice}</p>}

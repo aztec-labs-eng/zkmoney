@@ -27,6 +27,7 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { DepositDetailModal } = await import("../src/ui/screens/DepositDetailModal")
+const { whenLabel } = await import("../src/ui/detailRows")
 
 declare global {
   // eslint-disable-next-line no-var
@@ -74,6 +75,9 @@ describe("DepositDetailModal", () => {
   /** The figure the sheet leads with, above the facts card. */
   const headline = () => container.querySelector(".ww-sheet__title span")?.textContent?.trim()
 
+  /** The date under that figure. */
+  const subtitle = () => container.querySelector(".ww-sheet__title small")?.textContent?.trim()
+
   const show = (r: SIPADepositRecord) =>
     act(async () => {
       root.render(<DepositDetailModal record={r} onClose={vi.fn()} />)
@@ -110,7 +114,14 @@ describe("DepositDetailModal", () => {
 
     expect(valueOf("Tx Hash")).toBe("--")
     expect(container.textContent).toContain("--")
-    expect(valueOf("Status")).toContain("Detecting funds")
+    expect(valueOf("Status")).toContain("Receiving")
+  })
+
+  it("dates a pending deposit by when it started, having no end to date it by", async () => {
+    await show(record({ phase: "funding", endTime: undefined }))
+
+    expect(subtitle()).toBe(whenLabel(1_700_000_000_000))
+    expect(subtitle()).not.toBe("--")
   })
 
   it("shows dollar amounts and Completed once the deposit has credited", async () => {
