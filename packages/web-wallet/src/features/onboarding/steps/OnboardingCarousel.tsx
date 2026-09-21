@@ -10,7 +10,7 @@ const slides = (handle: string) => [
   {
     img: slide1,
     title: `You're ${handle}.zk.money`,
-    body: "Anyone can send to your @tag, but no one can see the amount, or who sent it.",
+    body: "Anyone can send funds to your @tag, but no one can see the amounts sent or who sent it.",
   },
   {
     img: slide2,
@@ -20,7 +20,7 @@ const slides = (handle: string) => [
   {
     img: slide3,
     title: "Early access means priority access to new features",
-    body: "Shape zk.money and make payments private the default",
+    body: "Shape zk.money and make payments private the default.",
   },
 ]
 
