@@ -10,6 +10,7 @@ import { InvitationChrome } from "../onboarding/InvitationChrome"
 import { OnboardingScreen } from "../onboarding/OnboardingScreen"
 import { clearTicketSignup, stashClaimLink, stashTicketSignup } from "./claimStash"
 import { useGoldenTicketOffer } from "./goldenTicketOffer"
+import { ticketSignupCommitted } from "./ticketContinuation"
 import { ClaimProgressModal } from "./ClaimProgressModal"
 import { ClaimToL1Modal } from "./ClaimToL1Modal"
 import { cashOutLink, planCashOutSwap } from "./paylinkExit"
@@ -52,6 +53,16 @@ export function PaylinkVisitorScreen({
   useEffect(() => {
     stashClaimLink(link.fragment)
   }, [link.fragment])
+
+  // Leaving the page (Close, back, another route) before the tag is claimed drops the ticket
+  // intent; the link stays stashed for an ordinary claim. Once the ticket bought a registration
+  // the marker is that signup's continuation and outlives this page.
+  useEffect(() => {
+    if (!ticketSignup) return
+    return () => {
+      if (!ticketSignupCommitted(link.fragment)) clearTicketSignup()
+    }
+  }, [ticketSignup, link.fragment])
 
   const known = uses !== undefined
   const canCashOut = !!uses && uses > 0
@@ -219,10 +230,8 @@ export function PaylinkVisitorScreen({
           <OnboardingScreen
             embedded
             ticketSignup
-            // Nothing is committed before the tag is claimed: leaving here drops the ticket intent
-            // and keeps the link stashed for an ordinary claim.
+            // Back to the choice; the effect above drops the uncommitted ticket intent.
             onExit={() => {
-              clearTicketSignup()
               setTicketSignup(false)
               setSignup(false)
             }}

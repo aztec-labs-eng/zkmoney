@@ -7,7 +7,11 @@ import { PendingRegistrationStore, type PendingRegistrationRecord } from "@obsid
 import type { Hex } from "viem"
 import { saveRegistrationTerms } from "../src/features/onboarding/registrationTerms"
 import { stashClaimLink, stashTicketSignup } from "../src/features/paylink/claimStash"
-import { ticketSignupContinuation } from "../src/features/paylink/ticketContinuation"
+import {
+  boundTicketSignup,
+  ticketSignupCommitted,
+  ticketSignupContinuation,
+} from "../src/features/paylink/ticketContinuation"
 import { webStorage } from "../src/platform/storage/WebStorageAdapter"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
@@ -38,6 +42,7 @@ const terms = (over: Partial<Parameters<typeof saveRegistrationTerms>[0]> = {}) 
     minDeposit: "0",
     feeWaived: true,
     paylinkFunded: true,
+    paylinkFragment: "paylink-frag",
     ...over,
   })
 const stash = (fragment = "paylink-frag") =>
@@ -96,5 +101,51 @@ describe("ticketSignupContinuation", () => {
     expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS)).toBeNull()
     terms({ tag: "other" })
     expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS)).toBeNull()
+  })
+
+  it("a later link cannot attach to the signup an earlier link paid for", async () => {
+    await PendingRegistrationStore.get(webStorage).upsert(ACCOUNT, {}, record())
+    terms()
+    stash()
+    expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS)).not.toBeNull()
+    // Another visitor picked link B on this tab and walked away; A's terms are still the last signed.
+    stash("link-b")
+    expect(ticketSignupContinuation("link-b", L2_ADDRESS)).toBeNull()
+    terms({ paylinkFragment: undefined })
+    stash()
+    expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS)).toBeNull()
+  })
+})
+
+describe("boundTicketSignup / ticketSignupCommitted", () => {
+  beforeEach(() => {
+    localStorage.clear()
+    sessionStorage.clear()
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+  })
+
+  it("only the marker for the link the terms name is the registration's own", () => {
+    const bound = {
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: 1,
+      feeWaived: true,
+      paylinkFunded: true,
+      paylinkFragment: "paylink-frag",
+    }
+    expect(boundTicketSignup(bound)).toBeNull()
+    stash()
+    expect(boundTicketSignup(bound)?.fragment).toBe("paylink-frag")
+    expect(boundTicketSignup({ ...bound, paylinkFragment: "other" })).toBeNull()
+    expect(boundTicketSignup({ ...bound, paylinkFragment: undefined })).toBeNull()
+    expect(boundTicketSignup(null)).toBeNull()
+  })
+
+  it("a signup is committed once its registration's terms name the link", async () => {
+    expect(ticketSignupCommitted("paylink-frag")).toBe(false)
+    await PendingRegistrationStore.get(webStorage).upsert(ACCOUNT, {}, record())
+    terms()
+    expect(ticketSignupCommitted("paylink-frag")).toBe(true)
+    expect(ticketSignupCommitted("link-b")).toBe(false)
   })
 })

@@ -26,6 +26,8 @@ export interface RegistrationTerms {
   feeWaived: boolean
   /** A paylink's golden ticket bought this schedule; the link's claim funds the SIPA. */
   paylinkFunded?: boolean
+  /** That link. Only a stashed marker for this fragment continues the signup, on Home or here. */
+  paylinkFragment?: string
   /** The deposit seen at the SIPA, base units as a decimal string; the sweep empties the address
    *  so the feed keeps the number from here. */
   depositAmount?: string

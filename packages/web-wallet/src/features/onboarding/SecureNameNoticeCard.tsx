@@ -6,7 +6,7 @@ import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import { getConfig } from "../../config/env"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { peekTicketSignup } from "../paylink/claimStash"
+import { boundTicketSignup } from "../paylink/ticketContinuation"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import {
   getPendingStore,
@@ -123,7 +123,7 @@ export function SecureNameNoticeCard() {
         (w) =>
           w.recipient.toLowerCase() === record.sipaAddress.toLowerCase() && w.phase !== "failed",
       )
-  const paylinkWaiting = paylinkFunded && !paylinkClaimed && peekTicketSignup() !== null
+  const paylinkWaiting = paylinkFunded && !paylinkClaimed && boundTicketSignup(terms) !== null
 
   return (
     <button

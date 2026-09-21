@@ -4,6 +4,7 @@ import {
   signedRegistrationAmounts,
   signedTermsFundableByPaylink,
   type RegistrationAmounts,
+  type RegistrationTerms,
 } from "../onboarding/registrationTerms"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { peekTicketSignup, type TicketSignupStash } from "./claimStash"
@@ -15,11 +16,28 @@ export interface TicketSignupContinuation {
 }
 
 /**
- * The ticket-funded signup this account left at its review step: the stashed link is the one that
- * paid for it, and this account's open registration carries the reduced terms the ticket bought
- * and still waits for the claim's burn. Home then claims with that burn, never as a plain claim
- * that would credit the whole note and leave the name unfunded. Any other stashed link, or a
- * marker another account's signup left, is an ordinary claim.
+ * The stashed ticket signup these terms are bound to: the link whose ticket bought them, and no
+ * other. A marker for a different link is another visitor's choice, never this registration's.
+ */
+export function boundTicketSignup(
+  terms: RegistrationTerms | null | undefined,
+): TicketSignupStash | null {
+  const stash = peekTicketSignup()
+  if (!stash || !terms?.paylinkFragment || terms.paylinkFragment !== stash.fragment) return null
+  return stash
+}
+
+/** The link's ticket has been redeemed into a registration: the signup is past the point of return. */
+export function ticketSignupCommitted(fragment: string): boolean {
+  const record = PendingRegistrationStore.get(webStorage).current()
+  return loadRegistrationTerms(record?.account, record?.tag)?.paylinkFragment === fragment
+}
+
+/**
+ * The ticket-funded signup this account left at its review step: the stashed link is the one whose
+ * ticket bought this account's open registration, which still waits for the claim's burn. Home then
+ * claims with that burn, never as a plain claim that would credit the whole note and leave the name
+ * unfunded. Any other stashed link, or a marker another signup left, is an ordinary claim.
  */
 export function ticketSignupContinuation(
   fragment: string,
@@ -30,7 +48,8 @@ export function ticketSignupContinuation(
   const record = PendingRegistrationStore.get(webStorage).current(l2Address)
   if (!record || record.phase !== "awaiting_deposit" || record.fundedAt !== undefined) return null
   const terms = loadRegistrationTerms(record.account, record.tag)
-  if (!terms?.paylinkFunded || !signedTermsFundableByPaylink(terms)) return null
+  if (!terms?.paylinkFunded || terms.paylinkFragment !== fragment) return null
+  if (!signedTermsFundableByPaylink(terms)) return null
   const amounts = signedRegistrationAmounts(terms)
   return amounts ? { stash, record, amounts } : null
 }

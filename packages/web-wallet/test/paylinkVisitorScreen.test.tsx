@@ -46,6 +46,11 @@ vi.mock("../src/features/paylink/claimStash", () => ({
 vi.mock("../src/features/paylink/goldenTicketOffer", () => ({
   useGoldenTicketOffer: () => offer.value,
 }))
+/** Whether the link's ticket already bought a registration on this tab. */
+const committed = { value: false }
+vi.mock("../src/features/paylink/ticketContinuation", () => ({
+  ticketSignupCommitted: () => committed.value,
+}))
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
 vi.mock("../src/features/paylink/ClaimProgressModal", () => ({
   ClaimProgressModal: () => <div data-testid="progress" />,
@@ -122,6 +127,7 @@ beforeAll(() => {
 beforeEach(() => {
   vi.clearAllMocks()
   ticketStashed = false
+  committed.value = false
   offer.value = null
   voucher.error = undefined
   voucher.uses = 0
@@ -254,6 +260,22 @@ describe("PaylinkVisitorScreen", () => {
     // Nothing was committed: the ticket intent goes, the link stays stashed for Home.
     expect(clearTicketSignup).toHaveBeenCalledOnce()
     expect(stashClaimLink).toHaveBeenCalledWith("frag")
+  })
+
+  it("leaving the page before the tag is claimed drops the ticket intent; a bought registration keeps it", () => {
+    voucher.uses = 1
+    offer.value = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
+    render({ link: link() })
+    act(() => button("Receive to zk.money")!.click())
+    act(() => root.render(<div />))
+    expect(clearTicketSignup).toHaveBeenCalledOnce()
+
+    clearTicketSignup.mockClear()
+    render({ link: link() })
+    act(() => button("Receive to zk.money")!.click())
+    committed.value = true
+    act(() => root.render(<div />))
+    expect(clearTicketSignup).not.toHaveBeenCalled()
   })
 
   it("holds the account choice until the ticket offer is read, then honours a late offer", () => {

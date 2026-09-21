@@ -34,6 +34,7 @@ import {
   saveWalletIdentity,
 } from "../identity/walletIdentity"
 import { clearClaimStash, peekClaimStash, peekTicketSignup } from "../paylink/claimStash"
+import { boundTicketSignup } from "../paylink/ticketContinuation"
 import {
   claimSponsoredLink,
   viewLink,
@@ -779,7 +780,7 @@ export function OnboardingScreen({
           }
         : {}),
       feeWaived: signedTermsWaiveTag(outcome.claim.terms),
-      ...(ticket ? { paylinkFunded: true } : {}),
+      ...(ticket ? { paylinkFunded: true, paylinkFragment: ticket.fragment } : {}),
     })
     setFreshClaim(outcome.claim)
     if (ticket) {
@@ -1116,8 +1117,8 @@ export function OnboardingScreen({
    * WebAuthn gesture).
    */
   const settlePendingPaylink = () => {
-    const fragment = peekClaimStash()
     const rec = record
+    const fragment = rec && boundTicketSignup(loadRegistrationTerms(rec.account, rec.tag))?.fragment
     if (!fragment || !rec || rec.phase !== "awaiting_deposit" || paylinkSettleRef.current) return
     paylinkSettleRef.current = true
     return run(
@@ -1320,8 +1321,9 @@ export function OnboardingScreen({
   const amounts = mock
     ? { minimum: mock.minimum, fee: mock.fee }
     : claimQuote ?? storedQuote ?? chainAmounts
-  // A ticket-funded claim waiting on this tab: the link pays for the registration.
-  const ticketStash = peekTicketSignup()
+  // A ticket-funded claim waiting on this tab: the link pays for the registration. The hosted
+  // wizard owns the marker outright; a pending reservation only the link its terms name.
+  const ticketStash = fromPaylink ? peekTicketSignup() : boundTicketSignup(terms)
   const paylinkStashed = ticketStash !== null
   const deductions = useSweepDeductions(config, paylinkStashed)
   // Before the witness reads the note the split is quoted without an amount; after it, `covers` is
@@ -1560,7 +1562,7 @@ export function OnboardingScreen({
             : createBusyPhase === "paylink"
             ? "Claiming your payment..."
             : createBusyPhase === "claim"
-            ? peekTicketSignup()
+            ? fromPaylink
               ? "Using your paylink..."
               : "Preparing deposit address..."
             : passkeyEntry

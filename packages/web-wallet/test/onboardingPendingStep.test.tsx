@@ -1991,6 +1991,42 @@ describe("deposit terms step — before any passkey prompt", () => {
         return { kind: "pending", claim, oxideAccount: ACCOUNT }
       })
 
+    it("an ordinary pending registration ignores another visitor's ticket marker", async () => {
+      screenProps = {}
+      await seedRecord()
+      waivedTerms()
+      ticketStash({ fragment: "unrelated-link", amount: 20n * ONE })
+      await render("/claim")
+      await settleReads()
+      expect(container.textContent).not.toContain("Claim your payment")
+      expect(button("Enter now, deposit later")).toBeTruthy()
+      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
+    })
+
+    it("a pending registration continues only with the link its terms name", async () => {
+      screenProps = {}
+      await seedRecord()
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: Math.floor(Date.now() / 1000) + 7200,
+        fee: (ONE / 2n).toString(),
+        minDeposit: "0",
+        feeWaived: true,
+        paylinkFunded: true,
+        paylinkFragment: "paylink-frag",
+      })
+      ticketStash({ fragment: "other-link", amount: 20n * ONE })
+      await render("/claim")
+      await settleReads()
+      expect(container.textContent).not.toContain("Claim your payment")
+
+      ticketStash({ amount: 20n * ONE })
+      await render("/claim")
+      await settleReads()
+      expect(container.textContent).toContain("Claim your payment")
+    })
+
     it("a marker left in the tab never turns another wizard into the ticket signup", async () => {
       screenProps = {}
       ticketStash()
@@ -2045,6 +2081,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({
         feeWaived: true,
         paylinkFunded: true,
+        paylinkFragment: "paylink-frag",
       })
 
       // The wizard handed its ticket in: the claim redeems it, not a marker read off the tab.
