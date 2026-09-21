@@ -231,6 +231,17 @@ export function PaylinkVisitorScreen({
   return (
     <InvitationChrome>
       <OnboardingScreen embedded inviteHeader={summary} />
+      {canCashOut && (
+        <p className="ww-invite-modal-foot">
+          <button
+            type="button"
+            className="zkm-btn-reset ww-invite__link"
+            onClick={() => setSignup(false)}
+          >
+            Back to payment options
+          </button>
+        </p>
+      )}
     </InvitationChrome>
   )
 }

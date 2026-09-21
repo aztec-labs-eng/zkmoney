@@ -392,9 +392,13 @@ export function ClaimToL1Modal({
       ? amountAtomic - directFeeAtomic
       : 0n
   const gross = link.amount ? usdFigure(link.amount) : undefined
+  // What the button promises: the direct route's exact payout once its fee is priced, else the link
+  // amount (the swap route's output is an estimate in another asset).
+  const payout =
+    receiveOption.direct && received > 0n ? usdFigure(formatUnits(received, DEFAULT_DECIMALS)) : gross
   const fee = withdrawalFeeDisplay(displayQuote)
   const needsEmailProof = isEmail && !zkProof
-  let confirmTitle = gross ? `Confirm and claim ${gross}` : "Confirm and claim"
+  let confirmTitle = payout ? `Confirm and claim ${payout}` : "Confirm and claim"
   // The direct route cannot state a figure before the fee is known; a read that failed for
   // good says so through the fee copy instead of waiting.
   const directFeePending = directFeeUnknown && displayQuote.status !== "unavailable"
@@ -449,7 +453,7 @@ export function ClaimToL1Modal({
       </div>
       <hr className="ww-divider" />
       <div className="ww-deposit__fact">
-        <span>zk.money fee</span>
+        <span>Network fee</span>
         <b>{fee ? usdFigure(fee) : "$--"}</b>
       </div>
       {receiveOption.direct && displayQuote.status === "unavailable" && (
@@ -534,17 +538,10 @@ export function ClaimToL1Modal({
               </div>
             )}
             {facts}
-            {belowSwapFloor ? (
+            {belowSwapFloor && (
               <span className="ww-pay__error">
                 This link holds too little to cover the swap fees
               </span>
-            ) : (
-              fee &&
-              gross && (
-                <p className="ww-claim-l1__caption">
-                  The {usdFigure(fee)} fee comes out of the {gross} this link holds.
-                </p>
-              )
             )}
             {!isDesktopL1SubmitActive() && (
               <>
@@ -588,7 +585,7 @@ export function ClaimToL1Modal({
             )}
           </div>
           <PrimaryGradientButton
-            title={gross ? `Claim ${gross}` : "Claim"}
+            title={payout ? `Claim ${payout}` : "Claim"}
             isDisabled={!valid || !cleared}
             onClick={() => setPhase("confirm")}
             style={{ width: "100%", height: 48 }}
