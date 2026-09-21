@@ -24,6 +24,7 @@ packages:
   - packages/desktop-download-web
   - packages/recovery-kit-web
   - packages/design-system
+  - packages/e2e-harness
   # Graph-only CI capability owners. They have no runtime code or tasks; their dependencies state
   # which package changes can invalidate each environment-backed suite.
   - packages/ci/*
