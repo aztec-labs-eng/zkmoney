@@ -230,17 +230,25 @@ export function OnboardingScreen({
     passkeyEntry && open && open.tag !== routeHandle ? null : open
   const [openRecord] = useState(() => ownRecord(getPendingStore().current()))
   const [mock] = useState(mockOnboarding)
-  const [step, setStepNow] = useState<Step>(
+  const [step, setStepState] = useState<Step>(
     () => mock?.step ?? (openRecord ? "pending" : passkeyEntry ? "carousel" : "invite"),
   )
+  // The step as last set, for callbacks that settle after the render they were made in.
+  const stepRef = useRef(step)
+  const setStepNow = (to: Step) => {
+    stepRef.current = to
+    setStepState(to)
+  }
   /**
    * A hand-off's claim runs while the user reads the intro, and lands on its own schedule. The
    * step it asks for is held until the last slide, so the slides are never pulled out from under
-   * them; every other step applies at once.
+   * them; every other step applies at once. The hold reads the current step, not the one the
+   * caller was rendered with: an outcome that lands after the intro has moved on applies.
    */
   const heldStep = useRef<Step | undefined>(undefined)
   const setStep = (to: Step) => {
-    if (step === "carousel" && to !== "carousel" && passkeyEntry && !mock) heldStep.current = to
+    if (stepRef.current === "carousel" && to !== "carousel" && passkeyEntry && !mock)
+      heldStep.current = to
     else setStepNow(to)
   }
   // The field's text, so "" rather than null when nothing usable was handed in.
@@ -718,8 +726,13 @@ export function OnboardingScreen({
       claimedAt: Date.now(),
       ...(stillPending ? { pending: true } : {}),
     })
-    // The intro is waiting: it enters once the hand-off and its broadcast have both settled.
-    if (enterWhenReady.current) return
+    // The intro is waiting, or gave up on this very claim: its wait enters once the broadcast has
+    // settled too, however late this completion lands.
+    if (enterWhenReady.current) {
+      setAwaitingEntry(true)
+      setStepNow("carousel")
+      return
+    }
     setStep("allset")
   }
 
@@ -810,7 +823,9 @@ export function OnboardingScreen({
   /**
    * The intro ended before the claim did. The slides give way to a spinner, and the signup enters
    * the wallet the moment it saves an identity — the thing the wallet's gate reads. Work that ends
-   * with no account instead falls back to the terms sheet, which carries the prompt and its retry.
+   * with no account instead falls back to the terms sheet, which carries the prompt and its retry,
+   * or to the refusal or claim error the work itself asked for while the wait was up. A wait that
+   * gives up on work still running keeps `enterWhenReady`: that work's completion enters late.
    */
   const enterWhenReady = useRef(false)
   const [awaitingEntry, setAwaitingEntry] = useState(false)
@@ -838,11 +853,17 @@ export function OnboardingScreen({
   }, [awaitingEntry])
   useEffect(() => {
     if (!awaitingEntry || notReady()) return
-    enterWhenReady.current = false
     setAwaitingEntry(false)
-    if (handoffDone()) return finishOnboarding()
+    if (handoffDone()) {
+      enterWhenReady.current = false
+      return finishOnboarding()
+    }
+    // Given up on work still running: what it decides still applies, and a completion enters.
+    enterWhenReady.current = modalBusy
+    const held = heldStep.current
+    heldStep.current = undefined
     handoffTried.current = false
-    setStepNow("terms")
+    setStepNow(held && held !== "allset" && held !== "pending" ? held : "terms")
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reacts to the op ending, read fresh
   }, [awaitingEntry, modalBusy, broadcastInFlight, obsidionWallet, contractService, holdExpired])
   const handoffTried = useRef(false)

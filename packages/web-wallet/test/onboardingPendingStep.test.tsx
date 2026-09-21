@@ -2620,6 +2620,108 @@ describe("pending step — log out", () => {
   })
 })
 
+describe("the intro's wait applies what the hand-off decides after the last tap", () => {
+  const HANDOFF = "/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12"
+  const deferredClaim = () => {
+    let settle!: { resolve: () => void; reject: (error: Error) => void }
+    h.claimTag.mockImplementation(
+      (tag: string) =>
+        new Promise<unknown>((resolve, reject) => {
+          settle = {
+            resolve: () => {
+              void getPendingStore()
+                .upsert(ACCOUNT, {}, baseRecord({ tag }))
+                .then(() => resolve({ kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }))
+            },
+            reject,
+          }
+        }),
+    )
+    return () => settle
+  }
+
+  it("a claim that succeeds after the wait gave up still enters, with no second claim", async () => {
+    const claim = deferredClaim()
+    await render(HANDOFF)
+    await enterHandoff()
+    vi.useFakeTimers()
+    try {
+      await leaveIntro()
+      expect(container.querySelector('[data-testid="handoff-entering"]')).not.toBeNull()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(25_001)
+      })
+      // The wait gave up on the terms sheet, which can ask again.
+      expect(container.textContent).toContain("Get instant access")
+      expect(h.navigate).not.toHaveBeenCalled()
+
+      await act(async () => {
+        claim().resolve()
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(loadWalletIdentity()).toMatchObject({ handle: "taga", pending: true })
+      expect(h.claimTag).toHaveBeenCalledTimes(1)
+      expect(h.navigate).toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("a claim refused after the last tap shows its error, not the terms sheet", async () => {
+    const claim = deferredClaim()
+    await render(HANDOFF)
+    await enterHandoff()
+    await leaveIntro()
+    expect(container.querySelector('[data-testid="handoff-entering"]')).not.toBeNull()
+
+    await act(async () => {
+      claim().reject(new Error("claim refused late"))
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(container.textContent).toContain("claim-modal")
+    expect(container.textContent).toContain("claim refused late")
+    expect(container.textContent).not.toContain("Get instant access")
+    expect(h.navigate).not.toHaveBeenCalled()
+  })
+
+  it("a claim refused after the wait gave up shows its error over the terms sheet", async () => {
+    const claim = deferredClaim()
+    await render(HANDOFF)
+    await enterHandoff()
+    vi.useFakeTimers()
+    try {
+      await leaveIntro()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(25_001)
+      })
+      expect(container.textContent).toContain("Get instant access")
+
+      await act(async () => {
+        claim().reject(new Error("claim refused late"))
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(container.textContent).toContain("claim refused late")
+      expect(h.navigate).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("a claim refused before the last tap still owns the screen after it", async () => {
+    const claim = deferredClaim()
+    await render(HANDOFF)
+    await enterHandoff()
+    await act(async () => {
+      claim().reject(new Error("claim refused early"))
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    // The slides are not pulled from under the reader; the last tap lands on the error.
+    expect(container.textContent).not.toContain("claim refused early")
+    await leaveIntro()
+    expect(container.textContent).toContain("claim refused early")
+  })
+})
+
 describe("the intro's spinner holds until there is something to enter on", () => {
   it("waits for the deferred broadcast, so the wallet never opens on an unpublished address", async () => {
     let publish!: (ok: boolean) => void
