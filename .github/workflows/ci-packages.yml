@@ -133,9 +133,6 @@ jobs:
           pnpm build:core
           node scripts/verify-core-isolation.mjs
 
-      - name: Metrics environment tests
-        run: node --test scripts/metrics/*.test.mjs
-
       - name: Manifest factory tests
         run: node --test .github/scripts/check-manifest-factory.test.mjs
 

@@ -1,6 +1,7 @@
 packages:
   - packages/core
   - packages/service-runtime
+  - packages/metrics-policy
   - packages/config-client
   - packages/oxide-manifest
   - packages/passkey-web
