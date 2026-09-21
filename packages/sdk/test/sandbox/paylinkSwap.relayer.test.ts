@@ -3,9 +3,6 @@
  * oxide-relayer. No manual release/deploy calls: only the relayer can deliver the L1 payout.
  * Run: pnpm --dir packages/sdk test:paylink-relayer
  */
-import { execFile } from "node:child_process"
-import { promisify } from "node:util"
-import { fileURLToPath } from "node:url"
 import { expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
@@ -22,9 +19,14 @@ import {
   planSwapOnWithdraw,
   readFpcFundingCut,
   SwapOnWithdrawSimulator,
-  sendEmptyTxs,
 } from "../../src/index.js"
-import { setupTest, getChainTimestamp, waitForPaylinkDepositMined } from "../utils/index.js"
+import {
+  setupTest,
+  getChainTimestamp,
+  waitForPaylinkDepositMined,
+  advanceChain,
+} from "../utils/index.js"
+import { fundOxideDeposit } from "../utils/oxideDeposit.js"
 import {
   setupClaimFPC,
   makeTestClaimFpcConfig,
@@ -84,7 +86,9 @@ it("account holder claims a direct paylink as USDC through the running relayer",
     }
     const creator = await createAccount()
     const recipient = await createAccount()
-    const l1Recipient = privateKeyToAccount(generatePrivateKey()).address
+    const l1Recipient =
+      (process.env.E2E_L1_RECIPIENT as `0x${string}` | undefined) ??
+      privateKeyToAccount(generatePrivateKey()).address
     const deductions = {
       processorTip: 10n ** 17n,
       proverTip: 0n,
@@ -98,24 +102,7 @@ it("account holder claims a direct paylink as USDC through the running relayer",
       }),
       { output: "USDC", amount: 20n * 10n ** 18n, recipient: l1Recipient, deductions },
     )
-    const { stdout } = await promisify(execFile)(
-      "pnpm",
-      [
-        "exec",
-        "tsx",
-        "scripts/fundSandboxOxideDeposit.ts",
-        creator.account.getAddress().toString(),
-        amount.toString(),
-      ],
-      {
-        cwd: fileURLToPath(new URL("../../../backend/", import.meta.url)),
-        timeout: 240_000,
-        maxBuffer: 16 * 1024 * 1024,
-      },
-    )
-    const match = stdout.match(/DEPOSIT_PARAMS: (\{.*\})/)
-    if (!match) throw new Error(`Funding returned no deposit parameters: ${stdout.slice(-2000)}`)
-    const deposit = JSON.parse(match[1]!)
+    const deposit = await fundOxideDeposit(creator.account.getAddress().toString(), amount)
     await (
       await creator.token.getTokenContract()
     ).methods.store_deposit!(
@@ -177,7 +164,7 @@ it("account holder claims a direct paylink as USDC through the running relayer",
     await expect
       .poll(
         async () => {
-          await sendEmptyTxs(wallet, accounts[0]!, 1, sponsoredFeePaymentMethod)
+          await advanceChain(wallet, accounts[0]!, sponsoredFeePaymentMethod)
           return (await balance(usdc, l1Recipient)) - before
         },
         { timeout: 240_000, interval: 10_000 },
