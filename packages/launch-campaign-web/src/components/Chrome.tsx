@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import confetti from "../assets/confetti.png"
 import iconKey from "../assets/icon-key.svg"
 import logoMark from "../assets/logo-mark.svg"
 import bgGradient from "../assets/bg-gradient.svg"
@@ -14,6 +15,11 @@ export function Backdrop({ dim = false }: { dim?: boolean }) {
       <img className="lcw-bg__glow" src={bgGradient} alt="" />
     </div>
   )
+}
+
+/** Static confetti from the Figma success frames, anchored top-centre-right behind the content. */
+export function ConfettiBackdrop() {
+  return <img className="lcw-confetti-static" src={confetti} alt="" aria-hidden />
 }
 
 export function DocsLink() {

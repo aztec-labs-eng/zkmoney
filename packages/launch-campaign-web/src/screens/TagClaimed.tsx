@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react"
 import { INVITE_LINK_SOURCE_TYPE } from "../../lib/invite/constants"
-import { Backdrop, GlassPill, GradientButton, VerifiedHeader, XGlyph } from "../components/Chrome"
-import { ConfettiBurst } from "../components/ConfettiBurst"
-import { TagCard } from "../components/TagCard"
+import iconX from "../assets/icon-x.svg"
+import { Backdrop, ConfettiBackdrop, GlassPill, GradientButton, VerifiedHeader } from "../components/Chrome"
+import { ShareCard } from "../components/ShareCard"
 import { displayInviteUrl, tagInviteUrl, useInviteUrl } from "../invites"
 import { pingOncePerVisit } from "../lib/metrics"
 import { FRIENDS_FOR_FREE_TAG } from "../../lib/rewards/constants"
@@ -46,7 +46,7 @@ export function TagClaimed() {
   return (
     <div className="lcw-screen lcw-verified">
       <Backdrop dim />
-      <ConfettiBurst />
+      <ConfettiBackdrop />
       <VerifiedHeader user={user} />
       <main className="lcw-verified__content">
         <p className="lcw-claimed__status">✓ {FRIENDS_FOR_FREE_TAG} friends joined</p>
@@ -60,7 +60,7 @@ export function TagClaimed() {
             </>
           )}
         </p>
-        <TagCard
+        <ShareCard
           handle={user.handle}
           label="I claimed my zk.money tag"
           chip="Reserve your zk.money tag"
@@ -101,7 +101,7 @@ export function TagClaimed() {
             disabled={!ready}
             onClick={() => openXCompose(inviteUrl)}
           >
-            Share on <XGlyph size={18} />
+            Share on <img src={iconX} alt="X" width={24} height={24} />
           </GlassPill>
           <GradientButton
             className="lcw-verified__open"

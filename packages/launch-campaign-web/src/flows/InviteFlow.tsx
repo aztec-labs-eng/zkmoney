@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { GlassPill, GradientButton, XGlyph } from "../components/Chrome"
 import { Modal } from "../components/Modal"
-import { TagCard } from "../components/TagCard"
+import { ShareCard } from "../components/ShareCard"
 import { FRIENDS_FOR_FREE_TAG } from "../../lib/rewards/constants"
 import { INVITE_LINK_SOURCE_TYPE } from "../../lib/invite/constants"
 import { displayInviteUrl, tagInviteUrl, useInviteUrl } from "../invites"
@@ -47,7 +47,7 @@ export function InviteFlow() {
             {deadline ? ` · by ${deadlineFormat.format(deadline)}` : ""}
           </p>
         </div>
-        <TagCard
+        <ShareCard
           handle={user.handle}
           label="I reserved my zk.money tag"
           chip="Reserve your zk.money tag"
