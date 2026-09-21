@@ -385,10 +385,12 @@ export function OnboardingScreen({
 
   /**
    * Signup lives on the campaign, so the wallet keeps no invitation to land on. A visit with
-   * nothing to act on — no name in the URL, no hand-off, no reservation in flight — leaves for the
-   * campaign's landing rather than offering a signup of its own, which is where closing a sheet
-   * used to strand people. A build with no campaign (a local pair, a self-hosted wallet) has
-   * nowhere to send them, so it keeps the step.
+   * nothing to act on — no name in the URL, no hand-off, no reservation in flight, no account in
+   * this browser — leaves for the campaign's landing rather than offering a signup of its own,
+   * which is where closing a sheet used to strand people. An account already entered here stays:
+   * a nameless one registers its name on this step (RegisterNameCard), asserting the passkey it
+   * owns, and the campaign cannot sign that passkey in. A build with no campaign (a local pair, a
+   * self-hosted wallet) has nowhere to send them, so it keeps the step.
    */
   const leaveForCampaign = (): boolean => {
     if (mock || embedded || !config.campaignUrl) return false
@@ -401,6 +403,7 @@ export function OnboardingScreen({
   }
   useEffect(() => {
     if (routeHandle || passkeyEntry || openRecord || recoveryVisit || resuming) return
+    if (loadWalletIdentity()) return
     leaveForCampaign()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a bare visit is decided at mount
   }, [])

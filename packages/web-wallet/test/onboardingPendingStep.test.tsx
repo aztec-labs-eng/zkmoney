@@ -2699,6 +2699,56 @@ describe("the wallet keeps no signup of its own", () => {
       expect(container.querySelector('[data-testid="carousel-next"]')).not.toBeNull()
     })
   })
+
+  it("an account this browser entered, still nameless, stays and names itself", async () => {
+    // RegisterNameCard's entry: the bare /claim, with the campaign configured.
+    const { setActiveCredentialId, setActiveStorageId } = await import(
+      "../src/platform/storage/activeStorage"
+    )
+    saveWalletIdentity({ address: L2_ADDRESS, claimedAt: 1 })
+    setActiveStorageId("s")
+    setActiveCredentialId("cred-bound")
+    h.getAuthService.mockReturnValue({
+      rootCredentialId: async () => "cred-newer",
+      recoverFromCache: async () => undefined,
+      clear: vi.fn(),
+      lockOut: vi.fn(),
+    })
+    h.claimTag.mockResolvedValue({
+      kind: "custody",
+      confirmed: false,
+      oxideAccount: ACCOUNT,
+      claim: CLAIM,
+    })
+    await withStubbedAssign(async (assign) => {
+      await render("/claim")
+      await settleReads()
+      expect(assign).not.toHaveBeenCalled()
+      expect(container.textContent).toContain("landing-signin")
+
+      await click("landing-signin")
+      await clickDeposit()
+      // The name lands on the account that entered: its passkey is asserted, none is minted.
+      expect(h.createAccount).not.toHaveBeenCalled()
+      expect(h.collectOnboardingKeys).not.toHaveBeenCalled()
+      expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
+        h.aztec.obsidionWallet,
+        L2_ADDRESS,
+        { credentialId: "cred-bound" },
+        expect.any(Function),
+        expect.any(AbortSignal),
+      )
+    })
+  })
+
+  it("a named account on the bare step stays too", async () => {
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1 })
+    await withStubbedAssign(async (assign) => {
+      await render("/claim")
+      await settleReads()
+      expect(assign).not.toHaveBeenCalled()
+    })
+  })
 })
 
 describe("a second arrival on a name this browser already entered", () => {
