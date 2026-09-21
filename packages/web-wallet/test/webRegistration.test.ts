@@ -32,6 +32,7 @@ import {
   applyIdentityOutcome,
   getPendingStore,
   hasCustody,
+  registrationSwept,
   isLogoutBlockedByRegistration,
   isTagPresentationPending,
   logoutBlockedByRegistration,
@@ -479,6 +480,17 @@ describe("hasCustody", () => {
     expect(hasCustody(base)).toBe(false)
     expect(hasCustody({ ...base, fundedAt: Date.now() })).toBe(true)
     expect(hasCustody({ ...base, sweptAt: Date.now() })).toBe(true)
+  })
+})
+
+describe("registrationSwept", () => {
+  it("is true on either sweep stamp, false for a funded or untouched address", () => {
+    const base = { ...record({ broadcast: false }), account: ACCOUNT } as PendingRegistrationRecord
+    const funded: PendingRegistrationRecord = { ...base, fundedAt: Date.now() }
+    expect(registrationSwept(base)).toBe(false)
+    expect(registrationSwept(funded)).toBe(false)
+    expect(registrationSwept({ ...base, sweptAt: Date.now() })).toBe(true)
+    expect(registrationSwept({ ...base, sweepTxHash: `0x${"33".repeat(32)}` })).toBe(true)
   })
 })
 

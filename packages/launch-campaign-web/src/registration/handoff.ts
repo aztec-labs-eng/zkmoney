@@ -61,7 +61,7 @@ export interface ReservationHint {
 /** How long a reserved tag is held. The landing page and the waitlist screen both quote it, so the
  * number a user is shown is the number that is enforced. */
 export const FREE_TAG_WINDOW_DAYS = RESERVATION_HOLD_DAYS
-const FREE_TAG_WINDOW_MS = FREE_TAG_WINDOW_DAYS * 24 * 60 * 60 * 1000
+export const FREE_TAG_WINDOW_MS = FREE_TAG_WINDOW_DAYS * 24 * 60 * 60 * 1000
 
 /** Public material of the passkey the campaign created, letting the wallet assert that one
  * credential and pick the right recovered key instead of running a second assertion. */

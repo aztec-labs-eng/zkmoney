@@ -29,6 +29,8 @@ type Frame = {
   pending?: string
   /** An ack matched the last post. */
   acked: boolean
+  /** A post asked for before the frame had loaded; sent the moment it does. */
+  queued?: CampaignIdentity
 }
 
 let frame: Frame | undefined
@@ -62,6 +64,11 @@ export function mountWalletBridge(host: BridgeHost = browserHost()): void {
   const state: Frame = { element, origin, loaded: false, acked: false }
   element.addEventListener("load", () => {
     state.loaded = true
+    // The click can come before the frame does. The wallet tab waits for the write, so a post
+    // that follows the load by a moment still lands in time.
+    const queued = state.queued
+    state.queued = undefined
+    if (queued) postToWalletBridge(queued)
   })
   host.addMessageListener((event) => {
     if (event.origin !== origin || event.source !== element.contentWindow) return
@@ -75,7 +82,11 @@ export function mountWalletBridge(host: BridgeHost = browserHost()): void {
 
 /** Post the identity's material to the loaded frame. False when nothing could be posted. */
 function postToWalletBridge(identity: CampaignIdentity): boolean {
-  if (!frame?.loaded || !identity.passkey.pubkeyHex) return false
+  if (!frame || !identity.passkey.pubkeyHex) return false
+  if (!frame.loaded) {
+    frame.queued = identity
+    return false
+  }
   const target = frame.element.contentWindow
   if (!target) return false
   const message: BridgeMessage = {
@@ -96,6 +107,30 @@ function postToWalletBridge(identity: CampaignIdentity): boolean {
 }
 
 /**
+ * WebKit keys an embedded origin's storage on the top-level origin, so the frame's write lands in a
+ * bucket the wallet tab never reads. The Storage Access API is how a page asks for the first-party
+ * one; `requestStorageAccessFor` is the top-level form, which is what this page can offer, and a
+ * same-site request (both hosts under one registrable domain) is granted without a prompt.
+ *
+ * Asked for during the hand-off tap, resolved after it: the wallet opens in a new tab, so this page
+ * and its frame outlive the click and can post again once the grant lands. Everything here fails
+ * open — no API, a refusal, or a throw leaves the behaviour exactly as it was.
+ */
+function postAgainWithStorageAccess(identity: CampaignIdentity): void {
+  const request = (
+    document as Document & { requestStorageAccessFor?: (origin: string) => Promise<void> }
+  ).requestStorageAccessFor
+  const origin = walletOrigin()
+  if (!request || !origin) return
+  void request
+    .call(document, origin)
+    .then(() => postToWalletBridge(identity))
+    .catch(() => {
+      // Refused or unsupported: the ceremony in the wallet is the way through, as before.
+    })
+}
+
+/**
  * The hand-off click: post the key material if it can be, then open the wallet, in that order and
  * in the same task, so the popup is never delayed by the bridge. A post that throws still opens.
  */
@@ -104,13 +139,22 @@ export function openWalletHandoff(
   tagEarned = false,
   host: Pick<BridgeHost, "open"> = browserHost(),
 ): void {
+  let identity: CampaignIdentity | undefined
   try {
-    const identity = currentCampaignIdentity()
+    identity = currentCampaignIdentity()
     if (identity) postToWalletBridge(identity)
   } catch {
     // The bridge is an optimisation: nothing it does may keep the wallet from opening.
   } finally {
     host.open(walletHandoffUrl(handle, tagEarned))
+  }
+  // After the tab is open, so the popup is never delayed by a permission round trip.
+  if (identity) {
+    try {
+      postAgainWithStorageAccess(identity)
+    } catch {
+      // As above: never let the bridge's optimisation surface as a failure.
+    }
   }
 }
 

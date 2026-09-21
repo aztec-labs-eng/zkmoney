@@ -38,7 +38,7 @@ const campaign = (admissionGate = true) => ({
   rpId: "localhost",
 })
 
-/** The gate is a flag of its own: a campaign URL alone admits everyone, as with no campaign. */
+/** The wallet arms no gate; the config field is what decides, and it is always false. */
 describe("admissionGateEnabled", () => {
   beforeEach(() => {
     localStorage.clear()
@@ -55,7 +55,7 @@ describe("admissionGateEnabled", () => {
     expect(registrationAdmits("awaiting_deposit", L2_A)).toBe(true)
   })
 
-  it("is on only with the flag", async () => {
+  it("follows the config field when a caller arms it", async () => {
     getConfig.mockReturnValue(campaign(true))
     const { admissionGateEnabled } = await import("../src/features/identity/admission")
     expect(admissionGateEnabled()).toBe(true)

@@ -2,12 +2,14 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
-import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { AccountStorage, PendingRegistrationStore, SIPADepositStore } from "@obsidion/front-core"
 import { askedTotal } from "../src/features/onboarding/registrationAsk"
 import {
   DEPOSIT_TERMS_PENDING,
-  formatTokenAmount,
+  formatDepositAmount,
+  formatDepositDue,
+  formatDepositSeen,
 } from "../src/features/onboarding/steps/DepositTermsRows"
 import { CHAIN_READ_RETRY_MS } from "../src/features/onboarding/registrationTerms"
 import { REGISTRATIONS_PAUSED_NOTICE } from "../src/features/onboarding/onboardingErrorCopy"
@@ -46,7 +48,8 @@ const h = vi.hoisted(() => ({
   hasRootBreadcrumb: true,
   useRealLandingStep: false,
   asked: true,
-  aztec: { obsidionWallet: { wallet: true } },
+  // Optional, so a test can render with a wallet that has not booted yet.
+  aztec: { obsidionWallet: { wallet: true } } as { obsidionWallet?: { wallet: boolean } },
   config: {
     network: "testnet",
     l1ChainId: 11155111,
@@ -54,6 +57,8 @@ const h = vi.hoisted(() => ({
     accountServiceUrl: "http://127.0.0.1:5060",
     accountServiceTestMode: false,
     admissionGate: false,
+    /** Empty by default: a bare visit only leaves for a campaign a build actually names. */
+    campaignUrl: "" as string | undefined,
     rpId: "localhost",
     rpName: "zk.money",
     l1Chain: { name: "Sepolia" },
@@ -250,6 +255,7 @@ vi.mock("../src/features/onboarding/steps/InvitationStep", async (importOriginal
         <actual.InvitationStep {...props} />
       ) : (
         <div>
+          <span data-testid="invite-probe">{String(props.checkAvailability)}</span>
           <button onClick={() => props.onUnlock("taga")}>landing-signin</button>
           {props.notice && (
             <span>
@@ -284,8 +290,26 @@ vi.mock("../src/features/onboarding/steps/ClaimTagModal", () => ({
   AllSetModal: () => <div>all-set</div>,
 }))
 vi.mock("../src/features/onboarding/steps/OnboardingCarousel", () => ({
-  OnboardingCarousel: ({ onDone }: { onDone: () => void }) => (
-    <button onClick={onDone}>Let's go!</button>
+  // The real carousel calls `onStart` on the first "Next →", which is the tap a hand-off's prompt
+  // needs; the stub keeps both controls so a walk can make that tap.
+  OnboardingCarousel: ({
+    handle,
+    onDone,
+    onStart,
+  }: {
+    handle: string
+    onDone: () => void
+    onStart?: () => void
+  }) => (
+    <>
+      <span>@{handle}.zk.money</span>
+      {onStart && (
+        <button data-testid="carousel-next" onClick={onStart}>
+          Next →
+        </button>
+      )}
+      <button onClick={onDone}>Let's go!</button>
+    </>
   ),
 }))
 vi.mock("../src/features/onboarding/webRegistration", async (importOriginal) => ({
@@ -293,6 +317,7 @@ vi.mock("../src/features/onboarding/webRegistration", async (importOriginal) => 
   buildWebDetectionDeps: h.buildWebDetectionDeps,
   runDetectionTick: h.runDetectionTick,
 }))
+import { CeremonyRequiredError } from "../src/features/onboarding/oxideOnboarding"
 vi.mock("../src/features/onboarding/oxideOnboarding", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/oxideOnboarding")>()),
   getClaimStatus: h.getClaimStatus,
@@ -447,13 +472,23 @@ const clickCheck = () =>
     target.click()
   })
 const button = (label: string) => buttons().find((b) => b.textContent === label)
-/** The terms CTA carries the quote ("Deposit 11 DAI"), so the walks click it by its verb. */
+/** The terms CTA carries the quote ("Deposit $11.00"), so the walks click it by its verb. */
 const clickDeposit = () =>
   act(async () => {
     const target = buttons().find((b) => b.textContent?.startsWith("Deposit"))
     if (!target) throw new Error(`no Deposit button — have: ${buttons().map((b) => b.textContent)}`)
     target.click()
   })
+/** The intro's first tap: the hand-off's ceremony rides on it. */
+const enterHandoff = () =>
+  act(async () => {
+    const target = container.querySelector<HTMLButtonElement>('[data-testid="carousel-next"]')
+    if (!target)
+      throw new Error(`no carousel control — have: ${buttons().map((b) => b.textContent)}`)
+    target.click()
+  })
+/** The intro's last tap, with no account yet: the terms sheet, which carries the prompt. */
+const leaveIntro = () => click("Let's go!")
 const click = (label: string) =>
   act(async () => {
     const target = button(label)
@@ -489,10 +524,14 @@ const summary = () =>
   container.querySelector('[data-testid="registration-sheet-summary"]')?.textContent ?? ""
 const paused = () =>
   container.querySelector('[data-testid="registrations-paused"]')?.textContent ?? ""
-/** Amounts are built from the same constants the screen prices against. */
-const dai = (amount: bigint) =>
-  formatTokenAmount(amount, tokenDecimalsForNetwork(h.config.network as never), WALLET_TOKEN_SYMBOL)
-const ask = (kind: "standard" | "earned_tag") => dai(askedTotal(kind))
+/** Amounts are built from the same formatters the screen prices with, never from its sentences. */
+const decimals = () => tokenDecimalsForNetwork(h.config.network as never)
+const usd = (amount: bigint) => formatDepositAmount(amount, decimals())
+/** A deposit the screen asks for, rounded the way it asks. */
+const due = (amount: bigint) => formatDepositDue(amount, decimals())
+/** An amount already at the address. */
+const seen = (amount: bigint) => formatDepositSeen(amount, decimals())
+const ask = (kind: "standard" | "earned_tag") => due(askedTotal(kind))
 
 beforeEach(async () => {
   vi.clearAllMocks()
@@ -528,7 +567,11 @@ beforeEach(async () => {
   h.createAccount.mockResolvedValue(fakeAccount)
   h.collectOnboardingKeys.mockResolvedValue(fakeKeys)
   h.reusePasskeyAccount.mockResolvedValue(fakeKeys)
-  h.resolveHandoff.mockResolvedValue(fakeResolved)
+  // The default hand-off holds no bridge material: the attempt made with no tap is refused, and
+  // the tap's own attempt resolves.
+  h.resolveHandoff.mockImplementation((...args: unknown[]) =>
+    args[6] ? Promise.reject(new CeremonyRequiredError()) : Promise.resolve(fakeResolved),
+  )
   h.adoptHandoff.mockImplementation(
     async (_wallet, _resolved, beforeCommit?: () => Promise<void>) => {
       await beforeCommit?.()
@@ -675,6 +718,18 @@ describe("pending step — the whole surface pins the record's tag", () => {
       expect.any(Function),
       expect.any(AbortSignal),
     )
+  })
+})
+
+describe("pending step — an escalated unpublished claim keeps its retry", () => {
+  it("the route Home leads to still offers Retry, and one click runs a forced tick", async () => {
+    await seedRecord({ broadcast: false, retries: 3, startTime: Date.now() - 3_600_000 })
+    await render("/claim/taga")
+    expect(button("Retry")).toBeTruthy()
+    await click("Retry")
+    expect(h.reusePasskeyAccount).toHaveBeenCalledTimes(1)
+    expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
+    expect(h.runDetectionTick.mock.calls[0][1]).toMatchObject({ force: true })
   })
 })
 
@@ -2215,7 +2270,9 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(loadRegistrationTerms(ACCOUNT)).toMatchObject({ fee: TERMS.fee })
     expect(termsValue("total")).toBe(ask("earned_tag"))
     expect(container.textContent).toContain(
-      "Fund this new address with the earned 5 DAI total, then choose Sweep manually",
+      `Fund this new address with the earned ${ask(
+        "earned_tag",
+      )} total, then choose Sweep manually`,
     )
     expect(container.textContent).not.toContain("The original deposit was refunded")
     expect(button("Sweep manually")).toBeDefined()
@@ -2248,7 +2305,9 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(termsValue("total")).toBe(ask("earned_tag"))
     expect(container.textContent).not.toContain("request a new one")
     expect(container.textContent).toContain(
-      "Fund this new address with the earned 5 DAI total, then choose Sweep manually",
+      `Fund this new address with the earned ${ask(
+        "earned_tag",
+      )} total, then choose Sweep manually`,
     )
     expect(button("Sweep manually")).toBeDefined()
     expect(button("Retry")).toBeUndefined()
@@ -2272,7 +2331,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     await render("/claim/taga?fee=waived")
     await settleReads()
     expect(container.textContent).toContain("Recover deposit for @taga")
-    expect(container.textContent).toContain("Deposit detected: 1 DAI")
+    expect(container.textContent).toContain("Deposit detected: $1.00")
     expect(container.textContent).not.toContain("Your wallet is open")
     expect(termsValue("total")).toBeUndefined()
     expect(button("Recover deposit")).toBeDefined()
@@ -2334,9 +2393,11 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(container.textContent).toContain("@taga is reserved for you")
     expect(container.textContent).toContain("Tag priceWaived")
     // The schedule fee is what the free tag still costs, and the total carries it.
-    expect(container.textContent).toContain("Network fee0.5 DAI")
+    expect(termsValue("network-fee")).toBe(usd(5n * 10n ** 17n))
     expect(termsValue("total")).toBe(ask("earned_tag"))
-    expect(container.textContent).toContain("Send 5 DAI or more: 0.5 DAI network fee.")
+    expect(summary()).toContain(
+      `Send ${ask("earned_tag")} or more: ${usd(5n * 10n ** 17n)} network fee.`,
+    )
     expect(button("Enter now, deposit later")).toBeTruthy()
     expect(container.textContent).not.toContain("all-set")
   })
@@ -2371,10 +2432,10 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       await settleReads()
       const text = container.textContent!
       expect(text).toContain("@taga is reserved for you")
-      expect(text).toContain("Send 15 DAI or more")
+      expect(text).toContain("Send $15.00 or more")
       expect(text).toContain("NetworkSepolia")
-      expect(text).toContain("Opening balance4.75 DAI")
-      expect(text).toContain("Tag price10 DAI")
+      expect(termsValue("opening-balance")).toBe(usd(475n * 10n ** 16n))
+      expect(termsValue("tag-price")).toBe(usd(10n * 10n ** 18n))
       expect(termsValue("total")).toBe(ask("standard"))
       expect(text).toContain("Amount held until")
       expect(checkControl()).toBeTruthy()
@@ -2399,12 +2460,15 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     await render()
     const text = container.textContent!
     expect(text).toContain("Tag priceWaived")
-    expect(text).toContain("Network fee0.5 DAI")
-    expect(text).toContain("Network funding0.25 DAI")
-    expect(text).toContain("Opening balance4.25 DAI")
+    expect(termsValue("network-fee")).toBe(usd(5n * 10n ** 17n))
+    expect(termsValue("network-funding")).toBe(usd(25n * 10n ** 16n))
+    expect(termsValue("opening-balance")).toBe(usd(425n * 10n ** 16n))
     expect(termsValue("total")).toBe(ask("earned_tag"))
-    expect(text).toContain("Send 5 DAI or more: 0.5 DAI network fee.")
-    expect(termsValue("total")).toBe(ask("earned_tag"))
+    expect(summary()).toContain(
+      `Send ${ask("earned_tag")} or more: ${usd(5n * 10n ** 17n)} network fee.`,
+    )
+    // The ask, never the signed floor.
+    expect(termsValue("total")).not.toBe(due(45n * 10n ** 17n))
   })
 
   it("a waived reload shows the fee as waived and can enter now, deposit later", async () => {
@@ -2419,7 +2483,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     })
     await render()
     expect(container.textContent).toContain("Tag priceWaived")
-    expect(container.textContent).toContain("Network fee0.5 DAI")
+    expect(container.textContent).toContain("Network fee$0.50")
     expect(container.textContent).toContain("The tag is free.")
     expect(button("Enter now, deposit later")).toBeTruthy()
 
@@ -2447,7 +2511,7 @@ describe("pending step — deposit feedback", () => {
       await vi.advanceTimersByTimeAsync(5_500)
     })
     expect(container.textContent).toContain("Deposit received for @taga")
-    expect(container.textContent).toContain("Deposit received: 15 DAI")
+    expect(container.textContent).toContain("Deposit received: $15.00")
     expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
     expect(h.runDetectionTick.mock.calls[0][1]).toMatchObject({ force: true })
     h.balance = 0n
@@ -2476,7 +2540,7 @@ describe("pending step — deposit feedback", () => {
       await vi.advanceTimersByTimeAsync(5_500)
     })
     // The whole ask covers any floor it was priced to, so the panel reports it.
-    expect(container.textContent).toContain("Deposit received: 15 DAI")
+    expect(container.textContent).toContain(`Deposit received: ${seen(15n * 10n ** 18n)}`)
     h.balance = 0n
   })
 
@@ -2492,8 +2556,10 @@ describe("pending step — deposit feedback", () => {
       await vi.advanceTimersByTimeAsync(5_500)
     })
     // The ask is the quoted deposit; the top-up is priced to it, not to the chain's own floor.
-    expect(summary()).toContain(dai(askedTotal("standard") - 5n * 10n ** 18n))
-    expect(container.textContent).toContain("10 DAI")
+    expect(summary()).toContain(
+      `${seen(5n * 10n ** 18n)} of ${ask("standard")} received. Send at least`,
+    )
+    expect(summary()).toContain(due(askedTotal("standard") - 5n * 10n ** 18n))
     expect(container.textContent).not.toContain("Deposit received")
     expect(container.textContent).not.toContain("Confirming your name")
     await act(async () => {
@@ -2507,7 +2573,7 @@ describe("pending step — deposit feedback", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5_500)
     })
-    expect(container.textContent).toContain("Deposit received: 11 DAI")
+    expect(container.textContent).toContain("Deposit received: $11.00")
     h.balance = 0n
     h.amounts = { min: 0n, fee: 0n }
   })
@@ -2529,6 +2595,7 @@ describe("pending step — a reload with no signed quote left", () => {
     // and the reservation stand, and the hint alone quotes the earned ask.
     expect(termsValue("tag-price")).toBe("Waived")
     expect(termsValue("total")).toBe(ask("earned_tag"))
+    expect(termsValue("total")).not.toBe(ask("standard"))
     expect(container.textContent).not.toContain("Original deposit address")
     expect(container.textContent).not.toContain(`Refresh the deposit for @taga`)
     expect(button("Enter now, deposit later")).toBeTruthy()
@@ -2547,7 +2614,7 @@ describe("pending step — a reload with no signed quote left", () => {
     expect(termsValue("total")).toBe(ask("standard"))
     // The claim carried no schedule, so the controller's immutables are what price it.
     expect(h.scheduleReads).toBeGreaterThan(0)
-    expect(container.textContent).toContain("Tag price10 DAI")
+    expect(termsValue("tag-price")).toBe(usd(10n * 10n ** 18n))
   })
 
   it("drops the split once the controller answers a fee this address is not committed to", async () => {
@@ -2624,7 +2691,7 @@ describe("pending step — a reload with no signed quote left", () => {
     h.scheduleFails = false
     await tick(CHAIN_READ_RETRY_MS + 1_000)
     expect(h.scheduleReads).toBeGreaterThan(reads)
-    expect(termsValue("tag-price")).toBe(dai(10n * 10n ** 18n))
+    expect(termsValue("tag-price")).toBe(usd(10n * 10n ** 18n))
   })
 })
 
@@ -2653,7 +2720,7 @@ describe("pending step — a quote past its deadline", () => {
     expect(container.textContent).toContain(`Refresh the deposit for @taga`)
     // The deadline is the claim signature's; the 7-day hold is not what ran out.
     expect(container.textContent).not.toContain("reservation")
-    expect(container.textContent).not.toContain("Send 15 DAI or more")
+    expect(container.textContent).not.toContain(`Send ${ask("standard")} or more`)
     expect(button("Refresh deposit amount")).toBeTruthy()
     expect(button("Register @taga")).toBeUndefined()
   })
@@ -2682,7 +2749,7 @@ describe("pending step — a quote past its deadline", () => {
     expect(loadRegistrationTerms(ACCOUNT)?.deadline).toBe(Number(freshDeadline))
     expect(getPendingStore().current()?.broadcast).toBe(true)
     expect(container.textContent).not.toContain(`Refresh the deposit for @taga`)
-    expect(container.textContent).toContain("Send 15 DAI or more")
+    expect(summary()).toContain(`Send ${ask("standard")} or more`)
   })
 
   it("a spent-rail replacement renews its reservation through the forced tick and keeps its manual sweep", async () => {
@@ -2817,6 +2884,299 @@ describe("pending step — log out", () => {
   })
 })
 
+describe("the intro's wait applies what the hand-off decides after the last tap", () => {
+  const HANDOFF = "/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12"
+  const deferredClaim = () => {
+    let settle!: { resolve: () => void; reject: (error: Error) => void }
+    h.claimTag.mockImplementation(
+      (tag: string) =>
+        new Promise<unknown>((resolve, reject) => {
+          settle = {
+            resolve: () => {
+              void getPendingStore()
+                .upsert(ACCOUNT, {}, baseRecord({ tag }))
+                .then(() => resolve({ kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }))
+            },
+            reject,
+          }
+        }),
+    )
+    return () => settle
+  }
+
+  it("a claim that succeeds after the wait gave up still enters, with no second claim", async () => {
+    const claim = deferredClaim()
+    await render(HANDOFF)
+    await enterHandoff()
+    vi.useFakeTimers()
+    try {
+      await leaveIntro()
+      expect(container.querySelector('[data-testid="handoff-entering"]')).not.toBeNull()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(25_001)
+      })
+      // The wait gave up on the terms sheet, which can ask again.
+      expect(container.textContent).toContain("Get instant access")
+      expect(h.navigate).not.toHaveBeenCalled()
+
+      await act(async () => {
+        claim().resolve()
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(loadWalletIdentity()).toMatchObject({ handle: "taga", pending: true })
+      expect(h.claimTag).toHaveBeenCalledTimes(1)
+      expect(h.navigate).toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("a claim refused after the last tap shows its error, not the terms sheet", async () => {
+    const claim = deferredClaim()
+    await render(HANDOFF)
+    await enterHandoff()
+    await leaveIntro()
+    expect(container.querySelector('[data-testid="handoff-entering"]')).not.toBeNull()
+
+    await act(async () => {
+      claim().reject(new Error("claim refused late"))
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(container.textContent).toContain("claim-modal")
+    expect(container.textContent).toContain("claim refused late")
+    expect(container.textContent).not.toContain("Get instant access")
+    expect(h.navigate).not.toHaveBeenCalled()
+  })
+
+  it("a claim refused after the wait gave up shows its error over the terms sheet", async () => {
+    const claim = deferredClaim()
+    await render(HANDOFF)
+    await enterHandoff()
+    vi.useFakeTimers()
+    try {
+      await leaveIntro()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(25_001)
+      })
+      expect(container.textContent).toContain("Get instant access")
+
+      await act(async () => {
+        claim().reject(new Error("claim refused late"))
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(container.textContent).toContain("claim refused late")
+      expect(h.navigate).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("a claim refused before the last tap still owns the screen after it", async () => {
+    const claim = deferredClaim()
+    await render(HANDOFF)
+    await enterHandoff()
+    await act(async () => {
+      claim().reject(new Error("claim refused early"))
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    // The slides are not pulled from under the reader; the last tap lands on the error.
+    expect(container.textContent).not.toContain("claim refused early")
+    await leaveIntro()
+    expect(container.textContent).toContain("claim refused early")
+  })
+})
+
+describe("the intro's spinner holds until there is something to enter on", () => {
+  it("waits for the deferred broadcast, so the wallet never opens on an unpublished address", async () => {
+    let publish!: (ok: boolean) => void
+    h.resolveHandoff.mockResolvedValue(fakeResolved)
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+      return {
+        kind: "pending",
+        claim: CLAIM,
+        oxideAccount: ACCOUNT,
+        broadcastDone: new Promise<boolean>((resolve) => (publish = resolve)),
+      }
+    })
+    await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+
+    await leaveIntro()
+    // The name is claimed and the identity saved, but its registration is not published yet.
+    expect(container.querySelector('[data-testid="handoff-entering"]')).not.toBeNull()
+    expect(h.navigate).not.toHaveBeenCalled()
+
+    await act(async () => {
+      publish(true)
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(h.navigate).toHaveBeenCalled()
+  })
+
+  it("waits for a wallet that is still booting, rather than asking for the tag again", async () => {
+    h.aztec = { obsidionWallet: undefined }
+    try {
+      await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+      await act(async () => new Promise((r) => setTimeout(r, 0)))
+      // Nothing could start, so the tap is owed and the last slide must not give up on it.
+      expect(h.resolveHandoff).not.toHaveBeenCalled()
+
+      await enterHandoff()
+      await leaveIntro()
+      expect(container.querySelector('[data-testid="handoff-entering"]')).not.toBeNull()
+      expect(container.textContent).not.toContain("Get instant access")
+    } finally {
+      h.aztec = { obsidionWallet: { wallet: true } }
+    }
+  })
+})
+
+describe("the wallet keeps no signup of its own", () => {
+  const withStubbedAssign = async (run: (assign: ReturnType<typeof vi.fn>) => Promise<void>) => {
+    h.config.campaignUrl = "https://launch.test.invalid"
+    const assign = vi.fn()
+    const real = window.location
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...real, assign, href: real.href, origin: real.origin, pathname: "/claim" },
+    })
+    try {
+      await run(assign)
+    } finally {
+      Object.defineProperty(window, "location", { configurable: true, value: real })
+      h.config.campaignUrl = ""
+    }
+  }
+
+  it("a bare visit leaves for the campaign's landing, which owns signup", async () => {
+    await withStubbedAssign(async (assign) => {
+      await render("/claim")
+      await act(async () => new Promise((r) => setTimeout(r, 0)))
+      expect(assign).toHaveBeenCalledWith("https://launch.test.invalid")
+    })
+  })
+
+  it("a hand-off has something to act on, and stays", async () => {
+    await withStubbedAssign(async (assign) => {
+      await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+      await act(async () => new Promise((r) => setTimeout(r, 0)))
+      expect(assign).not.toHaveBeenCalled()
+      expect(container.querySelector('[data-testid="carousel-next"]')).not.toBeNull()
+    })
+  })
+
+  it("an account this browser entered, still nameless, stays and names itself", async () => {
+    // RegisterNameCard's entry: the bare /claim, with the campaign configured.
+    const { setActiveCredentialId, setActiveStorageId } = await import(
+      "../src/platform/storage/activeStorage"
+    )
+    saveWalletIdentity({ address: L2_ADDRESS, claimedAt: 1 })
+    setActiveStorageId("s")
+    setActiveCredentialId("cred-bound")
+    h.getAuthService.mockReturnValue({
+      rootCredentialId: async () => "cred-newer",
+      recoverFromCache: async () => undefined,
+      clear: vi.fn(),
+      lockOut: vi.fn(),
+    })
+    h.claimTag.mockResolvedValue({
+      kind: "custody",
+      confirmed: false,
+      oxideAccount: ACCOUNT,
+      claim: CLAIM,
+    })
+    await withStubbedAssign(async (assign) => {
+      await render("/claim")
+      await settleReads()
+      expect(assign).not.toHaveBeenCalled()
+      expect(container.textContent).toContain("landing-signin")
+
+      await click("landing-signin")
+      await clickDeposit()
+      // The name lands on the account that entered: its passkey is asserted, none is minted.
+      expect(h.createAccount).not.toHaveBeenCalled()
+      expect(h.collectOnboardingKeys).not.toHaveBeenCalled()
+      expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
+        h.aztec.obsidionWallet,
+        L2_ADDRESS,
+        { credentialId: "cred-bound" },
+        expect.any(Function),
+        expect.any(AbortSignal),
+      )
+    })
+  })
+
+  it("a named account on the bare step stays too", async () => {
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1 })
+    await withStubbedAssign(async (assign) => {
+      await render("/claim")
+      await settleReads()
+      expect(assign).not.toHaveBeenCalled()
+    })
+  })
+})
+
+describe("a second arrival on a name this browser already entered", () => {
+  it("goes straight into the wallet, where the activation sheet asks for the deposit", async () => {
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    await seedRecord({ tag: "taga" })
+    await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    expect(h.navigate).toHaveBeenCalled()
+  })
+
+  it("leaves the pending sheet a way out, rather than a gate with no close", async () => {
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    await seedRecord({ tag: "taga" })
+    // No hand-off here: the sheet is the surface, and a paid reservation waives nothing.
+    await render("/claim/taga")
+    await settleReads()
+    const close = container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')
+    expect(close).not.toBeNull()
+
+    await act(async () => close!.click())
+    expect(h.navigate).toHaveBeenCalled()
+  })
+})
+
+describe("campaign hand-off — the bridge's material needs no tap", () => {
+  it("material in place completes the hand-off while the first slide is read", async () => {
+    h.resolveHandoff.mockResolvedValue(fakeResolved)
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+      return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
+    })
+    await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    // No tap yet: the material was taken with no prompt, and the name was claimed.
+    expect(h.resolveHandoff).toHaveBeenCalledTimes(1)
+    expect(h.resolveHandoff.mock.calls[0][6]).toBe(true)
+    expect(h.claimTag).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('[data-testid="carousel-next"]')).not.toBeNull()
+
+    await leaveIntro()
+    expect(h.navigate).toHaveBeenCalled()
+  })
+
+  it("a tap before the wallet is ready is kept, and spent on the prompt once it is", async () => {
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+      return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
+    })
+    await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    // The attempt made with no tap was refused: a prompt is needed.
+    expect(h.resolveHandoff).toHaveBeenCalledTimes(1)
+    expect(h.claimTag).not.toHaveBeenCalled()
+
+    await enterHandoff()
+    expect(h.resolveHandoff).toHaveBeenCalledTimes(2)
+    expect(h.resolveHandoff.mock.calls[1][6]).toBeFalsy()
+    expect(h.claimTag).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe("campaign hand-off — the URL's tag and passkey win", () => {
   const auth = {
     clear: vi.fn(),
@@ -2863,8 +3223,9 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
         return fakeKeys
       },
     )
+    await leaveIntro()
     await clickDeposit()
-    expect(h.resolveHandoff).toHaveBeenCalledTimes(1)
+    expect(h.resolveHandoff).toHaveBeenCalledTimes(2)
     expect(tagBefore).toBe("oldtag")
     expect(tagAfter).not.toBe("oldtag")
     expect(getPendingStore().current()?.tag).not.toBe("oldtag")
@@ -2891,6 +3252,8 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
       await render("/claim/newtag?entry=passkey&rp=localhost&cred=c1&pk=ab")
       await settleReads()
       expect(container.textContent).toContain("@newtag.zk.money")
+
+      await leaveIntro()
       expect(termsValue("total")).toBe(ask("standard"))
       expect(container.textContent).not.toContain("Tag priceWaived")
       expect(button("I'll do this later")).toBeUndefined()
@@ -2926,18 +3289,21 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
     expect(loadWalletIdentity()?.handle).toBe("someoneelse")
     expect(auth.clear).not.toHaveBeenCalled()
 
+    await leaveIntro()
     await clickDeposit()
-    expect(loadWalletIdentity()).toBeNull()
+    expect(loadWalletIdentity()?.handle).not.toBe("someoneelse")
   })
 
   it("a hand-off that resolves to no wallet leaves the local session untouched", async () => {
     saveWalletIdentity({ handle: "someoneelse", address: L2_ADDRESS, claimedAt: 1 })
     await seedRecord({ tag: "oldtag" })
-    h.resolveHandoff.mockRejectedValueOnce(new Error("No wallet was found for this passkey"))
     await render("/claim/newtag?entry=passkey&rp=localhost&cred=c1&pk=ab")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
+    h.resolveHandoff.mockRejectedValueOnce(new Error("No wallet was found for this passkey"))
+    await leaveIntro()
     await clickDeposit()
-    expect(h.resolveHandoff).toHaveBeenCalledTimes(1)
+    // Once with no tap, refused; once on the tap.
+    expect(h.resolveHandoff).toHaveBeenCalledTimes(2)
     expect(h.adoptHandoff).not.toHaveBeenCalled()
     expect(loadWalletIdentity()?.handle).toBe("someoneelse")
     expect(getPendingStore().current()?.tag).toBe("oldtag")
@@ -2955,11 +3321,12 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
 
   it("a ceremony cancelled before it resolves adopts nothing and displaces nothing", async () => {
     let release!: (value: unknown) => void
-    h.resolveHandoff.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
     saveWalletIdentity({ handle: "someoneelse", address: L2_ADDRESS, claimedAt: 1 })
     await seedRecord({ tag: "oldtag" })
     await render("/claim/newtag?entry=passkey&rp=localhost&cred=c1&pk=ab")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
+    h.resolveHandoff.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
+    await leaveIntro()
     await clickDeposit()
     await click("Cancel")
 
@@ -2989,6 +3356,7 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
     })
     await render("/claim/newtag?entry=passkey&rp=localhost&cred=c1&pk=ab")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
+    await leaveIntro()
     await clickDeposit()
     await act(async () => new Promise((r) => setTimeout(r, 0)))
     expect(container.textContent).toContain("Finishing sign-in")
@@ -3004,6 +3372,7 @@ describe("campaign hand-off — the URL's tag and passkey win", () => {
 describe("deposit terms step — before any passkey prompt", () => {
   it("closes paid terms only with the X before creating an account", async () => {
     await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+    await leaveIntro()
     expect(container.textContent).toContain("Get instant access")
     const close = container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')
     expect(close).not.toBeNull()
@@ -3029,9 +3398,14 @@ describe("deposit terms step — before any passkey prompt", () => {
     expect(container.querySelector("dialog")).toBeNull()
     expect(h.navigate).toHaveBeenCalledWith("/claim", { replace: true })
     expect(h.createAccount).not.toHaveBeenCalled()
-    expect(h.resolveHandoff).not.toHaveBeenCalled()
+    // The no-tap attempt ran and found no material; nothing was claimed.
+    expect(h.resolveHandoff).toHaveBeenCalledTimes(1)
     expect(h.claimTag).not.toHaveBeenCalled()
     expect(getPendingStore().current()).toBeNull()
+    // The name is the user's own campaign reservation. The probe answers anonymously — it would
+    // read that reservation as "held by someone else" and refuse them their own tag — so a
+    // hand-off never runs it.
+    expect(container.querySelector('[data-testid="invite-probe"]')?.textContent).toBe("false")
 
     await click("landing-signin")
     expect(container.textContent).toContain("Get instant access")
@@ -3061,11 +3435,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(h.createAccount).not.toHaveBeenCalled()
       expect(button("I'll do this later")).toBeTruthy()
 
-      await act(async () =>
-        buttons()
-          .find((b) => b.textContent?.startsWith("Deposit"))!
-          .click(),
-      )
+      await click(`Deposit ${ask("earned_tag")}`)
       expect(h.createAccount).toHaveBeenCalledTimes(1)
     } finally {
       h.amounts = { min: 0n, fee: 0n }
@@ -3086,17 +3456,20 @@ describe("deposit terms step — before any passkey prompt", () => {
     expect(container.textContent).not.toContain(DEPOSIT_TERMS_PENDING)
   })
 
-  it("a campaign hand-off opens on the terms and asserts the existing passkey in one step", async () => {
+  it("a campaign hand-off starts from the intro and asserts the existing passkey in one step", async () => {
     h.claimTag.mockImplementation(async (tag: string) => {
       await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
       return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
     })
     await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+    // The intro, not a screen of its own: the campaign already took the name and the passkey.
     expect(container.textContent).toContain("@taga.zk.money")
-    // A paid tag cannot defer its deposit: the deposit is what buys it.
-    expect(button("I'll do this later")).toBeUndefined()
+    expect(container.textContent).not.toContain("Get instant access")
+    // Only the attempt with no tap so far, and it found no material.
+    expect(h.resolveHandoff).toHaveBeenCalledTimes(1)
+    expect(h.claimTag).not.toHaveBeenCalled()
 
-    await clickDeposit()
+    await enterHandoff()
     expect(h.resolveHandoff).toHaveBeenCalledWith(
       h.aztec.obsidionWallet,
       { service: true },
@@ -3104,11 +3477,99 @@ describe("deposit terms step — before any passkey prompt", () => {
       { credentialId: "cred-1", pubkeyHex: "ab12" },
       expect.any(Function),
       expect.any(AbortSignal),
+      false,
     )
     expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
     expect(h.createAccount).not.toHaveBeenCalled()
     expect(h.claimTag).toHaveBeenCalledTimes(1)
-    expect(container.textContent).toContain("@taga is reserved for you")
+    // The claim landed while the user was still reading: the slides stay, and what it decided
+    // waits for the last tap.
+    expect(h.navigate).not.toHaveBeenCalled()
+
+    // The intro ends in the wallet. The deposit the reservation still owes is the activation
+    // sheet's to ask for, on Home — never a step of the wizard.
+    await leaveIntro()
+    expect(h.navigate).toHaveBeenCalled()
+    expect(container.textContent).not.toContain("@taga is reserved for you")
+  })
+
+  it("a hand-off leaves the wallet holding a pending name, which is what raises the activation sheet", async () => {
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+      return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
+    })
+    await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+    await enterHandoff()
+    await leaveIntro()
+
+    // The two conditions `useAwaitingDepositRecord` reads on Home. Without the pending flag the
+    // activation sheet never opens and the deposit is never asked for.
+    expect(loadWalletIdentity()).toMatchObject({ handle: "taga", pending: true })
+    expect(getPendingStore().current()).toMatchObject({ tag: "taga", phase: "awaiting_deposit" })
+    expect(h.navigate).toHaveBeenCalled()
+  })
+
+  it("a wait that ends with no account falls back to the terms sheet, which carries the retry", async () => {
+    let fail!: (err: Error) => void
+    await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    h.resolveHandoff.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)))
+    await enterHandoff()
+    await leaveIntro()
+    expect(container.querySelector('[data-testid="handoff-entering"]')).not.toBeNull()
+
+    await act(async () => {
+      fail(new Error("the prompt was closed"))
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    // Not stuck on the spinner, and not in the wallet: the sheet that can ask again.
+    expect(container.querySelector('[data-testid="handoff-entering"]')).toBeNull()
+    expect(h.navigate).not.toHaveBeenCalled()
+    expect(container.textContent).toContain("Get instant access")
+  })
+
+  it("a laptop's ceremony asks for its tap over the intro, which is the whole screen there", async () => {
+    h.gateHook = () => ({
+      gate: () => new Promise<{ signal: AbortSignal; reach: "unknown" }>(() => {}),
+      state: { kind: "awaiting-action", proceed: () => {} },
+      cancel: () => {},
+      dismiss: () => {},
+    })
+    await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+    await enterHandoff()
+
+    // Without this the hand-off begun on the first slide waits forever on a prompt the intro
+    // never shows, and the last slide finds no account.
+    expect(container.querySelector('[data-testid="phone-steps-continue"]')).not.toBeNull()
+    // The slides are still underneath: the gate rides over the intro, it does not replace it.
+    expect(container.querySelector('[data-testid="carousel-next"]')).not.toBeNull()
+  })
+
+  it("an intro finished before the claim waits for it, and never lands on a gate that bounces", async () => {
+    let release!: () => void
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await new Promise<void>((r) => (release = r))
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+      return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
+    })
+    await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
+    await enterHandoff()
+    await leaveIntro()
+
+    // The claim has saved no identity yet. Entering here is what sent the user back to /claim, so
+    // the tap waits — on a spinner, not on a step of the wizard.
+    expect(loadWalletIdentity()).toBeNull()
+    expect(h.navigate).not.toHaveBeenCalled()
+    expect(container.querySelector('[data-testid="handoff-entering"]')).not.toBeNull()
+    expect(container.textContent).not.toContain("Get instant access")
+
+    await act(async () => {
+      release()
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    // The claim landed: the identity the gate reads is there, and the wait spends itself entering.
+    expect(loadWalletIdentity()).toMatchObject({ handle: "taga", pending: true })
+    expect(h.navigate).toHaveBeenCalled()
   })
 
   it("the hand-off's I'll do this later reserves the name and defers only the deposit", async () => {
@@ -3121,6 +3582,7 @@ describe("deposit terms step — before any passkey prompt", () => {
     await render("/claim/taga?entry=passkey&rp=localhost&fee=waived&cred=cred-1&pk=ab12")
     expect(container.textContent).toContain("@taga.zk.money")
 
+    await leaveIntro()
     await click("I'll do this later")
 
     // The campaign already made the passkey: assert it, never mint a second one.
@@ -3131,6 +3593,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       { credentialId: "cred-1", pubkeyHex: "ab12" },
       expect.any(Function),
       expect.any(AbortSignal),
+      false,
     )
     expect(h.createAccount).not.toHaveBeenCalled()
     // The tag is claimed on both routes out of the terms; only the deposit is put off.
@@ -3139,11 +3602,9 @@ describe("deposit terms step — before any passkey prompt", () => {
       "registration_terms_accepted",
       expect.objectContaining({ deposit_intent: false }),
     )
-    // A claim that signed no schedule leaves the campaign's promise standing: the reservation is
-    // live at the promised total, not held as a mismatch against nothing.
-    expect(container.textContent).toContain("@taga is reserved for you")
-    expect(container.textContent).toContain("Tag priceWaived")
-    expect(container.textContent).not.toContain("Original deposit address")
-    expect(button("Enter now, deposit later")).toBeTruthy()
+    // The name is reserved and the wallet opens on it; the deposit is the activation sheet's to
+    // ask for once Home is up, so the wizard keeps no screen of its own.
+    expect(container.textContent).toContain("all-set")
+    expect(container.textContent).not.toContain("@taga is reserved for you")
   })
 })

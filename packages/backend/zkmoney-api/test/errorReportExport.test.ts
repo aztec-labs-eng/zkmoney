@@ -17,6 +17,7 @@ const report: StoredErrorReport = {
 describe("error report export", () => {
   it.each([
     ["campaign:reserve", "Reserve failed"],
+    ["campaign:reserve", "Sign in failed"],
     ["campaign:eligibility", "Eligibility claim failed"],
     ["campaign:queue", "Saving contact email failed"],
     ["campaign:push", "Push subscription failed"],

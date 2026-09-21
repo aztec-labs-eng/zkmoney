@@ -14,7 +14,11 @@ import {
   isPublicBasicAuthPath,
 } from "./lib/basicAuth.js"
 import { ORIGIN_VERIFY_HEADER } from "./lib/originTrust.js"
-import { INVITE_CODE_RE } from "./lib/invite/constants.js"
+import {
+  INVITE_CODE_RE,
+  INVITE_TAG_PATH_PREFIX,
+  inviteTagFromPath,
+} from "./lib/invite/constants.js"
 
 export const config = {
   // Assets and API paths still pay the basic-auth gate in production; nothing here needs the
@@ -24,10 +28,10 @@ export const config = {
 
 /**
  * When INVITE_LINK_BASE_URL is a bare domain (https://invite.zk.money) and this request is for
- * <that domain>/<code>, rewrite it straight to the AWS API's invite landing page
- * (CAMPAIGN_API_ORIGIN, the same origin the vercel.ts rewrites target). The path flavor (a base
- * URL ending in /invite, used in dev) needs no middleware: the vercel.ts /invite/:code rewrite
- * covers it on the app origin.
+ * <that domain>/<code> (a shared coded link) or <that domain>/@<tag> (the public tag form), rewrite
+ * it straight to the AWS API's invite landing page (CAMPAIGN_API_ORIGIN, the same origin the
+ * vercel.ts rewrites target). The path flavor (a base URL ending in /invite, used in dev) needs no
+ * middleware: the vercel.ts /invite/:code rewrite covers it on the app origin.
  */
 export function inviteDomainRewrite(
   request: Request,
@@ -44,9 +48,11 @@ export function inviteDomainRewrite(
   if (base.pathname !== "/" && base.pathname !== "") return undefined
   const url = new URL(request.url)
   if (url.host !== base.host) return undefined
-  const code = url.pathname.slice(1)
-  if (!INVITE_CODE_RE.test(code)) return undefined
-  const dest = `${apiOrigin.replace(/\/$/, "")}/invite/${code}`
+  const segment = url.pathname.slice(1)
+  const tag = inviteTagFromPath(segment)
+  if (!tag && !INVITE_CODE_RE.test(segment)) return undefined
+  const landing = tag ? `${INVITE_TAG_PATH_PREFIX}${tag}` : segment
+  const dest = `${apiOrigin.replace(/\/$/, "")}/invite/${landing}`
   return new Response(null, { headers: { "x-middleware-rewrite": dest, ...originStamp(request) } })
 }
 

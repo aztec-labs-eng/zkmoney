@@ -4,7 +4,7 @@ import {
   type PendingRegistrationRecord,
   type SIPADepositRecord,
 } from "@obsidion/front-core"
-import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { DepositExitModal } from "../deposit/DepositExitModal"
@@ -15,7 +15,7 @@ import { isPasskeyCancelled, isPasskeyPolicyError } from "@obsidion/passkey-web"
 import { reusePasskeyAccount, type OnboardingKeys } from "./oxideOnboarding"
 import { prepareRegistrationRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import { askedTotal } from "./registrationAsk"
-import { formatTokenAmount } from "./steps/DepositTermsRows"
+import { formatDepositDue } from "./steps/DepositTermsRows"
 
 /**
  * The way off an address the earned quote cannot use. A funded one is recovered first, then
@@ -38,10 +38,9 @@ export function RegistrationRefundAction({
   const { gate, state, cancel } = useCeremonyGate()
   const recovered = useRegistrationRefunded(record)
   const restart = !holdsFunds && (recovered || unfunded)
-  const earnedAsk = formatTokenAmount(
+  const earnedAsk = formatDepositDue(
     askedTotal("earned_tag"),
     tokenDecimalsForNetwork(getConfig().network),
-    WALLET_TOKEN_SYMBOL,
   )
   useEffect(() => cancel, [cancel])
   const [deposit, setDeposit] = useState<SIPADepositRecord>()

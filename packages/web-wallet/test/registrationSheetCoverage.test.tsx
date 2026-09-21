@@ -29,9 +29,14 @@ vi.mock("../src/features/onboarding/steps/DepositAddress", () => ({
 }))
 
 const { RegistrationSheet } = await import("../src/features/onboarding/RegistrationSheet")
-const { DEPOSIT_TERMS_PENDING } = await import("../src/features/onboarding/steps/DepositTermsRows")
+const { DEPOSIT_TERMS_PENDING, formatDepositAmount, formatDepositDue, formatDepositSeen } =
+  await import("../src/features/onboarding/steps/DepositTermsRows")
 
 const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
+/** Figures are built from the formatters the sheet prices with, never from its sentences. */
+const usd = (amount: bigint) => formatDepositAmount(amount, 18)
+const due = (amount: bigint) => formatDepositDue(amount, 18)
+const seen = (amount: bigint) => formatDepositSeen(amount, 18)
 /** Staging's schedule under the asked deposit: a 14.5 floor, a 15 total. */
 const address = `0x${"ab".repeat(20)}` as const
 const payment = {
@@ -45,6 +50,7 @@ const payment = {
   floor: dai(14.5) as bigint | undefined,
   kind: "standard" as RegistrationKind,
   tokenSymbol: "DAI",
+  fundingAssets: "DAI, USDC or USDT",
   tokenDecimals: 18,
 }
 
@@ -78,25 +84,25 @@ afterEach(() => {
 describe("the sheet asks the quoted deposit and settles on the floor", () => {
   it("quotes the ask while nothing has arrived", async () => {
     await render({})
-    expect(container.textContent).toContain("15 DAI")
+    expect(container.textContent).toContain(due(dai(15)))
     expect(container.textContent).not.toContain("14.5")
   })
 
   it("keeps asking for the quoted figure while the deposit is short", async () => {
     await render({ received: dai(5) })
-    expect(container.textContent).toContain("5 of 15 DAI received")
-    expect(container.textContent).toContain("10 DAI")
+    expect(container.textContent).toContain(`${seen(dai(5))} of ${due(dai(15))} received`)
+    expect(container.textContent).toContain(due(dai(10)))
   })
 
   it("takes a deposit that clears the floor without reaching the ask", async () => {
     await render({ received: dai(14.7) })
-    expect(container.textContent).toContain("14.7 DAI")
+    expect(container.textContent).toContain(seen(dai(14.7)))
     expect(container.textContent).not.toContain("Send at least")
   })
 
   it("asks the full total before any schedule read lands", async () => {
     await render({ fee: undefined, fpcCut: undefined, floor: undefined })
-    expect(termsValue("total")).toBe("15 DAI")
+    expect(termsValue("total")).toBe(due(dai(15)))
     // Every figure derived from the schedule waits for it rather than guessing.
     expect(termsValue("tag-price")).toBe(DEPOSIT_TERMS_PENDING)
     expect(termsValue("network-funding")).toBe(DEPOSIT_TERMS_PENDING)
@@ -105,7 +111,7 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
 
   it("asks the total alone when no schedule is being read for it", async () => {
     await render({ fee: undefined, fpcCut: undefined, floor: undefined, scheduleUnavailable: true })
-    expect(termsValue("total")).toBe("15 DAI")
+    expect(termsValue("total")).toBe(due(dai(15)))
     // A row nothing will fill is left out, not held open on a placeholder.
     for (const row of ["tag-price", "network-fee", "network-funding", "opening-balance"]) {
       expect(termsValue(row)).toBeUndefined()
@@ -139,17 +145,17 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
     it("waives the tag and names the schedule fee as the network fee", async () => {
       await render({ ...earned })
       expect(termsValue("tag-price")).toBe("Waived")
-      expect(termsValue("network-fee")).toBe("0.5 DAI")
-      expect(termsValue("network-funding")).toBe("0.1 DAI")
-      expect(termsValue("opening-balance")).toBe("4.4 DAI")
+      expect(termsValue("network-fee")).toBe(usd(dai(0.5)))
+      expect(termsValue("network-funding")).toBe(usd(dai(0.1)))
+      expect(termsValue("opening-balance")).toBe(usd(dai(4.4)))
     })
 
     it("keeps the tag waived however the schedule prices the fee", async () => {
       await render({ ...earned, fee: dai(1) })
       expect(termsValue("tag-price")).toBe("Waived")
-      expect(termsValue("network-fee")).toBe("1 DAI")
-      expect(termsValue("network-funding")).toBe("0.1 DAI")
-      expect(termsValue("opening-balance")).toBe("3.9 DAI")
+      expect(termsValue("network-fee")).toBe(usd(dai(1)))
+      expect(termsValue("network-funding")).toBe(usd(dai(0.1)))
+      expect(termsValue("opening-balance")).toBe(usd(dai(3.9)))
     })
 
     it("holds the network fee open until the schedule is read, the waiver already certain", async () => {
@@ -161,21 +167,21 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
 
   it("prices the tag at the schedule fee on a standard schedule, with no network fee row", async () => {
     await render({ fee: dai(4.9), fpcCut: dai(0.1), total: dai(15) })
-    expect(termsValue("tag-price")).toBe("4.9 DAI")
+    expect(termsValue("tag-price")).toBe(usd(dai(4.9)))
     expect(termsValue("network-fee")).toBeUndefined()
-    expect(termsValue("network-funding")).toBe("0.1 DAI")
-    expect(termsValue("opening-balance")).toBe("10 DAI")
+    expect(termsValue("network-funding")).toBe(usd(dai(0.1)))
+    expect(termsValue("opening-balance")).toBe(usd(dai(10)))
   })
 
   it("withholds the balance while only the funding cut is missing", async () => {
     await render({ fpcCut: undefined })
-    expect(termsValue("tag-price")).toBe("5 DAI")
+    expect(termsValue("tag-price")).toBe(usd(dai(5)))
     expect(termsValue("opening-balance")).toBe(DEPOSIT_TERMS_PENDING)
   })
 
   it("nets the balance off the fee and the funding cut once both are read", async () => {
     await render({})
-    expect(termsValue("opening-balance")).toBe("9.75 DAI")
+    expect(termsValue("opening-balance")).toBe(usd(dai(9.75)))
   })
 
   it("encodes the quoted total in the pay block, and the shortfall once part has arrived", async () => {
@@ -194,14 +200,14 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
   it("keeps asking rather than reporting a deposit against an unknown floor", async () => {
     await render({ floor: undefined, received: dai(14.7) })
     expect(container.textContent).not.toContain("Deposit received")
-    expect(container.textContent).toContain("14.7 of 15 DAI received")
+    expect(container.textContent).toContain(`${seen(dai(14.7))} of ${due(dai(15))} received`)
   })
 
   it("acknowledges the whole ask while the floor is still unread", async () => {
     // The ask is priced above any floor it could be weighed against, so a deposit at it is covered
     // whatever the read says. Nothing is left to pay.
     await render({ floor: undefined, received: dai(15) })
-    expect(container.textContent).toContain("Deposit received: 15 DAI")
+    expect(container.textContent).toContain(`Deposit received: ${seen(dai(15))}`)
     expect(container.textContent).not.toContain("Send")
     expect(payBlock()).toBeNull()
   })

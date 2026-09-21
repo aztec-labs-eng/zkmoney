@@ -4,6 +4,7 @@
 // elsewhere), so the app state re-reads the session instead of trusting the boot snapshot.
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { FRIENDS_FOR_FREE_TAG } from "../lib/rewards/constants"
 import type { WaitlistUser } from "../src/mocks"
@@ -26,16 +27,15 @@ const eligibility = vi.hoisted(() => ({
   ensureFreshChecker: vi.fn(),
 }))
 vi.mock("../src/eligibility", () => ({
-  ROLE_CATEGORY: { "past-zk-user": 1, "aztec-sale": 2 },
-  clearHandoffAddress: vi.fn(),
+  ROLE_CATEGORY: { "past-zk-user": 1 },
   devLatency: vi.fn(),
   devSignOutcome: () => null,
   ensureFreshChecker: eligibility.ensureFreshChecker,
   fetchClaimedRoles: vi.fn(async () => []),
+  isAddressKnownClaimed: () => false,
   isNullifierClaimed: eligibility.isNullifierClaimed,
   lookupEligibleRoles: eligibility.lookupEligibleRoles,
-  peekHandoffAddress: () => null,
-  setHandoffAddress: vi.fn(),
+  rememberClaimedAddress: vi.fn(),
   submitClaim: eligibility.submitClaim,
 }))
 // The proving pipeline is the part that cannot run in jsdom (bb.js + a worker); the claim's
@@ -53,7 +53,10 @@ vi.mock("wagmi", () => ({
   useSignMessage: () => ({ signMessageAsync: vi.fn(async () => "0xsig") }),
 }))
 vi.mock("../src/wallet/appkit", () => ({ useAppKit: () => ({ open: vi.fn() }) }))
-vi.mock("../src/invites", () => ({ prefetchInviteLinks: vi.fn(async () => null) }))
+vi.mock("../src/invites", () => ({
+  prefetchInviteLinks: vi.fn(async () => null),
+  resetInviteLinks: vi.fn(),
+}))
 // Re-rendering the tree stands in for a poll answering with a new count.
 const poll = vi.hoisted(() => ({ friendsReserved: null as number | null }))
 vi.mock("../src/state/useAdmission", () => ({
@@ -78,10 +81,11 @@ const { AppProvider } = await import("../src/state/app")
 const { VerifyFlow } = await import("../src/flows/VerifyFlow")
 const { Waitlist } = await import("../src/screens/Waitlist")
 const { setJoined } = await import("../src/mocks")
-const { depositAmount } = await import("../src/registration/registrationFee")
+const { depositDollars } = await import("../src/registration/registrationFee")
 
-const STANDARD = depositAmount("standard")!
-const EARNED = depositAmount("earned_tag")!
+// The Buy CTA's helper line is where the screen names a figure.
+const STANDARD = depositDollars("standard")!
+const EARNED = depositDollars("earned_tag")!
 
 const user = (tagEarned: boolean): WaitlistUser => ({
   handle: "alice",
@@ -94,9 +98,11 @@ const user = (tagEarned: boolean): WaitlistUser => ({
 
 let container: HTMLDivElement
 let root: Root
+let queryClient: QueryClient
 beforeEach(() => {
   localStorage.clear()
   setJoined(true)
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   poll.friendsReserved = null
   session.fetch.mockReset().mockResolvedValue(user(false))
   eligibility.submitClaim.mockReset().mockResolvedValue({ awarded: true })
@@ -109,6 +115,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   act(() => root.unmount())
+  queryClient.clear()
   container.remove()
 })
 
@@ -126,17 +133,19 @@ const settleLookup = () =>
 async function render(withVerify = false) {
   await act(async () =>
     root.render(
-      <AppProvider>
-        <Waitlist />
-        {withVerify && <VerifyFlow flavor="zk" />}
-      </AppProvider>,
+      <QueryClientProvider client={queryClient}>
+        <AppProvider>
+          <Waitlist />
+          {withVerify && <VerifyFlow />}
+        </AppProvider>
+      </QueryClientProvider>,
     ),
   )
   await flush()
 }
 
 const quotedDeposit = () => {
-  const text = container.querySelector(".lcw-waitlist__instant")!.textContent ?? ""
+  const text = container.querySelector(".lcw-waitlist__buy-helper")!.textContent ?? ""
   if (text.includes(STANDARD)) return "standard"
   if (text.includes(EARNED)) return "earned"
   return text
@@ -219,7 +228,7 @@ describe("refreshUser", () => {
     await flush()
 
     expect(session.fetch).toHaveBeenCalledTimes(3)
-    expect(container.querySelector(".lcw-waitlist__tag-handle")!.textContent).toBe("@alice")
+    expect(container.querySelector(".lcw-tagcard__pill b")!.textContent).toBe("@alice")
     expect(quotedDeposit()).toBe("standard")
   })
 
@@ -259,7 +268,7 @@ describe("refreshUser", () => {
     await flush()
 
     expect(session.fetch).toHaveBeenCalledTimes(2)
-    expect(container.querySelector(".lcw-waitlist__tag-handle")!.textContent).toBe("@alice")
+    expect(container.querySelector(".lcw-tagcard__pill b")!.textContent).toBe("@alice")
     expect(quotedDeposit()).toBe("standard")
   })
 })

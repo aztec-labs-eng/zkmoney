@@ -6,7 +6,7 @@ import {
   rememberReservation,
   walletHandoffUrl,
 } from "../src/registration/handoff"
-import { depositAmount, depositDollars } from "../src/registration/registrationFee"
+import { buyTagHelper, depositAmount, depositDollars } from "../src/registration/registrationFee"
 
 const BASE = "http://localhost:5173"
 
@@ -144,6 +144,8 @@ describe("walletHandoffUrl", () => {
       vi.unstubAllEnvs()
     }
     expect(depositDollars("standard")).toBe("$15")
+    expect(buyTagHelper()).toBe("$15 total · $5 tag + $10 opening balance")
+    expect(buyTagHelper("earned_tag")).toBe("$5 total")
   })
 
   // The hint is per-name, so a stale one cannot waive a different reservation. The wallet's own

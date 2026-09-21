@@ -48,12 +48,23 @@ function askOverride(kind: RegistrationKind): string | undefined {
 const askedTotal = (kind: RegistrationKind) =>
   bigintEnv(askOverride(kind), REGISTRATION_ASK_DEPOSIT_TOTAL[kind])
 
-/** The deposit asked for as a dollar figure; the fee token is a dollar stablecoin. Null when this
- *  build asks for no deposit. */
+/**
+ * What the standard deposit pays for the tag: the signed fee plus the portal's cut, in the token's
+ * base units. `VITE_REGISTRATION_TAG_PRICE_TOTAL` overrides it per deployment.
+ */
+const TAG_PRICE_TOTAL = bigintEnv(
+  import.meta.env.VITE_REGISTRATION_TAG_PRICE_TOTAL,
+  5n * 10n ** 18n,
+)
+
+/** A base-units amount as dollars; the fee token is a dollar stablecoin. */
+const dollars = (units: bigint) => `$${formatUnits(units, REGISTRATION_TOKEN_DECIMALS)}`
+
+/** The deposit asked for as a dollar figure. Null when this build asks for no deposit. */
 export function depositDollars(kind: RegistrationKind = "standard"): string | null {
   const total = askedTotal(kind)
   if (total <= 0n) return null
-  return `$${formatUnits(total, REGISTRATION_TOKEN_DECIMALS)}`
+  return dollars(total)
 }
 
 /** The deposit asked for, with the fee token's symbol. Null when this build asks for no deposit. */
@@ -61,4 +72,19 @@ export function depositAmount(kind: RegistrationKind = "standard"): string | nul
   const total = askedTotal(kind)
   if (total <= 0n) return null
   return `${formatUnits(total, REGISTRATION_TOKEN_DECIMALS)} ${REGISTRATION_TOKEN_SYMBOL}`
+}
+
+/**
+ * "$15 total · $5 tag + $10 opening balance", under the Buy CTA; null when this build asks for no
+ * deposit. An earned tag names its total alone: its tag price is waived.
+ */
+export function buyTagHelper(kind: RegistrationKind = "standard"): string | null {
+  const total = askedTotal(kind)
+  if (total <= 0n) return null
+  if (kind !== "standard" || TAG_PRICE_TOTAL <= 0n || TAG_PRICE_TOTAL >= total) {
+    return `${dollars(total)} total`
+  }
+  return `${dollars(total)} total · ${dollars(TAG_PRICE_TOTAL)} tag + ${dollars(
+    total - TAG_PRICE_TOTAL,
+  )} opening balance`
 }
