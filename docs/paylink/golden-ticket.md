@@ -265,12 +265,15 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
   balance, and its Claim runs the batch; Close enters the wallet with the payment unclaimed. Home's
   hero then says "Claim your payment" while the link is still on the tab, "Registration pending"
   once the burn exists, and never asks for an L1 deposit a paylink is funding. The terms the ticket
-  bought record the link (`paylinkFragment`), and only a marker for that link continues the signup:
-  Home's claim prompt for it is the same review (`ticketSignupContinuation`: this account's open
-  registration names the stashed link), its Claim runs the same batch with the burn, and closing it
-  keeps the link stashed; the pending step claims that link and no other (`boundTicketSignup`). A
-  stashed link no registration names is claimed the ordinary way, and an ordinary pending
-  reservation is not turned into a paylink claim by a marker another visitor left.
+  bought record the link as `paylinkId` (`linkIdentity`: the same secret-free hash the withdrawal
+  records carry, so the bearer fragment never reaches localStorage), and only a marker for that link
+  continues the signup: Home's claim prompt for it is the same review (`ticketSignupContinuation`:
+  this account's open registration names the stashed link), its Claim runs the same batch with the
+  burn, and closing it keeps the link stashed; the pending step claims that link and no other
+  (`boundTicketSignup`). A stashed link no registration names is claimed the ordinary way, and an
+  ordinary pending reservation is not turned into a paylink claim by a marker another visitor left.
+  Renewing an expired claim from the pending step keeps the binding while the re-signed quote can
+  still be paid by the link; a quote that cannot ends the continuation and reports why.
 - **Stalled funding sweep.** A self-funded registration SIPA stays off the activity feed behind its
   withdrawal row only while it needs nothing from the user; once its sweep has sat for the stuck
   clock (`isStuckSweep`, shared by front-core's feed and the wallet's exits) the deposit row returns
