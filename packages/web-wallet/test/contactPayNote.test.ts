@@ -281,6 +281,26 @@ describe("contact send cancellation and failure identity", () => {
     }
   })
 
+  // Only this local row records the fulfilment for the payer — the reconciler joins the
+  // requester's outgoing rows, never this one — so an in-flight send must still flip it or the
+  // request keeps offering the same payment.
+  it("still marks a request paid when the send is left in flight", async () => {
+    vi.clearAllMocks()
+    const requestId = "0x" + "0d".repeat(32)
+    h.survivingHash = "0xsubmitted"
+    try {
+      h.sendTokenSponsored.mockRejectedValueOnce(new Error("socket closed"))
+      await expect(
+        runContactPay({ ...send, request: { id: requestId } }, () => {}),
+      ).rejects.toBeInstanceOf(h.TxInFlightError)
+      await vi.waitFor(() =>
+        expect(h.markRequestPaidById).toHaveBeenCalledWith(requestId, "0xsubmitted"),
+      )
+    } finally {
+      h.survivingHash = undefined
+    }
+  })
+
   it("a closed passkey prompt drops the pending row instead of failing it", async () => {
     vi.clearAllMocks()
     const closed = new DOMException(

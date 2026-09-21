@@ -311,19 +311,30 @@ export async function runContactPay(
   onStage: (stage: PayStage) => void,
 ): Promise<{ txHash?: string }> {
   if (args.mode === "send") {
-    const { txHash } = await sendToContact(
-      args.deps,
-      {
-        tag: args.tag,
-        senderTag: args.senderTag,
-        amountDisplay: args.amountDisplay,
-        expectedL2Address: args.request?.requesterAddress,
-        note: args.note,
-        requestId: args.request?.id,
-        saveContact: !!args.request && args.saveUnsavedRequester,
-      },
-      onStage,
-    )
+    let txHash: string
+    try {
+      ;({ txHash } = await sendToContact(
+        args.deps,
+        {
+          tag: args.tag,
+          senderTag: args.senderTag,
+          amountDisplay: args.amountDisplay,
+          expectedL2Address: args.request?.requesterAddress,
+          note: args.note,
+          requestId: args.request?.id,
+          saveContact: !!args.request && args.saveUnsavedRequester,
+        },
+        onStage,
+      ))
+    } catch (err) {
+      // A send at the node fulfils the request it was made for. Only the local row records that
+      // for the payer — the reconciler joins the requester's outgoing rows, never this one — so
+      // leaving it pending would keep offering the same payment.
+      if (err instanceof TxInFlightError && args.request) {
+        void markRequestPaidById(args.request.id, err.txHash).catch(console.warn)
+      }
+      throw err
+    }
     // Fire-and-forget, mirroring mobile: flip the local row (a link request has none). The
     // requester's row flips from the on-chain meta.
     if (args.request) void markRequestPaidById(args.request.id, txHash).catch(console.warn)

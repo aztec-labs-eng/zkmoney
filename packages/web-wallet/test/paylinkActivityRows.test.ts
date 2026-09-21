@@ -251,10 +251,32 @@ describe("paylink activity rows", () => {
       5,
     )
     const submission = { survived: async () => TX_HASH }
-    await failPaylinkRow(queueId, new Error("socket closed"), submission, {} as never)
+    expect(await failPaylinkRow(queueId, new Error("socket closed"), submission, {} as never)).toBe(
+      TX_HASH,
+    )
     await settle()
     const [row] = await store.getTransactions()
     expect(row.status).not.toBe("failed")
+  })
+
+  // The row surviving is not enough: the caller has to learn it too, or its screen reports a
+  // failure and offers to send the same operation again.
+  it("reports the in-flight hash back to the caller", async () => {
+    const { queueId } = await startPaylinkRow(
+      deps,
+      svcStub,
+      "paylink-create",
+      PaylinkActionEnum.PAY,
+      5,
+    )
+    const submission = { survived: async () => TX_HASH }
+    const inFlight = await failPaylinkRow(
+      queueId,
+      new Error("socket closed"),
+      submission,
+      {} as never,
+    )
+    expect(inFlight).toBe(TX_HASH)
   })
 
   it("fails the row when the boundary was never crossed", async () => {
@@ -266,7 +288,9 @@ describe("paylink activity rows", () => {
       5,
     )
     const submission = { survived: async () => null }
-    await failPaylinkRow(queueId, new Error("prove failed"), submission, {} as never)
+    expect(
+      await failPaylinkRow(queueId, new Error("prove failed"), submission, {} as never),
+    ).toBeNull()
     await settle()
     const [row] = await store.getTransactions()
     expect(row.status).toBe("failed")

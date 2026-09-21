@@ -62,6 +62,7 @@ vi.mock("@obsidion/front-core", async () => {
     useContractServiceContext: () => contracts,
     formatDateLabel: () => "Today",
     formatTimeLabel: () => "14:32",
+    TxInFlightError: class TxInFlightError extends Error {},
   }
 })
 

@@ -5,6 +5,7 @@ import {
   isPaylinkWindowRevert,
   useAztecContext,
   useContractServiceContext,
+  TxInFlightError,
 } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
@@ -286,6 +287,14 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         if (isPasskeyCancelled(e)) {
           progress.cancel()
           if (live()) setClaiming(false)
+          return
+        }
+        // The claim reached the node; offering Accept again would burn the note twice.
+        if (e instanceof TxInFlightError) {
+          progress.inFlight(e.txHash)
+          if (!live()) return
+          openNotificationsPanel()
+          onDone()
           return
         }
         progress.fail(claimFailureMessage(e))
