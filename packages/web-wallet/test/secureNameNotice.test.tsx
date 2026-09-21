@@ -175,6 +175,32 @@ describe("SecureNameNoticeCard", () => {
     expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
   })
 
+  it("spins once the deposit is detected, instead of asking for it again", async () => {
+    h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
+      fee: String(10n * 10n ** 18n),
+      minDeposit: String(5n * 10n ** 18n),
+      feeWaived: false,
+    })
+    // The L1 watcher stamped the deposit; no detection tick has promoted the record yet.
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, {}, record({ fundedAt: Date.now() }))
+    })
+    await render()
+    await settleReads()
+
+    expect(container.querySelector('[data-testid="deposit-detected"]')).not.toBeNull()
+    expect(container.textContent).toContain("Deposit received")
+    expect(container.textContent).toContain("Confirming it and registering @taga")
+    // The money is in: the hero must not quote a price at someone who has already paid.
+    expect(container.textContent).not.toContain("Activate account")
+    expect(container.textContent).not.toContain("Deposit $15.00")
+  })
+
   it("a signed waived quote still totals its relay fee", async () => {
     h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })

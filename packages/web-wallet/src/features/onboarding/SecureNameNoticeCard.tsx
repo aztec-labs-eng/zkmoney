@@ -131,8 +131,15 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
           </span>
         </span>
         <img src={paylinkCoins} alt="" />
-        <span className="ww-banner__chevron">
-          <Icon name="chevron-right" size={12} color="#fff" />
+        <span
+          className="ww-banner__chevron"
+          {...(needsRefund ? {} : { "data-testid": "deposit-detected" })}
+        >
+          {needsRefund ? (
+            <Icon name="chevron-right" size={12} color="#fff" />
+          ) : (
+            <Spinner size={12} color="#fff" />
+          )}
         </span>
       </button>
     )
@@ -147,6 +154,11 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   const label = (v: bigint) => formatDepositAmount(v, decimals)
   const amount = total > 0n ? `at least ${label(total)}` : "any amount"
   const expired = terms !== null && terms.deadline > 0 && nowMs > terms.deadline * 1000
+  /**
+   * The L1 watcher stamped a deposit at the address, which a detection tick has not promoted yet.
+   * The money is in: the hero says so and spins, rather than asking again for what was just sent.
+   */
+  const detected = !expired && record.fundedAt !== undefined
   const reservedUntil = terms?.deadline ? formatDateLabel(terms.deadline * 1000) : ""
 
   return (
@@ -159,11 +171,13 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
     >
       <span className="ww-banner__text">
         <span className="ww-banner__title">
-          {expired ? `@${record.tag} is free again` : "Activate account"}
+          {expired ? `@${record.tag} is free again` : detected ? "Deposit received" : "Activate account"}
         </span>
         <span className="ww-banner__body">
           {expired ? (
             `Your reservation ended. Reserve it again if it is still available.`
+          ) : detected ? (
+            `Confirming it and registering @${record.tag}. This only takes a moment.`
           ) : (
             <>
               {reservedUntil
@@ -182,8 +196,15 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
         </span>
       </span>
       <img src={paylinkCoins} alt="" />
-      <span className="ww-banner__chevron">
-        <Icon name="chevron-right" size={12} color="#fff" />
+      <span
+        className="ww-banner__chevron"
+        {...(detected ? { "data-testid": "deposit-detected" } : {})}
+      >
+        {detected ? (
+          <Spinner size={12} color="#fff" />
+        ) : (
+          <Icon name="chevron-right" size={12} color="#fff" />
+        )}
       </span>
     </button>
   )
