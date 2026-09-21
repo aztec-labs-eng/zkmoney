@@ -2,8 +2,8 @@ import { useEffect, useState } from "react"
 import coinsHero from "../assets/coins-ring.png"
 import { Backdrop, GradientButton, LandingHeader } from "../components/Chrome"
 import { Spinner } from "../components/Modal"
-import { SignInFlow } from "../flows/SignInFlow"
 import { arrivedViaInvite } from "../invites"
+import { openWalletEnter } from "../registration/handoff"
 import { pingOncePerVisit } from "../lib/metrics"
 import { trafficSource } from "../lib/trafficSource"
 import { Register } from "./Register"
@@ -24,7 +24,6 @@ export function SigningIn() {
 
 export function Landing() {
   const [picking, setPicking] = useState(false)
-  const [signingIn, setSigningIn] = useState(false)
   useEffect(() => {
     pingOncePerVisit("campaign_landing_view", {
       source: trafficSource(),
@@ -36,7 +35,7 @@ export function Landing() {
     <div className="lcw-screen lcw-landing">
       <Backdrop />
       <img className="lcw-landing__coins" src={coinsHero} alt="" />
-      <LandingHeader onSignIn={() => setSigningIn(true)} />
+      <LandingHeader onSignIn={openWalletEnter} />
       <main className="lcw-landing__content">
         <div className="lcw-landing__text">
           <h1 className="lcw-landing__headline">Your money, private by default</h1>
@@ -47,7 +46,7 @@ export function Landing() {
             <GradientButton onClick={() => setPicking(true)}>Choose your tag</GradientButton>
             <p className="lcw-landing__microcopy">
               Already have an account?{" "}
-              <button className="lcw-landing__signin" onClick={() => setSigningIn(true)}>
+              <button className="lcw-landing__signin" onClick={openWalletEnter}>
                 Sign in
               </button>
             </p>
@@ -61,13 +60,9 @@ export function Landing() {
       {picking && (
         <Register
           onClose={() => setPicking(false)}
-          onSignIn={() => {
-            setPicking(false)
-            setSigningIn(true)
-          }}
+          onSignIn={openWalletEnter}
         />
       )}
-      {signingIn && <SignInFlow onClose={() => setSigningIn(false)} />}
     </div>
   )
 }
