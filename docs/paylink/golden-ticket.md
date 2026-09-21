@@ -191,19 +191,24 @@ the campaign granted without a ticket keep the name for good.
 
 Whether the terms were spent is read from the RegistrationController (`usedTermsNonces`, through the
 same L1 client that supplies the chain clock) at the moment a grant would be retired. A burned nonce
-means the name registered: the grant is stamped `consumed_at`, stays live and charged for good, the
-ticket's move is refused with `ticket_bound`, and a stranger signing the lapsed name is refused with
+means the name registered: the grant is stamped `consumed_at` (on the sign's own connection, so a
+burst of refusals never waits on a second one), stays live and charged for good, the ticket's move
+is refused with `ticket_bound`, and a stranger signing the lapsed name is refused with
 `name_registered` (409). Without an L1 client the service cannot rule a registration out, so it
-never releases a lapsed reduced grant. A registration therefore always keeps its slot, whether or
-not the wallet ever reports it.
+never releases a lapsed reduced grant; a ticket-bound grant whose claim deadline the ledger never
+kept is treated the same way. A registration therefore always keeps its slot, whether or not the
+wallet ever reports it.
 
 Migration 022 covers reduced grants issued before binding existed: a live reduced grant that cites
 no ticket, on a name a ticket's subject claimed (`domain_claims`) or reserved under its bootstrap
-key, is bound to that subject's ticket when the subject holds exactly one ticket and one such grant.
-A subject whose grants cannot be attributed one to one has every ticket marked `unreconciled`: it
-may still adopt a reduced grant it re-signs (which binds it and clears the mark) but a sign that
-would open a fresh slot with it is refused with `ticket_unreconciled` (409). Tickets with no
-attributable grant were never spent and stay reconciled.
+key, is bound to that subject's ticket when the subject holds exactly one ticket and one such grant,
+and inherits the latest NameClaim deadline issued for the name so an authorization that outlives the
+reservation hold is still honoured. Every other pre-existing ticket without a live bound grant is
+marked `unreconciled`: the claim ledger and the reservations are swept after their deadlines, so a
+missing attribution row is no evidence that a ticket was never spent. Such a ticket may still adopt
+a reduced grant it re-signs (which binds it and clears the mark), but a sign that would open a fresh
+slot with it is refused with `ticket_unreconciled` (409); an operator clears the mark for a ticket
+shown never to have signed.
 
 The reduced fee must be above 0 and at least the registration sweep fee
 (`ACCOUNT_REGISTRATION_SWEEP_FEE`, default oxide's pinned 0.5): the service refuses to boot
@@ -234,8 +239,8 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
   the marker and hand the ticket to `claimTag`; any other mount of the wizard, and every other
   signup, ignores a marker left in the tab. The "Receive to zk.money" choice waits for the offer
   read (`/domain/info`) before it can be taken, so a slow read never sends an eligible visitor down
-  the paid signup. Closing the choose-tag step drops the ticket intent (nothing is committed before
-  the tag is claimed) and keeps the link stashed for an ordinary claim on Home.
+  the paid signup. Leaving the page before the tag is claimed, by Close or by navigation, drops the
+  ticket intent (nothing is committed yet) and keeps the link stashed for an ordinary claim on Home.
 - **Subject.** Every account-service call the signup makes carries the bootstrap subject as `keyId`,
   including in test mode where the HTTP gate is a pass-through. The ticket's entitlement and the
   NameClaim are then keyed by the same subject.
@@ -259,11 +264,13 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
 - **Review before the claim.** The third step shows the payment, the memo, the split and the opening
   balance, and its Claim runs the batch; Close enters the wallet with the payment unclaimed. Home's
   hero then says "Claim your payment" while the link is still on the tab, "Registration pending"
-  once the burn exists, and never asks for an L1 deposit a paylink is funding. Home's claim prompt
-  for that link is the same review (`ticketSignupContinuation`: the marker names the link and this
-  account's open registration carries the terms the ticket bought), and its Claim runs the same
-  batch with the burn; closing it keeps the link stashed. A stashed link that did not pay for this
-  account's signup is claimed the ordinary way.
+  once the burn exists, and never asks for an L1 deposit a paylink is funding. The terms the ticket
+  bought record the link (`paylinkFragment`), and only a marker for that link continues the signup:
+  Home's claim prompt for it is the same review (`ticketSignupContinuation`: this account's open
+  registration names the stashed link), its Claim runs the same batch with the burn, and closing it
+  keeps the link stashed; the pending step claims that link and no other (`boundTicketSignup`). A
+  stashed link no registration names is claimed the ordinary way, and an ordinary pending
+  reservation is not turned into a paylink claim by a marker another visitor left.
 - **Stalled funding sweep.** A self-funded registration SIPA stays off the activity feed behind its
   withdrawal row only while it needs nothing from the user; once its sweep has sat for the stuck
   clock (`isStuckSweep`, shared by front-core's feed and the wallet's exits) the deposit row returns
