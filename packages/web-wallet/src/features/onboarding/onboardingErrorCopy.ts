@@ -63,6 +63,11 @@ export const claimErrorMessage = (
       nowMs,
     )}. Try again after that.`
   }
+  // The link's note is not where the witness needs it yet (sync, prune, reorg): nothing was
+  // spent, and the same claim can run again.
+  if ((err as { retryable?: unknown })?.retryable === true) {
+    return withCause("Your payment isn't visible on the network yet. Try again in a moment", err)
+  }
   const cause = errorSummary(err)
   if (
     /cannot cover the account deposit|did not waive the tag price|not issuing paylink tickets|below the amount that waives/.test(

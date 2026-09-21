@@ -10,6 +10,17 @@ const conflict = new AccountServiceError(409, SERVER_MESSAGE, {
 })
 
 describe("claimErrorMessage", () => {
+  it("a retryable witness failure says the payment is not visible yet, and invites a retry", () => {
+    const err = Object.assign(
+      new Error("The link's note is not under block 12. Try again after the next block."),
+      {
+        name: "GoldenTicketWitnessError",
+        retryable: true,
+      },
+    )
+    expect(claimErrorMessage(err)).toContain("isn't visible on the network yet")
+  })
+
   it("tells the three name refusals apart, and none of them borrows the conflict's deadline", () => {
     const registered = claimErrorMessage(new NameTakenError("registered", "satoshi"))
     const reserved = claimErrorMessage(new NameTakenError("reserved", "satoshi"))
