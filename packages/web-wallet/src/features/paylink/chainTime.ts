@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import type { AztecNode } from "@aztec/aztec.js/node"
+import { pauseWhenHidden } from "../../platform/visibilityScheduler"
 
 /** Chain timestamps move per block, not per wall-clock second — poll the tip so time gates stay honest. */
 export const CHAIN_POLL_MS = 1000
@@ -19,7 +20,7 @@ type Subscriber = (seconds: number) => void
 
 interface Clock {
   subscribers: Set<Subscriber>
-  timer: ReturnType<typeof setInterval> | null
+  timer: unknown | null
   /** Block the cached `seconds` was read from; `null` until the first header lands. */
   block: number | null
   seconds: number | undefined
@@ -75,13 +76,15 @@ function subscribeToChainSeconds(node: AztecNode, notify: Subscriber): () => voi
   if (live && clock.seconds !== undefined) notify(clock.seconds)
   if (!live) {
     void readTip(node, clock)
-    clock.timer = setInterval(() => void readTip(node, clock), CHAIN_POLL_MS)
+    // Paused while the tab is hidden: the value's only consumer is a label on screen, and the
+    // scheduler reads once on return so nothing renders against a stale tip.
+    clock.timer = pauseWhenHidden.setInterval(() => void readTip(node, clock), CHAIN_POLL_MS)
   }
 
   return () => {
     clock.subscribers.delete(notify)
     if (clock.subscribers.size === 0 && clock.timer !== null) {
-      clearInterval(clock.timer)
+      pauseWhenHidden.clearInterval(clock.timer)
       clock.timer = null
     }
   }
