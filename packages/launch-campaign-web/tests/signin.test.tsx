@@ -12,7 +12,6 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const posture = vi.hoisted(() => ({
   device: "phone" as "laptop" | "phone",
-  reach: "ok" as string,
 }))
 
 vi.mock("@obsidion/passkey-web", async (orig) => {
@@ -20,7 +19,6 @@ vi.mock("@obsidion/passkey-web", async (orig) => {
   return {
     ...actual,
     currentDevicePosture: () => posture.device,
-    currentPhoneReach: () => Promise.resolve(posture.reach),
     currentUserAgentInfo: async () => ({ osFamily: "ios", osVersionReported: "18.4" }),
   }
 })
@@ -52,7 +50,6 @@ let root: Root
 const onClose = vi.fn()
 beforeEach(() => {
   posture.device = "phone"
-  posture.reach = "ok"
   account.select.mockReset().mockResolvedValue({ address: "0xabc" })
   account.signIn.mockReset().mockResolvedValue(undefined)
   session.fetch.mockReset().mockResolvedValue(user)
@@ -120,11 +117,14 @@ describe("SignInFlow", () => {
     expect(container.textContent).toContain("no tag yet")
   })
 
-  it("walks a laptop through the phone steps before the ceremony", async () => {
+  it("a laptop runs the assertion at once, with no steps and no route", async () => {
+    // The browser's own chooser decides which passkey answers, a password manager's extension
+    // among them; the account layer admits this computer's copy.
     posture.device = "laptop"
     await render()
     await flush()
-    expect(account.select).not.toHaveBeenCalled()
-    expect(container.querySelector("[data-testid='phone-steps']")).not.toBeNull()
+    expect(container.querySelector("[data-testid='phone-steps']")).toBeNull()
+    expect(account.select).toHaveBeenCalledTimes(1)
+    expect(account.select).toHaveBeenCalledWith("passkey", "")
   })
 })

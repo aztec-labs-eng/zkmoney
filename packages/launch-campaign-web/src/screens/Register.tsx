@@ -1,10 +1,18 @@
 import { useEffect, useRef, useState } from "react"
-import { isPasskeyPolicyError } from "@obsidion/passkey-web"
+import {
+  type PasskeyHint as WebAuthnHint,
+  PhoneUnreachableError,
+  currentDevicePosture,
+  currentPhoneReach,
+  isPasskeyPolicyError,
+  mayStartLaptopCeremony,
+} from "@obsidion/passkey-web"
 import iconUserSearch from "../assets/icon-user-search.svg"
 import { GlassPill, GradientButton } from "../components/Chrome"
 import { IosFloorNotice } from "../components/IosFloorNotice"
 import { Modal, Spinner } from "../components/Modal"
 import { PasskeyRefusal, type RefusalState } from "../components/PasskeyRefusal"
+import { PhoneSteps } from "../components/PhoneSteps"
 import { ReportErrorLink } from "../components/ReportError"
 import { ping, pingOncePerVisit, type ReserveFailureCode } from "../lib/metrics"
 import { checkNameAvailability, type NameAvailability } from "../registration/accountServiceClient"
@@ -23,9 +31,12 @@ import { bareTagError, isBareTag } from "../tagShape"
 
 const ENS_DOMAIN = import.meta.env.VITE_ENS_DOMAIN || "oxidestaging.eth"
 
+type PhoneReach = Awaited<ReturnType<typeof currentPhoneReach>>
+
 type Step =
   | { id: "pick" }
-  | { id: "busy"; label: string }
+  | { id: "phoneSteps"; reach: PhoneReach }
+  | { id: "busy"; label: string; cancellable?: boolean }
   | { id: "taken"; handle: string }
   | { id: "blocked"; handle: string }
   | { id: "retry"; handle: string }
@@ -79,9 +90,10 @@ function useLiveAvailability(handle: string, valid: boolean) {
 
 /**
  * Pick a name, reserve it through the claim server, and hand off to the wallet
- * (registration-fee.md Campaign). The CTA calls WebAuthn in one click — the browser's native
- * dialog is the only thing between this modal and the reservation — and every policy refusal
- * from `@obsidion/passkey-web` is shown in the campaign's words.
+ * (registration-fee.md Campaign). Reserving runs the wallet's passkey rules from
+ * `@obsidion/passkey-web` (src/registration/campaignAccount.ts): a laptop sign-up is walked through
+ * the phone steps and the picked route rides into the ceremony; a sign-in runs at once and names no
+ * route. Every policy refusal is shown in the campaign's words.
  */
 export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn: () => void }) {
   const { join } = useApp()
@@ -90,8 +102,15 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
 
   /** The entry in flight: what a retry re-runs. */
   const attempt = useRef<{ entry: IdentityEntry; handle: string } | null>(null)
+  /** Bumped to drop a probe whose result arrives after a cancel. */
+  const probeToken = useRef(0)
+  const mounted = useRef(true)
   /** What "Try again" re-runs, set by whichever stage failed. */
   const resume = useRef<() => void>(() => {})
+  useEffect(() => {
+    mounted.current = true
+    return () => void (mounted.current = false)
+  }, [])
 
   const validFormat = isBareTag(handle)
   const live = useLiveAvailability(handle, validFormat)
@@ -182,20 +201,20 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
   }
 
   /**
-   * Runs the ceremony straight from the entry click — the click is the user activation the
-   * browser's passkey dialog rides on — then reserves; a policy refusal or a cancel is caught.
+   * Runs the ceremony `attempt` names, then reserves; a policy refusal or a cancel is caught. A
+   * laptop sign-up rides the route picked on the steps sheet. A sign-in sends none: the browser's
+   * own chooser decides, a password manager's extension among its answers.
    */
-  const beginEntry = async (entry: IdentityEntry) => {
-    if (!validFormat) return
-    const normalized = normalizeHandle(handle)
-    attempt.current = { entry, handle: normalized }
+  const runSelectAndReserve = async (laptopHints?: readonly WebAuthnHint[]) => {
+    const a = attempt.current
+    if (!a) return
     setStep({
       id: "busy",
-      label: entry === "create" ? "Creating account..." : "Signing in with your passkey…",
+      label: a.entry === "create" ? "Creating account..." : "Signing in with your passkey…",
     })
     ping("campaign_reserve_started")
     try {
-      await selectCampaignIdentity(entry, normalized)
+      await selectCampaignIdentity(a.entry, a.handle, laptopHints)
     } catch (err) {
       onCeremonyError(err)
       return
@@ -203,12 +222,66 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
     await runReserve()
   }
 
+  /**
+   * Every entry click starts here. A laptop sign-up probes the browser for a phone route and shows
+   * the steps; the ceremony runs only on a route click. A phone, or a sign-in, runs it at once. A
+   * probe that resolves after a cancel, or on an unmounted screen, is dropped.
+   */
+  const beginEntry = async (entry: IdentityEntry) => {
+    if (!validFormat) return
+    attempt.current = { entry, handle: normalizeHandle(handle) }
+    if (entry !== "create" || currentDevicePosture() !== "laptop") {
+      await runSelectAndReserve()
+      return
+    }
+    const token = ++probeToken.current
+    setStep({ id: "busy", label: "Checking your phone…", cancellable: true })
+    let reach: PhoneReach
+    try {
+      reach = await currentPhoneReach("laptop")
+    } catch {
+      reach = "unknown"
+    }
+    if (!mounted.current || probeToken.current !== token) return
+    if (!mayStartLaptopCeremony(reach)) {
+      const err = new PhoneUnreachableError()
+      resume.current = () => void beginEntry(entry)
+      setStep({ id: "refused", reason: { name: err.name, message: err.message } })
+      return
+    }
+    setStep({ id: "phoneSteps", reach })
+  }
+
+  const cancelProbe = () => {
+    probeToken.current++
+    setStep({ id: "pick" })
+  }
+
   if (step.id === "busy") {
     return (
-      <Modal>
+      <Modal onClose={step.cancellable ? cancelProbe : undefined}>
         <div className="lcw-signing">
           <Spinner />
           <p>{step.label}</p>
+          {step.cancellable && (
+            <button className="lcw-textlink" onClick={cancelProbe}>
+              Cancel
+            </button>
+          )}
+        </div>
+      </Modal>
+    )
+  }
+
+  if (step.id === "phoneSteps") {
+    return (
+      <Modal onClose={() => setStep({ id: "pick" })}>
+        <div className="lcw-sheet-form">
+          <PhoneSteps
+            onChoose={(hint) => void runSelectAndReserve([hint])}
+            onCancel={() => setStep({ id: "pick" })}
+            reach={step.reach}
+          />
         </div>
       </Modal>
     )
