@@ -150,6 +150,7 @@ jobs:
       # (see docs/reorg-verification.md — Automated harness).
       - name: Start Aztec Sandbox (prover delayed)
         env:
+          AZTEC_DISABLE_ADMIN_API_KEY: "1"
           PROVER_TEST_DELAY_MS: "120000"
         run: |
           nohup aztec start --local-network > /tmp/aztec-sandbox.log 2>&1 &
