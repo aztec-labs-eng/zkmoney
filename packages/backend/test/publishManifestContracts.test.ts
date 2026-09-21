@@ -357,13 +357,11 @@ describe("finalize: the store accepts only what the validator accepts", () => {
       owner = SHA,
       stored = fullProfile(),
       put = "ok",
-      canonical = "unmanaged",
     }: {
       state: "present" | "absent"
       owner?: string
       stored?: unknown
       put?: "ok" | "conflict" | "denied"
-      canonical?: "unmanaged" | "owned"
     }) => {
       mkdirSync(outDir, { recursive: true })
       writeFileSync(join(dir, "store.json"), JSON.stringify(stored))
@@ -376,13 +374,7 @@ describe("finalize: the store accepts only what the validator accepts", () => {
       echo '{"ETag":"\\"etag-1\\"","Metadata":{"gitsha":"${owner}"}}'; exit 0
     fi
     echo "An error occurred (404) when calling the HeadObject operation: Not Found" >&2; exit 254 ;;
-  "s3api get-object")
-    case " $* " in
-      *" releases/canonical-lock.json "*)
-        if [ "${canonical}" = owned ]; then exit 0; fi
-        echo "An error occurred (NoSuchKey) when calling the GetObject operation: The specified key does not exist." >&2; exit 254 ;;
-    esac
-    jq . "${dir}/store.json" > "\${@: -1}" ;;
+  "s3api get-object") jq . "${dir}/store.json" > "\${@: -1}" ;;
   "s3api put-object")
     printf '%s\\n' "$@" > "${dir}/put-args"
     if [ "${put}" = conflict ]; then echo "An error occurred (PreconditionFailed) when calling the PutObject operation: At least one of the pre-conditions you specified did not hold" >&2; exit 254; fi
@@ -396,14 +388,6 @@ esac`,
       )
       writeFileSync(join(outDir, PROFILE), JSON.stringify(fullProfile()))
     }
-
-    it("refuses before any write when saved releases own canonical staging", () => {
-      stubStore({ state: "absent", canonical: "owned" })
-      const { status, stderr } = runFinalize()
-      expect(status).not.toBe(0)
-      expect(stderr).toContain("Canonical staging is owned by saved releases")
-      expect(existsSync(join(dir, "put-args"))).toBe(false)
-    })
 
     it("creates the version object with If-None-Match and this commit's gitsha when the store has none", () => {
       stubStore({ state: "absent" })

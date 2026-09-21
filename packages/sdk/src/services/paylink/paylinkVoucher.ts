@@ -165,6 +165,7 @@ export async function exitPaylinkWithVoucher(
   const fpcArtifact = await registerSponsorFpc(args.wallet, args.sponsor)
   const tokenArtifact = await args.contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.oxideToken,
+    args.tokenAddress,
   )
   await ensureContractRegisteredInPXE(args.wallet.pxe, args.wallet.node, args.tokenAddress, () =>
     Promise.resolve(tokenArtifact),

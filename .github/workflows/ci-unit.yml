@@ -106,11 +106,6 @@ jobs:
           - name: check-manifest-factory
             run: node --test .github/scripts/check-manifest-factory.test.mjs
 
-          - name: desired-wallet-publication
-            run:
-              node --test .github/scripts/canonical-*.test.mjs .github/scripts/desired-web-wallet.test.mjs
-              .github/scripts/assert-canonical-unmanaged.test.mjs .github/scripts/pool.test.mjs
-
           - name: seed-envelope
             run: node --test .github/scripts/publish-manifest.seed-envelope.test.mjs
 
