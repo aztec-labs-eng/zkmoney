@@ -3944,13 +3944,6 @@
   color: var(--text-primary);
   text-decoration: none;
 }
-.ww-txd__link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
 .ww-txd__actions {
   display: grid;
   grid-template-columns: 1fr 1fr;

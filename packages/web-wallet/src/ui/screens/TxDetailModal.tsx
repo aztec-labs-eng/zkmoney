@@ -207,20 +207,7 @@ export function TxDetailModal({
     >
       <PayModalChrome
         title={isLink ? "Send via paylink" : title}
-        subtitle={
-          isLink ? (
-            <button
-              type="button"
-              className="zkm-btn-reset ww-txd__link"
-              onClick={() => void copy(row.paylink!)}
-            >
-              {truncateMiddle(row.paylink!.replace(/^https?:\/\//, ""), 28)}
-              <Icon name={copied ? "check" : "copy"} size={12} color="currentColor" />
-            </button>
-          ) : (
-            subtitle
-          )
-        }
+        subtitle={isLink ? null : subtitle}
         onClose={onClose}
         avatar={
           isLink ? (
