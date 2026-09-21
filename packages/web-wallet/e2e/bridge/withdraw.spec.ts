@@ -16,7 +16,7 @@ import { depositIntoWallet, navigateTo, pollBalance, walletBalance } from "../su
  * nothing else in the suite touches is the only assertion that cannot be faked by local state.
  *
  * The burn hands off at the passkey ceremony — the modal closes and the record's own row carries
- * the rest — so everything after `Confirm Withdrawal` is asserted on the durable record, not the UI.
+ * the rest — so everything after `Confirm withdrawal` is asserted on the durable record, not the UI.
  */
 const DEPOSIT_TOKENS = 40n
 const WITHDRAW_AMOUNT = "10"
@@ -53,7 +53,7 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
   await page.getByPlaceholder(/^Minimum/).fill(WITHDRAW_AMOUNT)
   await page.getByRole("button", { name: "Withdraw money" }).click()
   await expect(page.getByText("To", { exact: true })).toBeVisible()
-  const confirm = page.getByRole("button", { name: "Confirm Withdrawal" })
+  const confirm = page.getByRole("button", { name: "Confirm withdrawal" })
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
   await confirm.click()
 
