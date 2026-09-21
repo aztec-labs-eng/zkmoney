@@ -81,7 +81,7 @@ import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
 import { claimErrorMessage, enterErrorMessage, passkeyErrorMessage } from "./onboardingErrorCopy"
 import { passkeysSupported, UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
-import { formatDepositAmount } from "./steps/DepositTermsRows"
+import { formatDepositDue, formatDepositSeen } from "./steps/DepositTermsRows"
 import { RegistrationSheet } from "./RegistrationSheet"
 import { fundingAssetsLabel } from "./steps/DepositTermsRows"
 import {
@@ -1704,7 +1704,7 @@ export function OnboardingScreen({
   // Cancel hides a spinner without aborting its request; only the initial terms gain a new exit.
   const termsDismissible = !termsBusy && (step === "terms" || gateDismissible)
   const termsTotal = amounts.minimum + amounts.fee
-  const termsTotalLabel = formatDepositAmount(termsTotal, tokenDecimalsForNetwork(config.network))
+  const termsTotalLabel = formatDepositDue(termsTotal, tokenDecimalsForNetwork(config.network))
 
   const modals = step !== "invite" && (
     // Close through the card's X only; outside clicks and Escape must leave onboarding open.
@@ -1874,7 +1874,7 @@ export function OnboardingScreen({
                     {depositSeenAny && (
                       <p>
                         Deposit detected:{" "}
-                        {formatDepositAmount(depositSeen, tokenDecimalsForNetwork(config.network))}
+                        {formatDepositSeen(depositSeen, tokenDecimalsForNetwork(config.network))}
                       </p>
                     )}
                     {custodyHeld && <p>Your deposit is being processed.</p>}

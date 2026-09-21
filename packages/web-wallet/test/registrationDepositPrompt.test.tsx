@@ -13,6 +13,9 @@ import type { Hex } from "viem"
 const h = vi.hoisted(() => ({
   navigate: vi.fn(),
   amounts: { minimum: 0n, fee: 0n },
+  /** The connected L1 wallet, when one is. */
+  l1Account: null as string | null,
+  writeContract: vi.fn(),
   /** What the fake token answers for balanceOf(sipa). */
   balance: 0n,
   /** The portal's cut off every credited deposit. */
@@ -24,7 +27,12 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   useNavigate: () => h.navigate,
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({
-  useL1Wallet: () => ({ account: null, walletName: null, connect: vi.fn() }),
+  useL1Wallet: () => ({ account: h.l1Account, walletName: "Rainbow", connect: vi.fn() }),
+  getL1Clients: async () => ({
+    walletClient: { writeContract: h.writeContract },
+    account: h.l1Account,
+    chain: { id: 11155111 },
+  }),
 }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({
@@ -43,6 +51,7 @@ vi.mock("../src/config/oxideTuple", () => ({
   }),
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   l1PublicClient: () => ({
+    waitForTransactionReceipt: async () => ({ status: "success" }),
     readContract: async ({ functionName }: { functionName: string }) =>
       functionName === "REGISTRATION_MIN"
         ? h.amounts.minimum
@@ -154,6 +163,8 @@ beforeEach(async () => {
   h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
   h.balance = 0n
   h.fpcCut = 0n
+  h.l1Account = null
+  h.writeContract.mockReset().mockResolvedValue(`0x${"11".repeat(32)}`)
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -432,5 +443,77 @@ describe("RegistrationDepositPrompt — unpublished registration", () => {
     expect(container.textContent).not.toContain("was not published")
     expect(button("Check registration")).toBeUndefined()
     expect(button("Register @taga again")).toBeDefined()
+  })
+})
+
+describe("RegistrationDepositPrompt — required amounts", () => {
+  it("a sub-cent shortfall is asked for as a cent, never as nothing", async () => {
+    await pendingName()
+    paidTerms()
+    h.balance = 14_999n * 10n ** 15n
+    await render()
+    await settleReads()
+    await settleReads()
+    const summary = container.querySelector(".ww-reg-sheet__summary")?.textContent
+    expect(summary).toContain("$14.99 of $15.00 received. Send at least $0.01 more")
+    expect(summary).not.toContain("$0.00")
+    expect(container.textContent).not.toContain("Deposit received")
+  })
+
+  it("the connected wallet sends the exact shortfall, not the rounded one", async () => {
+    h.l1Account = "0x00000000000000000000000000000000000000aa"
+    await pendingName()
+    paidTerms()
+    h.balance = 14_999n * 10n ** 15n
+    await render()
+    await settleReads()
+    await settleReads()
+    const pay = container.querySelector<HTMLButtonElement>(".ww-deposit__connect")!
+    expect(pay.textContent).toContain("Pay from Rainbow")
+    expect(pay.disabled).toBe(false)
+    await act(async () => pay.click())
+    await settleReads()
+    expect(h.writeContract).toHaveBeenCalledTimes(1)
+    expect(h.writeContract.mock.calls[0][0]).toMatchObject({
+      functionName: "transfer",
+      args: [SIPA, 10n ** 15n],
+    })
+  })
+
+  it("a signed total that is not a whole cent is asked for rounded up", async () => {
+    await pendingName()
+    paidTerms({ minDeposit: "5004000000000000000" })
+    await render()
+    await settleReads()
+    const text = container.textContent!
+    expect(text).toContain("Send $15.01 or more")
+    expect(text).toContain("Total to send$15.01")
+    expect(text).toContain("Opening balance$5.00")
+  })
+})
+
+describe("deposit amount formatters", () => {
+  it("what is due rounds up to the cent, what was seen rounds down, in the token's own units", async () => {
+    const { formatDepositAmount, formatDepositDue, formatDepositSeen } = await import(
+      "../src/features/onboarding/steps/DepositTermsRows"
+    )
+    const dai = (v: string) => BigInt(v.replace(".", "").padEnd(v.indexOf(".") + 18, "0"))
+    expect(formatDepositDue(dai("15.0"), 18)).toBe("$15.00")
+    expect(formatDepositDue(dai("0.001"), 18)).toBe("$0.01")
+    expect(formatDepositDue(1n, 18)).toBe("$0.01")
+    expect(formatDepositDue(dai("15.005"), 18)).toBe("$15.01")
+    expect(formatDepositDue(dai("1234.5"), 18)).toBe("$1,234.50")
+    expect(formatDepositDue(0n, 18)).toBe("$0.00")
+    expect(formatDepositSeen(dai("14.999"), 18)).toBe("$14.99")
+    expect(formatDepositSeen(dai("15.0"), 18)).toBe("$15.00")
+    expect(formatDepositSeen(1n, 18)).toBe("$0.00")
+    // A six-decimal token and a cent-precision one round the same way.
+    expect(formatDepositDue(14_999_001n, 6)).toBe("$15.00")
+    expect(formatDepositSeen(14_999_999n, 6)).toBe("$14.99")
+    expect(formatDepositDue(1501n, 2)).toBe("$15.01")
+    expect(formatDepositDue(15n, 0)).toBe("$15.00")
+    // The informational split keeps nearest rounding.
+    expect(formatDepositAmount(dai("15.005"), 18)).toBe("$15.01")
+    expect(formatDepositAmount(dai("15.004"), 18)).toBe("$15.00")
   })
 })

@@ -501,3 +501,24 @@ describe("SecureNameNoticeCard — unpublished registration", () => {
     expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
   })
 })
+
+describe("SecureNameNoticeCard — required amount", () => {
+  it("a signed total that is not a whole cent is asked for rounded up", async () => {
+    h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor((Date.now() + DAY) / 1000),
+      fee: String(10n * 10n ** 18n),
+      minDeposit: "5004000000000000000",
+      feeWaived: false,
+    })
+    await getPendingStore().upsert(ACCOUNT, {}, record())
+    await render()
+    await settleReads()
+    expect(container.textContent).toContain(
+      "Deposit $15.01: $10.00 tag plus $5.00 opening balance.",
+    )
+  })
+})

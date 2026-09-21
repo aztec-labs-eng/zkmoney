@@ -20,7 +20,7 @@ import {
   useRegistrationAmounts,
   useRegistrationTerms,
 } from "./registrationTerms"
-import { formatDepositAmount } from "./steps/DepositTermsRows"
+import { formatDepositAmount, formatDepositDue } from "./steps/DepositTermsRows"
 
 import { registrationRecoveryNeeded, useRegistrationRefunded } from "./registrationQuoteRecovery"
 
@@ -157,7 +157,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   const total = minimum + fee
   const decimals = tokenDecimalsForNetwork(config.network)
   const label = (v: bigint) => formatDepositAmount(v, decimals)
-  const amount = total > 0n ? `at least ${label(total)}` : "any amount"
+  const amount = total > 0n ? `at least ${formatDepositDue(total, decimals)}` : "any amount"
   const expired = terms !== null && terms.deadline > 0 && nowMs > terms.deadline * 1000
   // An unpublished address is not asked for: the pending step's retry publishes it first.
   const stalled = !expired && publishStalled
@@ -198,10 +198,10 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
                 : `Deposit ${amount} to keep @${record.tag}.`}
               <br />
               {feeWaived
-                ? `Deposit ${label(total)}: ${label(fee)} network fee plus ${label(
-                    minimum,
-                  )} opening balance. The tag is free.`
-                : `Deposit ${label(total)}: ${label(fee)} tag plus ${label(
+                ? `Deposit ${formatDepositDue(total, decimals)}: ${label(
+                    fee,
+                  )} network fee plus ${label(minimum)} opening balance. The tag is free.`
+                : `Deposit ${formatDepositDue(total, decimals)}: ${label(fee)} tag plus ${label(
                     minimum,
                   )} opening balance.`}
             </>

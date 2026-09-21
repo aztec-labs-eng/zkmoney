@@ -4,7 +4,13 @@ import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
 import { OnboardingCard } from "./OnboardingCard"
 import { DepositAddressRow, DepositPayBlock } from "./steps/DepositAddress"
-import { DepositTermsRows, depositTotal, formatDepositAmount } from "./steps/DepositTermsRows"
+import {
+  DepositTermsRows,
+  depositTotal,
+  formatDepositAmount,
+  formatDepositDue,
+  formatDepositSeen,
+} from "./steps/DepositTermsRows"
 
 export interface RegistrationSheetProps {
   /** Bare tag, rendered as the @tag pill. */
@@ -113,6 +119,8 @@ function RegistrationSheetPayment({
 }: NonNullable<RegistrationSheetProps["payment"]>) {
   const { tokenDecimals } = terms
   const fmt = (v: bigint) => formatDepositAmount(v, tokenDecimals)
+  const due = (v: bigint) => formatDepositDue(v, tokenDecimals)
+  const got = (v: bigint) => formatDepositSeen(v, tokenDecimals)
   const total = depositTotal(terms)
   const seen = received !== undefined && received > 0n ? received : undefined
   const remaining = seen !== undefined && total > seen ? total - seen : undefined
@@ -122,7 +130,7 @@ function RegistrationSheetPayment({
     return (
       <div className="ww-deposit-panel ww-deposit-panel--funded">
         <Icon name="check-circle" size={20} color="var(--accent-green)" />
-        <span>Deposit received{seen ? `: ${fmt(seen)}` : ""}. Confirming your name.</span>
+        <span>Deposit received{seen ? `: ${got(seen)}` : ""}. Confirming your name.</span>
       </div>
     )
   }
@@ -143,22 +151,22 @@ function RegistrationSheetPayment({
         <span>
           {remaining ? (
             <>
-              {fmt(seen!)} of {fmt(total)} received. Send at least{" "}
-              <strong>{fmt(remaining)}</strong> more to the address below.
+              {got(seen!)} of {due(total)} received. Send at least <strong>{due(remaining)}</strong>{" "}
+              more to the address below.
             </>
           ) : terms.free ? (
             <>
               The tag is free.{" "}
               {terms.fee > 0n
-                ? `Send ${fmt(total)} or more: ${fmt(
+                ? `Send ${due(total)} or more: ${fmt(
                     terms.fee,
                   )} covers the registration relay. Network funding is deducted separately as shown below.`
                 : `${
-                    total > 0n ? `Send ${fmt(total)} or more` : "Send any amount"
+                    total > 0n ? `Send ${due(total)} or more` : "Send any amount"
                   }. Network deductions are shown below.`}
             </>
           ) : total > 0n ? (
-            <>Send {fmt(total)} or more. Your opening balance after deductions is shown below.</>
+            <>Send {due(total)} or more. Your opening balance after deductions is shown below.</>
           ) : (
             <>Send any amount. Network deductions are shown below.</>
           )}
