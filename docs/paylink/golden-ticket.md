@@ -278,7 +278,8 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
   offers neither the claim nor an L1 send, Home's review shows it with no Claim, and nothing treats
   the link as an ordinary claim — until a later re-sign waives the tag again or the registration is
   abandoned. The resume machine reads such a re-signed claim as ordinary and reports nothing, so the
-  refusal is carried to the sheet by the tick itself.
+  refusal is carried to the sheet by the tick itself. Logging out of the pending step abandons
+  nothing: the record and the terms signed for it survive, so the binding and the block do too.
 - **Stalled funding sweep.** A self-funded registration SIPA stays off the activity feed behind its
   withdrawal row only while it needs nothing from the user; once its sweep has sat for the stuck
   clock (`isStuckSweep`, shared by front-core's feed and the wallet's exits) the deposit row returns
