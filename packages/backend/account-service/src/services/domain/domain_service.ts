@@ -19,7 +19,9 @@ import type { OperatorSigner } from "../../signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../../stores/PgClaimStore.js"
 import type { PgGoldenTicketStore } from "../../stores/PgGoldenTicketStore.js"
 import {
+  NameRegisteredError,
   TicketBoundError,
+  TicketUnreconciledError,
   type AvailabilityStatus,
   type PgNamePolicyStore,
   type ReservationOutcome,
@@ -84,6 +86,9 @@ export class DomainService {
     private readonly policy: PgNamePolicyStore,
     private readonly chainNow?: () => Promise<number>,
     private readonly tickets?: Pick<PgGoldenTicketStore, "ticketsFor">,
+    /** Whether the RegistrationController burned a terms nonce. Absent, a lapsed reduced grant is
+     *  never released: the ledger treats a registration it cannot rule out as one that happened. */
+    private readonly termsConsumed?: (nonce: bigint) => Promise<boolean>,
   ) {}
 
   private lastChainRead: { chainSeconds: number; atMs: number } | null = null
@@ -370,7 +375,12 @@ export class DomainService {
       tickets.find((t) => t.boundNameHash?.toLowerCase() === name) ??
       tickets.find((t) => t.boundNameHash === null) ??
       tickets[0]
-    return chosen ? { nullifier: chosen.nullifier, userAddress: owner } : undefined
+    if (!chosen) return undefined
+    return {
+      nullifier: chosen.nullifier,
+      userAddress: owner,
+      ...(chosen.unreconciled ? { unreconciled: true } : {}),
+    }
   }
 
   /**
@@ -378,9 +388,10 @@ export class DomainService {
    * entitlement and the campaign cap has room, the standard one otherwise. A store or signer fault
    * degrades to "no terms" rather than failing the whole sign — the NameClaim above is the
    * essential grant, and absent terms the contract's immutable schedule still lets the caller
-   * register. A refusal (a ticket bound elsewhere, a reduced quote that cannot register) fails the
-   * sign instead. The signature binds the persisted nonce and amounts, so a re-sign after a
-   * config change re-quotes the ORIGINAL schedule with a fresh deadline.
+   * register. A refusal (a ticket bound elsewhere or not yet reconciled, a name whose terms already
+   * registered, a reduced quote that cannot register) fails the sign instead. The signature binds
+   * the persisted nonce and amounts, so a re-sign after a config change re-quotes the ORIGINAL
+   * schedule with a fresh deadline.
    */
   private async maybeSignTerms(
     nameHash: Hex,
@@ -401,12 +412,28 @@ export class DomainService {
           this.reducedSchedule,
           this.config.reducedTermsMax,
           sign.earned,
-          { deadline, nowSeconds: sign.nowSeconds, keyId: sign.keyId, ticket: sign.ticket },
+          {
+            deadline,
+            nowSeconds: sign.nowSeconds,
+            keyId: sign.keyId,
+            ticket: sign.ticket,
+            termsConsumed: this.termsConsumed,
+          },
         )
       } catch (err) {
         if (err instanceof TicketBoundError) {
           throw new HttpError(409, "this golden ticket is bound to a live grant for another name", {
             details: { reason: "ticket_bound", boundNameHash: err.nameHash },
+          })
+        }
+        if (err instanceof TicketUnreconciledError) {
+          throw new HttpError(409, "this golden ticket must first re-sign the name it paid for", {
+            details: { reason: "ticket_unreconciled" },
+          })
+        }
+        if (err instanceof NameRegisteredError) {
+          throw new HttpError(409, "this name's registration terms were already spent on chain", {
+            details: { reason: "name_registered" },
           })
         }
         throw err
