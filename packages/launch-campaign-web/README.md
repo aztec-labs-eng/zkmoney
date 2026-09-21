@@ -73,10 +73,15 @@ Routes:
   `sign_in_identifier` column); the `email` column holds the user-entered notification contact
   email (`contactEmail` in the API, set by the "Add your email" modal via
   `POST /api/auth/update-user`) and stays NULL until then. The picked name lands in the `handle`
-  column the same way, once `/api/registration/reserve` clears it (see "Registration" below).
+  column when `/api/registration/reserve` clears it (see "Registration" below); `update-user` may
+  only restate that bound handle.
 - `POST /api/registration/reserve` — reserves a name through the claim server
   (`packages/backend/account-service`), proxied so the browser never dials its port-5060 origin
-  directly (`src/api/registration.ts`).
+  directly (`src/api/registration.ts`). On a 200 it binds the handle to the caller's user, stamps
+  the reservation window, and credits the caller's inviter (see "Invite links" below).
+- `POST /api/registration/reservation` — records a reservation the claim server holds but the
+  campaign never wrote (a 200 whose recording failed), from the claim server's own ledger
+  (`POST /domain/reservation`, signed by the same key) and without another claim.
 - `GET /api/invites/mine`, `GET /invite/:code` — invite links (see "Invite links" below).
 - `GET /api/admission` (the admission state: queue position, or granted), `POST /api/actions/:action` — reward actions (see "Reward actions" below). The signed-in client fetches admission immediately, refreshes when a visible tab regains focus after at least one minute, and uses a jittered 5–10 minute fallback while visible; polling stops once access is granted.
 
@@ -98,9 +103,10 @@ SQL files under `migrations/{postgres,sqlite}/`, generated with Better Auth's ow
 compiler (`getMigrations().compileMigrations()`) and applied in filename order by
 `src/api/migrate.ts`, which records applied files in `schema_migrations`. Beyond the Better Auth
 core tables, the user record carries a `handle` column (the picked name, registration-fee.md
-Campaign; the front end derives the payment tag from it, client-settable via `update-user` once
-`/api/registration/reserve` clears it) and the eligibility/invite-attribution flags the update hook
-rejects client writes to. The `walletAddress` table (Better Auth's `siwe` plugin schema) holds the
+Campaign; the front end derives the payment tag from it, bound by `/api/registration/reserve` on
+the claim server's 200 and only restatable via `update-user`), the reservation stamps
+(`reserved_at`, `reservation_ends_at`, migration 0019) and the eligibility/invite-attribution flags
+the update hook rejects client writes to. The `walletAddress` table (Better Auth's `siwe` plugin schema) holds the
 signed-in address; Column names are snake_case throughout while the API keys
 stay camelCase: `authSchemaOptions` in `src/api/auth.ts` holds the mapping (`fields` for better-auth
 core fields, `fieldName` for our additions) and must accompany every `getMigrations` call —
@@ -172,8 +178,9 @@ hand-off), so the campaign anchors the choice on its own record of the signup: i
 endpoint (`POST /api/admission/verify`, signed with each candidate's bootstrap key) which candidate
 it has seen, and signs in as that one. No candidate known is a refusal, never a fresh identity — a
 wallet-created passkey that never signed up here cannot enter until the campaign gains a Registry
-anchor. The name-binding write (`update-user`) carries the selected key's address and the server
-refuses it if the shared session cookie has since moved to another key.
+anchor. The name-confirming write (`update-user`) carries the selected key's address and the server
+refuses it if the shared session cookie has since moved to another key, or if the handle is not
+the one the reserve proxy bound.
 
 **Reserving a name** (`src/registration/accountServiceClient.ts`) calls the claim server's
 `/domain/sign` (`packages/backend/account-service`) through this app's own
@@ -184,11 +191,21 @@ identity's bootstrap EOA (`GET /domain/account`, proxied as `/api/registration/a
 same factory the wallet claims with. The claim ledger keys on (keyId, name) and refuses a repeat
 under a different address while the claim is live (`claim_conflict`, for the whole validity
 window), so binding the wallet's own subject is what lets the wallet's later `/domain/sign` replay
-this claim instead of being refused. A successful reservation returns a real signed `NameClaim`
-(plus a waiver when the
-"first 500 free" cap has room); the response's blocked/reserved-by-another/rate-limited cases map to
-Register's taken/blocked/retry steps via `isNameBlocked`/`isNameReserved`/`isTransientConflict`/
-`isRateLimited`.
+this claim instead of being refused. The reserve body also carries the bare `handle`; the proxy
+checks it is the name the `nameHash` commits to (under `VITE_ENS_DOMAIN`) and, on a 200, binds it to
+the user who signs in with that key (`src/api/reservations.ts`) along with the reservation window
+(the claim server's `hold.deadline` when it reports one, else `RESERVATION_HOLD_DAYS` from now). A
+successful reservation returns a real signed `NameClaim` (plus a waiver when the "first 500 free"
+cap has room); the response's blocked/reserved-by-another/rate-limited cases map to Register's
+taken/blocked/retry steps via `isNameBlocked`/`isNameReserved`/`isTransientConflict`/
+`isRateLimited`. The claim server's 200 is relayed even when the campaign fails to record it, since
+a retry would spend a claim attempt on a name the claim server already holds; the name-confirming
+write then finds no bound handle (409) and the client recovers the record through
+`POST /api/registration/reservation` (`recoverReservation`), which binds the handle only when the
+claim server holds the name for the key with a signed claim (`issued`, stamped on the hold itself
+so it outlives the claim row, and carrying the hold's end so the record ends when the claim
+server's hold does; a hold whose sign failed is listed but not issued, and stays pending), and
+saves once more.
 
 **Hand-off** (`src/registration/handoff.ts`) is a plain deep link, `<wallet origin>/claim/<handle>`
 — the wallet's existing signup wizard (`OnboardingScreen`, `/claim/:handle`). The wallet asserts the
@@ -278,13 +295,13 @@ first deploy with this stack, confirm a real claim round-trips against the deplo
 
 ## Reward actions
 
-Point-earning things a user has done, one `reward_action` row each; the queue position function factors the sum of a user's points into their spot. The catalogue lives in `reward_action_type` (seeded by migration 0005, managed by us) and is mirrored in `lib/rewards/constants.ts`; `tests/rewards.test.ts` fails if the two drift. Types: share your tag on X, follow us on X, past zk.money user, Aztec token sale participant, enable web push notifications, add email address, invite link sign up.
+Point-earning things a user has done, one `reward_action` row each; the queue position function factors the sum of a user's points into their spot. The catalogue lives in `reward_action_type` (seeded by migration 0005, managed by us) and is mirrored in `lib/rewards/constants.ts`; `tests/rewards.test.ts` fails if the two drift. Types: share your tag on X, follow us on X, past zk.money user, Aztec token sale participant, enable web push notifications, add email address, invited friend reserved a tag.
 
 Awarding is idempotent everywhere: the dedupe unique index on `(user, type, invited-user)` makes a repeat award a no-op, so no caller checks first. Rows deliberately inline associated data (the email address for add-email, the invited user's id and handle for invite-signup) so the table reads without joins. How each type gets awarded:
 
 - **Verified proofs** — the eligibility claim endpoint awards past-zkmoney-user / aztec-token-sale-participant alongside the user flags.
 - **add-email** — the Better Auth `user.update` after-hook in `src/api/auth.ts` fires when `contactEmail` is saved.
-- **invite-signup** — sign-up attribution (below) awards the inviter, with the new user inlined.
+- **invite-signup** — an invited user's first reservation (below) awards the inviter, with the invited user inlined.
 - **share-tag-on-x, enable-push-notifications** — client-asserted via `POST /api/actions/:action` (whitelist in `lib/rewards/constants.ts`); the share award trusts the compose click until the X post-verification job (ULT-453) lands, and follow-on-x is seeded but not yet awardable for the same reason.
 
 `GET /api/admission` (session) returns the user's admission state: `{ "status": "queued", "queuePosition": N }` until an operator grants access (`access_granted_at` on the `user` row, set by operators and never through the API), then `{ "status": "granted", "queuePosition": null }`. Sign-up rank is computed over every user and granted rows drop out afterwards, so a grant closes the gap without reordering anyone. Once signed in the app fetches it (the boot splash holds until it answers, so a granted user never sees the queue hub) and re-polls every 30 s (`src/state/useAdmission.ts`); a `granted` answer swaps the queue hub for the "You're in!" screen and stops the poll. The action rows and point values stay server-side (`listRewardActions` in `src/api/rewards.ts`) until a UI consumes them.
@@ -309,7 +326,9 @@ Every user gets two links at sign-up (created lazily by `GET /api/invites/mine` 
 
 **OG cards.** One 1200x630 image per handle, generated by the xAI Imagine edit endpoint from the base template `lib/invite/og-template.png` (currently a placeholder; replace with the designed card) with the handle spliced into `OG_IMAGE_PROMPT` (`lib/invite/constants.ts`), stored in S3 under `og/<handle>.png` and public-read (previews fetch og:image unauthenticated). Generation is ensure-style: S3 is checked first, so a handle is only ever generated once. Sign-up generates inline, blocking the OAuth callback up to 15s so the card exists the moment the redirect lands; past the cap (or on failure) the work moves off-request (`BackgroundTasks`, a Lambda self-invocation in deployed environments) and the invites poll re-ensures. The bucket per environment (separate AWS accounts for dev/staging/prod) is provisioned by `iac/launch-campaign`; the deployed API writes with its Lambda role (no static keys), while the writer IAM user remains for anything running outside AWS; the iac README maps the Terraform outputs onto the `OG_IMAGE_*` / `XAI_*` env vars. Unset env just disables cards, never the deploy. Local dev without a bucket falls back to a disk store: cards land in `.data/og-images` and `GET /api/og-images/<key>` serves them, so `XAI_API_KEY` alone is enough to see real cards locally (deployed environments never use the disk; serverless filesystems are ephemeral). The whole pipeline logs through the debug package under the `zkmoney` namespace: `DEBUG=zkmoney pnpm dev` shows scheduling, template load, the xAI round trip with timing, and the store writes.
 
-**Visits and attribution.** `GET /invite/:code` records an `invite_link_visit` row (ip, user agent, referer, accept-language, the edge's geo headers: CloudFront's, else Vercel's), sets the `lcw_invite` cookie (Domain from `INVITE_COOKIE_DOMAIN` so it spans invite.zk.money → zk.money; the redirect also carries `?invite=<code>`, which the app re-sets first-party as a fallback), and serves an HTML page whose OG tags carry the link's card, with an instant redirect to the site for humans. On first sign-up the Better Auth `user.create` after-hook reads that cookie and attributes: `referred_by_invite_code` on the new user row (denormalised for easy reading), an `invite_referral` row referencing both users, the invite-signup reward for the inviter, and a bump to the inviter's per-source-type tally on their own user row (`invite_count_general` / `invite_count_share_on_x`, migration 0007, both starting at 0), so sign-up counts read directly off the user record without joins. The invited-user unique key means a user is attributable exactly once, ever; later sign-ins re-attribute nothing. Migration 0006 holds the tables.
+**Visits and attribution.** `GET /invite/:code` records an `invite_link_visit` row (ip, user agent, referer, accept-language, the edge's geo headers: CloudFront's, else Vercel's), sets the `lcw_invite` cookie (Domain from `INVITE_COOKIE_DOMAIN` so it spans invite.zk.money → zk.money; the redirect also carries `?invite=<code>`, which the app re-sets first-party as a fallback), and serves an HTML page whose OG tags carry the link's card, with an instant redirect to the site for humans. On first sign-up the Better Auth `user.create` after-hook reads that cookie and records the referral: `referred_by_invite_code` on the new user row (denormalised for easy reading) and a pending `invite_referral` row referencing both users. The invited-user unique key means a user is attributable exactly once, ever; later sign-ins re-attribute nothing. Migration 0006 holds the tables.
+
+**Credit.** The inviter earns the referral when the invited user reserves a tag, not when they sign in: a reserve that the claim server refuses (taken, blocked, rate-limited) or that never happens adds nothing. On a `/api/registration/reserve` 200, `confirmReferral` (`src/api/invites.ts`) stamps `invite_referral.reserved_at` where it is still null, and only when that touches a row bumps the inviter's per-source-type tally on their own user row (`invite_count_general` / `invite_count_share_on_x`, migration 0007, both starting at 0) and awards the invite-signup reward — once per invitee for life, whatever they reserve later. All of it commits with the handle binding in one transaction; migration 0019 recomputes the tallies from reserved referrals, so a friend counted at sign-in who never reserved is counted once, when they do. `FRIENDS_FOR_FREE_TAG` credited referrals put the inviter in the invites camp (`src/api/campaignStatus.ts`), which pushes their entitlement to account-service inside the invitee's request, bounded by `entitlementsTimeoutMs` so a silent claim server cannot hold the invitee's reserve; the push is retried on the inviter's next poll. The inviter's next `/domain/sign` from the wallet then quotes the reduced schedule without them visiting the campaign. Nothing revokes a credit when a friend's hold lapses. `GET /api/admission` returns the credited count as `friendsReserved`, which the queue screens count against `FRIENDS_FOR_FREE_TAG`.
 
 ## Web push
 

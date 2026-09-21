@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type Server } from "node:http"
+import { namehash } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   proxyCheckAvailability,
@@ -58,8 +59,10 @@ async function flakyClaimServer(
 
 const VALID = {
   keyId: "0x1111111111111111111111111111111111111111",
-  nameHash: `0x${"11".repeat(32)}`,
+  nameHash: namehash("joetest.oxidestaging.eth"),
   userAddress: "0x1111111111111111111111111111111111111111",
+  handle: "joetest",
+  ensDomain: "oxidestaging.eth",
   signature: "0xdeadbeef",
   viewerAddress: "203.0.113.5",
 }
@@ -98,6 +101,25 @@ describe("proxyReserveName", () => {
     expect((await proxyReserveName(DEPS, { ...VALID, userAddress: "0xshort" })).status).toBe(400)
     expect((await proxyReserveName(DEPS, { ...VALID, keyId: "" })).status).toBe(400)
     expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  // The handle is what gets bound to the user, so it must be the name the claim server reserves.
+  it("rejects a handle the nameHash does not commit to before dialing account-service", async () => {
+    const { url, server, seen } = await fakeClaimServer(200, {})
+    try {
+      const deps = { ...DEPS, accountServiceUrl: url }
+      expect((await proxyReserveName(deps, { ...VALID, handle: "" })).status).toBe(400)
+      expect((await proxyReserveName(deps, { ...VALID, handle: "Joetest" })).status).toBe(400)
+      expect((await proxyReserveName(deps, { ...VALID, handle: "joetest2" })).status).toBe(400)
+      expect((await proxyReserveName(deps, { ...VALID, ensDomain: "other.eth" })).status).toBe(400)
+      expect((await proxyReserveName(deps, { ...VALID, ensDomain: "" })).status).toBe(400)
+      expect(seen.req).toBeUndefined()
+      // The hash is compared case-insensitively: a checksummed-looking hex is the same node.
+      const upper = { ...VALID, nameHash: VALID.nameHash.toUpperCase().replace("0X", "0x") }
+      expect((await proxyReserveName(deps, upper)).status).toBe(200)
+    } finally {
+      server.close()
+    }
   })
 
   it("forwards the signed request to /domain/sign and relays a success response verbatim", async () => {

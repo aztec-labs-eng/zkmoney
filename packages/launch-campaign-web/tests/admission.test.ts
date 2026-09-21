@@ -8,14 +8,29 @@ const respond = (body: unknown, status = 200) =>
   vi.stubGlobal("fetch", async () => Response.json(body, { status }))
 
 describe("fetchAdmission", () => {
-  it("parses a queued position", async () => {
+  it("parses a queued position and the reserved-friend count", async () => {
+    respond({ status: "queued", queuePosition: 42, friendsReserved: 2 })
+    await expect(fetchAdmission()).resolves.toEqual({
+      status: "queued",
+      queuePosition: 42,
+      friendsReserved: 2,
+    })
+    // A backend that predates the count reads as no friends yet, never as a malformed answer.
     respond({ status: "queued", queuePosition: 42 })
-    await expect(fetchAdmission()).resolves.toEqual({ status: "queued", queuePosition: 42 })
+    await expect(fetchAdmission()).resolves.toEqual({
+      status: "queued",
+      queuePosition: 42,
+      friendsReserved: 0,
+    })
   })
 
   it("parses a grant, never mistaking it for a missing position", async () => {
-    respond({ status: "granted", queuePosition: null })
-    await expect(fetchAdmission()).resolves.toEqual({ status: "granted", queuePosition: null })
+    respond({ status: "granted", queuePosition: null, friendsReserved: 3 })
+    await expect(fetchAdmission()).resolves.toEqual({
+      status: "granted",
+      queuePosition: null,
+      friendsReserved: 3,
+    })
   })
 
   it("rejects bodies outside the queued/granted contract", async () => {
