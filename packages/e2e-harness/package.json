@@ -5,9 +5,21 @@
   "description": "Shared-sandbox E2E harness: the suite manifest, the fixture coordinator, the unprivileged suite client and the provider-neutral runner.",
   "type": "module",
   "exports": {
+    "./suite-client": {
+      "types": "./dist/suite-client.d.ts",
+      "import": "./dist/suite-client.js"
+    },
+    "./build-env": {
+      "types": "./dist/build-env.d.ts",
+      "import": "./dist/build-env.js"
+    },
     "./manifest": {
       "types": "./dist/manifest.d.ts",
       "import": "./dist/manifest.js"
+    },
+    "./coordinator": {
+      "types": "./dist/coordinator.d.ts",
+      "import": "./dist/coordinator.js"
     }
   },
   "scripts": {
