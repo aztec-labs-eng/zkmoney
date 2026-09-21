@@ -52,13 +52,22 @@ const config: GoldenTicketConfig = {
   rootWindowBlocks: 10,
 }
 
+/** Only what /info reads; the ticket route itself never touches the service. */
+const service = {
+  registry: `0x${"11".repeat(20)}`,
+  chainId: 31337n,
+  domainOwner: `0x${"22".repeat(20)}`,
+  domainOwnerPubKey: `0x${"33".repeat(64)}`,
+  reducedSchedule: { fee: 500_000_000_000_000_000n, minDeposit: 0n },
+} as unknown as DomainService
+
 function buildApp(latest = fixture.blockNumber): Express {
   const app = express()
   app.use(express.json({ limit: "200kb" }))
   app.use(
     "/domain",
     createDomainRouter(
-      {} as unknown as DomainService,
+      service,
       { testMode: false, verifiers: [new BootstrapKeyCredential()] },
       disabledLimiters(),
       "",
@@ -102,10 +111,20 @@ async function redeem(
 
 describe("POST /domain/golden-ticket", () => {
   beforeEach(async () => {
-    await pool.query("TRUNCATE golden_tickets, entitlements")
+    await pool.query("TRUNCATE terms_grants, golden_tickets, entitlements")
   })
   afterAll(async () => {
     await pool.end()
+  })
+
+  it("advertises the threshold and the schedule a ticket buys on /info", async () => {
+    await withServer(buildApp(), async (base) => {
+      const info = (await (await fetch(`${base}/domain/info`)).json()) as Record<string, unknown>
+      expect(info.goldenTicket).toEqual({
+        threshold: fixture.threshold,
+        schedule: { fee: "500000000000000000", minDeposit: "0" },
+      })
+    })
   })
 
   it("verifies the proof, burns the nullifier, and grants the paylink entitlement", async () => {

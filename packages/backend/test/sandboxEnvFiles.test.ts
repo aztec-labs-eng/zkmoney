@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest"
-import { accountServiceSandboxEnv, envFile } from "../scripts/sandboxEnvFiles.js"
+import {
+  GOLDEN_TICKET_BRIDGE_REMAINDER,
+  GOLDEN_TICKET_PROVER_TIP,
+  WITHDRAW_PROCESSOR_TIP,
+} from "@obsidion/core/constants"
+import {
+  SANDBOX_GOLDEN_TICKET_THRESHOLD,
+  accountServiceSandboxEnv,
+  envFile,
+} from "../scripts/sandboxEnvFiles.js"
 
 describe("envFile", () => {
   it("serializes KEY=value lines and drops empty values", () => {
@@ -53,13 +62,27 @@ describe("accountServiceSandboxEnv", () => {
     expect(env.ACCOUNT_REGISTRATION_FEE).toBe("5")
   })
 
-  it("writes the reduced schedule when given", () => {
+  it("writes the reduced schedule and the sweep floor it must clear when given", () => {
+    expect(accountServiceSandboxEnv(values)).not.toHaveProperty("ACCOUNT_REGISTRATION_SWEEP_FEE")
+
     const env = accountServiceSandboxEnv({
       ...values,
       waivedTerms: { min: "0", fee: "500000000000000000" },
+      registrationSweepFee: "500000000000000000",
     })
     expect(env.ACCOUNT_WAIVED_REGISTRATION_MIN).toBe("0")
     expect(env.ACCOUNT_WAIVED_REGISTRATION_FEE).toBe("500000000000000000")
+    expect(env.ACCOUNT_REGISTRATION_SWEEP_FEE).toBe("500000000000000000")
+  })
+
+  it("defaults the ticket threshold above the slice the sandbox schedule burns", () => {
+    const sandboxSweepFee = 500_000_000_000_000_000n
+    const slice =
+      sandboxSweepFee +
+      GOLDEN_TICKET_BRIDGE_REMAINDER +
+      WITHDRAW_PROCESSOR_TIP +
+      GOLDEN_TICKET_PROVER_TIP
+    expect(BigInt(SANDBOX_GOLDEN_TICKET_THRESHOLD)).toBeGreaterThan(slice)
   })
 
   it("writes the golden ticket quartet and the reduced-schedule cap when given", () => {
@@ -67,14 +90,14 @@ describe("accountServiceSandboxEnv", () => {
       ...values,
       reducedTermsMax: "500",
       goldenTicket: {
-        threshold: "1000000000000000000",
+        threshold: SANDBOX_GOLDEN_TICKET_THRESHOLD,
         token: `0x${"ab".repeat(32)}`,
         classIds: `0x${"11".repeat(32)},0x${"22".repeat(32)}`,
         nodeUrl: "http://localhost:8080",
       },
     })
     expect(env.ACCOUNT_FREE_WAIVER_MAX).toBe("500")
-    expect(env.ACCOUNT_GOLDEN_TICKET_THRESHOLD).toBe("1000000000000000000")
+    expect(env.ACCOUNT_GOLDEN_TICKET_THRESHOLD).toBe(SANDBOX_GOLDEN_TICKET_THRESHOLD)
     expect(env.ACCOUNT_GOLDEN_TICKET_TOKEN).toBe(`0x${"ab".repeat(32)}`)
     expect(env.ACCOUNT_GOLDEN_TICKET_CLASS_IDS).toBe(`0x${"11".repeat(32)},0x${"22".repeat(32)}`)
     expect(env.ACCOUNT_AZTEC_NODE_URL).toBe("http://localhost:8080")

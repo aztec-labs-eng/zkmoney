@@ -5,6 +5,8 @@ import type { Address, Hex } from "viem"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 
 import { DomainService } from "../src/services/domain/domain_service.js"
+import type { PgGoldenTicketStore, RedeemedTicket } from "../src/stores/PgGoldenTicketStore.js"
+import { TicketBoundError } from "../src/stores/PgNamePolicyStore.js"
 import type { DomainConfig } from "../src/services/domain/config.js"
 import type { OperatorSigner } from "../src/signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../src/stores/PgClaimStore.js"
@@ -31,6 +33,7 @@ const CONFIG: DomainConfig = {
   registrationMin: 10_000n,
   waivedFee: 0n,
   waivedMin: 0n,
+  registrationSweepFee: 500n,
   reducedTermsMax: 0,
 }
 
@@ -39,6 +42,18 @@ const TERMS_CONFIG: DomainConfig = {
   ...CONFIG,
   registrationController: TERMS_CONTRACT,
   reducedTermsMax: 500,
+}
+
+const FACTORY = `0x${"22".repeat(20)}` as Address
+const BOOTSTRAP = "0xABebE3ce3c1382633b13f0EE11e3E07CbA852C58" as Address
+const PREDICTED = "0x723d5b12Ed8E61334199BFa29d0CC2B0BCfcd921" as Address
+
+/** TERMS_CONFIG with a registrable reduced schedule and the factory the owner check predicts with. */
+const REDUCED_CONFIG: DomainConfig = {
+  ...TERMS_CONFIG,
+  accountFactory: FACTORY,
+  waivedFee: 500n,
+  waivedMin: 0n,
 }
 
 const NAME_HASH = `0x${"ab".repeat(32)}` as Hex
@@ -51,7 +66,9 @@ function makeService(
   opts?: {
     checkAndReserve?: ReservationOutcome
     checkAvailability?: AvailabilityStatus
-    getOrCreateTerms?: TermsGrant
+    getOrCreateTerms?: TermsGrant | (() => Promise<TermsGrant>)
+    entitlement?: string
+    tickets?: RedeemedTicket[] | (() => Promise<RedeemedTicket[]>)
     config?: DomainConfig
   },
 ) {
@@ -73,10 +90,12 @@ function makeService(
   const checkAndReserve = vi.fn(
     async (): Promise<ReservationOutcome> => opts?.checkAndReserve ?? "ok",
   )
-  const getOrCreateTerms = vi.fn(
-    async (): Promise<TermsGrant> =>
-      opts?.getOrCreateTerms ?? { nonce: 999n, fee: 1_000n, minDeposit: 10_000n, reduced: false },
-  )
+  const getOrCreateTerms = vi.fn(async (): Promise<TermsGrant> => {
+    const terms = opts?.getOrCreateTerms
+    if (typeof terms === "function") return terms()
+    return terms ?? { nonce: 999n, fee: 1_000n, minDeposit: 10_000n, reduced: false }
+  })
+  const entitlementFor = vi.fn(async () => opts?.entitlement)
   const checkAvailability = vi.fn(
     async (): Promise<AvailabilityStatus> => opts?.checkAvailability ?? "available",
   )
@@ -84,13 +103,35 @@ function makeService(
     checkAndReserve,
     checkAvailability,
     getOrCreateTerms,
+    entitlementFor,
   } as unknown as PgNamePolicyStore
   const signer = {
     signTypedData: vi.fn(async () => SIG),
     address: USER,
   } as unknown as OperatorSigner
-  const service = new DomainService(opts?.config ?? CONFIG, signer, claims, policy, nowSeconds)
-  return { service, reserve, checkAndReserve, checkAvailability, getOrCreateTerms }
+  const ticketsFor = vi.fn(async (): Promise<RedeemedTicket[]> => {
+    const tickets = opts?.tickets
+    if (typeof tickets === "function") return tickets()
+    return tickets ?? []
+  })
+  const tickets = { ticketsFor } as unknown as PgGoldenTicketStore
+  const service = new DomainService(
+    opts?.config ?? CONFIG,
+    signer,
+    claims,
+    policy,
+    nowSeconds,
+    tickets,
+  )
+  return {
+    service,
+    reserve,
+    checkAndReserve,
+    checkAvailability,
+    getOrCreateTerms,
+    ticketsFor,
+    signer,
+  }
 }
 
 afterEach(() => {
@@ -316,7 +357,7 @@ describe("DomainService — signed registration terms", () => {
 
   it("attaches signed terms carrying the store's persisted schedule and nonce", async () => {
     const { service } = makeService(undefined, undefined, {
-      getOrCreateTerms: { nonce: 999n, fee: 0n, minDeposit: 0n, reduced: true },
+      getOrCreateTerms: { nonce: 999n, fee: 700n, minDeposit: 0n, reduced: true },
       config: TERMS_CONFIG,
     })
     const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
@@ -324,7 +365,7 @@ describe("DomainService — signed registration terms", () => {
     expect(out.terms?.signature).toBe(SIG)
     // Amounts and nonce come from the durable grant, passed straight through for the caller to
     // submit on-chain — not re-derived from config at sign time.
-    expect(out.terms?.fee).toBe("0")
+    expect(out.terms?.fee).toBe("700")
     expect(out.terms?.minDeposit).toBe("0")
     expect(out.terms?.nonce).toBe("999")
     // The terms ride the SAME deadline as the NameClaim they accompany.
@@ -354,7 +395,36 @@ describe("DomainService — signed registration terms", () => {
       { fee: TERMS_CONFIG.waivedFee, minDeposit: TERMS_CONFIG.waivedMin },
       TERMS_CONFIG.reducedTermsMax,
       false,
+      {
+        deadline: expect.any(BigInt),
+        nowSeconds: expect.any(Number),
+        keyId: "d",
+        ticket: undefined,
+      },
     )
+  })
+
+  it("says which schedule it quoted", async () => {
+    const reduced = makeService(undefined, undefined, {
+      getOrCreateTerms: { nonce: 1n, fee: 500n, minDeposit: 0n, reduced: true },
+      config: REDUCED_CONFIG,
+      entitlement: "paylink",
+    })
+    const out = await reduced.service.signName({
+      keyId: "d",
+      nameHash: NAME_HASH,
+      userAddress: PREDICTED,
+      credentialSubject: BOOTSTRAP,
+    })
+    expect(out.terms?.reduced).toBe(true)
+
+    const standard = makeService(undefined, undefined, { config: TERMS_CONFIG })
+    const paid = await standard.service.signName({
+      keyId: "d",
+      nameHash: NAME_HASH,
+      userAddress: USER,
+    })
+    expect(paid.terms?.reduced).toBe(false)
   })
 
   it("degrades to no terms, without failing the claim, when the terms store errors", async () => {
@@ -461,5 +531,130 @@ describe("createApp — domain-only clock wiring", () => {
     } finally {
       await shutdown()
     }
+  })
+})
+
+describe("DomainService — the reduced path", () => {
+  const TICKET = `0x${"aa".repeat(32)}` as Hex
+  const TICKET_2 = `0x${"bb".repeat(32)}` as Hex
+  const reducedGrant: TermsGrant = { nonce: 1n, fee: 500n, minDeposit: 0n, reduced: true }
+  const entitled = (over: Parameters<typeof makeService>[2] = {}) =>
+    makeService(undefined, undefined, {
+      getOrCreateTerms: reducedGrant,
+      config: REDUCED_CONFIG,
+      entitlement: "paylink",
+      ...over,
+    })
+  const signAsSubject = (service: DomainService, over: Partial<{ userAddress: Address }> = {}) =>
+    service.signName({
+      keyId: "d",
+      nameHash: NAME_HASH,
+      userAddress: PREDICTED,
+      credentialSubject: BOOTSTRAP,
+      ...over,
+    })
+
+  it("refuses a userAddress that is not the subject's own account, before the claim ledger", async () => {
+    const { service, reserve, getOrCreateTerms } = entitled()
+    await expect(signAsSubject(service, { userAddress: USER })).rejects.toMatchObject({
+      status: 403,
+      options: { details: { reason: "owner_subject_mismatch" } },
+    })
+    expect(reserve).not.toHaveBeenCalled()
+    expect(getOrCreateTerms).not.toHaveBeenCalled()
+  })
+
+  it("leaves the paid path alone: an unentitled subject may name any owner", async () => {
+    const { service } = makeService(undefined, undefined, { config: REDUCED_CONFIG })
+    const out = await service.signName({
+      keyId: "d",
+      nameHash: NAME_HASH,
+      userAddress: USER,
+      credentialSubject: BOOTSTRAP,
+    })
+    expect(out.terms?.reduced).toBe(false)
+  })
+
+  it("refuses a reduced fee of 0 or below the sweep floor without persisting a row", async () => {
+    for (const waivedFee of [0n, 499n]) {
+      const { service, reserve, getOrCreateTerms } = entitled({
+        config: { ...REDUCED_CONFIG, waivedFee },
+      })
+      await expect(signAsSubject(service)).rejects.toMatchObject({
+        status: 503,
+        options: { details: { reason: "reduced_schedule_invalid" } },
+      })
+      expect(reserve).not.toHaveBeenCalled()
+      expect(getOrCreateTerms).not.toHaveBeenCalled()
+    }
+  })
+
+  it("refuses a sticky reduced row that cannot register, rather than signing or re-pricing it", async () => {
+    const { service, signer } = entitled({
+      getOrCreateTerms: { nonce: 1n, fee: 0n, minDeposit: 0n, reduced: true },
+    })
+    await expect(signAsSubject(service)).rejects.toMatchObject({
+      status: 503,
+      options: { details: { reason: "reduced_schedule_invalid" } },
+    })
+    // The NameClaim was signed; the terms were not.
+    expect(signer.signTypedData).toHaveBeenCalledTimes(1)
+  })
+
+  it("spends the ticket bound to this name first, then an unbound one, then one bound elsewhere", async () => {
+    const other = `0x${"cd".repeat(32)}` as Hex
+    const ticket = (nullifier: Hex, boundNameHash: Hex | null): RedeemedTicket => ({
+      nullifier,
+      userAddress: null,
+      boundNameHash,
+      boundDeadline: null,
+    })
+    const cases: Array<[RedeemedTicket[], Hex | undefined]> = [
+      [[ticket(TICKET, other), ticket(TICKET_2, NAME_HASH)], TICKET_2],
+      [[ticket(TICKET, other), ticket(TICKET_2, null)], TICKET_2],
+      [[ticket(TICKET, other)], TICKET],
+      [[], undefined],
+    ]
+    for (const [tickets, expected] of cases) {
+      const { service, getOrCreateTerms } = entitled({ tickets })
+      await signAsSubject(service)
+      const context = getOrCreateTerms.mock.calls[0][6] as {
+        ticket?: { nullifier: Hex; userAddress: Address }
+      }
+      expect(context.ticket?.nullifier).toBe(expected)
+      if (expected) expect(context.ticket?.userAddress).toBe(PREDICTED)
+    }
+  })
+
+  it("maps a ticket bound to a live grant elsewhere to a 409 naming that name", async () => {
+    const other = `0x${"cd".repeat(32)}` as Hex
+    const { service } = entitled({
+      getOrCreateTerms: async () => {
+        throw new TicketBoundError(TICKET, other)
+      },
+    })
+    await expect(signAsSubject(service)).rejects.toMatchObject({
+      status: 409,
+      options: { details: { reason: "ticket_bound", boundNameHash: other } },
+    })
+  })
+
+  it("refuses the reduced sign when the ticket store is unreadable", async () => {
+    const { service, reserve } = entitled({
+      tickets: async () => {
+        throw new Error("connection reset")
+      },
+    })
+    await expect(signAsSubject(service)).rejects.toMatchObject({ status: 503 })
+    expect(reserve).not.toHaveBeenCalled()
+  })
+
+  it("skips the schedule and owner checks when terms issuance is off", async () => {
+    const { service, getOrCreateTerms } = entitled({
+      config: { ...REDUCED_CONFIG, registrationController: undefined, waivedFee: 0n },
+    })
+    const out = await signAsSubject(service)
+    expect(out.terms).toBeUndefined()
+    expect(getOrCreateTerms).not.toHaveBeenCalled()
   })
 })

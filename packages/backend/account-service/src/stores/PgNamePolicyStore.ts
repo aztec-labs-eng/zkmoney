@@ -11,8 +11,10 @@
  */
 
 import { randomBytes } from "crypto"
-import type { Pool } from "pg"
-import type { Hex } from "viem"
+import type { Pool, PoolClient } from "pg"
+import type { Address, Hex } from "viem"
+
+import { rollbackQuietly } from "../db/rollbackQuietly.js"
 
 /** Rows removed per sweep pass; bounds the statement's cost. */
 const CLEANUP_BATCH = 1_000
@@ -25,12 +27,50 @@ export type ReservationOutcome = "ok" | "blocked" | "held-by-other"
 export type AvailabilityStatus = "available" | "reserved" | "blocked"
 export type TermsSchedule = { fee: bigint; minDeposit: bigint }
 export type TermsGrant = { nonce: bigint; fee: bigint; minDeposit: bigint; reduced: boolean }
+/** A redeemed golden ticket the caller may spend on this name. */
+export type TicketBinding = { nullifier: Hex; userAddress: Address }
+/** What a sign records beside the quote. */
+export type TermsSignContext = {
+  /** The NameClaim deadline the terms ride, kept as last_deadline. */
+  deadline: bigint
+  nowSeconds: number
+  /** The caller's reservation key: a ticket leaves a name only once this key no longer holds it. */
+  keyId: string
+  ticket?: TicketBinding
+}
 
-type TermsRow = { nonce: string; fee: string; min_deposit: string; reduced: boolean }
+/** The ticket already pays for a live grant on `nameHash`, and that grant cannot be retired yet. */
+export class TicketBoundError extends Error {
+  constructor(readonly nullifier: Hex, readonly nameHash: Hex) {
+    super("golden ticket is bound to a live grant for another name")
+    this.name = "TicketBoundError"
+  }
+}
+
+type TermsRow = {
+  nonce: string
+  fee: string
+  min_deposit: string
+  reduced: boolean
+  ticket_nullifier: Buffer | null
+  retired_at: Date | null
+  last_deadline: string | null
+}
+type BoundRow = { name_hash: Buffer; last_deadline: string | null }
+
+const TERMS_COLUMNS =
+  "nonce, fee, min_deposit, reduced, ticket_nullifier, retired_at, last_deadline"
+/** Serializes every reduced-schedule decision, so the cap is counted under one lock. */
+const REDUCED_CAP_LOCK = "SELECT pg_advisory_xact_lock(hashtext('terms_grants.reduced'))"
 
 const hexToBuf = (h: Hex): Buffer => Buffer.from(h.slice(2), "hex")
-const isUniqueViolation = (err: unknown): boolean =>
-  typeof err === "object" && err !== null && (err as { code?: string }).code === PG_UNIQUE_VIOLATION
+const bufToHex = (b: Buffer): Hex => `0x${b.toString("hex")}`
+const randomNonce = (): bigint => BigInt(`0x${randomBytes(32).toString("hex")}`)
+const isNonceCollision = (err: unknown): boolean =>
+  typeof err === "object" &&
+  err !== null &&
+  (err as { code?: string }).code === PG_UNIQUE_VIOLATION &&
+  (err as { constraint?: string }).constraint === "terms_grants_nonce_idx"
 const rowToGrant = (r: TermsRow): TermsGrant => ({
   nonce: BigInt(r.nonce),
   fee: BigInt(r.fee),
@@ -153,21 +193,26 @@ export class PgNamePolicyStore {
    * schedule config) — the deadline may refresh on a re-sign, the quote must not, and the contract
    * burns a terms nonce only on a successful `register()`, so reusing it across re-signs is safe.
    * The reduced schedule needs BOTH: `earned` (the subject holds an entitlement) and room under
-   * `reducedMax`. Without one a name is quoted the standard schedule, so a free tag can never be
-   * issued to someone who has not reached a qualifying state.
+   * `reducedMax`, counted over live reduced rows under one advisory lock so two names cannot both
+   * take the last slot. Without one a name is quoted the standard schedule, so a free tag can never
+   * be issued to someone who has not reached a qualifying state.
    *
    * A standard row upgrades to reduced once the user earns it — the amounts only ever fall, the
-   * nonce is preserved, and an already-reduced row never downgrades. Reserving happens before
-   * earning in the campaign flow, so without this the earn actions could never take effect.
-   * Standard grants get rows too — the on-chain nonce namespace is one global set across ALL
-   * signed terms.
+   * nonce is preserved, and a live reduced row never downgrades. Reserving happens before earning
+   * in the campaign flow, so without this the earn actions could never take effect. Standard grants
+   * get rows too — the on-chain nonce namespace is one global set across ALL signed terms.
+   *
+   * A golden ticket (`sign.ticket`) binds to the reduced grant it pays for, and pays for one at a
+   * time: a re-sign of the bound name is idempotent; a sign of another name first retires the bound
+   * grant, allowed only once its NameClaim lapsed and the caller no longer holds that name, and
+   * throws `TicketBoundError` otherwise. A ticket-bound grant is never retired by expiry alone,
+   * but a name whose bound claim lapsed and whose reservation passed to someone without that
+   * ticket is retired and re-priced for the new holder. Retired rows keep their nonce and stop
+   * counting against the cap. Reduced rows without a ticket keep the name for good.
    *
    * `freshNonce` is generated by the caller (matching PgClaimStore's own nonce convention) and used
    * only for a genuinely new row. A nonce collision against a DIFFERENT name (vanishingly rare at
-   * 256 bits) is caught via the unique index and retried once with a fresh value. The re-read after
-   * a conflicting insert closes the race against a concurrent grant of the SAME name; the race
-   * between two DIFFERENT names each reading the reduced cap as not-yet-full stays open — a soft
-   * campaign cap, not a security boundary.
+   * 256 bits) is caught via the unique index and retried once with a fresh value.
    */
   async getOrCreateTerms(
     nameHash: Hex,
@@ -176,63 +221,192 @@ export class PgNamePolicyStore {
     reduced: TermsSchedule,
     reducedMax: number,
     earned: boolean,
+    sign?: TermsSignContext,
   ): Promise<TermsGrant> {
-    const buf = hexToBuf(nameHash)
-
-    // An existing row settles it unless the caller has since earned the reduced schedule.
-    const existing = await this.readTerms(buf)
-    if (existing && (existing.reduced || !earned)) return existing
-
     for (let attempt = 0; attempt < 2; attempt++) {
-      const nonce = attempt === 0 ? freshNonce : BigInt(`0x${randomBytes(32).toString("hex")}`)
-      let inserted: { rowCount: number | null; rows: TermsRow[] }
+      const nonce = attempt === 0 ? freshNonce : randomNonce()
+      const client = await this.pool.connect()
       try {
-        // One statement decides the schedule: reduced only when the caller earned it and the cap
-        // has room. On conflict the same test upgrades a standard row, never the reverse, and the
-        // nonce stays out of the SET so a re-quote cannot mint a second live one.
-        inserted = await this.pool.query(
-          `INSERT INTO terms_grants (name_hash, nonce, fee, min_deposit, reduced)
-           SELECT $1, $2,
-                  CASE WHEN cap.open THEN $4::numeric ELSE $6::numeric END,
-                  CASE WHEN cap.open THEN $5::numeric ELSE $7::numeric END,
-                  cap.open
-             FROM (SELECT $8::boolean
-                     AND (SELECT count(*) FROM terms_grants WHERE reduced) < $3 AS open) AS cap
-           ON CONFLICT (name_hash) DO UPDATE
-              SET fee = EXCLUDED.fee, min_deposit = EXCLUDED.min_deposit, reduced = true
-            WHERE terms_grants.reduced = false AND EXCLUDED.reduced
-           RETURNING nonce, fee, min_deposit, reduced`,
-          [
-            buf,
-            nonce.toString(),
-            reducedMax,
-            reduced.fee.toString(),
-            reduced.minDeposit.toString(),
-            standard.fee.toString(),
-            standard.minDeposit.toString(),
-            earned,
-          ],
+        await client.query("BEGIN")
+        const grant = await this.decideTerms(
+          client,
+          { nameHash, nonce, standard, reduced, reducedMax, earned, sign },
+          true,
         )
+        await client.query("COMMIT")
+        return grant
       } catch (err) {
-        if (!isUniqueViolation(err)) throw err
-        continue // nonce collided with a DIFFERENT name's row — retry with a fresh one
+        await rollbackQuietly(client)
+        if (!isNonceCollision(err)) throw err
+      } finally {
+        client.release()
       }
-      if ((inserted.rowCount ?? 0) > 0) return rowToGrant(inserted.rows[0])
-
-      // Lost the race for the SAME name — the winner's row is the durable truth.
-      const winner = await this.readTerms(buf)
-      if (winner) return winner
-      throw new Error("terms row missing after a same-name insert conflict")
     }
     throw new Error("terms nonce collided twice across different names")
   }
 
-  private async readTerms(nameHashBuf: Buffer): Promise<TermsGrant | undefined> {
-    const result = await this.pool.query(
-      `SELECT nonce, fee, min_deposit, reduced FROM terms_grants WHERE name_hash = $1`,
+  private async decideTerms(
+    client: PoolClient,
+    req: {
+      nameHash: Hex
+      nonce: bigint
+      standard: TermsSchedule
+      reduced: TermsSchedule
+      reducedMax: number
+      earned: boolean
+      sign?: TermsSignContext
+    },
+    retryOnLostInsert: boolean,
+  ): Promise<TermsGrant> {
+    const { nameHash, sign, earned } = req
+    const buf = hexToBuf(nameHash)
+    const ticket = sign?.ticket
+    const ticketBuf = ticket ? hexToBuf(ticket.nullifier) : null
+    const deadline = sign?.deadline.toString() ?? null
+
+    if (earned) await client.query(REDUCED_CAP_LOCK)
+
+    let existing = await this.lockTerms(client, buf)
+
+    if (ticket && sign) {
+      const bound = await client.query<BoundRow>(
+        `SELECT name_hash, last_deadline FROM terms_grants
+          WHERE ticket_nullifier = $1 AND retired_at IS NULL AND name_hash <> $2
+          FOR UPDATE`,
+        [ticketBuf, buf],
+      )
+      const other = bound.rows[0]
+      if (other) {
+        if (!(await this.retirable(client, other, sign))) {
+          throw new TicketBoundError(ticket.nullifier, bufToHex(other.name_hash))
+        }
+        await this.retire(client, other.name_hash)
+      }
+    }
+
+    if (existing && existing.retired_at === null) {
+      const foreignTicket =
+        existing.ticket_nullifier !== null &&
+        (ticketBuf === null || !existing.ticket_nullifier.equals(ticketBuf))
+      if (foreignTicket) {
+        // Another ticket paid for this name. The caller holds the reservation now, so the grant
+        // is theirs to re-price once the previous claim lapsed.
+        if (!sign || BigInt(existing.last_deadline ?? 0) >= BigInt(sign.nowSeconds)) {
+          throw new TicketBoundError(bufToHex(existing.ticket_nullifier!), nameHash)
+        }
+        await this.retire(client, buf)
+        existing = { ...existing, retired_at: new Date() }
+      } else if (existing.reduced || !earned) {
+        // Sticky quote. An offered ticket takes over a reduced row it did not pay for yet.
+        const bind = existing.reduced && ticketBuf !== null && existing.ticket_nullifier === null
+        await client.query(
+          `UPDATE terms_grants
+              SET last_deadline = COALESCE($2, last_deadline),
+                  ticket_nullifier = COALESCE(ticket_nullifier, $3)
+            WHERE name_hash = $1`,
+          [buf, deadline, bind ? ticketBuf : null],
+        )
+        if (bind) await this.recordFirstBind(client, ticket!)
+        return rowToGrant(existing)
+      }
+    }
+
+    // Fresh pricing: no row, a retired row, or a live standard row the caller may now upgrade.
+    const open = earned && (await this.liveReducedCount(client)) < req.reducedMax
+    const schedule = open ? req.reduced : req.standard
+    const bind = open ? ticketBuf : null
+
+    if (existing) {
+      if (existing.retired_at === null && !open) {
+        await client.query(
+          `UPDATE terms_grants SET last_deadline = COALESCE($2, last_deadline) WHERE name_hash = $1`,
+          [buf, deadline],
+        )
+        return rowToGrant(existing)
+      }
+      await client.query(
+        `UPDATE terms_grants
+            SET fee = $2, min_deposit = $3, reduced = $4, ticket_nullifier = $5,
+                retired_at = NULL, last_deadline = $6
+          WHERE name_hash = $1`,
+        [buf, schedule.fee.toString(), schedule.minDeposit.toString(), open, bind, deadline],
+      )
+      if (bind) await this.recordFirstBind(client, ticket!)
+      return {
+        nonce: BigInt(existing.nonce),
+        fee: schedule.fee,
+        minDeposit: schedule.minDeposit,
+        reduced: open,
+      }
+    }
+
+    const inserted = await client.query<TermsRow>(
+      `INSERT INTO terms_grants (name_hash, nonce, fee, min_deposit, reduced, ticket_nullifier, last_deadline)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (name_hash) DO NOTHING
+       RETURNING ${TERMS_COLUMNS}`,
+      [
+        buf,
+        req.nonce.toString(),
+        schedule.fee.toString(),
+        schedule.minDeposit.toString(),
+        open,
+        bind,
+        deadline,
+      ],
+    )
+    if (inserted.rows[0]) {
+      if (bind) await this.recordFirstBind(client, ticket!)
+      return rowToGrant(inserted.rows[0])
+    }
+    // Lost the race for the SAME name: the winner's row is now visible, so decide against it.
+    if (!retryOnLostInsert) throw new Error("terms row missing after a same-name insert conflict")
+    return this.decideTerms(client, req, false)
+  }
+
+  /** A bound grant frees once its NameClaim lapsed and its holder no longer holds the name. */
+  private async retirable(
+    client: PoolClient,
+    row: BoundRow,
+    sign: TermsSignContext,
+  ): Promise<boolean> {
+    const now = BigInt(sign.nowSeconds)
+    if (row.last_deadline !== null && BigInt(row.last_deadline) >= now) return false
+    const held = await client.query<{ key_id: string; deadline: string }>(
+      `SELECT key_id, deadline FROM name_reservations WHERE name_hash = $1`,
+      [row.name_hash],
+    )
+    const reservation = held.rows[0]
+    if (!reservation) return true
+    return BigInt(reservation.deadline) < now || reservation.key_id !== sign.keyId
+  }
+
+  private async retire(client: PoolClient, nameHashBuf: Buffer): Promise<void> {
+    await client.query(`UPDATE terms_grants SET retired_at = now() WHERE name_hash = $1`, [
+      nameHashBuf,
+    ])
+  }
+
+  private async recordFirstBind(client: PoolClient, ticket: TicketBinding): Promise<void> {
+    await client.query(
+      `UPDATE golden_tickets SET user_address = COALESCE(user_address, $2) WHERE nullifier = $1`,
+      [hexToBuf(ticket.nullifier), ticket.userAddress.toLowerCase()],
+    )
+  }
+
+  private async liveReducedCount(client: PoolClient): Promise<number> {
+    const result = await client.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM terms_grants WHERE reduced AND retired_at IS NULL`,
+    )
+    return result.rows[0].n
+  }
+
+  private async lockTerms(client: PoolClient, nameHashBuf: Buffer): Promise<TermsRow | undefined> {
+    const result = await client.query<TermsRow>(
+      `SELECT ${TERMS_COLUMNS} FROM terms_grants WHERE name_hash = $1 FOR UPDATE`,
       [nameHashBuf],
     )
-    return result.rows.length > 0 ? rowToGrant(result.rows[0] as TermsRow) : undefined
+    return result.rows[0]
   }
 
   /**

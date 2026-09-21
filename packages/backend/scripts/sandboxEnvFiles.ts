@@ -4,6 +4,13 @@
  * dependency tree.
  */
 
+/**
+ * Sandbox paylink threshold. It must exceed the slice a reduced registration burns — sweep fee 0.5,
+ * bridge remainder 0.01, processor tip 0.1, prover tip 1 — with room for the recipient; the
+ * account service refuses to boot otherwise.
+ */
+export const SANDBOX_GOLDEN_TICKET_THRESHOLD = "3000000000000000000"
+
 export function envFile(entries: Record<string, string | undefined>): string {
   return (
     Object.entries(entries)
@@ -23,6 +30,8 @@ export function accountServiceSandboxEnv(values: {
   registrationTerms?: { min: string; fee: string }
   /** Reduced schedule: sweep-only fee, no opening min on the SIPA. */
   waivedTerms?: { min: string; fee: string }
+  /** The sweep fee the RegistrationSIPA was deployed with: the floor the reduced fee must reach. */
+  registrationSweepFee?: string
   /** Cap on reduced-schedule grants. 0 (unset) quotes every name the standard fee. */
   reducedTermsMax?: string
   /** Paylink golden ticket: all four together, or the route stays unmounted. */
@@ -49,6 +58,9 @@ export function accountServiceSandboxEnv(values: {
           ACCOUNT_WAIVED_REGISTRATION_MIN: values.waivedTerms.min,
           ACCOUNT_WAIVED_REGISTRATION_FEE: values.waivedTerms.fee,
         }
+      : {}),
+    ...(values.registrationSweepFee
+      ? { ACCOUNT_REGISTRATION_SWEEP_FEE: values.registrationSweepFee }
       : {}),
     ...(values.reducedTermsMax ? { ACCOUNT_FREE_WAIVER_MAX: values.reducedTermsMax } : {}),
     ...(values.goldenTicket

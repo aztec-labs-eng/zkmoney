@@ -7,6 +7,8 @@
  *                             reservation must bind so the wallet's later sign replays it
  *   POST /domain/sign       - gated; the EIP-712 NameClaim {signature, nonce, deadline}, quoted
  *                             against the subject's recorded entitlement
+ *   POST /domain/golden-ticket - gated; burns a paylink ticket for the subject's entitlement. On the
+ *                             request ceiling only: it names no name, so it spends no name budget
  *   POST /domain/entitlements - shared-token; the campaign records that a subject earned their tag.
  *                             Unmounted when no token is configured
  *
@@ -96,7 +98,7 @@ const EntitlementSchema = z.object({
 export function createDomainRouter(
   service: DomainService,
   gateDeps: Omit<CredentialGateOptions, "preimage">,
-  limiters: Pick<AccountServiceLimiters, "onboardingGated">,
+  limiters: Pick<AccountServiceLimiters, "onboardingGated" | "onboardingRequests">,
   entitlementsToken: string,
   goldenTicket?: GoldenTicketDeps,
 ): Router {
@@ -105,7 +107,7 @@ export function createDomainRouter(
   if (goldenTicket) {
     router.post(
       "/golden-ticket",
-      limiters.onboardingGated,
+      limiters.onboardingRequests,
       validateRequest(GoldenTicketSchema),
       requireCredential({
         ...gateDeps,
@@ -184,8 +186,17 @@ export function createDomainRouter(
       chainId: service.chainId.toString(),
       domainOwner: service.domainOwner,
       domainOwnerPubKey: service.domainOwnerPubKey,
-      // What a link must hold to buy the reduced schedule; null when tickets are not accepted.
-      goldenTicket: goldenTicket ? { threshold: goldenTicket.config.threshold.toString() } : null,
+      // What a link must hold to buy the reduced schedule, and the schedule a ticket buys, so the
+      // wallet can size the slice before it spends one; null when tickets are not accepted.
+      goldenTicket: goldenTicket
+        ? {
+            threshold: goldenTicket.config.threshold.toString(),
+            schedule: {
+              fee: service.reducedSchedule.fee.toString(),
+              minDeposit: service.reducedSchedule.minDeposit.toString(),
+            },
+          }
+        : null,
     })
   })
 

@@ -16,9 +16,12 @@ export interface DomainConfig {
   /** Standard schedule SignedTerms quotes once the reduced cap is spent. */
   registrationFee: bigint
   registrationMin: bigint
-  /** Reduced schedule, issued only to a subject holding an entitlement (0/0 = fully free). */
+  /** Reduced schedule, issued only to a subject holding an entitlement. The fee must clear
+   * `registrationSweepFee`; the minimum may be 0. */
   waivedFee: bigint
   waivedMin: bigint
+  /** The relayer's cut of a registration sweep: the floor any signed fee must reach. */
+  registrationSweepFee: bigint
   /** Total reduced-schedule grants ever issued ("first Y names free", env ACCOUNT_FREE_WAIVER_MAX). 0 disables the reduced schedule. */
   reducedTermsMax: number
 }
@@ -37,6 +40,7 @@ export function domainConfigFrom(config: AccountServiceConfig): DomainConfig {
     registrationMin: config.registrationMin,
     waivedFee: config.waivedFee,
     waivedMin: config.waivedMin,
+    registrationSweepFee: config.registrationSweepFee,
     reducedTermsMax: config.reducedTermsMax,
   }
 }

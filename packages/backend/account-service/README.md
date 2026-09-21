@@ -19,8 +19,9 @@ the registration fee and minimum deposit for that name.
   `SignedTerms(nameHash, owner, fee, minDeposit, nonce, deadline)` under the
   `Oxide RegistrationController` domain, pinned byte-for-byte against the RegistrationController
   contract (`test/registrationTerms.test.ts`), attached beside the NameClaim whenever the resolved
-  oxide manifest carries a controller. The reduced schedule (`ACCOUNT_WAIVED_REGISTRATION_*`,
-  0/0 by default; sandbox sets fee to the 0.5 DAI registration sweep and min to 0) is quoted while `ACCOUNT_FREE_WAIVER_MAX` (0 by default) still has room, the
+  oxide manifest carries a controller. The reduced schedule (`ACCOUNT_WAIVED_REGISTRATION_*`;
+  sandbox sets fee to the 0.5 DAI registration sweep and min to 0; with a cap set the fee must be
+  above 0 and at least `ACCOUNT_REGISTRATION_SWEEP_FEE` or boot fails) is quoted while `ACCOUNT_FREE_WAIVER_MAX` (0 by default) still has room, the
   standard one (`ACCOUNT_REGISTRATION_*`, mandatory once a controller exists) after. `terms_grants`
   persists nonce and amounts per name, so a re-sign reproduces the original quote under a fresh
   deadline rather than minting a second live nonce — the contract's nonce is single-use and a

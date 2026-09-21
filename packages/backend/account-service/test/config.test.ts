@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest"
 
+import {
+  GOLDEN_TICKET_BRIDGE_REMAINDER,
+  GOLDEN_TICKET_PROVER_TIP,
+  WITHDRAW_PROCESSOR_TIP,
+} from "@obsidion/core/constants"
+import { REGISTRATION_SWEEP_FEE } from "@oxide/l1-contracts"
+
 import { loadConfig, type ProfileSuppliedConfig } from "../src/config.js"
 
 const ADDR = {
@@ -120,6 +127,100 @@ describe("loadConfig — registration terms", () => {
     expect(() => loadConfig(withController())).toThrow(/non-negative/)
     process.env.ACCOUNT_REGISTRATION_FEE = "1.5"
     expect(() => loadConfig(withController())).toThrow(/base-10 integer/)
+  })
+})
+
+describe("loadConfig — the reduced schedule must register", () => {
+  function setReducedEnv(fee: string) {
+    setDevLiveEnv()
+    Object.assign(process.env, {
+      ACCOUNT_REGISTRATION_FEE: "10000000000000000000",
+      ACCOUNT_REGISTRATION_MIN: "5000000000000000000",
+      ACCOUNT_WAIVED_REGISTRATION_FEE: fee,
+      ACCOUNT_WAIVED_REGISTRATION_MIN: "0",
+      ACCOUNT_FREE_WAIVER_MAX: "500",
+    })
+  }
+
+  it("defaults the sweep floor to oxide's pinned fee and takes an override", () => {
+    setReducedEnv(String(REGISTRATION_SWEEP_FEE))
+    expect(loadConfig(withController()).registrationSweepFee).toBe(REGISTRATION_SWEEP_FEE)
+    process.env.ACCOUNT_REGISTRATION_SWEEP_FEE = "7"
+    expect(loadConfig(withController()).registrationSweepFee).toBe(7n)
+  })
+
+  it("refuses a reduced fee of 0 or below the sweep floor once a cap opens the schedule", () => {
+    setReducedEnv("0")
+    expect(() => loadConfig(withController())).toThrow(
+      /ACCOUNT_WAIVED_REGISTRATION_FEE=0 must be above 0/,
+    )
+    setReducedEnv(String(REGISTRATION_SWEEP_FEE - 1n))
+    expect(() => loadConfig(withController())).toThrow(/at least the registration sweep fee/)
+    process.env.ACCOUNT_REGISTRATION_SWEEP_FEE = String(REGISTRATION_SWEEP_FEE - 1n)
+    expect(loadConfig(withController()).waivedFee).toBe(REGISTRATION_SWEEP_FEE - 1n)
+  })
+
+  it("leaves a 0/0 reduced schedule alone while the cap is 0 or terms issuance is off", () => {
+    setReducedEnv("0")
+    process.env.ACCOUNT_FREE_WAIVER_MAX = "0"
+    expect(loadConfig(withController()).waivedFee).toBe(0n)
+    process.env.ACCOUNT_FREE_WAIVER_MAX = "500"
+    expect(loadConfig(profileFixture()).waivedFee).toBe(0n)
+  })
+})
+
+describe("loadConfig — golden ticket", () => {
+  const SLICE =
+    REGISTRATION_SWEEP_FEE +
+    GOLDEN_TICKET_BRIDGE_REMAINDER +
+    WITHDRAW_PROCESSOR_TIP +
+    GOLDEN_TICKET_PROVER_TIP
+
+  function setTicketEnv(threshold: bigint) {
+    setDevLiveEnv()
+    Object.assign(process.env, {
+      ACCOUNT_REGISTRATION_FEE: "10000000000000000000",
+      ACCOUNT_REGISTRATION_MIN: "5000000000000000000",
+      ACCOUNT_WAIVED_REGISTRATION_FEE: String(REGISTRATION_SWEEP_FEE),
+      ACCOUNT_WAIVED_REGISTRATION_MIN: "0",
+      ACCOUNT_FREE_WAIVER_MAX: "500",
+      ACCOUNT_GOLDEN_TICKET_THRESHOLD: String(threshold),
+      ACCOUNT_GOLDEN_TICKET_TOKEN: `0x${"ab".repeat(32)}`,
+      ACCOUNT_GOLDEN_TICKET_CLASS_IDS: `0x${"11".repeat(32)},0x${"22".repeat(32)}`,
+      ACCOUNT_AZTEC_NODE_URL: "http://localhost:8080",
+    })
+  }
+
+  it("loads when the threshold clears the slice", () => {
+    setTicketEnv(SLICE + 1n)
+    const config = loadConfig(withController())
+    expect(config.goldenTicket?.threshold).toBe(SLICE + 1n)
+  })
+
+  it("refuses a threshold at or below the slice, naming the numbers", () => {
+    setTicketEnv(SLICE)
+    expect(() => loadConfig(withController())).toThrow(
+      new RegExp(
+        `ACCOUNT_GOLDEN_TICKET_THRESHOLD=${SLICE} must exceed the registration slice ${SLICE} ` +
+          `\\(waived fee ${REGISTRATION_SWEEP_FEE} \\+ waived min 0`,
+      ),
+    )
+    // 1 token, the old sandbox default, is below the 1.61 the sandbox schedule burns.
+    setTicketEnv(10n ** 18n)
+    expect(() => loadConfig(withController())).toThrow(/must exceed the registration slice/)
+  })
+
+  it("refuses tickets without terms issuance or without a reduced cap", () => {
+    setTicketEnv(SLICE + 1n)
+    expect(() => loadConfig(profileFixture())).toThrow(/golden tickets need terms issuance/)
+    process.env.ACCOUNT_FREE_WAIVER_MAX = "0"
+    expect(() => loadConfig(withController())).toThrow(/ACCOUNT_FREE_WAIVER_MAX above 0/)
+  })
+
+  it("refuses tickets over a reduced schedule that cannot register", () => {
+    setTicketEnv(SLICE + 1n)
+    process.env.ACCOUNT_WAIVED_REGISTRATION_FEE = "0"
+    expect(() => loadConfig(withController())).toThrow(/ACCOUNT_WAIVED_REGISTRATION_FEE=0/)
   })
 })
 

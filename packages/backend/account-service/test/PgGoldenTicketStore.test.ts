@@ -9,7 +9,7 @@ const subject = `0x${"cd".repeat(20)}`
 const owner = `0x${"ef".repeat(20)}`
 
 beforeEach(async () => {
-  await pool.query("TRUNCATE golden_tickets, entitlements")
+  await pool.query("TRUNCATE terms_grants, golden_tickets, entitlements")
 })
 afterAll(() => pool.end())
 
@@ -49,5 +49,37 @@ describe("golden ticket concurrent redemption", () => {
     expect((await pool.query("SELECT subject, camp FROM entitlements")).rows).toEqual([
       { subject: winner, camp: "paylink" },
     ])
+  })
+})
+
+describe("golden ticket lookup", () => {
+  const buf = (h: string): Buffer => Buffer.from(h.slice(2), "hex")
+  const second = `0x${"ac".repeat(32)}`
+  const name = `0x${"11".repeat(32)}`
+
+  it("lists a subject's tickets oldest first with their live binding", async () => {
+    await store.redeem({ nullifier, subject, owner })
+    await store.redeem({ nullifier: second, subject, owner })
+    expect(await store.ticketsFor(subject.toUpperCase())).toEqual([
+      { nullifier, userAddress: null, boundNameHash: null, boundDeadline: null },
+      { nullifier: second, userAddress: null, boundNameHash: null, boundDeadline: null },
+    ])
+    expect(await store.ticketsFor(`0x${"01".repeat(20)}`)).toEqual([])
+
+    await pool.query(
+      `INSERT INTO terms_grants (name_hash, nonce, fee, min_deposit, reduced, ticket_nullifier, last_deadline)
+       VALUES ($1, 7, 500, 0, true, $2, 1700000000)`,
+      [buf(name), buf(nullifier)],
+    )
+    expect((await store.ticketsFor(subject))[0]).toEqual({
+      nullifier,
+      userAddress: null,
+      boundNameHash: name,
+      boundDeadline: 1_700_000_000n,
+    })
+
+    // A retired grant no longer binds the ticket.
+    await pool.query("UPDATE terms_grants SET retired_at = now() WHERE name_hash = $1", [buf(name)])
+    expect((await store.ticketsFor(subject))[0].boundNameHash).toBeNull()
   })
 })

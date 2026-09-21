@@ -10,7 +10,11 @@ import {
   sandboxManifest,
   sandboxTuple,
 } from "./sandboxManifest.js"
-import { accountServiceSandboxEnv, envFile } from "./sandboxEnvFiles.js"
+import {
+  SANDBOX_GOLDEN_TICKET_THRESHOLD,
+  accountServiceSandboxEnv,
+  envFile,
+} from "./sandboxEnvFiles.js"
 import { getSchnorrAccountContractAddress } from "@aztec/accounts/schnorr"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { NO_FROM } from "@aztec/aztec.js/account"
@@ -1297,11 +1301,17 @@ is already set, it skips deployment and only writes config from those supplied a
           waivedTerms: outputs.registrationController
             ? { min: "0", fee: String(registrationSweepFee()) }
             : undefined,
+          registrationSweepFee: outputs.registrationController
+            ? String(registrationSweepFee())
+            : undefined,
           // Without a cap the reduced schedule is disabled, so a redeemed ticket still quotes 15 DAI.
           reducedTermsMax: outputs.registrationController ? "500" : undefined,
           goldenTicket: outputs.l2Token
             ? {
-                threshold: env("OXIDE_SANDBOX_GOLDEN_TICKET_THRESHOLD", "1000000000000000000"),
+                threshold: env(
+                  "OXIDE_SANDBOX_GOLDEN_TICKET_THRESHOLD",
+                  SANDBOX_GOLDEN_TICKET_THRESHOLD,
+                ),
                 token: outputs.l2Token,
                 classIds: (await sandboxPaylinkClassIds()).join(","),
                 nodeUrl: aztecNodeUrl,

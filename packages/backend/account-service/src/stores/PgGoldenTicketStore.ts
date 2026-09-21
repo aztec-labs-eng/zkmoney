@@ -1,11 +1,47 @@
 import type { Pool } from "pg"
+import type { Hex } from "viem"
 import { HttpError } from "../httpError.js"
 
 export const GOLDEN_TICKET_CAMP = "paylink"
 
+/** A redeemed ticket and the name its live reduced grant is on, if any. */
+export type RedeemedTicket = {
+  nullifier: Hex
+  userAddress: string | null
+  boundNameHash: Hex | null
+  boundDeadline: bigint | null
+}
+
+type TicketRow = {
+  nullifier: Buffer
+  user_address: string | null
+  name_hash: Buffer | null
+  last_deadline: string | null
+}
+
+const bufToHex = (b: Buffer): Hex => `0x${b.toString("hex")}`
+
 /** Burns a ticket nullifier and grants the redeemer's entitlement in one transaction. */
 export class PgGoldenTicketStore {
   constructor(private readonly pool: Pool) {}
+
+  /** The tickets `subject` redeemed, oldest first, each with its live binding. */
+  async ticketsFor(subject: string): Promise<RedeemedTicket[]> {
+    const result = await this.pool.query<TicketRow>(
+      `SELECT t.nullifier, t.user_address, g.name_hash, g.last_deadline
+         FROM golden_tickets t
+         LEFT JOIN terms_grants g ON g.ticket_nullifier = t.nullifier AND g.retired_at IS NULL
+        WHERE t.subject = $1
+        ORDER BY t.created_at, t.nullifier`,
+      [subject.toLowerCase()],
+    )
+    return result.rows.map((r) => ({
+      nullifier: bufToHex(r.nullifier),
+      userAddress: r.user_address,
+      boundNameHash: r.name_hash ? bufToHex(r.name_hash) : null,
+      boundDeadline: r.last_deadline === null ? null : BigInt(r.last_deadline),
+    }))
+  }
 
   /** "created" on first redemption; "repeat" when the same subject presents the same ticket again. */
   async redeem(input: {

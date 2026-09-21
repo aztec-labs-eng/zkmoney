@@ -17,10 +17,15 @@ import type { Address, Hex } from "viem"
 import { HttpError } from "../../httpError.js"
 import type { OperatorSigner } from "../../signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../../stores/PgClaimStore.js"
-import type {
-  AvailabilityStatus,
-  PgNamePolicyStore,
-  ReservationOutcome,
+import type { PgGoldenTicketStore } from "../../stores/PgGoldenTicketStore.js"
+import {
+  TicketBoundError,
+  type AvailabilityStatus,
+  type PgNamePolicyStore,
+  type ReservationOutcome,
+  type TermsGrant,
+  type TermsSchedule,
+  type TicketBinding,
 } from "../../stores/PgNamePolicyStore.js"
 import type { DomainConfig } from "./config.js"
 import { buildSignedTermsTypedData } from "./registrationTerms.js"
@@ -50,9 +55,17 @@ export interface SignNameOutput {
    * operator-signed `SignedTerms` struct `register()` verifies — it DEFINES the registration fee
    * and minimum deposit for this name (the reduced schedule for free-first-Y grants, the standard
    * one otherwise); the caller passes it straight through. Absent, the contract's immutable
-   * schedule applies. Amounts and uint256s are decimal strings — JSON has no bigint.
+   * schedule applies. Amounts and uint256s are decimal strings — JSON has no bigint. `reduced`
+   * says which schedule was quoted, so the wallet never infers it from the amounts.
    */
-  terms?: { fee: string; minDeposit: string; nonce: string; deadline: string; signature: Hex }
+  terms?: {
+    fee: string
+    minDeposit: string
+    nonce: string
+    deadline: string
+    signature: Hex
+    reduced: boolean
+  }
 }
 
 export class DomainService {
@@ -70,6 +83,7 @@ export class DomainService {
     private readonly claims: PgClaimStore,
     private readonly policy: PgNamePolicyStore,
     private readonly chainNow?: () => Promise<number>,
+    private readonly tickets?: Pick<PgGoldenTicketStore, "ticketsFor">,
   ) {}
 
   private lastChainRead: { chainSeconds: number; atMs: number } | null = null
@@ -121,6 +135,11 @@ export class DomainService {
   /** Uncompressed key behind `domainOwner` — ClaimFPC pins it to verify NameClaims in-circuit. */
   get domainOwnerPubKey(): Hex {
     return this.signer.publicKey
+  }
+
+  /** What an entitled subject is quoted, published so a ticket holder can size the slice first. */
+  get reducedSchedule(): TermsSchedule {
+    return { fee: this.config.waivedFee, minDeposit: this.config.waivedMin }
   }
 
   /**
@@ -181,6 +200,17 @@ export class DomainService {
       throw new HttpError(409, "this name is reserved by another user", {
         details: { reason: "name_reserved" },
       })
+    }
+
+    // The reduced path is decided before the claim ledger so its refusals spend no attempt.
+    const earned = await this.earnedReducedTerms(input.credentialSubject)
+    let ticket: TicketBinding | undefined
+    if (earned) {
+      this.assertOwnerIsSubject(input.userAddress, input.credentialSubject!)
+      if (this.config.registrationController && this.config.reducedTermsMax > 0) {
+        this.assertRegistrable(this.reducedSchedule)
+      }
+      ticket = await this.selectTicket(input.credentialSubject!, input.nameHash, input.userAddress)
     }
 
     const freshNonce = BigInt(`0x${randomBytes(32).toString("hex")}`)
@@ -254,13 +284,12 @@ export class DomainService {
       claim = { signature, nonce: reservation.nonce, deadline: reservation.deadline }
     }
 
-    const earned = await this.earnedReducedTerms(input.credentialSubject)
-    const terms = await this.maybeSignTerms(
-      input.nameHash,
-      input.userAddress,
-      claim.deadline,
+    const terms = await this.maybeSignTerms(input.nameHash, input.userAddress, claim.deadline, {
       earned,
-    )
+      nowSeconds,
+      keyId: input.keyId,
+      ticket,
+    })
     return {
       signature: claim.signature,
       nonce: claim.nonce.toString(),
@@ -294,30 +323,96 @@ export class DomainService {
   }
 
   /**
+   * The reduced schedule is quoted to the subject's own OxideAccount only, so an entitlement
+   * cannot price a stranger's registration. The paid path takes any owner.
+   */
+  private assertOwnerIsSubject(owner: Address, subject: Address): void {
+    if (this.predictAccount(subject).toLowerCase() !== owner.toLowerCase()) {
+      throw new HttpError(403, "userAddress is not the account of the credential's subject", {
+        details: { reason: "owner_subject_mismatch" },
+      })
+    }
+  }
+
+  /**
+   * A reduced fee of 0 or below the sweep fee can never register: RegistrationController reverts
+   * with FeeBelowRelayerFee. Refused rather than signed, and never swapped for a paid quote the
+   * subject did not agree to.
+   */
+  private assertRegistrable(schedule: TermsSchedule): void {
+    if (schedule.fee <= 0n || schedule.fee < this.config.registrationSweepFee) {
+      throw new HttpError(503, "the reduced schedule cannot register — fee below the sweep fee", {
+        details: { reason: "reduced_schedule_invalid" },
+      })
+    }
+  }
+
+  /**
+   * The ticket to spend on this name: one already bound to it, else an unbound one, else one bound
+   * elsewhere for the store to move or refuse. None when the subject holds no ticket (an
+   * entitlement the campaign granted). A lookup failure refuses the sign: pricing a ticket
+   * holder without its ticket would hand out a slot the ticket never pays for.
+   */
+  private async selectTicket(
+    subject: Address,
+    nameHash: Hex,
+    owner: Address,
+  ): Promise<TicketBinding | undefined> {
+    if (!this.tickets) return undefined
+    let tickets
+    try {
+      tickets = await this.tickets.ticketsFor(subject)
+    } catch {
+      throw new HttpError(503, "golden ticket store unavailable")
+    }
+    const name = nameHash.toLowerCase()
+    const chosen =
+      tickets.find((t) => t.boundNameHash?.toLowerCase() === name) ??
+      tickets.find((t) => t.boundNameHash === null) ??
+      tickets[0]
+    return chosen ? { nullifier: chosen.nullifier, userAddress: owner } : undefined
+  }
+
+  /**
    * Signs the terms the store quotes for this name: the reduced schedule when the subject holds an
-   * entitlement and the campaign cap has room, the standard one otherwise. Degrades to "no terms" rather than failing the whole sign —
-   * the NameClaim above is the essential grant, and absent terms the contract's immutable schedule
-   * still lets the caller register. The signature binds the persisted nonce and amounts, so a
-   * re-sign after a config change re-quotes the ORIGINAL schedule with a fresh deadline.
+   * entitlement and the campaign cap has room, the standard one otherwise. A store or signer fault
+   * degrades to "no terms" rather than failing the whole sign — the NameClaim above is the
+   * essential grant, and absent terms the contract's immutable schedule still lets the caller
+   * register. A refusal (a ticket bound elsewhere, a reduced quote that cannot register) fails the
+   * sign instead. The signature binds the persisted nonce and amounts, so a re-sign after a
+   * config change re-quotes the ORIGINAL schedule with a fresh deadline.
    */
   private async maybeSignTerms(
     nameHash: Hex,
     owner: Address,
     deadline: bigint,
-    earned: boolean,
+    sign: { earned: boolean; nowSeconds: number; keyId: string; ticket?: TicketBinding },
   ): Promise<SignNameOutput["terms"]> {
     const registrationController = this.config.registrationController
     if (!registrationController) return undefined
     try {
       const freshNonce = BigInt(`0x${randomBytes(32).toString("hex")}`)
-      const grant = await this.policy.getOrCreateTerms(
-        nameHash,
-        freshNonce,
-        { fee: this.config.registrationFee, minDeposit: this.config.registrationMin },
-        { fee: this.config.waivedFee, minDeposit: this.config.waivedMin },
-        this.config.reducedTermsMax,
-        earned,
-      )
+      let grant: TermsGrant
+      try {
+        grant = await this.policy.getOrCreateTerms(
+          nameHash,
+          freshNonce,
+          { fee: this.config.registrationFee, minDeposit: this.config.registrationMin },
+          this.reducedSchedule,
+          this.config.reducedTermsMax,
+          sign.earned,
+          { deadline, nowSeconds: sign.nowSeconds, keyId: sign.keyId, ticket: sign.ticket },
+        )
+      } catch (err) {
+        if (err instanceof TicketBoundError) {
+          throw new HttpError(409, "this golden ticket is bound to a live grant for another name", {
+            details: { reason: "ticket_bound", boundNameHash: err.nameHash },
+          })
+        }
+        throw err
+      }
+      // A sticky row from a misconfigured schedule is refused here, at re-sign time.
+      if (grant.reduced) this.assertRegistrable(grant)
       const typedData = buildSignedTermsTypedData({
         chainId: this.config.chainId,
         registrationController,
@@ -335,8 +430,10 @@ export class DomainService {
         nonce: grant.nonce.toString(),
         deadline: deadline.toString(),
         signature,
+        reduced: grant.reduced,
       }
     } catch (err) {
+      if (err instanceof HttpError) throw err
       console.error("[domain] terms issuance failed, continuing without terms:", err)
       return undefined
     }

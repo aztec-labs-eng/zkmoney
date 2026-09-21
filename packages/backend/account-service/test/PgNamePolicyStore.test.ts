@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto"
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
-import type { Hex } from "viem"
+import type { Address, Hex } from "viem"
 
 import { createPool } from "../src/db/pool.js"
-import { PgNamePolicyStore } from "../src/stores/PgNamePolicyStore.js"
+import { PgNamePolicyStore, TicketBoundError } from "../src/stores/PgNamePolicyStore.js"
+import { PgGoldenTicketStore } from "../src/stores/PgGoldenTicketStore.js"
 
 const pool = createPool()
 const store = new PgNamePolicyStore(pool)
@@ -18,7 +19,7 @@ const FRESH_DEADLINE = BigInt(NOW + 3600)
 beforeEach(async () => {
   await pool.query("TRUNCATE name_reservations")
   await pool.query("TRUNCATE name_blocklist")
-  await pool.query("TRUNCATE terms_grants")
+  await pool.query("TRUNCATE terms_grants, golden_tickets, entitlements")
   await pool.query("TRUNCATE name_grants")
 })
 
@@ -271,5 +272,305 @@ describe("PgNamePolicyStore.checkAndReserve under a grant", () => {
     expect(await store.checkAndReserve(NAME, "device-2", FRESH_DEADLINE, NOW, true)).toBe(
       "held-by-other",
     )
+  })
+})
+
+describe("PgNamePolicyStore.getOrCreateTerms — the reduced cap under load", () => {
+  const STANDARD = { fee: 1_000n, minDeposit: 10_000n }
+  const REDUCED = { fee: 500n, minDeposit: 0n }
+  const name = (i: number): Hex => `0x${(i + 0x100).toString(16).padStart(64, "0")}`
+
+  it("issues exactly one reduced grant to 12 concurrent signs for distinct names", async () => {
+    // One slot already spent; the cap leaves room for exactly one more.
+    await store.getOrCreateTerms(NAME, 1n, STANDARD, REDUCED, 2, true)
+    const grants = await Promise.all(
+      Array.from({ length: 12 }, (_, i) =>
+        store.getOrCreateTerms(name(i), BigInt(1_000 + i), STANDARD, REDUCED, 2, true),
+      ),
+    )
+    expect(grants.filter((g) => g.reduced)).toHaveLength(1)
+    expect(grants.filter((g) => !g.reduced)).toHaveLength(11)
+    const live = await pool.query(
+      "SELECT count(*)::int AS n FROM terms_grants WHERE reduced AND retired_at IS NULL",
+    )
+    expect(live.rows[0].n).toBe(2)
+  })
+})
+
+describe("PgNamePolicyStore.getOrCreateTerms — golden ticket binding", () => {
+  const tickets = new PgGoldenTicketStore(pool)
+  const STANDARD = { fee: 1_000n, minDeposit: 10_000n }
+  const REDUCED = { fee: 500n, minDeposit: 0n }
+  const TICKET = ("0x" + "aa".repeat(32)) as Hex
+  const TICKET_2 = ("0x" + "bb".repeat(32)) as Hex
+  const SUBJECT = "0x" + "cd".repeat(20)
+  const OWNER = ("0x" + "44".repeat(20)) as Address
+  const DAY = 86_400
+  const HOLD = 7 * DAY
+
+  const ctx = (over: Partial<{ deadline: bigint; nowSeconds: number; keyId: string }> = {}) => ({
+    deadline: FRESH_DEADLINE,
+    nowSeconds: NOW,
+    keyId: "device-1",
+    ...over,
+  })
+  const withTicket = (nullifier: Hex, over = {}) => ({
+    ...ctx(over),
+    ticket: { nullifier, userAddress: OWNER },
+  })
+
+  async function redeem(nullifier: Hex, subject = SUBJECT): Promise<void> {
+    await pool.query("INSERT INTO golden_tickets (nullifier, subject, owner) VALUES ($1, $2, $2)", [
+      buf(nullifier),
+      subject,
+    ])
+  }
+  const row = async (name: Hex) =>
+    (
+      await pool.query(
+        `SELECT nonce, reduced, ticket_nullifier, retired_at, last_deadline
+           FROM terms_grants WHERE name_hash = $1`,
+        [buf(name)],
+      )
+    ).rows[0]
+  const liveReduced = async (): Promise<number> =>
+    (
+      await pool.query(
+        "SELECT count(*)::int AS n FROM terms_grants WHERE reduced AND retired_at IS NULL",
+      )
+    ).rows[0].n
+
+  beforeEach(async () => {
+    await redeem(TICKET)
+  })
+
+  it("binds the ticket to the reduced grant and records the account it bound to", async () => {
+    const grant = await store.getOrCreateTerms(
+      NAME,
+      1n,
+      STANDARD,
+      REDUCED,
+      5,
+      true,
+      withTicket(TICKET),
+    )
+    expect(grant).toEqual({ nonce: 1n, fee: 500n, minDeposit: 0n, reduced: true })
+    const r = await row(NAME)
+    expect(r.ticket_nullifier).toEqual(buf(TICKET))
+    expect(r.retired_at).toBeNull()
+    expect(BigInt(r.last_deadline)).toBe(FRESH_DEADLINE)
+    expect(await tickets.ticketsFor(SUBJECT)).toEqual([
+      { nullifier: TICKET, userAddress: OWNER, boundNameHash: NAME, boundDeadline: FRESH_DEADLINE },
+    ])
+  })
+
+  it("keeps the first bound account when a later bind names another", async () => {
+    await store.getOrCreateTerms(NAME, 1n, STANDARD, REDUCED, 5, true, withTicket(TICKET))
+    const later = {
+      ...ctx({ deadline: FRESH_DEADLINE + 10n }),
+      ticket: { nullifier: TICKET, userAddress: ("0x" + "55".repeat(20)) as Address },
+    }
+    await store.getOrCreateTerms(NAME, 2n, STANDARD, REDUCED, 5, true, later)
+    expect((await tickets.ticketsFor(SUBJECT))[0].userAddress).toBe(OWNER)
+  })
+
+  it("re-signs the bound name idempotently, refreshing the deadline and spending no capacity", async () => {
+    const first = await store.getOrCreateTerms(
+      NAME,
+      1n,
+      STANDARD,
+      REDUCED,
+      1,
+      true,
+      withTicket(TICKET),
+    )
+    const again = await store.getOrCreateTerms(
+      NAME,
+      2n,
+      STANDARD,
+      REDUCED,
+      1,
+      true,
+      withTicket(TICKET, { deadline: FRESH_DEADLINE + 100n, nowSeconds: NOW + 100 }),
+    )
+    expect(again).toEqual(first)
+    expect(BigInt((await row(NAME)).last_deadline)).toBe(FRESH_DEADLINE + 100n)
+    expect(await liveReduced()).toBe(1)
+  })
+
+  it("never lets one ticket hold two live grants", async () => {
+    await store.getOrCreateTerms(NAME, 1n, STANDARD, REDUCED, 5, true, withTicket(TICKET))
+    await expect(
+      store.getOrCreateTerms(OTHER_NAME, 2n, STANDARD, REDUCED, 5, true, withTicket(TICKET)),
+    ).rejects.toMatchObject({ name: "TicketBoundError", nullifier: TICKET, nameHash: NAME })
+    // Nothing was written for the refused name, and the bound one is untouched.
+    expect(await row(OTHER_NAME)).toBeUndefined()
+    expect((await row(NAME)).retired_at).toBeNull()
+    expect(await liveReduced()).toBe(1)
+  })
+
+  it("refuses to move the ticket while its claim is live, or while its holder still holds the name", async () => {
+    await store.checkAndReserve(NAME, "device-1", BigInt(NOW + HOLD), NOW)
+    await store.getOrCreateTerms(NAME, 1n, STANDARD, REDUCED, 5, true, withTicket(TICKET))
+
+    // Claim lapsed, but device-1 still holds NAME's reservation.
+    const afterClaim = { nowSeconds: NOW + 3601, deadline: BigInt(NOW + 3601 + 3600) }
+    let caught: unknown
+    try {
+      await store.getOrCreateTerms(
+        OTHER_NAME,
+        2n,
+        STANDARD,
+        REDUCED,
+        5,
+        true,
+        withTicket(TICKET, afterClaim),
+      )
+    } catch (err) {
+      caught = err
+    }
+    expect(caught).toBeInstanceOf(TicketBoundError)
+    expect(await liveReduced()).toBe(1)
+  })
+
+  it("retires the bound grant and rebinds once the claim lapsed and the reservation lapsed", async () => {
+    await store.checkAndReserve(NAME, "device-1", BigInt(NOW + HOLD), NOW)
+    await store.getOrCreateTerms(NAME, 1n, STANDARD, REDUCED, 1, true, withTicket(TICKET))
+
+    const later = { nowSeconds: NOW + HOLD + 1, deadline: BigInt(NOW + HOLD + 3601) }
+    const moved = await store.getOrCreateTerms(
+      OTHER_NAME,
+      2n,
+      STANDARD,
+      REDUCED,
+      1,
+      true,
+      withTicket(TICKET, later),
+    )
+    // The cap is 1 and the retired grant no longer counts, so the rebind fits.
+    expect(moved).toEqual({ nonce: 2n, fee: 500n, minDeposit: 0n, reduced: true })
+    expect((await row(NAME)).retired_at).not.toBeNull()
+    expect((await row(OTHER_NAME)).ticket_nullifier).toEqual(buf(TICKET))
+    expect(await liveReduced()).toBe(1)
+    expect((await tickets.ticketsFor(SUBJECT))[0].boundNameHash).toBe(OTHER_NAME)
+  })
+
+  it("rebinds once the claim lapsed and another key took the name over", async () => {
+    await store.checkAndReserve(NAME, "device-1", BigInt(NOW - 10), NOW - 20)
+    await store.getOrCreateTerms(NAME, 1n, STANDARD, REDUCED, 5, true, withTicket(TICKET))
+    await store.checkAndReserve(NAME, "device-2", BigInt(NOW + HOLD), NOW)
+
+    const afterClaim = { nowSeconds: NOW + 3601, deadline: BigInt(NOW + 3601 + 3600) }
+    const moved = await store.getOrCreateTerms(
+      OTHER_NAME,
+      2n,
+      STANDARD,
+      REDUCED,
+      5,
+      true,
+      withTicket(TICKET, afterClaim),
+    )
+    expect(moved.reduced).toBe(true)
+    expect((await row(NAME)).retired_at).not.toBeNull()
+  })
+
+  it("re-prices a retired row on its next sign, keeping the nonce", async () => {
+    await store.getOrCreateTerms(NAME, 1n, STANDARD, REDUCED, 5, true, withTicket(TICKET))
+    const later = { nowSeconds: NOW + HOLD + 1, deadline: BigInt(NOW + HOLD + 3601) }
+    await store.getOrCreateTerms(
+      OTHER_NAME,
+      2n,
+      STANDARD,
+      REDUCED,
+      5,
+      true,
+      withTicket(TICKET, later),
+    )
+
+    const repriced = await store.getOrCreateTerms(NAME, 3n, STANDARD, REDUCED, 5, false, ctx(later))
+    expect(repriced).toEqual({ nonce: 1n, fee: 1_000n, minDeposit: 10_000n, reduced: false })
+    const r = await row(NAME)
+    expect(r.retired_at).toBeNull()
+    expect(r.ticket_nullifier).toBeNull()
+  })
+
+  it("re-prices a name whose bound claim lapsed for a new holder without that ticket", async () => {
+    await store.getOrCreateTerms(NAME, 1n, STANDARD, REDUCED, 5, true, withTicket(TICKET))
+
+    // Still inside the bound claim: the new holder waits.
+    await expect(
+      store.getOrCreateTerms(
+        NAME,
+        2n,
+        STANDARD,
+        REDUCED,
+        5,
+        false,
+        ctx({ keyId: "device-2", nowSeconds: NOW + 10 }),
+      ),
+    ).rejects.toBeInstanceOf(TicketBoundError)
+
+    const later = ctx({ keyId: "device-2", nowSeconds: NOW + 3601, deadline: BigInt(NOW + 7200) })
+    const taken = await store.getOrCreateTerms(NAME, 2n, STANDARD, REDUCED, 5, false, later)
+    expect(taken).toEqual({ nonce: 1n, fee: 1_000n, minDeposit: 10_000n, reduced: false })
+    // The ticket is free again for its holder.
+    expect((await tickets.ticketsFor(SUBJECT))[0].boundNameHash).toBeNull()
+    expect(await liveReduced()).toBe(0)
+  })
+
+  it("takes over an unbound reduced row the subject earned without a ticket", async () => {
+    const earned = await store.getOrCreateTerms(NAME, 1n, STANDARD, REDUCED, 5, true, ctx())
+    expect(earned.reduced).toBe(true)
+    expect((await row(NAME)).ticket_nullifier).toBeNull()
+    expect(
+      await store.getOrCreateTerms(NAME, 2n, STANDARD, REDUCED, 5, true, withTicket(TICKET)),
+    ).toEqual(earned)
+    expect((await row(NAME)).ticket_nullifier).toEqual(buf(TICKET))
+    expect(await liveReduced()).toBe(1)
+  })
+
+  it("leaves the ticket unbound when the cap is full, and quotes the standard schedule", async () => {
+    const grant = await store.getOrCreateTerms(
+      NAME,
+      1n,
+      STANDARD,
+      REDUCED,
+      0,
+      true,
+      withTicket(TICKET),
+    )
+    expect(grant.reduced).toBe(false)
+    expect((await row(NAME)).ticket_nullifier).toBeNull()
+    expect((await tickets.ticketsFor(SUBJECT))[0].boundNameHash).toBeNull()
+  })
+
+  it("moves a name from one ticket to another only after its claim lapsed", async () => {
+    await redeem(TICKET_2, "0x" + "ef".repeat(20))
+    await store.getOrCreateTerms(NAME, 1n, STANDARD, REDUCED, 5, true, withTicket(TICKET))
+    await expect(
+      store.getOrCreateTerms(
+        NAME,
+        2n,
+        STANDARD,
+        REDUCED,
+        5,
+        true,
+        withTicket(TICKET_2, { keyId: "device-2" }),
+      ),
+    ).rejects.toMatchObject({ name: "TicketBoundError", nullifier: TICKET, nameHash: NAME })
+
+    const later = { keyId: "device-2", nowSeconds: NOW + 3601, deadline: BigInt(NOW + 7200) }
+    const moved = await store.getOrCreateTerms(
+      NAME,
+      2n,
+      STANDARD,
+      REDUCED,
+      5,
+      true,
+      withTicket(TICKET_2, later),
+    )
+    expect(moved).toEqual({ nonce: 1n, fee: 500n, minDeposit: 0n, reduced: true })
+    expect((await row(NAME)).ticket_nullifier).toEqual(buf(TICKET_2))
+    expect(await liveReduced()).toBe(1)
   })
 })

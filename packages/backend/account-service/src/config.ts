@@ -8,7 +8,13 @@
  * claim server itself.
  */
 
-import { SERVICE_PORTS } from "@obsidion/core/constants"
+import {
+  GOLDEN_TICKET_BRIDGE_REMAINDER,
+  GOLDEN_TICKET_PROVER_TIP,
+  SERVICE_PORTS,
+  WITHDRAW_PROCESSOR_TIP,
+} from "@obsidion/core/constants"
+import { REGISTRATION_SWEEP_FEE } from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
 import type { GoldenTicketConfig } from "./goldenTicket/verifier.js"
 
@@ -62,12 +68,16 @@ export interface AccountServiceConfig {
   /** Standard schedule SignedTerms quotes (wei bigints). Required when registrationController is set. */
   registrationFee: bigint
   registrationMin: bigint
-  /** Reduced schedule for the first `reducedTermsMax` names. Both default 0 — the grant waives fee AND minimum. */
   /** Bearer token the campaign presents to write entitlements. Empty disables the route, so an
    * unconfigured deployment cannot be written to. */
   entitlementsToken: string
+  /** Reduced schedule for the first `reducedTermsMax` names. With the schedule in use the fee must
+   * be above 0 and at least `registrationSweepFee`; the minimum may be 0. */
   waivedFee: bigint
   waivedMin: bigint
+  /** The relayer's cut of a registration sweep (env ACCOUNT_REGISTRATION_SWEEP_FEE, default the
+   * pinned oxide value). RegistrationController refuses any signed fee below it. */
+  registrationSweepFee: bigint
   /**
    * Total reduced-schedule grants ever issued (registration-fee.md Campaign: "first Y names free").
    * 0 (default) quotes every name the standard schedule. Env stays ACCOUNT_FREE_WAIVER_MAX for
@@ -214,6 +224,53 @@ export interface ProfileSuppliedConfig {
   accountFactory?: Address
 }
 
+/**
+ * A reduced fee of 0 or below the sweep fee signs a quote that can never register:
+ * RegistrationController reverts with FeeBelowRelayerFee. Checked whenever the reduced schedule
+ * can be issued at all.
+ */
+function assertReducedScheduleRegistrable(config: AccountServiceConfig): void {
+  if (!config.registrationController || config.reducedTermsMax <= 0) return
+  if (config.waivedFee <= 0n || config.waivedFee < config.registrationSweepFee) {
+    throw new Error(
+      `ACCOUNT_WAIVED_REGISTRATION_FEE=${config.waivedFee} must be above 0 and at least the ` +
+        `registration sweep fee ${config.registrationSweepFee} (ACCOUNT_REGISTRATION_SWEEP_FEE); ` +
+        "RegistrationController refuses a fee below the relayer's cut",
+    )
+  }
+}
+
+/**
+ * A ticket must buy something: terms issuance and a reduced cap must be on, and the threshold must
+ * leave the recipient more than the slice a reduced registration burns (signed fee + minimum, the
+ * bridge remainder, the processor tip and the prover tip; the portal's cut is read on chain and is
+ * not counted here).
+ */
+function assertGoldenTicketFundable(config: AccountServiceConfig): void {
+  const ticket = config.goldenTicket
+  if (!ticket) return
+  if (!config.registrationController || config.reducedTermsMax <= 0) {
+    throw new Error(
+      "golden tickets need terms issuance (a RegistrationController in the profile) and " +
+        "ACCOUNT_FREE_WAIVER_MAX above 0, or a redeemed ticket buys nothing",
+    )
+  }
+  const slice =
+    config.waivedFee +
+    config.waivedMin +
+    GOLDEN_TICKET_BRIDGE_REMAINDER +
+    WITHDRAW_PROCESSOR_TIP +
+    GOLDEN_TICKET_PROVER_TIP
+  if (ticket.threshold <= slice) {
+    throw new Error(
+      `ACCOUNT_GOLDEN_TICKET_THRESHOLD=${ticket.threshold} must exceed the registration slice ` +
+        `${slice} (waived fee ${config.waivedFee} + waived min ${config.waivedMin} + bridge ` +
+        `remainder ${GOLDEN_TICKET_BRIDGE_REMAINDER} + processor tip ${WITHDRAW_PROCESSOR_TIP} + ` +
+        `prover tip ${GOLDEN_TICKET_PROVER_TIP})`,
+    )
+  }
+}
+
 export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig {
   const enabledServices = parseEnabledServices(process.env.ENABLED_SERVICES)
   const acceptedCredentials = parseAcceptedCredentials(
@@ -250,7 +307,7 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
   const envL1RpcUrl = process.env.OXIDE_ACCOUNT_L1_RPC_URL?.trim()
   const l1RpcUrl = envL1RpcUrl || profile.l1RpcUrl
 
-  return {
+  const config: AccountServiceConfig = {
     port: process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.accountService,
     enabledServices,
     IS_TEST_MODE,
@@ -273,6 +330,7 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     entitlementsToken: process.env.ACCOUNT_ENTITLEMENTS_TOKEN?.trim() ?? "",
     waivedFee: parseBigIntEnv("ACCOUNT_WAIVED_REGISTRATION_FEE", 0n),
     waivedMin: parseBigIntEnv("ACCOUNT_WAIVED_REGISTRATION_MIN", 0n),
+    registrationSweepFee: parseBigIntEnv("ACCOUNT_REGISTRATION_SWEEP_FEE", REGISTRATION_SWEEP_FEE),
     reducedTermsMax: parseInt(process.env.ACCOUNT_FREE_WAIVER_MAX ?? "0", 10),
     // No default: a shared constant would be no secret at all, and a per-process random value
     // would silently un-share the counters. Only needed outside test mode, where the limiters
@@ -286,6 +344,9 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     acceptedCredentials,
     goldenTicket: parseGoldenTicketEnv(),
   }
+  assertReducedScheduleRegistrable(config)
+  assertGoldenTicketFundable(config)
+  return config
 }
 
 /** All four variables or none: a half-configured ticket must not mount a route that fails open. */

@@ -173,6 +173,9 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   const limiters = createLimiters(rateLimitStore, config.IS_TEST_MODE, config.trustedProxyToken)
   const claimStore = new PgClaimStore(pool, identityHasher)
   const namePolicyStore = new PgNamePolicyStore(pool)
+  // Built whether or not tickets are accepted: a redeemed ticket keeps binding its holder's
+  // reduced grant after the route is unmounted.
+  const goldenTicketStore = new PgGoldenTicketStore(pool)
 
   // The sole credential this tier accepts: a bootstrap-key signature over the request preimage.
   const credentialVerifiers: CredentialVerifier[] = config.acceptedCredentials.map(
@@ -203,6 +206,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
       claimStore,
       namePolicyStore,
       chainNow,
+      goldenTicketStore,
     )
     app.use(
       "/domain",
@@ -213,7 +217,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
         config.entitlementsToken,
         config.goldenTicket && {
           config: config.goldenTicket,
-          store: new PgGoldenTicketStore(pool),
+          store: goldenTicketStore,
           chain: aztecNodeChain(config.goldenTicket.nodeUrl),
         },
       ),
