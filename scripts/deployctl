@@ -228,6 +228,8 @@ case "${layer} ${action}" in
         phase "snapshot — config-service current (${target})"
         expected_current_etag="$(.github/scripts/publish-manifest.sh snapshot-current "${target}")"
       fi
+      [ "${skip_infra}${skip_contracts}" != falsefalse ] ||
+        .github/scripts/publish-artifacts.sh preflight "${target}"
       [ "${skip_contracts}" = true ] ||
         .github/scripts/publish-manifest.sh seed-envelope "${target}"
     fi
@@ -260,8 +262,11 @@ case "${layer} ${action}" in
       [ -z "${slot}" ] || c_args+=(--slot "${slot}")
       [ "${dry_run}" != true ] || c_args+=(--dry-run)
       "${self}" "${c_args[@]}"
-      [ "${dry_run}" = true ] ||
+      if [ "${dry_run}" != true ]; then
         .github/scripts/publish-manifest.sh contracts "${target}" "${commit}" "${slot}"
+        [ "${skip_infra}" = true ] ||
+          .github/scripts/publish-artifacts.sh prepare "${target}" "${commit}"
+      fi
     else
       phase "2/3 contracts — skipped"
     fi
@@ -282,6 +287,7 @@ case "${layer} ${action}" in
         phase "publish — config-service version (${target})"
         profile_output="${run_dir}/publish-output"
         : > "${profile_output}"
+        .github/scripts/publish-artifacts.sh publish "${target}" "${commit}"
         GITHUB_OUTPUT="${profile_output}" \
           .github/scripts/publish-manifest.sh finalize "${target}" "${commit}"
         profile_version="$(sed -n 's/^version=//p' "${profile_output}")"
@@ -320,6 +326,8 @@ case "${layer} ${action}" in
         fi
       else
         phase "publish — config-service profile (${target})"
+        [ "${skip_infra}${skip_contracts}" != falsefalse ] ||
+          .github/scripts/publish-artifacts.sh publish "${target}" "${commit}"
         EXPECTED_CURRENT_ETAG="${expected_current_etag}" PROMOTE="${promote}" \
           .github/scripts/publish-manifest.sh finalize "${target}" "${commit}"
       fi

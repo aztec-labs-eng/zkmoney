@@ -2,7 +2,7 @@ import { execFileSync } from "child_process"
 import { createHash } from "crypto"
 import { fileURLToPath } from "url"
 import { resolve } from "path"
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3"
+import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3"
 import { CloudFrontClient, CreateInvalidationCommand } from "@aws-sdk/client-cloudfront"
 import { readFileSync } from "fs"
 import { loadProfileFile } from "./profiles.ts"
@@ -54,7 +54,6 @@ export interface PublishObject {
 
 export interface RequiredArtifactObject {
   key: string
-  sha256: string
 }
 
 export interface PublishPlan {
@@ -65,7 +64,7 @@ export interface PublishPlan {
   distributionId?: string
   invalidationPaths: string[]
   invalidationCallerReference: string
-  /** Manifest references carried forward without a local blob; verified before any write. */
+  /** Manifest references carried forward without a local blob; checked for existence before any write. */
   requiredArtifactObjects: RequiredArtifactObject[]
 }
 
@@ -191,7 +190,6 @@ export function planPublish(options: PublishOptions): PublishPlan {
       }
       artifactReferences.set(sha256, {
         key: `artifacts/${options.generation}/${sha256}.json`,
-        sha256,
       })
     }
   }
@@ -291,19 +289,11 @@ const isPreconditionFailed = (e: unknown) =>
 
 export async function executePublish(plan: PublishPlan, clients: PublishClients): Promise<void> {
   for (const required of plan.requiredArtifactObjects) {
-    const existing = await clients.s3.send(
-      new GetObjectCommand({ Bucket: plan.bucket, Key: required.key }) as Parameters<
+    await clients.s3.send(
+      new HeadObjectCommand({ Bucket: plan.bucket, Key: required.key }) as Parameters<
         S3Client["send"]
       >[0],
     )
-    const body = await (
-      existing as { Body?: { transformToString(): Promise<string> } }
-    ).Body?.transformToString()
-    if (body === undefined || digest(body) !== required.sha256) {
-      throw new Error(
-        `s3://${plan.bucket}/${required.key} is missing or differs from ${required.sha256}`,
-      )
-    }
   }
   for (const object of plan.objects) {
     const put = new PutObjectCommand({

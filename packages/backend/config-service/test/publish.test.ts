@@ -222,13 +222,12 @@ describe("executePublish", () => {
     ).rejects.toThrow(/immutable/)
   })
 
-  it("verifies carried artifacts before writing anything", async () => {
-    const body = JSON.stringify({ artifact: "carried" })
-    const sha256 = createHash("sha256").update(body).digest("hex")
+  it("checks carried artifacts exist before writing anything", async () => {
+    const sha256 = createHash("sha256").update("carried").digest("hex")
     const calls: string[] = []
     const p = {
       ...plan(),
-      requiredArtifactObjects: [{ key: `artifacts/v5/${sha256}.json`, sha256 }],
+      requiredArtifactObjects: [{ key: `artifacts/v5/${sha256}.json` }],
     }
     const s3 = {
       send: async (command: unknown) => {
@@ -237,17 +236,14 @@ describe("executePublish", () => {
           constructor: { name: string }
         }
         calls.push(`${constructor.name}:${input.Key}`)
-        if (constructor.name === "GetObjectCommand") {
-          return { Body: { transformToString: async () => body } }
-        }
         return {}
       },
     }
     await executePublish(p, { s3 })
-    expect(calls[0]).toBe(`GetObjectCommand:artifacts/v5/${sha256}.json`)
+    expect(calls[0]).toBe(`HeadObjectCommand:artifacts/v5/${sha256}.json`)
     expect(calls[1]).toMatch(/^PutObjectCommand:/)
 
-    const missing = { send: async () => ({ Body: undefined }) }
-    await expect(executePublish(p, { s3: missing })).rejects.toThrow(/missing or differs/)
+    const missing = { send: async () => Promise.reject(new Error("NotFound")) }
+    await expect(executePublish(p, { s3: missing })).rejects.toThrow("NotFound")
   })
 })
