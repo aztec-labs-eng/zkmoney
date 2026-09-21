@@ -4,10 +4,11 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react"
-import type { AdmissionStatus } from "../../lib/rewards/constants"
+import { FRIENDS_FOR_FREE_TAG, type AdmissionStatus } from "../../lib/rewards/constants"
 import { fetchSessionUser } from "../auth"
 import { fetchClaimedRoles } from "../eligibility"
 import { prefetchInviteLinks } from "../invites"
@@ -247,7 +248,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (devScreen) return
     try {
       const sessionUser = await fetchSessionUser()
-      if (sessionUser) setUser((prev) => (prev ? sessionUser : prev))
+      // A different handle means another account signed in elsewhere; the boot check clears the
+      // completion state for that on the next load, so a refresh must not adopt it here.
+      if (sessionUser) {
+        setUser((prev) => (prev && prev.handle === sessionUser.handle ? sessionUser : prev))
+      }
     } catch {
       // Unreachable backend: keep what the last good session gave us.
     }
@@ -263,6 +268,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     document.addEventListener("visibilitychange", onVisibilityChange)
     return () => document.removeEventListener("visibilitychange", onVisibilityChange)
   }, [signedIn, devScreen, refreshUser])
+
+  // The poll learns of a friend's reservation first; the session must catch up so the price and
+  // the count agree. The ref holds the count already refreshed for, so a session that still says
+  // false is not asked again until the count moves.
+  const refreshedForFriends = useRef<number | null>(null)
+  useEffect(() => {
+    if (!signedIn || devScreen) return
+    if (user?.tagEarned === true || friendsReserved < FRIENDS_FOR_FREE_TAG) return
+    if (refreshedForFriends.current === friendsReserved) return
+    refreshedForFriends.current = friendsReserved
+    void refreshUser()
+  }, [signedIn, devScreen, user?.tagEarned, friendsReserved, refreshUser])
 
   const toggleDevWindow = useCallback(() => setDevWindowOpen((open) => !open), [])
 

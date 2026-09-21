@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   PendingRegistrationStore,
   SIPADepositStore,
+  formatDateLabel,
+  formatTimeLabel,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import { formatUnits, type Hex } from "viem"
@@ -189,9 +191,8 @@ describe("SecureNameNoticeCard", () => {
     await settleReads()
 
     const body = notice("secure-name-notice")!
-    // The claim deadline is how long the amount stands, so the hero prompts for the deposit
-    // rather than naming a reservation it does not track.
-    expect(body).toContain("to keep @taga")
+    // A live claim deadline is how long the amount stands, so the hero leads with it.
+    expect(body).toContain("Amount held until")
     const earned = askedTotal("earned_tag")
     expect(body).toContain(dai(earned))
     // The priced clause is everything the sweep takes: the schedule fee and the funding cut.
@@ -696,5 +697,63 @@ describe("formatRemaining", () => {
     expect(formatRemaining(now + 3 * DAY, now)).toBe("3 days")
     expect(formatRemaining(now + 2 * DAY, now)).toBe("2 days")
     expect(formatRemaining(now, now)).toBe("")
+  })
+})
+
+describe("SecureNameNoticeCard — the lead line", () => {
+  const liveTerms = {
+    account: ACCOUNT,
+    tag: "taga",
+    fee: String(5n * 10n ** 17n),
+    minDeposit: String(45n * 10n ** 17n),
+    feeWaived: true,
+  }
+
+  it("leads with how long the amount is held while the quote is live", async () => {
+    const deadline = Math.floor((Date.now() + 3 * DAY) / 1000)
+    h.amounts = { min: 45n * 10n ** 17n, fee: 5n * 10n ** 17n }
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    saveRegistrationTerms({ ...liveTerms, deadline })
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, {}, record())
+    })
+    await render()
+    await settleReads()
+    const body = notice("secure-name-notice")!
+    expect(body).toContain(
+      `Amount held until ${formatDateLabel(deadline * 1000)}, ${formatTimeLabel(deadline * 1000)}.`,
+    )
+    expect(body).not.toContain("to keep @taga")
+  })
+
+  it("prompts for the total where no deadline holds it", async () => {
+    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    saveRegistrationTerms({ account: ACCOUNT, tag: "taga", deadline: 0, feeWaived: false })
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, {}, record())
+    })
+    await render()
+    await settleReads()
+    const body = notice("secure-name-notice")!
+    expect(body).toContain(`Deposit at least ${dai(askedTotal("standard"))} to keep @taga.`)
+    expect(body).not.toContain("Amount held until")
+  })
+
+  it("says nothing above the split while the total is still unpriced", async () => {
+    // A waived tag prices against the funding cut, so an unread cut leaves no total to prompt for.
+    h.deductions = undefined
+    h.amounts = { min: 45n * 10n ** 17n, fee: 5n * 10n ** 17n }
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    saveRegistrationTerms({ ...liveTerms, deadline: 0 })
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, {}, record())
+    })
+    await render()
+    await settleReads()
+    const body = notice("secure-name-notice")!
+    expect(body).toContain("Confirming your deposit amount.")
+    expect(body).not.toContain("Deposit")
+    expect(body).not.toContain("Amount held until")
   })
 })

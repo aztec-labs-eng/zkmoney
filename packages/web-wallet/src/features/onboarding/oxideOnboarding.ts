@@ -1048,8 +1048,13 @@ export async function claimTag(
       account: record.account,
       tag: handle,
       deadline: Number(quoted.deadline),
-      ...(quoted.terms ? { fee: quoted.terms.fee, minDeposit: quoted.terms.minDeposit } : {}),
-      feeWaived: quoted.terms?.reduced === true,
+      ...(quoted.terms
+        ? {
+            fee: quoted.terms.fee,
+            minDeposit: quoted.terms.minDeposit,
+            feeWaived: quoted.terms.reduced === true,
+          }
+        : {}),
       ...(requireEarnedQuote ? { earnedExpected: true } : {}),
     })
   }

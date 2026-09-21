@@ -5,6 +5,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { FRIENDS_FOR_FREE_TAG } from "../lib/rewards/constants"
 import type { WaitlistUser } from "../src/mocks"
 
 declare global {
@@ -53,10 +54,13 @@ vi.mock("wagmi", () => ({
 }))
 vi.mock("../src/wallet/appkit", () => ({ useAppKit: () => ({ open: vi.fn() }) }))
 vi.mock("../src/invites", () => ({ prefetchInviteLinks: vi.fn(async () => null) }))
+// Re-rendering the tree stands in for a poll answering with a new count.
+const poll = vi.hoisted(() => ({ friendsReserved: null as number | null }))
 vi.mock("../src/state/useAdmission", () => ({
   useAdmission: () => ({
     admissionStatus: "queued",
     queuePosition: null,
+    friendsReserved: poll.friendsReserved,
     settled: true,
     setAdmissionStatus: vi.fn(),
   }),
@@ -93,6 +97,7 @@ let root: Root
 beforeEach(() => {
   localStorage.clear()
   setJoined(true)
+  poll.friendsReserved = null
   session.fetch.mockReset().mockResolvedValue(user(false))
   eligibility.submitClaim.mockReset().mockResolvedValue({ awarded: true })
   eligibility.lookupEligibleRoles.mockReset().mockResolvedValue(["past-zk-user"])
@@ -189,6 +194,46 @@ describe("refreshUser", () => {
     await flush()
 
     expect(session.fetch).toHaveBeenCalledTimes(3)
+    expect(container.querySelector(".lcw-waitlist__tag-handle")!.textContent).toBe("@alice")
+    expect(quotedDeposit()).toBe("standard")
+  })
+
+  it("re-reads the session once the poll counts enough friends, so the tag reprices", async () => {
+    session.fetch.mockResolvedValueOnce(user(false)).mockResolvedValue(user(true))
+    await render()
+    expect(session.fetch).toHaveBeenCalledTimes(1)
+    expect(quotedDeposit()).toBe("standard")
+
+    poll.friendsReserved = FRIENDS_FOR_FREE_TAG
+    await render()
+
+    expect(session.fetch).toHaveBeenCalledTimes(2)
+    expect(quotedDeposit()).toBe("earned")
+  })
+
+  it("asks once per count when the session has not caught up yet", async () => {
+    session.fetch.mockResolvedValueOnce(user(false)).mockRejectedValue(new Error("offline"))
+    poll.friendsReserved = FRIENDS_FOR_FREE_TAG
+    await render()
+    expect(session.fetch).toHaveBeenCalledTimes(2)
+
+    await render()
+    await render()
+
+    expect(session.fetch).toHaveBeenCalledTimes(2)
+    expect(quotedDeposit()).toBe("standard")
+  })
+
+  it("keeps the signed-in user when the session answers for a different handle", async () => {
+    await render()
+
+    session.fetch.mockResolvedValue({ ...user(true), handle: "bob", tag: "bob.zk.money" })
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"))
+    })
+    await flush()
+
+    expect(session.fetch).toHaveBeenCalledTimes(2)
     expect(container.querySelector(".lcw-waitlist__tag-handle")!.textContent).toBe("@alice")
     expect(quotedDeposit()).toBe("standard")
   })

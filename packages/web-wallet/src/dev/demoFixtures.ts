@@ -764,9 +764,9 @@ export function activityDeposits(now: number): SIPADepositRecord[] {
       seed: "e1",
       phase: "claimed" as const,
       // amount is the net: the sweep write overwrites the gross with formatUnits(net).
-      amount: "399.5",
+      amount: "399.65",
       ageMs: 8 * HOUR,
-      netAmount: atomic("399.5"),
+      netAmount: atomic("399.65"),
       fee: DEMO_FEE,
       fpcFundingCut: DEMO_CUT,
       fundingTxHash: hash("e6"),

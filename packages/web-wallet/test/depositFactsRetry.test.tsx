@@ -29,9 +29,15 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useAztecContext: () => ({ obsidionWallet: {} }),
   useContractServiceContext: () => ({ contractService: {} }),
 }))
+type Resolved = { address: string; name: string } | undefined
 const gateway = {
   depositAddress: vi.fn(async () => ({ address: "0xdeadbeef", name: "alice.oxide.eth" })),
-  pooledDepositAddress: vi.fn(async () => ({ address: "0xp001ed", name: "alice.oxide.eth" })),
+  pooledDepositAddress: vi.fn(
+    async (): Promise<Resolved> => ({
+      address: "0xp001ed",
+      name: "alice.oxide.eth",
+    }),
+  ),
 }
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
 vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
@@ -69,7 +75,9 @@ vi.mock("@obsidion/web-ds", () => ({
   TopNavIconButton: () => null,
 }))
 
-const { DepositScreen, QUOTE_PENDING } = await import("../src/features/deposit/DepositScreen")
+const { DepositScreen, FEE_UNAVAILABLE_NOTE, QUOTE_PENDING } = await import(
+  "../src/features/deposit/DepositScreen"
+)
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
 const { usdFigure } = await import("../src/ui/format")
 import { seedBootConfig } from "./seedBootConfig"
@@ -106,6 +114,10 @@ describe("DepositScreen — deposit quote", () => {
 
   beforeEach(async () => {
     vi.clearAllMocks()
+    gateway.pooledDepositAddress.mockResolvedValue({
+      address: "0xp001ed",
+      name: "alice.oxide.eth",
+    })
     l1.account = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
@@ -135,6 +147,27 @@ describe("DepositScreen — deposit quote", () => {
     expect(retry()).toBeNull()
     expect(container.textContent).toContain(usdFigure(FACTS.fee))
     expect(buttonNamed("Copy")?.disabled).toBe(false)
+  })
+
+  it("holds the funding controls while the quote is unavailable, and frees them on a good retry", async () => {
+    loadDepositDisplayFacts.mockRejectedValueOnce(new Error("rpc down"))
+    // An empty pool leaves Generate as the address control, which the failed quote also holds.
+    gateway.pooledDepositAddress.mockResolvedValue(undefined)
+    l1.account = `0x${"a1".repeat(20)}`
+    await render()
+
+    const connect = () => container.querySelector<HTMLButtonElement>(".ww-deposit__connect")!
+    const note = () => container.querySelector("[data-testid='deposit-fee-unavailable']")
+    expect(connect().disabled).toBe(true)
+    expect(buttonNamed("Generate")?.disabled).toBe(true)
+    expect(note()?.textContent).toBe(FEE_UNAVAILABLE_NOTE)
+
+    loadDepositDisplayFacts.mockResolvedValue(FACTS)
+    await act(async () => retry()!.click())
+
+    expect(connect().disabled).toBe(false)
+    expect(buttonNamed("Generate")?.disabled).toBe(false)
+    expect(note()).toBeNull()
   })
 
   it("reads as pending from the open, and a connect click while it is out changes nothing", async () => {

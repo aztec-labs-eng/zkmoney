@@ -462,6 +462,15 @@ describe("unsweepableCopy", () => {
     expect(text).toContain("holds more than 1.25 DAI in total")
   })
 
+  it("names the fee in the token sent and the cap in the DAI the swap forwards", () => {
+    const text = copy({ amount: "4200", fee: ONE_DAI, fpcFundingCut: "0", tokenSymbol: "USDC" })
+    expect(text).toContain("deposit cap (2583 DAI)")
+    expect(text).not.toContain("USDC)")
+    const floor = copy({ amount: "0.4", fee: ONE_DAI, fpcFundingCut: "0", tokenSymbol: "USDC" })
+    expect(floor).toContain("deposit fee (1 USDC)")
+    expect(floor).toContain("holds more than 1 USDC in total")
+  })
+
   it("claims no cause it cannot prove between the fee and the cap", () => {
     const text = copy({ amount: "95", fee: ONE_DAI, fpcFundingCut: "0" })
     expect(text).toContain("can't be moved into your private balance")

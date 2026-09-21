@@ -10,7 +10,6 @@
  */
 
 import { RESERVATION_HOLD_DAYS } from "../../lib/registration/constants"
-import type { SignedTermsResponse } from "./accountServiceClient"
 import { passkeyHandoffHint, rpId } from "./campaignAccount"
 
 const DEFAULT_WALLET_URL = "http://localhost:5173"
@@ -57,8 +56,6 @@ export interface ReservationHint {
   /** End of the claim server's hold, unix ms. Anchored at the FIRST reserve, so a re-reserve
    * inside a live hold reports the original end. */
   holdEndsAt?: number
-  /** What the operator signed for this name. The only authority on the amounts. */
-  terms?: SignedTermsResponse
 }
 
 /** How long a reserved tag is held. The landing page and the waitlist screen both quote it, so the

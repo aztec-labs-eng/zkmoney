@@ -12,17 +12,7 @@ const BASE = "http://localhost:5173"
 
 describe("buildWalletHandoffUrl", () => {
   it("carries the earned-tag hint after invites, even when the earlier reservation was paid", () => {
-    const reservation = {
-      handle: "alice",
-      free: false,
-      terms: {
-        fee: "10000000000000000000",
-        minDeposit: "5000000000000000000",
-        nonce: "1",
-        deadline: "1790000000",
-        signature: "0xabc",
-      },
-    } as const
+    const reservation = { handle: "alice", free: false } as const
     const earned = new URL(buildWalletHandoffUrl(BASE, "alice", reservation, null, true))
     expect(earned.searchParams.get("fee")).toBe("waived")
   })
@@ -55,18 +45,7 @@ describe("buildWalletHandoffUrl", () => {
   })
 
   it("withholds a free quote from the paid route, whatever the reservation carries", () => {
-    const reservation = {
-      handle: "alice",
-      free: true,
-      terms: {
-        fee: "500000000000000000",
-        minDeposit: "4500000000000000000",
-        nonce: "1",
-        deadline: "2",
-        signature: "0xabc",
-        reduced: true,
-      },
-    } as const
+    const reservation = { handle: "alice", free: true } as const
     const paid = new URL(buildWalletHandoffUrl(BASE, "alice", reservation, null, false))
     expect(Object.fromEntries(paid.searchParams)).toEqual({
       entry: "passkey",
@@ -138,19 +117,6 @@ describe("walletHandoffUrl", () => {
     expect(new URL(walletHandoffUrl("alice")).searchParams.has("fee")).toBe(false)
   })
 
-  it("keeps the signed terms off the wallet link", () => {
-    const terms = {
-      fee: "500000000000000000",
-      minDeposit: "4500000000000000000",
-      nonce: "42",
-      deadline: "1790000000",
-      signature: `0x${"ab".repeat(65)}` as `0x${string}`,
-      reduced: true,
-    }
-    rememberReservation({ handle: "alice", free: true, reservedAt: Date.now(), terms })
-    expect(new URL(walletHandoffUrl("alice", true)).searchParams.get("terms")).toBeNull()
-  })
-
   // The claim server anchors the hold at the first reserve, so its end outranks a window counted
   // from this (possibly repeated) reserve.
   it("takes the window end from the claim server's hold when it reported one", () => {
@@ -163,31 +129,9 @@ describe("walletHandoffUrl", () => {
     expect(freeTagWindowEndsAt("bob")).toBeNull()
   })
 
-  // The deposit prompt is what a visitor is asked to send, not the floor the signed terms set.
-  it("prompts for the deposit each kind is asked for, not the floor behind it", () => {
-    const reservedAt = Date.now()
-    const signed = (fee: string, minDeposit: string, reduced: boolean) => ({
-      fee,
-      minDeposit,
-      nonce: "1",
-      deadline: "1790000000",
-      signature: `0x${"ef".repeat(65)}` as `0x${string}`,
-      reduced,
-    })
-    rememberReservation({
-      handle: "alice",
-      free: false,
-      reservedAt,
-      terms: signed("5000000000000000000", "9500000000000000000", false),
-    })
+  // The route the reservation took decides the prompt, so the two kinds quote different figures.
+  it("prompts for the deposit each kind is asked for", () => {
     expect(depositAmount("standard")).toBe("15 DAI")
-
-    rememberReservation({
-      handle: "alice",
-      free: true,
-      reservedAt,
-      terms: signed("500000000000000000", "4400000000000000000", true),
-    })
     expect(depositAmount("earned_tag")).toBe("5 DAI")
   })
 

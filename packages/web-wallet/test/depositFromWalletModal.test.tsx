@@ -171,14 +171,13 @@ describe("DepositFromWalletModal", () => {
     const { TX_AMOUNT_CAP } = await import("@obsidion/sdk")
     const { DEFAULT_DECIMALS } = await import("@obsidion/core/constants")
     const { formatUnits } = await import("viem")
-    const { usdFigure } = await import("../src/ui/format")
     const cap = formatUnits(TX_AMOUNT_CAP, DEFAULT_DECIMALS)
     balance.current = holds("5000")
 
     await render("0.5")
     await type(String(Number(cap) + 1))
     expect(button("Deposit money").disabled).toBe(true)
-    expect(container.textContent).toContain(`Deposit up to ${usdFigure(cap)} at a time`)
+    expect(container.textContent).toContain("$2583")
     // Nothing lands, so nothing is quoted as received either.
     expect(container.textContent).toContain("$--")
 

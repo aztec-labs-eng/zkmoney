@@ -202,7 +202,6 @@ export function Register({ onClose }: { onClose: () => void }) {
       deadline: outcome.claim.deadline,
       reservedAt: Date.now(),
       holdEndsAt: Number.isFinite(holdEndsAt) && holdEndsAt > 0 ? holdEndsAt : undefined,
-      terms,
     })
     ping("campaign_reserved", { fee_waived: free })
     await runComplete()

@@ -92,13 +92,6 @@ export interface SipaClaimsNode {
  */
 const SCAN_REORG_OVERLAP_BLOCKS = 128n
 
-/**
- * Widest window one tick reads, measured up from the cursor. A cursor far behind the head catches
- * up in chunks of this size, and an unresolved sweep that pins the cursor costs one bounded
- * `getLogs` per tick instead of a window that grows with the head.
- */
-const MAX_SCAN_SPAN_BLOCKS = 50_000n
-
 /** How long a SIPA stays on the per-tick lane after discovery. */
 const FRESH_SCAN_WINDOW_MS = 10 * 60_000
 
@@ -602,8 +595,12 @@ async function syncOneNote(
   }
 
   // Resume where the last scan stopped; the full look-back runs only for a SIPA never scanned.
+  // The reader chunks the range itself, so a cursor far behind the head still reaches it in one tick.
   const scannedThrough = record?.lastScannedBlock ? BigInt(record.lastScannedBlock) : undefined
-  const { fromBlock, toBlock } = scanWindow(scannedThrough, run.head)
+  const fromBlock =
+    scannedThrough === undefined
+      ? undefined
+      : bigMax(scannedThrough - SCAN_REORG_OVERLAP_BLOCKS, 0n)
 
   // Funding attribution: the token-level sender of the first Transfer into the
   // SIPA — the data the retired gateway's Transfer scan used to report. Shares
@@ -618,7 +615,7 @@ async function syncOneNote(
         sipaAddress,
         fallback,
         fromBlock,
-        toBlock,
+        run.head,
         run.fundingTokens,
       )
     } catch (err) {
@@ -626,11 +623,36 @@ async function syncOneNote(
     }
   }
 
-  const sweeps = await readSweepEvents(
+  const windowSweeps = await readSweepEvents(
     deps.publicClient as never,
     sipaAddress as never,
     fromBlock,
-    toBlock,
+    run.head,
+  )
+
+  // A sweep an earlier tick left unresolved sits below this window — the cursor moved past it — so
+  // it is re-read at its own block and merged back in, dedup'd against the window by inbox index.
+  const sweeps = [...windowSweeps]
+  const retryBlocks = Array.from(
+    new Set(
+      (record?.unresolvedSweepBlocks ?? [])
+        .map(BigInt)
+        .filter((block) => fromBlock !== undefined && block < fromBlock),
+    ),
+  ).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+  for (const block of retryBlocks) {
+    const missed = await readSweepEvents(
+      deps.publicClient as never,
+      sipaAddress as never,
+      block,
+      block,
+    )
+    for (const sweep of missed) {
+      if (!sweeps.some((s) => s.index === sweep.index)) sweeps.push(sweep)
+    }
+  }
+  sweeps.sort((a, b) =>
+    a.blockNumber < b.blockNumber ? -1 : a.blockNumber > b.blockNumber ? 1 : 0,
   )
 
   // A deposit swept before the wallet's first scan skips the funding probe entirely, so the sweep
@@ -761,7 +783,12 @@ async function syncOneNote(
       tokenSymbol: fundedWith.symbol,
       tokenDecimals: fundedWith.decimals,
     }
-    const scanned = { lastScannedBlock: toBlock.toString(), lastScanAt: run.now }
+    // Nothing to re-read: a listed sweep the reader returned no more is dropped here.
+    const scanned = {
+      lastScannedBlock: run.head.toString(),
+      unresolvedSweepBlocks: [] as string[],
+      lastScanAt: run.now,
+    }
     if (unsweepable && funding.balance > 0n) {
       // recoverERC20 is the only exit and it owes nothing to the fee reads, so this outranks an
       // unpriced pass — holding here would pin the record short of every recovery entry point.
@@ -790,7 +817,7 @@ async function syncOneNote(
           deps.publicClient as never,
           sipaAddress as never,
           fromBlock,
-          toBlock,
+          run.head,
         )
       ).at(-1)
       if (recovery) {
@@ -807,11 +834,9 @@ async function syncOneNote(
       const latest = deps.store.get(sipaAddress)
       const current = latest?.phase ?? phase
       // Only `recoverERC20` empties a SIPA without emitting a `Sweep`, so a `recoverable` one
-      // now at zero was recovered — including by a submission whose receipt wait never returned —
-      // as long as the scan reached the head, since a partial chunk can leave a later top-up and
-      // its sweep unread. The hash stamped at submission survives the merge; none is invented here.
-      const healed =
-        current === "recoverable" && !latest?.claimedInboxIndexes?.length && toBlock === run.head
+      // now at zero was recovered — including by a submission whose receipt wait never returned.
+      // The hash stamped at submission survives the merge; none is invented here.
+      const healed = current === "recoverable" && !latest?.claimedInboxIndexes?.length
       await deps.store.upsert(
         sipaAddress,
         { phase: healed ? "recovered" : current, ...scanned },
@@ -821,11 +846,12 @@ async function syncOneNote(
     return
   }
 
-  // The cursor stops below the oldest sweep this run left unresolved: advancing past one
-  // would drop it out of every future window, and the retry would never see it again.
-  let unresolvedFrom: bigint | undefined
+  // Sweeps this tick could not resolve. Each is re-read at its own block on the next tick, so the
+  // cursor advances to the head without losing them.
+  const unresolved: string[] = []
   const leaveForRetry = (blockNumber: bigint) => {
-    if (unresolvedFrom === undefined || blockNumber < unresolvedFrom) unresolvedFrom = blockNumber
+    const key = blockNumber.toString()
+    if (!unresolved.includes(key)) unresolved.push(key)
   }
 
   // Per-SWEEP isolation: one sweep's failure must not block the SIPA's other
@@ -930,31 +956,14 @@ async function syncOneNote(
     }
   }
 
-  const cursor = unresolvedFrom === undefined ? toBlock : unresolvedFrom - 1n
   await deps.store.upsert(sipaAddress, {
     phase: deps.store.get(sipaAddress)?.phase ?? phase,
-    lastScannedBlock: (cursor < 0n ? 0n : cursor).toString(),
+    lastScannedBlock: run.head.toString(),
+    unresolvedSweepBlocks: unresolved,
     lastScanAt: run.now,
   })
 }
 
 function bigMax(a: bigint, b: bigint): bigint {
   return a > b ? a : b
-}
-
-function bigMin(a: bigint, b: bigint): bigint {
-  return a < b ? a : b
-}
-
-/**
- * One tick's block window: from the cursor with its reorg overlap, up to `MAX_SCAN_SPAN_BLOCKS`
- * above it. A SIPA never scanned leaves the lower bound to the sweep reader's own look-back.
- */
-function scanWindow(
-  scannedThrough: bigint | undefined,
-  head: bigint,
-): { fromBlock: bigint | undefined; toBlock: bigint } {
-  if (scannedThrough === undefined) return { fromBlock: undefined, toBlock: head }
-  const fromBlock = bigMax(scannedThrough - SCAN_REORG_OVERLAP_BLOCKS, 0n)
-  return { fromBlock, toBlock: bigMin(head, fromBlock + MAX_SCAN_SPAN_BLOCKS) }
 }

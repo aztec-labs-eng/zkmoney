@@ -201,7 +201,7 @@ function assertCorrectSchedule(
   fee: bigint,
   sweepFee: bigint,
   names: { min: string; fee: string },
-) {
+): void {
   if (min <= 0n) {
     throw new Error(
       `the ${kind} registration minimum (${min}) must be positive; the signer refuses a schedule ` +

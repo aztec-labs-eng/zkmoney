@@ -1003,7 +1003,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       amount,
       parseUnits(feeDisplay, decimals),
       decimals,
-      meta.symbol,
+      params.tokenSymbol ?? meta.symbol,
     )
     if (outside) throw new Error(outside)
 

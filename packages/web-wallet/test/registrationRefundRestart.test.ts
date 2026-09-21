@@ -323,6 +323,16 @@ describe("refund then restart the earned registration", () => {
     })
     expect(hasWalletEntry()).toBe(true)
   })
+  it("stamps no waiver for a claim that signed no schedule", async () => {
+    const { terms: _signed, ...unpriced } = claim()
+    h.sign.mockResolvedValue(unpriced)
+    const result = await claimTag("demo", keys, h.config, {} as never)
+    expect(result.kind).toBe("pending")
+    const terms = loadRegistrationTerms(OWNER, "demo")
+    expect(terms?.deadline).toBe(Number(unpriced.deadline))
+    // Absent is "no schedule named a kind", which is not the same as the standard one.
+    expect(terms && "feeWaived" in terms).toBe(false)
+  })
   it("keeps wallet entry when a funded registration is recovered from the activity list", async () => {
     const { recoverSipaDeposit } = await import("../src/features/deposit/sipaRecovery")
     signOutNow()

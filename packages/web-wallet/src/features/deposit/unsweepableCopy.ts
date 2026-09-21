@@ -11,14 +11,17 @@ import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { TX_AMOUNT_CAP } from "@obsidion/sdk"
 import { depositAmounts, type SIPADepositRecord } from "@obsidion/front-core"
 
-type UnsweepableRecord = Pick<SIPADepositRecord, "amount" | "netAmount" | "fee" | "messageSecret">
+type UnsweepableRecord = Pick<SIPADepositRecord, "amount" | "netAmount" | "fee" | "messageSecret"> &
+  Partial<Pick<SIPADepositRecord, "tokenSymbol">>
 
-/** The floor and the cap are priced in the settlement token, whatever the record was sent in. */
-const CAP_LABEL = `${formatUnits(TX_AMOUNT_CAP, DEFAULT_DECIMALS)} ${WALLET_TOKEN_SYMBOL}`
+const CAP_DISPLAY = formatUnits(TX_AMOUNT_CAP, DEFAULT_DECIMALS)
 
 export function unsweepableCopy(record: UnsweepableRecord): string {
   const { feeKnown, grossAtomic, feeAtomic, feeDisplay } = depositAmounts(record)
-  const feeLabel = `${feeDisplay} ${WALLET_TOKEN_SYMBOL}`
+  // The fee is met by the token sent, scaled by its decimals alone; the cap is met by the settlement
+  // token the swap forwards, so each figure is named in the token it is measured in.
+  const feeLabel = `${feeDisplay} ${record.tokenSymbol || WALLET_TOKEN_SYMBOL}`
+  const capLabel = `${CAP_DISPLAY} ${WALLET_TOKEN_SYMBOL}`
   // Only the forwarded amount meets the cap, so a known fee raises the ceiling by exactly that
   // much; without one the gross is the best stand-in the record offers.
   const forwarded = feeKnown ? grossAtomic - feeAtomic : grossAtomic
@@ -38,7 +41,7 @@ export function unsweepableCopy(record: UnsweepableRecord): string {
   }
   const cause =
     forwarded > TX_AMOUNT_CAP
-      ? `This deposit is over the network's per-transaction deposit cap (${CAP_LABEL}), so it can't be moved into your private balance.`
+      ? `This deposit is over the network's per-transaction deposit cap (${capLabel}), so it can't be moved into your private balance.`
       : "This deposit can't be moved into your private balance automatically. Its deposit address may already have been used once."
   const exit = recovery ? `You can ${recovery}` : undiscovered
   return `${cause} ${exit}`

@@ -60,6 +60,9 @@ function friendlyError(e: unknown): string {
 /** The Fee row while the quote is still being read. */
 export const QUOTE_PENDING = "Checking\u2026"
 
+/** What to do when the fee read failed and the funding controls are held. */
+export const FEE_UNAVAILABLE_NOTE = "Use Retry above to load the fee and continue."
+
 /**
  * Deposit: generate a single-use SIPA address for THIS wallet's `<tag>.<ensDomain>` and hand it to
  * the user (copy / QR) or funds it from a connected wallet. Anything sent there is discovered and
@@ -371,6 +374,15 @@ export function DepositScreen() {
                     </b>
                   )}
                 </div>
+                {quoteFailed && (
+                  <p
+                    className="ww-deposit__note"
+                    data-testid="deposit-fee-unavailable"
+                    style={{ width: "100%", textAlign: "left" }}
+                  >
+                    {FEE_UNAVAILABLE_NOTE}
+                  </p>
+                )}
               </div>
               <div className="ww-deposit__input">
                 <span>Deposit address</span>
@@ -390,7 +402,7 @@ export function DepositScreen() {
                   <button
                     type="button"
                     className="zkm-btn-reset zkm-pressable ww-deposit__generate"
-                    disabled={generating || busy}
+                    disabled={generating || busy || quoteFailed}
                     onClick={resolveAddress}
                   >
                     {generating ? <Spinner size={12} /> : "Generate"}
@@ -440,6 +452,7 @@ export function DepositScreen() {
       <button
         type="button"
         className="zkm-btn-reset zkm-pressable ww-deposit__connect"
+        disabled={quoteFailed}
         onClick={() => {
           if (!canFund) return void l1.connect()
           if (fee == null) return

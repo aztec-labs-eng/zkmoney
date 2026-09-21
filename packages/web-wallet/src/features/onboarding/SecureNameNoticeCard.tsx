@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 import { useNavigate } from "react-router-dom"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
@@ -173,7 +174,6 @@ export function SecureNameNoticeCard() {
   const fee = quote?.fee
   const decimals = tokenDecimalsForNetwork(config.network)
   const label = (v: bigint) => formatTokenAmount(v, decimals, WALLET_TOKEN_SYMBOL)
-  const amount = total === undefined ? "the deposit" : `at least ${label(total)}`
   // What the deposit is spent on, and the balance it leaves, both wait on the funding cut, which is
   // a read the total does not need. Until it lands the banner names the total alone.
   const spent = fee === undefined || fpcCut === undefined ? undefined : fee + fpcCut
@@ -190,6 +190,16 @@ export function SecureNameNoticeCard() {
   // Past the stored deadline the resume path signs a fresh quote, so the banner leads back there.
   const quoteStale = terms !== null && terms.deadline > 0 && nowMs > terms.deadline * 1000
   const paused = unsignedFallback && chainAmounts === null
+  // A live quote holds its amount, and that is the more useful headline. Without one the prompt is
+  // the total; without a total the split below already says the amount is still being read.
+  const held =
+    terms !== null && terms.deadline > 0 && !quoteStale ? terms.deadline * 1000 : undefined
+  const lead =
+    held !== undefined
+      ? `Amount held until ${formatDateLabel(held)}, ${formatTimeLabel(held)}.`
+      : total === undefined
+      ? undefined
+      : `Deposit at least ${label(total)} to keep @${record.tag}.`
 
   return (
     <button
@@ -214,8 +224,12 @@ export function SecureNameNoticeCard() {
             "The deposit amount needs a refresh. Open it to get the current amount."
           ) : (
             <>
-              {`Deposit ${amount} to keep @${record.tag}.`}
-              <br />
+              {lead !== undefined && (
+                <>
+                  {lead}
+                  <br />
+                </>
+              )}
               {body}
             </>
           )}
