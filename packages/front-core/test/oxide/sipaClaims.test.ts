@@ -1268,7 +1268,7 @@ describe("syncSipaDeposits scan rationing", () => {
     expect(scanArgs()[2]).toBe(11_389_872n)
   })
 
-  it("floors the window when an unresolved sweep has pinned the cursor far behind the head", async () => {
+  it("caps the window above a cursor far behind the head and advances by one chunk", async () => {
     const store = makeStore()
     store.records.set(SIPA_A, {
       phase: "broadcast",
@@ -1289,9 +1289,35 @@ describe("syncSipaDeposits scan rationing", () => {
 
     await syncSipaDeposits(deps)
 
+    // 1000 − 128 overlap, then one 50k chunk up — the head stays far above.
+    expect(scanArgs()[2]).toBe(872n)
+    expect(scanArgs()[3]).toBe(872n + 50_000n)
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      lastScannedBlock: (872n + 50_000n).toString(),
+    })
+  })
+
+  it("still reads a sweep pinned more than a chunk below the head", async () => {
+    const pinned = HEAD - 60_000n
+    const store = makeStore()
+    store.records.set(SIPA_A, {
+      phase: "sweeping",
+      startTime: Date.now(),
+      messageSecret: SECRET_A.toString(),
+      lastScannedBlock: pinned.toString(),
+    })
+    const { deps } = makeDeps(store)
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 7n, amount: 990_000n, blockNumber: pinned + 1n, txHash: TX_HASH },
+    ])
+
+    await syncSipaDeposits(deps)
+
     const from = scanArgs()[2] as bigint
-    expect(HEAD - from).toBeLessThanOrEqual(50_000n)
-    expect(from).toBe(HEAD - 50_000n)
+    expect(from).toBeLessThanOrEqual(pinned + 1n)
+    expect(scanArgs()[3]).toBe(from + 50_000n)
+    expect(store.records.get(SIPA_A)).toMatchObject({ phase: "claimed" })
   })
 
   it("advances the cursor to the head once every sweep in the window resolved", async () => {

@@ -114,7 +114,7 @@ function VerifyChip({ flavor }: { flavor: VerifyFlavor }) {
  * switch prompt instead of a valid/invalid verdict.
  */
 export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
-  const { closeFlow, openFlow, markRolesVerified } = useApp()
+  const { closeFlow, openFlow, markRolesVerified, refreshUser } = useApp()
   const invalidateAdmission = useInvalidateAdmission()
   const f = FLAVOR[flavor]
 
@@ -258,6 +258,8 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
       if (awarded) {
         void invalidateAdmission()
         markRolesVerified([f.role])
+        // A claim can earn the tag; only the session knows, so re-read it for the deposit quote.
+        void refreshUser()
         setStep({ id: "success" })
       } else {
         setStep({ id: "claimed" })

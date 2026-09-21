@@ -64,6 +64,9 @@ interface AppState {
   closeFlow: () => void
   markRolesVerified: (roles: RoleId[]) => void
   markTagShared: () => void
+  /** Re-reads the session, so server-side changes (an awarded claim, a friend's sign-up) show
+   * without a reload. A gone or unreachable session leaves the state as it is. */
+  refreshUser: () => Promise<void>
   setAdmissionStatus: (status: AdmissionStatus) => void
   toggleDevWindow: () => void
   /** Dev-tools-only: rewrites the joined user's handle and derived tag. */
@@ -95,9 +98,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [notificationsAutoOpened, setNotificationsAutoOpened] = useState(false)
   // Confetti belongs to the moment of joining, not to every later visit.
   const [justJoined, setJustJoined] = useState(false)
-  const { admissionStatus, queuePosition, settled, setAdmissionStatus } = useAdmission(
-    user !== null,
-  )
+  const signedIn = user !== null
+  const { admissionStatus, queuePosition, settled, setAdmissionStatus } = useAdmission(signedIn)
   const [devWindowOpen, setDevWindowOpen] = useState(false)
 
   const join = useCallback((joined: WaitlistUser) => {
@@ -228,6 +230,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setTagShared(true)
   }, [])
 
+  // Only fresh values, never routing: signing a stale client out belongs to the boot check, which
+  // knows a missing session from an unreachable backend.
+  const refreshUser = useCallback(async () => {
+    if (devScreen) return
+    try {
+      const sessionUser = await fetchSessionUser()
+      if (sessionUser) setUser((prev) => (prev ? sessionUser : prev))
+    } catch {
+      // Unreachable backend: keep what the last good session gave us.
+    }
+  }, [devScreen])
+
+  // Invite sign-ups land while the tab sits in the background, so returning to it re-reads the
+  // session instead of polling for the change.
+  useEffect(() => {
+    if (!signedIn || devScreen) return
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") void refreshUser()
+    }
+    document.addEventListener("visibilitychange", onVisibilityChange)
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange)
+  }, [signedIn, devScreen, refreshUser])
+
   const toggleDevWindow = useCallback(() => setDevWindowOpen((open) => !open), [])
 
   const devSetHandle = useCallback((handle: string) => {
@@ -261,6 +286,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       closeFlow,
       markRolesVerified,
       markTagShared,
+      refreshUser,
       setAdmissionStatus,
       toggleDevWindow,
       devSetHandle,
@@ -286,6 +312,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       closeFlow,
       markRolesVerified,
       markTagShared,
+      refreshUser,
       toggleDevWindow,
       devSetHandle,
       devSetInviteCounts,
