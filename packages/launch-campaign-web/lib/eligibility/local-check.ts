@@ -1,5 +1,5 @@
-// Instant, client-side eligibility checks over the downloaded tree (GET /api/eligibility/tree: the
-// sorted leaf hashes of the tree the server takes its root from). The address being checked is
+// Instant, client-side eligibility checks over the downloaded tree (the sorted leaf hashes served at
+// wire.ts `treeArtifactPath`, named by the root the server accepts proofs against). The address is
 // hashed here and looked up by binary search over those hashes, so nothing about it is ever sent to
 // the server and the download itself names nobody. Hashing is Poseidon2 (imt.ts), identical to the
 // Noir circuit, so paths built here verify in-circuit.

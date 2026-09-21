@@ -6,6 +6,15 @@
 /** Bytes per packed field element. */
 export const FIELD_BYTES = 32
 
+/**
+ * Where the packed leaves are served from. A static file in the build output, named by the root it
+ * hashes to: too big for the API Lambda to answer with, immutable once written, and safe to cache
+ * forever because a rotated root is a different name.
+ */
+export function treeArtifactPath(root: string): string {
+  return `/eligibility/${root}.bin`
+}
+
 const LIMB = (1n << 64n) - 1n
 
 export function packFields(values: bigint[]): Uint8Array {

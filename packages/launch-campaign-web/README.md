@@ -234,14 +234,15 @@ address (category 2). One Poseidon2 Merkle tree (depth 19) commits every eligibl
 - `lib/eligibility/` — shared constants (`ELIGIBLE_ADDRESS_CATEGORY_ID`, `TREE_DEPTH`,
   `ZERO_LEAF`, `SIGN_MESSAGE`), the Merkle tree implementation (`imt.ts`), the tree builder
   (`tree.ts`, leaves sorted ascending by value), `wire.ts` (the served form: leaf hashes packed as
-  32-byte big-endian field elements, plus the binary search over them), `local-check.ts`
+  32-byte big-endian field elements, the path they are served at, and the binary search over them),
+  `local-check.ts`
   (`EligibilityChecker`: instant membership + Merkle paths over a downloaded tree),
   `layer-cache.ts` (the IndexedDB cache of hashed layers), and `prover/` (witness building from the
   wallet signature, the Poseidon2 nullifier, and UltraHonk proving/verification with bb.js;
   `worker.ts` runs proving in a Web Worker, single-threaded WASM so no cross-origin isolation is
   needed). `circuit/eligibility.json` is the compiled artifact both proving and verification load;
   regenerate it with `pnpm build:circuit` after any circuit change.
-- `scripts/generate-eligible-address-tree.ts` — builds the tree file from one-address-per-line
+- `scripts/generate-eligible-address-tree.ts` — cuts a new trust anchor from one-address-per-line
   lists (blank lines and `#` comments allowed):
 
   ```shell
@@ -252,28 +253,35 @@ address (category 2). One Poseidon2 Merkle tree (depth 19) commits every eligibl
   ```
 
   Relative paths resolve against the directory pnpm was invoked from. The output path above is the
-  canonical committed location: the server imports that file as its trust anchor and serves its
-  leaf hashes to clients, so regenerating it and redeploying rotates the one valid root everywhere
-  at once. The file holds the root, the leaf count and the sorted leaf hashes (base64 of the packed
-  bytes) and no address at all, so neither the deployed artifact nor the download can be read back
-  as the eligible list (a holder of a candidate address can still test it, exactly as the client
-  does). Re-run after removing an address (e.g. a leaked key). The committed tree is currently built from
-  the `data/*.sample.txt` fixtures (well-known dev keys, incl. private key 0x11..11 in both lists
-  and Hardhat #0/#1 in one each); swap in the real lists before launch.
+  canonical committed location, and the file is small: the root, the leaf count and the hash name,
+  no address and no leaves. It is the one root the API accepts proofs against, so regenerating it
+  and redeploying rotates that root. Re-run after removing an address (e.g. a leaked key). It is
+  currently cut from the `data/*.sample.txt` fixtures (well-known dev keys, incl. private key
+  0x11..11 in both lists and Hardhat #0/#1 in one each); cut it from the real lists before launch.
 
-  The client downloads `leafCount × 32` bytes: 11.2 MB for the 348,996-leaf production list, which is
-  past what the API Lambda can answer with (API Gateway's Lambda integration caps a response at 6 MB,
-  and a binary body is base64-expanded before that cap applies). Serving a list that large means
-  moving those bytes off the Lambda onto a CDN object the client fetches by root; the trust anchor is
-  unaffected, because the root still comes from `/api/eligibility/root` and the client still refuses
-  bytes that do not reproduce it.
+- `scripts/lib/eligibility-artifact.ts` — the leaf hashes themselves, generated into
+  `public/eligibility/<root>.bin` (gitignored) while the Vite config resolves, so `vite dev`, a
+  preview and production all serve the one path the client asks for. The lists come from
+  `ELIGIBILITY_ZKMONEY_ADDRESSES` and `ELIGIBILITY_TOKEN_SALE_ADDRESSES` (exported to the build, not
+  read from `.env`), each defaulting to its committed sample, so dev, CI and previews build the
+  20-leaf sample with no setup while a production build points the variables at the real lists. **A build whose lists do not hash to the
+  committed root fails there**, naming both roots: that is what keeps the served bytes and the root
+  proofs are checked against from drifting apart.
+
+  Why static and not an endpoint: the client downloads `leafCount × 32` bytes, 11.2 MB for the
+  348,996-leaf production list, and `/api/*` reaches a Lambda through API Gateway, whose response
+  caps at 6 MB (less, since a binary body is base64-expanded first). Static assets skip the Lambda
+  on both hosting paths — Vercel serves `dist/`, and the CloudFront viewer-request function sends
+  everything that is not `/api/*` or `/invite/*` to S3 — and naming the file by its root makes it
+  immutable, so both paths cache it for a year. The trust anchor is unaffected: the root still comes
+  from `/api/eligibility/root`, and the client still refuses bytes that do not reproduce it.
 
 - `circuits/eligibility/` — the Noir circuit (own README), one (category, address) per proof. The
   backend consumes only its public interface: `merkle_root`, `category`, `nullifier`.
 
-**Verify flow (the "Past zk.money user" / "$AZTEC sale participant" modals).** The client downloads
-the tree's sorted leaf hashes at app start (`prefetchEligibilityTree()` in `src/main.tsx`,
-idle-scheduled off the first paint) and hashes its Merkle layers in a dedicated worker
+**Verify flow (the "Past zk.money user" / "$AZTEC sale participant" modals).** The client asks `GET
+/api/eligibility/root` for the current root and downloads `/eligibility/<root>.bin` at app start
+(`prefetchEligibilityTree()` in `src/main.tsx`, idle-scheduled off the first paint), then hashes its Merkle layers in a dedicated worker
 (`lib/eligibility/tree-worker.ts`, over a minute of Poseidon2 at production tree sizes that must
 not jank the UI thread); the layers are kept in IndexedDB keyed by the root
 (`lib/eligibility/layer-cache.ts`), so a returning device skips the build and a rotated root misses
@@ -293,8 +301,7 @@ at the fetch/sendBeacon layer, and wagmi state persists in localStorage, never c
 address can't ride along on authenticated same-origin requests. The dev-panel knobs still force
 lookup/sign outcomes for UI testing; their default values run this real path.
 
-**Endpoints.** `GET /api/eligibility/tree` (public) serves the committed tree's sorted leaf hashes
-as raw bytes (`application/octet-stream`). `POST
+**Endpoints.** The leaf hashes are a static file, not an endpoint (above). `POST
 /api/eligibility/claim` (session required) rebuilds the public inputs from the server's own root +
 the claimed category + the submitted nullifier, verifies the proof with bb.js, and inserts into
 `eligibility_claim` (migration 0003) where `(category, nullifier)` is unique: a replay still

@@ -11,7 +11,7 @@ import {
 import { cacheLayers, readCachedLayers, type PackedLayers } from "../../lib/eligibility/layer-cache"
 import { EligibilityChecker } from "../../lib/eligibility/local-check"
 import type { ProofResult } from "../../lib/eligibility/prover"
-import { unpackFields } from "../../lib/eligibility/wire"
+import { treeArtifactPath, unpackFields } from "../../lib/eligibility/wire"
 import { DEV_TOOLS_ENABLED, devKnobs, type RoleId, type SignOutcome } from "../mocks"
 
 // The campaign verifies one role; the token-sale category exists server-side but has no surface.
@@ -67,14 +67,14 @@ async function fetchCurrentRoot(): Promise<string> {
 
 /**
  * The downloaded tree wrapped for local checks; cached for the session, refetched on failure.
- * The uncacheable root is fetched first and keys the tree URL, so a reload after a root rotation
+ * The uncacheable root is fetched first and names the artifact, so a reload after a root rotation
  * can never revive a stale cached tree.
  */
 export function getChecker(): Promise<EligibilityChecker> {
   if (!checkerPromise) {
     checkerPromise = (async () => {
       const root = await fetchCurrentRoot()
-      const res = await fetch(`/api/eligibility/tree?root=${encodeURIComponent(root)}`, {
+      const res = await fetch(treeArtifactPath(root), {
         headers: { accept: "application/octet-stream" },
       })
       if (!res.ok) throw new Error(`eligibility tree download failed: ${res.status}`)

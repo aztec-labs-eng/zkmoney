@@ -9,7 +9,7 @@ import {
 } from "../lib/eligibility/imt"
 import { cacheLayers, readCachedLayers } from "../lib/eligibility/layer-cache"
 import { EligibilityChecker } from "../lib/eligibility/local-check"
-import { buildEligibleAddressTree, parseAddressList, treeLeafBytes } from "../lib/eligibility/tree"
+import { buildEligibleAddressTree, parseAddressList } from "../lib/eligibility/tree"
 import { FIELD_BYTES, findSortedIndex, packFields, unpackFields } from "../lib/eligibility/wire"
 
 // Address of private key 0x1111...1111, the circuit test vector (T_ADDRESS in
@@ -39,7 +39,7 @@ describe("buildEligibleAddressTree", () => {
       addresses: [T_ADDRESS],
     },
   ])
-  const leaves = unpackFields(treeLeafBytes(tree))
+  const leaves = unpackFields(tree.leaves)
 
   it("holds one leaf per (category, address), sorted ascending by value", () => {
     expect(tree.leafCount).toBe(3)
@@ -58,7 +58,7 @@ describe("buildEligibleAddressTree", () => {
       ),
     ].sort((a, b) => (a < b ? -1 : 1))
     expect(leaves).toEqual(expected)
-    expect(Object.keys(tree).sort()).toEqual(["depth", "hash", "leafCount", "leavesBase64", "root"])
+    expect(Object.keys(tree).sort()).toEqual(["depth", "hash", "leafCount", "leaves", "root"])
   })
 
   it("produces a root every leaf's inclusion proof folds back to", () => {
@@ -72,7 +72,7 @@ describe("buildEligibleAddressTree", () => {
   it("uses the empty-subtree root for an empty tree", () => {
     const empty = buildEligibleAddressTree([])
     expect(empty.leafCount).toBe(0)
-    expect(empty.leavesBase64).toBe("")
+    expect(empty.leaves.byteLength).toBe(0)
     expect(BigInt(empty.root)).toBe(zeroHashes(TREE_DEPTH)[TREE_DEPTH])
     expect(zeroHashes(TREE_DEPTH)[0]).toBe(ZERO_LEAF)
   })
@@ -122,7 +122,7 @@ describe("EligibilityChecker over the served leaf hashes", () => {
   const absent = "0x000000000000000000000000000000000000dead"
   const category = ELIGIBLE_ADDRESS_CATEGORY_ID.ZKMONEY_USER
   const tree = buildEligibleAddressTree([{ category, addresses: eligible }])
-  const payload = { root: tree.root, leaves: treeLeafBytes(tree) }
+  const payload = { root: tree.root, leaves: tree.leaves }
   const leaves = unpackFields(payload.leaves)
   const checker = new EligibilityChecker(payload)
 
@@ -165,7 +165,7 @@ describe("EligibilityChecker over the served leaf hashes", () => {
   })
 
   it("rejects leaves that do not reproduce the published root", () => {
-    const tampered = treeLeafBytes(tree)
+    const tampered = Uint8Array.from(tree.leaves)
     tampered[tampered.byteLength - 1] ^= 1
     expect(() => new EligibilityChecker({ root: tree.root, leaves: tampered })).toThrow(
       "eligibility tree root does not match its leaves",
