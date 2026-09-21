@@ -9,6 +9,7 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useDepositAdmission } from "../identity/admission"
 import {
   getPendingStore,
+  registrationSwept,
   useRegistrationEscalated,
   useRegistrationPublishStalled,
   useTagPresentationPending,
@@ -44,6 +45,19 @@ export function awaitingDepositRecord(): PendingRegistrationRecord | null {
 }
 
 /**
+ * What the activation surfaces read off the open record, as one snapshot: the store hands out
+ * fresh objects, which would never settle. The custody stamps are in because a sweep or a funding
+ * observed between polls changes them and nothing else.
+ */
+export function awaitingDepositKey(): string | null {
+  const open = getPendingStore().current()
+  if (!open) return null
+  return [open.account, open.phase, open.broadcast, open.fundedAt, open.sweptAt, open.sweepTxHash]
+    .map((v) => v ?? "")
+    .join(":")
+}
+
+/**
  * The standing reminder for a name entered before its deposit (registration-fee.md Campaign:
  * Free names enter at once, and a waived reload may enter early): what to send and how long is
  * left. Opens the deposit prompt (`onActivate`), else leads to the pending step, which holds the
@@ -54,13 +68,9 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   const config = getConfig()
   const claiming = useTagPresentationPending()
   const escalated = useRegistrationEscalated()
-  // Snapshot on the record key: the store hands out fresh objects, which would never settle.
   const key = useSyncExternalStore(
     (onChange) => getPendingStore().onListChanged(onChange),
-    () => {
-      const open = getPendingStore().current()
-      return open ? `${open.account}:${open.phase}:${open.broadcast}` : null
-    },
+    awaitingDepositKey,
   )
   const account = key === null ? null : awaitingDepositRecord()?.account ?? null
   const record = account === null ? null : awaitingDepositRecord()
@@ -158,14 +168,17 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   const decimals = tokenDecimalsForNetwork(config.network)
   const label = (v: bigint) => formatDepositAmount(v, decimals)
   const amount = total > 0n ? `at least ${formatDepositDue(total, decimals)}` : "any amount"
-  const expired = terms !== null && terms.deadline > 0 && nowMs > terms.deadline * 1000
+  // A swept deposit is past its deadline and its publication: the sweep is what registers the name.
+  const swept = registrationSwept(record)
+  const expired = !swept && terms !== null && terms.deadline > 0 && nowMs > terms.deadline * 1000
   // An unpublished address is not asked for: the pending step's retry publishes it first.
-  const stalled = !expired && publishStalled
+  const stalled = !expired && !swept && publishStalled
   /**
-   * The L1 watcher stamped a deposit at the address, which a detection tick has not promoted yet.
-   * The money is in: the hero says so and spins, rather than asking again for what was just sent.
+   * The deposit landed at the address, or was already swept from it, and no detection tick has
+   * promoted the record yet. The money is in: the hero says so and spins, rather than asking again
+   * for what was just sent.
    */
-  const detected = !expired && !stalled && record.fundedAt !== undefined
+  const detected = !expired && !stalled && (record.fundedAt !== undefined || swept)
   const reservedUntil = terms?.deadline ? formatDateLabel(terms.deadline * 1000) : ""
 
   return (

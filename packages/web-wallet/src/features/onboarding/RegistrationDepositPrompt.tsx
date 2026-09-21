@@ -8,7 +8,7 @@ import { getConfig } from "../../config/env"
 import { useDepositAdmission } from "../identity/admission"
 import { RegistrationSheet } from "./RegistrationSheet"
 import { fundingAssetsLabel } from "./steps/DepositTermsRows"
-import { awaitingDepositRecord } from "./SecureNameNoticeCard"
+import { awaitingDepositKey, awaitingDepositRecord } from "./SecureNameNoticeCard"
 import { registrationRecoveryNeeded, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import {
   depositChainLabel,
@@ -20,7 +20,11 @@ import {
   useSweepDeductions,
 } from "./registrationTerms"
 import { useDepositWatch } from "./useDepositWatch"
-import { getPendingStore, useRegistrationPublishStalled } from "./webRegistration"
+import {
+  getPendingStore,
+  registrationSwept,
+  useRegistrationPublishStalled,
+} from "./webRegistration"
 import {
   activationPromptDismissed,
   closeActivationPrompt,
@@ -34,10 +38,7 @@ const CLOCK_MS = 60_000
 export function useAwaitingDepositRecord(): PendingRegistrationRecord | null {
   const key = useSyncExternalStore(
     (onChange) => getPendingStore().onListChanged(onChange),
-    () => {
-      const current = getPendingStore().current()
-      return current ? `${current.account}:${current.phase}:${current.broadcast}` : null
-    },
+    awaitingDepositKey,
   )
   return key === null ? null : awaitingDepositRecord()
 }
@@ -83,7 +84,9 @@ export function RegistrationDepositPrompt() {
   const fee = signed?.fee ?? amounts.fee
   const minimum = signed?.minimum ?? amounts.minimum
   const deadline = terms?.deadline && terms.deadline > 0 ? terms.deadline : undefined
-  const expired = deadline !== undefined && nowMs > deadline * 1000
+  // A swept deposit is past its deadline and its publication: the sweep is what registers the name.
+  const swept = registrationSwept(record)
+  const expired = !swept && deadline !== undefined && nowMs > deadline * 1000
   const wrongChain = record.l1ChainId !== config.l1ChainId
   const recovery = registrationRecoveryNeeded(
     record,
@@ -92,7 +95,7 @@ export function RegistrationDepositPrompt() {
     sweepFee || undefined,
   )
   // An unpublished address is not asked for: the pending step's retry publishes it first.
-  const stalled = publishStalled && !wrongChain && !recovery && !expired
+  const stalled = publishStalled && !swept && !wrongChain && !recovery && !expired
   const claimPage = () => navigate(`/claim/${record.tag}`)
   const recoveryPage = () => navigate(`/claim/${record.tag}?recovery=1`)
 
@@ -132,6 +135,9 @@ export function RegistrationDepositPrompt() {
               fundingAssets: fundingAssetsLabel(config.network),
               tokenDecimals: tokenDecimalsForNetwork(config.network),
               received,
+              // The machine holds the deposit, at the address or already swept: the address it
+              // was sent to is not offered again, whatever its balance reads now.
+              funded: record.fundedAt !== undefined || swept,
             }
       }
       actions={

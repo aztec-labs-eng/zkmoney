@@ -502,6 +502,74 @@ describe("SecureNameNoticeCard — unpublished registration", () => {
   })
 })
 
+describe("SecureNameNoticeCard — swept deposit", () => {
+  const SWEEP = `0x${"33".repeat(32)}` as Hex
+  const paidName = (deadline = Math.floor((Date.now() + DAY) / 1000)) => {
+    h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline,
+      fee: String(10n * 10n ** 18n),
+      minDeposit: String(5n * 10n ** 18n),
+      feeWaived: false,
+    })
+  }
+  const renderHome = (onActivate: () => void) =>
+    act(async () => {
+      root.render(
+        <MemoryRouter>
+          <SecureNameNoticeCard onActivate={onActivate} />
+        </MemoryRouter>,
+      )
+    })
+  const expectReported = () => {
+    expect(container.querySelector('[data-testid="deposit-detected"]')).not.toBeNull()
+    expect(container.textContent).toContain("Deposit received")
+    expect(container.textContent).toContain("Confirming it and registering @taga")
+    expect(container.textContent).not.toContain("Activate account")
+    expect(container.textContent).not.toContain("Deposit $15.00")
+  }
+
+  it.each(["reopened", "already mounted"])(
+    "a sweep recorded before the registry confirms it is reported, not priced again (%s)",
+    async (when) => {
+      paidName()
+      await getPendingStore().upsert(ACCOUNT, {}, record())
+      if (when === "already mounted") {
+        await render()
+        await settleReads()
+        expect(container.textContent).toContain("Deposit $15.00")
+      }
+      await act(async () => {
+        await getPendingStore().upsert(ACCOUNT, { sweptAt: Date.now(), sweepTxHash: SWEEP })
+      })
+      if (when === "reopened") await render()
+      await settleReads()
+      expectReported()
+    },
+  )
+
+  it("a swept deposit is neither free again nor unpublished, and still opens the sheet", async () => {
+    paidName(Math.floor(Date.now() / 1000) - 60)
+    await getPendingStore().upsert(
+      ACCOUNT,
+      {},
+      record({ broadcast: false, retries: 3, sweptAt: Date.now(), sweepTxHash: SWEEP }),
+    )
+    const onActivate = vi.fn()
+    await renderHome(onActivate)
+    await settleReads()
+    expectReported()
+    expect(container.textContent).not.toContain("free again")
+    expect(container.textContent).not.toContain("was not published")
+    await act(async () => container.querySelector("button")!.click())
+    expect(onActivate).toHaveBeenCalledTimes(1)
+    expect(h.navigate).not.toHaveBeenCalled()
+  })
+})
+
 describe("SecureNameNoticeCard — required amount", () => {
   it("a signed total that is not a whole cent is asked for rounded up", async () => {
     h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }

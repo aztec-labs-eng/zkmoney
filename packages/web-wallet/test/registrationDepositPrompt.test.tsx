@@ -446,6 +446,98 @@ describe("RegistrationDepositPrompt — unpublished registration", () => {
   })
 })
 
+describe("RegistrationDepositPrompt — swept deposit", () => {
+  const SWEEP = `0x${"33".repeat(32)}` as Hex
+  /** What the detector stamps when the sweep lands before the registry read confirms the name. */
+  const sweepObserved = () =>
+    act(async () => {
+      await getPendingStore().upsert(ACCOUNT, { sweptAt: Date.now(), sweepTxHash: SWEEP })
+    })
+  const expectReported = () => {
+    const text = container.textContent!
+    expect(text).toContain("Activate account")
+    expect(text).toContain("Deposit received")
+    expect(text).toContain("Confirming your name")
+    expect(text).not.toContain("Send $")
+    expect(text).not.toContain("Send at least")
+    expect(container.querySelector('[aria-label^="Copy deposit address"]')).toBeNull()
+    expect(container.querySelector(".ww-deposit__connect")).toBeNull()
+    expect(button("Connect your wallet")).toBeUndefined()
+  }
+
+  it("a sheet opened after the sweep reports it, and asks for nothing at the emptied address", async () => {
+    await pendingName()
+    paidTerms()
+    await sweepObserved()
+    expect(getPendingStore().current()).toMatchObject({
+      phase: "awaiting_deposit",
+      sweepTxHash: SWEEP,
+    })
+    await render()
+    await settleReads()
+    await settleReads()
+    expectReported()
+    expect(container.textContent).toContain("Reserved until")
+  })
+
+  it("a sheet already open stops asking the moment the sweep is recorded", async () => {
+    await pendingName()
+    paidTerms()
+    await render()
+    await settleReads()
+    await settleReads()
+    expect(container.textContent).toContain("Send $15.00 or more")
+    expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
+    await sweepObserved()
+    expectReported()
+  })
+
+  it("a sweep outranks a lapsed reservation and a stalled publication", async () => {
+    await pendingName({ broadcast: false, retries: 3, startTime: Date.now() - 3_600_000 })
+    paidTerms({ deadline: Math.floor((Date.now() - DAY) / 1000) })
+    await sweepObserved()
+    await render()
+    await settleReads()
+    await settleReads()
+    expectReported()
+    expect(container.textContent).not.toContain("ended")
+    expect(container.textContent).not.toContain("was not published")
+    expect(button("Register @taga again")).toBeUndefined()
+    expect(button("Check registration")).toBeUndefined()
+  })
+
+  it("a funded stamp is reported the same way once the address reads empty", async () => {
+    await pendingName({ fundedAt: Date.now() })
+    paidTerms()
+    await render()
+    await settleReads()
+    await settleReads()
+    expectReported()
+  })
+
+  it("without sweep evidence an empty address is asked for, and a partial one is topped up", async () => {
+    await pendingName()
+    paidTerms()
+    await render()
+    await settleReads()
+    await settleReads()
+    expect(container.textContent).toContain("Send $15.00 or more")
+    expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
+    expect(container.querySelector(".ww-deposit__connect")).not.toBeNull()
+    expect(container.textContent).not.toContain("Deposit received")
+
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    h.balance = 5n * 10n ** 18n
+    await render()
+    await settleReads()
+    await settleReads()
+    const summary = container.querySelector(".ww-reg-sheet__summary")?.textContent
+    expect(summary).toContain("$5.00 of $15.00 received. Send at least $10.00 more")
+    expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
+  })
+})
+
 describe("RegistrationDepositPrompt — required amounts", () => {
   it("a sub-cent shortfall is asked for as a cent, never as nothing", async () => {
     await pendingName()
