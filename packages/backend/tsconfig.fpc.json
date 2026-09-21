@@ -36,7 +36,8 @@
     "src/manifestSlice.ts",
     "src/paylinkCodegen.ts",
     "scripts/deploy.ts",
-    "scripts/recompile-paylinks.ts"
+    "scripts/recompile-paylinks.ts",
+    "scripts/fundSandboxOxideDeposit.ts"
   ],
   "exclude": ["src/fpc/**/*.test.ts", "test/**"]
 }

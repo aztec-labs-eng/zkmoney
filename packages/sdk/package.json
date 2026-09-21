@@ -38,6 +38,7 @@
     "test:with-validation": "npm run validate:script && ./run-tests.sh",
     "typecheck:test": "tsc -p tsconfig.test.json",
     "test:paylink-relayer": "vitest run --config vitest.relayer.config.ts",
+    "typecheck:shared-e2e": "tsc -p tsconfig.shared-e2e.json",
     "gas:record": "./scripts/record-claimfpc-gas.sh"
   },
   "dependencies": {
@@ -87,8 +88,9 @@
     "@aztec/bb.js": "v5.2.0",
     "@aztec/noir-noir_js": "v5.2.0",
     "@aztec/standard-contracts": "v5.2.0",
-    "@oxide/tee-enclave": "workspace:*",
+    "@obsidion/e2e-harness": "workspace:*",
     "@obsidion/oxide-build": "workspace:*",
+    "@oxide/tee-enclave": "workspace:*",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/lodash-es": "^4.17.12",
     "@types/node": "^18.19.83",

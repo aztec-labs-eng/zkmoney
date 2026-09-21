@@ -1,3 +1,4 @@
+import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "@playwright/test"
 import {
   addVirtualAuthenticator,
@@ -21,7 +22,7 @@ import { onboard } from "../support/onboarding"
 // (support/onboarding.ts).
 test("onboarding: passkey → deposit-funded claim → home", async ({ context, page }) => {
   test.setTimeout(FLOW_TIMEOUT)
-  const handle = `pw${Date.now().toString(36)}`
+  const handle = suiteHandle("pw")
   const authenticator = await addVirtualAuthenticator(context, page)
   forwardBrowserProblems(page)
 

@@ -1,3 +1,4 @@
+import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "@playwright/test"
 import { continuePastPhoneSteps } from "../support/browser"
 import { expectRegistrationSheet } from "../support/onboarding"
@@ -53,7 +54,7 @@ test("a browser without passkey support is detected and explained", async ({ pag
     // @ts-expect-error deliberate capability removal
     delete window.PublicKeyCredential
   })
-  const handle = `np${Date.now().toString(36)}`
+  const handle = suiteHandle("np")
   await page.goto(`/claim/${handle}`)
   await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
   // Unlock access adopts the typed handle directly and opens the deposit terms, where the
