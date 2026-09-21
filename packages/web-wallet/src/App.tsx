@@ -30,7 +30,12 @@ import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
 import { hasWalletEntry, reportGateBounce } from "./features/identity/admission"
 import { loadOnboardedIdentity, loadWalletIdentity } from "./features/identity/walletIdentity"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
-import { buildWebDetectionDeps, runBootDetection, startDetectionLoop } from "./features/onboarding/webRegistration"
+import {
+  buildWebDetectionDeps,
+  runBootDetection,
+  startDetectionLoop,
+  syncPendingStoreAcrossTabs,
+} from "./features/onboarding/webRegistration"
 import { walletResumeExtras } from "./features/onboarding/registrationResume"
 import { useSponsoredRailPending } from "./features/onboarding/sponsoredRailReadiness"
 import { UnlockGate } from "./features/identity/UnlockGate"
@@ -117,7 +122,9 @@ function createAppServices() {
     configService: new LocalConfigStore(storageAdapter),
     contractServiceStorage: new BrowserContractServiceStorage(config.network),
     // L1 address screening (withdraw recipient, deposit EOA). Unconfigured builds pass everything.
-    screener: config.predicate ? new PredicateScreeningService(config.predicate) : passThroughScreener,
+    screener: config.predicate
+      ? new PredicateScreeningService(config.predicate)
+      : passThroughScreener,
     // TEE co-signer for oxide-token operations. Portal comes from the oxide
     // tuple; an empty `config.enclaveUrl` dials the manifest's own enclaveUrl.
     assetOptions: {
@@ -141,6 +148,8 @@ function createAppServices() {
         },
       }),
     },
+    // The one client, created here and handed to everything that needs one.
+    node,
   }
 }
 
@@ -158,13 +167,15 @@ function RegistrationDetectionMount() {
   useEffect(() => {
     void runBootDetection(getConfig()).catch(() => {})
   }, [])
+  useEffect(() => syncPendingStoreAcrossTabs(), [])
   useEffect(() => {
     const config = getConfig()
     return startDetectionLoop(
       config,
       obsidionWallet
         ? {
-            buildDeps: () => buildWebDetectionDeps(config, walletResumeExtras(config, obsidionWallet)),
+            buildDeps: () =>
+              buildWebDetectionDeps(config, walletResumeExtras(config, obsidionWallet)),
           }
         : {},
     )
@@ -211,7 +222,9 @@ function AccountGate() {
   )
 }
 
-const DemoEmptyBalance = import.meta.env.DEV ? lazy(() => import("./dev/DemoEmptyBalance")) : () => null
+const DemoEmptyBalance = import.meta.env.DEV
+  ? lazy(() => import("./dev/DemoEmptyBalance"))
+  : () => null
 
 /**
  * The asset layer (token service, balances, TEE-signer connect) — mounted only
@@ -220,7 +233,11 @@ const DemoEmptyBalance = import.meta.env.DEV ? lazy(() => import("./dev/DemoEmpt
  * sync, TEE connect) alongside the sponsored account-setup tx starves it on the
  * single-threaded browser PXE, which hangs onboarding on slower machines.
  */
-function AssetGate({ assetOptions }: { assetOptions: ReturnType<typeof createAppServices>["assetOptions"] }) {
+function AssetGate({
+  assetOptions,
+}: {
+  assetOptions: ReturnType<typeof createAppServices>["assetOptions"]
+}) {
   return (
     <AssetProvider assetOptions={assetOptions}>
       {import.meta.env.DEV && isDemoMode() && (
@@ -348,7 +365,7 @@ export function App({ boot }: { boot: WebBootConfig }) {
                     <ProfilePanel />
                   </Suspense>
                 )}
-                <PxeBootProvider>
+                <PxeBootProvider node={services.node}>
                   <BrowserRouter>
                     {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}
                     <ScanNavigationProvider>
@@ -364,7 +381,9 @@ export function App({ boot }: { boot: WebBootConfig }) {
                               <AppShell
                                 notice={
                                   boot.bootedFromBakedProfile && boot.bakedProfile ? (
-                                    <BakedProfileNotice publishedAt={boot.bakedProfile.publishedAt} />
+                                    <BakedProfileNotice
+                                      publishedAt={boot.bakedProfile.publishedAt}
+                                    />
                                   ) : undefined
                                 }
                               />
@@ -373,7 +392,10 @@ export function App({ boot }: { boot: WebBootConfig }) {
                             {/* Payment-request link entry. The page itself sits outside AccountGate so
                       the SIPA pay-QR paints before PXE is up; the accountless right pane
                       nests AccountGate + the existing /claim wizard (OnboardingScreen). */}
-                            <Route path="request" element={<RequestLandingScreen />}>
+                            <Route
+                              path="request"
+                              element={<RequestLandingScreen node={services.node} />}
+                            >
                               <Route element={<AccountGate />}>
                                 <Route index element={<OnboardingScreen embedded />} />
                               </Route>
@@ -390,7 +412,10 @@ export function App({ boot }: { boot: WebBootConfig }) {
                           unlocked MSK (WalletGate renders the unlock pane inside the shell). */}
                                 <Route
                                   element={
-                                    <SidebarLayout mobilePageHeaderPaths={["/contacts", "/connect"]} enablePhoneScan />
+                                    <SidebarLayout
+                                      mobilePageHeaderPaths={["/contacts", "/connect"]}
+                                      enablePhoneScan
+                                    />
                                   }
                                 >
                                   <Route element={<WalletGate />}>
@@ -400,13 +425,22 @@ export function App({ boot }: { boot: WebBootConfig }) {
                                     <Route path="receive" element={<ReceiveScreen />} />
                                     <Route path="contacts" element={<ContactsScreen />} />
                                     <Route path="connect" element={<ConnectReceiveScreen />} />
-                                    <Route path="contacts/:idOrTag" element={<ContactDetailScreen />} />
+                                    <Route
+                                      path="contacts/:idOrTag"
+                                      element={<ContactDetailScreen />}
+                                    />
                                     <Route element={<NameGate />}>
                                       <Route path="links/new" element={<NewLinkScreen />} />
-                                      <Route path="requests/new" element={<NewRequestLinkScreen />} />
+                                      <Route
+                                        path="requests/new"
+                                        element={<NewRequestLinkScreen />}
+                                      />
                                       <Route path="deposit" element={<DepositScreen />} />
                                       <Route path="send" element={<SendScreen />} />
-                                      <Route path="contacts/:idOrTag/send" element={<ContactPayScreen mode="send" />} />
+                                      <Route
+                                        path="contacts/:idOrTag/send"
+                                        element={<ContactPayScreen mode="send" />}
+                                      />
                                       <Route path="withdraw" element={<WithdrawScreen />} />
                                     </Route>
                                   </Route>

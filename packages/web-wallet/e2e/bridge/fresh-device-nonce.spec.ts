@@ -4,7 +4,7 @@ import { mineBlocks } from "../support/chain"
 import {
   addVirtualAuthenticator,
   afterOnePrompt,
-  continuePastPhoneSteps,
+  continueSignIn,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
   wipeBrowserData,
@@ -126,8 +126,9 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   await page.goto("/")
   await expect(page.getByTestId("unlock-access")).toBeVisible({ timeout: 180_000 })
   await page.goto("/enter")
-  await continuePastPhoneSteps(page, 180_000)
-  const accountFound = page.getByRole("textbox", { name: "Your tag" })
+  await continueSignIn(page, 180_000)
+  // The confirm step's field: the sign-in screen that precedes the prompt has one by the same name.
+  const accountFound = page.getByTestId("confirm-tag").getByRole("textbox", { name: "Your tag" })
   await afterOnePrompt(page, accountFound, 180_000)
   await accountFound.fill(handle)
   await page.getByRole("button", { name: "Login" }).click()

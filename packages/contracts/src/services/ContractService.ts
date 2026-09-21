@@ -609,14 +609,7 @@ export class ContractService {
         if (cached && (await getContractClassFromArtifact(cached)).id.toString() === classId)
           return cached
       }
-      if (resolvedName) {
-        const bundled = await getHardcodedArtifact(resolvedName, this.options)
-        if ((await getContractClassFromArtifact(bundled)).id.toString() === classId) return bundled
-      }
-      const artifact = await this.options.resolveClassArtifact(classId)
-      if ((await getContractClassFromArtifact(artifact)).id.toString() !== classId)
-        throw new Error(`Historical artifact differs from class ${classId}`)
-      return artifact
+      return this.artifactForClass(classId, resolvedName)
     }
 
     // 4. The bundled artifact, which every name resolves against — throws when none is bundled.
@@ -629,6 +622,28 @@ export class ContractService {
         `it maps to no known contract name, so no bundled artifact applies, and it is not in the ` +
         `PXE cache. Pass a contract name, or register the contract first.`,
     )
+  }
+
+  /**
+   * The artifact of a contract class: the bundled artifact `contractName` names when it compiles to
+   * that class, else the reviewed historical artifact for it. Needs no instance anywhere, so it is
+   * what a registration resolves against — a private account exists nowhere until the PXE holds it.
+   */
+  private async artifactForClass(
+    classId: string,
+    contractName?: ContractName,
+  ): Promise<ContractArtifact> {
+    if (contractName) {
+      const bundled = await getHardcodedArtifact(contractName, this.options)
+      if ((await getContractClassFromArtifact(bundled)).id.toString() === classId) return bundled
+    }
+    if (!this.options.resolveClassArtifact) {
+      throw new Error(`No artifact for contract class ${classId}`)
+    }
+    const artifact = await this.options.resolveClassArtifact(classId)
+    if ((await getContractClassFromArtifact(artifact)).id.toString() !== classId)
+      throw new Error(`Historical artifact differs from class ${classId}`)
+    return artifact
   }
 
   /**
@@ -737,8 +752,6 @@ export class ContractService {
   /**
    * Register a user account contract
    */
-
-  // TODO: stop relying on node to get contract instance, instead, reconstruct or make it a param.
   public registerUserAccount(
     instance: ContractInstanceWithAddress,
     secretKey: Fr,
@@ -767,10 +780,11 @@ export class ContractService {
       const existingInstance = await this.getContractInstanceFromPXE(address)
 
       if (!existingInstance) {
-        // Anchor on the instance being registered.
-        const artifact = await this.getArtifactForContract(
+        // The instance in hand is the anchor. A user account is deployed privately, so the node
+        // never holds it, and the PXE holds it only once this writes it.
+        const artifact = await this.artifactForClass(
+          instance.currentContractClassId.toString(),
           contractName ?? DEFAULT_CONTRACTS.obsidionAccountAlpha,
-          address,
         )
 
         await registerContractInPXE(this.pxe, instance, artifact)

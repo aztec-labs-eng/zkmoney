@@ -11,6 +11,7 @@
     "validate": "tsx src/validate.ts",
     "generate:sandbox": "tsx src/generateSandboxProfile.ts",
     "publish:profile": "tsx src/publish.ts",
+    "migrate:legacy-artifacts": "tsx src/migrateLegacyArtifacts.ts",
     "test": "vitest run"
   },
   "dependencies": {

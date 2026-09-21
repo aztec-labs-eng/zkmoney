@@ -2,20 +2,34 @@ import { loadContractArtifact, type ContractArtifact } from "@aztec/stdlib/abi"
 import type { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 
-export type ClassArtifactCatalog = Record<string, { url: string; sha256: string }>
+export interface ClassArtifactPin {
+  url: string
+  sha256: string
+}
+
+export type ClassArtifactCatalog = Record<string, ClassArtifactPin>
+export type ClassArtifactPinResolver = (classId: string) => Promise<ClassArtifactPin>
 
 export function createClassArtifactResolver(
-  catalog: ClassArtifactCatalog,
+  source: ClassArtifactCatalog | ClassArtifactPinResolver,
   fetcher: typeof fetch = fetch,
 ) {
   const cache = new Map<string, Promise<ContractArtifact>>()
+  const resolvePin: ClassArtifactPinResolver =
+    typeof source === "function"
+      ? source
+      : async (classId) => {
+          const pin = source[classId]
+          if (!pin) throw new Error(`No reviewed artifact for class ${classId}`)
+          return pin
+        }
   return (classId: string): Promise<ContractArtifact> => {
     let pending = cache.get(classId)
     if (!pending) {
       pending = (async () => {
-        const pin = catalog[classId]
-        if (!pin || !/^[0-9a-f]{64}$/.test(pin.sha256))
-          throw new Error(`No reviewed artifact for class ${classId}`)
+        const pin = await resolvePin(classId)
+        if (!/^[0-9a-f]{64}$/.test(pin.sha256))
+          throw new Error(`Invalid reviewed artifact checksum for class ${classId}`)
         const url = new URL(pin.url)
         if (url.protocol !== "https:" || url.username || url.password)
           throw new Error("Historical artifact requires an HTTPS URL without credentials")

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { generatePrivateKey } from "viem/accounts"
-import { createTestBackend, pickName, signInWithSiwe, testSigner } from "./helpers"
+import { bindReservation, createTestBackend, pickName, signInWithSiwe, testSigner } from "./helpers"
 import { CAMPAIGN_SIWE_CHAIN_ID, buildSiweMessage } from "../src/registration/siweMessage"
 
 describe("campaign sign-in (siwe)", () => {
@@ -194,10 +194,11 @@ describe("get-session response minimization", () => {
 })
 
 describe("update-user", () => {
-  it("lets the reserve flow set the handle for its own key, but not the server-derived fields", async () => {
+  it("lets the reserve flow restate the handle for its own key, but not the server-derived fields", async () => {
     const backend = await createTestBackend()
     const signer = testSigner()
     const cookie = (await signInWithSiwe(backend, signer)).header()
+    await bindReservation(backend, signer.address, "alice")
 
     const badWrite = await backend.handler(
       new Request(`${backend.baseURL}/api/auth/update-user`, {
@@ -215,7 +216,7 @@ describe("update-user", () => {
       string,
       unknown
     >[]
-    expect(users[0].handle).toBeNull()
+    expect(users[0].past_zkmoney_user).toBeFalsy()
 
     // The same write, minus the frozen field, goes through and answers with the bound user.
     const ok = await pickName(backend, cookie, "alice", signer.address)
@@ -226,6 +227,24 @@ describe("update-user", () => {
       unknown
     >[]
     expect(updated[0].handle).toBe("alice")
+  })
+
+  it("409s a handle that does not match the reservation, and any handle before one", async () => {
+    const backend = await createTestBackend()
+    const signer = testSigner()
+    const cookie = (await signInWithSiwe(backend, signer)).header()
+
+    const unreserved = await pickName(backend, cookie, "alice", signer.address)
+    expect(unreserved.status).toBe(409)
+
+    await bindReservation(backend, signer.address, "alice")
+    const other = await pickName(backend, cookie, "bob", signer.address)
+    expect(other.status).toBe(409)
+    expect(await other.json()).toMatchObject({
+      statusMessage: "The handle does not match the reserved name",
+    })
+    const users = backend.db.database.prepare('SELECT handle FROM "user"').all()
+    expect(users).toEqual([{ handle: "alice" }])
   })
 
   it("400s a handle write that names no bootstrap address", async () => {

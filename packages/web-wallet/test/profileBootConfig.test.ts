@@ -100,6 +100,63 @@ describe("profile mode", () => {
     expect(result.contractServiceOptions.config?.contracts.paylinkDirect).toEqual({
       classId: F32(106),
     })
+    expect(result.contractServiceOptions.resolveClassArtifact).toBeUndefined()
+  })
+
+  it("keeps the baked artifact catalog until the profile publishes a manifest pin", async () => {
+    const classId = F32(999)
+    const artifactUrl = "https://artifacts.example/legacy.json"
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => {
+      if (fetchMock.mock.calls.length === 1) {
+        return { ok: true, status: 200, json: async () => sandboxProfile() }
+      }
+      return { ok: false, status: 418 }
+    })
+    const fetchImpl = fetchMock as unknown as typeof fetch
+    const result = await boot(
+      {
+        ...PROFILE_ENV,
+        VITE_CLASS_ARTIFACT_CATALOG: JSON.stringify({
+          [classId]: { url: artifactUrl, sha256: "a".repeat(64) },
+        }),
+      },
+      fetchImpl,
+    )
+
+    await expect(result.contractServiceOptions.resolveClassArtifact!(classId)).rejects.toThrow(
+      /Historical artifact HTTP 418/,
+    )
+    expect(fetchMock.mock.calls[1]?.[0].toString()).toBe(artifactUrl)
+  })
+
+  it("prefers a profile-pinned manifest over the transitional baked catalog", async () => {
+    const doc = sandboxProfile() as Record<string, any>
+    doc.versions[doc.current].artifactManifestSha256 = "a".repeat(64)
+    const profileUrl = "https://cdn.staging.zk.money/profiles/v5/current.json"
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => {
+      if (fetchMock.mock.calls.length === 1) {
+        return { ok: true, status: 200, json: async () => doc }
+      }
+      return { ok: false, status: 503 }
+    })
+    const fetchImpl = fetchMock as unknown as typeof fetch
+    const result = await boot(
+      {
+        ...PROFILE_ENV,
+        VITE_CONFIG_PROFILE_URL: profileUrl,
+        VITE_CLASS_ARTIFACT_CATALOG: JSON.stringify({
+          [F32(999)]: { url: "https://artifacts.example/legacy.json", sha256: "b".repeat(64) },
+        }),
+      },
+      fetchImpl,
+    )
+
+    await expect(result.contractServiceOptions.resolveClassArtifact!(F32(999))).rejects.toThrow(
+      /artifact manifest fetch returned 503/,
+    )
+    expect(fetchMock.mock.calls[1]?.[0].toString()).toBe(
+      "https://cdn.staging.zk.money/artifacts/v5/0.0.1.json",
+    )
   })
 
   it("an explicitly-set VITE_* still wins over the profile", async () => {

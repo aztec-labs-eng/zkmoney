@@ -89,10 +89,22 @@ export interface OxideL1Reader {
    * many keys never sends the whole array.
    */
   readAuthKeys(account: Address, max: number): Promise<readonly AuthKeyEntry[]>
+  /**
+   * The same bounded read, keeping the account's total key count beside the entries, so a reader
+   * can tell a full read from a truncated one.
+   */
+  readAuthKeysCounted(account: Address, max: number): Promise<BoundedAuthKeys>
   /** Deployed bytecode at `address`, or undefined/"0x" when absent. */
   getCode(address: Address): Promise<Hex | undefined>
   readNamePortalRegistry(namePortal: Address): Promise<Address>
   readFactoryImplementation(accountFactory: Address): Promise<Address>
+}
+
+/** A bounded auth-key read with the account's total count, so completeness is knowable. */
+export interface BoundedAuthKeys {
+  entries: readonly AuthKeyEntry[]
+  /** The account's total installed key count; entries hold at most `max` of them. */
+  authKeyCount: number
 }
 
 /** The registry reads the registration machine actually calls — a narrow slice of the shared reader. */

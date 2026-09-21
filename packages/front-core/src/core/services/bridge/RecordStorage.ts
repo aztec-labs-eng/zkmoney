@@ -114,6 +114,15 @@ export class RecordStorage<TRecord> {
     this.emitListChanged()
   }
 
+  /** Replaces the in-memory records with what storage holds now, e.g. after another tab wrote. */
+  async reload(): Promise<void> {
+    if (this.loadPromise && !this.loaded) return this.loadPromise
+    this.loaded = false
+    this.loadPromise = null
+    this.records.clear()
+    return this.load()
+  }
+
   /**
    * Serialize the JSON write via persistChain so concurrent callers can't
    * interleave setItem calls (which would last-write-win against each other

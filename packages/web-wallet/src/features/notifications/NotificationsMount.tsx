@@ -22,6 +22,7 @@ import {
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { MskWebCryptoProvider } from "../../platform/storage/MskWebCryptoProvider"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { whenVisibilityChanges } from "../../platform/visibilityScheduler"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 
 export function NotificationsMount(): null {
@@ -71,18 +72,17 @@ export function NotificationsMount(): null {
       ),
     )
     const monitor = createReorgMonitor({ wallet: obsidionWallet, storage: webStorage })
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") {
+    // A pass costs a receipt read per watched payment, and nothing reads the result until the tab
+    // is looked at again; returning to it runs a side-effect pass before the loop resumes.
+    const unwatch = whenVisibilityChanges({
+      onShow: () => {
         monitor.start()
         monitor.requestPass({ sideEffects: true })
-      } else {
-        monitor.stop()
-      }
-    }
-    onVisibility()
-    document.addEventListener("visibilitychange", onVisibility)
+      },
+      onHide: () => monitor.stop(),
+    })
     return () => {
-      document.removeEventListener("visibilitychange", onVisibility)
+      unwatch()
       monitor.stop()
     }
   }, [obsidionWallet])

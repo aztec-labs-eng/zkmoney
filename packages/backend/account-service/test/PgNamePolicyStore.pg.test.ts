@@ -28,7 +28,9 @@ afterAll(async () => {
 
 describe("PgNamePolicyStore.checkAndReserve", () => {
   it("claims a fresh name for a first-time key_id", async () => {
-    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toBe("ok")
+    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toMatchObject({
+      kind: "ok",
+    })
     const rows = await pool.query("SELECT key_id FROM name_reservations WHERE name_hash = $1", [
       buf(NAME),
     ])
@@ -36,8 +38,15 @@ describe("PgNamePolicyStore.checkAndReserve", () => {
   })
 
   it("keeps the hold anchored at the first reserve: a same-key re-sign never extends it", async () => {
-    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toBe("ok")
-    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE + 100n, NOW + 1)).toBe("ok")
+    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toEqual({
+      kind: "ok",
+      deadline: FRESH_DEADLINE,
+    })
+    // The re-sign reports the anchored end, never the one it asked for.
+    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE + 100n, NOW + 1)).toEqual({
+      kind: "ok",
+      deadline: FRESH_DEADLINE,
+    })
     const rows = await pool.query("SELECT deadline FROM name_reservations WHERE name_hash = $1", [
       buf(NAME),
     ])
@@ -45,8 +54,12 @@ describe("PgNamePolicyStore.checkAndReserve", () => {
   })
 
   it("a same-key re-reserve after its own lapse starts a fresh hold", async () => {
-    expect(await store.checkAndReserve(NAME, "device-1", BigInt(NOW - 10), NOW - 20)).toBe("ok")
-    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toBe("ok")
+    expect(await store.checkAndReserve(NAME, "device-1", BigInt(NOW - 10), NOW - 20)).toMatchObject(
+      { kind: "ok" },
+    )
+    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toMatchObject({
+      kind: "ok",
+    })
     const rows = await pool.query("SELECT deadline FROM name_reservations WHERE name_hash = $1", [
       buf(NAME),
     ])
@@ -54,8 +67,12 @@ describe("PgNamePolicyStore.checkAndReserve", () => {
   })
 
   it("refuses a different key_id while the reservation is live", async () => {
-    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toBe("ok")
-    expect(await store.checkAndReserve(NAME, "device-2", FRESH_DEADLINE, NOW)).toBe("held-by-other")
+    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toMatchObject({
+      kind: "ok",
+    })
+    expect(await store.checkAndReserve(NAME, "device-2", FRESH_DEADLINE, NOW)).toEqual({
+      kind: "held-by-other",
+    })
     // The original holder is untouched by the refused attempt.
     const rows = await pool.query("SELECT key_id FROM name_reservations WHERE name_hash = $1", [
       buf(NAME),
@@ -65,8 +82,12 @@ describe("PgNamePolicyStore.checkAndReserve", () => {
 
   it("lets a new key_id take over once the reservation has lapsed", async () => {
     const lapsedDeadline = BigInt(NOW - 10)
-    expect(await store.checkAndReserve(NAME, "device-1", lapsedDeadline, NOW - 20)).toBe("ok")
-    expect(await store.checkAndReserve(NAME, "device-2", FRESH_DEADLINE, NOW)).toBe("ok")
+    expect(await store.checkAndReserve(NAME, "device-1", lapsedDeadline, NOW - 20)).toMatchObject({
+      kind: "ok",
+    })
+    expect(await store.checkAndReserve(NAME, "device-2", FRESH_DEADLINE, NOW)).toMatchObject({
+      kind: "ok",
+    })
     const rows = await pool.query("SELECT key_id FROM name_reservations WHERE name_hash = $1", [
       buf(NAME),
     ])
@@ -74,14 +95,59 @@ describe("PgNamePolicyStore.checkAndReserve", () => {
   })
 
   it("does not let a reservation on one name block a different name", async () => {
-    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toBe("ok")
-    expect(await store.checkAndReserve(OTHER_NAME, "device-2", FRESH_DEADLINE, NOW)).toBe("ok")
+    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toMatchObject({
+      kind: "ok",
+    })
+    expect(await store.checkAndReserve(OTHER_NAME, "device-2", FRESH_DEADLINE, NOW)).toMatchObject({
+      kind: "ok",
+    })
   })
 
   it("refuses a blocked name outright, even for the name's own reservation holder", async () => {
     await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)
     await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [buf(NAME)])
-    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toBe("blocked")
+    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toEqual({
+      kind: "blocked",
+    })
+  })
+})
+
+describe("PgNamePolicyStore.markIssued / issuedHoldsFor", () => {
+  it("lists a held name with its end once its claim is stamped, never a hold only reserved or lapsed", async () => {
+    await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)
+    await store.checkAndReserve(OTHER_NAME, "device-1", FRESH_DEADLINE, NOW)
+    expect(await store.issuedHoldsFor("device-1", NOW)).toEqual([])
+
+    await store.markIssued(NAME, "device-1")
+    expect(await store.issuedHoldsFor("device-1", NOW)).toEqual([
+      { nameHash: NAME, deadline: FRESH_DEADLINE },
+    ])
+    expect(await store.issuedHoldsFor("device-2", NOW)).toEqual([])
+    expect(await store.issuedHoldsFor("device-1", Number(FRESH_DEADLINE) + 1)).toEqual([])
+  })
+
+  it("stamps nothing for a key that does not hold the name", async () => {
+    await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)
+    await store.markIssued(NAME, "device-2")
+    expect(await store.issuedHoldsFor("device-1", NOW)).toEqual([])
+    expect(await store.issuedHoldsFor("device-2", NOW)).toEqual([])
+  })
+
+  it("keeps the first stamp through a same-key re-sign, and clears it on a takeover", async () => {
+    await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)
+    await store.markIssued(NAME, "device-1")
+    const first = await pool.query("SELECT issued_at FROM name_reservations")
+    await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE + 10n, NOW + 10)
+    await store.markIssued(NAME, "device-1")
+    expect(await pool.query("SELECT issued_at FROM name_reservations")).toMatchObject({
+      rows: first.rows,
+    })
+
+    // Lapsed: another key takes the name, and the evidence goes with the old hold.
+    const later = Number(FRESH_DEADLINE) + 1
+    await store.checkAndReserve(NAME, "device-2", BigInt(later + 3600), later)
+    expect(await store.issuedHoldsFor("device-1", later)).toEqual([])
+    expect(await store.issuedHoldsFor("device-2", later)).toEqual([])
   })
 })
 
@@ -279,15 +345,21 @@ describe("PgNamePolicyStore.claimNameGrant", () => {
 describe("PgNamePolicyStore.checkAndReserve under a grant", () => {
   it("reserves a blocked name when the blocklist is waived", async () => {
     await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [buf(NAME)])
-    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toBe("blocked")
-    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW, true)).toBe("ok")
+    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toEqual({
+      kind: "blocked",
+    })
+    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW, true)).toMatchObject({
+      kind: "ok",
+    })
   })
 
   it("still refuses a waived name that another key holds", async () => {
     await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [buf(NAME)])
-    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW, true)).toBe("ok")
-    expect(await store.checkAndReserve(NAME, "device-2", FRESH_DEADLINE, NOW, true)).toBe(
-      "held-by-other",
-    )
+    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW, true)).toMatchObject({
+      kind: "ok",
+    })
+    expect(await store.checkAndReserve(NAME, "device-2", FRESH_DEADLINE, NOW, true)).toEqual({
+      kind: "held-by-other",
+    })
   })
 })

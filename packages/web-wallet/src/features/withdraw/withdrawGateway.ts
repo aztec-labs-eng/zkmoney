@@ -57,6 +57,7 @@ import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsors
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { runUserFlow } from "../provingGate"
+import { slowWhenHidden } from "../../platform/visibilityScheduler"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 
 /** Progress stages the modal's proving view renders. */
@@ -129,6 +130,9 @@ export function ensureWithdrawalTracker(
       const readerFor = (d: { portal: Hex; pool: Hex }) =>
         new L1WithdrawalFinalizationReader(publicClient, { portal: d.portal, pool: d.pool })
       const tracker = WithdrawalTrackingService.get({
+        // Slowed rather than stopped behind a hidden tab: an exit already burned on L2 has to keep
+        // advancing through its phases, or it sits unfinalized until someone looks at the wallet.
+        scheduler: slowWhenHidden(3),
         store: getWithdrawalStore(),
         node: wallet.node,
         finalizationReader: readerFor(wiring),

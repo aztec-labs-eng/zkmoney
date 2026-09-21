@@ -104,6 +104,7 @@ export async function onboard(
     consent?: "grant" | "decline"
     /** Funds the revealed address; the default sends the deployment's standard total. */
     fund?: (depositAddress: string) => Promise<void>
+    posture?: "laptop" | "phone"
   },
 ): Promise<string> {
   await page.goto(`/claim/${handle}`)
@@ -113,9 +114,10 @@ export async function onboard(
   await page.getByTestId("unlock-access").click()
   await expectRegistrationSheet(page, handle)
   // Deposit: real passkey ceremony, then the claim chains automatically on the same spinner and
-  // the pending step reveals the registration deposit address.
+  // the pending step reveals the registration deposit address. A laptop holds at the phone steps
+  // first; a phone's own passkey opens at once.
   await page.getByRole("button", { name: /^Deposit/ }).click()
-  await continuePastPhoneSteps(page)
+  if (opts?.posture !== "phone") await continuePastPhoneSteps(page)
   const depositAddress = await revealedDepositAddress(page)
   // The deferred SIPA broadcast is what the relayer sweeps from — wait for it to land before
   // funding, so a broadcast failure surfaces here instead of as a sweep that never comes.
