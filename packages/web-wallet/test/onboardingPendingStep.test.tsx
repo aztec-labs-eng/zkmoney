@@ -1713,6 +1713,8 @@ describe("pending step — log out", () => {
     expect(container.textContent).toContain("landing-signin")
     expect(loadWalletIdentity()).toBeNull()
     expect(getPendingStore().current()?.fundedAt).toBeDefined()
+    // The terms describe the record, and go with it, not with the session.
+    expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({ feeWaived: true })
     expect(h.navigate).toHaveBeenCalledWith("/claim", { replace: true })
   })
 })
@@ -2178,6 +2180,32 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(loadRegistrationTerms(ACCOUNT, "taga")?.paylinkBlocked).toBeUndefined()
       expect(button("Claim your payment")).toBeTruthy()
       expect(container.textContent).not.toContain("did not waive the tag price")
+    })
+
+    it("logging out of a blocked signup keeps the link bound and blocked until it is renewed or abandoned", async () => {
+      await renewal({ fee: 5n * ONE, minDeposit: 10n * ONE, reduced: false })
+      const { ticketSignupContinuation, ticketSignupCommitted } = await import(
+        "../src/features/paylink/ticketContinuation"
+      )
+      await click("Log out")
+      expect(getPendingStore().current()?.phase).toBe("awaiting_deposit")
+      expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({
+        paylinkFunded: true,
+        paylinkId: "id:paylink-frag",
+        paylinkBlocked: true,
+      })
+      expect(ticketSignupCommitted("paylink-frag")).toBe(true)
+      expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS)).toMatchObject({ blocked: true })
+
+      // The same pending registration, resumed: still the refusal, never a paid deposit.
+      await act(async () => root.unmount())
+      root = createRoot(container)
+      await render("/claim/taga")
+      await settleReads()
+      expect(container.textContent).toContain("did not waive the tag price")
+      expect(container.textContent).not.toContain("Send 15 DAI")
+      expect(button("Claim your payment")).toBeUndefined()
+      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
     })
 
     it("a marker left in the tab never turns another wizard into the ticket signup", async () => {

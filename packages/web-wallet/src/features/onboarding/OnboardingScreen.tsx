@@ -1495,8 +1495,9 @@ export function OnboardingScreen({
   }
   /**
    * The way out of the deposit screen that abandons nothing: keys and identity leave this session
-   * (the passkey and the record survive, so the watcher keeps running and /enter or a later visit
-   * resumes), and the invitation landing is back for another tag or another passkey.
+   * (the passkey, the record and the terms signed for it survive, so the watcher keeps running,
+   * a paylink still bound to the record stays bound, and /enter or a later visit resumes), and the
+   * invitation landing is back for another tag or another passkey.
    */
   const logOut = () => {
     opGen.current++
@@ -1504,7 +1505,6 @@ export function OnboardingScreen({
     keysRef.current = undefined
     recoveredRef.current = false
     void signOut({ keepPointers: true }).catch((e) => showReportableError(e, "onboarding:sign-out"))
-    clearRegistrationTerms()
     steerToInvite()
   }
   // Rendered beside every terminal step, including the carousel, which returns early.
