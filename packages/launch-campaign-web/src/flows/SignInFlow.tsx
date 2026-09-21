@@ -1,51 +1,35 @@
 import { useEffect, useRef, useState } from "react"
-import {
-  type PhoneReach,
-  PhoneUnreachableError,
-  currentDevicePosture,
-  currentPhoneReach,
-  isPasskeyPolicyError,
-  mayStartLaptopCeremony,
-} from "@obsidion/passkey-web"
+import { isPasskeyPolicyError } from "@obsidion/passkey-web"
 import { GlassPill, GradientButton } from "../components/Chrome"
 import { Modal, Spinner } from "../components/Modal"
 import { PasskeyRefusal, type RefusalState } from "../components/PasskeyRefusal"
-import { PhoneSteps } from "../components/PhoneSteps"
 import { ReportErrorLink } from "../components/ReportError"
 import { fetchSessionUser } from "../auth"
 import { selectCampaignIdentity, signInCurrentIdentity } from "../registration/campaignAccount"
 import { useApp } from "../state/app"
 
 type Step =
-  | { id: "busy"; label: string; cancellable?: boolean }
-  | { id: "phoneSteps"; reach: PhoneReach }
+  | { id: "busy"; label: string }
   | { id: "refused"; reason: RefusalState }
   | { id: "error"; message?: string; cause?: unknown }
 
 /**
  * Passkey sign-in for a returning user (the landing page's Sign in entries): assert an existing
- * passkey, sign its identity into the session, and land on the joined screens. Same passkey rules
- * as Register — a laptop is walked through the phone steps first, and every policy refusal is
- * shown in the campaign's words.
+ * passkey, sign its identity into the session, and land on the joined screens. The assertion runs
+ * straight from the opening click and names no route: the browser's own chooser lists every
+ * passkey it can reach, this computer's copy through a password manager's extension among them.
+ * Every policy refusal is shown in the campaign's words.
  */
 export function SignInFlow({ onClose }: { onClose: () => void }) {
   const { join } = useApp()
   const [step, setStep] = useState<Step>({ id: "busy", label: "Signing in with your passkey…" })
 
-  /** Bumped to drop a probe whose result arrives after a cancel. */
-  const probeToken = useRef(0)
-  const mounted = useRef(true)
   /** What "Try again" re-runs, set by whichever stage failed. */
   const resume = useRef<() => void>(() => {})
-  useEffect(() => {
-    mounted.current = true
-    return () => void (mounted.current = false)
-  }, [])
 
   const run = async () => {
     setStep({ id: "busy", label: "Signing in with your passkey…" })
     try {
-      // An assertion cannot be steered to a route, so no laptop hints ride along.
       await selectCampaignIdentity("passkey", "")
     } catch (err) {
       // A dismissed sheet surfaces as NotAllowedError: close quietly.
@@ -71,52 +55,14 @@ export function SignInFlow({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const begin = async () => {
-    if (currentDevicePosture() !== "laptop") {
-      await run()
-      return
-    }
-    const token = ++probeToken.current
-    setStep({ id: "busy", label: "Checking your phone…", cancellable: true })
-    let reach: Awaited<ReturnType<typeof currentPhoneReach>>
-    try {
-      reach = await currentPhoneReach("laptop")
-    } catch {
-      reach = "unknown"
-    }
-    if (!mounted.current || probeToken.current !== token) return
-    if (!mayStartLaptopCeremony(reach)) {
-      const err = new PhoneUnreachableError()
-      resume.current = () => void begin()
-      setStep({ id: "refused", reason: { name: err.name, message: err.message } })
-      return
-    }
-    setStep({ id: "phoneSteps", reach })
-  }
-
   // Starts on mount, once: the opening click is the user activation the ceremony rides on.
   const started = useRef(false)
   useEffect(() => {
     if (started.current) return
     started.current = true
-    void begin()
+    void run()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-
-  const cancelProbe = () => {
-    probeToken.current++
-    onClose()
-  }
-
-  if (step.id === "phoneSteps") {
-    return (
-      <Modal onClose={onClose}>
-        <div className="lcw-sheet-form">
-          <PhoneSteps onContinue={() => void run()} onCancel={onClose} />
-        </div>
-      </Modal>
-    )
-  }
 
   if (step.id === "refused") {
     return (
@@ -148,15 +94,10 @@ export function SignInFlow({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal onClose={step.cancellable ? cancelProbe : undefined}>
+    <Modal>
       <div className="lcw-signing">
         <Spinner />
         <p>{step.label}</p>
-        {step.cancellable && (
-          <button className="lcw-textlink" onClick={cancelProbe}>
-            Cancel
-          </button>
-        )}
       </div>
     </Modal>
   )

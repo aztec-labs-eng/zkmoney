@@ -14,9 +14,18 @@ declare global {
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
+type Deferred = { promise: Promise<string>; resolve: (v: string) => void }
+function defer(): Deferred {
+  let resolve!: (v: string) => void
+  const promise = new Promise<string>((r) => (resolve = r))
+  return { promise, resolve }
+}
+
 const posture = vi.hoisted(() => ({
   device: "laptop" as "laptop" | "phone",
   iosBelow: false,
+  reach: "ok" as string,
+  deferred: undefined as { promise: Promise<string> } | undefined,
 }))
 
 vi.mock("@obsidion/passkey-web", async (orig) => {
@@ -24,6 +33,7 @@ vi.mock("@obsidion/passkey-web", async (orig) => {
   return {
     ...actual,
     currentDevicePosture: () => posture.device,
+    currentPhoneReach: () => posture.deferred?.promise ?? Promise.resolve(posture.reach),
     currentUserAgentInfo: async () => ({ osFamily: "ios", osVersionReported: "18.3" }),
     iosBelowFloor: () => posture.iosBelow,
   }
@@ -59,6 +69,8 @@ const onSignIn = vi.fn()
 beforeEach(() => {
   posture.device = "laptop"
   posture.iosBelow = false
+  posture.reach = "ok"
+  posture.deferred = undefined
   account.select.mockReset().mockResolvedValue({ address: "0xabc" })
   account.reserve.mockReset().mockResolvedValue({
     kind: "reserved",
@@ -118,7 +130,11 @@ function clickText(text: string) {
   el.click()
 }
 
-/** Type a name and click the CTA: the ceremony runs straight from this click. */
+function clickTestId(id: string) {
+  container.querySelector<HTMLElement>(`[data-testid="${id}"]`)!.click()
+}
+
+/** Type a name and click the CTA. On a phone the ceremony runs from this click; a laptop is probed. */
 async function signUp() {
   await act(async () => type("alice"))
   await act(async () => clickText("Sign up with passkey"))
@@ -126,18 +142,106 @@ async function signUp() {
   await flush()
 }
 
-describe("one-click sign-up", () => {
-  it("runs the ceremony straight from the CTA click, then reserves and joins", async () => {
+describe("laptop preflight", () => {
+  it("shows the phone steps before any ceremony, and runs it only on a route click", async () => {
     await render()
     await signUp()
+    expect(container.querySelector('[data-testid="phone-steps"]')).not.toBeNull()
+    expect(account.select).not.toHaveBeenCalled()
+
+    await act(async () => clickText("Scan a QR code with my phone"))
+    await flush()
+    await flush()
+    // The picked route rides into the ceremony, so the browser's sheet opens on that device.
+    expect(account.select).toHaveBeenCalledWith("create", "alice", ["hybrid"])
+    expect(account.reserve).toHaveBeenCalled()
+    expect(join).toHaveBeenCalled()
+  })
+
+  it("the security-key button runs the same ceremony on the key's route", async () => {
+    await render()
+    await signUp()
+    await act(async () => clickTestId("phone-steps-security-key"))
+    await flush()
+    await flush()
+    expect(account.select).toHaveBeenCalledWith("create", "alice", ["security-key"])
+  })
+
+  it("refuses a browser below the floor, without a ceremony", async () => {
+    posture.reach = "below-floor"
+    await render()
+    await signUp()
+    const pane = container.querySelector('[data-testid="passkey-refused"]')
+    expect(pane).not.toBeNull()
+    expect(pane?.textContent).toContain("can't reach your phone")
+    expect(account.select).not.toHaveBeenCalled()
+  })
+
+  it("offers a security key when the browser cannot reach a phone", async () => {
+    posture.reach = "no-hybrid"
+    await render()
+    await signUp()
+    expect(container.querySelector('[data-testid="passkey-refused"]')).toBeNull()
+    const steps = container.querySelector('[data-testid="phone-steps"]')!.textContent ?? ""
+    expect(steps).toMatch(/security key/i)
+    // The route this browser lacks may be explained, never given as the instruction.
+    expect(steps).not.toMatch(/scan|QR/i)
+
+    await act(async () => clickText("Continue with my security key"))
+    await flush()
+    await flush()
+    expect(account.select).toHaveBeenCalledWith("create", "alice", ["security-key"])
+  })
+
+  it("a cancel during the phone steps returns to the name entry", async () => {
+    await render()
+    await signUp()
+    await act(async () => clickTestId("phone-steps-cancel"))
+    await flush()
+    expect(container.querySelector('[data-testid="phone-steps"]')).toBeNull()
+    expect(container.textContent).toContain("Choose your zk.money")
+    expect(account.select).not.toHaveBeenCalled()
+  })
+
+  it("a probe that resolves after a cancel does not reopen the flow", async () => {
+    const d = defer()
+    posture.deferred = d
+    await render()
+    await signUp()
+    // Still probing: the cancel is available and the steps are not shown yet.
+    expect(container.querySelector('[data-testid="phone-steps"]')).toBeNull()
+    expect(container.textContent).toContain("Checking your phone")
+    await act(async () => clickText("Cancel"))
+    await flush()
+    expect(container.textContent).toContain("Choose your zk.money")
+    // The stale probe settles now; it must not advance the cancelled attempt to the steps.
+    await act(async () => {
+      d.resolve("ok")
+      await Promise.resolve()
+    })
+    expect(container.querySelector('[data-testid="phone-steps"]')).toBeNull()
+    expect(container.textContent).toContain("Choose your zk.money")
+    expect(account.select).not.toHaveBeenCalled()
+  })
+})
+
+describe("phone posture", () => {
+  it("runs the ceremony straight from the CTA click, then reserves and joins", async () => {
+    posture.device = "phone"
+    await render()
+    await signUp()
+    expect(container.querySelector('[data-testid="phone-steps"]')).toBeNull()
+    // No steps, so no route: a phone's own passkey is the only one it can use, and its sheet is
+    // never steered.
     expect(account.select).toHaveBeenCalledTimes(1)
-    expect(account.select).toHaveBeenCalledWith("create", "alice")
+    expect(account.select).toHaveBeenCalledWith("create", "alice", undefined)
     expect(account.reserve).toHaveBeenCalled()
     expect(join).toHaveBeenCalled()
   })
 
   it("shows no interstitial of any kind before the ceremony", async () => {
     // The ceremony must ride the CTA click's user activation: nothing may render between them.
+    posture.device = "phone"
     account.select.mockImplementation(async () => {
       expect(container.querySelector('[data-testid="phone-steps"]')).toBeNull()
       expect(container.textContent).not.toContain("Welcome")
@@ -146,14 +250,6 @@ describe("one-click sign-up", () => {
     await render()
     await signUp()
     expect(account.select).toHaveBeenCalled()
-  })
-
-  it("a phone runs the same one-click path", async () => {
-    posture.device = "phone"
-    await render()
-    await signUp()
-    expect(account.select).toHaveBeenCalledWith("create", "alice")
-    expect(join).toHaveBeenCalled()
   })
 
   it("the sign-in helper hands over to the sign-in flow", async () => {
@@ -166,6 +262,7 @@ describe("one-click sign-up", () => {
 
 describe("refusals and cancels", () => {
   it("a dismissed sheet returns to the name entry and fires passkey_cancelled", async () => {
+    posture.device = "phone"
     account.select.mockRejectedValue(
       Object.assign(new Error("dismissed"), { name: "NotAllowedError" }),
     )
@@ -179,6 +276,7 @@ describe("refusals and cancels", () => {
   })
 
   it("a policy refusal shows the wallet's words and Try again re-runs the entry", async () => {
+    posture.device = "phone"
     account.select.mockRejectedValueOnce(new PhoneRequiredError())
     await render()
     await signUp()
@@ -186,6 +284,7 @@ describe("refusals and cancels", () => {
     expect(pane?.getAttribute("data-reason")).toBe("PhoneRequiredError")
     expect(pane?.textContent).toContain("Use your phone")
 
+    // Try again re-runs the entry: on a phone it goes straight to the (now succeeding) ceremony.
     await act(async () => clickText("Try again"))
     await flush()
     await flush()
@@ -193,7 +292,29 @@ describe("refusals and cancels", () => {
     expect(join).toHaveBeenCalled()
   })
 
+  it("a refusal on a computer with no phone route retries back into the key steps", async () => {
+    posture.reach = "no-hybrid"
+    account.select.mockRejectedValueOnce(new PhoneRequiredError())
+    await render()
+    await signUp()
+    await act(async () => clickText("Continue with my security key"))
+    await flush()
+    await flush()
+    const pane = container.querySelector('[data-testid="passkey-refused"]')
+    // The refusal is raised after the ceremony, where the probe's answer is gone, so its words
+    // name both routes and stay true here.
+    expect(pane?.getAttribute("data-reason")).toBe("PhoneRequiredError")
+    expect(pane?.textContent).toMatch(/security key/i)
+
+    await act(async () => clickText("Try again"))
+    await flush()
+    expect(container.querySelector('[data-testid="phone-steps"]')?.textContent).toMatch(
+      /security key/i,
+    )
+  })
+
   it("the no-account refusal uses the campaign's body and Back returns to name entry", async () => {
+    posture.device = "phone"
     account.select.mockRejectedValue(new NoWalletForPasskeyError())
     await render()
     await signUp()
@@ -206,6 +327,7 @@ describe("refusals and cancels", () => {
   })
 
   it("an ambiguity refusal offers no retry", async () => {
+    posture.device = "phone"
     account.select.mockRejectedValue(new AmbiguousPasskeyError())
     await render()
     await signUp()

@@ -467,26 +467,26 @@ describe("a browser that mislabels a cross-device answer", () => {
     }
   })
 
-  it("signs in on a laptop from a mislabelled answer when the campaign knows the key", async () => {
+  it("signs in on a laptop from this computer's own copy, labelled either way", async () => {
     const fake = phoneFake()
     __setCeremonyForTests(fake)
     __setPostureForTests("phone")
     stubApi()
     const phone = await selectCampaignIdentity("create", "alice")
 
+    // A sign-in admits the local copy: a `platform` answer passes whether or not the browser is
+    // known to mislabel, and the request names this computer without a security key, so a
+    // password manager's extension may answer.
     fake.opts.route = "cross-device"
     fake.opts.attachment = "platform"
     __setPostureForTests("laptop")
-    __setMisreportsCrossDeviceForTests(false)
-    stubApi({ known: [phone.address.toLowerCase()] })
-    await expect(selectCampaignIdentity("passkey", "alice")).rejects.toBeInstanceOf(
-      PhoneRequiredError,
-    )
-
-    __setMisreportsCrossDeviceForTests(true)
-    stubApi({ known: [phone.address.toLowerCase()] })
-    const entered = await selectCampaignIdentity("passkey", "alice")
-    expect(entered.address).toBe(phone.address)
+    for (const misreports of [false, true]) {
+      __setMisreportsCrossDeviceForTests(misreports)
+      stubApi({ known: [phone.address.toLowerCase()] })
+      const entered = await selectCampaignIdentity("passkey", "alice")
+      expect(entered.address).toBe(phone.address)
+      expect(fake.assertRequests.at(-1)?.hints).toEqual(["client-device"])
+    }
 
     stubApi({ known: [] })
     await expect(selectCampaignIdentity("passkey", "alice")).rejects.toBeInstanceOf(
