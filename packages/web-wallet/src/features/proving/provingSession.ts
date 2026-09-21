@@ -4,19 +4,27 @@
  * until it settles. Without this the proof runs with no UI attached and the user is told nothing.
  */
 import { useSyncExternalStore } from "react"
-import type { ProvingStage } from "@obsidion/proving-progress"
+import { provingProgress } from "@obsidion/proving-progress"
 import { createExternalState } from "../../lib/externalState"
 
 export type ProvingFlow = "send" | "withdraw"
 
 /**
- * The prover reports milestones, not a fraction, so the bar steps between the four it does report
- * and nothing moves in between. Every position on the bar is a stage the proof actually reached.
+ * Milestones the bar can sit on, from both sources that report one: the flow's own stages
+ * (`building`/`resolving` → `proving` → `submitting`) and the prover's `stage-start` events.
+ * The two vocabularies overlap only on `proving`, which means the same thing in each.
+ *
+ * On web the prover reports `mining` alone — `witgen` comes from the mobile JSI prover — so the
+ * flow stages carry most of this bar. Nothing moves between milestones: every position it shows
+ * is one the flow or the prover actually reached.
  */
-const STAGE_PERCENT: Record<ProvingStage, number> = {
-  simulating: 15,
-  witgen: 40,
-  proving: 70,
+const STAGE_PERCENT: Record<string, number> = {
+  resolving: 15,
+  building: 15,
+  simulating: 25,
+  witgen: 35,
+  proving: 45,
+  submitting: 75,
   mining: 90,
 }
 
@@ -29,19 +37,28 @@ export interface ProvingSession {
 
 const session = createExternalState<ProvingSession | undefined>(undefined)
 
+/** Live only while a session is, so a stray prover event cannot raise the sheet on its own. */
+let unsubscribe: (() => void) | undefined
+
 export function startProvingSession(flow: ProvingFlow, onCancel?: () => void): void {
-  session.set({ flow, percent: STAGE_PERCENT.simulating, onCancel })
+  session.set({ flow, percent: STAGE_PERCENT.proving, onCancel })
+  if (unsubscribe) return
+  const onStage = (ev: { stage: string }) => advanceProvingSession(ev.stage)
+  provingProgress.on("stage-start", onStage)
+  unsubscribe = () => provingProgress.off("stage-start", onStage)
 }
 
-/** Move the bar onto a stage the proof reached. Never backwards: stages can arrive out of order. */
+/** Move the bar onto a stage that was reached. Never backwards: stages can arrive out of order. */
 export function advanceProvingSession(stage: string): void {
   const current = session.get()
-  const percent = STAGE_PERCENT[stage as ProvingStage]
+  const percent = STAGE_PERCENT[stage]
   if (!current || percent == null || percent <= current.percent) return
   session.set({ ...current, percent })
 }
 
 export function endProvingSession(): void {
+  unsubscribe?.()
+  unsubscribe = undefined
   session.set(undefined)
 }
 

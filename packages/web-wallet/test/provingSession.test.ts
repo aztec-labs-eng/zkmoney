@@ -1,8 +1,10 @@
 /**
- * The proving overlay's state. The prover reports four milestones and no fraction, so what is
- * pinned here is that the bar only ever sits on one of those milestones and never walks backwards.
+ * The proving overlay's state. Progress arrives as milestones and never as a fraction, from two
+ * sources — the flow's own stages and the prover's emitter — so what is pinned here is that the
+ * bar sits only on a milestone one of them reported, and never walks backwards.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import {
   advanceProvingSession,
   endProvingSession,
@@ -15,40 +17,56 @@ const percent = () => getProvingSession()?.percent
 describe("provingSession", () => {
   afterEach(() => endProvingSession())
 
-  it("opens on the first milestone rather than an empty bar", () => {
+  it("opens where the hand-off happens, not at an empty bar", () => {
     startProvingSession("withdraw")
 
-    // The flow hands off once proving is already under way, so zero would understate it.
-    expect(percent()).toBe(15)
+    // The flow hands off at `signing-end`, by which point it has already reported `proving`.
+    expect(percent()).toBe(45)
     expect(getProvingSession()?.flow).toBe("withdraw")
   })
 
-  it("steps through the stages the prover reports", () => {
+  it("steps through the stages the withdraw flow reports after the hand-off", () => {
     startProvingSession("withdraw")
-    const seen = ["simulating", "witgen", "proving", "mining"].map((stage) => {
+    const seen = ["submitting", "mining"].map((stage) => {
       advanceProvingSession(stage)
       return percent()
     })
 
-    expect(seen).toEqual([15, 40, 70, 90])
+    expect(seen).toEqual([75, 90])
+  })
+
+  it("takes the prover's own milestones off the emitter, not just the flow's stages", () => {
+    startProvingSession("withdraw")
+    // `mining` is the one stage the web prover emits; without this the bar never left 45%.
+    provingProgress.emitStageStart(ProvingStage.Mining)
+
+    expect(percent()).toBe(90)
+  })
+
+  it("stops listening once the flow settles, so a later proof cannot raise the sheet", () => {
+    startProvingSession("withdraw")
+    endProvingSession()
+    provingProgress.emitStageStart(ProvingStage.Mining)
+
+    expect(getProvingSession()).toBeUndefined()
   })
 
   it("never walks backwards when a stage lands late or out of order", () => {
     startProvingSession("send")
-    advanceProvingSession("proving")
-    expect(percent()).toBe(70)
+    advanceProvingSession("submitting")
+    expect(percent()).toBe(75)
 
-    advanceProvingSession("witgen")
-    advanceProvingSession("simulating")
-    expect(percent()).toBe(70)
+    advanceProvingSession("proving")
+    advanceProvingSession("resolving")
+    expect(percent()).toBe(75)
   })
 
   it("ignores a stage it has no milestone for instead of blanking the bar", () => {
     startProvingSession("send")
-    advanceProvingSession("proving")
+    advanceProvingSession("submitting")
     advanceProvingSession("not-a-stage")
 
-    expect(percent()).toBe(70)
+    expect(percent()).toBe(75)
   })
 
   it("reports nothing once the flow settles, so the overlay cannot stick", () => {

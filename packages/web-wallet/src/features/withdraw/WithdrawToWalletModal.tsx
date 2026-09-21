@@ -28,7 +28,6 @@ import {
 } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
 import { useUserFlowActive } from "../provingGate"
-import { openNotificationsPanel } from "../../ui/NotificationsPanel"
 import {
   advanceProvingSession,
   endProvingSession,
@@ -221,8 +220,7 @@ export function WithdrawToWalletModal({
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
       })
       void upsertSavedL1WalletContact({ address: recipient, name: walletName })
-      // Handed off: the sheet is gone, so the settled row in the panel is what the user returns to.
-      if (handedOff.current) return openNotificationsPanel()
+      // The proof landing is the end of the flow, handed off or not: show what it produced.
       onDone(record)
     } catch (e) {
       if (e === cancellation || isPasskeyCancelled(e)) {
