@@ -54,7 +54,7 @@ const COPY: Record<
     title: "Cancel this link",
     doneTitle: "Link cancelled",
     explainer:
-      "Nobody has claimed this link yet. Cancel it and the funds come back to your balance. If a claim lands first, this fails harmlessly and those funds stay with whoever claimed them.",
+      "Nobody has claimed this link yet. Cancel it and the funds come back to your balance.",
     cta: "Cancel link",
     windowLabel: "Cancellable until",
   },
