@@ -79,7 +79,7 @@ export function ClaimLinkModal({
           {link.memo && <ConfirmationSheetDetailRow label="Note" value={link.memo} />}
           <ConfirmationSheetDetailRow label="Date" value={rowTimestamp(Date.now())} />
           <ConfirmationSheetDetailRow
-            label="Tx Hash"
+            label="Tx hash"
             value={
               link.txHash ? (
                 <a

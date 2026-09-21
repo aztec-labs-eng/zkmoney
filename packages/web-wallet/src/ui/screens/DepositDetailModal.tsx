@@ -121,9 +121,9 @@ export function DepositDetailModal({
           </b>
         </DepositFact>
         {fundingTxHash ? (
-          <DepositHashFact label="Tx Hash" hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />
+          <DepositHashFact label="Tx hash" hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />
         ) : (
-          <DepositFact label="Tx Hash">
+          <DepositFact label="Tx hash">
             <b>--</b>
           </DepositFact>
         )}
