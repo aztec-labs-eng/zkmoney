@@ -114,7 +114,7 @@ pub contract ClaimFPC {
     /// What a registration-gated subscribe costs on top of the entrypoint overhead: the consumed
     /// message's nullifier, at L2_GAS_PER_NULLIFIER and one field of DA at DA_GAS_PER_FIELD. The two
     /// signature checks the gate also runs emit nothing. Pinned against the kernel's metering
-    /// constants and the measured table by the sdk's `claimFpcGasInventory.test.ts`.
+    /// constants and the measured table by the sdk's `claimFpcGasInventory.unit.test.ts`.
     #[abi(fpc_gate_gas)]
     global REGISTRATION_GATE_GAS: OverheadGas = OverheadGas { da_gas: 32, l2_gas: 16000 };
 

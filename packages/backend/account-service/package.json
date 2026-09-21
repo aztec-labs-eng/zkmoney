@@ -8,7 +8,7 @@
     "start": "tsx app.ts",
     "dev": "tsx watch app.ts",
     "test": "vitest run",
-    "test:ts": "vitest run",
+    "test:pg": "vitest run --config vitest.pg.config.ts",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed:blocklist": "tsx src/db/seed.ts",
     "db:up": "docker compose up -d",

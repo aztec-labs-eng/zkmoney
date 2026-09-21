@@ -1,3 +1,4 @@
+import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { devices, expect, test, type Page } from "@playwright/test"
 import {
   addVirtualAuthenticator,
@@ -33,8 +34,8 @@ const readIdentityMap = (page: Page) =>
   }, IDENTITY_MAP_KEY)
 
 /** Drive the claim wizard to the passkey ceremony; a laptop browser stops at the phone steps first. */
-async function startCreation(page: Page, browser: "laptop" | "phone") {
-  const handle = `pp${Date.now().toString(36)}`
+async function startCreation(page: Page, browser: "laptop" | "phone", caseId: string) {
+  const handle = suiteHandle(caseId)
   await page.goto(`/claim/${handle}`)
   await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
   await page.getByTestId("unlock-access").click()
@@ -66,7 +67,7 @@ test.describe("laptop", () => {
     test.setTimeout(300_000)
     await addVirtualAuthenticator(context, page, "laptop")
     forwardBrowserProblems(page)
-    await startCreation(page, "laptop")
+    await startCreation(page, "laptop", "pplaptop-roaming")
     await expectRecordedSlot(page, "first")
   })
 })
@@ -81,7 +82,7 @@ test.describe("phone", () => {
     test.setTimeout(300_000)
     await addVirtualAuthenticator(context, page, "phone")
     forwardBrowserProblems(page)
-    await startCreation(page, "phone")
+    await startCreation(page, "phone", "ppphone-platform")
     await expectRecordedSlot(page, "second")
   })
 
@@ -90,7 +91,7 @@ test.describe("phone", () => {
     // The laptop authenticator is a roaming USB key: a class a phone creation admits.
     await addVirtualAuthenticator(context, page, "laptop")
     forwardBrowserProblems(page)
-    await startCreation(page, "phone")
+    await startCreation(page, "phone", "ppphone-roaming")
     await expectRecordedSlot(page, "first")
   })
 })

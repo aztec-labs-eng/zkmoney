@@ -75,6 +75,7 @@ in docs and code.
 | `ops`     | [`mainnet-migration-checklist.md`](mainnet-migration-checklist.md) | Mainnet activation checklist: owner/value matrix, runtime and build configuration, dry-run limits, sequencing, smoke tests, and rollback expectations.                                                                                      |
 | `ops`     | [`reorg-verification.md`](reorg-verification.md)                   | Automated and manual procedures for forcing reorgs and verifying wallet demotion, recovery, and epoch-prune behavior.                                                                                                                       |
 | `ops`     | [`sandbox-e2e-runbook.md`](sandbox-e2e-runbook.md)                 | Exercising a wallet feature against the real local sandbox rather than demo fixtures: bring-up, health assertion, onboarding, DAI funding, swap-on-withdraw as the worked example, teardown, and the failure modes that surface as silence. |
+| `ops`     | [`ci-shared-e2e.md`](ci-shared-e2e.md)                             | Single-job shared E2E stack, native parallel lanes, suite isolation and reporting.                                                                                                                                                          |
 | `ops`     | [`mobile/sandbox.md`](mobile/sandbox.md)                           | Local mobile sandbox setup with the same Oxide manifest structure as hosted environments, including contract and service deployment, funding, app configuration, smoke checks, and troubleshooting.                                         |
 | `ops`     | [`analytics/environments.md`](analytics/environments.md)           | Staging/production metrics routing, project credentials, dashboard seeding, and release verification.                                                                                                                                       |
 | `ops`     | [`analytics/dashboards.md`](analytics/dashboards.md)               | Usage-metrics reporting layer: the ULT-719 outcome → PostHog panel / k=5 view mapping, five funnel dashboards, cross-cutting panels, the gated Postgres precision views, and durable error-report dashboards and operations.                |
@@ -102,6 +103,7 @@ in docs and code.
 | Lifecycle     | Document                                                               | Scope                                                                                     |
 | ------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `contributor` | [`conventions/sequence-diagrams.md`](conventions/sequence-diagrams.md) | Repository rules and preflight checklist for GitHub-renderable Mermaid sequence diagrams. |
+| `contributor` | [`conventions/package-graph.md`](conventions/package-graph.md)         | pnpm-owned non-mobile task graph, atomic package scripts, the Oxide build adapter, graph checks, and affected-task commands. |
 
 ## Historical retired bridge stack
 

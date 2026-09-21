@@ -7,6 +7,7 @@
     "@obsidion/account-service": "workspace:*",
     "@obsidion/backend": "workspace:*",
     "@obsidion/config-service-host": "workspace:*",
+    "@obsidion/e2e-harness": "workspace:*",
     "@obsidion/web-wallet": "workspace:*",
     "@obsidion/zkmoney-api": "workspace:*",
     "oidc-jwk-cron": "workspace:*"

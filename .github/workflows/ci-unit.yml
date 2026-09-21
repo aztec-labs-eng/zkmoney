@@ -1,11 +1,8 @@
-name: CI — Unit + Isolation Tests
+name: CI — Mobile Unit Tests
 
-# Reached only through ci.yml, which owns the triggers and path and draft gating — a direct
-# trigger here would double every run.
-#
-# Keep the one genuinely heavy setup (mobile + oxide) separate, and run independent suites as
-# parallel steps after their shared prerequisites have been built once.
-
+# The root package graph owns every non-mobile canonical task. This workflow exists only for the
+# nested mobile workspace, whose independent lockfile and platform overrides keep it outside that
+# graph until mobile is normalized separately.
 on:
   workflow_call:
     secrets:
@@ -13,113 +10,12 @@ on:
         required: true
 
 concurrency:
-  group: ci-unit-${{ github.ref }}
+  group: ci-mobile-unit-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  light:
-    name: Lightweight suites
-    runs-on: gantry-x64-8cpu
-    timeout-minutes: 15
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Setup pnpm store
-        run: .github/scripts/setup-pnpm.sh
-
-      - name: Cache pnpm store
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-
-
-      - name: Install root workspace
-        run: pnpm install --frozen-lockfile
-
-      # Build shared outputs before parallel execution. In particular, publish-manifest reads the
-      # config-client dist and zkmoney-api reads service-runtime; building inside their test steps
-      # would race the packages' own tests and typechecks on the shared filesystem.
-      - name: Build shared prerequisites
-        run: |
-          pnpm --filter @obsidion/core build
-          pnpm --filter @obsidion/config-client build
-          pnpm --filter @obsidion/passkey-web build
-          pnpm --filter @obsidion/service-runtime build
-
-      # These suites have no sandbox, ports or shared mutable runtime state. GitHub runs at most ten
-      # background steps at once and queues the rest; the implicit wait reports a failure only after
-      # every suite has finished.
-      - parallel:
-          - name: config-client
-            run: cd packages/config-client && pnpm test && pnpm typecheck:test
-
-          - name: passkey-web
-            run: cd packages/passkey-web && pnpm test && pnpm typecheck:test
-
-          - name: config-service-host
-            # Call Vitest directly: this package's pretest rebuilds config-client and core, which
-            # would delete their dist directories while sibling steps are reading them.
-            run: cd packages/backend/config-service && pnpm exec vitest run && pnpm build
-
-          - name: publish-manifest
-            run:
-              cd packages/backend && pnpm exec vitest run --config vitest.unit.config.ts
-              test/publishManifestContracts.test.ts
-
-          - name: service-runtime
-            run: cd packages/service-runtime && pnpm test && pnpm typecheck
-
-          - name: oidc-jwk-cron
-            # Its pretest rebuilds both shared prerequisites; they are already built above.
-            run: cd packages/backend/oidc-jwk-cron && pnpm exec vitest run
-
-          - name: zkmoney-api
-            run: cd packages/backend/zkmoney-api && pnpm test
-
-          - name: paylink-web
-            run: cd packages/paylink-web && pnpm test
-
-          - name: core-isolation
-            run: node scripts/verify-core-isolation.mjs
-
-          - name: core-prf-salt
-            # The package test script starts by rebuilding core; the shared build above already
-            # produced the dist that this test deliberately imports.
-            run: node --test packages/core/test/mskPrf.test.mjs
-
-          - name: metrics-environments
-            run: node --test scripts/metrics/*.test.mjs
-
-          - name: detect-domains
-            run: node --test .github/scripts/detect-domains.test.mjs
-
-          - name: check-manifest-factory
-            run: node --test .github/scripts/check-manifest-factory.test.mjs
-
-          - name: desired-wallet-publication
-            run:
-              node --test .github/scripts/canonical-*.test.mjs .github/scripts/desired-web-wallet.test.mjs
-              .github/scripts/assert-canonical-unmanaged.test.mjs .github/scripts/pool.test.mjs
-
-          - name: seed-envelope
-            run: node --test .github/scripts/publish-manifest.seed-envelope.test.mjs
-
-          - name: web-wallet-viewer-request
-            run:
-              node --test iac/modules/app-tier/modules/web-wallet/function/viewer-request.test.mjs
-
-  mobile-sdk:
-    name: Mobile + SDK suites
+  wallet:
+    name: wallet-mobile (Vitest)
     runs-on: gantry-x64-8cpu
     timeout-minutes: 30
 
@@ -142,7 +38,6 @@ jobs:
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@v1
         with:
-          # Authenticated GitHub API rate limit (1000 req/h vs anonymous 60 req/h).
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup pnpm store
@@ -152,7 +47,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.STORE_PATH }}
-          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          key: pnpm-store-${{ hashFiles('pnpm-lock.yaml', 'packages/mobile/pnpm-lock.yaml') }}
           restore-keys: pnpm-store-
 
       - name: Install root workspace
@@ -162,21 +57,10 @@ jobs:
         working-directory: packages/mobile
         run: pnpm install --frozen-lockfile
 
-      - name: Build vendor @oxide/* (oxide-client, tee)
-        # Mirrors the prebuild hook in packages/sdk/package.json.
-        run: node scripts/build-oxide-tee.mjs
+      - name: Build mobile test prerequisites
+        run: |
+          node scripts/build-oxide-tee.mjs
+          pnpm --filter @obsidion/core build
 
-      - name: Build @obsidion/core
-        run: pnpm --filter @obsidion/core build
-
-      - parallel:
-          - name: mobile-wallet (vitest)
-            run: cd packages/mobile/wallet-mobile && pnpm test
-
-          - name: sdk-transfer-meta
-            run: cd packages/sdk && CI=true pnpm exec vitest run transferMeta.test.ts
-
-          - name: sdk-msk-prf
-            run:
-              cd packages/sdk && CI=true pnpm exec vitest run scripts/mskPrf.test.ts
-              scripts/mskPrfReduction.test.ts
+      - name: Run mobile wallet tests
+        run: cd packages/mobile/wallet-mobile && pnpm test
