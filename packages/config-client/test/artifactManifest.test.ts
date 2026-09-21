@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto"
 import { describe, expect, it, vi } from "vitest"
 import {
+  artifactBlobUrl,
   artifactManifestUrl,
   createArtifactPinResolver,
   fetchArtifactManifest,
@@ -56,6 +57,21 @@ describe("artifactManifestUrl", () => {
   })
 })
 
+describe("artifactBlobUrl", () => {
+  it.each([
+    "https://cdn.zk.money/profiles/v5/current.json",
+    "https://cdn.zk.money/profiles/v5/0.5.1.json",
+  ])("derives the blob beside the profile at %s", (profileUrl) => {
+    expect(artifactBlobUrl(profileUrl, ARTIFACT_SHA)).toBe(
+      `https://cdn.zk.money/artifacts/v5/${ARTIFACT_SHA}.json`,
+    )
+  })
+
+  it("rejects a checksum that is not lowercase SHA-256", () => {
+    expect(() => artifactBlobUrl("https://cdn.zk.money/profiles/v5/current.json", "BAD")).toThrow()
+  })
+})
+
 describe("artifact manifest contract", () => {
   it("checks exact bytes and profile/version identity", async () => {
     const body = bytes(manifest())
@@ -101,6 +117,14 @@ describe("artifact manifest contract", () => {
         fetchImpl: async () => new Response(body),
       }),
     ).rejects.toThrow(/identifies as|for version/)
+  })
+
+  it("accepts a checksum-only entry", () => {
+    const entry = Object.values(manifest().classes)[0]!
+    const parsed = parseArtifactManifest(
+      manifest({ classes: { [CLASS_ID]: { ...entry, artifact: { sha256: ARTIFACT_SHA } } } }),
+    )
+    expect(parsed.classes[CLASS_ID]!.artifact).toEqual({ sha256: ARTIFACT_SHA })
   })
 
   it("rejects malformed and duplicate class ids", () => {
@@ -149,8 +173,41 @@ describe("createArtifactPinResolver", () => {
     })
     const [first, second] = await Promise.all([resolve(CLASS_ID), resolve(CLASS_ID)])
     expect(first).toEqual(second)
-    expect(first.sha256).toBe(ARTIFACT_SHA)
+    expect(first).toEqual({
+      url: `https://cdn.zk.money/artifacts/v5/${ARTIFACT_SHA}.json`,
+      sha256: ARTIFACT_SHA,
+    })
     expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  it("derives the blob URL from the profile URL when the manifest names none", async () => {
+    const entry = Object.values(manifest().classes)[0]!
+    const body = bytes(
+      manifest({ classes: { [CLASS_ID]: { ...entry, artifact: { sha256: ARTIFACT_SHA } } } }),
+    )
+    const resolve = createArtifactPinResolver({
+      profileUrl: "https://cdn.staging.zk.money/profiles/v5/current.json",
+      profileId: PROFILE_ID,
+      versionId: VERSION_ID,
+      expectedSha256: sha256(body),
+      fetchImpl: async () => new Response(body),
+    })
+    expect(await resolve(CLASS_ID)).toEqual({
+      url: `https://cdn.staging.zk.money/artifacts/v5/${ARTIFACT_SHA}.json`,
+      sha256: ARTIFACT_SHA,
+    })
+  })
+
+  it("refuses a named URL that is not where the profile's store serves the blob", async () => {
+    const body = bytes(manifest())
+    const resolve = createArtifactPinResolver({
+      profileUrl: "https://cdn.staging.zk.money/profiles/v5/current.json",
+      profileId: PROFILE_ID,
+      versionId: VERSION_ID,
+      expectedSha256: sha256(body),
+      fetchImpl: async () => new Response(body),
+    })
+    await expect(resolve(CLASS_ID)).rejects.toThrow(/names https:\/\/cdn\.zk\.money/)
   })
 
   it("keeps a legacy profile usable until an unbundled class needs its missing pin", async () => {

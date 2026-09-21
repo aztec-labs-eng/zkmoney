@@ -24,8 +24,9 @@
 # being moved off — the fallback is one deploy behind until build-web bakes the run's composed
 # document instead of the store. And for a generation with no current.json yet — a
 # MANIFEST_AZTEC_VERSION bump, or a tier's first stand-up — dispatch once with web_wallet unticked
-# (publishes and promotes the document), then once with only web_wallet ticked; a run that forgets
-# fails at build-web and publishes nothing.
+# and bootstrap_generation ticked (publishes and promotes the document, with an artifact closure
+# holding only that deployment's classes), then once with only web_wallet ticked; a run that
+# forgets fails at build-web and publishes nothing.
 
 name: Deploy zkMoney
 
@@ -51,6 +52,10 @@ on:
         required: false
         type: boolean
         default: true
+      bootstrap_generation:
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       target:
@@ -78,6 +83,11 @@ on:
         required: false
         type: boolean
         default: true
+      bootstrap_generation:
+        description: "Generation has no history yet (new tier or MANIFEST_AZTEC_VERSION bump) — start its artifact closure from this deployment"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   id-token: write
@@ -171,6 +181,7 @@ jobs:
         if: inputs.infra && inputs.contracts
         env:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+          BOOTSTRAP_GENERATION: ${{ inputs.bootstrap_generation }}
         run: .github/scripts/publish-artifacts.sh preflight "${{ inputs.target }}"
 
       - name: Snapshot current profile pointer
@@ -382,6 +393,7 @@ jobs:
         if: inputs.infra
         env:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+          BOOTSTRAP_GENERATION: ${{ inputs.bootstrap_generation }}
         run: .github/scripts/publish-artifacts.sh prepare "${{ inputs.target }}" "${{ github.sha }}"
 
       - uses: actions/upload-artifact@v4
@@ -531,12 +543,12 @@ jobs:
   publish-profile:
     name: Publish profile (${{ inputs.target }})
     needs: [prepare, toolchain, build-images, contracts, build-web]
-    # Only a contracts run authors the oxide pointer, so only it can hand the roll a version whose
-    # expectedGitSha matches the manifest this deploy read. Other runs keep following `current`.
-    # Infra too: this writes the same document finalize promotes, and an entry missing a slice is
-    # the incomplete one the publisher rejects. Otherwise the roll's own gate, so a run that cannot
-    # reach the roll never writes the store.
-    if: ${{ !cancelled() && inputs.backend && inputs.infra && inputs.contracts && needs.prepare.result == 'success' && needs.build-images.result == 'success' && needs.contracts.result == 'success' && (!inputs.web_wallet || needs.build-web.result == 'success') }}
+    # Runs on every run that ticks both slices, backend or not: the artifact release and the
+    # version it pins are one publication, and finalize only ever promotes what this wrote. Only a
+    # contracts run authors the oxide pointer, so only such a run can hand the roll a version whose
+    # expectedGitSha matches the manifest this deploy read; an entry missing a slice is the
+    # incomplete one the publisher rejects.
+    if: ${{ !cancelled() && inputs.infra && inputs.contracts && needs.prepare.result == 'success' && (!inputs.backend || needs.build-images.result == 'success') && needs.contracts.result == 'success' && (!inputs.web_wallet || needs.build-web.result == 'success') }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 30
@@ -625,11 +637,12 @@ jobs:
 
   finalize:
     name: Promote (${{ inputs.target }})
-    needs: [prepare, toolchain, contracts, roll, publish-web]
+    needs: [prepare, toolchain, contracts, publish-profile, roll, publish-web]
     # Promotion requires a complete entry for this commit, so both profile-producing layers must
-    # have run. A partial-layer deploy leaves the profile store untouched instead of asking the
-    # publisher to reject an incomplete entry. Every selected downstream layer must have SUCCEEDED.
-    if: ${{ !cancelled() && inputs.infra && inputs.contracts && needs.prepare.result == 'success' && needs.contracts.result == 'success' && (!inputs.backend || needs.roll.result == 'success') && (!inputs.web_wallet || needs.publish-web.result == 'success') }}
+    # have run and publish-profile must have written the version and its artifact release. A
+    # partial-layer deploy leaves the profile store untouched instead of asking the publisher to
+    # reject an incomplete entry. Every selected downstream layer must have SUCCEEDED.
+    if: ${{ !cancelled() && inputs.infra && inputs.contracts && needs.prepare.result == 'success' && needs.contracts.result == 'success' && needs['publish-profile'].result == 'success' && (!inputs.backend || needs.roll.result == 'success') && (!inputs.web_wallet || needs.publish-web.result == 'success') }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 60

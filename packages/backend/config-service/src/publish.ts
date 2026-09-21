@@ -38,8 +38,6 @@ export interface PublishOptions {
   now?: () => Date
   artifactManifestPaths?: string[]
   artifactBlobPaths?: string[]
-  /** Public CDN origin for this bucket, e.g. https://cdn.staging.zk.money. */
-  publicOrigin?: string
 }
 
 export interface PublishObject {
@@ -79,22 +77,6 @@ const GENERATION = /^[a-z0-9][a-z0-9-]*$/
 const SHA256 = /^[0-9a-f]{64}$/
 
 const digest = (body: string) => createHash("sha256").update(body).digest("hex")
-
-function publicOrigin(value: string | undefined): string | undefined {
-  if (value === undefined) return undefined
-  const url = new URL(value)
-  if (
-    url.protocol !== "https:" ||
-    url.username ||
-    url.password ||
-    url.pathname !== "/" ||
-    url.search ||
-    url.hash
-  ) {
-    throw new Error("publicOrigin must be a bare HTTPS origin without credentials")
-  }
-  return url.origin
-}
 
 interface LoadedManifest {
   body: string
@@ -151,11 +133,7 @@ export function planPublish(options: PublishOptions): PublishPlan {
       })
     : profile
 
-  const origin = publicOrigin(options.publicOrigin)
   const loadedManifests = loadArtifactManifests(options.artifactManifestPaths ?? [])
-  if (loadedManifests.length > 0 && !origin) {
-    throw new Error("publicOrigin is required when artifact manifests are published")
-  }
   const manifestsByVersion = new Map<string, LoadedManifest>()
   const artifactReferences = new Map<string, RequiredArtifactObject>()
   for (const loaded of loadedManifests) {
@@ -184,9 +162,10 @@ export function planPublish(options: PublishOptions): PublishPlan {
     manifestsByVersion.set(manifest.versionId, loaded)
     for (const item of Object.values(manifest.classes)) {
       const { sha256, url } = item.artifact
-      const expectedUrl = `${origin}/artifacts/${options.generation}/${sha256}.json`
-      if (url !== expectedUrl) {
-        throw new Error(`artifact ${sha256} URL must be ${expectedUrl}, got ${url}`)
+      // Clients derive the URL from the profile URL; a pre-0.14.0 manifest naming one must agree on the path.
+      const expectedPath = `/artifacts/${options.generation}/${sha256}.json`
+      if (url !== undefined && new URL(url).pathname !== expectedPath) {
+        throw new Error(`artifact ${sha256} URL must end in ${expectedPath}, got ${url}`)
       }
       artifactReferences.set(sha256, {
         key: `artifacts/${options.generation}/${sha256}.json`,
@@ -348,7 +327,6 @@ interface CliArgs {
   stamp: boolean
   artifactManifestPaths: string[]
   artifactBlobPaths: string[]
-  publicOrigin?: string
   artifactsOnly: boolean
 }
 
@@ -361,7 +339,6 @@ function parseArgs(argv: string[]): CliArgs {
   let stamp = true
   const artifactManifestPaths: string[] = []
   const artifactBlobPaths: string[] = []
-  let publicOrigin = process.env.CONFIG_SERVICE_PUBLIC_ORIGIN
   let artifactsOnly = false
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
@@ -374,7 +351,6 @@ function parseArgs(argv: string[]): CliArgs {
     else if (arg === "--no-stamp") stamp = false
     else if (arg === "--artifact-manifest") artifactManifestPaths.push(argv[++i])
     else if (arg === "--artifact-blob") artifactBlobPaths.push(argv[++i])
-    else if (arg === "--public-origin") publicOrigin = argv[++i]
     else if (arg === "--artifacts-only") artifactsOnly = true
     else throw new Error(`unknown argument: ${arg}`)
   }
@@ -390,7 +366,6 @@ function parseArgs(argv: string[]): CliArgs {
     stamp,
     artifactManifestPaths,
     artifactBlobPaths,
-    publicOrigin,
     artifactsOnly,
   }
 }

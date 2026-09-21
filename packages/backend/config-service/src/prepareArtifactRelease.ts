@@ -6,10 +6,13 @@ import { loadContractArtifact, type ContractArtifact } from "@aztec/stdlib/abi"
 import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import type { NoirCompiledContract } from "@aztec/stdlib/noir"
 import {
+  isL2ContractEntry,
+  isSupportedVersion,
   parseArtifactManifest,
   parseConfigProfile,
   type ArtifactManifest,
   type ConfigProfile,
+  type ConfigVersion,
 } from "@obsidion/config-client"
 
 const SHA256 = /^[0-9a-f]{64}$/
@@ -24,12 +27,22 @@ export interface CompiledArtifactSource {
   value: unknown
 }
 
+/** The promoted base whose closure this release carries forward; absent only for a generation with no history. */
+export interface ArtifactHistory {
+  profile: ConfigProfile
+  manifestBody: string
+}
+
 export interface PrepareArtifactReleaseInput {
   profile: ConfigProfile
-  previousProfile: ConfigProfile
-  previousManifestBody: string
+  previous?: ArtifactHistory
   compiledArtifacts: CompiledArtifactSource[]
-  generation: string
+}
+
+export interface SkippedArtifact {
+  name: string
+  classId: string
+  sourcePath: string
 }
 
 export interface PreparedArtifactRelease {
@@ -39,6 +52,8 @@ export interface PreparedArtifactRelease {
   manifestBody: string
   manifestSha256: string
   blobs: Array<{ body: string; sha256: string; sourcePath: string }>
+  /** Compiled classes left out: not required by the profile and not a successor of a historical name. */
+  skipped: SkippedArtifact[]
 }
 
 type ClassIdForArtifact = (artifact: unknown) => Promise<string>
@@ -48,41 +63,55 @@ function selectedVersion(profile: ConfigProfile, label: string) {
   if (ids.length !== 1 || ids[0] !== profile.current) {
     throw new Error(`${label} must contain only its selected version`)
   }
-  return { versionId: profile.current, entry: profile.versions[profile.current]! }
+  const entry = profile.versions[profile.current]!
+  if (!isSupportedVersion(entry)) {
+    throw new Error(`${label} version ${profile.current} uses an unsupported entry schema`)
+  }
+  return { versionId: profile.current, entry }
 }
 
-function collectClassIds(value: unknown, found = new Set<string>()): Set<string> {
-  if (Array.isArray(value)) {
-    for (const item of value) collectClassIds(item, found)
-    return found
+function requiredClassIds(entry: ConfigVersion): Set<string> {
+  const ids = new Set<string>()
+  for (const contract of Object.values(entry.contracts)) {
+    if (isL2ContractEntry(contract)) ids.add(contract.classId.toLowerCase())
   }
-  if (!value || typeof value !== "object") return found
-  for (const [key, child] of Object.entries(value)) {
-    if (key === "classId" && typeof child === "string" && CLASS_ID.test(child)) {
-      found.add(child)
-    } else {
-      collectClassIds(child, found)
-    }
-  }
-  return found
+  return ids
 }
 
-function artifactOrigin(manifest: ArtifactManifest, generation: string): string {
-  let origin: string | undefined
-  for (const entry of Object.values(manifest.classes)) {
-    const { sha256, url } = entry.artifact
-    const parsed = new URL(url)
-    const expectedPath = `/artifacts/${generation}/${sha256}.json`
-    if (parsed.pathname !== expectedPath || parsed.search || parsed.hash) {
-      throw new Error(`previous artifact ${sha256} URL must end in ${expectedPath}`)
-    }
-    if (origin && parsed.origin !== origin) {
-      throw new Error(`previous artifact manifest mixes public origins`)
-    }
-    origin = parsed.origin
+/** The previous closure, checksums only: clients derive each blob's URL from the profile URL. */
+function carriedClasses(profile: ConfigProfile, previous: ArtifactHistory): ArtifactManifest["classes"] {
+  const { versionId: previousVersionId, entry: previousEntry } = selectedVersion(
+    previous.profile,
+    "previous profile",
+  )
+  if (profile.profileId !== previous.profile.profileId) {
+    throw new Error(
+      `profile ${profile.profileId} cannot carry history from ${previous.profile.profileId}`,
+    )
   }
-  if (!origin) throw new Error("previous artifact manifest has no classes to carry forward")
-  return origin
+  if (!previousEntry.artifactManifestSha256) {
+    throw new Error(
+      `previous profile ${previousVersionId} has no artifact manifest pin; bootstrap it before deploying another version`,
+    )
+  }
+  const previousSha256 = digest(previous.manifestBody)
+  if (previousEntry.artifactManifestSha256 !== previousSha256) {
+    throw new Error(
+      `previous profile pins artifact manifest ${previousEntry.artifactManifestSha256}, got ${previousSha256}`,
+    )
+  }
+  const manifest = parseArtifactManifest(JSON.parse(previous.manifestBody))
+  if (manifest.profileId !== profile.profileId || manifest.versionId !== previousVersionId) {
+    throw new Error(
+      `previous artifact manifest identifies as ${manifest.profileId}/${manifest.versionId}, expected ${profile.profileId}/${previousVersionId}`,
+    )
+  }
+  return Object.fromEntries(
+    Object.entries(manifest.classes).map(([classId, { name, artifact }]) => [
+      classId,
+      { name, artifact: { sha256: artifact.sha256 } },
+    ]),
+  )
 }
 
 export async function prepareArtifactRelease(
@@ -95,42 +124,13 @@ export async function prepareArtifactRelease(
     ).id.toString(),
 ): Promise<PreparedArtifactRelease> {
   const { versionId, entry } = selectedVersion(input.profile, "profile")
-  const { versionId: previousVersionId, entry: previousEntry } = selectedVersion(
-    input.previousProfile,
-    "previous profile",
-  )
-  if (input.profile.profileId !== input.previousProfile.profileId) {
-    throw new Error(
-      `profile ${input.profile.profileId} cannot carry history from ${input.previousProfile.profileId}`,
-    )
-  }
-
-  const previousSha256 = digest(input.previousManifestBody)
-  if (!previousEntry.artifactManifestSha256) {
-    throw new Error(
-      `previous profile ${previousVersionId} has no artifact manifest pin; bootstrap it before deploying another version`,
-    )
-  }
-  if (previousEntry.artifactManifestSha256 !== previousSha256) {
-    throw new Error(
-      `previous profile pins artifact manifest ${previousEntry.artifactManifestSha256}, got ${previousSha256}`,
-    )
-  }
-  const previousManifest = parseArtifactManifest(JSON.parse(input.previousManifestBody))
-  if (
-    previousManifest.profileId !== input.profile.profileId ||
-    previousManifest.versionId !== previousVersionId
-  ) {
-    throw new Error(
-      `previous artifact manifest identifies as ${previousManifest.profileId}/${previousManifest.versionId}, expected ${input.profile.profileId}/${previousVersionId}`,
-    )
-  }
-
-  const origin = artifactOrigin(previousManifest, input.generation)
-  const classes = { ...previousManifest.classes }
+  const classes: ArtifactManifest["classes"] = input.previous
+    ? carriedClasses(input.profile, input.previous)
+    : {}
   const historicalNames = new Set(Object.values(classes).map((item) => item.name))
-  const requiredClassIds = collectClassIds(entry.contracts)
+  const required = requiredClassIds(entry)
   const blobs: PreparedArtifactRelease["blobs"] = []
+  const skipped: SkippedArtifact[] = []
 
   for (const source of input.compiledArtifacts) {
     if (!source.value || typeof source.value !== "object") continue
@@ -142,21 +142,18 @@ export async function prepareArtifactRelease(
     if (!CLASS_ID.test(classId)) {
       throw new Error(`${source.path}: computed invalid class id ${classId}`)
     }
-    if (!historicalNames.has(name) && !requiredClassIds.has(classId)) continue
     if (classes[classId]) continue
+    if (!historicalNames.has(name) && !required.has(classId)) {
+      skipped.push({ name, classId, sourcePath: source.path })
+      continue
+    }
 
     const sha256 = digest(source.body)
-    classes[classId] = {
-      name,
-      artifact: {
-        url: `${origin}/artifacts/${input.generation}/${sha256}.json`,
-        sha256,
-      },
-    }
+    classes[classId] = { name, artifact: { sha256 } }
     blobs.push({ body: source.body, sha256, sourcePath: source.path })
   }
 
-  for (const classId of requiredClassIds) {
+  for (const classId of required) {
     if (!classes[classId]) {
       throw new Error(
         `profile ${versionId} requires class ${classId}, but it is neither historical nor present in the compiled artifacts`,
@@ -179,7 +176,7 @@ export async function prepareArtifactRelease(
     },
   })
 
-  return { profile, versionId, manifest, manifestBody, manifestSha256, blobs }
+  return { profile, versionId, manifest, manifestBody, manifestSha256, blobs, skipped }
 }
 
 function artifactSources(root: string): CompiledArtifactSource[] {
@@ -213,10 +210,9 @@ function writeAtomic(path: string, body: string) {
 
 interface CliArgs {
   profilePath: string
-  previousProfilePath: string
-  previousManifestPath: string
+  previousProfilePath?: string
+  previousManifestPath?: string
   artifactRoot: string
-  generation: string
 }
 
 function parseArgs(argv: string[]): CliArgs {
@@ -234,12 +230,16 @@ function parseArgs(argv: string[]): CliArgs {
     if (!value) throw new Error(`${name} is required`)
     return value
   }
+  const previousProfilePath = values.get("--previous-profile")
+  const previousManifestPath = values.get("--previous-manifest")
+  if ((previousProfilePath === undefined) !== (previousManifestPath === undefined)) {
+    throw new Error("--previous-profile and --previous-manifest come together")
+  }
   return {
     profilePath: required("--profile"),
-    previousProfilePath: required("--previous-profile"),
-    previousManifestPath: required("--previous-manifest"),
+    previousProfilePath,
+    previousManifestPath,
     artifactRoot: required("--artifact-root"),
-    generation: required("--generation"),
   }
 }
 
@@ -248,12 +248,17 @@ async function main() {
   if (!statSync(args.artifactRoot).isDirectory()) {
     throw new Error(`${args.artifactRoot} is not a compiled artifact directory`)
   }
+  const previous: ArtifactHistory | undefined =
+    args.previousProfilePath && args.previousManifestPath
+      ? {
+          profile: parseConfigProfile(JSON.parse(readFileSync(args.previousProfilePath, "utf8"))),
+          manifestBody: readFileSync(args.previousManifestPath, "utf8"),
+        }
+      : undefined
   const prepared = await prepareArtifactRelease({
     profile: parseConfigProfile(JSON.parse(readFileSync(args.profilePath, "utf8"))),
-    previousProfile: parseConfigProfile(JSON.parse(readFileSync(args.previousProfilePath, "utf8"))),
-    previousManifestBody: readFileSync(args.previousManifestPath, "utf8"),
+    previous,
     compiledArtifacts: artifactSources(args.artifactRoot),
-    generation: args.generation,
   })
 
   const releaseDir = join(dirname(args.profilePath), "artifact-release")
@@ -271,6 +276,13 @@ async function main() {
       Object.keys(prepared.manifest.classes).length
     } classes, ${prepared.blobs.length} new compiled blobs, manifest ${prepared.manifestSha256}`,
   )
+  if (prepared.skipped.length > 0) {
+    console.log(
+      `skipped ${prepared.skipped.length} compiled classes the profile does not require: ${prepared.skipped
+        .map((item) => `${item.name} ${item.classId}`)
+        .join(", ")}`,
+    )
+  }
   console.log(`profile: ${args.profilePath}`)
   console.log(`manifest: ${manifestPath}`)
   if (prepared.blobs.length > 0) console.log(`blobs: ${blobDir}`)

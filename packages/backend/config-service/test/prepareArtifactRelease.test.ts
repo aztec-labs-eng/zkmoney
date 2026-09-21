@@ -59,8 +59,7 @@ function fixture() {
 
   return {
     profile,
-    previousProfile,
-    previousManifestBody,
+    previous: { profile: previousProfile, manifestBody: previousManifestBody },
     compiledArtifacts,
     classIdForArtifact,
   }
@@ -69,10 +68,7 @@ function fixture() {
 describe("prepareArtifactRelease", () => {
   it("carries history, adds current compiled classes and pins the exact generated manifest", async () => {
     const input = fixture()
-    const result = await prepareArtifactRelease(
-      { ...input, generation: "v5" },
-      input.classIdForArtifact,
-    )
+    const result = await prepareArtifactRelease(input, input.classIdForArtifact)
 
     expect(Object.keys(result.manifest.classes)).toEqual([
       OLD_CLASS,
@@ -80,36 +76,46 @@ describe("prepareArtifactRelease", () => {
       HISTORIC_SUCCESSOR_CLASS,
     ])
     expect(result.manifest.versionId).toBe("0.2.0")
-    expect(result.manifest.classes[OLD_CLASS].artifact.sha256).toBe(
-      JSON.parse(input.previousManifestBody).classes[OLD_CLASS].artifact.sha256,
-    )
-    expect(result.manifest.classes[NEW_CLASS].artifact.url).toBe(
-      `https://cdn.staging.zk.money/artifacts/v5/${
-        result.blobs.find((blob) => blob.sourcePath === "NewWalletContract.json")!.sha256
-      }.json`,
-    )
+    // Checksums only, the carried entry's URL included: clients derive blob URLs from the profile URL.
+    expect(result.manifest.classes[OLD_CLASS].artifact).toEqual({
+      sha256: JSON.parse(input.previous.manifestBody).classes[OLD_CLASS].artifact.sha256,
+    })
+    expect(result.manifest.classes[NEW_CLASS].artifact).toEqual({
+      sha256: result.blobs.find((blob) => blob.sourcePath === "NewWalletContract.json")!.sha256,
+    })
     expect(result.blobs.map((blob) => blob.sourcePath)).toEqual([
       "NewWalletContract.json",
       "PaylinkDirect.json",
+    ])
+    expect(result.skipped).toEqual([
+      { name: "TestOnlyContract", classId: IRRELEVANT_CLASS, sourcePath: "TestOnlyContract.json" },
     ])
     expect(result.profile.versions["0.2.0"].artifactManifestSha256).toBe(
       digest(result.manifestBody),
     )
   })
 
+  it("starts a generation with no history from the classes the profile requires", async () => {
+    const input = fixture()
+    const result = await prepareArtifactRelease(
+      { ...input, previous: undefined },
+      input.classIdForArtifact,
+    )
+    expect(Object.keys(result.manifest.classes)).toEqual([NEW_CLASS])
+    expect(result.skipped.map((item) => item.name)).toEqual(["PaylinkDirect", "TestOnlyContract"])
+  })
+
   it("refuses to lose a class required by the new profile", async () => {
     const input = fixture()
     input.compiledArtifacts = []
-    await expect(
-      prepareArtifactRelease({ ...input, generation: "v5" }, input.classIdForArtifact),
-    ).rejects.toThrow(NEW_CLASS)
+    await expect(prepareArtifactRelease(input, input.classIdForArtifact)).rejects.toThrow(NEW_CLASS)
   })
 
   it("refuses history whose bytes do not match the previous profile pin", async () => {
     const input = fixture()
-    input.previousManifestBody += " "
-    await expect(
-      prepareArtifactRelease({ ...input, generation: "v5" }, input.classIdForArtifact),
-    ).rejects.toThrow(/pins artifact manifest/)
+    input.previous.manifestBody += " "
+    await expect(prepareArtifactRelease(input, input.classIdForArtifact)).rejects.toThrow(
+      /pins artifact manifest/,
+    )
   })
 })

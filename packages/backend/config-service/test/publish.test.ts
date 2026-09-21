@@ -116,7 +116,6 @@ describe("planPublish", () => {
     const result = plan({
       profilePath,
       stamp: false,
-      publicOrigin: "https://cdn.staging.zk.money",
       artifactManifestPaths: [manifestPath],
       artifactBlobPaths: [blobPath],
     })
@@ -131,6 +130,35 @@ describe("planPublish", () => {
     expect(result.objects[3].immutable).toBe(false)
     expect(result.objects.every((object) => /^[0-9a-f]{64}$/.test(object.sha256))).toBe(true)
     expect(result.requiredArtifactObjects).toEqual([])
+  })
+
+  it("takes checksum-only entries and refuses a named URL on another path", () => {
+    const doc = stagingDoc()
+    const versionId = doc.current
+    const sha = "a".repeat(64)
+    const write = (artifact: Record<string, string>) => {
+      const body = JSON.stringify({
+        schemaVersion: "1",
+        profileId: doc.profileId,
+        versionId,
+        classes: { [`0x${"1".repeat(64)}`]: { name: "sipaBroadcaster", artifact } },
+      })
+      doc.versions[versionId].artifactManifestSha256 = createHash("sha256").update(body).digest("hex")
+      const dir = mkdtempSync(join(tmpdir(), "artifact-url-test-"))
+      const manifestPath = join(dir, `${versionId}.json`)
+      writeFileSync(manifestPath, body)
+      return {
+        profilePath: join(writeProfilesDir([doc]), `${doc.profileId}.json`),
+        stamp: false,
+        artifactManifestPaths: [manifestPath],
+      }
+    }
+    expect(plan(write({ sha256: sha })).requiredArtifactObjects).toEqual([
+      { key: `artifacts/v5/${sha}.json` },
+    ])
+    expect(() =>
+      plan(write({ sha256: sha, url: `https://cdn.staging.zk.money/artifacts/${sha}.json` })),
+    ).toThrow(/must end in/)
   })
 
   it("requires exact profile/manifest checksum agreement", () => {
@@ -152,7 +180,6 @@ describe("planPublish", () => {
       plan({
         profilePath: join(writeProfilesDir([doc]), `${doc.profileId}.json`),
         stamp: false,
-        publicOrigin: "https://cdn.staging.zk.money",
         artifactManifestPaths: [manifestPath],
       }),
     ).toThrow(/pins artifact manifest/)
@@ -180,7 +207,6 @@ describe("planPublish", () => {
 
     const result = plan({
       profilePath: join(writeProfilesDir([doc]), `${doc.profileId}.json`),
-      publicOrigin: "https://cdn.staging.zk.money",
       artifactManifestPaths: [manifestPath],
     })
     const manifestObject = result.objects.find((object) => object.key.startsWith("artifacts/"))!
