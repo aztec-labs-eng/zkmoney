@@ -35,7 +35,7 @@ test("visitor with no account withdraws a direct paylink as USDC through the rel
   await page.getByRole("button", { name: "Confirm", exact: true }).click()
   await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
   await page.getByTestId("paylink-create").click()
-  await raceErrorModal(page, "Additional information")
+  await raceErrorModal(page, "Date created")
   await page.getByRole("button", { name: "Copy paylink" }).click()
   const link = await page.evaluate(() => navigator.clipboard.readText())
   expect(link).toContain("/link#")

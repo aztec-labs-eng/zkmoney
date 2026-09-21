@@ -72,7 +72,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await page.getByTestId("paylink-create").click()
   // The link's own detail sheet opens over Activity as soon as the passkey ceremony ends; the
   // deposit proves behind it and lands as a notification.
-  await raceErrorModal(page, "Additional information")
+  await raceErrorModal(page, "Date created")
   await raceErrorModal(page, "Paylink created")
   // `sponsor` reverts without a subscription note, so the sponsored create + claim landing is what
   // proves the subscribe. The NameClaim artifacts are deliberately KEPT: subscription nullifiers are
@@ -98,7 +98,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await page.getByRole("button", { name: "Confirm" }).click()
   await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
   await page.getByTestId("paylink-create").click()
-  await raceErrorModal(page, "Additional information")
+  await raceErrorModal(page, "Date created")
   await raceErrorModal(page, "Paylink created")
   const linkUrl = await copyLink(page)
   // The recipient has no local row, so its view reads `from_claimable` off the escrow note.
@@ -146,7 +146,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
     timeout: 180_000,
   })
   await page.getByTestId("paylink-create").click()
-  await raceErrorModal(page, "Additional information")
+  await raceErrorModal(page, "Date created")
   await raceErrorModal(page, "Paylink created")
 
   const emailLinkUrl = await copyLink(page)

@@ -20,7 +20,6 @@ import {
   ConfirmationSheetDetailRow,
   GradientInitialAvatar,
   Icon,
-  IconCircle,
   PrimaryGradientButton,
   Spinner,
   StatusBadge,
@@ -293,19 +292,6 @@ export function TxDetailModal({
               leadingIcon={copied ? "check" : "file-copy"}
               onClick={() => void copy(row.paylink!)}
             />
-          </div>
-          <div className="ww-txd__info">
-            <span className="ww-txd__info-title">Additional information</span>
-            <div className="ww-send-option">
-              <IconCircle name="clock-outline" size={40} glyphSize={18} />
-              <span className="ww-send-option__text">
-                <span>Link expiry</span>
-                <span>
-                  After expiry, this paylink can no longer be used. To send again, generate a new
-                  paylink.
-                </span>
-              </span>
-            </div>
           </div>
           {recovery && fragment && row.paylinkRow && (
             <PrimaryGradientButton
