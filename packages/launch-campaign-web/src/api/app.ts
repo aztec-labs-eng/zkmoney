@@ -25,6 +25,7 @@ import {
   INVITE_COOKIE_NAME,
   OG_IMAGE_HEIGHT,
   OG_IMAGE_WIDTH,
+  inviteTagFromPath,
   ogImageKey,
 } from "../../lib/invite/constants"
 import { EDGE_VIEWER_IP_HEADER, ORIGIN_VERIFY_HEADER } from "../../lib/originTrust"
@@ -44,6 +45,7 @@ import {
   createInlineBackgroundTasks,
   ensureInviteLinks,
   findInviteByCode,
+  findInviteByHandle,
   recordInviteVisit,
 } from "./invites"
 import {
@@ -88,7 +90,6 @@ const OG_KEY_RE = /^og\/[a-z0-9_.-]{1,64}\.png$/
 const ELIGIBILITY_CATEGORIES: number[] = Object.values(ELIGIBLE_ADDRESS_CATEGORY_ID)
 
 const MINUTE = 60_000
-
 
 /** The transport peer: the dev server's Node socket or the API Gateway event, duck-typed off c.env
  * (no AWS imports). Unspoofable, but behind the Vercel rewrite it is the edge, not the viewer. */
@@ -296,7 +297,10 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
    * untouched.
    */
   app.post("/api/auth/update-user", async (c, next) => {
-    const body = (await c.req.raw.clone().json().catch(() => null)) as Record<string, unknown> | null
+    const body = (await c.req.raw
+      .clone()
+      .json()
+      .catch(() => null)) as Record<string, unknown> | null
     if (!body || typeof body !== "object" || !("handle" in body)) return next()
     const { bootstrapAddress, ...rest } = body
     if (typeof bootstrapAddress !== "string" || !isAddress(bootstrapAddress)) {
@@ -700,13 +704,22 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   /**
    * The invite landing page: records the visit, drops the attribution cookie, and serves OG meta
    * tags (crawlers read these; the per-link card is the og:image, the static site card the
-   * fallback) with an instant redirect to the main site for humans. Unknown codes redirect without tracking. Mounted twice: /invite/:code
-   * is the public path (the Vercel rewrite and the invite-domain middleware both target it), and
+   * fallback) with an instant redirect to the main site for humans. Unknown codes and tags redirect
+   * without tracking. Mounted twice: /invite/:code is the public path (the Vercel rewrite and both
+   * invite-domain edges target it, for the coded and the @tag form alike), and
    * /api/invite-visit/:code keeps the pre-AWS URL working.
    */
   const inviteVisit = async (c: Context) => {
-    const code = c.req.param("code") ?? ""
-    const link = INVITE_CODE_RE.test(code) ? await findInviteByCode(db, code) : null
+    const segment = c.req.param("code") ?? ""
+    // The public form of the link is invite.zk.money/@{tag}: the prefix decides the lookup, so a
+    // tag that spells a code (or a code that spells a tag) never credits the other owner. A tag
+    // resolves to its owner's general-invite link, so attribution still rides the coded cookie.
+    const tag = inviteTagFromPath(segment)
+    const link = tag
+      ? await findInviteByHandle(db, tag)
+      : INVITE_CODE_RE.test(segment)
+      ? await findInviteByCode(db, segment)
+      : null
     const siteUrl = requestSiteUrl(c, ctx)
     if (!link) return c.redirect(siteUrl, 302)
 
@@ -753,7 +766,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta property="og:site_name" content="zk.money" />
 <meta property="og:title" content="You&rsquo;re invited to zk.money" />
-<meta property="og:description" content="Private payments with public tags. Join the waitlist for the new zk.money." />
+<meta property="og:description" content="Private payments with public tags. Reserve your zk.money tag." />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="${escapeHtml(`${ctx.inviteBaseUrl}/${link.code}`)}" />
 <meta property="og:image" content="${escapeHtml(ogImageUrl)}" />

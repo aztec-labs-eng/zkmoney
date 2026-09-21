@@ -3,15 +3,7 @@
 // definitions land with ULT-453 (queue positioning). Nothing outside this
 // module hardcodes a dynamic value.
 
-export type RoleId = "past-zk-user" | "aztec-sale"
-
-/** Role priority: past zk.money user outranks $AZTEC sale participant. */
-export const ROLE_ORDER: RoleId[] = ["past-zk-user", "aztec-sale"]
-
-export const ROLE_LABELS: Record<RoleId, string> = {
-  "past-zk-user": "Past zk.money user",
-  "aztec-sale": "$AZTEC sale participant",
-}
+export type RoleId = "past-zk-user"
 
 export interface WaitlistUser {
   /** The picked name, without the @ (registration-fee.md Campaign). */
@@ -30,20 +22,18 @@ export interface QueueStats {
   /** Spots moved up today ("+X spots today!"). */
   deltaToday: number
   estimatedWaitDays: number
-  /** Rolling 24h count of join completions (landing page counter). */
-  joined24h: number
 }
 
 export type SignOutcome = "success" | "already-claimed" | "failure"
 
-/** Pre-filled X post draft used by both share-tag entry points. */
+/** Pre-filled X post draft; the compose helper appends the invite link line. */
 export const SHARE_POST_DRAFT =
-  "No one should see what I spend my money on. Now, no one can. Public tags... private everything else. Powered by zk.money."
+  "No one should see what I spend my money on. Now, no one can. Public tags, private everything else."
 
 // ---------------------------------------------------------------------------
 // Dev knobs: make every state reachable without editing code. Driven by the
 // dev panel (gear button) and by URL params, e.g.
-//   ?screen=queue  ?lookup=two-roles  ?sign=already-claimed  ?waiver=expired  ?reset=1
+//   ?screen=queue  ?lookup=one-role  ?sign=already-claimed  ?waiver=expired  ?reset=1
 // Active in dev builds; production builds must opt in with VITE_ENABLE_DEV_TOOLS=true
 // (set on Vercel previews while the front end runs on mocks).
 // ---------------------------------------------------------------------------
@@ -61,10 +51,10 @@ export type CampaignEnv = "local" | "dev" | "staging" | "prod"
 export const CAMPAIGN_ENV: CampaignEnv = import.meta.env.DEV
   ? "local"
   : import.meta.env.VITE_CAMPAIGN_ENV === "prod"
-    ? "prod"
-    : import.meta.env.VITE_CAMPAIGN_ENV === "staging"
-      ? "staging"
-      : "dev"
+  ? "prod"
+  : import.meta.env.VITE_CAMPAIGN_ENV === "staging"
+  ? "staging"
+  : "dev"
 
 export const IS_PRODUCTION = CAMPAIGN_ENV === "prod"
 
@@ -73,7 +63,7 @@ export type WaiverPolicy = "auto" | "free" | "expired"
 
 export interface DevKnobs {
   /** Outcome of the next address lookup. "auto" runs the real local tree check (src/eligibility). */
-  lookup: "auto" | "not-found" | "one-role" | "two-roles"
+  lookup: "auto" | "not-found" | "one-role" | "claimed"
   /** Free-tag window for the deposit quote. */
   waiver: WaiverPolicy
   /** Outcome of the next signature attempt. "success" runs the real sign/prove/submit flow. */
@@ -91,14 +81,11 @@ export const devKnobs: DevKnobs = {
 
 // ---------------------------------------------------------------------------
 // Persistence. Client-side for now; each key is a stand-in for a field on the
-// server-side user record at integration time. NOTIF_SEEN in particular MUST
-// move server-side, otherwise the notifications modal reappears on a new
-// device or after a cache clear (see ULT-562).
+// server-side user record at integration time.
 // ---------------------------------------------------------------------------
 
 const KEYS = {
   JOINED: "lcw.joined",
-  NOTIF_SEEN: "lcw.notifications-seen",
   VERIFIED_ROLES: "lcw.verified-roles",
   TAG_SHARED: "lcw.tag-shared",
   LAST_USER: "lcw.last-user",
@@ -108,7 +95,7 @@ const params = new URLSearchParams(window.location.search)
 if (DEV_TOOLS_ENABLED) {
   if (params.get("reset") === "1") resetAllPersistence()
   const lookup = params.get("lookup")
-  if (lookup === "not-found" || lookup === "one-role" || lookup === "two-roles")
+  if (lookup === "not-found" || lookup === "one-role" || lookup === "claimed")
     devKnobs.lookup = lookup
   const sign = params.get("sign")
   if (sign === "already-claimed" || sign === "failure" || sign === "success") devKnobs.sign = sign
@@ -140,12 +127,13 @@ export const mockUser: WaitlistUser = {
   handle: "honktheg00se",
   tag: tagForHandle("honktheg00se"),
   avatarUrl: new URL("../assets/avatar-goose.png", import.meta.url).href,
-  inviteCountGeneral: 3,
+  // Mid-progress by default, so a dev jump lands on Tag Reserved, not Tag Claimed.
+  inviteCountGeneral: 1,
   inviteCountShareOnX: 0,
 }
 
 export function referralLink(user: WaitlistUser): string {
-  return `invite.zk.money/?${user.handle}`
+  return `invite.zk.money/@${user.handle}`
 }
 
 // ---------------------------------------------------------------------------
@@ -159,7 +147,6 @@ let stats: QueueStats = {
   position: 4032,
   deltaToday: 241,
   estimatedWaitDays: 4,
-  joined24h: 1200,
 }
 
 const statsListeners = new Set<StatsListener>()
@@ -179,7 +166,6 @@ setInterval(() => {
     ...stats,
     position: positionOverride ?? Math.max(1, stats.position - moveUp),
     deltaToday: stats.deltaToday + moveUp,
-    joined24h: stats.joined24h + (Math.random() < 0.7 ? 1 : 0),
   }
   statsListeners.forEach((cb) => cb(stats))
 }, 4000)
@@ -227,14 +213,6 @@ export function setTagShared(shared: boolean): void {
   localStorage.setItem(KEYS.TAG_SHARED, JSON.stringify(shared))
 }
 
-export function isNotificationsModalSeen(): boolean {
-  return readJson<boolean>(KEYS.NOTIF_SEEN, false)
-}
-
-export function setNotificationsModalSeen(seen: boolean): void {
-  localStorage.setItem(KEYS.NOTIF_SEEN, JSON.stringify(seen))
-}
-
 /** Handle of the account the persisted completion state below belongs to. */
 export function getLastUserHandle(): string | null {
   return readJson<string | null>(KEYS.LAST_USER, null)
@@ -244,10 +222,10 @@ export function setLastUserHandle(handle: string): void {
   localStorage.setItem(KEYS.LAST_USER, JSON.stringify(handle))
 }
 
-/** Wipes everything scoped to one account: verified roles, tag-shared, notifications-seen. A
- * different X account on the same browser must never inherit these. */
+/** Wipes everything scoped to one account: verified roles, tag-shared. A different X account on
+ * the same browser must never inherit these. */
 export function clearCompletionState(): void {
-  for (const key of [KEYS.VERIFIED_ROLES, KEYS.TAG_SHARED, KEYS.NOTIF_SEEN, KEYS.LAST_USER]) {
+  for (const key of [KEYS.VERIFIED_ROLES, KEYS.TAG_SHARED, KEYS.LAST_USER]) {
     localStorage.removeItem(key)
   }
 }

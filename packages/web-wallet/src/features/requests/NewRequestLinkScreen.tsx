@@ -32,6 +32,8 @@ import {
 } from "../deposit/sipaGateway"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useTagPresentationPending } from "../onboarding/webRegistration"
+import { useAwaitingDepositRecord } from "../onboarding/RegistrationDepositPrompt"
+import { openActivationPrompt } from "../onboarding/activationPrompt"
 import { createAndStoreRequestLink } from "./requestLinkCreation"
 
 const MS_PER_DAY = 86_400_000
@@ -47,6 +49,8 @@ export function NewRequestLinkScreen() {
   const back = useBack("/")
   const identity = loadWalletIdentity()
   const claiming = useTagPresentationPending()
+  // The link names the tag as payee: a name still waiting for its deposit cannot be paid yet.
+  const awaitingActivation = useAwaitingDepositRecord() !== null
   const { rollupAddress, obsidionWallet } = useAztecContext()
   const { contractService } = useContractServiceContext()
   const { tokenService } = useAssetContext()
@@ -69,6 +73,7 @@ export function NewRequestLinkScreen() {
   const deps =
     identity?.handle &&
     !claiming &&
+    !awaitingActivation &&
     rollupAddress &&
     tokenService &&
     obsidionWallet &&
@@ -82,14 +87,14 @@ export function NewRequestLinkScreen() {
   // reconnect). A registering tag is legitimate waiting, not a stall.
   const [connectTimedOut, setConnectTimedOut] = useState(false)
   useEffect(() => {
-    if (ready || claiming) {
+    if (ready || claiming || awaitingActivation) {
       setConnectTimedOut(false)
       return
     }
     const timer = setTimeout(() => setConnectTimedOut(true), 15_000)
     return () => clearTimeout(timer)
-  }, [ready, claiming])
-  const showRetry = !ready && !claiming && connectTimedOut
+  }, [ready, claiming, awaitingActivation])
+  const showRetry = !ready && !claiming && !awaitingActivation && connectTimedOut
 
   const create = async () => {
     // Enter in the amount field can fire this while a mint is already deriving a SIPA.
@@ -144,8 +149,10 @@ export function NewRequestLinkScreen() {
     }
   }
 
-  const createTitle = claiming
-    ? "Tag still registering…"
+  const createTitle = awaitingActivation
+    ? "Activate account"
+    : claiming
+      ? "Tag still registering…"
     : busy
       ? (STAGE_LABEL[stage ?? "resolving"] ?? "Creating request link")
       : ready
@@ -229,6 +236,11 @@ export function NewRequestLinkScreen() {
                 Still connecting — check your connection, then retry.
               </div>
             )}
+            {awaitingActivation && (
+              <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>
+                Request links become available once your account is activated.
+              </div>
+            )}
             {claiming && (
               <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>
                 Request links become available once your @tag finishes registering.
@@ -240,8 +252,16 @@ export function NewRequestLinkScreen() {
             <PrimaryGradientButton
               title={createTitle}
               isLoading={busy}
-              isDisabled={showRetry ? false : !ready || !validAmount || !validDays}
-              onClick={() => (showRetry ? location.reload() : void create())}
+              isDisabled={
+                awaitingActivation || showRetry ? false : !ready || !validAmount || !validDays
+              }
+              onClick={() =>
+                awaitingActivation
+                  ? openActivationPrompt()
+                  : showRetry
+                    ? location.reload()
+                    : void create()
+              }
             />
           </div>
         </>

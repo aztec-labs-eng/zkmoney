@@ -22,7 +22,8 @@ function ensureAppKitInitialized() {
     // stops the CONNECT_SUCCESS event; history:false stops the transaction-history fetch.
     // Mandatory events, WC Core telemetry, and the identity/balance/RPC address-bearing calls are
     // additionally blocked at the network layer in ./block-wc-telemetry.
-    features: { analytics: false, history: false },
+    // Wallets only: email and social logins are off, so the modal lists nothing but wallets.
+    features: { analytics: false, history: false, email: false, socials: false },
   })
 }
 

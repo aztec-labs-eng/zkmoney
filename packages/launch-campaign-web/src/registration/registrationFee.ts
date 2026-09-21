@@ -60,6 +60,24 @@ export function depositAmountLabel(tagEarned = false): string | null {
   return `Deposit ${formatUnits(total, REGISTRATION_TOKEN_DECIMALS)} ${REGISTRATION_TOKEN_SYMBOL}`
 }
 
+/** "$15" from base units — campaign surfaces quote dollars, never token names. */
+function dollars(units: bigint): string {
+  return `$${formatUnits(units, REGISTRATION_TOKEN_DECIMALS)}`
+}
+
+/** "$5" — what an earned tag still deposits to activate; null while nothing is quoted. */
+export function earnedDepositDollars(): string | null {
+  return REGISTRATION_EARNED_DEPOSIT_TOTAL > 0n ? dollars(REGISTRATION_EARNED_DEPOSIT_TOTAL) : null
+}
+
+/** "$15 total · $10 tag + $5 opening balance", under the Buy CTA; null while nothing is quoted. */
+export function buyTagHelper(): string | null {
+  if (REGISTRATION_DEPOSIT_TOTAL <= 0n) return null
+  return `${dollars(REGISTRATION_DEPOSIT_TOTAL)} total · ${dollars(
+    REGISTRATION_FEE,
+  )} tag + ${dollars(REGISTRATION_MIN)} opening balance`
+}
+
 /** Just the amount ("25 DAI"), for copy that supplies its own verb; null while nothing is quoted. */
 export function depositAmountOnly(tagEarned = false): string | null {
   const total = tagEarned ? REGISTRATION_EARNED_DEPOSIT_TOTAL : REGISTRATION_DEPOSIT_TOTAL

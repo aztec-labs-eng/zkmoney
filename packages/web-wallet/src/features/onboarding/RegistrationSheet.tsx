@@ -4,12 +4,18 @@ import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
 import { OnboardingCard } from "./OnboardingCard"
 import { DepositAddressRow, DepositPayBlock } from "./steps/DepositAddress"
-import { DepositTermsRows, depositTotal, formatTokenAmount } from "./steps/DepositTermsRows"
+import {
+  DepositTermsRows,
+  depositTotal,
+  formatDepositAmount,
+  formatDepositDue,
+  formatDepositSeen,
+} from "./steps/DepositTermsRows"
 
 export interface RegistrationSheetProps {
   /** Bare tag, rendered as the @tag pill. */
   tag: string
-  /** Sheet heading. "Get instant access" when the tag is bought, "Activate account" when waived. */
+  /** Sheet heading. "Activate account" wherever a reservation is waiting on its deposit. */
   title: string
   /** NameClaim deadline, unix seconds. */
   deadline?: number
@@ -23,6 +29,8 @@ export interface RegistrationSheetProps {
     fee: bigint
     free: boolean
     tokenSymbol: string
+    /** What the user may send: the settlement token and anything the pool swaps into it. */
+    fundingAssets: string
     tokenDecimals: number
     /** The reserved address, once the claim has published one. */
     address?: Address
@@ -41,6 +49,8 @@ export interface RegistrationSheetProps {
   actions?: ReactNode
   /** Withheld while the gate is not dismissible: a queued user has nothing to close back to. */
   onClose?: () => void
+  /** The onboarding card's wide frame, or the wallet's standard sheet sizing. */
+  variant?: "onboarding" | "wallet"
 }
 
 /**
@@ -58,9 +68,15 @@ export function RegistrationSheet({
   notices,
   actions,
   onClose,
+  variant = "onboarding",
 }: RegistrationSheetProps) {
   return (
-    <OnboardingCard className="ww-modal--create ww-reg-sheet" onClose={onClose}>
+    <OnboardingCard
+      className={
+        variant === "wallet" ? "ww-reg-sheet ww-reg-sheet--wallet" : "ww-modal--create ww-reg-sheet"
+      }
+      onClose={onClose}
+    >
       <div className="ww-reg-sheet__card">
         <div className="ww-reg-sheet__head">
           <span className="ww-invite-modal-badge ww-invite-modal-badge--brand">
@@ -95,13 +111,16 @@ function RegistrationSheetPayment({
   token,
   chainId,
   chainLabel,
+  fundingAssets,
   received,
   funded,
   checkNote,
   ...terms
 }: NonNullable<RegistrationSheetProps["payment"]>) {
-  const { tokenSymbol, tokenDecimals } = terms
-  const fmt = (v: bigint) => formatTokenAmount(v, tokenDecimals, tokenSymbol)
+  const { tokenDecimals } = terms
+  const fmt = (v: bigint) => formatDepositAmount(v, tokenDecimals)
+  const due = (v: bigint) => formatDepositDue(v, tokenDecimals)
+  const got = (v: bigint) => formatDepositSeen(v, tokenDecimals)
   const total = depositTotal(terms)
   const seen = received !== undefined && received > 0n ? received : undefined
   const remaining = seen !== undefined && total > seen ? total - seen : undefined
@@ -111,7 +130,7 @@ function RegistrationSheetPayment({
     return (
       <div className="ww-deposit-panel ww-deposit-panel--funded">
         <Icon name="check-circle" size={20} color="var(--accent-green)" />
-        <span>Deposit received{seen ? `: ${fmt(seen)}` : ""}. Confirming your name.</span>
+        <span>Deposit received{seen ? `: ${got(seen)}` : ""}. Confirming your name.</span>
       </div>
     )
   }
@@ -120,7 +139,7 @@ function RegistrationSheetPayment({
     <p className="ww-reg-sheet__warn">
       <Icon name="info-circle" size={16} color="var(--text-secondary)" />
       <span>
-        Send only {tokenSymbol} on {chainLabel}. Other tokens or networks can&apos;t be recovered.
+        Fund with {fundingAssets} on {chainLabel}. Other tokens or networks can&apos;t be recovered.
       </span>
     </p>
   )
@@ -132,24 +151,24 @@ function RegistrationSheetPayment({
         <span>
           {remaining ? (
             <>
-              {fmt(seen!).replace(` ${tokenSymbol}`, "")} of {fmt(total)} received. Send at least{" "}
-              <strong>{fmt(remaining)}</strong> more to the address below.
+              {got(seen!)} of {due(total)} received. Send at least <strong>{due(remaining)}</strong>{" "}
+              more to the address below.
             </>
           ) : terms.free ? (
             <>
               The tag is free.{" "}
               {terms.fee > 0n
-                ? `Send ${fmt(total)} or more: ${fmt(
+                ? `Send ${due(total)} or more: ${fmt(
                     terms.fee,
                   )} covers the registration relay. Network funding is deducted separately as shown below.`
                 : `${
-                    total > 0n ? `Send ${fmt(total)} or more` : `Send any amount of ${tokenSymbol}`
+                    total > 0n ? `Send ${due(total)} or more` : "Send any amount"
                   }. Network deductions are shown below.`}
             </>
           ) : total > 0n ? (
-            <>Send {fmt(total)} or more. Your opening balance after deductions is shown below.</>
+            <>Send {due(total)} or more. Your opening balance after deductions is shown below.</>
           ) : (
-            <>Send {tokenSymbol}. Network deductions are shown below.</>
+            <>Send any amount. Network deductions are shown below.</>
           )}
         </span>
       </p>

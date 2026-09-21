@@ -64,6 +64,33 @@ export function registrationNeedsRefund(
   )
 }
 
+/** What a Home surface knows about the address, beyond the record: the session's admission
+ * receipt, a confirmed refund, and any other sign something reached it (a live balance, the funded
+ * stamp). */
+export interface RegistrationReachEvidence {
+  depositAdmitted: boolean
+  refunded: boolean
+  reached?: boolean
+}
+
+/**
+ * Whether a Home surface routes the record to recovery instead of pricing its deposit: an earned
+ * registration whose committed quote cannot use the earned price, at an address something reached.
+ * Only an earned registration has a cheaper price to restart at; a paid deposit is watched, never
+ * refunded. The receipt itself marks the registration earned: it is only ever written for one.
+ */
+export function registrationRecoveryNeeded(
+  record: PendingRegistrationRecord | null,
+  terms: RegistrationTerms | null,
+  evidence: RegistrationReachEvidence,
+  sweepFee?: bigint,
+): boolean {
+  if (record === null) return false
+  if (!evidence.depositAdmitted && terms?.earnedExpected !== true) return false
+  const reached = evidence.depositAdmitted || evidence.refunded || evidence.reached === true
+  return registrationNeedsRefund(record, terms, reached, sweepFee)
+}
+
 function assertCurrent(record: PendingRegistrationRecord, config: WebWalletConfig): void {
   const current = getPendingStore().get(record.account)
   if (config.l1ChainId !== record.l1ChainId)

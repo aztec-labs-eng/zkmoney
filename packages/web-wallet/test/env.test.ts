@@ -78,30 +78,21 @@ describe("loadConfig", () => {
       expect(config.admissionGate).toBe(false)
     })
 
-    it("the gate arms on its own flag, with an https campaign or a local one", () => {
+    it("the flag arms nothing: entry asks no waitlist even with a campaign", () => {
       expect(
         loadConfig({
           ...testnetEnv,
           VITE_CAMPAIGN_URL: "https://launch.staging.zk.money",
           VITE_ADMISSION_GATE: "true",
         }).admissionGate,
-      ).toBe(true)
+      ).toBe(false)
       expect(
         loadConfig({ VITE_CAMPAIGN_URL: "http://localhost:3000", VITE_ADMISSION_GATE: "true" })
           .admissionGate,
-      ).toBe(true)
-      expect(
-        loadConfig({
-          VITE_CAMPAIGN_URL: "https://launch.staging.zk.money",
-          VITE_ADMISSION_GATE: "1",
-        }).admissionGate,
       ).toBe(false)
     })
 
-    it("an armed gate with no campaign, or a plain-http campaign, refuses to load", () => {
-      expect(() => loadConfig({ ...testnetEnv, VITE_ADMISSION_GATE: "true" })).toThrow(
-        /needs VITE_CAMPAIGN_URL/,
-      )
+    it("a plain-http campaign refuses to load", () => {
       expect(() =>
         loadConfig({ ...testnetEnv, VITE_CAMPAIGN_URL: "http://launch.staging.zk.money" }),
       ).toThrow(/https/)

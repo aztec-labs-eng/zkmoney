@@ -72,10 +72,10 @@ export function RegistrationRefundAction({
     <section aria-label="Registration refund">
       <p>
         {unfunded
-          ? "Nothing was sent to this address, and its price is not the earned one. Request a new address at the earned 5 DAI price, then fund that new address."
+          ? "Nothing was sent to this address, and its price is not the earned one. Request a new address at the earned $5.00 price, then fund that new address."
           : restart
-          ? "Your deposit was recovered. Request a new address at the earned 5 DAI price, then fund that new address. Your wallet access is unchanged."
-          : "This deposit cannot complete the old registration price. Recover it to your Ethereum wallet first, then register at the earned 5 DAI price. Do not send more to this address. Recovery requires ETH for gas."}
+          ? "Your deposit was recovered. Request a new address at the earned $5.00 price, then fund that new address. Your wallet access is unchanged."
+          : "This deposit cannot complete the old registration price. Recover it to your Ethereum wallet first, then register at the earned $5.00 price. Do not send more to this address. Recovery requires ETH for gas."}
       </p>
       {refusal ? (
         <PasskeyRefusal error={refusal} onRetry={() => void run()} />
