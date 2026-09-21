@@ -9,13 +9,13 @@ const SLIDE_DURATION_MS = 10_000
 const slides = (handle: string) => [
   {
     img: slide1,
-    title: `You're ${handle}.zk.money`,
-    body: "Anyone can send funds to your @tag, but no one can see the amounts sent or who sent it.",
+    title: `You are ${handle}.zk.money`,
+    body: "Anyone can now send funds to your @tag, but no one can see the amounts sent or who sent it.",
   },
   {
     img: slide2,
-    title: "Only you can move your money",
-    body: "No one can spend, move, or freeze your funds. A passkey held by your password manager syncs across your devices; a security key keeps the only copy.",
+    title: "Only you can move your funds",
+    body: "Since zk.money is non-custodial, no one can spend, move, or freeze your funds. Your passkey for logging in syncs across your devices.",
   },
   {
     img: slide3,
