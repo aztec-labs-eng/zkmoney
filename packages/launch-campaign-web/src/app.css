@@ -2424,9 +2424,34 @@ button {
 }
 
 @media (max-width: 767px) {
+  /* Per the 402x874 mobile landing frame: tighter header keeping both actions, the 20px wordmark. */
+  .lcw-landing .lcw-header {
+    padding: calc(20px + var(--lcw-safe-top)) calc(12px + var(--lcw-safe-right)) 20px
+      calc(12px + var(--lcw-safe-left));
+  }
+
+  .lcw-landing .lcw-logo-text__name {
+    font-size: 20px;
+  }
+
+  .lcw-landing .lcw-doclink {
+    font-size: 11px;
+  }
+
+  .lcw-header__signin {
+    display: none;
+  }
+
+  .lcw-landing .lcw-header__signin {
+    display: inline-flex;
+    height: 32px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+
   /* The 84px floor is the header's height, which a short landscape viewport's 24svh undercuts. */
   .lcw-landing__content {
-    padding: max(84px, min(200px, 24svh)) 16px 20px;
+    padding: max(84px, min(200px, 24svh)) 16px 0;
     align-items: center;
     justify-content: flex-start;
   }
@@ -2434,6 +2459,7 @@ button {
   .lcw-landing__text {
     width: 100%;
     max-width: 370px;
+    padding: 0 24px;
     align-items: center;
     text-align: center;
     /* The feature card is hidden here; content packs to the top per the mobile frame. */
@@ -2442,32 +2468,80 @@ button {
 
   .lcw-landing__headline {
     font-size: clamp(40px, 12vw, 48px);
+    background: linear-gradient(180deg, #fff 55%, rgba(255, 255, 255, 0.72) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
   }
 
   .lcw-landing__subhead {
     font-size: 16px;
-    max-width: 282px;
+    max-width: 244px;
   }
 
   .lcw-landing__cta {
     max-width: 100%;
+    gap: 12px;
   }
 
+  .lcw-landing__cta .lcw-btn-gradient {
+    padding: 12px 58px;
+  }
+
+  .lcw-landing__microcopy {
+    font-size: 12px;
+  }
+
+  /* The desktop asset at its full 1004px, centred, filling the bottom half behind the footer;
+     the screen's own clip trims the sides. */
   .lcw-landing__coins {
-    top: 440px;
+    top: 466px;
     left: 50%;
-    width: 360px;
+    width: 1004px;
     transform: translateX(-50%);
   }
 
-  .lcw-header__signin {
-    display: none;
-  }
-
-  /* Terms pinned to the screen bottom, clear of the CTA column above. */
+  /* Terms pinned to the screen bottom, legible over the coins via the gradient below. */
   .lcw-landing__terms {
     justify-content: center;
     margin-top: auto;
+    padding: 24px 0 16px;
+  }
+
+  .lcw-landing::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 140px;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.7) 100%);
+    z-index: 1;
+    pointer-events: none;
+  }
+}
+
+/* The narrowest phones: the landing header's four pieces only fit with everything tightened. */
+@media (max-width: 359px) {
+  .lcw-landing .lcw-header {
+    padding-left: calc(8px + var(--lcw-safe-left));
+    padding-right: calc(8px + var(--lcw-safe-right));
+  }
+
+  .lcw-landing .lcw-logo-group {
+    gap: 8px;
+  }
+
+  .lcw-landing .lcw-logo-text__name {
+    font-size: 17px;
+  }
+
+  .lcw-landing .lcw-header__actions {
+    gap: 8px;
+  }
+
+  .lcw-landing .lcw-header__signin {
+    padding: 0 10px;
   }
 }
 
