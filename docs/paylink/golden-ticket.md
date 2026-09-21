@@ -272,8 +272,13 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
   burn, and closing it keeps the link stashed; the pending step claims that link and no other
   (`boundTicketSignup`). A stashed link no registration names is claimed the ordinary way, and an
   ordinary pending reservation is not turned into a paylink claim by a marker another visitor left.
-  Renewing an expired claim from the pending step keeps the binding while the re-signed quote can
-  still be paid by the link; a quote that cannot ends the continuation and reports why.
+  Renewing an expired claim from the pending step keeps the binding either way: while the re-signed
+  quote can still be paid by the link the continuation goes on; a quote that cannot marks the terms
+  `paylinkBlocked`, and the link stays that registration's — the pending step shows the refusal and
+  offers neither the claim nor an L1 send, Home's review shows it with no Claim, and nothing treats
+  the link as an ordinary claim — until a later re-sign waives the tag again or the registration is
+  abandoned. The resume machine reads such a re-signed claim as ordinary and reports nothing, so the
+  refusal is carried to the sheet by the tick itself.
 - **Stalled funding sweep.** A self-funded registration SIPA stays off the activity feed behind its
   withdrawal row only while it needs nothing from the user; once its sweep has sat for the stuck
   clock (`isStuckSweep`, shared by front-core's feed and the wallet's exits) the deposit row returns
