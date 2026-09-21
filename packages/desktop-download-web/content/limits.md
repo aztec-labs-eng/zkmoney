@@ -34,13 +34,11 @@ total of $5 comes out of your first deposit. You can waive the $4.90 tag fee in 
 you're eligible; see [Get started](/docs/get-started). If your tag claim fee is waived, you'll pay
 $0.60 in fees in your first deposit.
 
-**Deposits.** Depositing into zk.money costs $0.35. This is split into two fixed amounts: $0.25 for
-relayers who move your deposit into zk.money, to subsidise their Ethereum gas costs, and $0.10 to
-top up the fee-paying contract, which covers network fees for everyone using the zk.money system.
+**Deposits.** A deposit costs $0.35. Of that, $0.25 goes to the relayers who move your deposit into
+zk.money, to subsidise their Ethereum gas, and $0.10 tops up the fee-paying contract.
 
-**Withdrawals.** Withdrawing from zk.money costs $0.20. This is split into two fixed amounts: $0.10
-for the Ethereum transaction that releases your funds on the portal side, and $0.10 to top up the
-fee-paying contract, which covers network fees for everyone using the system.
+**Withdrawals.** A withdrawal costs $0.20 — $0.10 for the Ethereum transaction that releases your
+funds on the portal side, and $0.10 to top up the fee-paying contract.
 
 **The swap.** If you deposit USDC or USDT, the deposit contract swaps it to DAI through Curve. You
 pay the price of that swap. The swap sets no price floor. You take the market price at that moment,

@@ -31,10 +31,9 @@ treats the deposit as late and offers you the exit described in Troubleshooting 
 
 ## What a deposit costs
 
-Depositing into zk.money costs $0.35, in the token you deposited. This is split into two fixed
-amounts: $0.25 for relayers who move your deposit into zk.money, to subsidise their Ethereum gas
-costs, and $0.10 to top up the fee-paying contract, which covers network fees for everyone using the
-zk.money system. The deposit screen shows the $0.35 as a single number before you send.
+A deposit costs $0.35. Of that, $0.25 goes to the relayers who move your deposit into zk.money, to
+subsidise their Ethereum gas, and $0.10 tops up the fee-paying contract. The deposit screen shows
+the $0.35 as a single number before you send.
 
 Note that USDC and USDT are swapped to DAI on entry, so the Curve exchange rate applies as well.
 

@@ -19,10 +19,9 @@ taking longer than that.
 
 ## What it costs
 
-Withdrawing from zk.money costs $0.20, and the address you entered receives the rest. This is split
-into two fixed amounts: $0.10 for the Ethereum transaction that releases your funds on the portal
-side, and $0.10 to top up the fee-paying contract, which covers network fees for everyone using the
-system.
+A withdrawal costs $0.20, and the address you entered receives the rest — $0.10 for the Ethereum
+transaction that releases your funds on the portal side, and $0.10 to top up the fee-paying
+contract.
 
 ## What to watch for
 
