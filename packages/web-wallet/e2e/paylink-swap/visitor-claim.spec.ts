@@ -48,7 +48,7 @@ test("visitor with no account withdraws a direct paylink as USDC through the rel
     forwardBrowserProblems(visitor, "visitor")
     await visitor.goto(link)
     await visitor
-      .getByRole("button", { name: "Claim to an external wallet" })
+      .getByRole("button", { name: "Claim to an Ethereum wallet" })
       .click({ timeout: 120_000 })
     await visitor.getByPlaceholder("Paste an address").fill(payout)
     await visitor.getByRole("button", { name: "Token" }).click()

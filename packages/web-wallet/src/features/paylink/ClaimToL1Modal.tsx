@@ -463,7 +463,7 @@ export function ClaimToL1Modal({
   return (
     <Modal
       variant="bare"
-      label="Claim to an external wallet"
+      label="Claim to an Ethereum wallet"
       className="ww-deposit-warning ww-fund"
       onClose={phase === "working" ? undefined : dismiss}
     >
@@ -476,7 +476,7 @@ export function ClaimToL1Modal({
             <Icon name="coins" size={24} color="#fff" />
           </span>
           <GradientText size={24} weight={700}>
-            {phase === "confirm" ? "Review your claim" : "Claim to an external wallet"}
+            {phase === "confirm" ? "Review your claim" : "Claim to an Ethereum wallet"}
           </GradientText>
         </>
       )}

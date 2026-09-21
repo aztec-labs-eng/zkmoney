@@ -118,7 +118,7 @@ export function ClaimLinkModal({
                 className="zkm-btn-reset ww-claim-modal__alt"
                 onClick={onClaimToL1}
               >
-                Claim to an external wallet instead
+                Claim to an Ethereum wallet instead
               </button>
             )}
             <button
@@ -157,7 +157,7 @@ export function ClaimLinkModal({
                 className="zkm-btn-reset ww-claim-modal__alt"
                 onClick={onClaimToL1}
               >
-                Claim to an external wallet instead
+                Claim to an Ethereum wallet instead
               </button>
             )}
           </>

@@ -169,7 +169,7 @@ export function PaylinkVisitorScreen({
                 <Icon name="wallet" size={24} color="#fff" />
               </span>
               <span className="ww-deposit__connect-text">
-                <b>Claim to an external wallet</b>
+                <b>Claim to an Ethereum wallet</b>
                 <span>{externalCaption}</span>
               </span>
               {!known && !error ? (

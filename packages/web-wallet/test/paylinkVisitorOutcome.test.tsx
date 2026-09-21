@@ -140,7 +140,7 @@ const outcomes = () =>
   )
 async function startCashOut() {
   await act(async () => root.render(<PaylinkVisitorScreen link={link} />))
-  await click("Claim to an external wallet")
+  await click("Claim to an Ethereum wallet")
   const input = container.querySelector('input[placeholder="Paste an address"]')!
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
