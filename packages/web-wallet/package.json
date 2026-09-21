@@ -65,8 +65,9 @@
     "wagmi": "^2"
   },
   "devDependencies": {
-    "@obsidion/zkmoney-api": "workspace:*",
     "@aztec/sqlite3mc-wasm": "v5.2.0",
+    "@obsidion/e2e-harness": "workspace:*",
+    "@obsidion/zkmoney-api": "workspace:*",
     "@playwright/test": "^1.61.1",
     "@types/jsdom": "^21.1.7",
     "@types/node": "^18.7.23",

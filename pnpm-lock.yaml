@@ -1515,6 +1515,9 @@ importers:
       '@aztec/sqlite3mc-wasm':
         specifier: v5.2.0
         version: 5.2.0
+      '@obsidion/e2e-harness':
+        specifier: workspace:*
+        version: link:../e2e-harness
       '@obsidion/zkmoney-api':
         specifier: workspace:*
         version: link:../backend/zkmoney-api

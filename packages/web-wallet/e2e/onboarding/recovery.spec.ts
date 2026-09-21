@@ -1,3 +1,4 @@
+import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "@playwright/test"
 import { CHAIN_POLL, mineBlocks } from "../support/chain"
 import {
@@ -47,7 +48,7 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   page,
 }) => {
   test.setTimeout(FLOW_TIMEOUT)
-  const handle = `cp${Date.now().toString(36)}`
+  const handle = suiteHandle("cp")
   await addVirtualAuthenticator(context, page)
   forwardBrowserProblems(page)
 
