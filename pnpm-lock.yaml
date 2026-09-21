@@ -1256,6 +1256,9 @@ importers:
       '@aztec/standard-contracts':
         specifier: v5.2.0
         version: 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@obsidion/e2e-harness':
+        specifier: workspace:*
+        version: link:../e2e-harness
       '@obsidion/oxide-build':
         specifier: workspace:*
         version: link:../oxide-build
