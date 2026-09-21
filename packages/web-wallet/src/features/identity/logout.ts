@@ -1,3 +1,4 @@
+import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { signOut } from "./signOut"
 
@@ -6,6 +7,9 @@ import { signOut } from "./signOut"
  * A full reload, not a route change: the front-core store singletons cache the signed-out
  * account's state and would leak it into the next account on this browser. A store that refuses
  * the removal is reported and nothing reloads: a reload would reopen from whatever it kept.
+ *
+ * It lands on the campaign, which is where signing up and signing back in both start. A build
+ * with no campaign (a local pair, a self-hosted wallet, the e2e) keeps the wallet's own route.
  */
 export async function logout(): Promise<void> {
   try {
@@ -14,5 +18,5 @@ export async function logout(): Promise<void> {
     showReportableError(e, "identity:logout", { message: "Couldn't sign out. Try again." })
     return
   }
-  location.assign("/claim")
+  location.assign(getConfig().campaignUrl || "/claim")
 }
