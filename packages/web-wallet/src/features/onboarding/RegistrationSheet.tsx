@@ -22,6 +22,8 @@ export interface RegistrationSheetProps {
     chainLabel: string
     minimum: bigint
     fee: bigint
+    /** A signed waiver's sweep fee, owed with the deposit although the tag price is not. */
+    networkFee?: bigint
     free: boolean
     tokenSymbol: string
     tokenDecimals: number
@@ -194,13 +196,17 @@ function PaylinkSettlementBlock({
       </p>
       <div className="ww-reg-sheet__details">
         <div className="ww-reg-sheet__amounts">
-          <PaylinkSignupRows quote={quote} tokenSymbol={tokenSymbol} tokenDecimals={tokenDecimals} />
+          <PaylinkSignupRows
+            quote={quote}
+            tokenSymbol={tokenSymbol}
+            tokenDecimals={tokenDecimals}
+          />
         </div>
         <p className="ww-reg-sheet__warn">
           <Icon name="info-circle" size={16} color="var(--text-secondary)" />
           <span>
-            Leftover from the link is your opening balance after the name registers. The network
-            fee covers the L1 sweep and processing; the proving fee buys faster withdrawal proving.
+            Leftover from the link is your opening balance after the name registers. The network fee
+            covers the L1 sweep and processing; the proving fee buys faster withdrawal proving.
           </span>
         </p>
       </div>
