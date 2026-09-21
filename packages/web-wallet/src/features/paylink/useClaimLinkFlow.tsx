@@ -7,11 +7,18 @@ import {
 import { provingProgress } from "@obsidion/proving-progress"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { EmailMismatchError } from "@obsidion/sdk"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import {
+  DEFAULT_CONTRACTS,
+  WALLET_TOKEN_SYMBOL,
+  tokenDecimalsForNetwork,
+} from "@obsidion/core/constants"
+import { getConfig } from "../../config/env"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { openNotificationsPanel } from "../../ui/NotificationsPanel"
 import { trackClaimProgress } from "../notifications/txProgress"
+import { useSweepDeductions } from "../onboarding/registrationTerms"
+import { ClaimReviewStep } from "../onboarding/steps/ClaimReviewStep"
 import type { WithdrawStage } from "../withdraw/withdrawGateway"
 import { usePolledChainSeconds } from "./chainTime"
 import {
@@ -25,6 +32,7 @@ import { isPaylinkNotYetClaimable, PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "./c
 import { clearClaimStash } from "./claimStash"
 import { obtainEmailClaimProof } from "./emailClaim"
 import { watchLink } from "./linkStatus"
+import { paylinkSignupQuote } from "./paylinkSignupQuote"
 import {
   claimLinkToL1,
   planLinkClaimSwap,
@@ -34,6 +42,7 @@ import {
   type SponsoredPaylinkDeps,
   type ViewLinkDeps,
 } from "./sponsoredPaylink"
+import { ticketSignupContinuation } from "./ticketContinuation"
 import type { PaymentLink } from "./types"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 
@@ -51,6 +60,10 @@ export interface ClaimLinkFlow {
  * success, so only an unresolved claim re-prompts; a mount that finds its claim already running
  * shows nothing, because the row owns it. Either flavor can instead burn to Ethereum: that runs as
  * a withdrawal, whose stored record carries its own live row.
+ *
+ * A link that paid for this account's signup and was left unclaimed at the review step prompts
+ * with that review again: the same split, and a claim that burns the registration slice in the
+ * batch. Closing it keeps the link stashed — the signup's funding waits for its claim.
  */
 
 /** Fragments with a claim in flight. Module-level so a claim outlives the mount that started it. */
@@ -67,17 +80,24 @@ async function runClaim(
   fragment: string,
   link: PaymentLink,
   onStage: (stage: ClaimStage) => void,
+  fundRegistration: boolean,
 ): Promise<string> {
   try {
     let zkProof
     if (link.flavor === "email") {
       zkProof = await obtainEmailClaimProof(
         deps.account.getAddress(),
-        { paylinkType: DEFAULT_CONTRACTS.paylinkEmail, email: link.email, commitment: link.commitment },
+        {
+          paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
+          email: link.email,
+          commitment: link.commitment,
+        },
         onStage,
       )
     }
-    const txHash = await claimSponsoredLink(deps, fragment, onStage, zkProof)
+    const txHash = fundRegistration
+      ? await claimSponsoredLink(deps, fragment, onStage, zkProof, { fundRegistration: true })
+      : await claimSponsoredLink(deps, fragment, onStage, zkProof)
     clearClaimStash(fragment)
     return txHash
   } catch (e) {
@@ -114,6 +134,13 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
 
   const [link, setLink] = useState<PaymentLink | null>(null)
   const [claiming, setClaiming] = useState(false)
+  // The signup this link paid for, when this account left it at the review step.
+  const continuation =
+    fragment && claimDeps
+      ? ticketSignupContinuation(fragment, claimDeps.account.getAddress().toString())
+      : null
+  const config = getConfig()
+  const deductions = useSweepDeductions(config, continuation !== null)
   const [beat, setBeat] = useState<ClaimBeat>()
   const [l1Open, setL1Open] = useState(false)
   // The fragment this mount is showing; a claim whose fragment no longer matches is obsolete.
@@ -215,11 +242,17 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     running.add(owned)
     setClaiming(true)
     setBeat(undefined)
-    runClaim(claimDeps, owned, link, (s) => {
-      progress.stage(s)
-      // Proving and submitting start before the passkey prompt; the sheet keeps its last beat.
-      if (live() && s !== "proving" && s !== "submitting") setBeat(s)
-    }).then(
+    runClaim(
+      claimDeps,
+      owned,
+      link,
+      (s) => {
+        progress.stage(s)
+        // Proving and submitting start before the passkey prompt; the sheet keeps its last beat.
+        if (live() && s !== "proving" && s !== "submitting") setBeat(s)
+      },
+      continuation !== null,
+    ).then(
       (txHash) => {
         progress.done(txHash)
         // Fallback exit for a claim that never signs (an already-authorized session).
@@ -312,6 +345,24 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       />
     ) : claiming ? (
       <ClaimProvingModal beat={beat} />
+    ) : continuation ? (
+      <ClaimReviewStep
+        quote={paylinkSignupQuote({
+          ...(continuation.stash.amount !== undefined
+            ? { paylink: BigInt(continuation.stash.amount) }
+            : {}),
+          minimum: continuation.amounts.minimum,
+          fee: continuation.amounts.fee,
+          fundingCut: deductions?.fpcCut ?? 0n,
+        })}
+        tokenSymbol={WALLET_TOKEN_SYMBOL}
+        tokenDecimals={tokenDecimalsForNetwork(config.network)}
+        memo={continuation.stash.memo}
+        busy={false}
+        error={claimableInSec != null ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE : undefined}
+        onClaim={claim}
+        onClose={onDone}
+      />
     ) : (
       <ClaimLinkModal
         link={link}

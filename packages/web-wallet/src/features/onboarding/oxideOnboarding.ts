@@ -44,7 +44,7 @@ import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
 import { readRegistrationAmounts, resolveBeneficiary } from "./registrationTerms"
 import { getPendingStore } from "./webRegistration"
-import { peekTicketSignup, updateTicketSignup } from "../paylink/claimStash"
+import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStash"
 import { registrationSliceGross } from "../paylink/paylinkSignupQuote"
 import { redeemGoldenTicketForLink } from "./goldenTicket"
 import { createWebRegistrationBroadcaster } from "./webRegistrationBroadcast"
@@ -689,15 +689,15 @@ async function registrationSessionDeps(
  * that issues tickets) redeems its golden ticket first, so the claim below quotes the reduced
  * schedule. Every refusal fails closed before the ticket is spent: a missing PXE, a network that
  * stopped issuing tickets, a note below the threshold or one that cannot cover the registration
- * slice all surface here, never as a paid quote the link was meant to cover. A link stashed for an
- * ordinary claim on Home carries no ticket intent and leaves the signup untouched.
+ * slice all surface here, never as a paid quote the link was meant to cover. The ticket is the one
+ * the hosting wizard hands in: a marker another page left in the tab never reaches this signup.
  */
 export async function redeemLinkedGoldenTicket(
   keys: OnboardingKeys,
   config: WebWalletConfig,
-  wallet?: ObsidionWallet,
+  wallet: ObsidionWallet | undefined,
+  ticket: TicketSignupStash | null,
 ): Promise<void> {
-  const ticket = peekTicketSignup()
   if (!ticket) return
   if (!wallet) throw new Error("wallet is still starting, try again in a moment")
   const outcome = await redeemGoldenTicketForLink({
@@ -737,8 +737,9 @@ export async function claimTag(
   config: WebWalletConfig,
   wallet?: ObsidionWallet,
   onStage?: (stage: OxideRegistrationStage) => void,
+  ticket: TicketSignupStash | null = null,
 ): Promise<ClaimTagOutcome> {
-  await redeemLinkedGoldenTicket(keys, config, wallet)
+  await redeemLinkedGoldenTicket(keys, config, wallet, ticket)
   const deps = await registrationSessionDeps(handle, keys, config, wallet, onStage)
   const result = await startOxideRegistrationSession(deps)
   switch (result.status) {

@@ -399,12 +399,18 @@ const waivedTerms = () =>
     feeWaived: true,
   })
 
+/** Props the host passes; the visitor page's ticket signup sets `ticketSignup`. */
+let screenProps: { ticketSignup?: boolean } = {}
+afterEach(() => {
+  screenProps = {}
+})
+
 const render = (path = "/claim") =>
   act(async () => {
     root.render(
       <MemoryRouter initialEntries={[path]}>
         <Routes>
-          <Route path="/claim/:handle?" element={<OnboardingScreen />} />
+          <Route path="/claim/:handle?" element={<OnboardingScreen {...screenProps} />} />
         </Routes>
       </MemoryRouter>,
     )
@@ -1949,6 +1955,9 @@ describe("deposit terms step — before any passkey prompt", () => {
 
   describe("a ticket-funded signup (the link pays for the account)", () => {
     const ONE = 10n ** 18n
+    beforeEach(() => {
+      screenProps = { ticketSignup: true }
+    })
     const ticketStash = (over: { fragment?: string; amount?: bigint } = {}) =>
       stashTicketSignup({
         fragment: over.fragment ?? "paylink-frag",
@@ -1981,6 +1990,20 @@ describe("deposit terms step — before any passkey prompt", () => {
         await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag, ...recordOver }))
         return { kind: "pending", claim, oxideAccount: ACCOUNT }
       })
+
+    it("a marker left in the tab never turns another wizard into the ticket signup", async () => {
+      screenProps = {}
+      ticketStash()
+      pendingClaim(WAIVED_CLAIM)
+      await render("/claim")
+      await settleReads()
+      // The ordinary invitation, not the three-step modal; the marker is left where it was.
+      expect(container.textContent).not.toContain("Choose your")
+      expect(container.querySelector("dialog")).toBeNull()
+      expect(container.textContent).toContain("landing-signin")
+      expect(h.claimTag).not.toHaveBeenCalled()
+      expect(sessionStorage.getItem(TICKET_STASH_KEY)).not.toBeNull()
+    })
 
     it("opens on the choose-tag step over the link, ignoring a leftover reservation", async () => {
       ticketStash()
@@ -2023,6 +2046,16 @@ describe("deposit terms step — before any passkey prompt", () => {
         feeWaived: true,
         paylinkFunded: true,
       })
+
+      // The wizard handed its ticket in: the claim redeems it, not a marker read off the tab.
+      expect(h.claimTag).toHaveBeenCalledWith(
+        "taga",
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+        expect.any(Function),
+        expect.objectContaining({ fragment: "paylink-frag" }),
+      )
 
       await click("Claim")
       expect(h.claimSponsoredLink).toHaveBeenCalledWith(

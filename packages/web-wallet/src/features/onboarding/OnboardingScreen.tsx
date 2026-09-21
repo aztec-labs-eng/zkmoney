@@ -156,10 +156,14 @@ const subscribePendingStore = (onChange: () => void) => getPendingStore().onList
  */
 export function OnboardingScreen({
   embedded = false,
+  ticketSignup = false,
   inviteHeader,
   onExit,
 }: {
   embedded?: boolean
+  /** Hosted by the visitor page as the link's own signup: the stashed ticket intent is this
+   *  wizard's to spend. Any other mount treats the marker as belonging to someone else. */
+  ticketSignup?: boolean
   /** Landing-layout content above the invitation step (the /link paylink summary). */
   inviteHeader?: ReactNode
   /** Where closing the first step of a ticket-funded signup goes: back to the host's page. */
@@ -229,7 +233,9 @@ export function OnboardingScreen({
   // ANOTHER tag does not capture it (the record stays tracked, and is abandoned below if it can be).
   // A ticket-funded signup (the visitor chose to receive the link into a new account) runs the
   // three-step modal and is choosing a name: a leftover reservation must not skip the tag field.
-  const [fromPaylink] = useState(() => Boolean(peekTicketSignup()) && !passkeyEntry && !routeHandle)
+  const [fromPaylink] = useState(
+    () => ticketSignup && Boolean(peekTicketSignup()) && !passkeyEntry && !routeHandle,
+  )
   const [leftoverTag] = useState(() => getPendingStore().current()?.tag)
   const [openRecord] = useState(() => {
     const open = getPendingStore().current()
@@ -545,7 +551,7 @@ export function OnboardingScreen({
       }
       // Creation is always a ceremony, so it holds at the gate like every other flow.
       // A ticket-funded signup proves its golden ticket in this PXE before the NameClaim.
-      if (peekTicketSignup() && !obsidionWallet) {
+      if (fromPaylink && !obsidionWallet) {
         throw new Error("wallet is still starting, try again in a moment")
       }
       await gate()
@@ -597,8 +603,13 @@ export function OnboardingScreen({
   const claimWithAnalytics = (keys: OnboardingKeys) => {
     const elapsed = lapTimer()
     const lap = lapTimer()
-    return claimTag(handle, keys, config, obsidionWallet, (stage) =>
-      fireEvent("onboarding_oxide_stage", { stage, prev_stage_ms: lap() }),
+    return claimTag(
+      handle,
+      keys,
+      config,
+      obsidionWallet,
+      (stage) => fireEvent("onboarding_oxide_stage", { stage, prev_stage_ms: lap() }),
+      fromPaylink ? peekTicketSignup() : null,
     ).then((outcome) => {
       // `onboarding_tag_claimed` means CONFIRMED on-chain — an already-registered name proves it
       // here; a submitted op fires it from the detection tick once the Registry read settles, with

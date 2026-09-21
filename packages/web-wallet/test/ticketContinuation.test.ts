@@ -1,0 +1,100 @@
+/**
+ * Which stashed link Home claims with the registration burn: only the one whose ticket paid for
+ * this account's still-unfunded signup.
+ */
+import { beforeEach, describe, expect, it } from "vitest"
+import { PendingRegistrationStore, type PendingRegistrationRecord } from "@obsidion/front-core"
+import type { Hex } from "viem"
+import { saveRegistrationTerms } from "../src/features/onboarding/registrationTerms"
+import { stashClaimLink, stashTicketSignup } from "../src/features/paylink/claimStash"
+import { ticketSignupContinuation } from "../src/features/paylink/ticketContinuation"
+import { webStorage } from "../src/platform/storage/WebStorageAdapter"
+
+const ACCOUNT = "0x00000000000000000000000000000000000000aa"
+const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
+const ONE = 10n ** 18n
+
+const record = (
+  over: Partial<PendingRegistrationRecord> = {},
+): Omit<PendingRegistrationRecord, "account"> => ({
+  tag: "taga",
+  nameHash: `0x${"ab".repeat(32)}` as Hex,
+  l2Address: L2_ADDRESS,
+  l1ChainId: 11155111,
+  sipaAddress: "0x00000000000000000000000000000000000000c3",
+  depositToken: "0x00000000000000000000000000000000000000d4",
+  broadcast: true,
+  phase: "awaiting_deposit",
+  retries: 0,
+  startTime: Date.now(),
+  ...over,
+})
+const terms = (over: Partial<Parameters<typeof saveRegistrationTerms>[0]> = {}) =>
+  saveRegistrationTerms({
+    account: ACCOUNT,
+    tag: "taga",
+    deadline: Math.floor(Date.now() / 1000) + 7200,
+    fee: (ONE / 2n).toString(),
+    minDeposit: "0",
+    feeWaived: true,
+    paylinkFunded: true,
+    ...over,
+  })
+const stash = (fragment = "paylink-frag") =>
+  stashTicketSignup({
+    fragment,
+    threshold: (2n * ONE).toString(),
+    schedule: { fee: (ONE / 2n).toString(), minDeposit: "0" },
+    amount: (20n * ONE).toString(),
+  })
+
+describe("ticketSignupContinuation", () => {
+  beforeEach(() => {
+    localStorage.clear()
+    sessionStorage.clear()
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+  })
+
+  it("names the signup the stashed link paid for and still has to fund", async () => {
+    stash()
+    await PendingRegistrationStore.get(webStorage).upsert(ACCOUNT, {}, record())
+    terms()
+    const found = ticketSignupContinuation("paylink-frag", L2_ADDRESS)
+    expect(found?.stash.fragment).toBe("paylink-frag")
+    expect(found?.record.tag).toBe("taga")
+    expect(found?.amounts).toEqual({ minimum: 0n, fee: ONE / 2n })
+  })
+
+  it("is nothing for an ordinary stashed link, or a marker for another link", async () => {
+    await PendingRegistrationStore.get(webStorage).upsert(ACCOUNT, {}, record())
+    terms()
+    stashClaimLink("paylink-frag")
+    expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS)).toBeNull()
+    stash("other-frag")
+    expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS)).toBeNull()
+  })
+
+  it("is nothing for another account, a funded or settled registration, or terms a paylink cannot fund", async () => {
+    stash()
+    const store = PendingRegistrationStore.get(webStorage)
+    terms()
+    expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS)).toBeNull()
+
+    await store.upsert(ACCOUNT, {}, record())
+    expect(ticketSignupContinuation("paylink-frag", `0x${"ef".repeat(32)}`)).toBeNull()
+    expect(ticketSignupContinuation("paylink-frag", undefined)).toBeNull()
+
+    await store.upsert(ACCOUNT, { fundedAt: Date.now() }, record())
+    expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS)).toBeNull()
+    await store.upsert(ACCOUNT, { fundedAt: undefined, phase: "confirmed" }, record())
+    expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS)).toBeNull()
+
+    await store.upsert(ACCOUNT, { phase: "awaiting_deposit" }, record())
+    terms({ paylinkFunded: false })
+    expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS)).toBeNull()
+    terms({ fee: "0", minDeposit: "0" })
+    expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS)).toBeNull()
+    terms({ tag: "other" })
+    expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS)).toBeNull()
+  })
+})

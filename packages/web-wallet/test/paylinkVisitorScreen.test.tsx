@@ -62,11 +62,13 @@ vi.mock("../src/features/onboarding/OnboardingScreen", () => ({
   OnboardingScreen: ({
     inviteHeader,
     onExit,
+    ticketSignup,
   }: {
     inviteHeader?: React.ReactNode
     onExit?: () => void
+    ticketSignup?: boolean
   }) => (
-    <div data-testid={onExit ? "ticket-signup" : "signup"}>
+    <div data-testid={ticketSignup ? "ticket-signup" : "signup"}>
       {inviteHeader}
       {onExit && <button onClick={onExit}>exit</button>}
     </div>
@@ -249,6 +251,40 @@ describe("PaylinkVisitorScreen", () => {
     act(() => button("exit")!.click())
     expect(testId("ticket-signup")).toBeNull()
     expect(button("Receive to zk.money")?.disabled).toBe(false)
+    // Nothing was committed: the ticket intent goes, the link stays stashed for Home.
+    expect(clearTicketSignup).toHaveBeenCalledOnce()
+    expect(stashClaimLink).toHaveBeenCalledWith("frag")
+  })
+
+  it("holds the account choice until the ticket offer is read, then honours a late offer", () => {
+    voucher.uses = 1
+    offer.value = undefined
+    render({ link: link() })
+    expect(container.textContent).toContain("Checking what this link pays for")
+    expect(container.textContent).not.toContain("Free and instant")
+    expect(button("Receive to zk.money")?.disabled).toBe(true)
+    act(() => button("Receive to zk.money")!.click())
+    expect(testId("signup")).toBeNull()
+    expect(testId("ticket-signup")).toBeNull()
+    expect(stashTicketSignup).not.toHaveBeenCalled()
+    expect(clearTicketSignup).not.toHaveBeenCalled()
+
+    offer.value = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
+    render({ link: link() })
+    expect(button("Receive to zk.money")?.disabled).toBe(false)
+    act(() => button("Receive to zk.money")!.click())
+    expect(stashTicketSignup).toHaveBeenCalledOnce()
+    expect(testId("ticket-signup")).toBeTruthy()
+  })
+
+  it("a confirmed absent offer still starts the ordinary signup", () => {
+    voucher.uses = 1
+    offer.value = null
+    render({ link: link() })
+    act(() => button("Receive to zk.money")!.click())
+    expect(clearTicketSignup).toHaveBeenCalledOnce()
+    expect(stashTicketSignup).not.toHaveBeenCalled()
+    expect(testId("signup")).toBeTruthy()
   })
 
   it("without a ticket offer the account option promises privacy, not a free tag", () => {

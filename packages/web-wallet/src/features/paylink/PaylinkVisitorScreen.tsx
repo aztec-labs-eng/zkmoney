@@ -63,6 +63,7 @@ export function PaylinkVisitorScreen({
   const choosing = !tracking && (!signup || ticketSignup) && (!known || canCashOut || cashOut)
 
   const startSignup = () => {
+    if (offer === undefined) return
     fireEvent("paylink_visitor_chose", { choice: "account", ticket: Boolean(offer) })
     if (offer) {
       stashTicketSignup({
@@ -140,27 +141,37 @@ export function PaylinkVisitorScreen({
           {summary}
           <p className="ww-paylink-summary__caption">Choose how to receive payment</p>
           <div className="ww-paymethods">
+            {/* Until the offer is read the button promises nothing: a click here would have to
+                pick the paid signup for a visitor the link may be about to pay for. */}
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod ww-paymethod--best"
-              disabled={signup}
+              disabled={signup || offer === undefined}
               onClick={startSignup}
             >
-              <span className="ww-paymethod__flag">
-                <span>{offer === null ? "Private" : "Free"}</span>
-              </span>
+              {offer !== undefined && (
+                <span className="ww-paymethod__flag">
+                  <span>{offer === null ? "Private" : "Free"}</span>
+                </span>
+              )}
               <span className="ww-deposit__connect-icon">
                 <Icon name="lock-shield" size={24} color="#fff" />
               </span>
               <span className="ww-deposit__connect-text">
                 <b>Receive to zk.money</b>
                 <span>
-                  {offer === null
+                  {offer === undefined
+                    ? "Checking what this link pays for…"
+                    : offer === null
                     ? "Create an account to receive it. Your balance stays private."
                     : "Free and instant. Your balance stays private."}
                 </span>
               </span>
-              <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+              {offer === undefined ? (
+                <Spinner size={16} />
+              ) : (
+                <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+              )}
             </button>
             <button
               type="button"
@@ -204,7 +215,19 @@ export function PaylinkVisitorScreen({
             </button>
           </p>
         </div>
-        {signup && ticketSignup && <OnboardingScreen embedded onExit={() => setSignup(false)} />}
+        {signup && ticketSignup && (
+          <OnboardingScreen
+            embedded
+            ticketSignup
+            // Nothing is committed before the tag is claimed: leaving here drops the ticket intent
+            // and keeps the link stashed for an ordinary claim.
+            onExit={() => {
+              clearTicketSignup()
+              setTicketSignup(false)
+              setSignup(false)
+            }}
+          />
+        )}
         {cashOut && deps && (
           <ClaimToL1Modal
             link={link}
