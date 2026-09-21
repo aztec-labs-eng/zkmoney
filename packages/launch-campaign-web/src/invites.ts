@@ -19,9 +19,6 @@ export interface InviteLinkInfo {
 }
 
 let cached: InviteLinkInfo[] | null = null
-/** Server's word on whether a card may still arrive; false means the bytes are already there or
- * none is coming. */
-let cardPending = true
 let pending: Promise<InviteLinkInfo[] | null> | null = null
 
 /** Fetches the user's invite links once per session; a failed fetch retries on the next call. */
@@ -31,12 +28,8 @@ export function prefetchInviteLinks(): Promise<InviteLinkInfo[] | null> {
     try {
       const res = await fetch("/api/invites/mine", { headers: { accept: "application/json" } })
       if (!res.ok) return null
-      const { links, ogImagePending } = (await res.json()) as {
-        links: InviteLinkInfo[]
-        ogImagePending?: boolean
-      }
+      const { links } = (await res.json()) as { links: InviteLinkInfo[] }
       cached = links
-      cardPending = ogImagePending ?? true
       return links
     } catch {
       return null
@@ -45,80 +38,6 @@ export function prefetchInviteLinks(): Promise<InviteLinkInfo[] | null> {
     }
   })()
   return pending
-}
-
-const cachedOgCardUrl = () => cached?.find((link) => link.ogImageUrl)?.ogImageUrl ?? null
-
-export interface OgCardState {
-  /** URL of the user's generated OG card, null while none is known. */
-  url: string | null
-  /** True while the card may still arrive; false once it exists or the watch gave up (callers
-   * switch to their terminal fallback then, never before). */
-  pending: boolean
-}
-
-/** Backoff for the card watch. Generation takes ~10s, so the early tries sit close together and
- * the tail stretches out to cover a slow one without a burst of requests. */
-const OG_PROBE_DELAYS_MS = [1000, 2000, 4000, 8000, 15000, 30000]
-
-/** Whether the browser can load `url` yet. The cache-buster keeps a failed load from being
- * replayed out of the browser's own image cache on the next try. */
-function cardLoads(url: string, attempt: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const img = new Image()
-    img.onload = () => resolve(true)
-    img.onerror = () => resolve(false)
-    img.src = `${url}${url.includes("?") ? "&" : "?"}v=${attempt}`
-  })
-}
-
-/**
- * The user's generated OG card. Its address is known from the first links fetch, so this watches
- * the image store directly rather than re-asking the API: the retries land on whatever serves the
- * card (a CDN in production) instead of the backend. Settles when the card loads, when the server
- * says none is coming, or when the watch runs out.
- */
-export function useOgCardUrl(): OgCardState {
-  const [url, setUrl] = useState<string | null>(cachedOgCardUrl)
-  const [settled, setSettled] = useState(false)
-  useEffect(() => {
-    if (url) return
-    let cancelled = false
-    let timer: number | undefined
-    let attempt = 0
-    const settle = () => {
-      if (!cancelled) setSettled(true)
-    }
-    const later = (run: () => void) => {
-      if (attempt >= OG_PROBE_DELAYS_MS.length) return settle()
-      timer = window.setTimeout(run, OG_PROBE_DELAYS_MS[attempt++])
-    }
-    const watch = (candidate: string) => {
-      void cardLoads(candidate, attempt).then((ok) => {
-        if (cancelled) return
-        if (ok) setUrl(candidate)
-        else later(() => watch(candidate))
-      })
-    }
-    const start = () => {
-      void prefetchInviteLinks().then((links) => {
-        if (cancelled) return
-        const candidate = links?.find((link) => link.ogImageUrl)?.ogImageUrl ?? null
-        if (candidate && !cardPending) return setUrl(candidate)
-        if (candidate) return watch(candidate)
-        // A reachable server with no card address has generation switched off; an unreachable one
-        // is worth asking again.
-        if (links) return settle()
-        later(start)
-      })
-    }
-    start()
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
-    }
-  }, [url])
-  return { url, pending: !url && !settled }
 }
 
 export interface InviteUrlState {
@@ -171,6 +90,13 @@ export function useInviteUrl(
 /** Link form shown to the user (the copy still uses the full URL). */
 export function displayInviteUrl(url: string): string {
   return url.replace(/^https?:\/\//, "")
+}
+
+/** The public form of an invite link: the invite host with the tag as the path instead of the
+ * code. The server resolves a tag back to the owner's general-invite link, so attribution still
+ * rides the coded cookie. */
+export function tagInviteUrl(linkUrl: string, handle: string): string {
+  return linkUrl.replace(/[^/]+$/, encodeURIComponent(handle))
 }
 
 /**

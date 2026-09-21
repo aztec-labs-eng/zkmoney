@@ -8,10 +8,6 @@ const imageUrls = import.meta.glob<string>("./assets/*.png", {
   import: "default",
 })
 
-// The one SVG over Vite's inline limit; globbing all SVGs would duplicate the small ones as
-// data URIs in the bundle.
-import iconRowInvite from "./assets/icon-row-invite.svg"
-
 // The warm images stay mounted in a hidden container for the whole session. A detached or
 // GC'd preload leaves reuse at the mercy of cache headers (a revalidation request per modal
 // open); an attached <img> keeps the resource alive with a live client, so later <img> mounts
@@ -20,7 +16,7 @@ function warm() {
   const bin = document.createElement("div")
   bin.setAttribute("aria-hidden", "true")
   bin.style.cssText = "position:absolute;width:0;height:0;overflow:hidden"
-  for (const url of [...Object.values(imageUrls), iconRowInvite]) {
+  for (const url of Object.values(imageUrls)) {
     const img = new Image()
     img.src = url
     img.decode().catch(() => {})

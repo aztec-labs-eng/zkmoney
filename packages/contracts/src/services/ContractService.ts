@@ -530,6 +530,19 @@ export class ContractService {
   }
 
   /**
+   * The class an instance runs today. The node answers for published instances and tracks
+   * upgrades; a privately deployed instance (a user account) exists only in the PXE, which
+   * stores the original class — the wallet never upgrades those.
+   */
+  private async instanceClassId(address: AztecAddress): Promise<string | undefined> {
+    const published = await this.getContractInstanceFromNode(address)
+    if (published) return published.currentContractClassId.toString()
+    if (!this.pxe) return undefined
+    const local = await this.getContractInstanceFromPXE(address)
+    return local?.originalContractClassId.toString()
+  }
+
+  /**
    * Look the artifact up in the PXE cache. Both lookups answer `undefined` when
    * the entry is simply absent, so anything thrown is a real failure — a dead
    * store or an undecodable buffer — and propagates rather than being reported
@@ -585,10 +598,10 @@ export class ContractService {
     }
 
     if (this.options.resolveClassArtifact) {
-      const instance = address ? await this.getContractInstanceFromNode(address) : undefined
-      if (address && !instance) throw new Error("Historical contract instance is missing")
+      const instanceClassId = address ? await this.instanceClassId(address) : undefined
+      if (address && !instanceClassId) throw new Error("Historical contract instance is missing")
       const classId =
-        instance?.currentContractClassId.toString() ??
+        instanceClassId ??
         (resolvedName ? this.config?.contracts[resolvedName]?.classId : undefined)
       if (!classId) throw new Error("Historical artifact lookup requires a pinned contract class")
       if (address) {

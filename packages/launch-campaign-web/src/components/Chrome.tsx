@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import iconKey from "../assets/icon-key.svg"
 import logoMark from "../assets/logo-mark.svg"
 import bgGradient from "../assets/bg-gradient.svg"
 import { DEV_TOOLS_ENABLED, type WaitlistUser } from "../mocks"
@@ -34,7 +35,7 @@ export function StatusBadge() {
 }
 
 /** Landing header: zk.money app-icon logo + wordmark. */
-export function LandingHeader() {
+export function LandingHeader({ onSignIn }: { onSignIn?: () => void }) {
   return (
     <header className="lcw-header">
       <div className="lcw-logo-group">
@@ -43,14 +44,47 @@ export function LandingHeader() {
           <span className="lcw-logo-tile__zk">zk.</span>
           <span className="lcw-logo-tile__money">money</span>
         </div>
+        <span className="lcw-logo-text__name">zk.money</span>
+      </div>
+      <div className="lcw-header__actions">
+        <DocsLink />
+        {onSignIn && (
+          <GlassPill className="lcw-header__signin" onClick={onSignIn}>
+            Sign in
+            <img src={iconKey} alt="" width={16} height={16} />
+          </GlassPill>
+        )}
+      </div>
+    </header>
+  )
+}
+
+/** Verified header: gradient letter avatar + @handle over .zk.money, docs link, Sign in pill. */
+export function VerifiedHeader({ user, onSignIn }: { user: WaitlistUser; onSignIn?: () => void }) {
+  const { toggleDevWindow } = useApp()
+  return (
+    <header className="lcw-header">
+      <div className="lcw-logo-group">
+        <span
+          className="lcw-avatar lcw-avatar--letter"
+          onClick={DEV_TOOLS_ENABLED ? toggleDevWindow : undefined}
+          style={DEV_TOOLS_ENABLED ? { cursor: "pointer" } : undefined}
+        >
+          {user.handle.charAt(0).toUpperCase()}
+        </span>
         <div className="lcw-logo-text">
-          <span className="lcw-logo-text__name">zk.money</span>
-          <span className="lcw-logo-text__by">BY AZTEC LABS</span>
+          <span className="lcw-logo-text__name">@{user.handle}</span>
+          <span className="lcw-logo-text__tag">.zk.money</span>
         </div>
       </div>
       <div className="lcw-header__actions">
         <DocsLink />
-        {status ?? <StatusBadge />}
+        {onSignIn && (
+          <GlassPill className="lcw-header__signin" onClick={onSignIn}>
+            Sign in
+            <img src={iconKey} alt="" width={16} height={16} />
+          </GlassPill>
+        )}
       </div>
     </header>
   )

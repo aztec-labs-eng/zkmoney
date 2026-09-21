@@ -61,7 +61,7 @@ export interface ReservationHint {
  * the number a user is shown is the number that is enforced. The claim server stays the authority
  * on any single name. */
 export const FREE_TAG_WINDOW_DAYS = 7
-const FREE_TAG_WINDOW_MS = FREE_TAG_WINDOW_DAYS * 24 * 60 * 60 * 1000
+export const FREE_TAG_WINDOW_MS = FREE_TAG_WINDOW_DAYS * 24 * 60 * 60 * 1000
 
 /** Public material of the passkey the campaign created, letting the wallet assert that one
  * credential and pick the right recovered key instead of running a second assertion. */

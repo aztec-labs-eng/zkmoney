@@ -107,9 +107,8 @@ export function PrivacyBanner() {
         <path d="M12 1l8.22 1.83a1 1 0 0 1 .78.97v9.99a6 6 0 0 1-2.67 4.99L12 23l-6.33-4.22A6 6 0 0 1 3 13.79V3.8a1 1 0 0 1 .78-.97L12 1Zm4.45 7.4-5.36 5.36-2.83-2.83-1.41 1.41 4.24 4.25 6.78-6.78-1.42-1.41Z" />
       </svg>
       <p className="lcw-privacy__text">
-        Your wallet address remains only on your device.
-        <br />
-        We cannot access it or connect it to your tag.
+        Your wallet address stays on your device. It is never sent to zk.money and never linked to
+        your tag.
       </p>
     </div>
   )

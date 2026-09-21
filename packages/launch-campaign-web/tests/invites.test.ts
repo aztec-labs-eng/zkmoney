@@ -12,7 +12,13 @@ import {
 import middleware, { inviteDomainRewrite } from "../middleware"
 import { attributeSignUp, generateInviteCode } from "../src/api/invites"
 import { createOgImageService, type OgImageService } from "../src/api/og-image"
-import { createTestBackend, pickName, signInWithSiwe, testSigner, type TestBackend } from "./helpers"
+import {
+  createTestBackend,
+  pickName,
+  signInWithSiwe,
+  testSigner,
+  type TestBackend,
+} from "./helpers"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -103,6 +109,26 @@ describe("GET /api/invites/mine", () => {
 })
 
 describe("GET /invite/:code", () => {
+  it("resolves a tag to the owner's general-invite link and still sets the coded cookie", async () => {
+    const backend = await createTestBackend()
+    const cookie = await signInAndPickName(backend, "honkgoose")
+    const links = await myLinks(backend, cookie)
+    const general = links.find((l) => l.sourceType === INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE)!
+
+    const res = await backend.handler(new Request(`${backend.baseURL}/invite/HonkGoose`))
+    expect(res.status).toBe(200)
+    const setCookie = res.headers.getSetCookie().join("; ")
+    expect(setCookie).toContain(`${INVITE_COOKIE_NAME}=${general.code}`)
+    const html = await res.text()
+    expect(html).toContain(`?invite=${general.code}`)
+  })
+
+  it("redirects an unknown tag without tracking", async () => {
+    const backend = await createTestBackend()
+    const res = await backend.handler(new Request(`${backend.baseURL}/invite/nobodyhere`))
+    expect(res.status).toBe(302)
+  })
+
   it("tracks the visit, sets the attribution cookie, and serves the OG landing page", async () => {
     const backend = await createTestBackend()
     const cookie = await signIn(backend)
