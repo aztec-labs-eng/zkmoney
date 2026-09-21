@@ -681,7 +681,8 @@ export function useActivityEntries(): ActivityEntriesState {
       id: row.id,
       ts: row.timestampMs,
       direction: (row.amount.trim().startsWith("+") ? "in" : "out") as "in" | "out",
-      pending: row.statusLabel === "Pending",
+      // A link that nobody has claimed is money that left and has not arrived, like an unpaid request.
+      pending: row.statusLabel === "Pending" || row.paylinkStatus === "awaitingClaim",
       node: (
         <ActivityListRow
           key={row.id}
