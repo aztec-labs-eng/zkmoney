@@ -333,6 +333,38 @@ describe("RegistrationDepositPrompt", () => {
     expect(container.textContent).not.toContain("Registration needs recovery")
   })
 
+  it("a sheet reopened after the reservation lapsed withholds the address at once", async () => {
+    const start = Date.now()
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(start)
+    try {
+      await pendingName()
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: Math.floor(start / 1000) + 120,
+        fee: "10000000000000000000",
+        minDeposit: "5000000000000000000",
+        feeWaived: false,
+      })
+      await render()
+      await settleReads()
+      expect(container.textContent).toContain("Send $15.00 or more")
+      await act(async () => closeActivationPrompt(getPendingStore().current()))
+      expect(container.textContent).toBe("")
+
+      // Home stays open past the deadline; the sheet is then asked for again.
+      vi.setSystemTime(start + 3_600_000)
+      await act(async () => openActivationPrompt())
+      expect(container.textContent).toContain("Your reservation for @taga ended")
+      expect(container.textContent).not.toContain("Send $15.00 or more")
+      expect(container.querySelector('[aria-label^="Copy deposit address"]')).toBeNull()
+      expect(button("Register @taga again")).toBeDefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("an expired reservation hides the address and leads to registering again", async () => {
     await pendingName()
     saveRegistrationTerms({

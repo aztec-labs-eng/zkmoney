@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { useEffect, useReducer, useSyncExternalStore } from "react"
 import { useNavigate } from "react-router-dom"
 import type { Address } from "viem"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
@@ -66,13 +66,16 @@ export function RegistrationDepositPrompt() {
   const depositAdmitted = useDepositAdmission(record)
   const refunded = useRegistrationRefunded(record)
   const sweepFee = useDepositSkim(config, record !== null && open)
-  const [nowMs, setNowMs] = useState(() => Date.now())
+  // The deadline is checked against the clock as read on this render, so a sheet reopened after
+  // the reservation lapsed never offers the address; the interval only keeps an open sheet current.
+  const [, tick] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {
     if (!record || !open) return
-    const timer = setInterval(() => setNowMs(Date.now()), CLOCK_MS)
+    const timer = setInterval(tick, CLOCK_MS)
     return () => clearInterval(timer)
   }, [record, open])
   if (!record || !open) return null
+  const nowMs = Date.now()
 
   const feeWaived = !termsUnpriced(terms) && terms?.feeWaived === true
   const signed = signedRegistrationAmounts(terms)
