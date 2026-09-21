@@ -105,9 +105,8 @@ export async function runSharedE2E(config: RunConfig) {
       }
     }, 15_000)
 
-    const ordinaryPassed = await suites.runOrdinary()
-    if (ordinaryPassed) await suites.runExpiry()
-    else console.error("SKIP expiry phase: an ordinary suite failed")
+    await suites.runOrdinary()
+    await suites.runExpiry()
     await runStage(state, "health", async () => {
       state.lastHealth = await verifySharedServices(coordinator)
     })

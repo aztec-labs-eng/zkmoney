@@ -97,7 +97,7 @@ export class SuiteRunner {
     console.log(`START ordinary phase (${queue.length} suites, ${lanes} lanes)`)
     let next = 0
     let failed = false
-    const takeNext = () => (failed ? undefined : queue[next++])
+    const takeNext = () => queue[next++]
     const runLane = async (lane: number) => {
       for (let suite = takeNext(); suite; suite = takeNext()) {
         this.signal.throwIfAborted()
@@ -121,11 +121,7 @@ export class SuiteRunner {
     console.log(`START expiry phase (${suites.length} ordered suites)`)
     let failed = false
     for (const suite of suites) {
-      if ((await this.run(suite)).status === "failed") {
-        failed = true
-        console.error("STOP expiry phase: a suite failed")
-        break
-      }
+      if ((await this.run(suite)).status === "failed") failed = true
     }
     this.signal.throwIfAborted()
     console.log(`${failed ? "FAIL" : "PASS"} expiry phase`)
