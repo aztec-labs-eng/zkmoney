@@ -1,7 +1,7 @@
 import { useAztecContext, type InitializePXEOptions } from "@obsidion/front-core"
-import { createNode } from "@obsidion/sdk"
 import { Spinner } from "@obsidion/web-ds"
 import type { ReactNode } from "react"
+import type { AztecNode } from "@aztec/aztec.js/node"
 import { createContext, useCallback, useContext, useEffect, useState } from "react"
 import { getConfig } from "../config/env"
 import { isDemoMode } from "../dev/demoFlag"
@@ -35,7 +35,10 @@ export function usePxeBoot() {
  */
 let bootPromise: Promise<void> | undefined
 
-function bootOnce(initializePXE: (opts: InitializePXEOptions) => Promise<unknown>) {
+function bootOnce(
+  initializePXE: (opts: InitializePXEOptions) => Promise<unknown>,
+  node: AztecNode,
+) {
   bootPromise ??= (async () => {
     const elapsed = lapTimer()
     let store: Awaited<ReturnType<typeof createPxeStore>> | undefined
@@ -43,12 +46,10 @@ function bootOnce(initializePXE: (opts: InitializePXEOptions) => Promise<unknown
       const config = getConfig()
       // An unreachable node rejects here (after the client's built-in retries) and surfaces as a
       // boot error with a retry, before the OPFS pool lock is taken.
-      const { rollupAddress } = await createNode(
-        config.nodeUrl,
-        config.nodeApiKey,
-      ).getL1ContractAddresses()
+      const { rollupAddress } = await node.getL1ContractAddresses()
       store = await createPxeStore(rollupAddress.toString())
-      await initializePXE({ proverEnabled: config.proverEnabled, store })
+      // The same client the pre-boot read used, so the wallet does not build a second one.
+      await initializePXE({ node, proverEnabled: config.proverEnabled, store })
       fireEvent("pxe_boot_completed", { duration_ms: elapsed() })
     } catch (e) {
       // Release the OPFS pool lock, or every retry after a post-open failure
@@ -78,7 +79,7 @@ function isPoolBusy(e: unknown): boolean {
  * the initializer underneath it deadlocks into a black screen (mobile's
  * PXEInitializer solves the same cycle, `app/_layout.tsx`).
  */
-export function PxeBootProvider({ children }: { children: ReactNode }) {
+export function PxeBootProvider({ node, children }: { node: AztecNode; children: ReactNode }) {
   const { currentNetwork, initializePXE } = useAztecContext()
   const [state, setState] = useState<Omit<PxeBootState, "retryBoot">>({ bootStatus: "booting" })
   const [attempt, setAttempt] = useState(0)
@@ -94,7 +95,7 @@ export function PxeBootProvider({ children }: { children: ReactNode }) {
     if (!currentNetwork) return
     let cancelled = false
     setState({ bootStatus: "booting" })
-    bootOnce(initializePXE)
+    bootOnce(initializePXE, node)
       .then(() => !cancelled && setState({ bootStatus: "ready" }))
       .catch((e: unknown) => {
         if (cancelled) return

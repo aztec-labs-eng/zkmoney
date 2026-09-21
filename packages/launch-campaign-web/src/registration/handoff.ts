@@ -9,6 +9,7 @@
  * the same keyId and subject, which replays the campaign's claim while it is in window.
  */
 
+import { RESERVATION_HOLD_DAYS } from "../../lib/registration/constants"
 import type { SignedTermsResponse } from "./accountServiceClient"
 import { passkeyHandoffHint, rpId } from "./campaignAccount"
 
@@ -50,17 +51,19 @@ export interface ReservationHint {
   free: boolean
   /** NameClaim deadline, unix seconds. */
   deadline?: string
-  /** When the name was reserved, unix ms: the free-tag window runs from here. */
+  /** When the name was reserved, unix ms: the free-tag window runs from here when the claim
+   * server reported no hold. */
   reservedAt?: number
+  /** End of the claim server's hold, unix ms. Anchored at the FIRST reserve, so a re-reserve
+   * inside a live hold reports the original end. */
+  holdEndsAt?: number
   /** What the operator signed for this name. The only authority on the amounts. */
   terms?: SignedTermsResponse
 }
 
-/** How long a reserved tag is held, matching the claim server's own hold
- * (ACCOUNT_RESERVATION_HOLD_SECONDS). The landing page and the waitlist screen both quote it, so
- * the number a user is shown is the number that is enforced. The claim server stays the authority
- * on any single name. */
-export const FREE_TAG_WINDOW_DAYS = 7
+/** How long a reserved tag is held. The landing page and the waitlist screen both quote it, so the
+ * number a user is shown is the number that is enforced. */
+export const FREE_TAG_WINDOW_DAYS = RESERVATION_HOLD_DAYS
 const FREE_TAG_WINDOW_MS = FREE_TAG_WINDOW_DAYS * 24 * 60 * 60 * 1000
 
 /** Public material of the passkey the campaign created, letting the wallet assert that one
@@ -103,7 +106,7 @@ function storedReservation(handle: string): ReservationHint | null {
  * analytics entry breakdown (never a per-user id); the rest are the hints above, each omitted when
  * unknown. The wallet re-signs the schedule with the claim server, so no amounts ride the link.
  *
- * `tagEarned` says which route the user took. The free-tag hints ride on it, so the paid route
+ * `tagEarned` says which route the user took. The free-tag hint rides on it, so the paid route
  * cannot hand the wallet a waiver: a reservation may carry a free quote from before the tag was
  * gated on earning it, and passing that through is what made the paid button register for nothing.
  */
@@ -126,10 +129,13 @@ export function buildWalletHandoffUrl(
   return `${base}/claim/${encodeURIComponent(handle)}?${params}`
 }
 
-/** End of `handle`'s free-tag window, unix ms; null when nothing is reserved under that name. */
+/** End of `handle`'s free-tag window, unix ms; null when nothing is reserved under that name. The
+ * claim server's hold is the answer when it reported one; the window from the reserve stands in
+ * otherwise. */
 export function freeTagWindowEndsAt(handle: string): number | null {
-  const reservedAt = storedReservation(handle)?.reservedAt
-  return reservedAt === undefined ? null : reservedAt + FREE_TAG_WINDOW_MS
+  const hint = storedReservation(handle)
+  if (hint?.holdEndsAt !== undefined) return hint.holdEndsAt
+  return hint?.reservedAt === undefined ? null : hint.reservedAt + FREE_TAG_WINDOW_MS
 }
 
 export function walletHandoffUrl(handle: string, tagEarned = false): string {

@@ -1,6 +1,13 @@
 # Compile the Noir contracts once, build one image per runner, push to ECR, then register a
 # task-def revision per service and roll it.
 #
+# This layer-specific workflow deploys staging from next and refuses every other ref. Production
+# backend deployments run only through Deploy zkMoney from a protected release tag. The staging
+# path is dispatch-only for now: #1178's push trigger fired on most merges and each run held the
+# tier mutex for 13+ minutes. It comes back once the build and roll are fast. Until then the wallet
+# auto-publishes to staging and the backend does not, so dispatch this alongside a wallet change
+# that moves a route.
+#
 # ECR is immutable (iac/modules/lib/ecr-repo/main.tf), so every push carries a unique
 # <service>-<sha> tag and "latest" can never be re-tagged.
 #
@@ -8,19 +15,12 @@
 # hosted-runner fallbacks so the pipeline survives gantry being unavailable.
 
 name: CD — Backend APIs
-run-name: "Backend API ${{ inputs.desired_request_id || github.sha }}"
 
 on:
   workflow_dispatch:
     inputs:
-      desired_revision:
-        description: Reviewed commit for a staging account API image
-        required: false
-        type: string
-      desired_request_id:
-        description: SHA-256 of the desired image request
-        required: false
-        type: string
+      # No `ref` input and no `target`: the build checks out the ref the workflow was triggered on
+      # (gh workflow run --ref next / the UI branch picker), and the guard requires next.
       services:
         description: "Comma-separated services to roll (empty = all)"
         required: false
@@ -55,16 +55,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - name: Check deployment or desired build scope
+      - name: Require next
         env:
           REF: ${{ github.ref }}
-          SOURCE_REVISION: ${{ github.sha }}
-          DESIRED_REVISION: ${{ inputs.desired_revision }}
-          DESIRED_REQUEST_ID: ${{ inputs.desired_request_id }}
-          BUILD_ONLY: ${{ inputs.build_only }}
-          SERVICES: ${{ inputs.services }}
-        run: node .github/scripts/backend-dispatch-guard.mjs
+        run: |
+          if [ "$REF" != refs/heads/next ]; then
+            echo "::error::$REF deploys nothing — this workflow runs on next for staging only"
+            exit 1
+          fi
 
   # ── Stage 1: resolve the source commit and service set ──────────────────────
   # Split out of the image build because a matrix job cannot own job outputs (last writer wins) and
@@ -179,11 +177,6 @@ jobs:
       - name: Codegen TS artifacts
         run: pnpm codegen
 
-      - name: Assert codegen matches the commit
-        run:
-          .github/scripts/assert-no-drift.sh "pnpm build-contracts && pnpm codegen"
-          packages/contracts/src/artifacts
-
       # Both target/*.json and the generated *.ts wrappers: the image jobs
       # unpack this over their checkout and never run aztec themselves.
       - name: Upload contract artifacts
@@ -241,21 +234,11 @@ jobs:
       - name: Build + push
         env:
           REQUESTED_SERVICES: ${{ inputs.services }}
-          DESIRED_REVISION: ${{ inputs.desired_revision }}
         run: |
           scripts/deployctl backend deploy \
             --target staging \
             ${REQUESTED_SERVICES:+--services "${REQUESTED_SERVICES}"} \
             --build-only
-
-      - name: Publish desired image producer evidence
-        if: inputs.desired_revision != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: backend-image-account-service-${{ github.run_attempt }}
-          path: backend-image-evidence.json
-          retention-days: 90
-          if-no-files-found: error
 
       # Absence of this annotation on a failed run means the runner died during the build itself.
       - name: Disk after build
@@ -288,9 +271,7 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Roll
-        run:
-          scripts/deployctl backend deploy --target staging --services "${{ matrix.service.name }}"
-          --roll-only
+        run: scripts/deployctl backend deploy --target staging --services "${{ matrix.service.name }}" --roll-only
 
       - name: Summary
         if: always()

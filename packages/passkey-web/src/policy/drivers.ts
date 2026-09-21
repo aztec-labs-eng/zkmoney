@@ -84,9 +84,8 @@ export type PasskeyCreation = {
  * reproduces. The transports say what the credential can be reached over, not which route
  * answered: `hybrid` marks a syncable passkey and keeps a security key out. The provider id is the
  * only route evidence and it is self-reported, so a manager answering from its local copy under a
- * measured id would pass; that is the accepted limit of this gate. In practice the laptop hints
- * keep 1Password's own extension out of the ceremony, and it returns no PRF, so such an answer is
- * refused as incomplete rather than bound.
+ * measured id would pass; that is the accepted limit of this gate. In practice the laptop creation
+ * hints keep 1Password's own extension out of the ceremony.
  */
 function mislabelled(
   reported: PasskeyCreateResult,
@@ -242,6 +241,12 @@ export type PasskeyAssertionOptions = {
    * say which answered; the consumer's anchors decide what it opens.
    */
   misreportsCrossDevice?: boolean
+  /** Admit the laptop's own passkey: open the sheet on this device, send no transport restriction,
+   *  and let a `platform` answer through the route check. Default false keeps today's rule. */
+  localAllowed?: boolean
+  /** The credentials are a hardware key's, as far as the consumer knows: a security key is named
+   *  beside the local route, so the sheet keeps that row and a manager's extension stands aside. */
+  securityKey?: boolean
   observe?: CeremonyObserver
   /** Ends the assertion wherever it is; see `PasskeyAssertRequest.signal`. */
   signal?: AbortSignal
@@ -260,8 +265,13 @@ export async function runPasskeyAssertion(
     rpId: options.rpId,
     challenge: options.challenge,
     credentialIds: options.credentialIds,
-    transports: offerableTransports(options.posture, options.transports),
-    hints: signInHintsFor(options.posture, options.laptopHints),
+    transports: offerableTransports(options.posture, options.transports, options.localAllowed),
+    hints: signInHintsFor(
+      options.posture,
+      options.laptopHints,
+      options.localAllowed,
+      options.securityKey,
+    ),
     ...(options.signal ? { signal: options.signal } : {}),
     ...(await prfSalts()),
   })
@@ -271,6 +281,6 @@ export async function runPasskeyAssertion(
     options.posture === "laptop" &&
     reported.authenticatorAttachment !== "cross-platform"
   const assertion = corrected ? asCrossDevice(reported) : reported
-  checkAssertionRoute(options.posture, assertion.authenticatorAttachment)
+  checkAssertionRoute(options.posture, assertion.authenticatorAttachment, options.localAllowed)
   return assertion
 }

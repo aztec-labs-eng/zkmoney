@@ -27,6 +27,22 @@ export async function continuePastPhoneSteps(page: Page, timeout = 60_000): Prom
 }
 
 /**
+ * A sign-in lands on the tag screen, whose "Show passkeys" opens the browser's own prompt, and an
+ * unlock on "Unlock with passkey"; either way the prompt then offers whatever holds the passkey,
+ * which the suite's virtual authenticator answers. This presses on from whichever the page shows.
+ * The screen's other ways in — a remembered account's row, a typed tag's Login — are pressed by the
+ * specs that cover them.
+ */
+export const signInPrompt = (page: Page): Locator =>
+  page
+    .getByTestId("sign-in-show-passkeys")
+    .or(page.getByRole("button", { name: "Unlock with passkey" }))
+
+export async function continueSignIn(page: Page, timeout = 60_000): Promise<void> {
+  await signInPrompt(page).first().click({ timeout })
+}
+
+/**
  * Where a sign-in on a browser with no record of the passkey lands when its L1 account names the
  * passkey's key. The "approve again" sheet instead means the key was not read from L1 and the
  * passkey is being asked again — reported as that, not sat out.
@@ -109,19 +125,16 @@ export async function hideL1AccountCode(page: Page, rpcUrl: string) {
 /**
  * After a reload the cached master key normally reopens the wallet with no prompt; a session
  * without a cache (a wiped one, a mismatch) lands on the unlock screen instead. Wait for either the
- * unlock button or `settled`, and unlock through the phone steps only when asked.
+ * unlock prompt or `settled`, and press on only when the prompt is what appeared.
  */
 export async function unlockIfLocked(
   page: Page,
   settled: Locator,
   timeout = 120_000,
 ): Promise<void> {
-  const unlock = page.getByRole("button", { name: "Unlock with passkey" })
-  await expect(unlock.or(settled).first()).toBeVisible({ timeout })
-  if (await unlock.isVisible()) {
-    await unlock.click()
-    await continuePastPhoneSteps(page)
-  }
+  const prompt = signInPrompt(page)
+  await expect(prompt.or(settled).first()).toBeVisible({ timeout })
+  if (await prompt.first().isVisible()) await continueSignIn(page)
 }
 
 /** Which side of the passkey policy a virtual authenticator plays. */

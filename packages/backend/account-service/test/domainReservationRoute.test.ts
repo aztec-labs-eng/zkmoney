@@ -33,6 +33,9 @@ const NAME_A = `0x${"ab".repeat(32)}` as Hex
 const NAME_B = `0x${"cd".repeat(32)}` as Hex
 const USER = `0x${"22".repeat(20)}` as Address
 const SIG = `0x${"cc".repeat(65)}` as Hex
+const HOLD_SECONDS = 604_800
+/** A hold's end as the route reports it: unix seconds, decimal. */
+const HOLD = { deadline: expect.stringMatching(/^\d+$/) }
 const alice = privateKeyToAccount(`0x${"42".repeat(32)}` as Hex)
 const bob = privateKeyToAccount(`0x${"43".repeat(32)}` as Hex)
 const subjectOf = (a: PrivateKeyAccount) => a.address.toLowerCase()
@@ -40,18 +43,26 @@ const subjectOf = (a: PrivateKeyAccount) => a.address.toLowerCase()
 const pool = createPool()
 const hasher = new IdentityHasher("test-pepper")
 
-function buildApp(opts: { testMode?: boolean; claimsPool?: Pool; live?: boolean } = {}): Express {
-  const signer = {
-    signTypedData: vi.fn(async () => SIG),
-    address: USER,
-  } as unknown as OperatorSigner
+function buildApp(
+  opts: {
+    testMode?: boolean
+    claimsPool?: Pool
+    live?: boolean
+    signerFailsOnce?: boolean
+    /** The chain clock claims are signed against; wall time by default. */
+    clock?: () => Promise<number>
+  } = {},
+): Express {
+  const signTypedData = vi.fn(async () => SIG)
+  if (opts.signerFailsOnce) signTypedData.mockRejectedValueOnce(new Error("signer unavailable"))
+  const signer = { signTypedData, address: USER } as unknown as OperatorSigner
   const service = new DomainService(
     {
       registry: `0x${"11".repeat(20)}` as Address,
       chainId: 31337n,
       validityWindowSeconds: 3600,
       reservationLeaseSeconds: 120,
-      reservationHoldSeconds: 1_296_000,
+      reservationHoldSeconds: HOLD_SECONDS,
       maxClaimAttempts: 5,
       registrationFee: 0n,
       registrationMin: 0n,
@@ -62,6 +73,7 @@ function buildApp(opts: { testMode?: boolean; claimsPool?: Pool; live?: boolean 
     signer,
     new PgClaimStore(opts.claimsPool ?? pool, hasher),
     new PgNamePolicyStore(pool),
+    opts.clock,
   )
   const app = express()
   app.use(express.json())
@@ -107,14 +119,19 @@ async function signedLookup(
   return lookup(base, { keyId, timestamp }, signature)
 }
 
-async function claim(base: string, account: PrivateKeyAccount, nameHash: Hex): Promise<void> {
+async function claim(
+  base: string,
+  account: PrivateKeyAccount,
+  nameHash: Hex,
+  expectedStatus = 200,
+): Promise<void> {
   const signature = await signatureOver(account, DOMAIN_SIGN_PREIMAGE(nameHash, USER))
   const res = await fetch(`${base}/domain/sign`, {
     method: "POST",
     headers: { "content-type": "application/json", [BOOTSTRAP_SIGNATURE_HEADER]: signature },
     body: JSON.stringify({ keyId: subjectOf(account), nameHash, userAddress: USER }),
   })
-  expect(res.status).toBe(200)
+  expect(res.status).toBe(expectedStatus)
 }
 
 beforeEach(async () => {
@@ -144,8 +161,59 @@ describe("POST /domain/reservation", () => {
 
       const res = await signedLookup(base, alice)
       expect(res.status).toBe(200)
-      const { nameHashes } = (await res.json()) as { nameHashes: Hex[] }
+      const { nameHashes, issued } = (await res.json()) as {
+        nameHashes: Hex[]
+        issued: { nameHash: Hex; hold: { deadline: string } }[]
+      }
       expect([...nameHashes].sort()).toEqual([NAME_A, NAME_B].sort())
+      expect(issued.map((i) => i.nameHash).sort()).toEqual([NAME_A, NAME_B].sort())
+      expect(issued.map((i) => i.hold)).toEqual([HOLD, HOLD])
+    })
+  })
+
+  it("keeps listing an issued name after the claim ledger swept it, while the hold lives", async () => {
+    // Signed two days ago: the claim (one hour) is long past its deadline and retention grace,
+    // the hold (seven days) is not.
+    const twoDaysAgo = Math.floor(Date.now() / 1000) - 2 * 86_400
+    await withServer(buildApp({ clock: async () => twoDaysAgo }), async (base) => {
+      await claim(base, alice, NAME_A)
+      await pool.query("UPDATE domain_claims SET created_at = now() - interval '2 days'")
+      expect(await new PgClaimStore(pool, hasher).cleanupExpired()).toBe(1)
+      const hold = await pool.query<{ live: boolean }>(
+        "SELECT deadline > EXTRACT(EPOCH FROM now()) AS live FROM name_reservations",
+      )
+      expect(hold.rows).toEqual([{ live: true }])
+
+      const res = await signedLookup(base, alice)
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({
+        nameHashes: [],
+        issued: [{ nameHash: NAME_A, hold: { deadline: String(twoDaysAgo + HOLD_SECONDS) } }],
+      })
+    })
+  })
+
+  it("leaves out a hold that lapsed, stamped or not", async () => {
+    let now = Math.floor(Date.now() / 1000) - 8 * 86_400
+    await withServer(buildApp({ clock: async () => now }), async (base) => {
+      await claim(base, alice, NAME_A)
+      now += 8 * 86_400
+
+      const res = await signedLookup(base, alice)
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ nameHashes: [NAME_A], issued: [] })
+    })
+  })
+
+  it("lists a claim whose sign failed, but not among the issued ones", async () => {
+    await withServer(buildApp({ signerFailsOnce: true }), async (base) => {
+      await claim(base, alice, NAME_A, 500)
+      const rows = await pool.query("SELECT status, signature FROM domain_claims")
+      expect(rows.rows).toEqual([{ status: "reserved", signature: null }])
+
+      const res = await signedLookup(base, alice)
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ nameHashes: [NAME_A], issued: [] })
     })
   })
 
@@ -155,7 +223,7 @@ describe("POST /domain/reservation", () => {
 
       const res = await signedLookup(base, alice)
       expect(res.status).toBe(200)
-      expect(await res.json()).toEqual({ nameHashes: [] })
+      expect(await res.json()).toEqual({ nameHashes: [], issued: [] })
     })
   })
 
@@ -285,7 +353,10 @@ describe("POST /domain/reservation under test mode", () => {
 
       const res = await lookup(base, { keyId: "k", timestamp: now() })
       expect(res.status).toBe(200)
-      expect(await res.json()).toEqual({ nameHashes: [NAME_A] })
+      expect(await res.json()).toEqual({
+        nameHashes: [NAME_A],
+        issued: [{ nameHash: NAME_A, hold: HOLD }],
+      })
     })
   })
 })

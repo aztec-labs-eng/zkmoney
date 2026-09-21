@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   buildWalletHandoffUrl,
+  FREE_TAG_WINDOW_DAYS,
+  freeTagWindowEndsAt,
   rememberReservation,
   walletHandoffUrl,
 } from "../src/registration/handoff"
@@ -147,6 +149,18 @@ describe("walletHandoffUrl", () => {
     }
     rememberReservation({ handle: "alice", free: true, reservedAt: Date.now(), terms })
     expect(new URL(walletHandoffUrl("alice", true)).searchParams.get("terms")).toBeNull()
+  })
+
+  // The claim server anchors the hold at the first reserve, so its end outranks a window counted
+  // from this (possibly repeated) reserve.
+  it("takes the window end from the claim server's hold when it reported one", () => {
+    const reservedAt = 1_760_000_000_000
+    const day = 24 * 60 * 60 * 1000
+    rememberReservation({ handle: "alice", free: true, reservedAt })
+    expect(freeTagWindowEndsAt("alice")).toBe(reservedAt + FREE_TAG_WINDOW_DAYS * day)
+    rememberReservation({ handle: "alice", free: true, reservedAt, holdEndsAt: reservedAt + day })
+    expect(freeTagWindowEndsAt("alice")).toBe(reservedAt + day)
+    expect(freeTagWindowEndsAt("bob")).toBeNull()
   })
 
   // The deposit prompt is what a visitor is asked to send, not the floor the signed terms set.

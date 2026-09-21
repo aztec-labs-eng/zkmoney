@@ -17,6 +17,7 @@ import {
 } from "./invites"
 import { migrate } from "./migrate"
 import { createOgImageService, type OgImageService } from "./og-image"
+import { ENTITLEMENT_PUSH_TIMEOUT_MS } from "./registration"
 import { awardReward } from "./rewards"
 
 export interface AuthConfig {
@@ -81,8 +82,8 @@ export const authSchemaOptions = {
     },
     additionalFields: {
       contactEmail: { type: "string", required: false, fieldName: "email" },
-      // The picked name (registration-fee.md Campaign); client-settable via update-user once a
-      // reservation succeeds — see the update hook below.
+      // The picked name (registration-fee.md Campaign), bound by the reserve proxy on the claim
+      // server's 200 (src/api/reservations.ts); update-user may only restate it — see app.ts.
       handle: { type: "string", required: false },
       // Set by the eligibility claim endpoint (raw SQL, server/eligibility.ts) when a verified
       // proof awards the category; the update hook below freezes them against client writes.
@@ -321,6 +322,8 @@ export interface CampaignContext {
   rateLimitPepper: string
   /** Shared bearer token for account-service's entitlements route; "" skips the write. */
   entitlementsToken: string
+  /** Bound on one entitlement push (src/api/registration.ts); the push runs inside user requests. */
+  entitlementsTimeoutMs: number
   /** True only for the in-process vite dev server, which is what gates the dev-only routes. */
   localDev: boolean
 }
@@ -385,6 +388,7 @@ export async function createServerContext(deps: ServerContextDeps): Promise<Serv
     trustedProxyToken: env.trustedProxyToken,
     rateLimitPepper: env.authSecret,
     entitlementsToken: env.entitlementsToken,
+    entitlementsTimeoutMs: ENTITLEMENT_PUSH_TIMEOUT_MS,
     localDev: !env.deployed,
   }
   return { auth, db, campaign }

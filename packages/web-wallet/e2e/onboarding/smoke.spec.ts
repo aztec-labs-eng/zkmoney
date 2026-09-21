@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { collectPageErrors, continuePastPhoneSteps } from "../support/browser"
+import { continueSignIn, collectPageErrors } from "../support/browser"
 
 // Seed an active session, passkey breadcrumb and claimed identity to reach the PXE boot.
 // With no AccountStorage record, the unlock gate routes to /enter once the PXE is up.
@@ -41,7 +41,7 @@ test("home boots the PXE against the local stack with no console errors", async 
   await page.goto("/")
   // A seeded identity with no recoverable account lands on /enter, which only
   // renders once the PXE is up (AccountGate) — the boot is what's asserted.
-  await continuePastPhoneSteps(page, 120_000)
+  await continueSignIn(page, 120_000)
   await expect(page.getByTestId("enter-passkey")).toBeVisible({ timeout: 120_000 })
   await expect(page).toHaveURL(/\/enter$/)
   expect(errors).toEqual([])

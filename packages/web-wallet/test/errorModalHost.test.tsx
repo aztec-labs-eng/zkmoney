@@ -153,6 +153,29 @@ describe("ErrorModalHost", () => {
     expect(container.textContent).toContain("boom in a handler")
   })
 
+  it("ignores an uncaught error thrown by a browser extension script", () => {
+    const err = new Error("The source https://wallet.zk.money/ has not been authorized yet")
+    err.stack = `Error: ${err.message}\n    at m (chrome-extension://onhogfjeacnfoofkfgppdlbmlmnplgbn/page.js:2:155931)`
+    const event = new Event("error") as Event & { error: unknown; filename: string }
+    event.error = err
+    event.filename = "chrome-extension://onhogfjeacnfoofkfgppdlbmlmnplgbn/page.js"
+    act(() => {
+      window.dispatchEvent(event)
+    })
+    expect(container.textContent).toBe("")
+  })
+
+  it("ignores an uncaught rejection whose stack comes from a browser extension script", () => {
+    const reason = new Error("The source https://wallet.zk.money/ has not been authorized yet")
+    reason.stack = `Error: ${reason.message}\n    at m (chrome-extension://onhogfjeacnfoofkfgppdlbmlmnplgbn/page.js:2:155931)`
+    const event = new Event("unhandledrejection") as Event & { reason: unknown }
+    event.reason = reason
+    act(() => {
+      window.dispatchEvent(event)
+    })
+    expect(container.textContent).toBe("")
+  })
+
   it("surfaces an error caught by a screen action instead of swallowing it into toast state", async () => {
     function CaughtAction() {
       const { run } = useAsyncAction()

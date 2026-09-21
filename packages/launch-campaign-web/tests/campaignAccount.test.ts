@@ -33,7 +33,10 @@ import {
   reserveName,
   selectCampaignIdentity,
 } from "../src/registration/campaignAccount"
-import { DOMAIN_SIGN_PREIMAGE } from "../src/registration/accountServiceClient"
+import {
+  DOMAIN_RESERVATION_PREIMAGE,
+  DOMAIN_SIGN_PREIMAGE,
+} from "../src/registration/accountServiceClient"
 
 const OXIDE_ACCOUNT = "0x723d5b12Ed8E61334199BFa29d0CC2B0BCfcd921"
 const CLAIM = { signature: `0x${"ab".repeat(65)}`, nonce: "1", deadline: "1790000000" }
@@ -46,7 +49,10 @@ type ApiOptions = {
   /** Answer 429 (unavailable) for any candidate not in `known`. */
   unavailableOthers?: boolean
   account?: { status: number; body: unknown }
-  updateStatus?: number
+  /** Per update-user call, the last repeating. */
+  updateStatus?: number | number[]
+  /** The recovery route's answer; 409 (nothing to recover) unless set. */
+  recoverStatus?: number
 }
 
 type Seen = {
@@ -54,11 +60,18 @@ type Seen = {
   reserveBody?: Record<string, string>
   reserveHeaders?: Headers
   updateBody?: Record<string, unknown>
+  updateCalls: number
+  recoverBody?: Record<string, unknown>
+  recoverHeaders?: Headers
   verifiedAddresses: string[]
 }
 
 function stubApi(options: ApiOptions = {}): Seen {
-  const seen: Seen = { verifiedAddresses: [] }
+  const seen: Seen = { verifiedAddresses: [], updateCalls: 0 }
+  const updateStatus = () => {
+    const statuses = [options.updateStatus ?? 200].flat()
+    return statuses[Math.min(seen.updateCalls++, statuses.length - 1)]
+  }
   const account = options.account ?? { status: 200, body: { account: OXIDE_ACCOUNT } }
   vi.stubGlobal(
     "fetch",
@@ -88,11 +101,14 @@ function stubApi(options: ApiOptions = {}): Seen {
           seen.reserveBody = JSON.parse(String(init?.body))
           seen.reserveHeaders = new Headers(init?.headers)
           return json(CLAIM)
-        case "/api/auth/update-user":
+        case "/api/registration/reservation":
+          seen.recoverBody = JSON.parse(String(init?.body))
+          seen.recoverHeaders = new Headers(init?.headers)
+          return json({ handle: seen.recoverBody!.handle }, options.recoverStatus ?? 409)
+        case "/api/auth/update-user": {
           seen.updateBody = JSON.parse(String(init?.body))
-          if (options.updateStatus && options.updateStatus !== 200) {
-            return json({ statusCode: options.updateStatus }, options.updateStatus)
-          }
+          const status = updateStatus()
+          if (status !== 200) return json({ statusCode: status }, status)
           return json({
             user: {
               id: "u1",
@@ -104,6 +120,7 @@ function stubApi(options: ApiOptions = {}): Seen {
               tagEarned: false,
             },
           })
+        }
         default:
           throw new Error(`unexpected fetch ${url.pathname}`)
       }
@@ -241,6 +258,8 @@ describe("reserveName binds the claim to the wallet's subject", () => {
     expect(seen.accountQuery?.get("bootstrap")).toBe(identity.address)
     expect(seen.reserveBody?.keyId).toBe(identity.address.toLowerCase())
     expect(seen.reserveBody?.userAddress).toBe(OXIDE_ACCOUNT)
+    // The proxy binds this to the signed-in user, so the name and the hash travel together.
+    expect(seen.reserveBody?.handle).toBe("alice")
   })
 
   it("signs the request preimage over the predicted subject with the bootstrap key", async () => {
@@ -592,11 +611,33 @@ describe("completeReservation binds the name to the selected key", () => {
   })
 
   it("throws when the server refuses the write as a different key (409)", async () => {
-    stubApi({ updateStatus: 409 })
+    const seen = stubApi({ updateStatus: 409 })
     __setCeremonyForTests(phoneFake())
     __setPostureForTests("phone")
     await selectCampaignIdentity("create", "alice")
     await expect(completeReservation("alice")).rejects.toThrow(/session changed/i)
+    // The claim server held nothing to recover, so the write was not repeated.
+    expect(seen.recoverBody?.handle).toBe("alice")
+    expect(seen.updateCalls).toBe(1)
+  })
+
+  it("recovers a reservation the campaign never recorded, then saves the name again", async () => {
+    const seen = stubApi({ updateStatus: [409, 200], recoverStatus: 200 })
+    __setCeremonyForTests(phoneFake())
+    __setPostureForTests("phone")
+    const identity = await selectCampaignIdentity("create", "alice")
+    const user = await completeReservation("alice")
+    expect(user?.handle).toBe("alice")
+    expect(seen.updateCalls).toBe(2)
+    const keyId = identity.address.toLowerCase()
+    expect(seen.recoverBody).toEqual({ keyId, timestamp: expect.any(Number), handle: "alice" })
+    expect(Math.abs((seen.recoverBody!.timestamp as number) - Date.now() / 1000)).toBeLessThan(5)
+    // Signed by the same key the reservation was made under, over the claim server's preimage.
+    const preimage = DOMAIN_RESERVATION_PREIMAGE(keyId, seen.recoverBody!.timestamp as number)
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(preimage))
+    const hash = `0x${Buffer.from(digest).toString("hex")}` as Hex
+    const signature = seen.recoverHeaders?.get("x-obsidion-bootstrap-signature") as Hex
+    expect(await recoverAddress({ hash, signature })).toBe(identity.address)
   })
 })
 

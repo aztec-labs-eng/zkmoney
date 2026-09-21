@@ -35,7 +35,7 @@ function TagExpiryBadge({ endsAt }: { endsAt: number }) {
  * actions, or pay the deposit now and skip the queue.
  */
 export function Waitlist() {
-  const { user, queuePosition, verifiedRoles, openFlow, justJoined } = useApp()
+  const { user, queuePosition, friendsReserved, verifiedRoles, openFlow, justJoined } = useApp()
   useEffect(() => {
     pingOncePerVisit("campaign_queue_viewed")
     mountWalletBridge()
@@ -43,7 +43,6 @@ export function Waitlist() {
   if (!user) return null
 
   const reservedUntil = freeTagWindowEndsAt(user.handle)
-  const friends = user.inviteCountGeneral + user.inviteCountShareOnX
   const zkVerified = verifiedRoles.includes("past-zk-user")
   // Either route earns the tag; both still owe the activation deposit, so the CTA stays.
   const tagEarned = user.tagEarned
@@ -100,7 +99,7 @@ export function Waitlist() {
             <ActionRow
               icon={<img src={iconRowInvite} width="27" height="27" alt="" />}
               title="Invite friends"
-              subtext={`Free tag \u00b7 ${friends} of ${FRIENDS_FOR_FREE_TAG} friends`}
+              subtext={`Free tag \u00b7 ${friendsReserved} of ${FRIENDS_FOR_FREE_TAG} friends reserved a tag`}
               status={{
                 kind: "cta",
                 label: "Invite",

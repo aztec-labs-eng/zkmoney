@@ -247,6 +247,14 @@ export { AUTH_TYPE } from "../constants/index.js"
  */
 export type PrfSlot = "first" | "second"
 
+/**
+ * Which device answers a laptop sign-in or unlock. The user picks one on every laptop ceremony:
+ * `this-device` admits the browser's own synced passkey, `phone` scans a QR to the phone, and
+ * `security-key` uses a roaming hardware key. Shared here so the recovery requests, the SDK's
+ * `createPasskey` options and the web screens agree on one union without a layering break.
+ */
+export type SignInRoute = "this-device" | "phone" | "security-key"
+
 // ── Cross-cutting transaction/UI enum types ──────────────────────────
 
 export {

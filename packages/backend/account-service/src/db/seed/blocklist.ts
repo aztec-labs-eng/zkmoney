@@ -53,7 +53,7 @@ export async function seedBlocklist(
  */
 export async function resolveBlocklistDomain(env: NodeJS.ProcessEnv): Promise<string | undefined> {
   const explicit = env.ENS_DOMAIN?.trim()
-  if (explicit && !env.ACCOUNT_DATABASE_SCHEMA) return explicit
+  if (explicit) return explicit
   if (!env.CONFIG_PROFILE_URL) return undefined
   // Only the manifest tuple is needed; skip the registry RPC read the service does for its controller.
   const resolved = await resolveProfileConfig(env, {

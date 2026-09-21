@@ -37,7 +37,7 @@ const h = vi.hoisted(() => ({
   setObsidionAccount: vi.fn(),
   getAuthService: vi.fn(),
   gateHook: () => ({
-    gate: async () => {},
+    gate: async () => ({ signal: new AbortController().signal, reach: "unknown" as const }),
     state: { kind: "idle" },
     cancel: () => {},
     dismiss: () => {},
@@ -510,7 +510,7 @@ beforeEach(async () => {
   h.hasRootBreadcrumb = true
   h.useRealLandingStep = false
   h.gateHook = () => ({
-    gate: async () => {},
+    gate: async () => ({ signal: new AbortController().signal, reach: "unknown" as const }),
     state: { kind: "idle" },
     cancel: () => {},
     dismiss: () => {},
@@ -593,7 +593,7 @@ describe("pending step — a refusal another attempt cannot fix", () => {
     const cancel = vi.fn()
     const dismiss = vi.fn()
     h.gateHook = () => ({
-      gate: () => new Promise<void>(() => {}),
+      gate: () => new Promise<never>(() => {}),
       state: { kind: "awaiting-action", proceed: () => {} },
       cancel,
       dismiss,
@@ -607,6 +607,50 @@ describe("pending step — a refusal another attempt cannot fix", () => {
     })
     expect(dismiss).toHaveBeenCalled()
     expect(cancel).not.toHaveBeenCalled()
+  })
+
+  it("leaving the screen past the prompt ends the retry's attempt, and nothing ticks", async () => {
+    const cancel = vi.fn()
+    h.gateHook = () => ({
+      gate: async () => ({ signal: new AbortController().signal, reach: "unknown" as const }),
+      state: { kind: "idle" },
+      cancel,
+      dismiss: () => {},
+    })
+    await seedRecord({ broadcast: false, fundedAt: Date.now() })
+    h.reusePasskeyAccount.mockImplementation(
+      async (_w: unknown, _a: unknown, _h: unknown, gate: () => Promise<unknown>) => {
+        await gate()
+        await new Promise(() => {})
+      },
+    )
+    await render("/claim/taga")
+    await click("Retry")
+    cancel.mockClear()
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    expect(cancel).toHaveBeenCalled()
+    expect(h.runDetectionTick).not.toHaveBeenCalled()
+  })
+
+  it("closing the sheet while the held key is being adopted ends the retry", async () => {
+    await seedRecord({ broadcast: false, fundedAt: Date.now() })
+    waivedTerms()
+    let scope: AbortSignal | undefined
+    h.reusePasskeyAccount.mockImplementation(
+      async (_w: unknown, _a: unknown, _h: unknown, _gate: unknown, signal: AbortSignal) => {
+        scope = signal
+        await new Promise(() => {})
+      },
+    )
+    await render("/claim/taga")
+    await click("Retry")
+    expect(scope?.aborted).toBe(false)
+    const close = container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')
+    expect(close).not.toBeNull()
+    await act(async () => close!.click())
+    expect(scope?.aborted).toBe(true)
+    expect(h.runDetectionTick).not.toHaveBeenCalled()
   })
 })
 
@@ -629,6 +673,7 @@ describe("pending step — the whole surface pins the record's tag", () => {
       L2_ADDRESS,
       { credentialId: undefined, pubkeyHex: undefined },
       expect.any(Function),
+      expect.any(AbortSignal),
     )
   })
 })
@@ -650,6 +695,7 @@ describe("pending step — an unbroadcast claim re-publishes beside the check", 
       L2_ADDRESS,
       { credentialId: undefined, pubkeyHex: undefined },
       expect.any(Function),
+      expect.any(AbortSignal),
     )
     expect(h.setObsidionAccount).toHaveBeenCalledWith(fakeAccount)
     expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
@@ -1107,6 +1153,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       L2_ADDRESS,
       { credentialId: "cred-B" },
       expect.any(Function),
+      expect.any(AbortSignal),
     )
     expect(h.createAccount).not.toHaveBeenCalled()
     // No bounce back to sign-in: that is the loop this closes.
@@ -1138,6 +1185,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       L2_ADDRESS,
       { credentialId: "cred-B" },
       expect.any(Function),
+      expect.any(AbortSignal),
     )
     expect(h.createAccount).not.toHaveBeenCalled()
     expect(h.navigate).not.toHaveBeenCalledWith("/enter?handle=taga", { replace: true })
@@ -1165,6 +1213,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       L2_ADDRESS,
       expect.anything(),
       expect.any(Function),
+      expect.any(AbortSignal),
     )
     expect(h.createAccount).not.toHaveBeenCalled()
   })
@@ -1196,6 +1245,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       `0x${"aa".repeat(32)}`,
       expect.anything(),
       expect.any(Function),
+      expect.any(AbortSignal),
     )
   })
 
@@ -1251,6 +1301,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       L2_ADDRESS,
       { credentialId: "cred-held" },
       expect.any(Function),
+      expect.any(AbortSignal),
     )
     expect(container.textContent).toContain("all-set")
   })
@@ -1283,6 +1334,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       L2_ADDRESS,
       { credentialId: "cred-bound" },
       expect.any(Function),
+      expect.any(AbortSignal),
     )
   })
 
@@ -1313,6 +1365,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       L2_ADDRESS,
       { discover: true, chooser: true },
       expect.any(Function),
+      expect.any(AbortSignal),
     )
   })
 
@@ -1365,7 +1418,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     h.gateHook = () => ({
       gate: () => {
         opened = true
-        return new Promise<void>(() => {})
+        return new Promise<never>(() => {})
       },
       state: opened ? { kind: "awaiting-action", proceed: () => {} } : { kind: "idle" },
       cancel,
@@ -1541,7 +1594,7 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
         { deriveAccountAddress, createObsidionAccount } as never,
         L2_ADDRESS,
         undefined,
-        async () => undefined,
+        async () => ({ signal: new AbortController().signal, reach: "unknown" as const }),
       ),
     ).rejects.toBeInstanceOf(PasskeyMismatchError)
     expect(deriveAccountAddress).toHaveBeenCalledTimes(1)
@@ -1574,7 +1627,7 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
       wallet as never,
       L2_ADDRESS,
       undefined,
-      async () => undefined,
+      async () => ({ signal: new AbortController().signal, reach: "unknown" as const }),
     )
     expect(keys.account).toBe(fakeAccount)
     expect(commitSecret).toHaveBeenCalledTimes(1)
@@ -3050,6 +3103,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       h.config,
       { credentialId: "cred-1", pubkeyHex: "ab12" },
       expect.any(Function),
+      expect.any(AbortSignal),
     )
     expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
     expect(h.createAccount).not.toHaveBeenCalled()
@@ -3076,6 +3130,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       h.config,
       { credentialId: "cred-1", pubkeyHex: "ab12" },
       expect.any(Function),
+      expect.any(AbortSignal),
     )
     expect(h.createAccount).not.toHaveBeenCalled()
     // The tag is claimed on both routes out of the terms; only the deposit is put off.

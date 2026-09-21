@@ -66,6 +66,7 @@ vi.mock("./paylinkSpendMetadata.js", () => ({
 const { exitPaylinkWithVoucher } = await import("./paylinkVoucher.js")
 
 const params = { paylinkType: "paylinkDirect", classId: {}, chainId: 31337, rollupVersion: 1 }
+const getArtifactForContract = vi.fn(async () => ({}))
 const exit = (processorTip = 0n, tokenAddress = AztecAddress.ZERO) =>
   exitPaylinkWithVoucher({
     params,
@@ -77,12 +78,21 @@ const exit = (processorTip = 0n, tokenAddress = AztecAddress.ZERO) =>
       node: {},
       sendTx: vi.fn(async () => ({ receipt: { txHash: "0xexit", blockNumber: 1 } })),
     },
-    contractService: { getArtifactForContract: async () => ({}) },
+    contractService: { getArtifactForContract },
     sponsor: {},
     l1Recipient: EthAddress.fromString("0x2222222222222222222222222222222222222222"),
   } as never)
 
 describe("voucher exit", () => {
+  it("anchors the token artifact lookup to the withdrawal source", async () => {
+    findEscrowDepositTx.mockResolvedValue(undefined)
+    const tokenAddress = AztecAddress.ZERO
+
+    await expect(exit(0n, tokenAddress)).resolves.toMatchObject({ txHash: "0xexit" })
+
+    expect(getArtifactForContract).toHaveBeenCalledWith("oxideToken", tokenAddress)
+  })
+
   it.each([undefined, new TxHash(new Fr(123))])(
     "anchors the note metadata on the deposit tx found on chain (%s)",
     async (txHash) => {

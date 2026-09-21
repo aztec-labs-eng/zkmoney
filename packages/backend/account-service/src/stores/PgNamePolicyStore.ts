@@ -5,7 +5,8 @@
  * domain_claims (PgClaimStore) keys on (key_id, name_hash) — one row per device+name — so it can
  * only ever answer "did THIS device already claim this name", never "does ANY device hold it".
  * `name_reservations` is the missing global lock: one row per name_hash, atomically claimed or
- * refreshed by `checkAndReserve` in a single upsert. `name_blocklist` is a pure operator-seeded deny
+ * refreshed by `checkAndReserve` in a single upsert; its `issued_at` records that the holder's claim
+ * was signed, evidence that outlives the claim row. `name_blocklist` is a pure operator-seeded deny
  * list. `terms_grants` is a durable, idempotent record of the fee/min-deposit schedule quoted to
  * each name, gating the ACCOUNT_FREE_WAIVER_MAX reduced-schedule cap.
  */
@@ -21,7 +22,18 @@ const RETENTION_GRACE_SECONDS = 86_400
 /** Postgres unique_violation. */
 const PG_UNIQUE_VIOLATION = "23505"
 
-export type ReservationOutcome = "ok" | "blocked" | "held-by-other"
+export interface IssuedHold {
+  nameHash: Hex
+  /** The hold's end, unix seconds. */
+  deadline: bigint
+}
+
+/** `ok` carries the hold's end (unix seconds): the first reserve's anchor, unchanged by a same-key
+ * re-sign inside a live hold. */
+export type ReservationOutcome =
+  | { kind: "ok"; deadline: bigint }
+  | { kind: "blocked" }
+  | { kind: "held-by-other" }
 export type AvailabilityStatus = "available" | "reserved" | "blocked"
 export type TermsSchedule = { fee: bigint; minDeposit: bigint }
 export type TermsGrant = { nonce: bigint; fee: bigint; minDeposit: bigint; reduced: boolean }
@@ -64,10 +76,10 @@ export class PgNamePolicyStore {
       const blocked = await this.pool.query(`SELECT 1 FROM name_blocklist WHERE name_hash = $1`, [
         hexToBuf(nameHash),
       ])
-      if (blocked.rows.length > 0) return "blocked"
+      if (blocked.rows.length > 0) return { kind: "blocked" }
     }
 
-    const result = await this.pool.query(
+    const result = await this.pool.query<{ deadline: string }>(
       `INSERT INTO name_reservations (name_hash, key_id, deadline)
        VALUES ($1, $2, $3)
        ON CONFLICT (name_hash) DO UPDATE
@@ -81,12 +93,18 @@ export class PgNamePolicyStore {
                WHEN name_reservations.key_id = EXCLUDED.key_id AND name_reservations.deadline >= $4
                  THEN name_reservations.created_at
                ELSE now()
+             END,
+             issued_at = CASE
+               WHEN name_reservations.key_id = EXCLUDED.key_id AND name_reservations.deadline >= $4
+                 THEN name_reservations.issued_at
+               ELSE NULL
              END
          WHERE name_reservations.key_id = EXCLUDED.key_id OR name_reservations.deadline < $4
-       RETURNING name_hash`,
+       RETURNING deadline`,
       [hexToBuf(nameHash), keyId, deadline.toString(), nowSeconds],
     )
-    return (result.rowCount ?? 0) > 0 ? "ok" : "held-by-other"
+    const held = result.rows[0]
+    return held ? { kind: "ok", deadline: BigInt(held.deadline) } : { kind: "held-by-other" }
   }
 
   /**
@@ -96,6 +114,29 @@ export class PgNamePolicyStore {
    * counts only while its deadline (chain time) is still ahead of nowSeconds; a lapsed row reads
    * `available`, exactly as checkAndReserve would let it be re-taken.
    */
+  /** Records that `keyId`'s claim of the name it holds was signed; the first stamp stands. */
+  async markIssued(nameHash: Hex, keyId: string): Promise<void> {
+    await this.pool.query(
+      `UPDATE name_reservations SET issued_at = COALESCE(issued_at, now())
+       WHERE name_hash = $1 AND key_id = $2`,
+      [hexToBuf(nameHash), keyId],
+    )
+  }
+
+  /** The names `keyId` holds live with a signed claim, each with its hold's end (unix seconds). A
+   * lapsed hold is free for anyone, stamp or not. */
+  async issuedHoldsFor(keyId: string, nowSeconds: number): Promise<IssuedHold[]> {
+    const result = await this.pool.query<{ name_hash: Buffer; deadline: string }>(
+      `SELECT name_hash, deadline FROM name_reservations
+       WHERE key_id = $1 AND issued_at IS NOT NULL AND deadline >= $2`,
+      [keyId, nowSeconds],
+    )
+    return result.rows.map((row) => ({
+      nameHash: `0x${row.name_hash.toString("hex")}` as Hex,
+      deadline: BigInt(row.deadline),
+    }))
+  }
+
   async checkAvailability(nameHash: Hex, nowSeconds: number): Promise<AvailabilityStatus> {
     const blocked = await this.pool.query(`SELECT 1 FROM name_blocklist WHERE name_hash = $1`, [
       hexToBuf(nameHash),

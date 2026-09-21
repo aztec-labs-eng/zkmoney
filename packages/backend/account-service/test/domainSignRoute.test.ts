@@ -43,7 +43,7 @@ function buildApp(): Express {
       chainId: 31337n,
       validityWindowSeconds: 3600,
       reservationLeaseSeconds: 120,
-      reservationHoldSeconds: 1_296_000,
+      reservationHoldSeconds: 604_800,
       maxClaimAttempts: 5,
       registrationFee: 0n,
       registrationMin: 0n,

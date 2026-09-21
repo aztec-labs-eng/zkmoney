@@ -6,10 +6,13 @@ import {
 } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
-const catalog = import.meta.env.VITE_CLASS_ARTIFACT_CATALOG
-export const resolveWebClassArtifact = catalog
-  ? createClassArtifactResolver(JSON.parse(catalog))
-  : undefined
+export type WebClassArtifactResolver = ReturnType<typeof createClassArtifactResolver>
+
+let resolveWebClassArtifact: WebClassArtifactResolver | undefined
+
+export function setWebClassArtifactResolver(resolve: WebClassArtifactResolver): void {
+  resolveWebClassArtifact = resolve
+}
 
 export function getWebSipaBroadcasterArtifact(
   wallet: ObsidionWallet,
