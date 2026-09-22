@@ -138,7 +138,7 @@ export function BugReportModal({ onClose }: { onClose: () => void }) {
             <Field label="Describe the bug">
               <textarea
                 className="ww-feedback__textarea"
-                placeholder="What you were doing, what you expected, and what happened instead. Include the tag or address involved and roughly when, if you have them."
+                placeholder="Describe the bug in as much detail as you can: what you were doing, what you expected, and what happened instead."
                 value={text}
                 onChange={(e) => setText(e.target.value)}
               />
