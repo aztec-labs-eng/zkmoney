@@ -194,6 +194,9 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     link && isPaylinkNotYetClaimable(link.claimableFrom, chainNow)
       ? link.claimableFrom! - chainNow!
       : undefined
+  // Fail closed while the clock is unknown: an Accept taken then reverted at inclusion, and the row
+  // read "Failed" with no reason.
+  const timingPending = link?.claimableFrom != null && chainNow === undefined
 
   useEffect(() => {
     if (!statusDeps || !fragment) return
@@ -205,7 +208,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   }, [statusDeps, fragment])
 
   const claim = () => {
-    if (!fragment || !link || running.has(fragment) || claimableInSec != null) return
+    if (!fragment || !link || running.has(fragment) || claimableInSec != null || timingPending) return
     if (!claimDeps) {
       showReportableError(
         new Error("The wallet is still loading — try again in a moment"),
@@ -328,6 +331,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       <ClaimLinkModal
         link={link}
         claimableInSec={claimableInSec}
+        timingPending={timingPending}
         onClose={dismiss}
         onClaim={claim}
         onClaimToL1={() => setL1Open(true)}

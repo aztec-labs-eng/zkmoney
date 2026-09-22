@@ -182,6 +182,17 @@ describe("useClaimLinkFlow", () => {
     expect(claimSponsoredLink).not.toHaveBeenCalled()
   })
 
+  it("holds Accept until chain time is known on a link with a grace window", async () => {
+    paylinkDeps = { account: { getAddress: () => "0xme" } }
+    chainNowRef.now = undefined
+    decodeLink.mockReturnValue({ ...directLink, claimableFrom: 1_800_000_100 })
+    await render()
+    expect(button("Accept")).toBeUndefined()
+    expect(button("Checking…")).toBeDefined()
+    await act(async () => button("Checking…")?.click())
+    expect(claimSponsoredLink).not.toHaveBeenCalled()
+  })
+
   it("offers Accept once chain time reaches from_claimable", async () => {
     paylinkDeps = { account: { getAddress: () => "0xme" } }
     chainNowRef.now = 1_800_000_100

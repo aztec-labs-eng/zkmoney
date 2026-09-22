@@ -35,6 +35,7 @@ const BEAT_LABEL: Record<ClaimBeat, string> = {
 export function ClaimLinkModal({
   link,
   claimableInSec,
+  timingPending = false,
   onClose,
   onClaim,
   onClaimToL1,
@@ -42,6 +43,9 @@ export function ClaimLinkModal({
   link: PaymentLink
   /** Seconds of grace left; while set the claim buttons give way to a countdown. */
   claimableInSec?: number
+  /** The link has a grace window and chain time is not known yet: hold the claim rather than offer
+   *  one the chain may still refuse. */
+  timingPending?: boolean
   onClose: () => void
   onClaim: () => void
   /** Open the external-wallet claim sheet instead of claiming into the wallet. */
@@ -96,12 +100,14 @@ export function ClaimLinkModal({
           <PrimaryGradientButton title="Go to wallet" buttonStyle="dark" onClick={onClose} />
         ) : claimableInSec != null ? (
           <div className="ww-claim-modal__actions">
-            <span className="ww-claim-modal__sub">
-              {`Ready to claim in ${formatClaimCountdown(claimableInSec)}`}
-            </span>
-            <span className="ww-claim-modal__sub">
-              New links wait a moment so the sender can cancel a mistake.
-            </span>
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <span className="ww-claim-modal__sub">
+                {`Ready to claim in ${formatClaimCountdown(claimableInSec)}`}
+              </span>
+              <span className="ww-claim-modal__sub">
+                New links wait a moment so the sender can cancel a mistake.
+              </span>
+            </div>
             <PrimaryGradientButton title="Close" buttonStyle="dark" onClick={onClose} />
           </div>
         ) : link.flavor === "email" ? (
@@ -118,11 +124,11 @@ export function ClaimLinkModal({
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-brand-claim-btn"
-              disabled={busy || !link.commitment}
+              disabled={busy || timingPending || !link.commitment}
               onClick={onClaim}
             >
               <img src={googleLogo} alt="" width={20} height={20} />
-              {link.commitment ? "Claim with Google" : "Reading link…"}
+              {link.commitment && !timingPending ? "Claim with Google" : "Reading link…"}
             </button>
           </div>
         ) : (
@@ -130,8 +136,8 @@ export function ClaimLinkModal({
             <div className="ww-claim-modal__actions">
               <PrimaryGradientButton title="Decline" buttonStyle="dark" onClick={onClose} />
               <PrimaryGradientButton
-                title={busy ? "Another transaction in progress…" : "Accept"}
-                isDisabled={busy}
+                title={busy ? "Another transaction in progress…" : timingPending ? "Checking…" : "Accept"}
+                isDisabled={busy || timingPending}
                 onClick={onClaim}
               />
             </div>
