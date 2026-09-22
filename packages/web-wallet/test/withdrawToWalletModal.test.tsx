@@ -193,7 +193,7 @@ describe("WithdrawToWalletModal", () => {
     expect(alias).toBe("Rainbow")
   })
 
-  it("charges the fee on top of the typed amount and hands the recipient what was typed", async () => {
+  it("burns what was typed and pays the recipient what is left after the fee", async () => {
     await type("2")
     const row = (label: string) =>
       Array.from(container.querySelectorAll(".ww-deposit__fact"))
@@ -201,17 +201,17 @@ describe("WithdrawToWalletModal", () => {
         ?.querySelector("b")?.textContent
     expect(row("Fee")).toBe(`-$${FEE}`)
     await click("Withdraw funds")
-    expect(row("You receive")).toBe("$2.00")
-    expect(row("Total withdrawn")).toBe("$2.35")
+    expect(row("Total withdrawn")).toBe("$2.00")
+    expect(row("You receive")).toBe("$1.65")
   })
 
   // A swap escrow's simulation nets the processor tip off its own input, so it is handed the burn.
   // Simulate the typed amount instead and the tip comes off twice, under-stating every estimate.
-  it("simulates the amount that is burned, not the amount typed", async () => {
+  it("simulates the amount that is burned", async () => {
     await renderSwapRoute()
     quotedAmounts.length = 0
     await type("2")
-    expect(quotedAmounts.at(-1)).toBe(parseUnits("2.1", 18))
+    expect(quotedAmounts.at(-1)).toBe(parseUnits("2", 18))
   })
 
   it("keeps the direct route's minimum at the flat $1 whatever the portal's cut", async () => {
