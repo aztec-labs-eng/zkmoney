@@ -7,7 +7,7 @@ import { ConfettiBurst } from "../components/ConfettiBurst"
 import { TagCard } from "../components/TagCard"
 import { pingOncePerVisit } from "../lib/metrics"
 import { FREE_TAG_WINDOW_MS, freeTagWindowEndsAt } from "../registration/handoff"
-import { buyTagHelper } from "../registration/registrationFee"
+import { buyTagHelper, registrationKind } from "../registration/registrationFee"
 import { mountWalletBridge, openWalletHandoff } from "../registration/walletBridge"
 import { useApp } from "../state/app"
 
@@ -26,7 +26,7 @@ export const deadlineFormat = new Intl.DateTimeFormat("en-US", {
  * gradient CTA buys the tag outright.
  */
 export function Waitlist() {
-  const { user, friendsReserved, verifiedRoles, openFlow, justJoined } = useApp()
+  const { user, friendsReserved, verifiedRoles, tagEarned, openFlow, justJoined } = useApp()
   const [tipSuppressed, setTipSuppressed] = useState(false)
   useEffect(() => {
     pingOncePerVisit("campaign_queue_viewed")
@@ -45,6 +45,8 @@ export function Waitlist() {
   // read the true deadline from the session once the backend exposes it.
   const reservedUntil = freeTagWindowEndsAt(user.handle) ?? Date.now() + FREE_TAG_WINDOW_MS
   const zkVerified = verifiedRoles.includes("past-zk-user")
+  // Either route earns the tag; both still owe the activation deposit, so the CTA stays.
+  const helper = buyTagHelper(registrationKind(tagEarned))
 
   return (
     <div className="lcw-screen lcw-waitlist">
@@ -110,15 +112,15 @@ export function Waitlist() {
           <div className="lcw-waitlist__or">
             <span>or</span>
           </div>
-          {/* One layout: always the Buy CTA. A verified user still gets the earned-route hints on
-              the hand-off; the wallet quotes the real amounts either way. */}
+          {/* One layout: always the Buy CTA. An earned tag still owes the activation deposit; the
+              hand-off carries the earned route and the wallet quotes the real amounts. */}
           <GradientButton
             className="lcw-waitlist__instant"
-            onClick={() => openWalletHandoff(user.handle, zkVerified)}
+            onClick={() => openWalletHandoff(user.handle, tagEarned)}
           >
             Buy your tag
           </GradientButton>
-          {buyTagHelper() && <p className="lcw-waitlist__buy-helper">{buyTagHelper()}</p>}
+          {helper && <p className="lcw-waitlist__buy-helper">{helper}</p>}
         </div>
       </main>
     </div>

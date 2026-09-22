@@ -15,7 +15,7 @@ import { useApp } from "../state/app"
  * the X post image, and Open wallet hands off to the wallet's onboarding with the tag preset.
  */
 export function Verified() {
-  const { user } = useApp()
+  const { user, tagEarned } = useApp()
   const [signingIn, setSigningIn] = useState(false)
   const { url: inviteUrl, ready } = useInviteUrl(INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE, user)
   useEffect(() => {
@@ -51,7 +51,7 @@ export function Verified() {
           </GlassPill>
           <GradientButton
             className="lcw-verified__open"
-            onClick={() => openWalletHandoff(user.handle, true)}
+            onClick={() => openWalletHandoff(user.handle, tagEarned)}
           >
             Open wallet
           </GradientButton>

@@ -7,10 +7,7 @@
 // allowed on granted OR a confirmed name registration — paying the registration deposit is the
 // documented queue-skip, so a registered name admits by itself.
 
-import {
-  CAMPAIGN_ADMISSION_PREIMAGE_PREFIX,
-  REGISTRATION_EARNED_DEPOSIT_TOTAL,
-} from "@obsidion/core/constants"
+import { CAMPAIGN_ADMISSION_PREIMAGE_PREFIX, registrationFloor } from "@obsidion/core/constants"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import type { Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
@@ -18,6 +15,8 @@ import { useSyncExternalStore } from "react"
 import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
 import { showReportableError } from "../../errors/errorModal"
+import { askedTotal, signedSchedule } from "../onboarding/registrationAsk"
+import { loadRegistrationTerms } from "../onboarding/registrationTerms"
 import { getPendingStore } from "../onboarding/webRegistration"
 import { loadWalletIdentity } from "./walletIdentity"
 
@@ -32,7 +31,7 @@ const DEPOSIT_ENTRY_CHANGED = "webwallet:deposit-admission-changed"
 
 type DepositEntryRecord = Pick<
   PendingRegistrationRecord,
-  "account" | "nameHash" | "sipaAddress" | "depositToken" | "l1ChainId" | "l2Address"
+  "account" | "tag" | "nameHash" | "sipaAddress" | "depositToken" | "l1ChainId" | "l2Address"
 >
 
 function depositEntry(record: DepositEntryRecord): string {
@@ -40,9 +39,31 @@ function depositEntry(record: DepositEntryRecord): string {
   return JSON.stringify({ account, nameHash, sipaAddress, depositToken, l1ChainId, l2Address })
 }
 
+/**
+ * What a deposit must reach to buy entry to the wallet: the lower of this registration's own
+ * signed floor and what an earned tag is asked to deposit. A deposit the sweep would take admits,
+ * and so does one at the figure the campaign asked for, whatever the signed schedule prices.
+ * `fpcFundingCut` may be undefined while the read is out; the asked figure stands until it lands.
+ */
+export function admissionFloor(
+  record: Pick<PendingRegistrationRecord, "account" | "tag">,
+  fpcFundingCut: bigint | undefined,
+): bigint {
+  const ask = askedTotal("earned_tag")
+  const signed = signedSchedule(loadRegistrationTerms(record.account, record.tag))
+  // The ask stands wherever the floor cannot be priced: no usable signed schedule, or no portal cut.
+  if (signed === undefined || fpcFundingCut === undefined) return ask
+  const floor = registrationFloor(signed, fpcFundingCut)
+  return floor < ask ? floor : ask
+}
+
 /** Records pending wallet access after an L1 read, without changing sweep readiness or pricing. */
-export function recordDepositAdmission(record: DepositEntryRecord, observed: bigint): boolean {
-  if (observed < REGISTRATION_EARNED_DEPOSIT_TOTAL) return false
+export function recordDepositAdmission(
+  record: DepositEntryRecord,
+  observed: bigint,
+  fpcFundingCut?: bigint,
+): boolean {
+  if (observed < admissionFloor(record, fpcFundingCut)) return false
   localStorage.setItem(DEPOSIT_ENTRY_KEY, depositEntry(record))
   window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
   return true
@@ -86,13 +107,14 @@ export function hasDepositAdmission(record: PendingRegistrationRecord): boolean 
 /**
  * The entry a verified refund carries onto the replacement record, where it outlives sign-outs.
  * The refunded address can never show the deposit again, so the amount is checked here: a refund
- * short of the earned total restarts the registration but buys no entry.
+ * short of the admission floor restarts the registration but buys no entry.
  */
 export function refundedEntry(
-  record: Pick<PendingRegistrationRecord, "sipaAddress">,
+  record: Pick<PendingRegistrationRecord, "account" | "tag" | "sipaAddress">,
   refund: { amount: bigint; txHash: Hex },
+  fpcFundingCut?: bigint,
 ): PendingRegistrationRecord["refundedEntry"] {
-  if (refund.amount < REGISTRATION_EARNED_DEPOSIT_TOTAL) return undefined
+  if (refund.amount < admissionFloor(record, fpcFundingCut)) return undefined
   return {
     sipaAddress: record.sipaAddress,
     recoveryTxHash: refund.txHash,

@@ -1,6 +1,7 @@
+import type { ReactNode } from "react"
 import { formatUnits } from "viem"
+import type { Network, RegistrationKind } from "@obsidion/core/types"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
-import type { Network } from "@obsidion/core/types"
 import { depositTokensFor } from "../../deposit/loadDepositFacts"
 import { usdBalance } from "../../../ui/format"
 
@@ -48,27 +49,40 @@ export function fundingAssetsLabel(network: Network): string {
   return `${assets.slice(0, -1).join(", ")} or ${assets[assets.length - 1]}`
 }
 
+/** Stands in for a figure whose inputs are still being read. */
+export const DEPOSIT_TERMS_PENDING = "Checking…"
+
 export interface DepositTerms {
-  /** Signed minimum after the registration fee, before the portal funding deduction. */
-  minimum: bigint
+  /** The deposit to send. Unknown while the schedule it is quoted on is still being settled. */
+  total?: bigint
+  /** The schedule fee owed out of the total: the tag price on a standard schedule, the network fee
+   *  on a free one. Unknown until the schedule is read. */
+  fee?: bigint
   /** Portal funding deduction, unknown until the deployed contract is read. */
   fpcCut?: bigint
-  /** Owed above the minimum, in the fee token's base units: the tag price, or for a free tag the
-   *  relayer's sweep fee, which no signed fee can dip below. */
-  fee: bigint
   tokenSymbol: string
   tokenDecimals: number
-  /** The campaign waived the tag price; `fee` is then the relayer's cut. */
-  free: boolean
+  /** The schedule this registration is quoted on. */
+  kind: RegistrationKind
+  /** No schedule is being read for this registration: the rows it prices are left out rather than
+   *  held open for a figure that is not coming. The total and the waiver stand on their own. */
+  scheduleUnavailable?: boolean
 }
 
-/** What a deposit must cover: the floor plus the fee. */
-export function depositTotal({ minimum, fee }: DepositTerms): bigint {
-  return minimum + fee
+/** Every figure carries its own test id, so a check reads the figure, not the sentence around it. */
+function TermsRow({ id, label, value }: { id: string; label: string; value: ReactNode }) {
+  return (
+    <ConfirmationSheetDetailRow
+      label={label}
+      value={<span data-testid={`deposit-terms-${id}`}>{value}</span>}
+    />
+  )
 }
 
 /**
- * What the deposit buys: the total, ruled off from the split it covers.
+ * What the deposit buys: the total, ruled off from the split it covers. Every derived row waits for
+ * its own input rather than showing a figure that would move once a read lands, and the split
+ * drops out altogether when no schedule is being read for it.
  */
 export function DepositTermsRows({
   networkLabel,
@@ -77,31 +91,63 @@ export function DepositTermsRows({
   /** The chain the deposit is sent on, e.g. "Ethereum (ERC20)". */
   networkLabel?: string
 }) {
-  const { minimum, fee, tokenDecimals, free, fpcCut } = terms
+  const { total, fee, tokenDecimals, kind, fpcCut, scheduleUnavailable } = terms
   const amount = (v: bigint) => formatDepositAmount(v, tokenDecimals)
-  const total = depositTotal(terms)
+  const spent = fee === undefined || fpcCut === undefined ? undefined : fee + fpcCut
+  const opening =
+    spent === undefined || total === undefined ? undefined : total > spent ? total - spent : 0n
+  const priced = !scheduleUnavailable
+  const free = kind === "earned_tag"
   return (
     <div className="ww-deposit-terms">
-      <ConfirmationSheetDetailRow
+      <TermsRow
+        id="total"
         label="Total to send"
-        value={<strong>{formatDepositDue(total, tokenDecimals)}</strong>}
-      />
-      <ConfirmationSheetDetailRow
-        label="Tag price"
-        value={free ? <span style={{ color: "var(--accent-green)" }}>Waived</span> : amount(fee)}
-      />
-      {free && fee > 0n && <ConfirmationSheetDetailRow label="Network fee" value={amount(fee)} />}
-      <ConfirmationSheetDetailRow
-        label="Network funding"
-        value={fpcCut === undefined ? "Checking…" : amount(fpcCut)}
-      />
-      <ConfirmationSheetDetailRow
-        label="Opening balance"
         value={
-          fpcCut === undefined ? "Checking…" : amount(minimum > fpcCut ? minimum - fpcCut : 0n)
+          total === undefined ? (
+            DEPOSIT_TERMS_PENDING
+          ) : (
+            <strong>{formatDepositDue(total, tokenDecimals)}</strong>
+          )
         }
       />
-      {networkLabel && <ConfirmationSheetDetailRow label="Network" value={networkLabel} />}
+      {(free || priced) && (
+        <TermsRow
+          id="tag-price"
+          label="Tag price"
+          value={
+            free ? (
+              <span style={{ color: "var(--accent-green)" }}>Waived</span>
+            ) : fee === undefined ? (
+              DEPOSIT_TERMS_PENDING
+            ) : (
+              amount(fee)
+            )
+          }
+        />
+      )}
+      {priced && free && fee !== 0n && (
+        <TermsRow
+          id="network-fee"
+          label="Network fee"
+          value={fee === undefined ? DEPOSIT_TERMS_PENDING : amount(fee)}
+        />
+      )}
+      {priced && (
+        <TermsRow
+          id="network-funding"
+          label="Network funding"
+          value={fpcCut === undefined ? DEPOSIT_TERMS_PENDING : amount(fpcCut)}
+        />
+      )}
+      {priced && (
+        <TermsRow
+          id="opening-balance"
+          label="Opening balance"
+          value={opening === undefined ? DEPOSIT_TERMS_PENDING : amount(opening)}
+        />
+      )}
+      {networkLabel && <TermsRow id="network" label="Network" value={networkLabel} />}
     </div>
   )
 }

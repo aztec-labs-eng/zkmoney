@@ -62,7 +62,7 @@ const BUSY_LABEL: Record<"signing" | "proving" | "submitting", string> = {
  * Verified screen.
  */
 export function VerifyFlow() {
-  const { closeFlow, markRolesVerified, setScreen } = useApp()
+  const { closeFlow, markRolesVerified, refreshUser, setScreen } = useApp()
   const invalidateAdmission = useInvalidateAdmission()
 
   const [step, setStep] = useState<Step>({ id: "entry" })
@@ -213,6 +213,8 @@ export function VerifyFlow() {
       if (awarded) {
         void invalidateAdmission()
         markRolesVerified(["past-zk-user"])
+        // A claim can earn the tag; only the session knows, so re-read it for the deposit quote.
+        void refreshUser()
         setStep({ id: "success" })
       } else {
         rememberClaimedAddress(signer)

@@ -12,7 +12,7 @@ import type { Hex } from "viem"
 
 const h = vi.hoisted(() => ({
   navigate: vi.fn(),
-  amounts: { minimum: 0n, fee: 0n },
+  amounts: { min: 0n, fee: 0n },
   /** The connected L1 wallet, when one is. */
   l1Account: null as string | null,
   writeContract: vi.fn(),
@@ -54,7 +54,7 @@ vi.mock("../src/config/oxideTuple", () => ({
     waitForTransactionReceipt: async () => ({ status: "success" }),
     readContract: async ({ functionName }: { functionName: string }) =>
       functionName === "REGISTRATION_MIN"
-        ? h.amounts.minimum
+        ? h.amounts.min
         : functionName === "REGISTRATION_FEE"
         ? h.amounts.fee
         : functionName === "implementationFor"
@@ -108,6 +108,14 @@ const { saveRegistrationTerms } = await import("../src/features/onboarding/regis
 const { getPendingStore } = await import("../src/features/onboarding/webRegistration")
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
 const { recordDepositAdmission } = await import("../src/features/identity/admission")
+const { askedTotal } = await import("../src/features/onboarding/registrationAsk")
+const { formatDepositAmount, formatDepositDue } = await import(
+  "../src/features/onboarding/steps/DepositTermsRows"
+)
+
+/** Figures are built from the formatters the sheet prices with, never from its sentences. */
+const usd = (amount: bigint) => formatDepositAmount(amount, 18)
+const ask = (kind: "standard" | "earned_tag") => formatDepositDue(askedTotal(kind), 18)
 
 const ACCOUNT = "0x00000000000000000000000000000000000000f1"
 const L2_ADDRESS = `0x${"22".repeat(32)}` as Hex
@@ -154,13 +162,14 @@ const pendingName = async (over: Partial<PendingRegistrationRecord> = {}) => {
 
 beforeEach(async () => {
   vi.clearAllMocks()
-  vi.stubEnv("VITE_REGISTRATION_MIN", "")
-  vi.stubEnv("VITE_REGISTRATION_FEE", "")
+  // The asked total must come from the constants here, never from a developer's .env.local.
+  vi.stubEnv("VITE_REGISTRATION_ASK_DEPOSIT_TOTAL", "")
+  vi.stubEnv("VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL", "")
   ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
   localStorage.clear()
   resetActivationPrompt()
   await getPendingStore().load()
-  h.amounts = { minimum: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+  h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
   h.balance = 0n
   h.fpcCut = 0n
   h.l1Account = null
@@ -229,10 +238,10 @@ describe("RegistrationDepositPrompt", () => {
     const text = container.textContent!
     expect(text).toContain("Activate account")
     expect(text).toContain("@taga")
-    expect(text).toContain("Reserved until")
-    expect(text).toContain("Send $15.00 or more")
-    expect(text).toContain("Tag price$10.00")
-    expect(text).toContain("Opening balance$5.00")
+    expect(text).toContain("Amount held until")
+    expect(text).toContain(`Send ${ask("standard")} or more`)
+    expect(text).toContain(`Tag price${usd(10n * 10n ** 18n)}`)
+    expect(text).toContain(`Opening balance${usd(5n * 10n ** 18n)}`)
     expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
 
     await act(async () => button("Later")!.click())
@@ -241,7 +250,7 @@ describe("RegistrationDepositPrompt", () => {
     expect(h.navigate).not.toHaveBeenCalled()
   })
 
-  it("a waived fee activates: only the minimum is asked for", async () => {
+  it("a waived fee activates at the earned ask", async () => {
     await pendingName()
     saveRegistrationTerms({
       account: ACCOUNT,
@@ -256,6 +265,7 @@ describe("RegistrationDepositPrompt", () => {
     expect(container.textContent).toContain("Activate account")
     expect(container.textContent).toContain("The tag is free.")
     expect(container.textContent).toContain("Tag priceWaived")
+    expect(container.textContent).toContain(`Total to send${ask("earned_tag")}`)
   })
 
   it("a deposit at the address reports itself instead of asking again", async () => {
@@ -273,7 +283,7 @@ describe("RegistrationDepositPrompt", () => {
     await settleReads()
     await settleReads()
     expect(container.textContent).toContain("Deposit received")
-    expect(container.textContent).not.toContain("Send $15.00 or more")
+    expect(container.textContent).not.toContain(`Send ${ask("standard")} or more`)
   })
 
   it("an earned deposit against a quote the earned price cannot use is recovered, never topped up", async () => {
@@ -360,7 +370,7 @@ describe("RegistrationDepositPrompt", () => {
       })
       await render()
       await settleReads()
-      expect(container.textContent).toContain("Send $15.00 or more")
+      expect(container.textContent).toContain(`Send ${ask("standard")} or more`)
       await act(async () => closeActivationPrompt(getPendingStore().current()))
       expect(container.textContent).toBe("")
 
@@ -368,7 +378,7 @@ describe("RegistrationDepositPrompt", () => {
       vi.setSystemTime(start + 3_600_000)
       await act(async () => openActivationPrompt())
       expect(container.textContent).toContain("Your reservation for @taga ended")
-      expect(container.textContent).not.toContain("Send $15.00 or more")
+      expect(container.textContent).not.toContain(`Send ${ask("standard")} or more`)
       expect(container.querySelector('[aria-label^="Copy deposit address"]')).toBeNull()
       expect(button("Register @taga again")).toBeDefined()
     } finally {
@@ -414,9 +424,9 @@ describe("RegistrationDepositPrompt — unpublished registration", () => {
     await settleReads()
     const text = container.textContent!
     expect(text).toContain("Activate account")
-    expect(text).toContain("Reserved until")
+    expect(text).toContain("Amount held until")
     expect(text).toContain("Your deposit address was not published")
-    expect(text).not.toContain("Send $15.00 or more")
+    expect(text).not.toContain(`Send ${ask("standard")} or more`)
     expect(container.querySelector('[aria-label^="Copy deposit address"]')).toBeNull()
     expect(button("Connect your wallet")).toBeUndefined()
     await act(async () => button("Check registration")!.click())
@@ -428,7 +438,7 @@ describe("RegistrationDepositPrompt — unpublished registration", () => {
     paidTerms()
     await render()
     await settleReads()
-    expect(container.textContent).toContain("Send $15.00 or more")
+    expect(container.textContent).toContain(`Send ${ask("standard")} or more`)
     expect(container.textContent).not.toContain("was not published")
     expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
     expect(button("Check registration")).toBeUndefined()
@@ -477,7 +487,7 @@ describe("RegistrationDepositPrompt — swept deposit", () => {
     await settleReads()
     await settleReads()
     expectReported()
-    expect(container.textContent).toContain("Reserved until")
+    expect(container.textContent).toContain("Amount held until")
   })
 
   it("a sheet already open stops asking the moment the sweep is recorded", async () => {
@@ -486,7 +496,7 @@ describe("RegistrationDepositPrompt — swept deposit", () => {
     await render()
     await settleReads()
     await settleReads()
-    expect(container.textContent).toContain("Send $15.00 or more")
+    expect(container.textContent).toContain(`Send ${ask("standard")} or more`)
     expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
     await sweepObserved()
     expectReported()
@@ -521,7 +531,7 @@ describe("RegistrationDepositPrompt — swept deposit", () => {
     await render()
     await settleReads()
     await settleReads()
-    expect(container.textContent).toContain("Send $15.00 or more")
+    expect(container.textContent).toContain(`Send ${ask("standard")} or more`)
     expect(container.querySelector(`[aria-label="Copy deposit address ${SIPA}"]`)).not.toBeNull()
     expect(container.querySelector(".ww-deposit__connect")).not.toBeNull()
     expect(container.textContent).not.toContain("Deposit received")
@@ -572,7 +582,7 @@ describe("RegistrationDepositPrompt — required amounts", () => {
     })
   })
 
-  it("a signed total that is not a whole cent is asked for rounded up", async () => {
+  it("a floor above the ask is what is asked for, rounded up to the cent", async () => {
     await pendingName()
     paidTerms({ minDeposit: "5004000000000000000" })
     await render()

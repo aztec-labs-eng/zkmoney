@@ -18,11 +18,11 @@ export interface DomainConfig {
   registrationMin: bigint
   /** The deployed RegistrationSIPA's sweep fee: the floor every signed fee must clear. */
   registrationSweepFee: bigint
-  /** Reduced schedule: the relayer fee plus a positive opening balance, for entitled subjects. */
-  waivedFee: bigint
-  waivedMin: bigint
-  /** Total reduced-schedule grants ever issued ("first Y names free", env ACCOUNT_FREE_WAIVER_MAX). 0 disables the reduced schedule. */
-  reducedTermsMax: number
+  /** Earned-tag schedule: the relayer fee plus a positive opening balance, for entitled subjects. */
+  earnedFee: bigint
+  earnedMin: bigint
+  /** Total earned-tag grants ever issued ("first Y names free", env ACCOUNT_FREE_WAIVER_MAX). 0 disables the earned schedule. */
+  earnedTagMax: number
 }
 
 export function domainConfigFrom(config: AccountServiceConfig): DomainConfig {
@@ -38,8 +38,8 @@ export function domainConfigFrom(config: AccountServiceConfig): DomainConfig {
     registrationFee: config.registrationFee,
     registrationMin: config.registrationMin,
     registrationSweepFee: config.registrationSweepFee,
-    waivedFee: config.waivedFee,
-    waivedMin: config.waivedMin,
-    reducedTermsMax: config.reducedTermsMax,
+    earnedFee: config.earnedFee,
+    earnedMin: config.earnedMin,
+    earnedTagMax: config.earnedTagMax,
   }
 }

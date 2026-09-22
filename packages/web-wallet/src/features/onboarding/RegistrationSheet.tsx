@@ -1,12 +1,13 @@
 import type { ReactNode } from "react"
 import type { Address } from "viem"
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import type { RegistrationKind } from "@obsidion/core/types"
 import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
 import { OnboardingCard } from "./OnboardingCard"
 import { DepositAddressRow, DepositPayBlock } from "./steps/DepositAddress"
 import {
   DepositTermsRows,
-  depositTotal,
   formatDepositAmount,
   formatDepositDue,
   formatDepositSeen,
@@ -17,17 +18,23 @@ export interface RegistrationSheetProps {
   tag: string
   /** Sheet heading. "Activate account" wherever a reservation is waiting on its deposit. */
   title: string
-  /** NameClaim deadline, unix seconds. */
+  /** How long the quoted amounts stand, unix seconds. Past it the quote is re-signed on resume. */
   deadline?: number
   /** State prose the design has no slot for: expired, wrong chain, queued. */
   note?: ReactNode
   /** What to send. The address half is absent until the claim returns one. */
   payment?: {
     chainLabel: string
-    minimum: bigint
+    /** The deposit to ask for. Unknown while the schedule it is quoted on is still being settled. */
+    total?: bigint
     fpcCut?: bigint
-    fee: bigint
-    free: boolean
+    fee?: bigint
+    /** The least deposit the chain accepts; at or above it the sheet stops asking. */
+    floor?: bigint
+    /** No schedule is being read: the sheet asks the total alone, with no fee or balance rows. */
+    scheduleUnavailable?: boolean
+    /** The schedule this registration is quoted on. */
+    kind: RegistrationKind
     tokenSymbol: string
     /** What the user may send: the settlement token and anything the pool swaps into it. */
     fundingAssets: string
@@ -89,7 +96,8 @@ export function RegistrationSheet({
           </span>
           {deadline !== undefined && deadline > 0 && (
             <span className="ww-reserved-until">
-              Reserved until {formatDateLabel(deadline * 1000)}, {formatTimeLabel(deadline * 1000)}
+              Amount held until {formatDateLabel(deadline * 1000)},{" "}
+              {formatTimeLabel(deadline * 1000)}
             </span>
           )}
         </div>
@@ -115,18 +123,25 @@ function RegistrationSheetPayment({
   received,
   funded,
   checkNote,
+  floor,
   ...terms
 }: NonNullable<RegistrationSheetProps["payment"]>) {
-  const { tokenDecimals } = terms
+  const { total, fee, tokenSymbol, tokenDecimals, kind, scheduleUnavailable } = terms
+  const free = kind === "earned_tag"
   const fmt = (v: bigint) => formatDepositAmount(v, tokenDecimals)
   const due = (v: bigint) => formatDepositDue(v, tokenDecimals)
   const got = (v: bigint) => formatDepositSeen(v, tokenDecimals)
-  const total = depositTotal(terms)
   const seen = received !== undefined && received > 0n ? received : undefined
-  const remaining = seen !== undefined && total > seen ? total - seen : undefined
+  const remaining =
+    seen !== undefined && total !== undefined && total > seen ? total - seen : undefined
 
-  // Covered: the machine has what it needs, so the sheet stops asking and reports.
-  if (funded || (seen !== undefined && seen >= total)) {
+  // Covered: the machine has what it needs, so the sheet stops asking and reports. A deposit at the
+  // whole ask covers any floor the ask was priced to, so it reports while the floor is still unread;
+  // below the ask an unknown floor is no verdict and the sheet keeps asking.
+  const covered =
+    seen !== undefined &&
+    ((floor !== undefined && seen >= floor) || (total !== undefined && seen >= total))
+  if (funded || covered) {
     return (
       <div className="ww-deposit-panel ww-deposit-panel--funded">
         <Icon name="check-circle" size={20} color="var(--accent-green)" />
@@ -136,49 +151,65 @@ function RegistrationSheetPayment({
   }
 
   const warning = (
-    <p className="ww-reg-sheet__warn">
-      <Icon name="info-circle" size={16} color="var(--text-secondary)" />
-      <span>
-        Fund with {fundingAssets} on {chainLabel}. Other tokens or networks can&apos;t be recovered.
-      </span>
-    </p>
+    <>
+      <p className="ww-reg-sheet__warn">
+        <Icon name="info-circle" size={16} color="var(--text-secondary)" />
+        <span>
+          Fund with {fundingAssets} on {chainLabel}. Other tokens or networks can&apos;t be
+          recovered.
+        </span>
+      </p>
+      {tokenSymbol !== WALLET_TOKEN_SYMBOL && (
+        <p className="ww-reg-sheet__warn">
+          <Icon name="info-circle" size={16} color="var(--text-secondary)" />
+          <span>Your opening balance is set when your {tokenSymbol} arrives.</span>
+        </p>
+      )}
+    </>
   )
 
   return (
     <>
-      <p className="ww-reg-sheet__summary">
+      <p className="ww-reg-sheet__summary" data-testid="registration-sheet-summary">
         <Icon name="coins" size={20} color="#fff" />
         <span>
-          {remaining ? (
+          {total === undefined ? (
+            <>
+              {free ? "The tag is free. " : ""}
+              {seen !== undefined ? `${got(seen)} received. ` : ""}
+              Confirming your deposit amount.
+            </>
+          ) : remaining ? (
             <>
               {got(seen!)} of {due(total)} received. Send at least <strong>{due(remaining)}</strong>{" "}
               more to the address below.
             </>
-          ) : terms.free ? (
+          ) : scheduleUnavailable ? (
+            <>
+              {free ? "The tag is free. " : ""}Send {due(total)} or more.
+            </>
+          ) : free ? (
             <>
               The tag is free.{" "}
-              {terms.fee > 0n
+              {fee !== undefined && fee > 0n
                 ? `Send ${due(total)} or more: ${fmt(
-                    terms.fee,
-                  )} covers the registration relay. Network funding is deducted separately as shown below.`
-                : `${
-                    total > 0n ? `Send ${due(total)} or more` : "Send any amount"
-                  }. Network deductions are shown below.`}
+                    fee,
+                  )} network fee. Network funding is deducted separately as shown below.`
+                : `Send ${due(total)} or more. Network deductions are shown below.`}
             </>
-          ) : total > 0n ? (
-            <>Send {due(total)} or more. Your opening balance after deductions is shown below.</>
           ) : (
-            <>Send any amount. Network deductions are shown below.</>
+            <>Send {due(total)} or more. Your opening balance after deductions is shown below.</>
           )}
         </span>
       </p>
 
       <div className="ww-reg-sheet__details">
-        {address && <DepositAddressRow address={address} note={checkNote} />}
+        {address && <DepositAddressRow address={address} kind={kind} note={checkNote} />}
         <div className="ww-reg-sheet__amounts">
           <DepositTermsRows {...terms} networkLabel={chainLabel} />
         </div>
-        {address && token && chainId !== undefined ? (
+        {/* The pay block encodes a figure to send: it waits for one rather than naming a guess. */}
+        {address && token && chainId !== undefined && total !== undefined ? (
           <DepositPayBlock
             address={address}
             token={token}

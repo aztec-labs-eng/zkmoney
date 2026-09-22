@@ -13,6 +13,7 @@ import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
 import { forgetDepositAdmission, refundedEntry } from "../identity/admission"
+import { currentFpcFundingCut } from "../fees/fpcFundingCut"
 import { assertEarnedQuote } from "./earnedQuote"
 import {
   assertRegistrationRefunded,
@@ -57,7 +58,7 @@ import {
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
 import {
-  readRegistrationAmounts,
+  readRegistrationSchedule,
   resolveBeneficiary,
   saveRegistrationTerms,
 } from "./registrationTerms"
@@ -1003,7 +1004,7 @@ async function registrationSessionDeps(
     beneficiary: await resolveBeneficiary(config, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID)),
     // Read live at derivation: the committed fee must be exactly what the controller checks at
     // sweep, and signed terms (when the claim carries them) take precedence over this schedule.
-    scheduleFee: () => readRegistrationAmounts(config).then((amounts) => amounts.fee),
+    scheduleFee: () => readRegistrationSchedule(config).then((schedule) => schedule.fee),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
     credentialId: await requireCredentialId(),
@@ -1045,7 +1046,15 @@ export async function claimTag(
     ) {
       throw new Error("Use the original wallet to restart this registration.")
     }
-    entry = refundedEntry(refundedRecord, await assertRegistrationRefunded(refundedRecord, config))
+    const refund = await assertRegistrationRefunded(refundedRecord, config)
+    // The entry the refund earned is priced against the cut, and it rides on the replacement from
+    // its checkpoint. Creating that replacement without one would drop the entry for good, so an
+    // unread cut stops the restart where the user can retry it.
+    const fpcCut = await currentFpcFundingCut().catch(() => undefined)
+    if (fpcCut === undefined) {
+      throw new Error("This registration's minimum is not available yet. Try again in a moment.")
+    }
+    entry = refundedEntry(refundedRecord, refund, fpcCut)
   }
   const deps = await registrationSessionDeps(handle, keys, config, wallet, onStage)
   // Entry rides on the replacement record from its checkpoint: the receipt a sign-out clears cannot
@@ -1110,7 +1119,8 @@ export async function claimTag(
   deps.accountService = {
     signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
       const claim = await accountService.signDomain(...args)
-      if (requireEarnedQuote || refundedRecord) assertEarnedQuote(claim.terms)
+      if (requireEarnedQuote || refundedRecord)
+        assertEarnedQuote(claim.terms, await currentFpcFundingCut().catch(() => undefined))
       quoted = claim
       return claim
     },
@@ -1123,8 +1133,13 @@ export async function claimTag(
       account: record.account,
       tag: handle,
       deadline: Number(quoted.deadline),
-      ...(quoted.terms ? { fee: quoted.terms.fee, minDeposit: quoted.terms.minDeposit } : {}),
-      feeWaived: quoted.terms?.reduced === true,
+      ...(quoted.terms
+        ? {
+            fee: quoted.terms.fee,
+            minDeposit: quoted.terms.minDeposit,
+            feeWaived: quoted.terms.reduced === true,
+          }
+        : {}),
       ...(requireEarnedQuote ? { earnedExpected: true } : {}),
     })
   }

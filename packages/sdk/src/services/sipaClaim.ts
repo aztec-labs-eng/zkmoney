@@ -284,8 +284,10 @@ export async function readDepositMessageKey(
 
 /** Where a SIPA's current funding sits between the deposit floor and the per-transaction cap. */
 export interface SipaFundingStatus {
-  /** The SIPA's current `token` balance. */
+  /** The SIPA's current `token` balance, in the sent token's own units. */
   balance: bigint
+  /** `balance` in the fee's denomination: the figure to compare with `fee` and the cap. */
+  scaledBalance: bigint
   /** The implementation's `depositFee()` — the relayer's half of the floor. */
   fee: bigint
   /** The portal's `FPC_FUNDING_CUT` — the other half, skimmed off what the sweep forwards. */
@@ -330,13 +332,14 @@ export async function readSipaFundingStatus(
     } as never) as Promise<bigint>,
     params.fee ?? readDepositFee(publicClient, params.implementation),
   ])
-  const scaled = balance * (params.balanceScale ?? 1n)
+  const scaledBalance = balance * (params.balanceScale ?? 1n)
   const floor = fee + params.fpcFundingCut
   return {
     balance,
+    scaledBalance,
     fee,
     fpcFundingCut: params.fpcFundingCut,
-    sweepable: scaled > floor && scaled - floor <= TX_AMOUNT_CAP,
+    sweepable: scaledBalance > floor && scaledBalance - floor <= TX_AMOUNT_CAP,
   }
 }
 

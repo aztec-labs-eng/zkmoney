@@ -33,7 +33,8 @@ zk.money system, inside of the Aztec Network.** See [Privacy](/docs/privacy).
 ## What you need to get started
 
 - A passkey that supports the WebAuthn PRF extension.
-- A first deposit of at least $5 in DAI, plus a one-time tag fee of $10.
+- A first deposit of $15 in DAI. $5 of this covers the fees: the one-time tag fee and a small network
+  fee. The remaining $10 opens your balance.
   - Note: the sign-up flow has two ways to avoid the one-time tag fee. (1) Prove that you own a
     wallet from the prior zk.money system that sunset in 2024. (2) Get three people to claim
     zk.money tags through your share link. Either one claims your tag for free. The first deposit of
@@ -44,10 +45,10 @@ zk.money system, inside of the Aztec Network.** See [Privacy](/docs/privacy).
 1. Navigate to the sign-up flow.
 2. You type the tag you want.
 3. You create a passkey. You confirm with your face, your fingerprint, or your key.
-4. You make a first deposit of at least $5 in DAI, plus the one-time tag fee of $10,
-   unless it has been waived by proving ownership of a wallet from the prior zk.money system or by
-   three people claiming tags through your share link. You pay the Ethereum gas on that deposit.
-   The fee comes out of the deposit, and the rest becomes your balance.
+4. You make a first deposit of $15 in DAI, of which $5 is the network fee plus the one-time tag fee, unless
+   that tag fee has been waived by proving ownership of a wallet from the prior zk.money system or by
+   three people claiming tags through your share link. You pay the
+   Ethereum gas on that deposit. The fees come out of the deposit, and the rest becomes your balance.
 5. Your tag becomes active. The claim usually settles in about one minute. The wallet tells you when
    it takes longer.
 

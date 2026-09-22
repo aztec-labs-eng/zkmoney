@@ -9,11 +9,12 @@ import {
   type ReactNode,
 } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import type { AdmissionStatus } from "../../lib/rewards/constants"
+import { FRIENDS_FOR_FREE_TAG, type AdmissionStatus } from "../../lib/rewards/constants"
 import { ADMISSION_QUERY_KEY } from "../admission"
 import { fetchSessionUser } from "../auth"
 import { fetchClaimedRoles } from "../eligibility"
 import { prefetchInviteLinks, resetInviteLinks } from "../invites"
+import { deriveTagEarned } from "../registration/tagEarned"
 import {
   clearCompletionState,
   DEV_TOOLS_ENABLED,
@@ -43,6 +44,9 @@ interface AppState {
   screen: Screen
   user: WaitlistUser | null
   verifiedRoles: RoleId[]
+  /** What screens price and hand off from: `deriveTagEarned` over the session, the roles and the
+   * polled friends count. `user.tagEarned` is the session's own answer, one of the three. */
+  tagEarned: boolean
   tagShared: boolean
   flow: Flow
   /** True only for the render right after joining, so the celebration does not repeat on return. */
@@ -67,6 +71,9 @@ interface AppState {
   closeFlow: () => void
   markRolesVerified: (roles: RoleId[]) => void
   markTagShared: () => void
+  /** Re-reads the session, so server-side changes (an awarded claim, a friend's sign-up) show
+   * without a reload. A gone or unreachable session leaves the state as it is. */
+  refreshUser: () => Promise<void>
   setAdmissionStatus: (status: AdmissionStatus) => void
   toggleDevWindow: () => void
   /** Dev-tools-only: rewrites the joined user's handle and derived tag. */
@@ -99,15 +106,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [flow, setFlow] = useState<Flow>(null)
   // Confetti belongs to the moment of joining, not to every later visit.
   const [justJoined, setJustJoined] = useState(false)
+  const signedIn = user !== null
   const {
     admissionStatus,
     queuePosition,
     friendsReserved: polledFriends,
     settled,
     setAdmissionStatus,
-  } = useAdmission(user !== null)
+  } = useAdmission(signedIn)
   const friendsReserved =
     polledFriends ?? (user ? user.inviteCountGeneral + user.inviteCountShareOnX : 0)
+  const tagEarned = deriveTagEarned(user?.tagEarned, verifiedRoles, friendsReserved)
   const [devWindowOpen, setDevWindowOpen] = useState(false)
   const queryClient = useQueryClient()
 
@@ -243,6 +252,50 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setTagShared(true)
   }, [])
 
+  // Only fresh values, never routing: signing a stale client out belongs to the boot check, which
+  // knows a missing session from an unreachable backend. Refreshes overlap, and an older one can
+  // answer last with a session read before an award landed, so only the newest answer is applied.
+  const refreshSeq = useRef(0)
+  const refreshUser = useCallback(async () => {
+    if (devScreen) return
+    const seq = ++refreshSeq.current
+    try {
+      const sessionUser = await fetchSessionUser()
+      if (seq !== refreshSeq.current) return
+      // A different handle means another account signed in elsewhere. Adopting it here would leave
+      // this account's verified roles, links and polls in place, so the swap is left to
+      // `adoptSession` on the next load.
+      if (sessionUser) {
+        setUser((prev) => (prev && prev.handle === sessionUser.handle ? sessionUser : prev))
+      }
+    } catch {
+      // Unreachable backend: keep what the last good session gave us.
+    }
+  }, [devScreen])
+
+  // Invite sign-ups land while the tab sits in the background, so returning to it re-reads the
+  // session instead of polling for the change.
+  useEffect(() => {
+    if (!signedIn || devScreen) return
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") void refreshUser()
+    }
+    document.addEventListener("visibilitychange", onVisibilityChange)
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange)
+  }, [signedIn, devScreen, refreshUser])
+
+  // The poll learns of a friend's reservation first; the session must catch up so the price and
+  // the count agree. The ref holds the count already refreshed for, so a session that still says
+  // false is not asked again until the count moves.
+  const refreshedForFriends = useRef<number | null>(null)
+  useEffect(() => {
+    if (!signedIn || devScreen) return
+    if (user?.tagEarned === true || friendsReserved < FRIENDS_FOR_FREE_TAG) return
+    if (refreshedForFriends.current === friendsReserved) return
+    refreshedForFriends.current = friendsReserved
+    void refreshUser()
+  }, [signedIn, devScreen, user?.tagEarned, friendsReserved, refreshUser])
+
   const toggleDevWindow = useCallback(() => setDevWindowOpen((open) => !open), [])
 
   const devSetHandle = useCallback((handle: string) => {
@@ -260,6 +313,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       screen,
       user,
       verifiedRoles,
+      tagEarned,
       tagShared,
       flow,
       justJoined,
@@ -276,6 +330,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       closeFlow,
       markRolesVerified,
       markTagShared,
+      refreshUser,
       setAdmissionStatus,
       toggleDevWindow,
       devSetHandle,
@@ -285,6 +340,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       screen,
       user,
       verifiedRoles,
+      tagEarned,
       tagShared,
       flow,
       justJoined,
@@ -301,6 +357,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       closeFlow,
       markRolesVerified,
       markTagShared,
+      refreshUser,
       toggleDevWindow,
       devSetHandle,
       devSetInviteCounts,

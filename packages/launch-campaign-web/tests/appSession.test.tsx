@@ -48,6 +48,7 @@ const user = (handle: string): WaitlistUser => ({
   avatarUrl: "",
   inviteCountGeneral: 0,
   inviteCountShareOnX: 0,
+  tagEarned: false,
 })
 const alice = user("alice")
 const bob = user("bob")

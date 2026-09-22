@@ -124,6 +124,8 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
     avatarUrl: new URL("../assets/avatar-goose.png", import.meta.url).href,
     inviteCountGeneral: 0,
     inviteCountShareOnX: 0,
+    // A name just reserved has earned nothing yet; the next session read settles it.
+    tagEarned: false,
   })
 
   /** A dismissed sheet surfaces as NotAllowedError: return to the name entry, quietly. */
@@ -194,7 +196,6 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
       deadline: outcome.claim.deadline,
       reservedAt: Date.now(),
       holdEndsAt: Number.isFinite(holdEndsAt) && holdEndsAt > 0 ? holdEndsAt : undefined,
-      terms,
     })
     ping("campaign_reserved", { fee_waived: free })
     await runComplete()

@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore, type ReactNode } from "react"
 import { erc20Abi, type Address, type Hex } from "viem"
+import type { RegistrationKind } from "@obsidion/core/types"
 import { Icon } from "@obsidion/web-ds"
 import { getConfig } from "../../../config/env"
 import { l1PublicClient } from "../../../config/oxideTuple"
@@ -22,16 +23,19 @@ function shorten(address: Address): string {
  */
 export function DepositAddressRow({
   address,
+  kind,
   note,
 }: {
   address: Address
+  /** The schedule the deposit this row asks for was quoted on; rides the funnel event. */
+  kind?: RegistrationKind
   /** Small line under the row, right-aligned: when it was last checked, and the retry. */
   note?: ReactNode
 }) {
   const { copied, copy } = useCopy()
   useEffect(() => {
-    reportRegistrationDepositShown(address)
-  }, [address])
+    reportRegistrationDepositShown(address, kind)
+  }, [address, kind])
   return (
     <>
       <div className="ww-send-to">

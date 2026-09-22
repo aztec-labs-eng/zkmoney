@@ -1,5 +1,12 @@
 import { ModalFrame } from "../../ui/Modal"
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react"
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import type { Address, Hex } from "viem"
 import {
@@ -15,11 +22,7 @@ import {
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
-import {
-  REGISTRATION_EARNED_DEPOSIT_TOTAL,
-  WALLET_TOKEN_SYMBOL,
-  tokenDecimalsForNetwork,
-} from "@obsidion/core/constants"
+import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { mockOnboarding } from "../../dev/mockOnboarding"
@@ -72,6 +75,7 @@ import {
   cacheConfirmedNameClaim,
   getPendingStore,
   hasCustody,
+  registrationTermsAreInUse,
   runDetectionTick,
 } from "./webRegistration"
 import { registrationBroadcastSeen } from "./registrationResume"
@@ -79,11 +83,15 @@ import { AnalyticsConsentModal } from "./AnalyticsConsentModal"
 import { InvitationChrome } from "./InvitationChrome"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
-import { claimErrorMessage, enterErrorMessage, passkeyErrorMessage } from "./onboardingErrorCopy"
+import {
+  claimErrorMessage,
+  enterErrorMessage,
+  passkeyErrorMessage,
+  REGISTRATIONS_PAUSED_NOTICE,
+} from "./onboardingErrorCopy"
 import { passkeysSupported, UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
-import { formatDepositDue, formatDepositSeen } from "./steps/DepositTermsRows"
+import { formatDepositDue, formatDepositSeen, fundingAssetsLabel } from "./steps/DepositTermsRows"
 import { RegistrationSheet } from "./RegistrationSheet"
-import { fundingAssetsLabel } from "./steps/DepositTermsRows"
 import {
   assertRegistrationUnfunded,
   registrationNeedsRefund,
@@ -102,12 +110,20 @@ import {
   recordRegistrationDeposit,
   clearRegistrationTerms,
   rememberReissuedClaim,
+  askedTotal,
+  floorExceedsAsk,
+  quotedRegistrationKind,
+  registrationKind,
+  registrationQuote,
   saveRegistrationTerms,
-  signedRegistrationAmounts,
+  scheduleForRecord,
+  signedSchedule,
+  signedWithoutSchedule,
   termsUnpriced,
+  useChainReadRetry,
   useDepositSkim,
   useSweepDeductions,
-  useRegistrationAmounts,
+  useRegistrationSchedule,
   useRegistrationTerms,
 } from "./registrationTerms"
 import {
@@ -291,9 +307,14 @@ export function OnboardingScreen({
           signature: "0x00",
           nonce: "1",
           deadline: String(Math.floor(Date.now() / 1000) + (mock.expired ? -60 : 3600)),
-          ...(mock.free
-            ? { waiver: { signature: "0x00", nonce: "1", deadline: "9999999999" } }
-            : {}),
+          terms: {
+            fee: String(mock.fee),
+            minDeposit: String(mock.min),
+            nonce: "1",
+            deadline: "9999999999",
+            signature: "0x00",
+            reduced: mock.free === true,
+          },
         }
       : undefined,
   )
@@ -910,8 +931,11 @@ export function OnboardingScreen({
     depositIntentRef.current = wantsDeposit
     setStep("create")
     if (mock) return
-    // fee_waived here is the hand-off hint; the authoritative waiver rides onboarding_completed.
-    fireEvent("registration_terms_accepted", { fee_waived: freeHint, deposit_intent: wantsDeposit })
+    // The hand-off's hint, not a verdict: the authoritative waiver rides onboarding_completed.
+    fireEvent("registration_terms_accepted", {
+      fee_waived: freeHint,
+      deposit_intent: wantsDeposit,
+    })
     if (passkeyEntry) void enterPasskeyStep()
     else void createAccountStep()
   }
@@ -1072,7 +1096,8 @@ export function OnboardingScreen({
     keysRef.current = undefined
     recoveredRef.current = false
     void signOut({ keepPointers: true }).catch((e) => showReportableError(e, "onboarding:sign-out"))
-    clearRegistrationTerms()
+    const account = oxideAccountRef.current
+    if (account && !registrationTermsAreInUse(account, tag)) clearRegistrationTerms(account, tag)
     steerToInvite(takenNotice(tag))
   }
   const failedNotice: InviteNotice = {
@@ -1235,12 +1260,12 @@ export function OnboardingScreen({
   }
 
   /**
-   * The reservation lapsed before any deposit. A name the registry already shows as someone
+   * The signed quote ran out before any deposit. A name the registry already shows as someone
    * else's is a loss; otherwise the record is marked un-broadcast so the forced tick re-signs a
    * fresh claim (the claim server lets the same key take over its own lapsed reservation) and
    * re-publishes the same address. A reservation another key holds surfaces as `taken` from that tick.
    */
-  const reregisterAfterExpiry = () => {
+  const refreshExpiredQuote = () => {
     const rec = getPendingStore().current()
     if (!rec || retryInFlight.current) return
     return run(
@@ -1268,7 +1293,14 @@ export function OnboardingScreen({
     pending.phase === "funded" &&
     (hasDepositAdmission(pending) || pending.replaced?.refunded === true)
 
+  // The Check status pill and the auto-tick are also the way back to a chain read that gave up.
+  // `chainReadPending` is a ref so each press reads the current value, not the one at build time.
+  const [readAttempt, setReadAttempt] = useState(0)
+  const chainReadPending = useRef(false)
+  const retryReads = useCallback(() => setReadAttempt((attempt) => attempt + 1), [])
+
   const checkPendingStatus = () => {
+    if (chainReadPending.current) setReadAttempt((attempt) => attempt + 1)
     // The pin is captured at click time — deps construction awaits network work, and a record
     // that became current meanwhile must not be driven by this stale click.
     const rec = getPendingStore().current()
@@ -1397,8 +1429,8 @@ export function OnboardingScreen({
   const refundedFrom = record?.replaced?.refunded ? record.replaced.sipaAddress : undefined
   const broadcastSpent = record?.replaced?.broadcastSpent === true
   const readChain = (step === "terms" || step === "pending") && !mock
-  // The relayer's cut on a sweep: the floor a committed fee must clear, and what a free tag costs.
-  const relayerFee = useDepositSkim(config, readChain)
+  const readRelayerFee = useDepositSkim(config, readChain, readAttempt)
+  const relayerFee = mock ? mock.fee : readRelayerFee
   const restartAfterRefund = async (keys: OnboardingKeys) => {
     if (!record) return
     keysRef.current = keys
@@ -1447,16 +1479,16 @@ export function OnboardingScreen({
     if (!freeHint || !record) return
     const saved = loadRegistrationTerms(record.account, record.tag)
     if (saved?.earnedExpected) return
+    // The hint records an expectation, never a schedule: a waiver is the signature's to name.
     saveRegistrationTerms({
       account: record.account,
       tag: record.tag,
       deadline: 0,
-      feeWaived: false,
       ...saved,
       earnedExpected: true,
     })
   }, [freeHint, record])
-  const signedSchedule = freshClaim?.terms ?? terms
+  const signedTerms = freshClaim?.terms ?? terms
   // The signed quote is the waiver's authority: the live claim, else the copy stored at claim time.
   // A reload has neither, and "no quote" must never read as "you pay" — the hand-off's hint is the
   // last thing standing, and a campaign link that promised a free tag still says so. A stored
@@ -1468,31 +1500,62 @@ export function OnboardingScreen({
       ? terms.feeWaived === true
       : undefined
   // An unpriced quote cannot waive a fee it never priced.
-  const feeWaived = !termsUnpriced(signedSchedule) && (signedWaiver ?? expectedEarned)
+  const feeWaived = !termsUnpriced(signedTerms) && (signedWaiver ?? expectedEarned)
   // A stamped record carries deadline 0: no deadline known, which is not a lapsed one.
   const claimDeadline = freshClaim ? Number(freshClaim.deadline) : terms?.deadline || undefined
-  const chainAmounts = useRegistrationAmounts(config, readChain)
+  // The chain read is only worth making where the controller's immutables would price this
+  // registration; elsewhere the prompt quotes the ask alone.
+  const readChainSchedule = readChain && signedWithoutSchedule(terms)
+  const chainAmounts = useRegistrationSchedule(
+    config,
+    readChainSchedule,
+    readAttempt,
+    readRelayerFee,
+  )
   const quoteLive = terms?.deadline === undefined || terms.deadline * 1000 > nowMs
-  const claimQuote = freshClaim?.terms && signedRegistrationAmounts(freshClaim.terms)
-  const storedQuote = quoteLive ? signedRegistrationAmounts(terms) : undefined
-  // A free tag before its quote is signed: the tag price is gone, the relayer's cut is not.
-  const hintedAmounts = feeWaived
-    ? { minimum: REGISTRATION_EARNED_DEPOSIT_TOTAL - relayerFee, fee: relayerFee }
-    : chainAmounts
+  const claimQuote = freshClaim?.terms && signedSchedule(freshClaim.terms)
+  const committedFee = record?.fee !== undefined ? BigInt(record.fee) : undefined
   const amounts = mock
-    ? { minimum: mock.minimum, fee: mock.fee }
-    : claimQuote ?? storedQuote ?? hintedAmounts
-  const sweepDeductions = useSweepDeductions(config, record?.depositToken, readChain)
+    ? { min: mock.min, fee: mock.fee }
+    : claimQuote ??
+      scheduleForRecord(
+        quoteLive ? terms : undefined,
+        readChainSchedule ? chainAmounts ?? undefined : undefined,
+        committedFee,
+      )
+  // No schedule prices this registration and none is on its way: no read is outstanding, so nothing
+  // will replace a placeholder. The rows it prices are dropped rather than held open on one.
+  const scheduleUnavailable =
+    !mock && amounts === undefined && !(readChainSchedule && chainAmounts === undefined)
+  const registrationsPaused = readChainSchedule && chainAmounts === null
+  const liveDeductions = useSweepDeductions(config, record?.depositToken, readChain, readAttempt)
+  const sweepDeductions = mock ? { fpcCut: mock.cut } : liveDeductions
+  // Only a genuinely unread figure is pending: a deployment that priced nothing has answered.
+  const chainReadPendingNow =
+    (readChainSchedule && chainAmounts === undefined) ||
+    sweepDeductions === undefined ||
+    relayerFee === undefined
+  useEffect(() => {
+    chainReadPending.current = chainReadPendingNow
+  }, [chainReadPendingNow])
+  // The terms step has no Check pill, so the cadence is its only way back to a read that gave up.
+  useChainReadRetry(chainReadPendingNow, retryReads)
   const chainLabel = depositChainLabel(config)
+  const earnedAskLabel = formatDepositDue(
+    askedTotal("earned_tag"),
+    tokenDecimalsForNetwork(config.network),
+  )
   // Fast L1 feedback: the deposit shows as received the moment it lands, and one forced tick
   // promotes the record right away instead of waiting for the detection cadence. A funded record
   // is watched too, while unswept: its refund action reads what the address holds now.
-  const depositSeen = useDepositWatch(
+  const watchedDeposit = useDepositWatch(
     config,
     openPending && !wrongChain && !mock && record && canManualRegistrationSweep(record)
       ? { token: record.depositToken as Address, address: record.sipaAddress as Address }
       : null,
   )
+  // The preview seeds what the address holds, so its panel, celebration and title agree.
+  const depositSeen = mock ? mock.received ?? 0n : watchedDeposit
   const depositSeenAny = awaitingDeposit && depositSeen > 0n
   // Only an earned tag has a cheaper price to restart at; a paid deposit is watched, not refunded.
   const needsRefund =
@@ -1502,30 +1565,50 @@ export function OnboardingScreen({
       record,
       terms,
       depositAdmitted || refunded || depositSeenAny || record.fundedAt !== undefined,
-      relayerFee || undefined,
+      relayerFee,
+      sweepDeductions?.fpcCut,
     )
-  // Celebration is reserved for a deposit that covers the quote; a short one keeps the panel,
-  // which prices the top-up. The machine's own floor stays the funded authority.
-  const quotedTotal = amounts.minimum + amounts.fee
-  const depositReceived = depositSeenAny && (quotedTotal === 0n || depositSeen >= quotedTotal)
+  // `quoteMismatch` below is what tells the user when a waived tag ends up quoted as standard.
+  const quotedKind = quotedRegistrationKind(feeWaived, amounts, sweepDeductions?.fpcCut)
+  const pendingQuote =
+    quotedKind === undefined
+      ? undefined
+      : registrationQuote(amounts, quotedKind, sweepDeductions?.fpcCut)
+  // Celebration is reserved for a deposit the chain would accept; a shorter one keeps the panel,
+  // which prices the top-up to the asked figure. An unread floor is no verdict, so the panel holds.
+  const depositReceived =
+    depositSeenAny && pendingQuote?.floor !== undefined && depositSeen >= pendingQuote.floor
   const nudgedRef = useRef(false)
   useEffect(() => {
-    if (!depositSeenAny || !record) return
+    if (!depositSeenAny || !record || mock) return
     reportRegistrationDepositFunded(record.sipaAddress, Date.now() - record.startTime)
     recordRegistrationDeposit(record.account, record.tag, depositSeen)
     if (nudgedRef.current || busy) return
     nudgedRef.current = true
     void checkPendingStatus()
-  }, [depositSeenAny, depositSeen, record, busy])
+  }, [depositSeenAny, depositSeen, record, busy, mock])
   // A deposit covering the campaign's promised total buys pending access even if the signer
   // returned a higher quote. Keep the original terms and phase for sweep/recovery inside the app.
   useEffect(() => {
     if (step !== "pending" || !expectedEarned || !record || wrongChain || mock) return
-    if (!hasDepositAdmission(record) && !recordDepositAdmission(record, depositSeen)) return
+    if (
+      !hasDepositAdmission(record) &&
+      !recordDepositAdmission(record, depositSeen, sweepDeductions?.fpcCut)
+    )
+      return
     if (recoveryVisit) return
     if (keysRef.current && !recoveredRef.current) completeSignup(record.tag)
     else enterWithRecordIdentity(record)
-  }, [step, expectedEarned, record, wrongChain, mock, depositSeen, recoveryVisit])
+  }, [
+    step,
+    expectedEarned,
+    record,
+    wrongChain,
+    mock,
+    depositSeen,
+    recoveryVisit,
+    sweepDeductions?.fpcCut,
+  ])
 
   // The step checks itself: the same tick the Check status pill runs, every AUTO_CHECK_MS while
   // nothing else is running, so a sweep or confirmation is noticed without a click.
@@ -1540,8 +1623,8 @@ export function OnboardingScreen({
     return () => clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- checkPendingStatus reads live state
   }, [step, openPending, wrongChain, mock])
-  // Wall clock against the claim's chain-time deadline; custody keeps the machine's own recovery.
-  const reservationExpired =
+  // Wall clock against the claim's chain-time deadline. Custody keeps the machine's own recovery.
+  const quoteExpired =
     awaitingDeposit &&
     !depositAdmitted &&
     !custodyHeld &&
@@ -1550,12 +1633,12 @@ export function OnboardingScreen({
     nowMs > claimDeadline * 1000
   // A signed quote the campaign's promise disagrees with: an address holding a deposit is watched,
   // never replaced. A record without a quote has nothing to disagree with.
-  const signedQuote = claimQuote ?? signedRegistrationAmounts(terms)
+  const signedQuote = claimQuote ?? signedSchedule(terms)
   const earnedQuoteDiffers =
     expectedEarned &&
     signedQuote !== undefined &&
-    (!feeWaived || signedQuote.minimum + signedQuote.fee !== REGISTRATION_EARNED_DEPOSIT_TOTAL)
-  const quoteMismatch = earnedQuoteDiffers && !reservationExpired
+    (!feeWaived || floorExceedsAsk(signedQuote, "earned_tag", sweepDeductions?.fpcCut) === true)
+  const quoteMismatch = earnedQuoteDiffers && !quoteExpired
   // An old-price address nothing ever reached has no deposit to watch or refund: the earned quote
   // replaces the address outright.
   const replaceUnfunded =
@@ -1568,16 +1651,16 @@ export function OnboardingScreen({
     record?.fundedAt === undefined
   const lapseReportedRef = useRef(false)
   useEffect(() => {
-    if (!reservationExpired || lapseReportedRef.current || mock) return
+    if (!quoteExpired || lapseReportedRef.current || mock) return
     lapseReportedRef.current = true
     fireEvent("registration_lapsed", { phase: record?.phase ?? "none" })
-  }, [reservationExpired, record, mock])
+  }, [quoteExpired, record, mock])
   const pendingTitle = (() => {
     if (needsRefund && !wrongChain) return `Recover deposit for @${pendingTag}`
     if (depositAdmitted && !wrongChain) return `Deposit received for @${pendingTag}`
     if ((custodyHeld || depositReceived) && !wrongChain)
       return `Deposit received for @${pendingTag}`
-    if (reservationExpired && !wrongChain) return "Reservation expired"
+    if (quoteExpired && !wrongChain) return `Refresh the deposit for @${pendingTag}`
     // A waived tag is being activated, not bought; a paid one is buying its way off the waitlist.
     if (awaitingDeposit && !wrongChain) return feeWaived ? "Activate account" : "Get instant access"
     return `Claiming @${pendingTag}…`
@@ -1608,8 +1691,11 @@ export function OnboardingScreen({
     if (quoteMismatch) {
       return "The earned price differs from this registration's original quote. We are checking the existing deposit. Do not send another deposit."
     }
-    if (reservationExpired) {
-      return `The reservation for @${pendingTag} ended before a deposit arrived. If it is still free you can reserve it again; if someone else took it, you start over with a new tag.`
+    if (quoteExpired) {
+      return `The deposit amount for @${pendingTag} needs a refresh. Refresh it to get the current amount and deposit address.`
+    }
+    if (registrationsPaused) {
+      return `@${pendingTag} is held for you. No deposit is needed right now.`
     }
     if (awaitingDeposit) {
       return `@${pendingTag} is reserved for you. Send the deposit below and it is yours as soon as it lands.`
@@ -1621,7 +1707,7 @@ export function OnboardingScreen({
   const retryWarranted =
     openPending &&
     !wrongChain &&
-    !reservationExpired &&
+    !quoteExpired &&
     !needsRefund &&
     !replaceUnfunded &&
     !broadcastSpent &&
@@ -1677,7 +1763,8 @@ export function OnboardingScreen({
     keysRef.current = undefined
     recoveredRef.current = false
     void signOut({ keepPointers: true }).catch((e) => showReportableError(e, "onboarding:sign-out"))
-    clearRegistrationTerms()
+    if (record && !registrationTermsAreInUse(record.account, record.tag))
+      clearRegistrationTerms(record.account, record.tag)
     steerToInvite()
   }
   // Rendered beside every terminal step, including the carousel, which returns early.
@@ -1703,8 +1790,16 @@ export function OnboardingScreen({
   const termsBusy = step === "create" && modalBusy
   // Cancel hides a spinner without aborting its request; only the initial terms gain a new exit.
   const termsDismissible = !termsBusy && (step === "terms" || gateDismissible)
-  const termsTotal = amounts.minimum + amounts.fee
-  const termsTotalLabel = formatDepositDue(termsTotal, tokenDecimalsForNetwork(config.network))
+  // `termsFree` steers copy only; the kind the total is quoted at comes from the signature.
+  const termsKind = quotedKind
+  const termsQuote =
+    termsKind === undefined
+      ? undefined
+      : registrationQuote(amounts, termsKind, sweepDeductions?.fpcCut)
+  const termsTotalLabel =
+    termsQuote === undefined
+      ? undefined
+      : formatDepositDue(termsQuote.total, tokenDecimalsForNetwork(config.network))
 
   const modals = step !== "invite" && (
     // Close through the card's X only; outside clicks and Escape must leave onboarding open.
@@ -1720,21 +1815,28 @@ export function OnboardingScreen({
           // One thing at a time, as on the pending step: the terms stand aside while the passkey
           // runs, and come back under the deposit address the claim returns.
           payment={
-            step === "create"
+            step === "create" || registrationsPaused
               ? undefined
               : {
                   chainLabel,
-                  minimum: amounts.minimum,
-                  fee: amounts.fee,
+                  total: termsQuote?.total,
+                  fee: termsQuote?.fee,
                   fpcCut: sweepDeductions?.fpcCut,
-                  free: termsFree,
-                  tokenSymbol: WALLET_TOKEN_SYMBOL,
+                  floor: termsQuote?.floor,
+                  scheduleUnavailable,
+                  kind: termsKind ?? registrationKind(termsFree),
+                  tokenSymbol: mock?.tokenSymbol ?? WALLET_TOKEN_SYMBOL,
                   fundingAssets: fundingAssetsLabel(config.network),
                   tokenDecimals: tokenDecimalsForNetwork(config.network),
                 }
           }
           notices={
             <>
+              {step === "terms" && registrationsPaused && (
+                <p className="ww-deposit-feedback" data-testid="registrations-paused">
+                  {REGISTRATIONS_PAUSED_NOTICE}
+                </p>
+              )}
               {step === "create" && <IosFloorNotice />}
               {step === "create" && modalRefusal && (
                 <PasskeyRefusal
@@ -1789,7 +1891,7 @@ export function OnboardingScreen({
               // A refusal another attempt cannot fix leaves only its exit.
               <div className="ww-deposit-actions">
                 <PrimaryGradientButton
-                  title={termsTotal > 0n ? `Deposit ${termsTotalLabel}` : "Deposit"}
+                  title={termsTotalLabel ? `Deposit ${termsTotalLabel}` : "Deposit to register"}
                   isDisabled={!passkeysSupported()}
                   onClick={() => leaveTerms(true)}
                 />
@@ -1836,10 +1938,11 @@ export function OnboardingScreen({
             // One "scan this code" at a time: the deposit address steps aside for the phone steps.
             openPending &&
             !wrongChain &&
-            !reservationExpired &&
+            !quoteExpired &&
             !depositAdmitted &&
             !needsRefund &&
             !quoteMismatch &&
+            !registrationsPaused &&
             record &&
             gateState.kind !== "awaiting-action"
               ? {
@@ -1847,11 +1950,13 @@ export function OnboardingScreen({
                   token: record.depositToken as Address,
                   chainId: record.l1ChainId,
                   chainLabel,
-                  minimum: amounts.minimum,
-                  fee: amounts.fee,
+                  total: pendingQuote?.total,
+                  fee: pendingQuote?.fee,
                   fpcCut: sweepDeductions?.fpcCut,
-                  free: feeWaived,
-                  tokenSymbol: WALLET_TOKEN_SYMBOL,
+                  floor: pendingQuote?.floor,
+                  scheduleUnavailable,
+                  kind: quotedKind ?? registrationKind(feeWaived),
+                  tokenSymbol: mock?.tokenSymbol ?? WALLET_TOKEN_SYMBOL,
                   fundingAssets: fundingAssetsLabel(config.network),
                   tokenDecimals: tokenDecimalsForNetwork(config.network),
                   received: depositSeenAny ? depositSeen : undefined,
@@ -1862,6 +1967,14 @@ export function OnboardingScreen({
           }
           notices={
             <>
+              {registrationsPaused && !wrongChain && (
+                <>
+                  <p className="ww-deposit-feedback" data-testid="registrations-paused">
+                    {REGISTRATIONS_PAUSED_NOTICE}
+                  </p>
+                  <p className="ww-deposit-feedback">{checkNote}</p>
+                </>
+              )}
               {gateState.kind === "awaiting-action" && (
                 <GateStep state={gateState} onCancel={cancelGate} />
               )}
@@ -1896,9 +2009,9 @@ export function OnboardingScreen({
                   <p>
                     {custodyHeld || depositReceived || depositAdmitted
                       ? "The new address has received your deposit. Choose Sweep manually to finish registration."
-                      : refundedFrom
-                      ? "The original deposit was refunded. Fund this new address with the earned $5.00 total, then choose Sweep manually to finish registration."
-                      : "Fund this new address with the earned $5.00 total, then choose Sweep manually to finish registration."}{" "}
+                      : `${
+                          refundedFrom ? "The original deposit was refunded. " : ""
+                        }Fund this new address with the earned ${earnedAskLabel} total, then choose Sweep manually to finish registration.`}{" "}
                     The connected Ethereum wallet pays gas.
                   </p>
                   <ManualSweepAction record={record} />
@@ -1932,19 +2045,17 @@ export function OnboardingScreen({
             <div className="ww-deposit-actions">
               {openPending && !wrongChain && (
                 <>
-                  {reservationExpired && !replaceUnfunded && (
+                  {quoteExpired && !replaceUnfunded && (
                     <PrimaryGradientButton
-                      title={
-                        busy && busyStage ? BUSY_LABELS[busyStage] : `Register @${pendingTag} again`
-                      }
+                      title={busy && busyStage ? BUSY_LABELS[busyStage] : "Refresh deposit amount"}
                       isDisabled={busy}
-                      onClick={reregisterAfterExpiry}
+                      onClick={refreshExpiredQuote}
                     />
                   )}
                   {(depositAdmitted || refundedFrom) && (
                     <PrimaryGradientButton title="Back to wallet" onClick={intoWallet} />
                   )}
-                  {!reservationExpired &&
+                  {!quoteExpired &&
                     awaitingDeposit &&
                     feeWaived &&
                     !quoteMismatch &&

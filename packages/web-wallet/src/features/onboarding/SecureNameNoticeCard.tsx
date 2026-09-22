@@ -1,7 +1,11 @@
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 import { useNavigate } from "react-router-dom"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { formatDateLabel, type PendingRegistrationRecord } from "@obsidion/front-core"
+import {
+  formatDateLabel,
+  formatTimeLabel,
+  type PendingRegistrationRecord,
+} from "@obsidion/front-core"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import { getConfig } from "../../config/env"
@@ -15,12 +19,18 @@ import {
   useTagPresentationPending,
 } from "./webRegistration"
 import {
-  signedRegistrationAmounts,
+  quotedRegistrationKind,
+  registrationQuote,
+  scheduleForRecord,
+  signedWithoutSchedule,
   termsUnpriced,
+  useChainReadRetry,
   useDepositSkim,
-  useRegistrationAmounts,
+  useRegistrationSchedule,
   useRegistrationTerms,
+  useSweepDeductions,
 } from "./registrationTerms"
+import { REGISTRATIONS_PAUSED_NOTICE } from "./onboardingErrorCopy"
 import { formatDepositAmount, formatDepositDue } from "./steps/DepositTermsRows"
 
 import { registrationRecoveryNeeded, useRegistrationRefunded } from "./registrationQuoteRecovery"
@@ -78,8 +88,24 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   const refunded = useRegistrationRefunded(record)
   const publishStalled = useRegistrationPublishStalled(record)
   const terms = useRegistrationTerms(record?.account, record?.tag)
-  const amounts = useRegistrationAmounts(config, record !== null)
-  const sweepFee = useDepositSkim(config, record !== null)
+  const unsignedFallback = signedWithoutSchedule(terms)
+  const [readAttempt, setReadAttempt] = useState(0)
+  const retryReads = useCallback(() => setReadAttempt((n) => n + 1), [])
+  const sweepFee = useDepositSkim(config, record !== null, readAttempt)
+  const chainAmounts = useRegistrationSchedule(
+    config,
+    record !== null && unsignedFallback,
+    readAttempt,
+    sweepFee,
+  )
+  const deductions = useSweepDeductions(config, record?.depositToken, record !== null, readAttempt)
+  useChainReadRetry(
+    record !== null &&
+      ((unsignedFallback && chainAmounts === undefined) ||
+        sweepFee === undefined ||
+        deductions === undefined),
+    retryReads,
+  )
   const [nowMs, setNowMs] = useState(() => Date.now())
   useEffect(() => {
     if (!record) return
@@ -121,6 +147,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
     terms,
     { depositAdmitted, refunded },
     sweepFee || undefined,
+    deductions?.fpcCut,
   )
   // A past refund holds this hero only while the restart it calls for is still owed: a registration
   // resumed under the corrected quote wants its deposit again.
@@ -161,25 +188,65 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   }
   // An unpriced quote cannot waive a fee it never priced, and cannot price this hero either.
   const feeWaived = !termsUnpriced(terms) && terms?.feeWaived === true
-  const signed = signedRegistrationAmounts(terms)
-  const fee = signed?.fee ?? amounts.fee
-  const minimum = signed?.minimum ?? amounts.minimum
-  const total = minimum + fee
+  const schedule = scheduleForRecord(
+    terms,
+    unsignedFallback ? chainAmounts ?? undefined : undefined,
+    record.fee !== undefined ? BigInt(record.fee) : undefined,
+  )
+  const fpcCut = deductions?.fpcCut
+  // The banner is a prompt, so it quotes the asked deposit, not the schedule behind it.
+  const kind = quotedRegistrationKind(feeWaived, schedule, fpcCut)
+  const quote = kind === undefined ? undefined : registrationQuote(schedule, kind, fpcCut)
+  const total = quote?.total
+  const fee = quote?.fee
   const decimals = tokenDecimalsForNetwork(config.network)
   const label = (v: bigint) => formatDepositAmount(v, decimals)
-  const amount = total > 0n ? `at least ${formatDepositDue(total, decimals)}` : "any amount"
+  // What the deposit is spent on, and the balance it leaves, both wait on the funding cut, which is
+  // a read the total does not need. Until it lands the banner names the total alone.
+  const spent = fee === undefined || fpcCut === undefined ? undefined : fee + fpcCut
+  const opening =
+    spent === undefined || total === undefined ? undefined : total > spent ? total - spent : 0n
+  const priced = spent === undefined ? undefined : `${label(spent)} fee`
+  // What the address already holds, stamped by the watcher. Named while the total is unread, so a
+  // part-paid deposit is acknowledged rather than left unmentioned.
+  const seen = terms?.depositAmount === undefined ? undefined : BigInt(terms.depositAmount)
+  const split =
+    total === undefined
+      ? seen !== undefined && seen > 0n
+        ? `${label(seen)} received. Confirming your deposit amount.`
+        : "Confirming your deposit amount."
+      : priced === undefined || opening === undefined
+      ? `Deposit ${formatDepositDue(total, decimals)}.`
+      : `Deposit ${formatDepositDue(total, decimals)}: ${priced} plus ${label(
+          opening,
+        )} opening balance.`
+  const body = feeWaived && total !== undefined ? `${split} The tag is free.` : split
   // A swept deposit is past its deadline and its publication: the sweep is what registers the name.
   const swept = registrationSwept(record)
-  const expired = !swept && terms !== null && terms.deadline > 0 && nowMs > terms.deadline * 1000
+  // Past the stored deadline the resume path signs a fresh quote, so the banner leads back there.
+  const quoteStale = !swept && terms !== null && terms.deadline > 0 && nowMs > terms.deadline * 1000
+  const paused = unsignedFallback && chainAmounts === null
   // An unpublished address is not asked for: the pending step's retry publishes it first.
-  const stalled = !expired && !swept && publishStalled
+  const stalled = !quoteStale && !paused && !swept && publishStalled
   /**
    * The deposit landed at the address, or was already swept from it, and no detection tick has
    * promoted the record yet. The money is in: the hero says so and spins, rather than asking again
    * for what was just sent.
    */
-  const detected = !expired && !stalled && (record.fundedAt !== undefined || swept)
-  const reservedUntil = terms?.deadline ? formatDateLabel(terms.deadline * 1000) : ""
+  const detected = !quoteStale && !paused && !stalled && (record.fundedAt !== undefined || swept)
+  // A live quote holds its amount, and that is the more useful headline. Without one the prompt is
+  // the total; without a total the split below already says the amount is still being read.
+  const held =
+    !quoteStale && terms !== null && terms.deadline > 0 ? terms.deadline * 1000 : undefined
+  const heldLine =
+    held === undefined
+      ? undefined
+      : `Amount held until ${formatDateLabel(held)}, ${formatTimeLabel(held)}.`
+  const lead =
+    heldLine ??
+    (total === undefined
+      ? undefined
+      : `Deposit at least ${formatDepositDue(total, decimals)} to keep @${record.tag}.`)
 
   return (
     <button
@@ -188,35 +255,41 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
       data-testid="secure-name-notice"
       aria-label={`Activate @${record.tag}`}
       onClick={() =>
-        onActivate && !expired && !stalled ? onActivate() : navigate(`/claim/${record.tag}`)
+        onActivate && !quoteStale && !paused && !stalled
+          ? onActivate()
+          : navigate(`/claim/${record.tag}`)
       }
     >
       <span className="ww-banner__text">
         <span className="ww-banner__title">
-          {expired ? `@${record.tag} is free again` : detected ? "Deposit received" : "Activate account"}
+          {quoteStale
+            ? "Refresh your deposit"
+            : paused
+            ? "Activation is paused"
+            : detected
+            ? "Deposit received"
+            : "Activate account"}
         </span>
         <span className="ww-banner__body">
-          {expired ? (
-            `Your reservation ended. Reserve it again if it is still available.`
+          {quoteStale ? (
+            "The deposit amount needs a refresh. Open it to get the current amount."
+          ) : paused ? (
+            REGISTRATIONS_PAUSED_NOTICE
           ) : stalled ? (
             `${
-              reservedUntil ? `Reserved until ${reservedUntil}. ` : ""
+              heldLine ? `${heldLine} ` : ""
             }Your deposit address was not published. Check on it to try again.`
           ) : detected ? (
             `Confirming it and registering @${record.tag}. This only takes a moment.`
           ) : (
             <>
-              {reservedUntil
-                ? `Reserved until ${reservedUntil}.`
-                : `Deposit ${amount} to keep @${record.tag}.`}
-              <br />
-              {feeWaived
-                ? `Deposit ${formatDepositDue(total, decimals)}: ${label(
-                    fee,
-                  )} network fee plus ${label(minimum)} opening balance. The tag is free.`
-                : `Deposit ${formatDepositDue(total, decimals)}: ${label(fee)} tag plus ${label(
-                    minimum,
-                  )} opening balance.`}
+              {lead !== undefined && (
+                <>
+                  {lead}
+                  <br />
+                </>
+              )}
+              {body}
             </>
           )}
         </span>

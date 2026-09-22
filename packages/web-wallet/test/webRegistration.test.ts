@@ -28,6 +28,7 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 import {
   abandonPendingRegistration,
   acknowledgeLostRegistration,
+  archiveReplacedRegistration,
   applyIdentityOutcome,
   getPendingStore,
   hasCustody,
@@ -37,11 +38,14 @@ import {
   logoutBlockedByRegistration,
   lostRegistrationNotice,
   onDetectionSettled,
+  registrationScheduleForSipa,
+  registrationTermsAreInUse,
   runDetectionTick,
   startDetectionLoop,
   syncPendingStoreAcrossTabs,
   type WebDetectionDeps,
 } from "../src/features/onboarding/webRegistration"
+import { saveRegistrationTerms } from "../src/features/onboarding/registrationTerms"
 import type { WebWalletConfig } from "../src/config/env"
 import { WEB_STORAGE_PREFIX, WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
 import {
@@ -487,6 +491,78 @@ describe("registrationSwept", () => {
     expect(registrationSwept(funded)).toBe(false)
     expect(registrationSwept({ ...base, sweptAt: Date.now() })).toBe(true)
     expect(registrationSwept({ ...base, sweepTxHash: `0x${"33".repeat(32)}` })).toBe(true)
+  })
+})
+
+describe("registrationTermsAreInUse", () => {
+  const terms = (tag: string) =>
+    saveRegistrationTerms({ account: ACCOUNT, tag, deadline: 0, fee: "1", feeWaived: true })
+
+  it("holds the terms of an open record, so a sign-out cannot drop the floor it prices", async () => {
+    const store = getPendingStore()
+    await store.upsert(ACCOUNT, {}, record())
+    terms("alice")
+    expect(registrationTermsAreInUse(ACCOUNT, "alice")).toBe(true)
+  })
+
+  it("releases them once the record they priced is closed", async () => {
+    const store = getPendingStore()
+    await store.upsert(ACCOUNT, {}, record({ phase: "failed_taken" }))
+    terms("alice")
+    expect(registrationTermsAreInUse(ACCOUNT, "alice")).toBe(false)
+  })
+
+  it("releases terms no open record claims", async () => {
+    const store = getPendingStore()
+    await store.upsert(ACCOUNT, {}, record())
+    terms("othertag")
+    expect(registrationTermsAreInUse(ACCOUNT, "othertag")).toBe(false)
+  })
+
+  it("holds nothing when no record exists", () => {
+    terms("alice")
+    expect(registrationTermsAreInUse(ACCOUNT, "alice")).toBe(false)
+  })
+})
+
+describe("registrationScheduleForSipa", () => {
+  const priced = (fee: string, minDeposit: string) =>
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "alice",
+      deadline: 1_700_000_000,
+      fee,
+      minDeposit,
+      feeWaived: false,
+    })
+
+  it("says nothing about an address this wallet never registered", () => {
+    expect(registrationScheduleForSipa(OTHER)).toBeUndefined()
+  })
+
+  it("prices one of ours off the schedule its claim was signed on", async () => {
+    await getPendingStore().upsert(ACCOUNT, {}, record({ fee: "1" }))
+    priced("1", "5")
+    expect(registrationScheduleForSipa(SIPA)).toEqual({ min: 5n, fee: 1n })
+  })
+
+  it("holds a live one of ours whose terms are missing", async () => {
+    await getPendingStore().upsert(ACCOUNT, {}, record({ fee: "1" }))
+    // Ours, but nothing prices it: the floor is unknown, which is not "classify as a plain deposit".
+    expect(registrationScheduleForSipa(SIPA)).toBeNull()
+  })
+
+  it("gives up on one whose terms name another fee than its address commits to", async () => {
+    await getPendingStore().upsert(ACCOUNT, {}, record({ fee: "1" }))
+    priced("2", "5")
+    expect(registrationScheduleForSipa(SIPA)).toBe("unsweepable")
+  })
+
+  it("gives up on an archived registration the earned quote replaced", () => {
+    archiveReplacedRegistration({ account: ACCOUNT, ...record({ fee: "1" }) })
+    // The replacement overwrote the terms for this account:tag, so they never price it again.
+    priced("2", "5")
+    expect(registrationScheduleForSipa(SIPA)).toBe("unsweepable")
   })
 })
 

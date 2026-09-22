@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useReducer, useState, useSyncExternalStore } from "react"
 import { useNavigate } from "react-router-dom"
 import type { Address } from "viem"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
@@ -12,13 +12,19 @@ import { awaitingDepositKey, awaitingDepositRecord } from "./SecureNameNoticeCar
 import { registrationRecoveryNeeded, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import {
   depositChainLabel,
-  signedRegistrationAmounts,
+  quotedRegistrationKind,
+  registrationKind,
+  registrationQuote,
+  scheduleForRecord,
+  signedWithoutSchedule,
   termsUnpriced,
+  useChainReadRetry,
   useDepositSkim,
-  useRegistrationAmounts,
+  useRegistrationSchedule,
   useRegistrationTerms,
   useSweepDeductions,
 } from "./registrationTerms"
+import { REGISTRATIONS_PAUSED_NOTICE } from "./onboardingErrorCopy"
 import { useDepositWatch } from "./useDepositWatch"
 import {
   getPendingStore,
@@ -54,8 +60,15 @@ export function RegistrationDepositPrompt() {
   }, [record?.account])
   const onClose = () => closeActivationPrompt(record)
   const terms = useRegistrationTerms(record?.account, record?.tag)
-  const amounts = useRegistrationAmounts(config, record !== null)
-  const sweepDeductions = useSweepDeductions(config, record?.depositToken, record !== null && open)
+  const unsignedFallback = signedWithoutSchedule(terms)
+  const [readAttempt, setReadAttempt] = useState(0)
+  const retryReads = useCallback(() => setReadAttempt((n) => n + 1), [])
+  const sweepDeductions = useSweepDeductions(
+    config,
+    record?.depositToken,
+    record !== null && open,
+    readAttempt,
+  )
   const received = useDepositWatch(
     config,
     record && open
@@ -66,7 +79,21 @@ export function RegistrationDepositPrompt() {
   // address something reached under a quote the earned price cannot use is recovered, never topped up.
   const depositAdmitted = useDepositAdmission(record)
   const refunded = useRegistrationRefunded(record)
-  const sweepFee = useDepositSkim(config, record !== null && open)
+  const sweepFee = useDepositSkim(config, record !== null && open, readAttempt)
+  const chainAmounts = useRegistrationSchedule(
+    config,
+    record !== null && open && unsignedFallback,
+    readAttempt,
+    sweepFee,
+  )
+  useChainReadRetry(
+    record !== null &&
+      open &&
+      ((unsignedFallback && chainAmounts === undefined) ||
+        sweepFee === undefined ||
+        sweepDeductions === undefined),
+    retryReads,
+  )
   const publishStalled = useRegistrationPublishStalled(record)
   // The deadline is checked against the clock as read on this render, so a sheet reopened after
   // the reservation lapsed never offers the address; the interval only keeps an open sheet current.
@@ -80,9 +107,19 @@ export function RegistrationDepositPrompt() {
   const nowMs = Date.now()
 
   const feeWaived = !termsUnpriced(terms) && terms?.feeWaived === true
-  const signed = signedRegistrationAmounts(terms)
-  const fee = signed?.fee ?? amounts.fee
-  const minimum = signed?.minimum ?? amounts.minimum
+  const schedule = scheduleForRecord(
+    terms,
+    unsignedFallback ? chainAmounts ?? undefined : undefined,
+    record.fee !== undefined ? BigInt(record.fee) : undefined,
+  )
+  const fpcCut = sweepDeductions?.fpcCut
+  // The sheet is a prompt, so it quotes the asked deposit, not the schedule behind it.
+  const kind = quotedRegistrationKind(feeWaived, schedule, fpcCut)
+  const quote = kind === undefined ? undefined : registrationQuote(schedule, kind, fpcCut)
+  // No schedule is being read for this registration, and none is outstanding.
+  const scheduleUnavailable =
+    schedule === undefined && !(unsignedFallback && chainAmounts === undefined)
+  const paused = unsignedFallback && chainAmounts === null
   const deadline = terms?.deadline && terms.deadline > 0 ? terms.deadline : undefined
   // A swept deposit is past its deadline and its publication: the sweep is what registers the name.
   const swept = registrationSwept(record)
@@ -93,6 +130,7 @@ export function RegistrationDepositPrompt() {
     terms,
     { depositAdmitted, refunded, reached: received > 0n || record.fundedAt !== undefined },
     sweepFee || undefined,
+    fpcCut,
   )
   // An unpublished address is not asked for: the pending step's retry publishes it first.
   const stalled = publishStalled && !swept && !wrongChain && !recovery && !expired
@@ -109,28 +147,38 @@ export function RegistrationDepositPrompt() {
     ? `Your reservation for @${record.tag} ended. Register it again if it is still available.`
     : stalled
     ? "Your deposit address was not published, so a deposit cannot be processed yet. Check on the registration to try again."
+    : paused
+    ? REGISTRATIONS_PAUSED_NOTICE
     : undefined
 
   return (
     <RegistrationSheet
       variant="wallet"
       tag={record.tag}
-      title={recovery && !wrongChain ? "Registration needs recovery" : "Activate account"}
+      title={
+        recovery && !wrongChain
+          ? "Registration needs recovery"
+          : paused
+          ? "Activation is paused"
+          : "Activate account"
+      }
       deadline={expired ? undefined : deadline}
       note={note}
       onClose={onClose}
       payment={
-        wrongChain || recovery || expired || stalled
+        wrongChain || recovery || expired || stalled || paused
           ? undefined
           : {
               address: record.sipaAddress as Address,
               token: record.depositToken as Address,
               chainId: record.l1ChainId,
               chainLabel: depositChainLabel(config),
-              minimum,
-              fee,
-              fpcCut: sweepDeductions?.fpcCut,
-              free: feeWaived,
+              total: quote?.total,
+              fee: quote?.fee,
+              floor: quote?.floor,
+              fpcCut,
+              scheduleUnavailable,
+              kind: kind ?? registrationKind(feeWaived),
               tokenSymbol: WALLET_TOKEN_SYMBOL,
               fundingAssets: fundingAssetsLabel(config.network),
               tokenDecimals: tokenDecimalsForNetwork(config.network),

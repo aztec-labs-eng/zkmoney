@@ -15,6 +15,8 @@ export interface WaitlistUser {
    * invite_count_general / invite_count_share_on_x columns). */
   inviteCountGeneral: number
   inviteCountShareOnX: number
+  /** The tag registers free. Set by the session, never derived on the client. */
+  tagEarned: boolean
 }
 
 export interface QueueStats {
@@ -130,6 +132,7 @@ export const mockUser: WaitlistUser = {
   // Mid-progress by default, so a dev jump lands on Tag Reserved, not Tag Claimed.
   inviteCountGeneral: 1,
   inviteCountShareOnX: 0,
+  tagEarned: false,
 }
 
 export function referralLink(user: WaitlistUser): string {
