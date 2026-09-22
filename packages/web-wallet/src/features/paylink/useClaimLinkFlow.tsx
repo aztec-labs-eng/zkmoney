@@ -258,6 +258,10 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
             message: PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
             context: "paylink:claim",
           })
+        } else {
+          // Anything else used to reach the user only as a notification row, so the prompt simply
+          // reappeared with no reason given.
+          showReportableError(e, "paylink:claim")
         }
       },
     )

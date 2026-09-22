@@ -129,9 +129,9 @@ export async function obtainEmailClaimProof(
       onError: reject,
     })
   })
-  // The prove caches under the proof's own email commitment; a miss here means the signed-in
-  // account's email is not the one the link is locked to.
+  // The account already matched the commitment above, so a miss here is the cache, not the email:
+  // the prove stored the proof under a key this lookup did not find.
   const proof = await svc.getCachedZkProof(caller, commitment)
-  if (!proof) throw new EmailMismatchError({ lockedTo: params.email })
+  if (!proof) throw new Error("Your email was verified but the proof could not be found afterwards — try again")
   return proof
 }
