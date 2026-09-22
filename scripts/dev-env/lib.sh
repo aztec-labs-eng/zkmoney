@@ -46,3 +46,18 @@ wait_http() {
   done
   return 1
 }
+
+# Run "$@" every second until it succeeds, while $pid stays alive. pid, seconds, then the command.
+# 0 = it succeeded, 1 = ran out of seconds, 2 = the process died. Separating those two is the
+# point: a service that died and one still starting both refuse a connection, and only the pid
+# tells them apart.
+wait_until_pid() {
+  local pid="$1" secs="$2"
+  shift 2
+  local deadline=$(( $(date +%s) + secs ))
+  until "$@" >/dev/null 2>&1; do
+    kill -0 "$pid" 2>/dev/null || return 2
+    [ "$(date +%s)" -lt "$deadline" ] || return 1
+    sleep 1
+  done
+}

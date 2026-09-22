@@ -82,7 +82,7 @@ Then restart the vite dev server. It caches resolved dependencies, so use `pnpm 
 
 ## 3. Assert the stack is actually healthy
 
-`sandbox:up` waits for the services launcher to reach steady state, then prints an endpoint summary and exits non-zero if anything is missing — so a clean exit is already the assertion. Re-check at any time:
+`sandbox:up` waits for the services launcher to reach steady state, then prints an endpoint summary and exits non-zero if anything is missing — so a clean exit is already the assertion. Steady state includes one successful resolver `/health` answer, which says the process was up at that instant and nothing more. A resolver that dies at boot fails the launcher within seconds and names itself in `servers.log`. Re-check at any time:
 
 ```shell
 for p in 8082/health 5060/health 5070/health 5090/health; do
