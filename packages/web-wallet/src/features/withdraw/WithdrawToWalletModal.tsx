@@ -272,21 +272,15 @@ export function WithdrawToWalletModal({
         </b>
       </div>
       <WithdrawalEstimate receiveAsset={receiveAsset} state={quote} />
-      {receiveOption.direct && (
-        <div className="ww-deposit__fact">
-          <span>You receive</span>
-          <b>{valid ? usd(parsed) : "$--"}</b>
-        </div>
-      )}
-      {/* The direct route's fee is charged on top of the typed amount; a swap route's comes out of
-          the burn, so its figure carries no leading plus. */}
+      {/* The charge leaves the balance on top of the typed amount, so the total is what this
+          withdrawal costs and the typed amount is what lands. */}
+      <div className="ww-deposit__fact">
+        <span>Total withdrawn</span>
+        <b>{charged ? usdFigure(charged) : "$--"}</b>
+      </div>
       <div className="ww-deposit__fact">
         <span>Fee</span>
-        <b>
-          {feeDisplay === undefined
-            ? "$--"
-            : `${receiveOption.direct ? "+" : ""}${usdFigure(feeDisplay)}`}
-        </b>
+        <b>{feeDisplay === undefined ? "$--" : `-${usdFigure(feeDisplay)}`}</b>
       </div>
       {receiveOption.direct ? (
         quote.status === "unavailable" && (
@@ -298,10 +292,12 @@ export function WithdrawToWalletModal({
         <SwapFeeNote state={quote} amountAtomic={chargedAtomic} />
       )}
       <hr className="ww-divider" />
-      <div className="ww-deposit__fact">
-        <span>Total</span>
-        <b>{charged ? usdFigure(charged) : "$--"}</b>
-      </div>
+      {receiveOption.direct && (
+        <div className="ww-deposit__fact">
+          <span>You receive</span>
+          <b>{valid ? usd(parsed) : "$--"}</b>
+        </div>
+      )}
     </div>
   )
 
@@ -334,7 +330,6 @@ export function WithdrawToWalletModal({
         <>
           <div className="ww-fund__fields">
             <span className="ww-fund__label ww-withdraw__amount-label">
-              Amount
               <span>
                 Available: <b>${walletBalance}</b>
               </span>

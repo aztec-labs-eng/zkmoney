@@ -199,10 +199,10 @@ describe("WithdrawToWalletModal", () => {
       Array.from(container.querySelectorAll(".ww-deposit__fact"))
         .find((f) => f.querySelector("span")?.textContent === label)
         ?.querySelector("b")?.textContent
-    expect(row("Fee")).toBe(`+$${FEE}`)
+    expect(row("Fee")).toBe(`-$${FEE}`)
     await click("Withdraw funds")
     expect(row("You receive")).toBe("$2.00")
-    expect(row("Total")).toBe("$2.35")
+    expect(row("Total withdrawn")).toBe("$2.35")
   })
 
   // A swap escrow's simulation nets the processor tip off its own input, so it is handed the burn.

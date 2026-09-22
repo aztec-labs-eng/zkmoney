@@ -3447,10 +3447,11 @@
   background: rgba(255, 255, 255, 0.3);
   color: rgba(255, 255, 255, 0.8);
 }
+/* The balance sits alone on this row; the field below it is the amount. */
 .ww-withdraw__amount-label {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
 }
 .ww-withdraw__amount-label b {
   color: var(--text-primary);
