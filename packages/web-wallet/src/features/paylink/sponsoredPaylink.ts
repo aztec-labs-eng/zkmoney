@@ -1,5 +1,4 @@
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
-import { l1PublicClient } from "../../config/oxideTuple"
 /**
  * Web glue for direct and email-locked ClaimFPC-sponsored paylinks.
  * The sponsored create/claim/view orchestration lives in the
@@ -41,6 +40,7 @@ import {
   tokenDecimalsForNetwork,
   ZKJWT_VKEY_HASH,
   WITHDRAW_PROCESSOR_TIP,
+  GOLDEN_TICKET_PROVER_TIP,
 } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -58,12 +58,17 @@ import {
   paylinkWindows,
   withdrawalAmounts,
   withdrawalRecipients,
+  PendingRegistrationStore,
+  goldenTicketCoverage,
 } from "@obsidion/front-core"
+import { loadRegistrationTerms, signedSchedule } from "../onboarding/registrationTerms"
+import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { amountBucket, firePaylinkEvent, paylinkPh, type PaylinkEvent } from "../../lib/analytics"
 import { getConfig } from "../../config/env"
+import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
 import {
@@ -75,7 +80,6 @@ import { latestChainSeconds } from "./chainTime"
 import { canCancelAt } from "./claimWindow"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { runUserFlow } from "../provingGate"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
@@ -646,8 +650,9 @@ export function claimSponsoredLink(
   fragment: string,
   onStage?: (stage: CreateStage) => void,
   zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
+  opts?: { fundRegistration?: boolean },
 ): Promise<string> {
-  return runUserFlow(() => claimSponsoredLinkFlow(deps, fragment, onStage, zkProof))
+  return runUserFlow(() => claimSponsoredLinkFlow(deps, fragment, onStage, zkProof, opts))
 }
 
 /** Resolves to the claim tx hash. */
@@ -656,6 +661,7 @@ async function claimSponsoredLinkFlow(
   fragment: string,
   onStage?: (stage: CreateStage) => void,
   zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
+  opts?: { fundRegistration?: boolean },
 ): Promise<string> {
   onStage?.("building")
   const svc = service(deps)
@@ -685,7 +691,18 @@ async function claimSponsoredLinkFlow(
     txHash = await svc.claimSponsoredPaylink(params, sponsor, {
       operationId: nextOperationId("paylink-claim"),
       ...(isEmail ? { zkProof } : {}),
-      ...(voucherRail ? { voucher: { railId: voucherRail.railId } } : {}),
+      ...(voucherRail
+        ? {
+            voucher: {
+              railId: voucherRail.railId,
+              withdraw: await registrationSlice(
+                deps,
+                note?.amount,
+                Boolean(opts?.fundRegistration),
+              ),
+            },
+          }
+        : {}),
     })
     patchClaimRowMemo(svc, params, queueId)
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
@@ -703,6 +720,88 @@ async function claimSponsoredLinkFlow(
   }
   emitPaylinkStage("claimed", flavor, deps, params.secret, note?.amount, decimals)
   return txHash
+}
+
+/** Why a required registration burn could not go into the claim batch. */
+export type RegistrationFundingRefusal =
+  | "no_registration"
+  | "no_schedule"
+  | "unpriced"
+  | "uncovered"
+
+/**
+ * A claim that was asked to fund a registration and cannot. Thrown instead of claiming plain: a
+ * plain claim would credit the whole note and leave the name unfunded, which the caller never asked
+ * for.
+ */
+export class RegistrationFundingError extends Error {
+  constructor(readonly reason: RegistrationFundingRefusal, message: string) {
+    super(message)
+    this.name = "RegistrationFundingError"
+  }
+}
+
+/**
+ * The golden ticket's second half: when this account's registration still waits for its deposit,
+ * the claim batch also burns the ticket quote to the registration SIPA, so the link pays for the
+ * tag. The quote is `goldenTicketCoverage` off the signed schedule and the portal's live cut on
+ * both legs. Undefined leaves an ordinary claim as it was; a required burn that cannot be priced
+ * or covered refuses the claim.
+ */
+export async function registrationSlice(
+  deps: SponsoredPaylinkDeps,
+  noteAmount: bigint | undefined,
+  required: boolean,
+) {
+  if (!required) return undefined
+  const record = PendingRegistrationStore.get(webStorage).current(
+    deps.account.getAddress().toString(),
+  )
+  if (!record || record.phase !== "awaiting_deposit" || record.fundedAt !== undefined) {
+    throw new RegistrationFundingError(
+      "no_registration",
+      "this account has no registration waiting for the link's deposit",
+    )
+  }
+  const schedule = signedSchedule(loadRegistrationTerms(record.account, record.tag))
+  if (!schedule) {
+    throw new RegistrationFundingError(
+      "no_schedule",
+      "the registration carries no signed schedule to price the burn from",
+    )
+  }
+  if (noteAmount === undefined) {
+    throw new RegistrationFundingError("unpriced", "the link's amount is unknown")
+  }
+  const config = getConfig()
+  const tuple = await getOxideTuple(config)
+  let cut: bigint
+  try {
+    cut = await fpcFundingCut(l1PublicClient(config), requireTupleField(tuple, "portal") as Address)
+  } catch (err) {
+    throw new RegistrationFundingError(
+      "unpriced",
+      `the portal's funding cut could not be read: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    )
+  }
+  const coverage = goldenTicketCoverage(noteAmount, schedule, {
+    withdrawalCut: cut,
+    depositCut: cut,
+  })
+  if (!coverage.covers) {
+    throw new RegistrationFundingError(
+      "uncovered",
+      `the link holds ${noteAmount} and the registration burns ${coverage.burn}`,
+    )
+  }
+  return {
+    l1Recipient: EthAddress.fromString(record.sipaAddress),
+    amount: coverage.burn,
+    processorTip: WITHDRAW_PROCESSOR_TIP,
+    proverTip: GOLDEN_TICKET_PROVER_TIP,
+  }
 }
 
 /** L1 claims in flight, by fragment: a second confirm while one proves joins it instead of re-burning. */
