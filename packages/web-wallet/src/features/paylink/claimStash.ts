@@ -14,8 +14,9 @@ export const TICKET_STASH_KEY = "obsidion.pending-claim.ticket"
 
 export interface TicketSignupStash {
   fragment: string
-  /** What the link must hold, base units, as `/domain/info` advertised it. */
-  threshold: string
+  /** What the link must hold, base units, as `/domain/info` advertised it. Absent on a marker
+   *  rebuilt from the terms the ticket bought (`boundTicketSignup`). */
+  threshold?: string
   /** The reduced schedule the ticket buys, base units. */
   schedule: { fee: string; minDeposit: string }
   /** The note's amount, base units, once the witness read it. */

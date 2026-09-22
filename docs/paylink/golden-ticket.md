@@ -274,12 +274,19 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
   hero then says "Claim your payment" while the link is still on the tab, "Registration pending"
   once the burn exists, and never asks for an L1 deposit a paylink is funding. The terms the ticket
   bought record the link as `paylinkId` (`linkIdentity`: the same secret-free hash the withdrawal
-  records carry, so the bearer fragment never reaches localStorage), and only a marker for that link
-  continues the signup: Home's claim prompt for it is the same review (`ticketSignupContinuation`:
-  this account's open registration names the stashed link), its Claim runs the same batch with the
-  burn, and closing it keeps the link stashed; the pending step claims that link and no other
-  (`boundTicketSignup`). A stashed link no registration names is claimed the ordinary way, and an
-  ordinary pending reservation is not turned into a paylink claim by a marker another visitor left.
+  records carry, so the bearer fragment never reaches localStorage), and the link those terms name
+  continues the signup wherever it is stashed: the session marker only caches the offer for the
+  review, so the link reopened on a tab that lost it (a fresh tab, a closed browser) is recognised
+  from the terms and the review is rebuilt from the link's own note read (`boundTicketSignup`).
+  Home's claim prompt for it is the same review (`ticketSignupContinuation`: this account's open
+  registration names the stashed link), its Claim runs the same batch with the burn, and closing it
+  keeps the link stashed; the pending step claims that link and no other. A stashed link no
+  registration names is claimed the ordinary way, and an ordinary pending reservation is not turned
+  into a paylink claim by a marker another visitor left. Both surfaces read the activation state
+  (`ticketActivation`) again at the click, and the burn itself refuses lapsed terms and an
+  unpublished address (`registrationSlice`): a review whose reservation lapsed, whose address is not
+  published or whose burn already went out shows why and offers the registration page instead of a
+  claim, since the burn is the irreversible half and a plain claim would leave the name unfunded.
   Renewing an expired claim from the pending step keeps the binding either way: while the re-signed
   quote can still be paid by the link the continuation goes on; a quote that cannot marks the terms
   `paylinkBlocked`, and the link stays that registration's — the pending step shows the refusal and
@@ -299,7 +306,11 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
   any reload.
 - **Claim rail.** A registered account claims a link on its own rail; the link's voucher pays for an
   account that has no rail yet, and it is required when the claim funds the registration.
-- **Activity.** The burn shows as `@tag · Registration`. The SIPA deposit record it funded is hidden
+- **Activity.** The burn shows as `@tag · Registration`. The claim seeds the burn's withdrawal
+  record before the batch signs and marks it mined after (`seedRegistrationBurn`), so the activation
+  surfaces read `submitted` from it at once, it is in the activity feed without a reload, and its
+  manual finalization is offered like any other exit; a batch that did not go out fails or drops
+  the record, and one broadcast without a receipt keeps its hash for the tracker. The SIPA deposit record it funded is hidden
   from the feed while it needs nothing from the user; a failed or recoverable deposit, or one whose
   burn failed, is shown so its recovery actions are reachable. The record still drives the claim of
   the bridged remainder in the background.

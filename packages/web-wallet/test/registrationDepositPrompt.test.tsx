@@ -130,7 +130,7 @@ const { askedTotal } = await import("../src/features/onboarding/registrationAsk"
 const { formatDepositAmount, formatDepositDue } = await import(
   "../src/features/onboarding/steps/DepositTermsRows"
 )
-const { stashTicketSignup } = await import("../src/features/paylink/claimStash")
+const { stashClaimLink, stashTicketSignup } = await import("../src/features/paylink/claimStash")
 const { takeClaimPromptRequest } = await import("../src/features/paylink/claimPrompt")
 
 /** Figures are built from the formatters the sheet prices with, never from its sentences. */
@@ -721,6 +721,21 @@ describe("RegistrationDepositPrompt — a ticket-funded name", () => {
     await renderAt("/receive")
     await settleReads()
     expect(container.textContent).toContain("Claim your payment")
+    await act(async () => button("Claim your payment")!.click())
+    expect(takeClaimPromptRequest()).toBe("paylink-frag")
+    expect(h.navigate).toHaveBeenCalledWith("/")
+  })
+
+  it("offers the claim for the bound link reopened without its marker, priced off the terms", async () => {
+    await pendingName()
+    ticketTerms()
+    stashClaimLink("paylink-frag")
+    await renderAt("/receive")
+    await settleReads()
+    const text = container.textContent!
+    expect(text).toContain("Claim your payment")
+    expect(text).not.toContain("Open the link you were sent again")
+    expect(text).toContain("Tag priceWaived")
     await act(async () => button("Claim your payment")!.click())
     expect(takeClaimPromptRequest()).toBe("paylink-frag")
     expect(h.navigate).toHaveBeenCalledWith("/")

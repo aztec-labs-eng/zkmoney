@@ -107,7 +107,7 @@ const { formatDepositAmount, formatDepositDue } = await import(
 const { REGISTRATIONS_PAUSED_NOTICE } = await import(
   "../src/features/onboarding/onboardingErrorCopy"
 )
-const { stashTicketSignup } = await import("../src/features/paylink/claimStash")
+const { stashClaimLink, stashTicketSignup } = await import("../src/features/paylink/claimStash")
 
 /** Figures are built from the formatters the banner prices with, never from its sentences. */
 const usd = (amount: bigint) => formatDepositAmount(amount, 18)
@@ -1049,6 +1049,17 @@ describe("SecureNameNoticeCard — a ticket-funded name", () => {
     expect(state()).toBe("ready")
     expect(container.textContent).toContain("Claim your payment")
     expect(container.textContent).not.toContain("Deposit")
+
+    // The link reopened on a tab that lost its marker is the same link.
+    sessionStorage.clear()
+    stashClaimLink("paylink-frag")
+    await render()
+    await settleReads()
+    expect(state()).toBe("ready")
+    stashClaimLink("another-link")
+    await render()
+    await settleReads()
+    expect(state()).toBe("missing_link")
   })
 
   it("shows progress once the burn is submitted, while the address still reads zero", async () => {

@@ -3679,6 +3679,83 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(container.textContent).toContain("Claim your payment")
     })
 
+    it("a pending registration continues with the bound link reopened without its marker", async () => {
+      screenProps = {}
+      await seedRecord()
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: Math.floor(Date.now() / 1000) + 7200,
+        fee: (ONE / 2n).toString(),
+        minDeposit: "0",
+        feeWaived: true,
+        paylinkFunded: true,
+        paylinkId: "id:paylink-frag",
+      })
+      sessionStorage.setItem(CLAIM_STASH_KEY, "paylink-frag")
+      await render("/claim")
+      await settleReads()
+      expect(container.textContent).toContain("Claim your payment")
+      expect(container.textContent).not.toContain("Send 15 DAI")
+      expect(button("Enter now, deposit later")).toBeUndefined()
+    })
+
+    it("holds the claim of a bound link while the address is unpublished, and says so", async () => {
+      screenProps = {}
+      await seedRecord({ broadcast: false })
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: Math.floor(Date.now() / 1000) + 7200,
+        fee: (ONE / 2n).toString(),
+        minDeposit: "0",
+        feeWaived: true,
+        paylinkFunded: true,
+        paylinkId: "id:paylink-frag",
+      })
+      ticketStash({ amount: 20n * ONE })
+      await render("/claim")
+      await settleReads()
+      expect(container.textContent).toContain("being published")
+      expect(container.textContent).not.toContain("Send 15 DAI")
+      expect(button("Claim your payment")?.disabled).toBe(true)
+      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
+    })
+
+    it("re-reads the activation at the click: a burn already out claims nothing", async () => {
+      screenProps = {}
+      await seedRecord()
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: Math.floor(Date.now() / 1000) + 7200,
+        fee: (ONE / 2n).toString(),
+        minDeposit: "0",
+        feeWaived: true,
+        paylinkFunded: true,
+        paylinkId: "id:paylink-frag",
+      })
+      ticketStash({ amount: 20n * ONE })
+      await render("/claim")
+      await settleReads()
+      expect(button("Claim your payment")?.disabled).toBe(false)
+      // Another tab's claim seeded the burn's record between the render and the click.
+      const { WithdrawalStorage } = await import("@obsidion/front-core")
+      const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
+      await WithdrawalStorage.get(webStorage).create({
+        localId: "wdraw_test",
+        recipient: "0x00000000000000000000000000000000000000c3",
+        recipientProvenance: "saved-recipient",
+        amount: "0.61",
+        tokenSymbol: "DAI",
+        phase: "submitting",
+        startTime: Date.now(),
+      })
+      await click("Claim your payment")
+      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
+      expect(container.textContent).toContain("already claimed")
+    })
+
     /**
      * Expired paylink-funded terms plus a forced tick whose re-sign answers `quote`. A reduced quote
      * runs a stubbed tick (the real machine would go on to broadcast); a paid one runs the real
@@ -3774,7 +3851,9 @@ describe("deposit terms step — before any passkey prompt", () => {
       const { ticketSignupContinuation } = await import(
         "../src/features/paylink/ticketContinuation"
       )
-      expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS)).toMatchObject({ blocked: false })
+      expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS, [])).toMatchObject({
+        activation: { state: "ready" },
+      })
     })
 
     it("a renewed quote the link can no longer pay for blocks the link on this signup, and says so", async () => {
@@ -3793,7 +3872,9 @@ describe("deposit terms step — before any passkey prompt", () => {
       const { ticketSignupContinuation, ticketSignupCommitted } = await import(
         "../src/features/paylink/ticketContinuation"
       )
-      expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS)).toMatchObject({ blocked: true })
+      expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS, [])).toMatchObject({
+        activation: { state: "blocked" },
+      })
       expect(ticketSignupCommitted("paylink-frag")).toBe(true)
       expect(h.claimSponsoredLink).not.toHaveBeenCalled()
 
@@ -3842,7 +3923,9 @@ describe("deposit terms step — before any passkey prompt", () => {
         paylinkBlocked: true,
       })
       expect(ticketSignupCommitted("paylink-frag")).toBe(true)
-      expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS)).toMatchObject({ blocked: true })
+      expect(ticketSignupContinuation("paylink-frag", L2_ADDRESS, [])).toMatchObject({
+        activation: { state: "blocked" },
+      })
 
       // The same pending registration, resumed: still the refusal, never a paid deposit.
       await act(async () => root.unmount())

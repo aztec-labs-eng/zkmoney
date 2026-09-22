@@ -108,6 +108,8 @@ const terms = (overrides: Partial<Parameters<typeof saveRegistrationTerms>[0]> =
     fee: String(dai(0.5)),
     minDeposit: "0",
     feeWaived: true,
+    paylinkFunded: true,
+    paylinkId: "id:link",
     ...overrides,
   })
 const fund = () =>
@@ -187,6 +189,18 @@ describe("a registration-funding claim's burn record", () => {
     expect(mined).toMatchObject({ phase: "l2_mined", l2TxHash: HASH, blockNumber: 42 })
     expect(h.watch).toHaveBeenCalledWith(expect.objectContaining({ l2TxHash: HASH }))
     expect(withdrawals()).toHaveLength(1)
+  })
+
+  it("tells the activation surfaces the funding is on its way, with the link's stash gone", async () => {
+    const { ticketActivation } = await import("../src/features/paylink/ticketContinuation")
+    const { loadRegistrationTerms } = await import("../src/features/onboarding/registrationTerms")
+    expect(await fund()).toBe(HASH)
+    // Home clears the stash as the claim settles; the record, not the stash, says the burn is out.
+    sessionStorage.clear()
+    const record = pending.current(l2Address)!
+    const terms = loadRegistrationTerms(account, "alice")
+    expect(ticketActivation(record, terms, withdrawals())).toEqual({ state: "submitted" })
+    expect(ticketActivation(record, terms, [])).toEqual({ state: "missing_link" })
   })
 
   it("is nothing for an ordinary claim", async () => {

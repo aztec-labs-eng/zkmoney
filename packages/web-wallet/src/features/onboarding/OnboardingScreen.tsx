@@ -56,7 +56,11 @@ import {
   peekTicketSignup,
 } from "../paylink/claimStash"
 import { linkIdentity } from "../paylink/linkIdentity"
-import { boundTicketSignup } from "../paylink/ticketContinuation"
+import {
+  boundTicketSignup,
+  ticketActivation,
+  ticketHoldNotice,
+} from "../paylink/ticketContinuation"
 import {
   claimSponsoredLink,
   viewLink,
@@ -65,6 +69,7 @@ import {
 import { obtainEmailClaimProof } from "../paylink/emailClaim"
 import { usePaylinkDeps, usePaylinkKit } from "../paylink/usePaylinkDeps"
 import { paylinkSignupQuote } from "../paylink/paylinkSignupQuote"
+import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveCredentialId, getActiveStorageId } from "../../platform/storage/activeStorage"
 import {
@@ -1447,9 +1452,20 @@ export function OnboardingScreen({
    */
   const settlePendingPaylink = () => {
     const rec = record
-    const bound = rec && loadRegistrationTerms(rec.account, rec.tag)
-    const fragment = bound && !bound.paylinkBlocked ? boundTicketSignup(bound)?.fragment : undefined
-    if (!fragment || !rec || rec.phase !== "awaiting_deposit" || paylinkSettleRef.current) return
+    if (!rec || rec.phase !== "awaiting_deposit" || paylinkSettleRef.current) return
+    // Decided at the click, not the render: lapsed terms, an address still unpublished or a burn
+    // already out are sent to their own step before the batch spends the note.
+    const ticket = ticketActivation(
+      rec,
+      loadRegistrationTerms(rec.account, rec.tag),
+      getWithdrawalStore().list(),
+    )
+    if (!ticket) return
+    if (ticket.state !== "ready") {
+      setInlineNotice(ticketHoldNotice(ticket.state, rec.tag))
+      return
+    }
+    const fragment = ticket.stash.fragment
     paylinkSettleRef.current = true
     return run(
       async () => {
@@ -1955,6 +1971,9 @@ export function OnboardingScreen({
     if (registrationsPaused) {
       return `@${pendingTag} is held for you. No deposit is needed right now.`
     }
+    if (awaitingDeposit && paylinkStashed && record?.broadcast === false) {
+      return `@${pendingTag} is reserved. Your deposit address is being published; the payment claims once it is.`
+    }
     if (awaitingDeposit && paylinkStashed) {
       return `@${pendingTag} is reserved. This payment funds the account — confirm to claim it.`
     }
@@ -2389,7 +2408,11 @@ export function OnboardingScreen({
                   {paylinkPending && !ticketBlocked && !busy && (
                     <PrimaryGradientButton
                       title="Claim your payment"
-                      isDisabled={paylinkQuote === undefined || paylinkQuote.covers === false}
+                      isDisabled={
+                        paylinkQuote === undefined ||
+                        paylinkQuote.covers === false ||
+                        record?.broadcast === false
+                      }
                       onClick={() => void settlePendingPaylink()}
                     />
                   )}

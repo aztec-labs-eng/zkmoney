@@ -104,13 +104,29 @@ vi.mock("../src/features/paylink/claimStash", () => ({
 /** The ticket signup this account left at its review, or null for an ordinary claim. */
 const continuation: { value: unknown } = { value: null }
 const ticketSignupContinuation = vi.fn(
-  (_fragment: string, _l2: string | undefined) => continuation.value,
+  (_fragment: string, _l2: string | undefined, _withdrawals: unknown) => continuation.value,
 )
 vi.mock("../src/features/paylink/ticketContinuation", () => ({
-  ticketSignupContinuation: (f: string, l2: string | undefined) => ticketSignupContinuation(f, l2),
+  ticketSignupContinuation: (f: string, l2: string | undefined, w: unknown) =>
+    ticketSignupContinuation(f, l2, w),
+  ticketHoldNotice: (state: string, tag: string) =>
+    state === "blocked"
+      ? "this payment's ticket did not waive the tag price"
+      : state === "renew"
+      ? `The reservation for @${tag} needs a fresh quote`
+      : state === "unpublished"
+      ? "Your deposit address is not published yet"
+      : state === "submitted"
+      ? "This payment is already claimed"
+      : undefined,
 }))
+const withdrawals: { list: unknown[] } = { list: [] }
+vi.mock("../src/features/withdraw/withdrawGateway", () => ({
+  getWithdrawalStore: () => ({ list: () => withdrawals.list }),
+}))
+const navigate = vi.fn()
+vi.mock("react-router-dom", () => ({ useNavigate: () => navigate }))
 vi.mock("../src/features/onboarding/registrationTerms", () => ({
-  PAYLINK_TICKET_REFUSED_MESSAGE: "this payment's ticket did not waive the tag price",
   useDepositSkim: () => 5n,
   useSweepDeductions: () => ({ skim: 0n, fpcCut: 10n }),
 }))
@@ -119,6 +135,7 @@ vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
     quote,
     memo,
     error,
+    notices,
     claimable = true,
     onClaim,
     onClose,
@@ -126,6 +143,7 @@ vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
     quote: { paylink?: bigint; youReceive?: bigint; slice: bigint }
     memo?: string
     error?: string
+    notices?: React.ReactNode
     claimable?: boolean
     onClaim: () => void
     onClose: () => void
@@ -134,6 +152,7 @@ vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
       <span>{`paylink ${quote.paylink} receive ${quote.youReceive} slice ${quote.slice}`}</span>
       {memo && <span>{memo}</span>}
       {error && <span role="alert">{error}</span>}
+      {notices}
       <button onClick={onClose}>Close</button>
       <button disabled={!claimable} onClick={onClaim}>
         Claim
@@ -440,20 +459,30 @@ describe("useClaimLinkFlow", () => {
 
   describe("a ticket signup left at its review", () => {
     const ONE = 10n ** 18n
+    const ready = {
+      stash: {
+        fragment: "frag",
+        amount: (20n * ONE).toString(),
+        memo: "Pizza dinner",
+        schedule: { fee: (ONE / 2n).toString(), minDeposit: "0" },
+      },
+      record: { phase: "awaiting_deposit", tag: "taga" },
+      activation: { state: "ready", schedule: { fee: ONE / 2n, min: 0n } },
+    }
     const left = () => {
       paylinkDeps = { account: { getAddress: () => "0xme" } }
-      continuation.value = {
-        stash: { fragment: "frag", amount: (20n * ONE).toString(), memo: "Pizza dinner" },
-        record: { phase: "awaiting_deposit" },
-        blocked: false,
-        schedule: { fee: ONE / 2n, min: 0n },
-      }
+      continuation.value = ready
+    }
+    const held = (state: string) => {
+      paylinkDeps = { account: { getAddress: () => "0xme" } }
+      continuation.value = { ...ready, activation: { state, stash: ready.stash } }
     }
 
     it("prompts with the review split, and claims with the registration burn", async () => {
       left()
+      withdrawals.list = [{ recipient: "0xsipa", phase: "done" }]
       await render()
-      expect(ticketSignupContinuation).toHaveBeenCalledWith("frag", "0xme")
+      expect(ticketSignupContinuation).toHaveBeenCalledWith("frag", "0xme", withdrawals.list)
       expect(container.querySelector('[data-testid="claim-review"]')).not.toBeNull()
       expect(container.textContent).toContain("Pizza dinner")
       // 20 - (0.5 fee + 10 wei return-deposit cut + 0.01 remainder + 10 wei withdrawal cut + 0.1
@@ -483,16 +512,7 @@ describe("useClaimLinkFlow", () => {
     })
 
     it("a signup whose renewed quote the link cannot pay shows the refusal and claims nothing", async () => {
-      paylinkDeps = { account: { getAddress: () => "0xme" } }
-      continuation.value = {
-        stash: {
-          fragment: "frag",
-          amount: (20n * ONE).toString(),
-          schedule: { fee: (ONE / 2n).toString(), minDeposit: "0" },
-        },
-        record: { phase: "awaiting_deposit" },
-        blocked: true,
-      }
+      held("blocked")
       await render()
       expect(container.querySelector('[data-testid="claim-review"]')).not.toBeNull()
       expect(container.querySelector('[role="alert"]')?.textContent).toMatch(/did not waive/)
@@ -503,6 +523,56 @@ describe("useClaimLinkFlow", () => {
       await act(async () => button("Close")!.click())
       expect(onDone).toHaveBeenCalledOnce()
       expect(clearClaimStash).not.toHaveBeenCalled()
+    })
+
+    it("a lapsed or unpublished signup shows why, offers the registration page, and claims nothing", async () => {
+      held("renew")
+      await render()
+      expect(container.querySelector('[role="alert"]')?.textContent).toMatch(/fresh quote/)
+      expect(button("Claim")?.disabled).toBe(true)
+      expect(button("Accept")).toBeUndefined()
+      await act(async () => button("Check registration")!.click())
+      expect(onDone).toHaveBeenCalledOnce()
+      expect(navigate).toHaveBeenCalledWith("/claim/taga")
+      expect(claimSponsoredLink).not.toHaveBeenCalled()
+      expect(clearClaimStash).not.toHaveBeenCalled()
+
+      held("unpublished")
+      await render()
+      expect(container.querySelector('[role="alert"]')?.textContent).toMatch(/not published/)
+      expect(button("Claim")?.disabled).toBe(true)
+      expect(button("Check registration")).toBeDefined()
+
+      // A burn already on its way: nothing to claim, and no registration page to send to.
+      held("submitted")
+      await render()
+      expect(container.querySelector('[role="alert"]')?.textContent).toMatch(/already claimed/)
+      expect(button("Claim")?.disabled).toBe(true)
+      expect(button("Check registration")).toBeUndefined()
+      expect(claimSponsoredLink).not.toHaveBeenCalled()
+    })
+
+    it("re-reads the signup at the click: terms that lapsed after the render claim nothing", async () => {
+      left()
+      await render()
+      expect(button("Claim")?.disabled).toBe(false)
+      continuation.value = { ...ready, activation: { state: "renew", stash: ready.stash } }
+      await act(async () => button("Claim")!.click())
+      expect(claimSponsoredLink).not.toHaveBeenCalled()
+      expect(container.querySelector('[role="alert"]')?.textContent).toMatch(/fresh quote/)
+      expect(button("Claim")?.disabled).toBe(true)
+    })
+
+    it("a review rebuilt without the signup's own note read takes the amount and memo from the link", async () => {
+      paylinkDeps = { account: { getAddress: () => "0xme" } }
+      continuation.value = {
+        ...ready,
+        stash: { fragment: "frag", schedule: ready.stash.schedule },
+      }
+      decodeLink.mockReturnValue({ ...directLink, amount: "20", memo: "From the link" })
+      await render()
+      expect(container.textContent).toContain("From the link")
+      expect(container.textContent).toContain(`receive ${18_390_000_000_000_000_000n - 20n}`)
     })
 
     it("a link this account's signup did not leave claims the ordinary way", async () => {
