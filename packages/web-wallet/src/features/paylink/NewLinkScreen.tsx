@@ -92,8 +92,7 @@ export function NewLinkScreen() {
   const parsed = parseAmount(amount)
   const validAmount = Number.isFinite(parsed) && parsed >= MIN_AMOUNT
   const belowMin = Number.isFinite(parsed) && parsed < MIN_AMOUNT
-  // Lowercased: the claim proves the address inside a Google token, and Google returns it lowercase.
-  const trimmedEmail = email.trim().toLowerCase()
+  const trimmedEmail = email.trim()
   // Minimal address-shape check; the SDK enforces the 64-byte cap at create.
   const validEmail =
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail) &&
@@ -328,10 +327,6 @@ export function NewLinkScreen() {
                         onSubmit={() => canConfirm && toConfirm()}
                       />
                     )}
-                    {protectEnabled && (
-                      <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-                        They'll claim by signing in with Google using this exact address.
-                      </span>
                   </div>
                 </div>
                 <PrimaryGradientButton
