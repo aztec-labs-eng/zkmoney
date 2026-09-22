@@ -7,6 +7,7 @@ import { FIELD_BYTES, treeArtifactPath } from "../lib/eligibility/wire"
 import {
   buildConfiguredTree,
   configuredAddressLists,
+  ELIGIBILITY_ROOT_HEX,
   ELIGIBILITY_TREE_META,
   rootHex,
   writeEligibilityArtifact,
@@ -24,6 +25,15 @@ describe("the generated eligibility artifact", () => {
     const tree = buildConfiguredTree({})
     expect(tree.root).toBe(ELIGIBILITY_TREE_META.root)
     expect(tree.leafCount).toBe(ELIGIBILITY_TREE_META.leafCount)
+  })
+
+  it("names the artifact by the one root the build, the client and the API share", () => {
+    // The front end and the API deploy separately. The client derives its download path from this
+    // same anchor, so a build can only ask for the file it shipped.
+    expect(ELIGIBILITY_ROOT_HEX).toBe(ELIGIBILITY_ROOT)
+    const publicDir = scratch()
+    const { file } = writeEligibilityArtifact(publicDir, {})
+    expect(file).toBe(join(publicDir, treeArtifactPath(ELIGIBILITY_ROOT_HEX)))
   })
 
   it("writes the packed leaves where the client asks for them, named by the published root", () => {

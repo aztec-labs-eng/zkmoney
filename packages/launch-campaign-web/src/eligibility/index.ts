@@ -1,6 +1,8 @@
 // Front-end eligibility orchestration. The tree's leaf hashes are downloaded once per session from
-// the backend (the leaves of the tree the server verifies against), then every address check and
-// Merkle path happens locally, so an address is never sent to our servers. Dev knobs (src/mocks)
+// this build's own static artifact, then every address check and Merkle path happens locally, so an
+// address is never sent to our servers. The API still owns the root it accepts proofs against, and
+// the two deploy separately: a root it reports that this build has no leaves for is reported as
+// skew, because any proof built here would be rejected. Dev knobs (src/mocks)
 // can still force lookup/sign outcomes for UI state testing; the default knob values take the real
 // path.
 
@@ -11,6 +13,7 @@ import {
 import { cacheLayers, readCachedLayers, type PackedLayers } from "../../lib/eligibility/layer-cache"
 import { EligibilityChecker } from "../../lib/eligibility/local-check"
 import type { ProofResult } from "../../lib/eligibility/prover"
+import { ELIGIBILITY_ROOT_HEX } from "../../lib/eligibility/anchor"
 import { treeArtifactPath, unpackFields } from "../../lib/eligibility/wire"
 import { DEV_TOOLS_ENABLED, devKnobs, type RoleId, type SignOutcome } from "../mocks"
 
@@ -65,20 +68,30 @@ async function fetchCurrentRoot(): Promise<string> {
   return root
 }
 
+/** The API is on a tree this build has no leaves for, so nothing it proves would be accepted. */
+function rootSkew(serverRoot: string): Error {
+  return new Error(
+    `eligibility root skew: the API accepts proofs against ${serverRoot}, this build serves ` +
+      `${ELIGIBILITY_ROOT_HEX}. The front end and the API are deployed from different trees.`,
+  )
+}
+
 /**
- * The downloaded tree wrapped for local checks; cached for the session, refetched on failure.
- * The uncacheable root is fetched first and names the artifact, so a reload after a root rotation
- * can never revive a stale cached tree.
+ * The downloaded tree wrapped for local checks; cached for the session, refetched on failure. The
+ * artifact is named by this build's own root, so the path always exists; the API's live root is
+ * checked first, and cheaply, to avoid pulling megabytes of leaves no proof could use.
  */
 export function getChecker(): Promise<EligibilityChecker> {
   if (!checkerPromise) {
     checkerPromise = (async () => {
-      const root = await fetchCurrentRoot()
-      const res = await fetch(treeArtifactPath(root), {
+      const serverRoot = await fetchCurrentRoot()
+      if (BigInt(serverRoot) !== BigInt(ELIGIBILITY_ROOT_HEX)) throw rootSkew(serverRoot)
+      const res = await fetch(treeArtifactPath(ELIGIBILITY_ROOT_HEX), {
         headers: { accept: "application/octet-stream" },
       })
       if (!res.ok) throw new Error(`eligibility tree download failed: ${res.status}`)
       const leaves = new Uint8Array(await res.arrayBuffer())
+      const root = ELIGIBILITY_ROOT_HEX
       return new EligibilityChecker({ root, leaves }, await loadLayers(root, leaves))
     })()
     checkerPromise.catch(() => {
@@ -89,17 +102,18 @@ export function getChecker(): Promise<EligibilityChecker> {
 }
 
 /**
- * getChecker, revalidated against the server's live root: a page kept open across a tree
- * deployment would otherwise prove against the old root all session and have every submission
- * rejected. Called right after the wallet signs (proving is about to spend a minute; make it
- * count). A failed root fetch keeps the cached checker: the claim endpoint is the backstop.
+ * getChecker, revalidated against the server's live root: a page kept open across a root rotation
+ * would otherwise spend a minute proving against a tree the API no longer accepts. Called right
+ * after the wallet signs. A failed root fetch keeps the cached checker, the claim endpoint being
+ * the backstop; a root that answers and disagrees is fatal, since only a new front-end deploy
+ * carries leaves for it.
  */
 export async function ensureFreshChecker(): Promise<EligibilityChecker> {
   const checker = await getChecker()
   const root = await fetchCurrentRoot().catch(() => null)
   if (root === null || BigInt(checker.root) === BigInt(root)) return checker
   checkerPromise = null
-  return getChecker()
+  throw rootSkew(root)
 }
 
 /**

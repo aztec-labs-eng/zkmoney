@@ -20,10 +20,9 @@ import {
   buildEligibleAddressTree,
   parseAddressList,
   type EligibleAddressTree,
-  type EligibleAddressTreeMeta,
 } from "../../lib/eligibility/tree"
 import { treeArtifactPath } from "../../lib/eligibility/wire"
-import committed from "../../lib/eligibility/data/eligible-addresses-tree.json"
+import { ELIGIBILITY_ROOT_HEX, ELIGIBILITY_TREE_META } from "../../lib/eligibility/anchor"
 
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), "../..")
 const dataDir = join(packageDir, "lib/eligibility/data")
@@ -40,7 +39,7 @@ const SAMPLE_LIST = {
     "aztec-token-sale-addresses.sample.txt",
 } as const
 
-export const ELIGIBILITY_TREE_META = committed as EligibleAddressTreeMeta
+export { ELIGIBILITY_TREE_META }
 
 /** The address list each category is built from: the env var's file, else the committed sample. */
 export function configuredAddressLists(
@@ -92,3 +91,5 @@ export function writeEligibilityArtifact(
 export function rootHex(root: string): string {
   return toHex(BigInt(root), { size: 32 })
 }
+
+export { ELIGIBILITY_ROOT_HEX }
