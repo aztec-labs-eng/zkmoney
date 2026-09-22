@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * The gate the shell mounts behind when the URL says the wallet sent someone: the session it asks
- * to end or open is settled first, nothing of a user paints meanwhile, a failure holds the shell
- * with a retry, and a navigation the wallet did not send only asks.
+ * to end or open is settled first, nothing of a user paints meanwhile, and a failure holds the
+ * shell with a retry.
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -12,7 +12,6 @@ import {
   hasCurrentCampaignSession,
   rememberCampaignSession,
 } from "../src/registration/campaignSession"
-import { arrivedFromWallet } from "../src/registration/handoff"
 import { readWalletArrival, WalletArrival } from "../src/WalletArrival"
 
 declare global {
@@ -50,10 +49,10 @@ const click = async (label: string) => {
   await flush()
 }
 
-async function mount(fromWallet: boolean) {
+async function mount() {
   await act(async () => {
     root.render(
-      <WalletArrival arrival={readWalletArrival()} fromWallet={fromWallet}>
+      <WalletArrival arrival={readWalletArrival()}>
         <Shell />
       </WalletArrival>,
     )
@@ -89,16 +88,7 @@ afterEach(async () => {
   vi.unstubAllEnvs()
 })
 
-describe("who sent the navigation", () => {
-  it("is the wallet only when the referrer names its origin", () => {
-    expect(arrivedFromWallet(`${WALLET}/`)).toBe(true)
-    expect(arrivedFromWallet(`${WALLET}/enter?x=1`)).toBe(true)
-    expect(arrivedFromWallet("https://evil.invalid/")).toBe(false)
-    expect(arrivedFromWallet("https://wallet.test.invalid.evil.invalid/")).toBe(false)
-    expect(arrivedFromWallet("")).toBe(false)
-    expect(arrivedFromWallet("not a url")).toBe(false)
-  })
-
+describe("what the URL asks", () => {
   it("reads the sign-in proof before the signed-out marker, and nothing from a plain visit", () => {
     window.history.replaceState(null, "", "/?invite=abc")
     expect(readWalletArrival()).toBeNull()
@@ -118,7 +108,7 @@ describe("signing out on the wallet's behalf", () => {
     vi.stubGlobal("fetch", fetchMock)
     signedIn()
 
-    await mount(true)
+    await mount()
     expect(fetchMock).toHaveBeenCalledWith("/api/auth/sign-out", expect.anything())
     expect(shell()).toBeNull()
     expect(container.textContent).not.toContain("@demo")
@@ -136,7 +126,7 @@ describe("signing out on the wallet's behalf", () => {
     vi.stubGlobal("fetch", fetchMock)
     signedIn()
 
-    await mount(true)
+    await mount()
     expect(shell()).toBeNull()
     expect(sheet()?.dataset.phase).toBe("failed")
     expect(container.textContent).toContain("Couldn't sign you out")
@@ -150,37 +140,6 @@ describe("signing out on the wallet's behalf", () => {
     expect(shell()?.textContent).toBe("landing")
     expect(window.location.search).toBe("")
   })
-
-  it("a navigation the wallet did not send only asks, and declining keeps the session", async () => {
-    const fetchMock = backend(answer(200))
-    vi.stubGlobal("fetch", fetchMock)
-    signedIn()
-
-    await mount(false)
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(shell()).toBeNull()
-    expect(sheet()?.dataset.phase).toBe("confirm")
-    expect(container.textContent).toContain("Sign out of the waitlist?")
-
-    await click("Not now")
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(hasCurrentCampaignSession()).toBe(true)
-    expect(isJoined()).toBe(true)
-    expect(shell()?.textContent).toContain("@demo")
-    expect(window.location.search).toBe("")
-  })
-
-  it("a navigation the wallet did not send signs out once the user says so", async () => {
-    const fetchMock = backend(answer(200))
-    vi.stubGlobal("fetch", fetchMock)
-    signedIn()
-
-    await mount(false)
-    await click("Sign out")
-    expect(fetchMock).toHaveBeenCalledWith("/api/auth/sign-out", expect.anything())
-    expect(hasCurrentCampaignSession()).toBe(false)
-    expect(shell()?.textContent).toBe("landing")
-  })
 })
 
 describe("signing in with the wallet's proof", () => {
@@ -190,7 +149,7 @@ describe("signing in with the wallet's proof", () => {
     const fetchMock = backend(answer(200))
     vi.stubGlobal("fetch", fetchMock)
 
-    await mount(true)
+    await mount()
     expect(fetchMock).toHaveBeenCalledWith("/api/auth/siwe/verify", expect.anything())
     expect(hasCurrentCampaignSession()).toBe(true)
     expect(shell()?.textContent).toContain("@demo")
@@ -203,7 +162,7 @@ describe("signing in with the wallet's proof", () => {
     const real = window.location
     Object.defineProperty(window, "location", { configurable: true, value: { ...real, assign } })
     try {
-      await mount(true)
+      await mount()
       expect(shell()).toBeNull()
       expect(sheet()?.dataset.phase).toBe("failed")
       expect(container.textContent).toContain("expired")
@@ -219,25 +178,11 @@ describe("signing in with the wallet's proof", () => {
     const fetchMock = backend(answer(503), answer(200))
     vi.stubGlobal("fetch", fetchMock)
 
-    await mount(true)
+    await mount()
     expect(sheet()?.dataset.phase).toBe("failed")
     expect(container.textContent).toContain("Couldn't sign you in")
     await click("Try again")
     expect(fetchMock.mock.calls.filter(([url]) => url === "/api/auth/siwe/verify")).toHaveLength(2)
     expect(shell()?.textContent).toContain("@demo")
-  })
-
-  it("a proof the wallet did not send is not verified unasked", async () => {
-    const fetchMock = backend(answer(200))
-    vi.stubGlobal("fetch", fetchMock)
-
-    await mount(false)
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(sheet()?.dataset.phase).toBe("confirm")
-    expect(container.textContent).toContain("Sign in to the waitlist?")
-    await click("Not now")
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(hasCurrentCampaignSession()).toBe(false)
-    expect(shell()?.textContent).toBe("landing")
   })
 })

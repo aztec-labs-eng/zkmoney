@@ -10,7 +10,6 @@ import { App } from "./App"
 import { captureInviteParam } from "./invites"
 import { captureTrafficSource } from "./lib/trafficSource"
 import { preloadImages } from "./preloadImages"
-import { arrivedFromWallet } from "./registration/handoff"
 import { readWalletArrival, WalletArrival } from "./WalletArrival"
 import { stripWalletSignIn } from "./walletSignIn"
 import { wagmiAdapter } from "./wallet/config"
@@ -29,7 +28,6 @@ if (discardIncompatibleCampaignSession()) {
 // marker stays until the sign-out lands (WalletArrival).
 const arrival = readWalletArrival()
 if (arrival?.kind === "sign-in") stripWalletSignIn()
-const fromWallet = arrival !== null && arrivedFromWallet()
 
 const queryClient = new QueryClient()
 
@@ -37,7 +35,7 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <WagmiProvider config={wagmiAdapter.wagmiConfig}>
       <QueryClientProvider client={queryClient}>
-        <WalletArrival arrival={arrival} fromWallet={fromWallet}>
+        <WalletArrival arrival={arrival}>
           <App />
         </WalletArrival>
       </QueryClientProvider>

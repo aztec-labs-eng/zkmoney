@@ -22,8 +22,6 @@ export function readWalletArrival(location: Location = window.location): WalletA
 }
 
 type Phase =
-  /** The URL asks, but the wallet did not send this navigation: only the user can say. */
-  | { id: "confirm" }
   | { id: "pending" }
   | { id: "failed"; outcome: Exclude<WalletSignInOutcome, "done"> }
   | { id: "done" }
@@ -33,19 +31,17 @@ type Phase =
  * page to end, or to open, is settled before the shell reads the joined flag, so a screen of the
  * user on their way out never flashes, and one of a user arriving never paints early. What shows
  * meanwhile names nobody. A request that fails, or answers nothing in time, holds the shell and
- * offers the retry; the URL's ask is acted on unasked only when the wallet sent the navigation.
+ * offers the retry.
  */
 export function WalletArrival({
   arrival,
-  fromWallet,
   children,
 }: {
   arrival: WalletArrival | null
-  fromWallet: boolean
   children: ReactNode
 }) {
   const [phase, setPhase] = useState<Phase>(() =>
-    arrival === null ? { id: "done" } : fromWallet ? { id: "pending" } : { id: "confirm" },
+    arrival === null ? { id: "done" } : { id: "pending" },
   )
   const running = useRef(false)
 
@@ -69,11 +65,11 @@ export function WalletArrival({
   }, [arrival])
 
   useEffect(() => {
-    if (arrival && fromWallet) void run()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- decided once, at mount
+    void run()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, at mount
   }, [])
 
-  /** Leaves the session as it is: the URL's ask is dropped and the page is an ordinary visit. */
+  /** Lands signed out: the page is an ordinary visit from here. */
   const decline = () => {
     stripSignedOutParam()
     setPhase({ id: "done" })
@@ -87,14 +83,7 @@ export function WalletArrival({
   let text: string
   let primary: { label: string; onClick: () => void }
   let secondary: { label: string; onClick: () => void } | undefined
-  if (phase.id === "confirm") {
-    title = signingOut ? "Sign out of the waitlist?" : "Sign in to the waitlist?"
-    text = signingOut
-      ? "This link asks to end your waitlist session on this device."
-      : "This link signs you in to the waitlist on this device."
-    primary = { label: signingOut ? "Sign out" : "Sign in", onClick: () => void run() }
-    secondary = { label: "Not now", onClick: decline }
-  } else if (signingOut) {
+  if (signingOut) {
     title = "Couldn't sign you out"
     text = "Your waitlist session is still open on this device. Try again."
     primary = { label: "Try again", onClick: () => void run() }
