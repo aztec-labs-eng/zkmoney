@@ -2070,25 +2070,10 @@
   transform: scaleX(0);
   transform-origin: left;
 }
-.ww-carousel__dot--active::after {
-  animation: ww-carousel-progress var(--carousel-slide-duration) linear forwards;
-}
+/* Position, not elapsed time: the slide you are on and the ones behind it are filled. */
+.ww-carousel__dot--active::after,
 .ww-carousel__dot--complete::after {
   transform: scaleX(1);
-}
-/* Picking a slide stops the timer: filling every dot up to the current one would then read as
-   elapsed time with nothing elapsing, so only the current slide's dot fills. */
-.ww-carousel__dot--static::after {
-  animation: none;
-  transform: scaleX(0);
-}
-.ww-carousel__dot--static.ww-carousel__dot--active::after {
-  transform: scaleX(1);
-}
-@keyframes ww-carousel-progress {
-  to {
-    transform: scaleX(1);
-  }
 }
 
 @media (max-width: 640px) {

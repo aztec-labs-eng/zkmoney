@@ -1,15 +1,13 @@
-import { useEffect, useState, type CSSProperties } from "react"
+import { useState } from "react"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import slide1 from "../../../assets/onboarding/slide-1.webp"
 import slide2 from "../../../assets/onboarding/slide-2.webp"
 import slide3 from "../../../assets/onboarding/slide-3.webp"
 
-const SLIDE_DURATION_MS = 10_000
-
 const slides = (handle: string) => [
   {
     img: slide1,
-    title: `You are ${handle}.zk.money`,
+    title: `You are @${handle}`,
     body: "Anyone can now send funds to your @tag, but no one can see the amounts sent or who sent it.",
   },
   {
@@ -25,10 +23,8 @@ const slides = (handle: string) => [
 ]
 
 /**
- * Slides advance after ten seconds or with "Next →". The dots also pick a slide directly, so an
- * earlier one can be re-read; picking one stops the timer, which would otherwise pull the reader
- * straight back off the slide they went back for. The final slide waits for "Let's go!", which
- * lands the user on Home.
+ * Three slides, each waiting for the reader: "Next →" advances, the dots pick one directly so an
+ * earlier slide can be re-read, and the last waits for "Let's go!", which lands the user on Home.
  *
  * `onStart` fires on the first advance, once, whichever control makes it. A hand-off enters here
  * rather than on a screen of its own, and a passkey prompt needs a tap: leaving the first slide is
@@ -44,24 +40,14 @@ export function OnboardingCarousel({
   onStart?: () => void
 }) {
   const [index, setIndex] = useState(0)
-  const [autoplay, setAutoplay] = useState(true)
   const all = slides(handle)
   const { img, title, body } = all[index]
   const last = index === all.length - 1
-
-  // Slide 0 never auto-advances: only a tap may carry `onStart`, and the timer has no activation
-  // to give it. Past it the timer runs until the reader takes over.
-  useEffect(() => {
-    if (last || index === 0 || !autoplay) return
-    const timer = setTimeout(() => setIndex(index + 1), SLIDE_DURATION_MS)
-    return () => clearTimeout(timer)
-  }, [index, last, autoplay])
 
   const goTo = (next: number) => {
     // Leaving the first slide by any control is the activation the hand-off needs; a dot that
     // jumped straight past it would skip the work the first tap is there to begin.
     if (index === 0 && next !== 0) onStart?.()
-    setAutoplay(false)
     setIndex(next)
   }
 
@@ -70,11 +56,7 @@ export function OnboardingCarousel({
       <img className="ww-carousel__art" src={img} alt="" />
       <h1 className="ww-carousel__title">{title}</h1>
       <p className="ww-carousel__body">{body}</p>
-      <div
-        className="ww-carousel__dots"
-        data-testid="carousel-dots"
-        style={{ "--carousel-slide-duration": `${SLIDE_DURATION_MS}ms` } as CSSProperties}
-      >
+      <div className="ww-carousel__dots" data-testid="carousel-dots">
         {all.map((_, i) => (
           <button
             key={i}
@@ -84,7 +66,6 @@ export function OnboardingCarousel({
               "ww-carousel__dot",
               i === index ? "ww-carousel__dot--active" : "",
               i < index ? "ww-carousel__dot--complete" : "",
-              autoplay ? "" : "ww-carousel__dot--static",
             ]
               .filter(Boolean)
               .join(" ")}
