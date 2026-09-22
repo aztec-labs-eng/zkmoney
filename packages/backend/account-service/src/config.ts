@@ -433,7 +433,10 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
   return config
 }
 
-/** All four variables or none: a half-configured ticket must not mount a route that fails open. */
+/**
+ * All four variables or none: a half-configured ticket must not mount a route that fails open.
+ * ACCOUNT_GOLDEN_TICKET_PAUSED=1 keeps the config (and its boot guards) but stops issuing tickets.
+ */
 function parseGoldenTicketEnv(): GoldenTicketConfig | undefined {
   const threshold = process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD?.trim()
   const token = process.env.ACCOUNT_GOLDEN_TICKET_TOKEN?.trim()
@@ -459,5 +462,6 @@ function parseGoldenTicketEnv(): GoldenTicketConfig | undefined {
     classIds: [ids[0] as Hex, ids[1] as Hex],
     nodeUrl: nodeUrl!,
     rootWindowBlocks: parseInt(process.env.ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW ?? "200", 10),
+    paused: ["1", "true"].includes(process.env.ACCOUNT_GOLDEN_TICKET_PAUSED?.trim() ?? ""),
   }
 }

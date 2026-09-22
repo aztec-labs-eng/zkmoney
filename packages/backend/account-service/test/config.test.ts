@@ -315,6 +315,20 @@ describe("loadConfig — golden ticket", () => {
     expect(config.goldenTicket?.threshold).toBe(SLICE + 1n)
   })
 
+  it("reads ACCOUNT_GOLDEN_TICKET_PAUSED and keeps the boot guards while paused", () => {
+    setTicketEnv(SLICE + 1n)
+    expect(loadConfig(withController()).goldenTicket?.paused).toBe(false)
+    process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "1"
+    expect(loadConfig(withController()).goldenTicket?.paused).toBe(true)
+    process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "true"
+    expect(loadConfig(withController()).goldenTicket?.paused).toBe(true)
+    process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "0"
+    expect(loadConfig(withController()).goldenTicket?.paused).toBe(false)
+    setTicketEnv(SLICE)
+    process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "1"
+    expect(() => loadConfig(withController())).toThrow(/must exceed the registration burn/)
+  })
+
   it("refuses a threshold at or below the slice, naming the numbers", () => {
     setTicketEnv(SLICE)
     expect(() => loadConfig(withController())).toThrow(

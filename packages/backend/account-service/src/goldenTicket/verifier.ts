@@ -17,6 +17,8 @@ export interface GoldenTicketConfig {
   nodeUrl: string
   /** How many blocks behind the tip a proof's root may be. */
   rootWindowBlocks: number
+  /** Redemption refused and no offer advertised; tickets already redeemed keep pricing their claims. */
+  paused: boolean
 }
 
 export interface GoldenTicketClaim {

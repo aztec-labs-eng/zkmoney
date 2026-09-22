@@ -25,7 +25,8 @@ the registration fee and minimum deposit for that name.
   the registration sweep fee) is quoted while `ACCOUNT_FREE_WAIVER_MAX` (0 by default) still has
   room, the standard one (`ACCOUNT_REGISTRATION_FEE` and `_MIN`) after. A redeemed golden ticket
   buys its own schedule out of the same cap (`ACCOUNT_GOLDEN_TICKET_FEE` / `ACCOUNT_GOLDEN_TICKET_MIN`:
-  the sweep fee and 0 by default). Every signed fee must reach `ACCOUNT_REGISTRATION_SWEEP_FEE` or
+  the sweep fee and 0 by default); `ACCOUNT_GOLDEN_TICKET_PAUSED=1` stops issuing tickets while
+  redeemed ones keep their schedule. Every signed fee must reach `ACCOUNT_REGISTRATION_SWEEP_FEE` or
   boot fails. `terms_grants` persists nonce and amounts per name, so a re-sign reproduces the
   original quote under a fresh deadline rather than minting a second live nonce — the contract's
   nonce is single-use and a separate namespace from the domain-auth nonce.

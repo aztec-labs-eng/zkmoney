@@ -8,7 +8,8 @@
  *   POST /domain/sign       - gated; the EIP-712 NameClaim {signature, nonce, deadline}, quoted
  *                             against the subject's recorded entitlement
  *   POST /domain/golden-ticket - gated; burns a paylink ticket for the subject's entitlement. On the
- *                             request ceiling only: it names no name, so it spends no name budget
+ *                             request ceiling only: it names no name, so it spends no name budget.
+ *                             503 ticket_paused while ACCOUNT_GOLDEN_TICKET_PAUSED is set
  *   POST /domain/reservation - gated, read-only; the name hashes the subject has claimed, so
  *                             sign-in can tell which of a passkey's keys holds a signup, and the
  *                             live holds its claim was signed for, each with its end, which the
@@ -137,12 +138,14 @@ export function createDomainRouter(
           if (!ctx.credentialKind && !gateDeps.testMode) {
             throw new Error("gated request reached the handler with no verified credential kind")
           }
+          const { config, chain, store } = goldenTicket
+          // Refused before anything is read or spent: the ticket stays unredeemed for a later resume.
+          if (config.paused) throw new HttpError(503, "ticket_paused")
           const subject = String(ctx.credentialSubject ?? req.body.keyId).toLowerCase()
           const owner = String(req.body.owner).toLowerCase()
           // The proof names the redeemer; only the key that signed this request may spend it.
           if (owner !== subject) throw new HttpError(403, "ticket_owner_mismatch")
 
-          const { config, chain, store } = goldenTicket
           const latest = await chain.latestBlock()
           const blockNumber = Number(req.body.blockNumber)
           if (blockNumber > latest || latest - blockNumber > config.rootWindowBlocks) {
@@ -205,16 +208,18 @@ export function createDomainRouter(
       domainOwner: service.domainOwner,
       domainOwnerPubKey: service.domainOwnerPubKey,
       // What a link must hold to buy the reduced schedule, and the schedule a ticket buys, so the
-      // wallet can size the slice before it spends one; null when tickets are not accepted.
-      goldenTicket: goldenTicket
-        ? {
-            threshold: goldenTicket.config.threshold.toString(),
-            schedule: {
-              fee: service.ticketSchedule.fee.toString(),
-              minDeposit: service.ticketSchedule.minDeposit.toString(),
-            },
-          }
-        : null,
+      // wallet can size the slice before it spends one; null when tickets are not accepted or
+      // are paused, so a visitor is offered an ordinary signup instead.
+      goldenTicket:
+        goldenTicket && !goldenTicket.config.paused
+          ? {
+              threshold: goldenTicket.config.threshold.toString(),
+              schedule: {
+                fee: service.ticketSchedule.fee.toString(),
+                minDeposit: service.ticketSchedule.minDeposit.toString(),
+              },
+            }
+          : null,
     })
   })
 

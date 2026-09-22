@@ -50,6 +50,7 @@ const config: GoldenTicketConfig = {
   classIds: fixture.classIds,
   nodeUrl: "stub",
   rootWindowBlocks: 10,
+  paused: false,
 }
 
 /** Only what /info reads; the ticket route itself never touches the service. */
@@ -61,7 +62,7 @@ const service = {
   ticketSchedule: { fee: 500_000_000_000_000_000n, minDeposit: 0n },
 } as unknown as DomainService
 
-function buildApp(latest = fixture.blockNumber): Express {
+function buildApp(latest = fixture.blockNumber, ticketConfig = config): Express {
   const app = express()
   app.use(express.json({ limit: "200kb" }))
   app.use(
@@ -72,7 +73,7 @@ function buildApp(latest = fixture.blockNumber): Express {
       disabledLimiters(),
       "",
       {
-        config,
+        config: ticketConfig,
         store: new PgGoldenTicketStore(pool),
         chain: {
           latestBlock: async () => latest,
@@ -126,6 +127,19 @@ describe("POST /domain/golden-ticket", () => {
       })
     })
   })
+
+  it("paused: advertises no offer, refuses the redeem, and leaves the ticket for later", async () => {
+    await withServer(buildApp(fixture.blockNumber, { ...config, paused: true }), async (base) => {
+      const info = (await (await fetch(`${base}/domain/info`)).json()) as Record<string, unknown>
+      expect(info.goldenTicket).toBeNull()
+      const refused = await redeem(base, bootstrap)
+      expect(refused).toEqual({ status: 503, json: { error: "ticket_paused" } })
+      expect(await policy.entitlementFor(bootstrap.address)).not.toBe("paylink")
+    })
+    await withServer(buildApp(), async (base) => {
+      expect(await redeem(base, bootstrap)).toEqual({ status: 200, json: { status: "created" } })
+    })
+  }, 60_000)
 
   it("verifies the proof, burns the nullifier, and grants the paylink entitlement", async () => {
     await withServer(buildApp(), async (base) => {
