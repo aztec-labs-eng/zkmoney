@@ -162,10 +162,9 @@ export function planPublish(options: PublishOptions): PublishPlan {
     manifestsByVersion.set(manifest.versionId, loaded)
     for (const item of Object.values(manifest.classes)) {
       const { sha256, url } = item.artifact
-      // Clients derive the URL from the profile URL; a pre-0.14.0 manifest naming one must agree on the path.
-      const expectedPath = `/artifacts/${options.generation}/${sha256}.json`
-      if (url !== undefined && new URL(url).pathname !== expectedPath) {
-        throw new Error(`artifact ${sha256} URL must end in ${expectedPath}, got ${url}`)
+      // Clients derive every blob URL from the profile URL; a manifest is published with checksums only.
+      if (url !== undefined) {
+        throw new Error(`artifact ${sha256} names a URL; publish checksums only, clients derive the URL`)
       }
       artifactReferences.set(sha256, {
         key: `artifacts/${options.generation}/${sha256}.json`,

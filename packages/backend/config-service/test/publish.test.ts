@@ -93,10 +93,7 @@ describe("planPublish", () => {
           classes: {
             [`0x${"1".repeat(64)}`]: {
               name: "sipaBroadcaster",
-              artifact: {
-                url: `https://cdn.staging.zk.money/artifacts/v5/${artifactSha}.json`,
-                sha256: artifactSha,
-              },
+              artifact: { sha256: artifactSha },
             },
           },
         },
@@ -132,7 +129,7 @@ describe("planPublish", () => {
     expect(result.requiredArtifactObjects).toEqual([])
   })
 
-  it("takes checksum-only entries and refuses a named URL on another path", () => {
+  it("takes checksum-only entries and refuses any named URL", () => {
     const doc = stagingDoc()
     const versionId = doc.current
     const sha = "a".repeat(64)
@@ -157,8 +154,8 @@ describe("planPublish", () => {
       { key: `artifacts/v5/${sha}.json` },
     ])
     expect(() =>
-      plan(write({ sha256: sha, url: `https://cdn.staging.zk.money/artifacts/${sha}.json` })),
-    ).toThrow(/must end in/)
+      plan(write({ sha256: sha, url: `https://cdn.staging.zk.money/artifacts/v5/${sha}.json` })),
+    ).toThrow(/names a URL/)
   })
 
   it("requires exact profile/manifest checksum agreement", () => {
