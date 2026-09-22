@@ -29,6 +29,7 @@ import {
 import { PayModalChrome } from "../PayModalChrome"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { Modal } from "../Modal"
+import { usdFigure } from "../format"
 import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
 import {

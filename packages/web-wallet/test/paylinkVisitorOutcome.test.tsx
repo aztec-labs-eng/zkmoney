@@ -217,7 +217,7 @@ describe("visitor cash-out outcome tracking", () => {
       rejectCashOut(error)
     })
     expect(m.error).toHaveBeenCalledWith(error, "paylink:claim-l1")
-    expect(button("Confirm and claim 25")).toBeDefined()
+    expect(button("Confirm and claim 24.65")).toBeDefined()
     await act(async () => root.render(null))
     expect(outcomes()).toEqual([])
   })
