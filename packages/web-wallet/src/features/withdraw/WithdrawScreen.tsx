@@ -148,7 +148,7 @@ export function WithdrawScreen() {
         <div className="ww-deposit__fields">
           <p className="ww-withdraw__warning" role="note">
             Use a fresh withdrawal address each time. Withdrawing to the same Ethereum address
-            repeatedly will link your withdrawals together publicly.
+            repeatedly will link your withdrawals together.
           </p>
           <label className="ww-withdraw__field">
             <span>Wallet name (optional)</span>

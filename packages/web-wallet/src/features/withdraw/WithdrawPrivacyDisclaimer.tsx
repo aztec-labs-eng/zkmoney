@@ -31,7 +31,7 @@ export function WithdrawPrivacyDisclaimer({ onClose }: { onClose: () => void }) 
           </h2>
           <p className="ww-deposit-disclaimer__body">
             Use a <b>fresh withdrawal address</b> each time. Withdrawing to the same Ethereum
-            address repeatedly will link your withdrawals together publicly.
+            address repeatedly will link your withdrawals together.
           </p>
         </div>
         <label className="ww-deposit-warning__again">
