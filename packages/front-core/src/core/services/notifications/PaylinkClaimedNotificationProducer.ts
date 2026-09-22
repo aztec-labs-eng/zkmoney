@@ -22,6 +22,7 @@ import {
 } from "./AppNotificationStore"
 import type { NotificationProducer } from "./NotificationProducer"
 import { logger } from "src/utils/logger"
+import { dollars } from "./TransferReceiveNotificationProducer"
 
 const PRODUCER_ID = "paylinkClaimed"
 const RECONCILIATION_WINDOW_MS = 24 * 60 * 60 * 1000
@@ -43,7 +44,7 @@ export function isPaylinkTransaction(tx: Transaction): tx is PaylinkTransaction 
 }
 
 export function paylinkAmountLabel(tx: PaylinkTransaction): string {
-  return tx.token ? `${tx.token.amount} ${tx.token.symbol} ` : ""
+  return tx.token ? `${dollars(tx.token.amount)} ` : ""
 }
 
 /** Intended-recipient suffix, only for non-direct flavors where it's known. */
