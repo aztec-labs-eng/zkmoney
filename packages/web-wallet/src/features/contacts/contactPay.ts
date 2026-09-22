@@ -94,7 +94,7 @@ export function sendToContact(
     amountDisplay: string
     expectedL2Address?: string
     note?: string
-    /** Payment request this send fulfils; rides the on-chain `Transfer.meta`. */
+    /** Payment request this send fulfills; rides the on-chain `Transfer.meta`. */
     requestId?: string
     /** Save the resolved tag as a contact before the row is written, so the send shows its name. */
     saveContact?: boolean
@@ -112,7 +112,7 @@ async function sendToContactFlow(
     amountDisplay: string
     expectedL2Address?: string
     note?: string
-    /** Payment request this send fulfils; rides the on-chain `Transfer.meta`. */
+    /** Payment request this send fulfills; rides the on-chain `Transfer.meta`. */
     requestId?: string
     saveContact?: boolean
   },

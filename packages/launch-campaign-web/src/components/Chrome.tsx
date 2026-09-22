@@ -17,7 +17,7 @@ export function Backdrop({ dim = false }: { dim?: boolean }) {
   )
 }
 
-/** Static confetti from the Figma success frames, anchored top-centre-right behind the content. */
+/** Static confetti from the Figma success frames, anchored top-center-right behind the content. */
 export function ConfettiBackdrop() {
   return <img className="lcw-confetti-static" src={confetti} alt="" aria-hidden />
 }

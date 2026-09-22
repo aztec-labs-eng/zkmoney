@@ -120,7 +120,7 @@ export function currentCampaignIdentity(): CampaignIdentity | undefined {
 }
 
 /** Test-only seams: a fake ceremony instead of `navigator.credentials`, a fixed posture and a
- * fixed answer on the browser's labelling instead of the user agent's, and provider ids admitted
+ * fixed answer on the browser's labeling instead of the user agent's, and provider ids admitted
  * on top of the measured set. */
 export function __setCeremonyForTests(fake: PasskeyCeremony): void {
   ceremony = fake

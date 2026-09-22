@@ -24,6 +24,17 @@ If you want to see CI feedback before the PR is ready for review, ask the user w
 
 ## Style
 
+**US spelling everywhere** — product copy, documentation, comments and identifiers alike. Write
+"finalize", "authorize", "normalize", "color", "behavior", "center", "fulfillment", not the British
+forms. The wallet's rendered copy is already US; the docs were the drift. ("cancelled" with two
+l's is the one accepted exception, because the codebase's identifiers and analytics event names
+are built on it.)
+
+**"Funds", not "money", for anything the product acts on.** Buttons, sheet titles and status copy
+say "Deposit funds", "Request funds", "Send or request funds". "Money" is reserved for the brand
+`zk.money` and for marketing voice, where it is the warmer word — the campaign's "Your money,
+private by default" is deliberate and stays.
+
 Markdown in this repo is NOT hard-wrapped at 80 chars — paragraphs are single long lines and the
 editor handles soft-wrap. Preserve that style on edits.
 

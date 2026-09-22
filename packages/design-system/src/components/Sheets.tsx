@@ -81,7 +81,7 @@ export interface ConfirmationSheetSectionLabelProps {
   children: ReactNode
 }
 
-/** Muted caption labelling a section of a confirmation sheet (e.g. "To", "Details"). */
+/** Muted caption labeling a section of a confirmation sheet (e.g. "To", "Details"). */
 export function ConfirmationSheetSectionLabel({ children }: ConfirmationSheetSectionLabelProps) {
   return <div className="zkm-confirm-sheet-section-label">{children}</div>
 }

@@ -51,7 +51,7 @@ balance instead, so your transactions wait until sponsorship resumes.
 
 **Ethereum gas.** You pay the gas on your own deposit transaction. You pay gas again only if you do
 a job yourself: "Sweep now" on a late deposit, the last transaction of a withdrawal that no relayer
-finalises, or sending a failed deposit back to an address you control.
+finalizes, or sending a failed deposit back to an address you control.
 
 **The tag.** Claiming a tag costs a one-time fee of $4.4. It comes out of your first deposit,
 which must be at least $15 DAI. The sign-up flow can waive the fee: see

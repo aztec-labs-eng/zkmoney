@@ -39,7 +39,7 @@ withdrawal on Ethereum. Both jobs are open to anyone.
 **Oxide resolver.** Derives a deposit address for someone who pays your tag from outside zk.money.
 
 **Passkey.** Your passkey produces your master secret key, which derives your addresses and
-decrypts your notes on your own device. Spending is authorised by the passkey itself.
+decrypts your notes on your own device. Spending is authorized by the passkey itself.
 
 **Payment link.** A web link that carries a payment.
 

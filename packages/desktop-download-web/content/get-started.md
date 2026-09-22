@@ -10,7 +10,7 @@ key.
 
 zk.money computes your master secret key from your passkey when you sign in, and keeps it in your
 browser's storage for that session; signing out removes it. That key derives your addresses and
-decrypts your notes. It does not authorise a payment: spending needs your passkey. No one in the
+decrypts your notes. It does not authorize a payment: spending needs your passkey. No one in the
 system ever receives your passkey or your master secret key, and no one in the system can reset
 either.
 
@@ -56,7 +56,7 @@ zk.money system, inside of the Aztec Network.** See [Privacy](/docs/privacy).
 
 If a sign-up does not finish, one of these is usually the cause:
 
-- **You cancelled the sign-in, or about an hour passed.** The claim expires. Start again.
+- **You canceled the sign-in, or about an hour passed.** The claim expires. Start again.
 - **The tag is taken or reserved.** zk.money will not issue it. Choose another.
 - **You used a different passkey than the one that started the claim.** The claim is bound to the
   passkey that opened it, so zk.money refuses the new one. Start again with the original passkey.
