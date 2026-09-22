@@ -129,6 +129,18 @@ describe("this browser's own cash-out of a link", () => {
 
     expect(h.seen.at(-1)).toBeUndefined()
   })
+
+  it("does not read the link's registration burn as a cash-out, at any phase", () => {
+    // The ticket signup seeds this record before its batch signs and keeps it through the mine.
+    // Reporting it would replace the signup with a withdrawal page mid-claim.
+    const burn = { paylinkId: "hash:frag-a", source: "paylink", intent: "registration" }
+    for (const phase of ["submitting", "l2_mined", "done"]) {
+      records.list = [{ ...burn, phase }]
+      const h = harness((f) => useLinkWithdrawal(link(f)))
+      h.render("frag-a")
+      expect(h.seen.at(-1)).toBeUndefined()
+    }
+  })
 })
 
 describe("the voucher uses a link's escrow holds", () => {

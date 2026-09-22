@@ -64,8 +64,12 @@ export interface DomainInfoResponse {
   chainId: string
   domainOwner: Hex
   domainOwnerPubKey: Hex
-  /** What a paylink must hold to buy the reduced schedule; null when tickets are not accepted. */
-  goldenTicket?: { threshold: string } | null
+  /**
+   * What a paylink must hold to buy the ticket schedule, and the schedule itself (base units),
+   * so a signup can price the registration slice before it spends a ticket. Null when tickets are
+   * not accepted.
+   */
+  goldenTicket?: { threshold: string; schedule?: { fee: string; minDeposit: string } } | null
 }
 
 /** A golden ticket proof and its public claim; the server supplies threshold, token and class ids. */

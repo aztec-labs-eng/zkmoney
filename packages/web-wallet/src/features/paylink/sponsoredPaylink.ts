@@ -1,5 +1,4 @@
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
-import { l1PublicClient } from "../../config/oxideTuple"
 /**
  * Web glue for direct and email-locked ClaimFPC-sponsored paylinks.
  * The sponsored create/claim/view orchestration lives in the
@@ -12,7 +11,8 @@ import { l1PublicClient } from "../../config/oxideTuple"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { formatUnits, parseUnits, type Address } from "viem"
+import { TxHash } from "@aztec/stdlib/tx"
+import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import type { PaylinkL1Proof } from "@obsidion/sdk"
 import { paylinkIdentity } from "@obsidion/front-core"
 import { trackPaylinkSubmission } from "@obsidion/front-core"
@@ -41,6 +41,7 @@ import {
   tokenDecimalsForNetwork,
   ZKJWT_VKEY_HASH,
   WITHDRAW_PROCESSOR_TIP,
+  GOLDEN_TICKET_PROVER_TIP,
 } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -58,12 +59,17 @@ import {
   paylinkWindows,
   withdrawalAmounts,
   withdrawalRecipients,
+  PendingRegistrationStore,
+  goldenTicketCoverage,
 } from "@obsidion/front-core"
+import { loadRegistrationTerms, signedSchedule } from "../onboarding/registrationTerms"
+import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { withTimeout } from "../../lib/withTimeout"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { amountBucket, firePaylinkEvent, paylinkPh, type PaylinkEvent } from "../../lib/analytics"
 import { getConfig } from "../../config/env"
+import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
 import {
@@ -75,7 +81,6 @@ import { latestChainSeconds } from "./chainTime"
 import { canCancelAt } from "./claimWindow"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { runUserFlow } from "../provingGate"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
@@ -646,8 +651,9 @@ export function claimSponsoredLink(
   fragment: string,
   onStage?: (stage: CreateStage) => void,
   zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
+  opts?: { fundRegistration?: boolean },
 ): Promise<string> {
-  return runUserFlow(() => claimSponsoredLinkFlow(deps, fragment, onStage, zkProof))
+  return runUserFlow(() => claimSponsoredLinkFlow(deps, fragment, onStage, zkProof, opts))
 }
 
 /** Resolves to the claim tx hash. */
@@ -656,6 +662,7 @@ async function claimSponsoredLinkFlow(
   fragment: string,
   onStage?: (stage: CreateStage) => void,
   zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
+  opts?: { fundRegistration?: boolean },
 ): Promise<string> {
   onStage?.("building")
   const svc = service(deps)
@@ -680,13 +687,34 @@ async function claimSponsoredLinkFlow(
     { flavor },
   )
   onStage?.("proving")
+  const operationId = nextOperationId("paylink-claim")
   let txHash: string
   try {
-    txHash = await svc.claimSponsoredPaylink(params, sponsor, {
-      operationId: nextOperationId("paylink-claim"),
-      ...(isEmail ? { zkProof } : {}),
-      ...(voucherRail ? { voucher: { railId: voucherRail.railId } } : {}),
-    })
+    const slice = voucherRail
+      ? await registrationSlice(deps, note?.amount, Boolean(opts?.fundRegistration))
+      : undefined
+    const burn = slice ? await seedRegistrationBurn(deps, params, slice, operationId) : undefined
+    try {
+      txHash = await svc.claimSponsoredPaylink(params, sponsor, {
+        operationId,
+        ...(isEmail ? { zkProof } : {}),
+        ...(voucherRail
+          ? {
+              voucher: {
+                railId: voucherRail.railId,
+                // Same-batch SIPA burn when this claim is paying for a pending registration.
+                ...(slice ? { withdraw: burnArgs(slice) } : {}),
+              },
+            }
+          : {}),
+      })
+    } catch (err) {
+      // A batch that went out is a claim that went out: the burn's record keeps its hash.
+      const broadcast = burn ? await burn.recover(err) : null
+      if (!broadcast) throw err
+      txHash = broadcast
+    }
+    await burn?.mined(txHash)
     patchClaimRowMemo(svc, params, queueId)
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
@@ -703,6 +731,219 @@ async function claimSponsoredLinkFlow(
   }
   emitPaylinkStage("claimed", flavor, deps, params.secret, note?.amount, decimals)
   return txHash
+}
+
+/** Why a required registration burn could not go into the claim batch. */
+export type RegistrationFundingRefusal =
+  | "no_registration"
+  | "expired"
+  | "unpublished"
+  | "no_schedule"
+  | "unpriced"
+  | "uncovered"
+
+/**
+ * A claim that was asked to fund a registration and cannot. Thrown instead of claiming plain: a
+ * plain claim would credit the whole note and leave the name unfunded, which the caller never asked
+ * for.
+ */
+export class RegistrationFundingError extends Error {
+  constructor(readonly reason: RegistrationFundingRefusal, message: string) {
+    super(message)
+    this.name = "RegistrationFundingError"
+  }
+}
+
+/** The burn a funding claim adds to its batch, with what priced it. */
+export interface RegistrationSlice {
+  l1Recipient: EthAddress
+  /** The gross the batch burns. */
+  amount: bigint
+  processorTip: bigint
+  proverTip: bigint
+  /** The portal's cut, priced on both legs. */
+  fundingCut: bigint
+  /** What the SIPA holds once the portal releases the burn. */
+  target: bigint
+}
+
+/** The burn as the batch takes it. */
+function burnArgs({ l1Recipient, amount, processorTip, proverTip }: RegistrationSlice) {
+  return { l1Recipient, amount, processorTip, proverTip }
+}
+
+/**
+ * The golden ticket's second half: when this account's registration still waits for its deposit,
+ * the claim batch also burns the ticket quote to the registration SIPA, so the link pays for the
+ * tag. The quote is `goldenTicketCoverage` off the signed schedule and the portal's live cut on
+ * both legs. Undefined leaves an ordinary claim as it was; a required burn that cannot be priced
+ * or covered refuses the claim, as does one the SIPA cannot take yet: lapsed terms need a renewal
+ * and an unpublished address its broadcast before a burn to it is swept, and the burn is the
+ * irreversible half.
+ */
+export async function registrationSlice(
+  deps: SponsoredPaylinkDeps,
+  noteAmount: bigint | undefined,
+  required: boolean,
+  nowMs: number = Date.now(),
+): Promise<RegistrationSlice | undefined> {
+  if (!required) return undefined
+  const record = PendingRegistrationStore.get(webStorage).current(
+    deps.account.getAddress().toString(),
+  )
+  if (!record || record.phase !== "awaiting_deposit" || record.fundedAt !== undefined) {
+    throw new RegistrationFundingError(
+      "no_registration",
+      "this account has no registration waiting for the link's deposit",
+    )
+  }
+  const terms = loadRegistrationTerms(record.account, record.tag)
+  if (terms !== null && terms.deadline > 0 && nowMs > terms.deadline * 1000) {
+    throw new RegistrationFundingError(
+      "expired",
+      "the registration's reservation lapsed; renew it before the link funds it",
+    )
+  }
+  if (!record.broadcast) {
+    throw new RegistrationFundingError(
+      "unpublished",
+      "the registration's deposit address is not published yet, so a burn to it would not be swept",
+    )
+  }
+  const schedule = signedSchedule(terms)
+  if (!schedule) {
+    throw new RegistrationFundingError(
+      "no_schedule",
+      "the registration carries no signed schedule to price the burn from",
+    )
+  }
+  if (noteAmount === undefined) {
+    throw new RegistrationFundingError("unpriced", "the link's amount is unknown")
+  }
+  const config = getConfig()
+  const tuple = await getOxideTuple(config)
+  let cut: bigint
+  try {
+    cut = await fpcFundingCut(l1PublicClient(config), requireTupleField(tuple, "portal") as Address)
+  } catch (err) {
+    throw new RegistrationFundingError(
+      "unpriced",
+      `the portal's funding cut could not be read: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    )
+  }
+  const coverage = goldenTicketCoverage(noteAmount, schedule, {
+    withdrawalCut: cut,
+    depositCut: cut,
+  })
+  if (!coverage.covers) {
+    throw new RegistrationFundingError(
+      "uncovered",
+      `the link holds ${noteAmount} and the registration burns ${coverage.burn}`,
+    )
+  }
+  return {
+    l1Recipient: EthAddress.fromString(record.sipaAddress),
+    amount: coverage.burn,
+    processorTip: WITHDRAW_PROCESSOR_TIP,
+    proverTip: GOLDEN_TICKET_PROVER_TIP,
+    fundingCut: cut,
+    target: coverage.sipaTarget,
+  }
+}
+
+/**
+ * The registration burn's withdrawal record, kept the way a balance withdrawal is: seeded before
+ * the batch signs, mined after it, failed or dropped when it does not go out, and armed on the
+ * chain watcher. That record is what tells the activation surfaces the funding is on its way, and
+ * what offers the burn's manual finalization if the relayer stalls.
+ */
+async function seedRegistrationBurn(
+  deps: SponsoredPaylinkDeps,
+  params: ReturnType<typeof decodePaylinkInline>,
+  slice: RegistrationSlice,
+  operationId: string,
+) {
+  const store = getWithdrawalStore()
+  await store.load()
+  const token = await deps.tokenService.fetchTokenInformation()
+  const tuple = await getOxideTuple(getConfig())
+  const localId = newWithdrawalLocalId()
+  await store.create({
+    localId,
+    operationId,
+    recipient: getAddress(slice.l1Recipient.toString()),
+    recipientProvenance: "saved-recipient",
+    source: "paylink",
+    intent: "registration",
+    paylinkId: paylinkIdentity(params),
+    amount: formatUnits(slice.target, tokenDecimalsForNetwork(getConfig().network)),
+    rawAmount: slice.amount.toString(),
+    processorTip: slice.processorTip.toString(),
+    proverTip: slice.proverTip.toString(),
+    fpcFundingCut: slice.fundingCut.toString(),
+    tokenSymbol: token.symbol,
+    phase: "submitting",
+    startTime: Date.now(),
+    deployment: await currentDeployment(tuple),
+  })
+  const submission = trackPaylinkSubmission(store, localId, operationId)
+  const arm = (record: WithdrawalRecord) =>
+    ensureWithdrawalTracker(deps.wallet)
+      .then((tracker) => tracker?.watch(record))
+      .catch((e) =>
+        console.warn("registration burn: watcher arm failed, re-armed on next mount", e),
+      )
+  return {
+    /**
+     * After a failed send: the burn's hash when the batch was broadcast and not seen failing, so
+     * the claim went out with it; null once the record is dropped (a cancel) or failed.
+     */
+    async recover(err: unknown): Promise<string | null> {
+      try {
+        const pending = await submission.recover(deps.wallet.node)
+        if (pending?.l2TxHash) {
+          await arm(pending)
+          return pending.l2TxHash
+        }
+        const message = err instanceof Error ? err.message : "Withdrawal failed"
+        if (message === "Cancelled" || isPasskeyCancelled(err)) {
+          await store.remove(localId).catch(() => {})
+        } else {
+          await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
+        }
+        return null
+      } finally {
+        await submission.stop()
+      }
+    },
+    /** Mined. Nothing here may fail the claim: a record left at its hash resumes on the next boot. */
+    async mined(txHash: string): Promise<void> {
+      await submission.stop()
+      try {
+        const [published, receipt] = await Promise.all([
+          publishedBurn(deps.wallet.node, txHash, tuple).catch(() => undefined),
+          Promise.resolve()
+            .then(() => deps.wallet.node.getTxReceipt(TxHash.fromString(txHash)))
+            .catch(() => undefined),
+        ])
+        const record =
+          receipt?.blockNumber !== undefined
+            ? await store.markMined(
+                localId,
+                txHash,
+                receipt.blockNumber,
+                (published?.amount ?? slice.amount).toString(),
+                (published?.processorTip ?? slice.processorTip).toString(),
+              )
+            : await store.patch(localId, { phase: "submitting", l2TxHash: txHash as Hex })
+        await arm(record)
+      } catch (e) {
+        console.warn("registration burn mined; its record could not be updated, resumes on boot", e)
+      }
+    },
+  }
 }
 
 /** L1 claims in flight, by fragment: a second confirm while one proves joins it instead of re-burning. */

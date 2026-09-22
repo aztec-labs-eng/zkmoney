@@ -54,8 +54,10 @@ import {
   type OxideRegistrationStage,
   type OxideSignDeps,
   type RegistrationBroadcaster,
+  goldenTicketCoverage,
 } from "@obsidion/front-core"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
+import type { RegistrationSchedule } from "@obsidion/core/types"
 import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
 import {
   readRegistrationSchedule,
@@ -67,6 +69,8 @@ import {
   forgetReplacedRegistration,
   getPendingStore,
 } from "./webRegistration"
+import { peekClaimStash } from "../paylink/claimStash"
+import { redeemGoldenTicketForLink } from "./goldenTicket"
 import { createWebRegistrationBroadcaster } from "./webRegistrationBroadcast"
 import {
   ContractService,
@@ -1028,6 +1032,41 @@ async function registrationSessionDeps(
   }
 }
 
+/**
+ * The link's note covers the ticket burn on the advertised ticket schedule at the portal's live
+ * cut. An unread cut or an unadvertised schedule prices nothing, and nothing is spent on a guess.
+ */
+export async function linkCoversTicketBurn(
+  amount: bigint,
+  advertised: RegistrationSchedule | undefined,
+): Promise<boolean> {
+  if (!advertised) return false
+  const cut = await currentFpcFundingCut()
+  return goldenTicketCoverage(amount, advertised, { withdrawalCut: cut, depositCut: cut }).covers
+}
+
+/** A link signup redeems its golden ticket first, so the claim below quotes the ticket schedule. */
+async function redeemLinkedGoldenTicket(
+  keys: OnboardingKeys,
+  config: WebWalletConfig,
+  wallet?: ObsidionWallet,
+): Promise<void> {
+  const fragment = peekClaimStash()
+  if (!fragment || !wallet) return
+  try {
+    const outcome = await redeemGoldenTicketForLink({
+      wallet,
+      accountService: accountServiceFor(config, keys),
+      secretKey: keys.secretKey,
+      fragment,
+      covers: linkCoversTicketBurn,
+    })
+    console.log("[golden-ticket]", outcome.status)
+  } catch (err) {
+    console.warn("[golden-ticket] not redeemed; the standard schedule applies", err)
+  }
+}
+
 export async function claimTag(
   handle: string,
   keys: OnboardingKeys,
@@ -1038,6 +1077,7 @@ export async function claimTag(
   refundedRecord?: PendingRegistrationRecord,
   replacedRecord?: PendingRegistrationRecord,
 ): Promise<ClaimTagOutcome> {
+  await redeemLinkedGoldenTicket(keys, config, wallet)
   let entry: PendingRegistrationRecord["refundedEntry"]
   if (refundedRecord) {
     if (
