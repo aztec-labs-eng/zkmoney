@@ -119,6 +119,14 @@ describe("WithdrawToWalletModal", () => {
     Array.from(container.querySelectorAll("button")).find((b) => b.textContent === text)!
   const type = (value: string) => act(async () => typeInto(input(), value))
   const click = (text: string) => act(async () => button(text).click())
+  /** The confirm CTA whatever case its label carries: reaching it is setup here, and the copy
+   *  itself is asserted by the tests that are about the copy. */
+  const clickConfirm = () =>
+    act(async () =>
+      Array.from(container.querySelectorAll("button"))
+        .find((b) => /^confirm withdrawal$/i.test(b.textContent ?? ""))!
+        .click(),
+    )
   const renderSwapRoute = () =>
     act(async () => {
       root.render(
@@ -362,7 +370,7 @@ describe("WithdrawToWalletModal", () => {
     })
     await type("2")
     await click("Withdraw money")
-    await click("Confirm Withdrawal")
+    await clickConfirm()
 
     // Cancelled while the button still offers it, but the burn got away before any stage landed.
     await act(async () => button("Cancel").click())
