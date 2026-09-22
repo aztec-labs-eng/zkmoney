@@ -202,7 +202,7 @@ describe("WithdrawToWalletModal", () => {
     expect(row("Fee")).toBe(`+$${FEE}`)
     await click("Withdraw funds")
     expect(row("You receive")).toBe("$2.00")
-    expect(row("Total")).toBe("$2.35")
+    expect(row("Total from your balance")).toBe("$2.35")
   })
 
   // A swap escrow's simulation nets the processor tip off its own input, so it is handed the burn.

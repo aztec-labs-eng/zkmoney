@@ -299,7 +299,7 @@ export function WithdrawToWalletModal({
       )}
       <hr className="ww-divider" />
       <div className="ww-deposit__fact">
-        <span>Total</span>
+        <span>Total from your balance</span>
         <b>{charged ? usdFigure(charged) : "$--"}</b>
       </div>
     </div>
@@ -335,8 +335,10 @@ export function WithdrawToWalletModal({
           <div className="ww-fund__fields">
             <span className="ww-fund__label ww-withdraw__amount-label">
               Amount
+              {/* The charge is added on top of what is typed, so the balance is not what can be
+                  withdrawn. Naming the spendable figure makes MAX match the number above it. */}
               <span>
-                Available: <b>${walletBalance}</b>
+                Available to withdraw: <b>${maxAmount ?? walletBalance}</b>
               </span>
             </span>
             <label className="ww-deposit__input ww-fund__amount">
