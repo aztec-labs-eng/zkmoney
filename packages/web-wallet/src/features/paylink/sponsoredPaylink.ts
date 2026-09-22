@@ -211,9 +211,6 @@ async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> 
  * submit. No lifecycle poller runs on web, so the row is terminalized here as soon as the
  * sponsored call resolves.
  */
-/** Just the receipt read the submit-boundary check needs. */
-type AztecNodeLike = Parameters<SubmissionTracker["survived"]>[0]
-
 export async function startPaylinkRow(
   deps: SponsoredPaylinkDeps,
   svc: PaylinkService,
@@ -263,21 +260,7 @@ export async function finishPaylinkRow(
   lifecycle.completeTransaction(queueId, QueueStatus.SUCCESS, txHash)
 }
 
-/**
- * `submission` decides whether this is a failure at all: past the submit boundary the transaction
- * may still land, so the row stays pending for the chain to settle rather than being terminalized
- * on what may be nothing worse than a lost connection. Returns that transaction's hash when it
- * did, which the caller reports as in flight — leaving it to rethrow the transport error would
- * put a retry under an operation the node has already accepted.
- */
-export async function failPaylinkRow(
-  queueId: string,
-  error: unknown,
-  submission?: { survived: (node: AztecNodeLike) => Promise<string | null> },
-  node?: AztecNodeLike,
-): Promise<string | null> {
-  const inFlight = submission && node ? await submission.survived(node).catch(() => null) : null
-  if (inFlight) return inFlight
+export async function failPaylinkRow(queueId: string, error: unknown): Promise<void> {
   if (isPasskeyCancelled(error)) {
     // Completion clears queueId, so remove the pre-submit row before releasing its tracking.
     const removed = await TransactionStorage.get(webStorage)
@@ -285,7 +268,7 @@ export async function failPaylinkRow(
       .catch(console.warn)
     if (removed) {
       TxLifecycleService.getInstance().completeTransaction(queueId, QueueStatus.CANCELLED)
-      return null
+      return
     }
   }
   TxLifecycleService.getInstance().completeTransaction(
@@ -294,7 +277,23 @@ export async function failPaylinkRow(
     undefined,
     error instanceof Error ? error.message : String(error),
   )
-  return null
+}
+
+/**
+ * The error a rejected sponsored call surfaces. Past the submit boundary the transaction may still
+ * land, so the row stays pending for the chain to settle and the caller gets a `TxInFlightError`
+ * to report as such; otherwise the row is failed and the transport error stands.
+ */
+export async function paylinkFailure(
+  queueId: string,
+  error: unknown,
+  submission: Pick<SubmissionTracker, "survived">,
+  node: Parameters<SubmissionTracker["survived"]>[0],
+): Promise<unknown> {
+  const inFlight = await submission.survived(node)
+  if (inFlight) return new TxInFlightError(inFlight, error)
+  await failPaylinkRow(queueId, error)
+  return error
 }
 
 /**
@@ -644,9 +643,7 @@ async function createSponsoredLinkFlow(
     link = { ...linkShape(encodePaylinkInline(params), amount, decimals, flavor, email), memo }
     await finishPaylinkRow(queueId, params.txHash, rowFields(params, link.url))
   } catch (e) {
-    const inFlight = await failPaylinkRow(queueId, e, submission, deps.wallet.node)
-    if (inFlight) throw new TxInFlightError(inFlight, e)
-    throw e
+    throw await paylinkFailure(queueId, e, submission, deps.wallet.node)
   } finally {
     await submission.stop()
   }
@@ -744,9 +741,7 @@ async function claimSponsoredLinkFlow(
       deps.account.getAddress().toString(),
     )
   } catch (e) {
-    const inFlight = await failPaylinkRow(queueId, e, submission, deps.wallet.node)
-    if (inFlight) throw new TxInFlightError(inFlight, e)
-    throw e
+    throw await paylinkFailure(queueId, e, submission, deps.wallet.node)
   } finally {
     await submission.stop()
   }
@@ -1298,9 +1293,7 @@ async function recoverSponsoredLinkFlow(
       txHash,
     )
   } catch (e) {
-    const inFlight = await failPaylinkRow(queueId, e, submission, deps.wallet.node)
-    if (inFlight) throw new TxInFlightError(inFlight, e)
-    throw e
+    throw await paylinkFailure(queueId, e, submission, deps.wallet.node)
   } finally {
     await submission.stop()
   }

@@ -197,11 +197,9 @@ async function sendToContactFlow(
       },
     )
   } catch (err) {
-    // The send is only failed if it never reached the node, or a receipt says so. Anything else —
-    // a throttled timer, a dropped socket — rejects a transfer that is on its way, and calling
-    // that a failure is how a user is told to pay twice. The row stays at MINING and ReorgMonitor
-    // terminalizes it from the chain.
-    const inFlight = await submission.survived(deps.wallet.node).catch(() => submission.txHash)
+    // Failed only if the send never reached the node or a receipt says so; past the submit boundary
+    // the row stays at MINING for ReorgMonitor to settle from the chain.
+    const inFlight = await submission.survived(deps.wallet.node)
     if (inFlight) throw new TxInFlightError(inFlight, err)
     // A closed passkey prompt sent nothing: drop the row rather than leave a failed send behind.
     if (isPasskeyCancelled(err)) {
@@ -311,30 +309,22 @@ export async function runContactPay(
   onStage: (stage: PayStage) => void,
 ): Promise<{ txHash?: string }> {
   if (args.mode === "send") {
-    let txHash: string
-    try {
-      ;({ txHash } = await sendToContact(
-        args.deps,
-        {
-          tag: args.tag,
-          senderTag: args.senderTag,
-          amountDisplay: args.amountDisplay,
-          expectedL2Address: args.request?.requesterAddress,
-          note: args.note,
-          requestId: args.request?.id,
-          saveContact: !!args.request && args.saveUnsavedRequester,
-        },
-        onStage,
-      ))
-    } catch (err) {
-      // Deliberately not marked fulfilled here: `fulfilled` is terminal, and a send that only
-      // reached the node may still be dropped, which would strand the request paid and unpayable.
-      // The row keeps the request id, and `withoutAnsweredRequests` stops it offering the payment
-      // again for as long as the chain has not settled it either way.
-      throw err
-    }
+    const { txHash } = await sendToContact(
+      args.deps,
+      {
+        tag: args.tag,
+        senderTag: args.senderTag,
+        amountDisplay: args.amountDisplay,
+        expectedL2Address: args.request?.requesterAddress,
+        note: args.note,
+        requestId: args.request?.id,
+        saveContact: !!args.request && args.saveUnsavedRequester,
+      },
+      onStage,
+    )
     // Fire-and-forget, mirroring mobile: flip the local row (a link request has none). The
-    // requester's row flips from the on-chain meta.
+    // requester's row flips from the on-chain meta. An in-flight send throws past this on purpose:
+    // `fulfilled` is terminal, so only a landed send may write it.
     if (args.request) void markRequestPaidById(args.request.id, txHash).catch(console.warn)
     return { txHash }
   }

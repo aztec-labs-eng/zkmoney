@@ -154,13 +154,10 @@ export function buildRequestRows(
 }
 
 /**
- * Drop pending incoming requests a send has already answered: that send row shows the payment, so
- * the request must not keep offering Decline / Send beside it. Only a failed send lets the request
- * reappear, which is the one case where paying again is the right offer.
- *
- * A landed send normally marks its request fulfilled, so this rarely has to speak for one. It does
- * when the wallet lost the thread mid-send: nothing marks a request whose send it stopped watching,
- * and `fulfilled` is terminal, so the marking waits for the chain rather than guessing here.
+ * Drop pending incoming requests a send has answered: the send row shows the payment, so the
+ * request must not keep offering Decline / Send beside it. Only a failed send lets it reappear.
+ * A landed send normally marks its request fulfilled; this covers the one the wallet stopped
+ * watching mid-flight, which nothing marks because `fulfilled` is terminal and the chain decides.
  */
 export function withoutAnsweredRequests<
   T extends Pick<PaymentRequest, "id" | "direction" | "status">,

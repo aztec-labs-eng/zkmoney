@@ -176,8 +176,8 @@ export function NewLinkScreen() {
         setPhase("confirm")
         return
       }
-      // Already at the node: the row is live and the chain settles it. Reporting a failure here
-      // would put a retry under a link that may well exist.
+      // Reached the node: the chain settles the row. A failure here would put a retry under a
+      // link that may well exist.
       if (e instanceof TxInFlightError) {
         outcome.finish()
         progress.inFlight(e.txHash)

@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it } from "vitest"
 import { PaylinkActionEnum, type PaylinkService } from "@obsidion/sdk"
 import {
   TransactionStorage,
+  TxInFlightError,
   type IStorageAdapter,
   type PaylinkTransaction,
 } from "@obsidion/front-core"
@@ -17,6 +18,7 @@ import {
   finishPaylinkRow,
   markCreateRowClaimed,
   markCreateRowRefunded,
+  paylinkFailure,
   startPaylinkRow,
   type SponsoredPaylinkDeps,
 } from "../src/features/paylink/sponsoredPaylink"
@@ -241,8 +243,9 @@ describe("paylink activity rows", () => {
     expect(row.status).toBe("failed")
   })
 
-  // ULT-876: past the submit boundary the tx may still land, so a rejection is not a failed row.
-  it("leaves the row alone when the tx already reached the node", async () => {
+  // ULT-876: past the submit boundary the tx may still land, so a rejection is not a failed row —
+  // and the caller has to learn that too, or its screen offers to send the same operation again.
+  it("leaves the row alone and surfaces the in-flight hash when the tx reached the node", async () => {
     const { queueId } = await startPaylinkRow(
       deps,
       svcStub,
@@ -250,18 +253,21 @@ describe("paylink activity rows", () => {
       PaylinkActionEnum.PAY,
       5,
     )
-    const submission = { survived: async () => TX_HASH }
-    expect(await failPaylinkRow(queueId, new Error("socket closed"), submission, {} as never)).toBe(
-      TX_HASH,
-    )
+    const rejection = new Error("socket closed")
+    const submission = { survived: async () => TX_HASH as `0x${string}` }
+    const surfaced = await paylinkFailure(queueId, rejection, submission, {} as never)
+    expect(surfaced).toBeInstanceOf(TxInFlightError)
+    expect(surfaced).toMatchObject({
+      txHash: TX_HASH,
+      message: rejection.message,
+      cause: rejection,
+    })
     await settle()
     const [row] = await store.getTransactions()
     expect(row.status).not.toBe("failed")
   })
 
-  // The row surviving is not enough: the caller has to learn it too, or its screen reports a
-  // failure and offers to send the same operation again.
-  it("reports the in-flight hash back to the caller", async () => {
+  it("fails the row and keeps the transport error when the boundary was never crossed", async () => {
     const { queueId } = await startPaylinkRow(
       deps,
       svcStub,
@@ -269,28 +275,9 @@ describe("paylink activity rows", () => {
       PaylinkActionEnum.PAY,
       5,
     )
-    const submission = { survived: async () => TX_HASH }
-    const inFlight = await failPaylinkRow(
-      queueId,
-      new Error("socket closed"),
-      submission,
-      {} as never,
-    )
-    expect(inFlight).toBe(TX_HASH)
-  })
-
-  it("fails the row when the boundary was never crossed", async () => {
-    const { queueId } = await startPaylinkRow(
-      deps,
-      svcStub,
-      "paylink-create",
-      PaylinkActionEnum.PAY,
-      5,
-    )
+    const rejection = new Error("prove failed")
     const submission = { survived: async () => null }
-    expect(
-      await failPaylinkRow(queueId, new Error("prove failed"), submission, {} as never),
-    ).toBeNull()
+    expect(await paylinkFailure(queueId, rejection, submission, {} as never)).toBe(rejection)
     await settle()
     const [row] = await store.getTransactions()
     expect(row.status).toBe("failed")
