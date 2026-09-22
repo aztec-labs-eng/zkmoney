@@ -2758,7 +2758,7 @@ describe("pending step — a reload with no signed quote left", () => {
     unsignedTerms()
     await render("/claim/taga")
     await settleReads()
-    expect(container.textContent).not.toContain("Send the deposit below")
+    expect(container.textContent).not.toContain("Send the deposit to the address below")
     // The notice stands once, with the check control beside it rather than inside its sentence.
     expect(container.textContent!.split(REGISTRATIONS_PAUSED_NOTICE)).toHaveLength(2)
     expect(checkControl()).not.toBeNull()
@@ -3643,7 +3643,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("paylink-frag")
       expect(container.textContent).toContain("paylink tickets are paused right now")
       expect(container.textContent).toContain("Get instant access")
-      expect(container.textContent).toContain("Send the deposit below")
+      expect(container.textContent).toContain("Send the deposit to the address below")
       expect(button("Claim your payment")).toBeUndefined()
       expect(h.claimSponsoredLink).not.toHaveBeenCalled()
       expect(getPendingStore().current()?.phase).toBe("awaiting_deposit")
