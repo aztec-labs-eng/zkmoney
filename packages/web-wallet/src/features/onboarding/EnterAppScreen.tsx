@@ -916,6 +916,7 @@ export function EnterAppScreen() {
     // A visitor who came from a paylink goes back to it, not to the campaign's front door.
     const stashed = peekClaimStash()
     if (stashed) navigate(`/link#${stashed}`, { replace: true })
+    else if (next) navigate(next, { replace: true })
     else toClaim()
   }
   // The same for a committed account whose signup may hold a tag, where the signup picks it back up.

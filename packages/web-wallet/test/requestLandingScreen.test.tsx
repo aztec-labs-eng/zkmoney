@@ -289,7 +289,10 @@ describe("RequestLandingScreen accountless landing", () => {
     await render(fragmentFor())
 
     await click("Pay with zk.money")
-    expect(container.textContent).toContain("signup")
+    // Log in leads; the signup outlet is one more choice away.
+    expect(button("Log in")).toBeDefined()
     expect(container.textContent).not.toContain("Choose a method to pay")
+    await click("Create account")
+    expect(container.textContent).toContain("signup")
   })
 })

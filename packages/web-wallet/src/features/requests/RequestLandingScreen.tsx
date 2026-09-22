@@ -168,6 +168,8 @@ function AccountlessRequest({
   const navigate = useNavigate()
   const { hash } = useLocation()
   const [signup, setSignup] = useState(false)
+  // "Pay with zk.money" asks first whether an account exists: Log in leads, Create account follows.
+  const [receiving, setReceiving] = useState(false)
   const [payOpen, setPayOpen] = useState(false)
   const [state, setState] = useState<PanelState>({ kind: "loading" })
   const [attempt, setAttempt] = useState(0)
@@ -251,6 +253,41 @@ function AccountlessRequest({
     )
   }
 
+  if (receiving) {
+    return (
+      <InvitationChrome>
+        <div className="ww-invite__content ww-invite__content--landing">
+          <span className="ww-invite-modal-badge">
+            <Icon name="link" size={32} color="#fff" />
+          </span>
+          <div className="ww-paylink-summary">
+            <span className="ww-paylink-summary__label">Someone requested</span>
+            <span className="ww-paylink-summary__amount">
+              {amountDisplay ? usdBalance(amountDisplay) : "Any amount"}
+            </span>
+          </div>
+          <p className="ww-paylink-summary__caption">Pay with zk.money</p>
+          <div className="ww-claim-modal__actions">
+            <PrimaryGradientButton
+              title="Log in"
+              onClick={() => navigate("/enter", { state: { next: `/request${hash}` } })}
+            />
+            <PrimaryGradientButton title="Create account" buttonStyle="dark" onClick={startSignup} />
+          </div>
+          <p className="ww-invite-modal-foot">
+            <button
+              type="button"
+              className="zkm-btn-reset ww-invite__link"
+              onClick={() => setReceiving(false)}
+            >
+              Back to payment options
+            </button>
+          </p>
+        </div>
+      </InvitationChrome>
+    )
+  }
+
   const externalCaption = () => {
     if (state.kind === "error") return "Couldn't prepare a payment address."
     if (!result) return "Preparing a payment address…"
@@ -294,7 +331,7 @@ function AccountlessRequest({
                 <button
                   type="button"
                   className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod ww-paymethod--best"
-                  onClick={startSignup}
+                  onClick={() => setReceiving(true)}
                 >
                   <span className="ww-paymethod__flag">
                     <span>Free</span>
