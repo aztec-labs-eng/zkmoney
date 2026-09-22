@@ -81,6 +81,8 @@ export default defineConfig({
       // real sheet away from them (the preflight spec exercises the hint on its own), and their
       // fixed provider id has to be admitted on top of the measured set.
       VITE_E2E_VIRTUAL_AUTHENTICATORS: "true",
+      // The suite still exercises email-locked links; the product build ships them off.
+      VITE_EMAIL_LOCKED_LINKS: "true",
       VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS: "1200",
       VITE_E2E_PAYLINK_GRACE_SECONDS: "600",
       ...bootModeEnv,

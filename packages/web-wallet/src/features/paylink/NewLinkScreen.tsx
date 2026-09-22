@@ -30,6 +30,7 @@ import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { useUserFlowActive } from "../provingGate"
 import { amountError, decimalInput, floorToCents, parseAmount, usd } from "../../ui/format"
+import { emailLockedLinksEnabled } from "../../config/features"
 
 type Phase = "amount" | "options" | "confirm" | "working"
 
@@ -304,37 +305,39 @@ export function NewLinkScreen() {
                     <Icon name="chevron-down" size={16} color="var(--text-primary)" />
                   </span>
                 </label>
-                <div className="zkm-field">
-                  <span className="zkm-field__label" title="Only the owner of this email can claim">
-                    Protect payment
-                  </span>
-                  <div className="ww-pay__summary">
-                    <div className="ww-pay__protect">
-                      <span>Require email to claim</span>
-                      <GradientToggle isOn={protectEnabled} onChange={setProtectEnabled} />
+                {emailLockedLinksEnabled && (
+                  <div className="zkm-field">
+                    <span className="zkm-field__label" title="Only the owner of this email can claim">
+                      Protect payment
+                    </span>
+                    <div className="ww-pay__summary">
+                      <div className="ww-pay__protect">
+                        <span>Require email to claim</span>
+                        <GradientToggle isOn={protectEnabled} onChange={setProtectEnabled} />
+                      </div>
+                      {protectEnabled && (
+                        <TextField
+                          placeholder="recipient@example.com"
+                          type="email"
+                          inputMode="email"
+                          autoFocus
+                          value={email}
+                          onChange={setEmail}
+                          error={
+                            trimmedEmail && !validEmail ? "Enter a valid email address" : undefined
+                          }
+                          onSubmit={() => canConfirm && toConfirm()}
+                        />
+                      )}
+                      {protectEnabled && (
+                        <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
+                          This address needs a Google account: the recipient claims by signing in with
+                          Google as this exact email.
+                        </span>
+                      )}
                     </div>
-                    {protectEnabled && (
-                      <TextField
-                        placeholder="recipient@example.com"
-                        type="email"
-                        inputMode="email"
-                        autoFocus
-                        value={email}
-                        onChange={setEmail}
-                        error={
-                          trimmedEmail && !validEmail ? "Enter a valid email address" : undefined
-                        }
-                        onSubmit={() => canConfirm && toConfirm()}
-                      />
-                    )}
-                    {protectEnabled && (
-                      <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-                        This address needs a Google account: the recipient claims by signing in with
-                        Google as this exact email.
-                      </span>
-                    )}
                   </div>
-                </div>
+                )}
                 <PrimaryGradientButton
                   title="Confirm"
                   isDisabled={!canConfirm}
