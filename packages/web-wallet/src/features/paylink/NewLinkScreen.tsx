@@ -332,6 +332,7 @@ export function NewLinkScreen() {
                         This address needs a Google account: the recipient claims by signing in with
                         Google as this exact email.
                       </span>
+                    )}
                   </div>
                 </div>
                 <PrimaryGradientButton
