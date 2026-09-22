@@ -13,8 +13,8 @@ const ENTITLEMENTS_TOKEN = process.env.E2E_ENTITLEMENTS_TOKEN ?? "sandbox-entitl
  * run funds the whole ask, the other the least the chain accepts, and both must register.
  */
 const FUNDING = [
-  { name: "the asked total", pick: (_floor: bigint, ask: bigint) => ask },
-  { name: "the signed floor", pick: (floor: bigint) => floor },
+  { caseId: "pwask", name: "the asked total", pick: (_floor: bigint, ask: bigint) => ask },
+  { caseId: "pwfloor", name: "the signed floor", pick: (floor: bigint) => floor },
 ] as const
 
 // An earned tag signs the reduced schedule: the tag price is waived and the signed fee is the
@@ -29,7 +29,7 @@ for (const funding of FUNDING) {
     page,
   }) => {
     test.setTimeout(FLOW_TIMEOUT)
-    const handle = suiteHandle("pwfree")
+    const handle = suiteHandle(funding.caseId)
     await addVirtualAuthenticator(context, page)
     forwardBrowserProblems(page)
 
