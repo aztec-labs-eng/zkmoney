@@ -84,7 +84,7 @@ test("campaign hosts: credential required except on the campaign's public paths;
     assert.equal(out.headers["www-authenticate"].value, 'Basic realm="zk.money launch campaign"')
   }
   assert.equal(await uri(handler, CAMPAIGN, "/og.png"), "/campaign/previews/launch-pr-812/og.png")
-  for (const u of ["/api/admission/verify", "/api/og-images/abc.png"]) {
+  for (const u of ["/api/admission/verify", "/api/session/challenge", "/api/og-images/abc.png"]) {
     assert.equal(await uri(handler, CAMPAIGN, u), u, u)
   }
   for (const u of ["/invite/bcdfghj", "/api/invite-visit/bcdfghj"]) {

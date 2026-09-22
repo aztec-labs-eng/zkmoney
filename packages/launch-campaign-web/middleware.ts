@@ -4,8 +4,9 @@
 // auth enforcement: the AWS API runs ungated (its data endpoints carry session auth), so the
 // gate is a pre-launch curtain over the site origin, not an access control.
 // OG card images skip the gate so link-preview crawlers can fetch them. The wallet's admission
-// check does too: it is cross-origin, cannot answer a 401, and is cookie-free and signature-
-// authenticated. Invite landing pages pay the gate until launch. The root landing page additionally
+// check and its sign-in challenge do too: they are cross-origin, cannot answer a 401, and are
+// cookie-free (the check signature-authenticated, the challenge worth nothing unsigned). Invite
+// landing pages pay the gate until launch. The root landing page additionally
 // accepts credentials as ?user=&pass= query params so its own OG card can be previewed.
 import {
   BASIC_AUTH_CHALLENGE,

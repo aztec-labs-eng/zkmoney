@@ -23,7 +23,7 @@ import { peekAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission, type AdmissionCheck } from "../identity/admission"
-import { campaignSignedOutUrl } from "../identity/campaignReturn"
+import { campaignSignedOutUrl, campaignSignInUrl } from "../identity/campaignReturn"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import {
@@ -265,6 +265,9 @@ export function EnterAppScreen() {
   // Set instead of the two above when the confirm step names a reservation rather than a claim.
   const [reserved, setReserved] = useState<Reserved>()
   const lastAction = useRef<LastAction>({ kind: "probe" })
+  // The key a nameless card's "Back to the waitlist" signs in with: set by the campaign's answer,
+  // absent for a key it never saw.
+  const waitlistKey = useRef<Unclaimed["bootstrap"] | undefined>(undefined)
   // The arrival handle seeds the field once per arrival; Back returns to a blank field.
   const seeded = useRef(false)
   // Each resolve and each preparation carries a generation; only the current one may land.
@@ -433,6 +436,7 @@ export function EnterAppScreen() {
 
   /** A nameless account's way on, once the campaign has answered. */
   const settleNameless = async (result: Unclaimed, entry: Entry, check: CampaignAnswer) => {
+    waitlistKey.current = check.status === "unknown" ? undefined : result.bootstrap
     // A campaign that knows the key decides. Otherwise — a key it never saw, or the gate off, where
     // "granted" is not its answer — account-service may hold the signup's claim. Test mode files
     // every claim under one shared keyId, so there it names no one.
@@ -926,12 +930,29 @@ export function EnterAppScreen() {
     cancelGate()
     claimRoute("?resume=1")
   }
+  // Back to the waitlist, signed in there: a reservation's own screens (eligibility, invites,
+  // reminders) live on the campaign, and only this key can open its session.
+  const returnToWaitlist = () => {
+    const bootstrap = waitlistKey.current
+    if (!bootstrap) return
+    abortOp()
+    cancelGate()
+    dropResolve()
+    void run(
+      async () => {
+        window.location.assign(await campaignSignInUrl(bootstrap))
+      },
+      undefined,
+      "campaign:return",
+    )
+  }
   // Back to the screen with a blank field, naming the URL's tag again; whatever was running ends
   // first. A screen that has not shown yet still takes the arrival seed.
   const back = () => {
     abortOp()
     cancelGate()
     dropResolve()
+    waitlistKey.current = undefined
     setNotice(undefined)
     setFound(undefined)
     setTyped("")
@@ -968,6 +989,11 @@ export function EnterAppScreen() {
     // A retry runs the same attempt again; where that could only end the same way, the screen is
     // where the user tries again instead.
     const retryable = refusal.probeCommitted || refusal.committed || !NO_RETRY.has(refusal.name)
+    // A reservation the campaign holds has a waitlist to go back to, in a build that names one.
+    const waitlist =
+      config.campaignUrl && waitlistKey.current
+        ? pill("Back to the waitlist", "enter-waitlist", returnToWaitlist)
+        : null
     return (
       <InvitationChrome>
         <div className="ww-passkey-sheet">
@@ -993,9 +1019,15 @@ export function EnterAppScreen() {
             retryTestId="enter-retry"
             exits={
               resumeTag ? (
-                pill("Back", "enter-back", back)
+                <>
+                  {waitlist}
+                  {pill("Back", "enter-back", back)}
+                </>
               ) : resuming ? (
-                pill("Continue signing up", "enter-cancel", () => claimRoute("?resume=1"))
+                <>
+                  {refusal.name === QUEUED_REGISTRATION && waitlist}
+                  {pill("Continue signing up", "enter-cancel", () => claimRoute("?resume=1"))}
+                </>
               ) : refusal.committed ? (
                 <>
                   {pill("Continue signing up", "enter-continue", continueSignup)}

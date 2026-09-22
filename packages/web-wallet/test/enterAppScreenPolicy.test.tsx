@@ -260,6 +260,10 @@ const nameless = (address = L2) => ({
   ensDomain: "zk.money",
 })
 
+/** The campaign's sign-in challenge, as its API answers it for `address`. */
+const challenge = (address: string) =>
+  `launch.test.invalid wants you to sign in with your Ethereum account:\n${address}\n\nReserve a zk.money name.\n\nURI: https://launch.test.invalid\nVersion: 1\nChain ID: 1\nNonce: n1\nIssued At: 2026-09-22T00:00:00.000Z`
+
 /** One campaign answer, as the verify endpoint returns it. */
 const answers = (body: unknown, status = 200) =>
   fetchMock.mockImplementationOnce(async () => ({
@@ -399,6 +403,52 @@ describe("EnterAppScreen refusals", () => {
     expect(h.reservedNameHashes).toHaveBeenCalledTimes(1)
     expect(h.saveWalletIdentity).not.toHaveBeenCalled()
     expect(refused()?.dataset.reason).toBe("GrantedRegistrationError")
+    // No campaign in this build: nowhere to go back to.
+    expect(byTestId("enter-waitlist")).toBeNull()
+  })
+
+  it("a queued account can go back to the waitlist, signed in there with its own key", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    answers({ status: "queued", queuePosition: 812 })
+    await render()
+    expect(refused()?.dataset.reason).toBe("QueuedRegistrationError")
+
+    // The campaign challenges the key; the signed challenge rides back in the fragment.
+    answers({ message: challenge(nameless().bootstrap.address) })
+    await click("enter-waitlist")
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "https://launch.test.invalid/api/session/challenge",
+      expect.objectContaining({ method: "POST" }),
+    )
+    const left = leaveAssign.mock.calls[0]?.[0] as string
+    expect(left).toMatch(/^https:\/\/launch\.test\.invalid\/#wallet-signin=1&/)
+    const proof = new URLSearchParams(new URL(left).hash.slice(1))
+    expect(proof.get("address")).toBe(nameless().bootstrap.address)
+    expect(proof.get("message")).toBe(challenge(nameless().bootstrap.address))
+    expect(proof.get("signature")).toBe("0xsig")
+    // The wallet is not opened: the campaign's screens are the way on.
+    expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+    expect(h.navigate).not.toHaveBeenCalled()
+  })
+
+  it("a campaign that cannot challenge the key is reported, and the card stays", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    answers({ status: "queued", queuePosition: null })
+    await render()
+    answers({}, 503)
+    await click("enter-waitlist")
+    expect(leaveAssign).not.toHaveBeenCalled()
+    expect(h.showReportableError).toHaveBeenCalledWith(expect.anything(), "campaign:return")
+    expect(refused()?.dataset.reason).toBe("QueuedRegistrationError")
+    expect(byTestId("enter-waitlist")).not.toBeNull()
+  })
+
+  it("a granted account continues its signup here; the waitlist is not offered", async () => {
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    answers({ status: "granted" })
+    await render()
+    expect(refused()?.dataset.reason).toBe("GrantedRegistrationError")
+    expect(byTestId("enter-waitlist")).toBeNull()
   })
 
   it("a queued account is told its place in line and offered the way to skip it", async () => {
@@ -775,9 +825,39 @@ describe("EnterAppScreen reservation", () => {
     expect(refused()?.dataset.reason).toBe("ReservedRegistrationError")
     expect(refused()?.textContent).toContain("@cris")
     expect(h.navigate).not.toHaveBeenCalled()
+    // A key the campaign never saw has no waitlist session to go back to.
+    expect(byTestId("enter-waitlist")).toBeNull()
     await click("enter-continue")
     expect(h.navigate).toHaveBeenCalledWith("/claim/cris?resume=1", { replace: true })
     expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+  })
+
+  it("a reservation owner in a build with the gate off can go back to the waitlist", async () => {
+    // The gate off asks the campaign nothing, so account-service's claim is what names the tag.
+    h.getConfig.mockReturnValue({
+      rpId: "localhost",
+      campaignUrl: "https://launch.test.invalid",
+      admissionGate: false,
+      accountServiceTestMode: false,
+    })
+    h.enterWithPasskey.mockResolvedValueOnce(nameless())
+    h.reservedNameHashes.mockResolvedValueOnce([hashOf("cris")])
+    await render()
+    expect(fetchMock).not.toHaveBeenCalled()
+    h.typedTag = "cris"
+    await act(async () => byTestId("confirm-tag-submit")!.click())
+    await flush()
+    expect(refused()?.dataset.reason).toBe("ReservedRegistrationError")
+
+    answers({ message: challenge(nameless().bootstrap.address) })
+    await click("enter-waitlist")
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://launch.test.invalid/api/session/challenge",
+      expect.objectContaining({ method: "POST" }),
+    )
+    expect(leaveAssign.mock.calls[0]?.[0]).toMatch(
+      /^https:\/\/launch\.test\.invalid\/#wallet-signin=1&/,
+    )
   })
 
   it("the reserved card's Back returns to the screen and forgets the reservation", async () => {

@@ -185,6 +185,12 @@ export const PROXY_TOKEN_HEADER = "x-obsidion-proxy-token"
  */
 export const CAMPAIGN_ADMISSION_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:ADMISSION:"
 
+/**
+ * Fragment key under which the wallet hands the campaign a signed SIWE challenge, so the campaign
+ * page can open its own session for a key the wallet just signed in.
+ */
+export const CAMPAIGN_WALLET_SIGN_IN_MARKER = "wallet-signin"
+
 // ── Cross-cutting transaction/UI enums ───────────────────────────────
 
 export enum TokenActionEnum {

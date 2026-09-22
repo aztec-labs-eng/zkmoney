@@ -30,6 +30,7 @@ import {
 } from "../../lib/invite/constants"
 import { EDGE_VIEWER_IP_HEADER, ORIGIN_VERIFY_HEADER } from "../../lib/originTrust"
 import { CLIENT_ASSERTED_ACTIONS, type RewardActionTypeId } from "../../lib/rewards/constants"
+import { buildSiweMessage, CAMPAIGN_SIWE_CHAIN_ID } from "../registration/siweMessage"
 import { parseAdmissionVerifyRequest, verifyAdmissionByAddress } from "./admissionVerify"
 import type { Auth, CampaignContext } from "./auth"
 import { dbGet, dbRun, dbTransaction, type Db } from "./db"
@@ -629,6 +630,39 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     if (result.kind === "unknown-address") throw apiError(404, "Unknown address")
     c.header("Cache-Control", "private, no-store")
     return c.json(result.state)
+  })
+
+  /**
+   * The wallet's way into a session here. Sign-in is the wallet's: after its own passkey ceremony
+   * it holds the bootstrap key, and it asks for the SIWE message to sign — Better Auth's own nonce,
+   * single-use and short-lived, under this site's domain. The signature rides back to this origin
+   * in a URL fragment (src/walletSignIn.ts), whose page turns it into the cookie through
+   * `/api/auth/siwe/verify`. Cookie-free and public knowledge, so CORS-open like the verify above;
+   * the signature and the nonce's one use bound what it is worth.
+   */
+  app.use("/api/session/challenge", cors())
+  app.use(
+    "/api/session/challenge",
+    limiter.limit("session-challenge", { limit: 15, windowMs: MINUTE }),
+  )
+  app.post("/api/session/challenge", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { address?: unknown } | null
+    const address = body?.address
+    if (typeof address !== "string" || !isAddress(address)) {
+      throw apiError(400, "Expected the bootstrap address")
+    }
+    const { nonce } = await auth.api.getSiweNonce({
+      body: { walletAddress: address, chainId: CAMPAIGN_SIWE_CHAIN_ID },
+    })
+    const message = buildSiweMessage({
+      domain: new URL(auth.options.baseURL ?? ctx.siteUrl).host,
+      address,
+      uri: ctx.siteUrl,
+      chainId: CAMPAIGN_SIWE_CHAIN_ID,
+      nonce,
+    })
+    c.header("Cache-Control", "private, no-store")
+    return c.json({ message })
   })
 
   /**
