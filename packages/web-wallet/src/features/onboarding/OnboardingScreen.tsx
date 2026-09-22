@@ -855,19 +855,15 @@ export function OnboardingScreen({
   const [awaitingEntry, setAwaitingEntry] = useState(false)
   const [holdExpired, setHoldExpired] = useState(false)
   /**
-   * Everything the intro waits on. The hand-off itself: work in flight, a tap still owed, or a
-   * wallet that has not booted, none of which has an account yet to enter on. Then the deferred
-   * broadcast behind the claim, which is what the relayer sweeps from — entering before it lands
-   * opens the wallet on an address whose registration has not been published.
+   * Everything the intro waits on: work in flight, a tap still owed, or a wallet that has not
+   * booted, none of which has an account yet to enter on. The deferred broadcast is not among
+   * them. Its deposit address is valid before it lands, funds waiting at the counterfactual
+   * address for a later tick to re-broadcast, and Home's activation hero owns everything left to
+   * say from there, down to an address that never published.
    */
   const notReady = () =>
     !holdExpired &&
-    (modalBusy ||
-      tapPending.current ||
-      !silentTried.current ||
-      !obsidionWallet ||
-      !contractService ||
-      broadcastDoneRef.current !== undefined)
+    (modalBusy || tapPending.current || !silentTried.current || !obsidionWallet || !contractService)
   // Nothing here is allowed to hold forever: the record is durable, and Home's activation sheet
   // carries the address and the re-broadcast from here.
   useEffect(() => {
@@ -889,7 +885,7 @@ export function OnboardingScreen({
     handoffTried.current = false
     setStepNow(held && held !== "allset" && held !== "pending" ? held : "terms")
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reacts to the op ending, read fresh
-  }, [awaitingEntry, modalBusy, broadcastInFlight, obsidionWallet, contractService, holdExpired])
+  }, [awaitingEntry, modalBusy, obsidionWallet, contractService, holdExpired])
   const handoffTried = useRef(false)
   const startHandoff = () => {
     if (handoffTried.current || handoffDone()) return

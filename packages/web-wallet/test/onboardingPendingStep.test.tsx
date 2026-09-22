@@ -3001,8 +3001,7 @@ describe("the intro's wait applies what the hand-off decides after the last tap"
 })
 
 describe("the intro's spinner holds until there is something to enter on", () => {
-  it("waits for the deferred broadcast, so the wallet never opens on an unpublished address", async () => {
-    let publish!: (ok: boolean) => void
+  it("enters on a registration still publishing, which Home's activation hero owns", async () => {
     h.resolveHandoff.mockResolvedValue(fakeResolved)
     h.claimTag.mockImplementation(async (tag: string) => {
       await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
@@ -3010,21 +3009,15 @@ describe("the intro's spinner holds until there is something to enter on", () =>
         kind: "pending",
         claim: CLAIM,
         oxideAccount: ACCOUNT,
-        broadcastDone: new Promise<boolean>((resolve) => (publish = resolve)),
+        // Never settles: entry that waited on the broadcast would sit here for the hold's length.
+        broadcastDone: new Promise<boolean>(() => {}),
       }
     })
     await render("/claim/taga?entry=passkey&rp=localhost&cred=cred-1&pk=ab12")
     await act(async () => new Promise((r) => setTimeout(r, 0)))
 
     await leaveIntro()
-    // The name is claimed and the identity saved, but its registration is not published yet.
-    expect(container.querySelector('[data-testid="handoff-entering"]')).not.toBeNull()
-    expect(h.navigate).not.toHaveBeenCalled()
-
-    await act(async () => {
-      publish(true)
-      await new Promise((r) => setTimeout(r, 0))
-    })
+    // The deposit address is good before the claim publishes, so nothing is gained by holding it.
     expect(h.navigate).toHaveBeenCalled()
   })
 
