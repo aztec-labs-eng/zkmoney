@@ -49,6 +49,11 @@ vi.mock("../src/features/contacts/requestActions", () => ({
   cancelRequestById: (id: string) => cancelRequestById(id),
 }))
 const showErrorModal = vi.fn()
+const layout = vi.hoisted(() => ({ phone: false }))
+vi.mock("../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => layout.phone }))
+afterEach(() => {
+  layout.phone = false
+})
 vi.mock("../src/errors/errorModal", () => ({
   showErrorModal: (...a: unknown[]) => showErrorModal(...a),
   showReportableError: vi.fn(),
@@ -158,6 +163,8 @@ describe("SharePaylinkModal", () => {
   })
 
   it("shares the reconstructed URL through the Web Share API", async () => {
+    // Share is a phone affordance; desktop offers Copy link alone.
+    layout.phone = true
     await render()
     const shareButton = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Share",
@@ -199,6 +206,7 @@ describe("SharePaylinkModal", () => {
   })
 
   it("copies the URL when the browser has no Web Share API", async () => {
+    layout.phone = true
     Object.defineProperty(navigator, "share", { configurable: true, value: undefined })
     await render()
     const shareButton = [...container.querySelectorAll("button")].find(

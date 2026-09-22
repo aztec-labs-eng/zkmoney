@@ -45,10 +45,8 @@ test("request link: minted from Receive, read by a browser with no account", asy
   await expect(create).toBeEnabled({ timeout: 120_000 })
   await create.click()
 
-  // The share sheet is the created link: copy it and hand it to a browser with nothing in it. The
-  // sheet offers two controls named "Copy link" — the URL chip and the CTA; the chip is the one
-  // that also shows the link, so it is what the assertion names.
-  const copyLink = page.getByLabel("Copy link")
+  // The share sheet is the created link: copy it and hand it to a browser with nothing in it.
+  const copyLink = page.getByRole("button", { name: "Copy link" })
   await expect(copyLink).toBeVisible({ timeout: 180_000 })
   await copyLink.click()
   const url = await page.evaluate(() => navigator.clipboard.readText())

@@ -9,7 +9,8 @@ import {
 import { requestAmountLabel, rowTimestamp } from "../../ui/format"
 import { useLinkSharing } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
-import { linkExpiryLabel, requestShareStatus, shareDisplayUrl } from "./shareView"
+import { linkExpiryLabel, requestShareStatus } from "./shareView"
+import { usePhoneLayout } from "../../ui/usePhoneLayout"
 
 /**
  * Share step of the request-paylink flow (ULT-671), doubling as the detail sheet for a persisted
@@ -31,6 +32,7 @@ export function SharePaylinkModal({
 }) {
   const url = buildRequestShareUrl(request, requesterTag, location.origin) ?? undefined
   const { copied, copy, share } = useLinkSharing(url)
+  const phone = usePhoneLayout()
   const status = requestShareStatus(request, Date.now())
   const expiry = linkExpiryLabel(request.expiresAt, Date.now())
   const amountLabel = requestAmountLabel(request.amount)
@@ -47,17 +49,6 @@ export function SharePaylinkModal({
               {amountLabel}
             </GradientText>
             <div className="ww-share-modal__meta">
-              {url && (
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-share-modal__link"
-                  aria-label="Copy link"
-                  onClick={() => void copy()}
-                >
-                  {shareDisplayUrl(url)}
-                  <Icon name={copied ? "check" : "copy"} size={16} />
-                </button>
-              )}
               <span className="ww-share-modal__date">{rowTimestamp(request.createdAt)}</span>
             </div>
           </div>
@@ -71,7 +62,7 @@ export function SharePaylinkModal({
                 buttonStyle="dark"
                 onClick={() => void copy()}
               />
-              <PrimaryGradientButton title="Share" onClick={() => void share()} />
+              {phone && <PrimaryGradientButton title="Share" onClick={() => void share()} />}
             </div>
           ) : (
             <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
@@ -92,26 +83,6 @@ export function SharePaylinkModal({
             <ConfirmationSheetDetailRow label="Paid by" value={payer.displayName} />
           )}
         </div>
-
-        {status.active && (
-          <div className="ww-info-section">
-            <GradientText size={16} weight={700}>
-              Additional information
-            </GradientText>
-            <div className="ww-info-card">
-              <span className="ww-info-card__icon">
-                <Icon name="calendar-x" size={24} />
-              </span>
-              <span className="ww-info-card__text">
-                <span className="ww-info-card__title">Link expiry</span>
-                <span className="ww-info-card__body">
-                  After expiry, this paylink can no longer be used. To request again, generate a new
-                  paylink.
-                </span>
-              </span>
-            </div>
-          </div>
-        )}
       </div>
     </Modal>
   )
