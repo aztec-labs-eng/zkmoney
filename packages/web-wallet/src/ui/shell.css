@@ -4101,6 +4101,16 @@
 .ww-shell .ww-notifications__time {
   font-size: 12px;
   color: var(--text-secondary);
+}
+/* A failure reason has to be readable in the panel: wrap to three lines rather than clip to one. */
+.ww-shell .ww-notifications__desc {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.ww-shell .ww-notifications__time {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
