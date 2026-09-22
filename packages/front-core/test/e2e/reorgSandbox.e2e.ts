@@ -20,6 +20,7 @@ import { TRANSACTION_STATUS } from "../../src/core/services/transactions/constan
 import type { TokenInTxService } from "../../src/types/tokens"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { PausableSerialTask } from "./PausableSerialTask"
+import { withPausedReorgWriters } from "./ReorgRollbackGuard"
 
 /**
  * Real-reorg e2e: real sandbox node, real anvil rollbacks, real front-core stores.
@@ -333,7 +334,6 @@ describe("reorg e2e (sandbox)", () => {
     kind: "send" | "receive",
     graceWindowMs: number,
     opts: {
-      holdSequencer?: boolean
       whileMiningHeld?: (tx: Awaited<ReturnType<typeof sendRealTx>>) => Promise<void>
     } = {},
   ) => {
@@ -348,15 +348,10 @@ describe("reorg e2e (sandbox)", () => {
     )
     const anchorHash = (await rowFor(tx.hash)).blockHash
 
-    // A boolean cannot pause an async interval that is already inside healNonceGaps(). Drain the
-    // serialized controller before touching mining so no late evm_mine can escape into the hold.
-    await nonceHealer.pauseAndDrain()
-    let sequencerPaused = false
-    try {
-      if (opts.holdSequencer) {
-        await nodeAdmin.pauseSequencer()
-        sequencerPaused = true
-      }
+    // Stop checkpoint production before draining nonce healing. Reversing these calls leaves a
+    // window in which the sequencer can submit a new checkpoint between the drain and the L1 hold;
+    // rolling that submission back poisons the publisher nonce and starves every later scenario.
+    await withPausedReorgWriters(nodeAdmin, nonceHealer, async () => {
       await l1CheatCodes.execWithPausedAnvil(async () => {
         const preRollbackReceipt = await receiptNode.getTxReceipt(tx.hash)
         if (preRollbackReceipt.status === "finalized") {
@@ -397,8 +392,7 @@ describe("reorg e2e (sandbox)", () => {
         expect(replacementCheckpointBlock?.hash).not.toBe(tx.checkpointL1BlockHash)
         expect(await checkpointLogs(rollupAddress, tx.blockNumber)).toEqual([])
 
-        const waitForDemotion = sequencerPaused ? waitFor : waitForWithActivity
-        await waitForDemotion(
+        await waitFor(
           "wallet emitted demoted for the removed checkpoint while mining was held",
           () => {
             const txOutcomes = outcomesFor(tx.hash)
@@ -423,13 +417,7 @@ describe("reorg e2e (sandbox)", () => {
         )
         await opts.whileMiningHeld?.(tx)
       })
-    } finally {
-      try {
-        await nonceHealer.resumeAndRun()
-      } finally {
-        if (sequencerPaused) await nodeAdmin.resumeSequencer()
-      }
-    }
+    })
     return { monitor, tx, anchorHash }
   }
 
@@ -563,7 +551,6 @@ describe("reorg e2e (sandbox)", () => {
 
   const assertAlertsThenRecovers = async (kind: "send" | "receive") => {
     const { monitor, tx, anchorHash } = await includeAndReorg(kind, 4_000, {
-      holdSequencer: true,
       whileMiningHeld: async (heldTx) => {
         await waitFor(
           "wallet emitted grace-expired while checkpoint publication remained held",
