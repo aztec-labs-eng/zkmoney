@@ -2512,7 +2512,7 @@ button {
     font-size: 12px;
   }
 
-  /* The desktop asset at its full 1004px, centred, filling the bottom half behind the footer;
+  /* The coin ring at 1004px, centred, filling the bottom half behind the footer;
      the screen's own clip trims the sides. */
   .lcw-landing__coins {
     top: 466px;

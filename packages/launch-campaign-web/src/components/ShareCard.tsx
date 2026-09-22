@@ -1,4 +1,4 @@
-import shareCoins from "../assets/share-card-coins.png"
+import { CoinRing } from "./CoinRing"
 import shareGradient from "../assets/share-card-gradient.svg"
 
 /**
@@ -9,7 +9,7 @@ export function ShareCard({ handle, label, chip }: { handle: string; label: stri
   return (
     <div className="lcw-sharecard">
       <img className="lcw-sharecard__gradient" src={shareGradient} alt="" />
-      <img className="lcw-sharecard__coins" src={shareCoins} alt="" />
+      <CoinRing className="lcw-sharecard__coins" sizes="477px" />
       <div className="lcw-sharecard__head">
         <p className="lcw-sharecard__label">{label}</p>
         <p className="lcw-sharecard__pill">

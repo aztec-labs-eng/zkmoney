@@ -1,4 +1,4 @@
-import cardCoins from "../assets/coins-ring.png"
+import { CoinRing } from "./CoinRing"
 import cardGradient from "../assets/tag-card-gradient.svg"
 
 /**
@@ -18,7 +18,7 @@ export function TagCard({
   return (
     <div className="lcw-tagcard">
       <img className="lcw-tagcard__gradient" src={cardGradient} alt="" />
-      <img className="lcw-tagcard__coins" src={cardCoins} alt="" />
+      <CoinRing className="lcw-tagcard__coins" sizes="541px" />
       <div className="lcw-tagcard__head">
         <p className="lcw-tagcard__pill">
           <b>@{handle}</b>
