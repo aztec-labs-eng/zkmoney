@@ -59,6 +59,7 @@ import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
 import { IncomingRequestDetailModal } from "../../features/requests/IncomingRequestDetailModal"
 import { SharePaylinkModal } from "../../features/requests/SharePaylinkModal"
+import { RemoveRequestLinkModal } from "../../features/requests/RemoveRequestLinkModal"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { SwapExitModal } from "../../features/withdraw/SwapExitModal"
 import { swapExitReasonFor, type SwapExitReason } from "../../features/withdraw/swapRecovery"
@@ -274,8 +275,8 @@ type BridgeExit =
   | { kind: "withdrawal"; record: WithdrawalRecord }
   | { kind: "swap"; record: WithdrawalRecord; reason: SwapExitReason }
 
-/** Actionable pending-request row — Decline/Send incoming, Cancel/Remind to a contact, Share on a
- *  link (mobile still offers Cancel there; web does not, since nothing can revoke a minted link). */
+/** Actionable pending-request row — Decline/Send incoming, Cancel/Remind to a contact, Remove/Share on
+ *  a link. Remove only drops the local row: nothing can revoke a minted link. */
 export function RequestRow({
   row,
   reminded,
@@ -283,6 +284,7 @@ export function RequestRow({
   onSend,
   onCancel,
   onRemind,
+  onRemove,
   onOpen,
 }: {
   row: RequestRowView
@@ -291,6 +293,7 @@ export function RequestRow({
   onSend: (row: RequestRowView) => void
   onCancel: (id: string) => void
   onRemind: (id: string) => void
+  onRemove?: (id: string) => void
   onOpen?: () => void
 }) {
   const isLink = row.kind === "outgoingLink"
@@ -309,11 +312,10 @@ export function RequestRow({
             onClick: () => !reminded && onRemind(row.id),
           },
         ]
-      : // A minted link is a bearer document whose SIPA is already broadcast, so there is nothing
-      // local to cancel — the row offers sharing only, and expiry closes it.
-      onOpen
-      ? [{ title: "Share", actionStyle: "gradient" as const, onClick: onOpen }]
-      : []
+      : [
+          ...(onRemove ? [{ title: "Remove", onClick: () => onRemove(row.id) }] : []),
+          ...(onOpen ? [{ title: "Share", actionStyle: "gradient" as const, onClick: onOpen }] : []),
+        ]
   const content = (
     <ActivityListRow
       counterparty={isLink ? "Requested via paylink" : row.counterparty}
@@ -346,6 +348,8 @@ export interface ActivityEntry {
   pending: boolean
   /** A pending incoming contact request — Home lifts these out of the list into their own slot. */
   incomingRequest?: boolean
+  /** A request nobody has paid yet: Pending only, never Sent or Received, until money moves. */
+  unpaidRequest?: boolean
   node: ReactNode
 }
 
@@ -420,6 +424,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const [depositDetailId, setDepositDetailId] = useState<string | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
   const [cancelRequestId, setCancelRequestId] = useState<string | null>(null)
+  const [removeLinkId, setRemoveLinkId] = useState<string | null>(null)
   const [incomingDetail, setIncomingDetail] = useState<PaymentRequest | null>(null)
   // Held by value, unlike the details above: a submitted exit advances its record straight out of
   // the filtered list, and a sheet mid-submit must not go with it.
@@ -638,6 +643,7 @@ export function useActivityEntries(): ActivityEntriesState {
       ts: row.timestampMs,
       direction: row.direction,
       pending: true,
+      unpaidRequest: true,
       incomingRequest: row.kind === "incoming",
       node: (
         <RequestRow
@@ -648,6 +654,7 @@ export function useActivityEntries(): ActivityEntriesState {
           onSend={onSend}
           onCancel={onCancel}
           onRemind={onRemind}
+          onRemove={row.kind === "outgoingLink" ? setRemoveLinkId : undefined}
           onOpen={
             row.kind === "outgoingLink"
               ? () => openLinkDetail(row.id)
@@ -906,6 +913,9 @@ export function useActivityEntries(): ActivityEntriesState {
               if (row) onSend(row)
             }}
           />
+        )}
+        {removeLinkId && (
+          <RemoveRequestLinkModal requestId={removeLinkId} onClose={() => setRemoveLinkId(null)} />
         )}
         {requestLinkDetail && (
           <SharePaylinkModal
