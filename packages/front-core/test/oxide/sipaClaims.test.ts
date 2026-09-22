@@ -56,6 +56,7 @@ vi.mock("@aztec/foundation/eth-address", () => ({
 }))
 
 import { syncSipaDeposits, type SipaDepositSyncDeps } from "../../src/oxide/sipaClaims"
+import { globalEventEmitter } from "../../src/core/services/GlobalEventEmitter"
 
 const SIPA_A = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as Address
 const SIPA_B = "0xcccccccccccccccccccccccccccccccccccccccc" as Address
@@ -1622,6 +1623,53 @@ describe("syncSipaDeposits scan rationing", () => {
     expect(mocks.readSweepEvents).toHaveBeenCalledTimes(1)
   })
 
+  it("scans a replayed unfunded address on the pass that discovers it, then skips it", async () => {
+    const { deps, store } = makeDeps()
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({
+      balance: 0n,
+      scaledBalance: 0n,
+      fee: 100n,
+      fpcFundingCut: 40n,
+      sweepable: false,
+    })
+
+    expect(await syncSipaDeposits(deps)).toMatchObject({ discovered: 1, active: 1, skipped: 0 })
+    expect(mocks.readSweepEvents).toHaveBeenCalledTimes(1)
+    expect(store.records.get(SIPA_A)).toMatchObject({ replayed: true })
+
+    mocks.readSweepEvents.mockClear()
+    mocks.readSipaFundingStatus.mockClear()
+
+    expect(await syncSipaDeposits(deps)).toMatchObject({ active: 0, skipped: 1 })
+    expect(mocks.readSweepEvents).not.toHaveBeenCalled()
+    expect(mocks.readSipaFundingStatus).not.toHaveBeenCalled()
+  })
+
+  it("keeps a self-initiated record inside its fresh window on the fast lane", async () => {
+    const store = makeStore()
+    store.records.set(SIPA_A, {
+      phase: "broadcast",
+      startTime: Date.now() - 60_000,
+      messageSecret: SECRET_A.toString(),
+      lastScanAt: Date.now() - 6 * 60_000,
+    })
+    const { deps } = makeDeps(store)
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({
+      balance: 0n,
+      scaledBalance: 0n,
+      fee: 100n,
+      fpcFundingCut: 40n,
+      sweepable: false,
+    })
+
+    expect(await syncSipaDeposits(deps)).toMatchObject({ active: 1, skipped: 0 })
+    expect(mocks.readSweepEvents).toHaveBeenCalledTimes(1)
+  })
+
   it("reads the fee floor once per run however many SIPAs reach the funding probe", async () => {
     const { deps } = makeDeps()
     mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A), note(SECRET_B)])
@@ -1877,5 +1925,71 @@ describe("deposit-implementation memo", () => {
     await syncSipaDeposits(second.deps)
 
     expect(mocks.readDepositSIPAImplementation).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("syncSipaDeposits balance refresh", () => {
+  const sweptNote = () => {
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 7n, amount: 990_000n, blockNumber: 1n, txHash: TX_HASH },
+    ])
+  }
+
+  it("refreshes the chain view after a claim and holds the catch-up until it lands", async () => {
+    const { deps, tokenService } = makeDeps()
+    sweptNote()
+    let land: () => void = () => {}
+    const refreshBalance = vi.fn(() => new Promise<void>((resolve) => (land = resolve)))
+
+    const pass = syncSipaDeposits({ ...deps, refreshBalance })
+    await vi.waitFor(() => expect(refreshBalance).toHaveBeenCalledTimes(1))
+
+    expect(refreshBalance.mock.invocationCallOrder[0]).toBeGreaterThan(
+      tokenService.claimSweptDeposit.mock.invocationCallOrder[0],
+    )
+    expect(globalEventEmitter.isSyncCatchingUp()).toBe(true)
+
+    land()
+
+    expect(await pass).toMatchObject({ claimed: 1 })
+    expect(refreshBalance).toHaveBeenCalledTimes(1)
+    expect(globalEventEmitter.isSyncCatchingUp()).toBe(false)
+  })
+
+  it("completes a pass whose refresh rejects", async () => {
+    const { deps } = makeDeps()
+    sweptNote()
+    const refreshBalance = vi.fn(async () => {
+      throw new Error("node unreachable")
+    })
+
+    expect(await syncSipaDeposits({ ...deps, refreshBalance })).toMatchObject({
+      claimed: 1,
+      failed: 0,
+    })
+    expect(globalEventEmitter.isSyncCatchingUp()).toBe(false)
+  })
+
+  it("begins a catch-up only for a pass that discovers a note with no local record", async () => {
+    const begin = vi.spyOn(globalEventEmitter, "beginSyncCatchUp")
+    try {
+      const store = makeStore()
+      store.records.set(SIPA_A, {
+        phase: "broadcast",
+        startTime: Date.now(),
+        messageSecret: SECRET_A.toString(),
+        lastScanAt: Date.now(),
+      })
+      sweptNote()
+
+      await syncSipaDeposits(makeDeps(store).deps)
+      expect(begin).not.toHaveBeenCalled()
+
+      await syncSipaDeposits(makeDeps().deps)
+      expect(begin).toHaveBeenCalledTimes(1)
+    } finally {
+      begin.mockRestore()
+    }
   })
 })
