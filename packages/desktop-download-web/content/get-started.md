@@ -4,22 +4,15 @@ You can think of your account as consisting of a passkey and a tag name, like `b
 
 ## Passkey
 
-A passkey is a credential that your device or password manager holds. **Your passkey should never
-be given out.** You can unlock your passkey with your face, your fingerprint, a PIN, or a security
-key.
+A passkey is a credential that your device or password manager holds. You unlock it with your face,
+your fingerprint, a PIN, or a security key. It is what proves the wallet is yours, and it should
+never be given out.
 
-zk.money computes your master secret key from your passkey when you sign in, and keeps it in your
-browser's storage for that session; signing out removes it. That key derives your addresses and
-decrypts your notes. It does not authorise a payment: spending needs your passkey. No one in the
-system ever receives your passkey or your master secret key, and no one in the system can reset
-either.
+Your passkey provider must support the WebAuthn PRF extension. iCloud Keychain, Google Password
+Manager, 1Password and a YubiKey 5 all do.
 
 If you lose every device and credential that can produce your passkey, you lose the wallet. There is
-no escrow and no reset. Read [Trust model](/docs/trust) before you put funds into
-zk.money.
-
-Your passkey provider must support the WebAuthn PRF extension. These credential providers support
-the WebAuthn PRF extension: iCloud Keychain, Google Password Manager, 1Password, and a YubiKey 5.
+no escrow and no reset. Read [Trust model](/docs/trust) before you put funds into zk.money.
 
 ## Your tag
 
@@ -33,23 +26,22 @@ zk.money system, inside of the Aztec Network.** See [Privacy](/docs/privacy).
 ## What you need to get started
 
 - A passkey that supports the WebAuthn PRF extension.
-- A first deposit of $15 in DAI. $5 of this covers the fees: the one-time tag fee and a small network
-  fee. The remaining $10 opens your balance.
-  - Note: the sign-up flow has two ways to avoid the one-time tag fee. (1) Prove that you own a
-    wallet from the prior zk.money system that sunset in 2024. (2) Get three people to claim
-    zk.money tags through your share link. Either one claims your tag for free. The first deposit of
-    at least $5 is still required.
+- A first deposit of at least $15 in DAI. Claiming a tag costs $4.90, and an additional $0.10 goes
+  to the fee-paying contract, so $15 leaves you with $10.
+  - Note: the sign-up flow has two ways to waive the $4.90 tag fee. (1) Prove that you own a wallet
+    from the prior zk.money system that sunset in 2024. (2) Get three people to claim zk.money tags
+    through your share link. A first deposit of at least $5 in DAI is still required, and you'll pay
+    $0.60 in fees, so $5 leaves you with $4.40.
 
 ## How to get started
 
 1. Navigate to the sign-up flow.
 2. You type the tag you want.
 3. You create a passkey. You confirm with your face, your fingerprint, or your key.
-4. You make a first deposit of $15 in DAI, of which $5 is the network fee plus the one-time tag fee, unless
-   that tag fee has been waived by proving ownership of a wallet from the prior zk.money system or by
-   three people claiming tags through your share link. You pay the
-   Ethereum gas on that deposit. The fees come out of the deposit, and the rest becomes your balance.
-5. Your tag becomes active. The claim usually settles in about one minute. The wallet tells you when
+4. You send a first deposit of at least $15 in DAI, and pay the Ethereum gas on it. $5 of it covers
+   the tag and the fees, so $15 leaves you with $10. If your tag fee is waived, zk.money asks for $5
+   instead.
+5. Your tag becomes active. The claim usually settles in about one minute. zk.money tells you when
    it takes longer.
 
 ## Troubleshooting failed sign-ups
@@ -64,8 +56,7 @@ If a sign-up does not finish, one of these is usually the cause:
 
 ## Keeping access to your wallet
 
-Your master secret key is computed from your passkey, so keeping your passkey is keeping your
-wallet. No one in the system can restore it for you.
+Keeping your passkey is keeping your wallet. No one in the system can restore it for you.
 
 Do these things today:
 
