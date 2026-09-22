@@ -141,12 +141,12 @@ export function WithdrawalDetailModal({
         </DepositFact>
         {record.l2TxHash ? (
           <DepositHashFact
-            label="Tx Hash"
+            label="Tx hash"
             hash={record.l2TxHash}
             url={l2TxUrl(config.network, config.nodeUrl, record.l2TxHash)}
           />
         ) : (
-          <DepositFact label="Tx Hash">
+          <DepositFact label="Tx hash">
             <b>--</b>
           </DepositFact>
         )}

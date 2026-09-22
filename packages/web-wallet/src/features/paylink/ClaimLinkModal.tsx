@@ -80,7 +80,7 @@ export function ClaimLinkModal({
           <ConfirmationSheetDetailRow label="Date" value={rowTimestamp(Date.now())} />
           {link.txHash && (
             <ConfirmationSheetDetailRow
-              label="Tx Hash"
+              label="Tx hash"
               value={
                 <a
                   className="ww-request-detail__hash"

@@ -166,7 +166,7 @@ export function RequestDetailModal({
           {row.note && <ConfirmationSheetDetailRow label="Note" value={row.note} />}
           <ConfirmationSheetDetailRow label="Request date" value={rowTimestamp(row.createdAt)} />
           <ConfirmationSheetDetailRow
-            label="Tx Hash"
+            label="Tx hash"
             value={
               txHash ? (
                 <a

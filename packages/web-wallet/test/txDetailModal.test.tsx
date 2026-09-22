@@ -1,7 +1,7 @@
 /**
- * The transaction detail sheet: chrome header, Type / Amount / Note / Date / Tx Hash / Status card,
+ * The transaction detail sheet: chrome header, Type / Amount / Note / Date / Tx hash / Status card,
  * and the "See all transactions" jump to the counterparty's chat (hidden inside that chat and on
- * pending rows). The explorer is reachable through the Tx Hash row alone.
+ * pending rows). The explorer is reachable through the Tx hash row alone.
  */
 import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -119,7 +119,7 @@ describe("TxDetailModal", () => {
 
     expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Received")
     expect(container.querySelector(".ww-pay__handle")?.textContent).toBe("Private Money")
-    expect(labels()).toEqual(["Amount", "Date", "Tx Hash", "Status"])
+    expect(labels()).toEqual(["Amount", "Date", "Tx hash", "Status"])
     expect(value("Amount")).toBe("$100.00")
     expect(value("Status")).toBe("Completed")
     expect(links()).toEqual([`https://l2.example/tx/${HASH}`])
@@ -139,7 +139,7 @@ describe("TxDetailModal", () => {
 
     expect(container.querySelector("[data-testid='avatar']")?.textContent).toBe("Cypher Girl")
     expect(container.querySelector(".ww-pay__handle")?.textContent).toBe("cyphergirl.zk.money")
-    expect(labels()).toEqual(["Amount", "Note", "Date", "Tx Hash", "Status"])
+    expect(labels()).toEqual(["Amount", "Note", "Date", "Tx hash", "Status"])
     expect(value("Note")).toBe("Pizza dinner")
 
     expect(seeAll()?.textContent).toBe("See all transactions")
@@ -180,7 +180,7 @@ describe("TxDetailModal", () => {
 
     expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Send")
     expect(value("Date")).toBe("--")
-    expect(value("Tx Hash")).toBe("--")
+    expect(value("Tx hash")).toBe("--")
     expect(value("Status")).toBe("Sending")
     expect(links()).toEqual([])
     expect(seeAll()).toBeNull()

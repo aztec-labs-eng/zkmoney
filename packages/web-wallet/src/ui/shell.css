@@ -2046,18 +2046,24 @@
   width: 168px;
   margin-bottom: 24px;
 }
+/* The bar stays 8px; the padding grows the tap target around it without moving the row. */
 .ww-carousel__dot {
   position: relative;
   flex: 1;
   height: 8px;
+  box-sizing: content-box;
+  padding-block: 8px;
+  margin-block: -8px;
   border-radius: 999px;
   overflow: hidden;
   background: rgba(253, 253, 253, 0.25);
+  background-clip: content-box;
+  cursor: pointer;
 }
 .ww-carousel__dot::after {
   content: "";
   position: absolute;
-  inset: 0 auto 0 0;
+  inset: 8px auto 8px 0;
   width: 100%;
   border-radius: 999px;
   background: #fdfdfd;
@@ -2068,6 +2074,15 @@
   animation: ww-carousel-progress var(--carousel-slide-duration) linear forwards;
 }
 .ww-carousel__dot--complete::after {
+  transform: scaleX(1);
+}
+/* Picking a slide stops the timer: filling every dot up to the current one would then read as
+   elapsed time with nothing elapsing, so only the current slide's dot fills. */
+.ww-carousel__dot--static::after {
+  animation: none;
+  transform: scaleX(0);
+}
+.ww-carousel__dot--static.ww-carousel__dot--active::after {
   transform: scaleX(1);
 }
 @keyframes ww-carousel-progress {
@@ -2234,6 +2249,14 @@
   padding: 12px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.05);
+}
+/* Send and Receive are sibling tabs whose contact lists differ — Receive shows only @tag contacts.
+   The empty state holds a one-row group's height (12px padding, a 48px row, 12px padding) so what
+   follows it does not move when you switch. */
+.ww-contacts__empty {
+  display: flex;
+  align-items: center;
+  min-height: 72px;
 }
 /* Create-sheet modal content: icon badge over a centered title, then the step's fields. */
 .ww-create-modal__body {
@@ -3872,6 +3895,38 @@
   font-size: 11px;
   line-height: 1.4;
   color: #f5d547;
+}
+
+/* Proving overlay — the bar steps between reported stages, so it has no transition. */
+.ww-proving {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 32px;
+  text-align: center;
+  --sheet-pad-bottom: 32px;
+}
+.ww-proving__percent {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.ww-proving__stage {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.ww-proving__track {
+  width: 100%;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+}
+.ww-proving__fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #a000ff 0%, #4d7cff 100%);
 }
 
 /* Transaction detail modal. */

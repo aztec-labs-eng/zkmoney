@@ -277,7 +277,7 @@ export async function recoverDeposit(
 ): Promise<Hex> {
   const config = getConfig()
   if (record.l1ChainId !== config.l1ChainId)
-    throw new Error("Switch to the deposit’s original chain before recovery")
+    throw new Error("Switch to the deposit's original chain before recovery")
   const publicClient = l1PublicClient(config)
   const tuple = await getOxideTuple(config)
   const token = requireTupleField(tuple, "token") as Address
@@ -322,7 +322,7 @@ export async function recoverDeposit(
       bootstrap.address,
     )
     if (predicted.toLowerCase() !== record.origin.recoveryAccount.toLowerCase())
-      throw new Error("Wallet keys do not match this deposit’s recovery account")
+      throw new Error("Wallet keys do not match this deposit's recovery account")
     const code = await reader.getCode(predicted)
     if (!code || code === "0x")
       accountInitCode = encodeAccountInitCode(record.origin.accountFactory, bootstrap.address)

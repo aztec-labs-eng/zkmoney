@@ -15,8 +15,8 @@ import { depositIntoWallet, navigateTo, pollBalance, walletBalance } from "../su
  * the sandbox relayer finalizes it through the Atlatl Pool. The L1 token balance of a recipient
  * nothing else in the suite touches is the only assertion that cannot be faked by local state.
  *
- * The burn hands off at the passkey ceremony — the modal closes and the record's own row carries
- * the rest — so everything after `Confirm Withdrawal` is asserted on the durable record, not the UI.
+ * After the passkey ceremony, the proving overlay stays visible until the burn mines. The detail
+ * sheet then tracks finalization; the durable record and L1 balance verify that it completed.
  */
 const DEPOSIT_TOKENS = 40n
 const WITHDRAW_AMOUNT = "10"
@@ -53,7 +53,7 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
   await page.getByPlaceholder(/^Minimum/).fill(WITHDRAW_AMOUNT)
   await page.getByRole("button", { name: "Withdraw money" }).click()
   await expect(page.getByText("To", { exact: true })).toBeVisible()
-  const confirm = page.getByRole("button", { name: "Confirm Withdrawal" })
+  const confirm = page.getByRole("button", { name: "Confirm withdrawal" })
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
   await confirm.click()
 
@@ -81,6 +81,11 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
     )
     .toBe(true)
   await expect.poll(async () => (await withdrawals(page))[0]?.phase, CHAIN_READ_POLL).toBe("done")
+
+  const details = page.getByRole("dialog", { name: "Withdrawal details", exact: true })
+  await expect(details.getByText("Paid", { exact: true })).toBeVisible()
+  await details.getByRole("button", { name: "Close", exact: true }).click()
+  await expect(details).toBeHidden()
 
   // The burn came out of the wallet, not out of thin air.
   await navigateTo(page, "Home")

@@ -42,10 +42,15 @@ export function pendingDepositRecord(
 /** What a placeholder only guesses at. A USDC transfer must not come back reading as a DAI one. */
 const PLACEHOLDER_FIELDS = ["amount", "tokenSymbol", "tokenDecimals", "tokenAddress", "phase"]
 
-/** Fields the store actually knows. A placeholder is `broadcast` with a zero amount. A zero amount
- *  in any other phase is settled, a recovered deposit among them, and keeps its own fields. */
+/** The phases a zero-amount record can be in before anything was sent to the address: resolution
+ *  seeds one the moment it derives the address, and pooled discovery writes the other. */
+const PLACEHOLDER_PHASES = ["resolved", "broadcast"]
+
+/** Fields the store actually knows. A placeholder carries a zero amount in a phase that precedes
+ *  any transfer. A zero amount in any other phase is settled, a recovered deposit among them, and
+ *  keeps its own fields. */
 function knownFields(stored: SIPADepositRecord): Partial<SIPADepositRecord> {
-  const placeholder = stored.phase === "broadcast" && Number(stored.amount) === 0
+  const placeholder = PLACEHOLDER_PHASES.includes(stored.phase) && Number(stored.amount) === 0
   const entries = Object.entries(stored).filter(([key, value]) => {
     if (value === undefined || value === null || value === "") return false
     return !(placeholder && PLACEHOLDER_FIELDS.includes(key))

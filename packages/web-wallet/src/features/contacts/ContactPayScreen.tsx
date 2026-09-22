@@ -28,6 +28,11 @@ import { PayModalChrome } from "../../ui/PayModalChrome"
 import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { openNotificationsPanel } from "../../ui/NotificationsPanel"
+import {
+  advanceProvingSession,
+  endProvingSession,
+  startProvingSession,
+} from "../proving/provingSession"
 import { trackSendProgress } from "../notifications/txProgress"
 import { runContactPay, type PayStage } from "./contactPay"
 import { useUserFlowActive } from "../provingGate"
@@ -142,7 +147,12 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   useEffect(() => {
     if (phase !== "working" || !isSend) return
     const onSigning = () => setBeat("signing")
-    const onSigned = (e: { failed?: boolean }) => !e.failed && handOff()
+    const onSigned = (e: { failed?: boolean }) => {
+      if (e.failed) return
+      // No cancel: this fires at `signing-end`, past the last stage a cancel can be honoured on.
+      startProvingSession("send")
+      handOff()
+    }
     provingProgress.on("signing-start", onSigning)
     provingProgress.on("signing-end", onSigned)
     return () => {
@@ -210,10 +220,13 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
               note: note.trim() || undefined,
             },
         (s) => {
+          // Only here. `submitting` lands after the send has mined, and cancelling there would
+          // leave the row pending and skip the request it fulfilled.
           if (s === "proving" && cancelled.current) throw cancellation
           outcome.updateStage(s)
           setStage(s)
           progress?.stage(s)
+          advanceProvingSession(s)
         },
       )
       outcome.finish()
@@ -259,6 +272,8 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
       showReportableError(e, isSend ? "contact:send" : "contact:request")
       setFailedOnce(true)
       setPhase("confirm")
+    } finally {
+      endProvingSession()
     }
   }
 
