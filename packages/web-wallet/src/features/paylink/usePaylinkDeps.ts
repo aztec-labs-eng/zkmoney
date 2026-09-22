@@ -133,7 +133,8 @@ export function useLinkVoucher(
  *
  * A `failed` record is not one: the cash-out throws only pre-mine, so the escrow still holds the
  * funds and the link can be cashed out again. Reporting it would tell the holder they withdrew and
- * take away the retry, with the money still sitting there.
+ * take away the retry, with the money still sitting there. Nor is a registration burn: the link
+ * paid for this wallet's own account, and the signup that started it is still on screen.
  */
 export function useLinkWithdrawal(
   link: PaymentLink | null | undefined,
@@ -151,7 +152,10 @@ export function useLinkWithdrawal(
   return useMemo(
     () =>
       identity
-        ? records.find((r) => r.phase !== "failed" && r.paylinkId === identity.id)
+        ? records.find(
+            (r) =>
+              r.phase !== "failed" && r.intent !== "registration" && r.paylinkId === identity.id,
+          )
         : undefined,
     [records, identity],
   )

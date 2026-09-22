@@ -163,6 +163,7 @@ describe("a registration-funding claim's burn record", () => {
       operationId: sdkOptions().operationId,
       recipient: "0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC",
       source: "paylink",
+      intent: "registration",
       amount: "0.61",
       rawAmount: BURN.toString(),
       processorTip: WITHDRAW_PROCESSOR_TIP.toString(),

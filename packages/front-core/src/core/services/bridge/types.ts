@@ -162,6 +162,9 @@ export interface WithdrawalRecord {
   /** The burn spent a paylink escrow (`claim_to_l1`), not the account balance. */
   source?: "paylink"
 
+  /** The burn funded this wallet's own registration SIPA (a ticket signup), not a cash-out. */
+  intent?: "registration"
+
   /**
    * Recreated from the burn's `Withdraw` event by a rescan (`rebuildWithdrawals`), not written at
    * Confirm: no submit-time quote, no processor tip and no funding cut, and `startTime` is the

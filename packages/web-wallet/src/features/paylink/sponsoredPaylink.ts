@@ -876,6 +876,7 @@ async function seedRegistrationBurn(
     recipient: getAddress(slice.l1Recipient.toString()),
     recipientProvenance: "saved-recipient",
     source: "paylink",
+    intent: "registration",
     paylinkId: paylinkIdentity(params),
     amount: formatUnits(slice.target, tokenDecimalsForNetwork(getConfig().network)),
     rawAmount: slice.amount.toString(),
