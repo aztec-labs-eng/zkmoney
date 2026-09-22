@@ -14,12 +14,11 @@ import { getConfig } from "../../config/env"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
-import { SupportIdModal } from "../SupportIdModal"
 import { ContractAddressesModal } from "../ContractAddressesModal"
 import { useHideBalances } from "../prefs"
 
 // ponytail: mirrors wallet-mobile PROFILE_EXTERNAL_URLS; hoist to config once a FAQ page exists.
-const FAQ_URL = "https://obsidion.xyz/support"
+const FAQ_URL = "https://docs.zk.money/docs/faq"
 const X_URL = "https://x.com/AztecLabs_"
 
 function Trailing({ children }: { children: string }) {
@@ -52,7 +51,7 @@ export function SettingsScreen() {
   const identity = loadWalletIdentity()
   const [hideBal, setHideBal] = useHideBalances()
   const { value: consent, setValue: setConsent } = useConfigValue("analyticsConsent")
-  const [modal, setModal] = useState<"feedback" | "bug" | "supportId" | "contracts">()
+  const [modal, setModal] = useState<"feedback" | "bug" | "contracts">()
 
   return (
     <div className="ww-panel ww-panel--settings">
@@ -78,7 +77,18 @@ export function SettingsScreen() {
           <IconCircle name="megaphone" glyphSize={24} />
           <span className="ww-settings__banner-text">
             <span>Help us improve zk.money</span>
-            <span>How do you find the wallet?</span>
+          </span>
+          <Icon name="chevron-right" size={16} color="#fff" />
+        </button>
+
+        <button
+          type="button"
+          className="zkm-btn-reset ww-settings__banner ww-settings__banner--bug"
+          onClick={() => setModal("bug")}
+        >
+          <IconCircle name="bug" glyphSize={24} />
+          <span className="ww-settings__banner-text">
+            <span>Report a bug</span>
           </span>
           <Icon name="chevron-right" size={16} color="#fff" />
         </button>
@@ -112,18 +122,6 @@ export function SettingsScreen() {
         </Section>
 
         <Section label="Others">
-          <SettingsRow
-            icon="bug"
-            label="Report a bug"
-            onClick={() => setModal("bug")}
-            trailing={<RowChevron />}
-          />
-          <SettingsRow
-            icon="fingerprint"
-            label="Support ID"
-            onClick={() => setModal("supportId")}
-            trailing={<RowChevron />}
-          />
           <ExternalLink icon="info-circle" label="FAQs" href={FAQ_URL} />
         </Section>
 
@@ -145,7 +143,6 @@ export function SettingsScreen() {
 
       {modal === "feedback" && <FeedbackModal onClose={() => setModal(undefined)} />}
       {modal === "bug" && <BugReportModal onClose={() => setModal(undefined)} />}
-      {modal === "supportId" && <SupportIdModal onClose={() => setModal(undefined)} />}
       {modal === "contracts" && <ContractAddressesModal onClose={() => setModal(undefined)} />}
     </div>
   )

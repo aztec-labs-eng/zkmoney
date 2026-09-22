@@ -147,7 +147,7 @@ export async function recoverSipaDeposit(
     throw new Error(
       record.tokenAddress
         ? "This deposit has already been swept. It will appear in your balance shortly."
-        : "This deposit reads as already swept, but it predates token tracking — if it was made on an older deployment, contact support before assuming the funds moved.",
+        : "This deposit reads as already swept, but it predates token tracking — if it was made on an older deployment, report it from Settings before assuming the funds moved.",
     )
   }
   const hash = await (deps.run ?? runSipaRecovery)({

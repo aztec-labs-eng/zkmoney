@@ -4104,6 +4104,12 @@
   background: linear-gradient(90deg, #9c04ff, #0693ff);
   text-align: left;
 }
+/* The bug report is the same banner in a cooler gradient, so the two read as a pair without
+   competing for the eye. */
+.ww-shell .ww-settings__banner--bug {
+  background: linear-gradient(90deg, #4b2fd6, #0b6fd0);
+  margin-top: 8px;
+}
 .ww-settings__banner-text {
   flex: 1;
   display: flex;
