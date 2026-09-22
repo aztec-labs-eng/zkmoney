@@ -673,8 +673,7 @@ export function useActivityEntries(): ActivityEntriesState {
       node: (
         <ActivityListRow
           key={row.id}
-          counterparty={row.counterparty}
-          counterpartyBadge="Requested"
+          counterparty="Requested via paylink"
           timestamp={rowTimestamp(row.timestampMs)}
           amount={row.amount}
           statusLabel="Paid"
