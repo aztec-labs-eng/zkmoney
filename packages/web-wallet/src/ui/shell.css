@@ -2450,19 +2450,6 @@
   font-size: 18px;
   font-weight: 600;
 }
-.ww-claim-modal__or {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.ww-claim-modal__or::before,
-.ww-claim-modal__or::after {
-  content: "";
-  flex: 1;
-  border-top: 1px solid var(--border-hairline);
-}
 /* Claim sheet: the beats before the notification row takes over. */
 .ww-claim-proving {
   align-items: center;

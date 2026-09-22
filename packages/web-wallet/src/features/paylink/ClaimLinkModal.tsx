@@ -5,7 +5,6 @@ import {
   PrimaryGradientButton,
   StatusBadge,
 } from "@obsidion/web-ds"
-import appleLogo from "../../assets/paylink/apple-logo.png"
 import googleLogo from "../../assets/paylink/google-logo.png"
 import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
@@ -30,8 +29,7 @@ const BEAT_LABEL: Record<ClaimBeat, string> = {
 
 /**
  * Claim prompt for an inbound paylink, shown over Home (ULT-671 page 6). Direct flavor offers
- * Decline / Accept; email flavor offers Claim with Google (the zkJWT path) and a Claim with Apple
- * stub. Declining only dismisses the prompt — the link stays claimable from its URL. The claim
+ * Decline / Accept; email flavor offers Claim with Google (the zkJWT path). Declining only dismisses the prompt — the link stays claimable from its URL. The claim
  * itself runs through useClaimLinkFlow, which swaps this prompt for ClaimProvingModal.
  */
 export function ClaimLinkModal({
@@ -39,7 +37,6 @@ export function ClaimLinkModal({
   claimableInSec,
   onClose,
   onClaim,
-  onClaimApple,
   onClaimToL1,
 }: {
   link: PaymentLink
@@ -47,7 +44,6 @@ export function ClaimLinkModal({
   claimableInSec?: number
   onClose: () => void
   onClaim: () => void
-  onClaimApple: () => void
   /** Open the external-wallet claim sheet instead of claiming into the wallet. */
   onClaimToL1?: () => void
 }) {
@@ -129,16 +125,6 @@ export function ClaimLinkModal({
             >
               <img src={googleLogo} alt="" width={20} height={20} />
               {link.commitment ? "Claim with Google" : "Reading link…"}
-            </button>
-            <span className="ww-claim-modal__or">or</span>
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-brand-claim-btn"
-              disabled={busy}
-              onClick={onClaimApple}
-            >
-              <img src={appleLogo} alt="" width={16} height={20} />
-              Claim with Apple
             </button>
           </div>
         ) : (

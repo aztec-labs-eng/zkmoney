@@ -299,14 +299,6 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       .finally(() => running.delete(owned))
   }
 
-  const claimWithApple = () => {
-    showErrorModal({
-      title: "Not available yet",
-      message: "Claiming with Apple is coming soon — use Google for now.",
-      context: "paylink:claim",
-    })
-  }
-
   const dismiss = () => {
     if (fragment) clearClaimStash(fragment)
     onDone()
@@ -338,7 +330,6 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         claimableInSec={claimableInSec}
         onClose={dismiss}
         onClaim={claim}
-        onClaimApple={claimWithApple}
         onClaimToL1={() => setL1Open(true)}
       />
     )

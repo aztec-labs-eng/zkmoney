@@ -199,18 +199,15 @@ describe("useClaimLinkFlow", () => {
     expect(claimSponsoredLink).not.toHaveBeenCalled()
   })
 
-  it("renders the email flavor with Google and a stubbed Apple claim", async () => {
+  it("renders the email flavor with Google as the only sign-in", async () => {
     decodeLink.mockReturnValue({ ...directLink, flavor: "email", email: "satoshi@gmail.com" })
     await render()
     expect(container.textContent).toContain(
       "Confirm satoshi@gmail.com to securely receive funds in your account",
     )
-    expect(container.textContent).toContain("or")
     expect(button("Claim with Google")).toBeDefined()
-    await act(async () => button("Claim with Apple")?.click())
-    expect(showErrorModal).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Not available yet" }),
-    )
+    // Apple sign-in has no web flow yet; a button that can only say "not available" is not offered.
+    expect(button("Claim with Apple")).toBeUndefined()
     expect(claimSponsoredLink).not.toHaveBeenCalled()
   })
 
