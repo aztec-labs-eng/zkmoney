@@ -7,7 +7,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import "../../design-system/src/styles/styles.css"
 import "./app.css"
 import { App } from "./App"
-import { prefetchEligibilityTree } from "./eligibility"
 import { captureInviteParam } from "./invites"
 import { captureTrafficSource } from "./lib/trafficSource"
 import { preloadImages } from "./preloadImages"
@@ -18,7 +17,6 @@ import { wagmiAdapter } from "./wallet/config"
 captureTrafficSource()
 captureInviteParam()
 preloadImages()
-prefetchEligibilityTree()
 
 if (discardIncompatibleCampaignSession()) {
   setJoined(false)

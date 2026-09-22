@@ -117,9 +117,11 @@ export async function ensureFreshChecker(): Promise<EligibilityChecker> {
 }
 
 /**
- * Download the tree and build the checker as soon as the app starts (off the first paint via
- * idle callback), so opening a verify modal answers address checks instantly and visibly without
- * any network round trip. Failures are swallowed; the first lookup retries via getChecker().
+ * Download the tree and build the checker from the sheet that uses it, off the first paint via an
+ * idle callback, so an address pasted a moment later is answered without a network round trip.
+ * Only that sheet calls this: the leaf hashes are megabytes at the real list's size, and a visitor
+ * who never verifies never fetches them. Failures are swallowed; the first lookup retries via
+ * getChecker().
  */
 export function prefetchEligibilityTree(): void {
   const whenIdle = (fn: () => void) =>
