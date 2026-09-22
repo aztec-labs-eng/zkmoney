@@ -16,11 +16,19 @@
   position: relative;
   display: flex;
   min-height: 100vh;
-  min-height: 100dvh;
+  /* svh, not dvh: dvh re-resolves as Safari collapses its toolbars, and a page whose own height
+     changes mid-scroll reflows on every frame of that animation. Overlays that must track the
+     visible area keep dvh below. */
+  min-height: 100svh;
   background: var(--surface-dark);
   font-family: var(--font-body);
   isolation: isolate;
 }
+/*
+ * Fixed, and staying that way: iOS 26 shifts fixed elements as Safari minimises its address bar
+ * (WebKit 297779, a system component bug fixed in 26.1), but taking the glow out of the viewport's
+ * frame moves the desktop sidebar's own layout enough to break the laptop sign-out walk.
+ */
 .ww-shell__glow {
   position: fixed;
   top: 0;
@@ -31,6 +39,7 @@
   opacity: 0.5;
   pointer-events: none;
   z-index: -1;
+  will-change: transform;
 }
 
 .ww-brand {
@@ -1083,11 +1092,11 @@
   }
   .ww-main {
     height: auto;
-    min-height: 100dvh;
+    min-height: 100svh;
     overflow: visible;
   }
   .ww-content {
-    min-height: 100dvh;
+    min-height: 100svh;
     padding: calc(16px + var(--ww-safe-area-top)) calc(16px + var(--ww-safe-area-right))
       calc(24px + var(--ww-safe-area-bottom)) calc(16px + var(--ww-safe-area-left));
     gap: 24px;

@@ -32,5 +32,10 @@ export const config: VercelConfig = {
       source: "/assets/(.*)",
       headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
     },
+    {
+      // The eligibility leaf hashes are named by the root they hash to, so a rotation is a new name.
+      source: "/eligibility/(.*)",
+      headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+    },
   ],
 }

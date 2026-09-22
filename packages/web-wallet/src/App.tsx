@@ -210,12 +210,7 @@ function AccountGate() {
       </div>
     )
   // Demo mode never boots a PXE, so no contract service is ever created.
-  if (bootStatus === "booting" || (!contractService && !isDemoMode()))
-    return (
-      <div style={{ minHeight: "100dvh", display: "flex", flexDirection: "column" }}>
-        <BootSplash />
-      </div>
-    )
+  if (bootStatus === "booting" || (!contractService && !isDemoMode())) return <BootSplash />
   return (
     <AccountProvider useAuthenticator={useAuthenticator}>
       <Outlet />
@@ -312,12 +307,7 @@ export function NameGate() {
   if (!isDemoMode()) {
     // Not yet known: the services are booting or the first L1 read is in flight. A registered
     // account spends a few seconds here on every cold load, so it reads as loading, not pending.
-    if (registrationPending === undefined)
-      return (
-        <div style={{ padding: 24 }}>
-          <BootSplash />
-        </div>
-      )
+    if (registrationPending === undefined) return <BootSplash />
     if (registrationPending) return <NameRequiredScreen pending />
   }
   return <Outlet />

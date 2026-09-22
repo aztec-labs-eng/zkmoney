@@ -486,13 +486,13 @@ export function OnboardingScreen({
   }, [asked, routeHandle, entryCohort])
 
   /**
-   * Signup lives on the campaign, so the wallet keeps no invitation to land on. A visit with
-   * nothing to act on — no name in the URL, no hand-off, no reservation in flight, no account in
-   * this browser — leaves for the campaign's landing rather than offering a signup of its own,
-   * which is where closing a sheet used to strand people. An account already entered here stays:
-   * a nameless one registers its name on this step (RegisterNameCard), asserting the passkey it
-   * owns, and the campaign cannot sign that passkey in. A build with no campaign (a local pair, a
-   * self-hosted wallet) has nowhere to send them, so it keeps the step.
+   * Signup lives on the campaign, so the wallet keeps no invitation to land on. A visit that is
+   * not the campaign's hand-off and has no reservation in flight leaves for the campaign's landing
+   * rather than offering a signup of its own, which is where closing a sheet used to strand people.
+   * An account already entered here stays: a nameless one registers its name on this step
+   * (RegisterNameCard), asserting the passkey it owns, and the campaign cannot sign that passkey
+   * in. A build with no campaign (a local pair, a self-hosted wallet, the e2e) has nowhere to send
+   * them, so it keeps the step.
    */
   const leaveForCampaign = (): boolean => {
     if (mock || embedded || !config.campaignUrl) return false
@@ -504,7 +504,10 @@ export function OnboardingScreen({
     return true
   }
   useEffect(() => {
-    if (routeHandle || passkeyEntry || openRecord || recoveryVisit || resuming) return
+    // A name in the path is not an invitation to sign up: only the campaign's hand-off is, so a
+    // link typed, shared or kept from an older build goes back there. A signup already in flight
+    // stays — its record, its recovery and its resume are the wallet's own to finish.
+    if (passkeyEntry || openRecord || recoveryVisit || resuming) return
     if (loadWalletIdentity()) return
     leaveForCampaign()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a bare visit is decided at mount
@@ -940,19 +943,15 @@ export function OnboardingScreen({
   const [awaitingEntry, setAwaitingEntry] = useState(false)
   const [holdExpired, setHoldExpired] = useState(false)
   /**
-   * Everything the intro waits on. The hand-off itself: work in flight, a tap still owed, or a
-   * wallet that has not booted, none of which has an account yet to enter on. Then the deferred
-   * broadcast behind the claim, which is what the relayer sweeps from — entering before it lands
-   * opens the wallet on an address whose registration has not been published.
+   * Everything the intro waits on: work in flight, a tap still owed, or a wallet that has not
+   * booted, none of which has an account yet to enter on. The deferred broadcast is not among
+   * them. Its deposit address is valid before it lands, funds waiting at the counterfactual
+   * address for a later tick to re-broadcast, and Home's activation hero owns everything left to
+   * say from there, down to an address that never published.
    */
   const notReady = () =>
     !holdExpired &&
-    (modalBusy ||
-      tapPending.current ||
-      !silentTried.current ||
-      !obsidionWallet ||
-      !contractService ||
-      broadcastDoneRef.current !== undefined)
+    (modalBusy || tapPending.current || !silentTried.current || !obsidionWallet || !contractService)
   // Nothing here is allowed to hold forever: the record is durable, and Home's activation sheet
   // carries the address and the re-broadcast from here.
   useEffect(() => {
@@ -974,7 +973,7 @@ export function OnboardingScreen({
     handoffTried.current = false
     setStepNow(held && held !== "allset" && held !== "pending" ? held : "terms")
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reacts to the op ending, read fresh
-  }, [awaitingEntry, modalBusy, broadcastInFlight, obsidionWallet, contractService, holdExpired])
+  }, [awaitingEntry, modalBusy, obsidionWallet, contractService, holdExpired])
   const handoffTried = useRef(false)
   const startHandoff = () => {
     if (handoffTried.current || handoffDone()) return
