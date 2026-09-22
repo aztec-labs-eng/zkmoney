@@ -6,10 +6,10 @@
  * in-process over Postgres, the proof is real, the L1 contracts are the harness's registration stack.
  */
 import { execSync } from "node:child_process"
-import { readFileSync, readdirSync } from "node:fs"
+import { readFileSync, readdirSync, rmSync } from "node:fs"
 import { resolve } from "node:path"
 import type { AddressInfo } from "node:net"
-import { createHash } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { encodeAbiParameters, keccak256, toBytes, toHex, type Address, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
@@ -105,9 +105,10 @@ const CIRCUIT_PATH = resolve(
   "../../../contracts/src/artifacts/target/golden_ticket/golden_ticket.json",
 )
 const MIGRATIONS = resolve(__dirname, "../../../backend/account-service/src/db/migrations")
-const DB_PORT = Number(process.env.GOLDEN_TICKET_E2E_DB_PORT ?? 5437)
-const DB_CONTAINER = "golden-ticket-e2e-db"
-const DATABASE_URL = `postgres://postgres:postgres@localhost:${DB_PORT}/golden_ticket_e2e`
+/** One container per run, so two runs on one Docker daemon never remove each other's database. */
+const DB_CONTAINER = `golden-ticket-e2e-db-${process.pid}-${randomBytes(4).toString("hex")}`
+/** Unset, Docker picks a free host port; set, the run binds this one. */
+const DB_PORT = process.env.GOLDEN_TICKET_E2E_DB_PORT
 const E2E_TIMEOUT = 20 * 60_000
 
 const DOMAIN_OWNER_PK = generatePrivateKey()
@@ -115,32 +116,72 @@ const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PK)
 const preimageHash = (preimage: string) =>
   `0x${createHash("sha256").update(preimage, "utf-8").digest("hex")}` as Hex
 
+let dbStarted = false
+
+/**
+ * This run's database: brought up, waited for, then migrated once. The migrations are not
+ * idempotent, so they run only against a server that answered, and one that fails reports itself
+ * instead of being replayed from the top until the wait gives up.
+ */
 async function startPostgres(): Promise<void> {
-  execSync(`docker rm -f ${DB_CONTAINER} 2>/dev/null || true`, { stdio: "pipe" })
+  const publish = DB_PORT ? `-p ${Number(DB_PORT)}:5432` : "-p 127.0.0.1::5432"
   execSync(
     `docker run -d --name ${DB_CONTAINER} -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres ` +
-      `-e POSTGRES_DB=golden_ticket_e2e -p ${DB_PORT}:5432 --tmpfs /var/lib/postgresql/data postgres:16-alpine`,
+      `-e POSTGRES_DB=golden_ticket_e2e ${publish} --tmpfs /var/lib/postgresql/data postgres:16-alpine`,
     { stdio: "pipe" },
   )
-  process.env.DATABASE_URL = DATABASE_URL
+  dbStarted = true
+  const port = DB_PORT ? Number(DB_PORT) : hostPort()
+  process.env.DATABASE_URL = `postgres://postgres:postgres@127.0.0.1:${port}/golden_ticket_e2e`
+  await waitForPostgres(port)
+  const pool = createPool()
+  try {
+    for (const file of readdirSync(MIGRATIONS)
+      .filter((f) => f.endsWith(".sql"))
+      .sort()) {
+      await pool.query(readFileSync(resolve(MIGRATIONS, file), "utf-8"))
+    }
+  } finally {
+    await pool.end().catch(() => undefined)
+  }
+}
+
+/** The host port Docker mapped this run's container to. */
+function hostPort(): number {
+  const out = execSync(`docker port ${DB_CONTAINER} 5432/tcp`, { stdio: "pipe" }).toString()
+  const port = out
+    .split("\n")
+    .map((line) => /:(\d+)\s*$/.exec(line)?.[1])
+    .find(Boolean)
+  if (!port) throw new Error(`docker port ${DB_CONTAINER} gave no host port: ${out}`)
+  return Number(port)
+}
+
+async function waitForPostgres(port: number): Promise<void> {
   const deadline = Date.now() + 30_000
+  let last: unknown
   while (Date.now() < deadline) {
     const pool = createPool()
     try {
       await pool.query("SELECT 1")
-      for (const file of readdirSync(MIGRATIONS)
-        .filter((f) => f.endsWith(".sql"))
-        .sort()) {
-        await pool.query(readFileSync(resolve(MIGRATIONS, file), "utf-8"))
-      }
       return
-    } catch {
+    } catch (err) {
+      last = err
       await new Promise((r) => setTimeout(r, 500))
     } finally {
       await pool.end().catch(() => undefined)
     }
   }
-  throw new Error(`Postgres did not come up on ${DB_PORT}`)
+  throw new Error(
+    `Postgres did not come up on ${port}: ${last instanceof Error ? last.message : String(last)}`,
+  )
+}
+
+/** Removes the container this run created, and only that one. */
+function stopPostgres(): void {
+  if (!dbStarted) return
+  dbStarted = false
+  execSync(`docker rm -f ${DB_CONTAINER}`, { stdio: "pipe" })
 }
 
 function dockerAvailable(): boolean {
@@ -164,6 +205,9 @@ describe.skipIf(!dockerAvailable())(
     let tokenAddress: AztecAddress
     let sweepFee: bigint
     let service: { base: string; shutdown: () => Promise<void> }
+    /** The recipient's PXE and its store on disk, both this suite's to stop and remove. */
+    let recipient: ObsidionWalletTest | undefined
+    let recipientDir: string | undefined
 
     const sponsorOn = (rail: ClaimFpcRailPolicy): ClaimSponsorContext => ({
       fpcAddress: fpc.fpcAddress,
@@ -293,6 +337,7 @@ describe.skipIf(!dockerAvailable())(
           classIds: [direct.toString() as Hex, email.toString() as Hex],
           nodeUrl: SANDBOX_URL,
           rootWindowBlocks: 200,
+          paused: false,
         },
       }
       const { app, shutdown } = await createApp(config)
@@ -309,8 +354,11 @@ describe.skipIf(!dockerAvailable())(
     }, E2E_TIMEOUT)
 
     afterAll(async () => {
+      await recipient?.stop().catch(() => undefined)
+      if (recipientDir)
+        rmSync(resolve(process.cwd(), recipientDir), { recursive: true, force: true })
       await service?.shutdown().catch(() => undefined)
-      execSync(`docker rm -f ${DB_CONTAINER} 2>/dev/null || true`, { stdio: "pipe" })
+      stopPostgres()
     })
 
     it(
@@ -341,9 +389,9 @@ describe.skipIf(!dockerAvailable())(
         )) as PaylinkParams
 
         // 2. The recipient: a fresh PXE, a fresh bootstrap key, an account nothing on chain knows yet.
-        const holder = await ObsidionWalletTest.create(node, {
-          dataDirectory: `pxe-gt-e2e-${Date.now()}`,
-        })
+        recipientDir = `pxe-gt-e2e-${Date.now()}`
+        const holder = await ObsidionWalletTest.create(node, { dataDirectory: recipientDir })
+        recipient = holder
         const bootstrap = privateKeyToAccount(generatePrivateKey())
         const subject = bootstrap.address.toLowerCase()
         const owner = predictAccountAddressLocally(l1.accountFactory!, bootstrap.address)
@@ -520,6 +568,7 @@ describe.skipIf(!dockerAvailable())(
         )
         const burnTx = await svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), {
           voucher: {
+            railId: voucherRail.railId,
             withdraw: {
               l1Recipient: EthAddress.fromString(sipaAddress),
               amount: quote.burn,
