@@ -108,7 +108,10 @@ async function runClaim(
     clearClaimStash(fragment)
     return txHash
   } catch (e) {
-    if (!(e instanceof EmailMismatchError)) {
+    // The node has the claim: the stash exists to re-offer Accept, and after a reload that would
+    // offer it for a note this wallet has already spent.
+    if (e instanceof TxInFlightError) clearClaimStash(fragment)
+    if (!(e instanceof EmailMismatchError) && !(e instanceof TxInFlightError)) {
       console.error("paylink claim failed", e)
       fireEvent("action_failed", { action: "paylink:claim", code: failureCode(e) })
     }

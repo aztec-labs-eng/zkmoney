@@ -327,12 +327,10 @@ export async function runContactPay(
         onStage,
       ))
     } catch (err) {
-      // A send at the node fulfils the request it was made for. Only the local row records that
-      // for the payer — the reconciler joins the requester's outgoing rows, never this one — so
-      // leaving it pending would keep offering the same payment.
-      if (err instanceof TxInFlightError && args.request) {
-        void markRequestPaidById(args.request.id, err.txHash).catch(console.warn)
-      }
+      // Deliberately not marked fulfilled here: `fulfilled` is terminal, and a send that only
+      // reached the node may still be dropped, which would strand the request paid and unpayable.
+      // The row keeps the request id, and `withoutAnsweredRequests` stops it offering the payment
+      // again for as long as the chain has not settled it either way.
       throw err
     }
     // Fire-and-forget, mirroring mobile: flip the local row (a link request has none). The

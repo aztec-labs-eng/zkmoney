@@ -24,7 +24,7 @@ import {
   useCachedRecords,
   useContactsDirectory,
   withoutPaidLinkReceives,
-  withoutInFlightRequests,
+  withoutAnsweredRequests,
   WITHDRAWAL_TERMINAL_PHASES,
   type ActivityItem,
   type BridgeActivityItem,
@@ -557,7 +557,7 @@ export function useActivityEntries(): ActivityEntriesState {
   )
   const requestRows = useMemo(
     () =>
-      buildRequestRows(withoutInFlightRequests(requests, transactions), Date.now(), sipaRecords),
+      buildRequestRows(withoutAnsweredRequests(requests, transactions), Date.now(), sipaRecords),
     [requests, transactions, sipaRecords],
   )
   const paidLinkRows = useMemo(
