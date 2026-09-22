@@ -122,11 +122,14 @@ const rowToGrant = (r: TermsRow): TermsGrant => ({
  * The minimum a reduced row follows down to, or null when the schedule would not lower it: the fee
  * is committed into the deposit address, the minimum is not, and a lower minimum cannot strand a
  * deposit made against the higher one. The row only ever moves down, to the schedule's total less
- * its own fee.
+ * its own fee and no further than zero — a ticket's schedule asks no minimum at all, and a total
+ * the committed fee already covers asks none either.
  */
 const loweredMinimum = (row: TermsRow, reduced: TermsSchedule): bigint | null => {
-  const minDeposit = reduced.fee + reduced.minDeposit - BigInt(row.fee)
-  return minDeposit > 0n && minDeposit < BigInt(row.min_deposit) ? minDeposit : null
+  const total = reduced.fee + reduced.minDeposit
+  const fee = BigInt(row.fee)
+  const minDeposit = total > fee ? total - fee : 0n
+  return minDeposit < BigInt(row.min_deposit) ? minDeposit : null
 }
 
 export class PgNamePolicyStore {

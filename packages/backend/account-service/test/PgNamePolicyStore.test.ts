@@ -230,11 +230,17 @@ describe("PgNamePolicyStore.getOrCreateTerms", () => {
     // A higher reduced minimum never raises it back.
     expect(await store.getOrCreateTerms(NAME, nonceB, STANDARD, older, 1, true)).toEqual(lowered)
     // A schedule with another fee lowers only to its total less the persisted fee: 500 + 4_500 already
-    // totals 1_000 + 4_000, and a total the fee would exhaust leaves the row alone.
+    // totals 1_000 + 4_000. The fee itself never moves — it is committed into the deposit address —
+    // so a total the fee already covers takes the minimum to zero and no further.
     const otherFee = { fee: 1_000n, minDeposit: 4_000n }
     expect(await store.getOrCreateTerms(NAME, nonceB, STANDARD, otherFee, 1, true)).toEqual(lowered)
     const tiny = { fee: 100n, minDeposit: 300n }
-    expect(await store.getOrCreateTerms(NAME, nonceB, STANDARD, tiny, 1, true)).toEqual(lowered)
+    expect(await store.getOrCreateTerms(NAME, nonceB, STANDARD, tiny, 1, true)).toEqual({
+      nonce: nonceA,
+      fee: 500n,
+      minDeposit: 0n,
+      reduced: true,
+    })
   })
 
   it("quotes every name the standard schedule when the cap is 0", async () => {
@@ -634,6 +640,62 @@ describe("PgNamePolicyStore.getOrCreateTerms — golden ticket binding", () => {
     ).toEqual({ ...earned, ticket: true })
     expect((await row(NAME)).ticket_nullifier).toEqual(buf(TICKET))
     expect(await liveReduced()).toBe(1)
+  })
+
+  it("re-prices an earned row to the ticket's schedule as it binds: the fee stays committed, the minimum drops to the ticket's", async () => {
+    // The earned schedule asks a minimum on top of the fee; the ticket asks none.
+    const EARNED = { fee: 500n, minDeposit: 4_400n }
+    const earned = await store.getOrCreateTerms(NAME, 1n, STANDARD, EARNED, 5, true, ctx())
+    expect(earned).toEqual({ nonce: 1n, ...EARNED, reduced: true })
+    const bound = await store.getOrCreateTerms(
+      NAME,
+      2n,
+      STANDARD,
+      REDUCED,
+      5,
+      true,
+      withTicket(TICKET),
+    )
+    expect(bound).toEqual({ nonce: 1n, fee: 500n, minDeposit: 0n, reduced: true, ticket: true })
+    expect((await row(NAME)).ticket_nullifier).toEqual(buf(TICKET))
+    // A renewal on the earned schedule never raises the bound row back.
+    expect(
+      await store.getOrCreateTerms(NAME, 3n, STANDARD, EARNED, 5, true, withTicket(TICKET)),
+    ).toEqual(bound)
+    expect(await liveReduced()).toBe(1)
+  })
+
+  it("keeps the committed fee when the ticket's schedule carries another, and lowers the minimum by the difference", async () => {
+    const EARNED = { fee: 500n, minDeposit: 4_400n }
+    await store.getOrCreateTerms(NAME, 1n, STANDARD, EARNED, 5, true, ctx())
+    // A ticket fee above the row's: the row asks the ticket's total less its own fee.
+    const dearer = { fee: 600n, minDeposit: 100n }
+    expect(
+      await store.getOrCreateTerms(NAME, 2n, STANDARD, dearer, 5, true, withTicket(TICKET)),
+    ).toEqual({ nonce: 1n, fee: 500n, minDeposit: 200n, reduced: true, ticket: true })
+    await redeem(TICKET_2, "0x" + "ef".repeat(20))
+    await store.getOrCreateTerms(
+      OTHER_NAME,
+      4n,
+      STANDARD,
+      EARNED,
+      5,
+      true,
+      ctx({ keyId: "device-2" }),
+    )
+    // A ticket fee below the row's: the minimum floors at zero, the committed fee stands.
+    const cheaper = { fee: 300n, minDeposit: 0n }
+    expect(
+      await store.getOrCreateTerms(
+        OTHER_NAME,
+        5n,
+        STANDARD,
+        cheaper,
+        5,
+        true,
+        withTicket(TICKET_2, { keyId: "device-2" }),
+      ),
+    ).toEqual({ nonce: 4n, fee: 500n, minDeposit: 0n, reduced: true, ticket: true })
   })
 
   it("leaves the ticket unbound when the cap is full, and quotes the standard schedule", async () => {
