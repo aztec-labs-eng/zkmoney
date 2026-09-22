@@ -149,8 +149,8 @@ async function startCashOut() {
     )
     input.dispatchEvent(new Event("input", { bubbles: true }))
   })
-  await click("Claim 25")
-  await click("Confirm and claim 25")
+  await click("Claim 24.65")
+  await click("Confirm and claim 24.65")
   expect(m.cashOut).toHaveBeenCalledOnce()
 }
 

@@ -305,7 +305,7 @@ export function TxDetailModal({
                   action: recovery,
                   fragment,
                   paylinkRow: row.paylinkRow!,
-                  amount: token ? `${token.amount} ${token.symbol}` : row.amount,
+                  amount: token ? usdFigure(String(token.amount)) : row.amount.replace(/^[+-]/, ""),
                   createdMs: row.timestampMs,
                 })
               }}
