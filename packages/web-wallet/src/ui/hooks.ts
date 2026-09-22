@@ -153,8 +153,9 @@ export function useCopy() {
   return { copied, copy }
 }
 
-/** Web Share of a link, with clipboard fallback where the API is absent or declines. */
-export function useLinkSharing(url?: string, title = "Payment request") {
+/** Web Share of a link, with clipboard fallback where the API is absent or declines. `text` rides
+ * along so the message is a sentence with a link in it rather than a bare URL. */
+export function useLinkSharing(url?: string, title = "Payment request", text?: string) {
   const { copied, copy: copyText } = useCopy()
 
   const copy = useCallback(async () => {
@@ -165,14 +166,14 @@ export function useLinkSharing(url?: string, title = "Payment request") {
     if (!url) return
     if (typeof navigator.share === "function") {
       try {
-        await navigator.share({ title, url })
+        await navigator.share({ title, ...(text ? { text } : {}), url })
         return
       } catch (cause) {
         if (cause instanceof DOMException && cause.name === "AbortError") return
       }
     }
     await copyText(url)
-  }, [copyText, title, url])
+  }, [copyText, text, title, url])
 
   return { copied, copy, share }
 }

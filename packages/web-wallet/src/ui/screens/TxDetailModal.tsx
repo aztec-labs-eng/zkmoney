@@ -282,7 +282,9 @@ export function TxDetailModal({
                 buttonStyle="dark"
                 leadingIcon="share"
                 onClick={() => {
-                  void navigator.share({ url: row.paylink! }).catch(() => {})
+                  void navigator
+                    .share({ text: `I sent you ${amountFace} on zk.money`, url: row.paylink! })
+                    .catch(() => {})
                 }}
               />
             )}

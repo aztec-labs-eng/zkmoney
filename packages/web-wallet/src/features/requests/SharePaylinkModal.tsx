@@ -10,7 +10,7 @@ import {
 import { requestAmountLabel, rowTimestamp } from "../../ui/format"
 import { useLinkSharing } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
-import { linkExpiryLabel, requestShareStatus } from "./shareView"
+import { linkExpiryLabel, requestShareStatus, requestShareText } from "./shareView"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 
 /**

@@ -204,6 +204,7 @@ export default defineConfig(({ mode }) => {
       bridgeFrameHeaders(campaignOriginFrom(env.VITE_CAMPAIGN_URL)),
       // Bakes the config profile into the bundle and emits build-target.json.
       bakedConfigProfile(),
+      ogImageUrl(env),
     ],
     // Per the @xmtp/browser-sdk README: the SDK + wasm-bindings use import.meta.url (worker/WASM
     // loading) and must not be pre-bundled; @xmtp/proto is CJS and must be.
@@ -237,3 +238,17 @@ export default defineConfig(({ mode }) => {
     },
   }
 })
+
+/**
+ * Chat-app preview cards need an absolute image URL. The wallet host is not known at build time
+ * everywhere (previews, local), so the image is served from VITE_SITE_ORIGIN when set, else from the
+ * paired campaign origin, which is public and already ships the same og.png. With neither, a relative
+ * path: the card degrades to text.
+ */
+function ogImageUrl(env: Record<string, string>): Plugin {
+  const origin = (env.VITE_SITE_ORIGIN || campaignOriginFrom(env.VITE_CAMPAIGN_URL)).replace(/\/$/, "")
+  return {
+    name: "og-image-url",
+    transformIndexHtml: (html: string) => html.replaceAll("__OG_IMAGE_URL__", `${origin}/og.png`),
+  }
+}

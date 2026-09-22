@@ -246,8 +246,8 @@ const LINK_RECOVERY_TITLE: Record<CreatorLinkAction, string> = {
 }
 
 /** Share sheet where the browser has one; clipboard otherwise. */
-function shareLink(url: string): void {
-  if (typeof navigator.share === "function") void navigator.share({ url }).catch(() => {})
+function shareLink(url: string, text: string): void {
+  if (typeof navigator.share === "function") void navigator.share({ text, url }).catch(() => {})
   else void navigator.clipboard?.writeText(url).catch(() => {})
 }
 
@@ -726,7 +726,8 @@ export function useActivityEntries(): ActivityEntriesState {
                     ? {
                         title: "Share",
                         actionStyle: "gradient" as const,
-                        onClick: () => shareLink(row.paylink!),
+                        onClick: () =>
+                          shareLink(row.paylink!, `I sent you ${row.amount.replace(/^[+-]/, "")} on zk.money`),
                       }
                     : {
                         title: copiedLinkId === row.id ? "Copied!" : "Copy link",

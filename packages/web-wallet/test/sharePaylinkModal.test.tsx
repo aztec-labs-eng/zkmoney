@@ -187,6 +187,7 @@ describe("SharePaylinkModal", () => {
 
     expect(share).toHaveBeenCalledWith({
       title: "Payment request",
+      text: "Requesting $1,250.00 on zk.money",
       url: expect.stringContaining(`${location.origin}/request#`),
     })
   })
