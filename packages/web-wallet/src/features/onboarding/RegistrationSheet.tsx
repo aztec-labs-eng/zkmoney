@@ -96,7 +96,7 @@ export function RegistrationSheet({
           </span>
           {deadline !== undefined && deadline > 0 && (
             <span className="ww-reserved-until">
-              Amount held until {formatDateLabel(deadline * 1000)},{" "}
+              Reserved until {formatDateLabel(deadline * 1000)},{" "}
               {formatTimeLabel(deadline * 1000)}
             </span>
           )}
@@ -186,19 +186,16 @@ function RegistrationSheetPayment({
             </>
           ) : scheduleUnavailable ? (
             <>
-              {free ? "The tag is free. " : ""}Send {due(total)} or more.
+              Send at least {due(total)} to claim your tag and activate your account.
+              {free ? " The tag is free." : ""}
             </>
           ) : free ? (
             <>
-              The tag is free.{" "}
-              {fee !== undefined && fee > 0n
-                ? `Send ${due(total)} or more: ${fmt(
-                    fee,
-                  )} network fee. Network funding is deducted separately as shown below.`
-                : `Send ${due(total)} or more. Network deductions are shown below.`}
+              Send at least {due(total)} to activate your account. The tag is free
+              {fee !== undefined && fee > 0n ? `, and ${fmt(fee)} covers the network fee` : ""}.
             </>
           ) : (
-            <>Send {due(total)} or more. Your opening balance after deductions is shown below.</>
+            <>Send at least {due(total)} to claim your tag and activate your account.</>
           )}
         </span>
       </p>

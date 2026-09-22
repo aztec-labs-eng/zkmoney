@@ -18,7 +18,7 @@ const slides = (handle: string) => [
   {
     img: slide3,
     title: "Payments inside zk.money are free",
-    body: "The L2 network fee on your payments is covered. No gas needed.",
+    body: "The network fee on your payments is covered. No gas needed.",
   },
 ]
 

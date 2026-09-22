@@ -197,7 +197,7 @@ describe("SecureNameNoticeCard", () => {
     const body = notice("secure-name-notice")!
     expect(body).toContain("Activate account")
     // A live claim deadline is how long the amount stands, so the hero leads with it.
-    expect(body).toContain("Amount held until")
+    expect(body).toContain("Reserved until")
     const earned = askedTotal("earned_tag")
     expect(body).toContain(due(earned))
     // The priced clause is everything the sweep takes: the schedule fee and the funding cut.
@@ -782,7 +782,7 @@ describe("SecureNameNoticeCard — the lead line", () => {
     await settleReads()
     const body = notice("secure-name-notice")!
     expect(body).toContain(
-      `Amount held until ${formatDateLabel(deadline * 1000)}, ${formatTimeLabel(deadline * 1000)}.`,
+      `Reserved until ${formatDateLabel(deadline * 1000)}, ${formatTimeLabel(deadline * 1000)}.`,
     )
     expect(body).not.toContain("to keep @taga")
   })
@@ -798,7 +798,7 @@ describe("SecureNameNoticeCard — the lead line", () => {
     await settleReads()
     const body = notice("secure-name-notice")!
     expect(body).toContain(`Deposit at least ${due(askedTotal("standard"))} to keep @taga.`)
-    expect(body).not.toContain("Amount held until")
+    expect(body).not.toContain("Reserved until")
   })
 
   it("says nothing above the split while the total is still unpriced", async () => {
@@ -815,7 +815,7 @@ describe("SecureNameNoticeCard — the lead line", () => {
     const body = notice("secure-name-notice")!
     expect(body).toContain("Confirming your deposit amount.")
     expect(body).not.toContain("Deposit")
-    expect(body).not.toContain("Amount held until")
+    expect(body).not.toContain("Reserved until")
   })
 })
 
@@ -853,7 +853,7 @@ describe("SecureNameNoticeCard — unpublished registration", () => {
       await settleReads()
       const text = container.textContent!
       expect(text).toContain("Activate account")
-      expect(text).toContain("Amount held until")
+      expect(text).toContain("Reserved until")
       expect(text).toContain("Your deposit address was not published. Check on it to try again.")
       expect(text).not.toContain(`Deposit ${due(askedTotal("standard"))}`)
       await act(async () => container.querySelector("button")!.click())

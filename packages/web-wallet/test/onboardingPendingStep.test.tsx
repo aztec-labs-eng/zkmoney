@@ -2398,7 +2398,9 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(termsValue("network-fee")).toBe(usd(5n * 10n ** 17n))
     expect(termsValue("total")).toBe(ask("earned_tag"))
     expect(summary()).toContain(
-      `Send ${ask("earned_tag")} or more: ${usd(5n * 10n ** 17n)} network fee.`,
+      `Send at least ${ask("earned_tag")} to activate your account. The tag is free, and ${usd(
+        5n * 10n ** 17n,
+      )} covers the network fee.`,
     )
     expect(button("Enter now, deposit later")).toBeTruthy()
     expect(container.textContent).not.toContain("all-set")
@@ -2439,7 +2441,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       expect(termsValue("opening-balance")).toBe(usd(475n * 10n ** 16n))
       expect(termsValue("tag-price")).toBe(usd(10n * 10n ** 18n))
       expect(termsValue("total")).toBe(ask("standard"))
-      expect(text).toContain("Amount held until")
+      expect(text).toContain("Reserved until")
       expect(checkControl()).toBeTruthy()
       expect(button("Register @taga")).toBeUndefined()
       expect(button("Enter now, deposit later")).toBeUndefined()
@@ -2467,7 +2469,9 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(termsValue("opening-balance")).toBe(usd(425n * 10n ** 16n))
     expect(termsValue("total")).toBe(ask("earned_tag"))
     expect(summary()).toContain(
-      `Send ${ask("earned_tag")} or more: ${usd(5n * 10n ** 17n)} network fee.`,
+      `Send at least ${ask("earned_tag")} to activate your account. The tag is free, and ${usd(
+        5n * 10n ** 17n,
+      )} covers the network fee.`,
     )
     // The ask, never the signed floor.
     expect(termsValue("total")).not.toBe(due(45n * 10n ** 17n))
@@ -3444,7 +3448,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(termsValue("network-funding")).toBeUndefined()
       expect(termsValue("opening-balance")).toBeUndefined()
       expect(termsValue("tag-price")).toBe("Waived")
-      expect(text).toContain("Amount held until")
+      expect(text).toContain("Reserved until")
       expect(text).not.toContain("create-modal")
       expect(h.createAccount).not.toHaveBeenCalled()
       expect(button("I'll do this later")).toBeTruthy()

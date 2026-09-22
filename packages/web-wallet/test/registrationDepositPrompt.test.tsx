@@ -238,7 +238,7 @@ describe("RegistrationDepositPrompt", () => {
     const text = container.textContent!
     expect(text).toContain("Activate account")
     expect(text).toContain("@taga")
-    expect(text).toContain("Amount held until")
+    expect(text).toContain("Reserved until")
     expect(text).toContain(`Send ${ask("standard")} or more`)
     expect(text).toContain(`Tag price${usd(10n * 10n ** 18n)}`)
     expect(text).toContain(`Opening balance${usd(5n * 10n ** 18n)}`)
@@ -424,7 +424,7 @@ describe("RegistrationDepositPrompt — unpublished registration", () => {
     await settleReads()
     const text = container.textContent!
     expect(text).toContain("Activate account")
-    expect(text).toContain("Amount held until")
+    expect(text).toContain("Reserved until")
     expect(text).toContain("Your deposit address was not published")
     expect(text).not.toContain(`Send ${ask("standard")} or more`)
     expect(container.querySelector('[aria-label^="Copy deposit address"]')).toBeNull()
@@ -487,7 +487,7 @@ describe("RegistrationDepositPrompt — swept deposit", () => {
     await settleReads()
     await settleReads()
     expectReported()
-    expect(container.textContent).toContain("Amount held until")
+    expect(container.textContent).toContain("Reserved until")
   })
 
   it("a sheet already open stops asking the moment the sweep is recorded", async () => {
