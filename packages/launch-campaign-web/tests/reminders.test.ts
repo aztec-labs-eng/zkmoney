@@ -1,0 +1,389 @@
+import { describe, expect, it } from "vitest"
+import { tagClaimedPreimage } from "../lib/claimedPreimage"
+import type { CampaignContext } from "../src/api/auth"
+import { dbGet, dbRun, type Db } from "../src/api/db"
+import type { OutboundEmail } from "../src/api/email"
+import type { ServerEvent } from "../src/api/posthog"
+import {
+  formatExpiry,
+  renderReminderEmail,
+  sendDueExpiryReminders,
+  type ReminderDeps,
+} from "../src/api/reminders"
+import { createTestBackend, signInWithSiwe, testSigner, type TestBackend } from "./helpers"
+
+const HOUR = 3_600_000
+
+function fakeMailer(outcome: () => boolean = () => true) {
+  const sent: OutboundEmail[] = []
+  return {
+    sent,
+    mailer: {
+      async send(email: OutboundEmail) {
+        const ok = outcome()
+        if (ok) sent.push(email)
+        return ok
+      },
+    },
+  }
+}
+
+function fakeEvents() {
+  const captured: ServerEvent[] = []
+  return {
+    captured,
+    events: async (events: ServerEvent[]) => {
+      captured.push(...events)
+    },
+  }
+}
+
+async function backendWithMailer(campaign: Partial<CampaignContext> = {}) {
+  const { sent, mailer } = fakeMailer()
+  const { captured, events } = fakeEvents()
+  const backend = await createTestBackend("http://localhost:3000", {
+    campaign: { reminderMailer: mailer, serverEvents: events, ...campaign },
+  })
+  return { backend, sent, captured }
+}
+
+/** A signed-in user holding a reservation, the shape the reserve proxy leaves behind. */
+async function reservedUser(
+  backend: TestBackend,
+  {
+    email = "user@example.com" as string | null,
+    endsAt = new Date(Date.now() + 5 * 24 * HOUR),
+  } = {},
+) {
+  const signer = testSigner()
+  const jar = await signInWithSiwe(backend, signer)
+  const user = await dbGet<{ id: string }>(
+    backend.db as unknown as Db,
+    `select w."user_id" as "id" from "walletAddress" w where lower(w."address") = ?`,
+    [signer.address.toLowerCase()],
+  )
+  if (!user) throw new Error("siwe sign-in created no user")
+  await dbRun(
+    backend.db as unknown as Db,
+    `update "user" set "handle" = ?, "email" = ?, "reserved_at" = ?, "reservation_ends_at" = ? where "id" = ?`,
+    ["taga", email, new Date().toISOString(), endsAt.toISOString(), user.id],
+  )
+  return { signer, jar, userId: user.id, endsAt }
+}
+
+function enable(backend: TestBackend, cookie: string, timezone = "America/New_York") {
+  return backend.handler(
+    new Request(`${backend.baseURL}/api/reminders`, {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ timezone }),
+    }),
+  )
+}
+
+function unsubscribeLink(email: OutboundEmail): string {
+  const match = email.text.match(/Turn off reminders: (\S+)/)
+  if (!match) throw new Error("no unsubscribe link in the email text")
+  return match[1]
+}
+
+describe("enabling reminders", () => {
+  it("sends the confirmation email with the pinned copy and records the opt-in", async () => {
+    const { backend, sent, captured } = await backendWithMailer()
+    const endsAt = new Date("2026-09-28T14:05:00.000Z")
+    const { jar, userId } = await reservedUser(backend, { endsAt })
+
+    const res = await enable(backend, jar.header())
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ enabled: true, confirmationSent: true, alreadyOn: false })
+
+    expect(sent).toHaveLength(1)
+    const email = sent[0]
+    expect(email.to).toBe("user@example.com")
+    expect(email.subject).toBe("Reminders on for @taga")
+    expect(email.text).toContain(
+      "Your reminders for @taga are on. We'll email you one day before your reservation ends so you don't lose the tag you picked.",
+    )
+    expect(email.text).toContain(
+      "Your tag is reserved until September 28, 2026 at 10:05 EDT. If you'd rather not wait, you can claim it now and make it yours.",
+    )
+    expect(email.text).toContain(
+      "Claim @taga: http://localhost:3000/?utm_source=email&utm_medium=reminder&utm_campaign=reserve-claim",
+    )
+    expect(email.text).toContain(
+      "You're receiving this because you asked for reminders on zk.money. Turn off reminders: http://localhost:3000/api/reminders/unsubscribe?token=",
+    )
+    expect(email.headers?.["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click")
+
+    const row = await dbGet<{ optedInAt: string | null; timezone: string | null }>(
+      backend.db as unknown as Db,
+      `select "reminder_opted_in_at" as "optedInAt", "reminder_timezone" as "timezone" from "user" where "id" = ?`,
+      [userId],
+    )
+    expect(row?.optedInAt).toBeTruthy()
+    expect(row?.timezone).toBe("America/New_York")
+
+    expect(captured).toEqual([
+      {
+        event: "reminder_email_sent",
+        properties: { type: "confirmation", tag: "taga", expiry_at: endsAt.toISOString() },
+      },
+    ])
+  })
+
+  it("is idempotent while on: a repeat refreshes nothing and resends nothing", async () => {
+    const { backend, sent } = await backendWithMailer()
+    const { jar } = await reservedUser(backend)
+    await enable(backend, jar.header())
+    const repeat = await enable(backend, jar.header())
+    expect(await repeat.json()).toEqual({ enabled: true, confirmationSent: false, alreadyOn: true })
+    expect(sent).toHaveLength(1)
+  })
+
+  it("refuses a user with no contact email, and one with no reservation", async () => {
+    const { backend } = await backendWithMailer()
+    const { jar } = await reservedUser(backend, { email: null })
+    expect((await enable(backend, jar.header())).status).toBe(409)
+
+    const bare = await signInWithSiwe(backend)
+    expect((await enable(backend, bare.header())).status).toBe(409)
+  })
+
+  it("requires a session", async () => {
+    const { backend } = await backendWithMailer()
+    const res = await backend.handler(
+      new Request(`${backend.baseURL}/api/reminders`, { method: "POST", body: "{}" }),
+    )
+    expect(res.status).toBe(401)
+  })
+})
+
+describe("the 24h expiry sweep", () => {
+  async function sweepFixture(endsAt: Date) {
+    const { backend, sent, captured } = await backendWithMailer()
+    const user = await reservedUser(backend, { endsAt })
+    await enable(backend, user.jar.header())
+    sent.length = 0
+    captured.length = 0
+    const deps: ReminderDeps = {
+      mailer: {
+        async send(email) {
+          sent.push(email)
+          return true
+        },
+      },
+      events: async (events) => {
+        captured.push(...events)
+      },
+      siteUrl: backend.baseURL,
+    }
+    return { backend, db: backend.db as unknown as Db, sent, captured, deps, ...user }
+  }
+
+  it("sends the reminder inside the window, once, with the pinned copy", async () => {
+    const endsAt = new Date("2026-09-28T14:05:00.000Z")
+    const now = new Date(endsAt.getTime() - 23 * HOUR)
+    const { db, sent, captured, deps } = await sweepFixture(endsAt)
+
+    expect(await sendDueExpiryReminders(db, deps, now)).toEqual({ sent: 1, failed: 0 })
+    expect(sent).toHaveLength(1)
+    expect(sent[0].subject).toBe("@taga expires tomorrow")
+    expect(sent[0].text).toContain(
+      "Your reservation for @taga ends on September 28, 2026 at 10:05 EDT. After that, the tag goes back to the pool and anyone can take it.",
+    )
+    expect(sent[0].text).toContain(
+      "Claiming takes about a minute. Sign in, pick how you want to claim, and the tag is yours.",
+    )
+    expect(captured).toEqual([
+      {
+        event: "reminder_email_sent",
+        properties: { type: "expiry_24h", tag: "taga", expiry_at: endsAt.toISOString() },
+      },
+    ])
+
+    // The ledger row absorbs every later sweep of the same deadline.
+    expect(await sendDueExpiryReminders(db, deps, now)).toEqual({ sent: 0, failed: 0 })
+    expect(sent).toHaveLength(1)
+  })
+
+  it("sends nothing outside the window: too early, and already lapsed", async () => {
+    const endsAt = new Date(Date.now() + 25 * HOUR)
+    const { db, sent, deps } = await sweepFixture(endsAt)
+    expect(await sendDueExpiryReminders(db, deps, new Date())).toEqual({ sent: 0, failed: 0 })
+    expect(await sendDueExpiryReminders(db, deps, new Date(endsAt.getTime() + 1000))).toEqual({
+      sent: 0,
+      failed: 0,
+    })
+    expect(sent).toHaveLength(0)
+  })
+
+  it("a failed send releases its ledger claim so the next sweep retries", async () => {
+    const endsAt = new Date(Date.now() + 23 * HOUR)
+    const { db, sent, deps } = await sweepFixture(endsAt)
+    let fail = true
+    const flaky: ReminderDeps = {
+      ...deps,
+      mailer: {
+        async send(email) {
+          if (fail) return false
+          sent.push(email)
+          return true
+        },
+      },
+    }
+    expect(await sendDueExpiryReminders(db, flaky, new Date())).toEqual({ sent: 0, failed: 1 })
+    fail = false
+    expect(await sendDueExpiryReminders(db, flaky, new Date())).toEqual({ sent: 1, failed: 0 })
+    expect(sent).toHaveLength(1)
+  })
+
+  it("skips a tag the wallet reported claimed", async () => {
+    const endsAt = new Date(Date.now() + 23 * HOUR)
+    const { backend, db, sent, deps, signer } = await sweepFixture(endsAt)
+
+    const timestamp = Math.floor(Date.now() / 1000)
+    const signature = await signer.signMessage({
+      message: tagClaimedPreimage(signer.address, "taga", timestamp),
+    })
+    const res = await backend.handler(
+      new Request(`${backend.baseURL}/api/registration/claimed`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ address: signer.address, handle: "taga", timestamp, signature }),
+      }),
+    )
+    expect(res.status).toBe(200)
+
+    expect(await sendDueExpiryReminders(db, deps, new Date())).toEqual({ sent: 0, failed: 0 })
+    expect(sent).toHaveLength(0)
+  })
+
+  it("skips an unsubscribed user; re-enabling resends the confirmation and re-arms the sweep", async () => {
+    const endsAt = new Date(Date.now() + 23 * HOUR)
+    const { backend, sent, captured } = await backendWithMailer()
+    const { jar } = await reservedUser(backend, { endsAt })
+    await enable(backend, jar.header())
+    const link = unsubscribeLink(sent[0])
+
+    const unsub = await backend.handler(new Request(link))
+    expect(unsub.status).toBe(200)
+    expect(await unsub.text()).toContain("Reminder emails are off")
+
+    const db = backend.db as unknown as Db
+    const deps: ReminderDeps = {
+      mailer: { send: async (e) => (sent.push(e), true) },
+      events: async (events) => {
+        captured.push(...events)
+      },
+      siteUrl: backend.baseURL,
+    }
+    expect(await sendDueExpiryReminders(db, deps, new Date())).toEqual({ sent: 0, failed: 0 })
+    expect(sent).toHaveLength(1)
+
+    const again = await enable(backend, jar.header())
+    expect(await again.json()).toEqual({ enabled: true, confirmationSent: true, alreadyOn: false })
+    expect(sent).toHaveLength(2)
+    expect(await sendDueExpiryReminders(db, deps, new Date())).toEqual({ sent: 1, failed: 0 })
+  })
+
+  it("an unknown unsubscribe token answers exactly like a known one", async () => {
+    const { backend } = await backendWithMailer()
+    const res = await backend.handler(
+      new Request(`${backend.baseURL}/api/reminders/unsubscribe?token=nope`),
+    )
+    expect(res.status).toBe(200)
+    expect(await res.text()).toContain("Reminder emails are off")
+    const post = await backend.handler(
+      new Request(`${backend.baseURL}/api/reminders/unsubscribe?token=nope`, { method: "POST" }),
+    )
+    expect(await post.json()).toEqual({ ok: true })
+  })
+})
+
+describe("the claim write-back", () => {
+  it("refuses a stale timestamp, a bad signature, and a foreign handle", async () => {
+    const { backend } = await backendWithMailer()
+    const { signer } = await reservedUser(backend)
+    const timestamp = Math.floor(Date.now() / 1000)
+    const post = (body: object) =>
+      backend.handler(
+        new Request(`${backend.baseURL}/api/registration/claimed`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      )
+
+    const stale = timestamp - 3_600
+    const staleSig = await signer.signMessage({
+      message: tagClaimedPreimage(signer.address, "taga", stale),
+    })
+    expect(
+      (
+        await post({
+          address: signer.address,
+          handle: "taga",
+          timestamp: stale,
+          signature: staleSig,
+        })
+      ).status,
+    ).toBe(401)
+
+    const wrongKey = testSigner()
+    const forged = await wrongKey.signMessage({
+      message: tagClaimedPreimage(signer.address, "taga", timestamp),
+    })
+    expect(
+      (await post({ address: signer.address, handle: "taga", timestamp, signature: forged }))
+        .status,
+    ).toBe(401)
+
+    const otherHandle = await signer.signMessage({
+      message: tagClaimedPreimage(signer.address, "tagb", timestamp),
+    })
+    expect(
+      (
+        await post({
+          address: signer.address,
+          handle: "tagb",
+          timestamp,
+          signature: otherHandle,
+        })
+      ).status,
+    ).toBe(409)
+  })
+})
+
+describe("expiry formatting", () => {
+  const expiry = new Date("2026-09-28T14:05:00.000Z")
+
+  it("renders in the user's zone", () => {
+    expect(formatExpiry(expiry, "Asia/Tokyo")).toEqual({
+      date: "September 28, 2026",
+      time: "23:05",
+      zone: "GMT+9",
+    })
+  })
+
+  it("falls back to UTC, zone shown, for an absent or unknown zone", () => {
+    const utc = { date: "September 28, 2026", time: "14:05", zone: "UTC" }
+    expect(formatExpiry(expiry, null)).toEqual(utc)
+    expect(formatExpiry(expiry, "Not/AZone")).toEqual(utc)
+  })
+
+  it("the rendered email escapes nothing away from the pinned copy", () => {
+    const email = renderReminderEmail({
+      type: "expiry_24h",
+      tag: "taga",
+      expiryAt: expiry,
+      timezone: null,
+      siteUrl: "http://localhost:3000",
+      unsubscribeToken: "tok",
+    })
+    expect(email.subject).toBe("@taga expires tomorrow")
+    expect(email.html).toContain("Claim @taga")
+    expect(email.headers["List-Unsubscribe"]).toBe(
+      "<http://localhost:3000/api/reminders/unsubscribe?token=tok>",
+    )
+  })
+})

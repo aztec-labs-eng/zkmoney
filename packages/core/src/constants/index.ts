@@ -191,6 +191,12 @@ export const CAMPAIGN_ADMISSION_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:ADM
  */
 export const CAMPAIGN_SESSION_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:SESSION:"
 
+/**
+ * Prefix of the timestamped preimage the wallet personal-signs to tell the campaign a reserved tag
+ * was claimed (the reminder-email stop signal).
+ */
+export const CAMPAIGN_TAG_CLAIMED_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:TAG_CLAIMED:"
+
 // ── Cross-cutting transaction/UI enums ───────────────────────────────
 
 export enum TokenActionEnum {

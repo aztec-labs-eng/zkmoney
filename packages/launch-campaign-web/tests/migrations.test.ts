@@ -30,6 +30,7 @@ const ALL_MIGRATIONS = [
   "0017_rate_limit.sql",
   "0018_entitlement_sync.sql",
   "0019_reservation_credit.sql",
+  "0020_reminder_emails.sql",
 ]
 
 // Asserts the checked-in SQL files fully produce the schema better-auth
@@ -59,6 +60,7 @@ const APP_TABLES = [
   "push_subscription",
   "push_notification",
   "rate_limit_counters",
+  "reminder_email",
 ]
 
 async function expectAppSchema(db: Db) {
@@ -73,7 +75,10 @@ async function expectAppSchema(db: Db) {
   )
   expect(Number(seeded!.n)).toBe(REWARD_ACTION_TYPES.length)
   // Columns the app reads off better-auth's user table; naming a missing one throws.
-  await dbAll(db, `select "points", "access_granted_at" from "user" limit 1`)
+  await dbAll(
+    db,
+    `select "points", "access_granted_at", "reminder_opted_in_at", "tag_claimed_at" from "user" limit 1`,
+  )
 }
 
 describe("sqlite migrations", () => {
@@ -128,7 +133,7 @@ describe("sqlite migrations", () => {
       )
       await awardReward(db, { userId: "inviter", typeId: "invite-signup", invitedUserId: invited })
     }
-    expect(await migrate(db, files)).toEqual(["0019_reservation_credit.sql"])
+    expect(await migrate(db, files)).toContain("0019_reservation_credit.sql")
     const referrals = () =>
       dbAll<{ invited: string; reservedAt: string | null }>(
         db,

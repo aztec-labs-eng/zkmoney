@@ -3,6 +3,7 @@ import envelope from "../assets/envelope.webp"
 import { GradientButton, GlassPill } from "../components/Chrome"
 import { BackButton, Modal } from "../components/Modal"
 import { saveContactEmail } from "../auth"
+import { enableReminderEmails } from "../reminders"
 import { ReportErrorLink } from "../components/ReportError"
 import { enableWebPush, isWebPushSupported, lastPushFailure } from "../push"
 import { useApp } from "../state/app"
@@ -56,6 +57,9 @@ export function NotificationsFlow() {
     setSaving(true)
     try {
       await saveContactEmail(email.trim())
+      // Adding an email from the reminder entry point is asking for the reservation reminders;
+      // the backend sends the confirmation email and quietly refuses users without a reservation.
+      void enableReminderEmails().catch(() => {})
       void invalidateAdmission()
       setStep("thanks")
     } catch (err) {

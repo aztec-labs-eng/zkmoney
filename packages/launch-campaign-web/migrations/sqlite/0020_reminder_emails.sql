@@ -1,0 +1,19 @@
+-- Reminder emails (ULT-1048): opt-in state on the user, the claimed stop signal, and a ledger of
+-- sends so a reminder for one reservation deadline goes out exactly once.
+alter table "user" add column "reminder_opted_in_at" date;
+
+alter table "user" add column "reminder_unsubscribed_at" date;
+
+-- IANA zone captured at opt-in; null renders the expiry in UTC.
+alter table "user" add column "reminder_timezone" text;
+
+alter table "user" add column "reminder_unsubscribe_token" text;
+
+create unique index "user_reminder_unsubscribe_token_idx" on "user" ("reminder_unsubscribe_token");
+
+-- Stamped by POST /api/registration/claimed; a claimed tag receives no expiry reminder.
+alter table "user" add column "tag_claimed_at" date;
+
+create table "reminder_email" ("id" text not null primary key, "user_id" text not null references "user" ("id") on delete cascade, "type" text not null, "expiry_at" date not null, "sent_at" date not null);
+
+create unique index "reminder_email_once_idx" on "reminder_email" ("user_id", "type", "expiry_at");
