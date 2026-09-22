@@ -58,6 +58,7 @@ const ACCOUNT_ROUTES = new Set([
   "/domain/sign",
   "/domain/reservation",
   "/domain/entitlements",
+  "/domain/golden-ticket",
 ])
 
 function safeAccountRoute(path: string): string {
