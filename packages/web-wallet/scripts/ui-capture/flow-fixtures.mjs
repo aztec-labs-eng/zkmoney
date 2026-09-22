@@ -27,6 +27,7 @@ export function flowFixturePlugin(walletDir) {
     "features/requests/NewRequestLinkScreen.tsx",
     "features/paylink/usePaylinkDeps.ts",
     "features/paylink/LinkViewScreen.tsx",
+    "features/paylink/useClaimLinkFlow.tsx",
     "features/withdraw/WithdrawToWalletModal.tsx",
     "features/deposit/DepositScreen.tsx",
     "features/deposit/DepositFromWalletModal.tsx",

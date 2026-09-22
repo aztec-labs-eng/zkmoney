@@ -2496,6 +2496,13 @@
   text-align: center;
   line-height: 1.45;
 }
+.ww-claim-proving__exit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
 .ww-info-section {
   display: flex;
   flex-direction: column;

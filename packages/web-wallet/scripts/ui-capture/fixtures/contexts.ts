@@ -8,7 +8,7 @@ const unavailable = () => { throw new Error("Unmocked contract operation in a UI
 const opaque = new Proxy({}, { get: (_target, key) => key === "then" ? undefined : unavailable })
 const node = { getBlockData: async () => ({ header: { globalVariables: { timestamp: Math.floor(Date.now() / 1000) } } }) }
 const wallet = new Proxy({ node }, { get: (target, key) => key === "node" ? target.node : key === "then" ? undefined : unavailable })
-const address = { toString: () => DEMO_L2_ADDRESS }
+const address = { toString: () => DEMO_L2_ADDRESS, toBigInt: () => BigInt(DEMO_L2_ADDRESS) }
 const account = { address, getAddress: () => address }
 const tokenService = {
   fetchTokenInformation: async () => (TOKEN_INFO),

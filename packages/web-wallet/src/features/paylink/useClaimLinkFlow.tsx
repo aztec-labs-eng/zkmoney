@@ -24,6 +24,7 @@ import { ClaimToL1Modal, type ClaimToL1Choice } from "./ClaimToL1Modal"
 import { isPaylinkNotYetClaimable, PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "./claimWindow"
 import { clearClaimStash } from "./claimStash"
 import { obtainEmailClaimProof } from "./emailClaim"
+import { isGoogleSignInCancelled } from "./googleAuth"
 import { watchLink } from "./linkStatus"
 import {
   claimLinkToL1,
@@ -61,12 +62,13 @@ export function resetRunningClaimsForTests(): void {
   running.clear()
 }
 
-/** Resolves to the claim tx hash. */
+/** Resolves to the claim tx hash. `signal` is the sign-in Cancel control of this attempt. */
 async function runClaim(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   link: PaymentLink,
   onStage: (stage: ClaimStage) => void,
+  signal: AbortSignal,
 ): Promise<string> {
   try {
     let zkProof
@@ -79,13 +81,14 @@ async function runClaim(
           commitment: link.commitment,
         },
         onStage,
+        signal,
       )
     }
     const txHash = await claimSponsoredLink(deps, fragment, onStage, zkProof)
     clearClaimStash(fragment)
     return txHash
   } catch (e) {
-    if (!(e instanceof EmailMismatchError)) {
+    if (!(e instanceof EmailMismatchError) && !isGoogleSignInCancelled(e)) {
       console.error("paylink claim failed", e)
       fireEvent("action_failed", { action: "paylink:claim", code: failureCode(e) })
     }
@@ -122,6 +125,8 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   const [l1Open, setL1Open] = useState(false)
   // The fragment this mount is showing; a claim whose fragment no longer matches is obsolete.
   const shown = useRef<string | null>(null)
+  // The sign-in Cancel control of the attempt this mount started.
+  const signInAbort = useRef<AbortController | null>(null)
 
   useEffect(() => {
     shown.current = fragment
@@ -219,11 +224,19 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     running.add(owned)
     setClaiming(true)
     setBeat(undefined)
-    runClaim(claimDeps, owned, link, (s) => {
-      progress.stage(s)
-      // Proving and submitting start before the passkey prompt; the sheet keeps its last beat.
-      if (live() && s !== "proving" && s !== "submitting") setBeat(s)
-    }).then(
+    const abort = new AbortController()
+    signInAbort.current = abort
+    runClaim(
+      claimDeps,
+      owned,
+      link,
+      (s) => {
+        progress.stage(s)
+        // Proving and submitting start before the passkey prompt; the sheet keeps its last beat.
+        if (live() && s !== "proving" && s !== "submitting") setBeat(s)
+      },
+      abort.signal,
+    ).then(
       (txHash) => {
         progress.done(txHash)
         // Fallback exit for a claim that never signs (an already-authorized session).
@@ -232,7 +245,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         onDone()
       },
       (e: unknown) => {
-        if (isPasskeyCancelled(e)) {
+        if (isPasskeyCancelled(e) || isGoogleSignInCancelled(e)) {
           progress.cancel()
           if (live()) setClaiming(false)
           return
@@ -286,6 +299,9 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       .finally(() => running.delete(owned))
   }
 
+  // Ends the attempt at its next step boundary; the prompt returns once it settles.
+  const cancelSignIn = () => signInAbort.current?.abort()
+
   const claimWithApple = () => {
     showErrorModal({
       title: "Not available yet",
@@ -315,7 +331,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         }
       />
     ) : claiming ? (
-      <ClaimProvingModal beat={beat} />
+      <ClaimProvingModal beat={beat} onCancel={beat === "signing-in" ? cancelSignIn : undefined} />
     ) : (
       <ClaimLinkModal
         link={link}

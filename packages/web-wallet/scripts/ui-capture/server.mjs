@@ -8,14 +8,15 @@ export const walletDir = path.resolve(path.dirname(fileURLToPath(import.meta.url
 
 export const profile = captureFixtures("http://oxide.ui-capture.invalid/sandbox.json").profile
 
-export async function startCaptureServer(port) {
+/** `env`: extra `VITE_*` values a browser test needs baked in, on top of the fixed capture set. */
+export async function startCaptureServer(port, env = {}) {
   // The capture process owns its environment. Never inherit network profiles or local .env files.
   for (const key of Object.keys(process.env)) {
     if (key.startsWith("VITE_") || key.startsWith("BASIC_AUTH_")) delete process.env[key]
   }
   const origin = `http://127.0.0.1:${port}`
   const { profile: captureProfile, manifest } = captureFixtures(`${origin}/__ui-capture/oxide.json`)
-  Object.assign(process.env, {
+  Object.assign(process.env, env, {
     VITE_NETWORK: "sandbox",
     VITE_CONFIG_PROFILE_URL: `${origin}/__ui-capture/profile.json`,
     VITE_CONFIG_EXPECTED_PROFILE_ID: profile.profileId,

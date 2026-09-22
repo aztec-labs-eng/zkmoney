@@ -6,6 +6,12 @@
  * deliver the result — `localStorage` is scoped to the origin rather than the browsing-context
  * group, so it still crosses.
  *
+ * Closure: under cross-origin isolation (the deployed COOP `same-origin`) the browser replaces the
+ * popup's browsing context on its first cross-origin navigation, so the opener's handle reports
+ * `closed` from then on — a popup closed on Google looks the same as one still open. Only the
+ * callback heartbeat and the caller's abort signal end such an attempt. Without isolation the
+ * handle stays live and closing the popup ends the attempt directly.
+ *
  * Google only: Apple's web flow requires `response_mode=form_post` for the email scope — a server
  * endpoint this stack doesn't have — so Apple-provider claims stay app-only.
  */
@@ -20,6 +26,17 @@ const ALIVE_TIMEOUT_MS = 2_000
 const POLL_MS = 250
 const SIGNIN_TIMEOUT_MS = 5 * 60_000
 
+/** The attempt ended by the user: the Cancel control, or the popup closed where the opener can see it. */
+export class GoogleSignInCancelledError extends Error {
+  override readonly name = "GoogleSignInCancelledError"
+  constructor(message = "Google sign-in was cancelled") {
+    super(message)
+  }
+}
+
+export const isGoogleSignInCancelled = (e: unknown): e is GoogleSignInCancelledError =>
+  e instanceof GoogleSignInCancelledError
+
 interface GoogleRelayResult {
   idToken?: string
   state?: string
@@ -27,12 +44,13 @@ interface GoogleRelayResult {
   createdAt?: number
 }
 
-// A callback can arrive after its opener was closed. Reap expired relay entries without
-// touching another live attempt's token or heartbeat.
+// A callback can arrive after its opener was closed, and a heartbeat can outlive its result. Reap
+// expired entries and orphan heartbeats without touching another live attempt's token.
 function clearExpiredRelays() {
   for (const key of Object.keys(localStorage)) {
-    if (!key.startsWith(`${RESULT_KEY}:`)) continue
-    const state = key.slice(RESULT_KEY.length + 1)
+    const prefix = [RESULT_KEY, ALIVE_KEY].find((candidate) => key.startsWith(`${candidate}:`))
+    if (!prefix) continue
+    const state = key.slice(prefix.length + 1)
     const result = readResult(state)
     if (!result?.createdAt || Date.now() - result.createdAt > SIGNIN_TIMEOUT_MS) clearRelay(state)
   }
@@ -60,8 +78,12 @@ const msSinceAlive = (state: string): number | undefined => {
   return Number.isFinite(at) ? Date.now() - at : undefined
 }
 
+/** States this document already relayed: a remount must not republish a token the opener took. */
+const relayed = new Set<string>()
+
 /** Runs inside the popup once Google redirects back to our origin. The id_token rides the URL
- * FRAGMENT (implicit flow), so it never reaches server logs. */
+ * FRAGMENT (implicit flow), so it never reaches server logs. Beats while the result waits; the
+ * opener clearing the result is the signal to stop and close. */
 export function GoogleCallbackScreen() {
   const [message, setMessage] = useState("Finishing sign-in…")
 
@@ -73,21 +95,44 @@ export function GoogleCallbackScreen() {
       setMessage("Sign-in state is missing — close this window and try again.")
       return
     }
-    localStorage.setItem(
-      `${RESULT_KEY}:${state}`,
-      JSON.stringify({
-        idToken,
-        state: params.get("state") ?? undefined,
-        error: params.get("error") ?? (idToken ? undefined : "no id_token returned"),
-        createdAt: Date.now(),
-      } satisfies GoogleRelayResult),
-    )
-    const beat = () => localStorage.setItem(`${ALIVE_KEY}:${state}`, String(Date.now()))
-    beat()
+    const resultKey = `${RESULT_KEY}:${state}`
+    if (!relayed.has(state)) {
+      relayed.add(state)
+      localStorage.setItem(
+        resultKey,
+        JSON.stringify({
+          idToken,
+          state,
+          error: params.get("error") ?? (idToken ? undefined : "no id_token returned"),
+          createdAt: Date.now(),
+        } satisfies GoogleRelayResult),
+      )
+    } else if (localStorage.getItem(resultKey) === null) {
+      window.close()
+      return
+    }
+    const stop = () => {
+      clearInterval(timer)
+      clearRelay(state)
+      window.close()
+    }
+    // A beat that finds the result gone would only leave an orphan heartbeat behind.
+    const beat = () => {
+      if (localStorage.getItem(resultKey) === null) return stop()
+      localStorage.setItem(`${ALIVE_KEY}:${state}`, String(Date.now()))
+    }
+    const onTaken = (event: StorageEvent) => {
+      if (event.key === resultKey && event.newValue === null) stop()
+    }
     const timer = setInterval(beat, BEAT_INTERVAL_MS)
+    beat()
+    window.addEventListener("storage", onTaken)
     window.close()
     setMessage("Sign-in complete — you can close this window.")
-    return () => clearInterval(timer)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener("storage", onTaken)
+    }
   }, [])
 
   return (
@@ -108,7 +153,7 @@ export async function signInWithGoogleIdToken(
   loginHint?: string,
   signal?: AbortSignal,
 ): Promise<string> {
-  if (signal?.aborted) throw new Error("Google sign-in was cancelled")
+  if (signal?.aborted) throw new GoogleSignInCancelledError()
   clearExpiredRelays()
   const state = crypto.randomUUID()
   const params = new URLSearchParams({
@@ -144,7 +189,7 @@ export async function signInWithGoogleIdToken(
       popup.close()
       fn()
     }
-    const abort = () => settle(() => reject(new Error("Google sign-in was cancelled")))
+    const abort = () => settle(() => reject(new GoogleSignInCancelledError()))
     const consume = () => {
       const result = readResult(state)
       if (!result) return
@@ -159,11 +204,17 @@ export async function signInWithGoogleIdToken(
     const onStorage = (event: StorageEvent) => {
       if (event.key === `${RESULT_KEY}:${state}`) consume()
     }
+    // A live handle (see the module comment) reports closure itself.
+    const handleTracksClosure = !window.crossOriginIsolated
     const poll = setInterval(() => {
       consume()
+      if (settled) return
+      if (handleTracksClosure && popup.closed) {
+        return settle(() => reject(new GoogleSignInCancelledError()))
+      }
       const since = msSinceAlive(state)
       if (since !== undefined && since > ALIVE_TIMEOUT_MS) {
-        settle(() => reject(new Error("Google sign-in was cancelled")))
+        settle(() => reject(new GoogleSignInCancelledError()))
       }
     }, POLL_MS)
     const timeout = setTimeout(

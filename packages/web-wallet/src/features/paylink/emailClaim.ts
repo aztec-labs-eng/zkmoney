@@ -19,7 +19,7 @@ import { getConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { MskWebCryptoProvider } from "../../platform/storage/MskWebCryptoProvider"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { signInWithGoogleIdToken } from "./googleAuth"
+import { GoogleSignInCancelledError, signInWithGoogleIdToken } from "./googleAuth"
 import { WebZkJwtProver } from "./zkJwtProver"
 
 const ZKJWT_STORE_DOMAIN = "zkjwt-store"
@@ -40,6 +40,12 @@ function zkJwtService(): ZkJwtService {
 }
 
 export type EmailClaimStage = "signing-in" | "proving-jwt"
+
+// A cancelled attempt stops at the next step boundary: a token that arrives after Cancel starts no
+// prove, and a prove that outran Cancel hands back no proof.
+function throwIfCancelled(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new GoogleSignInCancelledError()
+}
 
 /** What an email-locked claim proves against: the note's commitment and the lane's email. */
 export type EmailLock = { paylinkType: string; commitment?: string; email?: string }
@@ -98,6 +104,7 @@ export async function obtainEmailClaimProof(
   claimerAddress: { toString(): string; toBigInt(): bigint },
   params: EmailLock,
   onStage?: (stage: EmailClaimStage) => void,
+  signal?: AbortSignal,
 ): Promise<CachedZkProof> {
   const commitment = params.commitment
   if (!commitment) throw new Error("This link's escrow has not been read yet — try again")
@@ -114,7 +121,8 @@ export async function obtainEmailClaimProof(
   onStage?.("signing-in")
   const preimage = Fr.random().toBigInt()
   const nonce = PaylinkService.computeNonce(preimage, claimerAddress.toBigInt())
-  const jwt = await signInWithGoogleIdToken(nonce, clientId, params.email)
+  const jwt = await signInWithGoogleIdToken(nonce, clientId, params.email, signal)
+  throwIfCancelled(signal)
 
   // Wrong-account guard: catches a commitment mismatch before the expensive prove.
   assertJwtEmailMatchesCommitment(jwt, "google", BigInt(commitment), params.email)
@@ -128,6 +136,7 @@ export async function obtainEmailClaimProof(
       onError: reject,
     })
   })
+  throwIfCancelled(signal)
   // The prove caches under the proof's own email commitment; a miss here means the signed-in
   // account's email is not the one the link is locked to.
   const proof = await svc.getCachedZkProof(caller, commitment)

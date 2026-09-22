@@ -2,6 +2,8 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { provingProgress } from "@obsidion/proving-progress"
+import { fireEvent } from "../src/lib/analytics"
+import { GoogleSignInCancelledError } from "../src/features/paylink/googleAuth"
 
 vi.mock("@obsidion/web-ds", () => ({
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
@@ -44,7 +46,7 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   claimSponsoredLink: (...a: Parameters<typeof claimSponsoredLink>) => claimSponsoredLink(...a),
 }))
 const obtainEmailClaimProof = vi.fn(
-  async (_account: unknown, _params: unknown, _s: Stage) => "proof",
+  async (_account: unknown, _params: unknown, _s: Stage, _signal?: AbortSignal) => "proof",
 )
 // The withdraw-to-Ethereum modal pulls in the notifications panel and web storage; out of scope here.
 vi.mock("../src/features/paylink/ClaimToL1Modal", () => ({ ClaimToL1Modal: () => null }))
@@ -376,5 +378,109 @@ describe("useClaimLinkFlow", () => {
     await render()
     expect(onDone).toHaveBeenCalled()
     expect(clearClaimStash).toHaveBeenCalled()
+  })
+
+  describe("Google sign-in cancellation", () => {
+    const emailLink = { ...directLink, flavor: "email", email: "satoshi@gmail.com" }
+    // A sign-in that ends only when its signal aborts, the way the popup helper does.
+    const signInUntilAborted = (onStage: Stage, signal?: AbortSignal) => {
+      onStage("signing-in")
+      return new Promise<string>((_, reject) =>
+        signal?.addEventListener("abort", () => reject(new GoogleSignInCancelledError()), {
+          once: true,
+        }),
+      )
+    }
+
+    beforeEach(() => {
+      paylinkDeps = { account: { getAddress: () => "0xme" } }
+      decodeLink.mockReturnValue(emailLink)
+    })
+
+    it("the sign-in sheet offers Cancel, which aborts the attempt and restores the prompt", async () => {
+      const signals: AbortSignal[] = []
+      obtainEmailClaimProof.mockImplementation((_a, _p, onStage, signal) => {
+        signals.push(signal!)
+        return signInUntilAborted(onStage, signal)
+      })
+      await render()
+      await act(async () => button("Claim with Google")?.click())
+      expect(container.textContent).toContain("Signing in with Google")
+      expect(container.textContent).not.toContain("Don't close this screen")
+      expect(button("Cancel")).toBeDefined()
+
+      await act(async () => button("Cancel")?.click())
+      expect(signals[0]!.aborted).toBe(true)
+      expect(button("Claim with Google")).toBeDefined()
+      expect(container.textContent).not.toContain("Signing in with Google")
+      expect(progress.cancel).toHaveBeenCalledOnce()
+      expect(progress.fail).not.toHaveBeenCalled()
+      expect(showErrorModal).not.toHaveBeenCalled()
+      expect(showReportableError).not.toHaveBeenCalled()
+      expect(fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
+      expect(claimSponsoredLink).not.toHaveBeenCalled()
+      expect(clearClaimStash).not.toHaveBeenCalled()
+      expect(onDone).not.toHaveBeenCalled()
+    })
+
+    it("a popup closed on Google ends the attempt the same way", async () => {
+      obtainEmailClaimProof.mockImplementation(async (_a, _p, onStage) => {
+        onStage("signing-in")
+        throw new GoogleSignInCancelledError()
+      })
+      await render()
+      await act(async () => button("Claim with Google")?.click())
+      expect(button("Claim with Google")).toBeDefined()
+      expect(progress.cancel).toHaveBeenCalledOnce()
+      expect(progress.fail).not.toHaveBeenCalled()
+      expect(showErrorModal).not.toHaveBeenCalled()
+    })
+
+    it("a new attempt after Cancel gets a fresh signal and completes normally", async () => {
+      const signals: AbortSignal[] = []
+      obtainEmailClaimProof.mockImplementationOnce((_a, _p, onStage, signal) => {
+        signals.push(signal!)
+        return signInUntilAborted(onStage, signal)
+      })
+      obtainEmailClaimProof.mockImplementationOnce(async (_a, _p, onStage, signal) => {
+        signals.push(signal!)
+        onStage("signing-in")
+        return "proof"
+      })
+      await render()
+      await act(async () => button("Claim with Google")?.click())
+      await act(async () => button("Cancel")?.click())
+      await act(async () => button("Claim with Google")?.click())
+      await act(async () => new Promise((r) => setTimeout(r)))
+      expect(signals).toHaveLength(2)
+      expect(signals[0]!.aborted).toBe(true)
+      expect(signals[1]!.aborted).toBe(false)
+      expect(signals[1]).not.toBe(signals[0])
+      expect(claimSponsoredLink).toHaveBeenCalledOnce()
+      expect(claimSponsoredLink).toHaveBeenCalledWith(
+        paylinkDeps,
+        "frag",
+        expect.any(Function),
+        "proof",
+      )
+      expect(progress.done).toHaveBeenCalledWith("0xclaimtx")
+      expect(clearClaimStash).toHaveBeenCalledWith("frag")
+    })
+
+    it("Cancel leaves the sheet once the prove starts", async () => {
+      let advance!: Stage
+      obtainEmailClaimProof.mockImplementation((_a, _p, onStage) => {
+        advance = onStage
+        onStage("signing-in")
+        return new Promise<string>(() => {})
+      })
+      await render()
+      await act(async () => button("Claim with Google")?.click())
+      expect(button("Cancel")).toBeDefined()
+      await act(async () => advance("proving-jwt"))
+      expect(container.textContent).toContain("Proving your email")
+      expect(button("Cancel")).toBeUndefined()
+      expect(container.textContent).toContain("Don't close this screen")
+    })
   })
 })

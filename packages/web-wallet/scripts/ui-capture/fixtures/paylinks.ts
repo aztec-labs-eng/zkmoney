@@ -1,6 +1,6 @@
 import * as actual from "../../../src/features/paylink/sponsoredPaylink"
 import { Fr } from "@aztec/aztec.js/fields"
-import { decodePaylinkInline, encodePaylinkInline } from "@obsidion/sdk"
+import { EMAIL_LEN, decodePaylinkInline, encodePaylinkInline, poseidon2HashPackedString } from "@obsidion/sdk"
 import { TransactionStorage, type PaylinkTransaction } from "@obsidion/front-core"
 import { PaylinkActionEnum, QueueStatus } from "@obsidion/core/constants"
 import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
@@ -11,6 +11,13 @@ import { fixtureState, operation, pause } from "./control"
 export * from "../../../src/features/paylink/sponsoredPaylink"
 
 let fixtureSequence = 0
+
+/** The lane a demo email link is locked to; a sign-in's email has to hash to its commitment. */
+const DEMO_LOCKED_EMAIL = "friend@example.com"
+const demoEmailLock = () => ({
+  email: DEMO_LOCKED_EMAIL,
+  commitment: `0x${poseidon2HashPackedString(DEMO_LOCKED_EMAIL, EMAIL_LEN).toString(16).padStart(64, "0")}`,
+})
 
 /** Distinct synthetic identities even after a retry, fixed clock, or page reload. */
 async function fixtureIdentity(kind: "paylink-create" | "paylink-claim", fundingHash?: string) {
@@ -124,8 +131,10 @@ export const viewLink: typeof actual.viewLink = async (...args) => {
   if (fixtureState() === "loading") await new Promise<void>(() => {})
   await pause()
   const fragment = args[1]
+  const link = actual.decodeLink(fragment)
   return {
-    ...actual.decodeLink(fragment),
+    ...link,
+    ...(link.flavor === "email" ? demoEmailLock() : {}),
     amount: formatUnits(demoEscrowAmount(fragment), TOKEN_INFO.decimals),
     status: fixtureState() === "claimed" ? "claimed" : "unclaimed",
     memo: "Dinner and groceries for the weekend, including the train tickets home.",
