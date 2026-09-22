@@ -121,8 +121,8 @@ export function WithdrawToWalletModal({
   const parsed = parseAmount(amount)
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
   const tipDisplay = formatUnits(WITHDRAW_PROCESSOR_TIP, DEFAULT_DECIMALS)
-  // A swap simulation nets the processor tip off its own input, so it is priced on the burn — the
-  // typed amount.
+  // A swap simulation nets its own fees off its input, so it is priced on the burn — the typed
+  // amount.
   const quoted = chargedAmount(amount, "0", DEFAULT_DECIMALS)
   const quote = useSwapSimulation({
     receiveAsset,
@@ -278,9 +278,9 @@ export function WithdrawToWalletModal({
           {receiveOption.symbol}
         </b>
       </div>
-      <WithdrawalEstimate receiveAsset={receiveAsset} state={quote} />
-      {/* The charge leaves the balance on top of the typed amount, so the total is what this
-          withdrawal costs and the typed amount is what lands. */}
+      {/* The direct route's "estimate" echoes the burn, which is the gross; its exact net is the
+          You receive row below. Only a swapped payout needs an estimate. */}
+      {!receiveOption.direct && <WithdrawalEstimate receiveAsset={receiveAsset} state={quote} />}
       <div className="ww-deposit__fact">
         <span>Total withdrawn</span>
         <b>{charged ? usdFigure(charged) : "$--"}</b>
