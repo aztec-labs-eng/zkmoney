@@ -126,7 +126,7 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   }
   await expect(withdrawMoney).toBeEnabled({ timeout: 60_000 })
   await withdrawMoney.click()
-  const confirm = amountDialog.getByRole("button", { name: "Confirm Withdrawal" })
+  const confirm = amountDialog.getByRole("button", { name: "Confirm withdrawal" })
   await expect(confirm).toBeEnabled({ timeout: 180_000 })
   await confirm.click()
 

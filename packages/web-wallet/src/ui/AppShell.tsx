@@ -20,6 +20,7 @@ import { useScanNavigation } from "../features/scan/ScanNavigation"
 import { useScanShare } from "../features/scan/useScanShare"
 import glow from "../assets/home/glow.svg"
 import { BrandLockup } from "./BrandLockup"
+import { ProvingOverlay } from "../features/proving/ProvingOverlay"
 import { LogoutBlockedModal } from "./LogoutBlockedModal"
 import { LogoutModal } from "./LogoutModal"
 import { MobileMenu } from "./MobileMenu"
@@ -400,6 +401,7 @@ export function SidebarLayout({
             <Outlet />
           </div>
         </main>
+        <ProvingOverlay />
         {logoutPrompt === "blocked" && (
           <LogoutBlockedModal onClose={() => setLogoutPrompt(null)} />
         )}

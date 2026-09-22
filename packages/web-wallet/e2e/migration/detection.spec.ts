@@ -145,10 +145,10 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     await page.getByPlaceholder(/^Minimum/).fill(WITHDRAW_AMOUNT)
     await page.getByRole("button", { name: "Withdraw money" }).click()
     // The CTA reads "Connecting…" until the TEE signer connect lands; bound that wait.
-    await expect(page.getByRole("button", { name: "Confirm Withdrawal" })).toBeEnabled({
+    await expect(page.getByRole("button", { name: "Confirm withdrawal" })).toBeEnabled({
       timeout: 180_000,
     })
-    await page.getByRole("button", { name: "Confirm Withdrawal" }).click()
+    await page.getByRole("button", { name: "Confirm withdrawal" }).click()
     // The burn hands off at the passkey ceremony — no sheet follows — so the stored record's
     // phase is the signal that it mined. Both no record and a record stuck pre-mine read as not-yet.
     await expect

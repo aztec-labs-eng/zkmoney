@@ -1,14 +1,35 @@
 import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import type { ContractService } from "@obsidion/contracts"
+import type { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
 import {
   ClaimFpcCatalogUnavailableError,
+  bindClaimFpcCatalog,
   claimFpcCatalogAddresses,
   fieldToL1Address,
   identityBindingFromConfig,
+  readClaimFpcIdentityCatalog,
+  type ClaimFpcConfigFields,
 } from "../../src/services/claimFpcIdentityCatalog.js"
 
 const CURRENT = `0x${"0b".repeat(32)}`
 const RETIRED = `0x${"0a".repeat(32)}`
+const OLDER = `0x${"09".repeat(32)}`
+
+const PORTAL = `0x${"00".repeat(19)}e1`
+const OTHER_PORTAL = `0x${"00".repeat(19)}e2`
+const ZERO_PORTAL = `0x${"00".repeat(20)}`
+
+const withPortal: ClaimFpcConfigFields = {
+  factory_address: 0xc1n,
+  implementation_address: 0xd1n,
+  name_portal_address: 0xe1n,
+}
+/** A pre-portal class: the field is not in its struct at all. */
+const withoutPortal: ClaimFpcConfigFields = {
+  factory_address: 0xc2n,
+  implementation_address: 0xd2n,
+}
 
 describe("fieldToL1Address", () => {
   it("left-pads a short field to twenty bytes", () => {
@@ -28,19 +49,139 @@ describe("fieldToL1Address", () => {
 
 describe("identityBindingFromConfig", () => {
   it("maps the three config words to the generation's triple", () => {
-    expect(
-      identityBindingFromConfig(RETIRED, {
-        factory_address: 0xc1n,
-        implementation_address: 0xd1n,
-        name_portal_address: 0xe1n,
-      }),
-    ).toEqual({
+    expect(identityBindingFromConfig(RETIRED, withPortal)).toEqual({
       fpcAddress: RETIRED,
       accountFactory: `0x${"00".repeat(19)}c1`,
       implementation: `0x${"00".repeat(19)}d1`,
-      namePortal: `0x${"00".repeat(19)}e1`,
+      namePortal: PORTAL,
     })
   })
+
+  it("takes the lent portal when the config has none", () => {
+    expect(identityBindingFromConfig(RETIRED, withoutPortal, OTHER_PORTAL)).toEqual({
+      fpcAddress: RETIRED,
+      accountFactory: `0x${"00".repeat(19)}c2`,
+      implementation: `0x${"00".repeat(19)}d2`,
+      namePortal: OTHER_PORTAL,
+    })
+  })
+
+  it("keeps the config's own portal even when one is lent", () => {
+    expect(identityBindingFromConfig(RETIRED, withPortal, OTHER_PORTAL).namePortal).toBe(PORTAL)
+  })
+
+  it("reads a zero portal as a value, not an absence", () => {
+    const zero = { ...withoutPortal, name_portal_address: 0n }
+    expect(identityBindingFromConfig(RETIRED, zero, OTHER_PORTAL).namePortal).toBe(ZERO_PORTAL)
+  })
+
+  it("refuses a config with no portal when none is lent, naming the FPC and the field", () => {
+    expect(() => identityBindingFromConfig(RETIRED, withoutPortal)).toThrow(
+      ClaimFpcCatalogUnavailableError,
+    )
+    expect(() => identityBindingFromConfig(RETIRED, withoutPortal)).toThrow(
+      new RegExp(`${RETIRED}.*name_portal_address`),
+    )
+  })
+
+  it("refuses a config missing a factory or implementation, naming the FPC", () => {
+    const noFactory = { implementation_address: 0xd1n, name_portal_address: 0xe1n }
+    expect(() =>
+      identityBindingFromConfig(RETIRED, noFactory as unknown as ClaimFpcConfigFields),
+    ).toThrow(new RegExp(`${RETIRED}.*factory_address`))
+    const noImplementation = { factory_address: 0xc1n, name_portal_address: 0xe1n }
+    expect(() =>
+      identityBindingFromConfig(RETIRED, noImplementation as unknown as ClaimFpcConfigFields),
+    ).toThrow(new RegExp(`${RETIRED}.*implementation_address`))
+  })
+})
+
+describe("bindClaimFpcCatalog", () => {
+  it("lends the current FPC's portal to a retired config that has none", async () => {
+    const bindings = await bindClaimFpcCatalog(CURRENT, [
+      { fpcAddress: CURRENT, config: withPortal },
+      { fpcAddress: RETIRED, config: withoutPortal },
+    ])
+    expect(bindings.map((b) => [b.fpcAddress, b.namePortal])).toEqual([
+      [CURRENT, PORTAL],
+      [RETIRED, PORTAL],
+    ])
+  })
+
+  it("leaves a retired config's own portal alone", async () => {
+    const own = { ...withoutPortal, name_portal_address: 0xe2n }
+    const bindings = await bindClaimFpcCatalog(CURRENT, [
+      { fpcAddress: CURRENT, config: withPortal },
+      { fpcAddress: RETIRED, config: own },
+    ])
+    expect(bindings[1]!.namePortal).toBe(OTHER_PORTAL)
+  })
+
+  it("finds the current FPC in any position and however its address is cased", async () => {
+    const bindings = await bindClaimFpcCatalog(CURRENT.toUpperCase(), [
+      { fpcAddress: RETIRED, config: withoutPortal },
+      { fpcAddress: OLDER, config: withoutPortal },
+      { fpcAddress: CURRENT, config: withPortal },
+    ])
+    expect(bindings.map((b) => b.namePortal)).toEqual([PORTAL, PORTAL, PORTAL])
+  })
+
+  it("never lends the current FPC a portal: a current config without one is refused", async () => {
+    await expect(
+      bindClaimFpcCatalog(CURRENT, [
+        { fpcAddress: CURRENT, config: withoutPortal },
+        { fpcAddress: RETIRED, config: withPortal },
+      ]),
+    ).rejects.toThrow(new RegExp(`${CURRENT}.*name_portal_address`))
+  })
+
+  it("refuses a retired config without a portal when the profile names no current FPC", async () => {
+    await expect(
+      bindClaimFpcCatalog(undefined, [{ fpcAddress: RETIRED, config: withoutPortal }]),
+    ).rejects.toThrow(ClaimFpcCatalogUnavailableError)
+  })
+
+  it("binds a retired-only profile whose configs are complete", async () => {
+    const bindings = await bindClaimFpcCatalog(undefined, [
+      { fpcAddress: RETIRED, config: withPortal },
+      { fpcAddress: OLDER, config: { ...withPortal, name_portal_address: 0xe2n } },
+    ])
+    expect(bindings.map((b) => b.namePortal)).toEqual([PORTAL, OTHER_PORTAL])
+  })
+
+  it("names the FPC whose field is wider than an address", async () => {
+    const wide = { ...withPortal, name_portal_address: BigInt(`0x${"c1".repeat(21)}`) }
+    await expect(
+      bindClaimFpcCatalog(CURRENT, [
+        { fpcAddress: CURRENT, config: withPortal },
+        { fpcAddress: RETIRED, config: wide },
+      ]),
+    ).rejects.toThrow(new RegExp(`${RETIRED} does not answer:.*wider than an L1 address`))
+  })
+})
+
+describe("readClaimFpcIdentityCatalog", () => {
+  it("reports a failed artifact lookup against the FPC it was for, without waiting on the others", async () => {
+    const asked: string[] = []
+    const contractService = {
+      getContractRecord: async () => ({
+        address: AztecAddress.fromStringUnsafe(CURRENT),
+        meta: { retired: [{ address: RETIRED }] },
+      }),
+      getArtifactForContract: (_name: string, address: AztecAddress) => {
+        asked.push(address.toString())
+        if (address.toString() === RETIRED)
+          return Promise.reject(new Error("no artifact for this class"))
+        return new Promise(() => {})
+      },
+    } as unknown as ContractService
+    const wallet = {} as ObsidionWallet
+    await expect(readClaimFpcIdentityCatalog(wallet, contractService)).rejects.toThrow(
+      new RegExp(`${RETIRED} does not answer: no artifact for this class`),
+    )
+    expect(asked).toEqual([CURRENT, RETIRED])
+    // A serialised read would hang on the pending lookup; fail fast.
+  }, 5_000)
 })
 
 describe("claimFpcCatalogAddresses", () => {

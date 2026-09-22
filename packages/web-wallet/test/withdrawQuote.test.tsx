@@ -246,7 +246,7 @@ describe("useSwapSimulation", () => {
     await tick(300)
     expect(state()).toBe("unavailable")
     expect(container.textContent).toContain("Estimate unavailable")
-    expect(container.textContent).toContain("Swap fee unavailable, withdraw DAI instead.")
+    expect(container.textContent).toContain("Swap fee unavailable. Withdraw DAI instead.")
     expect(floor()).toBe(0n)
   })
 
