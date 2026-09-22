@@ -1843,6 +1843,105 @@ describe("syncSipaDeposits funding attribution", () => {
     expect(tokenService.claimSweptDeposit).toHaveBeenCalledTimes(1)
     expect(store.records.get(SIPA_A)).toMatchObject({ phase: "claimed" })
   })
+
+  it("reads sweeps without waiting for the funding transfers", async () => {
+    const { deps, store, tokenService } = makeDeps()
+    let sweepStarted: () => void = () => {}
+    const sweepRead = new Promise<void>((resolve) => {
+      sweepStarted = resolve
+    })
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readSweepEvents.mockImplementation(async () => {
+      sweepStarted()
+      return [{ index: 7n, amount: 990_000n, blockNumber: 1n, txHash: TX_HASH }]
+    })
+    // Resolves only once the sweep read has started, so a serialized pass would never finish.
+    mocks.readFundingTransfers.mockImplementation(async () => {
+      await sweepRead
+      return [transfer]
+    })
+
+    const result = await syncSipaDeposits(deps)
+
+    expect(result).toMatchObject({ claimed: 1, failed: 0 })
+    expect(tokenService.claimSweptDeposit).toHaveBeenCalledTimes(1)
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      phase: "claimed",
+      fundingFromAddress: FUNDER,
+    })
+  })
+
+  it("reads every funding token in one fan-out and stamps the earliest transfer", async () => {
+    const { deps, store } = makeDeps()
+    const usdc = {
+      address: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as Address,
+      symbol: "USDC",
+      decimals: 6,
+    }
+    let usdcStarted: () => void = () => {}
+    const usdcRead = new Promise<void>((resolve) => {
+      usdcStarted = resolve
+    })
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({
+      balance: 0n,
+      scaledBalance: 0n,
+      fee: 100n,
+      fpcFundingCut: 40n,
+      sweepable: false,
+    })
+    // The first token resolves only once the second has started, so a serialized pass would hang.
+    mocks.readFundingTransfers.mockImplementation(async (_client: unknown, token: string) => {
+      if (token === usdc.address) {
+        usdcStarted()
+        return [{ from: "0xfeed", amount: 5n, blockNumber: 3n, txHash: "0xusdc" }]
+      }
+      await usdcRead
+      return [{ from: FUNDER, amount: 1n, blockNumber: 9n, txHash: "0xdai" }]
+    })
+
+    await syncSipaDeposits({ ...deps, fundingTokens: [deps.token, usdc] })
+
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      fundingTxHash: "0xusdc",
+      fundingFromAddress: "0xfeed",
+      tokenAddress: usdc.address,
+      tokenSymbol: "USDC",
+    })
+  })
+
+  it("breaks a tie on block number with the first listed token", async () => {
+    const { deps, store } = makeDeps()
+    const usdc = {
+      address: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as Address,
+      symbol: "USDC",
+      decimals: 6,
+    }
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({
+      balance: 0n,
+      scaledBalance: 0n,
+      fee: 100n,
+      fpcFundingCut: 40n,
+      sweepable: false,
+    })
+    mocks.readFundingTransfers.mockImplementation(async (_client: unknown, token: string) =>
+      token === usdc.address
+        ? [{ from: "0xfeed", amount: 5n, blockNumber: 4n, txHash: "0xusdc" }]
+        : [{ from: FUNDER, amount: 1n, blockNumber: 4n, txHash: "0xdai" }],
+    )
+
+    await syncSipaDeposits({ ...deps, fundingTokens: [deps.token, usdc] })
+
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      fundingTxHash: "0xdai",
+      fundingFromAddress: FUNDER,
+      tokenAddress: deps.token.address,
+      tokenSymbol: "DAI",
+    })
+  })
 })
 
 describe("deposit-implementation memo", () => {
