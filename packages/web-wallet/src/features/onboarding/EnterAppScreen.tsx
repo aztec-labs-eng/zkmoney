@@ -23,6 +23,7 @@ import { peekAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission, type AdmissionCheck } from "../identity/admission"
+import { campaignSignedOutUrl } from "../identity/campaignReturn"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import {
@@ -913,7 +914,11 @@ export function EnterAppScreen() {
     abortOp()
     cancelGate()
     dropResolve()
-    toClaim()
+    // Back where the sign-in was opened from, signed out of the campaign too: a cancelled sign-in
+    // that leaves the campaign's own session standing is what strands people half in.
+    const leaving = campaignSignedOutUrl()
+    if (leaving) window.location.assign(leaving)
+    else toClaim()
   }
   // The same for a committed account whose signup may hold a tag, where the signup picks it back up.
   const continueSignup = () => {

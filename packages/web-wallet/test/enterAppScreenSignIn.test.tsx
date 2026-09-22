@@ -268,6 +268,10 @@ const submitField = async () => {
 }
 const navigatedTo = (route: string) =>
   h.navigate.mock.calls.some((call) => (call as unknown[])[0] === route)
+const leaveAssign = vi.fn()
+/** Cancelling hands back to the campaign, which ends its own session on arrival. */
+const leftForCampaign = () =>
+  leaveAssign.mock.calls.some((call) => call[0] === "https://launch.test.invalid/?signedout=1")
 const lastOptions = () => {
   const calls = h.enterWithPasskey.mock.calls
   return calls[calls.length - 1][3] as EnterOptions
@@ -347,6 +351,8 @@ const fetchMock = vi.fn()
 
 beforeEach(() => {
   vi.resetModules()
+  leaveAssign.mockClear()
+  vi.stubGlobal("location", { assign: leaveAssign, origin: "https://wallet.test" })
   h.navigate.mockClear()
   h.enterWithPasskey.mockReset()
   h.confirmTag.mockReset()
@@ -784,10 +790,10 @@ describe("Show passkeys and the cancels", () => {
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
-  it("the screen's close leaves for /claim", async () => {
+  it("the screen's close hands back to the campaign, signed out of it", async () => {
     await arrive()
     await click("sign-in-close")
-    expect(navigatedTo("/claim")).toBe(true)
+    expect(leftForCampaign()).toBe(true)
   })
 
   it("cancel during a sign-in ends the attempt and the operation", async () => {
@@ -805,7 +811,7 @@ describe("Show passkeys and the cancels", () => {
     await click("spinner-cancel")
     expect(attempt?.aborted).toBe(true)
     expect(signal.aborted).toBe(true)
-    expect(navigatedTo("/claim")).toBe(true)
+    expect(leftForCampaign()).toBe(true)
   })
 })
 
@@ -1058,7 +1064,7 @@ describe("the pinned sign-in", () => {
     const signal = lastOptions().signal!
     await click("confirm-tag-close")
     expect(signal.aborted).toBe(true)
-    expect(navigatedTo("/claim")).toBe(true)
+    expect(leftForCampaign()).toBe(true)
   })
 
   it("Back ends the pinned attempt behind its prompt and returns to the screen", async () => {
@@ -1136,7 +1142,7 @@ describe("the completion writes", () => {
     h.enterWithPasskey.mockReturnValueOnce(new Promise((r) => (release = r)))
     await click("sign-in-login")
     await click("spinner-cancel")
-    expect(navigatedTo("/claim")).toBe(true)
+    expect(leftForCampaign()).toBe(true)
     await act(async () => release(named()))
     await flush()
     // The account it names is committed; the identity record, the passkey hint and the move into
@@ -1247,7 +1253,7 @@ describe("the reload guard", () => {
     const signal = lastOptions().signal!
     await click("spinner-cancel")
     expect(signal.aborted).toBe(true)
-    expect(navigatedTo("/claim")).toBe(true)
+    expect(assign).toHaveBeenCalledWith("https://launch.test.invalid/?signedout=1")
     await act(async () => release({ entered: false, reason: "unknown" }))
     await flush()
     expect(refused()).toBeNull()
@@ -1263,7 +1269,7 @@ describe("the reload guard", () => {
     })
     await render("/enter?handle=bob")
     await click("spinner-cancel")
-    expect(navigatedTo("/claim")).toBe(true)
+    expect(assign).toHaveBeenCalledWith("https://launch.test.invalid/?signedout=1")
     await act(async () => release(named("bob")))
     await flush()
     expect(assign).toHaveBeenCalledWith("/enter?handle=bob")
