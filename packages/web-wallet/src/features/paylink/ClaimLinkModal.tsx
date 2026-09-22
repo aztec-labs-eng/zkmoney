@@ -124,11 +124,11 @@ export function ClaimLinkModal({
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-brand-claim-btn"
-              disabled={busy}
+              disabled={busy || !link.commitment}
               onClick={onClaim}
             >
               <img src={googleLogo} alt="" width={20} height={20} />
-              Claim with Google
+              {link.commitment ? "Claim with Google" : "Reading link…"}
             </button>
             <span className="ww-claim-modal__or">or</span>
             <button
@@ -173,7 +173,8 @@ export function ClaimLinkModal({
  * the notification row carries the proof from there. No close control: leaving mid-beat is what
  * the warning is about.
  */
-export function ClaimProvingModal({ beat }: { beat?: ClaimBeat }) {
+/** `onCancel` is offered only while the Google popup is up: nothing has moved yet, so backing out is safe. */
+export function ClaimProvingModal({ beat, onCancel }: { beat?: ClaimBeat; onCancel?: () => void }) {
   return (
     <Modal variant="create" label="Claiming payment">
       <div className="ww-create-modal__body ww-claim-proving">
@@ -181,11 +182,15 @@ export function ClaimProvingModal({ beat }: { beat?: ClaimBeat }) {
           <GradientSpinner size={48} />
           <span className="ww-claim-proving__label">{BEAT_LABEL[beat ?? "building"]}</span>
         </div>
-        <span className="ww-claim-proving__warning">
-          Don't close this screen,
-          <br />
-          your transaction may be lost
-        </span>
+        {onCancel ? (
+          <PrimaryGradientButton title="Cancel" buttonStyle="dark" onClick={onCancel} />
+        ) : (
+          <span className="ww-claim-proving__warning">
+            Don't close this screen,
+            <br />
+            your transaction may be lost
+          </span>
+        )}
       </div>
     </Modal>
   )

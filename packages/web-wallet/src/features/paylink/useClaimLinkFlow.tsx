@@ -24,6 +24,7 @@ import { ClaimToL1Modal, type ClaimToL1Choice } from "./ClaimToL1Modal"
 import { isPaylinkNotYetClaimable, PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "./claimWindow"
 import { clearClaimStash } from "./claimStash"
 import { obtainEmailClaimProof } from "./emailClaim"
+import { GoogleSignInCancelled } from "./googleAuth"
 import { watchLink } from "./linkStatus"
 import {
   claimLinkToL1,
@@ -67,6 +68,7 @@ async function runClaim(
   fragment: string,
   link: PaymentLink,
   onStage: (stage: ClaimStage) => void,
+  signal?: AbortSignal,
 ): Promise<string> {
   try {
     let zkProof
@@ -79,6 +81,7 @@ async function runClaim(
           commitment: link.commitment,
         },
         onStage,
+        signal,
       )
     }
     const txHash = await claimSponsoredLink(deps, fragment, onStage, zkProof)
@@ -120,6 +123,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   const [claiming, setClaiming] = useState(false)
   const [beat, setBeat] = useState<ClaimBeat>()
   const [l1Open, setL1Open] = useState(false)
+  const signInAbort = useRef<AbortController | null>(null)
   // The fragment this mount is showing; a claim whose fragment no longer matches is obsolete.
   const shown = useRef<string | null>(null)
 
@@ -219,12 +223,16 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     running.add(owned)
     setClaiming(true)
     setBeat(undefined)
+    // Only the Google popup is abortable; once the proof or the claim is running, nothing is.
+    const signIn = new AbortController()
+    signInAbort.current = signIn
     runClaim(claimDeps, owned, link, (s) => {
       progress.stage(s)
       // Proving and submitting start before the passkey prompt; the sheet keeps its last beat.
       if (live() && s !== "proving" && s !== "submitting") setBeat(s)
-    }).then(
+    }, signIn.signal).then(
       (txHash) => {
+        signInAbort.current = null
         progress.done(txHash)
         // Fallback exit for a claim that never signs (an already-authorized session).
         if (!live()) return
@@ -232,7 +240,8 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         onDone()
       },
       (e: unknown) => {
-        if (isPasskeyCancelled(e)) {
+        signInAbort.current = null
+        if (isPasskeyCancelled(e) || e instanceof GoogleSignInCancelled) {
           progress.cancel()
           if (live()) setClaiming(false)
           return
@@ -315,7 +324,10 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         }
       />
     ) : claiming ? (
-      <ClaimProvingModal beat={beat} />
+      <ClaimProvingModal
+        beat={beat}
+        onCancel={beat === "signing-in" ? () => signInAbort.current?.abort() : undefined}
+      />
     ) : (
       <ClaimLinkModal
         link={link}
