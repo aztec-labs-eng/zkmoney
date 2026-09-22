@@ -132,6 +132,6 @@ export async function obtainEmailClaimProof(
   // The account already matched the commitment above, so a miss here is the cache, not the email:
   // the prove stored the proof under a key this lookup did not find.
   const proof = await svc.getCachedZkProof(caller, commitment)
-  if (!proof) throw new Error("Your email was verified but the proof could not be found afterwards — try again")
+  if (!proof) throw new Error("Your email was verified but the proof could not be found afterwards. Try again.")
   return proof
 }
