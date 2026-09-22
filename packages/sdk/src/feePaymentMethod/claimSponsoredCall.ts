@@ -446,13 +446,23 @@ export async function parseClaimFpcPolicyManifest(raw: unknown): Promise<ClaimFp
  */
 export function railByName(rails: ClaimFpcRailPolicy[], name: string): ClaimFpcRailPolicy {
   const rail = rails.find((candidate) => candidate.name === name)
-  if (!rail) {
-    throw new Error(
-      `ClaimFPC has no rail named "${name}" — this deployment offers ` +
-        `${rails.map((r) => `"${r.name}"`).join(", ")}`,
+  if (!rail)
+    throw new UnknownRailError(
+      name,
+      rails.map((r) => r.name),
     )
-  }
   return rail
+}
+
+/** A rail name the deployment does not declare: a client/deploy mismatch, not a failed read. */
+export class UnknownRailError extends Error {
+  constructor(readonly railName: string, offered: string[]) {
+    super(
+      `ClaimFPC has no rail named "${railName}" — this deployment offers ` +
+        offered.map((n) => `"${n}"`).join(", "),
+    )
+    this.name = "UnknownRailError"
+  }
 }
 
 /** Split a 32-byte value into the (hi, lo) 16-byte field halves config.nr stores. */

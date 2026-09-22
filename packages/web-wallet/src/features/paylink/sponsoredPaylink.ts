@@ -27,6 +27,7 @@ import {
   claimFpcSubscriptionUses,
   hasClaimFpcSubscription,
   paylinkVoucherUses,
+  UnknownRailError,
   type ClaimSponsorContext,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -379,19 +380,36 @@ export interface CreateLinkOptions {
   onLink?: (link: PaymentLink) => void
 }
 
-/** The voucher rail's sponsor context, or undefined where this deployment offers no such rail. */
-async function voucherSponsor(deps: SponsoredPaylinkDeps) {
+/**
+ * The link's voucher could not be read, so whether it still pays is unknown. The claim stops here
+ * for a retry rather than deciding on a guess: a guess of "spent" sends a claimer with no rail of
+ * their own to a refusal, and the voucher stays unspent either way.
+ */
+export class VoucherReadError extends Error {
+  constructor(cause: unknown) {
+    super("We couldn't check whether this link still pays for its claim. Please try again.", {
+      cause,
+    })
+    this.name = "VoucherReadError"
+  }
+}
+
+/** The voucher rail's sponsor context, or undefined where this deployment declares no such rail. */
+async function voucherSponsor(
+  deps: SponsoredPaylinkDeps,
+): Promise<ClaimSponsorContext | undefined> {
   try {
     return (await claimSponsorRail(deps, RAIL_VOUCHER)).sponsor
-  } catch {
-    return undefined
+  } catch (err) {
+    if (err instanceof UnknownRailError) return undefined
+    throw new VoucherReadError(err)
   }
 }
 
 /**
  * The link's own voucher, when its escrow still holds one: the sponsor context a claim pays itself
- * with, so a claimer fresh from signup needs no subscription. Undefined for an unvouchered or
- * spent link, and on any failed read — the registered rail is the fallback either way.
+ * with, so a claimer fresh from signup needs no subscription. Undefined for an unvouchered or spent
+ * link, which only a read that succeeded can say; a read that failed throws {@link VoucherReadError}.
  */
 async function linkVoucher(
   deps: SponsoredPaylinkDeps,
@@ -399,14 +417,44 @@ async function linkVoucher(
 ): Promise<ClaimSponsorContext | undefined> {
   const sponsor = await voucherSponsor(deps)
   if (!sponsor) return undefined
-  const uses = await withTimeout(
-    paylinkVoucherUses(
-      { wallet: deps.wallet, contractService: deps.contractService, sponsor },
-      params,
-    ),
-    VOUCHER_CHECK_TIMEOUT_MS,
-  ).catch(() => 0)
+  let uses: number
+  try {
+    uses = await withTimeout(
+      paylinkVoucherUses(
+        { wallet: deps.wallet, contractService: deps.contractService, sponsor },
+        params,
+      ),
+      VOUCHER_CHECK_TIMEOUT_MS,
+    )
+  } catch (err) {
+    throw new VoucherReadError(err)
+  }
   return uses > 0 ? sponsor : undefined
+}
+
+/**
+ * Who pays for the claim: the voucher the creator gifted the link while the escrow still holds it,
+ * else the claimer's own registered rail. A voucher that could not be read decides nothing: a
+ * claimer with a rail of their own rides it, one without gets the read's error back to retry on.
+ */
+export async function claimRail(
+  deps: SponsoredPaylinkDeps,
+  params: ReturnType<typeof decodePaylinkInline>,
+): Promise<{ sponsor: ClaimSponsorContext; voucherRail: ClaimSponsorContext | undefined }> {
+  let voucherRail: ClaimSponsorContext | undefined
+  let unread: VoucherReadError | undefined
+  try {
+    voucherRail = await linkVoucher(deps, params)
+  } catch (err) {
+    if (!(err instanceof VoucherReadError)) throw err
+    unread = err
+  }
+  if (voucherRail) return { sponsor: voucherRail, voucherRail }
+  try {
+    return { sponsor: await claimSponsorContext(deps, RAIL_REGISTERED), voucherRail: undefined }
+  } catch (err) {
+    throw unread ?? err
+  }
 }
 
 /**
@@ -473,9 +521,9 @@ async function createSponsoredLinkFlow(
   onStage?.("building")
   const svc = service(deps)
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
-  // A link matters more than the gift riding it: a voucher rail that has rolled away since the
-  // review sheet asked costs the recipient a cash-out, not the creator their link.
-  const voucherRail = voucher ? await voucherSponsor(deps) : undefined
+  // A link matters more than the gift riding it: a voucher rail that has rolled away or cannot be
+  // read since the review sheet asked costs the recipient a cash-out, not the creator their link.
+  const voucherRail = voucher ? await voucherSponsor(deps).catch(() => undefined) : undefined
   await redeemPendingDeposits(deps)
 
   let emailInit: { address: string; registryAddress: AztecAddress; vkeyHash: Fr } | undefined
@@ -612,10 +660,7 @@ async function claimSponsoredLinkFlow(
   onStage?.("building")
   const svc = service(deps)
   const params = decodePaylinkInline(fragment)
-  // The voucher the creator gifted the link pays first: it is the claimer's whether or not they
-  // hold an allowance of their own, and an account fresh from signup holds none.
-  const voucherRail = await linkVoucher(deps, params)
-  const sponsor = voucherRail ?? (await claimSponsorContext(deps, RAIL_REGISTERED))
+  const { sponsor, voucherRail } = await claimRail(deps, params)
   const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
   if (isEmail && !zkProof) {
     throw new Error("This link is locked to an email — sign in first to prove ownership")
@@ -640,7 +685,7 @@ async function claimSponsoredLinkFlow(
     txHash = await svc.claimSponsoredPaylink(params, sponsor, {
       operationId: nextOperationId("paylink-claim"),
       ...(isEmail ? { zkProof } : {}),
-      ...(voucherRail ? { voucher: {} } : {}),
+      ...(voucherRail ? { voucher: { railId: voucherRail.railId } } : {}),
     })
     patchClaimRowMemo(svc, params, queueId)
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)

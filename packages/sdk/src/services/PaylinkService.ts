@@ -202,6 +202,8 @@ export type PaylinkSponsorContext = ClaimSponsorContext
 
 /** Pay a claim with the link's own voucher (see `claimSponsoredPaylink`). */
 export type VoucherClaimOptions = {
+  /** The rail the creator gifted the voucher on (`createSponsoredPaylink`'s `voucher.railId`). */
+  railId: number
 }
 
 /**
@@ -1429,7 +1431,9 @@ export class PaylinkService extends ServiceBase {
    *
    * With `options.voucher` the link pays for itself: `sponsor` is the voucher rail, the escrow is
    * the batch's user and its gifted note pays, so the recipient needs no subscription — an account
-   * fresh from signup claims for free.
+   * fresh from signup claims for free. The option names the rail the voucher was gifted on, and a
+   * sponsor on any other rail is refused before the escrow is read: the escrow holds no note there,
+   * and the batch would only fail in proving.
    */
   public async claimSponsoredPaylink(
     claimParams: PaylinkParams,
@@ -1450,6 +1454,12 @@ export class PaylinkService extends ServiceBase {
       claimParams.paylinkType === DEFAULT_CONTRACTS.paylinkDirect || isEmail,
       `sponsored claim supports direct and email paylinks, got ${claimParams.paylinkType}`,
     )
+    if (options?.voucher && options.voucher.railId !== sponsor.railId) {
+      throw new Error(
+        `a voucher claim rides the rail its voucher was gifted on (rail ${options.voucher.railId}), ` +
+          `not the sponsor's rail ${sponsor.railId}`,
+      )
+    }
     const prepared = await this.prepareSponsoredEscrow(claimParams, sponsor)
     const { escrow, user, meta } = prepared
 

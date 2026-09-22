@@ -296,14 +296,16 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
         "sponsor[authorize_intents,paylink_direct.claim,oxide_token.publish_da]",
         () =>
           svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), {
-            voucher: {},
+            voucher: { railId: voucherRail.railId },
           }),
       )
 
       expect(await freshTokens.getBalance()).toBe(PAYLINK_AMOUNT)
       expect(await usesOf(holder, params)).toBe(0)
       await expect(
-        svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), { voucher: {} }),
+        svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), {
+          voucher: { railId: voucherRail.railId },
+        }),
       ).rejects.toThrow()
     },
     TIMEOUT * 3,
