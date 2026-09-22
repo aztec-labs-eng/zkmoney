@@ -50,7 +50,6 @@ jobs:
       sandbox_fpc: ${{ steps.plan.outputs.sandbox_fpc }}
       sandbox_e2e: ${{ steps.plan.outputs.sandbox_e2e }}
       sandbox_front_core: ${{ steps.plan.outputs.sandbox_front_core }}
-      drift_paylink: ${{ steps.plan.outputs.drift_paylink }}
       mobile_unit: ${{ steps.plan.outputs.mobile_unit }}
       mobile_native: ${{ steps.plan.outputs.mobile_native }}
       iac: ${{ steps.plan.outputs.iac }}
@@ -136,15 +135,6 @@ jobs:
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 
-  # ── Stage 2: Drift guards (paylink freshness) ──────────────────────────────
-  drift-guards:
-    name: Drift Guards
-    needs: plan
-    if: needs.plan.outputs.drift_paylink == 'true'
-    uses: ./.github/workflows/ci-drift-guards.yml
-    with:
-      run_paylink: ${{ needs.plan.outputs.drift_paylink == 'true' }}
-
   # ── Stage 2: Terraform fmt/validate + the staging plan ────────────────────
   # Guarded to pull_request — applying is deploy-infra.yml, and routing an apply through the gate
   # would leave the required check pending on an environment reviewer. `iac` covers accounts/ too,
@@ -215,7 +205,6 @@ jobs:
       - postgres-tests
       - launch-campaign-tests
       - sandbox-tests
-      - drift-guards
       - mobile-tests
       - infra-checks
       - desktop-checks
@@ -240,7 +229,6 @@ jobs:
             postgres-tests ${{ needs.postgres-tests.result }}
             launch-campaign-tests ${{ needs.launch-campaign-tests.result }}
             sandbox-tests  ${{ needs.sandbox-tests.result }}
-            drift-guards   ${{ needs.drift-guards.result }}
             mobile-tests   ${{ needs.mobile-tests.result }}
             infra-checks   ${{ needs.infra-checks.result }}
             desktop-checks ${{ needs.desktop-checks.result }}

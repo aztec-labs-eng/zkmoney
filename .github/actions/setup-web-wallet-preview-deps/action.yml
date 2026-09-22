@@ -17,7 +17,6 @@ runs:
           packages/core/dist
           packages/config-client/dist
           packages/passkey-web/dist
-          packages/oxide-manifest/dist
           packages/contracts/dist
           packages/proving-progress/dist
           packages/sdk/dist
@@ -37,8 +36,6 @@ runs:
           'packages/config-client/src/**', 'packages/config-client/package.json',
           'packages/config-client/tsconfig.json', 'packages/passkey-web/src/**',
           'packages/passkey-web/package.json', 'packages/passkey-web/tsconfig.json',
-          'packages/oxide-manifest/src/**', 'packages/oxide-manifest/package.json',
-          'packages/oxide-manifest/tsconfig.json',
           'packages/contracts/src/**', 'packages/contracts/package.json',
           'packages/contracts/tsconfig.json', 'packages/proving-progress/src/**',
           'packages/proving-progress/package.json', 'packages/proving-progress/tsconfig.json',

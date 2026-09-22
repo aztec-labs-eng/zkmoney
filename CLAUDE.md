@@ -107,7 +107,7 @@ npx expo run:ios --device  # Alternative: build + install via Expo CLI
 ### Per-package
 
 ```shell
-cd packages/core && pnpm build                 # Build leaf types+constants (fast; no upstream)
+cd packages/core && pnpm build                 # Build dependency-free shared foundations (fast; no upstream)
 pnpm build:contracts                            # From a clean checkout: build core → contracts
 cd packages/contracts && pnpm test             # Contract tests (Vitest)
 pnpm build:sdk                                  # From a clean checkout: build the complete SDK closure
@@ -157,9 +157,8 @@ A JSON response with `l1ContractAddresses` confirms it's up.
 
 ```
 packages/
-  core/              — Leaf shared types + constants (./types and ./constants subpaths, no root export). Zero workspace deps; type-only @aztec/* imports backed by devDependencies. Imported by every other package; the lever that decouples backend typecheck from contract artifact builds.
+  core/              — Dependency-free shared foundations (`./types`, `./constants`, and `./oxide`; no root export). Owns types/constants plus platform-neutral Oxide manifest validation and acquisition. Zero workspace deps; type-only @aztec/* imports backed by devDependencies. Imported across the monorepo; the lever that decouples backend typecheck from contract artifact builds.
   config-client/     — Config-profile contract (@obsidion/config-client): schema + fetch/resolve client + toContractServiceConfig. Depends on core and zod only. Taken by composition roots and backend services; NEVER by contracts/sdk/front-core. See "Where the config-client leaf sits" below.
-  oxide-manifest/    — Platform-neutral Oxide manifest fetch + pinned-entry policy (@obsidion/oxide-manifest). Depends on core only; shared by front-core and backend consumers without coupling them.
   service-runtime/   — Backend boot-time runtime (@obsidion/service-runtime): SSM secrets, FPC password assertion, and retry helper. Node-only; imported by backend deploy and service packages through explicit subpaths.
   metrics-policy/    — Shared web metrics build/deployment policy (@obsidion/metrics-policy): target stamping, artifact checks, and environment-separation audit. Tooling-only; not the metrics API.
   passkey-web/       — Browser passkey policy + WebAuthn ceremony (@obsidion/passkey-web): posture, route and slot rules, the gates, refusals and copy, the ceremony drivers, an Aztec-free MSK derivation. Depends on core and @noble/curves only. Taken by web-wallet; launch-campaign-web may take it; NEVER sdk/front-core/mobile. See "Where the passkey-web leaf sits" below.
@@ -209,12 +208,7 @@ Listed bottom-up; each layer may import from any layer below it, never from a la
 numbering is a strict ordering — `core` is the deepest, `wallet-mobile` is the shallowest, and the
 dependency arrows only point downward.
 
-**1. `@obsidion/core`** — The leaf. Shared types and constants (`./types` and `./constants`
-subpaths, no root export). Zero workspace dependencies; pulls `@aztec/*` only via
-`devDependencies` used only to typecheck the package. Imported by every other package in the monorepo. This is the lever that lets the
-backend typecheck without first building the contract artifacts. Anything tangibly free of runtime
-logic — pure type aliases, enums, numeric constants, default config values — belongs here. If it
-imports anything besides `@aztec/*` types, it does not belong in core.
+**1. `@obsidion/core`** — The dependency-free leaf. Shared types and constants live under `./types` and `./constants`; narrowly scoped platform-neutral domain foundations live under explicit subpaths such as `./oxide`; there is no root export. It has zero workspace or runtime dependencies and pulls `@aztec/*` only through type-only `devDependencies`. This is the lever that lets backend code share manifest validation/acquisition and other foundations without building contract artifacts or taking the frontend graph. Do not turn it into a generic helper bucket: code belongs here only when it is cross-layer, platform-neutral, dependency-free, and cohesive with a named core subpath.
 
 **2. `@obsidion/contracts`** — Noir contract artifacts, contract codegen output, and the TS service
 layer that loads compiled artifacts into PXE. If it touches a `.nr` file, a generated artifact, or
@@ -250,10 +244,7 @@ snapshot that `@obsidion/core/types` declares, and the leaf's `toContractService
 place profile keys are translated into it. Consumers are composition roots and backend services:
 the thing that owns `main()` acquires config and hands it down.
 
-This is **not** precedent for putting HTTP clients outside `front-core`. The leaf is where it is for
-one reason: `contracts` must not depend on it, and `front-core` sits above `contracts`, so a client
-the contracts layer's own composition root needs cannot live there. Every other HTTP client in the
-wallet still belongs in `front-core` (gotcha #3).
+This is **not** precedent for putting general HTTP clients outside `front-core`. The config leaf is where it is because `contracts` must not depend on the profile vocabulary, while `@obsidion/core/oxide` is the narrower dependency-free exception that acquires the same manifest its validator owns across frontend and backend layers. Other wallet HTTP clients still belong in `front-core` (gotcha #3).
 
 ### Where the passkey-web leaf sits
 
@@ -275,10 +266,10 @@ reaches every front that composes it, the funded wallet among them.
 ### Decision tree
 
 ```
-new code is a pure type alias, enum, or constant with no runtime logic
-  beyond @aztec/* type imports                              → core
+new code is a shared type/constant, or a dependency-free,
+  platform-neutral primitive cohesive with a core subpath  → core
 new code parses, fetches, or maps a config profile          → config-client
-fetches an Oxide deployment manifest for multiple layers    → oxide-manifest
+validates or fetches an Oxide deployment manifest           → core/oxide
 browser passkey policy or a WebAuthn ceremony shared by
   the web fronts                                            → passkey-web
 new code touches .nr / Noir / contract codegen / artifact loader
@@ -301,6 +292,8 @@ never the reverse.
   runtime-free constants and enums imported by every other package.
 - DTO type aliases that don't carry behavior (e.g. shared shape types that contracts, sdk,
   front-core, and wallet-mobile all need to agree on).
+- Oxide manifest validation, pinned-entry policy and acquisition under `./oxide`: dependency-free,
+  platform-neutral domain behavior shared by frontend and backend layers.
 - Anything that, if it landed here by mistake, would force core to pull a workspace dependency
   (`@obsidion/contracts`, anything @aztec/\* via runtime dependencies instead of type-only devDependencies, viem,
   lodash, etc.) — that's the signal it doesn't belong in core, it belongs one layer up.

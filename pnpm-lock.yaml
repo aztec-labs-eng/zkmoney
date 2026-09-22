@@ -175,9 +175,6 @@ importers:
       '@obsidion/core':
         specifier: workspace:*
         version: link:../../core
-      '@obsidion/oxide-manifest':
-        specifier: workspace:*
-        version: link:../../oxide-manifest
       '@obsidion/service-runtime':
         specifier: workspace:*
         version: link:../../service-runtime
@@ -374,12 +371,6 @@ importers:
       vitest:
         specifier: ^3.0.0
         version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
-
-  packages/ci/drift-paylink:
-    dependencies:
-      '@obsidion/backend':
-        specifier: workspace:*
-        version: link:../../backend
 
   packages/ci/launch-campaign:
     dependencies:
@@ -751,9 +742,6 @@ importers:
       '@obsidion/core':
         specifier: workspace:*
         version: link:../core
-      '@obsidion/oxide-manifest':
-        specifier: workspace:*
-        version: link:../oxide-manifest
       '@obsidion/proving-progress':
         specifier: workspace:*
         version: link:../proving-progress
@@ -1030,16 +1018,6 @@ importers:
   packages/metrics-policy: {}
 
   packages/oxide-build: {}
-
-  packages/oxide-manifest:
-    dependencies:
-      '@obsidion/core':
-        specifier: workspace:*
-        version: link:../core
-    devDependencies:
-      typescript:
-        specifier: 5.7.3
-        version: 5.7.3
 
   packages/passkey-web:
     dependencies:

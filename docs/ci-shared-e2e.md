@@ -4,7 +4,7 @@ title: Shared E2E infrastructure
 
 # Shared E2E infrastructure
 
-CI runs compatible browser and SDK relayer suites against one sandbox on one `gantry-aztec-8cpu-ondemand` runner. Migration remains a separate matrix entry because it replaces deployments. A single-command shared-stack run measured 61.8% less E2E runner time than ten per-shard runners.
+CI runs compatible browser and SDK relayer suites in two groups on `gantry-aztec-8cpu-ondemand` runners: ordinary suites share one sandbox while clock-warping expiry suites share another. The groups run concurrently so the ordered expiry tail does not extend the ordinary job's critical path. Migration remains a separate matrix entry because it replaces deployments.
 
 ## Execution model
 
@@ -13,6 +13,8 @@ After the checkout has its dependencies, compiled contract artifacts, package `d
 ```sh
 pnpm e2e:shared shared --lanes 4
 ```
+
+`shared` remains the complete local run. CI invokes `ordinary` and `expiry` separately so each group owns an isolated stack; `canary` remains the short manual probe.
 
 The command does not install the pinned Aztec/Foundry toolchain or build its static inputs. From an otherwise prepared checkout with the Oxide submodule initialized, generate those inputs first:
 
@@ -27,18 +29,18 @@ pnpm --dir packages/web-wallet exec playwright install chromium
 
 CI obtains the contract artifacts from the `build-contracts` job and builds or restores the same package chain before invoking `e2e:shared`.
 
-It has these phases:
+Depending on the selected mode, it has these phases:
 
 1. Start one sandbox and build the web wallet once.
 2. Start the fixture coordinator and web preview as managed child processes.
 3. Run preflight once.
-4. Run a configurable in-process lane pool. Each lane takes the next ordinary suite from the local queue, preserving load balancing without making the concurrency model depend on a CI provider.
-5. Run clock-warping expiry suites sequentially after the lanes join.
+4. Run a configurable in-process lane pool when the mode selects ordinary suites. Each lane takes the next suite from the local queue, preserving load balancing without making the concurrency model depend on a CI provider.
+5. Run clock-warping expiry suites sequentially when the mode selects expiry suites.
 6. Check stack health, stop child processes, clean up the sandbox and write provider-neutral JSON and Markdown summaries.
 
 Suite failures are recorded without abandoning the queue, so the other lanes and the ordered expiry phase still finish. Infrastructure failure aborts the process group. Cleanup and reporting live in the command's `finally` path; GitHub retains one outer `always()` cleanup as a cancellation safety net.
 
-`ci.yml` selects the complete `shared` run. Manual `ci-sandbox.yml` dispatches may select `canary`, which runs the manifest entries marked `canary` and skips expiry suites.
+`ci.yml` selects the complete suite, which `ci-matrix.mjs` maps to concurrent `ordinary` and `expiry` jobs plus the isolated migration job. Manual `ci-sandbox.yml` dispatches may select `canary`, which runs the manifest entries marked `canary` and skips expiry suites.
 
 GitHub is only an adapter: it provisions dependencies, invokes the command, appends `summary.md` to the job summary and uploads the report directory. The runner does not read `GITHUB_*` variables or use workflow commands. `E2E_LANES` or `--lanes` can select 4, 5, 8 or another value from 1–32 without changing workflow structure.
 

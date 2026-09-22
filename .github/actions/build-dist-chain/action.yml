@@ -2,7 +2,7 @@ name: Build the @obsidion package graph
 description: >-
   The SDK dependency closure (the vendored @oxide adapter and the e2e harness the sdk's sandbox
   tests import included), restored from cache or built on a miss. `scope: web` widens it to
-  config-client, passkey-web, oxide-manifest and front-core.
+  config-client, passkey-web and front-core.
 
 # One action for every job that needs this graph, so the path list and the key live in one place.
 # Two scopes because the sets genuinely differ: widening the sdk scope to the web superset would
@@ -28,7 +28,7 @@ description: >-
 inputs:
   scope:
     description:
-      "`sdk` for the SDK closure; `web` to also cache config-client, passkey-web, oxide-manifest and front-core."
+      "`sdk` for the SDK closure; `web` to also cache config-client, passkey-web and front-core."
     default: sdk
   oxide-sha:
     description: Vendored oxide commit, from init-oxide-submodule.sh.
@@ -71,7 +71,6 @@ runs:
           vendor/oxide/noir-projects/unprocessed_deposit_refund/target
           ${{ inputs.scope == 'web' && 'packages/config-client/dist' || '' }}
           ${{ inputs.scope == 'web' && 'packages/passkey-web/dist' || '' }}
-          ${{ inputs.scope == 'web' && 'packages/oxide-manifest/dist' || '' }}
           ${{ inputs.scope == 'web' && 'packages/front-core/dist' || '' }}
         # Two key shapes, not one templated string: the scopes cache different path sets, and a key
         # must name exactly the inputs that can change what its scope restores.
@@ -83,8 +82,6 @@ runs:
           'packages/config-client/tsconfig.json',
           'packages/passkey-web/src/**', 'packages/passkey-web/package.json',
           'packages/passkey-web/tsconfig.json',
-          'packages/oxide-manifest/src/**', 'packages/oxide-manifest/package.json',
-          'packages/oxide-manifest/tsconfig.json',
           'packages/contracts/src/**/*.ts', 'packages/contracts/contracts/**/src/**/*.nr',
           'packages/contracts/contracts/**/Nargo.toml',
           'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',

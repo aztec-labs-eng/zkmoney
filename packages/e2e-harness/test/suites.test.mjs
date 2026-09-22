@@ -3,17 +3,23 @@ import { test } from "node:test"
 import { suites, validateSuites } from "../src/suites.mjs"
 import { ciMatrix } from "../src/ci-matrix.mjs"
 
-test("CI defaults to one complete shared group and a separate migration stack", () => {
+test("CI gives ordinary, expiry and migration suites independent stacks", () => {
   const matrix = ciMatrix()
   assert.deepEqual(
     matrix.map((job) => job.name),
-    ["shared", "migration"],
+    ["ordinary", "expiry", "migration"],
   )
-  assert.equal(matrix[0].shared, "shared")
+  assert.equal(matrix[0].mode, "ordinary")
   assert.equal(matrix[0].specs, "")
-  assert.equal(matrix[1].shared, "")
-  assert.deepEqual(matrix[1].specs.split(" "), ["migration/detection.spec.ts"])
-  assert.equal(ciMatrix("canary")[0].shared, "canary")
+  assert.equal(matrix[1].mode, "expiry")
+  assert.equal(matrix[1].specs, "")
+  assert.equal(matrix[2].mode, "")
+  assert.deepEqual(matrix[2].specs.split(" "), ["migration/detection.spec.ts"])
+  assert.deepEqual(
+    ciMatrix("canary").map((job) => job.name),
+    ["canary", "migration"],
+  )
+  assert.equal(ciMatrix("canary")[0].mode, "canary")
   assert.throws(() => ciMatrix("isolated"), /Unknown E2E mode/)
 })
 

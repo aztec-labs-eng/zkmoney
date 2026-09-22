@@ -21,7 +21,9 @@ Those commands use pnpm's dependency selectors and recursive runner. pnpm topolo
 
 Canonical package tests are sandbox-free and convention-owned. In the SDK every `*.test.ts` is a unit test; tests that need the sandbox opt in with `.sandbox.test.ts`, which `vitest.sandbox.config.ts` collects behind `pnpm test:sandbox`, and CI cuts that inventory across runners with Vitest's `--shard`, so there is no shard list to maintain and a forgotten suffix fails in the sandbox-free job instead of vanishing. The canonical config contains broad patterns plus a quarantine of individually named files that fail for reasons unrelated to any environment, each with its reason; it also replaces `fetch` so a test that reaches past loopback fails rather than passing on a runner with internet. Sandbox, live-testnet, native and environment-backed tests have separate tasks or workflows, also by suffix: front-core's anvil-backed L1 tests are `*.anvil.test.ts` under `pnpm test:anvil`, and account-service's Docker Postgres suites are `*.pg.test.ts` under `pnpm test:pg`. A canonical `test` must pass on a machine with no Foundry, Docker, sandbox or network.
 
-Shared behavior must also be represented in the graph rather than duplicated to avoid a dependency. `@obsidion/oxide-manifest` is a small platform-neutral leaf used by `front-core` and account-service: it owns manifest network I/O and pinned-entry policy while `@obsidion/core` retains pure validation. This keeps backend-only work free of the Aztec-heavy front-end graph. `@obsidion/metrics-policy` similarly owns the web products' shared analytics build target, artifact check and deployment-configuration audit without becoming the metrics API.
+Committed-artifact freshness checks that need no environment are canonical package tests, not CI capabilities. The backend's paylink freshness test reads the committed zkJWT verification key and the two core pins directly, so ordinary graph selection covers changes to the checker, constants or contract artifact without a dedicated workflow.
+
+Shared behavior must also have one dependency-free owner rather than being duplicated to avoid a dependency. `@obsidion/core/oxide` owns platform-neutral Oxide manifest validation, acquisition and pinned-entry policy for front-core and backend consumers; it adds no workspace or runtime dependency and keeps backend-only work free of the Aztec-heavy front-end graph. `@obsidion/metrics-policy` similarly owns the web products' shared analytics build target, artifact check and deployment-configuration audit without becoming the metrics API.
 
 ## The Oxide build boundary
 
@@ -39,7 +41,7 @@ The guard parses non-mobile TypeScript and JavaScript imports and fails when a w
 
 ## Environment capability owners
 
-Environment-backed suites are represented by private, code-free `@obsidion/ci-*` workspace packages. Their dependencies state which product packages the environment exercises: Postgres, full sandbox e2e, paylink drift, launch campaign, SDK sandbox, sandbox FPC, front-core's anvil suite and mobile unit tests each have one graph owner. When an environment starts consuming another package, update that capability package's manifest; do not add the product package to `scripts/ci-plan.mjs`. The mobile owner is additionally checked against every root-package `link:` target declared anywhere in the nested mobile workspace, so adding or removing a cross-workspace mobile dependency cannot silently leave CI selection stale.
+Environment-backed suites are represented by private, code-free `@obsidion/ci-*` workspace packages. Their dependencies state which product packages the environment exercises: Postgres, full sandbox e2e, launch campaign, SDK sandbox, sandbox FPC, front-core's anvil suite and mobile unit tests each have one graph owner. When an environment starts consuming another package, update that capability package's manifest; do not add the product package to `scripts/ci-plan.mjs`. The mobile owner is additionally checked against every root-package `link:` target declared anywhere in the nested mobile workspace, so adding or removing a cross-workspace mobile dependency cannot silently leave CI selection stale.
 
 The planner contains only the stable translation from capability-owner package names to GitHub workflow outputs. Mobile source paths, native mobile, Terraform and the standalone Electron launcher remain explicit external targets because they are not members of the root pnpm workspace.
 
@@ -78,7 +80,7 @@ A test that crosses a package boundary belongs in the consuming package's graph 
 
 ## Planner behaviour contract
 
-The plan JSON carries `version: 3`; the executor rejects any other. `node --test scripts/ci-plan.test.mjs` pins the statements below over a synthetic graph, so they hold without snapshotting the package inventory. The repository-invariants job runs it.
+The plan JSON carries `version: 4`; the executor rejects any other. `node --test scripts/ci-plan.test.mjs` pins the statements below over a synthetic graph, so they hold without snapshotting the package inventory. The repository-invariants job runs it.
 
 - A changed file belongs to the most specific workspace package containing it.
 - An explicit changed-file list is isolated from unrelated working-tree changes.

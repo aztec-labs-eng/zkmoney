@@ -75,6 +75,7 @@ config.resolver.alias = {
   // @obsidion/core leaf-package subpaths -> source (no mobile fork; just bypass dist/)
   "@obsidion/core/types": path.resolve(__dirname, "../../core/src/types/index.ts"),
   "@obsidion/core/constants": path.resolve(__dirname, "../../core/src/constants/index.ts"),
+  "@obsidion/core/oxide": path.resolve(__dirname, "../../core/src/oxide/index.ts"),
 }
 ```
 
@@ -84,7 +85,7 @@ config.resolver.alias = {
 - `react`/`react-native`: Prevents duplicate React instances from different node_modules
 - `@obsidion/front-core`, `@obsidion/sdk`: Routes to mobile-specific wrapper packages that use our Aztec forks
 - `@obsidion/contracts`, `@obsidion/*-impl`: Source-aliased to bypass `dist/` resolution; ensures Metro reads TS source, not compiled output, so live edits in the root workspace flow through to mobile bundles
-- `@obsidion/core/types`, `@obsidion/core/constants`: Source-aliased the same way. The leaf core package has no mobile-specific fork (no native runtime, types and pure constants only), so we don't override at the package level — but we do need to bypass the `package.json` exports map that would otherwise route the subpaths through `dist/`. The custom resolver in `metroResolvers/index.js` mirrors these entries and runs first; the alias here is a safety net.
+- `@obsidion/core/types`, `@obsidion/core/constants`, `@obsidion/core/oxide`: Source-aliased the same way. The leaf core package has no mobile-specific fork or native runtime, so we don't override it at the package level — but we do need to bypass the `package.json` exports map that would otherwise route the subpaths through `dist/`. The custom resolver in `metroResolvers/index.js` mirrors these entries and runs first; the alias here is a safety net.
 
 ### 2. Node.js Polyfills (extraNodeModules)
 
@@ -234,7 +235,7 @@ The custom resolver handles cases that `extraNodeModules` can't:
    `StubSchnorrAccount` / `StubEcdsaAccount` JSON resolved directly from the root `.pnpm` store
 3. **@reown/\* packages** → Forced to pre-built CommonJS (`lib/commonjs/`) instead of raw
    TypeScript source, to avoid a Babel ESM→CJS getter-only `default` assignment crash
-4. **@obsidion packages and subpaths** → Redirect to mobile wrapper packages or root-workspace source. The exact-match table in `obsidionPackages` covers `@obsidion/front-core`, `@obsidion/sdk`, `@obsidion/contracts`, `@obsidion/front-core-impl`, `@obsidion/sdk-impl`, plus the leaf-package subpaths `@obsidion/core/types` and `@obsidion/core/constants`. Custom resolver runs **before** the metro.config.js alias map, so this table is the authoritative source for these specifiers — keep it in sync if a new wrapper or leaf subpath gets added.
+4. **@obsidion packages and subpaths** → Redirect to mobile wrapper packages or root-workspace source. The exact-match table in `obsidionPackages` covers `@obsidion/front-core`, `@obsidion/sdk`, `@obsidion/contracts`, `@obsidion/front-core-impl`, `@obsidion/sdk-impl`, plus the leaf-package subpaths `@obsidion/core/types`, `@obsidion/core/constants`, and `@obsidion/core/oxide`. Custom resolver runs **before** the metro.config.js alias map, so this table is the authoritative source for these specifiers — keep it in sync if a new wrapper or leaf subpath gets added.
 5. **Crypto / KZG / HPKE / oxide special-cases** → `@crate-crypto/node-eth-kzg` (per-arch
    `.node` binaries → mock), `@hpke/common` and `@hpke/dhkem-x25519` (routed to their ESM
    `mod.js` entries to dodge UMD wrappers Metro can't trace), `@hpke/core` (swapped for a

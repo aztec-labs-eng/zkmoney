@@ -1,8 +1,11 @@
-import { OxideManifestValidationError } from "@obsidion/core/oxide"
+import {
+  loadOxideManifestTuple,
+  OxideManifestValidationError,
+  type LoadOxideManifestOpts,
+} from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { loadOxideManifestTuple, type LoadOxideManifestOpts } from "@obsidion/oxide-manifest"
 
-export type { LoadOxideManifestOpts } from "@obsidion/oxide-manifest"
+export type { LoadOxideManifestOpts } from "@obsidion/core/oxide"
 
 export interface LoadedOxideManifest {
   tuple: OxideEnvTuple

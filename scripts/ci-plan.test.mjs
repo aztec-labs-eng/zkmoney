@@ -73,9 +73,6 @@ const graph = [
   pkg("@obsidion/ci-sandbox-fpc", "packages/ci/sandbox-fpc", {
     deps: ["@obsidion/backend", "@x/sdk"],
   }),
-  pkg("@obsidion/ci-drift-paylink", "packages/ci/drift-paylink", {
-    deps: ["@obsidion/backend"],
-  }),
   pkg("@obsidion/ci-launch-campaign", "packages/ci/launch-campaign"),
 ]
 
@@ -297,7 +294,7 @@ test("an explicit file list is isolated from the working tree", () => {
   const p = plan(["packages/sdk/src/x.ts"])
   assert.deepEqual(p.changedFiles, ["packages/sdk/src/x.ts"])
   assert.equal(p.source.workingTree, false)
-  assert.equal(p.version, 3)
+  assert.equal(p.version, 4)
 })
 
 test("a package the planner names by string must exist in the workspace", () => {
@@ -382,16 +379,16 @@ test("GitHub outputs carry every capability and the requirements as booleans", (
   assert.equal(outputs.get("sandbox_front_core"), "true")
   assert.equal(outputs.get("postgres"), "false")
   assert.equal(outputs.get("requires_oxide"), "true")
-  assert.equal(JSON.parse(outputs.get("plan")).version, 3)
+  assert.equal(JSON.parse(outputs.get("plan")).version, 4)
   for (const [key, value] of outputs) {
     if (key !== "plan") assert.ok(value === "true" || value === "false", `${key}=${value}`)
   }
 })
 
 test("the executor rejects unknown plan schemas and orders build before test before typecheck", () => {
-  assert.throws(() => commandsForPlan({ version: 2, tasks: {} }), /unsupported CI plan version/)
+  assert.throws(() => commandsForPlan({ version: 3, tasks: {} }), /unsupported CI plan version/)
   assert.deepEqual(
-    commandsForPlan({ version: 3, tasks: { build: [], test: [], typecheck: [] } }),
+    commandsForPlan({ version: 4, tasks: { build: [], test: [], typecheck: [] } }),
     [],
   )
   const commands = commandsForPlan(plan(["packages/core/src/index.ts"]))

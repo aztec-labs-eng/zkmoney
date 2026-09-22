@@ -16,7 +16,7 @@ export type Suite = {
   order?: number
 }
 
-export type RunMode = "shared" | "canary"
+export type RunMode = "shared" | "ordinary" | "expiry" | "canary"
 
 export const manifest: Suite[] = JSON.parse(
   readFileSync(new URL("../suites.json", import.meta.url), "utf8"),
@@ -24,11 +24,11 @@ export const manifest: Suite[] = JSON.parse(
 
 /** The suites a mode is expected to produce a result for; anything missing fails the run. */
 export function expectedSuites(mode: RunMode): Suite[] {
-  return manifest.filter((suite) =>
-    mode === "canary"
-      ? suite.phase === "ordinary" && suite.canary
-      : suite.phase === "ordinary" || suite.phase === "expiry",
-  )
+  return manifest.filter((suite) => {
+    if (mode === "canary") return suite.phase === "ordinary" && suite.canary
+    if (mode === "ordinary" || mode === "expiry") return suite.phase === mode
+    return suite.phase === "ordinary" || suite.phase === "expiry"
+  })
 }
 
 export function findSuite(id: string): Suite | undefined {

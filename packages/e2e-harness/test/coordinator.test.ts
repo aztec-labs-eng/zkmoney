@@ -207,15 +207,23 @@ test("a handle is a registrable tag", () => {
   }
 })
 
-test("shared expects every ordinary and expiry suite; canary expects only the marked ones", () => {
+test("run modes partition the complete shared suite without changing the canary", () => {
   const shared = expectedSuites("shared").map((suite) => suite.id)
+  const ordinary = expectedSuites("ordinary")
+  const expiry = expectedSuites("expiry")
   const canary = expectedSuites("canary").map((suite) => suite.id)
+  assert.deepEqual(
+    [...ordinary, ...expiry].map((suite) => suite.id).sort(),
+    shared.sort(),
+  )
+  assert.ok(ordinary.every((suite) => suite.phase === "ordinary"))
+  assert.ok(expiry.length > 0 && expiry.every((suite) => suite.phase === "expiry"))
   assert.ok(canary.length > 0 && canary.length < shared.length)
   assert.ok(canary.every((id) => shared.includes(id)))
   assert.ok(canary.every((id) => findSuite(id)!.canary))
   // Canary is a probe of the shared stack, so it must not book the ordered expiry phase.
   assert.ok(!expectedSuites("canary").some((suite) => suite.phase === "expiry"))
-  assert.ok(manifest.some((suite) => suite.phase === "expiry"))
+  assert.equal(expiry.length, manifest.filter((suite) => suite.phase === "expiry").length)
 })
 
 test("only a chain running ahead of wall time is unsafe drift", () => {

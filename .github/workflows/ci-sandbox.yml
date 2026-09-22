@@ -187,8 +187,8 @@ jobs:
       # `.live` files read a live network and stay manual. Everything else with the suffix runs here.
       - name: Run sandbox tests
         run: >-
-          cd packages/sdk && pnpm test:sandbox --shard=${{ matrix.index }}/4
-          --exclude 'test/fpc/**' --exclude 'test/migration/**' --exclude '**/*.live.test.ts'
+          cd packages/sdk && pnpm test:sandbox --shard=${{ matrix.index }}/4 --exclude 'test/fpc/**'
+          --exclude 'test/migration/**' --exclude '**/*.live.test.ts'
 
       - name: Stop background processes
         if: always()
@@ -390,9 +390,9 @@ jobs:
       - name: Run front-core anvil tests
         run: pnpm --filter @obsidion/front-core test:anvil
 
-  # Seconds-long gate that validates the harness's suite manifest with bare node and emits the shared +
-  # migration jobs. Missing or duplicate suites fail before provisioning. Its own job because a matrix
-  # cannot be computed from a step inside the job it configures.
+  # Seconds-long gate that validates the harness's suite manifest with bare node and emits ordinary,
+  # expiry and migration jobs. Missing or duplicate suites fail before provisioning. Its own job
+  # because a matrix cannot be computed from a step inside the job it configures.
   e2e-suites:
     name: E2E Suite Map
     runs-on: ubuntu-latest
@@ -420,20 +420,21 @@ jobs:
     # the sandbox sequencer accepts unproven txs, so the specs run in seconds, and the WASM prover
     # is upstream's to cover rather than a per-PR cost here.
     #
-    # One local process per suite against one shared stack on one runner.
-    # Migration retains its own matrix entry and stack because it replaces deployments.
+    # Ordinary suites share one stack; clock-warping expiry suites share another so their ordered,
+    # exclusive tail runs beside the ordinary pool. Migration retains its own stack because it
+    # replaces deployments.
     strategy:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.e2e-suites.outputs.matrix) }}
     # The shared runner's internal deadline leaves time for cleanup before this job timeout.
-    timeout-minutes: ${{ matrix.shard.shared && 60 || 30 }}
+    timeout-minutes: ${{ matrix.shard.mode && 60 || 30 }}
     env:
       # Inside the checkout: anchored on $HOME, actions/cache records the SAVING runner's home in
       # the archive's relative paths, and a restore onto a host whose home differs fails every
       # mkdir and is reported as a plain miss — browsers then download on every run.
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
-      E2E_RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+      E2E_RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard.name }}
       E2E_RESULTS_DIR: /tmp/obsidion-shared-e2e
       E2E_LANES: "4"
 
@@ -467,7 +468,7 @@ jobs:
       # The email relayer suite proves the zkJWT circuit, whose Noir git dependencies nargo
       # reads from the seed; unseeded, `nargo compile` full-clones them.
       - name: Seed nargo dependencies
-        if: matrix.shard.shared
+        if: matrix.shard.mode
         uses: ./.github/actions/setup-nargo-deps
         with:
           aztec-version: ${{ env.AZTEC_VERSION }}
@@ -596,17 +597,17 @@ jobs:
       # @oxide chain this job already has, so its type check runs here. The harness package itself is
       # built, tested and typechecked by the package runner.
       - name: Typecheck the shared-stack coordinator server
-        if: matrix.shard.shared
+        if: matrix.shard.mode
         run: pnpm --filter @obsidion/sdk typecheck:shared-e2e
 
       # The same command owns setup, services, the configurable worker pool, ordered expiry suites,
       # health, cleanup and reporting locally or in any CI. GitHub only launches it and publishes
       # the files it writes.
       - name: Run suites on one shared stack
-        if: matrix.shard.shared
+        if: matrix.shard.mode
         env:
           SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD: "1"
-          E2E_MODE: ${{ matrix.shard.shared }}
+          E2E_MODE: ${{ matrix.shard.mode }}
         run: exec pnpm e2e:shared "$E2E_MODE" --lanes "$E2E_LANES"
         timeout-minutes: 55
 
@@ -648,7 +649,7 @@ jobs:
         run: pnpm sandbox:down
 
       - name: Publish shared E2E summary
-        if: always() && matrix.shard.shared
+        if: always() && matrix.shard.mode
         run: |
           summary="$E2E_RESULTS_DIR/$E2E_RUN_KEY/summary.md"
           if [[ -f "$summary" ]]; then
@@ -675,10 +676,10 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload shared suite reports
-        if: always() && matrix.shard.shared
+        if: always() && matrix.shard.mode
         uses: actions/upload-artifact@v4
         with:
-          name: shared-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+          name: shared-e2e-${{ matrix.shard.name }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             /tmp/obsidion-shared-e2e/*/*.log
             /tmp/obsidion-shared-e2e/*/coordinator.jsonl

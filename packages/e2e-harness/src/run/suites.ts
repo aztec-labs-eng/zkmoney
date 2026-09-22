@@ -93,6 +93,10 @@ export class SuiteRunner {
 
   async runOrdinary() {
     const queue = expectedSuites(this.config.mode).filter((suite) => suite.phase === "ordinary")
+    if (queue.length === 0) {
+      console.log(`SKIP ordinary phase (${this.config.mode} mode)`)
+      return true
+    }
     const lanes = Math.min(this.config.lanes, queue.length)
     console.log(`START ordinary phase (${queue.length} suites, ${lanes} lanes)`)
     let next = 0
@@ -111,13 +115,13 @@ export class SuiteRunner {
   }
 
   async runExpiry() {
-    if (this.config.mode === "canary") {
-      console.log("SKIP expiry phase (canary mode)")
-      return true
-    }
     const suites = expectedSuites(this.config.mode)
       .filter((suite) => suite.phase === "expiry")
       .sort((a, b) => a.order! - b.order!)
+    if (suites.length === 0) {
+      console.log(`SKIP expiry phase (${this.config.mode} mode)`)
+      return true
+    }
     console.log(`START expiry phase (${suites.length} ordered suites)`)
     let failed = false
     for (const suite of suites) {

@@ -118,7 +118,6 @@ const capabilityOwners = {
   sandboxFpc: "@obsidion/ci-sandbox-fpc",
   sandboxE2e: "@obsidion/ci-sandbox-e2e",
   sandboxFrontCore: "@obsidion/ci-sandbox-front-core",
-  driftPaylink: "@obsidion/ci-drift-paylink",
   mobileUnit: "@obsidion/ci-mobile-unit",
 }
 
@@ -306,7 +305,6 @@ const outputNames = {
   sandboxFpc: "sandbox_fpc",
   sandboxE2e: "sandbox_e2e",
   sandboxFrontCore: "sandbox_front_core",
-  driftPaylink: "drift_paylink",
   mobileUnit: "mobile_unit",
   mobileNative: "mobile_native",
   iac: "iac",
@@ -457,7 +455,6 @@ export function capabilitiesFor(
     sandboxFpc: selected(capabilityOwners.sandboxFpc),
     sandboxE2e: selected(capabilityOwners.sandboxE2e),
     sandboxFrontCore: selected(capabilityOwners.sandboxFrontCore),
-    driftPaylink: selected(capabilityOwners.driftPaylink),
     mobileUnit: external.has("mobile") || selected(capabilityOwners.mobileUnit),
     mobileNative: failOpenAll || external.has("mobile-native"),
     iac: failOpenAll || external.has("iac"),
@@ -492,7 +489,7 @@ export function createPlan(
     : selectProjects(taskOwners.map(({ name }) => `${name}...`))
 
   const partialPlan = {
-    version: 3,
+    version: 4,
     source: {
       base: base ?? null,
       workingTree: workingTree ?? (!base && (files?.length ?? 0) === 0),
