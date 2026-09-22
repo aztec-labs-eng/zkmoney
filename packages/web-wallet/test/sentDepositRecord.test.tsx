@@ -85,6 +85,16 @@ describe("sentDepositRecord", () => {
     expect(merged.walletName).toBe(SENT.walletName)
   })
 
+  it("keeps the charged figures over a freshly resolved address", () => {
+    // Resolution seeds the record the moment it derives the address, before any transfer exists:
+    // a zero amount there is "nothing sent yet", never "this deposit was for nothing".
+    const merged = sentDepositRecord(SENT, placeholder({ phase: "resolved" }), L1_CHAIN_ID, FACTS)!
+
+    expect(merged.amount).toBe(SENT.amount)
+    expect(merged.phase).toBe("funding")
+    expect(merged.fundingTxHash).toBe(FUNDING_TX)
+  })
+
   it("takes the derived note fields, and keeps its own phase over a placeholder's", () => {
     const merged = sentDepositRecord(SENT, placeholder(), L1_CHAIN_ID, FACTS)!
 
