@@ -398,5 +398,5 @@ if [[ "${SKIP_CONTRACTS_DIST_REBUILD:-0}" != "1" ]]; then
   echo "============================================================"
   echo "Rebuilding @obsidion/contracts to propagate artifacts to dist/"
   echo "============================================================"
-  pnpm --filter @obsidion/contracts build
+  (cd "$REPO_ROOT" && pnpm build:contracts)
 fi

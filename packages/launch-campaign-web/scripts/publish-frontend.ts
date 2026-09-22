@@ -22,7 +22,7 @@ import {
 } from "@aws-sdk/client-cloudfront"
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3"
 import { GetParametersCommand, SSMClient } from "@aws-sdk/client-ssm"
-import { checkMetricsArtifact } from "../../../scripts/metrics/build.mjs"
+import { checkMetricsArtifact } from "@obsidion/metrics-policy/build"
 import { defaultRegion, githubEnvironment, selectAwsProfile } from "./aws-profile"
 import {
   assertBuiltFor,

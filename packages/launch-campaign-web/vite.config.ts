@@ -3,7 +3,7 @@ import { webPasskeyBuildPlugin } from "@obsidion/passkey-web"
 import devServer from "@hono/vite-dev-server"
 import react from "@vitejs/plugin-react-swc"
 import { defineConfig, loadEnv, type PluginOption } from "vite"
-import { metricsBuildPlugin } from "../../scripts/metrics/build.mjs"
+import { metricsBuildPlugin } from "@obsidion/metrics-policy/build"
 import { writeEligibilityArtifact } from "./scripts/lib/eligibility-artifact"
 import { walletOriginFrom } from "./src/registration/handoff"
 

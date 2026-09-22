@@ -1,3 +1,4 @@
+import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "@playwright/test"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import type { Address } from "viem"
@@ -26,7 +27,7 @@ test("visitor with no account withdraws a direct paylink as USDC through the rel
   await addVirtualAuthenticator(context, page)
   await context.grantPermissions(["clipboard-read", "clipboard-write"])
   forwardBrowserProblems(page, "creator")
-  const handle = `pv${Date.now().toString(36)}`
+  const handle = suiteHandle("pv")
   const creatorAddress = await onboard(page, handle, FLOW_TIMEOUT)
   await fundWalletBalance(page, creatorAddress, 50n * 10n ** 18n)
   await page.getByRole("button", { name: "Create payment link" }).click()

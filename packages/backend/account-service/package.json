@@ -4,12 +4,11 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "node ../../../scripts/build-oxide-tee.mjs && tsc --noEmit",
+    "build": "tsc --noEmit",
     "start": "tsx app.ts",
     "dev": "tsx watch app.ts",
     "test": "vitest run",
-    "pretest:ts": "node ../../../scripts/build-oxide-tee.mjs",
-    "test:ts": "vitest run",
+    "test:pg": "vitest run --config vitest.pg.config.ts",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed:blocklist": "tsx src/db/seed.ts",
     "db:up": "docker compose up -d",
@@ -32,6 +31,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@obsidion/oxide-build": "workspace:*",
     "@noble/curves": "^1.9.0",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",

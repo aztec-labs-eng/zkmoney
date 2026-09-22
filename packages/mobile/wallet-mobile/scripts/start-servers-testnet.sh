@@ -84,7 +84,7 @@ sleep 1
 
 # 3. Config service — serves the committed profiles/staging-v5.json, so a device
 # build can boot in profile mode against the same document staging publishes.
-(cd "$BACKEND_DIR" && pnpm build:config-client) || {
+(cd "$REPO_ROOT" && pnpm build:config-client) || {
   echo "@obsidion/config-client build failed"
   exit 1; }
 (cd "$BACKEND_DIR/config-service" && \
