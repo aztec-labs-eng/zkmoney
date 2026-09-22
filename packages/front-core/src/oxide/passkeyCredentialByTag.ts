@@ -39,6 +39,8 @@ export type PasskeyCredentialsByTag =
       candidates: PasskeyCredentialCandidate[]
       /** Whether the read covered every installed key: false when the account has more than were read. */
       complete: boolean
+      /** The account's total installed key count, eligible or not. */
+      authKeyCount: number
     }
   /** Unregistered or invalid tag. */
   | { kind: "notFound" }
@@ -126,5 +128,12 @@ export async function readPasskeyCredentialsByTag(
     if (candidate) candidates.push(candidate)
   }
   if (candidates.length === 0) return { kind: "unreadable", account, complete }
-  return { kind: "resolved", account, l2Address: resolution.l2Address, candidates, complete }
+  return {
+    kind: "resolved",
+    account,
+    l2Address: resolution.l2Address,
+    candidates,
+    complete,
+    authKeyCount,
+  }
 }

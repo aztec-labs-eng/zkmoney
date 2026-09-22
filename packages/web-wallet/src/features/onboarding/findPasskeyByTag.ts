@@ -19,7 +19,7 @@ export type PasskeyByTagLookup =
   | {
       kind: "resolved"
       tag: string
-      /** The first installed key in on-chain order; `moreKeys` says others were skipped. */
+      /** The first eligible key in on-chain order; `moreKeys` says the account holds others, eligible or not. */
       candidate: PasskeyCredentialCandidate
       l2Address: string
       moreKeys: boolean
@@ -46,7 +46,7 @@ export async function lookupPasskeyByTag(
     tag,
     candidate: read.candidates[0]!,
     l2Address: read.l2Address,
-    moreKeys: read.candidates.length > 1,
+    moreKeys: read.authKeyCount > 1,
   }
 }
 
@@ -113,7 +113,7 @@ export type UnknownDiagnosis =
 /** What the pinned attempt knew besides its result, for the wrong-key verdict. */
 export interface PinnedEvidence {
   laptop: boolean
-  /** The L1 read found keys beyond the one pinned. */
+  /** The account holds keys beyond the one pinned, or no read could say. */
   moreKeys: boolean
 }
 

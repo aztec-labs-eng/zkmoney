@@ -911,6 +911,22 @@ describe("lookupPasskeyByTag", () => {
     expect(await lookupPasskeyByTag("alice")).toMatchObject({ kind: "resolved", moreKeys: false })
   })
 
+  it("a second key with no credential id is still a second key", async () => {
+    resolved()
+    h.readAuthKeysCounted.mockResolvedValue({
+      entries: [
+        { key: key(0x10), metadata: credentialIdToMetadata(id(1)) },
+        { key: key(0x20), metadata: "0x" },
+      ],
+      authKeyCount: 2,
+    })
+    expect(await lookupPasskeyByTag("alice")).toMatchObject({
+      kind: "resolved",
+      candidate: expect.objectContaining({ credentialId: id(1) }),
+      moreKeys: true,
+    })
+  })
+
   it("the reader's non-answers pass through, and a read that cannot reach the chain throws", async () => {
     h.resolveTagForCommit.mockResolvedValue({ status: "notFound" })
     expect(await lookupPasskeyByTag("nobody")).toEqual({ kind: "notFound" })

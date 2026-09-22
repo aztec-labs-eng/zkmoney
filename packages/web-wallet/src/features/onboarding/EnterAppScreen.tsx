@@ -82,7 +82,7 @@ type Found = {
   tag: string
   candidate: PasskeyCredentialCandidate
   l2Address: string
-  /** The L1 read found more keys than the one pinned (a remembered account carries none). */
+  /** The L1 read found more keys than the one pinned; unset on a remembered account, which had no read. */
   moreKeys?: boolean
 }
 
@@ -95,7 +95,7 @@ type Entry = {
   action: "enter" | "enter:by-tag"
   /** The tag's account, on the pinned path only. */
   l2Address?: string
-  /** The L1 read found keys beyond the one pinned, on the pinned path only. */
+  /** The L1 read found keys beyond the one pinned, on the pinned path only; unset when there was no read. */
   moreKeys?: boolean
 }
 
@@ -620,9 +620,10 @@ export function EnterAppScreen() {
           setRefusal({ name: STORED_ADDRESS_MISMATCH, message: "", verdict: result.verdict })
           return
         }
+        // A sole key is proven only by a read that found one; an entry with no read proves nothing.
         const diagnosis = diagnoseUnknown(result, entry.l2Address, {
           laptop: currentDevicePosture() === "laptop",
-          moreKeys: entry.moreKeys === true,
+          moreKeys: entry.moreKeys !== false,
         })
         failByTag(diagnosis)
         // This computer's copy of the account's one key answered with the wrong value: the same card

@@ -681,6 +681,21 @@ describe("the field", () => {
 })
 
 describe("the remembered accounts", () => {
+  it("a row's miss on both slots is the plain mismatch, never the wrong-key card: no read proved the key sole", async () => {
+    remember("cred-alice", "alice")
+    await arrive()
+    h.enterWithPasskey.mockResolvedValueOnce({
+      entered: false,
+      reason: "unknown",
+      credentialId: "cred-alice",
+      addresses: [OTHER, `0x${"ce".repeat(32)}`],
+      observed: { credentialId: "cred-alice", attachment: "platform" },
+    })
+    await click("sign-in-account")
+    expect(refused()?.dataset.reason).toBe("PasskeyKeyMismatchError")
+    expect(failures().at(-1)).toEqual(["enter:by-tag", "passkey_key_mismatch"])
+  })
+
   it("Back forgets the row's tag: Show passkeys then runs the open chooser unnamed", async () => {
     remember("cred-alice", "alice")
     await arrive()
