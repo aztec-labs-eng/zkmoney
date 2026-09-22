@@ -4109,11 +4109,13 @@
   background: linear-gradient(90deg, #9c04ff, #0693ff);
   text-align: left;
 }
-/* The bug report is the same banner in a cooler gradient, so the two read as a pair without
-   competing for the eye. */
-.ww-shell .ww-settings__banner--bug {
-  background: linear-gradient(90deg, #4b2fd6, #0b6fd0);
-  margin-top: 8px;
+/* The two banners are one block: the panel's 32px section gap between them would read as two
+   unrelated things. */
+.ww-settings__banners {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
 }
 .ww-settings__banner-text {
   flex: 1;
@@ -4124,7 +4126,8 @@
   font-size: 16px;
   font-weight: 500;
 }
-.ww-settings__banner-text > :last-child {
+/* Only a banner that has a subtitle gets one: alone, a line is the banner's title. */
+.ww-settings__banner-text > :last-child:not(:first-child) {
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 400;

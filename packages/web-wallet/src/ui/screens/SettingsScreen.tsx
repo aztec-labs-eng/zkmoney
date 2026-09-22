@@ -69,29 +69,31 @@ export function SettingsScreen() {
           <span className="ww-settings__domain">.zk.money</span>
         </div>
 
-        <button
-          type="button"
-          className="zkm-btn-reset ww-settings__banner"
-          onClick={() => setModal("feedback")}
-        >
-          <IconCircle name="megaphone" glyphSize={24} />
-          <span className="ww-settings__banner-text">
-            <span>Help us improve zk.money</span>
-          </span>
-          <Icon name="chevron-right" size={16} color="#fff" />
-        </button>
+        <div className="ww-settings__banners">
+          <button
+            type="button"
+            className="zkm-btn-reset ww-settings__banner"
+            onClick={() => setModal("bug")}
+          >
+            <IconCircle name="bug" glyphSize={24} />
+            <span className="ww-settings__banner-text">
+              <span>Report a bug</span>
+            </span>
+            <Icon name="chevron-right" size={16} color="#fff" />
+          </button>
 
-        <button
-          type="button"
-          className="zkm-btn-reset ww-settings__banner ww-settings__banner--bug"
-          onClick={() => setModal("bug")}
-        >
-          <IconCircle name="bug" glyphSize={24} />
-          <span className="ww-settings__banner-text">
-            <span>Report a bug</span>
-          </span>
-          <Icon name="chevron-right" size={16} color="#fff" />
-        </button>
+          <button
+            type="button"
+            className="zkm-btn-reset ww-settings__banner"
+            onClick={() => setModal("feedback")}
+          >
+            <IconCircle name="megaphone" glyphSize={24} />
+            <span className="ww-settings__banner-text">
+              <span>Provide feedback to improve zk.money</span>
+            </span>
+            <Icon name="chevron-right" size={16} color="#fff" />
+          </button>
+        </div>
 
         <Section label="General">
           <SettingsRow
