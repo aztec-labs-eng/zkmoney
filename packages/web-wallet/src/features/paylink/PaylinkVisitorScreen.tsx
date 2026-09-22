@@ -38,6 +38,10 @@ export function PaylinkVisitorScreen({
   const { uses, deps, error, retry } = useLinkVoucher(link, { enabled: statusSettled })
   const withdrawal = useLinkWithdrawal(link)
   const [signup, setSignup] = useState(false)
+  // "Receive to zk.money" asks first whether an account exists: most recipients who have one are on
+  // a device that does not know it, and the signup form buried the way in. Without a voucher this
+  // step is the landing, since signing up or in is the only way through.
+  const [receiving, setReceiving] = useState(false)
   const [cashOut, setCashOut] = useState(false)
   const [progressOpen, setProgressOpen] = useState(true)
   // An external claim pays the processor tip and the portal's cut. The figure waits on the cut.
@@ -66,12 +70,12 @@ export function PaylinkVisitorScreen({
   const tracking = withdrawal && !cashOut
   // A link this browser cashed out reads as claimed on chain. Saying so plainly is the difference
   // between "your money is on its way" and "someone else took it".
-  const choosing = !tracking && !signup && (!known || canCashOut || cashOut)
+  const choosing = !tracking && !signup && !receiving && (!known || canCashOut || cashOut)
 
   const startSignup = () => {
     fireEvent("paylink_visitor_chose", { choice: "account" })
     setCashOut(false)
-    setSignup(true)
+    setReceiving(true)
   }
 
   const summary = (
@@ -97,7 +101,7 @@ export function PaylinkVisitorScreen({
             ? `${withdrawalStatus(withdrawal).label} — to ${shortAddr(withdrawal.recipient)}`
             : link.status === "claimed"
             ? "Someone already claimed these funds — this link can't be claimed again."
-            : "Sign up to zk.money to receive your payment"}
+            : "Log in or sign up to zk.money to receive your payment"}
         </p>
       )}
     </>
@@ -228,6 +232,36 @@ export function PaylinkVisitorScreen({
     )
   }
 
+  if (!signup) {
+    return (
+      <InvitationChrome>
+        <div className="ww-invite__content ww-invite__content--landing">
+          {summary}
+          {canCashOut && <p className="ww-paylink-summary__caption">Receive to zk.money</p>}
+          <div className="ww-claim-modal__actions">
+            <PrimaryGradientButton title="Log in" onClick={() => navigate("/enter")} />
+            <PrimaryGradientButton
+              title="Create account"
+              buttonStyle="dark"
+              onClick={() => setSignup(true)}
+            />
+          </div>
+          {canCashOut && (
+            <p className="ww-invite-modal-foot">
+              <button
+                type="button"
+                className="zkm-btn-reset ww-invite__link"
+                onClick={() => setReceiving(false)}
+              >
+                Back to payment options
+              </button>
+            </p>
+          )}
+        </div>
+      </InvitationChrome>
+    )
+  }
+
   return (
     <InvitationChrome>
       <OnboardingScreen embedded inviteHeader={summary} />
@@ -238,7 +272,7 @@ export function PaylinkVisitorScreen({
             className="zkm-btn-reset ww-invite__link"
             onClick={() => setSignup(false)}
           >
-            Back to payment options
+            Back
           </button>
         </p>
       )}

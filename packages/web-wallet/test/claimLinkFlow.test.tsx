@@ -177,7 +177,7 @@ describe("useClaimLinkFlow", () => {
     chainNowRef.now = 1_800_000_000
     decodeLink.mockReturnValue({ ...directLink, claimableFrom: 1_800_000_100 })
     await render()
-    expect(container.textContent).toContain("Claim available in 1:40")
+    expect(container.textContent).toContain("Ready to claim in 1:40")
     expect(button("Accept")).toBeUndefined()
     expect(claimSponsoredLink).not.toHaveBeenCalled()
   })
@@ -188,7 +188,7 @@ describe("useClaimLinkFlow", () => {
     decodeLink.mockReturnValue({ ...directLink, claimableFrom: 1_800_000_100 })
     await render()
     expect(button("Accept")).toBeDefined()
-    expect(container.textContent).not.toContain("Claim available in")
+    expect(container.textContent).not.toContain("Ready to claim in")
   })
 
   it("Decline clears the stash and hands control back without claiming", async () => {

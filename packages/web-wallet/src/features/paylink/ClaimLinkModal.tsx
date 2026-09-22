@@ -63,7 +63,7 @@ export function ClaimLinkModal({
             <span className="ww-claim-modal__title">Claim your payment</span>
             <span className="ww-claim-modal__sub">
               {claimed
-                ? "Someone already claimed these funds — this link can't be claimed again."
+                ? "Someone already claimed these funds. This link can't be claimed again."
                 : link.flavor === "email"
                 ? `Confirm ${link.email ?? "your email"} to securely receive funds in your account`
                 : "Accept to receive money in your account"}
@@ -74,10 +74,10 @@ export function ClaimLinkModal({
         <div className="ww-review-card">
           {link.memo && <ConfirmationSheetDetailRow label="Note" value={link.memo} />}
           <ConfirmationSheetDetailRow label="Date" value={rowTimestamp(Date.now())} />
-          <ConfirmationSheetDetailRow
-            label="Tx Hash"
-            value={
-              link.txHash ? (
+          {link.txHash && (
+            <ConfirmationSheetDetailRow
+              label="Tx Hash"
+              value={
                 <a
                   className="ww-request-detail__hash"
                   href={l2TxUrl(config.network, config.nodeUrl, link.txHash)}
@@ -87,14 +87,9 @@ export function ClaimLinkModal({
                   {shortAddr(link.txHash)}
                   <Icon name="share-box" size={16} color="currentColor" />
                 </a>
-              ) : (
-                <span className="ww-request-detail__hash">
-                  --
-                  <Icon name="share-box" size={16} color="currentColor" />
-                </span>
-              )
-            }
-          />
+              }
+            />
+          )}
         </div>
 
         {claimed ? (
@@ -102,7 +97,10 @@ export function ClaimLinkModal({
         ) : claimableInSec != null ? (
           <div className="ww-claim-modal__actions">
             <span className="ww-claim-modal__sub">
-              {`Claim available in ${formatClaimCountdown(claimableInSec)}`}
+              {`Ready to claim in ${formatClaimCountdown(claimableInSec)}`}
+            </span>
+            <span className="ww-claim-modal__sub">
+              New links wait a moment so the sender can cancel a mistake.
             </span>
             <PrimaryGradientButton title="Close" buttonStyle="dark" onClick={onClose} />
           </div>

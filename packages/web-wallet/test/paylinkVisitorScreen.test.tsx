@@ -131,12 +131,16 @@ describe("PaylinkVisitorScreen", () => {
     },
   )
 
-  it("opens on signup for a link that carries no voucher", () => {
+  it("opens on log in or sign up for a link that carries no voucher", () => {
     voucher.uses = 0
     render({ link: link() })
 
-    expect(testId("signup")).toBeTruthy()
+    // Log in leads: a recipient who already has an account is usually on a device that does not know it.
+    expect(button("Log in")).toBeTruthy()
+    expect(testId("signup")).toBeNull()
     expect(button("Claim to an Ethereum wallet")).toBeUndefined()
+    act(() => button("Create account")!.click())
+    expect(testId("signup")).toBeTruthy()
     // The amount still leads, and the fragment is stashed for the claim prompt after signup.
     expect(container.textContent).toContain("$25")
     expect(stashClaimLink).toHaveBeenCalledWith("frag")
@@ -179,14 +183,17 @@ describe("PaylinkVisitorScreen", () => {
     },
   )
 
-  it("hands a visitor who picks an account to signup, and keeps them there", () => {
+  it("hands a visitor who picks an account to log in or sign up, and keeps them there", () => {
     voucher.uses = 1
     render({ link: link() })
 
     act(() => button("Receive to zk.money")!.click())
 
-    expect(testId("signup")).toBeTruthy()
+    expect(button("Log in")).toBeTruthy()
+    expect(testId("signup")).toBeNull()
     expect(button("Claim to an Ethereum wallet")).toBeUndefined()
+    act(() => button("Create account")!.click())
+    expect(testId("signup")).toBeTruthy()
     expect(fireEvent).toHaveBeenCalledWith("paylink_visitor_chose", { choice: "account" })
   })
 
