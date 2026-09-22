@@ -13,6 +13,7 @@ import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
 import { forgetDepositAdmission, refundedEntry } from "../identity/admission"
+import { currentFpcFundingCut } from "../fees/fpcFundingCut"
 import { assertEarnedQuote } from "./earnedQuote"
 import {
   assertRegistrationRefunded,
@@ -57,7 +58,7 @@ import {
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
 import {
-  readRegistrationAmounts,
+  readRegistrationSchedule,
   resolveBeneficiary,
   saveRegistrationTerms,
 } from "./registrationTerms"
@@ -92,7 +93,11 @@ import {
   isUnsettled,
 } from "../../platform/auth/WebAlphaAuthService"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
-import { awaitHandoffMaterial } from "../../platform/storage/handoffMaterial"
+import {
+  awaitHandoffMaterial,
+  takeHandoffMaterial,
+  type HandoffMaterial,
+} from "../../platform/storage/handoffMaterial"
 import { anchorTiers, bootstrapKeyProvider, enterTiers, requireResolved } from "./recoveryProbes"
 import { generationFactories, loadOxideGenerations } from "./oxideGenerations"
 import { resolveTagForCommit } from "../contacts/registryResolution"
@@ -367,6 +372,14 @@ export type CeremonyRequest = {
  * Where the key comes from, decided without a ceremony: material the campaign bridge left for
  * this hand-off, the key this session already holds, or a ceremony described by `request`.
  */
+/** The hand-off needs a passkey prompt, which only a user's tap may open. */
+export class CeremonyRequiredError extends Error {
+  constructor() {
+    super("a passkey prompt needs a tap")
+    this.name = "CeremonyRequiredError"
+  }
+}
+
 export type KeySource =
   | { kind: "handoff"; result: RecoverPasskeyResult }
   | { kind: "cache"; result: RecoverPasskeyResult }
@@ -374,6 +387,50 @@ export type KeySource =
 
 /** How long a hand-off waits for the bridge's write when the material is not there yet. */
 const HANDOFF_MATERIAL_WAIT_MS = 2_000
+
+let primedMaterial: { key: string; value: Promise<HandoffMaterial | null> } | undefined
+
+/**
+ * Start waiting for the campaign bridge's write now.
+ *
+ * A passkey prompt may only open while the user's tap still counts as activation, and this wait
+ * would otherwise sit between the two and spend it — leaving the browser to offer another device
+ * instead of the passkey sitting on this one. Called as the hand-off screen opens, the wait is
+ * over by the time anything is tapped.
+ */
+export function primeHandoffMaterial(credentialId: string | undefined): void {
+  if (!credentialId) return
+  const rpId = getAuthService()?.rpId
+  if (!rpId) return
+  const key = `${rpId}:${credentialId}`
+  if (primedMaterial?.key === key) return
+  const value = awaitHandoffMaterial(credentialId, rpId, HANDOFF_MATERIAL_WAIT_MS)
+  value.catch(() => {})
+  primedMaterial = { key, value }
+}
+
+/**
+ * The primed wait when it is for this passkey, else a fresh one. A primed wait that ended empty
+ * may simply have been early — the frame's write can land after it — so the tap reads once more,
+ * without waiting: the read costs nothing the tap needs.
+ */
+function handoffMaterialFor(credentialId: string, rpId: string): Promise<HandoffMaterial | null> {
+  const key = `${rpId}:${credentialId}`
+  if (primedMaterial?.key === key) {
+    // The wait is spent once. Every later attempt for this passkey reads storage at once instead:
+    // the material is single-take, and a tap must never sit through a second wait — on a phone
+    // that wait alone would cost the activation the prompt needs.
+    const { value } = primedMaterial
+    primedMaterial = { key, value: Promise.resolve(null) }
+    return value.then((material) => material ?? takeHandoffMaterial(credentialId, rpId))
+  }
+  return awaitHandoffMaterial(credentialId, rpId, HANDOFF_MATERIAL_WAIT_MS)
+}
+
+/** Test seam: forget a primed wait. */
+export function __resetPrimedHandoffMaterialForTests(): void {
+  primedMaterial = undefined
+}
 
 /**
  * `restore: false` consults only a key already in memory: a call answering a tap must not start
@@ -388,7 +445,7 @@ export async function resolveKeySource(
   if (request.chooser) return { kind: "ceremony-required", request }
   const service = getAuthService()
   if (request.handoff && request.credentialId) {
-    const material = await awaitHandoffMaterial(request.credentialId, service.rpId, HANDOFF_MATERIAL_WAIT_MS)
+    const material = await handoffMaterialFor(request.credentialId, service.rpId)
     if (material) {
       try {
         return { kind: "handoff", result: await service.recoverFromHandoffMaterial(material) }
@@ -457,6 +514,7 @@ async function keyMaterial(
   hints: CeremonyRequest | undefined,
   gate: CeremonyGate,
   cancel?: AbortSignal,
+  silentOnly = false,
 ): Promise<{
   recovered: BeginRecoveryResult
   source: KeySource["kind"]
@@ -466,6 +524,7 @@ async function keyMaterial(
   if (source.kind !== "ceremony-required") {
     return { recovered: source.result, source: source.kind, attempt: cancel }
   }
+  if (silentOnly) throw new CeremonyRequiredError()
   return {
     ...(await ceremonyPath(source.request, gate, cancel)),
     source: "ceremony-required",
@@ -722,8 +781,22 @@ export async function resolveHandoff(
   hints: PasskeyHints | undefined,
   gate: CeremonyGate,
   signal?: AbortSignal,
+  /** Take the bridge's material or refuse: no prompt, so this can run with no tap behind it. */
+  silentOnly = false,
 ): Promise<ResolvedHandoff> {
-  const generations = await loadOxideGenerations(wallet, contractService, config)
+  // Started, not awaited: these are chain and network reads, and awaiting them here would spend
+  // the tap's activation before the passkey is ever asked for. Nothing below needs them until the
+  // key is in hand.
+  const generationsPending = loadOxideGenerations(wallet, contractService, config)
+  generationsPending.catch(() => {})
+  let { recovered: begun, source, attempt } = await keyMaterial(
+    { ...hints, handoff: true },
+    gate,
+    signal,
+    silentOnly,
+  )
+  let recovered = await settleRecovery(begun, gate, attempt)
+  const generations = await generationsPending
   const tiers = anchorTiers(config, generations)
   // The deriver is bound per recovery result: a fallback ceremony may recover a different key. It
   // memoizes, so the identity read below reuses the address the probes already derived.
@@ -738,28 +811,41 @@ export async function resolveHandoff(
     }
     return result
   }
-  let {
-    recovered: begun,
-    source,
-    attempt,
-  } = await keyMaterial({ ...hints, handoff: true }, gate, signal)
-  let recovered = await settleRecovery(begun, gate, attempt)
+  /** Whether any candidate in hand still derives the address this browser recorded for the passkey. */
+  const derivesRecorded = async (r: RecoverPasskeyResult) =>
+    !r.expectedAddress ||
+    (await candidateDeriving(r, r.expectedAddress, deriveAddressWith(wallet, r.pubkey))) !== undefined
+  /**
+   * A record naming an address no key in hand derives is either the campaign having evaluated the
+   * slot this browser did not record, or a record kept from a retired deployment whose addresses
+   * this key no longer makes. Only the first is worth a ceremony, and only when a ceremony could
+   * turn up a key this does not already hold: a passkey has two PRF slots, so material carrying
+   * both is every key there is, and a record neither derives is stale. Stale, not wrong — the
+   * address steps aside and the anchors decide, as they do for a browser holding no record at all.
+   * The rotated-credential refusal is unaffected: that is a key check, made before any of this.
+   */
+  const everySlot = recovered.candidates.first !== undefined && recovered.candidates.second !== undefined
+  if (source === "handoff" && everySlot && !(await derivesRecorded(recovered))) {
+    recovered = { ...recovered, expectedAddress: undefined }
+  }
   // Bridge material that does not derive this browser's own record for its passkey (the campaign
   // evaluates one slot) is no candidate for that record: it is spent, and the ceremony decides.
-  const usable =
-    source !== "handoff" ||
-    !recovered.expectedAddress ||
-    (await candidateDeriving(recovered, recovered.expectedAddress, deriveAddressWith(wallet, recovered.pubkey))) !==
-      undefined
+  const usable = source !== "handoff" || (await derivesRecorded(recovered))
   let result: ResolvedMsk = usable ? await decide(recovered) : { kind: "unknown" }
   // Bridge material no anchor names was taken once and is gone; the ceremony decides as before.
   if (result.kind === "unknown" && source === "handoff") {
+    if (silentOnly) throw new CeremonyRequiredError()
     ;({ recovered: begun, attempt } = await ceremonyPath(
       { credentialId: hints?.credentialId, pubkeyHex: hints?.pubkeyHex, discover: hints?.discover },
       gate,
       signal,
     ))
     recovered = await settleRecovery(begun, gate, attempt)
+    // The ceremony holds every slot this passkey has. A record none of them derives is stale by
+    // the same reasoning as above, and must not fail the sign-in closed.
+    if (!(await derivesRecorded(recovered))) {
+      recovered = { ...recovered, expectedAddress: undefined }
+    }
     result = await decide(recovered)
   }
   const resolved = requireResolved(result)
@@ -918,7 +1004,7 @@ async function registrationSessionDeps(
     beneficiary: await resolveBeneficiary(config, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID)),
     // Read live at derivation: the committed fee must be exactly what the controller checks at
     // sweep, and signed terms (when the claim carries them) take precedence over this schedule.
-    scheduleFee: () => readRegistrationAmounts(config).then((amounts) => amounts.fee),
+    scheduleFee: () => readRegistrationSchedule(config).then((schedule) => schedule.fee),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
     credentialId: await requireCredentialId(),
@@ -960,7 +1046,15 @@ export async function claimTag(
     ) {
       throw new Error("Use the original wallet to restart this registration.")
     }
-    entry = refundedEntry(refundedRecord, await assertRegistrationRefunded(refundedRecord, config))
+    const refund = await assertRegistrationRefunded(refundedRecord, config)
+    // The entry the refund earned is priced against the cut, and it rides on the replacement from
+    // its checkpoint. Creating that replacement without one would drop the entry for good, so an
+    // unread cut stops the restart where the user can retry it.
+    const fpcCut = await currentFpcFundingCut().catch(() => undefined)
+    if (fpcCut === undefined) {
+      throw new Error("This registration's minimum is not available yet. Try again in a moment.")
+    }
+    entry = refundedEntry(refundedRecord, refund, fpcCut)
   }
   const deps = await registrationSessionDeps(handle, keys, config, wallet, onStage)
   // Entry rides on the replacement record from its checkpoint: the receipt a sign-out clears cannot
@@ -1025,7 +1119,8 @@ export async function claimTag(
   deps.accountService = {
     signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
       const claim = await accountService.signDomain(...args)
-      if (requireEarnedQuote || refundedRecord) assertEarnedQuote(claim.terms)
+      if (requireEarnedQuote || refundedRecord)
+        assertEarnedQuote(claim.terms, await currentFpcFundingCut().catch(() => undefined))
       quoted = claim
       return claim
     },
@@ -1038,8 +1133,13 @@ export async function claimTag(
       account: record.account,
       tag: handle,
       deadline: Number(quoted.deadline),
-      ...(quoted.terms ? { fee: quoted.terms.fee, minDeposit: quoted.terms.minDeposit } : {}),
-      feeWaived: quoted.terms?.reduced === true,
+      ...(quoted.terms
+        ? {
+            fee: quoted.terms.fee,
+            minDeposit: quoted.terms.minDeposit,
+            feeWaived: quoted.terms.reduced === true,
+          }
+        : {}),
       ...(requireEarnedQuote ? { earnedExpected: true } : {}),
     })
   }

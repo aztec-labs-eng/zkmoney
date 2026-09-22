@@ -38,7 +38,9 @@ describe("BakedProfileNotice", () => {
     await act(async () => {
       root.render(<BakedProfileNotice publishedAt="2026-08-12T00:00:00.000Z" reload={() => {}} />)
     })
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Dismiss"]')!.click())
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Dismiss"]')!.click(),
+    )
     expect(container.querySelector('[role="status"]')).toBeNull()
   })
 })

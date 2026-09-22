@@ -86,11 +86,49 @@ describe("requireNameClaim", () => {
     expect(loadRegistrationTerms(RECORD.account, "alice")?.deadline).toBe(1)
   })
 
+  it("keeps the signed schedule when the re-issued claim carries none", async () => {
+    saveRegistrationTerms({
+      account: RECORD.account,
+      tag: "alice",
+      deadline: 1,
+      fee: "1",
+      minDeposit: "4",
+      feeWaived: true,
+      depositAmount: "5",
+    })
+    const deadline = String(Math.floor(Date.now() / 1000) + 3600)
+    mocks.signDomain.mockResolvedValue({ signature: "0xbeef", nonce: "2", deadline })
+    await requireNameClaim({ ...RECORD, fee: "1" }, KEYS)
+    // A claim with no terms is not evidence the earlier ones were wrong; only the deadline moves.
+    expect(loadRegistrationTerms(RECORD.account, "alice")).toMatchObject({
+      deadline: Number(deadline),
+      fee: "1",
+      minDeposit: "4",
+      feeWaived: true,
+      depositAmount: "5",
+    })
+  })
+
   it("returns a live matching cached claim without touching the server", async () => {
     await NameClaimStore.get().put(cachedClaim())
     const claim = await requireNameClaim(RECORD, KEYS)
     expect(claim.signature).toBe("0xcafe")
     expect(mocks.signDomain).not.toHaveBeenCalled()
+  })
+
+  it("treats a cached claim with no schedule as a miss for a record with a committed fee", async () => {
+    await NameClaimStore.get().put(cachedClaim())
+    mocks.signDomain.mockResolvedValue({
+      signature: "0xbeef",
+      nonce: "2",
+      deadline: "9999999999",
+      terms: { fee: "1", minDeposit: "4", nonce: "2", deadline: "9999999999", signature: "0xcd" },
+    })
+    // The cached claim prices nothing, and the controller prices another fee, so it cannot
+    // register an address committed to this one.
+    const claim = await requireNameClaim({ ...RECORD, fee: "1" }, KEYS, { controllerFee: 9n })
+    expect(claim.terms?.fee).toBe("1")
+    expect(mocks.signDomain).toHaveBeenCalledTimes(1)
   })
 
   it("does not reuse the old quote for a replacement address with a different committed fee", async () => {
@@ -145,6 +183,81 @@ describe("requireNameClaim", () => {
     await expect(requireNameClaim(RECORD, KEYS)).rejects.toThrow(
       "Couldn't refresh the reservation for this name: a still-live NameClaim binds this device/name",
     )
+  })
+})
+
+/** A terms-less claim: the controller's own fee is the only thing that can price one. */
+describe("requireNameClaim against a terms-less cache", () => {
+  const OFFLINE = new Error("connection refused")
+  const withTerms = (fee: string) => ({
+    terms: { fee, minDeposit: "4", nonce: "1", deadline: "9999999999", signature: "0xab" },
+  })
+  const priced = (fee: string) => ({
+    signature: "0xbeef",
+    nonce: "2",
+    deadline: "9999999999",
+    ...withTerms(fee),
+  })
+
+  it("sweeps the committed fee off the controller's own fee, with no request", async () => {
+    await NameClaimStore.get().put(cachedClaim())
+
+    const claim = await requireNameClaim({ ...RECORD, fee: "1" }, KEYS, { controllerFee: 1n })
+
+    expect(claim.signature).toBe("0xcafe")
+    expect(mocks.signDomain).not.toHaveBeenCalled()
+  })
+
+  it("re-signs when the controller prices another fee, and caches what lands", async () => {
+    await NameClaimStore.get().put(cachedClaim())
+    mocks.signDomain.mockResolvedValue(priced("1"))
+
+    const claim = await requireNameClaim({ ...RECORD, fee: "1" }, KEYS, { controllerFee: 9n })
+
+    expect(claim.signature).toBe("0xbeef")
+    expect(claim.terms?.fee).toBe("1")
+    expect((await NameClaimStore.get().get(RECORD.l2Address))?.signature).toBe("0xbeef")
+  })
+
+  it("throws when that re-sign fails: the cache prices nothing either", async () => {
+    await NameClaimStore.get().put(cachedClaim())
+    mocks.signDomain.mockRejectedValue(OFFLINE)
+
+    await expect(
+      requireNameClaim({ ...RECORD, fee: "1" }, KEYS, { controllerFee: 9n }),
+    ).rejects.toMatchObject({ cause: OFFLINE })
+  })
+
+  it("re-signs while the controller's fee is unread", async () => {
+    await NameClaimStore.get().put(cachedClaim())
+    mocks.signDomain.mockResolvedValue(priced("1"))
+
+    expect((await requireNameClaim({ ...RECORD, fee: "1" }, KEYS)).signature).toBe("0xbeef")
+    expect(mocks.signDomain).toHaveBeenCalledTimes(1)
+  })
+
+  it("serves a cache priced at the record's fee without a request", async () => {
+    await NameClaimStore.get().put(cachedClaim(withTerms("1")))
+    expect((await requireNameClaim({ ...RECORD, fee: "1" }, KEYS)).signature).toBe("0xcafe")
+    expect(mocks.signDomain).not.toHaveBeenCalled()
+  })
+
+  it("does not fall back to a cache priced at another fee", async () => {
+    await NameClaimStore.get().put(cachedClaim(withTerms("10")))
+    mocks.signDomain.mockRejectedValue(OFFLINE)
+
+    await expect(requireNameClaim({ ...RECORD, fee: "1" }, KEYS)).rejects.toMatchObject({
+      cause: OFFLINE,
+    })
+  })
+
+  it("does not serve an expired cache the controller's fee would price", async () => {
+    await NameClaimStore.get().put(cachedClaim({ deadline: "1" }))
+    mocks.signDomain.mockRejectedValue(OFFLINE)
+
+    await expect(
+      requireNameClaim({ ...RECORD, fee: "1" }, KEYS, { controllerFee: 1n }),
+    ).rejects.toMatchObject({ cause: OFFLINE })
   })
 })
 

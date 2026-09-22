@@ -9,11 +9,18 @@ const CLASS_ID = /^0x[0-9a-fA-F]{64}$/
 const LOWER_CLASS_ID = /^0x[0-9a-f]{64}$/
 const SHA256 = /^[0-9a-f]{64}$/
 
+/**
+ * A blob is addressed by checksum; the client derives its URL from the profile URL. Manifests
+ * published before 0.14.0 also name a `url`, accepted only when it equals that derivation.
+ */
 const artifactPinSchema = z.strictObject({
-  url: z.url({ protocol: /^https$/ }).refine((value) => {
-    const url = new URL(value)
-    return !url.username && !url.password
-  }, "artifact URL must not contain credentials"),
+  url: z
+    .url({ protocol: /^https$/ })
+    .refine((value) => {
+      const url = new URL(value)
+      return !url.username && !url.password
+    }, "artifact URL must not contain credentials")
+    .optional(),
   sha256: z.string().regex(SHA256, "artifact sha256 must be lowercase hexadecimal"),
 })
 
@@ -52,6 +59,11 @@ export const artifactManifestSchema = z.strictObject({
 export type ArtifactManifest = z.infer<typeof artifactManifestSchema>
 export type ArtifactManifestEntry = z.infer<typeof artifactEntrySchema>
 export type ArtifactPin = z.infer<typeof artifactPinSchema>
+/** A pin with its URL settled: what the class-artifact resolver fetches. */
+export interface ResolvedArtifactPin {
+  url: string
+  sha256: string
+}
 
 export class ArtifactManifestError extends Error {
   constructor(message: string) {
@@ -72,11 +84,8 @@ export function parseArtifactManifest(data: unknown): ArtifactManifest {
   return parsed.data
 }
 
-/** Map a fetched profile document to the immutable artifact manifest for its selected version. */
-export function artifactManifestUrl(profileUrl: string, versionId: string): string {
-  if (!VERSION_ID.test(versionId)) {
-    throw new ArtifactManifestError(`artifact manifest version "${versionId}" must be x.y.z`)
-  }
+/** The store URL every artifact address derives from: `/profiles/<generation>/<current|x.y.z>.json`. */
+function parseProfileUrl(profileUrl: string): { url: URL; generation: string; fileVersion: string } {
   let url: URL
   try {
     url = new URL(profileUrl)
@@ -98,12 +107,31 @@ export function artifactManifestUrl(profileUrl: string, versionId: string): stri
     )
   }
   const [, generation, fileVersion] = match
+  return { url, generation: generation!, fileVersion: fileVersion! }
+}
+
+/** Map a fetched profile document to the immutable artifact manifest for its selected version. */
+export function artifactManifestUrl(profileUrl: string, versionId: string): string {
+  if (!VERSION_ID.test(versionId)) {
+    throw new ArtifactManifestError(`artifact manifest version "${versionId}" must be x.y.z`)
+  }
+  const { url, generation, fileVersion } = parseProfileUrl(profileUrl)
   if (fileVersion !== "current" && fileVersion !== versionId) {
     throw new ArtifactManifestError(
       `profile URL pins version ${fileVersion} but artifact manifest resolution selected ${versionId}`,
     )
   }
   url.pathname = `/artifacts/${generation}/${versionId}.json`
+  return url.toString()
+}
+
+/** The blob for one class checksum, beside the profile: `/artifacts/<generation>/<sha256>.json`. */
+export function artifactBlobUrl(profileUrl: string, sha256: string): string {
+  if (!SHA256.test(sha256)) {
+    throw new ArtifactManifestError(`artifact blob checksum "${sha256}" must be lowercase SHA-256`)
+  }
+  const { url, generation } = parseProfileUrl(profileUrl)
+  url.pathname = `/artifacts/${generation}/${sha256}.json`
   return url.toString()
 }
 
@@ -193,7 +221,7 @@ export interface ArtifactPinResolverInput {
 /** Lazily fetch one manifest and resolve its class pins; a failed fetch remains retryable. */
 export function createArtifactPinResolver(input: ArtifactPinResolverInput) {
   let manifestPromise: Promise<ArtifactManifest> | undefined
-  return async (classId: string): Promise<ArtifactPin> => {
+  return async (classId: string): Promise<ResolvedArtifactPin> => {
     if (!LOWER_CLASS_ID.test(classId)) {
       throw new ArtifactManifestError(`invalid historical class id: ${classId}`)
     }
@@ -214,6 +242,13 @@ export function createArtifactPinResolver(input: ArtifactPinResolverInput) {
     const manifest = await manifestPromise
     const entry = manifest.classes[classId]
     if (!entry) throw new ArtifactManifestError(`No reviewed artifact for class ${classId}`)
-    return entry.artifact
+    const { sha256, url: named } = entry.artifact
+    const url = artifactBlobUrl(input.profileUrl, sha256)
+    if (named !== undefined && named !== url) {
+      throw new ArtifactManifestError(
+        `artifact for class ${classId} names ${named}, but the profile's store serves it at ${url}`,
+      )
+    }
+    return { url, sha256 }
   }
 }

@@ -2,7 +2,7 @@ import { execFileSync } from "child_process"
 import { createHash } from "crypto"
 import { fileURLToPath } from "url"
 import { resolve } from "path"
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3"
+import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3"
 import { CloudFrontClient, CreateInvalidationCommand } from "@aws-sdk/client-cloudfront"
 import { readFileSync } from "fs"
 import { loadProfileFile } from "./profiles.ts"
@@ -38,8 +38,6 @@ export interface PublishOptions {
   now?: () => Date
   artifactManifestPaths?: string[]
   artifactBlobPaths?: string[]
-  /** Public CDN origin for this bucket, e.g. https://cdn.staging.zk.money. */
-  publicOrigin?: string
 }
 
 export interface PublishObject {
@@ -54,7 +52,6 @@ export interface PublishObject {
 
 export interface RequiredArtifactObject {
   key: string
-  sha256: string
 }
 
 export interface PublishPlan {
@@ -65,7 +62,7 @@ export interface PublishPlan {
   distributionId?: string
   invalidationPaths: string[]
   invalidationCallerReference: string
-  /** Manifest references carried forward without a local blob; verified before any write. */
+  /** Manifest references carried forward without a local blob; checked for existence before any write. */
   requiredArtifactObjects: RequiredArtifactObject[]
 }
 
@@ -80,22 +77,6 @@ const GENERATION = /^[a-z0-9][a-z0-9-]*$/
 const SHA256 = /^[0-9a-f]{64}$/
 
 const digest = (body: string) => createHash("sha256").update(body).digest("hex")
-
-function publicOrigin(value: string | undefined): string | undefined {
-  if (value === undefined) return undefined
-  const url = new URL(value)
-  if (
-    url.protocol !== "https:" ||
-    url.username ||
-    url.password ||
-    url.pathname !== "/" ||
-    url.search ||
-    url.hash
-  ) {
-    throw new Error("publicOrigin must be a bare HTTPS origin without credentials")
-  }
-  return url.origin
-}
 
 interface LoadedManifest {
   body: string
@@ -152,11 +133,7 @@ export function planPublish(options: PublishOptions): PublishPlan {
       })
     : profile
 
-  const origin = publicOrigin(options.publicOrigin)
   const loadedManifests = loadArtifactManifests(options.artifactManifestPaths ?? [])
-  if (loadedManifests.length > 0 && !origin) {
-    throw new Error("publicOrigin is required when artifact manifests are published")
-  }
   const manifestsByVersion = new Map<string, LoadedManifest>()
   const artifactReferences = new Map<string, RequiredArtifactObject>()
   for (const loaded of loadedManifests) {
@@ -185,13 +162,12 @@ export function planPublish(options: PublishOptions): PublishPlan {
     manifestsByVersion.set(manifest.versionId, loaded)
     for (const item of Object.values(manifest.classes)) {
       const { sha256, url } = item.artifact
-      const expectedUrl = `${origin}/artifacts/${options.generation}/${sha256}.json`
-      if (url !== expectedUrl) {
-        throw new Error(`artifact ${sha256} URL must be ${expectedUrl}, got ${url}`)
+      // Clients derive every blob URL from the profile URL; a manifest is published with checksums only.
+      if (url !== undefined) {
+        throw new Error(`artifact ${sha256} names a URL; publish checksums only, clients derive the URL`)
       }
       artifactReferences.set(sha256, {
         key: `artifacts/${options.generation}/${sha256}.json`,
-        sha256,
       })
     }
   }
@@ -291,19 +267,11 @@ const isPreconditionFailed = (e: unknown) =>
 
 export async function executePublish(plan: PublishPlan, clients: PublishClients): Promise<void> {
   for (const required of plan.requiredArtifactObjects) {
-    const existing = await clients.s3.send(
-      new GetObjectCommand({ Bucket: plan.bucket, Key: required.key }) as Parameters<
+    await clients.s3.send(
+      new HeadObjectCommand({ Bucket: plan.bucket, Key: required.key }) as Parameters<
         S3Client["send"]
       >[0],
     )
-    const body = await (
-      existing as { Body?: { transformToString(): Promise<string> } }
-    ).Body?.transformToString()
-    if (body === undefined || digest(body) !== required.sha256) {
-      throw new Error(
-        `s3://${plan.bucket}/${required.key} is missing or differs from ${required.sha256}`,
-      )
-    }
   }
   for (const object of plan.objects) {
     const put = new PutObjectCommand({
@@ -358,7 +326,6 @@ interface CliArgs {
   stamp: boolean
   artifactManifestPaths: string[]
   artifactBlobPaths: string[]
-  publicOrigin?: string
   artifactsOnly: boolean
 }
 
@@ -371,7 +338,6 @@ function parseArgs(argv: string[]): CliArgs {
   let stamp = true
   const artifactManifestPaths: string[] = []
   const artifactBlobPaths: string[] = []
-  let publicOrigin = process.env.CONFIG_SERVICE_PUBLIC_ORIGIN
   let artifactsOnly = false
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
@@ -384,7 +350,6 @@ function parseArgs(argv: string[]): CliArgs {
     else if (arg === "--no-stamp") stamp = false
     else if (arg === "--artifact-manifest") artifactManifestPaths.push(argv[++i])
     else if (arg === "--artifact-blob") artifactBlobPaths.push(argv[++i])
-    else if (arg === "--public-origin") publicOrigin = argv[++i]
     else if (arg === "--artifacts-only") artifactsOnly = true
     else throw new Error(`unknown argument: ${arg}`)
   }
@@ -400,7 +365,6 @@ function parseArgs(argv: string[]): CliArgs {
     stamp,
     artifactManifestPaths,
     artifactBlobPaths,
-    publicOrigin,
     artifactsOnly,
   }
 }

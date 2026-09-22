@@ -27,6 +27,7 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { DepositDetailModal } = await import("../src/ui/screens/DepositDetailModal")
+const { whenLabel } = await import("../src/ui/detailRows")
 
 declare global {
   // eslint-disable-next-line no-var
@@ -71,6 +72,12 @@ describe("DepositDetailModal", () => {
       ?.textContent?.replace(/\s+/g, " ")
       .trim()
 
+  /** The figure the sheet leads with, above the facts card. */
+  const headline = () => container.querySelector(".ww-sheet__title span")?.textContent?.trim()
+
+  /** The date under that figure. */
+  const subtitle = () => container.querySelector(".ww-sheet__title small")?.textContent?.trim()
+
   const show = (r: SIPADepositRecord) =>
     act(async () => {
       root.render(<DepositDetailModal record={r} onClose={vi.fn()} />)
@@ -107,7 +114,14 @@ describe("DepositDetailModal", () => {
 
     expect(valueOf("Tx hash")).toBe("--")
     expect(container.textContent).toContain("--")
-    expect(valueOf("Status")).toContain("Detecting funds")
+    expect(valueOf("Status")).toContain("Receiving")
+  })
+
+  it("dates a pending deposit by when it started, having no end to date it by", async () => {
+    await show(record({ phase: "funding", endTime: undefined }))
+
+    expect(subtitle()).toBe(whenLabel(1_700_000_000_000))
+    expect(subtitle()).not.toBe("--")
   })
 
   it("shows dollar amounts and Completed once the deposit has credited", async () => {
@@ -144,6 +158,38 @@ describe("DepositDetailModal", () => {
     expect(valueOf("Sweep tx")).toContain(sweep.slice(0, 6))
     expect(valueOf("Recovery tx")).toContain(recovery.slice(0, 6))
     expect(valueOf("Claim tx")).toContain(claim.slice(0, 6))
+  })
+
+  it("leads with what lands on L2, not what the wallet was charged", async () => {
+    await show(record({ fundingFromAddress: FUNDER, fundingTxHash: FUNDING_TX }))
+
+    expect(headline()).toBe("$114.25")
+    expect(valueOf("Sent")).toBe("$115")
+  })
+
+  it("shows a pending wallet deposit's amount rather than a dash", async () => {
+    // The transfer is broadcast and nothing has been discovered yet — the figure is still known.
+    await show(
+      record({
+        phase: "funding",
+        amount: "10.5",
+        fee: "500000000000000000",
+        netAmount: undefined,
+        endTime: undefined,
+        fundingTxHash: FUNDING_TX,
+      }),
+    )
+
+    expect(headline()).toBe("$10")
+    expect(valueOf("Sent")).toBe("$10.50")
+    expect(valueOf("Fee")).toBe("$0.50")
+    expect(valueOf("Received")).toBe("$10")
+  })
+
+  it("leads with the gross for a deposit that will never credit L2", async () => {
+    await show(record({ phase: "recoverable", endTime: undefined }))
+
+    expect(headline()).toBe("$115")
   })
 
   it("calls an unexpected error Canceled", async () => {

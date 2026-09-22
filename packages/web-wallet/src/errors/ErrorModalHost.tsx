@@ -96,7 +96,13 @@ export function ErrorModalHost() {
           <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
         </div>
         <span
-          style={{ color: "var(--text-secondary)", fontFamily: "var(--font-body)", fontSize: 15 }}
+          style={{
+            color: "var(--text-secondary)",
+            fontFamily: "var(--font-body)",
+            fontSize: 15,
+            // RPC and viem messages routinely carry a URL or a 66-character hash.
+            overflowWrap: "anywhere",
+          }}
         >
           {payload.message}
         </span>

@@ -234,8 +234,8 @@ noncurrent-version expiry — the rollback window), the CloudFront distribution 
 + its KeyValueStore (basic auth), the generic `/svc/*` proxy Lambda (stub zip; the publish script
 rolls the real code — the paylink pattern), a `web-wallet` service-secret IAM namespace, and three
 facts: `web-wallet/{bucket,distribution-id,proxy-function}`. The Route53 A-alias rides the tier's
-`publish_dns` switch. With `web_wallet_campaign_origin` set (staging: the launch campaign's origin;
-prod: null until its alias exists) the canonical distribution also gets a second response-headers
+`publish_dns` switch. With `web_wallet_campaign_origin` set (the tier's launch campaign origin:
+`https://launch.zk.money` on prod, `https://launch.staging.zk.money` on staging) the canonical distribution also gets a second response-headers
 policy and a `/bridge.html` behavior carrying `frame-ancestors`, and the viewer-request function
 skips basic auth for that path on any host that serves a wallet — the canonical one and the
 `wallet-pr-<n>` previews. The directive names the campaign origin and a subdomain wildcard beside

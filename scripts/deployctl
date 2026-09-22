@@ -28,12 +28,14 @@ Usage: scripts/deployctl <layer> <action> --target <target>
                     (build the bundle first; not part of 'all deploy')
   all deploy        --target staging|prod [--skip-infra] [--skip-contracts] [--skip-backend]
                     [--web] [--services <csv>] [--slot <version>] [--dry-run] [--promote]
+                    [--bootstrap-generation]
                     gates (publish env, deploy params, secrets) -> infra apply -> contracts deploy
                     -> backend build -> profile publish -> pinned backend roll under one identity
                     and one source commit; infra and contracts compose their profile slices locally,
                     then --promote points `current` at the version only after the roll succeeds.
                     --web additionally publishes packages/web-wallet/dist (opt-in for now; build
-                    the bundle first)
+                    the bundle first). --bootstrap-generation starts the artifact history of a
+                    generation that has nothing published yet (new tier, MANIFEST_AZTEC_VERSION bump)
 
 Targets are defined in targets/<target>.json.
 EOF
@@ -46,7 +48,7 @@ need() { command -v "$1" >/dev/null 2>&1 || die "required tool not found: $1"; }
 layer="$1" action="$2"; shift 2
 
 target="" pr="" root=zkmoney-app dry_run=false services="" slot="" build_only=false roll_only=false
-skip_infra=false skip_contracts=false skip_backend=false promote=false web=false
+skip_infra=false skip_contracts=false skip_backend=false promote=false web=false bootstrap_generation=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --target) target="${2:?--target needs a value}"; shift 2 ;;
@@ -62,6 +64,7 @@ while [ $# -gt 0 ]; do
     --skip-backend) skip_backend=true; shift ;;
     --promote) promote=true; shift ;;
     --web) web=true; shift ;;
+    --bootstrap-generation) bootstrap_generation=true; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
@@ -71,6 +74,8 @@ done
 # Only 'infra plan' has a root to choose; anywhere else --root would be silently ignored.
 [ "${root}" = zkmoney-app ] || [ "${layer} ${action}" = "infra plan" ] ||
   die "--root applies to 'infra plan', not '${layer} ${action}'"
+[ "${bootstrap_generation}" = false ] || [ "${layer} ${action}" = "all deploy" ] ||
+  die "--bootstrap-generation applies to 'all deploy', not '${layer} ${action}'"
 target_file="targets/${target}.json"
 [ -f "${target_file}" ] || die "unknown target '${target}' (no ${target_file})"
 
@@ -173,6 +178,9 @@ case "${layer} ${action}" in
     [ "${skip_contracts}" != true ] || [ -z "${slot}" ] || die "--slot with --skip-contracts"
     [ "${promote}" != true ] || [ "${skip_infra}${skip_contracts}" != truetrue ] ||
       die "--promote with both publishes skipped — no slice would carry the promoted entry"
+    [ "${bootstrap_generation}" != true ] || [ "${skip_infra}${skip_contracts}" = falsefalse ] ||
+      die "--bootstrap-generation needs both profile slices — the first manifest is pinned into the version they compose"
+    export BOOTSTRAP_GENERATION="${bootstrap_generation}"
 
     need jq
     need aws
@@ -228,6 +236,8 @@ case "${layer} ${action}" in
         phase "snapshot — config-service current (${target})"
         expected_current_etag="$(.github/scripts/publish-manifest.sh snapshot-current "${target}")"
       fi
+      [ "${skip_infra}${skip_contracts}" != falsefalse ] ||
+        .github/scripts/publish-artifacts.sh preflight "${target}"
       [ "${skip_contracts}" = true ] ||
         .github/scripts/publish-manifest.sh seed-envelope "${target}"
     fi
@@ -260,8 +270,11 @@ case "${layer} ${action}" in
       [ -z "${slot}" ] || c_args+=(--slot "${slot}")
       [ "${dry_run}" != true ] || c_args+=(--dry-run)
       "${self}" "${c_args[@]}"
-      [ "${dry_run}" = true ] ||
+      if [ "${dry_run}" != true ]; then
         .github/scripts/publish-manifest.sh contracts "${target}" "${commit}" "${slot}"
+        [ "${skip_infra}" = true ] ||
+          .github/scripts/publish-artifacts.sh prepare "${target}" "${commit}"
+      fi
     else
       phase "2/3 contracts — skipped"
     fi
@@ -282,6 +295,7 @@ case "${layer} ${action}" in
         phase "publish — config-service version (${target})"
         profile_output="${run_dir}/publish-output"
         : > "${profile_output}"
+        .github/scripts/publish-artifacts.sh publish "${target}" "${commit}"
         GITHUB_OUTPUT="${profile_output}" \
           .github/scripts/publish-manifest.sh finalize "${target}" "${commit}"
         profile_version="$(sed -n 's/^version=//p' "${profile_output}")"
@@ -320,6 +334,8 @@ case "${layer} ${action}" in
         fi
       else
         phase "publish — config-service profile (${target})"
+        [ "${skip_infra}${skip_contracts}" != falsefalse ] ||
+          .github/scripts/publish-artifacts.sh publish "${target}" "${commit}"
         EXPECTED_CURRENT_ETAG="${expected_current_etag}" PROMOTE="${promote}" \
           .github/scripts/publish-manifest.sh finalize "${target}" "${commit}"
       fi

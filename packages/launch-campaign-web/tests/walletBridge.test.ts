@@ -190,6 +190,22 @@ describe("openWalletHandoff", () => {
     expect(opened).toEqual([walletHandoffUrl("alice", true)])
   })
 
+  it("a click before the frame has loaded posts the material the moment it does", async () => {
+    await createPhoneIdentity()
+    const { host, frames, opened } = fakeHost()
+    mountWalletBridge(host)
+    openWalletHandoff("alice", false, host)
+    // Nothing yet: the frame is not there to receive it. The wallet still opens at once.
+    expect(frames[0].posted).toEqual([])
+    expect(opened).toEqual([walletHandoffUrl("alice")])
+
+    frames[0].fireLoad()
+    expect(frames[0].posted).toHaveLength(1)
+    const [message, target] = frames[0].posted[0]
+    expect(target).toBe(walletOrigin())
+    expect(validateBridgeMessage(message, { rpId: "localhost" }).ok).toBe(true)
+  })
+
   it("still opens the wallet when the post itself throws", async () => {
     await createPhoneIdentity()
     const { host, frames, opened } = fakeHost()

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url"
 import vm from "node:vm"
 import { describe, expect, it } from "vitest"
 import { BASIC_AUTH_CHALLENGE, isPublicBasicAuthPath } from "../lib/basicAuth"
-import { INVITE_CODE_ALPHABET, INVITE_CODE_LENGTH } from "../lib/invite/constants"
+import { INVITE_CODE_ALPHABET, INVITE_CODE_LENGTH, INVITE_TAG_RE } from "../lib/invite/constants"
 import { EDGE_VIEWER_IP_HEADER, ORIGIN_VERIFY_HEADER } from "../lib/originTrust"
 
 const template = readFileSync(
@@ -79,8 +79,9 @@ function viewerRequest(uri: string, headers: Record<string, string> = {}, ip = V
 const ALL_KEYS = { "basic-auth": BASIC, "origin-secret": SECRET }
 
 describe("template drift", () => {
-  it("uses the shared invite code shape and header names", () => {
+  it("uses the shared invite code and tag shapes and header names", () => {
     expect(template).toContain(`[${INVITE_CODE_ALPHABET}]{${INVITE_CODE_LENGTH}}`)
+    expect(template).toContain(`(?:@|%40)(${INVITE_TAG_RE.source.slice(1, -1)})`)
     expect(template).toContain(`"${ORIGIN_VERIFY_HEADER}"`)
     expect(template).toContain(`"${EDGE_VIEWER_IP_HEADER}"`)
     expect(template).toContain(BASIC_AUTH_CHALLENGE)
@@ -126,6 +127,7 @@ describe("basic auth", () => {
       "/api/auth/get-session",
       "/api/og-images/og/alice.png",
       "/invite/k7mv2xq",
+      "/invite/@alice",
       "/api/invite-visit/k7mv2xq",
       "/api/admission/verify",
       "/api/admission",
@@ -170,15 +172,15 @@ describe("API paths", () => {
     expect(result.headers["accept-language"]?.value).toBe("en-GB")
   })
 
-  it("stamps the authenticated invite landing the same way", async () => {
+  it("stamps the authenticated invite landing the same way, coded or tagged", async () => {
     const handler = loadHandler(ALL_KEYS)
-    const result = (await handler(
-      viewerRequest("/invite/k7mv2xq", { authorization: BASIC }),
-    )) as CfRequest
-    expect(isResponse(result)).toBe(false)
-    expect(result.uri).toBe("/invite/k7mv2xq")
-    expect(result.headers[ORIGIN_VERIFY_HEADER]?.value).toBe(SECRET)
-    expect(result.headers[EDGE_VIEWER_IP_HEADER]?.value).toBe(VIEWER_IP)
+    for (const uri of ["/invite/k7mv2xq", "/invite/@alice"]) {
+      const result = (await handler(viewerRequest(uri, { authorization: BASIC }))) as CfRequest
+      expect(isResponse(result), uri).toBe(false)
+      expect(result.uri).toBe(uri)
+      expect(result.headers[ORIGIN_VERIFY_HEADER]?.value).toBe(SECRET)
+      expect(result.headers[EDGE_VIEWER_IP_HEADER]?.value).toBe(VIEWER_IP)
+    }
   })
 
   it("fails closed without the origin secret, static paths unaffected", async () => {
@@ -299,13 +301,41 @@ describe("invite host", () => {
     expect(result.headers.cookie?.value).toBe("ref=1")
   })
 
+  it("rewrites <host>/@<tag> to the tag landing, the prefix kept and the case untouched", async () => {
+    const handler = loadHandler(ALL_KEYS, { mode: "invite", siteHost: SITE_HOST })
+    for (const [uri, landing] of [
+      ["/@alice", "/invite/@alice"],
+      ["/@HonkGoose", "/invite/@HonkGoose"],
+      ["/%40alice", "/invite/@alice"],
+      // A tag that spells a code still lands as a tag.
+      ["/@chrs999", "/invite/@chrs999"],
+    ]) {
+      const result = (await handler(
+        inviteRequest(uri, { "authorization": BASIC, "x-forwarded-host": "evil.example" }),
+      )) as CfRequest
+      expect(isResponse(result), uri).toBe(false)
+      expect(result.uri, uri).toBe(landing)
+      expect(result.headers[ORIGIN_VERIFY_HEADER]?.value).toBe(SECRET)
+      expect(result.headers[EDGE_VIEWER_IP_HEADER]?.value).toBe(VIEWER_IP)
+      expect(result.headers["x-forwarded-host"]?.value).toBe(SITE_HOST)
+    }
+  })
+
+  it("keeps the coded link coded, even when it spells a tag", async () => {
+    const handler = loadHandler(ALL_KEYS, { mode: "invite", siteHost: SITE_HOST })
+    const result = (await handler(inviteRequest("/chrs999", { authorization: BASIC }))) as CfRequest
+    expect(result.uri).toBe("/invite/chrs999")
+  })
+
   it("fails closed until the basic-auth credential exists", async () => {
     const handler = loadHandler(
       { "origin-secret": SECRET },
       { mode: "invite", siteHost: SITE_HOST },
     )
-    const result = await handler(inviteRequest("/k7mv2xq"))
-    expect(isResponse(result) && result.statusCode).toBe(503)
+    for (const uri of ["/k7mv2xq", "/@alice"]) {
+      const result = await handler(inviteRequest(uri))
+      expect(isResponse(result) && result.statusCode, uri).toBe(503)
+    }
   })
 
   it("challenges invite links without matching credentials", async () => {
@@ -321,6 +351,8 @@ describe("invite host", () => {
     expect(isResponse(wrong) && wrong.statusCode).toBe(401)
     const right = await handler(inviteRequest("/k7mv2xq", { authorization: BASIC }))
     expect(isResponse(right)).toBe(false)
+    const tagged = await handler(inviteRequest("/@alice"))
+    expect(isResponse(tagged) && tagged.statusCode).toBe(401)
   })
 
   it("serves invite links without credentials once the gate is intentionally off", async () => {
@@ -341,6 +373,13 @@ describe("invite host", () => {
       "/k7mv2xq/",
       "/invite/k7mv2xq",
       "/api/auth/get-session",
+      // A bare tag is not a link: only the @ form is.
+      "/alice",
+      "/@al",
+      "/@-alice",
+      "/@alice/",
+      "/@alice/extra",
+      "/@a_lice",
     ]) {
       const result = await handler(inviteRequest(uri))
       expect(isResponse(result) && result.statusCode, uri).toBe(302)

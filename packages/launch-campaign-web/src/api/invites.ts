@@ -11,6 +11,7 @@ import {
   INVITE_COOKIE_NAME,
   INVITE_LINK_SOURCE_TYPE,
   INVITE_LINK_SOURCE_TYPES,
+  INVITE_TAG_RE,
   type InviteLinkSourceType,
 } from "../../lib/invite/constants"
 import { dbGet, dbAll, dbRun, dbTransaction, type Db } from "./db"
@@ -44,6 +45,17 @@ const SELECT_LINK = `select "id", "code", "user_id" as "userId", "source_type" a
 
 export async function findInviteByCode(db: Db, code: string): Promise<InviteLinkRow | null> {
   return dbGet<InviteLinkRow>(db, `${SELECT_LINK} where "code" = ?`, [code])
+}
+
+/** The general-invite link behind the public invite.zk.money/@{tag} form of the URL. */
+export async function findInviteByHandle(db: Db, handle: string): Promise<InviteLinkRow | null> {
+  if (!INVITE_TAG_RE.test(handle)) return null
+  return dbGet<InviteLinkRow>(
+    db,
+    `${SELECT_LINK} where "source_type" = ?
+     and "user_id" = (select "id" from "user" where lower("handle") = lower(?))`,
+    [INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE, handle],
+  )
 }
 
 export async function listUserInviteLinks(db: Db, userId: string): Promise<InviteLinkRow[]> {

@@ -14,8 +14,8 @@ type EmailError = null | "empty" | "invalid" | "failed"
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 /**
- * ULT-562: how to reach the user once they are off the waitlist. Auto-opens on first arrival at
- * Queue Actions (client-side persistence for now, see mocks), reopenable via the footer link.
+ * How to remind the user before their reservation ends (push or email); opened only from Tag
+ * Reserved's deadline pill.
  */
 export function NotificationsFlow() {
   const { closeFlow } = useApp()
@@ -72,7 +72,7 @@ export function NotificationsFlow() {
         <div className="lcw-result">
           <img className="lcw-notif__art" src={envelope} alt="" />
           <h2>Thanks for adding your email!</h2>
-          <p>We&rsquo;ll send you an invitation as soon as your spot becomes available.</p>
+          <p>We&rsquo;ll remind you before your reservation ends.</p>
           <GlassPill onClick={closeFlow}>
             Back to dashboard
             <span aria-hidden> →</span>
@@ -124,7 +124,7 @@ export function NotificationsFlow() {
             )}
           </div>
           <GradientButton onClick={() => void submitEmail()} disabled={saving}>
-            Email me my invite
+            Remind me by email
           </GradientButton>
         </div>
       </Modal>
@@ -135,7 +135,7 @@ export function NotificationsFlow() {
     <Modal onClose={closeFlow}>
       <div className="lcw-notif">
         <img className="lcw-notif__art" src={envelope} alt="" />
-        <h2 className="lcw-notif__title">How should we reach out when you are off the waitlist?</h2>
+        <h2 className="lcw-notif__title">How should we remind you before your reservation ends?</h2>
         {pushSupported && (
           <div className="lcw-notif__option">
             <span className="lcw-notif__option-icon">

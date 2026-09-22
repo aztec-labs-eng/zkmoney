@@ -45,6 +45,9 @@ const h = vi.hoisted(() => ({
   balance: vi.fn(),
   receipt: vi.fn(),
   metadataRegistry: vi.fn(),
+  cut: vi.fn(),
+  /** The controller's immutable schedule, counted: the sweep reads it exactly once. */
+  schedule: vi.fn(async () => ({ fee: 10n * DAI, min: 5n * DAI })),
   config: {} as WebWalletConfig,
 }))
 vi.mock("@obsidion/front-core", async (original) => ({
@@ -70,6 +73,11 @@ vi.mock("@obsidion/sdk", async (original) => ({
   ContractService: { getInstance: () => ({}) },
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ peekAuthService: () => undefined }))
+// The sandbox portal's cut. The earned quote is refused without one, so every restart here needs it.
+vi.mock("../src/features/fees/fpcFundingCut", () => ({
+  fpcFundingCut: () => h.cut(),
+  currentFpcFundingCut: () => h.cut(),
+}))
 vi.mock("../src/config/env", async (original) => ({
   ...(await original<object>()),
   getConfig: () => h.config,
@@ -82,7 +90,7 @@ vi.mock("../src/config/oxideTuple", async (original) => ({
 vi.mock("../src/features/onboarding/registrationTerms", async (original) => ({
   ...(await original<object>()),
   resolveBeneficiary: async () => OWNER,
-  readRegistrationAmounts: async () => ({ fee: 10n * DAI, minimum: 5n * DAI }),
+  readRegistrationSchedule: h.schedule,
 }))
 vi.mock("../src/features/onboarding/registrationDepositSeed", () => ({
   makeRegistrationDepositSeeder: () => vi.fn().mockResolvedValue(undefined),
@@ -104,7 +112,9 @@ vi.mock("../src/features/deposit/sipaSweep", async (original) => ({
   readSipaDeployed: async () => false,
   sweepManifestFrom: () => ({ sipaFactory: OWNER, token: TOKEN }),
 }))
-const { manualRegistrationSweep } = await import("../src/features/onboarding/registrationSweep")
+const { manualRegistrationSweep, SWEEP_PRICE_COMMITTED, SWEEP_QUOTE_UNUSABLE } = await import(
+  "../src/features/onboarding/registrationSweep"
+)
 const { claimTag } = await import("../src/features/onboarding/oxideOnboarding")
 const OWNER = `0x${"11".repeat(20)}` as Address
 const OLD = `0x${"22".repeat(20)}` as Address
@@ -194,6 +204,7 @@ beforeEach(async () => {
   await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 1 })
   recordDepositAdmission(old, 5n * DAI)
   h.sign.mockResolvedValue(claim())
+  h.cut.mockResolvedValue(0n)
   h.metadataRegistry.mockResolvedValue(OWNER)
   h.balance.mockResolvedValue(0n)
   h.receipt.mockResolvedValue({
@@ -311,6 +322,16 @@ describe("refund then restart the earned registration", () => {
       refundedEntry: { sipaAddress: OLD },
     })
     expect(hasWalletEntry()).toBe(true)
+  })
+  it("stamps no waiver for a claim that signed no schedule", async () => {
+    const { terms: _signed, ...unpriced } = claim()
+    h.sign.mockResolvedValue(unpriced)
+    const result = await claimTag("demo", keys, h.config, {} as never)
+    expect(result.kind).toBe("pending")
+    const terms = loadRegistrationTerms(OWNER, "demo")
+    expect(terms?.deadline).toBe(Number(unpriced.deadline))
+    // Absent is "no schedule named a kind", which is not the same as the standard one.
+    expect(terms && "feeWaived" in terms).toBe(false)
   })
   it("keeps wallet entry when a funded registration is recovered from the activity list", async () => {
     const { recoverSipaDeposit } = await import("../src/features/deposit/sipaRecovery")
@@ -769,11 +790,80 @@ describe("refund then restart the earned registration", () => {
         })
       }
       await expect(manualRegistrationSweep(replacement, { keys })).rejects.toThrow(
-        reason === "underfunded" ? "does not yet cover" : "does not match this address",
+        reason === "underfunded" ? "does not yet cover" : SWEEP_PRICE_COMMITTED,
       )
       expect(h.send).not.toHaveBeenCalled()
     },
   )
+  it("treats a claim carrying no schedule as a quote to try again, not a committed price", async () => {
+    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+    if (result.kind !== "pending") throw new Error("expected new deposit")
+    await result.broadcastDone
+    const replacement = getPendingStore().get(OWNER)!
+    h.balance.mockResolvedValue(5n * DAI)
+    NameClaimStore.resetForTests()
+    NameClaimStore.get(webStorage)
+    await NameClaimStore.get().remove(L2)
+    const { terms: _signed, ...unpriced } = claim()
+    h.sign.mockResolvedValue(unpriced)
+    h.schedule.mockClear()
+    // The deployment's own fee is not this address's; a re-signed claim may yet price it.
+    await expect(manualRegistrationSweep(replacement, { keys })).rejects.toThrow(
+      SWEEP_QUOTE_UNUSABLE,
+    )
+    // One read prices both the claim decision and the check it feeds.
+    expect(h.schedule).toHaveBeenCalledTimes(1)
+    expect(h.send).not.toHaveBeenCalled()
+    // The schedule the earlier claim signed is still what prices this registration.
+    expect(loadRegistrationTerms(OWNER, "demo")).toMatchObject({
+      fee: String(DAI / 2n),
+      feeWaived: true,
+    })
+  })
+  // The sweep credits an opening balance over the portal's cut, so a deposit that clears fee plus
+  // minimum can still fall short of the floor the sweep enforces.
+  it("holds a deposit the portal's cut lifts the floor above", async () => {
+    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+    if (result.kind !== "pending") throw new Error("expected new deposit")
+    await result.broadcastDone
+    const replacement = getPendingStore().get(OWNER)!
+    h.balance.mockResolvedValue(5n * DAI)
+    h.cut.mockResolvedValue(5n * DAI)
+    await expect(manualRegistrationSweep(replacement, { keys })).rejects.toThrow(
+      "does not yet cover",
+    )
+    expect(h.send).not.toHaveBeenCalled()
+  })
+  it("signs nothing while the portal's cut is unread, since the floor is unknown", async () => {
+    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+    if (result.kind !== "pending") throw new Error("expected new deposit")
+    await result.broadcastDone
+    const replacement = getPendingStore().get(OWNER)!
+    h.balance.mockResolvedValue(5n * DAI)
+    h.cut.mockRejectedValue(new Error("rpc down"))
+    await expect(manualRegistrationSweep(replacement, { keys })).rejects.toThrow("Try again")
+    expect(h.send).not.toHaveBeenCalled()
+  })
+  it("refuses the restart while the portal's cut is unread, rather than losing the refund's entry", async () => {
+    h.cut.mockRejectedValue(new Error("rpc down"))
+
+    await expect(
+      claimTag("demo", keys, h.config, {} as never, undefined, true, old),
+    ).rejects.toThrow("Try again")
+
+    // Nothing was replaced, so the retry still has the refund to price an entry from.
+    expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(OLD)
+    expect(h.broadcast).not.toHaveBeenCalled()
+
+    h.cut.mockResolvedValue(0n)
+    const result = await claimTag("demo", keys, h.config, {} as never, undefined, true, old)
+    expect(result.kind).toBe("pending")
+    expect(getPendingStore().get(OWNER)?.refundedEntry).toEqual({
+      sipaAddress: OLD,
+      recoveryTxHash: HASH,
+      amount: String(5n * DAI),
+    })
+  })
   it.each(["not refunded", "standard quote", "same address"])(
     "preserves the old record when %s",
     async (reason) => {

@@ -21,6 +21,7 @@ const OWNED_KEYS = [
   "ACCOUNT_RATE_LIMIT_PEPPER",
   "ACCOUNT_REGISTRATION_FEE",
   "ACCOUNT_REGISTRATION_MIN",
+  "ACCOUNT_REGISTRATION_EARNED_MIN",
   "NODE_ENV",
 ]
 
@@ -31,9 +32,10 @@ beforeEach(() => {
   process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = `0x${"1".repeat(64)}`
   process.env.ALLOW_RAW_KEYS = "true"
   process.env.ENABLED_SERVICES = "domain"
-  // A resolved controller makes the standard schedule mandatory.
+  // A resolved controller makes both schedules' amounts mandatory.
   process.env.ACCOUNT_REGISTRATION_FEE = "10000000000000000000"
   process.env.ACCOUNT_REGISTRATION_MIN = "5000000000000000000"
+  process.env.ACCOUNT_REGISTRATION_EARNED_MIN = "4400000000000000000"
 })
 
 describe("loadConfig — profile mode", () => {

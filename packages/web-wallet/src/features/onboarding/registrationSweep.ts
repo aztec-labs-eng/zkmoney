@@ -13,6 +13,7 @@ import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
  */
 
 import { createPublicClient, type Address, type Hex, type PublicClient } from "viem"
+import { registrationFloor } from "@obsidion/core/constants"
 import { EMPTY_SIGNED_TERMS, type SignedTermsArg } from "@obsidion/sdk"
 import {
   buildRegistrationR1Install,
@@ -38,8 +39,9 @@ import {
   type L1ExitStage,
 } from "../deposit/sipaRecovery"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
+import { currentFpcFundingCut } from "../fees/fpcFundingCut"
 import { getPendingStore } from "./webRegistration"
-import { readRegistrationAmounts } from "./registrationTerms"
+import { readRegistrationSchedule } from "./registrationTerms"
 import { requireNameClaim } from "./nameClaim"
 import type { OnboardingKeys } from "./oxideOnboarding"
 import { reportRegistrationDepositSwept } from "./registrationFunnel"
@@ -98,6 +100,14 @@ export interface ManualRegistrationSweepOptions {
   onNotice?: (message: string) => void
 }
 
+/** This address holds the earlier price for good: only a recovery frees the funds to re-register. */
+export const SWEEP_PRICE_COMMITTED =
+  "This address is registered at a different price. Recover the deposit, then register again at the current price."
+
+/** No claim priced this address, and the deployment's own schedule does not either. A re-signed claim may. */
+export const SWEEP_QUOTE_UNUSABLE =
+  "This quote cannot register this address yet. Try the sweep again in a moment."
+
 /**
  * Re-derive, guard, and submit the registration sweep for `record`. Resolves to the L1 tx hash;
  * the record gets `sweepTxHash` stamped and the detection tick confirms from the Sweep event as
@@ -136,7 +146,13 @@ export async function manualRegistrationSweep(
     )
   }
 
-  const claim = await requireNameClaim(record, opts.keys, { onNotice: opts.onNotice })
+  // Read before the claim: the controller's own fee is what tells a terms-less cached claim apart
+  // from one that cannot price this address, so it decides whether the service is asked at all.
+  const controllerSchedule = await readRegistrationSchedule(config).catch(() => undefined)
+  const claim = await requireNameClaim(record, opts.keys, {
+    onNotice: opts.onNotice,
+    controllerFee: controllerSchedule?.fee,
+  })
 
   const balance = await publicClient.readContract({
     address: record.depositToken as Address,
@@ -157,14 +173,19 @@ export async function manualRegistrationSweep(
   }
 
   const schedule = claim.terms
-    ? { fee: BigInt(claim.terms.fee), minimum: BigInt(claim.terms.minDeposit) }
-    : await readRegistrationAmounts(config)
-  if (schedule.fee !== BigInt(record.fee)) {
-    throw new Error(
-      "The current quote does not match this address. Recover the original deposit before registering at the earned price.",
-    )
+    ? { fee: BigInt(claim.terms.fee), min: BigInt(claim.terms.minDeposit) }
+    : controllerSchedule
+  if (schedule === undefined || schedule.fee !== BigInt(record.fee)) {
+    // A signed schedule naming another fee is the price this address is shut out of; a claim that
+    // carried none fell back to the deployment's own figures and a re-signed one may yet price it.
+    throw new Error(claim.terms ? SWEEP_PRICE_COMMITTED : SWEEP_QUOTE_UNUSABLE)
   }
-  if (balance < schedule.fee + schedule.minimum) {
+  // The pre-flight checks the same floor the sweep enforces, so an unread cut signs nothing.
+  const fpcCut = await currentFpcFundingCut().catch(() => undefined)
+  if (fpcCut === undefined) {
+    throw new Error("This registration's minimum is not available yet. Try again in a moment.")
+  }
+  if (balance < registrationFloor(schedule, fpcCut)) {
     throw new Error("The deposit does not yet cover this registration's fee and opening balance.")
   }
 

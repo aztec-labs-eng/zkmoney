@@ -240,9 +240,11 @@ jobs:
         # ci-unit's codec lane lacks.
         run: cd packages/sdk && pnpm test -- token/ transferMetaLen.test.ts tokenOperationCall.test.ts
 
-      - name: Run SIPA Recovery Tests
+      - name: Run SDK services tests (SIPA recovery, ClaimFPC catalog)
         if: contains(matrix.shard.groups, 'sipa-recovery')
-        run: cd packages/sdk && pnpm test -- services/sipaRecovery.test.ts
+        # The catalog test is sandbox-free but imports @obsidion/contracts, whose dist needs the
+        # downloaded artifacts that ci-unit's sdk lane lacks.
+        run: cd packages/sdk && pnpm test -- services/sipaRecovery.test.ts services/claimFpcIdentityCatalog.test.ts
 
       # The only gate that exercises the chain-native receive end to end: a real sandbox, a real
       # PXE, and a first-contact transfer discovered with no offchain hint and no registerSender.

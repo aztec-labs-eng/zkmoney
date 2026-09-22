@@ -4,6 +4,7 @@ import { customSession } from "better-auth/plugins"
 import { siwe } from "better-auth/plugins/siwe"
 import { recoverMessageAddress } from "viem"
 import { CAMPAIGN_SIWE_CHAIN_ID } from "../registration/siweMessage"
+import { resolveCamp } from "./campaignStatus"
 import type { CryptoAdapter } from "./crypto"
 import type { Db } from "./db"
 import { createDb } from "./db"
@@ -190,9 +191,13 @@ export function createAuth(config: AuthConfig) {
     plugins: [
       createCampaignSiwePlugin(config.baseURL),
       // get-session (the HTTP endpoint and server-side auth.api.getSession alike) answers with
-      // only what is consumed: the app shell reads name/image/handle and the invite counters,
-      // our endpoints read id and handle. The session record (token included) never leaves the
-      // server.
+      // only what is consumed: the app shell reads name/image/handle, the invite counters and
+      // whether the tag is earned, our endpoints read id and handle. The session record (token
+      // included) never leaves the server.
+      //
+      // `tagEarned` comes from `resolveCamp`, the same rows the entitlement pushed to
+      // account-service is decided from, so the price a screen shows is the price the signer will
+      // quote.
       customSession(async ({ user }) => {
         const u = user as typeof user & {
           handle?: string | null
@@ -207,6 +212,10 @@ export function createAuth(config: AuthConfig) {
             handle: u.handle ?? null,
             inviteCountGeneral: u.inviteCountGeneral ?? 0,
             inviteCountShareOnX: u.inviteCountShareOnX ?? 0,
+            // A failed read prices the standard ask; it never signs the user out.
+            tagEarned: await resolveCamp(config.db, u.id)
+              .then((c) => c !== null)
+              .catch(() => false),
           },
         }
       }),

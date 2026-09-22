@@ -7,13 +7,12 @@ import { useNameAvailability } from "../nameAvailability"
 export type InviteNotice = { kind: "taken"; handle: string } | { kind: "error"; message: string }
 
 /**
- * Invitation page content (ULT-667): heading, the joined handle input +
- * "Activate account" control with the valid-handle check, the error states, and
- * the log-in footer for returning users.
+ * Invitation page content (ULT-667): heading, the tag input + "Activate account" control with the
+ * validity check, the error states, and the log-in footer for returning users.
  *
- * With `header` it switches to the landing layout: that content sits where the
- * heading would, above a stacked "Your tag" field and a full-width CTA. Both
- * layouts run the same handle check and hand the same handle to `onUnlock`.
+ * With `header` it switches to the landing layout: that content sits where the heading would,
+ * above a stacked tag field and a full-width CTA. Both layouts run the same check and hand the
+ * same tag to `onUnlock`.
  */
 export function InvitationStep({
   initialHandle,
@@ -163,8 +162,8 @@ export function InvitationStep({
       <form className="ww-invite__inputrow" onSubmit={submit}>
         <input
           className="ww-invite__input"
-          aria-label="Your handle"
-          placeholder="Your handle"
+          aria-label="Your tag"
+          placeholder="Your tag"
           value={typed}
           autoFocus={!initialHandle}
           onChange={(e) => setTyped(e.target.value.replace(/^@/, "").toLowerCase())}

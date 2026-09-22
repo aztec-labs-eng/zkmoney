@@ -500,9 +500,32 @@
   --sheet-pad-bottom: 0px;
   display: flex;
   flex-direction: column;
-  max-height: calc(100dvh - 48px);
+  max-height: min(calc(100dvh - 48px), calc(100dvh - var(--ww-safe-area-top)));
   padding: 0;
   overflow: hidden;
+}
+/* The close sits in the card's corner wherever the sheet opens; `.ww-modal--create` used to be the
+   only thing placing it, so the in-wallet frame left it in the flow at the top of the column.
+   The phone block below deliberately gives it a row of its own instead. */
+.ww-modal.ww-reg-sheet {
+  position: relative;
+}
+.ww-modal.ww-reg-sheet > .ww-modal__close {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  z-index: 1;
+  margin: 0;
+}
+/* Doubled class: plain `.ww-modal` declares the generic 440px later in this file and would
+   otherwise win on source order. */
+.ww-modal.ww-reg-sheet--wallet {
+  --modal-pad-y: 24px;
+  --modal-pad-x: 24px;
+  --sheet-pad-bottom: var(--modal-pad-y);
+  width: min(500px, calc(100vw - 32px));
+  border: 1px solid #303030;
+  border-radius: 24px;
 }
 .ww-reg-sheet__card {
   display: flex;
@@ -665,8 +688,12 @@
 .ww-tag-pill {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   gap: 1px;
-  padding: 8px 24px;
+  padding: 8px 16px;
   border-radius: 20px;
   background: rgba(255, 255, 255, 0.05);
   box-shadow: inset -1px 0 21px 0 rgba(255, 255, 255, 0.25);
@@ -883,6 +910,23 @@
   flex-wrap: wrap;
   gap: var(--space-8);
   margin-bottom: 24px;
+}
+
+/* iOS zooms the page whenever a focused control is under 16px. The viewport no longer forbids
+   zoom (pinch-to-zoom is an accessibility right), so the floor lives here instead. */
+@media (max-width: 640px) {
+  input,
+  textarea,
+  select,
+  .ww-invite-field__input,
+  .ww-invite-field__input input,
+  .ww-withdraw__box input,
+  .ww-fund__amount input,
+  .ww-deposit__input,
+  .ww-manual-sweep__destination,
+  .ww-feedback__textarea {
+    font-size: 16px;
+  }
 }
 
 .ww-modal-overlay {
@@ -1339,7 +1383,9 @@
     min-height: 0;
   }
   .ww-onboard__pane {
-    padding: 16px 12px;
+    overflow: visible;
+    padding: calc(16px + var(--ww-safe-area-top)) calc(12px + var(--ww-safe-area-right))
+      calc(16px + var(--ww-safe-area-bottom)) calc(12px + var(--ww-safe-area-left));
   }
   .ww-onboard-card {
     max-height: none;
@@ -2000,18 +2046,24 @@
   width: 168px;
   margin-bottom: 24px;
 }
+/* The bar stays 8px; the padding grows the tap target around it without moving the row. */
 .ww-carousel__dot {
   position: relative;
   flex: 1;
   height: 8px;
+  box-sizing: content-box;
+  padding-block: 8px;
+  margin-block: -8px;
   border-radius: 999px;
   overflow: hidden;
   background: rgba(253, 253, 253, 0.25);
+  background-clip: content-box;
+  cursor: pointer;
 }
 .ww-carousel__dot::after {
   content: "";
   position: absolute;
-  inset: 0 auto 0 0;
+  inset: 8px auto 8px 0;
   width: 100%;
   border-radius: 999px;
   background: #fdfdfd;
@@ -2022,6 +2074,15 @@
   animation: ww-carousel-progress var(--carousel-slide-duration) linear forwards;
 }
 .ww-carousel__dot--complete::after {
+  transform: scaleX(1);
+}
+/* Picking a slide stops the timer: filling every dot up to the current one would then read as
+   elapsed time with nothing elapsing, so only the current slide's dot fills. */
+.ww-carousel__dot--static::after {
+  animation: none;
+  transform: scaleX(0);
+}
+.ww-carousel__dot--static.ww-carousel__dot--active::after {
   transform: scaleX(1);
 }
 @keyframes ww-carousel-progress {
@@ -2892,6 +2953,7 @@
   width: 242px;
   max-width: 100%;
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: 11px;
   line-height: 1.3;
   text-align: center;
@@ -3483,12 +3545,9 @@
 .ww-withdraw__saved-row span {
   color: var(--text-secondary);
 }
-/* Phone widths: the stealth card's centered content is taller than the panel, so let the panel
-   scroll instead of spilling the title into the header and Continue over the connect row. */
+/* Phone widths: the stealth card's centered content is taller than the panel, so it stacks from the
+   top and the document scrolls; the panel itself must not become a second scroll container. */
 @media (max-width: 640px) {
-  .ww-panel.ww-withdraw {
-    overflow-y: auto;
-  }
   .ww-withdraw .ww-deposit__stealth {
     flex: none;
     justify-content: flex-start;
@@ -3897,6 +3956,38 @@
   font-size: 11px;
   line-height: 1.4;
   color: #f5d547;
+}
+
+/* Proving overlay — the bar steps between reported stages, so it has no transition. */
+.ww-proving {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 32px;
+  text-align: center;
+  --sheet-pad-bottom: 32px;
+}
+.ww-proving__percent {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.ww-proving__stage {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.ww-proving__track {
+  width: 100%;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+}
+.ww-proving__fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #a000ff 0%, #4d7cff 100%);
 }
 
 /* Transaction detail modal. */

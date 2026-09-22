@@ -2,6 +2,11 @@ import { GradientInitialAvatar, Icon, Toast, ZkMoneyRoot } from "@obsidion/web-d
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { ShareTagModal } from "../features/contacts/ShareTagModal"
+import {
+  RegistrationDepositPrompt,
+  useAwaitingDepositRecord,
+} from "../features/onboarding/RegistrationDepositPrompt"
+import { openActivationPrompt } from "../features/onboarding/activationPrompt"
 import { TagSearchBar } from "../features/contacts/TagSearchBar"
 import { loadOnboardedIdentity, loadWalletIdentity } from "../features/identity/walletIdentity"
 import { logout } from "../features/identity/logout"
@@ -15,6 +20,7 @@ import { useScanNavigation } from "../features/scan/ScanNavigation"
 import { useScanShare } from "../features/scan/useScanShare"
 import glow from "../assets/home/glow.svg"
 import { BrandLockup } from "./BrandLockup"
+import { ProvingOverlay } from "../features/proving/ProvingOverlay"
 import { LogoutBlockedModal } from "./LogoutBlockedModal"
 import { LogoutModal } from "./LogoutModal"
 import { MobileMenu } from "./MobileMenu"
@@ -73,6 +79,8 @@ const NAV_PHONE: NavItem[] = [
   { label: "Activity", icon: "history-clock", path: "/activity" },
 ]
 const NAV_SETTINGS: NavItem = { label: "Settings", icon: "settings", path: "/settings" }
+/** Routes that move money: with a name still waiting for its deposit they raise the activation sheet. */
+const ACTIVATION_GATED = new Set(["/deposit", "/send", "/receive", "/withdraw"])
 
 function activePath(pathname: string): string {
   if (pathname.startsWith("/contacts") || pathname.startsWith("/connect")) return "/contacts"
@@ -117,6 +125,7 @@ export function SidebarLayout({
   const navigate = useNavigate()
   const location = useLocation()
   const identity = loadWalletIdentity()
+  const awaitingActivation = useAwaitingDepositRecord() !== null
   const active = activePath(location.pathname)
   const [open, setOpen] = useState(false)
   const phone = usePhoneLayout()
@@ -205,7 +214,8 @@ export function SidebarLayout({
 
   const go = (item: NavItem) => {
     setOpen(false)
-    navigate(item.path)
+    if (awaitingActivation && ACTIVATION_GATED.has(item.path)) openActivationPrompt()
+    else navigate(item.path)
   }
 
   const navButton = (item: NavItem) => (
@@ -317,6 +327,7 @@ export function SidebarLayout({
     <ShellActionsContext.Provider value={shellActions}>
       <div className={phone && location.pathname === "/" ? "ww-shell ww-shell--home" : "ww-shell"}>
         <img className="ww-shell__glow" src={glow} alt="" aria-hidden />
+        <RegistrationDepositPrompt />
         {phone
           ? open && <MobileMenu onClose={() => setOpen(false)}>{navigation}</MobileMenu>
           : navigation}
@@ -384,6 +395,7 @@ export function SidebarLayout({
             <Outlet />
           </div>
         </main>
+        <ProvingOverlay />
         {logoutPrompt === "blocked" && (
           <LogoutBlockedModal onClose={() => setLogoutPrompt(null)} />
         )}

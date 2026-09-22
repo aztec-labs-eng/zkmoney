@@ -194,8 +194,22 @@ describe("RegistrationDepositDetailModal", () => {
     terms: null,
     amount: "+11 DAI",
     feeLabel: "1 DAI",
+    // The row that opens this holds the reads; a zero cut is what this deployment answers.
+    sweepFee: 0n,
+    deductions: { fpcCut: 0n },
     onClose: () => {},
   }
+
+  /** What a campaign registration stores while it is quoted the standard schedule. */
+  const quotedTerms = (fee: string, earnedExpected: boolean) => ({
+    account: record().account,
+    tag: "taga",
+    deadline: 0,
+    fee,
+    minDeposit: String(5n * 10n ** 18n),
+    feeWaived: false,
+    ...(earnedExpected ? { earnedExpected: true } : {}),
+  })
 
   it("connects a wallet, then pays the exact amount from it, while the address still needs funds", async () => {
     const pay = {
@@ -256,6 +270,7 @@ describe("RegistrationDepositDetailModal", () => {
       <RegistrationDepositDetailModal
         record={original}
         {...base}
+        terms={quotedTerms(original.fee!, true)}
         amount="Deposit"
         deposited="5 DAI"
         pay={pay}
@@ -278,26 +293,65 @@ describe("RegistrationDepositDetailModal", () => {
     expect(container.querySelector("[data-testid='manual-sweep']")).toBeNull()
   })
 
-  it("itemizes gross, registration fee, and skim against the credited headline", () => {
+  // The standard fee and the earned ask are one figure, so a registration nobody promised the
+  // earned price keeps its payment controls and is never offered a recovery it does not need.
+  it("keeps a standard registration on its own quote when the deposit admits the wallet", async () => {
+    const standard = record({
+      fee: String(5n * 10n ** 18n),
+      sipaAddress: "0x00000000000000000000000000000000000000c6",
+    })
+    render(
+      <RegistrationDepositDetailModal
+        record={standard}
+        {...base}
+        terms={quotedTerms(standard.fee!, false)}
+        amount="Deposit"
+        deposited="15 DAI"
+      />,
+    )
+    const { recordDepositAdmission } = await import("../src/features/identity/admission")
+    await act(async () => {
+      recordDepositAdmission(standard, 15n * 10n ** 18n)
+    })
+    expect(container.textContent).not.toContain("Recover this deposit")
+  })
+
+  it("itemizes gross, registration fee and gas sponsorship against the credited headline", () => {
     render(
       <RegistrationDepositDetailModal
         record={record({ fundedAt: Date.now() })}
         {...base}
         amount="+9.75 DAI"
         deposited="11 DAI"
-        skimLabel="0.25 DAI"
+        cutLabel="0.25 DAI"
       />,
     )
-    const rows = Array.from(container.querySelectorAll("div"))
-    const rowText = (label: string) =>
-      rows.find((r) => r.firstChild?.textContent === label)?.textContent
-    expect(rowText("Deposited")).toContain("11 DAI")
-    expect(rowText("Registration fee")).toContain("1 DAI")
-    expect(rowText("Deposit fee")).toContain("0.25 DAI")
+    expect(rowById("registration-detail-deposited")).toBe("11 DAI")
+    expect(rowById("registration-detail-fee")).toBe("1 DAI")
+    expect(rowById("registration-detail-cut")).toBe("0.25 DAI")
     expect(container.textContent).toContain("+9.75 DAI")
   })
 
+  it("leaves the gas-sponsorship row out while the portal's cut is unread", () => {
+    render(<RegistrationDepositDetailModal record={record({ fundedAt: Date.now() })} {...base} />)
+    expect(rowById("registration-detail-cut")).toBeUndefined()
+  })
+
+  it("holds the deposited row open while no read has named a gross", () => {
+    // The headline stands in for a figure the feed has not got; the row waits for the real one,
+    // the way the funder row does.
+    render(<RegistrationDepositDetailModal record={record()} {...base} amount="Deposit" />)
+    expect(rowById("registration-detail-deposited")).toBeUndefined()
+    expect(rowValue("Deposited")).toBe(rowValue("Funder"))
+    expect(rowValue("Deposited")).not.toBe("Deposit")
+  })
+
   const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+  const rowById = (id: string) => byTestId(id)?.textContent ?? undefined
+  /** A detail row's value, by its label: the row renders label and value as sibling spans. */
+  const rowValue = (label: string) =>
+    Array.from(container.querySelectorAll("span")).find((s) => s.textContent === label)
+      ?.nextElementSibling?.textContent ?? undefined
   const flush = () => act(() => new Promise((r) => setTimeout(r, 0)))
   type Gate = (opts?: unknown) => Promise<{ signal: AbortSignal; route?: string; reach: string }>
   const gatedRecovery = (then: () => unknown) =>
