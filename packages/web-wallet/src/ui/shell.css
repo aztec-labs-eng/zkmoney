@@ -24,8 +24,14 @@
   font-family: var(--font-body);
   isolation: isolate;
 }
+/*
+ * The glow sits at the top of the page and scrolls with it. It is deliberately not fixed: iOS 26
+ * shifts fixed elements by 10-24px as Safari minimises its address bar (WebKit 297779, a system
+ * component bug), and a full-width gradient doing that on every scroll is what the page juddered
+ * against.
+ */
 .ww-shell__glow {
-  position: fixed;
+  position: absolute;
   top: 0;
   left: 50%;
   width: 1280px;
@@ -34,8 +40,6 @@
   opacity: 0.5;
   pointer-events: none;
   z-index: -1;
-  /* A fixed, blurred SVG over scrolling content repaints per frame unless it owns a layer. */
-  will-change: transform;
 }
 
 .ww-brand {
