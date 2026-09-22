@@ -23,14 +23,11 @@ import {
   type OxideResumeDeps,
   type OxideResumeOutcome,
   type PendingRegistrationRecord,
+  type RegistrationScheduleAnswer,
   type ResumeOptions,
 } from "@obsidion/front-core"
 import { readNameClaimLog } from "@obsidion/sdk"
-import {
-  loadRegistrationTerms,
-  scheduleSource,
-  signedRegistrationAmounts,
-} from "./registrationTerms"
+import { loadRegistrationTerms, scheduleSource, signedSchedule } from "./registrationTerms"
 import type { Address, Hex, PublicClient } from "viem"
 
 import {
@@ -74,6 +71,27 @@ export function registrationRecordForSipa(sipaAddress: string): PendingRegistrat
   return getPendingStore().list().find(match) ?? replacedRegistrations().find(match) ?? null
 }
 
+/**
+ * The schedule a registration SIPA's sweep is priced against, for the SIPA deposit lane. Only the
+ * amounts the claim was signed on count, and only while they still name the fee the address
+ * committed to, since one priced otherwise cannot register that address.
+ *
+ * Undefined for an address this wallet never registered, which the lane classifies as a plain
+ * deposit. Unsweepable for a closed record, and for a live one whose terms moved off the committed
+ * fee: neither can be registered at the fee its address commits to, so recovery is the only exit
+ * left. Null only while a live record's terms are simply missing — the floor is this wallet's to
+ * know, so the lane holds rather than classifying against a floor it does not have.
+ */
+export function registrationScheduleForSipa(sipaAddress: string): RegistrationScheduleAnswer {
+  const record = registrationRecordForSipa(sipaAddress)
+  if (!record) return undefined
+  if (isTerminalRegistrationPhase(record.phase)) return "unsweepable"
+  const amounts = signedSchedule(loadRegistrationTerms(record.account, record.tag))
+  if (!amounts) return null
+  if (record.fee !== undefined && amounts.fee !== BigInt(record.fee)) return "unsweepable"
+  return amounts
+}
+
 const REPLACED_KEY = "webwallet.registration.replaced"
 
 /**
@@ -107,6 +125,23 @@ function replacedRegistrations(): PendingRegistrationRecord[] {
   } catch {
     return []
   }
+}
+
+/**
+ * Whether one registration's stored terms still price an open record. The tick reads a record's
+ * floor from them, so dropping them while the record is open prices its deposit off the chain's
+ * standard schedule and an earned deposit never funds.
+ */
+export function registrationTermsAreInUse(account: string, tag: string): boolean {
+  return getPendingStore()
+    .list()
+    .some(
+      (r) =>
+        r.account.toLowerCase() === account.toLowerCase() &&
+        r.tag.toLowerCase() === tag.toLowerCase() &&
+        !isTerminalRegistrationPhase(r.phase) &&
+        loadRegistrationTerms(r.account, r.tag) !== null,
+    )
 }
 
 function getNameClaimStore(): NameClaimStore {
@@ -174,12 +209,12 @@ export async function buildWebDetectionDeps(
       // The record holds no bearer material; the saved terms carry the signed amounts. The record
       // names the tag those terms priced, which one device's shared account cannot.
       termsFor: (account: string) => {
-        const amounts = signedRegistrationAmounts(
+        const amounts = signedSchedule(
           loadRegistrationTerms(account, getPendingStore().get(account)?.tag),
         )
         const committedFee = getPendingStore().get(account)?.fee
         return amounts && (committedFee === undefined || amounts.fee === BigInt(committedFee))
-          ? { fee: amounts.fee, minDeposit: amounts.minimum }
+          ? { fee: amounts.fee, minDeposit: amounts.min }
           : undefined
       },
     }),
@@ -460,6 +495,13 @@ export function hasCustody(record: PendingRegistrationRecord): boolean {
   return record.fundedAt !== undefined || record.sweptAt !== undefined
 }
 
+/** The deposit left the address for the portal: only the registry read is still to come. */
+export function registrationSwept(
+  record: Pick<PendingRegistrationRecord, "sweptAt" | "sweepTxHash">,
+): boolean {
+  return record.sweptAt !== undefined || record.sweepTxHash !== undefined
+}
+
 // ── Tag presentation gate ──────────────────────────────────────────────────────
 
 /**
@@ -498,6 +540,16 @@ export function useRegistrationEscalated(): boolean {
     subscribeRegistration,
     () => registrationUiState(getPendingStore().current()) === "escalated",
   )
+}
+
+/**
+ * True for an open record whose address the relayer never heard about and whose background driver
+ * has stopped re-sending it. Only the pending step's forced retry publishes it now, so no surface
+ * may ask for a deposit at it: money sent there is not swept until the claim is published.
+ */
+export function useRegistrationPublishStalled(record: PendingRegistrationRecord | null): boolean {
+  const escalated = useRegistrationEscalated()
+  return record !== null && !record.broadcast && escalated
 }
 
 // ── Logout gate ────────────────────────────────────────────────────────────────

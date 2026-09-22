@@ -78,26 +78,26 @@ describe("loadConfig — accepted credentials", () => {
 })
 
 describe("loadConfig — registration terms", () => {
-  it("defaults the reduced cap to 0 (disabled), so a tier must opt IN to reduced-schedule grants", () => {
+  it("defaults the earned-tag cap to 0 (disabled), so a tier must opt IN to earned grants", () => {
     setDevLiveEnv()
-    expect(loadConfig(profileFixture()).reducedTermsMax).toBe(0)
+    expect(loadConfig(profileFixture()).earnedTagMax).toBe(0)
   })
 
   it("takes an explicit cap (env stays ACCOUNT_FREE_WAIVER_MAX for deploy compatibility)", () => {
     setDevLiveEnv()
     process.env.ACCOUNT_FREE_WAIVER_MAX = "500"
-    expect(loadConfig(profileFixture()).reducedTermsMax).toBe(500)
+    expect(loadConfig(profileFixture()).earnedTagMax).toBe(500)
   })
 
   it("leaves terms issuance off when the profile resolves no controller: the standard schedule defaults to 0, no floor applies", () => {
     setDevLiveEnv()
-    process.env.ACCOUNT_WAIVED_REGISTRATION_FEE = "0"
+    process.env.ACCOUNT_REGISTRATION_EARNED_FEE = "0"
     const config = loadConfig(profileFixture())
     expect(config.registrationController).toBeUndefined()
     expect(config.registrationFee).toBe(0n)
     expect(config.registrationMin).toBe(0n)
-    expect(config.waivedFee).toBe(0n)
-    expect(config.waivedMin).toBe(0n)
+    expect(config.earnedFee).toBe(0n)
+    expect(config.earnedMin).toBe(0n)
   })
 
   it("with a terms contract resolved, requires the standard schedule and parses all four amounts", () => {
@@ -106,35 +106,64 @@ describe("loadConfig — registration terms", () => {
     process.env.ACCOUNT_REGISTRATION_FEE = "1000000000000000000"
     expect(() => loadConfig(withController())).toThrow(/ACCOUNT_REGISTRATION_MIN/)
     process.env.ACCOUNT_REGISTRATION_MIN = "10000000000000000000"
-    process.env.ACCOUNT_WAIVED_REGISTRATION_FEE = "600000000000000000"
-    process.env.ACCOUNT_WAIVED_REGISTRATION_MIN = "5000000000000000000"
+    process.env.ACCOUNT_REGISTRATION_EARNED_FEE = "600000000000000000"
+    process.env.ACCOUNT_REGISTRATION_EARNED_MIN = "4000000000000000000"
     const config = loadConfig(withController())
     expect(config.registrationController).toBe(ADDR.controller)
     expect(config.registrationFee).toBe(1_000_000_000_000_000_000n)
     expect(config.registrationMin).toBe(10_000_000_000_000_000_000n)
-    expect(config.waivedFee).toBe(600_000_000_000_000_000n)
-    expect(config.waivedMin).toBe(5_000_000_000_000_000_000n)
+    expect(config.earnedFee).toBe(600_000_000_000_000_000n)
+    expect(config.earnedMin).toBe(4_000_000_000_000_000_000n)
   })
 
-  it("keeps an earned tag at 5 DAI total including the sweep fee, independently of the standard minimum", () => {
+  it("refuses a standard schedule whose floor outgrew the deposit the wallets ask for", () => {
+    setDevLiveEnv()
+    process.env.ACCOUNT_REGISTRATION_FEE = "5000000000000000000"
+    process.env.ACCOUNT_REGISTRATION_MIN = "10100000000000000000"
+    process.env.ACCOUNT_REGISTRATION_EARNED_MIN = "4400000000000000000"
+    expect(() => loadConfig(withController())).toThrow(
+      /standard registration floor \(15100000000000000000\) exceeds .*15000000000000000000.*lower ACCOUNT_REGISTRATION_MIN or ACCOUNT_REGISTRATION_FEE/,
+    )
+    process.env.ACCOUNT_REGISTRATION_MIN = "10000000000000000000"
+    expect(() => loadConfig(withController())).not.toThrow()
+  })
+
+  it("refuses an earned schedule whose floor outgrew the deposit an earned tag is asked for", () => {
+    setDevLiveEnv()
+    process.env.ACCOUNT_REGISTRATION_FEE = "5000000000000000000"
+    process.env.ACCOUNT_REGISTRATION_MIN = "10000000000000000000"
+    process.env.ACCOUNT_REGISTRATION_EARNED_FEE = "500000000000000000"
+    process.env.ACCOUNT_REGISTRATION_EARNED_MIN = "4600000000000000000"
+    expect(() => loadConfig(withController())).toThrow(
+      /earned_tag registration floor \(5100000000000000000\) exceeds .*5000000000000000000.*lower ACCOUNT_REGISTRATION_EARNED_MIN or ACCOUNT_REGISTRATION_EARNED_FEE/,
+    )
+    process.env.ACCOUNT_REGISTRATION_EARNED_MIN = "4400000000000000000"
+    expect(() => loadConfig(withController())).not.toThrow()
+  })
+
+  it("requires the reduced minimum too: an earned floor is this deployment's, not a wallet's quote", () => {
     setDevLiveEnv()
     process.env.ACCOUNT_REGISTRATION_FEE = "1000000000000000000"
     process.env.ACCOUNT_REGISTRATION_MIN = "10000000000000000000"
+    expect(() => loadConfig(withController())).toThrow(/ACCOUNT_REGISTRATION_EARNED_MIN/)
+    process.env.ACCOUNT_REGISTRATION_EARNED_MIN = "4400000000000000000"
     const config = loadConfig(withController())
-    expect(config.waivedFee).toBe(REGISTRATION_SWEEP_FEE)
-    expect(config.waivedMin).toBe(4_500_000_000_000_000_000n)
-    expect(config.waivedMin + config.waivedFee).toBe(5_000_000_000_000_000_000n)
+    expect(config.earnedFee).toBe(REGISTRATION_SWEEP_FEE)
+    expect(config.earnedMin).toBe(4_400_000_000_000_000_000n)
   })
 
   it("rejects a zero minimum on either schedule: the signer would refuse those terms", () => {
     setDevLiveEnv()
+    process.env.ACCOUNT_REGISTRATION_EARNED_MIN = "4400000000000000000"
     process.env.ACCOUNT_REGISTRATION_FEE = String(REGISTRATION_SWEEP_FEE)
     process.env.ACCOUNT_REGISTRATION_MIN = "0"
-    expect(() => loadConfig(withController())).toThrow(/ACCOUNT_REGISTRATION_MIN must be positive/)
-    process.env.ACCOUNT_REGISTRATION_MIN = "10000000000000000000"
-    process.env.ACCOUNT_WAIVED_REGISTRATION_MIN = "0"
     expect(() => loadConfig(withController())).toThrow(
-      /ACCOUNT_WAIVED_REGISTRATION_MIN must be positive/,
+      /standard registration minimum \(0\) must be positive.*raise ACCOUNT_REGISTRATION_MIN/,
+    )
+    process.env.ACCOUNT_REGISTRATION_MIN = "10000000000000000000"
+    process.env.ACCOUNT_REGISTRATION_EARNED_MIN = "0"
+    expect(() => loadConfig(withController())).toThrow(
+      /earned_tag registration minimum \(0\) must be positive.*raise ACCOUNT_REGISTRATION_EARNED_MIN/,
     )
   })
 
@@ -142,14 +171,15 @@ describe("loadConfig — registration terms", () => {
     setDevLiveEnv()
     process.env.ACCOUNT_REGISTRATION_FEE = "1000000000000000000"
     process.env.ACCOUNT_REGISTRATION_MIN = "10000000000000000000"
-    process.env.ACCOUNT_WAIVED_REGISTRATION_FEE = "0"
+    process.env.ACCOUNT_REGISTRATION_EARNED_MIN = "4400000000000000000"
+    process.env.ACCOUNT_REGISTRATION_EARNED_FEE = "0"
     expect(() => loadConfig(withController())).toThrow(
-      /ACCOUNT_WAIVED_REGISTRATION_FEE=0 .*FeeBelowRelayerFee/,
+      /earned_tag registration fee \(0\) is below the sweep fee.*raise ACCOUNT_REGISTRATION_EARNED_FEE/,
     )
-    process.env.ACCOUNT_WAIVED_REGISTRATION_FEE = String(REGISTRATION_SWEEP_FEE - 1n)
-    expect(() => loadConfig(withController())).toThrow(/FeeBelowRelayerFee/)
-    process.env.ACCOUNT_WAIVED_REGISTRATION_FEE = String(REGISTRATION_SWEEP_FEE)
-    expect(loadConfig(withController()).waivedFee).toBe(REGISTRATION_SWEEP_FEE)
+    process.env.ACCOUNT_REGISTRATION_EARNED_FEE = String(REGISTRATION_SWEEP_FEE - 1n)
+    expect(() => loadConfig(withController())).toThrow(/raise ACCOUNT_REGISTRATION_EARNED_FEE/)
+    process.env.ACCOUNT_REGISTRATION_EARNED_FEE = String(REGISTRATION_SWEEP_FEE)
+    expect(loadConfig(withController()).earnedFee).toBe(REGISTRATION_SWEEP_FEE)
   })
 
   it("validates against the deployed sweep fee when the deployment's differs from the SDK's", () => {
@@ -158,22 +188,23 @@ describe("loadConfig — registration terms", () => {
     process.env.ACCOUNT_REGISTRATION_FEE = "1000000000000000000"
     process.env.ACCOUNT_REGISTRATION_MIN = "10000000000000000000"
     process.env.ACCOUNT_REGISTRATION_SWEEP_FEE = String(deployedSweepFee)
+    process.env.ACCOUNT_REGISTRATION_EARNED_MIN = "4400000000000000000"
     const config = loadConfig(withController())
     expect(config.registrationSweepFee).toBe(deployedSweepFee)
-    expect(config.waivedFee).toBe(deployedSweepFee)
-    expect(config.waivedMin + config.waivedFee).toBe(5_000_000_000_000_000_000n)
-    process.env.ACCOUNT_WAIVED_REGISTRATION_FEE = String(deployedSweepFee)
-    expect(loadConfig(withController()).waivedFee).toBe(deployedSweepFee)
-    process.env.ACCOUNT_WAIVED_REGISTRATION_FEE = String(deployedSweepFee - 1n)
-    expect(() => loadConfig(withController())).toThrow(/FeeBelowRelayerFee/)
+    expect(config.earnedFee).toBe(deployedSweepFee)
+    process.env.ACCOUNT_REGISTRATION_EARNED_FEE = String(deployedSweepFee)
+    expect(loadConfig(withController()).earnedFee).toBe(deployedSweepFee)
+    process.env.ACCOUNT_REGISTRATION_EARNED_FEE = String(deployedSweepFee - 1n)
+    expect(() => loadConfig(withController())).toThrow(/raise ACCOUNT_REGISTRATION_EARNED_FEE/)
   })
 
   it("refuses a standard fee below the sweep fee for the same reason", () => {
     setDevLiveEnv()
     process.env.ACCOUNT_REGISTRATION_FEE = String(REGISTRATION_SWEEP_FEE - 1n)
     process.env.ACCOUNT_REGISTRATION_MIN = "10000000000000000000"
+    process.env.ACCOUNT_REGISTRATION_EARNED_MIN = "4400000000000000000"
     expect(() => loadConfig(withController())).toThrow(
-      /ACCOUNT_REGISTRATION_FEE=.*FeeBelowRelayerFee/,
+      /standard registration fee \(.*\) is below the sweep fee.*raise ACCOUNT_REGISTRATION_FEE/,
     )
   })
 

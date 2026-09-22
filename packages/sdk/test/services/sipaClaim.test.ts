@@ -14,6 +14,7 @@ import {
   encodeEventTopics,
   multicall3Abi,
   parseAbiParameters,
+  parseEther,
   type Address,
   type Hex,
   type PublicClient,
@@ -288,10 +289,22 @@ describe("readSipaFundingStatus", () => {
   it("reports the balance, the fee it read and the cut it was given alongside the verdict", async () => {
     expect(await readSipaFundingStatus(client(141n, 100n), withCut)).toEqual({
       balance: 141n,
+      scaledBalance: 141n,
       fee: 100n,
       fpcFundingCut: 40n,
       sweepable: true,
     })
+  })
+
+  it("scales a 6-decimal balance into the fee's denomination", async () => {
+    // 5,000 USDC against an 18-dec fee: raw units read as dust below the floor, scaled they are
+    // far over the cap.
+    const usdc = { ...params, balanceScale: 10n ** 12n, fpcFundingCut: parseEther("0.1") }
+    const status = await readSipaFundingStatus(client(5_000_000_000n, parseEther("0.25")), usdc)
+    expect(status.balance).toBe(5_000_000_000n)
+    expect(status.scaledBalance).toBe(parseEther("5000"))
+    expect(status.sweepable).toBe(false)
+    expect(status.scaledBalance - status.fee - status.fpcFundingCut > TX_AMOUNT_CAP).toBe(true)
   })
 })
 

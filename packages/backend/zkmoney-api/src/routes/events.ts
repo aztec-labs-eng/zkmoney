@@ -234,6 +234,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   funding: enumOf("wallet", "external"),
   has_claim_link: BOOL,
   kernel_witgen_ms: INT,
+  // registration_deposit_shown: which registration schedule the ask was quoted on.
+  kind: enumOf("standard", "earned_tag"),
   l1_wait_ms: INT,
   mode: enumOf("create", "enter"),
   // passkey_by_tag_lookup_resolved: the account holds more keys than the one pinned.

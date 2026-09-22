@@ -1,6 +1,6 @@
 import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
 import { Network, createClassArtifactResolver } from "@obsidion/sdk"
-import { admissionGateFrom, campaignOriginFrom } from "./campaignOrigin"
+import { campaignOriginFrom } from "./campaignOrigin"
 import {
   createArtifactPinResolver,
   resolveWalletProfile,
@@ -58,10 +58,7 @@ export type WebWalletConfig = {
    * sandbox and self-hosted setups.
    */
   campaignUrl: string
-  /**
-   * Whether wallet entry asks the campaign for admission (`VITE_ADMISSION_GATE=true`). Off, every
-   * passkey enters; on, the config refuses to load without a campaign to ask.
-   */
+  /** Always false: wallet entry asks no waitlist. `VITE_ADMISSION_GATE` is accepted and arms nothing. */
   admissionGate: boolean
   /**
    * Skip the account-service attestation gate. Only valid against an
@@ -281,7 +278,7 @@ export function loadConfig(
     // 5060 port (SIP, restricted).
     accountServiceUrl: env.VITE_ACCOUNT_SERVICE_URL ?? "/svc/account",
     campaignUrl: resolveCampaignUrl(env),
-    admissionGate: admissionGateFrom(env),
+    admissionGate: false,
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: resolveEnclaveUrl(env, network, runtime),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",

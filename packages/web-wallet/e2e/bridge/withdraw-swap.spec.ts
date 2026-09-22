@@ -33,9 +33,10 @@ import { onboard } from "../support/onboarding"
 // swap itself, not the release: a "Paid" phase alone would pass with the swap never happening.
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
 const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../backend")
-// The balance is the registration deposit's change: REGISTRATION_MIN minus the registration sweep
-// fee, ≈$4.5, because the schedule fee goes to the beneficiary. `webwallet.pendingDeposits` is
-// redeemed by the paylink rail only, so a parked portal deposit would never reach a withdrawal.
+// The balance is the registration deposit's change: the asked total less the schedule fee, which the
+// sweep's own cut is carved out of, and less the portal's funding cut, zero in the sandbox — ≈$10.
+// `webwallet.pendingDeposits` is redeemed by the paylink rail only, so a parked portal deposit would
+// never reach a withdrawal.
 // 10 plus the processor tip does not fit that balance, so enabling this spec needs a funding step
 // like the one in `withdraw.spec.ts` first.
 const WITHDRAW_AMOUNT = "10"

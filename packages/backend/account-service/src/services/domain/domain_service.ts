@@ -375,8 +375,8 @@ export class DomainService {
         nameHash,
         freshNonce,
         { fee: this.config.registrationFee, minDeposit: this.config.registrationMin },
-        { fee: this.config.waivedFee, minDeposit: this.config.waivedMin },
-        this.config.reducedTermsMax,
+        { fee: this.config.earnedFee, minDeposit: this.config.earnedMin },
+        this.config.earnedTagMax,
         earned,
       )
       if (grant.fee < this.config.registrationSweepFee || grant.minDeposit <= 0n) {

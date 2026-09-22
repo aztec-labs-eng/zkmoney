@@ -16,6 +16,10 @@ const state = vi.hoisted(() => ({
   markAllRead: vi.fn(),
   logout: vi.fn(),
 }))
+vi.mock("../src/features/onboarding/RegistrationDepositPrompt", () => ({
+  RegistrationDepositPrompt: () => null,
+  useAwaitingDepositRecord: () => null,
+}))
 vi.mock("@obsidion/front-core", () => ({
   useAccountContext: () => ({ obsidionAccount: state.unlocked ? {} : undefined }),
   useAztecContext: () => ({ obsidionWallet: undefined }),

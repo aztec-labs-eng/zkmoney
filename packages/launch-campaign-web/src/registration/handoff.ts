@@ -10,7 +10,6 @@
  */
 
 import { RESERVATION_HOLD_DAYS } from "../../lib/registration/constants"
-import type { SignedTermsResponse } from "./accountServiceClient"
 import { passkeyHandoffHint, rpId } from "./campaignAccount"
 
 const DEFAULT_WALLET_URL = "http://localhost:5173"
@@ -57,14 +56,12 @@ export interface ReservationHint {
   /** End of the claim server's hold, unix ms. Anchored at the FIRST reserve, so a re-reserve
    * inside a live hold reports the original end. */
   holdEndsAt?: number
-  /** What the operator signed for this name. The only authority on the amounts. */
-  terms?: SignedTermsResponse
 }
 
 /** How long a reserved tag is held. The landing page and the waitlist screen both quote it, so the
  * number a user is shown is the number that is enforced. */
 export const FREE_TAG_WINDOW_DAYS = RESERVATION_HOLD_DAYS
-const FREE_TAG_WINDOW_MS = FREE_TAG_WINDOW_DAYS * 24 * 60 * 60 * 1000
+export const FREE_TAG_WINDOW_MS = FREE_TAG_WINDOW_DAYS * 24 * 60 * 60 * 1000
 
 /** Public material of the passkey the campaign created, letting the wallet assert that one
  * credential and pick the right recovered key instead of running a second assertion. */
@@ -104,7 +101,7 @@ function storedReservation(handle: string): ReservationHint | null {
  * `/claim/<handle>?entry=passkey&src=campaign[&fee=waived&until=…&cred=…&pk=…]` on the wallet's
  * origin. `entry` says the passkey exists; `src` is a constant cohort label for the wallet's
  * analytics entry breakdown (never a per-user id); the rest are the hints above, each omitted when
- * unknown. The signed terms stay here: the wallet quotes from its own `/domain/sign`.
+ * unknown. The wallet re-signs the schedule with the claim server, so no amounts ride the link.
  *
  * `tagEarned` says which route the user took. The free-tag hint rides on it, so the paid route
  * cannot hand the wallet a waiver: a reservation may carry a free quote from before the tag was
@@ -136,22 +133,6 @@ export function freeTagWindowEndsAt(handle: string): number | null {
   const hint = storedReservation(handle)
   if (hint?.holdEndsAt !== undefined) return hint.holdEndsAt
   return hint?.reservedAt === undefined ? null : hint.reservedAt + FREE_TAG_WINDOW_MS
-}
-
-/**
- * Whether `handle` registers for free. The operator's signed terms decide it when present, exactly
- * as the wallet does; the free-tag window only stands in until a claim has been signed.
- */
-export function reservationIsFree(handle: string, now = Date.now()): boolean {
-  const hint = storedReservation(handle)
-  if (hint?.terms) return hint.terms.reduced === true
-  const endsAt = freeTagWindowEndsAt(handle)
-  return endsAt !== null && now < endsAt
-}
-
-/** The signed terms held for `handle`, if a claim has been made under it. */
-export function reservationTerms(handle: string): SignedTermsResponse | null {
-  return storedReservation(handle)?.terms ?? null
 }
 
 export function walletHandoffUrl(handle: string, tagEarned = false): string {

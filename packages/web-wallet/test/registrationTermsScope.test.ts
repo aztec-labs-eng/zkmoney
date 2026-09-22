@@ -1,11 +1,20 @@
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  askedTotal,
   clearRegistrationTerms,
+  floorExceedsAsk,
   loadRegistrationTerms,
   registrationDepositCredit,
+  registrationDepositGross,
+  quotedRegistrationKind,
+  registrationKind,
+  registrationQuote,
+  rememberReissuedClaim,
   saveRegistrationTerms,
-  signedRegistrationAmounts,
+  scheduleForRecord,
+  signedSchedule,
   termsUnpriced,
+  type RegistrationTerms,
 } from "../src/features/onboarding/registrationTerms"
 
 const ACCOUNT_A = "0x00000000000000000000000000000000000000aa"
@@ -53,10 +62,66 @@ describe("registration terms are scoped to one account", () => {
     expect(loadRegistrationTerms(ACCOUNT_A, "OLDTAG")?.tag).toBe("oldtag")
   })
 
-  it("clearing drops them for everyone", () => {
+  it("clearing drops the registration it names", () => {
     stale()
-    clearRegistrationTerms()
+    clearRegistrationTerms(ACCOUNT_A, "oldtag")
     expect(loadRegistrationTerms(ACCOUNT_A)).toBeNull()
+  })
+
+  it("keeps one registration's schedule when another is stored on the same account", () => {
+    stale()
+    saveRegistrationTerms({
+      account: ACCOUNT_A,
+      tag: "newtag",
+      deadline: Math.floor(Date.now() / 1000) + 7200,
+      fee: String(1n * 10n ** 18n),
+      minDeposit: String(2n * 10n ** 18n),
+    })
+    expect(loadRegistrationTerms(ACCOUNT_A, "oldtag")?.fee).toBe(String(5n * 10n ** 18n))
+    expect(loadRegistrationTerms(ACCOUNT_A, "newtag")?.fee).toBe(String(1n * 10n ** 18n))
+    clearRegistrationTerms(ACCOUNT_A, "newtag")
+    expect(loadRegistrationTerms(ACCOUNT_A, "oldtag")?.fee).toBe(String(5n * 10n ** 18n))
+  })
+})
+
+describe("terms written under the single legacy key", () => {
+  const LEGACY_KEY = "webwallet.registration.terms"
+  const legacy = (over: Partial<RegistrationTerms> = {}) =>
+    localStorage.setItem(
+      LEGACY_KEY,
+      JSON.stringify({
+        account: ACCOUNT_A,
+        tag: "oldtag",
+        deadline: 100,
+        fee: "5",
+        minDeposit: "10",
+        ...over,
+      }),
+    )
+
+  it("still read by the registration they were written for", () => {
+    legacy()
+    expect(loadRegistrationTerms(ACCOUNT_A, "oldtag")?.fee).toBe("5")
+    expect(loadRegistrationTerms(ACCOUNT_A)?.fee).toBe("5")
+  })
+
+  it("never read for another account or another tag", () => {
+    legacy()
+    expect(loadRegistrationTerms(ACCOUNT_B, "oldtag")).toBeNull()
+    expect(loadRegistrationTerms(ACCOUNT_A, "newtag")).toBeNull()
+  })
+
+  it("move to their own key on the next write", () => {
+    legacy()
+    saveRegistrationTerms({ account: ACCOUNT_A, tag: "oldtag", deadline: 200, fee: "5" })
+    expect(localStorage.getItem(LEGACY_KEY)).toBeNull()
+    expect(loadRegistrationTerms(ACCOUNT_A, "oldtag")?.deadline).toBe(200)
+  })
+
+  it("are left alone by a write for a different registration", () => {
+    legacy()
+    saveRegistrationTerms({ account: ACCOUNT_A, tag: "newtag", deadline: 200 })
+    expect(loadRegistrationTerms(ACCOUNT_A, "oldtag")?.fee).toBe("5")
   })
 })
 
@@ -64,53 +129,190 @@ describe("an unpriced quote prices nothing", () => {
   it("all-zero signed terms are a claim server with no schedule, not a free tag", () => {
     const zero = { fee: "0", minDeposit: "0" }
     expect(termsUnpriced(zero)).toBe(true)
-    expect(signedRegistrationAmounts(zero)).toBeUndefined()
+    expect(signedSchedule(zero)).toBeUndefined()
   })
 
   it("a zero fee over a real minimum is still a priced quote", () => {
     const zeroFee = { fee: "0", minDeposit: String(5n * 10n ** 18n) }
     expect(termsUnpriced(zeroFee)).toBe(false)
-    expect(signedRegistrationAmounts(zeroFee)).toEqual({ minimum: 5n * 10n ** 18n, fee: 0n })
+    expect(signedSchedule(zeroFee)).toEqual({ min: 5n * 10n ** 18n, fee: 0n })
   })
 
   it("terms carrying no schedule at all fall through without claiming to be unpriced", () => {
     expect(termsUnpriced({})).toBe(false)
-    expect(signedRegistrationAmounts({})).toBeUndefined()
+    expect(signedSchedule({})).toBeUndefined()
+  })
+})
+
+describe("a re-issued claim against the stored quote", () => {
+  const RECORD = { account: ACCOUNT_A, tag: "oldtag", fee: "5000000000000000000" }
+  const priced = () =>
+    saveRegistrationTerms({
+      account: ACCOUNT_A,
+      tag: "oldtag",
+      deadline: 100,
+      fee: RECORD.fee,
+      minDeposit: String(10n * 10n ** 18n),
+      feeWaived: true,
+      depositAmount: "7",
+    })
+
+  it("replaces the schedule when the claim prices the committed fee", () => {
+    priced()
+    rememberReissuedClaim(RECORD, {
+      deadline: "500",
+      terms: {
+        fee: RECORD.fee,
+        minDeposit: "9",
+        nonce: "1",
+        deadline: "500",
+        signature: "0x",
+        reduced: false,
+      },
+    })
+    expect(loadRegistrationTerms(ACCOUNT_A, "oldtag")).toMatchObject({
+      deadline: 500,
+      minDeposit: "9",
+      feeWaived: false,
+      depositAmount: "7",
+    })
+  })
+
+  it("refreshes only the deadline when the claim carries no schedule", () => {
+    priced()
+    rememberReissuedClaim(RECORD, { deadline: "500" })
+    // Silence is not evidence the signed schedule was wrong.
+    expect(loadRegistrationTerms(ACCOUNT_A, "oldtag")).toMatchObject({
+      deadline: 500,
+      fee: RECORD.fee,
+      minDeposit: String(10n * 10n ** 18n),
+      feeWaived: true,
+      depositAmount: "7",
+    })
+  })
+
+  it("leaves everything alone when the claim prices another fee", () => {
+    priced()
+    rememberReissuedClaim(RECORD, {
+      deadline: "500",
+      terms: {
+        fee: "1",
+        minDeposit: "9",
+        nonce: "1",
+        deadline: "500",
+        signature: "0x",
+        reduced: false,
+      },
+    })
+    expect(loadRegistrationTerms(ACCOUNT_A, "oldtag")?.deadline).toBe(100)
+  })
+
+  it("names no waiver for a record that never stored one", () => {
+    saveRegistrationTerms({ account: ACCOUNT_A, tag: "oldtag", deadline: 100 })
+    rememberReissuedClaim({ account: ACCOUNT_A, tag: "oldtag" }, { deadline: "500" })
+    expect(loadRegistrationTerms(ACCOUNT_A, "oldtag")?.feeWaived).toBeUndefined()
+  })
+})
+
+describe("the schedule that prices one registration", () => {
+  const signed = { fee: "5", minDeposit: "10" }
+
+  it("prefers the signed schedule over the deployment's", () => {
+    expect(scheduleForRecord(signed, { min: 2n, fee: 9n }, undefined)).toEqual({
+      min: 10n,
+      fee: 5n,
+    })
+  })
+
+  it("prices nothing off a signed schedule that names another fee", () => {
+    // A signed minimum paired with the committed fee would be a schedule nobody signed.
+    expect(scheduleForRecord(signed, undefined, 9n)).toBeUndefined()
+  })
+
+  it("prices nothing off a deployment schedule that names another fee", () => {
+    expect(scheduleForRecord(null, { min: 2n, fee: 9n }, 5n)).toBeUndefined()
+  })
+
+  it("takes either schedule when it names the committed fee", () => {
+    expect(scheduleForRecord(signed, undefined, 5n)).toEqual({ min: 10n, fee: 5n })
+    expect(scheduleForRecord(null, { min: 2n, fee: 9n }, 9n)).toEqual({ min: 2n, fee: 9n })
+  })
+})
+
+describe("what a registration deposit is worth", () => {
+  it("names no gross while the funding read is out and nothing else has a figure", () => {
+    expect(registrationDepositGross(0n, undefined, 0n)).toBeUndefined()
+    // A live balance and a stamped amount each answer on their own.
+    expect(registrationDepositGross(7n, undefined, 0n)).toBe(7n)
+    expect(registrationDepositGross(0n, undefined, 3n)).toBe(3n)
+  })
+
+  it("reads a landed read of no transfers as a deposit of nothing", () => {
+    expect(registrationDepositGross(0n, 0n, 0n)).toBe(0n)
+  })
+
+  it("calls nothing short while the gross is unread", () => {
+    expect(
+      registrationDepositCredit({ gross: undefined, floor: 11n, feeOwed: 1n, fpcCut: 1n }),
+    ).toEqual({ short: false })
   })
 })
 
 describe("registrationDepositCredit", () => {
-  const base = { quotedTotal: 11n, feeOwed: 1n }
-  const read = (skim: bigint, fpcCut = 1n) => ({ skim, fpcCut })
+  const base = { floor: 11n, feeOwed: 1n, fpcCut: 1n }
 
-  it("is the gross while the deposit is short of the quoted total", () => {
-    expect(registrationDepositCredit({ ...base, gross: 10n, deductions: undefined })).toBe(10n)
+  it("calls a deposit short of the floor short, and names no credit for it", () => {
+    // A settled verdict, not a read in flight: the row shows what was deposited.
+    expect(registrationDepositCredit({ ...base, gross: 10n })).toEqual({ short: true })
   })
 
-  it("withholds the figure until the deductions are read", () => {
+  it("withholds both figures until the portal's cut is read", () => {
+    expect(registrationDepositCredit({ ...base, gross: 11n, fpcCut: undefined })).toEqual({
+      short: false,
+    })
+  })
+
+  it("nets the fee owed plus the portal's cut", () => {
+    const credit = (feeOwed: bigint) =>
+      registrationDepositCredit({ ...base, gross: 15n, feeOwed }).credit
+    expect(credit(1n)).toBe(13n)
+    expect(credit(3n)).toBe(11n)
+    expect(credit(0n)).toBe(14n)
+  })
+
+  it("withholds both figures while the floor or the fee is unknown", () => {
+    expect(registrationDepositCredit({ ...base, floor: undefined, gross: 11n })).toEqual({
+      short: false,
+    })
+    expect(registrationDepositCredit({ ...base, feeOwed: undefined, gross: 11n })).toEqual({
+      short: false,
+    })
+  })
+
+  it("credits a deposit that clears the floor without reaching the asked total", () => {
+    const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
+    // 14.7 sent against a 14.5 floor: the chain takes it, so the row projects a credit rather
+    // than reporting the whole gross as still-short.
     expect(
-      registrationDepositCredit({ ...base, gross: 11n, deductions: undefined }),
-    ).toBeUndefined()
+      registrationDepositCredit({
+        gross: dai(14.7),
+        floor: dai(14.5),
+        feeOwed: dai(5),
+        fpcCut: dai(0.25),
+      }),
+    ).toEqual({ credit: dai(9.45), short: false })
   })
 
-  it("nets the larger of the fee and the skim, plus the portal's cut, never fee and skim both", () => {
-    const credit = (feeOwed: bigint, skim: bigint) =>
-      registrationDepositCredit({ ...base, gross: 15n, feeOwed, deductions: read(skim) })
-    expect(credit(1n, 2n)).toBe(12n)
-    expect(credit(3n, 2n)).toBe(11n)
-    expect(credit(0n, 2n)).toBe(12n)
-  })
-
-  it("matches staging: a 15 DAI deposit, 5 DAI fee, 0.5 skim, 0.25 cut credits 9.75", () => {
+  it("matches staging: a 15 DAI deposit, a 5 DAI fee and a 0.1 cut credit 9.9", () => {
     const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
     expect(
       registrationDepositCredit({
         gross: dai(15),
-        quotedTotal: dai(15),
+        floor: dai(15),
         feeOwed: dai(5),
-        deductions: { skim: dai(0.5), fpcCut: dai(0.25) },
+        fpcCut: dai(0.1),
       }),
-    ).toBe(dai(9.75))
+    ).toEqual({ credit: dai(9.9), short: false })
   })
 })
 
@@ -136,4 +338,98 @@ it("preserves the campaign expectation when the same quote is refreshed, but nev
   })
   saveRegistrationTerms({ account: ACCOUNT_A, tag: "different", deadline: 100, feeWaived: false })
   expect(loadRegistrationTerms(ACCOUNT_A, "different")?.earnedExpected).toBeUndefined()
+})
+
+describe("what to ask for and what the chain takes are two figures", () => {
+  const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
+  // Staging's v9 controller: a 14.5 floor under the 15 every registration is asked for.
+  const staging = { min: dai(9.5), fee: dai(5) }
+  // An earned schedule: the tag price waived down to the relayer's cut, its 4.9 floor under the 5
+  // an earned tag is asked for.
+  const earned = { min: dai(4.4), fee: dai(0.5) }
+  // Staging's portal funding cut, under both minimums.
+  const CUT = dai(0.1)
+
+  it("asks a constant total before any schedule is known, and names no split", () => {
+    const quote = registrationQuote(undefined, "standard", CUT)
+    expect(quote.total).toBe(dai(15))
+    expect(quote.fee).toBeUndefined()
+    expect(quote.floor).toBeUndefined()
+  })
+
+  it("holds that total once the schedule lands, with the headroom over the floor", () => {
+    const quote = registrationQuote(staging, "standard", CUT)
+    expect(quote.total).toBe(dai(15))
+    expect(quote.fee).toBe(dai(5))
+    expect(quote.floor).toBe(dai(14.5))
+  })
+
+  it("quotes the fee on the schedule alone; the floor waits for the cut", () => {
+    const quote = registrationQuote(staging)
+    expect(quote.total).toBe(dai(15))
+    expect(quote.fee).toBe(dai(5))
+    expect(quote.floor).toBeUndefined()
+  })
+
+  it("asks the earned total for an earned schedule, with headroom over its floor", () => {
+    const quote = registrationQuote(earned, "earned_tag", CUT)
+    expect(quote.total).toBe(dai(5))
+    expect(quote.floor).toBe(dai(4.9))
+    expect(registrationQuote(undefined, "earned_tag", CUT).total).toBe(dai(5))
+  })
+
+  it("prices the floor off the cut once it outranks the minimum", () => {
+    const quote = registrationQuote({ min: dai(0.1), fee: dai(0.5) }, "earned_tag", CUT)
+    expect(quote.floor).toBe(dai(0.6) + 1n)
+  })
+
+  it("reads a signed earned floor under the ask as quotable, and one over it as not", () => {
+    expect(floorExceedsAsk({ min: dai(4.4), fee: dai(0.5) }, "earned_tag", CUT)).toBe(false)
+    expect(floorExceedsAsk({ min: dai(5), fee: dai(0.5) }, "earned_tag", CUT)).toBe(true)
+    // The standard ask leaves the same schedule far inside its own bar.
+    expect(floorExceedsAsk({ min: dai(5), fee: dai(0.5) }, "standard", CUT)).toBe(false)
+    // A cut that outranks the minimum lifts the floor over the earned ask.
+    expect(floorExceedsAsk({ min: dai(4.4), fee: dai(0.5) }, "earned_tag", dai(4.5))).toBe(true)
+    // No cut, no verdict.
+    expect(floorExceedsAsk({ min: dai(5), fee: dai(0.5) }, "earned_tag", undefined)).toBeUndefined()
+  })
+
+  it("names the schedule a stored waiver or a wire `reduced` flag stands for", () => {
+    expect(registrationKind(true)).toBe("earned_tag")
+    expect(registrationKind(false)).toBe("standard")
+    expect(registrationKind(undefined)).toBe("standard")
+  })
+
+  it("refuses a kind nothing here prices, rather than quoting it as standard", () => {
+    // The compiler forbids this; the runtime backstop is what stops a third kind priced as the
+    // cheapest one if a wire value ever reaches here uncoerced.
+    expect(() => askedTotal("future_kind" as never)).toThrow("future_kind")
+  })
+
+  it("reports a floor above the asked total and quotes the floor, never a refused figure", () => {
+    const report = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      // Renders call this, so a misconfigured deployment must not take the screen down with it.
+      const quote = registrationQuote({ min: dai(15), fee: dai(1) }, "standard", CUT)
+      expect(quote.total).toBe(dai(16))
+      expect(quote.floor).toBe(dai(16))
+      expect(report).toHaveBeenCalledTimes(1)
+      // Once per distinct message: a re-render must not fill the console.
+      registrationQuote({ min: dai(15), fee: dai(1) }, "standard", CUT)
+      expect(report).toHaveBeenCalledTimes(1)
+    } finally {
+      report.mockRestore()
+    }
+  })
+
+  it("decides the kind a registration is quoted as, and withholds it until it can", () => {
+    expect(quotedRegistrationKind(false, undefined, undefined)).toBe("standard")
+    expect(quotedRegistrationKind(undefined, earned, CUT)).toBe("standard")
+    expect(quotedRegistrationKind(true, earned, CUT)).toBe("earned_tag")
+    // A waived schedule whose floor outgrew the earned ask is quoted on the standard one.
+    expect(quotedRegistrationKind(true, { min: dai(5), fee: dai(0.5) }, CUT)).toBe("standard")
+    // Neither figure can be named without the schedule or the cut the floor is priced against.
+    expect(quotedRegistrationKind(true, undefined, CUT)).toBe("earned_tag")
+    expect(quotedRegistrationKind(true, earned, undefined)).toBeUndefined()
+  })
 })

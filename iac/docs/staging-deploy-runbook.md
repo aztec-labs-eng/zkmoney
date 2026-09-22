@@ -288,13 +288,30 @@ for kv in \
     --name "/obsidion/staging/account-service/${kv%%=*}" --value "${kv#*=}"
 done
 
-# standard SignedTerms schedule — fee-token base units (18-dp DAI): $5 fee, $10 minimum
+# SignedTerms schedules — fee-token base units (18-dp DAI).
+# Standard: $4.90 fee, $9.50 minimum, the minimum matching the deployment's RegistrationController REGISTRATION_MIN.
+# Reduced (earned tags): $4.40 minimum plus default sweep-fee.
 for kv in \
-  ACCOUNT_REGISTRATION_FEE=5000000000000000000 \
-  ACCOUNT_REGISTRATION_MIN=10000000000000000000 ; do
+  ACCOUNT_REGISTRATION_FEE=4900000000000000000 \
+  ACCOUNT_REGISTRATION_MIN=9500000000000000000 \
+  ACCOUNT_REGISTRATION_EARNED_MIN=4400000000000000000 ; do
   aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
     --name "/obsidion/staging/account-service/${kv%%=*}" --value "${kv#*=}"
 done
+```
+
+Then confirm the fees the service signs can pay the relayer. Every signed fee must be at or above
+the registration SIPA's `depositFee()`, which the service knows only as
+`ACCOUNT_REGISTRATION_SWEEP_FEE` (default 0.5e18); a fee below it makes every sweep revert, so a
+deposit at that address can only be refunded. Read the deployed value off the manifest's
+`sipaFactory` and `pool` (2 is the registration intent):
+
+```sh
+IMPL=$(cast call "$SIPA_FACTORY" "implementationFor(address,uint8)(address)" "$POOL" 2 \
+  --rpc-url "$RPC")
+cast call "$IMPL" "depositFee()(uint256)" --rpc-url "$RPC"
+# Must equal ACCOUNT_REGISTRATION_SWEEP_FEE if set (else 500000000000000000), and be at or below
+# ACCOUNT_REGISTRATION_FEE and ACCOUNT_REGISTRATION_EARNED_FEE.
 ```
 
 (`DATABASE_URL` stays `REPLACE` — the validator auto-defers it; it's written in AS-6.)

@@ -42,17 +42,30 @@ export async function requireNameClaim(
   record: Pick<PendingRegistrationRecord, "account" | "tag" | "nameHash" | "l2Address"> &
     Partial<Pick<PendingRegistrationRecord, "fee">>,
   keys: Pick<OnboardingKeys, "secretKey">,
-  opts: { onNotice?: (message: string) => void } = {},
+  opts: {
+    onNotice?: (message: string) => void
+    /** The controller's immutable fee, which prices a terms-less claim. Undefined when unread. */
+    controllerFee?: bigint
+  } = {},
 ): Promise<NameClaimRecord> {
   const store = NameClaimStore.get()
   const cached = await store.get(record.l2Address)
-  if (
+  const usable =
     cached &&
     cached.nameHash?.toLowerCase() === record.nameHash.toLowerCase() &&
-    (record.fee === undefined || cached.terms === undefined || cached.terms.fee === record.fee) &&
     Number(cached.deadline) * 1000 > Date.now()
-  ) {
-    return cached
+      ? cached
+      : undefined
+  // The account service is asked only when no cached claim can sweep the committed fee: a claim
+  // signing that fee prices it, and so does a terms-less one where the controller's own fee is it.
+  const pricesRecord =
+    record.fee === undefined ||
+    usable?.terms?.fee === record.fee ||
+    (usable?.terms === undefined &&
+      opts.controllerFee !== undefined &&
+      opts.controllerFee === BigInt(record.fee))
+  if (usable && pricesRecord) {
+    return usable
   }
 
   let fresh: NameClaimResponse

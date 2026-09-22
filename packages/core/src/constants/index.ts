@@ -376,20 +376,10 @@ export const WALLET_TOKEN_SYMBOL = "DAI"
 export const WITHDRAW_PROCESSOR_TIP = 100_000_000_000_000_000n
 
 // ── Registration by deposit ──────────────────────────────────────────
-// registration-fee.md §Registry / §Fee beneficiary. Mirrors PR #1181
-// (feat/registration-core-types) — reconcile with it on merge.
 
-/**
- * Client-quote defaults for the registration floor + fee, in the fee token's base units. The
- * AUTHORITATIVE values are the claim server's signed terms, then the RegistrationController's
- * immutable schedule read on-chain; these constants only answer before those resolve or when they
- * fail. Held to the campaign spec: activation deposit $5 minimum plus a $10 tag fee — the $15
- * unearned activation total — with an earned tag costing $5 total, including its network fee.
- */
-export const REGISTRATION_MIN = 5n * 10n ** 18n
-export const REGISTRATION_FEE = 10n * 10n ** 18n
-/** Earned activation total, including the network fee, in 18-dp DAI. */
-export const REGISTRATION_EARNED_DEPOSIT_TOTAL = 5n * 10n ** 18n
+// ./registration.ts prices a registration: the schedule the chain enforces, the deposit each kind
+// is asked for, and the floor rule relating them. Every consumer reads it from there.
+export * from "./registration.js"
 
 /**
  * The fee beneficiary (FPC funder) the client selects by default, an index into the Registry's
