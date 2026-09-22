@@ -1355,3 +1355,99 @@ describe("the drivers over a wrapped ceremony", () => {
     ])
   })
 })
+
+describe("a browser that labels another device's answer as this one's", () => {
+  const safariMac = (version: string): PasskeyTelemetryEnvironment => ({
+    posture: "laptop",
+    userAgent: parseUserAgent({
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 " +
+        `(KHTML, like Gecko) Version/${version} Safari/605.1.15`,
+    }),
+  })
+
+  const on = (version: string) => {
+    const environment = safariMac(version)
+    return harness({
+      environment: () => Promise.resolve(environment),
+      syncEnvironment: () => environment,
+    })
+  }
+
+  /** Safari's label on a phone or key answer inside the window: this laptop's own. */
+  const MISLABELLED_ASSERT: PasskeyAnswerEvidence = {
+    authenticatorAttachment: "platform",
+    backupEligible: true,
+  }
+  const MISLABELLED_CREATE: PasskeyAnswerEvidence = {
+    authenticatorAttachment: "platform",
+    backupEligible: true,
+    aaguid: APPLE_ICLOUD_AAGUID,
+    transports: ["hybrid", "internal"],
+  }
+
+  const signIn = async (h: ReturnType<typeof harness>, answer: PasskeyAnswerEvidence) => {
+    const ceremony = h.telemetry.wrap(scripted(h.telemetry.requestHook, h.advance, [{ answer }]))
+    await h.telemetry.track({ ceremony: "sign_in" }, () => ceremony.assert(assertRequest()))
+  }
+
+  it("reports a sign-in it mislabels as the phone that answered", async () => {
+    const h = on("18.6")
+    await signIn(h, MISLABELLED_ASSERT)
+    expect(h.sent).toEqual([
+      expect.objectContaining({ outcome: "succeeded", route: "phone_qr", browser: "safari" }),
+    ])
+  })
+
+  it("reports a sign-in a security key answered as a security key", async () => {
+    const h = on("18.6")
+    await signIn(h, { ...MISLABELLED_ASSERT, backupEligible: false })
+    expect(h.sent).toEqual([
+      expect.objectContaining({ outcome: "succeeded", route: "security_key" }),
+    ])
+  })
+
+  it("reports a creation it mislabels as the phone over QR", async () => {
+    const h = on("18.6")
+    const ceremony = h.telemetry.wrap(
+      scripted(h.telemetry.requestHook, h.advance, [{ answer: MISLABELLED_CREATE }]),
+    )
+    await h.telemetry.track({ ceremony: "create" }, () =>
+      ceremony.create({ ...createRequest(), authenticatorAttachment: "cross-platform" }),
+    )
+    expect(h.sent).toEqual([
+      expect.objectContaining({
+        outcome: "succeeded",
+        credential_created: "yes",
+        route: "phone_qr",
+      }),
+    ])
+  })
+
+  it("takes a build outside the window at its word", async () => {
+    const above = on("26.4")
+    await signIn(above, MISLABELLED_ASSERT)
+    const below = on("18.5")
+    await signIn(below, MISLABELLED_ASSERT)
+    const chrome = harness()
+    await signIn(chrome, MISLABELLED_ASSERT)
+    for (const h of [above, below, chrome]) {
+      expect(h.sent).toEqual([expect.objectContaining({ route: "same_device" })])
+    }
+  })
+
+  it("leaves a phone alone, where the label is not in doubt", async () => {
+    const environment: PasskeyTelemetryEnvironment = {
+      posture: "phone",
+      userAgent: parseUserAgent({ userAgent: SAFARI_IPHONE }),
+    }
+    const h = harness({
+      environment: () => Promise.resolve(environment),
+      syncEnvironment: () => environment,
+    })
+    await signIn(h, MISLABELLED_ASSERT)
+    expect(h.sent).toEqual([
+      expect.objectContaining({ route: "same_device", device_class: "phone" }),
+    ])
+  })
+})

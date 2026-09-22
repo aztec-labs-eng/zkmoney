@@ -7,12 +7,18 @@
 import type {
   PasskeyAnswerEvidence,
   PasskeyAssertRequest,
+  PasskeyAttachment,
   PasskeyCeremony,
   PasskeyCreateRequest,
   PasskeyRequestHook,
   PasskeyRequestSignal,
 } from "../ceremony/passkeyCeremony.js"
 import { currentDevicePosture } from "./devicePosture.js"
+import {
+  mislabelledAssertion,
+  mislabelledCreation,
+  safariMislabelsCrossDevice,
+} from "./passkeyCapabilities.js"
 import { providerSlugFor } from "./passkeyProviders.js"
 import {
   type PasskeyClassification,
@@ -139,6 +145,8 @@ type Call = {
   issuedAt?: number
   settledAt?: number
   evidence?: PasskeyAnswerEvidence
+  /** Creation only: the class the request asked for, which the mislabel gate reads. */
+  requested?: PasskeyAttachment
 }
 
 type IssuedCall = Call & { issuedAt: number }
@@ -287,6 +295,30 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
     if (classification) emit(attempt, classification.outcome, classification.reason)
   }
 
+  /**
+   * The answer's class as the device it came from, not as the browser labelled it. Inside the
+   * window Safari calls another device's answer this laptop's own, and a route that reads the
+   * label verbatim counts a phone or a security key as same-device. The drivers read the same
+   * answer through the same two gates before the policy sees it.
+   */
+  function routeEvidence(call: Call, env: PasskeyTelemetryEnvironment): PasskeyAnswerEvidence {
+    const evidence = call.evidence ?? {}
+    const misreportsCrossDevice = quiet(() => safariMislabelsCrossDevice(env.userAgent))
+    const mislabelled =
+      call.kind === "create"
+        ? mislabelledCreation({
+            reported: evidence,
+            requested: call.requested,
+            misreportsCrossDevice,
+          })
+        : mislabelledAssertion({
+            reportedAttachment: evidence.authenticatorAttachment,
+            posture: env.posture,
+            misreportsCrossDevice,
+          })
+    return mislabelled ? { ...evidence, authenticatorAttachment: "cross-platform" } : evidence
+  }
+
   function emit(attempt: Attempt, outcome: PasskeyOutcome, reason?: PasskeyReason): void {
     const issued = issuedCalls(attempt)
     if (issued.length === 0) {
@@ -302,6 +334,7 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
       (latest, call) => (latest && latest.issuedAt > call.issuedAt ? latest : call),
       undefined,
     )
+    const env = currentEnvironment()
     const props: PasskeyCeremonyProps = {
       ceremony: attempt.ceremony,
       ...(attempt.flow ? { flow: attempt.flow } : {}),
@@ -314,11 +347,11 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
         ? { credential_created: "no" as const }
         : {}),
       backup_eligible: backupEligibleFor(answered?.evidence),
-      route: answered ? passkeyRouteFor(answered.kind, answered.evidence) : "unknown",
+      route: answered ? passkeyRouteFor(answered.kind, routeEvidence(answered, env)) : "unknown",
       prompts: promptsBucketFor(issued.length),
       ...(attempt.number === undefined ? {} : { attempt: attemptBucketFor(attempt.number) }),
       ...(last ? { elapsed: elapsedBucketFor((last.settledAt ?? now()) - last.issuedAt) } : {}),
-      ...passkeyEnvironmentPropsFor(currentEnvironment()),
+      ...passkeyEnvironmentPropsFor(env),
     }
     quiet(() => Promise.resolve(options.send(props)).catch(() => {}))
   }
@@ -342,6 +375,7 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
     if (signal.kind === "create") latestProvider = providerSlugFor(signal.evidence?.aaguid)
     if (!call || call.evidence) return
     call.evidence = signal.evidence ?? {}
+    if (signal.kind === "create") call.requested = signal.request.authenticatorAttachment
     call.attempt.firstAnswered ??= call
   }
 
