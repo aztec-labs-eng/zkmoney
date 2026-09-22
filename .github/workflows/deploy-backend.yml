@@ -1,12 +1,9 @@
 # Compile the Noir contracts once, build one image per runner, push to ECR, then register a
 # task-def revision per service and roll it.
 #
-# This layer-specific workflow deploys staging from next and refuses every other ref. Production
-# backend deployments run only through Deploy zkMoney from a protected release tag. The staging
-# path is dispatch-only for now: #1178's push trigger fired on most merges and each run held the
-# tier mutex for 13+ minutes. It comes back once the build and roll are fast. Until then the wallet
-# auto-publishes to staging and the backend does not, so dispatch this alongside a wallet change
-# that moves a route.
+# This layer-specific workflow deploys staging from path-filtered merges to next and refuses every
+# other ref. Production backend deployments run only through Deploy zkMoney from a protected
+# release tag.
 #
 # ECR is immutable (iac/modules/lib/ecr-repo/main.tf), so every push carries a unique
 # <service>-<sha> tag and "latest" can never be re-tagged.
@@ -17,6 +14,43 @@
 name: CD — Backend APIs
 
 on:
+  push:
+    branches: [next]
+    paths:
+      - "packages/backend/**"
+      - "packages/core/**"
+      - "packages/contracts/**"
+      - "packages/sdk/**"
+      - "packages/proving-progress/**"
+      - "packages/config-client/**"
+      - "packages/service-runtime/**"
+      - "patches/**"
+      - "scripts/**"
+      - "vendor/**"
+      - ".dockerignore"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "package.json"
+      - "tsconfig.json"
+      - "targets/staging.json"
+      - "iac/secrets/manifest.json"
+      - "iac/scripts/validate-secrets.sh"
+      - ".github/workflows/deploy-backend.yml"
+      - ".github/actions/setup-pnpm/**"
+      - ".github/actions/setup-nargo-deps/**"
+      - ".github/scripts/backend-*.sh"
+      - ".github/scripts/db-migrate.sh"
+      - ".github/scripts/ecs-roll.sh"
+      - ".github/scripts/migrations-pending.sh"
+      - ".github/scripts/resolve-backend-matrix.sh"
+      - ".github/scripts/read-ssm-facts.sh"
+      - ".github/scripts/init-oxide-submodule.sh"
+      - ".github/scripts/install-foundry.sh"
+      - ".github/scripts/install-aztec.sh"
+      - ".github/scripts/add-aztec-to-path.sh"
+      - ".github/scripts/noir-cache.mjs"
+      - ".github/scripts/nargo-seed.mjs"
+      - ".github/scripts/setup-pnpm.sh"
   workflow_dispatch:
     inputs:
       # No `ref` input and no `target`: the build checks out the ref the workflow was triggered on

@@ -3,8 +3,8 @@
 # `Deploy zkMoney`'s web path: the Noir compile runs credential-free on the aztec pool and the
 # bundle builds from its artifact, so the two flows share one shape and one publish script.
 #
-# Staging publication requires an explicit dispatch. Production publishes through Deploy zkMoney
-# from a protected release tag.
+# A merge to next that touches wallet build or publish inputs publishes staging automatically.
+# Production publishes through Deploy zkMoney from a protected release tag.
 #
 # The build runs here, not on any hosting platform: it needs the PAT-authenticated vendor/oxide
 # submodule, the Aztec toolchain for the statically-imported Noir artifacts, Foundry for the
@@ -24,19 +24,44 @@ on:
     # Only the sources that reach the bundle. A backend, iac or docs merge must not queue behind
     # the tier mutex for a bundle that would be byte-identical.
     paths:
-      - packages/web-wallet/**
+      - "packages/web-wallet/**"
       - "scripts/metrics/**"
-      - packages/front-core/**
-      - packages/design-system/**
-      - packages/sdk/**
-      - packages/core/**
-      - packages/config-client/**
-      - packages/passkey-web/**
-      - packages/proving-progress/**
-      - packages/contracts/**
-      - pnpm-lock.yaml
-      - .github/workflows/deploy-web-wallet.yml
-      - .github/scripts/web-wallet-publish.sh
+      - "scripts/build_contracts.sh"
+      - "scripts/codegen.sh"
+      - "scripts/transform-artifact.js"
+      - "scripts/build-oxide-tee.mjs"
+      - "scripts/passkeys/assert-target.mjs"
+      - "packages/front-core/**"
+      - "packages/design-system/**"
+      - "packages/sdk/**"
+      - "packages/core/**"
+      - "packages/config-client/**"
+      - "packages/passkey-web/**"
+      - "packages/proving-progress/**"
+      - "packages/contracts/**"
+      - "patches/**"
+      - "vendor/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "package.json"
+      - "tsconfig.json"
+      - "targets/staging.json"
+      - "iac/modules/app-tier/modules/web-wallet/lambda/**"
+      - ".github/workflows/deploy-web-wallet.yml"
+      - ".github/actions/setup-pnpm/**"
+      - ".github/actions/setup-aztec/**"
+      - ".github/actions/setup-nargo-deps/**"
+      - ".github/scripts/web-wallet-publish.sh"
+      - ".github/scripts/read-ssm-facts.sh"
+      - ".github/scripts/init-oxide-submodule.sh"
+      - ".github/scripts/install-foundry.sh"
+      - ".github/scripts/install-aztec.sh"
+      - ".github/scripts/add-aztec-to-path.sh"
+      - ".github/scripts/noir-cache.mjs"
+      - ".github/scripts/nargo-seed.mjs"
+      - ".github/scripts/setup-pnpm.sh"
+      - ".github/scripts/assert-no-drift.sh"
+      - ".github/scripts/assert-bundle-baked.sh"
 
 env:
   AZTEC_VERSION: 5.2.0
@@ -56,7 +81,6 @@ jobs:
   # Same job as deploy-new-version's `toolchain`: the aztec pool bakes the toolchain, so the Noir
   # compile costs a cache lookup here instead of a toolchain download on a hosted runner.
   toolchain:
-    if: github.event_name == 'workflow_dispatch'
     name: Compile contracts
     runs-on: gantry-aztec-8cpu
     timeout-minutes: 60
@@ -125,7 +149,6 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: github.event_name == 'workflow_dispatch'
     name: Build + publish (staging)
     needs: toolchain
     runs-on: ubuntu-latest
