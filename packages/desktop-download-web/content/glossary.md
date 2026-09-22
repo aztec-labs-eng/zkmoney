@@ -15,7 +15,8 @@ funds coming in. It shows nothing about you, and each deposit uses a new one.
 **Enclave.** A sealed server that co-signs token operations, so the token contract can trust a
 statement about notes it cannot read. Anyone can run one.
 
-**Fee-paying contract.** Pays your network fees, so you never need to hold gas.
+**Fee-paying contract.** A standalone contract that covers network fees for everyone using
+zk.money, so you never need to hold gas. Deposits and withdrawals top it up.
 
 **Freeze.** A permanent stop on an Oxide portal, open to anyone once the Aztec Network has moved to
 a new rollup. It stops new deposits and fixes the portal to the state it had at the freeze. Balances
@@ -39,7 +40,7 @@ withdrawal on Ethereum. Both jobs are open to anyone.
 **Oxide resolver.** Derives a deposit address for someone who pays your tag from outside zk.money.
 
 **Passkey.** Your passkey produces your master secret key, which derives your addresses and
-decrypts your notes on your own device. Spending is authorised by the passkey itself.
+decrypts your notes on your own device. Spending is authorized by the passkey itself.
 
 **Payment link.** A web link that carries a payment.
 

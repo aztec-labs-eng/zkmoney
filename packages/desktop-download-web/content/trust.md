@@ -73,7 +73,7 @@ account service signs your name claim.
 
 Three more can stop funds you already hold. A screening service checks the Ethereum address you
 withdraw to; zk.money runs that check before it submits anything, and stops the withdrawal if the
-address fails or the service is silent. Oxide's relayer applies the same policy when it finalises
+address fails or the service is silent. Oxide's relayer applies the same policy when it finalizes
 withdrawals. This is a check in the wallet and in the relayer's policy, not in the contracts: the
 portal holds no list of addresses, it accepts a signed withdrawal to any address, and anyone can
 send that last transaction. The service that publishes the contract addresses can point your wallet
@@ -112,3 +112,7 @@ soundness fault in the Aztec Network *and* a compromised enclave at the same tim
 
 **If you lose your passkey, you lose the wallet.** Your key comes from the passkey and from nothing
 else. No copy is held anywhere, there is no escrow, and no one can restore your account.
+
+zk.money works that key out from your passkey each time you sign in, and holds it in your browser
+for that session alone; signing out discards it. The key reads your balance and decrypts your notes.
+It cannot spend: every payment needs your passkey again.
