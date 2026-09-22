@@ -177,7 +177,7 @@ describe("useClaimLinkFlow", () => {
     chainNowRef.now = 1_800_000_000
     decodeLink.mockReturnValue({ ...directLink, claimableFrom: 1_800_000_100 })
     await render()
-    expect(container.textContent).toContain("Ready to claim in 1:40")
+    expect(container.textContent).toContain("Ready to claim in 2:10")
     expect(button("Accept")).toBeUndefined()
     expect(claimSponsoredLink).not.toHaveBeenCalled()
   })
@@ -193,9 +193,9 @@ describe("useClaimLinkFlow", () => {
     expect(claimSponsoredLink).not.toHaveBeenCalled()
   })
 
-  it("offers Accept once chain time reaches from_claimable", async () => {
+  it("offers Accept once chain time clears from_claimable plus the margin", async () => {
     paylinkDeps = { account: { getAddress: () => "0xme" } }
-    chainNowRef.now = 1_800_000_100
+    chainNowRef.now = 1_800_000_130
     decodeLink.mockReturnValue({ ...directLink, claimableFrom: 1_800_000_100 })
     await render()
     expect(button("Accept")).toBeDefined()

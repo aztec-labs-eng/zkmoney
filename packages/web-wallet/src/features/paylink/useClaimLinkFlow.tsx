@@ -21,7 +21,11 @@ import {
   type ClaimStage,
 } from "./ClaimLinkModal"
 import { ClaimToL1Modal, type ClaimToL1Choice } from "./ClaimToL1Modal"
-import { isPaylinkNotYetClaimable, PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "./claimWindow"
+import {
+  isPaylinkNotYetClaimable,
+  PAYLINK_CLAIM_MARGIN_SECONDS,
+  PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
+} from "./claimWindow"
 import { clearClaimStash } from "./claimStash"
 import { obtainEmailClaimProof } from "./emailClaim"
 import { GoogleSignInCancelled } from "./googleAuth"
@@ -192,7 +196,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   // reject. Unknown timing fails open — the contract still gates, and the revert has its own copy.
   const claimableInSec =
     link && isPaylinkNotYetClaimable(link.claimableFrom, chainNow)
-      ? link.claimableFrom! - chainNow!
+      ? link.claimableFrom! + PAYLINK_CLAIM_MARGIN_SECONDS - chainNow!
       : undefined
   // Fail closed while the clock is unknown: an Accept taken then reverted at inclusion, and the row
   // read "Failed" with no reason.

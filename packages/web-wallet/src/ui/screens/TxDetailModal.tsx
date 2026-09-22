@@ -260,7 +260,6 @@ export function TxDetailModal({
         </div>
       ) : (
         <div className="ww-txd__card">
-          <ConfirmationSheetDetailRow label="Type" value={type} />
           <ConfirmationSheetDetailRow label="Amount" value={row.amount.replace(/^[+-]/, "")} />
           {note && <ConfirmationSheetDetailRow label="Note" value={note} />}
           <ConfirmationSheetDetailRow label="Date" value={pending ? "--" : row.timestamp} />

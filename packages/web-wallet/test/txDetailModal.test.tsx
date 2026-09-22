@@ -113,14 +113,13 @@ describe("TxDetailModal", () => {
       root.render(node)
     })
 
-  it("plain receive: Received header, five rows, dialog with a working close", async () => {
+  it("plain receive: Received header, four rows, dialog with a working close", async () => {
     const onClose = vi.fn()
     await show(<TxDetailModal row={plain} onClose={onClose} />)
 
     expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Received")
     expect(container.querySelector(".ww-pay__handle")?.textContent).toBe("Private Money")
-    expect(labels()).toEqual(["Type", "Amount", "Date", "Tx Hash", "Status"])
-    expect(value("Type")).toBe("Receive")
+    expect(labels()).toEqual(["Amount", "Date", "Tx Hash", "Status"])
     expect(value("Amount")).toBe("$100.00")
     expect(value("Status")).toBe("Completed")
     expect(links()).toEqual([`https://l2.example/tx/${HASH}`])
@@ -140,7 +139,7 @@ describe("TxDetailModal", () => {
 
     expect(container.querySelector("[data-testid='avatar']")?.textContent).toBe("Cypher Girl")
     expect(container.querySelector(".ww-pay__handle")?.textContent).toBe("cyphergirl.zk.money")
-    expect(labels()).toEqual(["Type", "Amount", "Note", "Date", "Tx Hash", "Status"])
+    expect(labels()).toEqual(["Amount", "Note", "Date", "Tx Hash", "Status"])
     expect(value("Note")).toBe("Pizza dinner")
 
     expect(seeAll()?.textContent).toBe("See all transactions")
@@ -155,7 +154,6 @@ describe("TxDetailModal", () => {
       <TxDetailModal row={{ ...fromContact, amount: "-$45.00", note: "Rent" }} onClose={vi.fn()} />,
     )
 
-    expect(value("Type")).toBe("Send")
     expect(value("Note")).toBe("Rent")
     expect(seeAll()).toBeNull()
   })
