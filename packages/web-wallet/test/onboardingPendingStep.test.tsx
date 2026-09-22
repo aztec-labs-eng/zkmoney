@@ -3587,6 +3587,62 @@ describe("deposit terms step — before any passkey prompt", () => {
         return { kind: "pending", claim, oxideAccount: ACCOUNT }
       })
 
+    it("tickets paused before the redeem: the signup goes on at the signed price and keeps the link for Home", async () => {
+      ticketStash({ amount: 20n * ONE })
+      const PAID_CLAIM = {
+        ...CLAIM,
+        terms: {
+          ...WAIVED_CLAIM.terms,
+          fee: "4900000000000000000",
+          minDeposit: "9500000000000000000",
+        },
+      }
+      h.claimTag.mockImplementation(async (tag: string) => {
+        await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+        return {
+          kind: "pending",
+          claim: PAID_CLAIM,
+          oxideAccount: ACCOUNT,
+          ticketUnavailable: true,
+        }
+      })
+      await walkToPasskey()
+      await settleReads()
+      expect(sessionStorage.getItem(TICKET_STASH_KEY)).toBeNull()
+      expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("paylink-frag")
+      expect(container.textContent).toContain("paylink tickets are paused right now")
+      expect(container.textContent).toContain("Get instant access")
+      expect(container.textContent).toContain("Send the deposit below")
+      expect(button("Claim your payment")).toBeUndefined()
+      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
+      expect(getPendingStore().current()?.phase).toBe("awaiting_deposit")
+      const terms = loadRegistrationTerms(ACCOUNT, "taga")
+      expect(terms).toMatchObject({ fee: "4900000000000000000", feeWaived: false })
+      expect(terms?.paylinkFunded).toBeUndefined()
+      expect(terms?.paylinkId).toBeUndefined()
+    })
+
+    it("a ticket redeemed before the pause still prices the claim: the ticket path goes on", async () => {
+      ticketStash({ amount: 20n * ONE })
+      h.claimTag.mockImplementation(async (tag: string) => {
+        await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
+        return {
+          kind: "pending",
+          claim: TICKET_CLAIM,
+          oxideAccount: ACCOUNT,
+          ticketUnavailable: true,
+        }
+      })
+      await walkToPasskey()
+      expect(sessionStorage.getItem(TICKET_STASH_KEY)).not.toBeNull()
+      expect(container.textContent).toContain("Someone sent you")
+      expect(container.textContent).not.toContain("paylink tickets are paused")
+      expect(loadRegistrationTerms(ACCOUNT, "taga")).toMatchObject({
+        paylinkFunded: true,
+        paylinkId: "id:paylink-frag",
+      })
+    })
+
     it("an ordinary pending registration ignores another visitor's ticket marker", async () => {
       screenProps = {}
       await seedRecord()

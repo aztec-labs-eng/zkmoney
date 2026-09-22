@@ -54,21 +54,21 @@ describe("redeemLinkedGoldenTicket", () => {
   })
 
   it("no-ops without a ticket handed in", async () => {
-    await expect(redeemLinkedGoldenTicket(keys, config, undefined, null)).resolves.toBeUndefined()
+    await expect(redeemLinkedGoldenTicket(keys, config, undefined, null)).resolves.toBe("none")
     expect(h.redeem).not.toHaveBeenCalled()
   })
 
   it("leaves a link stashed for an ordinary claim on Home alone", async () => {
     stashClaimLink("paylink-frag")
-    await expect(
-      redeemLinkedGoldenTicket(keys, config, wallet, peekTicketSignup()),
-    ).resolves.toBeUndefined()
+    await expect(redeemLinkedGoldenTicket(keys, config, wallet, peekTicketSignup())).resolves.toBe(
+      "none",
+    )
     expect(h.redeem).not.toHaveBeenCalled()
   })
 
   it("never reads a marker the hosting wizard did not hand in", async () => {
     ticket()
-    await expect(redeemLinkedGoldenTicket(keys, config, wallet, null)).resolves.toBeUndefined()
+    await expect(redeemLinkedGoldenTicket(keys, config, wallet, null)).resolves.toBe("none")
     expect(h.redeem).not.toHaveBeenCalled()
   })
 
@@ -80,11 +80,21 @@ describe("redeemLinkedGoldenTicket", () => {
     expect(h.redeem).not.toHaveBeenCalled()
   })
 
+  it("reports a network that paused tickets, leaving the stash for the wizard to settle", async () => {
+    ticket()
+    h.redeem.mockResolvedValueOnce({ status: "unavailable", amount: 20n * DAI })
+    await expect(redeemLinkedGoldenTicket(keys, config, wallet, peekTicketSignup())).resolves.toBe(
+      "unavailable",
+    )
+    expect(peekTicketSignup()).toMatchObject({
+      fragment: "paylink-frag",
+      amount: (20n * DAI).toString(),
+    })
+  })
+
   it("throws when the ticket cannot be redeemed, naming the reason", async () => {
     ticket()
     const redeem = () => redeemLinkedGoldenTicket(keys, config, wallet, peekTicketSignup())
-    h.redeem.mockResolvedValueOnce({ status: "unavailable" })
-    await expect(redeem()).rejects.toThrow(/not issuing paylink tickets/)
     h.redeem.mockResolvedValueOnce({ status: "below_threshold", amount: DAI })
     await expect(redeem()).rejects.toThrow(/below the amount that waives/)
     h.redeem.mockResolvedValueOnce({ status: "cannot_cover", amount: DAI })
@@ -108,9 +118,9 @@ describe("redeemLinkedGoldenTicket", () => {
         return { status: "created", amount: 20n * DAI }
       },
     )
-    await expect(
-      redeemLinkedGoldenTicket(keys, config, wallet, peekTicketSignup()),
-    ).resolves.toBeUndefined()
+    await expect(redeemLinkedGoldenTicket(keys, config, wallet, peekTicketSignup())).resolves.toBe(
+      "redeemed",
+    )
     expect(peekTicketSignup()?.amount).toBe((20n * DAI).toString())
     expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("paylink-frag")
   })

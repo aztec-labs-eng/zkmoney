@@ -30,6 +30,10 @@ import { registrationOffer, wireTermsFundTicket } from "./registrationAsk"
 export const PAYLINK_TICKET_REFUSED_MESSAGE =
   "this payment's ticket did not waive the tag price, so the deposit is still the paid schedule"
 
+/** A ticket signup that goes on without its ticket: the network paused them before it was redeemed. */
+export const PAYLINK_TICKET_PAUSED_MESSAGE =
+  "paylink tickets are paused right now, so the tag is at its usual price. Your payment is claimed once you enter the wallet."
+
 /**
  * What a fresh NameClaim told the user about their reservation: the deadline and the signed
  * schedule. The claim itself is never persisted (it is re-requestable), but these facts drive copy

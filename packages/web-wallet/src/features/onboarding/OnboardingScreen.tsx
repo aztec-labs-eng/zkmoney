@@ -49,7 +49,12 @@ import {
   loadWalletIdentity,
   saveWalletIdentity,
 } from "../identity/walletIdentity"
-import { clearClaimStash, peekClaimStash, peekTicketSignup } from "../paylink/claimStash"
+import {
+  clearClaimStash,
+  clearTicketSignup,
+  peekClaimStash,
+  peekTicketSignup,
+} from "../paylink/claimStash"
 import { linkIdentity } from "../paylink/linkIdentity"
 import { boundTicketSignup } from "../paylink/ticketContinuation"
 import {
@@ -120,6 +125,7 @@ import { useDepositWatch } from "./useDepositWatch"
 import {
   depositChainLabel,
   loadRegistrationTerms,
+  PAYLINK_TICKET_PAUSED_MESSAGE,
   PAYLINK_TICKET_REFUSED_MESSAGE,
   wireTermsFundTicket,
   recordRegistrationDeposit,
@@ -1057,10 +1063,18 @@ export function OnboardingScreen({
       completeSignup(handle)
       return
     }
-    const ticket = fromPaylink ? peekTicketSignup() : null
+    let ticket = fromPaylink ? peekTicketSignup() : null
     if (ticket && !wireTermsFundTicket(outcome.claim.terms)) {
-      await abandonPendingRegistration()
-      throw new Error(PAYLINK_TICKET_REFUSED_MESSAGE)
+      if (!outcome.ticketUnavailable) {
+        await abandonPendingRegistration()
+        throw new Error(PAYLINK_TICKET_REFUSED_MESSAGE)
+      }
+      // Tickets paused before this one was redeemed: the account is set up at the signed price,
+      // and the link stays stashed for an ordinary claim on Home.
+      clearTicketSignup()
+      ticket = null
+      fireEvent("paylink_ticket_paused")
+      setInlineNotice(PAYLINK_TICKET_PAUSED_MESSAGE)
     }
     saveRegistrationTerms({
       account: outcome.oxideAccount,

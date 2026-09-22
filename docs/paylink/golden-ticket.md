@@ -214,6 +214,10 @@ ticket. Signed terms say `ticket: true` beside `reduced` when a ticket bought th
 all-or-none: `ACCOUNT_GOLDEN_TICKET_THRESHOLD`, `ACCOUNT_GOLDEN_TICKET_TOKEN`,
 `ACCOUNT_GOLDEN_TICKET_CLASS_IDS` (direct then email) and `ACCOUNT_AZTEC_NODE_URL`; boot also
 requires a RegistrationController, a cap above 0 and a threshold above the slice (see section 7).
+`ACCOUNT_GOLDEN_TICKET_PAUSED=1` is the kill switch: the quartet and its boot guards stay, `/domain/info`
+advertises `goldenTicket: null` and the route answers `503 ticket_paused` before it reads or spends
+anything, while tickets already redeemed keep pricing their claims (the ticket store is built whether
+or not tickets are accepted).
 The deploy script computes the two class ids from the artifacts its own binary bundles; the wallet's
 `paylinkClassIds` derives them from whatever artifacts its contract service serves. A deployment
 whose profile serves different paylink artifacts than the configuring binary bundled therefore
@@ -329,6 +333,14 @@ sits at `pendingClaim`.
   guards (the fee at least the sweep, a positive minimum). A ticket row an earlier misconfigured
   service granted at 0/0 is refused at re-sign time with `reduced_schedule_invalid`; delete it from
   `terms_grants` (`reduced and fee = 0`) or use a new tag. The wallet refuses such a quote too.
+- **Pausing.** Set `/obsidion/<tier>/account-service/ACCOUNT_GOLDEN_TICKET_PAUSED` to `1` in SSM
+  (it is in `iac/secrets/manifest.json`, optional) and force a new deployment of the account
+  service; unset or `0` resumes. Nothing on chain gates the ticket, so the service is the only
+  switch. While paused, a visitor is offered the ordinary "Private" signup and the link is claimed
+  on Home after it. A ticket signup the pause catches before its redeem goes on at the signed price
+  with an inline notice (`paylink_ticket_paused`), its ticket marker dropped and the link kept
+  stashed for Home; one whose ticket was redeemed before the pause keeps the ticket schedule, and
+  one that already burnt is unaffected. Earned tags are untouched: they share the cap, not the gate.
 - **Threshold.** 3 token on the sandbox (`OXIDE_SANDBOX_GOLDEN_TICKET_THRESHOLD`). Boot fails unless
   it exceeds the burn `goldenTicketQuote` prices at a zero cut (1.61 with the default schedule; the
   portal cut is read on chain by the wallet, not by the service). Boot also fails when tickets are
