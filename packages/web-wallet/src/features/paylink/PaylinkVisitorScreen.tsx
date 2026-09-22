@@ -107,6 +107,15 @@ export function PaylinkVisitorScreen({
     </>
   )
 
+  // A spent link has nothing to offer: the message is the whole page.
+  if (link.status === "claimed") {
+    return (
+      <InvitationChrome>
+        <div className="ww-invite__content ww-invite__content--landing">{summary}</div>
+      </InvitationChrome>
+    )
+  }
+
   if (tracking) {
     return (
       <InvitationChrome>

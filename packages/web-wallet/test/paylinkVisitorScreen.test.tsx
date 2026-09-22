@@ -211,6 +211,9 @@ describe("PaylinkVisitorScreen", () => {
 
     expect(container.textContent).toContain("already claimed")
     expect(button("Claim to an Ethereum wallet")).toBeUndefined()
+    expect(button("Log in")).toBeUndefined()
+    expect(button("Create account")).toBeUndefined()
+    expect(button("Receive to zk.money")).toBeUndefined()
   })
 
   it("tells the holder who cashed it out that the money is theirs and moving", () => {
