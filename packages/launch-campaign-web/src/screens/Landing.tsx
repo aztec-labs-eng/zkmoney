@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import coinsHero from "../assets/coins-ring.png"
 import { Backdrop, GradientButton, LandingHeader } from "../components/Chrome"
 import { Spinner } from "../components/Modal"
@@ -8,8 +8,9 @@ import { pingOncePerVisit } from "../lib/metrics"
 import { trafficSource } from "../lib/trafficSource"
 import { Register } from "./Register"
 
-/** Shown while the boot session check (state/app.tsx) confirms a restored session. */
-export function SigningIn() {
+/** Shown while the boot session check (state/app.tsx) confirms a restored session, and while a
+ * wallet return opens one; `children` overlay it. */
+export function SigningIn({ children }: { children?: ReactNode }) {
   return (
     <div className="lcw-screen lcw-landing">
       <Backdrop />
@@ -18,6 +19,7 @@ export function SigningIn() {
         <Spinner size={40} />
         <p>Signing you in&hellip;</p>
       </div>
+      {children}
     </div>
   )
 }

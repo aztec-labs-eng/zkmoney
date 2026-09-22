@@ -10,7 +10,9 @@ import { App } from "./App"
 import { captureInviteParam } from "./invites"
 import { captureTrafficSource } from "./lib/trafficSource"
 import { preloadImages } from "./preloadImages"
+import { stripWalletSignInReturn, walletSignInReturn } from "./registration/walletSignIn"
 import { SigningOutGate } from "./screens/SigningOut"
+import { WalletSignInGate } from "./screens/WalletSignIn"
 import { arrivedSignedOut } from "./signedOut"
 import { wagmiAdapter } from "./wallet/config"
 
@@ -39,11 +41,15 @@ function mountApp() {
   )
 }
 
-// The session the wallet asked us to end goes before the shell mounts: the shell reads the joined
-// flag as it mounts, and a user-bearing screen must never flash for someone on their way out. The
-// gate paints its own state at once.
+// A wallet hand-back settles before the shell mounts: the shell reads the joined flag as it
+// mounts, and a user-bearing screen must never flash for someone on their way out, nor the landing
+// page for someone on their way back in. Each gate paints its own state at once.
+const signInReturn = walletSignInReturn()
 if (arrivedSignedOut()) {
   root.render(<SigningOutGate onDone={mountApp} />)
+} else if (signInReturn) {
+  stripWalletSignInReturn()
+  root.render(<WalletSignInGate proof={signInReturn} onDone={mountApp} />)
 } else {
   mountApp()
 }

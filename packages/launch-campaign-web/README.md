@@ -67,7 +67,11 @@ Routes:
 - `/api/auth/*` — Better Auth. The ones the front end uses: `POST /api/auth/siwe/nonce`,
   `POST /api/auth/siwe/verify` (the campaign account sign-in, `src/registration/campaignAccount.ts`
   — a locally-held, passkey-derived key signs a Sign-In-with-Ethereum message; no injected wallet,
-  no OAuth redirect), `GET /api/auth/get-session`, `POST /api/auth/sign-out`. No email is
+  no OAuth redirect), `POST /api/auth/wallet-session` (the signed-in return leg of a wallet
+  sign-in, see "Sign in" below: a personal-sign over `lib/walletSession.ts`'s preimage by the
+  bootstrap key opens the same session for a key the campaign knows; 404 for one it never saw, 401
+  for a bad or stale signature or a `state` already used), `GET /api/auth/get-session`,
+  `POST /api/auth/sign-out`. No email is
   collected, so Better Auth's required unique account identifier is synthetic
   (`<address>@wallet.invalid`, `emailDomainName` in `createCampaignSiwePlugin`, in the
   `sign_in_identifier` column); the `email` column holds the user-entered notification contact
@@ -423,7 +427,7 @@ The Vercel preview job is retired by this flow. Vercel-specific package code, DN
 
 - **Landing** (`src/screens/Landing.tsx`): hero + blinking "EARLY ACCESS OPEN" badge + live rolling
   24h join counter. The CTA opens **Register** (below), a modal over the landing page, no redirect.
-- **Sign in** (`src/registration/handoff.ts`, `src/signedOut.ts`): the campaign signs nobody in itself. Every "Sign in" (the header pill, the landing microcopy, the tag sheet, the verified screen) opens the wallet's `/enter`. Signing out of the wallet lands on `/?signedout=1`: `SigningOutGate` (`src/screens/SigningOut.tsx`) clears the joined flag, the completion state and the session marker before anything paints, shows "Signing you out…", and mounts the shell only once `POST /api/auth/sign-out` answered 2xx; a refusal, a rejected request or a 10 s timeout holds a retry sheet with the marker kept, so a reload asks again, and "Continue anyway" mounts a shell that reads no session. The marker is public: any site can send a visitor to `/?signedout=1` and end their campaign session. That is accepted — it clears state this origin can rebuild with one sign-in and nothing else — rather than gated on proof of the wallet's intent.
+- **Sign in** (`src/registration/handoff.ts`, `walletSignIn.ts`, `signedOut.ts`): the campaign signs nobody in itself. Every "Sign in" (the header pill, the landing microcopy, the tag sheet, the verified screen) mints an intent `state` this tab keeps in sessionStorage and opens the wallet's `/enter?campaign=<state>`. A named account enters the wallet. A nameless one — a reservation owner — is sent back to `/#signin=<proof>` with the bootstrap key's signature over `(address, state, timestamp)`; `WalletSignInGate` (`src/screens/WalletSignIn.tsx`) holds the shell, refuses a return whose `state` is not this tab's (a crafted link signs nobody in) and posts the proof from this origin to `POST /api/auth/wallet-session`, which opens the session the reservation screens need. A key the campaign never saw is told to choose a tag; an expired or reused proof is told to sign in again; a request that did not answer keeps the same proof for a retry. Signing out of the wallet lands on `/?signedout=1`: `SigningOutGate` (`src/screens/SigningOut.tsx`) clears the joined flag, the completion state and the session marker before anything paints, shows "Signing you out…", and mounts the shell only once `POST /api/auth/sign-out` answered 2xx; a refusal, a rejected request or a 10 s timeout holds a retry sheet with the marker kept, so a reload asks again, and "Continue anyway" mounts a shell that reads no session. The marker is public: any site can send a visitor to `/?signedout=1` and end their campaign session. That is accepted — it clears state this origin can rebuild with one sign-in and nothing else — rather than gated on proof of the wallet's intent.
 - **Register** (`src/screens/Register.tsx`, registration-fee.md Campaign): pick a name, reserve it
   through the claim server, hand off to the wallet. Submitting creates the campaign account (a
   passkey-backed identity signed in via Better Auth's `siwe` plugin, replacing Sign in with X — see
