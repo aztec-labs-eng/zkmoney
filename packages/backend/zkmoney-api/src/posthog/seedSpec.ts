@@ -377,6 +377,56 @@ const retention = (event: string): Record<string, unknown> => ({
   },
 })
 
+/**
+ * One front's weekly creation share by provider. The front is named in both halves — the weekly
+ * counts and the pick of which providers to draw — so one front's providers are never ranked by the
+ * other's volume. One chart per front: splitting a single chart by provider and front at once
+ * doubles its series past what the chart draws.
+ */
+const creationShareWeekly = (front: "campaign-web" | "web"): Record<string, unknown> =>
+  hogql(
+    `
+select week, provider_group, creations, week_creations,
+  round(creations / nullIf(week_creations, 0), 3) as share
+from (
+  select week, provider_group, creations,
+    sum(creations) over (partition by week) as week_creations
+  from (
+    select c.week as week,
+      multiIf(c.provider in ('not_reported', 'unknown'), c.provider, t.n > 0, c.provider, 'other') as provider_group,
+      sum(c.n) as creations
+    from (
+      select toStartOfWeek(timestamp) as week, properties.provider as provider, count() as n
+      from events
+      where event = 'passkey_ceremony' and properties.platform = '${front}'
+        and properties.ceremony = 'create' and properties.credential_created = 'yes' and {filters}
+      group by week, provider
+    ) c
+    left join (
+      select properties.provider as provider, count() as n
+      from events
+      where event = 'passkey_ceremony' and properties.platform = '${front}'
+        and properties.ceremony = 'create' and properties.credential_created = 'yes'
+        and properties.provider not in ('not_reported', 'other', 'unknown') and {filters}
+      group by provider
+      order by n desc, provider
+      limit 4
+    ) t on t.provider = c.provider
+    group by week, provider_group
+  )
+)
+where week_creations >= 5
+order by week, provider_group`,
+    "-90d",
+    {
+      display: "stackedBar100",
+      x: "week",
+      y: ["share"],
+      seriesBy: "provider_group",
+      percent: true,
+    },
+  )
+
 const ONBOARDING_FAILURE_ACTIONS = [
   "unlock_access",
   "claim_tag",
@@ -1209,7 +1259,7 @@ where first_attempts >= 5`,
       {
         name: "Credentials created, last 7 days",
         description:
-          "Headline. Actions whose passkey creation request was answered (credential_created = yes), whatever the action's final outcome. The wallet never reports a first-time creation: it asks for analytics consent afterwards.",
+          "Headline. Actions whose passkey creation request was answered (credential_created = yes), whatever the action's final outcome. Both fronts. A wallet creation reports only from a browser that agreed to analytics; one made earlier in that visit is sent when the person agrees.",
         query: hogql(
           `
 select count() as credentials_created
@@ -1220,73 +1270,39 @@ where event = 'passkey_ceremony' and properties.credential_created = 'yes' and {
         ),
       },
       {
-        name: "Creation share by provider, weekly",
+        name: "Campaign creation share by provider, weekly",
         description:
-          "Provider policy. Weekly share of campaign credentials created (credential_created = yes, any final outcome) by provider: the four named providers with the most creations, other (every remaining named provider), not_reported and unknown. not_reported is an all-zero AAGUID that names no provider, so any reading of it is a hypothesis. Weeks under 5 creations are hidden; every provider is in the complete table.",
-        query: hogql(
-          `
-select week, provider_group, creations, week_creations,
-  round(creations / nullIf(week_creations, 0), 3) as share
-from (
-  select week, provider_group, creations,
-    sum(creations) over (partition by week) as week_creations
-  from (
-    select c.week as week,
-      multiIf(c.provider in ('not_reported', 'unknown'), c.provider, t.n > 0, c.provider, 'other') as provider_group,
-      sum(c.n) as creations
-    from (
-      select toStartOfWeek(timestamp) as week, properties.provider as provider, count() as n
-      from events
-      where event = 'passkey_ceremony' and properties.platform = 'campaign-web'
-        and properties.ceremony = 'create' and properties.credential_created = 'yes' and {filters}
-      group by week, provider
-    ) c
-    left join (
-      select properties.provider as provider, count() as n
-      from events
-      where event = 'passkey_ceremony' and properties.platform = 'campaign-web'
-        and properties.ceremony = 'create' and properties.credential_created = 'yes'
-        and properties.provider not in ('not_reported', 'other', 'unknown') and {filters}
-      group by provider
-      order by n desc, provider
-      limit 4
-    ) t on t.provider = c.provider
-    group by week, provider_group
-  )
-)
-where week_creations >= 5
-order by week, provider_group`,
-          "-90d",
-          {
-            display: "stackedBar100",
-            x: "week",
-            y: ["share"],
-            seriesBy: "provider_group",
-            percent: true,
-          },
-        ),
+          "Provider policy. Weekly share of campaign credentials created (credential_created = yes, any final outcome) by provider: the four named providers with the most campaign creations, other (every remaining named provider), not_reported and unknown. not_reported is an all-zero AAGUID that names no provider, so any reading of it is a hypothesis. Campaign weeks under 5 creations are hidden. The wallet has its own chart; both fronts are in the complete table.",
+        query: creationShareWeekly("campaign-web"),
+      },
+      {
+        name: "Wallet creation share by provider, weekly",
+        description:
+          "Provider policy. Weekly share of wallet credentials created (credential_created = yes, any final outcome) by provider, ranked within the wallet's own creations: the four named providers with the most, other (every remaining named provider), not_reported and unknown. not_reported is an all-zero AAGUID that names no provider, so any reading of it is a hypothesis. A wallet creation reports only from a browser that agreed to analytics; one made earlier in that visit is sent when the person agrees. Wallet weeks under 5 creations are hidden; both fronts are in the complete table.",
+        query: creationShareWeekly("web"),
       },
       {
         name: "Creation share by provider, complete",
         description:
-          "Provider policy. Every provider's campaign creations and weekly share, including not_reported and unknown; the same set as the weekly chart. Weeks under 5 creations are hidden.",
+          "Provider policy. Every provider's creations per week and front, including not_reported and unknown. Share is within that week and that front, so one front's volume never sets the other's denominator. A front's week under 5 creations is hidden — that hides one front's rows, not the week.",
         query: hogql(
           `
-select week, provider, creations, week_creations,
-  round(creations / nullIf(week_creations, 0), 3) as share
+select week, front, provider, creations, week_front_creations,
+  round(creations / nullIf(week_front_creations, 0), 3) as share
 from (
-  select week, provider, creations,
-    sum(creations) over (partition by week) as week_creations
+  select week, front, provider, creations,
+    sum(creations) over (partition by week, front) as week_front_creations
   from (
-    select toStartOfWeek(timestamp) as week, properties.provider as provider, count() as creations
+    select toStartOfWeek(timestamp) as week, properties.platform as front,
+      properties.provider as provider, count() as creations
     from events
-    where event = 'passkey_ceremony' and properties.platform = 'campaign-web'
-      and properties.ceremony = 'create' and properties.credential_created = 'yes' and {filters}
-    group by week, provider
+    where event = 'passkey_ceremony' and properties.ceremony = 'create'
+      and properties.credential_created = 'yes' and {filters}
+    group by week, front, provider
   )
 )
-where week_creations >= 5
-order by week desc, creations desc`,
+where week_front_creations >= 5
+order by week desc, front, creations desc`,
           "-90d",
           { display: "table" },
         ),

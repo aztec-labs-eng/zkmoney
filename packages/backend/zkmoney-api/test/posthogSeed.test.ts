@@ -117,7 +117,14 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
   it("draws at most seven series per chart", () => {
     // A breakdown chart draws the top values its query keeps plus the values it never folds away.
     const breakdownSeries: Record<string, { top: number; extra: string[] }> = {
-      "Creation share by provider, weekly": { top: 4, extra: ["other", "not_reported", "unknown"] },
+      "Campaign creation share by provider, weekly": {
+        top: 4,
+        extra: ["other", "not_reported", "unknown"],
+      },
+      "Wallet creation share by provider, weekly": {
+        top: 4,
+        extra: ["other", "not_reported", "unknown"],
+      },
       "Success rate by OS and browser, weekly": { top: 7, extra: [] },
     }
     for (const dashboard of DASHBOARDS) {
@@ -417,11 +424,13 @@ describe("passkeys dashboard", () => {
     }
   })
 
+  const WEEKLY_CREATION_PANELS = [
+    "Campaign creation share by provider, weekly",
+    "Wallet creation share by provider, weekly",
+  ]
+
   it("builds creation share from created credentials, whatever the outcome", () => {
-    for (const name of [
-      "Creation share by provider, weekly",
-      "Creation share by provider, complete",
-    ]) {
+    for (const name of [...WEEKLY_CREATION_PANELS, "Creation share by provider, complete"]) {
       const query = queryOf(name)
       expect(query).toContain("properties.credential_created = 'yes'")
       expect(query).not.toContain("properties.outcome")
@@ -429,9 +438,40 @@ describe("passkeys dashboard", () => {
   })
 
   it("keeps not_reported and unknown as their own creation-share series", () => {
-    const query = queryOf("Creation share by provider, weekly")
-    expect(query).toContain("multiIf(c.provider in ('not_reported', 'unknown'), c.provider,")
-    expect(query).toContain("properties.provider not in ('not_reported', 'other', 'unknown')")
+    for (const name of WEEKLY_CREATION_PANELS) {
+      const query = queryOf(name)
+      expect(query, name).toContain(
+        "multiIf(c.provider in ('not_reported', 'unknown'), c.provider,",
+      )
+      expect(query, name).toContain(
+        "properties.provider not in ('not_reported', 'other', 'unknown')",
+      )
+    }
+  })
+
+  it("names a front in both halves of its weekly creation chart", () => {
+    // The front is a filter, not a breakdown, so neither chart's series count grows with the other
+    // front's providers — and each front's top four are ranked within its own volume.
+    for (const [name, front] of [
+      ["Campaign creation share by provider, weekly", "campaign-web"],
+      ["Wallet creation share by provider, weekly", "web"],
+    ] as const) {
+      const fronts = [...queryOf(name).matchAll(/properties\.platform = '([\w-]+)'/g)].map(
+        ([, value]) => value,
+      )
+      expect(fronts, name).toEqual([front, front])
+    }
+  })
+
+  it("gives the complete creation table a denominator per week and front", () => {
+    const query = queryOf("Creation share by provider, complete")
+    expect(query).not.toContain("properties.platform =")
+    expect(query).toContain("properties.platform as front")
+    expect(query).toContain(
+      "sum(creations) over (partition by week, front) as week_front_creations",
+    )
+    expect(query).toContain("group by week, front, provider")
+    expect(query).toContain("where week_front_creations >= 5")
   })
 
   it("counts error reports once per report among reports with device fields", () => {
