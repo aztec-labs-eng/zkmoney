@@ -23,10 +23,12 @@ the registration fee and minimum deposit for that name.
   oxide manifest carries a controller. The reduced schedule (`ACCOUNT_REGISTRATION_EARNED_MIN`
   mandatory alongside the standard one; `ACCOUNT_REGISTRATION_EARNED_FEE` optional, defaulting to
   the registration sweep fee) is quoted while `ACCOUNT_FREE_WAIVER_MAX` (0 by default) still has
-  room, the standard one (`ACCOUNT_REGISTRATION_FEE` and `_MIN`) after. `terms_grants` persists
-  nonce and amounts per name, so a re-sign reproduces the original quote under a fresh deadline
-  rather than minting a second live nonce — the contract's nonce is single-use and a separate
-  namespace from the domain-auth nonce.
+  room, the standard one (`ACCOUNT_REGISTRATION_FEE` and `_MIN`) after. A redeemed golden ticket
+  buys its own schedule out of the same cap (`ACCOUNT_GOLDEN_TICKET_FEE` / `ACCOUNT_GOLDEN_TICKET_MIN`:
+  the sweep fee and 0 by default). Every signed fee must reach `ACCOUNT_REGISTRATION_SWEEP_FEE` or
+  boot fails. `terms_grants` persists nonce and amounts per name, so a re-sign reproduces the
+  original quote under a fresh deadline rather than minting a second live nonce — the contract's
+  nonce is single-use and a separate namespace from the domain-auth nonce.
 - ✅ **bootstrap-key credential gate** (`src/gating/bootstrapKeyCredential.ts`) — the sole
   `/domain/sign` gate. The wallet's own bootstrap key signs the request preimage directly (a raw
   ECDSA signature recovered with `viem`'s `recoverAddress`); no session mint, no stored key

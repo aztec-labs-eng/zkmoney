@@ -130,6 +130,7 @@ describe("request ceiling alone", () => {
     const a = express()
     a.use(express.json())
     a.post("/sign", limiters.onboardingGated, ok)
+    a.post("/golden-ticket", limiters.onboardingRequests, ok)
     a.post("/reservation", limiters.onboardingRequests, ok)
     return a
   }
@@ -141,9 +142,10 @@ describe("request ceiling alone", () => {
       body: JSON.stringify(body),
     })
 
-  it("never spends the name budget, however many nameless lookups come first", async () => {
+  it("never spends the name budget, however many nameless requests come first", async () => {
     await withServer(app(), async (base) => {
       for (let i = 0; i < ONBOARDING_GATED_MAX + 3; i++) {
+        expect((await post(base, "/golden-ticket", { keyId: "k" })).status).toBe(200)
         expect((await post(base, "/reservation", { keyId: "k" })).status).toBe(200)
       }
       for (let i = 0; i < ONBOARDING_GATED_MAX; i++) {
@@ -155,7 +157,7 @@ describe("request ceiling alone", () => {
   it("shares the ceiling with signing", async () => {
     await withServer(app(), async (base) => {
       for (let i = 0; i < ONBOARDING_REQUEST_MAX - 1; i++) {
-        expect((await post(base, "/reservation", { keyId: "k" })).status).toBe(200)
+        expect((await post(base, "/golden-ticket", { keyId: "k" })).status).toBe(200)
       }
       expect((await post(base, "/sign", { nameHash: name(0) })).status).toBe(200)
       expect((await post(base, "/reservation", { keyId: "k" })).status).toBe(429)

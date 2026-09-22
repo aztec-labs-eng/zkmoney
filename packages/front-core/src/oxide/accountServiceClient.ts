@@ -52,8 +52,34 @@ export interface SignedTermsResponse {
   nonce: string
   deadline: string
   signature: Hex
-  /** The reduced (earned) schedule: the tag price is waived and `fee` is the relayer's sweep fee. */
+  /** The reduced schedule: the tag price is waived and `fee` is at least the relayer's sweep fee. */
   reduced?: boolean
+  /** A golden ticket bought the reduced schedule (no opening minimum); otherwise an earned tag. */
+  ticket?: boolean
+}
+
+export interface DomainInfoResponse {
+  service: string
+  registry: Hex
+  chainId: string
+  domainOwner: Hex
+  domainOwnerPubKey: Hex
+  /** What a paylink must hold to buy the reduced schedule; null when tickets are not accepted. */
+  goldenTicket?: { threshold: string } | null
+}
+
+/** A golden ticket proof and its public claim; the server supplies threshold, token and class ids. */
+export interface GoldenTicketRedeemRequest {
+  proof: Hex
+  root: Hex
+  blockNumber: number
+  nullifier: Hex
+  /** testMode only: the bootstrap address the proof names. Ignored when a bootstrap provider is set. */
+  owner?: Hex
+}
+
+export interface GoldenTicketRedeemResponse {
+  status: "created" | "repeat"
 }
 
 export interface NameClaimResponse {
@@ -120,6 +146,9 @@ export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string): str
 
 export const DOMAIN_RESERVATION_PREIMAGE = (subject: string, timestamp: number): string =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_RESERVATION:${subject.toLowerCase()}:${timestamp}`
+
+export const GOLDEN_TICKET_PREIMAGE = (nullifier: string, owner: string): string =>
+  `OBSIDION_ACCT_AUTH_V1:GOLDEN_TICKET:${nullifier.toLowerCase()}:${owner.toLowerCase()}`
 
 export const PAYMASTER_SPONSOR_PREIMAGE = (fingerprint: string): string =>
   `OBSIDION_ACCT_AUTH_V1:SPONSOR:${fingerprint.toLowerCase()}`
@@ -375,8 +404,9 @@ export class AccountServiceClient {
    * Bootstrap-key gated (PR #1174): the bootstrap provider signs the request's `clientDataHash` and
    * the recovered address is both the header signer and the `keyId` the server binds the claim to,
    * so `keyId` is taken from the provider, not the caller. Under `testMode` (sandbox, the e2e) the
-   * gate is a pass-through that takes the declared `keyId` as the subject: the provider's subject
-   * when one is set, else the caller's synthetic id.
+   * signature gate is a pass-through that takes the declared `keyId` as the subject: the provider's
+   * subject when one is set, so a prior golden-ticket entitlement is priced for the same subject,
+   * else the caller's synthetic id.
    */
   async signDomain(req: {
     nameHash: Hex
@@ -387,31 +417,60 @@ export class AccountServiceClient {
     if (this.readOnly) throw new ReadOnlyClientError("/domain/sign")
     const preimage = DOMAIN_SIGN_PREIMAGE(req.nameHash, req.userAddress)
 
-    if (this.bootstrapProvider && !this.testMode) {
-      const clientDataHash = sha256(Buffer.from(preimage, "utf-8"))
-      const signature = await this.bootstrapProvider.signClientDataHash(clientDataHash)
+    if (this.bootstrapProvider) {
       const keyId = this.bootstrapProvider.subject
-      return this.post(
-        "/domain/sign",
-        {
-          keyId,
-          nameHash: req.nameHash,
-          userAddress: req.userAddress,
-          grantToken: this.grantToken,
-        },
-        { [BOOTSTRAP_SIGNATURE_HEADER]: signature },
-      )
+      const body = {
+        keyId,
+        nameHash: req.nameHash,
+        userAddress: req.userAddress,
+        grantToken: this.grantToken,
+      }
+      if (!this.testMode) {
+        const clientDataHash = sha256(Buffer.from(preimage, "utf-8"))
+        const signature = await this.bootstrapProvider.signClientDataHash(clientDataHash)
+        return this.post("/domain/sign", body, { [BOOTSTRAP_SIGNATURE_HEADER]: signature })
+      }
+      return this.postGated("/domain/sign", keyId, preimage, body)
     }
 
-    // testMode / legacy providers: the declared subject is unverified, so bind the claim to the
-    // real bootstrap key when there is one, else the caller's synthetic id (or a placeholder).
-    const keyId = this.bootstrapProvider?.subject ?? req.keyId ?? "test"
+    // testMode / legacy providers without a bootstrap key: the caller's synthetic id (or a placeholder).
+    const keyId = req.keyId ?? "test"
     return this.postGated("/domain/sign", keyId, preimage, {
       keyId,
       nameHash: req.nameHash,
       userAddress: req.userAddress,
       grantToken: this.grantToken,
     })
+  }
+
+  /** GET /domain/info — open route. */
+  async domainInfo(): Promise<DomainInfoResponse> {
+    return this.get("/domain/info")
+  }
+
+  /**
+   * POST /domain/golden-ticket — spend a paylink's golden ticket for the reduced schedule. The
+   * proof is bound to this client's bootstrap subject, which also signs the request.
+   */
+  async redeemGoldenTicket(req: GoldenTicketRedeemRequest): Promise<GoldenTicketRedeemResponse> {
+    if (this.readOnly) throw new ReadOnlyClientError("/domain/golden-ticket")
+    const owner = (this.bootstrapProvider?.subject ?? req.owner)?.toLowerCase()
+    if (!owner) throw new Error("redeemGoldenTicket: no bootstrap subject to bind the ticket to")
+    const body = {
+      keyId: owner,
+      proof: req.proof,
+      root: req.root,
+      blockNumber: req.blockNumber,
+      owner,
+      nullifier: req.nullifier,
+    }
+    const preimage = GOLDEN_TICKET_PREIMAGE(req.nullifier, owner)
+    if (this.bootstrapProvider && !this.testMode) {
+      const clientDataHash = sha256(Buffer.from(preimage, "utf-8"))
+      const signature = await this.bootstrapProvider.signClientDataHash(clientDataHash)
+      return this.post("/domain/golden-ticket", body, { [BOOTSTRAP_SIGNATURE_HEADER]: signature })
+    }
+    return this.postGated("/domain/golden-ticket", owner, preimage, body)
   }
 
   /**

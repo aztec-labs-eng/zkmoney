@@ -9,13 +9,18 @@
  */
 
 import {
+  GOLDEN_TICKET_BRIDGE_REMAINDER,
+  GOLDEN_TICKET_PROVER_TIP,
+  goldenTicketQuote,
   REGISTRATION_ASK_DEPOSIT_TOTAL,
   registrationFloor,
   SERVICE_PORTS,
+  WITHDRAW_PROCESSOR_TIP,
 } from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { REGISTRATION_SWEEP_FEE } from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
+import type { GoldenTicketConfig } from "./goldenTicket/verifier.js"
 
 export type SubService = "domain"
 
@@ -84,7 +89,15 @@ export interface AccountServiceConfig {
   earnedFee: bigint
   earnedMin: bigint
   /**
-   * Total earned-tag grants ever issued (registration-fee.md Campaign: "first Y names free").
+   * Schedule a redeemed golden ticket buys out of the same cap (env ACCOUNT_GOLDEN_TICKET_FEE /
+   * _MIN): the sweep fee and no minimum by default, the link's bridge remainder being the opening
+   * balance. The fee must be above 0 and at least `registrationSweepFee`.
+   */
+  ticketFee: bigint
+  ticketMin: bigint
+  /**
+   * Total reduced-schedule grants ever issued, earned tags and golden tickets together
+   * (registration-fee.md Campaign: "first Y names free").
    * 0 (default) quotes every name the standard schedule. Env stays ACCOUNT_FREE_WAIVER_MAX for
    * deploy compatibility.
    */
@@ -110,6 +123,8 @@ export interface AccountServiceConfig {
 
   /** Credentials the gate accepts. Defaults to bootstrap-key, the only kind today. */
   acceptedCredentials: AcceptedCredential[]
+  /** Paylink golden ticket waiver; unset leaves POST /domain/golden-ticket unmounted. */
+  goldenTicket?: GoldenTicketConfig
 }
 
 function requireEnv(name: string): string {
@@ -267,6 +282,56 @@ export interface ProfileSuppliedConfig {
   accountFactory?: Address
 }
 
+/**
+ * A ticket fee of 0 or below the sweep fee signs a quote that can never register:
+ * RegistrationController reverts with FeeBelowRelayerFee. Checked whenever tickets are accepted.
+ */
+function assertTicketScheduleRegistrable(config: AccountServiceConfig): void {
+  if (!config.goldenTicket || !config.registrationController) return
+  if (config.ticketFee <= 0n || config.ticketFee < config.registrationSweepFee) {
+    throw new Error(
+      `ACCOUNT_GOLDEN_TICKET_FEE=${config.ticketFee} must be above 0 and at least the ` +
+        `registration sweep fee ${config.registrationSweepFee} (ACCOUNT_REGISTRATION_SWEEP_FEE); ` +
+        "RegistrationController refuses a fee below the relayer's cut",
+    )
+  }
+}
+
+/**
+ * A ticket must buy something: terms issuance and a reduced cap must be on, and the threshold must
+ * leave the recipient more than the gross burn a ticket registration needs. The portal's cut is
+ * read on chain by the wallet, which re-prices the burn before redemption and again before the
+ * burn; boot prices it at zero, the same way the ask checks above do.
+ */
+function assertGoldenTicketFundable(config: AccountServiceConfig): void {
+  const ticket = config.goldenTicket
+  if (!ticket) return
+  if (!config.registrationController || config.earnedTagMax <= 0) {
+    throw new Error(
+      "golden tickets need terms issuance (a RegistrationController in the profile) and " +
+        "ACCOUNT_FREE_WAIVER_MAX above 0, or a redeemed ticket buys nothing",
+    )
+  }
+  const { burn } = goldenTicketQuote(
+    { fee: config.ticketFee, min: config.ticketMin },
+    {
+      withdrawalCut: 0n,
+      depositCut: 0n,
+      bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
+      processorTip: WITHDRAW_PROCESSOR_TIP,
+      proverTip: GOLDEN_TICKET_PROVER_TIP,
+    },
+  )
+  if (ticket.threshold <= burn) {
+    throw new Error(
+      `ACCOUNT_GOLDEN_TICKET_THRESHOLD=${ticket.threshold} must exceed the registration burn ` +
+        `${burn} at a zero portal cut (ticket fee ${config.ticketFee}, ticket min ${config.ticketMin}, ` +
+        `bridge remainder ${GOLDEN_TICKET_BRIDGE_REMAINDER}, processor tip ${WITHDRAW_PROCESSOR_TIP}, ` +
+        `prover tip ${GOLDEN_TICKET_PROVER_TIP})`,
+    )
+  }
+}
+
 export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig {
   const enabledServices = parseEnabledServices(process.env.ENABLED_SERVICES)
   const acceptedCredentials = parseAcceptedCredentials(
@@ -312,6 +377,9 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     })
   }
 
+  const ticketFee = parseBigIntEnv("ACCOUNT_GOLDEN_TICKET_FEE", registrationSweepFee)
+  const ticketMin = parseBigIntEnv("ACCOUNT_GOLDEN_TICKET_MIN", 0n)
+
   // The ONE value the env wins over the profile on, and the exception is load-bearing: a keyed RPC
   // endpoint is a credential, which is why it is an SSM SecureString. A profile is served publicly,
   // so it structurally cannot carry one — its `l1RpcUrl` is a public node by necessity. Letting the
@@ -321,7 +389,7 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
   const envL1RpcUrl = process.env.OXIDE_ACCOUNT_L1_RPC_URL?.trim()
   const l1RpcUrl = envL1RpcUrl || profile.l1RpcUrl
 
-  return {
+  const config: AccountServiceConfig = {
     port: process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.accountService,
     enabledServices,
     IS_TEST_MODE,
@@ -345,6 +413,8 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     entitlementsToken: process.env.ACCOUNT_ENTITLEMENTS_TOKEN?.trim() ?? "",
     earnedFee,
     earnedMin,
+    ticketFee,
+    ticketMin,
     earnedTagMax: parseInt(process.env.ACCOUNT_FREE_WAIVER_MAX ?? "0", 10),
     // No default: a shared constant would be no secret at all, and a per-process random value
     // would silently un-share the counters. Only needed outside test mode, where the limiters
@@ -356,5 +426,38 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     l1RpcUrl,
     l1RpcSource: envL1RpcUrl ? "env" : "profile",
     acceptedCredentials,
+    goldenTicket: parseGoldenTicketEnv(),
+  }
+  assertTicketScheduleRegistrable(config)
+  assertGoldenTicketFundable(config)
+  return config
+}
+
+/** All four variables or none: a half-configured ticket must not mount a route that fails open. */
+function parseGoldenTicketEnv(): GoldenTicketConfig | undefined {
+  const threshold = process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD?.trim()
+  const token = process.env.ACCOUNT_GOLDEN_TICKET_TOKEN?.trim()
+  const classIds = process.env.ACCOUNT_GOLDEN_TICKET_CLASS_IDS?.trim()
+  const nodeUrl = process.env.ACCOUNT_AZTEC_NODE_URL?.trim()
+  const present = [threshold, token, classIds, nodeUrl].filter(Boolean).length
+  if (present === 0) return undefined
+  if (present < 4) {
+    throw new Error(
+      "ACCOUNT_GOLDEN_TICKET_THRESHOLD, ACCOUNT_GOLDEN_TICKET_TOKEN, ACCOUNT_GOLDEN_TICKET_CLASS_IDS and ACCOUNT_AZTEC_NODE_URL must be set together",
+    )
+  }
+  const field = /^0x[0-9a-fA-F]{64}$/
+  const ids = classIds!.split(",").map((id) => id.trim())
+  if (ids.length !== 2 || !ids.every((id) => field.test(id)) || !field.test(token!)) {
+    throw new Error(
+      "ACCOUNT_GOLDEN_TICKET_TOKEN and the two ACCOUNT_GOLDEN_TICKET_CLASS_IDS must be 0x 32-byte hex",
+    )
+  }
+  return {
+    threshold: parseBigIntEnv("ACCOUNT_GOLDEN_TICKET_THRESHOLD"),
+    token: token as Hex,
+    classIds: [ids[0] as Hex, ids[1] as Hex],
+    nodeUrl: nodeUrl!,
+    rootWindowBlocks: parseInt(process.env.ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW ?? "200", 10),
   }
 }
