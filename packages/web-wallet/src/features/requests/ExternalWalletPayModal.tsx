@@ -49,7 +49,7 @@ export function ExternalWalletPayModal({
 
   return (
     <>
-      <Modal variant="bare" label="Pay with an external wallet" className="ww-deposit-warning ww-reqpay" onClose={onClose}>
+      <Modal variant="bare" label="Pay with an Ethereum wallet" className="ww-deposit-warning ww-reqpay" onClose={onClose}>
         <div className="ww-deposit-warning__close">
           <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
         </div>
@@ -57,7 +57,7 @@ export function ExternalWalletPayModal({
           <Icon name="coins" size={32} color="#fff" />
         </span>
         <GradientText size={24} weight={700}>
-          Pay with an external wallet
+          Pay with an Ethereum wallet
         </GradientText>
 
         <div className="ww-paylink-summary">

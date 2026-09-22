@@ -51,6 +51,8 @@ interface PayScreenState {
     source?: "link"
     requesterAddress?: string
     note?: string
+    /** The request link's own hash, so the payer can switch to the Ethereum route on the landing. */
+    hash?: string
   }
   from?: "detail"
 }
@@ -339,6 +341,17 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
                 isSend={isSend}
                 onConfirm={submit}
               />
+            )}
+            {!notFound && phase === "confirm" && request?.source === "link" && request.hash && (
+              <button
+                type="button"
+                className="zkm-btn-reset ww-claim-modal__alt"
+                onClick={() =>
+                  navigate({ pathname: "/request", hash: request.hash }, { state: { external: true } })
+                }
+              >
+                Pay with an Ethereum wallet instead
+              </button>
             )}
           </>
         )}

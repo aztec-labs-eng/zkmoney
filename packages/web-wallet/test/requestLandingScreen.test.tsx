@@ -131,7 +131,7 @@ describe("RequestLandingScreen accountless landing", () => {
     expect(container.textContent).toContain("Pizza dinner")
     // Signing up never waits on the L1 legs; quoting an onchain payment does.
     expect(button("Pay with zk.money").disabled).toBe(false)
-    expect(button("Pay with an external wallet").disabled).toBe(true)
+    expect(button("Pay with an Ethereum wallet").disabled).toBe(true)
   })
 
   it("quotes amount plus fee and opens the pay sheet once resolved", async () => {
@@ -143,8 +143,8 @@ describe("RequestLandingScreen accountless landing", () => {
     })
     await render(fragmentFor())
 
-    expect(button("Pay with an external wallet").textContent).toContain("Pay $1.50 with fee")
-    await click("Pay with an external wallet")
+    expect(button("Pay with an Ethereum wallet").textContent).toContain("Pay $1.50 with fee")
+    await click("Pay with an Ethereum wallet")
     expect(container.textContent).toContain("pay-sheet")
   })
 
@@ -165,8 +165,8 @@ describe("RequestLandingScreen accountless landing", () => {
         paymentUri: `ethereum:${L1_TOKEN}@${CHAIN_ID}/transfer?address=${SIPA}&uint256=1500000`,
       }),
     )
-    expect(button("Pay with an external wallet").disabled).toBe(false)
-    expect(button("Pay with an external wallet").textContent).toContain("Pay $1.50 with fee")
+    expect(button("Pay with an Ethereum wallet").disabled).toBe(false)
+    expect(button("Pay with an Ethereum wallet").textContent).toContain("Pay $1.50 with fee")
   })
 
   it("starts one new operation for retry after failure under StrictMode", async () => {
@@ -183,7 +183,7 @@ describe("RequestLandingScreen accountless landing", () => {
     expect(container.textContent).toContain("RPC unavailable")
     await click("Try again")
     expect(resolve).toHaveBeenCalledTimes(2)
-    expect(button("Pay with an external wallet").disabled).toBe(true)
+    expect(button("Pay with an Ethereum wallet").disabled).toBe(true)
     await act(async () =>
       finish({
         sipaAddress: SIPA,
@@ -192,7 +192,7 @@ describe("RequestLandingScreen accountless landing", () => {
         paymentUri: "ethereum:capture",
       }),
     )
-    expect(button("Pay with an external wallet").disabled).toBe(false)
+    expect(button("Pay with an Ethereum wallet").disabled).toBe(false)
     expect(resolve).toHaveBeenCalledTimes(2)
   })
 
@@ -221,7 +221,7 @@ describe("RequestLandingScreen accountless landing", () => {
       )
       expect(resolve).toHaveBeenCalledTimes(2)
       expect(resolve.mock.calls[1][0].requestId).toBe(nextId)
-      expect(button("Pay with an external wallet").textContent).toContain("Pay $2.50 with fee")
+      expect(button("Pay with an Ethereum wallet").textContent).toContain("Pay $2.50 with fee")
       await act(async () => {
         if (outcome === "reject") rejectOld(new Error("stale failure"))
         else
@@ -233,7 +233,7 @@ describe("RequestLandingScreen accountless landing", () => {
           })
       })
       expect(container.textContent).not.toContain("stale failure")
-      expect(button("Pay with an external wallet").textContent).toContain("Pay $2.50 with fee")
+      expect(button("Pay with an Ethereum wallet").textContent).toContain("Pay $2.50 with fee")
       expect(resolve).toHaveBeenCalledTimes(2)
     },
   )
@@ -246,13 +246,13 @@ describe("RequestLandingScreen accountless landing", () => {
       paymentUri: "ethereum:capture",
     })
     await render(fragmentFor(), true)
-    await click("Pay with an external wallet")
+    await click("Pay with an Ethereum wallet")
     expect(container.textContent).toContain("pay-sheet")
     await act(async () =>
       navigate(`/request#${fragmentFor({ requestId: `0x${"0c".repeat(32)}` })}`),
     )
     expect(container.textContent).not.toContain("pay-sheet")
-    expect(button("Pay with an external wallet").disabled).toBe(false)
+    expect(button("Pay with an Ethereum wallet").disabled).toBe(false)
     expect(resolve).toHaveBeenCalledTimes(2)
   })
 

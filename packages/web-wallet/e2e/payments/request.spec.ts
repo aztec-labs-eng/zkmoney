@@ -66,7 +66,7 @@ test("request link: minted from Receive, read by a browser with no account", asy
   // Both ways to pay are offered, and the external one only arms once the payee address resolves —
   // an unresolved requester must never leave a live button that sends money nowhere.
   await expect(visitor.getByRole("button", { name: /Pay with zk.money/ })).toBeEnabled()
-  const external = visitor.getByRole("button", { name: /Pay with an external wallet/ })
+  const external = visitor.getByRole("button", { name: /Pay with an Ethereum wallet/ })
   await expect(external).toBeEnabled({ timeout: 120_000 })
   await expect(external).toContainText("Public onchain payment")
 

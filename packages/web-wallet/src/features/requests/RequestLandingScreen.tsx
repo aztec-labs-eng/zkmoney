@@ -44,6 +44,8 @@ async function fetchRollupAddress(node: AztecNode): Promise<string> {
 export function RequestLandingScreen({ node }: { node: AztecNode }) {
   const location = useLocation()
   const fragment = location.hash.replace(/^#/, "")
+  // A signed-in payer who chose the Ethereum route on the send sheet comes back here for it.
+  const forceExternal = (location.state as { external?: boolean } | null)?.external === true
   const packet = useMemo(() => {
     try {
       const decoded = decodeRequestInline(fragment)
@@ -71,16 +73,17 @@ export function RequestLandingScreen({ node }: { node: AztecNode }) {
       </div>
     )
   }
-  return hasIdentity ? (
+  return hasIdentity && !forceExternal ? (
     <SignedInRequest packet={packet} node={node} />
   ) : (
-    <AccountlessRequest key={fragment} packet={packet} node={node} />
+    <AccountlessRequest key={fragment} packet={packet} node={node} signedIn={hasIdentity} />
   )
 }
 
 /** Validate, then hand off to the existing contact send flow with the request in router state. */
 function SignedInRequest({ packet, node }: { packet: RequestInlinePacket; node: AztecNode }) {
   const navigate = useNavigate()
+  const { hash } = useLocation()
   const [problem, setProblem] = useState<RequestLinkProblem | null>(null)
   const [error, setError] = useState<string>()
 
@@ -113,6 +116,7 @@ function SignedInRequest({ packet, node }: { packet: RequestInlinePacket; node: 
               source: "link",
               requesterAddress: packet.requesterAddress,
               note: packet.note,
+              hash,
             },
           },
         })
@@ -150,7 +154,17 @@ type PanelState =
   | { kind: "error"; message: string; retryable: boolean }
 
 /** No-account surface: the requested amount over the two ways to pay it. */
-function AccountlessRequest({ packet, node }: { packet: RequestInlinePacket; node: AztecNode }) {
+/** `signedIn`: the payer has an account and picked the Ethereum route on the send sheet, so the
+ *  signup option and the passkey foot make no sense; the way back is the send sheet. */
+function AccountlessRequest({
+  packet,
+  node,
+  signedIn = false,
+}: {
+  packet: RequestInlinePacket
+  node: AztecNode
+  signedIn?: boolean
+}) {
   const navigate = useNavigate()
   const { hash } = useLocation()
   const [signup, setSignup] = useState(false)
@@ -272,25 +286,29 @@ function AccountlessRequest({ packet, node }: { packet: RequestInlinePacket; nod
                 {result.tagWarning} — check with them before sending.
               </p>
             )}
-            <p className="ww-paylink-summary__caption">Choose a method to pay</p>
+            <p className="ww-paylink-summary__caption">
+              {signedIn ? "Pay with an Ethereum wallet" : "Choose a method to pay"}
+            </p>
             <div className="ww-paymethods">
-              <button
-                type="button"
-                className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod ww-paymethod--best"
-                onClick={startSignup}
-              >
-                <span className="ww-paymethod__flag">
-                  <span>Free</span>
-                </span>
-                <span className="ww-deposit__connect-icon">
-                  <Icon name="lock-shield" size={24} color="#fff" />
-                </span>
-                <span className="ww-deposit__connect-text">
-                  <b>Pay with zk.money</b>
-                  <span>No fee and your balance stays private.</span>
-                </span>
-                <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-              </button>
+              {!signedIn && (
+                <button
+                  type="button"
+                  className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod ww-paymethod--best"
+                  onClick={startSignup}
+                >
+                  <span className="ww-paymethod__flag">
+                    <span>Free</span>
+                  </span>
+                  <span className="ww-deposit__connect-icon">
+                    <Icon name="lock-shield" size={24} color="#fff" />
+                  </span>
+                  <span className="ww-deposit__connect-text">
+                    <b>Pay with zk.money</b>
+                    <span>No fee and your balance stays private.</span>
+                  </span>
+                  <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+                </button>
+              )}
 
               <button
                 type="button"
@@ -302,7 +320,7 @@ function AccountlessRequest({ packet, node }: { packet: RequestInlinePacket; nod
                   <Icon name="wallet" size={24} color="#fff" />
                 </span>
                 <span className="ww-deposit__connect-text">
-                  <b>Pay with an external wallet</b>
+                  <b>Pay with an Ethereum wallet</b>
                   <span>{externalCaption()}</span>
                 </span>
                 {state.kind === "loading" ? (

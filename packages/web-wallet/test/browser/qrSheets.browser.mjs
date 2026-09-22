@@ -66,10 +66,10 @@ const sheets = [
     name: "request-qr", label: "Payment address",
     async open(page) {
       await page.goto(`${base.origin}/request?demo=onboarding&flowFixture=success&flowEntry=request`, { waitUntil: "domcontentloaded" })
-      const external = page.getByRole("button", { name: "Pay with an external wallet" })
+      const external = page.getByRole("button", { name: "Pay with an Ethereum wallet" })
       await external.waitFor({ state: "visible" })
       await external.click()
-      await dialogFor(page, "Pay with an external wallet").getByRole("button", { name: "Show", exact: true }).click()
+      await dialogFor(page, "Pay with an Ethereum wallet").getByRole("button", { name: "Show", exact: true }).click()
     },
   },
 ]
