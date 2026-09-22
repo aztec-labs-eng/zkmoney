@@ -19,7 +19,7 @@ import { useHideBalances } from "../prefs"
 
 // ponytail: mirrors wallet-mobile PROFILE_EXTERNAL_URLS; hoist to config once a FAQ page exists.
 const FAQ_URL = "https://docs.zk.money/docs/faq"
-const X_URL = "https://x.com/AztecLabs_"
+const X_URL = "https://x.com/zk_money"
 
 function Trailing({ children }: { children: string }) {
   return <span className="ww-settings__trailing">{children}</span>
