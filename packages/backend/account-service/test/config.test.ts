@@ -13,6 +13,7 @@ import { loadConfig, type ProfileSuppliedConfig } from "../src/config.js"
 const ADDR = {
   registry: "0x1111111111111111111111111111111111111111",
   controller: `0x${"44".repeat(20)}`,
+  factory: `0x${"55".repeat(20)}`,
 }
 const KMS_ARN = "arn:aws:kms:us-east-1:0:key/domain"
 
@@ -46,6 +47,12 @@ function profileFixture(overrides: Partial<ProfileSuppliedConfig> = {}): Profile
 
 const withController = () =>
   profileFixture({ registrationController: ADDR.controller as ProfileSuppliedConfig["registry"] })
+/** What a ticket needs of the profile: terms issuance, and the factory the reduced sign predicts against. */
+const withTicketProfile = () =>
+  profileFixture({
+    registrationController: ADDR.controller as ProfileSuppliedConfig["registry"],
+    accountFactory: ADDR.factory as ProfileSuppliedConfig["registry"],
+  })
 
 // The env half of a live-dev (Sepolia) tier — the production-shaped happy path: no raw keys, not
 // IS_TEST_MODE. The chain-bound half comes from profileFixture().
@@ -243,23 +250,25 @@ describe("loadConfig — the ticket schedule must register", () => {
   it("defaults the ticket schedule to the sweep fee and no minimum, and takes overrides", () => {
     setDevLiveEnv()
     Object.assign(process.env, TICKET_ENV)
-    const config = loadConfig(withController())
+    const config = loadConfig(withTicketProfile())
     expect(config.ticketFee).toBe(REGISTRATION_SWEEP_FEE)
     expect(config.ticketMin).toBe(0n)
     process.env.ACCOUNT_REGISTRATION_SWEEP_FEE = "7"
     process.env.ACCOUNT_GOLDEN_TICKET_MIN = "3"
-    const overridden = loadConfig(withController())
+    const overridden = loadConfig(withTicketProfile())
     expect(overridden.ticketFee).toBe(7n)
     expect(overridden.ticketMin).toBe(3n)
   })
 
   it("refuses a ticket fee of 0 or below the sweep floor once tickets are accepted", () => {
     setTicketFeeEnv("0")
-    expect(() => loadConfig(withController())).toThrow(/ACCOUNT_GOLDEN_TICKET_FEE=0 must be above 0/)
+    expect(() => loadConfig(withTicketProfile())).toThrow(
+      /ACCOUNT_GOLDEN_TICKET_FEE=0 must be above 0/,
+    )
     setTicketFeeEnv(String(REGISTRATION_SWEEP_FEE - 1n))
-    expect(() => loadConfig(withController())).toThrow(/at least the registration sweep fee/)
+    expect(() => loadConfig(withTicketProfile())).toThrow(/at least the registration sweep fee/)
     process.env.ACCOUNT_REGISTRATION_SWEEP_FEE = String(REGISTRATION_SWEEP_FEE - 1n)
-    expect(loadConfig(withController()).ticketFee).toBe(REGISTRATION_SWEEP_FEE - 1n)
+    expect(loadConfig(withTicketProfile()).ticketFee).toBe(REGISTRATION_SWEEP_FEE - 1n)
   })
 
   it("leaves a ticket fee of 0 alone while tickets are not accepted", () => {
@@ -311,27 +320,27 @@ describe("loadConfig — golden ticket", () => {
 
   it("loads when the threshold clears the slice", () => {
     setTicketEnv(SLICE + 1n)
-    const config = loadConfig(withController())
+    const config = loadConfig(withTicketProfile())
     expect(config.goldenTicket?.threshold).toBe(SLICE + 1n)
   })
 
   it("reads ACCOUNT_GOLDEN_TICKET_PAUSED and keeps the boot guards while paused", () => {
     setTicketEnv(SLICE + 1n)
-    expect(loadConfig(withController()).goldenTicket?.paused).toBe(false)
+    expect(loadConfig(withTicketProfile()).goldenTicket?.paused).toBe(false)
     process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "1"
-    expect(loadConfig(withController()).goldenTicket?.paused).toBe(true)
+    expect(loadConfig(withTicketProfile()).goldenTicket?.paused).toBe(true)
     process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "true"
-    expect(loadConfig(withController()).goldenTicket?.paused).toBe(true)
+    expect(loadConfig(withTicketProfile()).goldenTicket?.paused).toBe(true)
     process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "0"
-    expect(loadConfig(withController()).goldenTicket?.paused).toBe(false)
+    expect(loadConfig(withTicketProfile()).goldenTicket?.paused).toBe(false)
     setTicketEnv(SLICE)
     process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "1"
-    expect(() => loadConfig(withController())).toThrow(/must exceed the registration burn/)
+    expect(() => loadConfig(withTicketProfile())).toThrow(/must exceed the registration burn/)
   })
 
   it("refuses a threshold at or below the slice, naming the numbers", () => {
     setTicketEnv(SLICE)
-    expect(() => loadConfig(withController())).toThrow(
+    expect(() => loadConfig(withTicketProfile())).toThrow(
       new RegExp(
         `ACCOUNT_GOLDEN_TICKET_THRESHOLD=${SLICE} must exceed the registration burn ${SLICE} ` +
           `at a zero portal cut \\(ticket fee ${REGISTRATION_SWEEP_FEE}, ticket min 0`,
@@ -339,20 +348,51 @@ describe("loadConfig — golden ticket", () => {
     )
     // 1 token, the old sandbox default, is below the 1.61 the sandbox schedule burns.
     setTicketEnv(10n ** 18n)
-    expect(() => loadConfig(withController())).toThrow(/must exceed the registration burn/)
+    expect(() => loadConfig(withTicketProfile())).toThrow(/must exceed the registration burn/)
   })
 
   it("refuses tickets without terms issuance or without a reduced cap", () => {
     setTicketEnv(SLICE + 1n)
     expect(() => loadConfig(profileFixture())).toThrow(/golden tickets need terms issuance/)
     process.env.ACCOUNT_FREE_WAIVER_MAX = "0"
-    expect(() => loadConfig(withController())).toThrow(/ACCOUNT_FREE_WAIVER_MAX above 0/)
+    expect(() => loadConfig(withTicketProfile())).toThrow(/ACCOUNT_FREE_WAIVER_MAX above 0/)
+  })
+
+  it("refuses tickets without the account factory the reduced sign predicts against", () => {
+    setTicketEnv(SLICE + 1n)
+    expect(() => loadConfig(withController())).toThrow(/golden tickets need an accountFactory/)
+    expect(loadConfig(withTicketProfile()).accountFactory).toBe(ADDR.factory)
+    // Without tickets the factory stays optional, as it is for every other route.
+    delete process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD
+    delete process.env.ACCOUNT_GOLDEN_TICKET_TOKEN
+    delete process.env.ACCOUNT_GOLDEN_TICKET_CLASS_IDS
+    delete process.env.ACCOUNT_AZTEC_NODE_URL
+    expect(loadConfig(withController()).goldenTicket).toBeUndefined()
+  })
+
+  it("reads the root window as a non-negative safe integer, 200 by default, and nothing else", () => {
+    setTicketEnv(SLICE + 1n)
+    expect(loadConfig(withTicketProfile()).goldenTicket?.rootWindowBlocks).toBe(200)
+    process.env.ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW = "0"
+    expect(loadConfig(withTicketProfile()).goldenTicket?.rootWindowBlocks).toBe(0)
+    process.env.ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW = " 7 "
+    expect(loadConfig(withTicketProfile()).goldenTicket?.rootWindowBlocks).toBe(7)
+    for (const bad of ["nonsense", "-1", "2.5", "200garbage", "1e3", "0x10"]) {
+      process.env.ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW = bad
+      expect(() => loadConfig(withTicketProfile())).toThrow(
+        /ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW must be a base-10 non-negative integer/,
+      )
+    }
+    process.env.ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW = "99999999999999999999"
+    expect(() => loadConfig(withTicketProfile())).toThrow(
+      /ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW is too large/,
+    )
   })
 
   it("refuses tickets over a ticket schedule that cannot register", () => {
     setTicketEnv(SLICE + 1n)
     process.env.ACCOUNT_GOLDEN_TICKET_FEE = "0"
-    expect(() => loadConfig(withController())).toThrow(/ACCOUNT_GOLDEN_TICKET_FEE=0/)
+    expect(() => loadConfig(withTicketProfile())).toThrow(/ACCOUNT_GOLDEN_TICKET_FEE=0/)
   })
 })
 

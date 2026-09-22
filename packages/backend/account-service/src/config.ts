@@ -133,6 +133,18 @@ function requireEnv(name: string): string {
   return v
 }
 
+/** Non-negative safe-integer env, base 10 digits only: a count of blocks or of grants. */
+function parseCountEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim()
+  if (raw === undefined || raw === "") return fallback
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(`${name} must be a base-10 non-negative integer (got "${raw}")`)
+  }
+  const v = Number(raw)
+  if (!Number.isSafeInteger(v)) throw new Error(`${name} is too large (got "${raw}")`)
+  return v
+}
+
 /** Non-negative bigint-in-string env. No `fallback` makes it required. */
 function parseBigIntEnv(name: string, fallback?: bigint): bigint {
   const raw = process.env[name]
@@ -298,9 +310,10 @@ function assertTicketScheduleRegistrable(config: AccountServiceConfig): void {
 }
 
 /**
- * A ticket must buy something: terms issuance and a reduced cap must be on, and the threshold must
- * leave the recipient more than the gross burn a ticket registration needs. The portal's cut is
- * read on chain by the wallet, which re-prices the burn before redemption and again before the
+ * A ticket must buy something: terms issuance and a reduced cap must be on, the account factory
+ * the reduced sign predicts the holder's OxideAccount against must be known, and the threshold
+ * must leave the recipient more than the gross burn a ticket registration needs. The portal's cut
+ * is read on chain by the wallet, which re-prices the burn before redemption and again before the
  * burn; boot prices it at zero, the same way the ask checks above do.
  */
 function assertGoldenTicketFundable(config: AccountServiceConfig): void {
@@ -310,6 +323,12 @@ function assertGoldenTicketFundable(config: AccountServiceConfig): void {
     throw new Error(
       "golden tickets need terms issuance (a RegistrationController in the profile) and " +
         "ACCOUNT_FREE_WAIVER_MAX above 0, or a redeemed ticket buys nothing",
+    )
+  }
+  if (!config.accountFactory) {
+    throw new Error(
+      "golden tickets need an accountFactory in the oxide manifest: the reduced sign predicts the " +
+        "ticket holder's OxideAccount against it, so a ticket redeemed without one could never be spent",
     )
   }
   const { burn } = goldenTicketQuote(
@@ -461,7 +480,7 @@ function parseGoldenTicketEnv(): GoldenTicketConfig | undefined {
     token: token as Hex,
     classIds: [ids[0] as Hex, ids[1] as Hex],
     nodeUrl: nodeUrl!,
-    rootWindowBlocks: parseInt(process.env.ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW ?? "200", 10),
+    rootWindowBlocks: parseCountEnv("ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW", 200),
     paused: ["1", "true"].includes(process.env.ACCOUNT_GOLDEN_TICKET_PAUSED?.trim() ?? ""),
   }
 }
