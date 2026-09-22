@@ -43,6 +43,8 @@ const terms = (overrides: Partial<Parameters<typeof saveRegistrationTerms>[0]> =
     fee: String(dai(0.5)),
     minDeposit: "0",
     feeWaived: true,
+    paylinkFunded: true,
+    paylinkId: "id:link",
     ...overrides,
   })
 
@@ -153,5 +155,21 @@ describe("paylink registration funding", () => {
   it("refuses when no registration waits for the deposit", async () => {
     await store.remove(account)
     expect(await refusal(registrationSlice(deps, noteAmount, true))).toBe("no_registration")
+  })
+
+  it("refuses terms no paylink funds, whatever the waiver flag says, before reading anything", async () => {
+    terms({ fee: String(dai(10)), minDeposit: String(dai(5)), paylinkFunded: false })
+    expect(await refusal(registrationSlice(deps, noteAmount, true))).toBe("not_ticket")
+    terms({ paylinkFunded: false })
+    expect(await refusal(registrationSlice(deps, noteAmount, true))).toBe("not_ticket")
+    localStorage.clear()
+    expect(await refusal(registrationSlice(deps, noteAmount, true))).toBe("not_ticket")
+    expect(h.fundingCut).not.toHaveBeenCalled()
+  })
+
+  it("refuses a binding the last renewal blocked", async () => {
+    terms({ paylinkBlocked: true })
+    expect(await refusal(registrationSlice(deps, noteAmount, true))).toBe("blocked")
+    expect(h.fundingCut).not.toHaveBeenCalled()
   })
 })

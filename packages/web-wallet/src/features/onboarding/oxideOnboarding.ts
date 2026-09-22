@@ -69,7 +69,7 @@ import {
   forgetReplacedRegistration,
   getPendingStore,
 } from "./webRegistration"
-import { peekClaimStash } from "../paylink/claimStash"
+import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStash"
 import { redeemGoldenTicketForLink } from "./goldenTicket"
 import { createWebRegistrationBroadcaster } from "./webRegistrationBroadcast"
 import {
@@ -925,6 +925,9 @@ export type ClaimTagOutcome =
       oxideAccount: string
       claim: NameClaimResponse
       broadcastDone?: Promise<boolean>
+      /** The network paused paylink tickets before this signup's was redeemed; `claim.terms` say
+       *  whether one redeemed earlier still priced it. */
+      ticketUnavailable?: true
     }
 
 /**
@@ -943,6 +946,8 @@ export function accountServiceFor(
   // entitlements) to the same subject production does.
   return new AccountServiceClient(config.accountServiceUrl, {
     testMode: config.accountServiceTestMode,
+    // Sandbox testMode skips the HTTP gate; the bootstrap subject still names the ticket owner
+    // and the NameClaim's keyId, so the ticket's entitlement prices the claim.
     bootstrapProvider: bootstrapProviderFor(keys.secretKey),
     grantToken: nameGrantToken(),
   })
@@ -1045,26 +1050,44 @@ export async function linkCoversTicketBurn(
   return goldenTicketCoverage(amount, advertised, { withdrawalCut: cut, depositCut: cut }).covers
 }
 
-/** A link signup redeems its golden ticket first, so the claim below quotes the ticket schedule. */
-async function redeemLinkedGoldenTicket(
+/** How a ticket-funded signup's redemption went before its claim was signed. */
+export type TicketRedemption = "none" | "redeemed" | "unavailable"
+
+/**
+ * A ticket-funded signup (the visitor chose to receive the link into a new account on a network
+ * that issues tickets) redeems its golden ticket first, so the claim below quotes the ticket
+ * schedule. Every refusal fails closed before the ticket is spent: a missing PXE, a note below the
+ * threshold or one that cannot cover the registration burn all surface here, never as a paid quote
+ * the link was meant to cover. A network that paused tickets is reported instead: the claim is
+ * signed anyway, and the wizard keeps the ticket path only if a ticket redeemed earlier still
+ * priced it. The ticket is the one the hosting wizard hands in: a marker another page left in the
+ * tab never reaches this signup.
+ */
+export async function redeemLinkedGoldenTicket(
   keys: OnboardingKeys,
   config: WebWalletConfig,
-  wallet?: ObsidionWallet,
-): Promise<void> {
-  const fragment = peekClaimStash()
-  if (!fragment || !wallet) return
-  try {
-    const outcome = await redeemGoldenTicketForLink({
-      wallet,
-      accountService: accountServiceFor(config, keys),
-      secretKey: keys.secretKey,
-      fragment,
-      covers: linkCoversTicketBurn,
-    })
-    console.log("[golden-ticket]", outcome.status)
-  } catch (err) {
-    console.warn("[golden-ticket] not redeemed; the standard schedule applies", err)
+  wallet: ObsidionWallet | undefined,
+  ticket: TicketSignupStash | null,
+): Promise<TicketRedemption> {
+  if (!ticket) return "none"
+  if (!wallet) throw new Error("wallet is still starting, try again in a moment")
+  const outcome = await redeemGoldenTicketForLink({
+    wallet,
+    accountService: accountServiceFor(config, keys),
+    secretKey: keys.secretKey,
+    fragment: ticket.fragment,
+    covers: linkCoversTicketBurn,
+  })
+  if (outcome.amount !== undefined) updateTicketSignup({ amount: outcome.amount.toString() })
+  switch (outcome.status) {
+    case "unavailable":
+      return "unavailable"
+    case "below_threshold":
+      throw new Error("this payment is below the amount that waives the tag price")
+    case "cannot_cover":
+      throw new Error("this payment cannot cover the account deposit")
   }
+  return "redeemed"
 }
 
 export async function claimTag(
@@ -1076,8 +1099,9 @@ export async function claimTag(
   requireEarnedQuote = false,
   refundedRecord?: PendingRegistrationRecord,
   replacedRecord?: PendingRegistrationRecord,
+  ticket: TicketSignupStash | null = null,
 ): Promise<ClaimTagOutcome> {
-  await redeemLinkedGoldenTicket(keys, config, wallet)
+  const redemption = await redeemLinkedGoldenTicket(keys, config, wallet, ticket)
   let entry: PendingRegistrationRecord["refundedEntry"]
   if (refundedRecord) {
     if (
@@ -1216,6 +1240,7 @@ export async function claimTag(
         oxideAccount: result.oxideAccount,
         claim: result.claim,
         broadcastDone: result.broadcastDone,
+        ...(redemption === "unavailable" ? { ticketUnavailable: true as const } : {}),
       }
     }
   }

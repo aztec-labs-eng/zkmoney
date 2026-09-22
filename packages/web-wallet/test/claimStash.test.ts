@@ -1,32 +1,63 @@
-import { describe, expect, it } from "vitest"
-import { clearClaimStash, peekClaimStash, stashClaimLink } from "../src/features/paylink/claimStash"
+import { beforeEach, describe, expect, it } from "vitest"
+import {
+  CLAIM_STASH_KEY,
+  TICKET_STASH_KEY,
+  clearClaimStash,
+  clearTicketSignup,
+  peekClaimStash,
+  peekTicketSignup,
+  stashClaimLink,
+  stashTicketSignup,
+  updateTicketSignup,
+} from "../src/features/paylink/claimStash"
 
-function fakeStore() {
-  const m = new Map<string, string>()
-  return {
-    getItem: (k: string) => m.get(k) ?? null,
-    setItem: (k: string, v: string) => void m.set(k, v),
-    removeItem: (k: string) => void m.delete(k),
-  }
+const ticket = {
+  fragment: "frag-a",
+  threshold: "2000000000000000000",
+  schedule: { fee: "500000000000000000", minDeposit: "0" },
 }
 
-describe("claimStash", () => {
-  it("peek is non-destructive; clear removes", () => {
-    const store = fakeStore()
-    expect(peekClaimStash(store)).toBeNull()
-    stashClaimLink("abc123", store)
-    expect(peekClaimStash(store)).toBe("abc123")
-    expect(peekClaimStash(store)).toBe("abc123")
-    clearClaimStash(undefined, store)
-    expect(peekClaimStash(store)).toBeNull()
+describe("claim stash — the ticket-funded signup marker", () => {
+  beforeEach(() => sessionStorage.clear())
+
+  it("an ordinary stashed link carries no ticket intent", () => {
+    stashClaimLink("frag-a")
+    expect(peekClaimStash()).toBe("frag-a")
+    expect(peekTicketSignup()).toBeNull()
   })
 
-  it("a scoped clear leaves a different stashed link alone", () => {
-    const store = fakeStore()
-    stashClaimLink("linkB", store)
-    clearClaimStash("linkA", store)
-    expect(peekClaimStash(store)).toBe("linkB")
-    clearClaimStash("linkB", store)
-    expect(peekClaimStash(store)).toBeNull()
+  it("a ticket signup stashes the link and its offer together", () => {
+    stashTicketSignup(ticket)
+    expect(peekClaimStash()).toBe("frag-a")
+    expect(peekTicketSignup()).toEqual(ticket)
+  })
+
+  it("a marker for another link is stale, never a ticket for the new one", () => {
+    stashTicketSignup(ticket)
+    stashClaimLink("frag-b")
+    expect(peekTicketSignup()).toBeNull()
+    expect(sessionStorage.getItem(TICKET_STASH_KEY)).not.toBeNull()
+  })
+
+  it("keeps the amount the witness read, and survives a garbled marker", () => {
+    stashTicketSignup(ticket)
+    updateTicketSignup({ amount: "20" })
+    expect(peekTicketSignup()?.amount).toBe("20")
+    sessionStorage.setItem(TICKET_STASH_KEY, "{not json")
+    expect(peekTicketSignup()).toBeNull()
+  })
+
+  it("settling the claim clears both; dropping the intent alone keeps the link for Home", () => {
+    stashTicketSignup(ticket)
+    clearClaimStash("other")
+    expect(peekTicketSignup()).toEqual(ticket)
+    clearClaimStash("frag-a")
+    expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBeNull()
+    expect(sessionStorage.getItem(TICKET_STASH_KEY)).toBeNull()
+
+    stashTicketSignup(ticket)
+    clearTicketSignup()
+    expect(peekClaimStash()).toBe("frag-a")
+    expect(peekTicketSignup()).toBeNull()
   })
 })

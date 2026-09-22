@@ -1,7 +1,8 @@
 /**
- * Who pays for a sponsored L2 claim. The link's voucher pays while the escrow holds one; only a read
- * that succeeded can say it does not. A read that failed leaves a claimer with a registered rail on
- * that rail, and stops one without on a retryable error rather than a refusal.
+ * Who pays for a sponsored L2 claim. A registered account rides its own rail; the link's voucher is
+ * for an account with no rail yet, and the only payer of a claim that funds a registration. Only a
+ * read that succeeded can say the voucher is spent: a read that failed stops the claim on a
+ * retryable error rather than a refusal.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { UnknownRailError } from "@obsidion/sdk"
@@ -32,50 +33,82 @@ const { claimRail, VoucherReadError } = await import("../src/features/paylink/sp
 const deps = { wallet: {}, account: { getAddress: () => ({}) }, contractService: {} } as never
 const params = {} as never
 const noRegisteredRail = new Error("not subscribed on the registered rail")
+const unreadable = new Error("PXE is busy")
 
-describe("claimRail", () => {
+describe("claimRail — an ordinary claim", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     claimSponsorRail.mockResolvedValue({ sponsor: VOUCHER, rail: {} })
     claimSponsorContext.mockResolvedValue(REGISTERED)
   })
 
-  it("rides the voucher while the escrow still holds a use", async () => {
-    paylinkVoucherUses.mockResolvedValueOnce(1)
-    expect(await claimRail(deps, params)).toEqual({ sponsor: VOUCHER, voucherRail: VOUCHER })
-  })
-
-  it("falls back to the registered rail once a read confirms the voucher is spent", async () => {
-    paylinkVoucherUses.mockResolvedValueOnce(0)
-    expect(await claimRail(deps, params)).toEqual({ sponsor: REGISTERED, voucherRail: undefined })
-  })
-
-  it("keeps a registered claimer on their own rail when the voucher cannot be read", async () => {
-    paylinkVoucherUses.mockRejectedValueOnce(new Error("PXE is busy"))
-    expect(await claimRail(deps, params)).toEqual({ sponsor: REGISTERED, voucherRail: undefined })
-  })
-
-  it("stops a claimer with no rail of their own on the read's error, not a refusal", async () => {
-    paylinkVoucherUses.mockRejectedValueOnce(new Error("PXE is busy"))
-    claimSponsorContext.mockRejectedValueOnce(noRegisteredRail)
-    const failure = await claimRail(deps, params).catch((err: unknown) => err)
-    expect(failure).toBeInstanceOf(VoucherReadError)
-    expect((failure as Error).message).toMatch(/couldn't check whether this link still pays/)
-    expect((failure as Error).cause).toEqual(new Error("PXE is busy"))
-  })
-
-  it("treats a voucher rail that cannot be resolved the same as an unreadable voucher", async () => {
-    claimSponsorRail.mockRejectedValueOnce(new Error("record read timed out"))
-    claimSponsorContext.mockRejectedValueOnce(noRegisteredRail)
-    await expect(claimRail(deps, params)).rejects.toBeInstanceOf(VoucherReadError)
+  it("rides the claimer's registered rail without touching the voucher", async () => {
+    expect(await claimRail(deps, params, false)).toEqual({
+      sponsor: REGISTERED,
+      voucherRail: undefined,
+    })
     expect(paylinkVoucherUses).not.toHaveBeenCalled()
   })
 
-  it("on a deployment without a voucher rail the registered rail is the only one, and its error stands", async () => {
-    claimSponsorRail.mockRejectedValueOnce(new UnknownRailError("voucher", ["registered"]))
-    expect(await claimRail(deps, params)).toEqual({ sponsor: REGISTERED, voucherRail: undefined })
-    claimSponsorRail.mockRejectedValueOnce(new UnknownRailError("voucher", ["registered"]))
+  it("rides the voucher for a claimer with no rail while the escrow still holds a use", async () => {
     claimSponsorContext.mockRejectedValueOnce(noRegisteredRail)
-    await expect(claimRail(deps, params)).rejects.toBe(noRegisteredRail)
+    paylinkVoucherUses.mockResolvedValueOnce(1)
+    expect(await claimRail(deps, params, false)).toEqual({ sponsor: VOUCHER, voucherRail: VOUCHER })
+  })
+
+  it("keeps the registered rail's refusal once a read confirms the voucher is spent", async () => {
+    claimSponsorContext.mockRejectedValueOnce(noRegisteredRail)
+    paylinkVoucherUses.mockResolvedValueOnce(0)
+    await expect(claimRail(deps, params, false)).rejects.toBe(noRegisteredRail)
+  })
+
+  it("stops on the read's error when the voucher cannot be read, not on the refusal", async () => {
+    claimSponsorContext.mockRejectedValueOnce(noRegisteredRail)
+    paylinkVoucherUses.mockRejectedValueOnce(unreadable)
+    const failure = await claimRail(deps, params, false).catch((err: unknown) => err)
+    expect(failure).toBeInstanceOf(VoucherReadError)
+    expect((failure as Error).message).toMatch(/couldn't check whether this link still pays/)
+    expect((failure as Error).cause).toBe(unreadable)
+  })
+
+  it("treats a voucher rail that cannot be resolved as an unreadable voucher", async () => {
+    claimSponsorContext.mockRejectedValueOnce(noRegisteredRail)
+    claimSponsorRail.mockRejectedValueOnce(new Error("record read timed out"))
+    await expect(claimRail(deps, params, false)).rejects.toBeInstanceOf(VoucherReadError)
+    expect(paylinkVoucherUses).not.toHaveBeenCalled()
+  })
+
+  it("on a deployment without a voucher rail the registered rail's refusal stands", async () => {
+    claimSponsorContext.mockRejectedValueOnce(noRegisteredRail)
+    claimSponsorRail.mockRejectedValueOnce(new UnknownRailError("voucher", ["registered"]))
+    await expect(claimRail(deps, params, false)).rejects.toBe(noRegisteredRail)
+  })
+})
+
+describe("claimRail — a claim that funds the registration", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    claimSponsorRail.mockResolvedValue({ sponsor: VOUCHER, rail: {} })
+    claimSponsorContext.mockResolvedValue(REGISTERED)
+  })
+
+  it("rides the voucher and never the registered rail", async () => {
+    paylinkVoucherUses.mockResolvedValueOnce(1)
+    expect(await claimRail(deps, params, true)).toEqual({ sponsor: VOUCHER, voucherRail: VOUCHER })
+    expect(claimSponsorContext).not.toHaveBeenCalled()
+  })
+
+  it("refuses once a read confirms the voucher is spent", async () => {
+    paylinkVoucherUses.mockResolvedValueOnce(0)
+    await expect(claimRail(deps, params, true)).rejects.toThrow(/this link's voucher is spent/)
+  })
+
+  it("stops on the read's error when the voucher cannot be read, never calling it spent", async () => {
+    paylinkVoucherUses.mockRejectedValueOnce(unreadable)
+    const failure = await claimRail(deps, params, true).catch((err: unknown) => err)
+    expect(failure).toBeInstanceOf(VoucherReadError)
+    expect((failure as Error).message).not.toMatch(/spent/)
+    claimSponsorRail.mockRejectedValueOnce(new Error("record read timed out"))
+    await expect(claimRail(deps, params, true)).rejects.toBeInstanceOf(VoucherReadError)
   })
 })
