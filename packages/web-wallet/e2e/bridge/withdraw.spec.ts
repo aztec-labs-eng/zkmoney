@@ -53,7 +53,7 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
   await page.getByPlaceholder(/^Minimum/).fill(WITHDRAW_AMOUNT)
   await page.getByRole("button", { name: "Withdraw money" }).click()
   await expect(page.getByText("To", { exact: true })).toBeVisible()
-  const confirm = page.getByRole("button", { name: "Confirm Withdrawal" })
+  const confirm = page.getByRole("button", { name: "Confirm withdrawal" })
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
   await confirm.click()
 

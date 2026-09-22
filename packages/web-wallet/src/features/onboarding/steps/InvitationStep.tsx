@@ -90,7 +90,7 @@ export function InvitationStep({
               {" "}
               If it's yours,{" "}
               <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
-                log in with your passkey
+                log in
               </button>
               .
             </>
@@ -145,7 +145,7 @@ export function InvitationStep({
           <p className="ww-invite-modal-foot">
             Already have an account?{" "}
             <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
-              Show passkeys
+              Log in
             </button>
           </p>
         )}
@@ -201,7 +201,7 @@ export function InvitationStep({
       )}
       {onLogIn && (
         <p className="ww-invite__footer">
-          Already have an account,{" "}
+          Already have an account?{" "}
           <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
             Log in
           </button>

@@ -178,7 +178,7 @@ describe("WithdrawToWalletModal — swap fee note", () => {
     await type("50")
     expect(container.textContent).toContain(`Includes ${formatUnits(3n * 10n ** 18n, 18)} DAI`)
     await act(async () => button("Withdraw money")!.click())
-    await act(async () => button("Confirm Withdrawal")!.click())
+    await act(async () => button("Confirm withdrawal")!.click())
 
     expect(submit).toHaveBeenCalledTimes(1)
     const [, recipient, charged, , , receiveAsset, swapCommit] = submit.mock.calls[0]!

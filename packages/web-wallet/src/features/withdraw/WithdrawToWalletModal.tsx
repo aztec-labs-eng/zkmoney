@@ -393,7 +393,7 @@ export function WithdrawToWalletModal({
             {overspent && <span className="ww-pay__error">Balance not enough</span>}
           </div>
           <PrimaryGradientButton
-            title={busy ? "Another transaction in progress…" : ready ? "Confirm Withdrawal" : "Connecting…"}
+            title={busy ? "Another transaction in progress…" : ready ? "Confirm withdrawal" : "Connecting…"}
             isDisabled={!ready || !valid || overspent || !confirmable || busy}
             onClick={run}
             style={{ width: "100%", height: 48 }}

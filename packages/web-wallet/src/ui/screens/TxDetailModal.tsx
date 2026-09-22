@@ -1,6 +1,6 @@
 /**
  * Transaction detail modal — web's counterpart of mobile's activity TxDetail sheet: counterparty
- * avatar, Type / Amount / Note / Date / Tx Hash (Aztec Scan link) / Status card, and for creator
+ * avatar, Type / Amount / Note / Date / Tx hash (Aztec Scan link) / Status card, and for creator
  * paylink rows the share section: tap-to-copy claim URL and Share (Web Share API only — hidden when
  * the browser has no share sheet).
  *
@@ -258,7 +258,7 @@ export function TxDetailModal({
             <ConfirmationSheetDetailRow label="Validation" value={row.paylinkRow.to} />
           )}
           <ConfirmationSheetDetailRow label="Date created" value={pending ? "--" : row.timestamp} />
-          <ConfirmationSheetDetailRow label="Tx Hash" value={hashLink} />
+          <ConfirmationSheetDetailRow label="Tx hash" value={hashLink} />
           {row.refundTxHash && (
             <HashRow label="Refund" hash={row.refundTxHash} url={refundUrl ?? undefined} />
           )}
@@ -277,7 +277,7 @@ export function TxDetailModal({
           <ConfirmationSheetDetailRow label="Amount" value={row.amount.replace(/^[+-]/, "")} />
           {note && <ConfirmationSheetDetailRow label="Note" value={note} />}
           <ConfirmationSheetDetailRow label="Date" value={pending ? "--" : row.timestamp} />
-          <ConfirmationSheetDetailRow label="Tx Hash" value={hashLink} />
+          <ConfirmationSheetDetailRow label="Tx hash" value={hashLink} />
           {row.refundTxHash && (
             <HashRow label="Refund" hash={row.refundTxHash} url={refundUrl ?? undefined} />
           )}
