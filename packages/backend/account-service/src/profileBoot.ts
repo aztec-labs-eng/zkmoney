@@ -6,7 +6,7 @@
  * one-line diagnosis.
  */
 
-import { fetchConfigProfile, resolveVersion } from "@obsidion/config-client"
+import { fetchConfigProfile, pinnedProfileUrl, resolveVersion } from "@obsidion/config-client"
 import type { ConfigProfile } from "@obsidion/config-client"
 import { Network } from "@obsidion/core/constants"
 import { isAllZeroHex, requireNonZeroL1Address } from "@obsidion/core/oxide"
@@ -73,6 +73,8 @@ export interface ResolvedProfileConfig {
   registrationController?: Address
   /** Absent (or zero — oxide's placeholder) where oxide's ERC-4337 stack is not deployed. */
   accountFactory?: Address
+  /** The wire domain names register under (`namehash(<tag>.<ensDomain>)`); absent on a sandbox manifest. */
+  ensDomain?: string
   provenance: ProfileProvenance
 }
 
@@ -112,7 +114,11 @@ export async function resolveProfileConfig(
   const network = required(env, "NETWORK") as Network
 
   const fetchImpl = createRetryingFetch({ fetchImpl: deps.fetchImpl })
-  const profile = await fetchConfigProfile(profileUrl, { fetchImpl })
+  // A pin is the version's own document beside current.json; resolveVersion below still checks
+  // the served document carries it.
+  const profile = await fetchConfigProfile(pinnedProfileUrl(profileUrl, env.CONFIG_VERSION), {
+    fetchImpl,
+  })
   assertIdentity(profile, env, profileUrl)
 
   const { versionId, version } = resolveVersion(profile, env.CONFIG_VERSION)
@@ -178,6 +184,7 @@ export async function resolveProfileConfig(
     registry,
     registrationController,
     accountFactory,
+    ensDomain: tuple.ensDomain?.trim() || undefined,
     provenance: Object.freeze({
       profileId: profile.profileId,
       versionId,

@@ -12,6 +12,7 @@
     "preview": "vite preview",
     "typecheck": "pnpm run build:passkey-web && tsc --noEmit",
     "test": "pnpm run build:passkey-web && vitest run",
+    "test:screen-overflow": "pnpm run build:passkey-web && node --test --test-concurrency=1 tests/browser/screenOverflow.browser.mjs",
     "db:migrate": "tsx src/api/migrate-cli.ts",
     "db:migrate:aws": "NODE_OPTIONS=--no-network-family-autoselection tsx scripts/invoke-migrate.ts",
     "db:reset": "tsx src/api/reset-cli.ts",
@@ -61,6 +62,7 @@
   },
   "devDependencies": {
     "@hono/vite-dev-server": "^0.21.1",
+    "@playwright/test": "^1.61.1",
     "@types/debug": "^4.1.13",
     "@types/node": "^22.19.20",
     "@types/pg": "^8.15.0",

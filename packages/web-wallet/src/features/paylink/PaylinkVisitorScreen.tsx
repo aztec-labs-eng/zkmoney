@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
+import { currentFpcFundingCut } from "../fees/fpcFundingCut"
 import { fireEvent } from "../../lib/analytics"
 import { shortAddr, usdFigure } from "../../ui/format"
 import { withdrawalStatus } from "../../ui/screens/WithdrawalDetailModal"
@@ -14,8 +15,6 @@ import { ClaimToL1Modal } from "./ClaimToL1Modal"
 import { cashOutLink, planCashOutSwap } from "./paylinkExit"
 import { useLinkVoucher, useLinkWithdrawal } from "./usePaylinkDeps"
 import type { PaymentLink } from "./types"
-
-const FEE_DISPLAY = usdFigure(formatUnits(WITHDRAW_PROCESSOR_TIP, DEFAULT_DECIMALS))
 
 /**
  * `/link#…` for a visitor with no account. A link whose escrow holds a voucher offers two ways to
@@ -41,6 +40,21 @@ export function PaylinkVisitorScreen({
   const [signup, setSignup] = useState(false)
   const [cashOut, setCashOut] = useState(false)
   const [progressOpen, setProgressOpen] = useState(true)
+  // An external claim pays the processor tip and the portal's cut. The figure waits on the cut.
+  const [feeDisplay, setFeeDisplay] = useState<string>()
+
+  useEffect(() => {
+    let live = true
+    void currentFpcFundingCut()
+      .then((cut) => {
+        if (live)
+          setFeeDisplay(usdFigure(formatUnits(WITHDRAW_PROCESSOR_TIP + cut, DEFAULT_DECIMALS)))
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [])
 
   useEffect(() => {
     stashClaimLink(link.fragment)
@@ -116,7 +130,9 @@ export function PaylinkVisitorScreen({
       ? "Checking availability…"
       : !deps
       ? "Connecting…"
-      : `Slower and pays a ${FEE_DISPLAY} fee. Public onchain payment.`
+      : feeDisplay
+      ? `Slower and pays a ${feeDisplay} fee. Public onchain payment.`
+      : "Slower and pays a network fee. Public onchain payment."
     return (
       <InvitationChrome>
         <div className="ww-invite__content ww-invite__content--landing">
@@ -203,7 +219,7 @@ export function PaylinkVisitorScreen({
               )
             }
             planSwap={(recipient, receiveAsset, quote, amount) =>
-              planCashOutSwap(deps, amount, recipient, receiveAsset, quote)
+              planCashOutSwap(deps, link.fragment, amount, recipient, receiveAsset, quote)
             }
             onClaimInstead={startSignup}
           />

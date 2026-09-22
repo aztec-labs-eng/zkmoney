@@ -3,23 +3,22 @@
 // landing page. Returning undefined lets the request through. This middleware is the ONLY basic
 // auth enforcement: the AWS API runs ungated (its data endpoints carry session auth), so the
 // gate is a pre-launch curtain over the site origin, not an access control.
-// Shared invite links and their OG card images skip the gate (isPublicInvitePath): link-preview
-// crawlers fetch them anonymously, and so does the wallet's admission check (ADMISSION_VERIFY_PATH):
-// the wallet calls it cross-origin on every campaign hand-off, cannot answer a 401, and the route
-// is cookie-free and signature-authenticated. The root landing page additionally accepts the
-// credentials as ?user=&pass= query params (checkRootQueryAuth), so its own OG card can be
-// previewed too.
+// OG card images skip the gate so link-preview crawlers can fetch them. The wallet's admission
+// check does too: it is cross-origin, cannot answer a 401, and is cookie-free and signature-
+// authenticated. Invite landing pages pay the gate until launch. The root landing page additionally
+// accepts credentials as ?user=&pass= query params so its own OG card can be previewed.
 import {
   BASIC_AUTH_CHALLENGE,
   checkBasicAuth,
   checkRootQueryAuth,
-  isPublicInvitePath,
+  isPublicBasicAuthPath,
 } from "./lib/basicAuth.js"
 import { ORIGIN_VERIFY_HEADER } from "./lib/originTrust.js"
-import { INVITE_CODE_RE } from "./lib/invite/constants.js"
-
-/** The wallet's cross-origin admission check (src/api/app.ts), every method so the preflight passes. */
-const ADMISSION_VERIFY_PATH = "/api/admission/verify"
+import {
+  INVITE_CODE_RE,
+  INVITE_TAG_PATH_PREFIX,
+  inviteTagFromPath,
+} from "./lib/invite/constants.js"
 
 export const config = {
   // Assets and API paths still pay the basic-auth gate in production; nothing here needs the
@@ -29,10 +28,10 @@ export const config = {
 
 /**
  * When INVITE_LINK_BASE_URL is a bare domain (https://invite.zk.money) and this request is for
- * <that domain>/<code>, rewrite it straight to the AWS API's invite landing page
- * (CAMPAIGN_API_ORIGIN, the same origin the vercel.ts rewrites target). The path flavor (a base
- * URL ending in /invite, used in dev) needs no middleware: the vercel.ts /invite/:code rewrite
- * covers it on the app origin.
+ * <that domain>/<code> (a shared coded link) or <that domain>/@<tag> (the public tag form), rewrite
+ * it straight to the AWS API's invite landing page (CAMPAIGN_API_ORIGIN, the same origin the
+ * vercel.ts rewrites target). The path flavor (a base URL ending in /invite, used in dev) needs no
+ * middleware: the vercel.ts /invite/:code rewrite covers it on the app origin.
  */
 export function inviteDomainRewrite(
   request: Request,
@@ -49,9 +48,11 @@ export function inviteDomainRewrite(
   if (base.pathname !== "/" && base.pathname !== "") return undefined
   const url = new URL(request.url)
   if (url.host !== base.host) return undefined
-  const code = url.pathname.slice(1)
-  if (!INVITE_CODE_RE.test(code)) return undefined
-  const dest = `${apiOrigin.replace(/\/$/, "")}/invite/${code}`
+  const segment = url.pathname.slice(1)
+  const tag = inviteTagFromPath(segment)
+  if (!tag && !INVITE_CODE_RE.test(segment)) return undefined
+  const landing = tag ? `${INVITE_TAG_PATH_PREFIX}${tag}` : segment
+  const dest = `${apiOrigin.replace(/\/$/, "")}/invite/${landing}`
   return new Response(null, { headers: { "x-middleware-rewrite": dest, ...originStamp(request) } })
 }
 
@@ -88,12 +89,8 @@ function passThrough(request: Request): Response | undefined {
 }
 
 export default function middleware(request: Request): Response | undefined {
-  // The invite-domain rewrite runs before the gate: <invite-domain>/<code> is the same public
-  // share surface as /invite/<code>, just in its dedicated-domain flavor.
-  const rewrite = inviteDomainRewrite(request)
-  if (rewrite) return rewrite
   const url = new URL(request.url)
-  if (isPublicInvitePath(url.pathname) || url.pathname === ADMISSION_VERIFY_PATH) {
+  if (isPublicBasicAuthPath(url.pathname)) {
     return passThrough(request)
   }
   if (checkBasicAuth(request.headers.get("authorization")) === "challenge") {
@@ -103,5 +100,7 @@ export default function middleware(request: Request): Response | undefined {
       headers: { "WWW-Authenticate": BASIC_AUTH_CHALLENGE },
     })
   }
+  const rewrite = inviteDomainRewrite(request)
+  if (rewrite) return rewrite
   return passThrough(request)
 }

@@ -6,7 +6,7 @@ module "waf" {
   name      = "launch-campaign-${var.environment}-cloudfront"
   scope     = "CLOUDFRONT"
 
-  count_mode            = var.waf_count_mode
+  count_mode            = coalesce(var.waf_count_mode, var.environment != "prod")
   geo_blocked_countries = module.geo_policy.countries
   geo_blocked_regions   = module.geo_policy.regions
   geo_enforce           = var.environment == "prod"

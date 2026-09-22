@@ -61,6 +61,18 @@ export type FakeCeremonyOptions = {
   prfAtAssert?: boolean
   manager?: FakeManager
   route?: FakeRoute
+  /**
+   * When set, each assertion answers over the route its own request implies — a `client-device`
+   * hint (the this-device steering) is a local answer, anything else a cross-device one — instead of
+   * the instance's fixed `route`. Lets one authenticator answer a laptop over different routes as
+   * the user picks them. Creation still uses the fixed `route`.
+   */
+  routeFromRequest?: boolean
+  /**
+   * On the local route, HMAC a third value into both slots — the Apple divergence bug, where a
+   * Mac reading an iOS-minted credential returns a PRF neither slot's cross-device read reproduces.
+   */
+  divergent?: boolean
   /** Overrides the attachment the route implies; `null` reports none. */
   attachment?: PasskeyAttachment | null
   /** Overrides the attachment reported on assertions only. */
@@ -120,14 +132,20 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
     return this.opts.route ?? "local"
   }
 
-  private attachment(forAssert: boolean): PasskeyAttachment | undefined {
+  /** The route an assertion answers over: its own request when `routeFromRequest`, else the fixed one. */
+  private routeFor(request?: PasskeyAssertRequest): FakeRoute {
+    if (!this.opts.routeFromRequest || !request) return this.route
+    return request.hints?.includes("client-device") ? "local" : "cross-device"
+  }
+
+  private attachment(forAssert: boolean, route: FakeRoute): PasskeyAttachment | undefined {
     const override =
       forAssert && this.opts.assertAttachment !== undefined
         ? this.opts.assertAttachment
         : this.opts.attachment
     if (override === null) return undefined
     if (override) return override
-    return this.route === "local" ? "platform" : "cross-platform"
+    return route === "local" ? "platform" : "cross-platform"
   }
 
   private backupEligible(): boolean | undefined {
@@ -150,14 +168,20 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
   private prfOutputs(
     credentialId: string,
     request: { prfFirstSalt?: Uint8Array; prfSecondSalt?: Uint8Array },
+    route: FakeRoute = this.route,
   ) {
     const cred = this.creds.get(credentialId)!
-    const out: { prfFirst?: Uint8Array; prfSecond?: Uint8Array } = {}
-    if (request.prfFirstSalt) {
-      out.prfFirst = fakePrf(cred.secret, request.prfFirstSalt, this.manager, this.route)
+    // On the local route a diverged authenticator returns a third value, matching nothing a
+    // cross-device read reproduces, so an anchor refuses it.
+    const diverge = this.opts.divergent && route === "local"
+    const prf = (salt: Uint8Array) => {
+      const value = fakePrf(cred.secret, salt, this.manager, route)
+      return diverge ? contextualiseLocal(value) : value
     }
+    const out: { prfFirst?: Uint8Array; prfSecond?: Uint8Array } = {}
+    if (request.prfFirstSalt) out.prfFirst = prf(request.prfFirstSalt)
     if (request.prfSecondSalt && (this.opts.secondSlot ?? true)) {
-      out.prfSecond = fakePrf(cred.secret, request.prfSecondSalt, this.manager, this.route)
+      out.prfSecond = prf(request.prfSecondSalt)
     }
     return out
   }
@@ -193,8 +217,8 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
     const result: PasskeyCreateResult = {
       credentialId,
       pubkey: p256.getPublicKey(priv, false).slice(1),
-      ...(this.opts.prfAtCreate ?? true ? this.prfOutputs(credentialId, request) : {}),
-      authenticatorAttachment: this.attachment(false),
+      ...(this.opts.prfAtCreate ?? true ? this.prfOutputs(credentialId, request, this.route) : {}),
+      authenticatorAttachment: this.attachment(false, this.route),
       backupEligible: this.opts.createAuthData ?? true ? this.backupEligible() : undefined,
       ...(this.opts.aaguid ? { aaguid: this.opts.aaguid } : {}),
       transports: this.opts.transports,
@@ -225,6 +249,7 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
       : request.credentialIds?.[0] ?? [...this.creds.keys()][0]!
     const cred = this.creds.get(credentialId)
     if (!cred) throw new Error(`unknown credential ${credentialId}`)
+    const route = this.routeFor(request)
     const clientDataJSON = new TextEncoder().encode(
       JSON.stringify({ type: "webauthn.get", challenge: bytesToBase64Url(request.challenge) }),
     )
@@ -238,8 +263,8 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
     const signature = p256.sign(await sha256(payload), cred.priv)
     const result: PasskeyAssertResult = {
       credentialId,
-      ...(this.opts.prfAtAssert ?? true ? this.prfOutputs(credentialId, request) : {}),
-      authenticatorAttachment: this.attachment(true),
+      ...(this.opts.prfAtAssert ?? true ? this.prfOutputs(credentialId, request, route) : {}),
+      authenticatorAttachment: this.attachment(true, route),
       backupEligible: this.backupEligible(),
       signatureDer: signature.toDERRawBytes(),
       authenticatorData,

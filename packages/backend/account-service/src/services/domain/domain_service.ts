@@ -18,6 +18,7 @@ import { HttpError } from "../../httpError.js"
 import type { OperatorSigner } from "../../signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../../stores/PgClaimStore.js"
 import type {
+  IssuedHold,
   AvailabilityStatus,
   PgNamePolicyStore,
   ReservationOutcome,
@@ -45,6 +46,9 @@ export interface SignNameOutput {
   signature: Hex
   nonce: string
   deadline: string
+  /** The reservation hold: the name frees for anyone past `deadline` (unix seconds). Anchored at
+   * the holder's first reserve, so a re-sign inside a live hold reports the same end. */
+  hold: { deadline: string }
   /**
    * Present whenever terms signing is configured (OXIDE_REGISTRATION_CONTROLLER). Exactly the
    * operator-signed `SignedTerms` struct `register()` verifies — it DEFINES the registration fee
@@ -52,7 +56,21 @@ export interface SignNameOutput {
    * one otherwise); the caller passes it straight through. Absent, the contract's immutable
    * schedule applies. Amounts and uint256s are decimal strings — JSON has no bigint.
    */
-  terms?: { fee: string; minDeposit: string; nonce: string; deadline: string; signature: Hex }
+  terms?: {
+    fee: string
+    minDeposit: string
+    nonce: string
+    deadline: string
+    signature: Hex
+    /** The reduced (earned) schedule: the tag price is waived and `fee` is the relayer's sweep fee. */
+    reduced: boolean
+  }
+}
+
+/** One entry of /domain/reservation's `issued`: a live hold whose claim was signed. */
+export interface IssuedHoldOutput {
+  nameHash: Hex
+  hold: { deadline: string }
 }
 
 export class DomainService {
@@ -137,13 +155,46 @@ export class DomainService {
     }
   }
 
+  /**
+   * The names a verified key has claimed. Sign-in reads it to tell which of a passkey's two keys
+   * is the account when neither the Registry nor the campaign knows it yet.
+   */
+  async claimedNames(keyId: string): Promise<Hex[]> {
+    try {
+      return await this.claims.nameHashesFor(keyId)
+    } catch {
+      throw new HttpError(503, "claim ledger unavailable")
+    }
+  }
+
+  /**
+   * The live holds a verified key has with a signed claim, each with the hold's end, read off the
+   * hold rather than the claim ledger so the answer lasts the hold's whole life. The campaign
+   * records a reservation from this when its own write failed on a /domain/sign 200, so a hold
+   * whose sign never completed must not appear, nor a lapsed one: past its deadline the name is
+   * anyone's.
+   */
+  async issuedHolds(keyId: string): Promise<IssuedHoldOutput[]> {
+    const nowSeconds = await this.nowSeconds()
+    let holds: IssuedHold[]
+    try {
+      holds = await this.policy.issuedHoldsFor(keyId, nowSeconds)
+    } catch {
+      throw new HttpError(503, "name policy store unavailable")
+    }
+    return holds.map(({ nameHash, deadline }) => ({
+      nameHash,
+      hold: { deadline: deadline.toString() },
+    }))
+  }
+
   async signName(input: SignNameInput): Promise<SignNameOutput> {
     const nowSeconds = await this.nowSeconds()
 
     // The global name-availability gate runs FIRST, ahead of the per-device claim ledger: a
     // blocked or already-reserved-elsewhere name must fail before a nonce is spent or a signature
     // produced. The deadline passed here is the reservation HOLD (campaign spec: a reserved tag is
-    // held while its owner queues, 15 days at most) — the store anchors it at the first reserve
+    // held while its owner queues, 7 days at most) — the store anchors it at the first reserve
     // and a re-sign inside a live hold never extends it. The NameClaim's own deadline stays the
     // short validity window; re-signing refreshes the claim, not the hold.
 
@@ -172,12 +223,12 @@ export class DomainService {
     } catch {
       throw new HttpError(503, "name policy store unavailable")
     }
-    if (availability === "blocked") {
+    if (availability.kind === "blocked") {
       throw new HttpError(403, "this name is not available", {
         details: { reason: "name_blocked" },
       })
     }
-    if (availability === "held-by-other") {
+    if (availability.kind === "held-by-other") {
       throw new HttpError(409, "this name is reserved by another user", {
         details: { reason: "name_reserved" },
       })
@@ -254,6 +305,14 @@ export class DomainService {
       claim = { signature, nonce: reservation.nonce, deadline: reservation.deadline }
     }
 
+    // Stamped before the claim is answered, so a 200 always has its evidence on the hold; a failure
+    // here is a retryable 503 whose retry replays the issued claim and stamps again.
+    try {
+      await this.policy.markIssued(input.nameHash, input.keyId)
+    } catch {
+      throw new HttpError(503, "name policy store unavailable")
+    }
+
     const earned = await this.earnedReducedTerms(input.credentialSubject)
     const terms = await this.maybeSignTerms(
       input.nameHash,
@@ -265,6 +324,7 @@ export class DomainService {
       signature: claim.signature,
       nonce: claim.nonce.toString(),
       deadline: claim.deadline.toString(),
+      hold: { deadline: availability.deadline.toString() },
       ...(terms ? { terms } : {}),
     }
   }
@@ -298,7 +358,8 @@ export class DomainService {
    * entitlement and the campaign cap has room, the standard one otherwise. Degrades to "no terms" rather than failing the whole sign —
    * the NameClaim above is the essential grant, and absent terms the contract's immutable schedule
    * still lets the caller register. The signature binds the persisted nonce and amounts, so a
-   * re-sign after a config change re-quotes the ORIGINAL schedule with a fresh deadline.
+   * re-sign after a config change re-quotes the persisted schedule with a fresh deadline. A persisted
+   * schedule the sweep could never clear is never signed: the claim goes out without terms.
    */
   private async maybeSignTerms(
     nameHash: Hex,
@@ -314,10 +375,15 @@ export class DomainService {
         nameHash,
         freshNonce,
         { fee: this.config.registrationFee, minDeposit: this.config.registrationMin },
-        { fee: this.config.waivedFee, minDeposit: this.config.waivedMin },
-        this.config.reducedTermsMax,
+        { fee: this.config.earnedFee, minDeposit: this.config.earnedMin },
+        this.config.earnedTagMax,
         earned,
       )
+      if (grant.fee < this.config.registrationSweepFee || grant.minDeposit <= 0n) {
+        throw new Error(
+          "refusing to sign registration terms below the sweep fee or with no opening balance",
+        )
+      }
       const typedData = buildSignedTermsTypedData({
         chainId: this.config.chainId,
         registrationController,
@@ -335,6 +401,7 @@ export class DomainService {
         nonce: grant.nonce.toString(),
         deadline: deadline.toString(),
         signature,
+        reduced: grant.reduced,
       }
     } catch (err) {
       console.error("[domain] terms issuance failed, continuing without terms:", err)

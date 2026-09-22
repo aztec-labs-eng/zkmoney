@@ -59,6 +59,7 @@ import {
 } from "../feePaymentMethod/index.js"
 import { computePublishDaLogEmittedLengths } from "../oxide/publishDaLogs.js"
 import { dedupeByAddressString } from "./teeOperation.js"
+import { assertSigningKeyApproved } from "./teeSignerApproval.js"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import type { BenchmarkFlow } from "@obsidion/core/types"
 import { benchmarkRegistry } from "../obsidion/benchmark/benchmarkRegistry.js"
@@ -319,6 +320,15 @@ export async function buildSponsoredTeeOperation(
     } = signOutput
     const { createdNotes, withdrawals } = tokenOperation
 
+    // The key that signed, checked before any capsule or payload exists; the recipient's PXE would
+    // drop every note signed by an unapproved key. The TEE metadata capsule carries this same key.
+    const signerPublicKey = await assertSigningKeyApproved({
+      signer,
+      node,
+      tokenAddress: tokenContract.address,
+      blockHash: anchorBlockHash,
+    })
+
     const sigCapsules = await Promise.all(
       createdNotes.map((note, j) =>
         buildNoteSignatureCapsule(tokenContract.address, note.randomness, signatures[j]!),
@@ -351,7 +361,7 @@ export async function buildSponsoredTeeOperation(
       ...withdrawalSigCapsules,
     ]
 
-    const teeMetadata = TEEMetadata.fromPublicKey(signer.publicKey, await anchorBlockHeader.hash())
+    const teeMetadata = TEEMetadata.fromPublicKey(signerPublicKey, anchorBlockHash)
     const publishDa = await toCallAndCapsules(
       tokenContract.methods.publish_da!().with({
         capsules: [

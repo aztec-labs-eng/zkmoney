@@ -19,6 +19,34 @@ data "aws_caller_identity" "current" {
   }
 }
 
+data "aws_sns_topic" "prod_alerts" {
+  count = var.environment == "prod" ? 1 : 0
+  name  = "obsidion-prod-alerts-${var.aws_region}"
+}
+
+data "aws_sns_topic" "prod_us_east_1_alerts" {
+  count    = var.environment == "prod" ? 1 : 0
+  provider = aws.us_east_1
+  name     = "obsidion-prod-alerts-us-east-1"
+}
+
+# The campaign API reaches account-service through its one public NAT. Discover the live gateway
+# from the campaign VPC rather than pinning an EIP or reading the other root's whole state. Both
+# lookups require exactly one match, so a missing campaign stack or a later move to HA NAT fails the
+# plan instead of silently putting the wrong address into the WAF trust boundary.
+data "aws_vpc" "launch_campaign" {
+  provider = aws.us_east_1
+
+  tags = { Name = "launch-campaign-${var.environment}" }
+}
+
+data "aws_nat_gateway" "launch_campaign" {
+  provider = aws.us_east_1
+
+  vpc_id = data.aws_vpc.launch_campaign.id
+  state  = "available"
+}
+
 # A thin instantiation of modules/app-tier — one call, per-tier values inline as
 # environment ternaries. Operator knobs stay variables (variables.tf).
 
@@ -56,12 +84,15 @@ module "app_tier" {
   origin_verify_enabled = var.environment == "prod" ? true : false
   # The live tiers carry different strings; WAFv2 updates in place on description change.
   waf_description                 = var.environment == "prod" ? "CloudFront WAF - covers prod account-service and zkmoney-api" : "CloudFront WAF - covers staging account-service and zkmoney-api"
-  backend_waf_count_mode          = var.backend_waf_count_mode
+  backend_waf_count_mode          = coalesce(var.backend_waf_count_mode, var.environment != "prod")
   backend_waf_log_retention_days  = var.environment == "prod" ? 30 : 7
   backend_waf_rate_limit_per_5min = var.backend_waf_rate_limit_per_5min
-  # Temporarily off on prod: the shared ACL sees the /svc proxy's egress, not the viewer's, so
-  # enforcing geo here 403s every proxied request. Revert when #1632 lands.
-  backend_geo_enforce = false
+  backend_forwarded_viewer_proxy_ips = [
+    data.aws_nat_gateway.launch_campaign.public_ip,
+  ]
+  # The fixed tier egress is allowed by identity before geo evaluation, so prod can enforce the
+  # viewer policy without blocking the wallet's /svc proxy (#1632).
+  backend_geo_enforce = var.environment == "prod"
 
   # Manifest-managed secret values are never in Terraform: they live only in SSM (surface:
   # iac/secrets/manifest.json, writer: iac/scripts/seed-secrets.sh), so no value enters TF state.
@@ -72,14 +103,10 @@ module "app_tier" {
   account_service_chain_id     = var.environment == "prod" ? "1" : "11155111"
   address_registry_bucket_name = var.environment == "prod" ? "obsidion-prod-address-registry" : "obsidion-address-registry-staging"
 
-  # zkmoney-api and paylink run the same in both tiers. The profile-dependent services do not:
-  # jwk-cron boots from a profile document and account-service profile mode reads one, so both stay
-  # off on prod until a mainnet profile is authored and a config-service store serves it — which is
-  # also why config-service itself is staging-only for now.
-  enable_oidc_jwk_cron = var.environment == "prod" ? false : true
+  # The cron boots from the tier's config profile; both tiers publish that store.
+  enable_oidc_jwk_cron = true
   enable_zkmoney_api   = true
-  # The store stands up on every tier, including prod: creating the bucket and its distribution is
-  # what a first publish needs, and nothing reads prod's until the consumer gate below flips.
+  # The profile store is the boot source for profile-backed workloads in both tiers.
   enable_config_service = true
   # Flip per tier when the wallet host stands up (staging rehearsal first) — see
   # docs/deploy-runbook.md Part 3.
@@ -96,7 +123,7 @@ module "app_tier" {
   enable_web_wallet_previews                  = var.environment != "prod"
   web_wallet_prod_preview_zone                = var.environment == "prod" ? null : "preview.zk.money"
   web_wallet_prod_preview_campaign_api_domain = var.environment == "prod" ? null : "api.launch.zk.money"
-  web_wallet_waf_count_mode                   = var.web_wallet_waf_count_mode
+  web_wallet_waf_count_mode                   = coalesce(var.web_wallet_waf_count_mode, var.environment != "prod")
   web_wallet_waf_rate_limit_per_5min          = var.web_wallet_waf_rate_limit_per_5min
   web_wallet_geo_enforce                      = var.environment == "prod"
 
@@ -133,15 +160,18 @@ module "app_tier" {
   # WEB_WALLET_CAMPAIGN_URL the wallet build bakes for the tier (docs/deploy-runbook.md §3.4 checks).
   web_wallet_campaign_origin = var.environment == "prod" ? null : "https://launch.staging.zk.money"
 
-  observability_enabled         = true
-  observability_actions_enabled = false
+  observability_enabled                     = true
+  observability_actions_enabled             = var.environment == "prod"
+  observability_notification_topic_arn      = one(data.aws_sns_topic.prod_alerts[*].arn)
+  edge_observability_notification_topic_arn = one(data.aws_sns_topic.prod_us_east_1_alerts[*].arn)
 
   config_service_bucket_name = var.config_service_bucket_name
   # Which document to fetch is an operator knob; which identity the tier accepts is a property of
   # the tier, alongside l2_network above. Keeping them apart is what makes the boot-time comparison
-  # able to catch a tier pointed at the wrong profile. The id names the tier and its rollup
-  # generation, so a rollup migration bumps it here — which is the deliberate redeploy.
-  # The deploy publishes <target>-<MANIFEST_AZTEC_VERSION>.json, so both ids follow the target name.
-  config_profile_id          = var.environment == "prod" ? "prod-v5" : "staging-v5"
+  # able to catch a tier pointed at the wrong profile. The generation is the deploy's
+  # MANIFEST_AZTEC_VERSION (services fetch profiles/<generation>/current.json); the expected id is
+  # <target>-<generation>, which the deploy stamps into the document. A rollup migration bumps both
+  # here — which is the deliberate redeploy.
+  config_profile_generation  = "v5"
   config_expected_profile_id = var.environment == "prod" ? "prod-v5" : "staging-v5"
 }

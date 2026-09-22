@@ -6,8 +6,9 @@
  * data, the same footing as the paylink-web landing beacon (ULT-736). The decision is recorded in
  * README "Analytics and consent".
  *
- * zkmoney-api ingest 401s without x-metrics-key, so pings ride the wallet CDN's /svc/usage proxy,
- * which stamps the key server-side. text/plain keeps the POST CORS-simple (no preflight),
+ * zkmoney-api ingest requires x-metrics-key, so pings use the wallet CDN's /svc/usage proxy.
+ * Its exact /events and /error-reports POST paths bypass page basic auth on the wallet alias;
+ * the proxy adds the ingest key server-side. text/plain keeps the POST CORS-simple (no preflight),
  * keepalive survives navigation, and the proxy returns no Access-Control-Allow-Origin — the
  * response is unreadable by design, so this module is fire-and-forget by construction.
  */
@@ -22,6 +23,8 @@ export type CampaignEvent =
   | "campaign_reserve_failed" // reserve did not complete — props: code (closed set)
   | "campaign_queue_viewed" // queue hub rendered, once per visit
   | "campaign_granted_seen" // granted state rendered, once per visit
+  | "campaign_verified_seen" // past-user verified success page rendered, once per visit
+  | "campaign_tag_claimed_seen" // 3-of-3-friends Tag Claimed page rendered, once per visit
   | "campaign_launch_app_clicked" // "Launch app" CTA → wallet hand-off
 
 export type CampaignProps = Record<string, string | boolean | undefined>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import type { SignInRoute } from "@obsidion/core/types"
 import {
   AccountStorage,
   NetworkStorage,
@@ -188,6 +189,8 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       /** CREATE dispatch: "combined" presents both (iOS 26.4+), the forced variants
        * back the fallback button. Default platform. */
       mode?: "combined" | "platform" | "security-key"
+      /** The device the user picked on the laptop steps, so the browser opens on it. */
+      route?: SignInRoute
       replaceCurrentWallet?: boolean
       /** Post-detect/pre-deploy hook: when a fresh CREATE resolves to a security
        * key, await acknowledgement of the no-backup warning before any on-chain
@@ -266,6 +269,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
           transports,
         } = await authService.createPasskey(accountName, updateStatus, {
           mode: opts?.mode,
+          route: opts?.route,
         })
 
         // No-backup acknowledgement gate: a security-key wallet has no iCloud

@@ -1,3 +1,5 @@
+import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
+import { l1PublicClient } from "../../config/oxideTuple"
 /**
  * Web glue for direct and email-locked ClaimFPC-sponsored paylinks.
  * The sponsored create/claim/view orchestration lives in the
@@ -51,6 +53,7 @@ import {
   readPaylinkNote,
   patchClaimRowMemo,
   paylinkWindows,
+  withdrawalAmounts,
   withdrawalRecipients,
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -60,11 +63,16 @@ import { amountBucket, firePaylinkEvent, paylinkPh, type PaylinkEvent } from "..
 import { getConfig } from "../../config/env"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
-import { claimSponsorContext, claimSponsorRail, noteSubscribed } from "../onboarding/claimSponsorship"
+import {
+  claimSponsorContext,
+  claimSponsorRail,
+  noteSubscribed,
+} from "../onboarding/claimSponsorship"
 import { latestChainSeconds } from "./chainTime"
 import { canCancelAt } from "./claimWindow"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
+import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { runUserFlow } from "../provingGate"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
@@ -675,18 +683,21 @@ export function claimLinkToL1(
 }
 
 /** The swap leg of a link claim, sized off the escrow note's `amount` (the link carries none). */
-export function planLinkClaimSwap(
-  deps: Pick<SponsoredPaylinkDeps, "wallet">,
+export async function planLinkClaimSwap(
+  deps: Pick<SponsoredPaylinkDeps, "wallet" | "contractService">,
+  fragment: string,
   amount: bigint,
   recipient: Address,
   receiveAsset: WithdrawalReceiveAsset,
   quote?: SwapCommit,
 ): Promise<SwapLeg | undefined> {
-  return planSwapLeg(deps.wallet, receiveAsset, recipient, amount, quote)
+  const { note, tuple } = await readPaylinkSource(deps, fragment)
+  if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
+  return planSwapLeg(deps.wallet, receiveAsset, recipient, amount, quote, undefined, tuple)
 }
 
 async function claimLinkToL1Flow(
-  deps: SponsoredPaylinkDeps,
+  liveDeps: SponsoredPaylinkDeps,
   fragment: string,
   recipient: Address,
   screener: AddressScreener,
@@ -699,17 +710,19 @@ async function claimLinkToL1Flow(
 ): Promise<WithdrawalRecord> {
   onStage("building")
   const network = getConfig().network
-  const params = decodePaylinkInline(fragment)
+  const { params, note, tuple } = await readPaylinkSource(liveDeps, fragment)
+  const sourceContext = await historicTokenContext(liveDeps.wallet, liveDeps.account, tuple)
+  const deps = { ...liveDeps, ...sourceContext }
   const flavor: LinkFlavor =
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
   const svc = service(deps)
-  // The burn spends the escrow note and the tip comes off it. A note that cannot clear the tip
-  // would revert, or pay it all to the processor — refuse up front, and take the mined burn's
+  // The burn spends the escrow note and the fee comes off it. A note that cannot clear the fee
+  // would revert, or leave the recipient nothing — refuse up front, and take the mined burn's
   // figures as the truth below.
-  const note = await readPaylinkNote(svc, params)
-  if (!note) throw new Error("Couldn't read this link's balance — try again")
   const amount = note.amount
-  if (amount <= WITHDRAW_PROCESSOR_TIP) {
+  const cut = await fpcFundingCut(l1PublicClient(getConfig()), tuple.portal as Address)
+  const fee = WITHDRAW_PROCESSOR_TIP + cut
+  if (amount <= fee) {
     throw new Error("This link holds too little to cover the withdrawal fee")
   }
   // Same commit-point screen as a balance withdrawal: oxide's relayer enforces the policy at
@@ -718,9 +731,11 @@ async function claimLinkToL1Flow(
   if (!verdict.compliant) {
     throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
   }
-  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
+  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { tuple })
   // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
-  const swap = planned ?? (await planLinkClaimSwap(deps, amount, recipient, receiveAsset, quote))
+  const swap =
+    planned ?? (await planLinkClaimSwap(deps, fragment, amount, recipient, receiveAsset, quote))
+  assertPaylinkSwapSource(swap, tuple)
   const store = getWithdrawalStore()
   await store.load()
   const token = await deps.tokenService.fetchTokenInformation()
@@ -735,11 +750,14 @@ async function claimLinkToL1Flow(
     recipientAlias: recipientAlias?.trim() || undefined,
     source: "paylink",
     paylinkId: paylinkIdentity(params),
-    amount: formatUnits(amount - WITHDRAW_PROCESSOR_TIP, decimals),
+    amount: formatUnits(amount - fee, decimals),
+    rawAmount: amount.toString(),
+    processorTip: WITHDRAW_PROCESSOR_TIP.toString(),
+    fpcFundingCut: cut.toString(),
     tokenSymbol: token.symbol,
     phase: "submitting",
     startTime: Date.now(),
-    deployment: await currentDeployment(),
+    deployment: await currentDeployment(tuple),
     ...swapRecordFields(swap, quote),
   })
   let burn: { txHash: string; blockNumber: number }
@@ -754,7 +772,7 @@ async function claimLinkToL1Flow(
       {
         processorTip: WITHDRAW_PROCESSOR_TIP,
         proverTip: 0n,
-        ...(swap ? { teeUnsignedInteractions: [swap.broadcast] } : {}),
+        withdrawal: { tuple, ...(swap ? { swap: swap.plan.escrowArgs } : {}) },
       },
       sponsor,
       { operationId, zkProof },
@@ -780,7 +798,7 @@ async function claimLinkToL1Flow(
   // Mined. The burn is irreversible, so nothing below may fail the record: the tracker resumes
   // from `l2_mined` on the next boot if any of the bookkeeping throws.
   onStage("submitting")
-  const published = await publishedBurn(deps.wallet.node, burn.txHash).catch(() => undefined)
+  const published = await publishedBurn(deps.wallet.node, burn.txHash, tuple).catch(() => undefined)
   const mined = await store.markMined(
     localId,
     burn.txHash,
@@ -792,10 +810,7 @@ async function claimLinkToL1Flow(
     if (published && published.amount !== amount) {
       await store.patch(localId, {
         phase: mined.phase,
-        amount: formatUnits(
-          published.amount - published.processorTip - published.proverTip,
-          decimals,
-        ),
+        amount: withdrawalAmounts(mined).netDisplay,
       })
     }
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
@@ -852,10 +867,7 @@ export async function refundDepsForRow(
   }
   const historic = await findHistoricTuple(tokenAddress)
   if (!historic) {
-    console.warn(
-      `[paylink] refund token ${tokenAddress} is not a listed deployment; using live deps`,
-    )
-    return { deps }
+    throw new Error(`The refund token ${tokenAddress} has no available deployment`)
   }
   const context = await historicTokenContext(deps.wallet, deps.account, historic)
   return { deps: { ...deps, ...context }, tuple: historic }
@@ -1019,6 +1031,7 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
       ...link,
       status: "unclaimed",
       amount: formatUnits(resolved.note.amount, decimals),
+      tokenAddress: resolved.note.tokenAddress.toString(),
       claimableFrom: resolved.note.claimableFrom,
       memo: resolved.memo,
       email: resolved.email,

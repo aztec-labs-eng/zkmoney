@@ -20,7 +20,7 @@ Existing exceptions (the mobile JSI forks under `packages/mobile/{aztec,noir}/**
 
 Always raise pull requests as drafts (`gh pr create --draft`).
 
-If you want to see CI feedback before the PR is ready for a review apply `ci-draft` label with `gh pr edit --add-label ci-draft`.
+If you want to see CI feedback before the PR is ready for review, ask the user whether you may apply the `ci-draft` label. Apply it only after the user explicitly agrees (`gh pr edit --add-label ci-draft`).
 
 ## Style
 

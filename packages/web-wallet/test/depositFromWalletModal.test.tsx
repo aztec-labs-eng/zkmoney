@@ -1,6 +1,6 @@
 /**
  * The wallet-funding sheet's gates: the charged total (amount + fee) against the wallet's balance,
- * the fee having loaded, screening, and the confirm step — the guards the Receive screen used to own.
+ * the fee having loaded, the per-transaction cap, screening, and the confirm step.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -167,6 +167,25 @@ describe("DepositFromWalletModal", () => {
     expect(button("Deposit money").disabled).toBe(true)
   })
 
+  it("refuses a send over the cap and names the maximum it will take", async () => {
+    const { TX_AMOUNT_CAP } = await import("@obsidion/sdk")
+    const { DEFAULT_DECIMALS } = await import("@obsidion/core/constants")
+    const { formatUnits } = await import("viem")
+    const cap = formatUnits(TX_AMOUNT_CAP, DEFAULT_DECIMALS)
+    balance.current = holds("5000")
+
+    await render("0.5")
+    await type(String(Number(cap) + 1))
+    expect(button("Deposit money").disabled).toBe(true)
+    expect(container.textContent).toContain("$2583")
+    // Nothing lands, so nothing is quoted as received either.
+    expect(container.textContent).toContain("$--")
+
+    await type(cap)
+    expect(container.textContent).not.toContain("Deposit up to")
+    expect(button("Deposit money").disabled).toBe(false)
+  })
+
   it("is gated on the sender clearing screening", async () => {
     screening.cleared = false
     await render("0.5")
@@ -225,9 +244,8 @@ describe("DepositFromWalletModal", () => {
     await type("2")
     await act(async () => button("Deposit money").click())
     await act(async () => button("Confirm deposit").click())
-    expect(onSent).toHaveBeenCalledWith(
-      expect.objectContaining({ txHash: "0xabc", amount: "2.5", fee: "0.5" }),
-    )
+    // The charged amount is the whole figure the caller needs; the fee is already inside it.
+    expect(onSent).toHaveBeenCalledWith(expect.objectContaining({ txHash: "0xabc", amount: "2.5" }))
     expect(onSendFailed).toHaveBeenCalled()
     // A reverted confirmation is a failure, never a funded funnel step.
     expect(fireEvent).not.toHaveBeenCalledWith("deposit_funded", expect.anything())

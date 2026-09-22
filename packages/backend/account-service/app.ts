@@ -54,6 +54,7 @@ const ACCOUNT_ROUTES = new Set([
   "/domain/available",
   "/domain/account",
   "/domain/sign",
+  "/domain/reservation",
   "/domain/entitlements",
 ])
 
@@ -324,6 +325,7 @@ async function main() {
       console.log("  GET  /domain/info")
       console.log("  GET  /domain/available")
       console.log("  POST /domain/sign")
+      console.log("  POST /domain/reservation")
     }
     console.log("\nPress Ctrl+C to stop\n")
   })

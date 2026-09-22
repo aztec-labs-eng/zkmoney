@@ -1,7 +1,8 @@
 /**
  * Campaign facts forwarder (ULT-776): copies the durable Postgres milestones — signups, grants,
- * rewards, eligibility claims, invite visits/referrals, push receipts — into the shared PostHog
- * project as `campaign_*` events, so the ULT-451 queue-mechanics metrics are answerable there.
+ * rewards, eligibility claims, invite visits/referrals/reservations, push receipts — into the
+ * shared PostHog project as `campaign_*` events, so the ULT-451 queue-mechanics metrics are
+ * answerable there.
  *
  * Postgres stays authoritative; PostHog is a disposable copy (`--reset` drops the cursors and
  * rebuilds it from scratch). Each stream keeps a (last_ts, last_id) cursor in
@@ -100,6 +101,11 @@ const STREAMS: FactStream[] = [
     name: "invite_converted",
     sql: `select "id", "created_at" as "ts" from "invite_referral"`,
     toEvent: () => ({ event: "campaign_invite_converted", properties: {} }),
+  },
+  {
+    name: "invite_reserved",
+    sql: `select "id", "reserved_at" as "ts" from "invite_referral" where "reserved_at" is not null`,
+    toEvent: () => ({ event: "campaign_invite_reserved", properties: {} }),
   },
   {
     name: "push_delivered",

@@ -3,6 +3,7 @@ import {
   PASSKEY_IDENTITY_MAP_KEY,
   WEB_STORAGE_PREFIX,
   WebStorageAdapter,
+  holdsAccountRecords,
 } from "../src/platform/storage/WebStorageAdapter"
 import { clearActiveStorage, setActiveStorageId } from "../src/platform/storage/activeStorage"
 
@@ -83,6 +84,41 @@ describe("WebStorageAdapter", () => {
     expect(await adapter.getItem("k")).toBe("b")
     expect(localStorage.getItem("obsidion.aaa.k")).toBe("a")
     expect(localStorage.getItem("obsidion.bbb.k")).toBe("b")
+  })
+
+  describe("holdsAccountRecords", () => {
+    const ID = "ab".repeat(32)
+
+    it("finds a key written under that account", async () => {
+      bind(ID)
+      await adapter.setItem("obsidion_contacts", "A")
+      expect(holdsAccountRecords(ID)).toBe(true)
+    })
+
+    it("ignores another account's keys", async () => {
+      bind("cd".repeat(32))
+      await adapter.setItem("obsidion_contacts", "C")
+      expect(holdsAccountRecords(ID)).toBe(false)
+    })
+
+    it("ignores shared keys and keys written with no account", async () => {
+      bind(ID)
+      await adapter.setItem(PASSKEY_IDENTITY_MAP_KEY, "shared")
+      await adapter.setItem("obsidion_config:analyticsAsked", "true")
+      bind(null)
+      await adapter.setItem("obsidion_withdrawals", "{}")
+      expect(holdsAccountRecords(ID)).toBe(false)
+    })
+
+    it("ignores an id that only starts the same way", () => {
+      localStorage.setItem(`${WEB_STORAGE_PREFIX}${ID}0.obsidion_contacts`, "A")
+      expect(holdsAccountRecords(ID)).toBe(false)
+    })
+
+    it("answers no for empty storage", () => {
+      localStorage.clear()
+      expect(holdsAccountRecords(ID)).toBe(false)
+    })
   })
 
   describe("watch", () => {

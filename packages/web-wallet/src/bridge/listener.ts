@@ -38,6 +38,7 @@ export function installBridge(win: Window, env: BridgeEnv, seams: BridgeSeams = 
         credentialId: m.credentialId,
         pubkeyHex: `0x${m.pubkeyHex}`,
         candidates: m.candidates,
+        ...(m.transports ? { transports: m.transports } : {}),
       })
     } catch {
       return

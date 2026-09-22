@@ -1,14 +1,16 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type ConsoleMessage, type Page } from "@playwright/test"
 import {
   addVirtualAuthenticator,
   afterApprovingAgain,
   assertionCount,
-  continuePastPhoneSteps,
+  continueSignIn,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
+  hideL1AccountCode,
   wipeBrowserData,
 } from "../support/browser"
-import { onboard } from "../support/onboarding"
+import { L1_RPC } from "../support/l1"
+import { onboard, pendingRegistrationRecord } from "../support/onboarding"
 import { depositIntoWallet, navigateTo, pollBalance, walletBalance } from "../support/wallet"
 
 /**
@@ -28,9 +30,9 @@ import { depositIntoWallet, navigateTo, pollBalance, walletBalance } from "../su
  * after their registration credit lands, and poll for `baseline + SEND_AMOUNT`. Anything looser
  * passes on that credit alone and proves nothing.
  *
- * The coda wipes the sender's browser and signs back in through /enter. The account has
- * transacted, so it says which of the passkey signature's two candidate keys it enabled, and the
- * sign-in costs exactly one assertion; the recovered signer then sends again.
+ * The coda wipes the sender's browser and signs back in through /enter with the sender's L1 account
+ * hidden, so nothing names the passkey's key and a second assertion recovers it; the recovered
+ * signer then sends again. The one-prompt sign-in is claim.spec's.
  */
 const DEPOSIT_TOKENS = 40n
 const SEND_AMOUNT = 12
@@ -96,16 +98,35 @@ test("send: a tag resolved from the registry is paid over the sponsored rail", a
     timeout: 60_000,
   })
 
-  // Sign back in on a wiped browser: two assertions settle the key, then the recovered signer
-  // sends again.
+  // Sign back in on a wiped browser with the L1 account hidden: two assertions settle the key, then
+  // the recovered signer sends again.
+  const senderAccount = (await pendingRegistrationRecord(page))?.account.toLowerCase()
+  expect(senderAccount, "the sender's registration record names its L1 account").toBeTruthy()
   await wipeBrowserData(context, page)
   await page.goto("/")
   await expect(page.getByTestId("unlock-access")).toBeVisible({ timeout: 180_000 })
   const signedBefore = await assertionCount(authenticator)
-  await page.goto("/enter")
-  await continuePastPhoneSteps(page, 180_000)
-  const accountFound = page.getByRole("textbox", { name: "Your tag" })
-  await afterApprovingAgain(page, accountFound, 180_000)
+  const hidden = await hideL1AccountCode(page, L1_RPC)
+  const installedKeyWarnings: string[] = []
+  const onConsole = (msg: ConsoleMessage) => {
+    if (msg.text().includes("installed passkey key:")) installedKeyWarnings.push(msg.text())
+  }
+  page.on("console", onConsole)
+  // The confirm step's field: the sign-in screen that precedes the prompt has one by the same name.
+  const accountFound = page.getByTestId("confirm-tag").getByRole("textbox", { name: "Your tag" })
+  try {
+    await page.goto("/enter")
+    await continueSignIn(page, 180_000)
+    await afterApprovingAgain(page, accountFound, 180_000)
+  } finally {
+    page.off("console", onConsole)
+    await hidden.restore()
+  }
+  // The fallback came from the hidden account, not from a slow or failed read.
+  expect(hidden.deployed, "the sender's L1 account code read was not rewritten").toContain(
+    senderAccount,
+  )
+  expect(installedKeyWarnings).toEqual([])
   expect((await assertionCount(authenticator)) - signedBefore).toBe(2)
   await accountFound.fill(senderTag)
   await page.getByRole("button", { name: "Login" }).click()

@@ -4,6 +4,7 @@ import { customSession } from "better-auth/plugins"
 import { siwe } from "better-auth/plugins/siwe"
 import { recoverMessageAddress } from "viem"
 import { CAMPAIGN_SIWE_CHAIN_ID } from "../registration/siweMessage"
+import { resolveCamp } from "./campaignStatus"
 import type { CryptoAdapter } from "./crypto"
 import type { Db } from "./db"
 import { createDb } from "./db"
@@ -16,6 +17,7 @@ import {
 } from "./invites"
 import { migrate } from "./migrate"
 import { createOgImageService, type OgImageService } from "./og-image"
+import { ENTITLEMENT_PUSH_TIMEOUT_MS } from "./registration"
 import { awardReward } from "./rewards"
 
 export interface AuthConfig {
@@ -80,8 +82,8 @@ export const authSchemaOptions = {
     },
     additionalFields: {
       contactEmail: { type: "string", required: false, fieldName: "email" },
-      // The picked name (registration-fee.md Campaign); client-settable via update-user once a
-      // reservation succeeds — see the update hook below.
+      // The picked name (registration-fee.md Campaign), bound by the reserve proxy on the claim
+      // server's 200 (src/api/reservations.ts); update-user may only restate it — see app.ts.
       handle: { type: "string", required: false },
       // Set by the eligibility claim endpoint (raw SQL, server/eligibility.ts) when a verified
       // proof awards the category; the update hook below freezes them against client writes.
@@ -189,9 +191,13 @@ export function createAuth(config: AuthConfig) {
     plugins: [
       createCampaignSiwePlugin(config.baseURL),
       // get-session (the HTTP endpoint and server-side auth.api.getSession alike) answers with
-      // only what is consumed: the app shell reads name/image/handle and the invite counters,
-      // our endpoints read id and handle. The session record (token included) never leaves the
-      // server.
+      // only what is consumed: the app shell reads name/image/handle, the invite counters and
+      // whether the tag is earned, our endpoints read id and handle. The session record (token
+      // included) never leaves the server.
+      //
+      // `tagEarned` comes from `resolveCamp`, the same rows the entitlement pushed to
+      // account-service is decided from, so the price a screen shows is the price the signer will
+      // quote.
       customSession(async ({ user }) => {
         const u = user as typeof user & {
           handle?: string | null
@@ -206,6 +212,10 @@ export function createAuth(config: AuthConfig) {
             handle: u.handle ?? null,
             inviteCountGeneral: u.inviteCountGeneral ?? 0,
             inviteCountShareOnX: u.inviteCountShareOnX ?? 0,
+            // A failed read prices the standard ask; it never signs the user out.
+            tagEarned: await resolveCamp(config.db, u.id)
+              .then((c) => c !== null)
+              .catch(() => false),
           },
         }
       }),
@@ -312,6 +322,8 @@ export interface CampaignContext {
   rateLimitPepper: string
   /** Shared bearer token for account-service's entitlements route; "" skips the write. */
   entitlementsToken: string
+  /** Bound on one entitlement push (src/api/registration.ts); the push runs inside user requests. */
+  entitlementsTimeoutMs: number
   /** True only for the in-process vite dev server, which is what gates the dev-only routes. */
   localDev: boolean
 }
@@ -376,6 +388,7 @@ export async function createServerContext(deps: ServerContextDeps): Promise<Serv
     trustedProxyToken: env.trustedProxyToken,
     rateLimitPepper: env.authSecret,
     entitlementsToken: env.entitlementsToken,
+    entitlementsTimeoutMs: ENTITLEMENT_PUSH_TIMEOUT_MS,
     localDev: !env.deployed,
   }
   return { auth, db, campaign }

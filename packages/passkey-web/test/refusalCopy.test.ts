@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest"
 import * as errors from "../src/policy/passkeyErrors.js"
 import {
   IOS_FLOOR_COPY,
+  MISMATCH_COPY,
   PHONE_STEPS_COPY,
   REFUSAL_FALLBACK,
   REFUSAL_ROWS,
+  SIGN_IN_SHEET_COPY,
   refusalFor,
   stepsCopyFor,
 } from "../src/policy/refusalCopy.js"
@@ -14,6 +16,7 @@ const POLICY_ERRORS = [
   errors.PhoneRequiredError,
   errors.LocalPasskeyRequiredError,
   errors.DeviceBoundPasskeyError,
+  errors.IncompleteCreationError,
   errors.NoPrfError,
   errors.SingleSaltProviderError,
   errors.NoWalletForPasskeyError,
@@ -71,16 +74,14 @@ describe("refusalFor", () => {
 })
 
 describe("copy", () => {
-  it("carries the two steps, a caption and a cancel, naming both routes", () => {
+  it("carries the two creation steps, a caption and a cancel, naming both routes", () => {
     expect(PHONE_STEPS_COPY.caption).toContain("passkey")
     expect(PHONE_STEPS_COPY.cancelLabel).toBe("Cancel")
-    for (const steps of [PHONE_STEPS_COPY.signInSteps, PHONE_STEPS_COPY.createSteps]) {
-      expect(steps).toHaveLength(2)
-      // A laptop cannot tell where the passkey lives, so neither route may be the only one offered.
-      const shown = [...steps, PHONE_STEPS_COPY.caption].join(" ")
-      expect(shown).toMatch(/phone/i)
-      expect(shown).toMatch(/security key/i)
-    }
+    expect(PHONE_STEPS_COPY.createSteps).toHaveLength(2)
+    // A laptop cannot tell where the passkey will live, so neither route may be the only one offered.
+    const shown = [...PHONE_STEPS_COPY.createSteps, PHONE_STEPS_COPY.caption].join(" ")
+    expect(shown).toMatch(/phone/i)
+    expect(shown).toMatch(/security key/i)
   })
 
   it("never asks a user who is signing up for the passkey they signed up with", () => {
@@ -98,19 +99,35 @@ describe("copy", () => {
     expect(PHONE_STEPS_COPY.noPhone.routes.map((route) => route.hint)).toEqual(["security-key"])
   })
 
+  it("the sign-in sheet names one action and promises no device", () => {
+    expect(SIGN_IN_SHEET_COPY.title).toBe("Sign in")
+    expect(SIGN_IN_SHEET_COPY.continueLabel).toBe("Continue")
+    expect(SIGN_IN_SHEET_COPY.cancelLabel).toBe("Cancel")
+    // The browser's chooser lists whatever holds the passkey, so the sheet must not steer to one.
+    expect(SIGN_IN_SHEET_COPY.subtitle).toMatch(/passkey/i)
+    expect(SIGN_IN_SHEET_COPY.subtitle).not.toMatch(/phone|security key|this computer|QR/i)
+  })
+
+  it("the mismatch verdicts: the certain wrong key has no retry and points at Show passkeys; the weaker one keeps retry", () => {
+    // The same copy would answer a retry; another device is picked in the browser's full chooser.
+    expect(MISMATCH_COPY["wrong-key"].retry).toBe(false)
+    expect(MISMATCH_COPY["wrong-key"].message).toMatch(/wrong key/i)
+    expect(MISMATCH_COPY["wrong-key"].message).toMatch(/Show passkeys/)
+    expect(MISMATCH_COPY["wrong-key"].message).toMatch(/phone or a security key/i)
+    expect(MISMATCH_COPY["not-reproduced"].retry).toBe(true)
+  })
+
   it("names the iOS floor", () => {
     expect(IOS_FLOOR_COPY).toContain("18.4")
   })
 
   it("offers security-key steps where no phone can be reached", () => {
     const { noPhone } = PHONE_STEPS_COPY
-    expect(noPhone.signInSteps).toHaveLength(2)
     expect(noPhone.createSteps).toHaveLength(2)
     // What the user is told to do may not name a route this browser lacks; the caption may still
     // explain why the phone is out.
     const todo = [
       noPhone.hero.title,
-      ...noPhone.signInSteps,
       ...noPhone.createSteps,
       ...noPhone.routes.map((route) => route.label),
     ].join(" ")

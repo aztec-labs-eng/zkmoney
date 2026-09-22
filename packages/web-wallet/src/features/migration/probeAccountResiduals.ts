@@ -1,3 +1,4 @@
+import { getWebSipaBroadcasterArtifact } from "../../config/classArtifacts"
 /**
  * Session wiring for historic residual detection: read the manifest's other same-rollup entries,
  * bind the unlocked wallet's stealth key / PXE / L1 client, and run `probeHistoricResiduals`.
@@ -10,6 +11,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   AppNotificationStore,
   type CheckSpent,
+  deploymentScanRange,
   deriveRefundableSipaSources,
   deriveStealthKey,
   PendingPaylinkMigrationService,
@@ -17,15 +19,16 @@ import {
   setupSipaDiscovery,
   TransactionStorage,
   WithdrawalStorage,
+  deriveBootstrapKey,
 } from "@obsidion/front-core"
 import {
   fetchSipaNotes,
-  getSipaBroadcasterArtifact,
   IntraRollupMigrationService,
   isSipaDepositClaimed,
   SIPABroadcasterContract,
   type ObsidionAccount,
   type ObsidionWallet,
+  predictAccountAddress,
 } from "@obsidion/sdk"
 import { erc20Abi, type Address } from "viem"
 import { getConfig } from "../../config/env"
@@ -33,7 +36,6 @@ import { l1PublicClient } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { latestChainSeconds } from "../paylink/chainTime"
-import { findDeployBlock } from "./findDeployBlock"
 import {
   countPendingWithdrawals,
   probeHistoricResiduals,
@@ -96,7 +98,6 @@ export async function probeAccountResiduals(
     await account.makeDepositSpendMetadataResolver()
   )(recipient as never)
   const scanHead = await publicClient.getBlockNumber({ cacheTime: 0 })
-  const broadcasterArtifact = await getSipaBroadcasterArtifact()
   const found = await probeHistoricResiduals({
     wallet,
     account,
@@ -106,12 +107,10 @@ export async function probeAccountResiduals(
     rows: await transactions.getTransactions(),
     nowSec: chainSec,
     sipaDiscovery: {
-      scanRange: async (tuple) => ({
-        fromBlock: await findDeployBlock(publicClient, tuple.portal, scanHead),
-        toBlock: scanHead,
-      }),
+      scanRange: (tuple) => deploymentScanRange(publicClient, tuple, scanHead),
       sources: async (tuple) => {
         const { broadcaster } = await setupSipaDiscovery({
+          artifactFor: (address) => getWebSipaBroadcasterArtifact(wallet, address),
           pxe: wallet.pxe as never,
           node: wallet.node as never,
           publicClient,
@@ -121,7 +120,7 @@ export async function probeAccountResiduals(
         })
         const contract = SIPABroadcasterContract.at(
           broadcaster,
-          broadcasterArtifact,
+          await getWebSipaBroadcasterArtifact(wallet, broadcaster),
           wallet as never,
         )
         const notes = await fetchSipaNotes(contract, recipient as never)
@@ -133,6 +132,15 @@ export async function probeAccountResiduals(
           recipientL2Address: recipient.toString(),
           stealthPublicKey,
           tuple,
+          // An account-protocol deployment commits its SIPAs to the owner's L1 account.
+          recoveryAccount:
+            tuple.sipaRecoveryProtocol === "account" && tuple.accountFactory
+              ? await predictAccountAddress(
+                  publicClient,
+                  tuple.accountFactory as Address,
+                  deriveBootstrapKey(msk).address,
+                )
+              : undefined,
         })
       },
       balance: (tuple, sipaAddress) =>

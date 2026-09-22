@@ -30,13 +30,71 @@ describe("passkey environment", () => {
     localStorage.clear()
   })
 
-  it("builds exactly the schema, with unknown standing in for a missing manager id", () => {
+  it("builds exactly the schema, with unknown standing in for a missing id or label", () => {
     const record = buildPasskeyEnvironment({ posture: "laptop", userAgent })
     expect(Object.keys(record).sort()).toEqual(SCHEMA)
     expect(record.aaguid).toBe("unknown")
-    expect(buildPasskeyEnvironment({ aaguid: "abc", posture: "phone", userAgent }).aaguid).toBe(
-      "abc",
+    expect(record.attachment).toBeUndefined()
+    const created = buildPasskeyEnvironment({ created: {}, posture: "laptop", userAgent })
+    expect(created.attachment).toBe("unknown")
+    const full = buildPasskeyEnvironment({
+      aaguid: "abc",
+      created: { attachment: "platform", transports: ["hybrid", "internal"] },
+      posture: "phone",
+      userAgent,
+    })
+    expect(full.aaguid).toBe("abc")
+    expect(full.attachment).toBe("platform")
+    expect(full.transports).toEqual(["hybrid", "internal"])
+  })
+
+  it("keeps the creation's label and transports across the assertion records that follow", async () => {
+    await recordPasskeyEnvironment(
+      { created: { attachment: "platform", transports: ["hybrid"] }, posture: "laptop" },
+      KEY,
     )
+    await recordPasskeyEnvironment({ aaguid: "abc", posture: "laptop" }, KEY)
+    expect(lastPasskeyEnvironment(KEY)).toMatchObject({
+      aaguid: "abc",
+      attachment: "platform",
+      transports: ["hybrid"],
+    })
+    // A later creation replaces them.
+    await recordPasskeyEnvironment({ created: {}, posture: "laptop" }, KEY)
+    expect(lastPasskeyEnvironment(KEY)?.attachment).toBe("unknown")
+    expect(lastPasskeyEnvironment(KEY)?.transports).toBeUndefined()
+  })
+
+  it("an assertion naming another provider does not wear the creation's fields", async () => {
+    await recordPasskeyEnvironment(
+      {
+        aaguid: "apple",
+        created: { attachment: "platform", transports: ["hybrid"] },
+        posture: "laptop",
+      },
+      KEY,
+    )
+    await recordPasskeyEnvironment({ aaguid: "key", posture: "laptop" }, KEY)
+    expect(lastPasskeyEnvironment(KEY)).toMatchObject({ aaguid: "key" })
+    expect(lastPasskeyEnvironment(KEY)?.attachment).toBeUndefined()
+    expect(lastPasskeyEnvironment(KEY)?.transports).toBeUndefined()
+  })
+
+  it("reads a record written before there was a label", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        aaguid: "unknown",
+        osFamily: "macos",
+        osVersionReported: "10.15.7",
+        browserFamily: "safari",
+        browserVersionReported: "18.6",
+        posture: "laptop",
+      }),
+    )
+    const old = lastPasskeyEnvironment(KEY)
+    expect(old?.browserVersionReported).toBe("18.6")
+    expect(old?.attachment).toBeUndefined()
   })
 
   it("records the latest environment under the given key and reads it back", async () => {

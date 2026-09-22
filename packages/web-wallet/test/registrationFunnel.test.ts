@@ -18,17 +18,22 @@ describe("registration funnel reporters", () => {
   })
 
   it("each lap emits once per key, across surfaces and durations rounded non-negative", () => {
-    reportRegistrationDepositShown(ADDR)
-    reportRegistrationDepositShown(ADDR)
+    reportRegistrationDepositShown(ADDR, "earned_tag")
+    reportRegistrationDepositShown(ADDR, "earned_tag")
     reportRegistrationDepositFunded(ADDR, 45_000.6)
     reportRegistrationDepositFunded(ADDR, 90_000)
     reportRegistrationDepositSwept("acct", -5)
     reportRegistrationDepositSwept("acct", 10)
     expect(fireEvent.mock.calls).toEqual([
-      ["registration_deposit_shown"],
+      ["registration_deposit_shown", { kind: "earned_tag" }],
       ["registration_deposit_funded", { duration_ms: 45_001 }],
       ["registration_deposit_swept", { duration_ms: 0 }],
     ])
+  })
+
+  it("names no kind while the schedule that settles it is unread", () => {
+    reportRegistrationDepositShown(`0x${"f7".repeat(20)}`)
+    expect(fireEvent.mock.calls).toEqual([["registration_deposit_shown", undefined]])
   })
 
   it("the latch persists in localStorage so a reload (fresh module memory) stays deduped", () => {

@@ -5,9 +5,9 @@ with the passkeys they registered on the hosted wallet still working.
 
 This README is for developers building and releasing the app. For the other audiences:
 
-- [USER-GUIDE.md](./USER-GUIDE.md) — end-user guide: what the app does, caveats, troubleshooting.
-- [HOW-IT-WORKS.md](./HOW-IT-WORKS.md) — detailed explanation of the origin trick, written for users
-  who want to understand what the app does to their machine.
+- [USER-GUIDE.md](./USER-GUIDE.md) — pointer; the guide lives in `desktop-download-web/content/desktop.md`.
+- [HOW-IT-WORKS.md](./HOW-IT-WORKS.md) — pointer; the explanation of the origin trick lives in
+  `desktop-download-web/content/how-it-works.md`.
 
 Both docs are also published on the download page (`packages/desktop-download-web` bundles them at
 build time and serves them at `download.zk.money/guide` and `/how-it-works`) — edits here go live on
@@ -60,7 +60,7 @@ npm run build:web
 # e.g. testnet — the same values deploy-web-wallet.yml bakes (account-service is optional); the two RPC URLs
 # are keyed-provider secrets:
 VITE_NETWORK=testnet VITE_NODE_URL=https://… VITE_L1_RPC_URL=https://… \
-  VITE_CONFIG_PROFILE_URL=https://cdn.staging.zk.money/profiles/staging-v5.json \
+  VITE_CONFIG_PROFILE_URL=https://cdn.staging.zk.money/profiles/v5/current.json \
   VITE_CONFIG_EXPECTED_PROFILE_ID=staging-v5 \
   VITE_ACCOUNT_SERVICE_URL=https://account.staging.zk.money \
   VITE_PASSKEY_ENVIRONMENT=staging \
@@ -88,7 +88,7 @@ stable — it's part of the origin, so it partitions storage and anchors the loc
 the loser gets a fatal "listen EADDRINUSE: address already in use 127.0.0.1:5173" at startup, and
 the app must not silently move ports, since in localhost mode the port is part of the origin and a
 different one would present an empty wallet. Shipped tier builds are immune: their composed config
-sets `localPort: 0` (any free port), which is why this failure is absent from USER-GUIDE.md. Any
+sets `localPort: 0` (any free port), which is why this failure is absent from the user guide. Any
 real hostname gets the MAP rule so the production origin resolves to the local server (the port
 disappears behind `:443`, so `localPort: 0` = any free port is fine); on testnet the enclave proxy
 target is the oxide TEE ELB — the same literal as web-wallet's `vercel.json` rewrite.
@@ -169,7 +169,7 @@ To change deployment tier, set `VITE_PASSKEY_ENVIRONMENT` and `DESKTOP_PAGE_HOST
 ## Security notes
 
 User-facing caveats (single window, per-profile state, per-platform passkey availability) live in
-[USER-GUIDE.md](./USER-GUIDE.md). The developer-relevant ones:
+`desktop-download-web/content/desktop.md`. The developer-relevant ones:
 
 - **The local bundle executes under the production origin.** Treat packaging, signing, and
   distribution of this app as security-critical: whoever can modify the bundle can act as the wallet
@@ -265,9 +265,9 @@ one-time setup); until then its deploy workflow skips PR previews with a notice 
 A `dl.zk.money`-style redirect subdomain to the GitHub release is likewise optional (a redirect rule
 on the Vercel project — no AWS) and not set up yet.
 
-One maintenance note: the download-verification commands live in two places — USER-GUIDE.md
-("Verifying your download", the canonical copy) and `packages/desktop-download-web/src/platform.ts`
-— and must stay identical.
+One maintenance note: the download-verification commands live in two places —
+`packages/desktop-download-web/content/desktop.md` ("Verifying your download", the canonical copy)
+and `packages/desktop-download-web/src/platform.ts` — and must stay identical.
 
 ## Follow-ups
 

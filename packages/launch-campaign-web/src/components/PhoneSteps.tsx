@@ -63,9 +63,10 @@ function WarningMark() {
 }
 
 /**
- * The two things a laptop user does next, shown before every ceremony. Copy and the choice between
- * its variants come from the package, so both web fronts say the same thing; the numbered rows use
- * the design-system classes the campaign already loads.
+ * The two things a laptop user does next, shown before a sign-up's ceremony; the route they pick
+ * rides into it. A sign-in shows no sheet: it names no route. Copy and the choice between its
+ * variants come from the package, so both web fronts say the same thing; the numbered rows use the
+ * design-system classes the campaign already loads.
  */
 export function PhoneSteps({
   onChoose,

@@ -1,10 +1,10 @@
 name: CI — Unit + Isolation Tests
 
-# Four unrelated suites share one matrix because they share one setup shape; the per-suite
-# flags gate the extra steps only some of them need.
+# Reached only through ci.yml, which owns the triggers and path and draft gating — a direct
+# trigger here would double every run.
 #
-# Reached only through ci.yml, which owns the triggers and the path and draft gating — a
-# direct trigger here would double every run.
+# Keep the one genuinely heavy setup (mobile + oxide) separate, and run independent suites as
+# parallel steps after their shared prerequisites have been built once.
 
 on:
   workflow_call:
@@ -17,81 +17,86 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: ${{ matrix.suite.name }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  light:
+    name: Lightweight suites
+    runs-on: gantry-x64-8cpu
+    timeout-minutes: 15
 
-    strategy:
-      fail-fast: false
-      matrix:
-        suite:
-          # ── Backend services ─────────────────────────────────────────────
-          # Node-only — no Aztec, Foundry or oxide submodule.
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup pnpm store
+        run: .github/scripts/setup-pnpm.sh
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Install root workspace
+        run: pnpm install --frozen-lockfile
+
+      # Build shared outputs before parallel execution. In particular, publish-manifest reads the
+      # config-client dist and zkmoney-api reads service-runtime; building inside their test steps
+      # would race the packages' own tests and typechecks on the shared filesystem.
+      - name: Build shared prerequisites
+        run: |
+          pnpm --filter @obsidion/core build
+          pnpm --filter @obsidion/config-client build
+          pnpm --filter @obsidion/passkey-web build
+          pnpm --filter @obsidion/service-runtime build
+
+      # These suites have no sandbox, ports or shared mutable runtime state. GitHub runs at most ten
+      # background steps at once and queues the rest; the implicit wait reports a failure only after
+      # every suite has finished.
+      - parallel:
           - name: config-client
-            build_core: true
             run: cd packages/config-client && pnpm test && pnpm typecheck:test
 
-          # ── Browser passkey policy ───────────────────────────────────────
-          # The leaf both web fronts run their passkey rules from (the web wallet and the launch
-          # campaign). Its isolation test reads the built dist, so the lane builds first.
           - name: passkey-web
-            build_core: true
-            run: cd packages/passkey-web && pnpm build && pnpm test && pnpm typecheck:test
+            run: cd packages/passkey-web && pnpm test && pnpm typecheck:test
 
           - name: config-service-host
-            build_core: true
-            # `build` is this package's typecheck (tsc --noEmit) — the sandbox-profile generator has
-            # no other gate.
-            run: cd packages/backend/config-service && pnpm test && pnpm build
+            # Call Vitest directly: this package's pretest rebuilds config-client and core, which
+            # would delete their dist directories while sibling steps are reading them.
+            run: cd packages/backend/config-service && pnpm exec vitest run && pnpm build
 
-          # Boot-time plumbing every backend service loads before it serves: the SSM secrets
-          # loader and the fail-closed FPC password check. Node-only, no workspace build.
+          - name: publish-manifest
+            run:
+              cd packages/backend && pnpm exec vitest run --config vitest.unit.config.ts
+              test/publishManifestContracts.test.ts
+
           - name: service-runtime
             run: cd packages/service-runtime && pnpm test && pnpm typecheck
 
           - name: oidc-jwk-cron
-            run: cd packages/backend/oidc-jwk-cron && pnpm test
+            # Its pretest rebuilds both shared prerequisites; they are already built above.
+            run: cd packages/backend/oidc-jwk-cron && pnpm exec vitest run
 
           - name: zkmoney-api
-            run: pnpm --filter @obsidion/service-runtime build && cd packages/backend/zkmoney-api && pnpm test
+            run: cd packages/backend/zkmoney-api && pnpm test
 
-          # Landing-page beacon privacy contract (jsdom over index.html).
           - name: paylink-web
             run: cd packages/paylink-web && pnpm test
 
-          # ── Core isolation ───────────────────────────────────────────────
-          # Verifies @obsidion/core dist/ does not transitively import
-          # @obsidion/contracts or @aztec/* runtime paths.
           - name: core-isolation
-            build_core: true
             run: node scripts/verify-core-isolation.mjs
 
-          # ── PRF salt pin ─────────────────────────────────────────────────
-          # The label and 32 bytes every wallet master key derives from live in
-          # core; this pins them, and their SHA-256 relationship, from the built output.
-          - name: core-prf-salt
-            build_core: true
-            run: pnpm --filter @obsidion/core test
+          - name: core-tests
+            # The package test script starts by rebuilding core; the shared build above already
+            # produced the dist that these tests deliberately import.
+            run: node --test packages/core/test/*.test.mjs
 
-          # ── SDK Transfer.meta codec ──────────────────────────────────────
-          # Sandbox-free wire-format guard: the TLV encode/decode unit suite.
-          # needs_oxide only so the root install resolves the sdk's workspace deps.
-          - name: sdk-transfer-meta
-            needs_oxide: true
-            build_core: true
-            run: cd packages/sdk && CI=true pnpm exec vitest run transferMeta.test.ts
-
-          # ── PRF → MSK derivation ─────────────────────────────────────────
-          # The sdk's Fr derivation and passkey-web's bigint derivation are pinned to the same
-          # vectors in scripts/fixtures/mskPrfParity.json; this side asserts the real Fr.
-          - name: sdk-msk-prf
-            needs_oxide: true
-            build_core: true
-            run: cd packages/sdk && CI=true pnpm exec vitest run scripts/mskPrf.test.ts scripts/mskPrfReduction.test.ts
-
-          # ── Routing ──────────────────────────────────────────────────────
-          # A routing rule that stops firing looks exactly like a passing suite.
           - name: metrics-environments
             run: node --test scripts/metrics/*.test.mjs
 
@@ -104,28 +109,19 @@ jobs:
           - name: seed-envelope
             run: node --test .github/scripts/publish-manifest.seed-envelope.test.mjs
 
-          # ── Web wallet edge function ─────────────────────────────────────
-          # The basic-auth gate and its one exemption (/bridge.html on the canonical host) run at
-          # the edge; the rendered function is exercised here with the cloudfront module stubbed.
           - name: web-wallet-viewer-request
-            run: node --test iac/modules/app-tier/modules/web-wallet/function/viewer-request.test.mjs
+            run:
+              node --test iac/modules/app-tier/modules/web-wallet/function/viewer-request.test.mjs
 
-          # ── Mobile wallet ────────────────────────────────────────────────
-          # Needs the oxide submodule + Foundry: vitest aliases @obsidion/sdk to source,
-          # which reaches @oxide/oxide-client's compiled dest/ through its exports map.
-          - name: mobile-wallet (vitest)
-            needs_oxide: true
-            needs_foundry: true
-            build_core: true
-            build_oxide: true
-            run: cd packages/mobile/wallet-mobile && pnpm test
-            run_mobile_install: true
+  mobile-sdk:
+    name: Mobile + SDK suites
+    runs-on: gantry-x64-8cpu
+    timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@v4
 
       - name: Init oxide submodule
-        if: matrix.suite.needs_oxide == true
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh
@@ -139,7 +135,6 @@ jobs:
         uses: pnpm/action-setup@v4
 
       - name: Install Foundry
-        if: matrix.suite.needs_foundry == true
         uses: foundry-rs/foundry-toolchain@v1
         with:
           # Authenticated GitHub API rate limit (1000 req/h vs anonymous 60 req/h).
@@ -159,18 +154,24 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Install mobile nested workspace
-        if: matrix.suite.run_mobile_install == true
         working-directory: packages/mobile
         run: pnpm install --frozen-lockfile
 
       - name: Build vendor @oxide/* (oxide-client, tee)
-        if: matrix.suite.build_oxide == true
         # Mirrors the prebuild hook in packages/sdk/package.json.
         run: node scripts/build-oxide-tee.mjs
 
       - name: Build @obsidion/core
-        if: matrix.suite.build_core == true
         run: pnpm --filter @obsidion/core build
 
-      - name: ${{ matrix.suite.name }} — run
-        run: ${{ matrix.suite.run }}
+      - parallel:
+          - name: mobile-wallet (vitest)
+            run: cd packages/mobile/wallet-mobile && pnpm test
+
+          - name: sdk-transfer-meta
+            run: cd packages/sdk && CI=true pnpm exec vitest run transferMeta.test.ts
+
+          - name: sdk-msk-prf
+            run:
+              cd packages/sdk && CI=true pnpm exec vitest run scripts/mskPrf.test.ts
+              scripts/mskPrfReduction.test.ts

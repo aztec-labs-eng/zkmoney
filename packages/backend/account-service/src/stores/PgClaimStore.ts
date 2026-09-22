@@ -279,6 +279,15 @@ export class PgClaimStore {
     return (result.rowCount ?? 0) > 0 ? { kind: "finalized" } : { kind: "superseded" }
   }
 
+  /** Every name claimed under `keyId`, whatever the row's status or deadline. */
+  async nameHashesFor(keyId: string): Promise<Hex[]> {
+    const result = await this.pool.query<{ name_hash: Buffer }>(
+      "SELECT name_hash FROM domain_claims WHERE key_id = $1",
+      [keyId],
+    )
+    return result.rows.map((row) => bufToHex(row.name_hash))
+  }
+
   /**
    * Delete a batch of rows past deadline + grace, oldest first. Bounded per sweep; `SKIP LOCKED`
    * keeps a sweep from blocking a concurrent reserve holding the row lock.

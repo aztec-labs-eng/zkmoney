@@ -4,6 +4,7 @@ import {
   type ConfigVersion,
   VERSION_ENTRY_SCHEMA_VERSION,
   formatProfileIssues,
+  isConfigVersionId,
   isSupportedVersion,
   isVersionSchemaMarker,
   parseConfigProfile,
@@ -22,6 +23,7 @@ export type ConfigProfileErrorCode =
   | "HTTP_ERROR"
   | "NOT_FOUND"
   | "INVALID_PROFILE"
+  | "INVALID_VERSION"
   | "EXPIRED"
   | "VERSION_NOT_FOUND"
   | "UNSUPPORTED_VERSION_SCHEMA"
@@ -96,7 +98,10 @@ export function parseServedProfile(
     profile = parseWireProfile(data)
   } catch (e) {
     if (e instanceof z.ZodError) {
-      throw new ConfigProfileError("INVALID_PROFILE", `schema violations:\n${formatProfileIssues(e)}`)
+      throw new ConfigProfileError(
+        "INVALID_PROFILE",
+        `schema violations:\n${formatProfileIssues(e)}`,
+      )
     }
     throw e
   }
@@ -163,6 +168,15 @@ export interface ResolvedVersion {
   version: ConfigVersion
 }
 
+function assertVersionId(versionId: string): void {
+  if (!isConfigVersionId(versionId)) {
+    throw new ConfigProfileError(
+      "INVALID_VERSION",
+      `version override "${versionId}" must be x.y.z without leading zeros`,
+    )
+  }
+}
+
 /**
  * A cutover is an appended entry plus a moved pointer, picked up next boot; an override pins
  * (and reaches a published-but-not-yet-current version). An unknown-schema entry is refused
@@ -172,6 +186,7 @@ export function resolveVersion(
   profile: ConfigProfile,
   versionIdOverride?: string,
 ): ResolvedVersion {
+  if (versionIdOverride !== undefined) assertVersionId(versionIdOverride)
   const versionId = versionIdOverride ?? profile.current
   // Own keys only; NOT_FOUND means absent — a junk-filled present slot classifies below.
   if (!Object.hasOwn(profile.versions, versionId)) {
@@ -202,4 +217,17 @@ export function resolveVersion(
     )
   }
   return { versionId, version }
+}
+
+/**
+ * The store lays every version out beside `current.json` — `profiles/<generation>/<x.y.z>.json` — so a
+ * pin is the sibling document, not a key inside the one `profileUrl` names. No pin, no change.
+ */
+export function pinnedProfileUrl(profileUrl: string, versionId?: string): string {
+  if (versionId === undefined) return profileUrl
+  assertVersionId(versionId)
+  const url = new URL(profileUrl)
+  if (!url.pathname.endsWith("/current.json")) return profileUrl
+  url.pathname = url.pathname.replace(/current\.json$/, `${versionId}.json`)
+  return url.toString()
 }

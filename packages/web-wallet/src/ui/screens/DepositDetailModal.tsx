@@ -74,9 +74,8 @@ export function DepositDetailModal({
   const amount = amounts.grossAtomic > 0n ? usdFigure(amounts.grossDisplay) : "--"
   const funderUrl = address ? l1AddressUrl(address) : undefined
   const sipaUrl = l1AddressUrl(record.sipaAddress)
-  const tokenIcon = depositTokensFor(config.network).find(
-    (t) => t.symbol === record.tokenSymbol,
-  )?.icon
+  const depositTokens = depositTokensFor(config.network)
+  const tokenIcon = depositTokens.find((t) => t.symbol === record.tokenSymbol)?.icon
 
   return (
     <Modal
@@ -180,7 +179,7 @@ export function DepositDetailModal({
       </div>
 
       {record.phase === "recoverable" && (
-        <p className="ww-sheet__note">{unsweepableCopy(record)}</p>
+        <p className="ww-sheet__note">{unsweepableCopy(record, depositTokens[0]?.symbol)}</p>
       )}
       {exit && <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />}
     </Modal>

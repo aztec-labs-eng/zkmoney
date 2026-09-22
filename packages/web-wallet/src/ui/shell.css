@@ -500,9 +500,32 @@
   --sheet-pad-bottom: 0px;
   display: flex;
   flex-direction: column;
-  max-height: calc(100dvh - 48px);
+  max-height: min(calc(100dvh - 48px), calc(100dvh - var(--ww-safe-area-top)));
   padding: 0;
   overflow: hidden;
+}
+/* The close sits in the card's corner wherever the sheet opens; `.ww-modal--create` used to be the
+   only thing placing it, so the in-wallet frame left it in the flow at the top of the column.
+   The phone block below deliberately gives it a row of its own instead. */
+.ww-modal.ww-reg-sheet {
+  position: relative;
+}
+.ww-modal.ww-reg-sheet > .ww-modal__close {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  z-index: 1;
+  margin: 0;
+}
+/* Doubled class: plain `.ww-modal` declares the generic 440px later in this file and would
+   otherwise win on source order. */
+.ww-modal.ww-reg-sheet--wallet {
+  --modal-pad-y: 24px;
+  --modal-pad-x: 24px;
+  --sheet-pad-bottom: var(--modal-pad-y);
+  width: min(500px, calc(100vw - 32px));
+  border: 1px solid #303030;
+  border-radius: 24px;
 }
 .ww-reg-sheet__card {
   display: flex;
@@ -665,8 +688,12 @@
 .ww-tag-pill {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   gap: 1px;
-  padding: 8px 24px;
+  padding: 8px 16px;
   border-radius: 20px;
   background: rgba(255, 255, 255, 0.05);
   box-shadow: inset -1px 0 21px 0 rgba(255, 255, 255, 0.25);
@@ -720,6 +747,9 @@
   }
   .ww-shell .ww-banner--activate img {
     display: none;
+  }
+  .ww-shell .ww-banner--registration-pending {
+    padding-right: 48px;
   }
 }
 .ww-shell .ww-banner--row img {
@@ -880,6 +910,23 @@
   flex-wrap: wrap;
   gap: var(--space-8);
   margin-bottom: 24px;
+}
+
+/* iOS zooms the page whenever a focused control is under 16px. The viewport no longer forbids
+   zoom (pinch-to-zoom is an accessibility right), so the floor lives here instead. */
+@media (max-width: 640px) {
+  input,
+  textarea,
+  select,
+  .ww-invite-field__input,
+  .ww-invite-field__input input,
+  .ww-withdraw__box input,
+  .ww-fund__amount input,
+  .ww-deposit__input,
+  .ww-manual-sweep__destination,
+  .ww-feedback__textarea {
+    font-size: 16px;
+  }
 }
 
 .ww-modal-overlay {
@@ -1336,7 +1383,9 @@
     min-height: 0;
   }
   .ww-onboard__pane {
-    padding: 16px 12px;
+    overflow: visible;
+    padding: calc(16px + var(--ww-safe-area-top)) calc(12px + var(--ww-safe-area-right))
+      calc(16px + var(--ww-safe-area-bottom)) calc(12px + var(--ww-safe-area-left));
   }
   .ww-onboard-card {
     max-height: none;
@@ -1742,6 +1791,54 @@
   line-height: 1.45;
   text-align: center;
 }
+/* The sign-in screen's remembered accounts: five rows tall, the rest scroll inside the box. */
+.ww-account-list {
+  --ww-account-row: 48px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: calc(5 * var(--ww-account-row));
+  overflow-y: auto;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+}
+/* The separator is drawn inside the row, so five rows are exactly five row heights. */
+.ww-account-list li + li .ww-account-row {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.zkm-btn-reset.ww-account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: var(--ww-account-row);
+  padding: 0 12px;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+}
+.zkm-btn-reset.ww-account-row:not(:disabled):hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.zkm-btn-reset.ww-account-row:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ww-account-row__tag {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ww-account-row__domain {
+  color: var(--text-secondary);
+}
+.ww-account-row__go {
+  color: var(--text-secondary);
+  font-size: 20px;
+  line-height: 1;
+}
 
 /* Registration deposit reveal (Campaign: Reserve / Instant access / Free names) — inside the
    onboarding "pending" step, above its existing status/retry controls. */
@@ -2086,7 +2183,7 @@
   font-weight: 600;
 }
 
-/* Contacts: the single centred glass panel (list, chat). */
+/* Contacts: the single glass panel (list, chat). It sits at the left edge of the content column, not centred. */
 .ww-panel {
   width: 560px;
   max-width: 100%;
@@ -2094,7 +2191,8 @@
   min-height: 0;
   /* Content padding + top bar + gap: the panel fills the viewport and scrolls inside. */
   max-height: calc(100dvh - 210px);
-  align-self: center;
+  /* .ww-content is a column flex, so this is the horizontal axis: left-align, not centre. */
+  align-self: flex-start;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
@@ -2102,8 +2200,8 @@
   background: var(--surface-faint);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
 }
-/* Send: Figma wallet card is 434×content, not the 560 contacts panel. */
-.ww-panel--send .ww-panel__scroll {
+/* Send / Receive entry screens breathe wider than the contacts list. */
+.ww-panel--entry .ww-panel__scroll {
   gap: 24px;
 }
 .ww-panel__head {
@@ -2136,94 +2234,6 @@
   padding: 12px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.05);
-}
-/* Receive flow (ULT-671) */
-.ww-receive-page {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.ww-receive-card {
-  width: min(434px, 100%);
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  padding: 40px;
-  border-radius: var(--radius-16);
-  background: var(--surface-faint);
-  border: 1px solid var(--border-hairline);
-}
-.ww-receive-card__title {
-  text-align: center;
-  margin-bottom: 40px;
-}
-@media (max-width: 640px) {
-  .ww-receive-page {
-    align-items: flex-start;
-  }
-  .ww-receive-card {
-    padding: 24px;
-  }
-}
-.zkm-btn-reset.ww-receive-paylink {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 12px;
-  border-radius: var(--radius-12);
-  background: var(--surface-card);
-  text-align: left;
-}
-.ww-receive-paylink__icon {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 999px;
-  background: var(--gradient-brand);
-}
-.ww-receive-paylink__text {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.ww-receive-paylink__title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.ww-receive-paylink__body {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.ww-labeled-divider {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  margin: 24px 0;
-  font-size: 14px;
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-.ww-labeled-divider::before,
-.ww-labeled-divider::after {
-  content: "";
-  flex: 1;
-  border-top: 1px solid var(--border-hairline);
-}
-.zkm-btn-reset.ww-receive-viewall {
-  width: 100%;
-  margin-top: 16px;
-  padding: 8px;
-  font-size: 14px;
-  font-weight: 500;
-  text-align: center;
-  color: var(--text-primary);
 }
 /* Create-sheet modal content: icon badge over a centered title, then the step's fields. */
 .ww-create-modal__body {
@@ -2745,7 +2755,6 @@
   gap: 24px;
   padding: 24px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
 }
 .ww-deposit__fields {
   width: 100%;
@@ -2921,6 +2930,7 @@
   width: 242px;
   max-width: 100%;
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: 11px;
   line-height: 1.3;
   text-align: center;
@@ -2938,7 +2948,7 @@
   font-weight: 500;
   color: var(--text-secondary);
 }
-.ww-deposit__connect {
+.zkm-btn-reset.ww-deposit__connect {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2953,6 +2963,7 @@
   cursor: default;
 }
 .ww-deposit__connect-icon {
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2985,6 +2996,7 @@
   font-size: 12px;
 }
 .ww-qr-card {
+  flex: none;
   width: min(300px, 100%);
   margin: 0 auto;
   display: flex;
@@ -3510,12 +3522,9 @@
 .ww-withdraw__saved-row span {
   color: var(--text-secondary);
 }
-/* Phone widths: the stealth card's centered content is taller than the panel, so let the panel
-   scroll instead of spilling the title into the header and Continue over the connect row. */
+/* Phone widths: the stealth card's centered content is taller than the panel, so it stacks from the
+   top and the document scrolls; the panel itself must not become a second scroll container. */
 @media (max-width: 640px) {
-  .ww-panel.ww-withdraw {
-    overflow-y: auto;
-  }
   .ww-withdraw .ww-deposit__stealth {
     flex: none;
     justify-content: flex-start;
@@ -3541,6 +3550,13 @@
   place-items: center;
   background: linear-gradient(90deg, #9c04ff, #0693ff);
   box-shadow: 0 0 17px 5px rgba(0, 0, 0, 0.1);
+}
+.ww-logout__body {
+  margin: 0;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.4;
+  opacity: 0.75;
 }
 .ww-logout__actions {
   display: flex;
@@ -3590,7 +3606,6 @@
   font-weight: 600;
   line-height: 1.3;
 }
-
 .ww-phone-steps__hero-title {
   margin: 0;
   font-size: 16px;
@@ -3621,6 +3636,7 @@
 }
 .ww-passkey-sheet .ww-invite-spinner {
   padding: 0;
+  gap: 14px;
 }
 
 .ww-passkey-refusal__title {

@@ -71,7 +71,11 @@ describe("createOxideTeeSignerSource", () => {
     const signer = await source.load()
 
     expect(signer).toBe(FAKE_SIGNER)
-    expect(loadTeeSignerMock).toHaveBeenCalledWith(FAKE_ENCLAVE_URL, FAKE_PORTAL, expect.any(Object))
+    expect(loadTeeSignerMock).toHaveBeenCalledWith(
+      FAKE_ENCLAVE_URL,
+      FAKE_PORTAL,
+      expect.any(Object),
+    )
   })
 
   it("returns undefined (no connect) while no tuple is available", async () => {
@@ -128,6 +132,72 @@ describe("createOxideTeeSignerSource", () => {
     expect(client.refresh).toHaveBeenCalledTimes(1)
   })
 
+  describe("L2 approval getters", () => {
+    const FAKE_NODE = { __tag: "node" } as any
+    const FAKE_TOKEN = { __tag: "token" } as any
+
+    it("passes node and token address to loadTeeSigner as l2Approval", async () => {
+      loadTeeSignerMock.mockResolvedValueOnce(FAKE_SIGNER)
+      oxideClientHolder.current = makeFakeClient(makeTuple())
+      const source = createOxideTeeSignerSource({
+        ...L1_OPTS,
+        getNode: () => FAKE_NODE,
+        getTokenAddress: async () => FAKE_TOKEN,
+      })
+
+      expect(await source.load()).toBe(FAKE_SIGNER)
+      expect(loadTeeSignerMock).toHaveBeenCalledWith(
+        FAKE_ENCLAVE_URL,
+        FAKE_PORTAL,
+        expect.any(Object),
+        { l2Approval: { node: FAKE_NODE, tokenAddress: FAKE_TOKEN } },
+      )
+    })
+
+    it("skips the connect while the node is missing", async () => {
+      oxideClientHolder.current = makeFakeClient(makeTuple())
+      const source = createOxideTeeSignerSource({
+        ...L1_OPTS,
+        getNode: () => undefined,
+        getTokenAddress: async () => FAKE_TOKEN,
+      })
+
+      expect(await source.load()).toBeUndefined()
+      expect(loadTeeSignerMock).not.toHaveBeenCalled()
+    })
+
+    it("skips the connect while the token address is missing", async () => {
+      oxideClientHolder.current = makeFakeClient(makeTuple())
+      const source = createOxideTeeSignerSource({
+        ...L1_OPTS,
+        getNode: () => FAKE_NODE,
+        getTokenAddress: async () => undefined,
+      })
+
+      expect(await source.load()).toBeUndefined()
+      expect(loadTeeSignerMock).not.toHaveBeenCalled()
+    })
+
+    it("rethrows the connect-time refusal so the hook keeps retrying", async () => {
+      const refusal = new Error("not approved")
+      loadTeeSignerMock.mockRejectedValueOnce(refusal)
+      oxideClientHolder.current = makeFakeClient(makeTuple())
+      const source = createOxideTeeSignerSource({
+        ...L1_OPTS,
+        getNode: () => FAKE_NODE,
+        getTokenAddress: async () => FAKE_TOKEN,
+      })
+
+      await expect(source.load()).rejects.toBe(refusal)
+    })
+
+    it("refuses a half-configured pair at construction", () => {
+      expect(() => createOxideTeeSignerSource({ ...L1_OPTS, getNode: () => FAKE_NODE })).toThrow(
+        /supplied together/,
+      )
+    })
+  })
+
   it("reads a fresh tuple on each load (atomicity across rolls)", async () => {
     const client = makeFakeClient(makeTuple())
     oxideClientHolder.current = client
@@ -138,7 +208,12 @@ describe("createOxideTeeSignerSource", () => {
     client.apply(makeTuple({ enclaveUrl: "http://enclave-B/rpc" }))
     await source.load()
 
-    expect(loadTeeSignerMock).toHaveBeenNthCalledWith(1, FAKE_ENCLAVE_URL, FAKE_PORTAL, expect.any(Object))
+    expect(loadTeeSignerMock).toHaveBeenNthCalledWith(
+      1,
+      FAKE_ENCLAVE_URL,
+      FAKE_PORTAL,
+      expect.any(Object),
+    )
     expect(loadTeeSignerMock).toHaveBeenNthCalledWith(
       2,
       "http://enclave-B/rpc",

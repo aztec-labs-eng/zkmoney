@@ -69,7 +69,7 @@ vi.mock("../src/lib/analytics", () => ({
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ probePhoneReach: async () => "unknown", useLaptopRoute: () => {} }),
+  getAuthService: () => ({ probePhoneReach: async () => "unknown" }),
 }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's content.
 vi.mock("@obsidion/web-ds", () => ({
@@ -298,12 +298,12 @@ describe("DepositExitModal — registration-backed deposit", () => {
     await render()
     await act(async () => button("Sweep now")!.click())
     await flush()
-    expect(byTestId("phone-steps")).not.toBeNull()
+    expect(byTestId("sign-in-sheet")).not.toBeNull()
     expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
-    await act(async () => byTestId("phone-steps-continue")!.click())
+    await act(async () => byTestId("sign-in-continue")!.click())
     await flush()
     expect(h.manualRegistrationSweep).toHaveBeenCalledOnce()
-    expect(byTestId("phone-steps")).toBeNull()
+    expect(byTestId("sign-in-sheet")).toBeNull()
   })
 
   it("Cancel at the phone steps returns to the form with nothing reported", async () => {
@@ -312,9 +312,9 @@ describe("DepositExitModal — registration-backed deposit", () => {
     await render()
     await act(async () => button("Sweep now")!.click())
     await flush()
-    await act(async () => byTestId("phone-steps-cancel")!.click())
+    await act(async () => byTestId("sign-in-cancel")!.click())
     await flush()
-    expect(byTestId("phone-steps")).toBeNull()
+    expect(byTestId("sign-in-sheet")).toBeNull()
     expect(button("Sweep now")).toBeTruthy()
     expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
     expect(h.showReportableError).not.toHaveBeenCalled()
@@ -329,7 +329,7 @@ describe("DepositExitModal — registration-backed deposit", () => {
     await render()
     await act(async () => button("Sweep now")!.click())
     await flush()
-    await act(async () => byTestId("phone-steps-continue")!.click())
+    await act(async () => byTestId("sign-in-continue")!.click())
     await flush()
     expect(byTestId("deposit-refused")?.dataset.reason).toBe("PhoneRequiredError")
     expect(byTestId("deposit-retry")).not.toBeNull()
@@ -346,7 +346,7 @@ describe("DepositExitModal — registration-backed deposit", () => {
     await render()
     await act(async () => button("Sweep now")!.click())
     await flush()
-    await act(async () => byTestId("phone-steps-continue")!.click())
+    await act(async () => byTestId("sign-in-continue")!.click())
     await flush()
     expect(byTestId("deposit-refused")?.dataset.reason).toBe("RotatedCredentialError")
     expect(byTestId("deposit-retry")).toBeNull()

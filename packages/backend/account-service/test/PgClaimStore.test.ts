@@ -267,6 +267,40 @@ describe("PgClaimStore", () => {
   })
 })
 
+describe("PgClaimStore.nameHashesFor", () => {
+  const OTHER_NAME = ("0x" + "22".repeat(32)) as Hex
+
+  it("returns every name under the exact key, issued, reserved and expired alike", async () => {
+    const now = Math.floor(Date.now() / 1000)
+    const issued = await store.reserve(params({ keyId: "bootstrap-key:K", freshNonce: 800n }))
+    if (issued.kind !== "reserved") throw new Error(`expected reserved, got ${issued.kind}`)
+    await store.finalize("bootstrap-key:K", NAME, 800n, issued.deadline, SIG)
+    // Past its deadline but not yet swept.
+    await store.reserve(
+      params({
+        keyId: "bootstrap-key:K",
+        nameHash: OTHER_NAME,
+        freshNonce: 801n,
+        nowSeconds: now - 7200,
+      }),
+    )
+
+    const names = await store.nameHashesFor("bootstrap-key:K")
+    expect([...names].sort()).toEqual([NAME, OTHER_NAME].sort())
+  })
+
+  it("never returns another key's names, nor the same key under another credential kind", async () => {
+    await store.reserve(params({ keyId: "bootstrap-key:K", freshNonce: 810n }))
+    await store.reserve(
+      params({ keyId: "bootstrap-key:J", nameHash: OTHER_NAME, freshNonce: 811n }),
+    )
+    await store.reserve(params({ keyId: "test:K", nameHash: OTHER_NAME, freshNonce: 812n }))
+
+    expect(await store.nameHashesFor("bootstrap-key:K")).toEqual([NAME])
+    expect(await store.nameHashesFor("bootstrap-key:nobody")).toEqual([])
+  })
+})
+
 describe("PgClaimStore.cleanupExpired", () => {
   it("deletes rows past deadline + grace, keeps in-window rows, respects the batch bound", async () => {
     // Synthetic caller-clock epochs put deadlines far in the DB clock's past.

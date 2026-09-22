@@ -5,8 +5,8 @@ import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import vm from "node:vm"
 import { describe, expect, it } from "vitest"
-import { BASIC_AUTH_CHALLENGE, isPublicInvitePath } from "../lib/basicAuth"
-import { INVITE_CODE_ALPHABET, INVITE_CODE_LENGTH } from "../lib/invite/constants"
+import { BASIC_AUTH_CHALLENGE, isPublicBasicAuthPath } from "../lib/basicAuth"
+import { INVITE_CODE_ALPHABET, INVITE_CODE_LENGTH, INVITE_TAG_RE } from "../lib/invite/constants"
 import { EDGE_VIEWER_IP_HEADER, ORIGIN_VERIFY_HEADER } from "../lib/originTrust"
 
 const template = readFileSync(
@@ -79,8 +79,9 @@ function viewerRequest(uri: string, headers: Record<string, string> = {}, ip = V
 const ALL_KEYS = { "basic-auth": BASIC, "origin-secret": SECRET }
 
 describe("template drift", () => {
-  it("uses the shared invite code shape and header names", () => {
+  it("uses the shared invite code and tag shapes and header names", () => {
     expect(template).toContain(`[${INVITE_CODE_ALPHABET}]{${INVITE_CODE_LENGTH}}`)
+    expect(template).toContain(`(?:@|%40)(${INVITE_TAG_RE.source.slice(1, -1)})`)
     expect(template).toContain(`"${ORIGIN_VERIFY_HEADER}"`)
     expect(template).toContain(`"${EDGE_VIEWER_IP_HEADER}"`)
     expect(template).toContain(BASIC_AUTH_CHALLENGE)
@@ -116,7 +117,7 @@ describe("basic auth", () => {
     expect(isResponse(right)).toBe(false)
   })
 
-  it("agrees with isPublicInvitePath on what stays public", async () => {
+  it("agrees with isPublicBasicAuthPath on what stays public", async () => {
     const handler = loadHandler(ALL_KEYS)
     const paths = [
       "/",
@@ -126,6 +127,7 @@ describe("basic auth", () => {
       "/api/auth/get-session",
       "/api/og-images/og/alice.png",
       "/invite/k7mv2xq",
+      "/invite/@alice",
       "/api/invite-visit/k7mv2xq",
       "/api/admission/verify",
       "/api/admission",
@@ -138,7 +140,7 @@ describe("basic auth", () => {
     for (const path of paths) {
       const result = await handler(viewerRequest(path))
       const gated = isResponse(result) && result.statusCode === 401
-      expect(gated, path).toBe(!isPublicInvitePath(path))
+      expect(gated, path).toBe(!isPublicBasicAuthPath(path))
     }
   })
 })
@@ -170,13 +172,15 @@ describe("API paths", () => {
     expect(result.headers["accept-language"]?.value).toBe("en-GB")
   })
 
-  it("stamps the public invite landing the same way", async () => {
+  it("stamps the authenticated invite landing the same way, coded or tagged", async () => {
     const handler = loadHandler(ALL_KEYS)
-    const result = (await handler(viewerRequest("/invite/k7mv2xq"))) as CfRequest
-    expect(isResponse(result)).toBe(false)
-    expect(result.uri).toBe("/invite/k7mv2xq")
-    expect(result.headers[ORIGIN_VERIFY_HEADER]?.value).toBe(SECRET)
-    expect(result.headers[EDGE_VIEWER_IP_HEADER]?.value).toBe(VIEWER_IP)
+    for (const uri of ["/invite/k7mv2xq", "/invite/@alice"]) {
+      const result = (await handler(viewerRequest(uri, { authorization: BASIC }))) as CfRequest
+      expect(isResponse(result), uri).toBe(false)
+      expect(result.uri).toBe(uri)
+      expect(result.headers[ORIGIN_VERIFY_HEADER]?.value).toBe(SECRET)
+      expect(result.headers[EDGE_VIEWER_IP_HEADER]?.value).toBe(VIEWER_IP)
+    }
   })
 
   it("fails closed without the origin secret, static paths unaffected", async () => {
@@ -186,7 +190,9 @@ describe("API paths", () => {
     ]) {
       const api = await handler(viewerRequest("/api/eligibility/root", { authorization: BASIC }))
       expect(isResponse(api) && api.statusCode).toBe(503)
-      const invite = await handler(viewerRequest("/invite/k7mv2xq"))
+      const invite = await handler(
+        viewerRequest("/invite/k7mv2xq", { authorization: BASIC }),
+      )
       expect(isResponse(invite) && invite.statusCode).toBe(503)
       const page = await handler(viewerRequest("/", { authorization: BASIC }))
       expect(isResponse(page)).toBe(false)
@@ -279,12 +285,13 @@ describe("invite host", () => {
   }
 
   it("rewrites <host>/<code> to the landing page, stamped for the site it belongs to", async () => {
-    const handler = loadHandler(
-      { "origin-secret": SECRET },
-      { mode: "invite", siteHost: SITE_HOST },
-    )
+    const handler = loadHandler(ALL_KEYS, { mode: "invite", siteHost: SITE_HOST })
     const result = (await handler(
-      inviteRequest("/k7mv2xq", { "x-forwarded-host": "evil.example", "cookie": "ref=1" }),
+      inviteRequest("/k7mv2xq", {
+        "authorization": BASIC,
+        "x-forwarded-host": "evil.example",
+        "cookie": "ref=1",
+      }),
     )) as CfRequest
     expect(isResponse(result)).toBe(false)
     expect(result.uri).toBe("/invite/k7mv2xq")
@@ -294,10 +301,64 @@ describe("invite host", () => {
     expect(result.headers.cookie?.value).toBe("ref=1")
   })
 
-  it("stays public: no basic-auth key and no credential still serves a link", async () => {
+  it("rewrites <host>/@<tag> to the tag landing, the prefix kept and the case untouched", async () => {
+    const handler = loadHandler(ALL_KEYS, { mode: "invite", siteHost: SITE_HOST })
+    for (const [uri, landing] of [
+      ["/@alice", "/invite/@alice"],
+      ["/@HonkGoose", "/invite/@HonkGoose"],
+      ["/%40alice", "/invite/@alice"],
+      // A tag that spells a code still lands as a tag.
+      ["/@chrs999", "/invite/@chrs999"],
+    ]) {
+      const result = (await handler(
+        inviteRequest(uri, { "authorization": BASIC, "x-forwarded-host": "evil.example" }),
+      )) as CfRequest
+      expect(isResponse(result), uri).toBe(false)
+      expect(result.uri, uri).toBe(landing)
+      expect(result.headers[ORIGIN_VERIFY_HEADER]?.value).toBe(SECRET)
+      expect(result.headers[EDGE_VIEWER_IP_HEADER]?.value).toBe(VIEWER_IP)
+      expect(result.headers["x-forwarded-host"]?.value).toBe(SITE_HOST)
+    }
+  })
+
+  it("keeps the coded link coded, even when it spells a tag", async () => {
+    const handler = loadHandler(ALL_KEYS, { mode: "invite", siteHost: SITE_HOST })
+    const result = (await handler(inviteRequest("/chrs999", { authorization: BASIC }))) as CfRequest
+    expect(result.uri).toBe("/invite/chrs999")
+  })
+
+  it("fails closed until the basic-auth credential exists", async () => {
     const handler = loadHandler(
       { "origin-secret": SECRET },
       { mode: "invite", siteHost: SITE_HOST },
+    )
+    for (const uri of ["/k7mv2xq", "/@alice"]) {
+      const result = await handler(inviteRequest(uri))
+      expect(isResponse(result) && result.statusCode, uri).toBe(503)
+    }
+  })
+
+  it("challenges invite links without matching credentials", async () => {
+    const handler = loadHandler(ALL_KEYS, { mode: "invite", siteHost: SITE_HOST })
+    const anonymous = await handler(inviteRequest("/k7mv2xq"))
+    expect(isResponse(anonymous) && anonymous.statusCode).toBe(401)
+    expect(isResponse(anonymous) && anonymous.headers?.["www-authenticate"]?.value).toBe(
+      BASIC_AUTH_CHALLENGE,
+    )
+    const wrong = await handler(
+      inviteRequest("/k7mv2xq", { authorization: "Basic bm90OnRoaXM=" }),
+    )
+    expect(isResponse(wrong) && wrong.statusCode).toBe(401)
+    const right = await handler(inviteRequest("/k7mv2xq", { authorization: BASIC }))
+    expect(isResponse(right)).toBe(false)
+    const tagged = await handler(inviteRequest("/@alice"))
+    expect(isResponse(tagged) && tagged.statusCode).toBe(401)
+  })
+
+  it("serves invite links without credentials once the gate is intentionally off", async () => {
+    const handler = loadHandler(
+      { "origin-secret": SECRET },
+      { basicAuthRequired: false, mode: "invite", siteHost: SITE_HOST },
     )
     const result = await handler(inviteRequest("/k7mv2xq"))
     expect(isResponse(result)).toBe(false)
@@ -312,6 +373,13 @@ describe("invite host", () => {
       "/k7mv2xq/",
       "/invite/k7mv2xq",
       "/api/auth/get-session",
+      // A bare tag is not a link: only the @ form is.
+      "/alice",
+      "/@al",
+      "/@-alice",
+      "/@alice/",
+      "/@alice/extra",
+      "/@a_lice",
     ]) {
       const result = await handler(inviteRequest(uri))
       expect(isResponse(result) && result.statusCode, uri).toBe(302)
@@ -322,8 +390,8 @@ describe("invite host", () => {
   })
 
   it("fails closed without the origin secret", async () => {
-    const handler = loadHandler({}, { mode: "invite", siteHost: SITE_HOST })
-    const result = await handler(inviteRequest("/k7mv2xq"))
+    const handler = loadHandler({ "basic-auth": BASIC }, { mode: "invite", siteHost: SITE_HOST })
+    const result = await handler(inviteRequest("/k7mv2xq", { authorization: BASIC }))
     expect(isResponse(result) && result.statusCode).toBe(503)
   })
 })

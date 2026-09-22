@@ -8,7 +8,13 @@
  * claim server itself.
  */
 
-import { SERVICE_PORTS } from "@obsidion/core/constants"
+import {
+  REGISTRATION_ASK_DEPOSIT_TOTAL,
+  registrationFloor,
+  SERVICE_PORTS,
+} from "@obsidion/core/constants"
+import type { RegistrationKind } from "@obsidion/core/types"
+import { REGISTRATION_SWEEP_FEE } from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
 
 export type SubService = "domain"
@@ -61,18 +67,28 @@ export interface AccountServiceConfig {
   /** Standard schedule SignedTerms quotes (wei bigints). Required when registrationController is set. */
   registrationFee: bigint
   registrationMin: bigint
-  /** Reduced schedule for the first `reducedTermsMax` names. Both default 0 — the grant waives fee AND minimum. */
   /** Bearer token the campaign presents to write entitlements. Empty disables the route, so an
    * unconfigured deployment cannot be written to. */
   entitlementsToken: string
-  waivedFee: bigint
-  waivedMin: bigint
   /**
-   * Total reduced-schedule grants ever issued (registration-fee.md Campaign: "first Y names free").
+   * The relayer's cut every registration sweep pays, an immutable on the deployed RegistrationSIPA.
+   * Defaults to the SDK's `REGISTRATION_SWEEP_FEE`; a sandbox deployed with another fee sets it.
+   */
+  registrationSweepFee: bigint
+  /**
+   * Reduced schedule for earned tags. The fee cannot sign away entirely: the registration sweep pays
+   * the relayer `registrationSweepFee` out of it and the controller rejects a fee below that, so
+   * the fee defaults to exactly the sweep fee. The minimum has no default: every deployment states
+   * the opening balance it enforces.
+   */
+  earnedFee: bigint
+  earnedMin: bigint
+  /**
+   * Total earned-tag grants ever issued (registration-fee.md Campaign: "first Y names free").
    * 0 (default) quotes every name the standard schedule. Env stays ACCOUNT_FREE_WAIVER_MAX for
    * deploy compatibility.
    */
-  reducedTermsMax: number
+  earnedTagMax: number
 
   /**
    * Keys limiter counters so client identifiers are never stored in the clear. Must be the SAME
@@ -175,6 +191,46 @@ function assertExactlyOneKey(
   }
 }
 
+/**
+ * `names` are the env vars this kind's schedule was read from; every refusal names them, so an
+ * operator reading the boot log knows which value to adjust.
+ */
+function assertCorrectSchedule(
+  kind: RegistrationKind,
+  min: bigint,
+  fee: bigint,
+  sweepFee: bigint,
+  names: { min: string; fee: string },
+): void {
+  if (min <= 0n) {
+    throw new Error(
+      `the ${kind} registration minimum (${min}) must be positive; the signer refuses a schedule ` +
+        `with no opening balance; raise ${names.min}`,
+    )
+  }
+
+  if (fee < sweepFee) {
+    throw new Error(
+      `the ${kind} registration fee (${fee}) is below the sweep fee (${sweepFee}); every ` +
+        "registration sweep on that schedule would revert with RegistrationController__FeeBelowRelayerFee" +
+        `; raise ${names.fee}`,
+    )
+  }
+
+  // A zero cut prices the floor as the minimum plus the fee: the portal's cut only moves the floor
+  // once it reaches the minimum, today it's far below any schedule this service signs. The wallets
+  // price the live cut, and report a quote whose floor outgrew the ask.
+  const cut = 0n
+  const ask = REGISTRATION_ASK_DEPOSIT_TOTAL[kind]
+  const floor = registrationFloor({ min, fee }, cut)
+  if (floor > ask) {
+    throw new Error(
+      `the ${kind} registration floor (${floor}) exceeds the deposit asked for (${ask}); every ` +
+        `deposit of the ask would be refused; lower ${names.min} or ${names.fee}`,
+    )
+  }
+}
+
 /** Chains on which IS_TEST_MODE may run without an explicit override — local anvil/sandbox only. */
 const DEV_CHAIN_IDS = new Set<bigint>([31337n])
 
@@ -237,6 +293,24 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
   // With a terms contract configured, a forgotten standard schedule must fail loudly at boot —
   // defaulting to 0 would silently sign every registration free.
   const standardFallback = registrationController ? undefined : 0n
+  const registrationFee = parseBigIntEnv("ACCOUNT_REGISTRATION_FEE", standardFallback)
+  const registrationMin = parseBigIntEnv("ACCOUNT_REGISTRATION_MIN", standardFallback)
+  const registrationSweepFee = parseBigIntEnv(
+    "ACCOUNT_REGISTRATION_SWEEP_FEE",
+    REGISTRATION_SWEEP_FEE,
+  )
+  const earnedFee = parseBigIntEnv("ACCOUNT_REGISTRATION_EARNED_FEE", registrationSweepFee)
+  const earnedMin = parseBigIntEnv("ACCOUNT_REGISTRATION_EARNED_MIN", standardFallback)
+  if (registrationController) {
+    assertCorrectSchedule("standard", registrationMin, registrationFee, registrationSweepFee, {
+      min: "ACCOUNT_REGISTRATION_MIN",
+      fee: "ACCOUNT_REGISTRATION_FEE",
+    })
+    assertCorrectSchedule("earned_tag", earnedMin, earnedFee, registrationSweepFee, {
+      min: "ACCOUNT_REGISTRATION_EARNED_MIN",
+      fee: "ACCOUNT_REGISTRATION_EARNED_FEE",
+    })
+  }
 
   // The ONE value the env wins over the profile on, and the exception is load-bearing: a keyed RPC
   // endpoint is a credential, which is why it is an SSM SecureString. A profile is served publicly,
@@ -265,12 +339,13 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     reservationLeaseSeconds: parseInt(process.env.ACCOUNT_RESERVATION_LEASE_SECONDS ?? "120", 10),
     reservationHoldSeconds: parseInt(process.env.ACCOUNT_RESERVATION_HOLD_SECONDS ?? "604800", 10),
     maxClaimAttempts: parseInt(process.env.ACCOUNT_MAX_CLAIM_ATTEMPTS ?? "5", 10),
-    registrationFee: parseBigIntEnv("ACCOUNT_REGISTRATION_FEE", standardFallback),
-    registrationMin: parseBigIntEnv("ACCOUNT_REGISTRATION_MIN", standardFallback),
+    registrationFee,
+    registrationMin,
+    registrationSweepFee,
     entitlementsToken: process.env.ACCOUNT_ENTITLEMENTS_TOKEN?.trim() ?? "",
-    waivedFee: parseBigIntEnv("ACCOUNT_WAIVED_REGISTRATION_FEE", 0n),
-    waivedMin: parseBigIntEnv("ACCOUNT_WAIVED_REGISTRATION_MIN", 0n),
-    reducedTermsMax: parseInt(process.env.ACCOUNT_FREE_WAIVER_MAX ?? "0", 10),
+    earnedFee,
+    earnedMin,
+    earnedTagMax: parseInt(process.env.ACCOUNT_FREE_WAIVER_MAX ?? "0", 10),
     // No default: a shared constant would be no secret at all, and a per-process random value
     // would silently un-share the counters. Only needed outside test mode, where the limiters
     // are pass-throughs and the store is never constructed.

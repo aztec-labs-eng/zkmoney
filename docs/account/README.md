@@ -206,18 +206,23 @@ same MSK — **not** from syncing the raw secret. See [`secret-key.md`](./secret
 derivation, the route-bound slot, supported providers, and cross-device determinism.
 
 The same passkey is read over one of two routes, and for some providers the two routes return
-different PRF values. A laptop therefore only ever reads through the phone (a `cross-platform`
-authenticator over QR) or a security key and binds the account to slot `first`; a phone browser uses
-its own passkey and binds to `second`; every read evaluates both, derives one address per candidate
-with the passkey's settled public key, and commits only a candidate an anchor names — this browser's
-own record, the L1 Registry entry registration wrote, or a configured campaign's record. See
+different PRF values. A laptop **creation** binds only through the phone (a `cross-platform`
+authenticator over QR) or a security key, to slot `first`; a phone browser uses its own passkey and
+binds to `second`. At **sign-in** the screen names the account first — a remembered account's row
+or a typed tag pins the prompt to that account's passkey — and "Show passkeys" lets the browser's
+own prompt offer whatever holds one: this computer's synced copy, a phone over QR, or a security
+key. Every read evaluates both slots, derives one
+address per candidate with the passkey's settled public key, and commits only a candidate an anchor
+names — this browser's own record, the L1 Registry entry registration wrote, or a configured
+campaign's record — so a laptop's own copy is safe to read there but never to create from. See
 [the web policy](./secret-key.md#slot-selection-fail-closed-and-persistence).
 
 ### At rest: the browser cache
 
 The derived MSK is cached in the clear in the wallet origin's `localStorage`, beside the session
 pointers, so a refresh, a later tab, or a pasted payment link does not cost a passkey ceremony (on a
-laptop every re-derivation is a QR scan). Before the cache is used, `WebAlphaAuthService` proves it
+laptop a re-derivation is a Touch ID prompt where this computer holds a working copy, otherwise a QR
+scan or a security key). Before the cache is used, `WebAlphaAuthService` proves it
 against the stored account: the key, with the record's passkey public key, must re-derive the
 account's address and match the credential record, or the cache is removed and the service stays
 locked. Logout removes it. There is no encryption and no biometric gate — an accepted risk, owner
@@ -246,16 +251,20 @@ Passkeys are created and asserted through `navigator.credentials` by the wrapper
 - The P-256 public key (64 bytes, `x || y`) is read at creation from the browser's `getPublicKey()`
   SPKI accessor, falling back to the attestation object's CBOR where the browser lacks it. In a
   fresh browser that holds no record, it is **recovered from the assertions**: ECDSA recovery yields
-  two candidates per signature, so a campaign hand-off that names the key settles after one
-  assertion, and without a hint a second assertion over another random challenge picks the one
-  candidate both share ([`pubkeyRecovery.ts`](../../packages/passkey-web/src/ceremony/pubkeyRecovery.ts)).
+  two candidates per signature, so a campaign hand-off that names the key, or an L1 account that
+  installed it, settles after one assertion, and otherwise a second assertion over another random
+  challenge picks the one candidate both share
+  ([`pubkeyRecovery.ts`](../../packages/passkey-web/src/ceremony/pubkeyRecovery.ts)).
 
 ### Sign-in settles the key first
 
 Because the address depends on the public key, a sign-in in a fresh browser settles the key
 **before** it resolves the MSK. The key comes from the first source that has it: this browser's
-stored record for the credential, a campaign hand-off's `pk`, the key a caller names (the one the
-L1 OxideAccount installed at registration, read by tag), or the second-assertion recovery above.
+stored record for the credential, a campaign hand-off's `pk`, the key the by-tag sign-in pins, the
+key registration installed on the L1 OxideAccount a PRF-slot candidate predicts (taken only when
+exactly one of the signature's two candidates is among those accounts' first installed keys, read
+within five seconds), or the second-assertion recovery above. The installed key only picks between
+the two candidates the signature already produced; the anchors still decide the account.
 Only then does the wallet derive one address per PRF-slot candidate with `deriveAccountAddress`
 bound to that key, probe the anchors, and adopt exactly one candidate
 (`settleRecovery` and `enterWithPasskey` in
@@ -661,9 +670,10 @@ address and keeps no key state — there is no scenario in which the same identi
 swaps its passkey.
 
 **UX is *not* a blocker.** A naïve PRF design would force a passkey ceremony at every page load just
-to obtain the MSK — and on a laptop that ceremony is a QR scan. But this is avoidable, and is what
-ships: the derived MSK is cached in the browser and proved against the stored account before use,
-so everyday access needs no ceremony, and the passkey/PRF ceremony is reserved for a fresh browser.
+to obtain the MSK. This is avoidable, and is what ships: the derived MSK is cached in the browser and
+proved against the stored account before use, so everyday access needs no ceremony, and the
+passkey/PRF ceremony is reserved for a fresh browser — where a laptop user picks the device, this
+computer's own copy included.
 
 ### Multiple signing keys per account
 

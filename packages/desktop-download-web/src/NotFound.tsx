@@ -1,5 +1,5 @@
 import { useEffect } from "react"
-import { downloadPageHref } from "./docs"
+import { currentHostname, downloadPageHref } from "./docs"
 
 export function NotFound() {
   useEffect(() => {
@@ -17,7 +17,7 @@ export function NotFound() {
         <h1>Page not found</h1>
         <p>This page does not exist.</p>
         <p>
-          <a className="dlw-link" href={downloadPageHref(window.location.hostname)}>
+          <a className="dlw-link" href={downloadPageHref(currentHostname())}>
             Download zk.money Desktop
           </a>
         </p>

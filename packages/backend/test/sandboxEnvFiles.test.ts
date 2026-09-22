@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { accountServiceSandboxEnv, envFile } from "../scripts/sandboxEnvFiles.js"
+import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
+import {
+  accountServiceSandboxEnv,
+  envFile,
+  SANDBOX_ENTITLEMENTS_TOKEN,
+} from "../scripts/sandboxEnvFiles.js"
 
 describe("envFile", () => {
   it("serializes KEY=value lines and drops empty values", () => {
@@ -45,11 +50,28 @@ describe("accountServiceSandboxEnv", () => {
     expect(env.PORT).toBe("5060")
   })
 
-  it("writes the standard schedule only when the manifest carries a controller", () => {
-    expect(accountServiceSandboxEnv(values)).not.toHaveProperty("ACCOUNT_REGISTRATION_MIN")
+  const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
+  const terms = (earnedMin: bigint) => ({
+    min: dai(9.5),
+    fee: dai(5),
+    ask: REGISTRATION_ASK_DEPOSIT_TOTAL.standard,
+    earnedMin,
+    sweepFee: dai(0.5),
+    earnedAsk: REGISTRATION_ASK_DEPOSIT_TOTAL.earned_tag,
+  })
 
-    const env = accountServiceSandboxEnv({ ...values, registrationTerms: { min: "10", fee: "5" } })
-    expect(env.ACCOUNT_REGISTRATION_MIN).toBe("10")
-    expect(env.ACCOUNT_REGISTRATION_FEE).toBe("5")
+  it("writes both schedules only when the manifest carries a controller", () => {
+    expect(accountServiceSandboxEnv(values)).not.toHaveProperty("ACCOUNT_REGISTRATION_MIN")
+    expect(accountServiceSandboxEnv(values)).not.toHaveProperty("ACCOUNT_ENTITLEMENTS_TOKEN")
+
+    const env = accountServiceSandboxEnv({ ...values, registrationTerms: terms(dai(4.4)) })
+    expect(env.ACCOUNT_REGISTRATION_MIN).toBe(String(dai(9.5)))
+    expect(env.ACCOUNT_REGISTRATION_FEE).toBe(String(dai(5)))
+    // Both earned amounts come from the deployment, never from what a wallet asks for.
+    expect(env.ACCOUNT_REGISTRATION_EARNED_MIN).toBe(String(dai(4.4)))
+    expect(env.ACCOUNT_REGISTRATION_EARNED_FEE).toBe(String(dai(0.5)))
+    expect(env.ACCOUNT_REGISTRATION_SWEEP_FEE).toBe(String(dai(0.5)))
+    expect(env.ACCOUNT_FREE_WAIVER_MAX).toBe("500")
+    expect(env.ACCOUNT_ENTITLEMENTS_TOKEN).toBe(SANDBOX_ENTITLEMENTS_TOKEN)
   })
 })

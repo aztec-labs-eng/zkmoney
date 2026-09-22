@@ -840,8 +840,11 @@ jobs:
 
       # always(), not !cancelled(): the job-level timeout above cancels the job, so a shard that
       # runs long is exactly the one that needs its report and would otherwise upload nothing.
+      # continue-on-error: the report is diagnostic. When the account's artifact storage quota is
+      # full, CreateArtifact fails; that must not fail a shard whose tests passed.
       - name: Upload Playwright report + sandbox logs
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: web-wallet-e2e-report-${{ matrix.shard.name }}

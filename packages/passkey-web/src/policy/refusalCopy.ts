@@ -22,6 +22,7 @@ export const REFUSAL_ROWS: Readonly<Record<string, RefusalRow>> = {
   LocalPasskeyRequiredError: { title: "Use this phone or a security key", retry: true },
   SecurityKeyRequiredError: { title: "Keep using the same security key", retry: true },
   DeviceBoundPasskeyError: { title: "This passkey can't be backed up", retry: true },
+  IncompleteCreationError: { title: "This browser couldn't finish", retry: true },
   NoPrfError: { title: "Try a different passkey manager", retry: true },
   SecurityKeyNoPrfError: { title: "This device can't use that security key", retry: true },
   SingleSaltProviderError: { title: "Try a different passkey manager", retry: true },
@@ -64,10 +65,6 @@ export type StepsRoute = { hint: PasskeyHint; label: string }
  */
 export const PHONE_STEPS_COPY = {
   hero: { glyph: "phone", title: "Have your phone or security key ready" } as StepsHero,
-  signInSteps: [
-    "Get the passkey you signed up with: your phone, or your security key.",
-    "Choose it in your browser's prompt when it opens.",
-  ],
   /**
    * Shown where the routes are offered, which is only a creation: it asks for a cross-device
    * authenticator outright, so the prompt opens on the route the user picks.
@@ -91,10 +88,6 @@ export const PHONE_STEPS_COPY = {
    */
   noPhone: {
     hero: { glyph: "security-key", title: "Have your security key ready" } as StepsHero,
-    signInSteps: [
-      "Plug in the security key that holds your passkey.",
-      "Choose it in your browser's prompt.",
-    ],
     createSteps: [
       "Plug in the security key that will hold your new passkey.",
       "Tap below, then follow your browser's prompts.",
@@ -108,6 +101,44 @@ export const PHONE_STEPS_COPY = {
       "computer that can reach it.",
   },
 } as const
+
+/**
+ * The laptop sign-in sheet. The browser cannot be steered to one device — its own account chooser
+ * lists every passkey it can reach and honours no routing hint — so the sheet does not promise a
+ * device. It names the one action and lets the browser's prompt offer whatever holds the passkey:
+ * this computer's synced copy, a phone over QR, or a security key.
+ */
+export const SIGN_IN_SHEET_COPY = {
+  title: "Sign in",
+  subtitle: "Continue with the passkey you made when you signed up.",
+  continueLabel: "Continue",
+  cancelLabel: "Cancel",
+} as const
+
+/**
+ * The card for a record mismatch, by verdict. `wrong-key` is certain — this computer's copy is
+ * returning a key that is not the account's, a known Apple bug — so there is no retry: the same
+ * copy would answer again, and the card sends the user to "Show passkeys" to pick another device.
+ * `not-reproduced` is the weaker "this attempt didn't open it", which a re-run or another device
+ * may still resolve.
+ */
+export const MISMATCH_COPY: Readonly<Record<"wrong-key" | "not-reproduced", RefusalRow>> = {
+  "wrong-key": {
+    title: "This computer is returning the wrong key",
+    retry: false,
+    message:
+      "This computer's copy of your passkey is returning the wrong key — a known Apple bug on some " +
+      "macOS versions. Your wallet is fine; choose Show passkeys and pick your phone or a security " +
+      "key.",
+  },
+  "not-reproduced": {
+    title: "That didn't open your wallet",
+    retry: true,
+    message:
+      "That passkey didn't open your wallet this time. Try again, or open it with your phone or a " +
+      "security key.",
+  },
+}
 
 /**
  * A phone's one-tap step before a sign-in's second prompt. The first approval could not settle

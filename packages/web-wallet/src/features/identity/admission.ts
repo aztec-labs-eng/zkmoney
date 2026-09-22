@@ -7,11 +7,16 @@
 // allowed on granted OR a confirmed name registration — paying the registration deposit is the
 // documented queue-skip, so a registered name admits by itself.
 
-import { CAMPAIGN_ADMISSION_PREIMAGE_PREFIX } from "@obsidion/core/constants"
+import { CAMPAIGN_ADMISSION_PREIMAGE_PREFIX, registrationFloor } from "@obsidion/core/constants"
+import type { PendingRegistrationRecord } from "@obsidion/front-core"
+import type { Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
+import { useSyncExternalStore } from "react"
 import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
 import { showReportableError } from "../../errors/errorModal"
+import { askedTotal, signedSchedule } from "../onboarding/registrationAsk"
+import { loadRegistrationTerms } from "../onboarding/registrationTerms"
 import { getPendingStore } from "../onboarding/webRegistration"
 import { loadWalletIdentity } from "./walletIdentity"
 
@@ -21,6 +26,101 @@ export function admissionVerifyPreimage(address: string, timestamp: number): str
 }
 
 const STORAGE_KEY = "webwallet.admission"
+const DEPOSIT_ENTRY_KEY = "webwallet.depositAdmission"
+const DEPOSIT_ENTRY_CHANGED = "webwallet:deposit-admission-changed"
+
+type DepositEntryRecord = Pick<
+  PendingRegistrationRecord,
+  "account" | "tag" | "nameHash" | "sipaAddress" | "depositToken" | "l1ChainId" | "l2Address"
+>
+
+function depositEntry(record: DepositEntryRecord): string {
+  const { account, nameHash, sipaAddress, depositToken, l1ChainId, l2Address } = record
+  return JSON.stringify({ account, nameHash, sipaAddress, depositToken, l1ChainId, l2Address })
+}
+
+/**
+ * What a deposit must reach to buy entry to the wallet: the lower of this registration's own
+ * signed floor and what an earned tag is asked to deposit. A deposit the sweep would take admits,
+ * and so does one at the figure the campaign asked for, whatever the signed schedule prices.
+ * `fpcFundingCut` may be undefined while the read is out; the asked figure stands until it lands.
+ */
+export function admissionFloor(
+  record: Pick<PendingRegistrationRecord, "account" | "tag">,
+  fpcFundingCut: bigint | undefined,
+): bigint {
+  const ask = askedTotal("earned_tag")
+  const signed = signedSchedule(loadRegistrationTerms(record.account, record.tag))
+  // The ask stands wherever the floor cannot be priced: no usable signed schedule, or no portal cut.
+  if (signed === undefined || fpcFundingCut === undefined) return ask
+  const floor = registrationFloor(signed, fpcFundingCut)
+  return floor < ask ? floor : ask
+}
+
+/** Records pending wallet access after an L1 read, without changing sweep readiness or pricing. */
+export function recordDepositAdmission(
+  record: DepositEntryRecord,
+  observed: bigint,
+  fpcFundingCut?: bigint,
+): boolean {
+  if (observed < admissionFloor(record, fpcFundingCut)) return false
+  localStorage.setItem(DEPOSIT_ENTRY_KEY, depositEntry(record))
+  window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
+  return true
+}
+
+function subscribeDepositAdmission(onChange: () => void): () => void {
+  window.addEventListener(DEPOSIT_ENTRY_CHANGED, onChange)
+  window.addEventListener("storage", onChange)
+  return () => {
+    window.removeEventListener(DEPOSIT_ENTRY_CHANGED, onChange)
+    window.removeEventListener("storage", onChange)
+  }
+}
+
+export function useDepositAdmission(record: PendingRegistrationRecord | null): boolean {
+  return useSyncExternalStore(
+    subscribeDepositAdmission,
+    () => record !== null && hasDepositAdmission(record),
+  )
+}
+
+export function hasDepositAdmission(record: PendingRegistrationRecord): boolean {
+  try {
+    const receipt = JSON.parse(
+      localStorage.getItem(DEPOSIT_ENTRY_KEY) ?? "null",
+    ) as DepositEntryRecord | null
+    return (
+      receipt !== null &&
+      receipt.account === record.account &&
+      receipt.nameHash === record.nameHash &&
+      receipt.sipaAddress === record.sipaAddress &&
+      receipt.depositToken === record.depositToken &&
+      receipt.l1ChainId === record.l1ChainId &&
+      receipt.l2Address === record.l2Address
+    )
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The entry a verified refund carries onto the replacement record, where it outlives sign-outs.
+ * The refunded address can never show the deposit again, so the amount is checked here: a refund
+ * short of the admission floor restarts the registration but buys no entry.
+ */
+export function refundedEntry(
+  record: Pick<PendingRegistrationRecord, "account" | "tag" | "sipaAddress">,
+  refund: { amount: bigint; txHash: Hex },
+  fpcFundingCut?: bigint,
+): PendingRegistrationRecord["refundedEntry"] {
+  if (refund.amount < admissionFloor(record, fpcFundingCut)) return undefined
+  return {
+    sipaAddress: record.sipaAddress,
+    recoveryTxHash: refund.txHash,
+    amount: refund.amount.toString(),
+  }
+}
 
 type AdmissionCache = { address: string; l2Address: string; grantedAt: number }
 
@@ -70,11 +170,20 @@ export function cacheAdmission(address: string, l2Address: string): void {
   )
 }
 
-export function clearAdmission(): void {
-  localStorage.removeItem(STORAGE_KEY)
+/** The receipt vouches for funds at one address; a refund that emptied it takes the receipt with it. */
+export function forgetDepositAdmission(record: PendingRegistrationRecord): void {
+  if (!hasDepositAdmission(record)) return
+  localStorage.removeItem(DEPOSIT_ENTRY_KEY)
+  window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
 }
 
-/** The admission gate arms on its own flag; the config refuses the flag without a campaign to ask. */
+export function clearAdmission(): void {
+  localStorage.removeItem(STORAGE_KEY)
+  localStorage.removeItem(DEPOSIT_ENTRY_KEY)
+  window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
+}
+
+/** Always false in a built wallet: entry asks no waitlist. Tests arm it to cover the gated paths. */
 export function admissionGateEnabled(): boolean {
   return getConfig().admissionGate
 }
@@ -83,7 +192,8 @@ export function admissionGateEnabled(): boolean {
  * The deposit is the paid queue-skip, so it admits the moment L1 shows it at the SIPA. `fundedAt`
  * is stamped by the L1 watcher; the `funded` phase only follows once a detection tick promotes the
  * record, and waiting for that would hold a paying user outside their own wallet. Every one of the
- * identity's registrations counts, not just the newest: an earlier funded attempt still bought entry.
+ * identity's registrations counts, not just the newest: an earlier funded attempt still bought
+ * entry, and so did a refunded one whose replacement carries it.
  */
 function depositAdmits(l2Address: string): boolean {
   return getPendingStore()
@@ -91,7 +201,11 @@ function depositAdmits(l2Address: string): boolean {
     .some(
       (rec) =>
         rec.l2Address === l2Address &&
-        (rec.fundedAt !== undefined || rec.phase === "funded" || rec.phase === "confirmed"),
+        (rec.fundedAt !== undefined ||
+          rec.phase === "funded" ||
+          rec.phase === "confirmed" ||
+          rec.refundedEntry !== undefined ||
+          hasDepositAdmission(rec)),
     )
 }
 

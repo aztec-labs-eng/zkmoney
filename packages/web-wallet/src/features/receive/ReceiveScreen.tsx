@@ -8,6 +8,8 @@ import {
 import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
 import { SharePaylinkModal } from "../requests/SharePaylinkModal"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { useAwaitingDepositRecord } from "../onboarding/RegistrationDepositPrompt"
+import { openActivationPrompt } from "../onboarding/activationPrompt"
 import { RequestContactModal } from "./RequestContactModal"
 import { RequestPaylinkModal } from "./RequestPaylinkModal"
 import { recentContacts } from "./receiveView"
@@ -24,34 +26,41 @@ export function ReceiveScreen() {
   const [paylinkOpen, setPaylinkOpen] = useState(false)
   const [minted, setMinted] = useState<MintedRequestLink>()
   const [requesting, setRequesting] = useState<ContactRowData>()
+  // A request names the tag as payee, so until the name is activated the way on is the deposit.
+  const awaitingActivation = useAwaitingDepositRecord() !== null
 
   return (
-    <div className="ww-receive-page">
-      <section className="ww-receive-card">
-        <div className="ww-receive-card__title">
-          <GradientText size={24} weight={700}>
-            Receive
-          </GradientText>
-        </div>
-
+    <div className="ww-panel ww-panel--entry">
+      <div className="ww-panel__head">
+        <GradientText size={24} weight={700}>
+          Receive
+        </GradientText>
+      </div>
+      <div className="ww-panel__scroll">
         <button
           type="button"
-          className="zkm-btn-reset zkm-pressable ww-receive-paylink"
-          onClick={() => setPaylinkOpen(true)}
+          className="zkm-btn-reset zkm-pressable ww-send-option"
+          onClick={() => (awaitingActivation ? openActivationPrompt() : setPaylinkOpen(true))}
         >
-          <span className="ww-receive-paylink__icon">
-            <Icon name="link" size={24} color="#fff" />
-          </span>
-          <span className="ww-receive-paylink__text">
-            <span className="ww-receive-paylink__title">Request via paylink</span>
-            <span className="ww-receive-paylink__body">
-              Generate a shareable paylink. You can receive from anyone, no account needed.
+          <span className="ww-send-option__body">
+            <span className="ww-send-option__icon">
+              <Icon name="link" size={24} color="#fff" />
+            </span>
+            <span className="ww-send-option__text">
+              <span>Request via paylink</span>
+              <span>
+                Generate a shareable paylink. You can receive from anyone, no account needed.
+              </span>
             </span>
           </span>
           <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
         </button>
 
-        <div className="ww-labeled-divider">or select a contact</div>
+        <div className="ww-send-or">
+          <hr className="ww-divider" />
+          <span>or select a contact</span>
+          <hr className="ww-divider" />
+        </div>
 
         <div className="ww-contacts__section">
           <span className="ww-contacts__label">Recent contacts</span>
@@ -68,20 +77,19 @@ export function ReceiveScreen() {
               ))}
             </div>
           ) : (
-            <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
+            <span className="ww-contacts__label">
               No contacts yet — find friends by their @tag from the Contacts page.
             </span>
           )}
+          <button
+            type="button"
+            className="zkm-btn-reset ww-send-all"
+            onClick={() => navigate("/contacts")}
+          >
+            View all contacts
+          </button>
         </div>
-
-        <button
-          type="button"
-          className="zkm-btn-reset ww-receive-viewall"
-          onClick={() => navigate("/contacts")}
-        >
-          View all contacts
-        </button>
-      </section>
+      </div>
 
       {paylinkOpen && (
         <RequestPaylinkModal

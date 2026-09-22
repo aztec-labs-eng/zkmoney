@@ -27,15 +27,28 @@ const slides = (handle: string) => [
 /**
  * Slides advance after ten seconds or with "Next →". The final slide waits for
  * "Let's go!", which lands the user on Home.
+ *
+ * `onStart` fires on the first advance, once. A hand-off enters here rather than on a screen of its
+ * own, and a passkey prompt needs a tap: that first "Next →" is the tap, so the work it begins runs
+ * while the user reads on.
  */
-export function OnboardingCarousel({ handle, onDone }: { handle: string; onDone: () => void }) {
+export function OnboardingCarousel({
+  handle,
+  onDone,
+  onStart,
+}: {
+  handle: string
+  onDone: () => void
+  onStart?: () => void
+}) {
   const [index, setIndex] = useState(0)
   const all = slides(handle)
   const { img, title, body } = all[index]
   const last = index === all.length - 1
 
+  // Only a tap may carry `onStart`: the ten-second timer has no activation to give it.
   useEffect(() => {
-    if (last) return
+    if (last || index === 0) return
     const timer = setTimeout(() => setIndex(index + 1), SLIDE_DURATION_MS)
     return () => clearTimeout(timer)
   }, [index, last])
@@ -65,9 +78,14 @@ export function OnboardingCarousel({ handle, onDone }: { handle: string; onDone:
         ))}
       </div>
       <PrimaryGradientButton
+        testId="carousel-next"
         title={last ? "Let's go!" : "Next →"}
         style={{ width: 354, maxWidth: "100%" }}
-        onClick={() => (last ? onDone() : setIndex(index + 1))}
+        onClick={() => {
+          if (last) return onDone()
+          if (index === 0) onStart?.()
+          setIndex(index + 1)
+        }}
       />
     </div>
   )

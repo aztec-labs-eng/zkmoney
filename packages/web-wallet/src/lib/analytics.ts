@@ -86,8 +86,10 @@ export type AnalyticsEvent =
   | "admission_checked"
   // ── Registration deposit (deposit-to-skip, ULT-777) ── The paid admission path between
   // onboarding_account_created and onboarding_tag_claimed. terms → shown → funded → swept, plus
-  // the lapse terminal for a reservation that expired unfunded. No event carries an address or an
-  // amount (the floor is a fixed $5 — nothing to bucket).
+  // the lapse terminal for a quote that ran out unfunded. No event carries an address or an amount
+  // (the ask is a fixed figure per kind, nothing to bucket). `registration_terms_accepted` carries
+  // `fee_waived`, whether the hand-off hinted the campaign price; `registration_deposit_shown`
+  // carries `kind`, which schedule was signed.
   | "registration_terms_accepted"
   | "registration_deposit_shown"
   | "registration_deposit_funded"
@@ -377,6 +379,7 @@ export type FailureCode =
   | "wallet_locked"
   | "wallet_not_ready"
   | "passkey_no_key_material"
+  | "passkey_incomplete_creation"
   | "state_lost"
   | "userop_timeout"
   | "userop_reverted"
@@ -401,6 +404,9 @@ export type FailureCode =
   | "bytag_no_key_installed"
   | "bytag_key_unreadable"
   | "bytag_lookup_failed"
+  | "bytag_not_reproduced_here"
+  | "bytag_different_passkey"
+  | "bytag_inconclusive"
   | "passkey_not_on_device"
   | "passkey_wrong_credential"
   | "registry_unanchored"
@@ -414,6 +420,7 @@ const POLICY_REFUSAL_CODES: Record<string, FailureCode> = {
   SecurityKeyRequiredError: "passkey_wrong_device",
   DeviceBoundPasskeyError: "passkey_device_bound",
   NoPrfError: "passkey_no_key_material",
+  IncompleteCreationError: "passkey_incomplete_creation",
   SecurityKeyNoPrfError: "passkey_no_key_material",
   SingleSaltProviderError: "passkey_no_key_material",
   UnsupportedProviderError: "passkey_unsupported_provider",

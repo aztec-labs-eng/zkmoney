@@ -220,7 +220,10 @@ export function selectDeployment(
   return hit
 }
 
-/** One v4 entry → OxideEnvTuple, field for field; `timestamp` is the entry's `updatedAt`. */
+/**
+ * One v4 entry → OxideEnvTuple, field for field. `timestamp` is the entry's `updatedAt` and moves
+ * on every republish; `deployedAt` is when the deployment came into existence and does not.
+ */
 export function parseDeployment(entry: Record<string, unknown>): {
   tuple: OxideEnvTuple
   timestampMs: number
@@ -236,6 +239,7 @@ export function parseDeployment(entry: Record<string, unknown>): {
     version: requirePattern(entry.label, /\S/, "label"),
     gitSha: optionalString(entry.gitSha) ?? "",
     timestamp: updatedAt,
+    deployedAt: requirePattern(entry.deployedAt, /^\d{4}-\d{2}-\d{2}T/, "deployedAt"),
     portal: requirePattern(entry.portal, L1_ADDRESS, "portal"),
     token: requirePattern(entry.token, L1_ADDRESS, "token"),
     l2Token: requirePattern(entry.l2Token, L2_ADDRESS, "l2Token"),
@@ -254,6 +258,8 @@ export function parseDeployment(entry: Record<string, unknown>): {
     entryPoint: optionalString(entry.entryPoint),
     ensDomain: optionalString(entry.ensDomain),
     sipaFactory: optionalString(entry.sipaFactory),
+    sipaRecoveryProtocol: sipaRecoveryProtocol(entry.sipaRecoveryProtocol),
+    withdrawalProtocol: withdrawalProtocol(entry.withdrawalProtocol),
     sipaResolver: optionalString(entry.sipaResolver),
     resolverProofVerifier: optionalString(entry.resolverProofVerifier),
     resolverGatewayUrl: optionalString(entry.resolverGatewayUrl),
@@ -274,6 +280,18 @@ export function parseDeployment(entry: Record<string, unknown>): {
     fpcBeneficiarySalt: optionalString(entry.fpcBeneficiarySalt),
   }
   return { tuple: Object.freeze(tuple), timestampMs }
+}
+
+function withdrawalProtocol(value: unknown): "legacy" | "l1-operation" {
+  if (value === undefined || value === "legacy") return "legacy"
+  if (value === "l1-operation") return "l1-operation"
+  throw new Error("Unknown withdrawal protocol")
+}
+
+function sipaRecoveryProtocol(value: unknown): "legacy-eoa" | "account" {
+  if (value === undefined || value === "legacy-eoa") return "legacy-eoa"
+  if (value === "account") return "account"
+  throw new Error("Unknown SIPA recovery protocol")
 }
 
 /** Every other entry on the pinned deployment's rollup: the deployments a user of the pin may still hold funds on. A malformed entry throws. */

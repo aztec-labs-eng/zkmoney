@@ -4,6 +4,8 @@
  * dependency tree.
  */
 
+import type { SandboxRegistrationAmounts } from "./sandboxRegistration.js"
+
 export function envFile(entries: Record<string, string | undefined>): string {
   return (
     Object.entries(entries)
@@ -13,14 +15,15 @@ export function envFile(entries: Record<string, string | undefined>): string {
   )
 }
 
+/** Bearer the sandbox account-service accepts on POST /domain/entitlements, so a test can earn a tag. */
+export const SANDBOX_ENTITLEMENTS_TOKEN = "sandbox-entitlements"
+
 export function accountServiceSandboxEnv(values: {
   port: string
   configServiceBaseUrl: string
   l1RpcUrl: string
   domainOwnerPrivateKey: string
-  /** Set when the sandbox manifest carries a RegistrationController: the standard SignedTerms
-   *  schedule is then required at boot (no silent-free fallback). */
-  registrationTerms?: { min: string; fee: string }
+  registrationTerms?: SandboxRegistrationAmounts
 }): Record<string, string> {
   return {
     // The claim server mounts only the "domain" sub-service; unknown names fail config at boot.
@@ -34,8 +37,13 @@ export function accountServiceSandboxEnv(values: {
     OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY: values.domainOwnerPrivateKey,
     ...(values.registrationTerms
       ? {
-          ACCOUNT_REGISTRATION_MIN: values.registrationTerms.min,
-          ACCOUNT_REGISTRATION_FEE: values.registrationTerms.fee,
+          ACCOUNT_REGISTRATION_MIN: String(values.registrationTerms.min),
+          ACCOUNT_REGISTRATION_FEE: String(values.registrationTerms.fee),
+          ACCOUNT_REGISTRATION_SWEEP_FEE: String(values.registrationTerms.sweepFee),
+          ACCOUNT_REGISTRATION_EARNED_MIN: String(values.registrationTerms.earnedMin),
+          ACCOUNT_REGISTRATION_EARNED_FEE: String(values.registrationTerms.sweepFee),
+          ACCOUNT_FREE_WAIVER_MAX: "500",
+          ACCOUNT_ENTITLEMENTS_TOKEN: SANDBOX_ENTITLEMENTS_TOKEN,
         }
       : {}),
   }

@@ -13,12 +13,28 @@
 
 import type { SIPADepositPhase } from "@obsidion/core/types"
 import type { IStorageAdapter } from "../../storages/adapter"
-import type { Address, Hash } from "viem"
+import type { Address, Hash, Hex } from "viem"
 import { RecordStorage } from "../bridge/RecordStorage"
 import { getActiveNetworkId } from "../../activeNetworkId"
 
 // Defined in the DTO leaf so sdk services share the vocabulary.
 export type { SIPADepositPhase }
+
+export type SipaOrigin = {
+  sipaFactory: Address
+  implementation: Address
+  intentHash: Hex
+  rollupVersion: string
+  resweepable: boolean
+} & (
+  | { protocol: "legacy-eoa"; recoveryAddress: Address }
+  | {
+      protocol: "account"
+      recoveryAccount: Address
+      recoveryCommitment: Hex
+      accountFactory: Address
+    }
+)
 
 export interface SIPADepositRecord {
   /** Counterfactual SIPA address (canonical key, lowercased on store). */
@@ -36,6 +52,7 @@ export interface SIPADepositRecord {
   recipientHash: string
   /** Derived recovery address (the recoverERC20 signer identity). */
   recoveryAddress: string
+  origin?: SipaOrigin
   /** L1 chain the SIPA lives on. */
   l1ChainId: number
   /** L2 network the record was created on (rollup L1 address). Unset only pre-boot. */
@@ -74,6 +91,8 @@ export interface SIPADepositRecord {
   fee?: string
   /** Registration fee paid to the beneficiary, raw token units. */
   registrationFee?: string
+  /** The portal's funding cut, raw token units: the part of `fee` the portal takes. */
+  fpcFundingCut?: string
   /** L1 deploy-and-sweep tx hash. */
   sweepTxHash?: Hash
   /** L2 claim (store_deposit consumer) tx hash, once one exists. */
@@ -90,6 +109,8 @@ export interface SIPADepositRecord {
   lastScannedBlock?: string
   /** ms epoch of the last `Sweep` scan — the slow lane's cadence check. */
   lastScanAt?: number
+  /** Blocks (decimal strings) of sweeps a tick left unresolved; the next tick re-reads each one. */
+  unresolvedSweepBlocks?: string[]
   /**
    * On-chain funding attribution, read from the token's `Transfer(to = sipa)`. The self-initiated
    * flow also stamps `fundingTxHash` from its own receipt, which lands first; the sender address is
