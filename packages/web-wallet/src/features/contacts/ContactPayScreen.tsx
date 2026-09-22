@@ -147,9 +147,8 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
     const onSigning = () => setBeat("signing")
     const onSigned = (e: { failed?: boolean }) => {
       if (e.failed) return
-      startProvingSession("send", () => {
-        cancelled.current = true
-      })
+      // No cancel: this fires at `signing-end`, past the last stage a cancel can be honoured on.
+      startProvingSession("send")
       handOff()
     }
     provingProgress.on("signing-start", onSigning)
@@ -219,8 +218,9 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
               note: note.trim() || undefined,
             },
         (s) => {
-          // Every boundary, not just the one: a cancel is honoured at the next stage either way.
-          if (cancelled.current) throw cancellation
+          // Only here. `submitting` lands after the send has mined, and cancelling there would
+          // leave the row pending and skip the request it fulfilled.
+          if (s === "proving" && cancelled.current) throw cancellation
           outcome.updateStage(s)
           setStage(s)
           progress?.stage(s)

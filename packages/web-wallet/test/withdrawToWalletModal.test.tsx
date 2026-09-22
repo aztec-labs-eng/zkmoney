@@ -292,14 +292,14 @@ describe("WithdrawToWalletModal", () => {
 
     await act(async () => provingProgress.emitSigningEnd())
     expect(onClose).toHaveBeenCalled()
-    expect(openPanel).toHaveBeenCalled()
+    // The shell's proving overlay owns the screen from here, so the panel does not front the proof.
+    expect(openPanel).not.toHaveBeenCalled()
     expect(container.textContent).toBe("")
     expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
 
-    // The burn mines after the hand-off: the tracking sheet must not reopen over whatever the
-    // user moved on to — the notification row is the way back in.
+    // The burn mining is the end of the flow, handed off or not: it reports what it produced.
     await act(async () => settle({ localId: "w1" }))
-    expect(onDone).not.toHaveBeenCalled()
+    expect(onDone).toHaveBeenCalledWith({ localId: "w1" })
     expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
   })
 
@@ -347,6 +347,31 @@ describe("WithdrawToWalletModal", () => {
     expect(
       vi.mocked(fireEvent).mock.calls.filter(([name]) => name === "proving_cancelled"),
     ).toEqual([["proving_cancelled", { flow: "withdraw", stage: "building" }]])
+  })
+
+  it("never cancels once the burn has mined, so the record survives", async () => {
+    // `submitting` lands after `exitToL1PrivateSponsored` has mined. A cancel thrown there makes
+    // the gateway drop the record for a withdrawal that is already irreversible on chain.
+    let advance!: (stage: string) => void
+    let settle!: (record: unknown) => void
+    submit.mockImplementation((_deps, _recipient, _amount, onStage) => {
+      advance = onStage
+      return new Promise((resolve) => {
+        settle = resolve
+      })
+    })
+    await type("2")
+    await click("Withdraw money")
+    await click("Confirm Withdrawal")
+
+    // Cancelled while the button still offers it, but the burn got away before any stage landed.
+    await act(async () => button("Cancel").click())
+    await act(async () => advance("submitting"))
+    await act(async () => settle({ localId: "w1" }))
+
+    expect(onDone).toHaveBeenCalledWith({ localId: "w1" })
+    expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
+    expect(fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
   })
 
   it("preserves a failure after a Cancel click that was too late to abort", async () => {

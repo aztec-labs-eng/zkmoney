@@ -100,10 +100,9 @@ export function WithdrawToWalletModal({
     if (handedOff.current) return
     handedOff.current = true
     outcome.finish()
-    // The proof outlives this sheet, so it moves to the shell's overlay rather than going headless.
-    startProvingSession("withdraw", () => {
-      cancelled.current = true
-    })
+    // The proof outlives this sheet, so it moves to the shell's overlay rather than going
+    // headless. No cancel: the hand-off is at `signing-end`, by which point the burn is away.
+    startProvingSession("withdraw")
     onClose()
   }, [onClose, outcome])
 
@@ -202,8 +201,9 @@ export function WithdrawToWalletModal({
         recipient,
         charged,
         (s) => {
-          // Every boundary, not just the one: a cancel is honoured at the next stage either way.
-          if (cancelled.current) throw cancellation
+          // Only here. `submitting` lands after the burn has mined, and the gateway answers a
+          // cancel by dropping the record — past this point that would erase a real withdrawal.
+          if (s === "proving" && cancelled.current) throw cancellation
           outcome.updateStage(s)
           setStage(s)
           advanceProvingSession(s)
