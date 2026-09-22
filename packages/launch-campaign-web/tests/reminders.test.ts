@@ -5,9 +5,11 @@ import { dbGet, dbRun, type Db } from "../src/api/db"
 import type { OutboundEmail } from "../src/api/email"
 import type { ServerEvent } from "../src/api/posthog"
 import {
+  DELIVERY_LEASE_MS,
   formatExpiry,
   renderReminderEmail,
-  sendDueExpiryReminders,
+  sendDueReminders,
+  unsubscribeReminders,
   type ReminderDeps,
 } from "../src/api/reminders"
 import { createTestBackend, signInWithSiwe, testSigner, type TestBackend } from "./helpers"
@@ -53,6 +55,7 @@ async function reservedUser(
   {
     email = "user@example.com" as string | null,
     endsAt = new Date(Date.now() + 5 * 24 * HOUR),
+    handle = "taga",
   } = {},
 ) {
   const signer = testSigner()
@@ -66,9 +69,9 @@ async function reservedUser(
   await dbRun(
     backend.db as unknown as Db,
     `update "user" set "handle" = ?, "email" = ?, "reserved_at" = ?, "reservation_ends_at" = ? where "id" = ?`,
-    ["taga", email, new Date().toISOString(), endsAt.toISOString(), user.id],
+    [handle, email, new Date().toISOString(), endsAt.toISOString(), user.id],
   )
-  return { signer, jar, userId: user.id, endsAt }
+  return { signer, jar, userId: user.id, endsAt, handle }
 }
 
 function enable(backend: TestBackend, cookie: string, timezone = "America/New_York") {
@@ -108,7 +111,7 @@ describe("enabling reminders", () => {
       "Your tag is reserved until September 28, 2026 at 10:05 EDT. If you'd rather not wait, you can claim it now and make it yours.",
     )
     expect(email.text).toContain(
-      "Claim @taga: http://localhost:3000/?utm_source=email&utm_medium=reminder&utm_campaign=reserve-claim",
+      "Claim @taga: http://localhost:3000/?claim=taga&utm_source=email&utm_medium=reminder&utm_campaign=reserve-claim",
     )
     expect(email.text).toContain(
       "You're receiving this because you asked for reminders on zk.money. Turn off reminders: http://localhost:3000/api/reminders/unsubscribe?token=",
@@ -185,7 +188,7 @@ describe("the 24h expiry sweep", () => {
     const now = new Date(endsAt.getTime() - 23 * HOUR)
     const { db, sent, captured, deps } = await sweepFixture(endsAt)
 
-    expect(await sendDueExpiryReminders(db, deps, now)).toEqual({ sent: 1, failed: 0 })
+    expect(await sendDueReminders(db, deps, { now })).toEqual({ sent: 1, failed: 0 })
     expect(sent).toHaveLength(1)
     expect(sent[0].subject).toBe("@taga expires tomorrow")
     expect(sent[0].text).toContain(
@@ -202,15 +205,15 @@ describe("the 24h expiry sweep", () => {
     ])
 
     // The ledger row absorbs every later sweep of the same deadline.
-    expect(await sendDueExpiryReminders(db, deps, now)).toEqual({ sent: 0, failed: 0 })
+    expect(await sendDueReminders(db, deps, { now })).toEqual({ sent: 0, failed: 0 })
     expect(sent).toHaveLength(1)
   })
 
   it("sends nothing outside the window: too early, and already lapsed", async () => {
     const endsAt = new Date(Date.now() + 25 * HOUR)
     const { db, sent, deps } = await sweepFixture(endsAt)
-    expect(await sendDueExpiryReminders(db, deps, new Date())).toEqual({ sent: 0, failed: 0 })
-    expect(await sendDueExpiryReminders(db, deps, new Date(endsAt.getTime() + 1000))).toEqual({
+    expect(await sendDueReminders(db, deps, { now: new Date() })).toEqual({ sent: 0, failed: 0 })
+    expect(await sendDueReminders(db, deps, { now: new Date(endsAt.getTime() + 1000) })).toEqual({
       sent: 0,
       failed: 0,
     })
@@ -231,9 +234,9 @@ describe("the 24h expiry sweep", () => {
         },
       },
     }
-    expect(await sendDueExpiryReminders(db, flaky, new Date())).toEqual({ sent: 0, failed: 1 })
+    expect(await sendDueReminders(db, flaky, { now: new Date() })).toEqual({ sent: 0, failed: 1 })
     fail = false
-    expect(await sendDueExpiryReminders(db, flaky, new Date())).toEqual({ sent: 1, failed: 0 })
+    expect(await sendDueReminders(db, flaky, { now: new Date() })).toEqual({ sent: 1, failed: 0 })
     expect(sent).toHaveLength(1)
   })
 
@@ -254,7 +257,7 @@ describe("the 24h expiry sweep", () => {
     )
     expect(res.status).toBe(200)
 
-    expect(await sendDueExpiryReminders(db, deps, new Date())).toEqual({ sent: 0, failed: 0 })
+    expect(await sendDueReminders(db, deps, { now: new Date() })).toEqual({ sent: 0, failed: 0 })
     expect(sent).toHaveLength(0)
   })
 
@@ -277,13 +280,13 @@ describe("the 24h expiry sweep", () => {
       },
       siteUrl: backend.baseURL,
     }
-    expect(await sendDueExpiryReminders(db, deps, new Date())).toEqual({ sent: 0, failed: 0 })
+    expect(await sendDueReminders(db, deps, { now: new Date() })).toEqual({ sent: 0, failed: 0 })
     expect(sent).toHaveLength(1)
 
     const again = await enable(backend, jar.header())
     expect(await again.json()).toEqual({ enabled: true, confirmationSent: true, alreadyOn: false })
     expect(sent).toHaveLength(2)
-    expect(await sendDueExpiryReminders(db, deps, new Date())).toEqual({ sent: 1, failed: 0 })
+    expect(await sendDueReminders(db, deps, { now: new Date() })).toEqual({ sent: 1, failed: 0 })
   })
 
   it("an unknown unsubscribe token answers exactly like a known one", async () => {
@@ -384,6 +387,163 @@ describe("expiry formatting", () => {
     expect(email.html).toContain("Claim @taga")
     expect(email.headers["List-Unsubscribe"]).toBe(
       "<http://localhost:3000/api/reminders/unsubscribe?token=tok>",
+    )
+  })
+})
+
+describe("the send ledger under failure and contention", () => {
+  const MINUTE = 60_000
+
+  async function twoDueUsers() {
+    const { backend, sent, captured } = await backendWithMailer()
+    const endsAt = new Date(Date.now() + 23 * HOUR)
+    const a = await reservedUser(backend, { endsAt, handle: "taga", email: "a@example.com" })
+    const b = await reservedUser(backend, { endsAt, handle: "tagb", email: "b@example.com" })
+    await enable(backend, a.jar.header())
+    await enable(backend, b.jar.header())
+    sent.length = 0
+    captured.length = 0
+    const db = backend.db as unknown as Db
+    const deps: ReminderDeps = {
+      mailer: {
+        async send(email) {
+          sent.push(email)
+          return true
+        },
+      },
+      events: async (events) => {
+        captured.push(...events)
+      },
+      siteUrl: backend.baseURL,
+    }
+    return { backend, db, sent, captured, deps, endsAt, a, b }
+  }
+
+  it("a lease older than the lease window is presumed interrupted and sent again; a live one is left alone", async () => {
+    const { db, sent, deps, endsAt, a, b } = await twoDueUsers()
+    const now = new Date()
+    const lease = (userId: string, ageMs: number) =>
+      dbRun(
+        db,
+        `insert into "reminder_email" ("id", "user_id", "type", "expiry_at", "claimed_at", "sent_at")
+         values (?, ?, 'expiry_24h', ?, ?, null)`,
+        [`lease-${userId}`, userId, endsAt.toISOString(), new Date(now.getTime() - ageMs).toISOString()],
+      )
+    await lease(a.userId, DELIVERY_LEASE_MS + MINUTE)
+    await lease(b.userId, 30_000)
+
+    expect(await sendDueReminders(db, deps, { now })).toEqual({ sent: 1, failed: 0 })
+    expect(sent.map((e) => e.to)).toEqual(["a@example.com"])
+    // The live lease runs out; the next sweep takes it.
+    const later = new Date(now.getTime() + DELIVERY_LEASE_MS)
+    expect(await sendDueReminders(db, deps, { now: later })).toEqual({ sent: 1, failed: 0 })
+    expect(sent.map((e) => e.to)).toEqual(["a@example.com", "b@example.com"])
+    expect(await sendDueReminders(db, deps, { now: later })).toEqual({ sent: 0, failed: 0 })
+  })
+
+  it("re-checks each recipient under the lease: an opt-out during the sweep is honoured", async () => {
+    const { db, sent, deps, b } = await twoDueUsers()
+    const tokenB = await dbGet<{ token: string }>(
+      db,
+      `select "reminder_unsubscribe_token" as "token" from "user" where "id" = ?`,
+      [b.userId],
+    )
+    const racing: ReminderDeps = {
+      ...deps,
+      mailer: {
+        async send(email) {
+          sent.push(email)
+          // B opts out while A's email is on the wire.
+          if (email.to === "a@example.com") await unsubscribeReminders(db, tokenB!.token)
+          return true
+        },
+      },
+    }
+    expect(await sendDueReminders(db, racing, { now: new Date() })).toEqual({ sent: 1, failed: 0 })
+    expect(sent.map((e) => e.to)).toEqual(["a@example.com"])
+  })
+
+  it("caps the sends per invocation; the rest wait for the next tick", async () => {
+    const { db, sent, deps } = await twoDueUsers()
+    expect(await sendDueReminders(db, deps, { now: new Date(), maxSends: 1 })).toEqual({
+      sent: 1,
+      failed: 0,
+    })
+    expect(await sendDueReminders(db, deps, { now: new Date(), maxSends: 1 })).toEqual({
+      sent: 1,
+      failed: 0,
+    })
+    expect(sent).toHaveLength(2)
+    expect(await sendDueReminders(db, deps, { now: new Date() })).toEqual({ sent: 0, failed: 0 })
+  })
+
+  it("the telemetry capture has completed when the sweep resolves", async () => {
+    const { db, sent, captured, deps } = await twoDueUsers()
+    const slow: ReminderDeps = {
+      ...deps,
+      events: async (events) => {
+        await new Promise((r) => setTimeout(r, 30))
+        captured.push(...events)
+      },
+    }
+    await sendDueReminders(db, slow, { now: new Date() })
+    expect(sent).toHaveLength(2)
+    expect(captured).toHaveLength(2)
+  })
+
+  it("two concurrent first opt-ins send one confirmation, and its unsubscribe link is the stored token", async () => {
+    const { backend, sent } = await backendWithMailer()
+    const user = await reservedUser(backend)
+    const [first, second] = await Promise.all([
+      enable(backend, user.jar.header()),
+      enable(backend, user.jar.header()),
+    ])
+    const bodies = [await first.json(), await second.json()]
+    expect(bodies.filter((b) => b.alreadyOn)).toHaveLength(1)
+    expect(sent).toHaveLength(1)
+    const stored = await dbGet<{ token: string }>(
+      backend.db as unknown as Db,
+      `select "reminder_unsubscribe_token" as "token" from "user" where "id" = ?`,
+      [user.userId],
+    )
+    expect(unsubscribeLink(sent[0])).toContain(`token=${stored!.token}`)
+  })
+
+  it("a confirmation the provider refused stays owed and the sweep delivers it once", async () => {
+    let accept = false
+    const { sent, mailer } = fakeMailer(() => accept)
+    const { captured, events } = fakeEvents()
+    const backend = await createTestBackend("http://localhost:3000", {
+      campaign: { reminderMailer: mailer, serverEvents: events },
+    })
+    const user = await reservedUser(backend)
+    const res = await enable(backend, user.jar.header())
+    expect(await res.json()).toMatchObject({ enabled: true, confirmationSent: false })
+    expect(sent).toHaveLength(0)
+
+    const db = backend.db as unknown as Db
+    const deps: ReminderDeps = { mailer, events, siteUrl: backend.baseURL }
+    accept = true
+    expect(await sendDueReminders(db, deps, { now: new Date() })).toEqual({ sent: 1, failed: 0 })
+    expect(sent[0].subject).toBe("Reminders on for @taga")
+    expect(captured[0].properties).toMatchObject({ type: "confirmation", tag: "taga" })
+    // Consent stood throughout: a repeat is a no-op, and nothing is owed any more.
+    expect(await (await enable(backend, user.jar.header())).json()).toMatchObject({ alreadyOn: true })
+    expect(await sendDueReminders(db, deps, { now: new Date() })).toEqual({ sent: 0, failed: 0 })
+    expect(sent).toHaveLength(1)
+  })
+
+  it("the claim CTA names the tag and opens the sign-in page", () => {
+    const email = renderReminderEmail({
+      type: "expiry_24h",
+      tag: "taga",
+      expiryAt: new Date(),
+      timezone: null,
+      siteUrl: "https://launch.zk.money/",
+      unsubscribeToken: "t",
+    })
+    expect(email.text).toContain(
+      "https://launch.zk.money/?claim=taga&utm_source=email&utm_medium=reminder&utm_campaign=reserve-claim",
     )
   })
 })

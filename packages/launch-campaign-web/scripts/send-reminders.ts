@@ -1,4 +1,4 @@
-// Runs the 24h-before-expiry reminder sweep against the configured database — the local/manual
+// Runs the reminder sweep (pending confirmations, due expiry reminders) against the configured database — the local/manual
 // form of the EventBridge schedule (iac/launch-campaign/reminders.tf). Needs MAILGUN_API_KEY and
 // MAILGUN_DOMAIN in the env to actually send.
 
@@ -6,7 +6,7 @@ import { closeDb, createDb } from "../src/api/db"
 import { resolveEmailSender } from "../src/api/email"
 import { loadDbEnv, loadServerEnv } from "../src/api/env"
 import { createPosthogEventSender } from "../src/api/posthog"
-import { sendDueExpiryReminders } from "../src/api/reminders"
+import { sendDueReminders } from "../src/api/reminders"
 
 for (const file of [".env", ".env.local"]) {
   try {
@@ -16,7 +16,7 @@ for (const file of [".env", ".env.local"]) {
 
 const db = await createDb(loadDbEnv())
 try {
-  const summary = await sendDueExpiryReminders(db, {
+  const summary = await sendDueReminders(db, {
     mailer: resolveEmailSender() ?? null,
     events: createPosthogEventSender(),
     siteUrl: loadServerEnv().baseURL,

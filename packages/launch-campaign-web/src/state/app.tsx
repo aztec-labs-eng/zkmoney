@@ -22,7 +22,9 @@ import {
   getVerifiedRoles,
   initialScreenParam,
   isJoined,
+  claimTagParam,
   isReturning,
+  remindersOnParam,
   isTagShared,
   mockUser,
   setJoined,
@@ -95,7 +97,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ? initialScreenParam
       : null
   // A joined user reloading resumes at Queue Actions; the one-time verified screen is not repeated.
-  const initialScreen = devScreen ?? (isJoined() ? "queue" : isReturning() ? "signin" : "landing")
+  const initialScreen =
+    devScreen ?? (isJoined() ? "queue" : isReturning() || claimTagParam ? "signin" : "landing")
   const [screen, setScreen] = useState<Screen>(initialScreen)
   // Only dev screen jumps start on the placeholder identity; a real restored session starts
   // empty behind the boot splash and paints nothing until get-session answers.

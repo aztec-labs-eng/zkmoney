@@ -1,3 +1,5 @@
+import { isBareTag } from "../tagShape"
+
 // Single swap point for every dynamic value in the waitlist flow (ULT-560).
 // The shapes below are the de-facto contract the backend has to fulfil; real
 // definitions land with ULT-453 (queue positioning). Nothing outside this
@@ -106,8 +108,17 @@ if (DEV_TOOLS_ENABLED) {
   if (waiver === "auto" || waiver === "free" || waiver === "expired") devKnobs.waiver = waiver
 }
 
-// "landing" | "verified" | "queue" | null
+// "landing" | "signin" | "verified" | "queue" | null
 export const initialScreenParam = DEV_TOOLS_ENABLED ? params.get("screen") : null
+
+/** The reminder emails' claim CTA names the reserved tag (`?claim=<tag>`): a browser without the
+ * session lands on the sign-in page with that tag shown. Production-safe, so only a bare tag passes. */
+const claimParam = params.get("claim")?.trim().toLowerCase() ?? null
+export const claimTagParam = claimParam && isBareTag(claimParam) ? claimParam : null
+
+/** The unsubscribe page sends someone who wants reminders back here: `?reminders=on` opens the
+ * notifications sheet once the session is in. */
+export const remindersOnParam = params.get("reminders") === "on"
 
 function readJson<T>(key: string, fallback: T): T {
   try {

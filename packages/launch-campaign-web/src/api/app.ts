@@ -67,7 +67,12 @@ import {
   proxyReservationLookup,
   proxyReserveName,
 } from "./registration"
-import { enableReminders, unsubscribeReminders, type ReminderDeps } from "./reminders"
+import {
+  enableReminders,
+  remindersOnUrl,
+  unsubscribeReminders,
+  type ReminderDeps,
+} from "./reminders"
 import { recordReservation, reservedHandle } from "./reservations"
 import { parseTagClaimedRequest, verifyAndRecordTagClaimed } from "./tagClaimed"
 import { isBareTag } from "../tagShape"
@@ -738,7 +743,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
 <meta name="viewport" content="width=device-width, initial-scale=1" /></head>
 <body style="margin:0;padding:48px 24px;background:#111114;color:#fdfdfd;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;text-align:center">
 <h1 style="font-size:20px">Reminder emails are off</h1>
-<p style="color:#9a9aa2">You can turn them back on any time from <a href="${escapeHtml(ctx.siteUrl)}" style="color:#fdfdfd">zk.money</a>.</p>
+<p style="color:#9a9aa2">You can turn them back on any time from the CLAIM TAG BEFORE pill on your reservation, or <a href="${escapeHtml(remindersOnUrl(ctx.siteUrl))}" style="color:#fdfdfd">sign in and turn them on now</a>.</p>
 </body>
 </html>
 `)

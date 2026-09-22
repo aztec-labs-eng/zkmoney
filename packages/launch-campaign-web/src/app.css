@@ -525,6 +525,19 @@ button {
   line-height: inherit;
 }
 
+/* Follows the title with no gap of its own; the card gap sits before the actions. */
+.lcw-signin__claim {
+  margin: -12px 0 0;
+  font-size: 16px;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.lcw-signin__claim b {
+  color: var(--text-primary);
+}
+
 .lcw-landing__headline {
   margin: 0 0 10px;
   font-size: 60px;

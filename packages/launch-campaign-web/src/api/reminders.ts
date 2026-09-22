@@ -4,10 +4,13 @@
  * sender, the telemetry capture, and the site URL are injected; the concrete ones are wired in
  * auth.ts (createServerContext) and reminder-sweep.ts.
  *
- * The expiry reminder is claimed exactly once per (user, reservation deadline) through the
- * reminder_email ledger's unique index, so concurrent sweeps cannot double-send; the row is
- * released again when the send fails, so the next sweep retries. A tag whose claim the wallet
- * reported (user.tag_claimed_at, POST /api/registration/claimed) is never reminded.
+ * Every send is a row in the reminder_email ledger, unique per (user, type, reservation deadline).
+ * A row is a lease while its send is in flight (claimed_at set, sent_at null) and a receipt once
+ * the provider accepted the mail (sent_at set). A lease older than DELIVERY_LEASE_MS is presumed
+ * interrupted — the function timed out mid-send — and is claimed again by the next sweep, so a
+ * reminder is never lost, and a failed send releases its lease on the spot. The confirmation rides
+ * the same ledger: one that could not be sent at opt-in stays pending and the sweep delivers it.
+ * A tag whose claim the wallet reported (user.tag_claimed_at) is never reminded.
  */
 
 import { randomBytes, randomUUID } from "node:crypto"
@@ -20,6 +23,12 @@ export type ReminderEmailType = "confirmation" | "expiry_24h"
 /** How long before the reservation deadline the reminder goes out. */
 export const EXPIRY_REMINDER_LEAD_MS = 24 * 3_600_000
 
+/** A delivery lease older than this is presumed interrupted and is claimed again. */
+export const DELIVERY_LEASE_MS = 2 * 60_000
+
+/** The claimed_at of a released lease: stale on sight, so the next sweep takes it at once. */
+const RELEASED_AT = new Date(0).toISOString()
+
 export interface ReminderDeps {
   /** null = email unconfigured; reminders still enable, nothing is sent. */
   mailer: EmailSender | null
@@ -29,13 +38,21 @@ export interface ReminderDeps {
   siteUrl: string
 }
 
-/** The claim-flow deep link the emails' primary CTA opens. */
-export function claimCtaUrl(siteUrl: string): string {
-  return `${siteUrl.replace(/\/$/, "")}/?utm_source=email&utm_medium=reminder&utm_campaign=reserve-claim`
+/** The emails' primary CTA: the campaign's sign-in page naming the reserved tag, so a browser
+ * without the session signs in and lands on the reservation, with the UTMs the traffic-source
+ * pipeline attributes clicks by. */
+export function claimCtaUrl(siteUrl: string, tag: string): string {
+  return `${siteUrl.replace(/\/$/, "")}/?claim=${encodeURIComponent(tag)}&utm_source=email&utm_medium=reminder&utm_campaign=reserve-claim`
 }
 
 export function unsubscribeUrl(siteUrl: string, token: string): string {
   return `${siteUrl.replace(/\/$/, "")}/api/reminders/unsubscribe?token=${encodeURIComponent(token)}`
+}
+
+/** Where the unsubscribe page sends someone who wants reminders back: the signed-in dashboard,
+ * which opens the notifications sheet on this flag. */
+export function remindersOnUrl(siteUrl: string): string {
+  return `${siteUrl.replace(/\/$/, "")}/?reminders=on`
 }
 
 export interface ExpiryParts {
@@ -128,7 +145,7 @@ export function renderReminderEmail(args: {
     args.tag,
     formatExpiry(args.expiryAt, args.timezone),
   )
-  const cta = claimCtaUrl(args.siteUrl)
+  const cta = claimCtaUrl(args.siteUrl, args.tag)
   const optOut = unsubscribeUrl(args.siteUrl, args.unsubscribeToken)
 
   const text = [
@@ -165,6 +182,7 @@ interface ReminderUserRow {
   endsAt: string | Date | null
   optedInAt: string | Date | null
   unsubscribedAt: string | Date | null
+  claimedAt: string | Date | null
   timezone: string | null
   token: string | null
 }
@@ -173,9 +191,12 @@ const SELECT_REMINDER_USER = `select "id", "email", "handle",
   "reservation_ends_at" as "endsAt",
   "reminder_opted_in_at" as "optedInAt",
   "reminder_unsubscribed_at" as "unsubscribedAt",
+  "tag_claimed_at" as "claimedAt",
   "reminder_timezone" as "timezone",
   "reminder_unsubscribe_token" as "token"
 from "user"`
+
+const iso = (value: string | Date) => new Date(value).toISOString()
 
 function newUnsubscribeToken(): string {
   return randomBytes(24).toString("base64url")
@@ -192,38 +213,144 @@ function validTimezone(timezone: string | null): string | null {
   }
 }
 
-async function recordSend(
-  db: Db,
-  userId: string,
-  type: ReminderEmailType,
-  expiryAt: string | Date,
-): Promise<boolean> {
-  const changes = await dbRun(
-    db,
-    `insert into "reminder_email" ("id", "user_id", "type", "expiry_at", "sent_at")
-     values (?, ?, ?, ?, ?)
-     on conflict ("user_id", "type", "expiry_at") do nothing`,
-    [randomUUID(), userId, type, new Date(expiryAt).toISOString(), new Date().toISOString()],
-  )
-  return changes > 0
+// ---------------------------------------------------------------------------
+// The send ledger: lease, receipt, release.
+// ---------------------------------------------------------------------------
+
+interface DeliveryKey {
+  userId: string
+  type: ReminderEmailType
+  expiryAt: string | Date
 }
 
-function captureSent(
+/** Takes the lease on one send: a new row, or a pending row whose lease has run out. False means
+ * the send is done or another sweep holds it. */
+async function claimDelivery(db: Db, key: DeliveryKey, now: Date): Promise<boolean> {
+  const inserted = await dbRun(
+    db,
+    `insert into "reminder_email" ("id", "user_id", "type", "expiry_at", "claimed_at", "sent_at")
+     values (?, ?, ?, ?, ?, null)
+     on conflict ("user_id", "type", "expiry_at") do nothing`,
+    [randomUUID(), key.userId, key.type, iso(key.expiryAt), now.toISOString()],
+  )
+  if (inserted > 0) return true
+  const staleBefore = new Date(now.getTime() - DELIVERY_LEASE_MS).toISOString()
+  const reclaimed = await dbRun(
+    db,
+    `update "reminder_email" set "claimed_at" = ?
+     where "user_id" = ? and "type" = ? and "expiry_at" = ? and "sent_at" is null and "claimed_at" <= ?`,
+    [now.toISOString(), key.userId, key.type, iso(key.expiryAt), staleBefore],
+  )
+  return reclaimed > 0
+}
+
+async function markDelivered(db: Db, key: DeliveryKey, now: Date): Promise<void> {
+  await dbRun(
+    db,
+    `update "reminder_email" set "sent_at" = ? where "user_id" = ? and "type" = ? and "expiry_at" = ?`,
+    [now.toISOString(), key.userId, key.type, iso(key.expiryAt)],
+  )
+}
+
+/** A send the provider refused: keep the row so the sweep retries, with a lease that is already stale. */
+async function releaseDelivery(db: Db, key: DeliveryKey): Promise<void> {
+  await dbRun(
+    db,
+    `update "reminder_email" set "claimed_at" = ?
+     where "user_id" = ? and "type" = ? and "expiry_at" = ? and "sent_at" is null`,
+    [RELEASED_AT, key.userId, key.type, iso(key.expiryAt)],
+  )
+}
+
+/** A send that is no longer owed (the user opted out or claimed meanwhile): nothing to retry. */
+async function dropDelivery(db: Db, key: DeliveryKey): Promise<void> {
+  await dbRun(
+    db,
+    `delete from "reminder_email" where "user_id" = ? and "type" = ? and "expiry_at" = ? and "sent_at" is null`,
+    [key.userId, key.type, iso(key.expiryAt)],
+  )
+}
+
+/** Awaited so a Lambda invocation does not resolve with the capture still in flight; a failed
+ * capture is logged, never propagated — the email went out. */
+async function captureSent(
   deps: ReminderDeps,
   type: ReminderEmailType,
   tag: string,
   expiryAt: string | Date,
-): void {
+): Promise<void> {
   if (!deps.events) return
-  void deps
-    .events([
-      {
-        event: "reminder_email_sent",
-        properties: { type, tag, expiry_at: new Date(expiryAt).toISOString() },
-      },
+  try {
+    await deps.events([
+      { event: "reminder_email_sent", properties: { type, tag, expiry_at: iso(expiryAt) } },
     ])
-    .catch((error) => console.error("[reminders] telemetry capture failed:", error))
+  } catch (error) {
+    console.error("[reminders] telemetry capture failed:", error)
+  }
 }
+
+interface DeliveryJob extends DeliveryKey {
+  tag: string
+  email: string
+  timezone: string | null
+  token: string
+}
+
+function inExpiryWindow(endsAt: string | Date, now: Date): boolean {
+  const ends = new Date(endsAt).getTime()
+  return ends > now.getTime() && ends - EXPIRY_REMINDER_LEAD_MS <= now.getTime()
+}
+
+/** Re-reads the recipient under the lease: a user who opted out, claimed, or re-reserved since the
+ * sweep listed them, or whose reservation has lapsed, gets nothing. */
+async function loadDeliveryJob(db: Db, key: DeliveryKey, now: Date): Promise<DeliveryJob | null> {
+  const user = await dbGet<ReminderUserRow>(db, `${SELECT_REMINDER_USER} where "id" = ?`, [
+    key.userId,
+  ])
+  if (!user?.optedInAt || user.unsubscribedAt || !user.email || !user.handle || !user.endsAt) {
+    return null
+  }
+  if (!user.token || iso(user.endsAt) !== iso(key.expiryAt)) return null
+  if (key.type === "expiry_24h" && (user.claimedAt || !inExpiryWindow(user.endsAt, now))) return null
+  if (key.type === "confirmation" && new Date(user.endsAt).getTime() <= now.getTime()) return null
+  return {
+    ...key,
+    tag: user.handle,
+    email: user.email,
+    timezone: user.timezone,
+    token: user.token,
+  }
+}
+
+/** One leased send end to end: mail, receipt or release, telemetry. */
+async function deliver(
+  db: Db,
+  deps: ReminderDeps,
+  mailer: EmailSender,
+  job: DeliveryJob,
+  now: Date,
+): Promise<boolean> {
+  const email = renderReminderEmail({
+    type: job.type,
+    tag: job.tag,
+    expiryAt: new Date(job.expiryAt),
+    timezone: job.timezone,
+    siteUrl: deps.siteUrl,
+    unsubscribeToken: job.token,
+  })
+  const sent = await mailer.send({ to: job.email, ...email })
+  if (!sent) {
+    await releaseDelivery(db, job)
+    return false
+  }
+  await markDelivered(db, job, now)
+  await captureSent(deps, job.type, job.tag, job.expiryAt)
+  return true
+}
+
+// ---------------------------------------------------------------------------
+// Opting in and out.
+// ---------------------------------------------------------------------------
 
 export type EnableRemindersResult =
   | { kind: "enabled"; confirmationSent: boolean }
@@ -232,10 +359,12 @@ export type EnableRemindersResult =
   | { kind: "no-reservation" }
 
 /**
- * Turns reminder emails on for the signed-in user and sends the confirmation. Idempotent while on:
- * a repeat only refreshes the stored timezone. Re-enabling after an unsubscribe clears the opt-out
- * and sends a fresh confirmation. The opt-in stands even when the confirmation send fails — the
- * user asked for the expiry reminder, and that one has its own retrying sweep.
+ * Turns reminder emails on for the signed-in user and sends the confirmation. The off-to-on
+ * transition is one conditional update, so of two concurrent requests exactly one wins it and
+ * sends; the loser, like any repeat while on, only refreshes the stored timezone. The unsubscribe
+ * token is minted once and kept across re-enables, so every email ever sent keeps a working link.
+ * The opt-in stands even when the confirmation send fails: the send stays pending in the ledger
+ * and the sweep delivers it once the provider recovers.
  */
 export async function enableReminders(
   db: Db,
@@ -248,45 +377,45 @@ export async function enableReminders(
   if (!user.email) return { kind: "no-email" }
 
   const zone = validTimezone(timezone) ?? user.timezone
-  if (user.optedInAt && !user.unsubscribedAt) {
+  const now = new Date()
+  const won = await dbRun(
+    db,
+    `update "user" set "reminder_opted_in_at" = ?, "reminder_unsubscribed_at" = null,
+       "reminder_timezone" = ?,
+       "reminder_unsubscribe_token" = coalesce("reminder_unsubscribe_token", ?)
+     where "id" = ? and ("reminder_opted_in_at" is null or "reminder_unsubscribed_at" is not null)`,
+    [now.toISOString(), zone, newUnsubscribeToken(), userId],
+  )
+  if (won === 0) {
     if (zone !== user.timezone) {
       await dbRun(db, `update "user" set "reminder_timezone" = ? where "id" = ?`, [zone, userId])
     }
     return { kind: "already-on" }
   }
 
-  const token = user.token ?? newUnsubscribeToken()
-  await dbRun(
-    db,
-    `update "user" set "reminder_opted_in_at" = ?, "reminder_unsubscribed_at" = null,
-       "reminder_timezone" = ?, "reminder_unsubscribe_token" = ? where "id" = ?`,
-    [new Date().toISOString(), zone, token, userId],
-  )
-
-  let confirmationSent = false
-  if (deps.mailer) {
-    const email = renderReminderEmail({
-      type: "confirmation",
-      tag: user.handle,
-      expiryAt: new Date(user.endsAt),
-      timezone: zone,
-      siteUrl: deps.siteUrl,
-      unsubscribeToken: token,
-    })
-    confirmationSent = await deps.mailer.send({ to: user.email, ...email })
-    if (confirmationSent) {
-      await recordSend(db, userId, "confirmation", user.endsAt)
-      captureSent(deps, "confirmation", user.handle, user.endsAt)
-    }
-  } else {
+  // This request owns the transition: a fresh confirmation is owed for it, whatever an earlier
+  // opt-in sent.
+  await dbRun(db, `delete from "reminder_email" where "user_id" = ? and "type" = 'confirmation'`, [
+    userId,
+  ])
+  if (!deps.mailer) {
     console.warn("[reminders] no email sender configured; confirmation not sent")
+    return { kind: "enabled", confirmationSent: false }
   }
+  const key: DeliveryKey = { userId, type: "confirmation", expiryAt: user.endsAt }
+  if (!(await claimDelivery(db, key, now))) return { kind: "enabled", confirmationSent: false }
+  const job = await loadDeliveryJob(db, key, now)
+  if (!job) {
+    await dropDelivery(db, key)
+    return { kind: "enabled", confirmationSent: false }
+  }
+  const confirmationSent = await deliver(db, deps, deps.mailer, job, now)
   return { kind: "enabled", confirmationSent }
 }
 
 /**
  * One-click opt-out by unguessable token, sessionless so it works from any mail client. Stops the
- * expiry reminder only — transactional sends are untouched. Returns false for an unknown token or
+ * reminder emails only — transactional sends are untouched. Returns false for an unknown token or
  * a repeat; callers answer both identically so the route is not a token oracle.
  */
 export async function unsubscribeReminders(db: Db, token: string): Promise<boolean> {
@@ -309,22 +438,26 @@ export async function recordTagClaimed(db: Db, userId: string): Promise<void> {
   )
 }
 
-interface DueReminderRow {
-  id: string
-  email: string
-  handle: string
-  endsAt: string | Date
-  timezone: string | null
-  token: string
-}
+// ---------------------------------------------------------------------------
+// The sweep.
+// ---------------------------------------------------------------------------
 
-/** Opted-in, not opted-out, unclaimed users whose deadline sits inside the 24h window. The ledger
- * anti-join keys on the exact deadline, so a re-reserved tag earns a fresh reminder. */
-async function dueExpiryReminders(db: Db, now: Date): Promise<DueReminderRow[]> {
-  const rows = await dbAll<DueReminderRow>(
+/** Sends the sweep owes, oldest debt first: confirmations that failed at opt-in, then the expiry
+ * reminders whose window has opened. A send holding a live lease is somebody else's. */
+async function dueDeliveries(db: Db, now: Date): Promise<DeliveryKey[]> {
+  const staleBefore = new Date(now.getTime() - DELIVERY_LEASE_MS).toISOString()
+  const confirmations = await dbAll<{ userId: string; expiryAt: string | Date }>(
     db,
-    `select u."id", u."email", u."handle", u."reservation_ends_at" as "endsAt",
-            u."reminder_timezone" as "timezone", u."reminder_unsubscribe_token" as "token"
+    `select r."user_id" as "userId", r."expiry_at" as "expiryAt"
+     from "reminder_email" r join "user" u on u."id" = r."user_id"
+     where r."type" = 'confirmation' and r."sent_at" is null and r."claimed_at" <= ?
+       and u."reminder_opted_in_at" is not null and u."reminder_unsubscribed_at" is null
+       and u."email" is not null`,
+    [staleBefore],
+  )
+  const expiries = await dbAll<{ userId: string; expiryAt: string | Date }>(
+    db,
+    `select u."id" as "userId", u."reservation_ends_at" as "expiryAt"
      from "user" u
      where u."reminder_opted_in_at" is not null
        and u."reminder_unsubscribed_at" is null
@@ -335,14 +468,17 @@ async function dueExpiryReminders(db: Db, now: Date): Promise<DueReminderRow[]> 
        and not exists (
          select 1 from "reminder_email" r
          where r."user_id" = u."id" and r."type" = 'expiry_24h'
-           and r."expiry_at" = u."reservation_ends_at")`,
+           and r."expiry_at" = u."reservation_ends_at"
+           and (r."sent_at" is not null or r."claimed_at" > ?))`,
+    [staleBefore],
   )
-  // Window math in JS: the two dialects store timestamps differently, and the sweep runs on a
-  // table small enough to filter here.
-  return rows.filter((row) => {
-    const endsAt = new Date(row.endsAt).getTime()
-    return endsAt > now.getTime() && endsAt - EXPIRY_REMINDER_LEAD_MS <= now.getTime()
-  })
+  return [
+    ...confirmations.map((r) => ({ ...r, type: "confirmation" as const })),
+    // Window math in JS: the two dialects store timestamps differently, and the table is small.
+    ...expiries
+      .filter((r) => inExpiryWindow(r.expiryAt, now))
+      .map((r) => ({ ...r, type: "expiry_24h" as const })),
+  ]
 }
 
 export interface ReminderSweepSummary {
@@ -350,45 +486,42 @@ export interface ReminderSweepSummary {
   failed: number
 }
 
+export interface SweepOptions {
+  /** The clock the window and the leases are judged by; tests set it. */
+  now?: Date
+  /** Sends per invocation; what is left waits for the next tick. */
+  maxSends?: number
+  /** Wall-clock budget per invocation, well inside the API function's timeout. */
+  budgetMs?: number
+}
+
 /**
- * Sends the due 24h-before-expiry reminders. Run every few minutes (EventBridge Scheduler on the
- * API function, `pnpm reminders:send` locally); the ± window in the acceptance criteria is the
- * schedule's period.
+ * Delivers what the ledger owes: run every few minutes (EventBridge Scheduler on the API function,
+ * `pnpm reminders:send` locally); the ± window in the acceptance criteria is the schedule's period.
+ * Each invocation is bounded in sends and in time so a slow provider cannot run it into the
+ * function timeout; an interrupted send is picked up by the next tick once its lease runs out.
  */
-export async function sendDueExpiryReminders(
+export async function sendDueReminders(
   db: Db,
   deps: ReminderDeps,
-  now = new Date(),
+  { now = new Date(), maxSends = 20, budgetMs = 20_000 }: SweepOptions = {},
 ): Promise<ReminderSweepSummary> {
   const summary: ReminderSweepSummary = { sent: 0, failed: 0 }
   if (!deps.mailer) {
-    console.error("[reminders] no email sender configured; expiry sweep is a no-op")
+    console.error("[reminders] no email sender configured; reminder sweep is a no-op")
     return summary
   }
-  for (const row of await dueExpiryReminders(db, now)) {
-    // The ledger row is the claim on this send; losing the conflict means another sweep has it.
-    if (!(await recordSend(db, row.id, "expiry_24h", row.endsAt))) continue
-    const email = renderReminderEmail({
-      type: "expiry_24h",
-      tag: row.handle,
-      expiryAt: new Date(row.endsAt),
-      timezone: row.timezone,
-      siteUrl: deps.siteUrl,
-      unsubscribeToken: row.token,
-    })
-    const sent = await deps.mailer.send({ to: row.email, ...email })
-    if (sent) {
-      summary.sent += 1
-      captureSent(deps, "expiry_24h", row.handle, row.endsAt)
-    } else {
-      summary.failed += 1
-      // Release the claim so the next sweep retries while the window is still open.
-      await dbRun(
-        db,
-        `delete from "reminder_email" where "user_id" = ? and "type" = 'expiry_24h' and "expiry_at" = ?`,
-        [row.id, new Date(row.endsAt).toISOString()],
-      )
+  const startedAt = Date.now()
+  for (const key of await dueDeliveries(db, now)) {
+    if (summary.sent + summary.failed >= maxSends || Date.now() - startedAt >= budgetMs) break
+    if (!(await claimDelivery(db, key, now))) continue
+    const job = await loadDeliveryJob(db, key, now)
+    if (!job) {
+      await dropDelivery(db, key)
+      continue
     }
+    if (await deliver(db, deps, deps.mailer, job, now)) summary.sent += 1
+    else summary.failed += 1
   }
   return summary
 }

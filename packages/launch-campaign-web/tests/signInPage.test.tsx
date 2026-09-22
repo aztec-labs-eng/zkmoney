@@ -115,6 +115,13 @@ describe("sign-in page", () => {
     expect(h.openWalletEnter).toHaveBeenCalledTimes(1)
   })
 
+  it("names the tag a reminder email's claim link carried", async () => {
+    setReturning()
+    h.fetchSession.mockResolvedValue(null)
+    await render(<SignIn claimTag="alice" />)
+    expect(container.querySelector(".lcw-signin__claim")?.textContent).toBe("Sign in to claim @alice")
+  })
+
   it("Sign up opens the tag picker", async () => {
     setReturning()
     h.fetchSession.mockResolvedValue(null)

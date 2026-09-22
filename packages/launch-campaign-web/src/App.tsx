@@ -2,7 +2,7 @@ import { Backdrop } from "./components/Chrome"
 import { Spinner } from "./components/Modal"
 import { DevPanel } from "./dev/DevPanel"
 import { DevWindow } from "./dev/DevWindow"
-import { DEV_TOOLS_ENABLED } from "./mocks"
+import { claimTagParam, DEV_TOOLS_ENABLED } from "./mocks"
 import { InviteFlow } from "./flows/InviteFlow"
 import { NotificationsFlow } from "./flows/NotificationsFlow"
 import { VerifyFlow } from "./flows/VerifyFlow"
@@ -38,7 +38,7 @@ function Shell() {
   return (
     <>
       {screen === "landing" && (completingSignIn ? <SigningIn /> : <Landing />)}
-      {screen === "signin" && <SignIn />}
+      {screen === "signin" && <SignIn claimTag={claimTagParam ?? undefined} />}
       {screen === "queue" &&
         (admissionStatus === "granted" ? <Granted /> : tagClaimed ? <TagClaimed /> : <Waitlist />)}
       {screen === "verified" && <Verified />}

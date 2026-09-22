@@ -1,10 +1,10 @@
-// The expiry-reminder sweep's invocation seam: EventBridge Scheduler invokes the API function with
+// The reminder sweep's invocation seam: EventBridge Scheduler invokes the API function with
 // this event every few minutes (iac/launch-campaign/reminders.tf), and `pnpm reminders:send` runs
 // the same sweep locally. The domain logic lives in reminders.ts; this only binds it to a
 // ServerContext.
 
 import type { ServerContext } from "./auth"
-import { sendDueExpiryReminders, type ReminderSweepSummary } from "./reminders"
+import { sendDueReminders, type ReminderSweepSummary } from "./reminders"
 
 const TASK_KIND = "lcw.send-expiry-reminders"
 
@@ -25,13 +25,13 @@ export function isReminderSweepInvoke(event: unknown): event is ReminderSweepInv
 
 export async function runReminderSweep(context: ServerContext): Promise<ReminderSweepSummary> {
   const { db, campaign } = context
-  const summary = await sendDueExpiryReminders(db, {
+  const summary = await sendDueReminders(db, {
     mailer: campaign.reminderMailer,
     events: campaign.serverEvents,
     siteUrl: campaign.siteUrl,
   })
   if (summary.sent > 0 || summary.failed > 0) {
-    console.log(`[reminders] expiry sweep: sent ${summary.sent}, failed ${summary.failed}`)
+    console.log(`[reminders] sweep: sent ${summary.sent}, failed ${summary.failed}`)
   }
   return summary
 }

@@ -10,7 +10,7 @@ import { useApp } from "../state/app"
 import { useInvalidateAdmission } from "../state/useAdmission"
 
 type Step = "main" | "email" | "thanks"
-type EmailError = null | "empty" | "invalid" | "failed"
+type EmailError = null | "empty" | "invalid" | "failed" | "reminders"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -26,6 +26,8 @@ export function NotificationsFlow() {
   const [pushState, setPushState] = useState<"idle" | "enabled" | "denied" | "retry">("idle")
   const [emailFailure, setEmailFailure] = useState<unknown>(null)
   const [saving, setSaving] = useState(false)
+  /** The contact email is saved; a retry only turns the reminders on. */
+  const [emailSaved, setEmailSaved] = useState(false)
   const invalidateAdmission = useInvalidateAdmission()
   // No push row where push can never work (iOS browser tabs, legacy browsers): prompting there
   // auto-denies without user input, so email is the only option shown.
@@ -56,15 +58,18 @@ export function NotificationsFlow() {
     }
     setSaving(true)
     try {
-      await saveContactEmail(email.trim())
-      // Adding an email from the reminder entry point is asking for the reservation reminders;
-      // the backend sends the confirmation email and quietly refuses users without a reservation.
-      void enableReminderEmails().catch(() => {})
+      if (!emailSaved) {
+        await saveContactEmail(email.trim())
+        setEmailSaved(true)
+      }
+      // Adding an email from the reminder entry point is asking for the reservation reminders; the
+      // backend sends the confirmation email. The success sheet waits for the opt-in itself.
+      await enableReminderEmails()
       void invalidateAdmission()
       setStep("thanks")
     } catch (err) {
       setEmailFailure(err)
-      setError("failed")
+      setError(emailSaved ? "reminders" : "failed")
     } finally {
       setSaving(false)
     }
@@ -115,6 +120,7 @@ export function NotificationsFlow() {
                 disabled={saving}
                 onChange={(e) => {
                   setEmail(e.target.value)
+                  setEmailSaved(false)
                   setError(null)
                 }}
                 onKeyDown={(e) => e.key === "Enter" && void submitEmail()}
@@ -123,6 +129,18 @@ export function NotificationsFlow() {
             {error === "empty" && <p className="lcw-field__error">Almost! Just need your email</p>}
             {error === "invalid" && (
               <p className="lcw-field__error">That email doesn&rsquo;t look right</p>
+            )}
+            {error === "reminders" && (
+              <>
+                <p className="lcw-field__error">
+                  Your email is saved, but reminders didn&rsquo;t switch on. Try again.
+                </p>
+                <ReportErrorLink
+                  context="campaign:queue"
+                  title="Turning on reminder emails failed"
+                  error={emailFailure ?? "enabling reminders failed"}
+                />
+              </>
             )}
             {error === "failed" && (
               <>

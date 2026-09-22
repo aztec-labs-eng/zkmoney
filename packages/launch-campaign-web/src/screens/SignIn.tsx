@@ -9,9 +9,10 @@ import { Register } from "./Register"
 /**
  * Landing for a browser that has signed in before but holds no session. Sign in hands over to the
  * wallet, where the account lives (`openWalletEnter`); sign-up is the way out for someone who wants
- * a new tag.
+ * a new tag. `claimTag` is the tag a reminder email's claim link named; the card shows it so the
+ * reader knows which sign-in.
  */
-export function SignIn() {
+export function SignIn({ claimTag }: { claimTag?: string }) {
   const [picking, setPicking] = useState(false)
   useEffect(() => {
     pingOncePerVisit("campaign_signin_view")
@@ -34,6 +35,11 @@ export function SignIn() {
             <h1 id="lcw-signin-title" className="lcw-signin__title">
               Welcome back
             </h1>
+            {claimTag && (
+              <p className="lcw-signin__claim">
+                Sign in to claim <b>@{claimTag}</b>
+              </p>
+            )}
             <div className="lcw-sheet-form__actions">
               <GradientButton onClick={openWalletEnter}>Sign in</GradientButton>
             </div>
