@@ -4135,6 +4135,17 @@
   max-width: min(420px, calc(100vw - 32px));
   animation: ww-fade-in 160ms ease-out;
 }
+/* The toast carries failure reasons too: wrap them at every width instead of clipping to one line. */
+.ww-topbar .ww-notifications__toast .zkm-toast__message {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ww-topbar .ww-notifications__toast > svg,
+.ww-topbar .ww-notifications__toast > button {
+  flex-shrink: 0;
+}
 .ww-shell .ww-notifications__item {
   display: flex;
   align-items: center;
