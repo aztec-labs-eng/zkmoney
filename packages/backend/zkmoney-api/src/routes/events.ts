@@ -402,6 +402,7 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
       "local_passkey_required",
       "not_synced",
       "security_key_no_prf",
+      "incomplete_creation",
       "no_prf",
       "single_salt_provider",
       "provider_not_supported",

@@ -33,6 +33,7 @@ export const PASSKEY_REFUSAL_REASONS = [
   "local_passkey_required",
   "not_synced",
   "security_key_no_prf",
+  "incomplete_creation",
   "no_prf",
   "single_salt_provider",
   "provider_not_supported",

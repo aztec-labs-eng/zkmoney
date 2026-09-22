@@ -150,6 +150,7 @@ const POLICY_REFUSALS: Readonly<Record<string, PasskeyRefusalReason>> = {
   LocalPasskeyRequiredError: "local_passkey_required",
   DeviceBoundPasskeyError: "not_synced",
   SecurityKeyNoPrfError: "security_key_no_prf",
+  IncompleteCreationError: "incomplete_creation",
   NoPrfError: "no_prf",
   SingleSaltProviderError: "single_salt_provider",
   UnsupportedProviderError: "provider_not_supported",
