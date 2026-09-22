@@ -38,7 +38,6 @@ export function Verified() {
         <ShareCard
           handle={user.handle}
           label="I claimed my zk.money tag"
-          chip="Reserve your zk.money tag"
         />
         <div className="lcw-verified__ctas">
           <GlassPill

@@ -56,7 +56,6 @@ export function InviteFlow() {
           <ShareCard
             handle={user.handle}
             label="I reserved my zk.money tag"
-            chip="Reserve your zk.money tag"
           />
           <div className="lcw-referral">
             <span className="lcw-referral__label">Referral link</span>
