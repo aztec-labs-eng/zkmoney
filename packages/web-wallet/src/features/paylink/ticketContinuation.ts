@@ -47,6 +47,13 @@ export function boundTicketSignup(
   return markerFor(terms, fragment)
 }
 
+/** The open reservation on this browser is one a payment link funds: its pending step claims that link. */
+export function pendingTicketRegistration(): boolean {
+  const record = PendingRegistrationStore.get(webStorage).current()
+  if (!record) return false
+  return registrationOffer(loadRegistrationTerms(record.account, record.tag)).funding === "paylink"
+}
+
 /** The link's ticket has been redeemed into a registration: the signup is past the point of return. */
 export function ticketSignupCommitted(fragment: string): boolean {
   const record = PendingRegistrationStore.get(webStorage).current()

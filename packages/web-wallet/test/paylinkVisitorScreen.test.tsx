@@ -25,6 +25,7 @@ const cut = vi.hoisted(() => ({ read: async () => 250_000_000_000_000_000n }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   useLinkVoucher: () => voucher,
   useLinkWithdrawal: () => withdrawal.record,
+  usePaylinkKit: () => undefined,
 }))
 const stashTicketSignup = vi.fn()
 const clearTicketSignup = vi.fn()

@@ -42,6 +42,8 @@ const h = vi.hoisted(() => ({
   viewLink: vi.fn(),
   obtainEmailClaimProof: vi.fn(),
   paylinkDeps: { wallet: true } as { wallet: boolean } | undefined,
+  /** The signing account in the React context, as a host inside the wallet has it. */
+  obsidionAccount: { getAddress: () => ({ toString: () => "0xacc" }) } as object | undefined,
   gateHook: () => ({
     gate: async () => ({ signal: new AbortController().signal, reach: "unknown" as const }),
     state: { kind: "idle" },
@@ -116,6 +118,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useAccountContext: () => ({
     createAccount: h.createAccount,
     setObsidionAccount: h.setObsidionAccount,
+    obsidionAccount: h.obsidionAccount,
   }),
   useAztecContext: () => h.aztec,
   useScreener: () => ({ screen: async () => ({ compliant: true }) }),
@@ -359,9 +362,10 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
 vi.mock("../src/features/paylink/emailClaim", () => ({
   obtainEmailClaimProof: h.obtainEmailClaimProof,
 }))
+// The paylink services reach the wizard through its host (`PaylinkOnboardingScreen`), so the
+// /claim renders below pass them as that host would.
 vi.mock("../src/features/paylink/usePaylinkDeps", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/paylink/usePaylinkDeps")>()),
-  usePaylinkDeps: () => h.paylinkDeps,
   usePaylinkKit: () => h.paylinkDeps,
   useLinkVoucher: () => h.voucher,
 }))
@@ -518,7 +522,10 @@ const render = (path = "/claim") =>
     root.render(
       <MemoryRouter initialEntries={[path]}>
         <Routes>
-          <Route path="/claim/:handle?" element={<OnboardingScreen {...screenProps} />} />
+          <Route
+            path="/claim/:handle?"
+            element={<OnboardingScreen {...screenProps} paylinkKit={h.paylinkDeps as never} />}
+          />
         </Routes>
       </MemoryRouter>,
     )

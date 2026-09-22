@@ -2,6 +2,7 @@ import { ModalFrame } from "../../ui/Modal"
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -67,7 +68,7 @@ import {
   type SponsoredPaylinkDeps,
 } from "../paylink/sponsoredPaylink"
 import { obtainEmailClaimProof } from "../paylink/emailClaim"
-import { usePaylinkDeps, usePaylinkKit } from "../paylink/usePaylinkDeps"
+import type { PaylinkKit } from "../paylink/usePaylinkDeps"
 import { paylinkSignupQuote } from "../paylink/paylinkSignupQuote"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -211,12 +212,7 @@ const subscribePendingStore = (onChange: () => void) => getPendingStore().onList
  * record leads with the status check instead. Start-over renders only while
  * abandonment can succeed.
  */
-export function OnboardingScreen({
-  embedded = false,
-  ticketSignup = false,
-  inviteHeader,
-  onExit,
-}: {
+export interface OnboardingScreenProps {
   embedded?: boolean
   /** Hosted by the visitor page as the link's own signup: the stashed ticket intent is this
    *  wizard's to spend. Any other mount treats the marker as belonging to someone else. */
@@ -225,7 +221,19 @@ export function OnboardingScreen({
   inviteHeader?: ReactNode
   /** Where closing the first step of a ticket-funded signup goes: back to the host's page. */
   onExit?: () => void
-}) {
+  /** The paylink services a ticket-funded signup claims its link with, from a host inside the
+   *  asset layer (`PaylinkOnboardingScreen`). Ordinary onboarding runs outside that layer and
+   *  passes none. */
+  paylinkKit?: PaylinkKit
+}
+
+export function OnboardingScreen({
+  embedded = false,
+  ticketSignup = false,
+  inviteHeader,
+  onExit,
+  paylinkKit,
+}: OnboardingScreenProps) {
   // `/claim/:handle` is the only tag source that skips the invitation step's own check, and with
   // `entry=passkey` it opens straight on terms. Folded because registration hashes a tag as typed
   // while every resolver folds first, then dropped if it still cannot be claimed, so the wizard
@@ -269,9 +277,11 @@ export function OnboardingScreen({
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
   const { contractService } = useContractServiceContext()
-  const { createAccount, setObsidionAccount } = useAccountContext()
-  const paylinkDeps = usePaylinkDeps()
-  const paylinkKit = usePaylinkKit()
+  const { createAccount, setObsidionAccount, obsidionAccount } = useAccountContext()
+  const paylinkDeps = useMemo(
+    () => (paylinkKit && obsidionAccount ? { ...paylinkKit, account: obsidionAccount } : undefined),
+    [paylinkKit, obsidionAccount],
+  )
   const paylinkDepsRef = useRef(paylinkDeps)
   paylinkDepsRef.current = paylinkDeps
   const paylinkKitRef = useRef(paylinkKit)

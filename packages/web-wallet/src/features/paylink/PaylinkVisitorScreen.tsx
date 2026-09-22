@@ -8,9 +8,9 @@ import { fireEvent } from "../../lib/analytics"
 import { shortAddr, usdFigure } from "../../ui/format"
 import { withdrawalStatus } from "../../ui/screens/WithdrawalDetailModal"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
-import { OnboardingScreen } from "../onboarding/OnboardingScreen"
 import { clearTicketSignup, stashClaimLink, stashTicketSignup } from "./claimStash"
 import { useGoldenTicketOffer } from "./goldenTicketOffer"
+import { PaylinkOnboardingScreen } from "./PaylinkOnboardingScreen"
 import { ticketSignupCommitted } from "./ticketContinuation"
 import { ClaimProgressModal } from "./ClaimProgressModal"
 import { ClaimToL1Modal } from "./ClaimToL1Modal"
@@ -247,7 +247,7 @@ export function PaylinkVisitorScreen({
           </p>
         </div>
         {signup && ticketSignup && (
-          <OnboardingScreen
+          <PaylinkOnboardingScreen
             embedded
             ticketSignup
             // Back to the choice; the effect above drops the uncommitted ticket intent.
@@ -289,7 +289,7 @@ export function PaylinkVisitorScreen({
 
   return (
     <InvitationChrome>
-      <OnboardingScreen embedded inviteHeader={summary} />
+      <PaylinkOnboardingScreen embedded inviteHeader={summary} />
     </InvitationChrome>
   )
 }
