@@ -12,13 +12,13 @@ const slides = (handle: string) => [
   },
   {
     img: slide2,
-    title: "Only you can move your funds",
-    body: "Since zk.money is non-custodial, no one can spend, move, or freeze your funds. Your passkey for logging in syncs across your devices.",
+    title: "You are in control of your funds",
+    body: "zk.money is non-custodial, so no one can spend, move, or freeze your funds.",
   },
   {
     img: slide3,
     title: "Payments inside zk.money are free",
-    body: "No gas and no ETH to hold. The network fee on your payments is covered.",
+    body: "The L2 network fee on your payments is covered. No gas needed.",
   },
 ]
 
