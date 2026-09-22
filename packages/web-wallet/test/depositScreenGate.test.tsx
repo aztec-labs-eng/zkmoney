@@ -64,14 +64,18 @@ vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
   }),
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-// No WagmiProvider in the test tree; the gate under test never touches the L1 wallet.
+// No WagmiProvider in the test tree; the gate under test never touches the L1 wallet. `connect`
+// raises the picker the way RainbowKit's does, in the same render as the click.
 const l1 = vi.hoisted(() => ({
   account: null as string | null,
   accounts: [] as string[],
   chainId: null as number | null,
   connecting: false,
   wrongChain: false,
-  connect: vi.fn(),
+  pickerOpen: false,
+  connect: vi.fn(() => {
+    l1.pickerOpen = true
+  }),
   disconnect: vi.fn(),
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({
@@ -161,6 +165,7 @@ describe("DepositScreen — claiming gate", () => {
     // clearAllMocks keeps implementations; pin the default so a per-test pool hit cannot leak.
     pooledDepositAddress.mockImplementation(async () => null)
     l1.account = null
+    l1.pickerOpen = false
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)

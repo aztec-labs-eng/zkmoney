@@ -55,11 +55,11 @@ const bigIntMax = (a: bigint, b: bigint) => (a > b ? a : b)
  * Amount entry → confirmation → sponsored L2 burn to the given L1 recipient.
  *
  * The passkey ceremony is the last beat needing the user: the modal holds them through the prepare
- * and sign beats, then closes and pops the notification panel, where the withdrawal record's own
- * live row (minted by `BridgeNotificationProducer` off its phase) carries the proof. Cancel is only
- * honoured before the burn starts; past that the passkey sheet's own dismiss is the way out, and it
- * fails the withdrawal pre-mine. `onDone` — and with it the tracking sheet the screen opens — is
- * therefore only reached by a burn that mines before the hand-off.
+ * and sign beats, then hands off — it closes and the proof carries on in the shell's proving
+ * overlay (`startProvingSession`), which offers no cancel since the burn is away. Cancel is only
+ * honoured while the burn is still building; past that the passkey sheet's own dismiss is the way
+ * out, and it fails the withdrawal pre-mine. `onDone` fires for every burn that mines, handed off
+ * or not — the screen opens the tracking sheet from it.
  */
 export function WithdrawToWalletModal({
   recipient,

@@ -248,12 +248,19 @@ export function DepositScreen() {
   }, [fee, deposit, generating, resolveAddress])
 
   // `l1.connect` only opens the wallet picker; the account lands renders later, so the click that
-  // asked to fund would otherwise stop at "Wallet connected" and need a second one.
+  // asked to fund would otherwise stop at "Wallet connected" and need a second one. A picker that
+  // closes without a wallet takes the click with it, so a wallet connecting on its own later does
+  // not find it waiting. A successful pick cannot close the picker ahead of its account: wagmi
+  // stores the connection before RainbowKit reacts to it.
   useEffect(() => {
-    if (!fundOnConnect || !canFund) return
-    setFundOnConnect(false)
-    beginFunding()
-  }, [fundOnConnect, canFund, beginFunding])
+    if (!fundOnConnect) return
+    if (canFund) {
+      setFundOnConnect(false)
+      beginFunding()
+    } else if (!l1.pickerOpen) {
+      setFundOnConnect(false)
+    }
+  }, [fundOnConnect, canFund, l1.pickerOpen, beginFunding])
 
   const ready = !!deposit && !generating && fee != null
   const qrToken = token.address ?? manifestToken
