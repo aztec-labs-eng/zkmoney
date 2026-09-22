@@ -79,6 +79,22 @@ const h = vi.hoisted(() => ({
   /** The oxide tuple the fake manifest serves. */
   tuple: { registry: "0x00000000000000000000000000000000000000e4" } as Record<string, string>,
   l1: { account: null as string | null, walletName: null as string | null, connect: vi.fn() },
+  /** The visitor page's voucher read: the link can pay its own way out. */
+  voucher: {
+    uses: 1 as number | undefined,
+    deps: { wallet: true },
+    error: undefined,
+    retry: vi.fn(),
+  },
+  /** The network's ticket offer the visitor page reads. */
+  offer: {
+    offer: {
+      threshold: "2000000000000000000",
+      schedule: { fee: "500000000000000000", minDeposit: "0" },
+    },
+    failed: false,
+    retry: vi.fn(),
+  },
 }))
 
 vi.mock("react-router-dom", async (importOriginal) => {
@@ -343,9 +359,14 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
 vi.mock("../src/features/paylink/emailClaim", () => ({
   obtainEmailClaimProof: h.obtainEmailClaimProof,
 }))
-vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
+vi.mock("../src/features/paylink/usePaylinkDeps", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/paylink/usePaylinkDeps")>()),
   usePaylinkDeps: () => h.paylinkDeps,
   usePaylinkKit: () => h.paylinkDeps,
+  useLinkVoucher: () => h.voucher,
+}))
+vi.mock("../src/features/paylink/goldenTicketOffer", () => ({
+  useGoldenTicketOffer: () => h.offer,
 }))
 // The real buildRetrySignDeps (below) fetches the registration env; stub it so the unit test needs
 // no L1. The tuple carries pool/sipaFactory/token/accountMetadataRegistry so the SIPA deriver
@@ -389,6 +410,9 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
 }))
 
 const { OnboardingScreen } = await import("../src/features/onboarding/OnboardingScreen")
+const { PaylinkVisitorScreen } = await import("../src/features/paylink/PaylinkVisitorScreen")
+const { WithdrawalStorage } = await import("@obsidion/front-core")
+const { webStorage } = await import("../src/platform/storage/WebStorageAdapter")
 const { LostRegistrationNoticeCard } = await import(
   "../src/features/onboarding/LostRegistrationNoticeCard"
 )
@@ -4130,6 +4154,141 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(container.textContent).not.toContain("all-set")
       expect(container.textContent).not.toContain("Deposit 0")
       expect(loadWalletIdentity()).toBeNull()
+    })
+
+    describe("inside the visitor page (the link opened with no account)", () => {
+      const LINK = {
+        url: "http://test/link#paylink-frag",
+        fragment: "paylink-frag",
+        amount: "20",
+        status: "unclaimed",
+        flavor: "direct",
+      } as never
+      const BURN_HASH = `0x${"11".repeat(32)}` as Hex
+      const store = () => WithdrawalStorage.get(webStorage)
+      /** The record `seedRegistrationBurn` writes for this link before its batch signs. */
+      const seedBurn = (localId = "wdraw_burn") =>
+        store().create({
+          localId,
+          operationId: "paylink-claim-1",
+          recipient: "0x00000000000000000000000000000000000000c3",
+          recipientProvenance: "saved-recipient",
+          source: "paylink",
+          intent: "registration",
+          paylinkId: "id:paylink-frag",
+          amount: "0.61",
+          rawAmount: "1810000000000000000",
+          tokenSymbol: "DAI",
+          phase: "submitting",
+          startTime: Date.now(),
+        })
+      const resetStore = () => {
+        ;(WithdrawalStorage as unknown as { instance: unknown }).instance = null
+      }
+      beforeEach(resetStore)
+      afterEach(resetStore)
+      const renderVisitor = () =>
+        act(async () => {
+          root.render(
+            <MemoryRouter initialEntries={["/link"]}>
+              <PaylinkVisitorScreen link={LINK} />
+            </MemoryRouter>,
+          )
+        })
+      const clickContaining = (label: string) =>
+        act(async () => {
+          const target = buttons().find((b) => b.textContent?.includes(label))
+          if (!target) throw new Error(`no button containing "${label}"`)
+          target.click()
+        })
+      /** Account → tag → welcome → passkey → the review's Claim, held open with its burn seeded. */
+      const walkToHeldClaim = async () => {
+        const settle = {} as { resolve: (hash: string) => void; reject: (err: unknown) => void }
+        h.claimSponsoredLink.mockImplementation(async () => {
+          await seedBurn()
+          return new Promise<string>((resolve, reject) =>
+            Object.assign(settle, { resolve, reject }),
+          )
+        })
+        pendingClaim(TICKET_CLAIM)
+        await renderVisitor()
+        await clickContaining("Receive to zk.money")
+        expect(container.textContent).toContain("Choose your")
+        await typeTag("taga")
+        await click("Claim tag")
+        await click("Create account with passkey")
+        expect(container.textContent).toContain("Someone sent you")
+        await click("Claim")
+        await settleReads()
+        expect(h.claimSponsoredLink).toHaveBeenCalledTimes(1)
+        if (!settle.resolve) throw new Error("the claim is not held")
+        expect(store().list()).toMatchObject([{ localId: "wdraw_burn", phase: "submitting" }])
+        return settle
+      }
+
+      it("keeps the wizard up while its burn is pending, and completes the signup on it", async () => {
+        const settle = await walkToHeldClaim()
+        expect(container.textContent).toContain("Someone sent you")
+        expect(container.textContent).not.toContain("You withdrew")
+        await act(async () => settle.resolve("0xclaim"))
+        expect(container.textContent).toContain("all-set")
+        expect(loadWalletIdentity()).toMatchObject({ handle: "taga", pending: true })
+        // The mined burn is the link's record from here on; the page is still the signup's.
+        await act(async () => {
+          await store().patch("wdraw_burn", { phase: "l2_mined", l2TxHash: BURN_HASH })
+        })
+        expect(container.textContent).toContain("all-set")
+        expect(container.textContent).not.toContain("You withdrew")
+      })
+
+      it("a refused batch fails on the review with its Claim, and the retry completes", async () => {
+        const settle = await walkToHeldClaim()
+        // The burn's recovery fails its record before the error reaches the wizard.
+        await act(async () => {
+          await store().patch("wdraw_burn", { phase: "failed", error: "Simulation failed" })
+          settle.reject(new Error("Simulation failed"))
+        })
+        expect(container.textContent).toContain("Simulation failed")
+        expect(button("Claim")).toBeTruthy()
+        expect(container.textContent).not.toContain("You withdrew")
+        h.claimSponsoredLink.mockImplementation(async () => {
+          await seedBurn("wdraw_burn_2")
+          return "0xclaim"
+        })
+        await click("Claim")
+        expect(h.claimSponsoredLink).toHaveBeenCalledTimes(2)
+        expect(container.textContent).toContain("all-set")
+      })
+
+      it("a cancelled passkey drops the burn's record and leaves the review with its Claim", async () => {
+        const settle = await walkToHeldClaim()
+        await act(async () => {
+          await store().remove("wdraw_burn")
+          settle.reject(new Error("Cancelled"))
+        })
+        expect(container.textContent).toContain("Someone sent you")
+        expect(button("Claim")).toBeTruthy()
+        expect(loadWalletIdentity()).toBeNull()
+        expect(store().list()).toHaveLength(0)
+      })
+
+      it("an ordinary cash-out of the link still shows its withdrawal page", async () => {
+        await store().create({
+          localId: "wdraw_cashout",
+          recipient: `0x${"dd".repeat(20)}`,
+          recipientProvenance: "saved-recipient",
+          source: "paylink",
+          paylinkId: "id:paylink-frag",
+          amount: "19.65",
+          tokenSymbol: "DAI",
+          phase: "l2_mined",
+          l2TxHash: BURN_HASH,
+          startTime: Date.now(),
+        })
+        await renderVisitor()
+        expect(container.textContent).toContain("You withdrew")
+        expect(container.textContent).not.toContain("Receive to zk.money")
+      })
     })
   })
 

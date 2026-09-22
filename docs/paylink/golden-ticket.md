@@ -310,7 +310,9 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
   record before the batch signs and marks it mined after (`seedRegistrationBurn`), so the activation
   surfaces read `submitted` from it at once, it is in the activity feed without a reload, and its
   manual finalization is offered like any other exit; a batch that did not go out fails or drops
-  the record, and one broadcast without a receipt keeps its hash for the tracker. The SIPA deposit record it funded is hidden
+  the record, and one broadcast without a receipt keeps its hash for the tracker. The record carries
+  `intent: "registration"`: the link page's cash-out read (`useLinkWithdrawal`) skips it, so the
+  visitor's signup stays on screen while the claim runs. The SIPA deposit record it funded is hidden
   from the feed while it needs nothing from the user; a failed or recoverable deposit, or one whose
   burn failed, is shown so its recovery actions are reachable. The record still drives the claim of
   the bridged remainder in the background.
