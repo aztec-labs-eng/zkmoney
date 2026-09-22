@@ -94,6 +94,7 @@ describe("parseDeployment", () => {
       frozenDepositRefundVkSha256: V1.frozenDepositRefundVkSha256,
       swapEscrowFactory: V1.swapEscrowFactory,
       operationExecutor: V1.operationExecutor,
+      fpcFunder: V1.fpcFunder,
       fpcBeneficiary: V1.fpcBeneficiary,
       fpcBeneficiarySalt: V1.fpcBeneficiarySalt,
     })
