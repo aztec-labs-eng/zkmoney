@@ -13,7 +13,11 @@ import { Fr } from "@aztec/aztec.js/fields"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxHash } from "@aztec/stdlib/tx"
 import { keccak256, toBytes, type Hex } from "viem"
-import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
+import {
+  DEFAULT_CONTRACTS,
+  ensureContractRegisteredInPXE,
+  getHardcodedArtifact,
+} from "@obsidion/contracts"
 import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import {
   buildClaimSubscribePayload,
@@ -251,6 +255,123 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       // The voucher is spent with the escrow; nothing is left to pay a second attempt.
       expect(await usesOf(holder, params)).toBe(0)
       await expect(exit(holder, params)).rejects.toThrow()
+    },
+    TIMEOUT * 3,
+  )
+
+  it(
+    "claims into a fresh account and burns a slice to L1 in the same voucher batch",
+    async () => {
+      const params = await createLink(true)
+      const holder = await linkHolder()
+      const provider = new EcdsaK256AlphaAuthProvider(
+        new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
+      )
+      const secret = Fr.random()
+      const fresh = await holder.createObsidionAccount(secret, provider)
+      await holder.registerContract(
+        await fresh.getContractInstance(),
+        await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest),
+        secret,
+      )
+
+      await ensureContractRegisteredInPXE(holder.pxe, sandbox.node, tokenAddress, () =>
+        sandbox.contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken),
+      )
+      const freshTokens = await TokenService.create(holder, fresh, tokenAddress, sandbox.teeSigner)
+      const svc = new PaylinkService(
+        holder,
+        fresh,
+        freshTokens,
+        sandbox.contractService,
+        undefined,
+        sandbox.teeSigner,
+      )
+      // What a registration SIPA needs: the sweep fee plus the tips the portal deducts.
+      const SLICE = 5n * 10n ** 17n + WITHDRAW_PROCESSOR_TIP
+
+      const txHash = await withRecordedSends(
+        holder,
+        "sponsor[authorize_intents,paylink_direct.claim,oxide_token.withdraw,oxide_token.publish_da]",
+        () =>
+          svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), {
+            voucher: {
+              railId: voucherRail.railId,
+              withdraw: {
+                l1Recipient: L1_RECIPIENT,
+                amount: SLICE,
+                processorTip: WITHDRAW_PROCESSOR_TIP,
+                proverTip: 0n,
+              },
+            },
+          }),
+      )
+
+      expect(await freshTokens.getBalance()).toBe(PAYLINK_AMOUNT - SLICE)
+      const published = await readPublishedL1Claim(
+        sandbox.node,
+        TxHash.fromString(txHash),
+        tokenAddress,
+        sandbox.teeSigner,
+      )
+      expect(published).toHaveLength(1)
+      expect(published[0]!.amount).toBe(SLICE)
+      expect(published[0]!.l1Recipient.toString().toLowerCase()).toBe(
+        L1_RECIPIENT.toString().toLowerCase(),
+      )
+      expect(await usesOf(holder, params)).toBe(0)
+    },
+    TIMEOUT * 3,
+  )
+
+  it(
+    "pays an L2 claim into a fresh, unregistered account with the link's voucher",
+    async () => {
+      const params = await createLink(true)
+      const holder = await linkHolder()
+      const provider = new EcdsaK256AlphaAuthProvider(
+        new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
+      )
+      // What signup leaves behind: keys and an instance the PXE knows, nothing on chain. The
+      // shared ContractService registers into the sandbox wallet's PXE, so the holder's is fed here.
+      const secret = Fr.random()
+      const fresh = await holder.createObsidionAccount(secret, provider)
+      await holder.registerContract(
+        await fresh.getContractInstance(),
+        await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest),
+        secret,
+      )
+
+      await ensureContractRegisteredInPXE(holder.pxe, sandbox.node, tokenAddress, () =>
+        sandbox.contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken),
+      )
+      const freshTokens = await TokenService.create(holder, fresh, tokenAddress, sandbox.teeSigner)
+      const svc = new PaylinkService(
+        holder,
+        fresh,
+        freshTokens,
+        sandbox.contractService,
+        undefined,
+        sandbox.teeSigner,
+      )
+      expect(await usesOf(holder, params)).toBe(1)
+
+      await withRecordedSends(
+        holder,
+        "sponsor[authorize_intents,paylink_direct.claim,oxide_token.publish_da]",
+        () =>
+          svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), {
+            voucher: { railId: voucherRail.railId },
+          }),
+      )
+
+      expect(await freshTokens.getBalance()).toBe(PAYLINK_AMOUNT)
+      expect(await usesOf(holder, params)).toBe(0)
+      await expect(
+        svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), {
+          voucher: { railId: voucherRail.railId },
+        }),
+      ).rejects.toThrow()
     },
     TIMEOUT * 3,
   )

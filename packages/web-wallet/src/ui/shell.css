@@ -16,11 +16,19 @@
   position: relative;
   display: flex;
   min-height: 100vh;
-  min-height: 100dvh;
+  /* svh, not dvh: dvh re-resolves as Safari collapses its toolbars, and a page whose own height
+     changes mid-scroll reflows on every frame of that animation. Overlays that must track the
+     visible area keep dvh below. */
+  min-height: 100svh;
   background: var(--surface-dark);
   font-family: var(--font-body);
   isolation: isolate;
 }
+/*
+ * Fixed, and staying that way: iOS 26 shifts fixed elements as Safari minimises its address bar
+ * (WebKit 297779, a system component bug fixed in 26.1), but taking the glow out of the viewport's
+ * frame moves the desktop sidebar's own layout enough to break the laptop sign-out walk.
+ */
 .ww-shell__glow {
   position: fixed;
   top: 0;
@@ -31,6 +39,7 @@
   opacity: 0.5;
   pointer-events: none;
   z-index: -1;
+  will-change: transform;
 }
 
 .ww-brand {
@@ -1083,11 +1092,11 @@
   }
   .ww-main {
     height: auto;
-    min-height: 100dvh;
+    min-height: 100svh;
     overflow: visible;
   }
   .ww-content {
-    min-height: 100dvh;
+    min-height: 100svh;
     padding: calc(16px + var(--ww-safe-area-top)) calc(16px + var(--ww-safe-area-right))
       calc(24px + var(--ww-safe-area-bottom)) calc(16px + var(--ww-safe-area-left));
     gap: 24px;
@@ -4770,4 +4779,121 @@
   color: var(--text-secondary);
   font-size: 16px;
   line-height: 1.3;
+}
+
+/* Paylink-funded signup: the three-step modal (Figma 11118:53472 / 53767 / 54014). */
+.ww-signup-step form {
+  display: contents;
+}
+.ww-signup-stepper {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  margin: 0 0 24px;
+  padding: 0;
+  list-style: none;
+}
+.ww-signup-stepper__step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 96px;
+  padding: 0 4px;
+  box-sizing: border-box;
+}
+.ww-signup-stepper__step + .ww-signup-stepper__step::before {
+  content: "";
+  position: absolute;
+  top: 16px;
+  right: calc(50% + 20px);
+  width: 48px;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.2);
+}
+.ww-signup-stepper__dot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px dashed transparent;
+  background: rgba(255, 255, 255, 0.1);
+}
+.ww-signup-stepper__step--active .ww-signup-stepper__dot {
+  border-color: var(--accent-green);
+  background: rgba(86, 231, 157, 0.1);
+}
+.ww-signup-stepper__step--done .ww-signup-stepper__dot {
+  background: rgba(86, 231, 157, 0.1);
+}
+.ww-signup-stepper__label {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  text-align: center;
+}
+.ww-signup-stepper__step--active .ww-signup-stepper__label {
+  color: var(--text-primary);
+}
+.ww-signup-step .ww-invite-modal-head {
+  margin-bottom: 24px;
+}
+.ww-signup-step .ww-invite-facts {
+  margin-top: 0;
+}
+.ww-claim-review {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 24px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.ww-claim-review__payment {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+.ww-claim-review .ww-deposit-terms {
+  padding: 0;
+  background: none;
+}
+.ww-claim-review__status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  margin: 16px auto;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+.ww-claim-review__actions {
+  display: flex;
+  gap: 8px;
+}
+.ww-claim-review__actions > * {
+  flex: 1;
+}
+.ww-claim-review__actions .ww-claim-review__close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 56px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
 }

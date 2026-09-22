@@ -87,6 +87,7 @@
     "@aztec/bb.js": "v5.2.0",
     "@aztec/noir-noir_js": "v5.2.0",
     "@aztec/standard-contracts": "v5.2.0",
+    "@obsidion/account-service": "workspace:*",
     "@obsidion/e2e-harness": "workspace:*",
     "@obsidion/oxide-build": "workspace:*",
     "@oxide/tee-enclave": "workspace:*",

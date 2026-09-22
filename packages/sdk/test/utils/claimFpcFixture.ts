@@ -63,6 +63,9 @@ import {
   nameOwnershipMessageContent,
 } from "../../src/services/registrationMessage.js"
 
+/** The sandbox anvil, overridable like `oxideTokenSandbox`. */
+const SANDBOX_L1_RPC = process.env.SANDBOX_L1_RPC_URL || CORE_L1_RPC_URL.LOCAL
+
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
 
 /** Configure-password for test instances; not a secret. */
@@ -156,9 +159,9 @@ export function testNamePortalAccount(addressIndex = 5) {
 /** An L1 client signing as `account`, on the local chain the sandbox runs against. */
 export function testL1Client(account: ReturnType<typeof mnemonicToAccount>) {
   return createExtendedL1Client(
-    [CORE_L1_RPC_URL.LOCAL],
+    [SANDBOX_L1_RPC],
     account,
-    createEthereumChain([CORE_L1_RPC_URL.LOCAL], L1_CHAIN_ID.LOCAL).chainInfo,
+    createEthereumChain([SANDBOX_L1_RPC], L1_CHAIN_ID.LOCAL).chainInfo,
   )
 }
 
@@ -520,9 +523,9 @@ export async function setupClaimFPC(
     ? privateKeyToAccount(process.env.E2E_L1_PRIVATE_KEY as Hex)
     : mnemonicToAccount(ANVIL_TEST_MNEMONIC, { addressIndex: 0 })
   const l1Client = createExtendedL1Client(
-    [CORE_L1_RPC_URL.LOCAL],
+    [SANDBOX_L1_RPC],
     hdAccount,
-    createEthereumChain([CORE_L1_RPC_URL.LOCAL], L1_CHAIN_ID.LOCAL).chainInfo,
+    createEthereumChain([SANDBOX_L1_RPC], L1_CHAIN_ID.LOCAL).chainInfo,
   )
   const portalManager = await L1FeeJuicePortalManager.new(node, l1Client, createLogger("FeeJuice"))
   const feeJuiceContract = FeeJuiceContract.at(

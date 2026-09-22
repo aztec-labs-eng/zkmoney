@@ -10,6 +10,8 @@ import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import { getConfig } from "../../config/env"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { ticketActivation } from "../paylink/ticketContinuation"
+import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { useDepositAdmission } from "../identity/admission"
 import {
   getPendingStore,
@@ -142,6 +144,64 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   }
 
   if (!record) return null
+  // A paylink-funded registration is never asked for an L1 deposit: its link's claim funds the
+  // SIPA. What it needs is decided before any price: progress while the burn is on its way,
+  // the claim while the bound link is on this tab, else the way back to the link or the renewal.
+  const ticket = ticketActivation(record, terms, getWithdrawalStore().list(), nowMs)
+  if (ticket) {
+    const reservedUntil =
+      terms?.deadline && terms.deadline > 0
+        ? ` until ${formatDateLabel(terms.deadline * 1000)}`
+        : ""
+    const submitted = ticket.state === "submitted"
+    const title =
+      ticket.state === "submitted"
+        ? "Registration pending"
+        : ticket.state === "ready"
+        ? "Claim your payment"
+        : ticket.state === "blocked"
+        ? `This payment cannot fund @${record.tag}`
+        : ticket.state === "renew"
+        ? "Refresh your reservation"
+        : ticket.state === "unpublished"
+        ? "Activate account"
+        : "Open your payment link"
+    const body =
+      ticket.state === "submitted"
+        ? `Payment claimed. @${record.tag} registers once the network sweeps the deposit. Nothing to send.`
+        : ticket.state === "ready"
+        ? `@${record.tag} is reserved${reservedUntil}. The payment you were sent funds it — claim it to finish.`
+        : ticket.state === "blocked"
+        ? "The renewed price is not one the payment covers. Check on the registration."
+        : ticket.state === "renew"
+        ? `The reservation for @${record.tag} needs a fresh quote. Open it to renew.`
+        : ticket.state === "unpublished"
+        ? "Your deposit address was not published. Check on it to try again."
+        : `@${record.tag} is reserved${reservedUntil}. Open the payment link you were sent again to claim it and fund the tag.`
+    return (
+      <button
+        type="button"
+        className="zkm-btn-reset ww-banner ww-banner--activate"
+        data-testid="secure-name-notice"
+        data-ticket-state={ticket.state}
+        aria-label={`Activate @${record.tag}`}
+        onClick={() => (onActivate ? onActivate() : navigate(`/claim/${record.tag}`))}
+      >
+        <span className="ww-banner__text">
+          <span className="ww-banner__title">{title}</span>
+          <span className="ww-banner__body">{body}</span>
+        </span>
+        <img src={paylinkCoins} alt="" />
+        <span className="ww-banner__chevron">
+          {submitted ? (
+            <Spinner size={12} color="#fff" />
+          ) : (
+            <Icon name="chevron-right" size={12} color="#fff" />
+          )}
+        </span>
+      </button>
+    )
+  }
   const needsRefund = registrationRecoveryNeeded(
     record,
     terms,

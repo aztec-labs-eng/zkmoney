@@ -136,7 +136,7 @@ const both =
 /** The limiter handlers, built once so no call site can mint a second budget by accident. */
 export interface AccountServiceLimiters {
   onboardingGated: RequestHandler
-  /** The request ceiling alone, the same limiter `onboardingGated` runs first: for gated reads
+  /** The request ceiling alone, the same limiter `onboardingGated` runs first: for gated requests
    * that name no name, so they share the ceiling without spending the name budget. */
   onboardingRequests: RequestHandler
 }
