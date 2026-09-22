@@ -21,13 +21,49 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-vi.mock("@obsidion/front-core", () => ({
-  isPaylinkWindowRevert: () => false,
-  useAztecContext: () => aztec,
-  useContractServiceContext: () => contracts,
-  formatDateLabel: () => "Today",
-  formatTimeLabel: () => "14:32",
-}))
+vi.mock("@obsidion/front-core", async () => {
+  // The ticket quote is core's real arithmetic under front-core's tips; the wallet runtime around
+  // it is stubbed, since this suite's sdk mock carries none of it.
+  const {
+    GOLDEN_TICKET_BRIDGE_REMAINDER,
+    GOLDEN_TICKET_PROVER_TIP,
+    goldenTicketQuote,
+    WITHDRAW_PROCESSOR_TIP,
+  } = await import("@obsidion/core/constants")
+  const goldenTicketBurn = (
+    schedule: { fee: bigint; min: bigint },
+    cuts: { withdrawalCut: bigint; depositCut: bigint },
+  ) =>
+    goldenTicketQuote(schedule, {
+      ...cuts,
+      processorTip: WITHDRAW_PROCESSOR_TIP,
+      proverTip: GOLDEN_TICKET_PROVER_TIP,
+      bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
+    })
+  return {
+    goldenTicketBurn,
+    goldenTicketCoverage: (
+      noteAmount: bigint,
+      schedule: { fee: bigint; min: bigint },
+      cuts: { withdrawalCut: bigint; depositCut: bigint },
+    ) => {
+      const quote = goldenTicketBurn(schedule, cuts)
+      const immediate = noteAmount - quote.burn
+      return {
+        ...quote,
+        noteAmount,
+        immediate,
+        eventual: immediate + quote.returned,
+        covers: noteAmount > quote.burn,
+      }
+    },
+    isPaylinkWindowRevert: () => false,
+    useAztecContext: () => aztec,
+    useContractServiceContext: () => contracts,
+    formatDateLabel: () => "Today",
+    formatTimeLabel: () => "14:32",
+  }
+})
 
 // Status deps: set by the tests that need the note read; empty means viewLink never runs.
 const aztec: { obsidionWallet?: unknown } = {}
@@ -64,6 +100,46 @@ vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
 const clearClaimStash = vi.fn()
 vi.mock("../src/features/paylink/claimStash", () => ({
   clearClaimStash: (fragment?: string) => clearClaimStash(fragment),
+}))
+/** The ticket signup this account left at its review, or null for an ordinary claim. */
+const continuation: { value: unknown } = { value: null }
+const ticketSignupContinuation = vi.fn(
+  (_fragment: string, _l2: string | undefined) => continuation.value,
+)
+vi.mock("../src/features/paylink/ticketContinuation", () => ({
+  ticketSignupContinuation: (f: string, l2: string | undefined) => ticketSignupContinuation(f, l2),
+}))
+vi.mock("../src/features/onboarding/registrationTerms", () => ({
+  PAYLINK_TICKET_REFUSED_MESSAGE: "this payment's ticket did not waive the tag price",
+  useDepositSkim: () => 5n,
+  useSweepDeductions: () => ({ skim: 0n, fpcCut: 10n }),
+}))
+vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
+  ClaimReviewStep: ({
+    quote,
+    memo,
+    error,
+    claimable = true,
+    onClaim,
+    onClose,
+  }: {
+    quote: { paylink?: bigint; youReceive?: bigint; slice: bigint }
+    memo?: string
+    error?: string
+    claimable?: boolean
+    onClaim: () => void
+    onClose: () => void
+  }) => (
+    <div data-testid="claim-review">
+      <span>{`paylink ${quote.paylink} receive ${quote.youReceive} slice ${quote.slice}`}</span>
+      {memo && <span>{memo}</span>}
+      {error && <span role="alert">{error}</span>}
+      <button onClick={onClose}>Close</button>
+      <button disabled={!claimable} onClick={onClaim}>
+        Claim
+      </button>
+    </div>
+  ),
 }))
 vi.mock("@obsidion/sdk", () => ({
   EmailMismatchError: class EmailMismatchError extends Error {},
@@ -127,6 +203,7 @@ describe("useClaimLinkFlow", () => {
     claimSponsoredLink.mockImplementation(async () => "0xclaimtx")
     paylinkDeps = undefined
     chainNowRef.now = undefined
+    continuation.value = null
     resetRunningClaimsForTests()
   })
 
@@ -359,6 +436,87 @@ describe("useClaimLinkFlow", () => {
     expect(showReportableError).not.toHaveBeenCalled()
     expect(clearClaimStash).not.toHaveBeenCalled()
     expect(onDone).not.toHaveBeenCalled()
+  })
+
+  describe("a ticket signup left at its review", () => {
+    const ONE = 10n ** 18n
+    const left = () => {
+      paylinkDeps = { account: { getAddress: () => "0xme" } }
+      continuation.value = {
+        stash: { fragment: "frag", amount: (20n * ONE).toString(), memo: "Pizza dinner" },
+        record: { phase: "awaiting_deposit" },
+        blocked: false,
+        schedule: { fee: ONE / 2n, min: 0n },
+      }
+    }
+
+    it("prompts with the review split, and claims with the registration burn", async () => {
+      left()
+      await render()
+      expect(ticketSignupContinuation).toHaveBeenCalledWith("frag", "0xme")
+      expect(container.querySelector('[data-testid="claim-review"]')).not.toBeNull()
+      expect(container.textContent).toContain("Pizza dinner")
+      // 20 - (0.5 fee + 10 wei return-deposit cut + 0.01 remainder + 10 wei withdrawal cut + 0.1
+      // processor + 1 prover)
+      expect(container.textContent).toContain(`receive ${18_390_000_000_000_000_000n - 20n}`)
+      expect(container.textContent).not.toContain("Accept to receive money")
+
+      await act(async () => button("Claim")!.click())
+      expect(claimSponsoredLink).toHaveBeenCalledWith(
+        paylinkDeps,
+        "frag",
+        expect.any(Function),
+        undefined,
+        { fundRegistration: true },
+      )
+      await act(async () => new Promise((r) => setTimeout(r)))
+      expect(clearClaimStash).toHaveBeenCalledWith("frag")
+    })
+
+    it("Close keeps the link stashed: the signup's funding waits for its claim", async () => {
+      left()
+      await render()
+      await act(async () => button("Close")!.click())
+      expect(onDone).toHaveBeenCalledOnce()
+      expect(clearClaimStash).not.toHaveBeenCalled()
+      expect(claimSponsoredLink).not.toHaveBeenCalled()
+    })
+
+    it("a signup whose renewed quote the link cannot pay shows the refusal and claims nothing", async () => {
+      paylinkDeps = { account: { getAddress: () => "0xme" } }
+      continuation.value = {
+        stash: {
+          fragment: "frag",
+          amount: (20n * ONE).toString(),
+          schedule: { fee: (ONE / 2n).toString(), minDeposit: "0" },
+        },
+        record: { phase: "awaiting_deposit" },
+        blocked: true,
+      }
+      await render()
+      expect(container.querySelector('[data-testid="claim-review"]')).not.toBeNull()
+      expect(container.querySelector('[role="alert"]')?.textContent).toMatch(/did not waive/)
+      expect(button("Claim")?.disabled).toBe(true)
+      expect(button("Accept")).toBeUndefined()
+      await act(async () => button("Claim")!.click())
+      expect(claimSponsoredLink).not.toHaveBeenCalled()
+      await act(async () => button("Close")!.click())
+      expect(onDone).toHaveBeenCalledOnce()
+      expect(clearClaimStash).not.toHaveBeenCalled()
+    })
+
+    it("a link this account's signup did not leave claims the ordinary way", async () => {
+      paylinkDeps = { account: { getAddress: () => "0xme" } }
+      await render()
+      expect(container.querySelector('[data-testid="claim-review"]')).toBeNull()
+      await act(async () => button("Accept")!.click())
+      expect(claimSponsoredLink).toHaveBeenCalledWith(
+        paylinkDeps,
+        "frag",
+        expect.any(Function),
+        undefined,
+      )
+    })
   })
 
   it("an already-claimed link offers no claim actions", async () => {

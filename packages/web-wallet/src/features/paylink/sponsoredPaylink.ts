@@ -62,7 +62,12 @@ import {
   PendingRegistrationStore,
   goldenTicketCoverage,
 } from "@obsidion/front-core"
-import { loadRegistrationTerms, signedSchedule } from "../onboarding/registrationTerms"
+import {
+  loadRegistrationTerms,
+  PAYLINK_TICKET_REFUSED_MESSAGE,
+  registrationOffer,
+  signedSchedule,
+} from "../onboarding/registrationTerms"
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { withTimeout } from "../../lib/withTimeout"
@@ -438,31 +443,6 @@ async function linkVoucher(
 }
 
 /**
- * Who pays for the claim: the voucher the creator gifted the link while the escrow still holds it,
- * else the claimer's own registered rail. A voucher that could not be read decides nothing: a
- * claimer with a rail of their own rides it, one without gets the read's error back to retry on.
- */
-export async function claimRail(
-  deps: SponsoredPaylinkDeps,
-  params: ReturnType<typeof decodePaylinkInline>,
-): Promise<{ sponsor: ClaimSponsorContext; voucherRail: ClaimSponsorContext | undefined }> {
-  let voucherRail: ClaimSponsorContext | undefined
-  let unread: VoucherReadError | undefined
-  try {
-    voucherRail = await linkVoucher(deps, params)
-  } catch (err) {
-    if (!(err instanceof VoucherReadError)) throw err
-    unread = err
-  }
-  if (voucherRail) return { sponsor: voucherRail, voucherRail }
-  try {
-    return { sponsor: await claimSponsorContext(deps, RAIL_REGISTERED), voucherRail: undefined }
-  } catch (err) {
-    throw unread ?? err
-  }
-}
-
-/**
  * Whether a link created now can carry a voucher: the deployment offers the voucher rail and
  * the creator's allowance covers both the create and the gift it pops. A creator not yet subscribed
  * on the open rail subscribes in the create batch and holds the whole allowance. Never throws — a
@@ -651,9 +631,14 @@ export function claimSponsoredLink(
   fragment: string,
   onStage?: (stage: CreateStage) => void,
   zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
-  opts?: { fundRegistration?: boolean },
+  opts?: ClaimSponsoredLinkOptions,
 ): Promise<string> {
   return runUserFlow(() => claimSponsoredLinkFlow(deps, fragment, onStage, zkProof, opts))
+}
+
+export interface ClaimSponsoredLinkOptions {
+  /** The claim pays for this account's pending registration: the SIPA burn is required, not optional. */
+  fundRegistration?: boolean
 }
 
 /** Resolves to the claim tx hash. */
@@ -662,12 +647,12 @@ async function claimSponsoredLinkFlow(
   fragment: string,
   onStage?: (stage: CreateStage) => void,
   zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
-  opts?: { fundRegistration?: boolean },
+  opts?: ClaimSponsoredLinkOptions,
 ): Promise<string> {
   onStage?.("building")
   const svc = service(deps)
   const params = decodePaylinkInline(fragment)
-  const { sponsor, voucherRail } = await claimRail(deps, params)
+  const { sponsor, voucherRail } = await claimRail(deps, params, Boolean(opts?.fundRegistration))
   const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
   if (isEmail && !zkProof) {
     throw new Error("This link is locked to an email — sign in first to prove ownership")
@@ -690,9 +675,7 @@ async function claimSponsoredLinkFlow(
   const operationId = nextOperationId("paylink-claim")
   let txHash: string
   try {
-    const slice = voucherRail
-      ? await registrationSlice(deps, note?.amount, Boolean(opts?.fundRegistration))
-      : undefined
+    const slice = await registrationSlice(deps, note?.amount, Boolean(opts?.fundRegistration))
     const burn = slice ? await seedRegistrationBurn(deps, params, slice, operationId) : undefined
     try {
       txHash = await svc.claimSponsoredPaylink(params, sponsor, {
@@ -706,6 +689,8 @@ async function claimSponsoredLinkFlow(
                 ...(slice ? { withdraw: burnArgs(slice) } : {}),
               },
             }
+          : slice
+          ? { withdraw: burnArgs(slice) }
           : {}),
       })
     } catch (err) {
@@ -736,6 +721,8 @@ async function claimSponsoredLinkFlow(
 /** Why a required registration burn could not go into the claim batch. */
 export type RegistrationFundingRefusal =
   | "no_registration"
+  | "not_ticket"
+  | "blocked"
   | "expired"
   | "unpublished"
   | "no_schedule"
@@ -773,6 +760,34 @@ function burnArgs({ l1Recipient, amount, processorTip, proverTip }: Registration
 }
 
 /**
+ * Who pays for the claim. A registered account rides its own rail, as every sponsored flow does.
+ * The voucher the creator gifted the link is for an account that has no rail yet: the one fresh
+ * from signup, whose claim it also funds (`fundRegistration`), or one whose name has not reached
+ * L2. A funding claim with no voucher left cannot proceed: the burn needs the escrow to pay. A
+ * voucher that could not be read decides nothing: the read's {@link VoucherReadError} comes back
+ * to retry on, and only a read that succeeded can call the voucher spent.
+ */
+export async function claimRail(
+  deps: SponsoredPaylinkDeps,
+  params: ReturnType<typeof decodePaylinkInline>,
+  fundRegistration: boolean,
+): Promise<{ sponsor: ClaimSponsorContext; voucherRail: ClaimSponsorContext | undefined }> {
+  if (fundRegistration) {
+    const voucherRail = await linkVoucher(deps, params)
+    if (!voucherRail)
+      throw new Error("this link's voucher is spent, so it cannot pay for the account")
+    return { sponsor: voucherRail, voucherRail }
+  }
+  try {
+    return { sponsor: await claimSponsorContext(deps, RAIL_REGISTERED), voucherRail: undefined }
+  } catch (err) {
+    const voucherRail = await linkVoucher(deps, params)
+    if (!voucherRail) throw err
+    return { sponsor: voucherRail, voucherRail }
+  }
+}
+
+/**
  * The golden ticket's second half: when this account's registration still waits for its deposit,
  * the claim batch also burns the ticket quote to the registration SIPA, so the link pays for the
  * tag. The quote is `goldenTicketCoverage` off the signed schedule and the portal's live cut on
@@ -798,6 +813,16 @@ export async function registrationSlice(
     )
   }
   const terms = loadRegistrationTerms(record.account, record.tag)
+  const offer = registrationOffer(terms)
+  if (offer.funding !== "paylink") {
+    throw new RegistrationFundingError(
+      "not_ticket",
+      "this registration is not one a paylink's ticket bought, so its deposit is asked for, never burned",
+    )
+  }
+  if (offer.blocked) {
+    throw new RegistrationFundingError("blocked", PAYLINK_TICKET_REFUSED_MESSAGE)
+  }
   if (terms !== null && terms.deadline > 0 && nowMs > terms.deadline * 1000) {
     throw new RegistrationFundingError(
       "expired",

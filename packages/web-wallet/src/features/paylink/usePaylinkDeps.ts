@@ -11,33 +11,36 @@ import { linkWithdrawalIdentity, linkVoucherUses, type PaylinkExitDeps } from ".
 import type { SponsoredPaylinkDeps } from "./sponsoredPaylink"
 import type { PaymentLink } from "./types"
 
+/** PXE + contracts + enclave, before an account exists to sign with. */
+export type PaylinkKit = Omit<SponsoredPaylinkDeps, "account">
+
+/**
+ * Everything a sponsored paylink call needs except the signing account — live on the visitor
+ * page, where the PXE is up but the passkey has not been reused yet.
+ */
+export function usePaylinkKit(): PaylinkKit | undefined {
+  const { obsidionWallet, rollupAddress } = useAztecContext()
+  const { tokenService, teeSigner } = useAssetContext()
+  const { contractService } = useContractServiceContext()
+  return useMemo(
+    () =>
+      obsidionWallet && tokenService && teeSigner && contractService && rollupAddress
+        ? { wallet: obsidionWallet, tokenService, contractService, teeSigner, rollupAddress }
+        : undefined,
+    [obsidionWallet, tokenService, teeSigner, contractService, rollupAddress],
+  )
+}
+
 /**
  * Everything a sponsored paylink call needs, or undefined until all contexts are live —
  * `rollupAddress` hydrates one node call after the wallet, so the gate covers both.
  */
 export function usePaylinkDeps(): SponsoredPaylinkDeps | undefined {
-  const { obsidionWallet, rollupAddress } = useAztecContext()
+  const kit = usePaylinkKit()
   const { obsidionAccount } = useAccountContext()
-  const { tokenService, teeSigner } = useAssetContext()
-  const { contractService } = useContractServiceContext()
   return useMemo(
-    () =>
-      obsidionWallet &&
-      obsidionAccount &&
-      tokenService &&
-      teeSigner &&
-      contractService &&
-      rollupAddress
-        ? {
-            wallet: obsidionWallet,
-            account: obsidionAccount,
-            tokenService,
-            contractService,
-            teeSigner,
-            rollupAddress,
-          }
-        : undefined,
-    [obsidionWallet, obsidionAccount, tokenService, teeSigner, contractService, rollupAddress],
+    () => (kit && obsidionAccount ? { ...kit, account: obsidionAccount } : undefined),
+    [kit, obsidionAccount],
   )
 }
 
