@@ -130,6 +130,19 @@ describe("SharePaylinkModal", () => {
     })
   }
 
+  it("reads as a result when opened from the create step, and as the link otherwise", async () => {
+    await act(async () => {
+      root.render(
+        <SharePaylinkModal request={request} requesterTag="renamed" justCreated onClose={() => {}} />,
+      )
+    })
+    expect(container.textContent).toContain("Your request link is ready")
+    expect(container.textContent).toContain("Share it with whoever owes you $1,250.00.")
+    await render()
+    expect(container.textContent).toContain("Request link")
+    expect(container.textContent).not.toContain("is ready")
+  })
+
   it("reopens a stored link request and copies its reconstructed URL", async () => {
     await render()
     const copy = [...container.querySelectorAll("button")].find(

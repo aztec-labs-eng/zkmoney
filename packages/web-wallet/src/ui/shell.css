@@ -2306,19 +2306,16 @@
   font-size: 14px;
   color: var(--text-secondary);
 }
-/* Fee explainer under the request sheet's detail card: who bears the deposit fee. */
-.ww-fee-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--text-secondary);
+.ww-share-modal__title {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-primary);
 }
-.ww-fee-note svg {
-  flex: none;
-  margin-top: 1px;
+.ww-share-modal__caption {
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--text-secondary);
 }
 .ww-request-contact__handle {
   font-size: 12px;

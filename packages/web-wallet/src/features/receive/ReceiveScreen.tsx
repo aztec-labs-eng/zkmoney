@@ -104,6 +104,7 @@ export function ReceiveScreen() {
       {minted && identity?.handle && (
         <SharePaylinkModal
           request={minted.row}
+          justCreated
           requesterTag={identity.handle}
           onClose={() => setMinted(undefined)}
         />

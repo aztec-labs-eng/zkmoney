@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react"
 import { buildRequestShareUrl, type PaymentRequest } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
@@ -23,11 +24,14 @@ export function SharePaylinkModal({
   request,
   requesterTag,
   payer,
+  justCreated = false,
   onClose,
 }: {
   request: PaymentRequest
   requesterTag: string
   payer?: { displayName: string }
+  /** Opened straight from the create step: the sheet reads as a result, not a form. */
+  justCreated?: boolean
   onClose: () => void
 }) {
   const url = buildRequestShareUrl(request, requesterTag, location.origin) ?? undefined
@@ -36,18 +40,30 @@ export function SharePaylinkModal({
   const status = requestShareStatus(request, Date.now())
   const expiry = linkExpiryLabel(request.expiresAt, Date.now())
   const amountLabel = requestAmountLabel(request.amount)
+  // The check on the badge marks the moment of creation, then the badge returns to the link icon.
+  const [freshCheck, setFreshCheck] = useState(justCreated)
+  useEffect(() => {
+    if (!freshCheck) return
+    const timer = setTimeout(() => setFreshCheck(false), 1800)
+    return () => clearTimeout(timer)
+  }, [freshCheck])
+  const heading = justCreated ? "Your request link is ready" : "Request link"
+  const nextStep =
+    request.amount > 0 ? `Share it with whoever owes you ${amountLabel}.` : "Share it with whoever owes you."
 
   return (
     <Modal variant="create" label="Request via paylink" onClose={onClose}>
       <div className="ww-create-modal__body">
         <div className="ww-share-modal__head">
           <span className="ww-share-modal__badge">
-            <Icon name="link" size={32} color="#fff" />
+            <Icon name={freshCheck ? "check" : "link"} size={32} color="#fff" />
           </span>
+          <span className="ww-share-modal__title">{heading}</span>
           <div className="ww-share-modal__hero">
             <GradientText size={50} weight={700}>
               {amountLabel}
             </GradientText>
+            {status.active && <span className="ww-share-modal__caption">{nextStep}</span>}
             <div className="ww-share-modal__meta">
               <span className="ww-share-modal__date">{rowTimestamp(request.createdAt)}</span>
             </div>
