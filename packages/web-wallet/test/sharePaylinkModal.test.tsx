@@ -144,16 +144,15 @@ describe("SharePaylinkModal", () => {
     expect(container.textContent).not.toContain("Type")
     expect(container.textContent).not.toContain("Requested amount")
     expect(container.textContent).not.toContain("Date created")
-    // Who bears the deposit fee, and what the requester nets if the sender covers it.
-    expect(container.textContent).toContain("Paid by sender")
-    expect(container.textContent).toContain("Received")
-    expect(container.textContent).toContain("You receive $1,250.00.")
+    // The fee is the sender's concern: the requester sees no fee row and no net figure.
+    expect(container.textContent).not.toContain("Paid by sender")
+    expect(container.textContent).not.toContain("Received")
+    expect(container.textContent).not.toContain("You receive")
   })
 
   it("promises no figure on an any-amount link", async () => {
-    // "You receive Any amount" says nothing; only who pays the fee survives.
     await render({ amount: 0, amountAtomic: "0" })
-    expect(container.textContent).toContain("Paid by sender")
+    expect(container.textContent).not.toContain("Paid by sender")
     expect(container.textContent).not.toContain("Received")
     expect(container.textContent).not.toContain("You receive")
   })
