@@ -85,7 +85,7 @@ export function PaylinkVisitorScreen({
       </span>
       <div className="ww-paylink-summary">
         <span className="ww-paylink-summary__label">
-          {tracking ? "You withdrew" : "Someone sent you"}
+          {tracking ? "You withdrew" : link.status === "claimed" ? "This link has been used" : "Someone sent you"}
         </span>
         {link.amount && <span className="ww-paylink-summary__amount">${link.amount}</span>}
         {link.memo && <span className="ww-paylink-summary__note">{link.memo}</span>}
@@ -100,7 +100,7 @@ export function PaylinkVisitorScreen({
           {tracking
             ? `${withdrawalStatus(withdrawal).label} — to ${shortAddr(withdrawal.recipient)}`
             : link.status === "claimed"
-            ? "Someone already claimed these funds — this link can't be claimed again."
+            ? "It was claimed, or the sender cancelled it. Either way it can't be claimed again."
             : "Log in or sign up to zk.money to receive your payment"}
         </p>
       )}

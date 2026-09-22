@@ -209,7 +209,7 @@ describe("PaylinkVisitorScreen", () => {
     voucher.uses = 0
     render({ link: link({ status: "claimed" }) })
 
-    expect(container.textContent).toContain("already claimed")
+    expect(container.textContent).toContain("This link has been used")
     expect(button("Claim to an Ethereum wallet")).toBeUndefined()
     expect(button("Log in")).toBeUndefined()
     expect(button("Create account")).toBeUndefined()

@@ -372,7 +372,7 @@ describe("useClaimLinkFlow", () => {
   it("an already-claimed link offers no claim actions", async () => {
     decodeLink.mockReturnValue({ ...directLink, status: "claimed" })
     await render()
-    expect(container.textContent).toContain("Someone already claimed these funds")
+    expect(container.textContent).toContain("This link has been used")
     expect(button("Accept")).toBeUndefined()
     expect(button("Go to wallet")).toBeDefined()
   })
