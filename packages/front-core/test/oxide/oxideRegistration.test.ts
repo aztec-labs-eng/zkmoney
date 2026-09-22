@@ -559,6 +559,33 @@ describe("resumeOxideRegistration", () => {
     expect(store.get(OWNER)!.fundedAt).toBeUndefined()
   })
 
+  it("decides nothing about funding while the floor is unreadable, then decides on the next tick", async () => {
+    let clock = 5_000
+    const { deps, store, deposits } = resumeDeps({}, { now: () => clock })
+    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockResolvedValue(50n)
+    ;(deposits.readFunding as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { amount: 50n, txHash: `0x${"ee".repeat(32)}` },
+    ])
+    ;(deposits.floor as ReturnType<typeof vi.fn>).mockResolvedValueOnce(undefined)
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    expect(store.get(OWNER)!.phase).toBe("awaiting_deposit")
+    expect(store.get(OWNER)!.fundedAt).toBeUndefined()
+
+    clock += 60_000
+    await resumeOxideRegistration(deps)
+    expect(store.get(OWNER)!.phase).toBe("funded")
+  })
+
+  it("survives a floor read that rejects, and backs off instead of polling fast", async () => {
+    const { deps, store, deposits } = resumeDeps({})
+    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockResolvedValue(50n)
+    ;(deposits.floor as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("rpc"))
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    expect(store.get(OWNER)!.fundedAt).toBeUndefined()
+    // The transient window off the 5_000 clock: the detect cadence would hammer a failing read.
+    expect(store.get(OWNER)!.nextAttemptAt).toBe(35_000)
+  })
+
   it("re-broadcasts an un-broadcast record when sign deps are available", async () => {
     const broadcast = vi.fn(async () => {})
     const { deps, store } = resumeDeps(
@@ -656,6 +683,40 @@ describe("resumeOxideRegistration", () => {
     await resumeOxideRegistration(deps)
     expect(broadcast).toHaveBeenCalledOnce()
     expect(store.get(OWNER)!.lastBroadcastAt).toBe(nudgedAt)
+  })
+
+  // With no note read, an unknown floor still nudges on a visible deposit: the money is there,
+  // only its sufficiency is unknown.
+  it("re-nudges a record holding a deposit past the window while the floor is unknown", async () => {
+    const broadcast = vi.fn(async () => {})
+    const { deps, store, deposits } = resumeDeps(
+      { lastBroadcastAt: 1_000 },
+      {
+        getSignDeps: signDepsWith(broadcast),
+        now: () => 1_000 + AWAITING_SWEEP_WINDOW_MS + 1,
+      },
+    )
+    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockResolvedValue(50n)
+    ;(deposits.floor as ReturnType<typeof vi.fn>).mockResolvedValue(undefined)
+    await resumeOxideRegistration(deps)
+    expect(broadcast).toHaveBeenCalledOnce()
+    expect(store.get(OWNER)!.fundedAt).toBeUndefined()
+  })
+
+  it("nudges nothing past the window when neither the balance nor the floor reads", async () => {
+    const broadcast = vi.fn(async () => {})
+    const { deps, store, deposits } = resumeDeps(
+      { lastBroadcastAt: 1_000 },
+      {
+        getSignDeps: signDepsWith(broadcast),
+        now: () => 1_000 + AWAITING_SWEEP_WINDOW_MS + 1,
+      },
+    )
+    ;(deposits.readBalance as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("rpc"))
+    ;(deposits.floor as ReturnType<typeof vi.fn>).mockResolvedValue(undefined)
+    expect(await resumeOxideRegistration(deps)).toBe("pending")
+    expect(broadcast).not.toHaveBeenCalled()
+    expect(store.get(OWNER)!.fundedAt).toBeUndefined()
   })
 
   // The stamp is submission, not inclusion: past the window the mined note decides.

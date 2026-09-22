@@ -199,13 +199,15 @@ async function createIdentity(
   return identityFrom(candidates, creation.slot, passkey)
 }
 
-async function assertIdentity(
-  device: DevicePosture,
-  laptopHints?: readonly WebAuthnHint[],
-): Promise<CampaignIdentity> {
+/**
+ * A sign-in names no route. The browser's own chooser lists every passkey it can reach — this
+ * computer's copy, which a password manager's extension answers for, a phone over QR, a security
+ * key — so a laptop admits its local copy and a `platform` answer passes the route check.
+ */
+async function assertIdentity(device: DevicePosture): Promise<CampaignIdentity> {
   const assertion = await runPasskeyAssertion(ceremony, {
     posture: device,
-    laptopHints,
+    localAllowed: device === "laptop",
     misreportsCrossDevice: misreportsCrossDevice(),
     rpId: rpId(),
     challenge: freshChallenge(),
@@ -244,7 +246,8 @@ async function assertIdentity(
 export async function selectCampaignIdentity(
   entry: IdentityEntry,
   handle: string,
-  /** The route the user picked on the steps sheet; it opens the browser's sheet on that device. */
+  /** The route a laptop sign-up picked on the steps sheet; it opens the browser's sheet on that
+   *  device. A sign-in takes none. */
   laptopHints?: readonly WebAuthnHint[],
 ): Promise<CampaignIdentity> {
   cached = undefined
@@ -252,7 +255,7 @@ export async function selectCampaignIdentity(
   const identity =
     entry === "create"
       ? await createIdentity(handle, device, laptopHints)
-      : await assertIdentity(device, laptopHints)
+      : await assertIdentity(device)
   storePasskeyHint(identity.passkey)
   cached = identity
   return identity
@@ -298,6 +301,11 @@ async function signIn(identity: CampaignIdentity): Promise<void> {
   })
   if (!verifyRes.ok) throw new Error(`sign-in failed: ${verifyRes.status}`)
   rememberCampaignSession()
+}
+
+/** Signs the identity selected on this page into the app's session (the landing page's Sign in). */
+export async function signInCurrentIdentity(): Promise<void> {
+  await signIn(requireIdentity())
 }
 
 export type ReserveOutcome =
@@ -349,6 +357,8 @@ export interface SessionUser {
   handle: string | null
   inviteCountGeneral: number
   inviteCountShareOnX: number
+  /** The tag registers free. Resolved server-side by the session. */
+  tagEarned: boolean
 }
 
 /**

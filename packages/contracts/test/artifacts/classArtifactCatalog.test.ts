@@ -27,6 +27,16 @@ it("loads and caches the exact reviewed historical class", async () => {
   expect(fetcher.mock.calls[0]?.[1]).toMatchObject({ redirect: "error" })
 })
 
+it("accepts a lazy manifest pin resolver", async () => {
+  const pin = vi.fn(async () => catalog[classId]!)
+  const fetcher = vi.fn<typeof fetch>(async () => new Response(bytes))
+  const resolve = createClassArtifactResolver(pin, fetcher)
+  const [a, b] = await Promise.all([resolve(classId), resolve(classId)])
+  expect(a).toBe(b)
+  expect(pin).toHaveBeenCalledTimes(1)
+  expect(fetcher).toHaveBeenCalledTimes(1)
+})
+
 it("rejects changed bytes and permits a checked retry", async () => {
   const fetcher = vi
     .fn()

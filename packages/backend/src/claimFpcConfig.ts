@@ -199,51 +199,6 @@ export function hashClaimFpcConfig(config: ClaimFpcConfig): string {
   return `0x${createHash("sha256").update(canonical).digest("hex")}`
 }
 
-/** Restore constructor types after Noir ABI decoding, without changing the published hash format. */
-export function hashDecodedClaimFpcConfig(decoded: Record<string, unknown>): string {
-  const scalar = (value: unknown): bigint => {
-    if (value instanceof Fr) return value.toBigInt()
-    if (typeof value === "bigint") return value
-    if (typeof value === "number" && Number.isSafeInteger(value)) return BigInt(value)
-    throw new Error("Invalid decoded ClaimFPC scalar")
-  }
-  const fields = new Set([
-    "domain_owner_pub_key_x_hi",
-    "domain_owner_pub_key_x_lo",
-    "domain_owner_pub_key_y_hi",
-    "domain_owner_pub_key_y_lo",
-    "registry_domain_separator_hi",
-    "registry_domain_separator_lo",
-    "factory_address",
-    "implementation_address",
-    "name_portal_address",
-    "claim_secret",
-  ])
-  const config = Object.fromEntries(
-    Object.entries(decoded).map(([key, value]) => {
-      if (fields.has(key)) return [key, new Fr(scalar(value))]
-      if (key === "max_fee_per_da_gas" || key === "max_fee_per_l2_gas") return [key, scalar(value)]
-      if (key !== "rails" || !Array.isArray(value))
-        throw new Error(`Unknown ClaimFPC config member: ${key}`)
-      return [
-        key,
-        value.map((rail: Record<string, unknown>) =>
-          Object.fromEntries(
-            Object.entries(rail).map(([member, amount]) => {
-              const n = scalar(amount)
-              if (member === "gate_selector" || member === "policy_root") return [member, new Fr(n)]
-              if (member === "refill_period") return [member, n]
-              if (member === "max_tx" && n >= 0n && n <= 0xffffffffn) return [member, Number(n)]
-              throw new Error(`Unknown or invalid ClaimFPC rail member: ${member}`)
-            }),
-          ),
-        ),
-      ]
-    }),
-  )
-  return hashClaimFpcConfig(config as unknown as ClaimFpcConfig)
-}
-
 /** What a per-call policy names: the sponsorable targets and the artifacts their selectors come from. */
 export interface ClaimFpcPerCallPolicyInputs {
   /** The L2 oxide token this FPC sponsors transfers on. */

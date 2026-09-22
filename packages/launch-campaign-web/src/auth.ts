@@ -24,6 +24,7 @@ export function toWaitlistUser(user: SessionUser | null | undefined): WaitlistUs
     avatarUrl: user.image || mockUser.avatarUrl,
     inviteCountGeneral: user.inviteCountGeneral ?? 0,
     inviteCountShareOnX: user.inviteCountShareOnX ?? 0,
+    tagEarned: user.tagEarned === true,
   }
 }
 

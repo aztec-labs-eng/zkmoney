@@ -269,6 +269,29 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     ])
   })
 
+  it("names an in-flight deposit's net once the fee is read, its gross until then", async () => {
+    producer.start()
+
+    feed.emit([
+      sipaDeposit({
+        phase: "sweeping",
+        endTime: undefined,
+        fee: "350000000000000000",
+        fpcFundingCut: "250000000000000000",
+      }),
+    ])
+    await producer.flush()
+    expect(notifications.list()).toMatchObject([
+      { description: "9.65 DAI · Moving into the pool", pending: true },
+    ])
+
+    feed.emit([sipaDeposit({ phase: "sweeping", endTime: undefined, fee: undefined })])
+    await producer.flush()
+    expect(notifications.list()).toMatchObject([
+      { description: "10 DAI · Moving into the pool", pending: true },
+    ])
+  })
+
   it("retires the live row when its record disappears from a loaded feed", async () => {
     producer.start()
 

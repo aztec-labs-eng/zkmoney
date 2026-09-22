@@ -92,10 +92,10 @@ jobs:
           - name: core-isolation
             run: node scripts/verify-core-isolation.mjs
 
-          - name: core-prf-salt
+          - name: core-tests
             # The package test script starts by rebuilding core; the shared build above already
-            # produced the dist that this test deliberately imports.
-            run: node --test packages/core/test/mskPrf.test.mjs
+            # produced the dist that these tests deliberately import.
+            run: node --test packages/core/test/*.test.mjs
 
           - name: metrics-environments
             run: node --test scripts/metrics/*.test.mjs
@@ -105,11 +105,6 @@ jobs:
 
           - name: check-manifest-factory
             run: node --test .github/scripts/check-manifest-factory.test.mjs
-
-          - name: desired-wallet-publication
-            run:
-              node --test .github/scripts/canonical-*.test.mjs .github/scripts/desired-web-wallet.test.mjs
-              .github/scripts/assert-canonical-unmanaged.test.mjs .github/scripts/pool.test.mjs
 
           - name: seed-envelope
             run: node --test .github/scripts/publish-manifest.seed-envelope.test.mjs

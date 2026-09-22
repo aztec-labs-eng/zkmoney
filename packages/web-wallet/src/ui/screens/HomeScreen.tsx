@@ -12,6 +12,8 @@ import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import shareTag from "../../assets/home/share-tag.webp"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
+import { useAwaitingDepositRecord } from "../../features/onboarding/RegistrationDepositPrompt"
+import { openActivationPrompt } from "../../features/onboarding/activationPrompt"
 import { ShareTagModal } from "../../features/contacts/ShareTagModal"
 import {
   RegisterNameCard,
@@ -97,6 +99,10 @@ export function HomeScreen() {
   const [hideBal, setHideBal] = useHideBalances()
   const balanceText = hideBal ? "$••••••" : usdBalance(walletBalance)
   const [inviteOpen, setInviteOpen] = useState(true)
+  // While the name waits for its deposit, every Deposit control raises the activation sheet the
+  // shell hosts, since that deposit is the one the account needs first.
+  const nameAwaitingDeposit = useAwaitingDepositRecord() !== null
+  const openDeposit = () => (nameAwaitingDeposit ? openActivationPrompt() : navigate("/deposit"))
   const [shareTagOpen, setShareTagOpen] = useState(false)
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
   const [claimFragment, setClaimFragment] = useState(peekClaimStash)
@@ -111,7 +117,7 @@ export function HomeScreen() {
   return (
     <>
       <LostRegistrationNoticeCard />
-      <SecureNameNoticeCard />
+      <SecureNameNoticeCard onActivate={openActivationPrompt} />
       <RegisterNameCard />
       <div className="ww-home">
         <section className="ww-home__wallet">
@@ -159,7 +165,7 @@ export function HomeScreen() {
                   key={title}
                   type="button"
                   className="zkm-btn-reset zkm-quick-action zkm-pressable"
-                  onClick={() => navigate(path)}
+                  onClick={() => (path === "/deposit" ? openDeposit() : navigate(path))}
                 >
                   <span className="zkm-quick-action__tile">
                     <PhoneIcon name={icon} size={32} />
@@ -171,7 +177,7 @@ export function HomeScreen() {
           ) : (
             <HomeQuickActionsRow
               actions={[
-                { title: "Deposit", icon: "coins", onClick: () => navigate("/deposit") },
+                { title: "Deposit", icon: "coins", onClick: openDeposit },
                 { title: "Send", icon: "send", onClick: () => navigate("/send") },
                 { title: "Receive", icon: "arrow-down", onClick: () => navigate("/receive") },
                 { title: "Withdraw", icon: "tray-withdraw", onClick: () => navigate("/withdraw") },
@@ -187,7 +193,7 @@ export function HomeScreen() {
           {hydrated && feedEntries.length === 0 ? (
             <div className="ww-home__cta">
               {phone ? <PhoneDepositArt /> : <img src={daiCoins} alt="" />}
-              <PrimaryGradientButton title="Deposit funds" onClick={() => navigate("/deposit")} />
+              <PrimaryGradientButton title="Deposit funds" onClick={openDeposit} />
             </div>
           ) : (
             <HomeTransactions

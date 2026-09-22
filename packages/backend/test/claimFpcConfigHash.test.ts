@@ -22,7 +22,7 @@ import {
   type ClaimFpcWhitelistEntry,
 } from "@obsidion/sdk"
 
-import { hashClaimFpcConfig, hashDecodedClaimFpcConfig } from "../src/claimFpcConfig.js"
+import { hashClaimFpcConfig } from "../src/claimFpcConfig.js"
 
 const MAX_FEE = 10n ** 21n
 const TOKEN = new Fr(0x7012n)
@@ -175,25 +175,5 @@ describe("hashClaimFpcConfig", () => {
     expect(hashClaimFpcConfig(await withRailChange(1, { refill_period: 86_400n }))).not.toBe(
       hashClaimFpcConfig(await withRailChange(1, { refill_period: "86400" as never })),
     )
-  })
-})
-
-describe("decoded ClaimFPC config", () => {
-  it("matches the published constructor hash and detects immutable drift", async () => {
-    const original = await baseConfig()
-    const decode = (value: any): any =>
-      value instanceof Fr
-        ? value.toBigInt()
-        : Array.isArray(value)
-        ? value.map(decode)
-        : value && typeof value === "object"
-        ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, decode(v)]))
-        : typeof value === "number"
-        ? BigInt(value)
-        : value
-    const decoded = decode(original)
-    expect(hashDecodedClaimFpcConfig(decoded)).toBe(hashClaimFpcConfig(original))
-    decoded.factory_address += 1n
-    expect(hashDecodedClaimFpcConfig(decoded)).not.toBe(hashClaimFpcConfig(original))
   })
 })

@@ -137,7 +137,93 @@ describe("GET /api/invites/mine", () => {
   })
 })
 
+/** The attribution cookie a landing page set, or null when it redirected without one. */
+const attributedCode = (res: Response): string | null =>
+  res.headers
+    .getSetCookie()
+    .map((cookie) => cookie.match(new RegExp(`^${INVITE_COOKIE_NAME}=([^;]+)`))?.[1] ?? null)
+    .find((code) => code !== null) ?? null
+
 describe("GET /invite/:code", () => {
+  it("resolves @tag to the owner's general-invite link and still sets the coded cookie", async () => {
+    const backend = await createTestBackend()
+    const cookie = await signInAndPickName(backend, "honkgoose")
+    const links = await myLinks(backend, cookie)
+    const general = links.find((l) => l.sourceType === INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE)!
+
+    for (const path of ["/invite/@HonkGoose", "/invite/%40honkgoose"]) {
+      const res = await backend.handler(new Request(`${backend.baseURL}${path}`))
+      expect(res.status, path).toBe(200)
+      expect(attributedCode(res), path).toBe(general.code)
+      const html = await res.text()
+      expect(html).toContain(`?invite=${general.code}`)
+    }
+  })
+
+  it("redirects an unknown tag, and a tag without its prefix, without tracking", async () => {
+    const backend = await createTestBackend()
+    await signInAndPickName(backend, "honkgoose")
+    for (const path of ["/invite/@nobodyhere", "/invite/honkgoose", "/invite/@-honkgoose"]) {
+      const res = await backend.handler(new Request(`${backend.baseURL}${path}`))
+      expect(res.status, path).toBe(302)
+      expect(attributedCode(res), path).toBeNull()
+    }
+    const count = backend.db.database
+      .prepare('SELECT count(*) AS n FROM "invite_link_visit"')
+      .get() as { n: number }
+    expect(count.n).toBe(0)
+  })
+
+  it("resolves a tag that also spells a legacy code, with no such code minted", async () => {
+    const backend = await createTestBackend()
+    expect(INVITE_CODE_RE.test("chrs999")).toBe(true)
+    const cookie = await signInAndPickName(backend, "chrs999")
+    const general = (await myLinks(backend, cookie)).find(
+      (l) => l.sourceType === INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE,
+    )!
+    expect(general.code).not.toBe("chrs999")
+
+    const tagged = await backend.handler(new Request(`${backend.baseURL}/invite/@chrs999`))
+    expect(tagged.status).toBe(200)
+    expect(attributedCode(tagged)).toBe(general.code)
+
+    // The coded form is a code lookup only: no such code, no attribution.
+    const coded = await backend.handler(new Request(`${backend.baseURL}/invite/chrs999`))
+    expect(coded.status).toBe(302)
+    expect(attributedCode(coded)).toBeNull()
+  })
+
+  it("a tag and another user's code spelling the same word each credit their own owner", async () => {
+    const backend = await createTestBackend()
+    const tagOwnerCookie = await signInAndPickName(backend, "chrs999")
+    const tagOwnerGeneral = (await myLinks(backend, tagOwnerCookie)).find(
+      (l) => l.sourceType === INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE,
+    )!
+    const codeOwnerCookie = await signIn(backend)
+    await myLinks(backend, codeOwnerCookie)
+    const [, codeOwner] = usersByCreation(backend)
+    // A legacy link whose random code happens to spell the reserved tag.
+    backend.db.database
+      .prepare('UPDATE "invite_link" SET "code" = ? WHERE "user_id" = ? AND "source_type" = ?')
+      .run("chrs999", codeOwner.id, INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE)
+
+    const coded = await backend.handler(new Request(`${backend.baseURL}/invite/chrs999`))
+    expect(coded.status).toBe(200)
+    expect(attributedCode(coded)).toBe("chrs999")
+
+    const tagged = await backend.handler(new Request(`${backend.baseURL}/invite/@chrs999`))
+    expect(tagged.status).toBe(200)
+    expect(attributedCode(tagged)).toBe(tagOwnerGeneral.code)
+    expect(tagOwnerGeneral.code).not.toBe("chrs999")
+
+    // A sign-up through each link lands on its own inviter.
+    await signIn(backend, `${INVITE_COOKIE_NAME}=${attributedCode(coded)}`)
+    await signIn(backend, `${INVITE_COOKIE_NAME}=${attributedCode(tagged)}`)
+    const [tagOwner] = usersByCreation(backend)
+    const inviters = referrals(backend).map((r) => r.inviter_user_id)
+    expect(inviters.sort()).toEqual([tagOwner.id, codeOwner.id].sort())
+  })
+
   it("tracks the visit, sets the attribution cookie, and serves the OG landing page", async () => {
     const backend = await createTestBackend()
     const cookie = await signIn(backend)
@@ -499,6 +585,35 @@ describe("invite domain middleware rewrite", () => {
     )
   })
 
+  it("rewrites <invite-domain>/@<tag> to the tag landing page, the code form untouched", () => {
+    for (const [path, landing] of [
+      ["/@alice", "/invite/@alice"],
+      ["/@HonkGoose", "/invite/@HonkGoose"],
+      ["/%40alice", "/invite/@alice"],
+      ["/@chrs999", "/invite/@chrs999"],
+      ["/chrs999", "/invite/chrs999"],
+    ]) {
+      const res = inviteDomainRewrite(
+        request(`https://invite.zk.money${path}`),
+        "https://invite.zk.money",
+        API_ORIGIN,
+      )
+      expect(res?.headers.get("x-middleware-rewrite"), path).toBe(
+        `https://api.campaign.zk.money${landing}`,
+      )
+    }
+    for (const path of ["/alice", "/@al", "/@-alice", "/@alice/", "/@a_lice"]) {
+      expect(
+        inviteDomainRewrite(
+          request(`https://invite.zk.money${path}`),
+          "https://invite.zk.money",
+          API_ORIGIN,
+        ),
+        path,
+      ).toBeUndefined()
+    }
+  })
+
   it("leaves other hosts, path-flavor bases, and non-codes alone", () => {
     expect(
       inviteDomainRewrite(
@@ -550,8 +665,10 @@ describe("basic auth protects invite landing pages", () => {
     // Every landing-page mount challenges anonymous visitors.
     for (const url of [
       "https://zk.money/invite/k7mv2xq",
+      "https://zk.money/invite/@alice",
       "https://zk.money/api/invite-visit/k7mv2xq",
       "https://invite.zk.money/k7mv2xq",
+      "https://invite.zk.money/@alice",
     ]) {
       const res = middleware(new Request(url))
       expect(res?.status, url).toBe(401)

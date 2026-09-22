@@ -5,7 +5,7 @@
  *  1. Derive a REGISTRATION SIPA: a CREATE2 address committing to `keccak256(registrationData)` (the
  *     full `RegistrationRecord`) in its seventh arg, plus the owner's bootstrap-key `consentSig` over
  *     `keccak256(registrationData, chainId, registry)`.
- *  2. Fund it on L1 with the registry's fee token, above `REGISTRATION_MIN + REGISTRATION_FEE`.
+ *  2. Fund it on L1 with the registry's fee token, above the registry's own min + fee.
  *  3. Act as the relayer: deploy the clone (with `registration`) and sweep through the 7-arg overload
  *     (`encodeRegistrationSweep`), which runs `AccountRegistry.register` then forwards the remainder.
  *  4. Assert register()'s outcomes: the name maps to the owner (`ownerOf`), the `UserRecord`
@@ -70,8 +70,8 @@ import {
 } from "../utils/oxideTokenSandbox.js"
 import { mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
 
-// Non-zero on purpose: `@obsidion/core`'s REGISTRATION_MIN / REGISTRATION_FEE are 0 placeholders
-// (per-deployment immutables), so a real fee transfer needs values set here.
+// The registry's schedule is a per-deployment immutable, so this harness picks its own: non-zero,
+// because a zero fee transfers nothing for the beneficiary assertion to see.
 const REG_MIN = 10n * 10n ** 18n
 const REG_FEE = 1n * 10n ** 18n
 const DEPOSIT_AMOUNT = 50n * 10n ** 18n

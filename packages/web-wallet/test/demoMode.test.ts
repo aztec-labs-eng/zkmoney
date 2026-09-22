@@ -720,6 +720,94 @@ describe("fake L1", () => {
     expect(await read("balanceOf")).toBe(DEMO_SIPA_BALANCE)
   })
 
+  /** Each picker token reads as itself, so a USDC row cannot show DAI's decimals, symbol or balance. */
+  it("answers each picker token's own ERC-20 metadata and balance", async () => {
+    window.history.replaceState({}, "", "/?demo=fresh")
+    await seed("fresh")
+    const { createPublicClient, custom, erc20Abi } = await import("viem")
+    const { depositTokensFor } = await import("../src/features/deposit/loadDepositFacts")
+    const { DEMO_L1_ACCOUNT, DEMO_L1_TOKENS } = await import("../src/dev/fakeL1Rpc")
+    const { getConfig } = await import("../src/config/env")
+    const client = createPublicClient({ transport: custom(window.ethereum!) })
+
+    const picked = depositTokensFor(getConfig().network).filter((t) => t.address)
+    expect(picked.map((t) => t.symbol)).toEqual(["USDC", "USDT"])
+
+    for (const option of picked) {
+      const address = option.address!
+      const read = (functionName: "decimals" | "symbol" | "balanceOf") =>
+        client.readContract({
+          address,
+          abi: erc20Abi,
+          functionName,
+          args: functionName === "balanceOf" ? [DEMO_L1_ACCOUNT] : [],
+        } as never)
+      const expected = DEMO_L1_TOKENS[address.toLowerCase()]
+
+      expect(await read("decimals")).toBe(option.decimals)
+      expect(await read("decimals")).toBe(expected.decimals)
+      expect(await read("symbol")).toBe(option.symbol)
+      expect(await read("balanceOf")).toBe(expected.balance)
+    }
+  })
+
+  it("answers every read behind the deposit quote, so the screen's affordances light up", async () => {
+    window.history.replaceState({}, "", "/?demo=fresh")
+    await seed("fresh")
+    const { decodeAbiParameters, encodeFunctionData, parseAbi } = await import("viem")
+    const { depositTokensFor } = await import("../src/features/deposit/loadDepositFacts")
+    const { DEMO_DEPOSIT_FEE, DEMO_FPC_FUNDING_CUT, DEMO_TOKEN_DECIMALS } = await import(
+      "../src/dev/fakeL1Rpc"
+    )
+    const { DEMO_L1_TOKEN, DEMO_OXIDE_TUPLE } = await import("../src/dev/demoFixtures")
+    const { getConfig } = await import("../src/config/env")
+
+    const call = async (to: string, data: string) => {
+      const response = await fetch(getConfig().l1RpcUrl, {
+        method: "POST",
+        body: JSON.stringify({ id: 1, method: "eth_call", params: [{ to, data }, "latest"] }),
+      })
+      return (await response.json()).result as `0x${string}`
+    }
+    // One function per ABI, so viem picks it without being named.
+    const read = async (to: string, signature: string, type: string, args: unknown[] = []) => {
+      const data = encodeFunctionData({ abi: parseAbi([signature]), args } as never)
+      return decodeAbiParameters([{ type }], await call(to, data))[0]
+    }
+
+    // The three the quote reads, in the order it reads them off the manifest.
+    expect(await read(DEMO_L1_TOKEN, "function decimals() view returns (uint8)", "uint8")).toBe(
+      DEMO_TOKEN_DECIMALS,
+    )
+    const implementation = await read(
+      DEMO_OXIDE_TUPLE.sipaFactory!,
+      "function implementationFor(address pool, uint8 intent) view returns (address)",
+      "address",
+      [DEMO_OXIDE_TUPLE.pool, 1],
+    )
+    expect(
+      await read(
+        implementation as string,
+        "function depositFee() view returns (uint256)",
+        "uint256",
+      ),
+    ).toBe(DEMO_DEPOSIT_FEE)
+    expect(
+      await read(
+        DEMO_OXIDE_TUPLE.portal!,
+        "function FPC_FUNDING_CUT() view returns (uint256)",
+        "uint256",
+      ),
+    ).toBe(DEMO_FPC_FUNDING_CUT)
+
+    // The picker shows the mainnet tokens whatever network the demo booted on.
+    expect(depositTokensFor(getConfig().network).map((t) => t.symbol)).toEqual([
+      "DAI",
+      "USDC",
+      "USDT",
+    ])
+  })
+
   it("never throws on a method it does not model", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     await seed("fresh")
