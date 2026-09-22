@@ -13,7 +13,11 @@ import {
   decodePaylinkInline,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { deriveBootstrapKey, type AccountServiceClient } from "@obsidion/front-core"
+import {
+  AccountServiceError,
+  deriveBootstrapKey,
+  type AccountServiceClient,
+} from "@obsidion/front-core"
 import { proveGoldenTicketInBrowser } from "../paylink/goldenTicketProver"
 
 export type GoldenTicketOutcome =
@@ -34,7 +38,8 @@ export interface GoldenTicketRedeemed {
  * before it: the network issues tickets, the note clears the threshold, and the note covers the
  * registration burn on the schedule the service advertises for a ticket right now (`covers`,
  * which the caller prices against the live cuts). An advertised schedule that is missing cannot
- * price a burn, so it does not cover.
+ * price a burn, so it does not cover. A network that paused tickets between the offer read and the
+ * redeem reads as unavailable too: the route refuses before anything is spent.
  */
 export async function redeemGoldenTicketForLink(args: {
   wallet: ObsidionWallet
@@ -67,12 +72,20 @@ export async function redeemGoldenTicketForLink(args: {
   if (args.covers && !(await args.covers(amount, advertised)))
     return { status: "cannot_cover", amount }
   const { proof } = await proveGoldenTicketInBrowser(ticket.inputs)
-  const { status } = await args.accountService.redeemGoldenTicket({
-    proof: `0x${Buffer.from(proof).toString("hex")}`,
-    root: ticket.publicInputs.root.toString() as Hex,
-    blockNumber: ticket.publicInputs.blockNumber,
-    nullifier: ticket.nullifier.toString() as Hex,
-    owner: ownerHex,
-  })
-  return { status, amount }
+  try {
+    const { status } = await args.accountService.redeemGoldenTicket({
+      proof: `0x${Buffer.from(proof).toString("hex")}`,
+      root: ticket.publicInputs.root.toString() as Hex,
+      blockNumber: ticket.publicInputs.blockNumber,
+      nullifier: ticket.nullifier.toString() as Hex,
+      owner: ownerHex,
+    })
+    return { status, amount }
+  } catch (err) {
+    if (ticketsPaused(err)) return { status: "unavailable", amount }
+    throw err
+  }
 }
+
+const ticketsPaused = (err: unknown): boolean =>
+  err instanceof AccountServiceError && err.status === 503 && err.message === "ticket_paused"
