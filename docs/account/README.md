@@ -325,7 +325,7 @@ struct Storage<Context> {
   (see [Authwit](#authwit-the-batched-meta-hash-model)).
 
 There is no signing-key storage. The key an account accepts is fixed by its address: every
-validating entrypoint runs `validate` (`main.nr:116-135`), which loads the WebAuthn witness, reads
+validating entrypoint runs `validate` (`main.nr:117-137`), which loads the WebAuthn witness, reads
 its own contract instance through the constrained `get_contract_instance(this_address)` oracle (the
 instance must hash to `this_address`, so the fields cannot be forged), asserts
 
@@ -337,7 +337,12 @@ and only then verifies the signature. A witness carrying any other key fails bef
 is looked at. The read is an instance read, not a note read: it emits no read request and no
 nullifier, and there is no private key state that could be stale.
 
-Signature verification is a standard WebAuthn P-256 check
+The challenge is the authwit outer hash: the signature payload bound to the account address, chain
+id and rollup version by `compute_authwit_message_hash`, the same wrap every upstream Aztec account
+applies. The alpha lib's `compute_signed_message_hash`
+([`lib/src/utils.nr`](../../packages/contracts/contracts/alpha/lib/src/utils.nr)) feeds it the three
+binding fields from the private context, so a witness made for another account, chain or version
+fails the signature check. Signature verification is a standard WebAuthn P-256 check
 ([`webauthn.nr`](../../packages/contracts/contracts/alpha/alpha_account/src/webauthn.nr)):
 base64url-encode the challenge and assert it appears in `clientDataJSON`, SHA-256 the client data,
 concatenate with `authenticatorData`, SHA-256 again, then `std::ecdsa_secp256r1::verify_signature`
@@ -423,7 +428,7 @@ The contract has five external functions:
 
 `entrypoint`, `entrypoint_with_intent` and `authorize_intents` all validate the same way: load the
 witness, check its key against the instance's `immutables_hash`, verify the P-256 signature
-(`validate`, `main.nr:116-135`). There is no first-transaction variant — the account's first
+(`validate`, `main.nr:117-137`). There is no first-transaction variant — the account's first
 transaction is an ordinary one. A sponsoring FPC can whitelist `authorize_intents`; because it has
 no app payload, a caller cannot make the sponsor pay for arbitrary app calls.
 
@@ -507,8 +512,9 @@ Obsidion batches them into **one signature**.
    (`ObsidionAccountEntrypoint.createTxExecutionRequest`;
    [`lib/src/utils.nr`](../../packages/contracts/contracts/alpha/lib/src/utils.nr),
    `compute_combined_payloads_and_intents_hash`.)
-3. The passkey **signs that one combined hash** — one prompt, regardless of how many intents the
-   tx carries.
+3. The passkey **signs that one combined hash**, wrapped as the authwit outer hash over the account
+   address, chain id and rollup version — one prompt, regardless of how many intents the tx
+   carries. The combined hash is the inner hash; `validate` does the wrap.
 4. `entrypoint_with_intent` stores **a single `BoolNote`** keyed by the batch hash
    `compute_intents_hash(intent_hashes)` — one note for the whole 4-slot batch, **not** one note
    per intent (`execute_calls`, `main.nr:98-104`; `compute_intents_hash`, `lib/src/utils.nr`).
@@ -520,8 +526,9 @@ intents_only_hash = poseidon2_hash_with_separator(
     intent_hashes, DOM_SEP__SIGNATURE_PAYLOAD)
 ```
 
-`authorize_intents` (`main.nr:171-181`) validates the signature over that hash and writes the same
-batch note, executing no calls. The four-element input is length-domain-separated from the
+`authorize_intents` (`main.nr:174-184`) validates the signature over that hash, wrapped the same way
+(`computeIntentsOnlyAuthWitHash` on the SDK side), and writes the same batch note, executing no
+calls. The four-element input is length-domain-separated from the
 five-element combined `[app_payload_hash, ...intent_hashes]` form
 (`compute_intents_only_signature_hash`, `lib/src/utils.nr`).
 
@@ -536,7 +543,7 @@ safer than silently returning zeros.
 `verify_private_authwit` then authorizes an intent purely by **note membership**: it asserts the
 requested inner hash is among the capsule's intent hashes, recomputes the same batch hash, and
 checks that the batch `BoolNote` exists — with **no per-call signature re-verification**
-(`main.nr:159-165`; `compute_intents_hash_from_inner_hash`, `lib/src/utils.nr`). That's the
+(`main.nr:161-167`; `compute_intents_hash_from_inner_hash`, `lib/src/utils.nr`). That's the
 gate optimization: the expensive P-256 verify happens once (the combined-payload sign), not once
 per inner call.
 
@@ -555,7 +562,7 @@ hashes (`withEntrypointIntentCapsule`, `ObsidionAccountEntrypoint.ts`;
 > change versus this witness-less authwit design.
 
 This invariant is documented in the contract source above `verify_private_authwit`
-(`main.nr:141-158`); preserve it if you touch this path.
+(`main.nr:143-160`); preserve it if you touch this path.
 
 ---
 
@@ -567,7 +574,7 @@ nullifier collision: every cancellable tx pushes
 (`push_tx_nullifier_if_cancellable`, `lib/src/utils.nr`), so two txs sharing a `tx_nonce`
 emit a **bit-identical nullifier** and only one can mine.
 
-`entrypoint_cancel` (`main.nr:201-214`) is a purpose-built, cheap cancel: it authenticates by
+`entrypoint_cancel` (`main.nr:204-217`) is a purpose-built, cheap cancel: it authenticates by
 **master-key knowledge** (`verify_master_key_ownership` — no passkey needed), pays the fee, and
 pushes the colliding nullifier. No app payload, no signature re-verification.
 

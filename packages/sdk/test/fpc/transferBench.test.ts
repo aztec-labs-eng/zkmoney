@@ -34,7 +34,7 @@ import {
   buildClaimSponsorPayload,
   type ClaimFpcMeasuredTx,
   type ClaimFpcRailPolicy,
-  computeIntentsOnlySignatureHash,
+  computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../../src/feePaymentMethod/index.js"
 import {
@@ -177,7 +177,11 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
       { chainId: user.getChainId(), version: user.getVersion() },
     )
     const combinedAuthWitness = await userAuthProvider.createAuthWit(
-      await computeIntentsOnlySignatureHash([intentHash]),
+      await computeIntentsOnlyAuthWitHash(
+        user.getAddress(),
+        { chainId: user.getChainId(), version: user.getVersion() },
+        [intentHash],
+      ),
     )
     const gate = firstSend
       ? nameClaimGate(
@@ -296,7 +300,11 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
         { chainId: user.getChainId(), version: user.getVersion() },
       )
       const combinedAuthWitness = await userAuthProvider.createAuthWit(
-        await computeIntentsOnlySignatureHash([intentHash]),
+        await computeIntentsOnlyAuthWitHash(
+          user.getAddress(),
+          { chainId: user.getChainId(), version: user.getVersion() },
+          [intentHash],
+        ),
       )
       const authCall = (
         await accountContract.methods.authorize_intents(padIntentHashes([intentHash])).request()

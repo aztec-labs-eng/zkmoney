@@ -40,8 +40,6 @@ export class ObsidionAccount implements Account {
     this.entrypoint = new ObsidionAccountEntrypoint(
       completeAddress.address,
       this.currentAuthProvider,
-      nodeInfo.l1ChainId,
-      nodeInfo.rollupVersion,
     )
   }
 
@@ -110,8 +108,8 @@ export class ObsidionAccount implements Account {
    *     off-chain attestation) — returning a zero witness would be a footgun.
    *     If such a use case ever lands, route it through a new dedicated API.
    *
-   * Do NOT re-introduce a signing call here. The entrypoint's
-   * `authProvider.createAuthWit(payloadHash)` is the one real per-tx signature.
+   * Do NOT re-introduce a signing call here. The entrypoint's one signature, over the
+   * payload hash bound to this account, chain and version, is the real per-tx signature.
    */
   async createAuthWit(
     messageHashOrIntent: Fr | Buffer | CallIntent | IntentInnerHash,

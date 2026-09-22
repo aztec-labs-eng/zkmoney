@@ -21,8 +21,8 @@ pub contract ObsidionAccountAlphaTest {
     use alpha_lib::utils::{
         compute_combined_payloads_and_intents_hash, compute_intents_hash,
         compute_intents_hash_from_inner_hash, compute_intents_only_signature_hash,
-        handle_cancel_fee, INTENT_HASHES_LEN, push_tx_nullifier_if_cancellable, set_as_fee_payer,
-        verify_master_key_ownership,
+        compute_signed_message_hash, handle_cancel_fee, INTENT_HASHES_LEN,
+        push_tx_nullifier_if_cancellable, set_as_fee_payer, verify_master_key_ownership,
     };
 
     use alpha_lib::keys::compute_key_commitment;
@@ -65,8 +65,8 @@ pub contract ObsidionAccountAlphaTest {
         intent_hashes: [Field; INTENT_HASHES_LEN],
         cancellable: bool,
     ) {
-        let outer_hash = compute_combined_payloads_and_intents_hash(app_payload, intent_hashes);
-        assert(validate(self.context, outer_hash), "entrypoint_with_intent validation failed");
+        let inner_hash = compute_combined_payloads_and_intents_hash(app_payload, intent_hashes);
+        assert(validate(self.context, inner_hash), "entrypoint_with_intent validation failed");
         execute_calls(
             self.storage,
             self.context,
@@ -111,9 +111,11 @@ pub contract ObsidionAccountAlphaTest {
     ////////////////////////////////////////////////////////////////
 
     /// The K256 key is committed into the address exactly as the production class commits its
-    /// passkey: the witness key must hash to the instance's `immutables_hash`.
+    /// passkey: the witness key must hash to the instance's `immutables_hash`. The signed message
+    /// is the same authwit outer hash the production class verifies.
     #[contract_library_method]
-    fn validate(context: &mut PrivateContext, outer_hash: Field) -> bool {
+    fn validate(context: &mut PrivateContext, inner_hash: Field) -> bool {
+        let outer_hash = compute_signed_message_hash(context, inner_hash);
         let witness = unsafe { load_alpha_ecdsa_witness(outer_hash) };
 
         let instance = get_contract_instance(context.this_address());
@@ -152,11 +154,12 @@ pub contract ObsidionAccountAlphaTest {
     /// Authorizes an intent batch without executing any calls, writing the same
     /// `intents_hashes` note as `entrypoint_with_intent`. Deliberately NOT gated on
     /// msg_sender: the expected caller is a sponsoring FPC, and authorization comes
-    /// from the user's ECDSA signature over the intent hashes alone.
+    /// from the user's ECDSA signature over the intents-only hash, bound to this
+    /// account, chain id and version like every other signature the account checks.
     #[external("private")]
     fn authorize_intents(intent_hashes: [Field; INTENT_HASHES_LEN]) {
-        let outer_hash = compute_intents_only_signature_hash(intent_hashes);
-        assert(validate(self.context, outer_hash), "authorize_intents validation failed");
+        let inner_hash = compute_intents_only_signature_hash(intent_hashes);
+        assert(validate(self.context, inner_hash), "authorize_intents validation failed");
 
         let intents_hash = compute_intents_hash(intent_hashes);
         let bool_note = BoolNote { boolean: true };

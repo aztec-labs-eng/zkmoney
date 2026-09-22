@@ -17,10 +17,7 @@ import { AlphaAuthProvider } from "../auth/AlphaAuthProvider.js"
 import { assertNotCancelled } from "../../cancel/abort.js"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { DomainSeparator } from "@aztec/constants"
-import { L1_CHAIN_ID } from "@obsidion/core/constants"
-
-export const DEFAULT_CHAIN_ID = L1_CHAIN_ID.LOCAL
-export const DEFAULT_VERSION = 1
+import { computeOuterAuthWitHash } from "@aztec/stdlib/auth-witness"
 
 const INTENT_HASHES_LEN = 4
 
@@ -37,12 +34,7 @@ export interface AlphaEntrypointOptions extends DefaultAccountEntrypointOptions 
 }
 
 export class ObsidionAccountEntrypoint implements EntrypointInterface {
-  constructor(
-    private address: AztecAddress,
-    private authProvider: AlphaAuthProvider,
-    private chainId: number = DEFAULT_CHAIN_ID,
-    private version: number = DEFAULT_VERSION,
-  ) {}
+  constructor(private address: AztecAddress, private authProvider: AlphaAuthProvider) {}
 
   setAuthProvider(authProvider: AlphaAuthProvider) {
     this.authProvider = authProvider
@@ -114,6 +106,8 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
       payloadHash = appEncodedCallsHash
     }
 
+    const signedMessage = await this.signedMessageHash(chainInfo, payloadHash)
+
     // Last cancel checkpoint before the passkey sign. Every awaited pre-sign step
     // (node round-trips, account checks, and the native hashing above — which can
     // init Barretenberg on mobile) sits behind this line; the sign itself is the OS
@@ -122,9 +116,9 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     // sheet appears for an already-cancelled tx.
     assertNotCancelled({ isCancelled: options.isCancelled })
 
-    const combinedPayloadAuthWitness = await this.authProvider.createAuthWit(payloadHash)
+    const combinedPayloadAuthWitness = await this.authProvider.createAuthWit(signedMessage)
 
-    const txContext = new TxContext(this.chainId, this.version, gasSettings)
+    const txContext = new TxContext(chainInfo.chainId, chainInfo.version, gasSettings)
 
     return TxExecutionRequest.from({
       firstCallArgsHash: entrypointHashedArgs.hash,
@@ -155,13 +149,18 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     return [appEncodedCalls, feePaymentMethodOptions, intentHashes, cancellable]
   }
 
+  /** What the contract verifies: the payload hash bound to this account, chain and version. */
+  private signedMessageHash(chainInfo: ChainInfo, payloadHash: Fr): Promise<Fr> {
+    return computeOuterAuthWitHash(this.address, chainInfo.chainId, chainInfo.version, payloadHash)
+  }
+
   async wrapExecutionPayload(
     exec: ExecutionPayload,
-    _chainInfo: ChainInfo,
+    chainInfo: ChainInfo,
     options: DefaultAccountEntrypointOptions,
   ): Promise<ExecutionPayload> {
     const { authWitnesses, capsules, extraHashedArgs, feePayer } = exec
-    const callData = await this.buildEntrypointCallData(exec, options)
+    const callData = await this.buildEntrypointCallData(exec, chainInfo, options)
     const wrappedCapsules = this.withEntrypointIntentCapsule(capsules, callData.intentCapsule)
 
     const entrypointCall = FunctionCall.from({
@@ -186,6 +185,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
 
   private async buildEntrypointCallData(
     exec: ExecutionPayload,
+    chainInfo: ChainInfo,
     options: DefaultAccountEntrypointOptions,
   ) {
     const { calls, authWitnesses } = exec
@@ -234,7 +234,9 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
 
     const encodedArgs = encodeArguments(abi, args)
     const functionSelector = await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)
-    const payloadAuthWitness = await this.authProvider.createAuthWit(payloadHash)
+    const payloadAuthWitness = await this.authProvider.createAuthWit(
+      await this.signedMessageHash(chainInfo, payloadHash),
+    )
 
     return { encodedCalls, abi, encodedArgs, functionSelector, payloadAuthWitness, intentCapsule }
   }

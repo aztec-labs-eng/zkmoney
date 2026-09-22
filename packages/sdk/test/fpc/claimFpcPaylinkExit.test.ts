@@ -18,7 +18,7 @@ import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import {
   buildClaimSubscribePayload,
   claimFpcSponsoredFee,
-  computeIntentsOnlySignatureHash,
+  computeIntentsOnlyAuthWitHash,
   padIntentHashes,
   type ClaimFpcRailPolicy,
 } from "../../src/feePaymentMethod/index.js"
@@ -129,7 +129,13 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       user: user.getAddress(),
       innerCalls: [authorizeCall],
       classWitnesses: [accountWitness],
-      combinedAuthWitness: await provider.createAuthWit(await computeIntentsOnlySignatureHash([])),
+      combinedAuthWitness: await provider.createAuthWit(
+        await computeIntentsOnlyAuthWitHash(
+          user.getAddress(),
+          { chainId: user.getChainId(), version: user.getVersion() },
+          [],
+        ),
+      ),
       gate: nameClaimGate(witness),
     })
     await wallet.sendTx(payload, {

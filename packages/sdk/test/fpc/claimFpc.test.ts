@@ -61,7 +61,7 @@ import {
   buildClaimSubscribePayload,
   claimFpcCallGas,
   claimFpcSponsoredFee,
-  computeIntentsOnlySignatureHash,
+  computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../../src/feePaymentMethod/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
@@ -110,6 +110,14 @@ const SINGLE_SHOT_RAIL = "single-shot"
 /** The fixture's registration-gated rails; two of them, so one message cannot open both. */
 const MESSAGE_RAIL = "message-gated"
 const MESSAGE_RAIL_ALT = "message-gated-alt"
+
+/** The message `authorize_intents` verifies for `account`. */
+const intentsAuthWitHash = (account: ObsidionAccount, intents: Fr[]) =>
+  computeIntentsOnlyAuthWitHash(
+    account.getAddress(),
+    { chainId: account.getChainId(), version: account.getVersion() },
+    intents,
+  )
 
 describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   let wallet: ObsidionWalletTest
@@ -160,7 +168,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     )
     const intentHashes = [intentHash, ...extraIntents]
     const combinedWitness = await provider.createAuthWit(
-      await computeIntentsOnlySignatureHash(intentHashes),
+      await intentsAuthWitHash(account, intentHashes),
     )
     return { call, intentHash, intentHashes, combinedWitness }
   }
@@ -652,7 +660,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           classWitnesses: [await classWitnessFor(await fresh.account.getContractInstance())],
           intentHashes: intents,
           combinedAuthWitness: await fresh.provider.createAuthWit(
-            await computeIntentsOnlySignatureHash(intents),
+            await intentsAuthWitHash(fresh.account, intents),
           ),
           gate: await registrationGate(fresh.account.getAddress(), registrant, { leafIndex }),
         })
@@ -992,7 +1000,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       // authorize_intents (whole tx minus the computed base = the call's marginal).
       const intentHash = Fr.random()
       const combinedWitness = await userAuthProvider.createAuthWit(
-        await computeIntentsOnlySignatureHash([intentHash]),
+        await intentsAuthWitHash(user, [intentHash]),
       )
       const payload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
@@ -1426,7 +1434,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         { chainId: user.getChainId(), version: user.getVersion() },
       )
       const combinedWitness = await userAuthProvider.createAuthWit(
-        await computeIntentsOnlySignatureHash([intentHash]),
+        await intentsAuthWitHash(user, [intentHash]),
       )
 
       const paylinkWitness = await classWitnessFor(instance)
@@ -1475,7 +1483,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         { chainId: user.getChainId(), version: user.getVersion() },
       )
       const claimWitness = await userAuthProvider.createAuthWit(
-        await computeIntentsOnlySignatureHash([claimIntentHash]),
+        await intentsAuthWitHash(user, [claimIntentHash]),
       )
       const claimAuthCall = (
         await accountContract.methods
@@ -1600,7 +1608,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         classWitnesses: [accountWitness, emailWitness],
         intentHashes: [pullIntent],
         combinedAuthWitness: await userAuthProvider.createAuthWit(
-          await computeIntentsOnlySignatureHash([pullIntent]),
+          await intentsAuthWitHash(user, [pullIntent]),
         ),
       })
       await wallet.sendTx(depositPayload, {
@@ -1653,7 +1661,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         classWitnesses: [accountWitness, emailWitness],
         intentHashes: [claimIntentHash],
         combinedAuthWitness: await userAuthProvider.createAuthWit(
-          await computeIntentsOnlySignatureHash([claimIntentHash]),
+          await intentsAuthWitHash(user, [claimIntentHash]),
         ),
       })
       await wallet.sendTx(claimPayload, {

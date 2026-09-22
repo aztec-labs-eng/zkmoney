@@ -1348,6 +1348,7 @@ export class PaylinkService extends ServiceBase {
       user,
       account.getAuthProvider(),
       [intentHash],
+      { chainId, version },
     )
     const op = await buildSponsoredTeeOperation(
       {
@@ -1567,6 +1568,7 @@ export class PaylinkService extends ServiceBase {
       user,
       account.getAuthProvider(),
       [intentHash],
+      { chainId, version },
     )
     const op = await buildSponsoredTeeOperation(
       {
@@ -1654,6 +1656,7 @@ export class PaylinkService extends ServiceBase {
       user,
       account.getAuthProvider(),
       [refundIntentHash],
+      { chainId, version },
     )
     const op = await buildSponsoredTeeOperation(
       {
