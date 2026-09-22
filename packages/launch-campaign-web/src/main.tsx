@@ -10,7 +10,8 @@ import { App } from "./App"
 import { captureInviteParam } from "./invites"
 import { captureTrafficSource } from "./lib/trafficSource"
 import { preloadImages } from "./preloadImages"
-import { arrivedSignedOut, completeSignOut } from "./signedOut"
+import { SigningOutGate } from "./screens/SigningOut"
+import { arrivedSignedOut } from "./signedOut"
 import { wagmiAdapter } from "./wallet/config"
 
 // Source first: it reads ?invite before captureInviteParam strips it.
@@ -24,12 +25,10 @@ if (discardIncompatibleCampaignSession()) {
 }
 
 const queryClient = new QueryClient()
+const root = createRoot(document.getElementById("root")!)
 
-// The session the wallet asked us to end goes before the first paint: the shell reads the joined
-// flag as it mounts, and a user-bearing screen must never flash for someone on their way out.
-async function start() {
-  if (arrivedSignedOut()) await completeSignOut()
-  createRoot(document.getElementById("root")!).render(
+function mountApp() {
+  root.render(
     <StrictMode>
       <WagmiProvider config={wagmiAdapter.wagmiConfig}>
         <QueryClientProvider client={queryClient}>
@@ -40,4 +39,11 @@ async function start() {
   )
 }
 
-void start()
+// The session the wallet asked us to end goes before the shell mounts: the shell reads the joined
+// flag as it mounts, and a user-bearing screen must never flash for someone on their way out. The
+// gate paints its own state at once.
+if (arrivedSignedOut()) {
+  root.render(<SigningOutGate onDone={mountApp} />)
+} else {
+  mountApp()
+}

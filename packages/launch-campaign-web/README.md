@@ -423,6 +423,7 @@ The Vercel preview job is retired by this flow. Vercel-specific package code, DN
 
 - **Landing** (`src/screens/Landing.tsx`): hero + blinking "EARLY ACCESS OPEN" badge + live rolling
   24h join counter. The CTA opens **Register** (below), a modal over the landing page, no redirect.
+- **Sign in** (`src/registration/handoff.ts`, `src/signedOut.ts`): the campaign signs nobody in itself. Every "Sign in" (the header pill, the landing microcopy, the tag sheet, the verified screen) opens the wallet's `/enter`. Signing out of the wallet lands on `/?signedout=1`: `SigningOutGate` (`src/screens/SigningOut.tsx`) clears the joined flag, the completion state and the session marker before anything paints, shows "Signing you out…", and mounts the shell only once `POST /api/auth/sign-out` answered 2xx; a refusal, a rejected request or a 10 s timeout holds a retry sheet with the marker kept, so a reload asks again, and "Continue anyway" mounts a shell that reads no session. The marker is public: any site can send a visitor to `/?signedout=1` and end their campaign session. That is accepted — it clears state this origin can rebuild with one sign-in and nothing else — rather than gated on proof of the wallet's intent.
 - **Register** (`src/screens/Register.tsx`, registration-fee.md Campaign): pick a name, reserve it
   through the claim server, hand off to the wallet. Submitting creates the campaign account (a
   passkey-backed identity signed in via Better Auth's `siwe` plugin, replacing Sign in with X — see
