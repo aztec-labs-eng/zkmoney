@@ -16,13 +16,11 @@ import { getConfig } from "../../config/env"
 import { shortAddr, usdBalance, usdFigure } from "../../ui/format"
 import { useCopy } from "../../ui/hooks"
 import { DepositQrSheet } from "../deposit/DepositQrSheet"
-import { useL1Wallet } from "../deposit/l1Wallet"
 import { depositTokensFor } from "../deposit/loadDepositFacts"
 import { OneTimeAddressPoints, oneTimeAddressPoints } from "../deposit/OneTimeAddressWarning"
 import type { AccountlessResolveResult } from "./accountlessRequest"
 import { requestAmountDisplay } from "./requestLink"
 import ethIcon from "../../assets/deposit/ethereum.webp"
-import connectIcon from "../../assets/deposit/eth-fill.svg"
 
 export function ExternalWalletPayModal({
   packet,
@@ -36,7 +34,6 @@ export function ExternalWalletPayModal({
   const config = getConfig()
   const { copied, copy } = useCopy()
   const [qr, setQr] = useState(false)
-  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
 
   const token = depositTokensFor(config.network)[0]
   const decimals = packet.tokenDecimals ?? 6
@@ -142,32 +139,9 @@ export function ExternalWalletPayModal({
           </p>
         </div>
 
-        <div className="ww-deposit__or">
-          <hr className="ww-divider" />
-          <span>or</span>
-          <hr className="ww-divider" />
-        </div>
-
-        {/* ponytail: connects the wallet, the transfer is still sent from it by hand. Submitting
-            from here would open an in-app L1 send with none of the deposit screen's address
-            screening — route it through that path if this ever becomes one click. */}
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable ww-deposit__connect"
-          onClick={() => void l1.connect()}
-        >
-          <span className="ww-deposit__connect-icon">
-            <img src={connectIcon} alt="" width={24} height={24} />
-          </span>
-          <span className="ww-deposit__connect-text">
-            <b>{l1.account ? "Wallet connected" : "Connect your wallet"}</b>
-            <span>
-              {l1.account ? shortAddr(l1.account) : "Use WalletConnect, Rainbow, or MetaMask"}
-            </span>
-          </span>
-          <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-        </button>
-
+        {/* No connect-your-wallet card: connecting could not submit the payment (that needs the deposit
+            screen's address screening first), so it only promised an action it did not have. The payer
+            sends to the address above from any wallet. */}
         <h3 className="ww-reqpay__heading">Additional information</h3>
         <OneTimeAddressPoints points={points} />
       </Modal>
