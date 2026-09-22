@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { AccountServiceClient } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 
@@ -20,19 +20,34 @@ export async function fetchGoldenTicketOffer(): Promise<GoldenTicketOffer | null
   return { threshold: ticket.threshold, schedule: ticket.schedule }
 }
 
-/** Undefined while the read is in flight; a failed read reads as no offer. */
-export function useGoldenTicketOffer(): GoldenTicketOffer | null | undefined {
+/** The offer read as a page sees it. `offer` is undefined while the read is in flight or failed. */
+export interface GoldenTicketOfferRead {
+  offer: GoldenTicketOffer | null | undefined
+  /** The read failed, so nothing is confirmed either way: no signup mode can be chosen on it. */
+  failed: boolean
+  retry: () => void
+}
+
+export function useGoldenTicketOffer(): GoldenTicketOfferRead {
   const [offer, setOffer] = useState<GoldenTicketOffer | null>()
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let live = true
-    fetchGoldenTicketOffer()
-      .catch(() => null)
-      .then((result) => {
+    setOffer(undefined)
+    setFailed(false)
+    fetchGoldenTicketOffer().then(
+      (result) => {
         if (live) setOffer(result)
-      })
+      },
+      () => {
+        if (live) setFailed(true)
+      },
+    )
     return () => {
       live = false
     }
-  }, [])
-  return offer
+  }, [attempt])
+  const retry = useCallback(() => setAttempt((n) => n + 1), [])
+  return { offer, failed, retry }
 }

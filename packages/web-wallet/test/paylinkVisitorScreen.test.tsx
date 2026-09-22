@@ -30,11 +30,15 @@ const stashTicketSignup = vi.fn()
 const clearTicketSignup = vi.fn()
 /** The ticket signup marker: set by stashTicketSignup, read back by the screen. */
 let ticketStashed = false
-/** The network's offer: null = no tickets, undefined = still loading. */
+/** The network's offer: null = no tickets, undefined = still loading, or failed with a retry. */
 const offer: {
   value: { threshold: string; schedule: { fee: string; minDeposit: string } } | null | undefined
+  failed: boolean
+  retry: () => void
 } = {
   value: null,
+  failed: false,
+  retry: vi.fn(),
 }
 vi.mock("../src/features/paylink/claimStash", () => ({
   stashClaimLink,
@@ -46,7 +50,7 @@ vi.mock("../src/features/paylink/claimStash", () => ({
   peekTicketSignup: () => (ticketStashed ? { fragment: "frag" } : null),
 }))
 vi.mock("../src/features/paylink/goldenTicketOffer", () => ({
-  useGoldenTicketOffer: () => offer.value,
+  useGoldenTicketOffer: () => ({ offer: offer.value, failed: offer.failed, retry: offer.retry }),
 }))
 /** Whether the link's ticket already bought a registration on this tab. */
 const committed = { value: false }
@@ -132,6 +136,7 @@ beforeEach(() => {
   ticketStashed = false
   committed.value = false
   offer.value = null
+  offer.failed = false
   voucher.error = undefined
   voucher.uses = 0
   voucher.deps = { _id: "deps" }
@@ -301,6 +306,31 @@ describe("PaylinkVisitorScreen", () => {
     act(() => button("Receive to zk.money")!.click())
     expect(stashTicketSignup).toHaveBeenCalledOnce()
     expect(testId("ticket-signup")).toBeTruthy()
+  })
+
+  it("a failed offer read offers retry, and never starts the paid signup on a guess", () => {
+    voucher.uses = 1
+    offer.value = undefined
+    offer.failed = true
+    render({ link: link() })
+    expect(container.textContent).toContain("Couldn't check what this link pays for")
+    expect(container.textContent).not.toContain("Free and instant")
+    expect(button("Receive to zk.money")?.disabled).toBe(false)
+    act(() => button("Receive to zk.money")!.click())
+    expect(offer.retry).toHaveBeenCalledOnce()
+    expect(testId("signup")).toBeNull()
+    expect(testId("ticket-signup")).toBeNull()
+    expect(stashTicketSignup).not.toHaveBeenCalled()
+    expect(clearTicketSignup).not.toHaveBeenCalled()
+    expect(fireEvent).not.toHaveBeenCalledWith("paylink_visitor_chose", expect.anything())
+
+    // The retry settled on a confirmed absence: the ordinary signup is the right answer now.
+    offer.failed = false
+    offer.value = null
+    render({ link: link() })
+    act(() => button("Receive to zk.money")!.click())
+    expect(clearTicketSignup).toHaveBeenCalledOnce()
+    expect(testId("signup")).toBeTruthy()
   })
 
   it("a confirmed absent offer still starts the ordinary signup", () => {

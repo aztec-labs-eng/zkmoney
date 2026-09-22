@@ -46,8 +46,9 @@ export function PaylinkVisitorScreen({
   const [cashOut, setCashOut] = useState(false)
   const [progressOpen, setProgressOpen] = useState(true)
   // The network's ticket offer decides what "Receive to zk.money" means: the link paying for the
-  // account (the three-step signup), or an ordinary signup with the link claimed on Home after.
-  const offer = useGoldenTicketOffer()
+  // account (the three-step signup), or an ordinary signup with the link claimed on Home after. A
+  // read that failed decides neither, so the choice retries it instead.
+  const { offer, failed: offerFailed, retry: retryOffer } = useGoldenTicketOffer()
   // An external claim pays the processor tip and the portal's cut. The figure waits on the cut.
   const [feeDisplay, setFeeDisplay] = useState<string>()
 
@@ -169,12 +170,13 @@ export function PaylinkVisitorScreen({
           <p className="ww-paylink-summary__caption">Choose how to receive payment</p>
           <div className="ww-paymethods">
             {/* Until the offer is read the button promises nothing: a click here would have to
-                pick the paid signup for a visitor the link may be about to pay for. */}
+                pick the paid signup for a visitor the link may be about to pay for. A read that
+                failed is not a confirmed absence, so the click retries it. */}
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod ww-paymethod--best"
-              disabled={signup || offer === undefined}
-              onClick={startSignup}
+              disabled={signup || (offer === undefined && !offerFailed)}
+              onClick={offerFailed ? retryOffer : startSignup}
             >
               {offer !== undefined && (
                 <span className="ww-paymethod__flag">
@@ -187,14 +189,16 @@ export function PaylinkVisitorScreen({
               <span className="ww-deposit__connect-text">
                 <b>Receive to zk.money</b>
                 <span>
-                  {offer === undefined
+                  {offerFailed
+                    ? "Couldn't check what this link pays for. Tap to try again."
+                    : offer === undefined
                     ? "Checking what this link pays for…"
                     : offer === null
                     ? "Create an account to receive it. Your balance stays private."
                     : "Free and instant. Your balance stays private."}
                 </span>
               </span>
-              {offer === undefined ? (
+              {offer === undefined && !offerFailed ? (
                 <Spinner size={16} />
               ) : (
                 <Icon name="chevron-right" size={16} color="var(--text-secondary)" />

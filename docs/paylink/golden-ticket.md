@@ -130,10 +130,11 @@ hash; prove membership under `root`; check token and amount; return
 `poseidon2([unique], GOLDEN_TICKET)`.
 
 The note struct comes from the contracts' `paylink_note` library, so the circuit follows the
-escrow's layout by construction. When #1615 removed the note memo, the circuit was recompiled and
-`GOLDEN_TICKET_VK_BASE64` re-pinned with `packages/sdk/scripts/golden-ticket/generate-vk.mjs`; the
-sdk mirror in `goldenTicket.ts` packs the same seven fields. Any change to `PaylinkNote` means a
-recompile, a re-pin and a regenerated account-service fixture.
+escrow's layout by construction. `pnpm build-contracts` re-pins `GOLDEN_TICKET_VK_BASE64` from the
+artifact it just compiled through `packages/sdk/scripts/golden-ticket/generate-vk.mjs` and fails
+when it cannot, so the pin follows the circuit; `node generate-vk.mjs --check` reports a pin that
+fell behind without writing. The sdk mirror in `goldenTicket.ts` packs the same seven fields. Any
+change to `PaylinkNote` means a recompile, a re-pin and a regenerated account-service fixture.
 
 The owner is a public input and nothing more. A proof verifies only against the exact public inputs
 it was made with, so a proof for one bootstrap key cannot be redeemed by another. The nullifier
@@ -171,7 +172,9 @@ rest.
 Checks, each failing closed: the credential gate and the request ceiling (the route names no name,
 so it never spends the name budget); `owner` equals the gated subject; `threshold`, `token` and
 class ids from the service's own config; the node's header at `blockNumber` carries `root` and
-`blockNumber` is within `ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW` (200 blocks by default); the proof
+`blockNumber` is within `ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW` (200 blocks by default; boot refuses
+anything but a base-10 non-negative integer, since NaN would age no root out and a negative window
+would refuse the tip itself); the proof
 verifies against the pinned key; the nullifier is unspent. The nullifier and the `paylink`
 entitlement are written in one transaction (migration 021) with an insert that yields on conflict,
 so two concurrent redemptions of one ticket resolve to one winner. A repeat with the same nullifier
@@ -184,7 +187,10 @@ paid path takes any owner.
 
 A ticket buys one signup slot. Migration 022 binds a reduced grant to the ticket that paid for it
 (`terms_grants.ticket_nullifier`, one live grant per ticket) and records the deadline of the latest
-NameClaim signed for the name. A re-sign of the bound name is idempotent. Signing another name with
+NameClaim signed for the name. A re-sign of the bound name is idempotent. A ticket binding a row an
+earned tag already priced re-prices it to the ticket's schedule: the fee stays as committed into
+the SIPA address, the minimum drops to the ticket's total less that fee, down to zero, and never
+rises again. Signing another name with
 the same ticket first retires the bound grant, allowed only once that NameClaim lapsed, its terms
 went unspent on chain and its holder no longer holds the reservation; otherwise the sign is refused
 with `ticket_bound` (409, `boundNameHash` says where the ticket is). A name whose bound claim lapsed
@@ -213,7 +219,9 @@ schedule's `fee` and `minDeposit`, base units) so the wallet can size the slice 
 ticket. Signed terms say `ticket: true` beside `reduced` when a ticket bought them. Config is
 all-or-none: `ACCOUNT_GOLDEN_TICKET_THRESHOLD`, `ACCOUNT_GOLDEN_TICKET_TOKEN`,
 `ACCOUNT_GOLDEN_TICKET_CLASS_IDS` (direct then email) and `ACCOUNT_AZTEC_NODE_URL`; boot also
-requires a RegistrationController, a cap above 0 and a threshold above the slice (see section 7).
+requires a RegistrationController, the manifest's `accountFactory` (the reduced sign predicts the
+holder's OxideAccount against it, so a ticket redeemed without one could never be spent), a cap
+above 0 and a threshold above the slice (see section 7).
 `ACCOUNT_GOLDEN_TICKET_PAUSED=1` is the kill switch: the quartet and its boot guards stay, `/domain/info`
 advertises `goldenTicket: null` and the route answers `503 ticket_paused` before it reads or spends
 anything, while tickets already redeemed keep pricing their claims (the ticket store is built whether
@@ -236,7 +244,9 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
   the marker and hand the ticket to `claimTag`; any other mount of the wizard, and every other
   signup, ignores a marker left in the tab. The "Receive to zk.money" choice waits for the offer
   read (`/domain/info`) before it can be taken, so a slow read never sends an eligible visitor down
-  the paid signup. Leaving the page before the tag is claimed, by Close or by navigation, drops the
+  the paid signup. A read that failed is not a confirmed absence: the choice offers a retry
+  instead, and only a confirmed `null` (none configured, or paused) starts the ordinary signup.
+  Leaving the page before the tag is claimed, by Close or by navigation, drops the
   ticket intent (nothing is committed yet) and keeps the link stashed for an ordinary claim on Home.
 - **Subject.** Every account-service call the signup makes carries the bootstrap subject as `keyId`,
   including in test mode where the HTTP gate is a pass-through. The ticket's entitlement and the
