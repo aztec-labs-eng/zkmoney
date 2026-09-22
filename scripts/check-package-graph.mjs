@@ -186,6 +186,20 @@ const dependenciesByName = new Map(
 )
 const errors = []
 
+// An uninitialized vendor/oxide submodule removes every @oxide/* package from pnpm's workspace
+// inventory. Failing closed here keeps the import audit from silently treating those imports as
+// third-party packages and makes the required repository check prove that its Oxide targets exist.
+const declaredOxidePackages = new Set(
+  [...dependenciesByName.values()]
+    .flatMap((dependencies) => [...dependencies])
+    .filter((dependency) => dependency.startsWith("@oxide/")),
+)
+for (const name of [...declaredOxidePackages].sort()) {
+  if (!importTargetsByName.has(name)) {
+    errors.push(`missing Oxide workspace target: ${name} (initialize vendor/oxide)`)
+  }
+}
+
 // Mobile is a separate pnpm workspace, but its link: dependencies point at packages in this graph.
 // The graph-only mobile test owner must mirror those direct cross-workspace links exactly; their
 // ordinary root dependency closures then carry every transitive package into mobile-unit selection.

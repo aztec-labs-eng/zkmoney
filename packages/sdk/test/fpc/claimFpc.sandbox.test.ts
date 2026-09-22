@@ -1189,7 +1189,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       // batch carries (`FunctionCall.args_hash` is the calldata hash when `is_public`), and the
       // preimage rides the payload's hashed args so the PXE resolves it. A committed entry could
       // not bind such a call — its function comes from the calldata's first field, not the
-      // selector — so only the `ByAny` leaf matches one (config.nr, claimFpcPolicy.unit.test.ts).
+      // selector — so only the `ByAny` leaf matches one (config.nr, claimFpcPolicy.test.ts).
       const publicCall = (await token.methods.decimals().request()).calls[0]!
       expect(publicCall.type).toBe("public")
       const payload = await buildClaimSponsorPayload({

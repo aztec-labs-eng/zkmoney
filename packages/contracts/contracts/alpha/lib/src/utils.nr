@@ -159,7 +159,7 @@ pub fn verify_master_key_ownership(
 // Witness-correctness for `verify_master_key_ownership` (correct +
 // incorrect ovsk/tsk witnesses) requires PXE oracle mocking that Noir's
 // `#[test]` framework does not support; that scenario is covered by the
-// real-PXE SDK tests `packages/sdk/test/alpha_account/entrypoint-cancel.test.ts`
+// real-PXE SDK tests `packages/sdk/test/alpha_account/entrypoint-cancel.sandbox.test.ts`
 // (sandbox) and `packages/sdk/test/testnet/cancel-tx*.testnet.test.ts`.
 
 #[test]

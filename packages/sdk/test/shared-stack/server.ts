@@ -20,7 +20,7 @@ import {
   ChainCoordinator,
   Once,
   SerialQueue,
-  SuiteActivity,
+  SuiteLifecycle,
   assertSafeChainDrift,
 } from "@obsidion/e2e-harness/coordinator"
 import { findSuite } from "@obsidion/e2e-harness/manifest"
@@ -59,7 +59,6 @@ const token = deployment.token as Address
 const portal = deployment.portal as Address
 const contexts = new Map<string, { privateKey: Hex; recipient: Address }>()
 const treasuryQueue = new SerialQueue()
-const activity = new SuiteActivity()
 const once = new Once()
 const log = (value: object) =>
   appendFileSync(
@@ -86,6 +85,7 @@ const chain = new ChainCoordinator({
   mine: () => debug("mineBlock"),
   warp: (seconds) => debug("warpL2TimeAtLeastBy", [seconds]),
 })
+const lifecycle = new SuiteLifecycle(chain)
 
 async function health() {
   await Promise.all(
@@ -157,8 +157,7 @@ async function activate(suite: string) {
   const entry = findSuite(suite)
   if (!entry || !["ordinary", "expiry"].includes(entry.phase))
     throw new Error("Suite is not eligible for the shared stack")
-  chain.activate(suite, entry.phase)
-  activity.activate(suite)
+  lifecycle.activate(suite, entry.phase)
   const context = {
     privateKey: generatePrivateKey(),
     recipient: privateKeyToAccount(generatePrivateKey()).address,
@@ -249,15 +248,14 @@ const server = createServer(async (request, response) => {
         if (request.headers["x-e2e-control"] !== controlKey)
           throw new Error("Only the runner controls suite lifetimes")
         if (operation === "activate") return activate(suite)
-        await activity.deactivate(suite)
-        chain.deactivate(suite)
+        await lifecycle.deactivate(suite)
         contexts.delete(suite)
         log({ suite, event: "deactivate" })
         return { ok: true }
       }
       chain.assertActive(suite)
       if (operation === "progress") {
-        return activity.run(suite, async () => {
+        return lifecycle.run(suite, async () => {
           // Sampled here rather than by the caller, so concurrent lanes share one target and the
           // mining that meets it instead of each spending its own blocks of a finite chain-time
           // budget. Callers that already know the height they are waiting past pass `after`.
@@ -267,9 +265,9 @@ const server = createServer(async (request, response) => {
         })
       }
       log({ suite, operation, request: id })
-      if (operation === "warp") return activity.run(suite, () => chain.warp(suite, body.seconds))
+      if (operation === "warp") return lifecycle.run(suite, () => chain.warp(suite, body.seconds))
       if (operation === "sipa" || operation === "deposit")
-        return activity.run(suite, () => fund(suite, operation, body))
+        return lifecycle.run(suite, () => fund(suite, operation, body))
       throw new Error("Unknown fixture operation")
     })
     response.end(JSON.stringify(result))

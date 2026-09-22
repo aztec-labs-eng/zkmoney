@@ -12,7 +12,7 @@
  * Every claim in this file uses the shared fixture at test/fixtures/zkjwt/
  * fixture.json. The fixture's caller (public_inputs[0]) is bound to
  * `accounts[SENDER_ACCOUNT_INDEX]` — the recipient role here matches
- * happy-path-zk.test.ts's index mapping.
+ * happy-path-zk.sandbox.test.ts's index mapping.
  */
 
 import { beforeAll, afterAll, it, describe, expect } from "vitest"

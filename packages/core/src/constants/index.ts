@@ -335,7 +335,7 @@ export const SANDBOX_FPC_PASSWORD = "sandbox-password-fpc-pw"
  *
  * Sized to roughly 2x the most expensive measured product flow, fee-payer public-data write and
  * publish_da DA logs included (worst shapes in the sdk's measured gas table: paylink deposit
- * ~da 8.4k, email paylink claim ~l2 973k). `claimFpcGasInventory.unit.test.ts` asserts they dominate
+ * ~da 8.4k, email paylink claim ~l2 973k). `claimFpcGasInventory.test.ts` asserts they dominate
  * every measured shape and every per-call inventory sum, so a re-measurement that outgrows them
  * fails there instead of in a sponsored send. Worst case per sponsored tx is caps x the config's
  * fee-per-gas ceilings.

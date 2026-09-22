@@ -127,7 +127,7 @@ jobs:
           retention-days: 1
 
   sdk-tests:
-    name: SDK Integration Tests (${{ matrix.shard.name }})
+    name: SDK Integration Tests (${{ matrix.index }}/4)
     needs: [build-contracts]
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch' || inputs.run_sdk
@@ -135,14 +135,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard:
-          # Seven integration suites over four runners, balanced by measured duration, so wall time is
-          # the slowest group rather than the sum. Each `groups` token gates its step below
-          # via contains(), so tokens have to stay collision-free substrings.
-          - { name: "alpha-account + handshake", groups: "alpha-account handshake" }
-          - { name: "oidc + token", groups: "oidc token" }
-          - { name: "paylink-email", groups: "paylink-email" }
-          - { name: "paylink-direct + service", groups: "paylink-direct paylink-service" }
+        # Vitest cuts the `.sandbox.test.ts` inventory into four deterministic chunks, so every
+        # sandbox test lands in exactly one shard by construction. Balance follows file count, not
+        # measured duration; change the count here and in the run step together.
+        index: [1, 2, 3, 4]
 
     steps:
       - uses: actions/checkout@v4
@@ -187,44 +183,12 @@ jobs:
       - name: Wait for sandbox readiness
         run: .github/scripts/wait-for-sandbox.sh 120
 
-      # No `--` before the filters: pnpm forwards it to custom scripts, and Vitest then treats
-      # everything after it as non-filter arguments and runs the whole inventory.
-      - name: Run Alpha Account Tests
-        if: contains(matrix.shard.groups, 'alpha-account')
-        run: cd packages/sdk && pnpm test:sandbox alpha_account/
-
-      - name: Run OidcKeyRegistry Tests
-        if: contains(matrix.shard.groups, 'oidc')
-        run: cd packages/sdk && pnpm test:sandbox oidcKeyRegistry.test.ts
-
-      - name: Run Token Service Tests
-        if: contains(matrix.shard.groups, 'token')
-        # transferMetaLen and tokenOperationCall need the downloaded contract artifacts, which
-        # the canonical SDK unit task deliberately excludes.
-        run: cd packages/sdk && pnpm test:sandbox token/ transferMetaLen.test.ts tokenOperationCall.test.ts
-
-      # The only gate that exercises the chain-native receive end to end: a real sandbox, a real
-      # PXE, and a first-contact transfer discovered with no offchain hint and no registerSender.
-      # The canonical SDK unit task covers the wire format but never touches a chain.
-      - name: Run Handshake Discovery Tests
-        if: contains(matrix.shard.groups, 'handshake')
-        # Scoped to this file, not the whole handshake/ dir: nonInteractiveHandshake.test.ts has
-        # never run in CI and is not known green, so widening the glob would gate on it blind.
-        run: cd packages/sdk && pnpm test:sandbox handshake/pureSyncDiscovery.test.ts
-
-      - name: Run Paylink Email Tests
-        if: contains(matrix.shard.groups, 'paylink-email')
-        run: cd packages/sdk && pnpm test:sandbox paylink/email
-
-      # recovery.test.ts covers both flavors, so it sits in test/paylink/ rather than either
-      # flavor's folder; it rides the direct shard because it is the lighter of the two.
-      - name: Run Paylink Direct + Recovery Tests
-        if: contains(matrix.shard.groups, 'paylink-direct')
-        run: cd packages/sdk && pnpm test:sandbox paylink/direct paylink/recovery.test.ts
-
-      - name: Run Paylink Service Tests
-        if: contains(matrix.shard.groups, 'paylink-service')
-        run: cd packages/sdk && pnpm test:sandbox paylinkService.test.ts
+      # test/fpc runs on the FPC job below, test/migration through its own runner script, and
+      # `.live` files read a live network and stay manual. Everything else with the suffix runs here.
+      - name: Run sandbox tests
+        run: >-
+          cd packages/sdk && pnpm test:sandbox --shard=${{ matrix.index }}/4
+          --exclude 'test/fpc/**' --exclude 'test/migration/**' --exclude '**/*.live.test.ts'
 
       - name: Stop background processes
         if: always()
@@ -250,7 +214,7 @@ jobs:
         # and claimFpcOxideTee 166s. The rest are seconds apiece and ride with the helpers.
         group:
           - name: claim
-            sdk: "fpc/claimFpc.test.ts"
+            sdk: "fpc/claimFpc.sandbox.test.ts"
             backend: ""
           - name: tee + refuel
             sdk: "fpc/claimFpcOxideTee fpc/claimFpcRefuel fpc/claimFpcOneTxFirstSend"
@@ -321,7 +285,7 @@ jobs:
       - name: Run Claim FPC Tests
         run: cd packages/sdk && pnpm test:sandbox ${{ matrix.group.sdk }}
 
-      # claimFpcBench.test.ts (part of the fpc/ run above) writes gates + metered gas +
+      # claimFpcBench.sandbox.test.ts (part of the fpc/ run above) writes gates + metered gas +
       # mined fee per batch shape; render its table in the job summary and keep the raw
       # results for diffing against the committed baseline.
       - name: Report ClaimFPC benchmark
@@ -349,7 +313,7 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
-      # transferBench.test.ts (also part of the fpc/ run): per-circuit gate counts for the web
+      # transferBench.sandbox.test.ts (also part of the fpc/ run): per-circuit gate counts for the web
       # wallet's simple-send shapes (sponsored TEE transfer, folded first send, no-TEE comparator).
       - name: Report transfer-flow benchmark
         id: transfer-flow-bench

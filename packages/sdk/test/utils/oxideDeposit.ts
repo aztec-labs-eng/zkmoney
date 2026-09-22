@@ -2,17 +2,13 @@ import { execFile } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { fixtureRequest, sharedStack } from "@obsidion/e2e-harness/suite-client"
+import type { SandboxDepositParams } from "../../src/sandbox/depositRail.js"
 
 /**
  * Store params for an L1 portal deposit: the recipient redeems them in a free utility sim and the
  * next spend claims the deposit lazily in-tx.
  */
-export type OxideDepositParams = {
-  leafIndex: string
-  amount: string
-  recipient: string
-  messageSecret: string
-}
+export type OxideDepositParams = SandboxDepositParams
 
 /**
  * Bridge `amount` of the sandbox fee token to `l2Address` over the oxide portal.

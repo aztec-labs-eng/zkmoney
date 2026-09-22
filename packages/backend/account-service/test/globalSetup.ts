@@ -4,9 +4,9 @@
  *
  * - Docker assigns a free loopback host port; ACCOUNT_SERVICE_TEST_DB_PORT can pin one for debugging
  * - tmpfs storage (ephemeral), container removed on teardown
- * - A missing Docker/Postgres is a HARD FAILURE, not a silent skip — the canonical package test
- *   relies on this bring-up, and skipping would let the
- *   concurrency-sensitive store tests pass green without ever running.
+ * - A missing Docker/Postgres is a HARD FAILURE, not a silent skip — the selected `test:pg` suite
+ *   relies on this bring-up, and skipping would let concurrency-sensitive store tests pass green
+ *   without ever running.
  */
 
 import { execFileSync } from "node:child_process"

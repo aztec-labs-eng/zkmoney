@@ -5,7 +5,7 @@
  * that secret alone — no share link, no local row — and refunds each from the scan result. The scan
  * reads only public chain data (init nullifiers + block bodies).
  *
- * Claiming is out of scope (direct/happy-path.test.ts, email/happy-path-zk.test.ts cover it), which
+ * Claiming is out of scope (direct/happy-path.sandbox.test.ts, email/happy-path-zk.sandbox.test.ts cover it), which
  * is what keeps the email leg cheap: `deposit()` only copies `oidc_key_registry` and `vkey_hash`
  * into the note and never calls the registry, so no registry deploy and no zkJWT fixture are needed.
  *

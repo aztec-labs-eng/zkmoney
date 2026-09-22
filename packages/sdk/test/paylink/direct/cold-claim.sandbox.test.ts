@@ -1,7 +1,7 @@
 /**
  * cold claim with the creator absent from the claimer's PXE.
  *
- * `happy-path.test.ts` cannot prove this — its receiver PXE (via
+ * `happy-path.sandbox.test.ts` cannot prove this — its receiver PXE (via
  * `setupAdditionalPXE`) registers ALL deterministic accounts, so the creator
  * is in the claimer's keystore and the note is discovered via creator-as-sender
  * regardless of the deposit tag. Here the claimer PXE registers ONLY the

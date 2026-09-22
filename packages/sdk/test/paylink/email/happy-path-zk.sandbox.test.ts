@@ -2,7 +2,7 @@
  * PaylinkEmail: deposit → claim_zk (pre-generated zkJWT proof)
  *
  * Uses PaylinkService.createPaylinkContract + claimPaylink to exercise the
- * full service flow (same as happy-path.test.ts for paylink_email).
+ * full service flow (same as happy-path.sandbox.test.ts for paylink_email).
  *
  * Fixture lives at test/fixtures/zkjwt/fixture.json. `ensureZkJwtFixtureForCaller`
  * checks that `public_inputs[0]` matches the recipient's account address and

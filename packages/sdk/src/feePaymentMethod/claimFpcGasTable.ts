@@ -5,7 +5,7 @@
 // finalize delta), keyed by the batch shape it carried. Only shapes the shipped deployment can send
 // belong here. It is the ground truth both policy shapes answer to: per-call budgets are read off
 // it and checked against it (claimFpcGasBudgets.ts), and the flat CLAIM_FPC_MAX_BATCH_* caps the
-// shipped open policy prices must cover every shape here (claimFpcGasInventory.unit.test.ts).
+// shipped open policy prices must cover every shape here (claimFpcGasInventory.test.ts).
 
 /** Gas of one measured sponsored tx. */
 export interface ClaimFpcMeasuredTx {

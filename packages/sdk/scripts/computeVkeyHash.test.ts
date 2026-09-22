@@ -3,7 +3,7 @@ import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 import { Fr } from "@aztec/aztec.js/fields"
 import { APP_ATTEST_VK_BASE64 } from "@obsidion/core/constants"
 
-// pnpm test -- scripts/computeVkeyHash.unit.test.ts
+// pnpm test -- scripts/computeVkeyHash.test.ts
 
 describe("Compute VKey Hash", () => {
   it("computes cert chain vkey hash from bundled base64", async () => {

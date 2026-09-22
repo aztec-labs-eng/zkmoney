@@ -113,6 +113,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -122,7 +127,9 @@ jobs:
         uses: ./.github/actions/setup-pnpm
 
       - name: Package graph
-        run: pnpm graph:check
+        run: |
+          pnpm graph:check
+          node --test scripts/check-package-graph.test.mjs
 
       - name: Planner and runner invariants
         run: node --test scripts/ci-plan.test.mjs
@@ -144,6 +151,9 @@ jobs:
 
       - name: Seed-envelope tests
         run: node --test .github/scripts/publish-manifest.seed-envelope.test.mjs
+
+      - name: Dist-cache key tests
+        run: node --test .github/scripts/dist-cache-keys.test.mjs
 
       - name: Web-wallet viewer-request tests
         run: node --test iac/modules/app-tier/modules/web-wallet/function/viewer-request.test.mjs

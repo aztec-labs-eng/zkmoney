@@ -39,7 +39,7 @@ import {
 import { processIssuer, processAud } from "../../src/email/utils"
 import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
 
-// pnpm test:sandbox test/oidcKeyRegistry/oidcKeyRegistry.test.ts
+// pnpm test:sandbox test/oidcKeyRegistry/oidcKeyRegistry.sandbox.test.ts
 
 describe("OidcKeyRegistry (SDK e2e: JWK + aud add/remove)", () => {
   let wallet: ObsidionWalletTest

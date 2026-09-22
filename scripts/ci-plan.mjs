@@ -28,6 +28,12 @@ const plannerFiles = new Set([
 // and harnesses whose workflows trigger on their own paths are classified the same way.
 const repositoryOnlyPrefixes = [".github/", "scripts/passkeys/"]
 const repositoryOnlyFiles = new Set([
+  ".editorconfig",
+  ".gitignore",
+  ".nvmrc",
+  ".prettierignore",
+  ".prettierrc",
+  ".prettierrc.json",
   "scripts/ci-plan.test.mjs",
   "scripts/nuke-and-rebuild.sh",
   "scripts/reorg-l1.mjs",
@@ -103,6 +109,39 @@ const externalPackageInputs = [
   { path: "scripts/snapshot-v4.sh", package: "@obsidion/ci-sandbox-e2e" },
   { path: "scripts/v4-sandbox-e2e.patch", package: "@obsidion/ci-sandbox-e2e" },
 ]
+
+// Graph-only owners: an environment-backed suite runs when its owner is affected.
+const capabilityOwners = {
+  postgres: "@obsidion/ci-postgres",
+  launchCampaign: "@obsidion/ci-launch-campaign",
+  sandboxSdk: "@obsidion/ci-sandbox-sdk",
+  sandboxFpc: "@obsidion/ci-sandbox-fpc",
+  sandboxE2e: "@obsidion/ci-sandbox-e2e",
+  sandboxFrontCore: "@obsidion/ci-sandbox-front-core",
+  driftPaylink: "@obsidion/ci-drift-paylink",
+  mobileUnit: "@obsidion/ci-mobile-unit",
+}
+
+// Heavyweight prerequisites a job installs when these reach the build closure.
+const requiredPackages = {
+  oxide: "@obsidion/oxide-build",
+  contractArtifacts: "@obsidion/contracts",
+}
+
+// pnpm selects nothing, without error, for a filter naming an unknown package. A stale name here
+// would therefore plan nothing for its input, so every name the planner uses must exist.
+export function assertNamedPackagesExist(projects) {
+  const known = new Set(projects.map(({ name }) => name))
+  const named = [
+    ...externalPackageInputs.map(({ package: name }) => name),
+    ...Object.values(capabilityOwners),
+    ...Object.values(requiredPackages),
+  ]
+  const missing = [...new Set(named)].filter((name) => !known.has(name)).sort()
+  if (missing.length > 0) {
+    throw new Error(`planner names packages missing from the workspace: ${missing.join(", ")}`)
+  }
+}
 
 let workspaceCache
 
@@ -412,14 +451,14 @@ export function capabilitiesFor(
   const capabilities = {
     packageTasks: false,
     repoChecks: affected.size > 0 || external.size > 0 || repositoryFiles.length > 0 || selectAll,
-    postgres: selected("@obsidion/ci-postgres"),
-    launchCampaign: selected("@obsidion/ci-launch-campaign"),
-    sandboxSdk: selected("@obsidion/ci-sandbox-sdk"),
-    sandboxFpc: selected("@obsidion/ci-sandbox-fpc"),
-    sandboxE2e: selected("@obsidion/ci-sandbox-e2e"),
-    sandboxFrontCore: selected("@obsidion/ci-sandbox-front-core"),
-    driftPaylink: selected("@obsidion/ci-drift-paylink"),
-    mobileUnit: external.has("mobile") || selected("@obsidion/ci-mobile-unit"),
+    postgres: selected(capabilityOwners.postgres),
+    launchCampaign: selected(capabilityOwners.launchCampaign),
+    sandboxSdk: selected(capabilityOwners.sandboxSdk),
+    sandboxFpc: selected(capabilityOwners.sandboxFpc),
+    sandboxE2e: selected(capabilityOwners.sandboxE2e),
+    sandboxFrontCore: selected(capabilityOwners.sandboxFrontCore),
+    driftPaylink: selected(capabilityOwners.driftPaylink),
+    mobileUnit: external.has("mobile") || selected(capabilityOwners.mobileUnit),
     mobileNative: failOpenAll || external.has("mobile-native"),
     iac: failOpenAll || external.has("iac"),
     desktop: failOpenAll || external.has("desktop"),
@@ -434,6 +473,7 @@ export function createPlan(
   { base, workingTree, files, all = false } = {},
   { projects = nonMobileProjects(), selectProjects = pnpmProjects } = {},
 ) {
+  assertNamedPackagesExist(projects)
   const filesChanged = changedFiles({ base, workingTree, files })
   const classification = classifyFiles(filesChanged, projects)
   // Unknown non-documentation input is never silently ignored. It may be a new package boundary
@@ -478,8 +518,8 @@ export function createPlan(
     ...partialPlan,
     capabilities: capabilitiesFor(partialPlan, { selectAll, failOpenAll }),
     requirements: {
-      oxide: partialPlan.buildPackages.includes("@obsidion/oxide-build"),
-      contractArtifacts: partialPlan.buildPackages.includes("@obsidion/contracts"),
+      oxide: partialPlan.buildPackages.includes(requiredPackages.oxide),
+      contractArtifacts: partialPlan.buildPackages.includes(requiredPackages.contractArtifacts),
     },
   }
   plan.capabilities.packageTasks = Object.values(plan.tasks).some((tasks) => tasks.length > 0)

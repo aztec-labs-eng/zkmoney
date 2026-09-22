@@ -56,7 +56,7 @@ export class SuiteActivity {
 
 export class ChainCoordinator {
   private queue = new SerialQueue()
-  private active = new Map<string, string>()
+  private active = new Map<string, { phase: string; closing: boolean }>()
   private lastMine = 0
 
   constructor(
@@ -70,18 +70,23 @@ export class ChainCoordinator {
 
   activate(id: string, phase: string) {
     if (this.active.has(id)) throw new Error("Suite already active")
-    const expiryActive = [...this.active.values()].includes("expiry")
+    const expiryActive = [...this.active.values()].some((state) => state.phase === "expiry")
     if (phase === "expiry" && this.active.size > 0)
       throw new Error("Expiry suite cannot start while another suite is active")
     if (phase !== "expiry" && expiryActive)
       throw new Error("Ordinary suite cannot start while an expiry suite is active")
-    this.active.set(id, phase)
+    this.active.set(id, { phase, closing: false })
+  }
+  beginDeactivate(id: string) {
+    const state = this.active.get(id)
+    if (state) state.closing = true
   }
   deactivate(id: string) {
     this.active.delete(id)
   }
   assertActive(id: string) {
-    if (!this.active.has(id)) throw new Error(`Inactive suite ${id}`)
+    const state = this.active.get(id)
+    if (!state || state.closing) throw new Error(`Inactive suite ${id}`)
   }
 
   /** The tip, unqueued. A read costs no chain time, and callers set a progress target from it. */
@@ -121,13 +126,47 @@ export class ChainCoordinator {
 
   warp(id: string, seconds: number) {
     return this.queue.run(async () => {
-      if (this.active.size !== 1 || this.active.get(id) !== "expiry")
+      const state = this.active.get(id)
+      if (this.active.size !== 1 || state?.phase !== "expiry" || state.closing)
         throw new Error("Only the exclusive expiry suite may warp time")
       if (!Number.isSafeInteger(seconds) || seconds <= 0 || seconds > 7200)
         throw new Error("Invalid time advance")
       await this.chain.warp(seconds)
       return { block: await this.chain.block() }
     })
+  }
+}
+
+/** Keeps fixture admission and chain exclusivity on one lifecycle with safe teardown ordering. */
+export class SuiteLifecycle {
+  private activity = new SuiteActivity()
+
+  constructor(private chain: ChainCoordinator) {}
+
+  activate(id: string, phase: string) {
+    this.chain.activate(id, phase)
+    try {
+      this.activity.activate(id)
+    } catch (error) {
+      this.chain.deactivate(id)
+      throw error
+    }
+  }
+
+  run<T>(id: string, work: () => Promise<T>) {
+    return this.activity.run(id, work)
+  }
+
+  async deactivate(id: string) {
+    // Stop pending progress at its next active check, but retain the suite's chain reservation
+    // until every in-flight operation drains. Releasing it earlier could let an expiry suite warp
+    // while an old deposit or funding request is still mutating the chain.
+    this.chain.beginDeactivate(id)
+    try {
+      await this.activity.deactivate(id)
+    } finally {
+      this.chain.deactivate(id)
+    }
   }
 }
 

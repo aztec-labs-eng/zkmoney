@@ -5,7 +5,7 @@
  * address.
  *
  * Run:
- *   pnpm test:sandbox test/alpha_account/alphaKeyCommitment.test.ts
+ *   pnpm test:sandbox test/alpha_account/alphaKeyCommitment.sandbox.test.ts
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"

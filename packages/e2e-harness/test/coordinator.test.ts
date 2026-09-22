@@ -1,6 +1,12 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { ChainCoordinator, Once, SerialQueue, assertSafeChainDrift } from "../src/coordinator.js"
+import {
+  ChainCoordinator,
+  Once,
+  SerialQueue,
+  SuiteLifecycle,
+  assertSafeChainDrift,
+} from "../src/coordinator.js"
 import { suiteHandle } from "../src/suite-client.js"
 import { expectedSuites, findSuite, manifest } from "../src/manifest.js"
 
@@ -89,6 +95,42 @@ test("expiry exclusivity covers the entire active scenario and ordinary suites c
   chain.deactivate("expiry")
   chain.deactivate("expiry")
   assert.throws(() => chain.progress("expiry", 10, 1), /Inactive/)
+})
+
+test("deactivation cancels pending progress before releasing chain exclusivity", async () => {
+  let releaseMine!: () => void
+  let mineStarted!: () => void
+  const mining = new Promise<void>((resolve) => (releaseMine = resolve))
+  const started = new Promise<void>((resolve) => (mineStarted = resolve))
+  const chain = new ChainCoordinator(
+    {
+      block: async () => 10,
+      mine: async () => {
+        mineStarted()
+        await mining
+      },
+      warp: async () => {},
+    },
+    0,
+  )
+  const lifecycle = new SuiteLifecycle(chain)
+  lifecycle.activate("ordinary", "ordinary")
+  const progress = lifecycle.run("ordinary", () => chain.progress("ordinary", 10, 1))
+  await started
+
+  const progressFailure = assert.rejects(progress, /Inactive suite ordinary/)
+  const deactivation = lifecycle.deactivate("ordinary")
+  assert.throws(
+    () => lifecycle.activate("expiry", "expiry"),
+    /Expiry suite cannot start while another suite is active/,
+  )
+  releaseMine()
+
+  await progressFailure
+  await deactivation
+  lifecycle.activate("expiry", "expiry")
+  await chain.warp("expiry", 1)
+  await lifecycle.deactivate("expiry")
 })
 
 test("duplicate funding requests return one confirmed result and reject conflicting IDs", async () => {

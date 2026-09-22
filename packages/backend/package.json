@@ -7,7 +7,6 @@
   "type": "module",
   "scripts": {
     "build": "pnpm clean && tsc --noEmit -p tsconfig.fpc.json",
-    "typecheck": "tsc --noEmit -p tsconfig.fpc.json",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "run:deploy": "pnpm --workspace-root build:service-runtime && tsx scripts/deploy.ts",
     "run:deploy:sandbox": "pnpm --workspace-root build:service-runtime && tsx scripts/deploy.ts --network sandbox",

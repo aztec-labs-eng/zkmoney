@@ -90,7 +90,7 @@ COPY --from=manifests /repo /repo
 RUN pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --reporter=silent
 
 # ── Stage 3: build ───────────────────────────────────────────────────────────
-# Compile @obsidion/{core, contracts, proving-progress, sdk} plus the three leaves beside that chain,
+# Compile the SDK dependency closure, including e2e-harness, plus the three leaves beside that chain:
 # config-client, oxide-manifest and service-runtime. `deploy` below resolves each service against the resulting
 # dist/ trees; nothing re-compiles later.
 #
@@ -167,6 +167,7 @@ COPY packages/core packages/core
 COPY packages/contracts packages/contracts
 COPY packages/proving-progress packages/proving-progress
 COPY packages/sdk packages/sdk
+COPY packages/e2e-harness packages/e2e-harness
 COPY packages/config-client packages/config-client
 COPY packages/oxide-manifest packages/oxide-manifest
 COPY packages/service-runtime packages/service-runtime

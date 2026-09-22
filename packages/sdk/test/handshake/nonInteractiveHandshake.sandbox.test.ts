@@ -56,7 +56,7 @@ beforeAll(async () => {
 }, TIMEOUT * 2)
 
 // createFreshAccount re-points the global ContractService singleton (see helpers.ts); reset it so
-// nothing leaks into later files in the shared vitest worker (alpha_account.test.ts pattern).
+// nothing leaks into later files in the shared vitest worker (alpha_account.sandbox.test.ts pattern).
 afterAll(() => {
   ContractService.resetInstance()
 })

@@ -6,7 +6,7 @@ import type { OffchainEffect } from "@aztec/stdlib/tx"
 import { ACCOUNTING_EFFECT_IDENTIFIER } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import { collectAccountingEffects } from "@oxide/oxide-client/token_operations_collector.js"
 
-// pnpm test -- scripts/tokenOperationsCollector.unit.test.ts
+// pnpm test -- scripts/tokenOperationsCollector.test.ts
 //
 // Wallet-side pin on the upstream collector's DepositEffect field order:
 // buildTeeOperation hydrates each parsed deposit into a `SpentDeposit`
@@ -15,7 +15,7 @@ import { collectAccountingEffects } from "@oxide/oxide-client/token_operations_c
 // upstream would break lazy deposit consume. Filter and discrimination
 // behavior is upstream's own token_operations_collector.test.ts; the
 // end-to-end lazy deposit consume runs against a real sandbox in
-// test/token/token.test.ts.
+// test/token/token.sandbox.test.ts.
 
 const TOKEN = AztecAddress.fromFieldUnsafe(new Fr(0x7012n))
 

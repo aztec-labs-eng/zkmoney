@@ -1,7 +1,7 @@
 import { describe, it } from "vitest"
 import { keccak256 } from "@aztec/foundation/crypto/keccak"
 
-// pnpm test -- scripts/computeDomainSeparator.unit.test.ts
+// pnpm test -- scripts/computeDomainSeparator.test.ts
 
 /**
  * Computes domain separators using first 4 bytes of keccak256(moduleName).

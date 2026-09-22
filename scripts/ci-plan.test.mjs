@@ -31,8 +31,8 @@ const pkg = (name, path, { scripts = {}, deps = [] } = {}) => ({
   },
 })
 
-// A shape, not the inventory: the planner names a few packages by string (external inputs and
-// capability owners), so those keep their real names.
+// A shape, not the inventory: the planner names a few packages by string (external inputs,
+// capability owners and build requirements), so those keep their real names and are all present.
 const graph = [
   pkg("@x/core", "packages/core", {
     scripts: { build: "tsc -b", typecheck: "tsc --noEmit", test: "node --test" },
@@ -69,6 +69,14 @@ const graph = [
     deps: ["@x/front-core", "@obsidion/backend"],
   }),
   pkg("@obsidion/ci-mobile-unit", "packages/ci/mobile-unit", { deps: ["@x/front-core"] }),
+  pkg("@obsidion/ci-sandbox-sdk", "packages/ci/sandbox-sdk", { deps: ["@x/sdk"] }),
+  pkg("@obsidion/ci-sandbox-fpc", "packages/ci/sandbox-fpc", {
+    deps: ["@obsidion/backend", "@x/sdk"],
+  }),
+  pkg("@obsidion/ci-drift-paylink", "packages/ci/drift-paylink", {
+    deps: ["@obsidion/backend"],
+  }),
+  pkg("@obsidion/ci-launch-campaign", "packages/ci/launch-campaign"),
 ]
 
 // pnpm filter semantics over the fixture: `...name` is the package and its dependents, `name...`
@@ -178,6 +186,24 @@ test("GitHub automation runs repository invariants without widening selection", 
   assert.deepEqual(enabled(p.capabilities), ["repoChecks"])
 })
 
+test("root developer-tool configuration is repository-only", () => {
+  const files = [
+    ".editorconfig",
+    ".gitignore",
+    ".nvmrc",
+    ".prettierignore",
+    ".prettierrc",
+    ".prettierrc.json",
+  ]
+  const result = classify(files)
+  assert.deepEqual(result.repositoryFiles, files)
+  assert.deepEqual(result.outsideWorkspaceFiles, [])
+
+  const p = plan(files)
+  assert.deepEqual(p.affectedPackages, [])
+  assert.deepEqual(enabled(p.capabilities), ["repoChecks"])
+})
+
 test("external source and operator inputs still select their independently managed targets", () => {
   assert.deepEqual(
     classify(["packages/mobile/aztec/bb-rn.js/native/Rust/src/lib.rs"]).externalTargets,
@@ -272,6 +298,18 @@ test("an explicit file list is isolated from the working tree", () => {
   assert.deepEqual(p.changedFiles, ["packages/sdk/src/x.ts"])
   assert.equal(p.source.workingTree, false)
   assert.equal(p.version, 3)
+})
+
+test("a package the planner names by string must exist in the workspace", () => {
+  const withoutAdapter = graph.filter((p) => p.name !== "@obsidion/oxide-build")
+  assert.throws(
+    () =>
+      createPlan(
+        { files: ["vendor/oxide/x.ts"] },
+        { projects: withoutAdapter, selectProjects: selectorFor(withoutAdapter) },
+      ),
+    /missing from the workspace: @obsidion\/oxide-build$/,
+  )
 })
 
 function fakeGithub({ eventName, items = [], payload = {}, sha = "abc" }) {

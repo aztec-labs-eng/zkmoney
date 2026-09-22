@@ -97,7 +97,7 @@ pub contract ClaimFPC {
     /// (packages/contracts/src/claimFpcGas.ts).
     ///
     /// Literals because `#[abi]` exports a global's expression as written. They are pinned by the
-    /// sdk's `test/fpc/claimFpc.test.ts`, which sponsors a batch of one side-effect-free call
+    /// sdk's `test/fpc/claimFpc.sandbox.test.ts`, which sponsors a batch of one side-effect-free call
     /// (metered at zero, so the tx IS the overhead) and asserts the emitted side effects and the
     /// simulated gas, plus the TS metering derivation and measured-table cross-checks in
     /// `claimFpcConfig.ts`.
@@ -114,14 +114,14 @@ pub contract ClaimFPC {
     /// What a registration-gated subscribe costs on top of the entrypoint overhead: the consumed
     /// message's nullifier, at L2_GAS_PER_NULLIFIER and one field of DA at DA_GAS_PER_FIELD. The two
     /// signature checks the gate also runs emit nothing. Pinned against the kernel's metering
-    /// constants and the measured table by the sdk's `claimFpcGasInventory.unit.test.ts`.
+    /// constants and the measured table by the sdk's `claimFpcGasInventory.test.ts`.
     #[abi(fpc_gate_gas)]
     global REGISTRATION_GATE_GAS: OverheadGas = OverheadGas { da_gas: 32, l2_gas: 16000 };
 
     /// What one `refuel` tx costs: its own circuit, the FeeJuice claim circuit (message-consumption
     /// nullifier + enqueued `_increase_public_balance`), and the public balance write. A fixed
     /// shape, so the literals are the measured whole-tx gas, pinned exactly by the sdk's
-    /// `claimFpcRefuel.test.ts` (simulated gas == this global == the measured gas table entry).
+    /// `claimFpcRefuel.sandbox.test.ts` (simulated gas == this global == the measured gas table entry).
     /// The cap this prices is also the most a griefer can burn per funding message into sequencer
     /// fees, so it must stay well under the pool's minimum skim deposit.
     #[abi(fpc_refuel_gas)]

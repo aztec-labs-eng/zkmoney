@@ -141,6 +141,14 @@ if [ ! -f "$CONFIG_LEAF_DIST" ]; then
   echo ""
 fi
 
+# Account-service imports the manifest leaf, which is outside the SDK and config-client closures.
+OXIDE_MANIFEST_DIST="$REPO_ROOT/packages/oxide-manifest/dist/index.js"
+if [ ! -f "$OXIDE_MANIFEST_DIST" ]; then
+  echo "Building @obsidion/oxide-manifest (missing compiled leaf dist)..."
+  (cd "$REPO_ROOT" && "${PNPM[@]}" build:oxide-manifest)
+  echo ""
+fi
+
 # 0. Mock TEE/enclave process (--with-enclave only). Started here, registered at step 5: it binds
 # its TCP port only after Barretenberg CRS init and worker spin-up — the longest single wait in
 # this script — and nothing it does at boot touches the chain, so it warms up underneath the

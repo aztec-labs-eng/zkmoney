@@ -16,7 +16,7 @@
  *      contract class; key continuity, not address continuity).
  *
  * The funds themselves migrate in `v4-exit.test.ts` (frozen-notes escape to L1) and
- * `reclaim.test.ts` (same-ERC20 deposit + claim on v5) — the reclaim is also what proves
+ * `reclaim.sandbox.test.ts` (same-ERC20 deposit + claim on v5) — the reclaim is also what proves
  * the re-established account can transact on v5.
  *
  * Run via `test/migration/run-migration-tests.sh` (sets AZTEC_NODE_URL=:8081,
