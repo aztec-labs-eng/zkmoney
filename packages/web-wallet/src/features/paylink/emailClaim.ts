@@ -13,6 +13,7 @@ import {
   ZkJwtService,
   ZkJwtStorage,
   generateZkJwtProof,
+  toCachedZkProof,
   type CachedZkProof,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
@@ -37,6 +38,11 @@ function zkJwtService(): ZkJwtService {
     ),
   })
   return service
+}
+
+/** Test seam. */
+export function resetEmailClaimServiceForTests(): void {
+  service = null
 }
 
 export type EmailClaimStage = "signing-in" | "proving-jwt"
@@ -92,7 +98,8 @@ export async function obtainEmailL1Proof(
 /**
  * A zkJWT proof bound to `claimerAddress` for this link's email commitment. Cache hit skips OAuth
  * entirely; otherwise the Google id_token (nonce-bound to the claimer) feeds the WASM prover and
- * the result is cached for the week the registry accepts it.
+ * the fresh bundle is what this claim submits. The cache write only serves the week of later
+ * claims, so a store that cannot be read back never costs the claim its proof.
  */
 export async function obtainEmailClaimProof(
   claimerAddress: { toString(): string; toBigInt(): bigint },
@@ -116,21 +123,20 @@ export async function obtainEmailClaimProof(
   const nonce = PaylinkService.computeNonce(preimage, claimerAddress.toBigInt())
   const jwt = await signInWithGoogleIdToken(nonce, clientId, params.email)
 
-  // Wrong-account guard: catches a commitment mismatch before the expensive prove.
+  // Wrong-account guard: the one check whose failure is the user's account, before the expensive
+  // prove.
   assertJwtEmailMatchesCommitment(jwt, "google", BigInt(commitment), params.email)
 
   // The claims the registry + circuit check: aud must be in the registry allowlist, iss/jwk
   // must match its seeded keys, email must hash to the link's commitment, iat must be fresh.
   onStage?.("proving-jwt")
-  await new Promise<void>((resolve, reject) => {
-    svc.proveInBackground(jwt, "google", preimage, caller, {
-      onComplete: resolve,
-      onError: reject,
-    })
-  })
-  // The prove caches under the proof's own email commitment; a miss here means the signed-in
-  // account's email is not the one the link is locked to.
-  const proof = await svc.getCachedZkProof(caller, commitment)
-  if (!proof) throw new EmailMismatchError({ lockedTo: params.email })
-  return proof
+  const bundle = await svc.prove(jwt, "google", preimage, caller)
+  // Past the guard, a proof that disagrees with the link is a prover fault, not the account.
+  if (BigInt(bundle.publicInputs[0]!) !== claimerAddress.toBigInt()) {
+    throw new Error("Email proof does not match the claiming account")
+  }
+  if (BigInt(bundle.publicInputs[2]!) !== BigInt(commitment)) {
+    throw new Error("Email proof does not bind to this link — try again")
+  }
+  return toCachedZkProof(bundle)
 }

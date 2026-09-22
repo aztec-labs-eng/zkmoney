@@ -6,11 +6,15 @@ export {
   type ZkJwtState,
   type ZkJwtCacheMetadata,
   type ProofBundle,
+  type ProofCacheMiss,
+  type ProofLookup,
 } from "./ZkJwtStorage"
 export {
   ZkJwtService,
+  toCachedZkProof,
   type ZkJwtProgress,
   type ZkJwtCallbacks,
   type ZkJwtServiceDeps,
   type CachedZkProof,
+  type ZkProofLookup,
 } from "./ZkJwtService"

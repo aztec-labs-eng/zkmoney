@@ -163,6 +163,30 @@ describe("ZkJwtStorage", () => {
       expect(await storage.getProof("0xANY")).toBeNull()
     })
 
+    it("lookupProof tells an empty key from one it cannot read", async () => {
+      expect(await storage.lookupProof("0xA")).toEqual({ bundle: null, miss: "missing" })
+      await storage.saveProofCache(["p"], ["v"], ["pi"], makeMetadata({ commitment: "0xA" }))
+      expect((await storage.lookupProof("0xA")).bundle?.proof).toEqual(["p"])
+      expect(await storage.lookupProof("0xB")).toEqual({ bundle: null, miss: "missing" })
+
+      adapter._seed(KEY_PROOF_CACHE, "{ not json")
+      expect(await storage.lookupProof("0xA")).toEqual({ bundle: null, miss: "unreadable" })
+
+      const inner = new InMemoryStorageAdapter()
+      const sealed: CryptoProvider = {
+        ...passThroughProvider(),
+        async decrypt(): Promise<string> {
+          throw new Error("cannot decrypt")
+        },
+      }
+      const encStorage = new ZkJwtStorage(new EncryptedStorageAdapter(inner, sealed))
+      inner._seed(KEY_PROOF_CACHE, "sealed-with-another-key")
+      expect(await encStorage.lookupProof("0xA")).toEqual({ bundle: null, miss: "unreadable" })
+      // The unreadable value is scrubbed, so the next read is a plain miss.
+      expect(await inner.getItem(KEY_PROOF_CACHE)).toBeNull()
+      expect(await encStorage.lookupProof("0xA")).toEqual({ bundle: null, miss: "missing" })
+    })
+
     it("hasAnyProof reflects cache population", async () => {
       expect(await storage.hasAnyProof()).toBe(false)
       await storage.saveProofCache(["p"], ["v"], ["pi"], makeMetadata({ commitment: "0xA" }))

@@ -40,6 +40,42 @@ export interface ZkJwtServiceDeps {
   registry?: IZkJwtRegistryCheck
 }
 
+/**
+ * Outcome of a cache lookup. Only `hit` carries a proof; no miss says anything about which
+ * account signed in.
+ */
+export type ZkProofLookup =
+  | { status: "hit"; proof: CachedZkProof }
+  /** Nothing cached under this commitment. */
+  | { status: "missing" }
+  /** The store could not be read or decrypted; the unreadable entry was scrubbed. */
+  | { status: "unreadable" }
+  /** Cached for another claiming address; retained for that caller. */
+  | { status: "other-caller" }
+  /** Failed a durable check and was evicted. */
+  | { status: "invalid"; reason: string }
+  /** The registry pre-check failed transiently; retained for a later retry. */
+  | { status: "unverifiable" }
+
+type BundleVerdict =
+  | { kind: "valid" }
+  | { kind: "invalid"; reason: string }
+  | { kind: "unverifiable" }
+
+const toError = (error: unknown): Error =>
+  error instanceof Error ? error : new Error(String(error))
+
+/** The claim-path shape of a bundle (`public_inputs` as the contract call names them). */
+export function toCachedZkProof(bundle: ProofBundle): CachedZkProof {
+  return {
+    vkey: bundle.vkey,
+    proof: bundle.proof,
+    public_inputs: bundle.publicInputs,
+    email: bundle.metadata.email ?? "",
+    provider: bundle.metadata.provider,
+  }
+}
+
 export class ZkJwtService {
   private readonly prover: IZkJwtProver
   private readonly storage: ZkJwtStorage
@@ -99,6 +135,54 @@ export class ZkJwtService {
     this.provingPromise = this.runProving(jwt, provider, noncePreimage, callerAddress, callbacks)
   }
 
+  /**
+   * Generate a proof for `callerAddress` and hand the fresh bundle back, persisting it for later
+   * claims on the way. The claim that asked for it never depends on reading it back: a failed
+   * cache write is logged and leaves the service without a cached proof, but the bundle still
+   * returns. Rejects while another proof is in flight.
+   */
+  async prove(
+    jwt: string,
+    provider: JwtProvider,
+    noncePreimage: bigint,
+    callerAddress: string,
+    onProgress?: (progress: ZkJwtProgress) => void,
+  ): Promise<ProofBundle> {
+    if (this._state === "proving") {
+      throw new Error("Another email proof is still being generated — wait for it to finish")
+    }
+    this._state = "proving"
+    const run = (async () => {
+      try {
+        const { bundle, persistError } = await this.generateAndPersist(
+          jwt,
+          provider,
+          noncePreimage,
+          callerAddress,
+          onProgress,
+        )
+        if (persistError) {
+          logger.warn(
+            "[ZkJwtService] Proof cache write failed; the fresh proof still serves this claim:",
+            persistError.message,
+          )
+          await this.markError()
+        }
+        return bundle
+      } catch (error) {
+        await this.markError()
+        throw error
+      } finally {
+        this.provingPromise = null
+      }
+    })()
+    this.provingPromise = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    return run
+  }
+
   async waitForProof(): Promise<void> {
     if (this.provingPromise) {
       await this.provingPromise
@@ -112,41 +196,19 @@ export class ZkJwtService {
     callerAddress: string,
     callbacks?: ZkJwtCallbacks,
   ): Promise<void> {
-    const emit = (stage: ZkJwtProgress["stage"], detail?: string) => {
-      this._currentProgress = { stage, detail }
-      callbacks?.onProgress?.({ stage, detail })
-    }
-
     try {
-      await this.storage.setState("proving")
-
-      emit("preparing-inputs")
-      const result = await generateZkJwtProof(
-        this.prover,
+      const { persistError } = await this.generateAndPersist(
         jwt,
         provider,
         noncePreimage,
         callerAddress,
-        () => emit("proving"),
+        callbacks?.onProgress,
       )
-      emit("caching")
-      await this.storage.saveProofCache(
-        result.proof,
-        result.vkey,
-        result.publicInputs,
-        result.metadata,
-      )
-      await this.storage.setState("cached")
-
-      emit("complete")
-      this._state = "cached"
+      if (persistError) throw persistError
       callbacks?.onComplete?.()
     } catch (error) {
-      this._state = "error"
-      this._currentProgress = null
-      await this.storage.setState("error")
-
-      const err = error instanceof Error ? error : new Error(String(error))
+      await this.markError()
+      const err = toError(error)
       callbacks?.onError?.(err)
       logger.error("[ZkJwtService] Proving failed:", err.message)
     } finally {
@@ -155,22 +217,94 @@ export class ZkJwtService {
   }
 
   /**
-   * Load the cached proof for a specific commitment, if still valid for this
-   * caller. Returns null when the bundle is missing, belongs to another
-   * caller, invalid (in which case it is evicted), or temporarily
-   * unverifiable due to a transient registry RPC error (retained; retry later).
+   * The prove itself, then the cache write. A persist failure is returned beside the bundle
+   * rather than thrown, so each entry point decides whether the proof survives it.
    */
-  async getCachedZkProof(callerAddress: string, commitment: string): Promise<CachedZkProof | null> {
-    const bundle = await this.storage.getProof(commitment)
-    if (!bundle) return null
-    if (bundle.metadata.callerAddress !== callerAddress) return null
-    const status = await this.classifyBundle(bundle)
-    if (status === false) {
-      await this.evictProof(bundle.metadata.commitment)
-      return null
+  private async generateAndPersist(
+    jwt: string,
+    provider: JwtProvider,
+    noncePreimage: bigint,
+    callerAddress: string,
+    onProgress?: (progress: ZkJwtProgress) => void,
+  ): Promise<{ bundle: ProofBundle; persistError?: Error }> {
+    const emit = (stage: ZkJwtProgress["stage"], detail?: string) => {
+      this._currentProgress = { stage, detail }
+      onProgress?.({ stage, detail })
     }
-    if (status === "error") return null
-    return this.toCachedZkProof(bundle)
+
+    // Crash-recovery marker only (`checkAndRecoverProving`); a store that refuses it must not
+    // block the prove.
+    await this.storage.setState("proving").catch((error: unknown) => {
+      logger.warn("[ZkJwtService] Could not persist the proving marker:", toError(error).message)
+    })
+
+    emit("preparing-inputs")
+    const bundle = await generateZkJwtProof(
+      this.prover,
+      jwt,
+      provider,
+      noncePreimage,
+      callerAddress,
+      () => emit("proving"),
+    )
+    emit("caching")
+    try {
+      await this.storage.saveProofCache(
+        bundle.proof,
+        bundle.vkey,
+        bundle.publicInputs,
+        bundle.metadata,
+      )
+      await this.storage.setState("cached")
+    } catch (error) {
+      return { bundle, persistError: toError(error) }
+    }
+
+    emit("complete")
+    this._state = "cached"
+    return { bundle }
+  }
+
+  /**
+   * `error` in memory and, best effort, on disk: the persisted marker must never keep a failure
+   * from reaching whoever is waiting on the prove.
+   */
+  private async markError(): Promise<void> {
+    this._state = "error"
+    this._currentProgress = null
+    try {
+      await this.storage.setState("error")
+    } catch (error) {
+      logger.warn("[ZkJwtService] Could not persist the error state:", toError(error).message)
+    }
+  }
+
+  /**
+   * Load the cached proof for a specific commitment, if still valid for this caller. A miss is
+   * classified so a caller can tell "nothing cached" from a store it could not read; an invalid
+   * bundle is evicted, an unverifiable one (transient registry RPC error) retained for a retry.
+   */
+  async lookupCachedZkProof(callerAddress: string, commitment: string): Promise<ZkProofLookup> {
+    const found = await this.storage.lookupProof(commitment)
+    if (!found.bundle) {
+      logger.log("[ZkJwtService] Cache miss:", found.miss)
+      return { status: found.miss }
+    }
+    const bundle = found.bundle
+    if (bundle.metadata.callerAddress !== callerAddress) return { status: "other-caller" }
+    const verdict = await this.classifyBundle(bundle)
+    if (verdict.kind === "invalid") {
+      await this.evictProof(bundle.metadata.commitment)
+      return { status: "invalid", reason: verdict.reason }
+    }
+    if (verdict.kind === "unverifiable") return { status: "unverifiable" }
+    return { status: "hit", proof: toCachedZkProof(bundle) }
+  }
+
+  /** `lookupCachedZkProof` for callers that only need the proof or nothing. */
+  async getCachedZkProof(callerAddress: string, commitment: string): Promise<CachedZkProof | null> {
+    const lookup = await this.lookupCachedZkProof(callerAddress, commitment)
+    return lookup.status === "hit" ? lookup.proof : null
   }
 
   /**
@@ -183,42 +317,38 @@ export class ZkJwtService {
   async pruneExpiredProofs(): Promise<void> {
     const allProofs = await this.storage.listProofs()
     for (const bundle of allProofs) {
-      if ((await this.classifyBundle(bundle)) === false) {
+      if ((await this.classifyBundle(bundle)).kind === "invalid") {
         await this.evictProof(bundle.metadata.commitment)
       }
     }
   }
 
-  /**
-   * `true`  — passes every check, safe to hand to the claim path.
-   * `false` — stale JWK/AUD, expired TTL, or missing required fields; evict.
-   * `"error"` — registry RPC failed; retain and retry next time.
-   */
-  private async classifyBundle(bundle: ProofBundle): Promise<boolean | "error"> {
+  /** Local checks: layout, legacy fields, freshness. Null when they all pass. */
+  private durableInvalidity(bundle: ProofBundle): string | null {
     if (bundle.metadata.hashVersion !== ZKJWT_EMAIL_HASH_VERSION) {
-      logger.log("[ZkJwtService] Cache invalid: stale email/JWT hash version")
-      return false
+      return "stale email/JWT hash version"
     }
     if (bundle.publicInputs.length !== ZKJWT_PUBLIC_INPUT_COUNT) {
-      logger.log("[ZkJwtService] Cache invalid: stale public input layout")
-      return false
+      return "stale public input layout"
     }
-    if (!bundle.metadata.issHash) {
-      logger.log("[ZkJwtService] Cache invalid: legacy entry missing issuer hash")
-      return false
-    }
-    if (!bundle.metadata.audHash) {
-      logger.log("[ZkJwtService] Cache invalid: legacy entry missing audHash")
-      return false
-    }
+    if (!bundle.metadata.issHash) return "legacy entry missing issuer hash"
+    if (!bundle.metadata.audHash) return "legacy entry missing audHash"
     const now = Date.now()
-    if (now - bundle.metadata.iat * 1000 > CACHE_TTL_MS) {
-      logger.log("[ZkJwtService] Cache invalid: IAT expired")
-      return false
-    }
-    if (now - bundle.metadata.cachedAt > CACHE_TTL_MS) {
-      logger.log("[ZkJwtService] Cache invalid: cache TTL exceeded")
-      return false
+    if (now - bundle.metadata.iat * 1000 > CACHE_TTL_MS) return "IAT expired"
+    if (now - bundle.metadata.cachedAt > CACHE_TTL_MS) return "cache TTL exceeded"
+    return null
+  }
+
+  /**
+   * `valid` — passes every check, safe to hand to the claim path.
+   * `invalid` — stale JWK/AUD, expired TTL, or missing required fields; evict.
+   * `unverifiable` — registry RPC failed; retain and retry next time.
+   */
+  private async classifyBundle(bundle: ProofBundle): Promise<BundleVerdict> {
+    const local = this.durableInvalidity(bundle)
+    if (local) {
+      logger.log("[ZkJwtService] Cache invalid:", local)
+      return { kind: "invalid", reason: local }
     }
 
     // Registry pre-check — the two lookups are independent, so run them
@@ -233,11 +363,11 @@ export class ZkJwtService {
 
       if (jwkResult.status === "fulfilled" && !jwkResult.value) {
         logger.log("[ZkJwtService] Cache invalid: jwk_id no longer allowlisted")
-        return false
+        return { kind: "invalid", reason: "jwk_id no longer allowlisted" }
       }
       if (audResult.status === "fulfilled" && !audResult.value) {
         logger.log("[ZkJwtService] Cache invalid: aud_hash no longer allowlisted")
-        return false
+        return { kind: "invalid", reason: "aud_hash no longer allowlisted" }
       }
       if (jwkResult.status === "rejected" || audResult.status === "rejected") {
         const err =
@@ -245,11 +375,11 @@ export class ZkJwtService {
             ? jwkResult.reason
             : (audResult as PromiseRejectedResult).reason
         logger.warn("[ZkJwtService] Registry pre-check failed (transient); retaining cache:", err)
-        return "error"
+        return { kind: "unverifiable" }
       }
     }
 
-    return true
+    return { kind: "valid" }
   }
 
   private async evictProof(commitment: string): Promise<void> {
@@ -259,21 +389,6 @@ export class ZkJwtService {
     if (!(await this.storage.hasAnyProof())) {
       await this.storage.setState("idle")
       this._state = "idle"
-    }
-  }
-
-  private toCachedZkProof(bundle: {
-    vkey: string[]
-    proof: string[]
-    publicInputs: string[]
-    metadata: ZkJwtCacheMetadata
-  }): CachedZkProof {
-    return {
-      vkey: bundle.vkey,
-      proof: bundle.proof,
-      public_inputs: bundle.publicInputs,
-      email: bundle.metadata.email ?? "",
-      provider: bundle.metadata.provider,
     }
   }
 

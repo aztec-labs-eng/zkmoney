@@ -94,13 +94,18 @@ initializes the cache with an MSK-derived encrypted adapter at boot. The web cla
 
 ## 4. Reuse validation
 
-`getCachedZkProof(caller, commitment)` is the gate the claim path goes through. It loads the bundle
-for that commitment, rejects it if `metadata.callerAddress` differs, then runs `classifyBundle`,
-which returns one of three verdicts:
+`lookupCachedZkProof(caller, commitment)` is the gate the claim path goes through; `getCachedZkProof` is the same lookup reduced to the proof or `null`. It loads the bundle for that commitment, rejects it if `metadata.callerAddress` differs, then runs `classifyBundle`. The outcome is one of:
 
-- **valid** → hand the proof to the claim path.
-- **invalid** → evict the bundle and fall back to OAuth + a fresh proof.
-- **transient error** → keep the bundle, return nothing for now, retry next time.
+| Outcome | Meaning | Bundle |
+| --- | --- | --- |
+| `hit` | passes every check; hand the proof to the claim path | kept |
+| `missing` | nothing stored under this commitment | — |
+| `unreadable` | the store could not be read or decrypted (a pre-encryption blob, a rotated key, tampering); `ZkJwtStorage` scrubs the value | scrubbed |
+| `other-caller` | cached for another claiming address | kept for that caller |
+| `invalid` (with a reason) | a durable check failed | evicted |
+| `unverifiable` | the registry pre-check hit a transient RPC error | kept, retry later |
+
+None of the misses says anything about which account signed in: a miss means "no reusable proof here", and the only wrong-account signal in the flow is the pre-proving `assertJwtEmailMatchesCommitment` guard (§5).
 
 `classifyBundle` checks, in order:
 
@@ -151,17 +156,24 @@ sequenceDiagram
 - `matchProofForPaylink` only returns a proof for `paylinkEmail` links that carry a `commitment`;
 older links without one fall straight through to the OAuth path.
 - The cached path (`onClaimCached`) calls `claimZkPayment` with the stored bundle and skips OAuth
-entirely. The fresh path proves first, reloads the bundle via `getCachedZkProof`, then calls
-`claimZkPayment`.
+entirely. Mobile's fresh path proves through `proveInBackground`, reloads the bundle via
+`getCachedZkProof`, then calls `claimZkPayment`.
 - Before either mobile or web starts an expensive fresh proof,
   `assertJwtEmailMatchesCommitment` hashes the ID token's email and compares it with the link's
   commitment. A wrong account throws `EmailMismatchError` immediately; the circuit also checks the
   match.
 - Web claims use `packages/web-wallet/src/features/paylink/emailClaim.ts`. This code creates its own
   encrypted localStorage adapter, passes it to `ZkJwtStorage`, and passes that storage to
-  `ZkJwtService`. It obtains a Google ID token and creates the proof in the browser. It passes the
-  plaintext link email as `login_hint` and as mismatch-error context. Apple is a
+  `ZkJwtService`. It obtains a Google ID token and creates the proof in the browser through
+  `ZkJwtService.prove`, which resolves with the fresh bundle and persists it on the way. The claim
+  submits that bundle after checking its `caller` and `pre_email_hash` outputs against the claiming
+  address and the link; it never reads the cache back for the proof it just made. A cache write the
+  store refuses is logged and leaves nothing to reuse, but the claim still has its proof. It passes
+  the plaintext link email as `login_hint` and as mismatch-error context. Apple is a
   mobile-only path because its email flow requires a server-side `form_post` callback.
+- Errors the web claim raises after the guard (a proof whose outputs disagree with the link or the
+  account, a prover failure, a refused store) are not `EmailMismatchError`: the guard is the one
+  check whose failure is the user's account choice.
 - The component also threads proving progress, in-flight cancel, and crash recovery around these
 calls; those concerns are out of scope here.
 
@@ -184,6 +196,21 @@ JWK, audience, and freshness.
 | Legacy byte-per-field hash bundle        | `hashVersion` / 7-input check | evict           |
 | Legacy bundle without `issHash`/`audHash` | presence check               | evict           |
 | Registry RPC error                       | `allSettled` rejection       | retained, retry |
+| Store unreadable (decrypt/parse failure) | `ZkJwtStorage.lookupProof`   | scrubbed, re-OAuth |
+
+### Cache misses after a fresh prove (ULT-1068)
+
+A web claim that signed in with the right account, proved, and then could not read the proof back
+was reported as "Email mismatch". The read after the write was inspected and exercised with the real
+service, storage, encrypted adapter and WebCrypto provider (Google and the circuit mocked): it is
+deterministic and succeeds, so the miss is not a read-before-write race and not a key-format
+mismatch (both the link's `commitment` and the prover's `pre_email_hash` are `Fr.toString()`). The
+remaining sources of a `null` are environmental and were not reproduced live: an unreadable store
+(decrypt failure scrubbed to `null`), a `localStorage` write the browser refuses, the session
+pointer (`webwallet.storageId`) moving between the write and the read so the adapter reads another
+namespace, and a device clock a week or more ahead making the fresh proof fail the local `iat`
+check. Since the claim now submits the bundle it generated, none of these can cost a claim its
+proof; they only cost the later reuse, and the lookup outcome above names which one it was.
 
 
 ## 7. Key files

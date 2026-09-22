@@ -1,5 +1,6 @@
 import type { IStorageAdapter } from "../../storages/adapter"
 import { EncryptedStorageAdapter } from "../../storages/EncryptedStorageAdapter"
+import { logger } from "src/utils/logger"
 
 const KEY_STATE = "@obsidion/zkjwt/state"
 const KEY_PROOF_CACHE = "@obsidion/zkjwt/proof-cache"
@@ -30,6 +31,13 @@ export interface ProofBundle {
 }
 
 type ProofCacheMap = Record<string, ProofBundle>
+
+/** Why a lookup found no bundle: nothing under the commitment, or a store this key could not read. */
+export type ProofCacheMiss = "missing" | "unreadable"
+
+export type ProofLookup =
+  | { bundle: ProofBundle; miss?: undefined }
+  | { bundle: null; miss: ProofCacheMiss }
 
 export class ZkJwtStorage {
   private static instance: ZkJwtStorage | null = null
@@ -71,26 +79,28 @@ export class ZkJwtStorage {
    * `getItem` runs `crypto.decrypt`, which throws on a value it can't
    * decrypt — a pre-encryption plaintext blob, a rotated MSK, or tampering.
    * On failure we scrub the unreadable key (so a stale/plaintext bundle
-   * doesn't linger — this self-heals residual cleartext) and return null so
-   * the caller falls back to its default → a fresh OAuth proof. Mirrors
-   * PendingTxStore's drop-on-decrypt-failure behavior.
+   * doesn't linger — this self-heals residual cleartext) and report the miss
+   * so a caller can tell it from an empty key. Mirrors PendingTxStore's
+   * drop-on-decrypt-failure behavior.
    */
-  private async safeRead(key: string): Promise<string | null> {
+  private async safeRead(key: string): Promise<{ value: string | null; unreadable: boolean }> {
     try {
-      return await this.adapter.getItem(key)
+      return { value: await this.adapter.getItem(key), unreadable: false }
     } catch {
+      // The key is a constant name; the value never reaches the log.
+      logger.warn("[ZkJwtStorage] Unreadable value scrubbed:", key)
       try {
         await this.adapter.removeItem(key)
       } catch {
         // best-effort scrub; ignore
       }
-      return null
+      return { value: null, unreadable: true }
     }
   }
 
   async getState(): Promise<ZkJwtState> {
-    const val = await this.safeRead(KEY_STATE)
-    if (val === "proving" || val === "cached" || val === "error") return val
+    const { value } = await this.safeRead(KEY_STATE)
+    if (value === "proving" || value === "cached" || value === "error") return value
     return "idle"
   }
 
@@ -98,14 +108,20 @@ export class ZkJwtStorage {
     await this.adapter.setItem(KEY_STATE, state)
   }
 
-  private async loadCache(): Promise<ProofCacheMap> {
-    const stored = await this.safeRead(KEY_PROOF_CACHE)
-    if (!stored) return {}
+  private async readCache(): Promise<{ cache: ProofCacheMap; unreadable: boolean }> {
+    const { value, unreadable } = await this.safeRead(KEY_PROOF_CACHE)
+    if (unreadable) return { cache: {}, unreadable: true }
+    if (!value) return { cache: {}, unreadable: false }
     try {
-      return JSON.parse(stored) as ProofCacheMap
+      return { cache: JSON.parse(value) as ProofCacheMap, unreadable: false }
     } catch {
-      return {}
+      logger.warn("[ZkJwtStorage] Proof cache is not valid JSON")
+      return { cache: {}, unreadable: true }
     }
+  }
+
+  private async loadCache(): Promise<ProofCacheMap> {
+    return (await this.readCache()).cache
   }
 
   private async saveCache(cache: ProofCacheMap): Promise<void> {
@@ -113,8 +129,15 @@ export class ZkJwtStorage {
   }
 
   async getProof(commitment: string): Promise<ProofBundle | null> {
-    const cache = await this.loadCache()
-    return cache[commitment] ?? null
+    return (await this.lookupProof(commitment)).bundle
+  }
+
+  /** The bundle under `commitment`, or why there is none. */
+  async lookupProof(commitment: string): Promise<ProofLookup> {
+    const { cache, unreadable } = await this.readCache()
+    const bundle = cache[commitment]
+    if (bundle) return { bundle }
+    return { bundle: null, miss: unreadable ? "unreadable" : "missing" }
   }
 
   async listProofs(): Promise<ProofBundle[]> {

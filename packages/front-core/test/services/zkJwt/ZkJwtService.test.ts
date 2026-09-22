@@ -673,3 +673,207 @@ describe("ZkJwtService registry pre-check", () => {
     })
   })
 })
+
+const KEY_STATE = "@obsidion/zkjwt/state"
+const KEY_PROOF_CACHE = "@obsidion/zkjwt/proof-cache"
+
+/** Inner adapter that refuses the writes `refused` matches; the rest land as usual. */
+function refuseWrites(
+  adapter: InMemoryStorageAdapter,
+  refused: (key: string, value: string) => boolean,
+): void {
+  vi.spyOn(adapter, "setItem").mockImplementation(async (key: string, value: string) => {
+    if (refused(key, value)) throw new Error(`store refused ${key}`)
+    adapter._seed(key, value)
+  })
+}
+
+describe("ZkJwtService.lookupCachedZkProof", () => {
+  it("hit: a fresh bundle for this caller", async () => {
+    const { service, storage } = build()
+    await storage.saveProofCache(
+      ["p"],
+      ["v"],
+      publicInputs(),
+      makeMetadata({ cachedAt: NOW - 1_000 }),
+    )
+    const lookup = await service.lookupCachedZkProof(DEFAULTS.caller, DEFAULTS.commitment)
+    expect(lookup.status).toBe("hit")
+    if (lookup.status === "hit") expect(lookup.proof.public_inputs).toEqual(publicInputs())
+  })
+
+  it("missing: nothing cached under the commitment", async () => {
+    const { service } = build()
+    expect(await service.lookupCachedZkProof(DEFAULTS.caller, "0xMISSING")).toEqual({
+      status: "missing",
+    })
+  })
+
+  it("unreadable: a store the key cannot decrypt is scrubbed and reported, not read as absent", async () => {
+    const inner = new InMemoryStorageAdapter()
+    const sealed = {
+      ...passThroughProvider(),
+      decrypt: async (): Promise<string> => {
+        throw new Error("cannot decrypt")
+      },
+    }
+    const storage = new ZkJwtStorage(new EncryptedStorageAdapter(inner, sealed))
+    const service = new ZkJwtService({ prover: { prove: vi.fn() }, storage })
+    inner._seed(KEY_PROOF_CACHE, "sealed-with-another-key")
+    expect(await service.lookupCachedZkProof(DEFAULTS.caller, DEFAULTS.commitment)).toEqual({
+      status: "unreadable",
+    })
+    expect(await inner.getItem(KEY_PROOF_CACHE)).toBeNull()
+    expect(await service.lookupCachedZkProof(DEFAULTS.caller, DEFAULTS.commitment)).toEqual({
+      status: "missing",
+    })
+  })
+
+  it("other-caller: another address's bundle is retained", async () => {
+    const { service, storage } = build()
+    await storage.saveProofCache(
+      ["p"],
+      ["v"],
+      publicInputs(),
+      makeMetadata({ cachedAt: NOW - 1_000, callerAddress: "0xOTHER" }),
+    )
+    expect(await service.lookupCachedZkProof(DEFAULTS.caller, DEFAULTS.commitment)).toEqual({
+      status: "other-caller",
+    })
+    expect(await storage.hasAnyProof()).toBe(true)
+  })
+
+  it("invalid: a stale bundle is evicted with its reason", async () => {
+    const { service, storage } = build()
+    await storage.saveProofCache(
+      ["p"],
+      ["v"],
+      publicInputs(),
+      makeMetadata({ iat: Math.floor((NOW - ONE_WEEK_MS - 1_000) / 1000), cachedAt: NOW - 1_000 }),
+    )
+    expect(await service.lookupCachedZkProof(DEFAULTS.caller, DEFAULTS.commitment)).toEqual({
+      status: "invalid",
+      reason: "IAT expired",
+    })
+    expect(await storage.hasAnyProof()).toBe(false)
+  })
+
+  it("unverifiable: a registry RPC failure retains the bundle", async () => {
+    const { registry } = makeRegistry({
+      isValidJwk: async () => {
+        throw new Error("network blip")
+      },
+    })
+    const { service, storage } = build({ registry })
+    await storage.saveProofCache(
+      ["p"],
+      ["v"],
+      publicInputs(),
+      makeMetadata({ cachedAt: NOW - 1_000 }),
+    )
+    expect(await service.lookupCachedZkProof(DEFAULTS.caller, DEFAULTS.commitment)).toEqual({
+      status: "unverifiable",
+    })
+    expect(await storage.hasAnyProof()).toBe(true)
+    expect(await service.getCachedZkProof(DEFAULTS.caller, DEFAULTS.commitment)).toBeNull()
+  })
+})
+
+describe("ZkJwtService.prove", () => {
+  it("returns the fresh bundle and persists it for reuse", async () => {
+    const { service, proveMock } = build()
+    const bundle = await service.prove("jwt", "google", 0n, DEFAULTS.caller)
+    expect(bundle.publicInputs).toEqual(publicInputs())
+    expect(bundle.metadata.commitment).toBe(DEFAULTS.commitment)
+    expect(bundle.metadata.callerAddress).toBe(DEFAULTS.caller)
+    expect(service.isCached).toBe(true)
+    const reuse = await service.lookupCachedZkProof(DEFAULTS.caller, DEFAULTS.commitment)
+    expect(reuse.status).toBe("hit")
+    expect(proveMock).toHaveBeenCalledOnce()
+  })
+
+  it("still returns the bundle when the cache write fails", async () => {
+    const { service, adapter } = build()
+    refuseWrites(adapter, (key) => key === KEY_PROOF_CACHE)
+    const bundle = await service.prove("jwt", "google", 0n, DEFAULTS.caller)
+    expect(bundle.publicInputs).toEqual(publicInputs())
+    expect(service.state).toBe("error")
+    expect(await service.lookupCachedZkProof(DEFAULTS.caller, DEFAULTS.commitment)).toEqual({
+      status: "missing",
+    })
+  })
+
+  it("still returns the bundle when the store refuses every write", async () => {
+    const { service, adapter } = build()
+    refuseWrites(adapter, () => true)
+    const bundle = await service.prove("jwt", "google", 0n, DEFAULTS.caller)
+    expect(bundle.publicInputs).toEqual(publicInputs())
+    expect(service.state).toBe("error")
+  })
+
+  it("rejects while another prove is in flight instead of hanging", async () => {
+    const { service, proveMock } = build()
+    let release: (() => void) | null = null
+    proveMock.mockImplementationOnce(
+      () =>
+        new Promise<ZkJwtProofResult>((resolve) => {
+          release = () => resolve(makeProverResult())
+        }),
+    )
+    const first = service.prove("jwt", "google", 0n, DEFAULTS.caller)
+    await expect(service.prove("jwt", "google", 0n, DEFAULTS.caller)).rejects.toThrow(
+      /still being generated/,
+    )
+    while (!release) await Promise.resolve()
+    ;(release as () => void)()
+    await expect(first).resolves.toMatchObject({ publicInputs: publicInputs() })
+  })
+
+  it("rejects with the prover's error and records the error state", async () => {
+    const { service, proveMock, storage } = build()
+    proveMock.mockRejectedValueOnce(new Error("boom"))
+    await expect(service.prove("jwt", "google", 0n, DEFAULTS.caller)).rejects.toThrow("boom")
+    expect(service.state).toBe("error")
+    expect(await storage.getState()).toBe("error")
+    await service.waitForProof()
+  })
+})
+
+describe("ZkJwtService.proveInBackground persistence failures", () => {
+  it("reports a cache write failure through onError", async () => {
+    const { service, adapter } = build()
+    refuseWrites(adapter, (key) => key === KEY_PROOF_CACHE)
+    const onError = vi.fn()
+    const onComplete = vi.fn()
+    service.proveInBackground("jwt", "google", 0n, DEFAULTS.caller, { onError, onComplete })
+    await service.waitForProof()
+    expect(onComplete).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalledOnce()
+    expect(onError.mock.calls[0]![0].message).toMatch(/store refused/)
+    expect(service.state).toBe("error")
+  })
+
+  it("a store that refuses the error marker still reaches onError", async () => {
+    const { service, adapter, proveMock } = build()
+    proveMock.mockRejectedValueOnce(new Error("boom"))
+    refuseWrites(adapter, (key) => key === KEY_STATE)
+    const onError = vi.fn()
+    service.proveInBackground("jwt", "google", 0n, DEFAULTS.caller, { onError })
+    await service.waitForProof()
+    expect(onError).toHaveBeenCalledOnce()
+    expect(onError.mock.calls[0]![0].message).toBe("boom")
+    expect(service.state).toBe("error")
+  })
+
+  it("a store that refuses the proving marker does not block the prove", async () => {
+    const { service, adapter, storage } = build()
+    refuseWrites(adapter, (key, value) => key === KEY_STATE && value === "proving")
+    const onComplete = vi.fn()
+    const onError = vi.fn()
+    service.proveInBackground("jwt", "google", 0n, DEFAULTS.caller, { onComplete, onError })
+    await service.waitForProof()
+    expect(onError).not.toHaveBeenCalled()
+    expect(onComplete).toHaveBeenCalledOnce()
+    expect(await storage.getProof(DEFAULTS.commitment)).not.toBeNull()
+  })
+})
