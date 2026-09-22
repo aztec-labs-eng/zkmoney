@@ -14,10 +14,10 @@ import { useApp } from "../state/app"
 /**
  * Tag Claimed — 3 of 3 friends joined: replaces Tag Reserved once the third invited friend signs
  * up. What is left is activating the account, so Open wallet hands the wallet's onboarding the
- * route the session reports.
+ * earned route.
  */
 export function TagClaimed() {
-  const { user } = useApp()
+  const { user, tagEarned } = useApp()
   const [copied, setCopied] = useState(false)
   const revertTimer = useRef<number>(undefined)
   const { url: linkUrl, ready } = useInviteUrl(INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE, user)
@@ -29,7 +29,7 @@ export function TagClaimed() {
   if (!user) return null
 
   const inviteUrl = ready ? tagInviteUrl(linkUrl, user.handle) : ""
-  const deposit = depositDollars(registrationKind(user.tagEarned))
+  const deposit = depositDollars(registrationKind(tagEarned))
 
   const copy = async () => {
     if (!ready) return
@@ -105,7 +105,7 @@ export function TagClaimed() {
           </GlassPill>
           <GradientButton
             className="lcw-verified__open"
-            onClick={() => openWalletHandoff(user.handle, user.tagEarned)}
+            onClick={() => openWalletHandoff(user.handle, tagEarned)}
           >
             Open wallet
           </GradientButton>

@@ -1694,6 +1694,9 @@ export function OnboardingScreen({
     if (quoteExpired) {
       return `The deposit amount for @${pendingTag} needs a refresh. Refresh it to get the current amount and deposit address.`
     }
+    if (registrationsPaused) {
+      return `@${pendingTag} is held for you. No deposit is needed right now.`
+    }
     if (awaitingDeposit) {
       return `@${pendingTag} is reserved for you. Send the deposit below and it is yours as soon as it lands.`
     }
@@ -1965,9 +1968,12 @@ export function OnboardingScreen({
           notices={
             <>
               {registrationsPaused && !wrongChain && (
-                <p className="ww-deposit-feedback" data-testid="registrations-paused">
-                  {REGISTRATIONS_PAUSED_NOTICE} {checkNote}
-                </p>
+                <>
+                  <p className="ww-deposit-feedback" data-testid="registrations-paused">
+                    {REGISTRATIONS_PAUSED_NOTICE}
+                  </p>
+                  <p className="ww-deposit-feedback">{checkNote}</p>
+                </>
               )}
               {gateState.kind === "awaiting-action" && (
                 <GateStep state={gateState} onCancel={cancelGate} />

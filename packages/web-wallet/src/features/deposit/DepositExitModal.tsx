@@ -38,6 +38,7 @@ import {
   registrationRecordForSipa,
 } from "../onboarding/registrationSweep"
 import { isWalletRejection, useL1Wallet } from "./l1Wallet"
+import { depositTokensFor } from "./loadDepositFacts"
 import { recoverDeposit, type L1ExitStage, type RecoveryReason } from "./sipaRecovery"
 import { selfSweep } from "./sipaSweep"
 import { unsweepableCopy } from "./unsweepableCopy"
@@ -252,7 +253,7 @@ export function DepositExitModal({
               : reason === "registration-quote"
               ? "This address uses the old registration price. Recover this deposit to your connected Ethereum wallet, then request a new address at the earned price. Recovery requires ETH for gas. Your zk.money wallet stays open."
               : reason === "unsweepable"
-              ? unsweepableCopy(record)
+              ? unsweepableCopy(record, depositTokensFor(config.network)[0]?.symbol)
               : STUCK_COPY}
           </p>
 

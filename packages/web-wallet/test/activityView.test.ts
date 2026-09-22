@@ -432,6 +432,23 @@ describe("depositRowAmount", () => {
     },
   )
 
+  it("shows a priced deposit whose net is zero as its gross, not as detecting", () => {
+    // 0.2 sent against a 0.35 fee: the amount is read, the credit is nothing.
+    const record = deposit({
+      phase: "sweeping",
+      amount: "0.2",
+      fee: "350000000000000000",
+      fpcFundingCut: "0",
+    })
+    expect(depositRowAmount(record, false)).toBe("$0.20")
+  })
+
+  it("reads a zero gross on a crediting phase as detecting", () => {
+    expect(depositRowAmount(deposit({ phase: "broadcast", amount: "0" }), false)).toBe(
+      DETECTING_AMOUNT,
+    )
+  })
+
   it("reads a netless deposit as detecting, and as the gross where an exit is offered", () => {
     expect(depositRowAmount(deposit({ phase: "pendingClaim", amount: "0" }), false)).toBe(
       DETECTING_AMOUNT,

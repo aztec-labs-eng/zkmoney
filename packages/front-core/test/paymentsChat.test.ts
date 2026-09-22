@@ -3,6 +3,7 @@ import { QueueStatus } from "@obsidion/sdk"
 import {
   buildChatMessages as buildChatMessagesCore,
   buildContactPayload,
+  DETECTING_AMOUNT,
   formatDateLabel,
   formatTimeLabel,
   type BuildChatMessageSources,
@@ -507,6 +508,32 @@ describe("buildChatMessages", () => {
       },
     })
     expect(result).toEqual([expect.objectContaining({ amount: "$0.10", role: "received-pending" })])
+  })
+
+  it("shows a priced deposit whose net is zero as its gross, unsigned", () => {
+    const result = buildChatMessages(l1Wallet, {
+      bridge: {
+        sipaDeposits: [
+          // 0.2 sent against a 0.35 fee: the amount is read, the credit is nothing.
+          sipaDeposit({
+            phase: "sweeping",
+            amount: "0.2",
+            fee: "350000000000000000",
+            fpcFundingCut: "0",
+          }),
+        ],
+      },
+    })
+    expect(result).toEqual([expect.objectContaining({ amount: "$0.20" })])
+  })
+
+  it("says the amount is still being detected when a crediting phase has no gross", () => {
+    const result = buildChatMessages(l1Wallet, {
+      bridge: {
+        sipaDeposits: [sipaDeposit({ phase: "broadcast", amount: "0" })],
+      },
+    })
+    expect(result).toEqual([expect.objectContaining({ amount: DETECTING_AMOUNT })])
   })
 
   it("shows the net (gross - fee) for a SIPA deposit with a persisted fee", () => {

@@ -9,7 +9,7 @@ import { useApp } from "../state/app"
 
 /** "You're in!" — replaces the queue hub once the backend grants access. */
 export function Granted() {
-  const { user } = useApp()
+  const { user, tagEarned } = useApp()
   useEffect(() => {
     pingOncePerVisit("campaign_granted_seen")
     mountWalletBridge()
@@ -17,7 +17,7 @@ export function Granted() {
   if (!user) return null
 
   const tagFree =
-    DEV_TOOLS_ENABLED && devKnobs.waiver !== "auto" ? devKnobs.waiver === "free" : user.tagEarned
+    DEV_TOOLS_ENABLED && devKnobs.waiver !== "auto" ? devKnobs.waiver === "free" : tagEarned
   const amount = depositAmount(registrationKind(tagFree))
 
   return (

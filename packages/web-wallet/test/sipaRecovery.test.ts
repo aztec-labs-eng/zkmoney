@@ -425,7 +425,8 @@ describe("unsweepableCopy", () => {
   const QUARTER_DAI = "250000000000000000"
   // A record whose whole deduction is 1.25 DAI, a quarter of it the portal's cut.
   const FEE_WITH_CUT = "1250000000000000000"
-  const copy = (patch: Partial<SIPADepositRecord>) => unsweepableCopy(record(patch))
+  const copy = (patch: Partial<SIPADepositRecord>, settlementSymbol?: string) =>
+    unsweepableCopy(record(patch), settlementSymbol)
 
   it("names the fee when the deposit is at or below the floor", () => {
     for (const amount of ["0.4", "1"]) {
@@ -469,6 +470,20 @@ describe("unsweepableCopy", () => {
     const floor = copy({ amount: "0.4", fee: ONE_DAI, fpcFundingCut: "0", tokenSymbol: "USDC" })
     expect(floor).toContain("deposit fee (1 USDC)")
     expect(floor).toContain("holds more than 1 USDC in total")
+  })
+
+  it("names the cap in the deployment's settlement token", () => {
+    const over = { amount: "4200", fee: ONE_DAI, fpcFundingCut: "0" }
+    // Sandbox and testnet settle in the manifest token the picker labels TEST.
+    expect(copy({ ...over, tokenSymbol: "TEST" }, "TEST")).toContain("deposit cap (2583 TEST)")
+    // Mainnet settles in DAI whatever was sent.
+    expect(copy({ ...over, tokenSymbol: "USDC" }, "DAI")).toContain("deposit cap (2583 DAI)")
+    // The fee stays in the token the record was funded in.
+    const floor = copy(
+      { amount: "0.2", fee: "350000000000000000", fpcFundingCut: "0", tokenSymbol: "USDC" },
+      "DAI",
+    )
+    expect(floor).toContain("deposit fee (0.35 USDC)")
   })
 
   it("claims no cause it cannot prove between the fee and the cap", () => {

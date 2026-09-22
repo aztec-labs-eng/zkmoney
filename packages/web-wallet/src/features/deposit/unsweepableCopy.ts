@@ -16,12 +16,13 @@ type UnsweepableRecord = Pick<SIPADepositRecord, "amount" | "netAmount" | "fee" 
 
 const CAP_DISPLAY = formatUnits(TX_AMOUNT_CAP, DEFAULT_DECIMALS)
 
-export function unsweepableCopy(record: UnsweepableRecord): string {
+/** `settlementSymbol` is the deployment's settlement token — the picker's first entry. */
+export function unsweepableCopy(record: UnsweepableRecord, settlementSymbol?: string): string {
   const { feeKnown, grossAtomic, feeAtomic, feeDisplay } = depositAmounts(record)
   // The fee is met by the token sent, scaled by its decimals alone; the cap is met by the settlement
   // token the swap forwards, so each figure is named in the token it is measured in.
   const feeLabel = `${feeDisplay} ${record.tokenSymbol || WALLET_TOKEN_SYMBOL}`
-  const capLabel = `${CAP_DISPLAY} ${WALLET_TOKEN_SYMBOL}`
+  const capLabel = `${CAP_DISPLAY} ${settlementSymbol || WALLET_TOKEN_SYMBOL}`
   // Only the forwarded amount meets the cap, so a known fee raises the ceiling by exactly that
   // much; without one the gross is the best stand-in the record offers.
   const forwarded = feeKnown ? grossAtomic - feeAtomic : grossAtomic

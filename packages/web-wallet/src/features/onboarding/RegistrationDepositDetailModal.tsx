@@ -161,14 +161,14 @@ export function RegistrationDepositDetailModal({
       {record.sweptAt !== undefined && (
         <ConfirmationSheetDetailRow label="Swept" value={whenLabel(record.sweptAt)} />
       )}
-      <ConfirmationSheetDetailRow
-        label="Deposited"
-        value={
-          <span data-testid="registration-detail-deposited">
-            {deposited ?? amount.replace(/^\+/, "")}
-          </span>
-        }
-      />
+      {deposited === undefined ? (
+        <DetectingRow label="Deposited" />
+      ) : (
+        <ConfirmationSheetDetailRow
+          label="Deposited"
+          value={<span data-testid="registration-detail-deposited">{deposited}</span>}
+        />
+      )}
       {feeLabel && (
         <ConfirmationSheetDetailRow
           label="Registration fee"

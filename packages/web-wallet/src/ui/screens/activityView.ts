@@ -28,6 +28,7 @@ import {
   type Transaction,
   type TransactionStatus,
   type TxContactDirectory,
+  DETECTING_AMOUNT,
   INTERRUPTED_SEND_ERROR,
 } from "@obsidion/front-core"
 import {
@@ -35,6 +36,8 @@ import {
   type CreatorLinkAction,
 } from "../../features/paylink/creatorLinkActions"
 import { usdFigure } from "../format"
+
+export { DETECTING_AMOUNT }
 
 export interface ActivityRowView {
   id: string
@@ -117,9 +120,6 @@ export function neverCreditsL2(phase: SIPADepositPhase): boolean {
   return phase === "recoverable" || phase === "recovered"
 }
 
-/** The amount a deposit shows before any read has settled its figure. */
-export const DETECTING_AMOUNT = "Detecting amount\u2026"
-
 /**
  * The figure a deposit shows in the feed and in its detail modal. The leading "+" is what renders
  * an amount as a credit, so only a deposit whose net is on its way into the L2 balance carries one —
@@ -133,8 +133,8 @@ export function depositRowAmount(record: SIPADepositRecord, exitable: boolean): 
   // An exact net needs a stored fee or a stored net; crediting a record with neither hands the user the fee.
   if ((amounts.feeKnown || record.netAmount != null) && amounts.netAtomic > 0n)
     return `+${usdFigure(amounts.netDisplay)}`
-  // Net zero on a phase still headed for L2 means the L1 amount is not read yet, never a real zero.
-  return exitable || (!amounts.feeKnown && amounts.grossAtomic > 0n) ? gross : DETECTING_AMOUNT
+  // A gross of zero on a phase still headed for L2 means the L1 amount is not read yet, never a real zero.
+  return exitable || amounts.grossAtomic > 0n ? gross : DETECTING_AMOUNT
 }
 
 /**

@@ -232,7 +232,7 @@ describe("refreshUser", () => {
     expect(quotedDeposit()).toBe("standard")
   })
 
-  it("re-reads the session once the poll counts enough friends, so the tag reprices", async () => {
+  it("reprices on the poll and re-reads the session once the friends count is enough", async () => {
     session.fetch.mockResolvedValueOnce(user(false)).mockResolvedValue(user(true))
     await render()
     expect(session.fetch).toHaveBeenCalledTimes(1)
@@ -255,7 +255,8 @@ describe("refreshUser", () => {
     await render()
 
     expect(session.fetch).toHaveBeenCalledTimes(2)
-    expect(quotedDeposit()).toBe("standard")
+    // The count alone earns the tag, so the price does not wait on the session catching up.
+    expect(quotedDeposit()).toBe("earned")
   })
 
   it("keeps the signed-in user when the session answers for a different handle", async () => {

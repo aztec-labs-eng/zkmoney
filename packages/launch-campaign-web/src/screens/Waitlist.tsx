@@ -26,7 +26,7 @@ export const deadlineFormat = new Intl.DateTimeFormat("en-US", {
  * gradient CTA buys the tag outright.
  */
 export function Waitlist() {
-  const { user, friendsReserved, verifiedRoles, openFlow, justJoined } = useApp()
+  const { user, friendsReserved, verifiedRoles, tagEarned, openFlow, justJoined } = useApp()
   const [tipSuppressed, setTipSuppressed] = useState(false)
   useEffect(() => {
     pingOncePerVisit("campaign_queue_viewed")
@@ -46,7 +46,6 @@ export function Waitlist() {
   const reservedUntil = freeTagWindowEndsAt(user.handle) ?? Date.now() + FREE_TAG_WINDOW_MS
   const zkVerified = verifiedRoles.includes("past-zk-user")
   // Either route earns the tag; both still owe the activation deposit, so the CTA stays.
-  const tagEarned = user.tagEarned
   const helper = buyTagHelper(registrationKind(tagEarned))
 
   return (

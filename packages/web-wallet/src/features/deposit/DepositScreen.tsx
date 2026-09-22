@@ -402,7 +402,7 @@ export function DepositScreen() {
                   <button
                     type="button"
                     className="zkm-btn-reset zkm-pressable ww-deposit__generate"
-                    disabled={generating || busy || quoteFailed}
+                    disabled={generating || busy || fee == null}
                     onClick={resolveAddress}
                   >
                     {generating ? <Spinner size={12} /> : "Generate"}
@@ -452,7 +452,7 @@ export function DepositScreen() {
       <button
         type="button"
         className="zkm-btn-reset zkm-pressable ww-deposit__connect"
-        disabled={quoteFailed}
+        disabled={fee == null}
         onClick={() => {
           if (!canFund) return void l1.connect()
           if (fee == null) return

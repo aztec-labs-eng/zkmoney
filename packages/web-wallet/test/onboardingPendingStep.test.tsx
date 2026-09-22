@@ -1553,6 +1553,8 @@ describe("modal overlay — one node for the whole step sequence (ULT-803)", () 
   })
 
   it("create → pending keeps the same overlay node", async () => {
+    // A priced deployment, so the step lands on its ordinary reservation copy.
+    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     let release!: (outcome: unknown) => void
     h.claimTag.mockImplementation(() => new Promise((resolve) => (release = resolve)))
     await render("/claim/taga")
@@ -2674,6 +2676,18 @@ describe("pending step — a reload with no signed quote left", () => {
     await settleReads()
     expect(paused()).toContain(REGISTRATIONS_PAUSED_NOTICE)
     expect(termsValue("total")).toBeUndefined()
+  })
+
+  it("holds the name and asks for nothing while registrations are paused", async () => {
+    h.amounts = { min: 5n * 10n ** 18n, fee: 10n ** 17n }
+    await seedRecord()
+    unsignedTerms()
+    await render("/claim/taga")
+    await settleReads()
+    expect(container.textContent).not.toContain("Send the deposit below")
+    // The notice stands once, with the check control beside it rather than inside its sentence.
+    expect(container.textContent!.split(REGISTRATIONS_PAUSED_NOTICE)).toHaveLength(2)
+    expect(checkControl()).not.toBeNull()
   })
 
   it("a schedule read that failed keeps checking, and prices the rows once one lands", async () => {

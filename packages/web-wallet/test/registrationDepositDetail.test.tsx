@@ -337,8 +337,21 @@ describe("RegistrationDepositDetailModal", () => {
     expect(rowById("registration-detail-cut")).toBeUndefined()
   })
 
+  it("holds the deposited row open while no read has named a gross", () => {
+    // The headline stands in for a figure the feed has not got; the row waits for the real one,
+    // the way the funder row does.
+    render(<RegistrationDepositDetailModal record={record()} {...base} amount="Deposit" />)
+    expect(rowById("registration-detail-deposited")).toBeUndefined()
+    expect(rowValue("Deposited")).toBe(rowValue("Funder"))
+    expect(rowValue("Deposited")).not.toBe("Deposit")
+  })
+
   const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
   const rowById = (id: string) => byTestId(id)?.textContent ?? undefined
+  /** A detail row's value, by its label: the row renders label and value as sibling spans. */
+  const rowValue = (label: string) =>
+    Array.from(container.querySelectorAll("span")).find((s) => s.textContent === label)
+      ?.nextElementSibling?.textContent ?? undefined
   const flush = () => act(() => new Promise((r) => setTimeout(r, 0)))
   type Gate = (opts?: unknown) => Promise<{ signal: AbortSignal; route?: string; reach: string }>
   const gatedRecovery = (then: () => unknown) =>

@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 //
-// Granted prices the deposit off the session's `tagEarned` and nothing else: not the invite
-// tallies, not a verified role, not a stored reservation.
+// Granted prices the deposit off the derived earned flag: the session, a recorded eligibility
+// claim and the polled friends count are one server fact, so any one of them earns the tag.
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { FRIENDS_FOR_FREE_TAG } from "../lib/rewards/constants"
+import { deriveTagEarned } from "../src/registration/tagEarned"
+import type { RoleId } from "../src/mocks"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -22,7 +24,9 @@ const state = vi.hoisted(() => ({
     inviteCountShareOnX: 0,
     tagEarned: false,
   },
-  verifiedRoles: [] as string[],
+  verifiedRoles: [] as RoleId[],
+  friendsReserved: 0,
+  tagEarned: false,
 }))
 vi.mock("../src/state/app", () => ({ useApp: () => state }))
 const bridge = vi.hoisted(() => ({ open: vi.fn(), mount: vi.fn() }))
@@ -49,6 +53,7 @@ beforeEach(() => {
     tagEarned: false,
   }
   state.verifiedRoles = []
+  state.friendsReserved = 0
   bridge.open.mockReset()
   localStorage.clear()
   container = document.createElement("div")
@@ -60,7 +65,16 @@ afterEach(() => {
   container.remove()
 })
 
-const render = async () => act(async () => root.render(<Granted />))
+// The provider derives the flag the screen reads; these cases set the three signals and let the
+// real helper decide.
+const render = async () => {
+  state.tagEarned = deriveTagEarned(
+    state.user.tagEarned,
+    state.verifiedRoles,
+    state.friendsReserved,
+  )
+  await act(async () => root.render(<Granted />))
+}
 const launch = () =>
   act(() => {
     ;[...container.querySelectorAll("button")]
@@ -76,7 +90,7 @@ describe("Granted", () => {
     expect(bridge.open).toHaveBeenCalledWith("alice", false)
   })
 
-  it("quotes the earned deposit once the server says the tag is earned", async () => {
+  it("quotes the earned deposit once the session says the tag is earned", async () => {
     state.user = { ...state.user, tagEarned: true }
     await render()
     expect(container.textContent).toContain(depositAmount("earned_tag"))
@@ -85,17 +99,24 @@ describe("Granted", () => {
     expect(bridge.open).toHaveBeenCalledWith("alice", true)
   })
 
-  // The invite tallies are a display counter.
-  it("does not re-derive the price from the invite tallies", async () => {
-    state.user = { ...state.user, inviteCountGeneral: FRIENDS_FOR_FREE_TAG }
+  it("quotes the earned deposit off a verified past zk.money role alone", async () => {
+    state.verifiedRoles = ["past-zk-user"]
     await render()
-    expect(container.textContent).toContain(depositAmount("standard"))
+    expect(container.textContent).toContain(depositAmount("earned_tag"))
     await launch()
-    expect(bridge.open).toHaveBeenCalledWith("alice", false)
+    expect(bridge.open).toHaveBeenCalledWith("alice", true)
   })
 
-  it("does not re-derive the price from a verified past zk.money role", async () => {
-    state.verifiedRoles = ["past-zk-user"]
+  it("quotes the earned deposit off the polled friends count alone", async () => {
+    state.friendsReserved = FRIENDS_FOR_FREE_TAG
+    await render()
+    expect(container.textContent).toContain(depositAmount("earned_tag"))
+    await launch()
+    expect(bridge.open).toHaveBeenCalledWith("alice", true)
+  })
+
+  it("stays standard one friend short of the threshold", async () => {
+    state.friendsReserved = FRIENDS_FOR_FREE_TAG - 1
     await render()
     expect(container.textContent).toContain(depositAmount("standard"))
     await launch()

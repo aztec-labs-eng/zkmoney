@@ -208,6 +208,32 @@ describe("SecureNameNoticeCard", () => {
     expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
   })
 
+  it("names a part-paid deposit while the total is still being priced", async () => {
+    // The portal cut is unread, so an earned tag has no total yet. What is already at the address
+    // is named meanwhile rather than left out.
+    h.deductions = undefined
+    h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor((Date.now() + 3 * DAY) / 1000),
+      fee: String(5n * 10n ** 17n),
+      minDeposit: String(45n * 10n ** 17n),
+      feeWaived: true,
+      depositAmount: String(4n * 10n ** 18n),
+    })
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, {}, record())
+    })
+    await render()
+    await settleReads()
+
+    const body = notice("secure-name-notice")!
+    expect(body).toContain(`${usd(4n * 10n ** 18n)} received`)
+    expect(body).not.toContain(due(askedTotal("earned_tag")))
+  })
+
   it("spins once the deposit is detected, instead of asking for it again", async () => {
     h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })

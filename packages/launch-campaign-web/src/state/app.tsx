@@ -14,6 +14,7 @@ import { ADMISSION_QUERY_KEY } from "../admission"
 import { fetchSessionUser } from "../auth"
 import { fetchClaimedRoles } from "../eligibility"
 import { prefetchInviteLinks, resetInviteLinks } from "../invites"
+import { deriveTagEarned } from "../registration/tagEarned"
 import {
   clearCompletionState,
   DEV_TOOLS_ENABLED,
@@ -43,6 +44,9 @@ interface AppState {
   screen: Screen
   user: WaitlistUser | null
   verifiedRoles: RoleId[]
+  /** What screens price and hand off from: `deriveTagEarned` over the session, the roles and the
+   * polled friends count. `user.tagEarned` is the session's own answer, one of the three. */
+  tagEarned: boolean
   tagShared: boolean
   flow: Flow
   /** True only for the render right after joining, so the celebration does not repeat on return. */
@@ -112,6 +116,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   } = useAdmission(signedIn)
   const friendsReserved =
     polledFriends ?? (user ? user.inviteCountGeneral + user.inviteCountShareOnX : 0)
+  const tagEarned = deriveTagEarned(user?.tagEarned, verifiedRoles, friendsReserved)
   const [devWindowOpen, setDevWindowOpen] = useState(false)
   const queryClient = useQueryClient()
 
@@ -308,6 +313,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       screen,
       user,
       verifiedRoles,
+      tagEarned,
       tagShared,
       flow,
       justJoined,
@@ -334,6 +340,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       screen,
       user,
       verifiedRoles,
+      tagEarned,
       tagShared,
       flow,
       justJoined,

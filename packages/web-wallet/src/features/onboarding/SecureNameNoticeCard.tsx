@@ -207,9 +207,14 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   const opening =
     spent === undefined || total === undefined ? undefined : total > spent ? total - spent : 0n
   const priced = spent === undefined ? undefined : `${label(spent)} fee`
+  // What the address already holds, stamped by the watcher. Named while the total is unread, so a
+  // part-paid deposit is acknowledged rather than left unmentioned.
+  const seen = terms?.depositAmount === undefined ? undefined : BigInt(terms.depositAmount)
   const split =
     total === undefined
-      ? "Confirming your deposit amount."
+      ? seen !== undefined && seen > 0n
+        ? `${label(seen)} received. Confirming your deposit amount.`
+        : "Confirming your deposit amount."
       : priced === undefined || opening === undefined
       ? `Deposit ${formatDepositDue(total, decimals)}.`
       : `Deposit ${formatDepositDue(total, decimals)}: ${priced} plus ${label(

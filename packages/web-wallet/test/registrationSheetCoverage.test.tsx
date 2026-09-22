@@ -60,6 +60,8 @@ let root: Root
 const termsValue = (id: string) =>
   container.querySelector(`[data-testid="deposit-terms-${id}"]`)?.textContent ?? undefined
 const payBlock = () => container.querySelector('[data-testid="pay-block"]')
+const summary = () =>
+  container.querySelector('[data-testid="registration-sheet-summary"]')?.textContent ?? ""
 
 const render = (
   over: Partial<typeof payment> & { received?: bigint; scheduleUnavailable?: boolean },
@@ -194,6 +196,21 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
   it("asks for nothing while the total is unsettled: no figure shown, none to pay", async () => {
     await render({ total: undefined, floor: undefined })
     expect(termsValue("total")).toBe(DEPOSIT_TERMS_PENDING)
+    expect(payBlock()).toBeNull()
+  })
+
+  it("names a part-paid deposit while the total is still unsettled", async () => {
+    // An earned tag's total waits on the portal cut. What is already at the address is named
+    // meanwhile, so a short deposit is not met with silence.
+    await render({
+      kind: "earned_tag",
+      total: undefined,
+      fee: undefined,
+      fpcCut: undefined,
+      floor: undefined,
+      received: dai(4),
+    })
+    expect(summary()).toContain(`The tag is free. ${seen(dai(4))} received.`)
     expect(payBlock()).toBeNull()
   })
 

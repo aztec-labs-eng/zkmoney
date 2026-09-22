@@ -174,7 +174,11 @@ function RegistrationSheetPayment({
         <Icon name="coins" size={20} color="#fff" />
         <span>
           {total === undefined ? (
-            <>{free ? "The tag is free. " : ""}Confirming your deposit amount.</>
+            <>
+              {free ? "The tag is free. " : ""}
+              {seen !== undefined ? `${got(seen)} received. ` : ""}
+              Confirming your deposit amount.
+            </>
           ) : remaining ? (
             <>
               {got(seen!)} of {due(total)} received. Send at least <strong>{due(remaining)}</strong>{" "}

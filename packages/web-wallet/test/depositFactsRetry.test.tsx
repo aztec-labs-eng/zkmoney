@@ -209,6 +209,25 @@ describe("DepositScreen — deposit quote", () => {
     })
   })
 
+  it("holds the funding controls while the quote is still out, with nothing to retry", async () => {
+    let land: (facts: typeof FACTS) => void = () => {}
+    loadDepositDisplayFacts.mockReturnValue(new Promise((resolve) => (land = resolve)))
+    gateway.pooledDepositAddress.mockResolvedValue(undefined)
+    l1.account = `0x${"a1".repeat(20)}`
+    await render()
+
+    const connect = () => container.querySelector<HTMLButtonElement>(".ww-deposit__connect")!
+    expect(connect().disabled).toBe(true)
+    expect(buttonNamed("Generate")?.disabled).toBe(true)
+    // Nothing has failed, so the row says pending and carries no note.
+    expect(container.querySelector("[data-testid='deposit-fee-unavailable']")).toBeNull()
+
+    await act(async () => land(FACTS))
+
+    expect(connect().disabled).toBe(false)
+    expect(buttonNamed("Generate")?.disabled).toBe(false)
+  })
+
   it("holds the address pill's copy while the fee is unread", async () => {
     loadDepositDisplayFacts.mockReturnValue(new Promise(() => {}))
     await render()
