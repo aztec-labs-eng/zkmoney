@@ -93,10 +93,7 @@ describe("planPublish", () => {
           classes: {
             [`0x${"1".repeat(64)}`]: {
               name: "sipaBroadcaster",
-              artifact: {
-                url: `https://cdn.staging.zk.money/artifacts/v5/${artifactSha}.json`,
-                sha256: artifactSha,
-              },
+              artifact: { sha256: artifactSha },
             },
           },
         },
@@ -116,7 +113,6 @@ describe("planPublish", () => {
     const result = plan({
       profilePath,
       stamp: false,
-      publicOrigin: "https://cdn.staging.zk.money",
       artifactManifestPaths: [manifestPath],
       artifactBlobPaths: [blobPath],
     })
@@ -131,6 +127,35 @@ describe("planPublish", () => {
     expect(result.objects[3].immutable).toBe(false)
     expect(result.objects.every((object) => /^[0-9a-f]{64}$/.test(object.sha256))).toBe(true)
     expect(result.requiredArtifactObjects).toEqual([])
+  })
+
+  it("takes checksum-only entries and refuses any named URL", () => {
+    const doc = stagingDoc()
+    const versionId = doc.current
+    const sha = "a".repeat(64)
+    const write = (artifact: Record<string, string>) => {
+      const body = JSON.stringify({
+        schemaVersion: "1",
+        profileId: doc.profileId,
+        versionId,
+        classes: { [`0x${"1".repeat(64)}`]: { name: "sipaBroadcaster", artifact } },
+      })
+      doc.versions[versionId].artifactManifestSha256 = createHash("sha256").update(body).digest("hex")
+      const dir = mkdtempSync(join(tmpdir(), "artifact-url-test-"))
+      const manifestPath = join(dir, `${versionId}.json`)
+      writeFileSync(manifestPath, body)
+      return {
+        profilePath: join(writeProfilesDir([doc]), `${doc.profileId}.json`),
+        stamp: false,
+        artifactManifestPaths: [manifestPath],
+      }
+    }
+    expect(plan(write({ sha256: sha })).requiredArtifactObjects).toEqual([
+      { key: `artifacts/v5/${sha}.json` },
+    ])
+    expect(() =>
+      plan(write({ sha256: sha, url: `https://cdn.staging.zk.money/artifacts/v5/${sha}.json` })),
+    ).toThrow(/names a URL/)
   })
 
   it("requires exact profile/manifest checksum agreement", () => {
@@ -152,7 +177,6 @@ describe("planPublish", () => {
       plan({
         profilePath: join(writeProfilesDir([doc]), `${doc.profileId}.json`),
         stamp: false,
-        publicOrigin: "https://cdn.staging.zk.money",
         artifactManifestPaths: [manifestPath],
       }),
     ).toThrow(/pins artifact manifest/)
@@ -180,7 +204,6 @@ describe("planPublish", () => {
 
     const result = plan({
       profilePath: join(writeProfilesDir([doc]), `${doc.profileId}.json`),
-      publicOrigin: "https://cdn.staging.zk.money",
       artifactManifestPaths: [manifestPath],
     })
     const manifestObject = result.objects.find((object) => object.key.startsWith("artifacts/"))!
@@ -222,13 +245,12 @@ describe("executePublish", () => {
     ).rejects.toThrow(/immutable/)
   })
 
-  it("verifies carried artifacts before writing anything", async () => {
-    const body = JSON.stringify({ artifact: "carried" })
-    const sha256 = createHash("sha256").update(body).digest("hex")
+  it("checks carried artifacts exist before writing anything", async () => {
+    const sha256 = createHash("sha256").update("carried").digest("hex")
     const calls: string[] = []
     const p = {
       ...plan(),
-      requiredArtifactObjects: [{ key: `artifacts/v5/${sha256}.json`, sha256 }],
+      requiredArtifactObjects: [{ key: `artifacts/v5/${sha256}.json` }],
     }
     const s3 = {
       send: async (command: unknown) => {
@@ -237,17 +259,14 @@ describe("executePublish", () => {
           constructor: { name: string }
         }
         calls.push(`${constructor.name}:${input.Key}`)
-        if (constructor.name === "GetObjectCommand") {
-          return { Body: { transformToString: async () => body } }
-        }
         return {}
       },
     }
     await executePublish(p, { s3 })
-    expect(calls[0]).toBe(`GetObjectCommand:artifacts/v5/${sha256}.json`)
+    expect(calls[0]).toBe(`HeadObjectCommand:artifacts/v5/${sha256}.json`)
     expect(calls[1]).toMatch(/^PutObjectCommand:/)
 
-    const missing = { send: async () => ({ Body: undefined }) }
-    await expect(executePublish(p, { s3: missing })).rejects.toThrow(/missing or differs/)
+    const missing = { send: async () => Promise.reject(new Error("NotFound")) }
+    await expect(executePublish(p, { s3: missing })).rejects.toThrow("NotFound")
   })
 })
