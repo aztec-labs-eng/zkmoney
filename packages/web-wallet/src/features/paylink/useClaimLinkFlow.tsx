@@ -47,10 +47,11 @@ export interface ClaimLinkFlow {
  * sheet for the beats that need the user present (Google sign-in, the zkJWT prove, the passkey).
  * The passkey ceremony is the last of those, so the sheet closes as it ends: the proof finishes
  * with no UI attached, and the notifications panel opens on the live row that carries it — the
- * same hand-off a send makes. Success and failure land on that row. The stash clears on decline or
- * success, so only an unresolved claim re-prompts; a mount that finds its claim already running
- * shows nothing, because the row owns it. Either flavor can instead burn to Ethereum: that runs as
- * a withdrawal, whose stored record carries its own live row.
+ * same hand-off a send makes. Success and failure land on that row; a failure before the hand-off
+ * also reopens the prompt behind an error sheet, since the prompt is the retry. The stash clears on
+ * decline or success, so only an unresolved claim re-prompts; a mount that finds its claim already
+ * running shows nothing, because the row owns it. Either flavor can instead burn to Ethereum: that
+ * runs as a withdrawal, whose stored record carries its own live row.
  */
 
 /** Fragments with a claim in flight. Module-level so a claim outlives the mount that started it. */
@@ -122,6 +123,9 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   const [l1Open, setL1Open] = useState(false)
   // The fragment this mount is showing; a claim whose fragment no longer matches is obsolete.
   const shown = useRef<string | null>(null)
+  // Set as the sheet leaves, ahead of the re-render that clears `shown`: from then on the row alone
+  // reports the claim, so a failure landing in that gap cannot reopen the prompt.
+  const handedOff = useRef(false)
 
   useEffect(() => {
     shown.current = fragment
@@ -159,6 +163,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     if (!claiming) return
     const onSigning = () => setBeat("signing")
     const handOff = () => {
+      handedOff.current = true
       openNotificationsPanel()
       onDone()
     }
@@ -210,12 +215,13 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       return
     }
     const owned = fragment
-    const live = () => shown.current === owned
+    const live = () => shown.current === owned && !handedOff.current
     // The hand-off means the rest of the claim outlives this mount; every branch below has to
     // reach the user through the notification row, not component state.
     const progress = trackClaimProgress(
       link.amount ? `$${link.amount} via paylink` : "Paylink claim",
     )
+    handedOff.current = false
     running.add(owned)
     setClaiming(true)
     setBeat(undefined)
@@ -237,8 +243,9 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
           if (live()) setClaiming(false)
           return
         }
-        progress.fail(claimFailureMessage(e))
-        // Failed before the hand-off: the reopened prompt is the retry.
+        const message = claimFailureMessage(e)
+        progress.fail(message)
+        // Failed before the hand-off: the reopened prompt is the retry, and the sheet says why.
         if (!live()) return
         setClaiming(false)
         if (e instanceof EmailMismatchError) {
@@ -249,6 +256,8 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
             message: PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
             context: "paylink:claim",
           })
+        } else {
+          showReportableError(e, "paylink:claim", { title: "Claim failed", message })
         }
       },
     )
