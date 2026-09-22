@@ -97,6 +97,24 @@ describe("paylink registration funding", () => {
     expect(slice?.amount).toBe(BURN)
     expect(slice?.processorTip).toBe(WITHDRAW_PROCESSOR_TIP)
     expect(slice?.proverTip).toBe(GOLDEN_TICKET_PROVER_TIP)
+    expect(slice?.fundingCut).toBe(CUT)
+    expect(slice?.target).toBe(dai(0.61))
+  })
+
+  it("refuses lapsed terms and an unpublished address before pricing anything", async () => {
+    const lapsed = Math.floor(Date.now() / 1000) - 60
+    terms({ deadline: lapsed })
+    expect(await refusal(registrationSlice(deps, noteAmount, true))).toBe("expired")
+    // The clock the caller passes decides, not the wall clock alone.
+    expect((await registrationSlice(deps, noteAmount, true, lapsed * 1000 - 1))?.amount).toBe(BURN)
+    terms()
+    await store.upsert(account, { broadcast: false })
+    expect(await refusal(registrationSlice(deps, noteAmount, true))).toBe("unpublished")
+    expect(h.fundingCut).toHaveBeenCalledOnce()
+    // A deadline of zero is a stamp with no reservation behind it, not a lapse.
+    await store.upsert(account, { broadcast: true })
+    terms({ deadline: 0 })
+    expect((await registrationSlice(deps, noteAmount, true))?.amount).toBe(BURN)
   })
 
   it("funds a signed minimum above the cut once, never on top of the cut", async () => {
