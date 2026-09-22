@@ -42,6 +42,7 @@ says otherwise.
 | Name-check verdicts      | Trends, breakdown `status` — how often the first pick is already taken/blocked                                                                                    | `campaign_name_checked`                                                                              |
 | Free-window share        | Trends, breakdown `fee_waived` — reserved under the waiver vs paying                                                                                              | `campaign_reserved`                                                                                  |
 | Queue → granted → launch | Funnel — the post-reserve wait resolving into a wallet entry; join with the wallet's `onboarding_started (entry=campaign)` panel (ULT-777) for the cross-app read | `campaign_queue_viewed` → `campaign_granted_seen` → `campaign_launch_app_clicked`                    |
+| Earned entries seen      | Trends over both — how often a visit reaches the past-user verified screen or the three-friends Tag Claimed screen; each fires once per page load                 | `campaign_verified_seen`, `campaign_tag_claimed_seen`                                                |
 
 ### 7. Campaign — queue mechanics (forwarded facts)
 

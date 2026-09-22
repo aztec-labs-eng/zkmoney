@@ -81,6 +81,8 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "campaign_reserve_failed",
   "campaign_queue_viewed",
   "campaign_granted_seen",
+  "campaign_verified_seen",
+  "campaign_tag_claimed_seen",
   "campaign_launch_app_clicked",
   // Campaign crossing + admission gate + registration deposit (ULT-777).
   "admission_checked",
