@@ -60,7 +60,7 @@ const HASH = `0x${"93".repeat(32)}`
 
 const plain: ActivityRowView = {
   id: HASH,
-  counterparty: "Private Money",
+  counterparty: "Unknown sender",
   timestamp: "1 May, 12:00",
   timestampMs: Date.UTC(2026, 4, 1, 12, 0),
   amount: "+$100.00",
@@ -118,7 +118,7 @@ describe("TxDetailModal", () => {
     await show(<TxDetailModal row={plain} onClose={onClose} />)
 
     expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Received")
-    expect(container.querySelector(".ww-pay__handle")?.textContent).toBe("Private Money")
+    expect(container.querySelector(".ww-pay__handle")?.textContent).toBe("Unknown sender")
     expect(labels()).toEqual(["Type", "Amount", "Date", "Tx hash", "Status"])
     expect(value("Type")).toBe("Receive")
     expect(value("Amount")).toBe("$100.00")

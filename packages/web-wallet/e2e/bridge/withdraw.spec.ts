@@ -51,7 +51,7 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
 
   // Amount sheet: the typed figure is what lands, and the processor tip is charged on top.
   await page.getByPlaceholder(/^Minimum/).fill(WITHDRAW_AMOUNT)
-  await page.getByRole("button", { name: "Withdraw money" }).click()
+  await page.getByRole("button", { name: "Withdraw funds" }).click()
   await expect(page.getByText("To", { exact: true })).toBeVisible()
   const confirm = page.getByRole("button", { name: "Confirm withdrawal" })
   await expect(confirm).toBeEnabled({ timeout: 120_000 })

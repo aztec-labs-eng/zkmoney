@@ -228,7 +228,7 @@ function sendLabel(to: string | undefined, contact: ContactRow | undefined): str
 function receiveLabel(from: string | undefined, contact: ContactRow | undefined): string {
   if (contact) return contact.name
   if (isZeroAddress(from)) return "Faucet"
-  if (!from || validateAddress(from)) return "Private Money"
+  if (!from || validateAddress(from)) return "Unknown sender"
   return from
 }
 

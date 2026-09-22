@@ -377,7 +377,7 @@ export function WithdrawToWalletModal({
             )}
           </div>
           <PrimaryGradientButton
-            title="Withdraw money"
+            title="Withdraw funds"
             isDisabled={!valid || overspent || !cleared}
             onClick={() => setPhase("confirm")}
             style={{ width: "100%", height: 48 }}

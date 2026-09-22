@@ -154,7 +154,7 @@ describe("WithdrawToWalletModal — swap fee note", () => {
     // 3 DAI tip on a 12 DAI burn: 25%.
     await type("12")
     expect(container.textContent).toMatch(HIGH_TIP_WARNING)
-    expect(button("Withdraw money")?.disabled).toBe(false)
+    expect(button("Withdraw funds")?.disabled).toBe(false)
 
     await type("50")
     expect(container.textContent).not.toMatch(HIGH_TIP_WARNING)
@@ -170,14 +170,14 @@ describe("WithdrawToWalletModal — swap fee note", () => {
       (f) => f.querySelector("span")?.textContent === "Fee",
     )
     expect(fee?.querySelector("b")?.textContent).toBe("$--")
-    expect(button("Withdraw money")?.disabled).toBe(true)
+    expect(button("Withdraw funds")?.disabled).toBe(true)
   })
 
   it("commits the simulated tip and estimate the confirm step showed", async () => {
     await mount()
     await type("50")
     expect(container.textContent).toContain(`Includes ${formatUnits(3n * 10n ** 18n, 18)} DAI`)
-    await act(async () => button("Withdraw money")!.click())
+    await act(async () => button("Withdraw funds")!.click())
     await act(async () => button("Confirm withdrawal")!.click())
 
     expect(submit).toHaveBeenCalledTimes(1)

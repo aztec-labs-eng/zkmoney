@@ -184,7 +184,7 @@ describe("WithdrawToWalletModal", () => {
   it("burns the typed amount plus the whole fee and carries the wallet name", async () => {
     await type("2")
     expect(container.textContent).toContain("$2.35")
-    await click("Withdraw money")
+    await click("Withdraw funds")
     await click("Confirm withdrawal")
     expect(submit).toHaveBeenCalledTimes(1)
     const [, recipient, charged, , alias] = submit.mock.calls[0]
@@ -200,7 +200,7 @@ describe("WithdrawToWalletModal", () => {
         .find((f) => f.querySelector("span")?.textContent === label)
         ?.querySelector("b")?.textContent
     expect(row("Fee")).toBe(`+$${FEE}`)
-    await click("Withdraw money")
+    await click("Withdraw funds")
     expect(row("You receive")).toBe("$2.00")
     expect(row("Total")).toBe("$2.35")
   })
@@ -225,7 +225,7 @@ describe("WithdrawToWalletModal", () => {
     })
 
     expect(input().placeholder).toBe("Minimum $1")
-    expect(button("Withdraw money").disabled).toBe(false)
+    expect(button("Withdraw funds").disabled).toBe(false)
   })
 
   it("says why the direct route has no figure when the portal's cut cannot be read", async () => {
@@ -243,7 +243,7 @@ describe("WithdrawToWalletModal", () => {
         ?.querySelector("b")?.textContent
     expect(row("Fee")).toBe("$--")
     expect(container.textContent).toContain(FEE_UNAVAILABLE_COPY)
-    expect(button("Withdraw money").disabled).toBe(true)
+    expect(button("Withdraw funds").disabled).toBe(true)
   })
 
   it("closes a swap route whose fee cannot be simulated instead of guessing one", async () => {
@@ -260,13 +260,13 @@ describe("WithdrawToWalletModal", () => {
     // estimate directly above it. The estimate is the only honest statement of what a swap delivers.
     expect(container.textContent).not.toContain("You receive")
     // No simulated tip, nothing to commit the escrow to: the route is closed, not defaulted.
-    expect(button("Withdraw money").disabled).toBe(true)
+    expect(button("Withdraw funds").disabled).toBe(true)
     expect(submit).not.toHaveBeenCalled()
   })
 
   it("keeps the dollar You receive row on the direct DAI route", async () => {
     await type("2")
-    await click("Withdraw money")
+    await click("Withdraw funds")
     expect(container.textContent).toContain("You receive")
     expect(container.textContent).toContain("$2.00")
   })
@@ -275,13 +275,13 @@ describe("WithdrawToWalletModal", () => {
     await click("MAX")
     expect(input().value).toBe("3.76")
     expect(container.textContent).not.toContain("Balance not enough")
-    expect(button("Withdraw money").disabled).toBe(false)
+    expect(button("Withdraw funds").disabled).toBe(false)
   })
 
   it("blocks a charged total above the balance by one atomic unit", async () => {
     balance.walletAsset = { balance: 4.11, balanceAtomic: parseUnits("4.11", 18) - 1n }
     await type("3.76")
-    expect(button("Withdraw money").disabled).toBe(true)
+    expect(button("Withdraw funds").disabled).toBe(true)
   })
 
   it("hands off to the notification bar once the passkey ceremony ends", async () => {
@@ -289,7 +289,7 @@ describe("WithdrawToWalletModal", () => {
     let settle: (record: unknown) => void = () => {}
     submit.mockImplementation(() => new Promise((resolve) => (settle = resolve)))
     await type("2")
-    await click("Withdraw money")
+    await click("Withdraw funds")
     await click("Confirm withdrawal")
 
     // The prepare beat holds the user until the ceremony starts, then names what it is waiting on.
@@ -313,9 +313,9 @@ describe("WithdrawToWalletModal", () => {
 
   it("refuses amounts the decimal-safe parse rejects even when parseFloat accepts them", async () => {
     await type("10,5")
-    expect(button("Withdraw money").disabled).toBe(true)
+    expect(button("Withdraw funds").disabled).toBe(true)
     await type("1e2")
-    expect(button("Withdraw money").disabled).toBe(true)
+    expect(button("Withdraw funds").disabled).toBe(true)
   })
 
   it("does not report cancellation when completion closes the modal without signing", async () => {
@@ -328,7 +328,7 @@ describe("WithdrawToWalletModal", () => {
     )
     onDone.mockImplementation(() => root.render(null))
     await type("2")
-    await click("Withdraw money")
+    await click("Withdraw funds")
     await click("Confirm withdrawal")
     await act(async () => settle({ localId: "w1" }))
     expect(container.textContent).toBe("")
@@ -345,7 +345,7 @@ describe("WithdrawToWalletModal", () => {
       return { localId: "w1" }
     })
     await type("2")
-    await click("Withdraw money")
+    await click("Withdraw funds")
     await click("Confirm withdrawal")
     await click("Cancel")
     await act(async () => continueWithdrawal())
@@ -369,7 +369,7 @@ describe("WithdrawToWalletModal", () => {
       })
     })
     await type("2")
-    await click("Withdraw money")
+    await click("Withdraw funds")
     await clickConfirm()
 
     // Cancelled while the button still offers it, but the burn got away before any stage landed.
@@ -392,7 +392,7 @@ describe("WithdrawToWalletModal", () => {
       })
     })
     await type("2")
-    await click("Withdraw money")
+    await click("Withdraw funds")
     await click("Confirm withdrawal")
     const cancel = button("Cancel")
     expect(cancel.disabled).toBe(false)

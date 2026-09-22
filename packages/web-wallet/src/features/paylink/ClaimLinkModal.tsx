@@ -70,7 +70,7 @@ export function ClaimLinkModal({
                 ? "Someone already claimed these funds — this link can't be claimed again."
                 : link.flavor === "email"
                 ? `Confirm ${link.email ?? "your email"} to securely receive funds in your account`
-                : "Accept to receive money in your account"}
+                : "Accept to receive funds in your account"}
             </span>
           </div>
         </div>

@@ -150,7 +150,7 @@ describe("useClaimLinkFlow", () => {
     expect(container.textContent).toContain("Unclaimed")
     expect(container.textContent).toContain("$100")
     expect(container.textContent).toContain("Claim your payment")
-    expect(container.textContent).toContain("Accept to receive money in your account")
+    expect(container.textContent).toContain("Accept to receive funds in your account")
     expect(button("Decline")).toBeDefined()
     expect(button("Accept")).toBeDefined()
     expect(container.textContent).toContain("Today, 14:32")

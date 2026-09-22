@@ -184,7 +184,7 @@ describe("phone Home rail alternatives", () => {
       for (const text of [
         "Invite friends",
         "iOS app release",
-        "Send money via paylink",
+        "Send funds via paylink",
         "Share your @tag",
       ]) {
         expect(host.textContent!.includes(text)).toBe(!phone)

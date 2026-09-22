@@ -167,7 +167,7 @@ export function RequestPaylinkModal({
               onChange={setNote}
             />
             <PrimaryGradientButton
-              title="Request money"
+              title="Request funds"
               isDisabled={parsedAmount === null}
               onClick={() => setStep("review")}
             />

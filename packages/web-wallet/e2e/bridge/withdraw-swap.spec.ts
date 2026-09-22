@@ -117,7 +117,7 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   // The registration change is credited by note discovery after onboarding settles, so the
   // overspend gate can still be up when the amount goes in; under --no-ticker (CI) the credit only
   // ripens with mined L2 blocks, so drive between checks.
-  const withdrawMoney = amountDialog.getByRole("button", { name: "Withdraw money" })
+  const withdrawMoney = amountDialog.getByRole("button", { name: "Withdraw funds" })
   for (let i = 0; i < 12 && !(await withdrawMoney.isEnabled()); i++) {
     await mineBlocks(2)
     await page.waitForTimeout(30_000)
