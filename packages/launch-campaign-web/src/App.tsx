@@ -1,5 +1,4 @@
-import { Backdrop } from "./components/Chrome"
-import { Spinner } from "./components/Modal"
+import { BootSplash } from "./components/BootSplash"
 import { DevPanel } from "./dev/DevPanel"
 import { DevWindow } from "./dev/DevWindow"
 import { DEV_TOOLS_ENABLED } from "./mocks"
@@ -14,22 +13,11 @@ import { Verified } from "./screens/Verified"
 import { Waitlist } from "./screens/Waitlist"
 import { AppProvider, useApp } from "./state/app"
 
-/** Boot fallback for a restored session (this SPA's stand-in for a Suspense fallback): shown
- * until get-session answers, so no screen ever paints placeholder identity. */
-function BootSplash() {
-  return (
-    <div className="lcw-screen">
-      <Backdrop dim />
-      <div className="lcw-signing-in">
-        <Spinner size={40} />
-      </div>
-    </div>
-  )
-}
-
 function Shell() {
   const { screen, flow, admissionStatus, devWindowOpen, completingSignIn, booting, user, friendsReserved } =
     useApp()
+  // A restored session paints nothing until get-session answers, so no screen shows placeholder
+  // identity.
   if (booting) return <BootSplash />
   // The third friend earns the tag: that user never sees Tag Reserved again. Friends count from
   // the moment they reserve, the same ledger the invite sheet quotes.

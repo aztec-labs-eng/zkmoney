@@ -46,6 +46,20 @@ export function openWalletEnter(): void {
   window.location.assign(`${walletBaseUrl()}/enter`)
 }
 
+/**
+ * Whether this document was navigated to from the wallet. The browser names the origin that sent
+ * a top-level navigation, and no other site can name the wallet's. No referrer (a typed URL, a
+ * policy that strips it) reads as not from the wallet.
+ */
+export function arrivedFromWallet(referrer = document.referrer): boolean {
+  if (!referrer) return false
+  try {
+    return new URL(referrer).origin === walletOrigin()
+  } catch {
+    return false
+  }
+}
+
 /** The wallet's origin: where the bridge frame loads from and the only target it is posted to. */
 export function walletOrigin(): string {
   return walletOriginFrom(walletBaseUrl())

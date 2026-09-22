@@ -10,6 +10,15 @@ export function rememberCampaignSession(): void {
   }
 }
 
+/** No later load restores the server session, whether or not its cookie still stands. */
+export function forgetCampaignSession(): void {
+  try {
+    localStorage.removeItem(SESSION_RP_KEY)
+  } catch {
+    // Nothing stored means nothing to forget.
+  }
+}
+
 export function hasCurrentCampaignSession(): boolean {
   try {
     return localStorage.getItem(SESSION_RP_KEY) === selectWebPasskeyRpId(import.meta.env)

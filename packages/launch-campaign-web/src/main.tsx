@@ -10,7 +10,9 @@ import { App } from "./App"
 import { captureInviteParam } from "./invites"
 import { captureTrafficSource } from "./lib/trafficSource"
 import { preloadImages } from "./preloadImages"
-import { arrivedSignedOut, completeSignOut } from "./signedOut"
+import { arrivedFromWallet } from "./registration/handoff"
+import { readWalletArrival, WalletArrival } from "./WalletArrival"
+import { stripWalletSignIn } from "./walletSignIn"
 import { wagmiAdapter } from "./wallet/config"
 
 // Source first: it reads ?invite before captureInviteParam strips it.
@@ -23,21 +25,22 @@ if (discardIncompatibleCampaignSession()) {
   clearCompletionState()
 }
 
+// A sign-in proof is single-use and leaves the URL before anything else runs; the signed-out
+// marker stays until the sign-out lands (WalletArrival).
+const arrival = readWalletArrival()
+if (arrival?.kind === "sign-in") stripWalletSignIn()
+const fromWallet = arrival !== null && arrivedFromWallet()
+
 const queryClient = new QueryClient()
 
-// The session the wallet asked us to end goes before the first paint: the shell reads the joined
-// flag as it mounts, and a user-bearing screen must never flash for someone on their way out.
-async function start() {
-  if (arrivedSignedOut()) await completeSignOut()
-  createRoot(document.getElementById("root")!).render(
-    <StrictMode>
-      <WagmiProvider config={wagmiAdapter.wagmiConfig}>
-        <QueryClientProvider client={queryClient}>
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <WagmiProvider config={wagmiAdapter.wagmiConfig}>
+      <QueryClientProvider client={queryClient}>
+        <WalletArrival arrival={arrival} fromWallet={fromWallet}>
           <App />
-        </QueryClientProvider>
-      </WagmiProvider>
-    </StrictMode>,
-  )
-}
-
-void start()
+        </WalletArrival>
+      </QueryClientProvider>
+    </WagmiProvider>
+  </StrictMode>,
+)
