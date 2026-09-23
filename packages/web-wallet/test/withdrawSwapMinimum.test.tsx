@@ -182,7 +182,7 @@ describe("WithdrawToWalletModal — swap floor", () => {
     const fee = Array.from(container.querySelectorAll(".ww-deposit__fact")).find(
       (f) => f.querySelector("span")?.textContent === "Fee",
     )
-    expect(fee?.querySelector("b")?.textContent).toBe(usdFigure(formatUnits(FLOOR, 18)))
+    expect(fee?.querySelector("b")?.textContent).toBe(`-${usdFigure(formatUnits(FLOOR, 18))}`)
     expect(container.textContent).toContain("Includes 3 DAI for L1 gas")
   })
 })

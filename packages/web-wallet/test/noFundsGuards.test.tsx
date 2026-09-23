@@ -236,7 +236,7 @@ describe.each([
       expect(c.querySelector("input")).toBeTruthy()
     },
   },
-])("$name — overspend gate", ({ render, amountInput, cta, prep, feeOnTop = 0 }) => {
+])("$name — overspend gate", ({ render, amountInput, cta, prep }) => {
   let container: HTMLDivElement
   let root: Root
 
@@ -273,7 +273,7 @@ describe.each([
     balance.walletBalance = "10.00"
     await type("25")
     expect(cta(container).disabled).toBe(true)
-    await type(String(10 - feeOnTop))
+    await type("10")
     expect(cta(container).disabled).toBe(false)
     expect(container.textContent).not.toMatch(/Not enough funds|Balance not enough/)
   })
