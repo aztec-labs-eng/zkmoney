@@ -29,6 +29,11 @@
  * (WebKit 297779, a system component bug fixed in 26.1), but taking the glow out of the viewport's
  * frame moves the desktop sidebar's own layout enough to break the laptop sign-out walk.
  */
+/* Rasterized from glow.svg, which stays as the source. The vector's four feGaussianBlurs over a
+   2374x1323 filter region cost ~100ms of rasterization per paint, again on every repaint over it —
+   opening the drawer, or landing on Home, where the old object-fit:none tripled the area. Nothing
+   in it is sharper than a 66px blur, so a quarter-size file upscales with no visible loss. Both
+   sizes below are CSS pixels, which is what frees the file to be small. */
 .ww-shell__glow {
   position: fixed;
   top: 0;
@@ -40,6 +45,9 @@
   pointer-events: none;
   z-index: -1;
   will-change: transform;
+  background-image: url("../assets/home/glow.webp");
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
 }
 
 .ww-brand {
@@ -1165,8 +1173,8 @@
     height: 40px;
   }
   .ww-shell--home > .ww-shell__glow {
-    object-fit: none;
-    object-position: calc(50% + 41.12px) 71.36px;
+    background-size: 2373.95px 1322.55px;
+    background-position: calc(50% + 41.12px) 71.36px;
   }
   .ww-shell--home .ww-content {
     padding: calc(15px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right))
@@ -4656,11 +4664,11 @@
     padding: var(--ww-safe-area-top) calc(24px + var(--ww-safe-area-right))
       calc(24px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
   }
-  /* Web Figma 10231:67228: retain the SVG's filter bounds inside its 1280×749 frame. */
+  /* Web Figma 10231:67228: draw the glow at its full 2374×1323 inside the 1280×749 frame. */
   .ww-shell:has(.ww-contacts) .ww-shell__glow {
     top: 0;
-    object-fit: none;
-    object-position: calc(50% + 41.12px) 71.36px;
+    background-size: 2373.95px 1322.55px;
+    background-position: calc(50% + 41.12px) 71.36px;
   }
   .ww-panel.ww-contacts .ww-contacts__head {
     display: grid;
