@@ -84,11 +84,11 @@ For further information on zk.money, please refer to <https://docs.zk.money/> (�
 case of any inconsistencies between zk.money as described in these Terms or zk.money docs, the
 zk.money docs shall prevail at all times.
 
-### Key Features of the Services
+### Key Features of zk.money
 
-- **Non-custodial.** The Services are non-custodial and self-directed. Obsidion Labs does not
+- **Non-custodial.** zk.money is non-custodial and self-directed. Obsidion Labs does not
   custody or control users’ Digital Assets, nor does it have access to or hold private keys. We are
-  not a counterparty to transactions that are conducted through the Services. We cannot access,
+  not a counterparty to transactions that are conducted through zk.money. We cannot access,
   transfer, recover, reverse, or freeze your Digital Assets on your behalf. You are solely
   responsible for correctly identifying intended recipients of your Digital Assets.
 - **Non-controlling.**
@@ -98,7 +98,7 @@ zk.money docs shall prevail at all times.
     and infrastructure enhancements; (b) requires multisig authorization and cannot be exercised
     unilaterally by any single party; and (c) does not give any party the ability to access, freeze,
     seize, or redirect user funds.
-  - The Services function solely as infrastructure. Obsidion Labs is not a party to, or required to
+  - zk.money functions solely as infrastructure. Obsidion Labs is not a party to, or required to
     execute or facilitate, any transfer between users; transfers occur directly between users
     through the operation of software.
   - Relayer functionality, where used, may be operated by independent third parties, including users
@@ -106,7 +106,7 @@ zk.money docs shall prevail at all times.
     relayer activity.
 
 - **Transaction Limits.** Transactions conducted through immutable smart contracts and associated
-  with the Services may be subject to limits on transaction volume, value, and frequency (the
+  with zk.money may be subject to limits on transaction volume, value, and frequency (the
   “Transaction Limits”). The per-transaction Transaction Limits on deposits, transfers, and
   withdrawals are capped at two thousand five hundred dollars (US$2,500) per transaction. Daily
   Transaction Limits for aggregate deposits are capped at fifty thousand dollars (US$50,000) per
