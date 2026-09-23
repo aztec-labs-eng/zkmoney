@@ -3476,6 +3476,28 @@
   align-items: center;
   gap: 4px;
 }
+/* Fund-a-new-wallet: the lede above the form, and the entry point into it. */
+.ww-withdraw__lede {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+.ww-withdraw__newwallet {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-faint);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  text-align: left;
+}
+.ww-withdraw__newwallet b {
+  color: var(--text-primary);
+}
+
 .ww-withdraw__warning {
   margin: 0;
   padding: 10px 12px;

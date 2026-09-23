@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { useLocation } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { getAddress, isAddress, type Address } from "viem"
 import {
   ContactStorage,
@@ -24,6 +24,7 @@ import {
   withdrawalFeeDisplay,
 } from "./withdrawQuote"
 import { useEthRecipientHasCode } from "./ethRecipientCheck"
+import { hasWithdrawnTo, holdsEth, useRecipientEthBalance } from "./recipientFreshness"
 import { WithdrawalAssetPicker } from "./WithdrawalAssetPicker"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import ethIcon from "../../assets/deposit/ethereum.webp"
@@ -58,19 +59,28 @@ export function useSavedL1Wallets(): SavedL1Wallet[] {
 }
 
 /**
+ * `fund-new-wallet` is the same withdrawal aimed at an address that has never been used: it leads
+ * with ETH because a new address has no gas, and it says so when the address looks used already.
+ */
+export type WithdrawMode = "withdraw" | "fund-new-wallet"
+
+/**
  * Withdraw to L1: name (optional) + recipient address — typed, pasted, picked from the connected
  * wallet, or picked from a saved L1 wallet — then amount → confirm → sponsored burn in
  * `WithdrawToWalletModal`. Finalization is oxide's relayer; the detail sheet that opens on success
  * tracks the record through the same phases the Activity tab shows.
  */
-export function WithdrawScreen() {
+export function WithdrawScreen({ mode = "withdraw" }: { mode?: WithdrawMode } = {}) {
+  const funding = mode === "fund-new-wallet"
+  const navigate = useNavigate()
   const config = getConfig()
   const location = useLocation()
   // Prefill from contact-detail navigation; the form's own isAddress gate validates it.
   const prefill = (location.state ?? {}) as { recipient?: string; alias?: string }
   const [walletName, setWalletName] = useState(prefill.alias ?? "")
   const [recipient, setRecipient] = useState(prefill.recipient ?? "")
-  const [receiveAsset, setReceiveAsset] = useState<WithdrawalReceiveAsset>("DAI")
+  // A new address holds no gas, so anything but ETH lands as value it cannot move.
+  const [receiveAsset, setReceiveAsset] = useState<WithdrawalReceiveAsset>(funding ? "ETH" : "DAI")
   const [amountOpen, setAmountOpen] = useState(false)
   // The record just submitted; the detail sheet tracks its live store row from here.
   const [done, setDone] = useState<WithdrawalRecord>()
@@ -98,6 +108,11 @@ export function WithdrawScreen() {
   const feeDisplay = withdrawalFeeDisplay(quote)
   const feeUnavailable = quote.status === "unavailable"
   const ethRecipientIsContract = useEthRecipientHasCode(recipient, receiveAsset === "ETH")
+  // Advisory only, and only where freshness is the point: both say the address looks used, and
+  // neither can prove it is not — a history this browser never saw leaves no trace here.
+  const withdrawnBefore = funding && hasWithdrawnTo(records, recipient)
+  const recipientEth = useRecipientEthBalance(recipient, funding)
+  const recipientHoldsEth = funding && holdsEth(recipientEth)
   // Screen the recipient once it parses as an address; typing and the picks all land here.
   const {
     verdict: screening,
@@ -114,10 +129,10 @@ export function WithdrawScreen() {
   // Connecting is itself a pick: fill the row, leaving anything typed or prefilled alone.
   const connected = l1.account
   useEffect(() => {
-    if (!connected) return
+    if (!connected || funding) return
     setRecipient((r) => r || connected)
     setWalletName((n) => n || l1.walletName || "")
-  }, [connected])
+  }, [connected, funding])
 
   const pick = (wallet: SavedL1Wallet) => {
     setRecipient(wallet.address)
@@ -136,8 +151,14 @@ export function WithdrawScreen() {
     <div className="ww-panel ww-deposit ww-withdraw">
       <div className="ww-deposit__stealth">
         <GradientText size={24} weight={700}>
-          Withdraw
+          {funding ? "Fund a new wallet" : "Withdraw"}
         </GradientText>
+        {funding && (
+          <p className="ww-withdraw__lede">
+            Send ETH to an address you have just created, so it arrives able to transact. Using a
+            brand-new address is what keeps this withdrawal unlinked from your others.
+          </p>
+        )}
 
         <div className="ww-deposit__fields">
           <label className="ww-withdraw__field">
@@ -201,6 +222,18 @@ export function WithdrawScreen() {
               onRetry={rescreen}
             />
           )}
+          {withdrawnBefore && (
+            <p className="ww-withdraw__warning" role="status">
+              You have withdrawn to this address before, so this withdrawal can be linked to that
+              one. Use a new address to keep them apart. This only covers withdrawals made in this
+              browser.
+            </p>
+          )}
+          {recipientHoldsEth && (
+            <p className="ww-withdraw__warning" role="status">
+              This address already holds ETH, so it is not a new wallet. You can still send here.
+            </p>
+          )}
           {ethRecipientIsContract && (
             <p className="ww-withdraw__warning" role="status">
               This address is a contract. The ETH route pays it with a plain transfer, and a
@@ -236,6 +269,15 @@ export function WithdrawScreen() {
               <SwapFeeNote state={quote} />
             )}
           </div>
+          {!funding && (
+            <button
+              type="button"
+              className="zkm-btn-reset ww-withdraw__newwallet"
+              onClick={() => navigate("/withdraw/new-wallet")}
+            >
+              Funding a wallet you just created? <b>Send it ETH for gas</b>
+            </button>
+          )}
           <PrimaryGradientButton
             title="Continue"
             isDisabled={!validRecipient || !recipientCleared || feeUnavailable}
@@ -245,7 +287,7 @@ export function WithdrawScreen() {
         </div>
       </div>
 
-      {!bridgeMode && (
+      {!bridgeMode && !funding && (
         <>
           <div className="ww-deposit__or">
             <hr className="ww-divider" />
