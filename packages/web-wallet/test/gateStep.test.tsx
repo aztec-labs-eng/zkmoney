@@ -45,7 +45,7 @@ const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-tes
 const click = (testId: string) => act(() => byTestId(testId)!.click())
 
 /** A gate holding with `prompt`, its `proceed` a spy. */
-const holding = (prompt: "phone-steps" | "approve-again") => {
+const holding = (prompt: "phone-steps" | "sign-in" | "approve-again") => {
   const proceed = vi.fn()
   const state: Extract<GateState, { kind: "awaiting-action" }> = {
     kind: "awaiting-action",
@@ -84,7 +84,7 @@ describe("GateStep", () => {
       root.render(<GateStep state={state} onCancel={onCancel} cancelLabel="Stop" />),
     )
     expect(byTestId("approve-again")).not.toBeNull()
-    expect(byTestId("phone-steps")).toBeNull()
+    expect(byTestId("sign-in-sheet")).toBeNull()
     expect(container.textContent).toContain("approve twice")
     expect(byTestId("approve-again-cancel")!.textContent).toBe("Stop")
     await click("approve-again-continue")
@@ -93,23 +93,24 @@ describe("GateStep", () => {
     expect(onCancel).toHaveBeenCalledTimes(1)
   })
 
-  it("the phone steps: Continue proceeds with no route", async () => {
-    const { state, proceed } = holding("phone-steps")
+  it("a sign-in shows the bare Sign in sheet, and Continue proceeds with no route", async () => {
+    const { state, proceed } = holding("sign-in")
     await act(async () =>
       root.render(<GateStep state={state} onCancel={() => {}} cancelLabel="Stop" />),
     )
-    expect(byTestId("phone-steps")).not.toBeNull()
-    expect(byTestId("approve-again")).toBeNull()
-    expect(byTestId("phone-steps-cancel")!.textContent).toBe("Stop")
-    await click("phone-steps-continue")
+    expect(byTestId("sign-in-sheet")).not.toBeNull()
+    expect(byTestId("phone-steps")).toBeNull()
+    expect(container.textContent).toContain("Sign in")
+    await click("sign-in-continue")
     expect(proceed).toHaveBeenCalledWith()
   })
 
-  it("the phone steps with a choice: the route picked is what proceeds", async () => {
+  it("a creation shows the phone steps, and a QR pick proceeds on the phone route", async () => {
     const { state, proceed } = holding("phone-steps")
-    await act(async () => root.render(<GateStep state={state} choose />))
-    expect(byTestId("phone-steps-cancel")).toBeNull()
+    await act(async () => root.render(<GateStep state={state} />))
+    expect(byTestId("phone-steps")).not.toBeNull()
+    expect(byTestId("sign-in-sheet")).toBeNull()
     await click("phone-steps-continue")
-    expect(proceed).toHaveBeenCalledWith("hybrid")
+    expect(proceed).toHaveBeenCalledWith("phone")
   })
 })

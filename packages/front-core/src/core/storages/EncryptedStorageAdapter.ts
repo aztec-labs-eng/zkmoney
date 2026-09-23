@@ -1,8 +1,7 @@
 /**
  * EncryptedStorageAdapter — wraps an underlying `IStorageAdapter` and
  * encrypts every value before `setItem`, decrypts on `getItem`. Used by
- * `PendingTxStore` (executionPayload reveals recipient/amount → must be
- * encrypted at rest).
+ * `PendingTxStore` and `ZkJwtStorage`, which share one MSK-derived adapter.
  *
  * The actual encryption primitive is supplied by the injected
  * `CryptoProvider` so the layering rule (front-core doesn't import RN

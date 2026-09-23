@@ -13,6 +13,16 @@ import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 
 export type NameAvailability = "available" | "reserved" | "blocked" | "blocked-reserved" | "unknown"
 
+/** The anonymous probe cannot identify a reservation holder or validate a route grant. */
+export function nameIsUnavailable(
+  status: NameAvailability,
+  { resuming, allowBlocked = false }: { resuming: boolean; allowBlocked?: boolean },
+): boolean {
+  const blocked = status === "blocked" || status === "blocked-reserved"
+  const reserved = status === "reserved" || status === "blocked-reserved"
+  return (blocked && !allowBlocked) || (reserved && !resuming)
+}
+
 const DEBOUNCE_MS = 350
 // Short: the client retries a rejected read twice more, and a type-ahead spinner must not outlast
 // the user's patience on a dead network.

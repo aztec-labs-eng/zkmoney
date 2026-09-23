@@ -4,32 +4,41 @@
  * owns, in the same store as the wallet's own, so the tracker finalizes it like any other.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { parseUnits, type Address, type Hex } from "viem"
+import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import { provingProgress, ProvingStage } from "@obsidion/proving-progress"
 import { TxStatus } from "@aztec/stdlib/tx"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
-/** The escrow's whole balance; the burn takes all of it and the portal pays the tip out of it. */
+/** The escrow's whole balance; the burn takes all of it and the portal's fee comes out of it. */
 const ESCROW = parseUnits("25", 18)
+// What the stubbed portal reads back as FPC_FUNDING_CUT — the other half of the fee.
+const CUT = 250_000_000_000_000_000n
+const SOURCE = { portal: `0x${"70".repeat(20)}`, l2Token: `0x${"11".repeat(32)}` }
 
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
   getConfig: () => ({ network: "sandbox", l1ChainId: 11155111 }),
   l1Transport: () => ({}),
 }))
-// An empty tuple resolves no withdrawal wiring, so the record carries no deployment and the chain
-// watcher is skipped — the assertions here are about what the burn writes, not about finalization.
+// The portal alone resolves no withdrawal wiring, so the record carries no deployment and the chain
+// watcher is skipped — the assertions here are about what the burn writes, not about finalization —
+// while the fee's portal half still reads back.
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
-  getOxideTuple: async () => ({}),
-  l1PublicClient: () => ({ readContract: async () => 0n }),
+  getOxideTuple: async () => SOURCE,
+  l1PublicClient: () => ({ readContract: async () => CUT }),
 }))
 const { claimSponsorRail } = vi.hoisted(() => ({
   claimSponsorRail: vi.fn(async () => ({ sponsor: { railId: 2 }, rail: { railId: 2 } })),
 }))
 vi.mock("../src/features/onboarding/claimSponsorship", () => ({ claimSponsorRail }))
+
+vi.mock("../src/features/migration/historicTokenContext", () => ({
+  findHistoricTuple: vi.fn(async () => null),
+  historicTeeSigner: vi.fn(async () => ({ _id: "enclave" })),
+}))
 
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: vi.fn() }))
 
@@ -40,6 +49,7 @@ const { planSwapLeg } = vi.hoisted(() => ({
       ? undefined
       : {
           output: receiveAsset,
+          source: SOURCE,
           plan: {
             escrow: `0x${"ee".repeat(20)}`,
             escrowArgs: {
@@ -58,19 +68,20 @@ vi.mock("../src/features/withdraw/withdrawGateway", async (importOriginal) => ({
   planSwapLeg,
 }))
 
-const { exitPaylinkWithVoucher, paylinkVoucherUses, readPaylinkEscrowNote } = vi.hoisted(
-  () => ({
-    exitPaylinkWithVoucher: vi.fn(async (_args: Record<string, unknown>) => ({
-      txHash: L2_TX,
-      blockNumber: 42,
-      amount: ESCROW,
-      l1Recipient: RECIPIENT,
-    })),
-    paylinkVoucherUses: vi.fn(async () => 1),
-    // The escrow note the burn spends; the link itself carries no amount.
-    readPaylinkEscrowNote: vi.fn(async () => ({ amount: ESCROW })),
-  }),
-)
+const { exitPaylinkWithVoucher, paylinkVoucherUses, readPaylinkEscrowNote } = vi.hoisted(() => ({
+  exitPaylinkWithVoucher: vi.fn(async (_args: Record<string, unknown>) => ({
+    txHash: L2_TX,
+    blockNumber: 42,
+    amount: ESCROW,
+    l1Recipient: RECIPIENT,
+  })),
+  paylinkVoucherUses: vi.fn(async () => 1),
+  // The escrow note the burn spends; the link itself carries no amount.
+  readPaylinkEscrowNote: vi.fn(async () => ({
+    amount: ESCROW,
+    tokenAddress: { toString: () => SOURCE.l2Token },
+  })),
+}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   decodePaylinkInline: () => ({
@@ -115,13 +126,18 @@ describe("cashOutLink", () => {
       ESCROW,
       quote,
       RECIPIENT,
+      SOURCE,
     )
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
       l1Recipient: { toString(): string }
       teeUnsignedInteractions?: unknown[]
+      withdrawal: { tuple: unknown; swap?: unknown }
     }
     expect(args.l1Recipient.toString().toLowerCase()).toBe(SWAP_ESCROW)
-    expect(args.teeUnsignedInteractions).toEqual([{ _id: "swap-broadcast" }])
+    expect(args.withdrawal).toEqual({
+      tuple: SOURCE,
+      swap: expect.objectContaining({ relayerTip: 5n }),
+    })
     expect(record).toMatchObject({
       recipient: RECIPIENT,
       swapOutput: "USDC",
@@ -133,6 +149,7 @@ describe("cashOutLink", () => {
   it("burns to a pre-planned leg's escrow without planning again", async () => {
     const leg = {
       output: "USDC",
+      source: SOURCE,
       plan: {
         escrow: SWAP_ESCROW,
         escrowArgs: { nonce: "0x01", recoveryAddress: RECIPIENT, relayerTip: 5n },
@@ -154,9 +171,13 @@ describe("cashOutLink", () => {
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
       l1Recipient: { toString(): string }
       teeUnsignedInteractions?: unknown[]
+      withdrawal: { tuple: unknown; swap?: unknown }
     }
     expect(args.l1Recipient.toString().toLowerCase()).toBe(SWAP_ESCROW)
-    expect(args.teeUnsignedInteractions).toEqual([{ _id: "planned-broadcast" }])
+    expect(args.withdrawal).toEqual({
+      tuple: SOURCE,
+      swap: expect.objectContaining({ nonce: "0x01" }),
+    })
     expect(record.swapEscrow).toBe(SWAP_ESCROW)
   })
 
@@ -165,6 +186,7 @@ describe("cashOutLink", () => {
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
       l1Recipient: { toString(): string }
       teeUnsignedInteractions?: unknown[]
+      withdrawal: { tuple: unknown; swap?: unknown }
     }
     expect(args.l1Recipient.toString().toLowerCase()).toBe(RECIPIENT)
     expect(args.teeUnsignedInteractions).toBeUndefined()
@@ -182,16 +204,17 @@ describe("cashOutLink", () => {
     // The escrow the burn spent — how the link page finds this record again.
     expect(record.paylinkId).toMatch(/^0x[0-9a-f]{64}$/)
     expect(record.l2TxHash).toBe(L2_TX)
-    // Gross is the escrow; the display amount is what lands after the portal pays the finalizer.
+    // Gross is the escrow; the display amount is what lands once the portal's fee comes out.
     expect(record.rawAmount).toBe(ESCROW.toString())
     expect(record.processorTip).toBe(WITHDRAW_PROCESSOR_TIP.toString())
-    expect(record.amount).toBe("24.9")
+    expect(record.fpcFundingCut).toBe(CUT.toString())
+    expect(record.amount).toBe(formatUnits(ESCROW - WITHDRAW_PROCESSOR_TIP - CUT, 18))
   })
 
   it("burns through the voucher rail with the link's escrow as the only identity", async () => {
     await cashOutLink(deps(), "fragment", RECIPIENT)
 
-    expect(claimSponsorRail).toHaveBeenCalledWith(expect.anything(), "voucher")
+    expect(claimSponsorRail).toHaveBeenCalledWith(expect.anything(), "voucher", { tuple: SOURCE })
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as unknown as Record<string, unknown>
     expect(args.sponsor).toEqual({ railId: 2 })
     expect(args.signer).toEqual({ _id: "enclave" })
@@ -257,20 +280,24 @@ describe("cashOutLink", () => {
     expect(record!.phase).toBe("failed")
     expect(record!.error).toBe("proving died")
     expect(record!.l2TxHash).toBeUndefined()
+    // Seeded with the tip, so the sheet could show the breakdown while the burn was in flight.
+    expect(record!.processorTip).toBe(WITHDRAW_PROCESSOR_TIP.toString())
   })
 })
 
 describe("linkVoucherUses", () => {
   it("asks the escrow, on the voucher rail", async () => {
     expect(await linkVoucherUses(deps(), "fragment")).toBe(1)
-    expect(claimSponsorRail).toHaveBeenCalledWith(expect.anything(), "voucher")
+    expect(claimSponsorRail).toHaveBeenCalledWith(expect.anything(), "voucher", { tuple: SOURCE })
   })
 })
 
 describe("cashOutNet", () => {
-  it("takes the finalizer's tip off the top, and never goes negative", () => {
-    expect(cashOutNet(ESCROW)).toBe(ESCROW - WITHDRAW_PROCESSOR_TIP)
+  it("takes the finalizer's tip and the portal's cut off the top, and never goes negative", () => {
+    expect(cashOutNet(ESCROW, CUT)).toBe(ESCROW - WITHDRAW_PROCESSOR_TIP - CUT)
+    // A link that clears the tip but not the cut leaves the recipient nothing.
+    expect(cashOutNet(WITHDRAW_PROCESSOR_TIP + CUT / 2n, CUT)).toBe(0n)
     // The sdk refuses such a link outright; the sheet must still render a figure.
-    expect(cashOutNet(WITHDRAW_PROCESSOR_TIP / 2n)).toBe(0n)
+    expect(cashOutNet(WITHDRAW_PROCESSOR_TIP / 2n, CUT)).toBe(0n)
   })
 })

@@ -26,7 +26,6 @@ import { getActiveNetworkId } from "../../activeNetworkId"
 
 const CANCEL_REASON_ERROR_MESSAGES: Record<WithdrawalCancelReason, string> = {
   "before-signing": "Cancelled before signing",
-  "via-on-chain-race": "Cancelled via on-chain race",
 }
 
 const KEY_WITHDRAWALS = "@obsidion/withdrawals/records"
@@ -79,6 +78,7 @@ function mergeWithdrawalRecords(
     blockNumber: incoming.blockNumber ?? existing.blockNumber,
     rawAmount: incoming.rawAmount ?? existing.rawAmount,
     processorTip: incoming.processorTip ?? existing.processorTip,
+    fpcFundingCut: incoming.fpcFundingCut ?? existing.fpcFundingCut,
     withdrawalId: incoming.withdrawalId ?? existing.withdrawalId,
     l1TxHash: incoming.l1TxHash ?? existing.l1TxHash,
     finalizeTxHash: incoming.finalizeTxHash ?? existing.finalizeTxHash,
@@ -217,9 +217,9 @@ export class WithdrawalStorage {
   /**
    * Persist the mined L2 burn data while keeping the record keyed by localId.
    *
-   * `processorTip` is the tip the burn offered, in raw token units — the portal pays it out of
-   * `rawAmount`, so recording it alongside is what lets the UI name what the recipient receives. A
-   * caller that does not know it leaves it out and the record carries no breakdown.
+   * `processorTip` is the tip the burn offered, in raw token units. It is the deduction only the
+   * burn knows; the portal's `fpcFundingCut` sits on the record from creation. A caller that does
+   * not know the tip leaves it out and the record carries no breakdown.
    */
   async markMined(
     localId: string,
@@ -261,8 +261,8 @@ export class WithdrawalStorage {
    *
    * Late-event guard: a `cancelByLocalId` firing AFTER the row reached
    * `done` is silently no-op'd. `patch()` does NOT go through
-   * `mergeWithdrawalRecords`, so without this guard a late race-terminal
-   * subscriber event could flip a completed withdrawal to `"failed"`.
+   * `mergeWithdrawalRecords`, so without this guard a late cancel could flip
+   * a completed withdrawal to `"failed"`.
    */
   async cancelByLocalId(
     localId: string,
@@ -275,9 +275,7 @@ export class WithdrawalStorage {
     }
     // Late-event guard: a released row outranks any cancel.
     if (RELEASED_PHASES.has(existing.phase)) return existing
-    // Idempotence guard: the first cancel wins so a stale pre-submit cancel
-    // arriving after a `via-on-chain-race` race-terminal can't clobber the
-    // canonical race cancelReason.
+    // Idempotence guard: the first cancel wins.
     if (existing.phase === "failed" && existing.cancelReason !== undefined) {
       return existing
     }

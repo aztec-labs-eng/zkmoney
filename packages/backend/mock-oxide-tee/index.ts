@@ -19,7 +19,13 @@ if (localDevPcr0.length !== 48) {
 // Each enclave worker inits a 1-point CRS, which bb only accepts from the uncompressed on-disk
 // cache: a cold cache makes every worker download a 32-byte compressed file bb rejects, and the
 // workers' concurrent writes tear the cache for anyone else reading it. Fill it once, up front.
-const bb = await Barretenberg.new({ backend: BackendType.Wasm, threads: 1, srsSize: 2 ** 19 })
+// The logger shows in servers.log whether this read the seeded cache or downloaded.
+const bb = await Barretenberg.new({
+  backend: BackendType.Wasm,
+  threads: 1,
+  srsSize: 2 ** 19,
+  logger: (msg: string) => console.log(`[mock-tee crs] ${msg}`),
+})
 await bb.destroy()
 
 await startEnclave({

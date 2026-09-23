@@ -87,7 +87,7 @@ Separate offline command — run it when the paylink Noir source or the zkJWT ci
 2. Compiles the paylink contracts (email, direct) and prints their class ids
 
 No registry, wallet, PXE, or node connection needed. Assumes classes are already registered
-on-chain. Check D in `check-paylink-freshness.ts` enforces the vkey hash in CI.
+on-chain. The canonical backend test runs Check D against the committed verification key and both core pins.
 
 ## Options
 

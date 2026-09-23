@@ -14,6 +14,7 @@ import {
   encodeEventTopics,
   multicall3Abi,
   parseAbiParameters,
+  parseEther,
   type Address,
   type Hex,
   type PublicClient,
@@ -250,7 +251,10 @@ describe("readSipaFundingStatus", () => {
     sipa: SIPA,
     token: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address,
     implementation: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3" as Address,
+    fpcFundingCut: 0n,
   }
+  /** Same SIPA, on a deployment that skims a funding cut on top of the sweep fee. */
+  const withCut = { ...params, fpcFundingCut: 40n }
 
   it("balance must strictly exceed the fee to be sweepable (Pool.relayedDeposit floor)", async () => {
     expect((await readSipaFundingStatus(client(100n, 100n), params)).sweepable).toBe(false)
@@ -258,33 +262,61 @@ describe("readSipaFundingStatus", () => {
     expect((await readSipaFundingStatus(client(0n, 100n), params)).sweepable).toBe(false)
   })
 
-  it("measures the cap against the amount forwarded to the portal, not the whole balance", async () => {
-    // The pool keeps the fee and forwards the rest, so the window's top sits a fee above the cap.
+  it("adds the portal's funding cut to the floor", async () => {
+    // The portal requires what the pool forwards to exceed its cut, so a balance that clears the
+    // sweep fee alone still cannot be swept.
+    expect((await readSipaFundingStatus(client(120n, 100n), withCut)).sweepable).toBe(false)
+    expect((await readSipaFundingStatus(client(140n, 100n), withCut)).sweepable).toBe(false)
+    expect((await readSipaFundingStatus(client(141n, 100n), withCut)).sweepable).toBe(true)
+  })
+
+  it("measures the cap against the amount credited on L2, not the whole balance", async () => {
+    // The pool keeps the fee and the portal keeps the cut, so the window's top sits both above the
+    // cap.
     const at = await readSipaFundingStatus(client(TX_AMOUNT_CAP + 100n, 100n), params)
     const over = await readSipaFundingStatus(client(TX_AMOUNT_CAP + 101n, 100n), params)
     expect([at.sweepable, over.sweepable]).toEqual([true, false])
-    // A zero fee collapses that top back onto the cap itself.
+    const atWithCut = await readSipaFundingStatus(client(TX_AMOUNT_CAP + 140n, 100n), withCut)
+    const overWithCut = await readSipaFundingStatus(client(TX_AMOUNT_CAP + 141n, 100n), withCut)
+    expect([atWithCut.sweepable, overWithCut.sweepable]).toEqual([true, false])
+    // A zero floor collapses that top back onto the cap itself.
     expect((await readSipaFundingStatus(client(TX_AMOUNT_CAP, 0n), params)).sweepable).toBe(true)
     expect((await readSipaFundingStatus(client(TX_AMOUNT_CAP + 1n, 0n), params)).sweepable).toBe(
       false,
     )
   })
 
-  it("reports the balance and the fee it read alongside the verdict", async () => {
-    expect(await readSipaFundingStatus(client(101n, 100n), params)).toEqual({
-      balance: 101n,
+  it("reports the balance, the fee it read and the cut it was given alongside the verdict", async () => {
+    expect(await readSipaFundingStatus(client(141n, 100n), withCut)).toEqual({
+      balance: 141n,
+      scaledBalance: 141n,
       fee: 100n,
+      fpcFundingCut: 40n,
       sweepable: true,
     })
+  })
+
+  it("scales a 6-decimal balance into the fee's denomination", async () => {
+    // 5,000 USDC against an 18-dec fee: raw units read as dust below the floor, scaled they are
+    // far over the cap.
+    const usdc = { ...params, balanceScale: 10n ** 12n, fpcFundingCut: parseEther("0.1") }
+    const status = await readSipaFundingStatus(client(5_000_000_000n, parseEther("0.25")), usdc)
+    expect(status.balance).toBe(5_000_000_000n)
+    expect(status.scaledBalance).toBe(parseEther("5000"))
+    expect(status.sweepable).toBe(false)
+    expect(status.scaledBalance - status.fee - status.fpcFundingCut > TX_AMOUNT_CAP).toBe(true)
   })
 })
 
 describe("encodeRecoverErc20Call", () => {
   it("targets the SIPA with recoverERC20(signature, target, token, nonce) calldata", async () => {
-    const { decodeFunctionData: decode } = await import("viem")
-    const { SIPAAbi } = await import("@oxide/l1-contracts")
+    const { decodeFunctionData: decode, parseAbi } = await import("viem")
+    const SIPAAbi = parseAbi([
+      "function recoverERC20(bytes signature, address target, address token, bytes32 nonce)",
+    ])
     const signature = `0x${"cd".repeat(65)}` as Hex
     const call = encodeRecoverErc20Call({
+      protocol: "legacy-eoa",
       sipa: SIPA,
       signature,
       target: "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b",
@@ -321,7 +353,7 @@ describe("buildSipaSweepCall", () => {
   const deployArgs: SipaDeployArgs = {
     implementation: "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4",
     intentHash: `0x${"22".repeat(32)}`,
-    recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
+    recoveryCommitment: `0x${"44".repeat(32)}`,
     rollupVersion: 4127419662n,
     resweepable: false,
   }
@@ -372,7 +404,7 @@ describe("buildRegistrationSweepCall", () => {
   const deployArgs: SipaDeployArgs = {
     implementation: "0x9a1e3c2f5d7b8046a1c2e3f4d5b6a7089c0d1e2f",
     intentHash: `0x${"33".repeat(32)}`,
-    recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
+    recoveryCommitment: `0x${"44".repeat(32)}`,
     rollupVersion: 4127419662n,
     resweepable: false,
   }
@@ -393,6 +425,7 @@ describe("buildRegistrationSweepCall", () => {
     deployArgs,
     registrationData,
     consentSig,
+    bootstrap: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a" as Address,
     domainAuth,
     signedTerms: EMPTY_SIGNED_TERMS,
     r1Install,
@@ -406,6 +439,7 @@ describe("buildRegistrationSweepCall", () => {
     intentData: registrationData,
     proofs: encodeRegistrationProofs({
       consentSig,
+      bootstrap: args.bootstrap,
       domainAuth,
       signedTerms: EMPTY_SIGNED_TERMS,
       r1Install,

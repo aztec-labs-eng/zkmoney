@@ -191,6 +191,8 @@ builds a `sponsor` batch with the escrow as the FPC's `user`, carrying `claim_to
 else: no account call, no passkey, no registration. `paylinkVoucherUses` reports whether a link
 still carries one. Email exits use the same sponsorship with a destination-bound zkJWT proof.
 
+The same voucher pays an L2 claim. `claimSponsoredPaylink` with `voucher` set rides the voucher rail with the escrow as the FPC's `user`; the recipient account authorizes the claim intent through `authorize_intents`. Its signing key is bound into the account address, so a fresh account needs no initialization call. A recipient signing up from the link needs no allowance of their own. The web wallet takes the voucher first whenever the escrow still holds a use and falls back to the claimer's registered rail otherwise (`claimRail`). Only a read that succeeded can call the voucher spent: a read that failed leaves a claimer with a rail of their own on that rail, and stops one without on a retryable `VoucherReadError` rather than a refusal.
+
 In the web wallet direct and email links are vouchered when the creator's allowance covers the gift
 (`voucherAvailable`, checked on the review sheet), and the link page offers a visitor with no
 account "Claim to an external wallet" beside signup whenever the escrow still holds a use
@@ -221,8 +223,9 @@ Per-flavour claim orchestration lives in
   tree data), reads the deposit `txHash` from the hit block's tx effects, and returns everything
   `refundPaylink` needs — no link, no local state. Paylinks created before the nonce derivation
   landed have random secrets and are refundable only from the local paylink row or link.
-- **An L2 claim or a refund orphans the voucher.** The gift costs the creator one use whether or not
-  the recipient exits to Ethereum; a link claimed on L2 or refunded leaves its voucher unspent.
+- **A refund orphans the voucher.** The gift costs the creator one use whether or not the link is
+  ever claimed; a refunded link leaves its voucher unspent. An unvouchered link still needs a
+  claimer with a registered allowance.
 
 ## 8. Key files
 
@@ -236,3 +239,9 @@ Per-flavour claim orchestration lives in
 | Noir contracts        | `packages/contracts/contracts/paylink/paylink_{direct,email}`             |
 | Voucher + bearer exit | `packages/sdk/src/services/paylink/paylinkVoucher.ts`                     |
 | Web cash-out          | `packages/web-wallet/src/features/paylink/paylinkExit.ts`                 |
+
+## Withdrawal source
+
+A link withdrawal reads its token from the escrow note. That token selects the source deployment for the TEE signer, ClaimFPC rail, portal fee, swap factory and withdrawal record. A token that is absent from the current and historical manifests blocks the withdrawal. A saved swap plan must name the same source portal and token. Quotes discard the previous source's fee and tip when the link source changes.
+
+The voucher exit also checks that its supplied token equals the escrow note token before it constructs the burn. Existing funded links keep their source identity when a new staging generation becomes active.

@@ -219,7 +219,7 @@ Every host of this bundle must provide all of these. The desktop launcher's loop
 | `Content-Type: application/wasm` on `.wasm` | S3 object metadata, set by the publish script | same PXE boot hang |
 | `/svc/*` proxied same-origin, exact-path allowlist | generic Lambda; route table in SSM `web-wallet/PROXY_ROUTES` | Predicate (no CORS headers) unreachable; analytics cross-origin |
 | No CSP, except `frame-ancestors <campaign origin>` on `/bridge.html` | a strict one bricks wasm proving; the bridge page carries only the framing directive, from its own response-headers policy | wasm eval blocked, or the campaign cannot frame the bridge |
-| Basic auth ahead of everything, except `/bridge.html` on a host that serves a wallet | same viewer-request function; 401 covers `/svc/*` too; the exemption is path-exact and covers the canonical host and `wallet-pr-<n>` previews, which need it for the same reason. Preview hosts gate on their own KVS key (`preview-basic-auth`) and never disarm | launch gate open, or the campaign's frame gets a 401 it cannot answer |
+| Basic auth with explicit bridge and metrics exceptions | `/bridge.html` is public on the configured canonical wallet host and `wallet-pr-<n>` previews. Only `POST /svc/usage/events` and `POST /svc/usage/error-reports` are public on the exact configured wallet alias; every other method and path retains basic auth. Preview hosts gate on their own KVS key (`preview-basic-auth`) and never disarm; campaign previews send metrics to the canonical staging wallet proxy | wallet pages become public, the campaign hand-off is blocked, or credential-free metrics return 401 |
 | Cache rules | hashed `/assets/*` immutable; `index.html` + the UNHASHED `assets/sqlite3.wasm` / `assets/sqlite3-opfs-async-proxy.js` no-cache | stale unhashed wasm across releases, or 95 MB re-downloads |
 | COOP stays `same-origin` exactly | the X OAuth popup relay depends on it (`xAuthRelay.ts`) | onboarding relay breaks |
 
@@ -234,8 +234,8 @@ noncurrent-version expiry — the rollback window), the CloudFront distribution 
 + its KeyValueStore (basic auth), the generic `/svc/*` proxy Lambda (stub zip; the publish script
 rolls the real code — the paylink pattern), a `web-wallet` service-secret IAM namespace, and three
 facts: `web-wallet/{bucket,distribution-id,proxy-function}`. The Route53 A-alias rides the tier's
-`publish_dns` switch. With `web_wallet_campaign_origin` set (staging: the launch campaign's origin;
-prod: null until its alias exists) the canonical distribution also gets a second response-headers
+`publish_dns` switch. With `web_wallet_campaign_origin` set (the tier's launch campaign origin:
+`https://launch.zk.money` on prod, `https://launch.staging.zk.money` on staging) the canonical distribution also gets a second response-headers
 policy and a `/bridge.html` behavior carrying `frame-ancestors`, and the viewer-request function
 skips basic auth for that path on any host that serves a wallet — the canonical one and the
 `wallet-pr-<n>` previews. The directive names the campaign origin and a subdomain wildcard beside
@@ -271,8 +271,7 @@ role (`iac/zkmoney-app/web-wallet-preview-role.tf`).
   `OXIDE_ACCOUNT_X_CLIENT_ID`/`_SECRET` before the tier's first account-service roll (the
   pre-roll validate gate blocks without them), and authorize the prod domainOwner (KMS) address
   to sign `NameClaim` for `zk.money` on the mainnet Registry (the prod runbook's domainOwner
-  todo). Un-defer `oidc-jwk-cron` (email paylinks + JWK rotation need it) — see the
-  [prod runbook](../iac/docs/prod-deploy-runbook.md#re-enabling-deferred-services-oidc-jwk-cron).
+  todo).
 - Google OAuth: add the wallet origin to the web client id's authorized JS origins + redirect
   URIs. X app: register the redirect URI byte-identically.
 

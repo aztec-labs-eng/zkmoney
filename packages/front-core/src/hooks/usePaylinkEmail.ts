@@ -369,12 +369,9 @@ export const usePaylinkEmail = () => {
         await txLifecycleService.patchPaylinkSynthRow(queueId, {
           paylink: paymentLink,
         })
-        // Do NOT eagerly mark the row SUCCESS here.
-        // See usePaylink.ts for the rationale — `wait: NO_WAIT` returns
-        // pre-mining; writing SUCCESS clears the synth-row state and blocks
-        // post-submit cancel during the mempool window. The polling loop's
-        // pending-resolved listener writes SUCCESS once the tx actually
-        // mines.
+        // Do NOT mark the row SUCCESS here: `wait: NO_WAIT` returns
+        // pre-mining. `TxLifecycleService` owns the terminal write once the
+        // tx actually mines.
 
         return {
           success: true,

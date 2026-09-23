@@ -88,6 +88,8 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "registration_deposit_funded",
   "registration_deposit_swept",
   "registration_lapsed",
+  // Find my passkey by tag: the L1 read found the tag's credential.
+  "passkey_by_tag_lookup_resolved",
 ])
 
 type ForwardedPropSpec =
@@ -128,6 +130,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "deposit:send",
     // Returning-user passkey entry (EnterAppScreen); distinct from the onboarding hand-off's enter_passkey.
     "enter",
+    // The pinned sign-in behind "Find my passkey by tag" (EnterAppScreen).
+    "enter:by-tag",
     "enter_passkey",
     "identity:unlock",
     "paylink:cancel",
@@ -157,6 +161,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "wallet_locked",
     "wallet_not_ready",
     "passkey_no_key_material",
+    "passkey_incomplete_creation",
     "state_lost",
     "userop_timeout",
     "userop_reverted",
@@ -167,6 +172,27 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "reservation_lapsed",
     "deposit_below_minimum",
     "admission_unreachable",
+    // Passkey policy refusals on sign-in (analytics.ts POLICY_REFUSAL_CODES).
+    "passkey_wrong_device",
+    "passkey_device_bound",
+    "passkey_no_wallet",
+    "passkey_unsupported_provider",
+    "passkey_phone_unreachable",
+    // Sign-in prompt closed, and the by-tag outcomes (findPasskeyByTag.ts).
+    "passkey_prompt_closed",
+    "bytag_tag_not_found",
+    "bytag_stale_rollup",
+    "bytag_no_key_installed",
+    "bytag_key_unreadable",
+    "bytag_lookup_failed",
+    "bytag_not_reproduced_here",
+    "bytag_different_passkey",
+    "bytag_inconclusive",
+    "bytag_local_copy_wrong_key",
+    "passkey_not_on_device",
+    "passkey_wrong_credential",
+    "registry_unanchored",
+    "passkey_key_mismatch",
     "unknown",
     // campaign_reserve_failed (launch-campaign-web, closed set — never free text).
     "taken",
@@ -209,8 +235,12 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   funding: enumOf("wallet", "external"),
   has_claim_link: BOOL,
   kernel_witgen_ms: INT,
+  // registration_deposit_shown: which registration schedule the ask was quoted on.
+  kind: enumOf("standard", "earned_tag"),
   l1_wait_ms: INT,
   mode: enumOf("create", "enter"),
+  // passkey_by_tag_lookup_resolved: the account holds more keys than the one pinned.
+  more_keys: BOOL,
   // Whether onboarding_completed ended with a claimed tag; nameless wallets complete without one.
   named: BOOL,
   notes_used: INT,

@@ -14,6 +14,7 @@ import {
   depositRowAmount,
   linkFragmentOf,
   txNoteFor,
+  DETECTING_AMOUNT,
 } from "../src/ui/screens/activityView"
 
 const L2_ADDR = "0x" + "0a".repeat(32)
@@ -394,25 +395,70 @@ describe("depositRowAmount", () => {
   // Neither phase can ever reach the L2 balance, so neither carries the "+" that colours a credit.
   it.each(["recoverable", "recovered"] as const)("shows the unsigned gross for %s", (phase) => {
     // Over the fee: a net exists, and showing it would read as money arriving.
-    expect(depositRowAmount(deposit({ phase, amount: "4200", fee: ONE }), true)).toBe("$4200")
+    expect(
+      depositRowAmount(deposit({ phase, amount: "4200", fee: ONE, fpcFundingCut: "0" }), true),
+    ).toBe("$4200")
     // Under the fee: gross is all there ever was.
-    expect(depositRowAmount(deposit({ phase, amount: "0.4", fee: ONE }), true)).toBe("$0.40")
+    expect(
+      depositRowAmount(deposit({ phase, amount: "0.4", fee: ONE, fpcFundingCut: "0" }), true),
+    ).toBe("$0.40")
     // No exit to offer (no note secret) still shows the sum sitting at the address.
-    expect(depositRowAmount(deposit({ phase, amount: "0.2", fee: ONE }), false)).toBe("$0.20")
+    expect(
+      depositRowAmount(deposit({ phase, amount: "0.2", fee: ONE, fpcFundingCut: "0" }), false),
+    ).toBe("$0.20")
   })
 
   it("credits the net once a deposit is on its way into the balance", () => {
-    const record = deposit({ phase: "claimed", netAmount: "249000000000000000000", fee: ONE })
+    const record = deposit({
+      phase: "claimed",
+      netAmount: "249000000000000000000",
+      fee: ONE,
+      fpcFundingCut: "0",
+    })
     expect(depositRowAmount(record, false)).toBe("+$249")
+  })
+
+  it("credits a record that carries its own net without a fee", () => {
+    const record = deposit({ phase: "claimed", amount: "249", netAmount: "249000000000000000000" })
+    expect(depositRowAmount(record, false)).toBe("+$249")
+  })
+
+  it.each(["sweeping", "pendingClaim"] as const)(
+    "shows an unpriced %s deposit as its deposited gross, not as a credit",
+    (phase) => {
+      // A pass that could not read the fee writes the gross alone; crediting it would hand the user
+      // the fee back on the row.
+      expect(depositRowAmount(deposit({ phase, amount: "100.35" }), false)).toBe("$100.35")
+    },
+  )
+
+  it("shows a priced deposit whose net is zero as its gross, not as detecting", () => {
+    // 0.2 sent against a 0.35 fee: the amount is read, the credit is nothing.
+    const record = deposit({
+      phase: "sweeping",
+      amount: "0.2",
+      fee: "350000000000000000",
+      fpcFundingCut: "0",
+    })
+    expect(depositRowAmount(record, false)).toBe("$0.20")
+  })
+
+  it("reads a zero gross on a crediting phase as detecting", () => {
+    expect(depositRowAmount(deposit({ phase: "broadcast", amount: "0" }), false)).toBe(
+      DETECTING_AMOUNT,
+    )
   })
 
   it("reads a netless deposit as detecting, and as the gross where an exit is offered", () => {
     expect(depositRowAmount(deposit({ phase: "pendingClaim", amount: "0" }), false)).toBe(
-      "Detecting amount…",
+      DETECTING_AMOUNT,
     )
-    expect(depositRowAmount(deposit({ phase: "sweeping", amount: "0.4", fee: ONE }), true)).toBe(
-      "$0.40",
-    )
+    expect(
+      depositRowAmount(
+        deposit({ phase: "sweeping", amount: "0.4", fee: ONE, fpcFundingCut: "0" }),
+        true,
+      ),
+    ).toBe("$0.40")
   })
 })
 

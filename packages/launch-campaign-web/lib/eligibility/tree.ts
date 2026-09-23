@@ -1,27 +1,24 @@
-// Builds the serialisable eligible-address Merkle tree from per-category address lists. The JSON
-// carries each leaf's field inputs (category + address as a field) so the prover can assemble the
-// circuit witness, and the sorted leaves alone are enough to rebuild the tree and re-derive paths.
+// Builds the eligible-address Merkle tree from per-category address lists. It splits in two: the
+// metadata, which is committed and is the root the server accepts proofs against, and the packed
+// sorted leaf hashes (wire.ts), which are generated into the static build output for the client to
+// download and check membership against locally. Only hashes travel: they test a candidate address
+// someone already holds, but the eligible list cannot be read off them.
 
 import { TREE_DEPTH, type EligibleAddressCategoryId } from "./constants"
 import { MerkleTree, addressToField, leafHash } from "./imt"
+import { packFields } from "./wire"
 
-export interface EligibleAddressLeaf {
-  index: number
-  category: EligibleAddressCategoryId
-  /** Lowercase 0x hex. */
-  address: string
-  /** Address as a decimal field (the circuit's `address` input). */
-  addressField: string
-  /** Poseidon2(category, address) as a decimal field. */
-  leaf: string
-}
-
-export interface EligibleAddressTreeJson {
+/** The committed trust anchor (lib/eligibility/data/eligible-addresses-tree.json). */
+export interface EligibleAddressTreeMeta {
   hash: "poseidon2"
   depth: number
   root: string
   leafCount: number
-  leaves: EligibleAddressLeaf[]
+}
+
+export interface EligibleAddressTree extends EligibleAddressTreeMeta {
+  /** Sorted leaf hashes, packed 32 bytes each: the served artifact's bytes. */
+  leaves: Uint8Array
 }
 
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/
@@ -45,34 +42,26 @@ export function parseAddressList(text: string, source: string): string[] {
 }
 
 /**
- * Build the tree over every (category, address) pair, leaves sorted ascending by value. The same
- * address may appear under both categories (distinct leaves); capacity is 2^TREE_DEPTH leaves.
+ * Build the tree over every (category, address) pair, leaves sorted ascending by value. Sorting is
+ * what lets the client find a leaf by binary search with no index at all; the same address may
+ * appear under both categories (distinct leaves). Capacity is 2^TREE_DEPTH leaves.
  */
 export function buildEligibleAddressTree(
   lists: { category: EligibleAddressCategoryId; addresses: string[] }[],
-): EligibleAddressTreeJson {
-  const entries: Omit<EligibleAddressLeaf, "index">[] = []
+): EligibleAddressTree {
+  const leaves: bigint[] = []
   for (const { category, addresses } of lists) {
     for (const address of addresses) {
-      const field = addressToField(address)
-      entries.push({
-        category,
-        address: address.toLowerCase(),
-        addressField: field.toString(),
-        leaf: leafHash(category, field).toString(),
-      })
+      leaves.push(leafHash(category, addressToField(address)))
     }
   }
-  entries.sort((a, b) =>
-    BigInt(a.leaf) < BigInt(b.leaf) ? -1 : BigInt(a.leaf) > BigInt(b.leaf) ? 1 : 0,
-  )
-  const leaves = entries.map((e, index) => ({ index, ...e }))
-  const tree = new MerkleTree(leaves.map((e) => BigInt(e.leaf)))
+  leaves.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+  const tree = new MerkleTree(leaves)
   return {
     hash: "poseidon2",
     depth: TREE_DEPTH,
     root: tree.root.toString(),
     leafCount: leaves.length,
-    leaves,
+    leaves: packFields(leaves),
   }
 }

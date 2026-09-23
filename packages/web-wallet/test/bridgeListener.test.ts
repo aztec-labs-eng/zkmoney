@@ -78,12 +78,24 @@ describe("bridge listener", () => {
       pubkeyHex: `0x${"ab".repeat(64)}`,
       candidates: { first: `0x${"11".repeat(32)}` },
     })
+    expect(readHandoffMaterial()).not.toHaveProperty("transports")
     expect(acks).toEqual([{ v: 1, type: "handoff-ack", nonce: "n-1" }])
     // Nothing else moves: no pointers, no identity.
     expect(localStorage.getItem("webwallet.storageId")).toBeNull()
     expect(localStorage.getItem("webwallet.credentialId")).toBeNull()
     expect(localStorage.getItem("webwallet.identity")).toBeNull()
     expect(Object.keys(localStorage)).toEqual(["webwallet.handoff"])
+  })
+
+  it("stores the creation transports with the material when the message carries them", async () => {
+    deliver({ ...valid(), transports: ["usb", "nfc"] })
+    await acked(1)
+    expect(readHandoffMaterial()?.transports).toEqual(["usb", "nfc"])
+    expect(acks).toEqual([{ v: 1, type: "handoff-ack", nonce: "n-1" }])
+    // A later message without a list replaces the material, list included.
+    deliver({ ...valid(), nonce: "n-2" })
+    await acked(2)
+    expect(readHandoffMaterial()).not.toHaveProperty("transports")
   })
 
   it("a second valid message replaces the first", async () => {
@@ -114,6 +126,7 @@ describe("bridge listener", () => {
         }),
     ],
     ["no candidates", () => deliver({ ...valid(), candidates: {} })],
+    ["an empty transports list", () => deliver({ ...valid(), transports: [] })],
     ["a missing stamp", () => deliver({ ...valid(), derivedAt: undefined })],
     ["not an object", () => deliver("handoff-material")],
   ])("ignores %s: nothing written, no ack", async (_name, send) => {

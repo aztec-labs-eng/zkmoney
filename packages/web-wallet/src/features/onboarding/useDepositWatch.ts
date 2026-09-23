@@ -15,9 +15,10 @@ export function useDepositWatch(
   config: WebWalletConfig,
   watch: { token: Address; address: Address } | null,
 ): bigint {
-  const [balance, setBalance] = useState(0n)
+  const [observed, setObserved] = useState<{ at: string; balance: bigint }>()
   const token = watch?.token
   const address = watch?.address
+  const at = `${token}:${address}`
   useEffect(() => {
     if (!token || !address) return
     let live = true
@@ -30,7 +31,11 @@ export function useDepositWatch(
           functionName: "balanceOf",
           args: [address],
         })
-        if (live) setBalance(seen)
+        // Same balance at the same address is the same state: re-storing it would re-run this effect.
+        if (live)
+          setObserved((prev) =>
+            prev?.at === at && prev.balance === seen ? prev : { at, balance: seen },
+          )
       } catch (err) {
         console.warn("deposit balance read failed", err)
       }
@@ -41,6 +46,7 @@ export function useDepositWatch(
       live = false
       clearInterval(timer)
     }
-  }, [config, token, address])
-  return balance
+  }, [config, token, address, at])
+  // Never carry the previous address's balance into a newly selected registration.
+  return observed?.at === at ? observed.balance : 0n
 }

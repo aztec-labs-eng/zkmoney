@@ -41,7 +41,7 @@ export async function ensureHandshakeRegistryPublished(
 /**
  * Creates a fresh (non-genesis-funded) Obsidion account on the given wallet's PXE. The account is
  * initializerless: nothing deploys it, its first (sponsored) transaction is an ordinary
- * `entrypoint`. Mirrors alpha_account.test.ts `createAlphaTestAccount`.
+ * `entrypoint`. Mirrors alpha_account.sandbox.test.ts `createAlphaTestAccount`.
  *
  * Pass `reuse` to rebuild an existing identity on another PXE — the address derives from
  * `secretKey`, so the same keys on an empty store are a device restore.
@@ -58,7 +58,7 @@ export async function createFreshAccount(
   // Re-point the ContractService singleton at THIS wallet's PXE before creating the account:
   // ObsidionAccountContractManager captures ContractService.getInstance() and registers the
   // account contract + keys on the singleton's PXE. Without this, a second-PXE account silently
-  // registers on the first PXE (see the proving-PXE note in alpha_account.test.ts). Captured
+  // registers on the first PXE (see the proving-PXE note in alpha_account.sandbox.test.ts). Captured
   // references in previously created managers keep pointing at their original instance.
   ContractService.resetInstance()
   ContractService.getInstance(

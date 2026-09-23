@@ -1,3 +1,4 @@
+import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
 import type { Account } from "@aztec/aztec.js/account"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -25,6 +26,7 @@ import { readDepositFee } from "./sipaClaim.js"
 import { readDepositSIPAImplementation } from "./sipaIntents.js"
 import { SipaSelfResolver, type SelfResolvedSipa } from "./sipaSelfResolve.js"
 import type { TokenService } from "./TokenService.js"
+import type { WithdrawalBroadcastOptions } from "./withdrawalBroadcasts.js"
 
 const DEFAULT_TIMEOUT_MS = 1_800_000
 
@@ -34,8 +36,8 @@ export interface IntraRollupMigrationDeps {
   fromTokenService: TokenService
   /** Pinned to the new deployment's token. */
   toTokenService: TokenService
-  /** Retiring portal — read only for the value-continuity guard. */
-  from: { portal: Hex }
+  /** Retiring deployment for the withdrawal and value-continuity checks. */
+  from: NonNullable<WithdrawalBroadcastOptions["tuple"]>
   /**
    * Self-resolution for the deployment-B SIPA: the account's stealth key × deployment B's
    * resolver public key (same construction as the receive flow's deposit-address derivation).
@@ -43,12 +45,14 @@ export interface IntraRollupMigrationDeps {
    * standard deposit-tracking rail.
    */
   selfResolver: SipaSelfResolver
+  recoveryAccount: Address
   /** New deployment's SIPA wiring (the sweep itself is the relayer's job, so no subsidy manager). */
   to: {
     portal: Hex
     sipaFactory: Hex
     /** The pool the factory serves this deployment's implementations under. */
     pool: Hex
+    recoveryProtocol?: "legacy-eoa" | "account"
   }
   /** Read-only L1 client — the service never signs an L1 transaction. */
   publicClient: PublicClient
@@ -57,7 +61,7 @@ export interface IntraRollupMigrationDeps {
 export interface IntraRollupMigrationResult {
   sipaAddress: Address
   /** CREATE2 preimage. Recoverable from `(day, nonce)` + the self-resolver's keys. */
-  sipaArgs: SipaDeployArgs
+  sipaArgs: SipaDeployArgs | LegacySipaDeployArgs
   /** Self-resolution coordinates — regenerate the message secret and recovery key. */
   day: number
   nonce: number
@@ -279,7 +283,9 @@ export class IntraRollupMigrationService {
     if (!block) throw new Error("IntraRollupMigrationService: no L2 block — is the node running?")
     const day = epochDay(block.header.globalVariables.timestamp)
     const resolved = await selfResolver.resolveAddress({
+      protocol: to.recoveryProtocol,
       user: args.account.getAddress(),
+      recoveryAccount: this.deps.recoveryAccount,
       day,
       nonce: await args.nonceForDay(day),
       publicClient,
@@ -297,6 +303,7 @@ export class IntraRollupMigrationService {
     // binding, so the burn can only message portal A. NOT idempotent — never retried.
     const exitOptions = {
       userAccount: args.account,
+      withdrawal: { tuple: this.deps.from },
       useRawAmount: true,
       resolveSpendMetadata: args.resolveSpendMetadata,
       resolveDepositSpendMetadata: args.resolveDepositSpendMetadata,
@@ -420,7 +427,7 @@ export class IntraRollupMigrationService {
 
     const client = publicClient as unknown as ViemClient
     const [underlyingA, underlyingB] = await Promise.all([
-      new OxidePortalContract(client, from.portal).getUnderlying(),
+      new OxidePortalContract(client, from.portal as Hex).getUnderlying(),
       new OxidePortalContract(client, to.portal).getUnderlying(),
     ])
     // Both portals escrowing one ERC20 is deployment convention, not contract law — a mismatch

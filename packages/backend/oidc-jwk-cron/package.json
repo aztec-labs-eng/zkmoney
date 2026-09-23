@@ -3,8 +3,8 @@
   "module": "jwk-cron.ts",
   "type": "module",
   "scripts": {
+    "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "pretest": "pnpm --filter @obsidion/config-client build && pnpm --filter @obsidion/service-runtime build",
     "test": "vitest run",
     "start": "tsx jwk-cron.ts",
     "script:update-aud": "tsx src/scripts/update_aud.ts",

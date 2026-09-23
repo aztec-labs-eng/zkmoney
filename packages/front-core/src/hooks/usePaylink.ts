@@ -371,15 +371,10 @@ export const usePaylink = () => {
         await txLifecycleService.patchPaylinkSynthRow(queueId, {
           paylink: paymentLink,
         })
-        // Do NOT eagerly mark the row SUCCESS here.
-        // `wallet.sendTx({ wait: NO_WAIT })` returns post-submit but
-        // pre-mining (`ObsidionWallet.ts:911-912`); writing SUCCESS now
-        // would clear `queueId` and flip `canShowCancel = false`, blocking
-        // the post-submit on-chain cancel race for the entire mempool
-        // window. The terminal SUCCESS write is owned by
-        // `TxLifecycleService`'s pending-resolved listener, driven by the
-        // polling loop's `node.getTxReceipt` probe of the pending record
-        // the wallet wrote. The activity row stays MINING until that lands.
+        // Do NOT mark the row SUCCESS here: `wallet.sendTx({ wait: NO_WAIT })`
+        // returns post-submit but pre-mining. `TxLifecycleService` owns the
+        // terminal write, driven by the polling loop's receipt probe of the
+        // pending record the wallet wrote. The row stays MINING until then.
 
         return {
           success: true,
@@ -601,9 +596,8 @@ export const usePaylink = () => {
         await txLifecycleService.patchTxHashForQueue(queueId, txHash)
 
         const txResult = await result.txPromise
-        // NOTE: do NOT eagerly `completeTransaction(SUCCESS)` here — eager
-        // SUCCESS clears `queueId` + flips canShowCancel=false, defeating
-        // the mempool cancel window. The polling-loop owns terminal SUCCESS.
+        // Do NOT `completeTransaction(SUCCESS)` here — the polling loop owns
+        // the terminal write.
 
         if (paylinkParams.secret) {
           markTransactionAsClaimed(

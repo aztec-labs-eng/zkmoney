@@ -32,6 +32,34 @@ export function amountExceedsBalance(amountDisplay: string, balance: L1TokenBala
   }
 }
 
+/**
+ * `decimals` and `symbol` per token, read once.
+ *
+ * Both are fixed for the life of an ERC-20, so the only part of a balance read that has to reach
+ * L1 again is the balance. Keyed by chain as well as token: the same address on another chain is
+ * another contract.
+ */
+const tokenMetadata = new Map<string, Promise<{ decimals: number; symbol: string }>>()
+
+function readTokenMetadata(
+  publicClient: ReturnType<typeof createPublicClient>,
+  chainId: number,
+  token: Address,
+): Promise<{ decimals: number; symbol: string }> {
+  const key = `${chainId}:${token.toLowerCase()}`
+  let meta = tokenMetadata.get(key)
+  if (!meta) {
+    meta = Promise.all([
+      publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
+      publicClient.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
+    ]).then(([decimals, symbol]) => ({ decimals, symbol }))
+    // A failed read must not be remembered as the token's identity.
+    meta.catch(() => tokenMetadata.delete(key))
+    tokenMetadata.set(key, meta)
+  }
+  return meta
+}
+
 /** Balance of `token` (default: the manifest token) for `account` on the active network's L1. */
 export async function readL1DepositTokenBalance(
   account: Address,
@@ -40,15 +68,14 @@ export async function readL1DepositTokenBalance(
   const config = getConfig()
   const publicClient = createPublicClient({ transport: l1Transport(config) })
   token ??= requireTupleField(await getOxideTuple(config), "token") as Address
-  const [raw, decimals, symbol] = await Promise.all([
+  const [raw, { decimals, symbol }] = await Promise.all([
     publicClient.readContract({
       address: token,
       abi: erc20Abi,
       functionName: "balanceOf",
       args: [account],
     }),
-    publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
-    publicClient.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
+    readTokenMetadata(publicClient, config.l1ChainId, token),
   ])
   const formatted = formatUnits(raw, decimals)
   return {

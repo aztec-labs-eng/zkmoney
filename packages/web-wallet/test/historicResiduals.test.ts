@@ -126,7 +126,7 @@ describe("probeHistoricResiduals", () => {
     )
   })
 
-  it("reports an incomplete probe when the SIPA scan fails, so the modal still shows", async () => {
+  it("reports an incomplete probe when the SIPA scan fails without counting it as a residual", async () => {
     createMock.mockResolvedValue({ getBalance: async () => 0n })
     const [summary] = await probeHistoricResiduals(
       deps({
@@ -146,7 +146,7 @@ describe("probeHistoricResiduals", () => {
         },
       }),
     )
-    expect(summary).toMatchObject({ incomplete: true, hasResiduals: true, inTransitDeposits: 0 })
+    expect(summary).toMatchObject({ incomplete: true, hasResiduals: false, inTransitDeposits: 0 })
   })
 
   it("probes every retired deployment when two rolls separate the funds from current (A → B → C)", async () => {

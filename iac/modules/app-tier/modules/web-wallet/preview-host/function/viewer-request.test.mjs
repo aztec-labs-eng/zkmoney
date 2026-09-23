@@ -1,5 +1,6 @@
 // node --test iac/modules/app-tier/modules/web-wallet/preview-host/function/viewer-request.test.mjs
 import assert from "node:assert/strict"
+import crypto from "node:crypto"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import vm from "node:vm"
@@ -11,11 +12,11 @@ const ORIGIN_SECRET = "0123456789abcdef0123456789abcdef"
 const KEYS = { "preview-basic-auth": CREDENTIAL, "origin-secret": ORIGIN_SECRET }
 
 function load(keys, readError = null) {
-  const source = readFileSync(new URL("./viewer-request.js", import.meta.url), "utf8").replace(
-    "import cf from 'cloudfront';",
-    "",
-  )
+  const source = readFileSync(new URL("./viewer-request.js", import.meta.url), "utf8")
+    .replace("import cf from 'cloudfront';", "")
+    .replace("import crypto from 'crypto';", "")
   const context = {
+    crypto,
     cf: {
       kvs: () => ({
         exists: async (key) => key in keys,
@@ -32,7 +33,7 @@ function load(keys, readError = null) {
   return context.handler
 }
 
-const request = (host, uri, authorization, extra = {}) => ({
+const request = (host, uri, authorization, extra = {}, cookies = {}) => ({
   viewer: { ip: "203.0.113.5" },
   request: {
     uri,
@@ -41,8 +42,23 @@ const request = (host, uri, authorization, extra = {}) => ({
       ...(authorization ? { authorization: { value: authorization } } : {}),
       ...Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, { value: v }])),
     },
+    cookies,
   },
 })
+
+/** The cookies a browser holds after `authorization` rode a successful request to `host`. */
+function rememberedCookies(host, authorization) {
+  const source = readFileSync(new URL("./viewer-response.js", import.meta.url), "utf8").replace(
+    "import crypto from 'crypto';",
+    "",
+  )
+  const context = { crypto }
+  vm.createContext(context)
+  vm.runInContext(`${source}\nthis.handler = handler;`, context)
+  const event = { ...request(host, "/", authorization), response: { statusCode: 200, headers: {}, cookies: {} } }
+  const issued = context.handler(event).cookies
+  return Object.fromEntries(Object.entries(issued).map(([name, { value }]) => [name, { value }]))
+}
 const status = async (handler, ...args) => (await handler(request(...args))).statusCode
 const uri = async (handler, ...args) => (await handler(request(...args))).uri
 
@@ -78,14 +94,17 @@ test("wallet hosts: preview credential required except on /bridge.html; campaign
 
 test("campaign hosts: credential required except on the campaign's public paths; /svc does not exist", async () => {
   const handler = load(KEYS)
-  for (const u of ["/", "/api/auth/get-session", "/invite/nope", "/bridge.html"]) {
+  for (const u of ["/", "/api/auth/get-session", "/invite/nope", "/invite/bcdfghj", "/api/invite-visit/bcdfghj", "/bridge.html"]) {
     const out = await handler(request(CAMPAIGN, u))
     assert.equal(out.statusCode, 401, u)
     assert.equal(out.headers["www-authenticate"].value, 'Basic realm="zk.money launch campaign"')
   }
   assert.equal(await uri(handler, CAMPAIGN, "/og.png"), "/campaign/previews/launch-pr-812/og.png")
-  for (const u of ["/api/admission/verify", "/api/og-images/abc.png", "/invite/bcdfghj", "/api/invite-visit/bcdfghj"]) {
+  for (const u of ["/api/admission/verify", "/api/og-images/abc.png"]) {
     assert.equal(await uri(handler, CAMPAIGN, u), u, u)
+  }
+  for (const u of ["/invite/bcdfghj", "/api/invite-visit/bcdfghj"]) {
+    assert.equal(await uri(handler, CAMPAIGN, u, CREDENTIAL), u, u)
   }
   assert.equal(await uri(handler, CAMPAIGN, "/invites", CREDENTIAL), "/campaign/previews/launch-pr-812/index.html")
   assert.equal(await uri(handler, CAMPAIGN, "/assets/i.js", CREDENTIAL), "/campaign/previews/launch-pr-812/assets/i.js")
@@ -110,4 +129,28 @@ test("campaign API requests carry the stamp, the viewer address and the forwarde
   const unstamped = load({ "preview-basic-auth": CREDENTIAL })
   assert.equal(await status(unstamped, CAMPAIGN, "/api/admission/verify"), 503)
   assert.equal(await uri(unstamped, CAMPAIGN, "/", CREDENTIAL), "/campaign/previews/launch-pr-812/index.html")
+})
+
+test("remembered login: the issued cookie stands in for the header on both apps", async () => {
+  const handler = load(KEYS)
+  for (const [host, path, rewritten] of [
+    [WALLET, "/", "/previews/wallet-pr-812/index.html"],
+    [CAMPAIGN, "/", "/campaign/previews/launch-pr-812/index.html"],
+  ]) {
+    const cookies = rememberedCookies(host, CREDENTIAL)
+    assert.deepEqual(Object.keys(cookies), ["__Host-basic-auth"])
+    assert.equal(await uri(handler, host, path, null, {}, cookies), rewritten)
+  }
+  assert.equal(await uri(handler, WALLET, "/svc/usage", null, {}, rememberedCookies(WALLET, CREDENTIAL)), "/svc/usage")
+})
+
+test("remembered login: a cookie from any other credential is refused, and the gate still never disarms", async () => {
+  const handler = load(KEYS)
+  const wrong = rememberedCookies(WALLET, "Basic d3Jvbmc6d3Jvbmc=")
+  assert.equal(await status(handler, WALLET, "/", null, {}, wrong), 401)
+  assert.equal(await status(handler, WALLET, "/", null, {}, { "__Host-basic-auth": { value: CREDENTIAL } }), 401)
+  // Replacing the credential revokes what the old one minted.
+  const rotated = load({ ...KEYS, "preview-basic-auth": "Basic bmV3Om5ldw==" })
+  assert.equal(await status(rotated, WALLET, "/", null, {}, rememberedCookies(WALLET, CREDENTIAL)), 401)
+  assert.equal(await status(load({}), WALLET, "/", null, {}, rememberedCookies(WALLET, CREDENTIAL)), 503)
 })

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Regenerates the `mskReductionVectors` block of fixtures/mskPrfParity.json with the real `Fr`, so
+ * Regenerates the `mskReductionVectors` block of test/fixtures/mskPrfParity.json with the real `Fr`, so
  * the sdk's `deriveMskFromPrfOutput` and @obsidion/passkey-web's bigint reduction are pinned to the
  * same answers at the arithmetic boundary. Run from packages/sdk after `pnpm build`; prints JSON.
  */

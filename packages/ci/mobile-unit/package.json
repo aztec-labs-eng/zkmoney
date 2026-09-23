@@ -1,0 +1,13 @@
+{
+  "name": "@obsidion/ci-mobile-unit",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Graph-only owner for root packages linked into wallet-mobile unit tests.",
+  "dependencies": {
+    "@obsidion/config-client": "workspace:*",
+    "@obsidion/core": "workspace:*",
+    "@obsidion/front-core": "workspace:*",
+    "@obsidion/proving-progress": "workspace:*",
+    "@obsidion/sdk": "workspace:*"
+  }
+}

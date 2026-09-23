@@ -45,6 +45,11 @@ export class WebAuthnAlphaAuthProvider implements AlphaAuthProvider {
     return [this.pubkeyX, this.pubkeyY]
   }
 
+  signChallenge(challenge: Buffer): Promise<WebAuthnSignResult> {
+    if (challenge.length !== 32) throw new Error("WebAuthn challenge must be 32 bytes")
+    return this.signFn(challenge)
+  }
+
   async createAuthWit(messageHash: Fr): Promise<AuthWitness> {
     const witness: Fr[] = new Array(MAX_WITNESS_LEN).fill(Fr.ZERO)
 

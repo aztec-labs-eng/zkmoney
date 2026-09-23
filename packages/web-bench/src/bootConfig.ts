@@ -2,7 +2,12 @@
  * Sandbox profile resolution for the bench.
  */
 
-import { fetchConfigProfile, resolveVersion, toContractServiceConfig } from "@obsidion/config-client"
+import {
+  fetchConfigProfile,
+  pinnedProfileUrl,
+  resolveVersion,
+  toContractServiceConfig,
+} from "@obsidion/config-client"
 import type { ContractServiceConfig } from "@obsidion/core/types"
 
 export const DEFAULT_PROFILE_URL = "http://localhost:8083/profiles/sandbox.json"
@@ -17,7 +22,7 @@ export async function resolveBenchConfig(
   fetchImpl?: typeof fetch,
   versionId: string | undefined = import.meta.env?.VITE_CONFIG_VERSION,
 ): Promise<BenchBootConfig> {
-  const profile = await fetchConfigProfile(profileUrl, { fetchImpl })
+  const profile = await fetchConfigProfile(pinnedProfileUrl(profileUrl, versionId), { fetchImpl })
   if (profile.network !== "sandbox") {
     throw new Error(
       `web-bench refuses profile "${profile.profileId}": it is for network "${profile.network}", ` +

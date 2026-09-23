@@ -149,7 +149,7 @@ describe("buildBridgeTxDetailDTO (SIPA — the only bridge source)", () => {
   it("shows the net as the header with a gross/fee breakdown when a fee is set", () => {
     const detail = buildBridgeTxDetailDTO({
       kind: "sipaDeposit",
-      record: { ...baseSipaDeposit, amount: "100", fee: "250000000000000000" },
+      record: { ...baseSipaDeposit, amount: "100", fee: "250000000000000000", fpcFundingCut: "0" },
     })
     expect(detail.amountFormatted).toBe("+$99.75")
     expect(detail.infoRows?.slice(0, 2)).toEqual([
@@ -167,6 +167,7 @@ describe("buildBridgeTxDetailDTO (SIPA — the only bridge source)", () => {
         amount: "99.75",
         netAmount: "99750000000000000000",
         fee: "250000000000000000",
+        fpcFundingCut: "0",
       },
     })
     expect(detail.amountFormatted).toBe("+$99.75")
@@ -190,6 +191,7 @@ describe("buildBridgeTxDetailDTO (SIPA — the only bridge source)", () => {
         phase: "recoverable",
         amount: "0.10",
         fee: "250000000000000000",
+        fpcFundingCut: "0",
       },
     })
     expect(detail.amountFormatted).toBe("+$0.00")
@@ -202,7 +204,6 @@ describe("buildBridgeTxDetailDTO — withdrawals", () => {
     const detail = buildBridgeTxDetailDTO({ kind: "withdrawal", record: baseWithdrawal })
 
     expect(detail.kind).toBe("withdrawal")
-    expect(detail.flowKind).toBe("withdraw")
     expect(detail.state.kind).toBe("pending")
     expect(detail.highLevelStatus).toBe("pending")
     expect(detail.steps).toEqual(
@@ -298,13 +299,13 @@ describe("buildBridgeTxDetailDTO — withdrawals", () => {
     expect(detail.state.timeRemaining).toBe("15 minutes remaining...")
   })
 
-  it("renders a cancel-race failure as the cancelled pill", () => {
+  it("renders a pre-submit cancel as the cancelled pill", () => {
     const detail = buildBridgeTxDetailDTO({
       kind: "withdrawal",
       record: {
         ...baseWithdrawal,
         phase: "failed",
-        cancelReason: "via-on-chain-race",
+        cancelReason: "before-signing",
         endTime: Date.UTC(2026, 1, 15, 11, 20),
       },
     })

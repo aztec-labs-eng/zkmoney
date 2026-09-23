@@ -21,6 +21,7 @@ type TupleNonAddress =
   | "version"
   | "gitSha"
   | "timestamp"
+  | "deployedAt"
   | "chainId"
   | "enclaveUrl"
   | "pcr0"
@@ -30,6 +31,8 @@ type TupleNonAddress =
   | "frozenNotesRefundVkSha256"
   | "frozenDepositRefundVkSha256"
   | "fpcBeneficiarySalt"
+  | "sipaRecoveryProtocol"
+  | "withdrawalProtocol"
 
 const OXIDE_CHAIN = {
   portal: "L1",

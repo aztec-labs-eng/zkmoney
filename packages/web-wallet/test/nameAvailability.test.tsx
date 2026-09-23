@@ -1,4 +1,4 @@
-import { act } from "react"
+import { act, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -26,9 +26,16 @@ vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({ ensDomain: "oxidestaging.eth" }),
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
 }))
+vi.mock("../src/features/onboarding/OnboardingCard", () => ({
+  OnboardingCard: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+}))
+vi.mock("../src/features/onboarding/steps/SignupStepper", () => ({
+  SignupStepper: () => null,
+}))
 
 const { probeNameAvailability } = await import("../src/features/onboarding/nameAvailability")
 const { InvitationStep } = await import("../src/features/onboarding/steps/InvitationStep")
+const { ChooseTagStep } = await import("../src/features/onboarding/steps/ChooseTagStep")
 
 const answering = (body: unknown, status = 200) =>
   vi.fn(async (_url: string) => new Response(JSON.stringify(body), { status }))
@@ -324,6 +331,51 @@ describe("InvitationStep availability", () => {
     await settle()
 
     expect(fetchMock).not.toHaveBeenCalled()
+    expect(cta().disabled).toBe(true)
+  })
+
+  it("holds a seeded paylink tag while availability is pending", async () => {
+    const onClaim = vi.fn()
+    vi.stubGlobal("fetch", answering({ status: "available" }))
+    await act(async () => {
+      root.render(
+        <ChooseTagStep
+          initialHandle="alice"
+          busy={false}
+          onClaim={onClaim}
+          onLogIn={vi.fn()}
+          onCancel={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      )
+    })
+    expect(cta().disabled).toBe(true)
+    await act(async () => cta().click())
+    expect(onClaim).not.toHaveBeenCalled()
+
+    await settle()
+    expect(cta().disabled).toBe(false)
+    await act(async () => cta().click())
+    expect(onClaim).toHaveBeenCalledWith("alice")
+  })
+
+  it("keeps a blocked reservation out of the paylink flow without a grant", async () => {
+    vi.stubGlobal("fetch", answering({ status: "reserved", blocked: true }))
+    await act(async () => {
+      root.render(
+        <ChooseTagStep
+          initialHandle="alice"
+          busy={false}
+          resuming
+          onClaim={vi.fn()}
+          onLogIn={vi.fn()}
+          onCancel={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      )
+    })
+    await settle()
+    expect(container.textContent).toContain("isn't available")
     expect(cta().disabled).toBe(true)
   })
 })

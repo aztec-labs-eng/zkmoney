@@ -12,7 +12,7 @@ export function SendScreen() {
   const recent = contacts.slice(0, RECENT_COUNT)
 
   return (
-    <div className="ww-panel ww-panel--send">
+    <div className="ww-panel ww-panel--entry">
       <div className="ww-panel__head">
         <GradientText size={24} weight={700}>
           Send
@@ -45,7 +45,9 @@ export function SendScreen() {
         <div className="ww-contacts__section">
           <span className="ww-contacts__label">Recent contacts</span>
           {recent.length === 0 ? (
-            <span className="ww-contacts__label">No contacts yet — search a @tag above.</span>
+            <span className="ww-contacts__label ww-contacts__empty">
+              No contacts yet. Search a @tag above, or use a paylink.
+            </span>
           ) : (
             <div className="ww-contacts__group">
               {recent.map((c) => {
