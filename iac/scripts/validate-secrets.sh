@@ -12,9 +12,9 @@ set -euo pipefail
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 TIER="${TIER:?TIER is required (e.g. TIER=prod) — refusing to guess which tier to validate}"
 REGION="${AWS_REGION:-eu-west-2}"
-PROFILE_FLAG=""
+PROFILE_ARGS=()
 if [ -n "${AWS_PROFILE:-}" ]; then
-  PROFILE_FLAG="--profile $AWS_PROFILE"
+  PROFILE_ARGS=(--profile "$AWS_PROFILE")
 fi
 
 PATH_PREFIX="/obsidion/${TIER}/"
@@ -24,8 +24,7 @@ DEFERRED_REGEX='/(DATABASE_URL)$'
 
 echo "Validating ${PATH_PREFIX}* secrets in region $REGION..."
 
-# $PROFILE_FLAG intentionally unquoted.
-params_json=$(aws $PROFILE_FLAG ssm get-parameters-by-path \
+params_json=$(aws "${PROFILE_ARGS[@]}" ssm get-parameters-by-path \
   --region "$REGION" \
   --path "$PATH_PREFIX" \
   --recursive \
@@ -39,6 +38,16 @@ unseeded_present=$(echo "$params_json" | jq -r '.[] | select(.Value=="REPLACE" o
 missing=""
 unseeded=""
 deferred=""
+mirror_errors=""
+
+is_live_value() {
+  [ -n "$1" ] && [ "$1" != REPLACE ]
+}
+
+parameter_value() {
+  printf '%s' "$params_json" | jq -r --arg name "$1" \
+    '[.[] | select(.Name == $name) | .Value][0] // ""'
+}
 
 for name in $unseeded_present; do
   if [[ "$name" =~ $DEFERRED_REGEX ]]; then
@@ -60,12 +69,33 @@ while IFS= read -r key; do
 done < <(jq -r --arg env "$TIER" \
   '.entries[] | select((.tiers | index($env)) and .required) | .path' "$MANIFEST")
 
+# A mirror is conditionally required whenever its source exists, even when the source itself is
+# optional. Compare values without printing them; stale, missing, and divergent copies all fail.
+while IFS=$'\x1f' read -r destination_path source_path; do
+  destination_name="${PATH_PREFIX}${destination_path}"
+  source_name="${PATH_PREFIX}${source_path}"
+  destination_value="$(parameter_value "$destination_name")"
+  source_value="$(parameter_value "$source_name")"
+
+  if is_live_value "$source_value"; then
+    if ! is_live_value "$destination_value"; then
+      mirror_errors+="  - $destination_name (missing while source $source_name is live)"$'\n'
+    elif [ "$destination_value" != "$source_value" ]; then
+      mirror_errors+="  - $destination_name (does not match source $source_name)"$'\n'
+    fi
+  elif is_live_value "$destination_value"; then
+    mirror_errors+="  - $destination_name (stale: source $source_name is absent)"$'\n'
+  fi
+done < <(jq -r --arg env "$TIER" '
+  .entries[] | select((.tiers | index($env)) and (.source | startswith("mirror:"))) |
+  [.path, (.source | sub("^mirror:"; ""))] | join("\u001f")' "$MANIFEST")
+
 if [ -n "$deferred" ]; then
   echo "ℹ Deferred keys (populated by later bring-up steps; ignored):"
   printf '%s' "$deferred"
 fi
 
-if [ -z "$missing" ] && [ -z "$unseeded" ]; then
+if [ -z "$missing" ] && [ -z "$unseeded" ] && [ -z "$mirror_errors" ]; then
   printf '%s' "$params_json" | node "$SCRIPT_DIR/../../packages/metrics-policy/check.mjs" --ssm-stdin "$TIER"
   echo "✓ All required ${PATH_PREFIX}* secrets present and seeded (modulo deferred above)."
   exit 0
@@ -79,6 +109,10 @@ fi
 if [ -n "$unseeded" ]; then
   echo "::error::Unseeded ${PATH_PREFIX}* secrets (value is REPLACE or empty):"
   printf '%s' "$unseeded"
+fi
+if [ -n "$mirror_errors" ]; then
+  echo "::error::Invalid ${PATH_PREFIX}* secret mirrors:"
+  printf '%s' "$mirror_errors"
 fi
 echo
 echo "Seed with iac/scripts/seed-secrets.sh ${TIER}."

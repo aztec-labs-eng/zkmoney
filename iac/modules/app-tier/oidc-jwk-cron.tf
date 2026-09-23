@@ -43,7 +43,8 @@ module "oidc_jwk_cron" {
     JWKS_STATE_PARAM           = local.oidc_jwk_cron_state_param
   }
 
-  # ADMIN_SECRET_KEY + FPC_PASSWORD come from the common bundle.
+  # Rollout transition: the new image reads only this service path; common stays authorized until
+  # every running task is on that image, then the follow-up IAM change removes it.
   runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["oidc-jwk-cron"].arn_pattern, module.secrets["oidc-jwk-cron"].path_arn]
 
   vpc_id                      = module.core.vpc_id
