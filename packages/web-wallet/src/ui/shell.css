@@ -2644,9 +2644,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-top: 12px;
-  padding: 8px 8px 8px 16px;
-  border-radius: 9999px;
+  padding: 10px 40px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   background: rgba(255, 255, 255, 0.06);
   font-size: 13px;
   color: var(--text-secondary);
@@ -2668,7 +2667,7 @@
   cursor: default;
 }
 .ww-chat__unsaved-error {
-  margin: 8px 0 0;
+  margin: 8px 40px 0;
   color: var(--accent-pink);
   font-size: 13px;
   line-height: 1.5;
