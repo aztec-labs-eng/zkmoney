@@ -219,8 +219,17 @@ frame could never answer a challenge for. The credential lives in the distributi
 key disarms the gate — that is the public-launch state, and it means the KVS entry is the
 load-bearing part, never a build input. Rotation is a KVS write; no deploy.
 
-The vite dev/preview server keeps the same gate through [basicAuth.ts](./basicAuth.ts)
-(`BASIC_AUTH_USER=… BASIC_AUTH_PASS=… pnpm preview`), so a local build can rehearse the challenge.
+A browser is prompted once, not once per session. Browsers forget basic-auth credentials when they
+quit, so the distribution's viewer-response function answers a header login with a one-year
+`__Host-basic-auth` cookie (`HttpOnly`, a SHA-256 of the credential) and the viewer-request function
+accepts that cookie in place of the header. The cookie is only compared while a credential exists,
+so it cannot arm or disarm the gate: the public-launch state ignores it, a missing required key
+still fails closed, and rotating the key revokes every remembered browser. It is host-only, so each
+preview host remembers its own login.
+
+The vite dev/preview server keeps the same gate, cookie included, through
+[basicAuth.ts](./basicAuth.ts) (`BASIC_AUTH_USER=… BASIC_AUTH_PASS=… pnpm preview`), so a local
+build can rehearse the challenge.
 
 ### Pointing a deployment at its tier
 
