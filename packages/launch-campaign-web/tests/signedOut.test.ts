@@ -10,7 +10,7 @@ describe("arriving signed out", () => {
     expect(arrivedSignedOut("?signedout=1")).toBe(true)
     expect(arrivedSignedOut("?signedout=1&invite=abc")).toBe(true)
     expect(arrivedSignedOut("?signedout=0")).toBe(false)
-    expect(arrivedSignedOut("?joined=1")).toBe(false)
+    expect(arrivedSignedOut("?screen=queue")).toBe(false)
     expect(arrivedSignedOut("")).toBe(false)
   })
 })

@@ -51,8 +51,6 @@ interface AppState {
   flow: Flow
   /** True only for the render right after joining, so the celebration does not repeat on return. */
   justJoined: boolean
-  /** True while a `?joined=1` page load waits for get-session before painting. */
-  completingSignIn: boolean
   /** True until the session and admission are known; the shell shows the boot splash instead of
    * user-bearing screens, so placeholder identity is never painted. */
   booting: boolean
@@ -98,9 +96,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // empty behind the boot splash and paints nothing until get-session answers.
   const [user, setUser] = useState<WaitlistUser | null>(devScreen ? mockUser : null)
   const [booting, setBooting] = useState(() => !devScreen && initialScreen !== "landing")
-  const [completingSignIn, setCompletingSignIn] = useState(
-    () => !devScreen && !isJoined() && new URLSearchParams(window.location.search).has("joined"),
-  )
   const [verifiedRoles, setVerified] = useState<RoleId[]>(getVerifiedRoles)
   const [tagShared, setShared] = useState<boolean>(isTagShared)
   const [flow, setFlow] = useState<Flow>(null)
@@ -183,19 +178,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setScreen("queue")
   }, [])
 
-  // Reconcile with the backend session. The localStorage flag renders the
-  // right screen instantly; the session then either completes a fresh X
-  // OAuth return (join -> one-time verified screen), swaps the placeholder
-  // identity for the signed-in one, or, when the server session is gone,
-  // sends a stale joined client back to the landing page. Backend
-  // unreachable (front-end-only dev) keeps the localStorage behavior; dev
-  // screen jumps skip the check entirely.
+  // Reconcile with the backend session. The localStorage flag renders the right screen
+  // instantly; the session then either joins a client that holds none yet, swaps the placeholder
+  // identity for the signed-in one, or, when the server session is gone, sends a stale joined
+  // client back to the landing page. Backend unreachable (front-end-only dev) keeps the
+  // localStorage behavior; dev screen jumps skip the check entirely.
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).has("joined")) {
-      const url = new URL(window.location.href)
-      url.searchParams.delete("joined")
-      window.history.replaceState(null, "", url)
-    }
     if (devScreen) return
     let cancelled = false
     void (async () => {
@@ -223,7 +211,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
       } finally {
         if (!cancelled) {
-          setCompletingSignIn(false)
           setBooting(false)
         }
       }
@@ -316,7 +303,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       tagShared,
       flow,
       justJoined,
-      completingSignIn,
       booting: booting || (user !== null && !settled),
       admissionStatus,
       queuePosition,
@@ -343,7 +329,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       tagShared,
       flow,
       justJoined,
-      completingSignIn,
       booting,
       settled,
       admissionStatus,

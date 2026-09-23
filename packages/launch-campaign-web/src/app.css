@@ -1213,7 +1213,7 @@ button {
   }
 }
 
-/* Boot-time session check (see SigningIn in screens/Landing.tsx). */
+/* Boot-time session check (BootSplash in App.tsx). */
 .lcw-signing-in {
   position: absolute;
   inset: 0;

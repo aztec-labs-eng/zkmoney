@@ -53,7 +53,8 @@ const availability = vi.hoisted(() => ({ check: vi.fn(async () => "available") }
 vi.mock("../src/registration/accountServiceClient", () => ({
   checkNameAvailability: availability.check,
 }))
-vi.mock("../src/registration/handoff", () => ({ rememberReservation: vi.fn() }))
+const handoff = vi.hoisted(() => ({ rememberReservation: vi.fn(), openWalletEnter: vi.fn() }))
+vi.mock("../src/registration/handoff", () => handoff)
 const metrics = vi.hoisted(() => ({ ping: vi.fn(), pingOncePerVisit: vi.fn() }))
 vi.mock("../src/lib/metrics", () => ({
   ping: metrics.ping,
@@ -66,7 +67,6 @@ const { Register } = await import("../src/screens/Register")
 
 let container: HTMLDivElement
 let root: Root
-const onSignIn = vi.fn()
 beforeEach(() => {
   posture.device = "laptop"
   posture.iosBelow = false
@@ -94,7 +94,7 @@ beforeEach(() => {
   })
   metrics.ping.mockReset()
   join.mockReset()
-  onSignIn.mockReset()
+  handoff.openWalletEnter.mockReset()
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -114,7 +114,7 @@ async function render() {
   await act(async () =>
     root.render(
       <StrictMode>
-        <Register onClose={() => {}} onSignIn={onSignIn} />
+        <Register onClose={() => {}} />
       </StrictMode>,
     ),
   )
@@ -275,14 +275,14 @@ describe("phone posture", () => {
     })
     expect(container.textContent).toContain("Tag found.")
     await act(async () => clickText("Sign in"))
-    expect(onSignIn).toHaveBeenCalled()
+    expect(handoff.openWalletEnter).toHaveBeenCalled()
     expect(account.select).not.toHaveBeenCalled()
   })
 
-  it("the sign-in helper hands over to the sign-in flow", async () => {
+  it("the sign-in link hands over to the wallet", async () => {
     await render()
     await act(async () => clickText("Sign in"))
-    expect(onSignIn).toHaveBeenCalled()
+    expect(handoff.openWalletEnter).toHaveBeenCalled()
     expect(account.select).not.toHaveBeenCalled()
   })
 })

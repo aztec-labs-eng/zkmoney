@@ -8,7 +8,7 @@ import { NotificationsFlow } from "./flows/NotificationsFlow"
 import { VerifyFlow } from "./flows/VerifyFlow"
 import { FRIENDS_FOR_FREE_TAG } from "../lib/rewards/constants"
 import { Granted } from "./screens/Granted"
-import { Landing, SigningIn } from "./screens/Landing"
+import { Landing } from "./screens/Landing"
 import { TagClaimed } from "./screens/TagClaimed"
 import { Verified } from "./screens/Verified"
 import { Waitlist } from "./screens/Waitlist"
@@ -28,15 +28,14 @@ function BootSplash() {
 }
 
 function Shell() {
-  const { screen, flow, admissionStatus, devWindowOpen, completingSignIn, booting, user, friendsReserved } =
-    useApp()
+  const { screen, flow, admissionStatus, devWindowOpen, booting, user, friendsReserved } = useApp()
   if (booting) return <BootSplash />
   // The third friend earns the tag: that user never sees Tag Reserved again. Friends count from
   // the moment they reserve, the same ledger the invite sheet quotes.
   const tagClaimed = user !== null && friendsReserved >= FRIENDS_FOR_FREE_TAG
   return (
     <>
-      {screen === "landing" && (completingSignIn ? <SigningIn /> : <Landing />)}
+      {screen === "landing" && <Landing />}
       {screen === "queue" &&
         (admissionStatus === "granted" ? <Granted /> : tagClaimed ? <TagClaimed /> : <Waitlist />)}
       {screen === "verified" && <Verified />}

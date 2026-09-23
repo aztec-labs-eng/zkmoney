@@ -26,7 +26,7 @@ import {
   type ReserveOutcome,
 } from "../registration/campaignAccount"
 import { toWaitlistUser } from "../auth"
-import { rememberReservation } from "../registration/handoff"
+import { openWalletEnter, rememberReservation } from "../registration/handoff"
 import { tagForHandle, type WaitlistUser } from "../mocks"
 import { useApp } from "../state/app"
 import { bareTagError, isBareTag } from "../tagShape"
@@ -99,7 +99,7 @@ function useLiveAvailability(handle: string, valid: boolean) {
  * the phone steps and the picked route rides into the ceremony; a sign-in runs at once and names no
  * route. Every policy refusal is shown in the campaign's words.
  */
-export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn: () => void }) {
+export function Register({ onClose }: { onClose: () => void }) {
   const { join } = useApp()
   const [handle, setHandle] = useState("")
   const [step, setStep] = useState<Step>({ id: "pick" })
@@ -453,7 +453,7 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
               Tag found.{" "}
               {/* The tag's holder signs in at the wallet, where the account lives; the campaign
                   mints no session of its own. */}
-              <button className="lcw-field__link" onClick={onSignIn}>
+              <button className="lcw-field__link" onClick={openWalletEnter}>
                 Sign in
               </button>
             </p>
@@ -470,7 +470,7 @@ export function Register({ onClose, onSignIn }: { onClose: () => void; onSignIn:
           </GradientButton>
           <p className="lcw-sheet-form__alt">
             Already have an account?{" "}
-            <button className="lcw-textlink" onClick={onSignIn}>
+            <button className="lcw-textlink" onClick={openWalletEnter}>
               Sign in
             </button>
           </p>
