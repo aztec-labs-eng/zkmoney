@@ -200,6 +200,91 @@ test("the bucket root is served on the exact wallet alias only", async () => {
   }
 })
 
+test("link previews: GET and HEAD of /og.png, /link and /request pass without the credential on hosts serving a wallet", async () => {
+  const PREVIEW = "wallet-pr-12.staging.zk.money"
+  const served = [
+    ["/og.png", "/og.png"],
+    ["/link", "/index.html"],
+    ["/request", "/index.html"],
+  ]
+  // Gated, gated with no campaign origin, key missing, key unreadable: the exemption never reads
+  // the credential, so the preview paths serve while every protected path still fails closed.
+  for (const [condition, handler] of [
+    ["armed", load({ "basic-auth": CREDENTIAL })],
+    ["no campaign origin", load({ "basic-auth": CREDENTIAL }, "")],
+    ["key missing", load({})],
+    ["key unreadable", load({ "basic-auth": CREDENTIAL }, CANONICAL, true, new Error("KVS unavailable"))],
+  ]) {
+    for (const [path, target] of served) {
+      for (const method of ["GET", "HEAD"]) {
+        const canonical = await handler(request(CANONICAL, path, undefined, method))
+        assert.equal(canonical.uri, target, `${condition}: ${method} ${path}`)
+        assert.equal(canonical.headers.authorization, undefined)
+        const preview = await handler(request(PREVIEW, path, undefined, method))
+        assert.equal(preview.uri, `/previews/wallet-pr-12${target}`, `${condition}: preview ${method} ${path}`)
+      }
+    }
+    for (const host of [CANONICAL, PREVIEW]) {
+      assert.ok([401, 503].includes((await handler(request(host, "/"))).statusCode), `${condition}: ${host}/`)
+    }
+  }
+
+  const handler = load({ "basic-auth": CREDENTIAL })
+  // The method is part of the exemption.
+  for (const [path] of served) {
+    for (const method of ["POST", "OPTIONS", "PUT", "PATCH", "DELETE"]) {
+      assert.equal((await handler(request(CANONICAL, path, undefined, method))).statusCode, 401, `${method} ${path}`)
+      assert.equal((await handler(request(PREVIEW, path, undefined, method))).statusCode, 401, `preview ${method} ${path}`)
+    }
+  }
+  // So is the host: only a host that serves a wallet, and the wallet alias is the exact one.
+  for (const [path] of served) {
+    for (const host of [
+      "d123.cloudfront.net",
+      "typo.staging.zk.money",
+      "wallet.zk.money",
+      "wallet.wallet.staging.zk.money",
+      "wallet-pr.staging.zk.money",
+      undefined,
+    ]) {
+      assert.equal((await handler(request(host, path))).statusCode, 401, `${host}${path}`)
+    }
+  }
+  // And the path is exact: nothing under the three, no near match, and /claim keeps its gate.
+  for (const path of [
+    "/",
+    "/index.html",
+    "/claim",
+    "/claim/",
+    "/claim/alice",
+    "/links",
+    "/link/",
+    "/link/x",
+    "/link.html",
+    "/requests",
+    "/request/",
+    "/request/x",
+    "/og.png/",
+    "/OG.png",
+    "/assets/og.png",
+    "/assets/app.js",
+    "/bridge.html.bak",
+    "/svc/usage",
+    "/%6Cink",
+  ]) {
+    for (const host of [CANONICAL, PREVIEW]) {
+      assert.equal((await handler(request(host, path))).statusCode, 401, `${host}${path}`)
+    }
+  }
+  // The credential still opens everything, and a preview key gates a preview's public paths no more
+  // than the canonical key does.
+  assert.equal((await handler(request(CANONICAL, "/claim", CREDENTIAL))).uri, "/index.html")
+  const previewKeyed = load({ "preview-basic-auth": "Basic cHJldmlldzpwYXNz" }, CANONICAL, false)
+  assert.equal((await previewKeyed(request(PREVIEW, "/link"))).uri, "/previews/wallet-pr-12/index.html")
+  assert.equal((await previewKeyed(request(PREVIEW, "/og.png"))).uri, "/previews/wallet-pr-12/og.png")
+  assert.equal((await previewKeyed(request(PREVIEW, "/claim"))).statusCode, 401)
+})
+
 test("metrics: only the two exact POST paths on the wallet alias bypass basic auth", async () => {
   for (const handler of [
     load({ "basic-auth": CREDENTIAL }),

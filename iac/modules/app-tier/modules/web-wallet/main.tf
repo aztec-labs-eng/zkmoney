@@ -71,7 +71,8 @@ resource "aws_cloudfront_key_value_store" "auth" {
 }
 
 # Rendered with the wallet alias (the one host besides *.cloudfront.net that serves the bucket
-# root and accepts public metrics POSTs) and the canonical hostname for the bridge exemption.
+# root, accepts public metrics POSTs and serves the link-preview paths without a credential) and
+# the canonical hostname for the bridge exemption.
 # With no campaign origin, the bridge hostname is empty and bridge requests remain gated.
 # function/viewer-request.test.mjs exercises the rendered function.
 resource "aws_cloudfront_function" "viewer_request" {

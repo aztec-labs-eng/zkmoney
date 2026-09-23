@@ -211,15 +211,18 @@ no proxy.
 ### Who can see the deployment
 
 The whole site — SPA, assets and the `/svc/*` behaviors — sits behind HTTP basic auth in the same
-viewer-request function, with one exception: `/bridge.html` on any host that serves a wallet —
-the canonical one and the `wallet-pr-<n>` previews — the page the launch campaign frames, which a
-frame could never answer a challenge for. The credential lives in the distribution's CloudFront KeyValueStore (key
+viewer-request function, with two exceptions on any host that serves a wallet — the canonical one
+and the `wallet-pr-<n>` previews. `/bridge.html` is the page the launch campaign frames, which a
+frame could never answer a challenge for. `GET` and `HEAD` of exactly `/og.png`, `/link` and
+`/request` serve the chat-app crawler behind a shared link's card (`index.html`'s Open Graph tags
+and the image they name); the app's scripts, `/claim`, everything under those paths and every
+other method stay gated. The credential lives in the distribution's CloudFront KeyValueStore (key
 `basic-auth`, value `Basic <base64(user:pass)>`; write it with
 `aws cloudfront-keyvaluestore update-keys --kvs-arn <web_wallet_auth_kvs_arn output>`). An absent
 key disarms the gate — that is the public-launch state, and it means the KVS entry is the
 load-bearing part, never a build input. Rotation is a KVS write; no deploy.
 
-The vite dev/preview server keeps the same gate through [basicAuth.ts](./basicAuth.ts)
+The vite dev/preview server keeps the same gate and exemptions through [basicAuth.ts](./basicAuth.ts)
 (`BASIC_AUTH_USER=… BASIC_AUTH_PASS=… pnpm preview`), so a local build can rehearse the challenge.
 
 ### Pointing a deployment at its tier
