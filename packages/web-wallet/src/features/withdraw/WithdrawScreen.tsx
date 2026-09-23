@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { useLocation, useNavigate } from "react-router-dom"
+import { useLocation } from "react-router-dom"
 import { getAddress, isAddress, type Address } from "viem"
 import {
   ContactStorage,
@@ -25,6 +25,14 @@ import {
 } from "./withdrawQuote"
 import { useEthRecipientHasCode } from "./ethRecipientCheck"
 import { hasWithdrawnTo, holdsEth, useRecipientEthBalance } from "./recipientFreshness"
+import { WithdrawDestinationPicker } from "./WithdrawDestinationPicker"
+import { UsedAddressConfirm } from "./UsedAddressConfirm"
+import {
+  asksToConfirm,
+  DEFAULT_WITHDRAW_SHORTCUT,
+  withdrawShortcut,
+  type WithdrawShortcut,
+} from "./withdrawShortcuts"
 import { WithdrawalAssetPicker } from "./WithdrawalAssetPicker"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import ethIcon from "../../assets/deposit/ethereum.webp"
@@ -59,20 +67,12 @@ export function useSavedL1Wallets(): SavedL1Wallet[] {
 }
 
 /**
- * `fund-new-wallet` is the same withdrawal aimed at an address that has never been used: it leads
- * with ETH because a new address has no gas, and it says so when the address looks used already.
- */
-export type WithdrawMode = "withdraw" | "fund-new-wallet"
-
-/**
  * Withdraw to L1: name (optional) + recipient address — typed, pasted, picked from the connected
  * wallet, or picked from a saved L1 wallet — then amount → confirm → sponsored burn in
  * `WithdrawToWalletModal`. Finalization is oxide's relayer; the detail sheet that opens on success
  * tracks the record through the same phases the Activity tab shows.
  */
-export function WithdrawScreen({ mode = "withdraw" }: { mode?: WithdrawMode } = {}) {
-  const funding = mode === "fund-new-wallet"
-  const navigate = useNavigate()
+export function WithdrawScreen() {
   const config = getConfig()
   const location = useLocation()
   // Prefill from contact-detail navigation; the form's own isAddress gate validates it.
@@ -80,8 +80,20 @@ export function WithdrawScreen({ mode = "withdraw" }: { mode?: WithdrawMode } = 
   const [walletName, setWalletName] = useState(prefill.alias ?? "")
   const [recipient, setRecipient] = useState(prefill.recipient ?? "")
   // A new address holds no gas, so anything but ETH lands as value it cannot move.
-  const [receiveAsset, setReceiveAsset] = useState<WithdrawalReceiveAsset>(funding ? "ETH" : "DAI")
+  const [shortcutId, setShortcutId] = useState(DEFAULT_WITHDRAW_SHORTCUT.id)
+  const shortcut = withdrawShortcut(shortcutId)
+  const [receiveAsset, setReceiveAsset] = useState<WithdrawalReceiveAsset>(
+    DEFAULT_WITHDRAW_SHORTCUT.defaultAsset,
+  )
+  // Picking a destination leads with the output it is for; changing the output afterwards is the
+  // user's to make, so this only fires on the pick.
+  const pickDestination = (next: WithdrawShortcut) => {
+    setShortcutId(next.id)
+    setReceiveAsset(next.defaultAsset)
+  }
   const [amountOpen, setAmountOpen] = useState(false)
+  // Raised by Continue when a freshness check tripped; the user answers it before any amount.
+  const [confirmUsed, setConfirmUsed] = useState(false)
   // The record just submitted; the detail sheet tracks its live store row from here.
   const [done, setDone] = useState<WithdrawalRecord>()
 
@@ -110,9 +122,11 @@ export function WithdrawScreen({ mode = "withdraw" }: { mode?: WithdrawMode } = 
   const ethRecipientIsContract = useEthRecipientHasCode(recipient, receiveAsset === "ETH")
   // Advisory only, and only where freshness is the point: both say the address looks used, and
   // neither can prove it is not — a history this browser never saw leaves no trace here.
-  const withdrawnBefore = funding && hasWithdrawnTo(records, recipient)
-  const recipientEth = useRecipientEthBalance(recipient, funding)
-  const recipientHoldsEth = funding && holdsEth(recipientEth)
+  const wantsFresh = asksToConfirm(shortcut, "unused-address")
+  const withdrawnBefore = wantsFresh && hasWithdrawnTo(records, recipient)
+  const recipientEth = useRecipientEthBalance(recipient, wantsFresh)
+  const recipientHoldsEth = wantsFresh && holdsEth(recipientEth)
+  const looksUsed = withdrawnBefore || recipientHoldsEth
   // Screen the recipient once it parses as an address; typing and the picks all land here.
   const {
     verdict: screening,
@@ -151,14 +165,10 @@ export function WithdrawScreen({ mode = "withdraw" }: { mode?: WithdrawMode } = 
     <div className="ww-panel ww-deposit ww-withdraw">
       <div className="ww-deposit__stealth">
         <GradientText size={24} weight={700}>
-          {funding ? "Fund a new wallet" : "Withdraw"}
+          Withdraw
         </GradientText>
-        {funding && (
-          <p className="ww-withdraw__lede">
-            Send ETH to an address you have just created, so it arrives able to transact. Using a
-            brand-new address is what keeps this withdrawal unlinked from your others.
-          </p>
-        )}
+
+        <WithdrawDestinationPicker value={shortcutId} onChange={pickDestination} />
 
         <div className="ww-deposit__fields">
           <label className="ww-withdraw__field">
@@ -224,15 +234,12 @@ export function WithdrawScreen({ mode = "withdraw" }: { mode?: WithdrawMode } = 
           )}
           {withdrawnBefore && (
             <p className="ww-withdraw__warning" role="status">
-              You have withdrawn to this address before, so this withdrawal can be linked to that
-              one. Use a new address to keep them apart. This only covers withdrawals made in this
-              browser.
+              You have withdrawn to this address before.
             </p>
           )}
           {recipientHoldsEth && (
             <p className="ww-withdraw__warning" role="status">
-              This wallet has an ETH balance, so it is not a fresh address. Are you sure you want to
-              fund it?
+              This address already holds ETH, so it is not a new wallet.
             </p>
           )}
           {ethRecipientIsContract && (
@@ -270,19 +277,10 @@ export function WithdrawScreen({ mode = "withdraw" }: { mode?: WithdrawMode } = 
               <SwapFeeNote state={quote} />
             )}
           </div>
-          {!funding && (
-            <button
-              type="button"
-              className="zkm-btn-reset ww-withdraw__newwallet"
-              onClick={() => navigate("/withdraw/new-wallet")}
-            >
-              Funding a wallet you just created? <b>Send it ETH for gas</b>
-            </button>
-          )}
           <PrimaryGradientButton
             title="Continue"
             isDisabled={!validRecipient || !recipientCleared || feeUnavailable}
-            onClick={() => setAmountOpen(true)}
+            onClick={() => (looksUsed ? setConfirmUsed(true) : setAmountOpen(true))}
             style={{ width: "100%", height: 48 }}
           />
         </div>
@@ -328,6 +326,18 @@ export function WithdrawScreen({ mode = "withdraw" }: { mode?: WithdrawMode } = 
             </button>
           )}
         </>
+      )}
+
+      {confirmUsed && (
+        <UsedAddressConfirm
+          withdrawnBefore={withdrawnBefore}
+          holdsEth={recipientHoldsEth}
+          onCancel={() => setConfirmUsed(false)}
+          onConfirm={() => {
+            setConfirmUsed(false)
+            setAmountOpen(true)
+          }}
+        />
       )}
 
       {amountOpen && validRecipient && (

@@ -442,10 +442,6 @@ export function App({ boot }: { boot: WebBootConfig }) {
                                         element={<ContactPayScreen mode="send" />}
                                       />
                                       <Route path="withdraw" element={<WithdrawScreen />} />
-                                      <Route
-                                        path="withdraw/new-wallet"
-                                        element={<WithdrawScreen mode="fund-new-wallet" />}
-                                      />
                                     </Route>
                                   </Route>
                                 </Route>

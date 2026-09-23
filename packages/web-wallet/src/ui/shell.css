@@ -3476,26 +3476,94 @@
   align-items: center;
   gap: 4px;
 }
-/* Fund-a-new-wallet: the lede above the form, and the entry point into it. */
-.ww-withdraw__lede {
-  margin: 0;
+/* Withdrawal destinations: the shortcut rows above the form. */
+.ww-withdraw__dest {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ww-withdraw__dest-title {
   font-size: 13px;
-  line-height: 1.45;
   color: var(--text-secondary);
 }
-.ww-withdraw__newwallet {
+.ww-withdraw__dest-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   width: 100%;
   padding: 12px 14px;
   border-radius: 12px;
   background: var(--surface-faint);
   box-shadow: inset 0 0 0 1px var(--border-hairline);
+  text-align: left;
+}
+.ww-withdraw__dest-row[aria-checked="true"] {
+  box-shadow: inset 0 0 0 1px var(--text-primary);
+}
+.ww-withdraw__dest-row:disabled {
+  opacity: 0.5;
+}
+.ww-withdraw__dest-mark {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--border-hairline);
+}
+.ww-withdraw__dest-row[aria-checked="true"] .ww-withdraw__dest-mark {
+  background: radial-gradient(circle, var(--text-primary) 0 4px, transparent 5px);
+  box-shadow: inset 0 0 0 1.5px var(--text-primary);
+}
+.ww-withdraw__dest-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ww-withdraw__dest-text b {
+  font-size: 14px;
+  color: var(--text-primary);
+}
+.ww-withdraw__dest-text span {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.ww-withdraw__dest-soon {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+/* The confirm a fresh-address destination raises when the address looks used. */
+.ww-usedaddr {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 32px;
+  --sheet-pad-bottom: 32px;
+}
+.ww-usedaddr__title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.ww-usedaddr__reasons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #f5d547;
+}
+.ww-usedaddr__note {
+  margin: 0;
   font-size: 13px;
   line-height: 1.45;
   color: var(--text-secondary);
-  text-align: left;
-}
-.ww-withdraw__newwallet b {
-  color: var(--text-primary);
 }
 
 .ww-withdraw__warning {
