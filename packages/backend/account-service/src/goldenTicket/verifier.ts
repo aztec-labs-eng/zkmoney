@@ -4,8 +4,11 @@
  * The circuit lives in packages/contracts/circuits/golden_ticket; the field order here is its ABI.
  */
 import { Barretenberg, UltraHonkVerifierBackend } from "@aztec/bb.js"
+import { BlockNumber } from "@aztec/foundation/branded-types"
+import { defaultFetch } from "@aztec/foundation/json-rpc/client"
+import { createAztecNodeClient } from "@aztec/stdlib/interfaces/client"
 import type { Address, Hex } from "viem"
-import { GOLDEN_TICKET_VK_BASE64 } from "@obsidion/core/constants"
+import { AZTEC_API_KEY_HEADER, GOLDEN_TICKET_VK_BASE64 } from "@obsidion/core/constants"
 
 export interface GoldenTicketConfig {
   /** Minimum paylink amount, in the token's atomic units. */
@@ -15,6 +18,8 @@ export interface GoldenTicketConfig {
   /** Direct then email paylink class ids, 32-byte fields. */
   classIds: [Hex, Hex]
   nodeUrl: string
+  /** Gateway credential loaded from the tier's shared AZTEC_NODE_API_KEY. */
+  nodeApiKey?: string
   /** How many blocks behind the tip a proof's root may be. */
   rootWindowBlocks: number
   /** Redemption refused and no offer advertised; tickets already redeemed keep pricing their claims. */
@@ -69,35 +74,24 @@ export async function verifyGoldenTicketProof(proof: Hex, publicInputs: Hex[]): 
   }
 }
 
-/** The two node reads the route needs, over raw JSON-RPC so the service carries no Aztec client. */
+/** The two node reads the route needs to authenticate the proof's note-tree root. */
 export interface GoldenTicketChain {
   latestBlock(): Promise<number>
   noteHashTreeRoot(blockNumber: number): Promise<Hex | undefined>
 }
 
-export function aztecNodeChain(
-  nodeUrl: string,
-  fetchImpl: typeof fetch = fetch,
-): GoldenTicketChain {
-  const rpc = async (method: string, params: unknown[]) => {
-    const res = await fetchImpl(nodeUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    })
-    if (!res.ok) throw new Error(`aztec node ${method}: HTTP ${res.status}`)
-    const body = (await res.json()) as { result?: unknown; error?: { message?: string } }
-    if (body.error) throw new Error(`aztec node ${method}: ${body.error.message ?? "error"}`)
-    return body.result
-  }
+export function aztecNodeChain(nodeUrl: string, nodeApiKey?: string): GoldenTicketChain {
+  const rpcFetch: typeof defaultFetch | undefined = nodeApiKey
+    ? (host, body, headers, noRetry) =>
+        defaultFetch(host, body, { ...headers, [AZTEC_API_KEY_HEADER]: nodeApiKey }, noRetry)
+    : undefined
+  // Use the pinned client's namespace, batching and response decoding for both reads.
+  const node = createAztecNodeClient(nodeUrl, undefined, rpcFetch)
   return {
-    latestBlock: async () => Number(await rpc("node_getBlockNumber", [])),
+    latestBlock: () => node.getBlockNumber(),
     noteHashTreeRoot: async (blockNumber) => {
-      const data = (await rpc("node_getBlockData", [blockNumber])) as {
-        header?: { state?: { partial?: { noteHashTree?: { root?: string } } } }
-      } | null
-      const root = data?.header?.state?.partial?.noteHashTree?.root
-      return root ? (root as Hex) : undefined
+      const data = await node.getBlockData(BlockNumber(blockNumber))
+      return data?.header.state.partial.noteHashTree.root.toString() as Hex | undefined
     },
   }
 }

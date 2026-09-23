@@ -222,6 +222,8 @@ all-or-none: `ACCOUNT_GOLDEN_TICKET_THRESHOLD`, `ACCOUNT_GOLDEN_TICKET_TOKEN`,
 requires a RegistrationController, the manifest's `accountFactory` (the reduced sign predicts the
 holder's OxideAccount against it, so a ticket redeemed without one could never be spent), a cap
 above 0 and a threshold above the slice (see section 7).
+The node reads use the pinned Aztec client. For a gateway that requires authentication, set the shared `AZTEC_NODE_API_KEY` (`/obsidion/<tier>/common/AZTEC_NODE_API_KEY` in SSM); account-service loads it at startup and sends it on both the block-number and block-data requests. An open sandbox node needs no key.
+
 `ACCOUNT_GOLDEN_TICKET_PAUSED=1` is the kill switch: the quartet and its boot guards stay, `/domain/info`
 advertises `goldenTicket: null` and the route answers `503 ticket_paused` before it reads or spends
 anything, while tickets already redeemed keep pricing their claims (the ticket store is built whether
