@@ -133,15 +133,6 @@ export function PaylinkVisitorScreen({
     </>
   )
 
-  // A spent link has nothing to offer: the message is the whole page.
-  if (link.status === "claimed") {
-    return (
-      <InvitationChrome>
-        <div className="ww-invite__content ww-invite__content--landing">{summary}</div>
-      </InvitationChrome>
-    )
-  }
-
   if (tracking) {
     return (
       <InvitationChrome>
@@ -158,6 +149,16 @@ export function PaylinkVisitorScreen({
             onClose={() => setProgressOpen(false)}
           />
         )}
+      </InvitationChrome>
+    )
+  }
+
+  // A spent link has nothing to offer: the message is the whole page. A link this browser cashed out
+  // also reads as claimed, so the tracking state above wins.
+  if (link.status === "claimed") {
+    return (
+      <InvitationChrome>
+        <div className="ww-invite__content ww-invite__content--landing">{summary}</div>
       </InvitationChrome>
     )
   }

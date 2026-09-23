@@ -307,7 +307,13 @@ describe("useClaimLinkFlow", () => {
   })
 
   it("renders the email flavor with Google as the only sign-in", async () => {
-    decodeLink.mockReturnValue({ ...directLink, flavor: "email", email: "satoshi@gmail.com" })
+    decodeLink.mockReturnValue({
+      ...directLink,
+      flavor: "email",
+      email: "satoshi@gmail.com",
+      // The Google button waits for the escrow read; a commitment marks it done.
+      commitment: "0x1",
+    })
     await render()
     expect(container.textContent).toContain(
       "Confirm satoshi@gmail.com to securely receive funds in your account",
@@ -460,7 +466,8 @@ describe("useClaimLinkFlow", () => {
     await act(async () => button("Accept")?.click())
     expect(progress.fail).toHaveBeenCalledWith("boom")
     expect(button("Accept")).toBeDefined()
-    expect(showReportableError).not.toHaveBeenCalled()
+    // Every failure reaches the screen, not only the notification row.
+    expect(showReportableError).toHaveBeenCalledWith(expect.any(Error), "paylink:claim")
     expect(clearClaimStash).not.toHaveBeenCalled()
     expect(onDone).not.toHaveBeenCalled()
   })

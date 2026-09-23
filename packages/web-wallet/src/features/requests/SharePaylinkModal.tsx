@@ -34,7 +34,7 @@ export function SharePaylinkModal({
   onClose: () => void
 }) {
   const url = buildRequestShareUrl(request, requesterTag, location.origin) ?? undefined
-  const { copied, copy, share } = useLinkSharing(url)
+  const { copied, copy, share } = useLinkSharing(url, "Payment request", requestShareText(request.amount))
   const phone = usePhoneLayout()
   const status = requestShareStatus(request, Date.now())
   const expiry = linkExpiryLabel(request.expiresAt, Date.now())
