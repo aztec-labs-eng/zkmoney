@@ -238,7 +238,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
           {...(needsRefund ? {} : { "data-testid": "deposit-detected" })}
         >
           {needsRefund ? (
-            <Icon name="chevron-right" size={12} color="#fff" />
+            <Icon name="chevron-right" size={8.5} color="#fff" />
           ) : (
             <Spinner size={12} color="#fff" />
           )}
@@ -362,7 +362,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
         {detected ? (
           <Spinner size={12} color="#fff" />
         ) : (
-          <Icon name="chevron-right" size={12} color="#fff" />
+          <Icon name="chevron-right" size={8.5} color="#fff" />
         )}
       </span>
     </button>
