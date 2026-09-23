@@ -1,0 +1,72 @@
+// Oxide TEE fleet: Nitro enclave, host proxy, router, registrar. Source of truth: oxide main 3fab04e.
+
+model {
+
+  extend oxide {
+
+    tee = subsystem 'Enclave fleet' {
+      #offchain #companyOperated #permissionless
+      description 'One fleet per portal label: an autoscaling group of Nitro EC2 hosts behind an ALB and a router. Anyone can run and register their own enclave; the portal trusts only the approved PCR0.'
+      link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/infra/version/main.tf 'infra/version/main.tf'
+      link https://github.com/aztec-labs-eng/oxide/tree/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/enclave 'enclave/'
+
+      enclave = enclave 'Nitro enclave (tee-enclave)' 'Stateless co-signer: validates token operations against caller-supplied witnesses and signs validity conditions' {
+        #offchain #trusted
+        technology 'AWS Nitro, Node.js, HPKE, secp256k1 ECDSA'
+        description '''
+          **State**: none on disk. At boot generates a secp256k1 signing key and a P-256 HPKE key, attests `sha256("oxide-tee/v1" || keys)` through NSM, and shares one signature budget across CPU workers (1,000,000 minus up to 10% random; exhaustion exits the process and the key dies).
+
+          **Baked into the image (PCR0)**: portal address, L1 chain id, L2 token address, rollup version. One image signs for one deployment.
+
+          **RPC** (one plaintext method, the rest HPKE-sealed, one request per session)
+          - `getAttestation` -> COSE-Sign1 attestation and user data.
+          - `signTokenOperation(anchorBlockHeader, spentNotes, createdNotes, deposits, withdrawals)` -> per-note NOTE signatures, per-withdrawal WITHDRAWAL signatures, `requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`.
+          - `signWithdrawalFinalization` -> `WITHDRAWAL_FINALIZED` signature over `sha256(2 || archiveRoot || withdrawalId || messageHash)`.
+          - `signFrozenNotesRefundFinalization`, `signFrozenDepositRefundFinalization`, `signUnprocessedDepositRefundFinalization` -> refund signatures (domains 3, 4, 5) over the same public inputs as the circuits.
+
+          **Validates**: owner preimage and nhk; creation tx included at or before the anchor (archive witness plus blob-sponge authenticated effects); unique note hash; membership in teeNotes; required nullifiers and withdrawal hashes present; creator signer approved at the anchor (public data witness); anchor chaining; value conservation `spent + deposited == created + withdrawn`; per-note and per-withdrawal cap; deposit L1->L2 membership; refund non-membership and authorization.
+
+          **Never does**: read L1 or L2, hold a spending key, persist anything. Every chain fact is a caller-supplied witness checked against a root that becomes a public input verified later on L1 or L2.
+        '''
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/tee-enclave/src/signer.ts 'tee-enclave/src/signer.ts'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/tee-enclave/src/digest.ts 'digest.ts (signature domains)'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/oxide-lib/src/encryption.ts 'oxide-lib/src/encryption.ts (HPKE)'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/enclave/Dockerfile 'enclave/Dockerfile (PCR0 build args)'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/engineering-design-docs/trust_model.md 'trust_model.md'
+        metadata {
+          signatureDomains ['NOTE=0', 'WITHDRAWAL=1', 'WITHDRAWAL_FINALIZED=2', 'FROZEN_NOTES_REFUND=3', 'FROZEN_DEPOSIT_REFUND=4', 'UNPROCESSED_DEPOSIT_REFUND=5']
+          privacy 'Sealed channel hides content, not size. Sizes reveal note and withdrawal counts and which blocks created spent notes. The operator sees IP and timing.'
+        }
+      }
+
+      proxy = service 'tee-proxy (host)' 'Pure passthrough on the untrusted EC2 host: HTTP /rpc to the enclave over VSOCK' {
+        #offchain #untrusted
+        technology 'Node.js, socat VSOCK bridge'
+        description 'Routes `POST /rpc` and `GET /health`, 180 s timeout, CORS `*` admitting `x-oxide-tee`. Sees ciphertext only. Host agents: `fleet_boot.sh` (download EIF, verify sha), `oxide-tee-probe.timer` (calls `getAttestation` every 10 s, condemns on 3 failures or a changed key), `fleet_drain.sh`.'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/tee-proxy/src/proxy.ts 'tee-proxy/src/proxy.ts'
+        link https://github.com/aztec-labs-eng/oxide/tree/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/enclave/fleet 'enclave/fleet'
+      }
+
+      router = service 'tee-router' 'Fleet entry point: pins a request to the enclave named in x-oxide-tee or round-robins healthy enclaves' {
+        #offchain #untrusted
+        technology 'ECS Fargate behind ALB + WAF, Cloud Map, DynamoDB'
+        description 'Polls Cloud Map every 10 s for healthy, non-draining enclaves (`TEE_ADDRESS`, `DRAINING`). Enforces a per-IP byte budget from SSM `fleet/ip-budget-mb`. Error header `x-oxide-router-error`: `tee-unknown`, `no-tee-routable`, `tee-unreachable`. Published as `enclaveUrl` in the manifest (`<label>.<domain>/rpc`).'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/tee-router/src/router.ts 'tee-router/src/router.ts'
+      }
+
+      registrar = job 'tee-registrar' 'Registers a new enclave on L1 and L2 when the autoscaling group launches a host' {
+        #offchain #companyOperated
+        technology 'Lambda, EventBridge ASG lifecycle hook'
+        description 'Waits for the enclave, fetches its attestation, checks PCR0, stages `verifyTeeCACert`, `verifyTeeClientCert`, `verifyTeeAttestationHash`, `verifyTeeAttestationSig` and calls `OxidePortal.registerTee` under a DynamoDB L1 lock. Then waits for the L1->L2 message and has the operator L2 account call `OxideToken.consume_signer_registration`. Admits the instance into Cloud Map only after the consume tx is checkpointed.'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/tee-registrar/src/registrar_handler.ts 'tee-registrar/src/registrar_handler.ts'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/deploy-lib/src/register_instance.ts 'deploy-lib/src/register_instance.ts'
+      }
+
+      router -[calls]-> proxy 'POST /rpc (sealed envelope)' 'HTTP inside the fleet VPC'
+      proxy -[calls]-> enclave 'framed RPC over VSOCK' 'socat bridge, port 5000'
+      registrar -[calls]-> proxy 'getAttestation'
+      registrar -[calls]-> oxide.l1.portal 'verifyTee* staging, registerTee(attestation, keys)'
+      registrar -[calls]-> oxide.l2.token 'consume_signer_registration(pubkey, leafIndex)' 'Operator L2 account, after the L1->L2 message lands'
+    }
+  }
+}

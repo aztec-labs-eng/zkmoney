@@ -1,0 +1,18 @@
+{
+  "$schema": "https://likec4.dev/schemas/config.json",
+  "name": "zkmoney-oxide",
+  "title": "zk.money and Oxide architecture",
+  "exclude": ["**/node_modules/**", "**/renders/**"],
+  "styles": {
+    "defaults": {
+      "relationship": {
+        "line": "solid",
+        "color": "gray"
+      },
+      "group": {
+        "opacity": 8,
+        "border": "dashed"
+      }
+    }
+  }
+}

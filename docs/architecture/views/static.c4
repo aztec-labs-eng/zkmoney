@@ -1,0 +1,358 @@
+// Static (structural) views: overview, layers, trust, generations, and one detail view per subsystem.
+
+views {
+
+  view index {
+    title 'Overview / System landscape'
+    description '''
+      zk.money is a non-custodial private payments wallet on Aztec built on Oxide, a permissionless TEE-co-signed token portal. Funds live as DAI in the Oxide L1 portal and as private notes on Aztec. Every operated service can only refuse or delay; none can move funds.
+
+      Start here, then open the flow views (Flows / 1 to 7) or a subsystem view.
+    '''
+    include user, sender, labs, zkmoney, oxide, aztec, ethereum, l1Wallet, passkeyProvider
+    include
+      user -> zkmoney with { title 'uses: web, iOS, desktop' },
+      user -> oxide with { title 'may freeze a non-canonical portal; may run own enclave, relayer, resolver' },
+      user -> passkeyProvider with { title 'passkey assertions and PRF' },
+      user -> l1Wallet with { title 'funds SIPAs, pays gas for self-service paths' },
+      sender -> oxide with { title 'ERC-20 transfer to a resolved SIPA' },
+      sender -> ethereum with { title 'resolve <tag>.zk.money through ENS CCIP-Read' },
+      zkmoney -> oxide with { title 'token operations, sealed enclave requests, SIPA and withdrawal reads, manifest' },
+      zkmoney -> aztec with { title 'PXE simulate, prove, send; witnesses and receipts' },
+      zkmoney -> ethereum with { title 'reads: Chainlink, Inbox logs; ENS for tags' },
+      zkmoney -> l1Wallet with { title 'ERC-20 transfer to SIPA; self-sweep, self-finalize, recovery' },
+      zkmoney -> passkeyProvider with { title 'WebAuthn ceremonies' },
+      oxide -> aztec with { title 'Inbox deposits and registrations, Outbox withdrawals, fee juice, node reads, epoch proofs' },
+      aztec -> oxide with { title 'L1->L2 and L2->L1 messages; prover claims' },
+      oxide -> ethereum with { title 'DAI escrow, Curve and Uniswap swaps, Chainlink, EntryPoint, Flashbots, OFAC' },
+      ethereum -> oxide with { title 'ENS record, EntryPoint callbacks, Multicall3 sweeps' },
+      oxide -> labs with { title 'registration fee to the beneficiary' },
+      labs -> oxide with { title 'deploys, approves PCR0, publishes the manifest, funds subsidies, may freeze' },
+      labs -> zkmoney with { title 'operates backend services, holds the domain-owner key' },
+      l1Wallet -> oxide with { title 'SIPA funding, recovery and self-service L1 calls' },
+      oxide -> l1Wallet with { title 'withdrawal payouts and swap outputs' },
+      oxide -> zkmoney with { title 'private notes and events delivered to the PXE; approved_signers reads' },
+      aztec -> zkmoney with { title 'name-ownership and fee-juice messages consumed by ClaimFPC' }
+    style user, sender, labs {
+      color muted
+    }
+    style zkmoney {
+      color primary
+    }
+    style oxide {
+      color amber
+    }
+    style aztec {
+      color indigo
+    }
+    autoLayout TopBottom
+  }
+
+  view layers {
+    title 'Overview / L1, L2 and off-chain layers'
+    description 'Key components coloured by where they run: amber = Ethereum L1, indigo = Aztec L2, teal = off-chain services, blue = user devices. Value crosses the L1/L2 boundary only through the Aztec Inbox and Outbox; the enclave sits outside both chains and reads neither.'
+    include
+      zkmoney.web,
+      zkmoney.mobile,
+      zkmoney.pxe,
+      l1Wallet,
+      oxide.services.relayer,
+      oxide.services.resolver,
+      oxide.tee.enclave,
+      zkmoney.backend.accountService,
+      aztec.node,
+      oxide.l2.token,
+      oxide.l2.broadcaster,
+      zkmoney.l2.claimFpc,
+      aztec.feeJuice,
+      oxide.l1.portal,
+      oxide.l1.depositSipa,
+      oxide.l1.pool,
+      oxide.l1.operationExecutor,
+      oxide.l1.fpcFunder,
+      oxide.l1.nameRegistry,
+      aztec.inbox,
+      aztec.outbox,
+      aztec.feeJuicePortal
+    include
+      zkmoney.web -> oxide.tee.enclave with { title 'sealed sign requests (via router and proxy)' },
+      oxide.services.relayer -> oxide.tee.enclave with { title 'sealed finalization requests' },
+      zkmoney.web -> aztec.node with { title 'simulate, prove, send' },
+      zkmoney.web -> oxide.l2.token with { title 'transfer, withdraw, store_deposit' },
+      zkmoney.web -> zkmoney.l2.claimFpc with { title 'sponsored batches' },
+      zkmoney.web -> oxide.l1.portal with { title 'reads: cut, spent bit, TEE binding' },
+      zkmoney.web -> zkmoney.backend.accountService with { title 'NameClaim' },
+      zkmoney.web -> l1Wallet with { title 'L1 transactions' },
+      zkmoney.web -> zkmoney.pxe with { title 'simulate, prove, notes' },
+      l1Wallet -> oxide.l1.depositSipa with { title 'ERC-20 transfer' },
+      oxide.services.relayer -> oxide.l1.operationExecutor with { title 'execute L1 operations' },
+      oxide.services.resolver -> oxide.l2.broadcaster with { title 'publish SIPA and sweep ops' },
+      oxide.l1.portal -> aztec.inbox with { title 'deposit messages' },
+      oxide.l2.token -> aztec.outbox with { title 'withdraw messages' },
+      oxide.l1.portal -> oxide.l1.fpcFunder with { title 'cut' },
+      oxide.l1.fpcFunder -> aztec.feeJuicePortal with { title 'fee juice' },
+      oxide.l1.pool -> oxide.l1.portal with { title 'deposit, processWithdrawal' },
+      oxide.l1.depositSipa -> oxide.l1.pool with { title 'relayedDeposit' },
+      oxide.l1.operationExecutor -> oxide.l1.pool with { title 'processWithdrawals' },
+      oxide.l1.portal -> aztec.outbox with { title 'consume' },
+      zkmoney.l2.claimFpc -> aztec.feeJuice with { title 'pays fees' },
+      oxide.services.relayer -> oxide.l2.broadcaster with { title 'polls L1Operation logs' },
+      zkmoney.l2.claimFpc -> oxide.l2.token with { title 'dispatched batch calls' },
+      oxide.services.relayer -> aztec.node with { title 'events, tx objects, witnesses' },
+      zkmoney.pxe -> aztec.node with { title 'notes, logs, send' }
+    exclude * -> * where kind is reads
+    style * {
+      color muted
+    }
+    style element.tag = #l1 {
+      color amber
+      notation 'Ethereum L1'
+    }
+    style element.tag = #l2 {
+      color indigo
+      notation 'Aztec L2'
+    }
+    style element.tag = #offchain {
+      color secondary
+      notation 'Off-chain service (permissionless role; Labs runs the defaults)'
+    }
+    style element.tag = #onDevice {
+      color primary
+      notation 'User device'
+    }
+    style l1Wallet {
+      color primary
+    }
+    autoLayout TopBottom
+  }
+
+  view trust-boundaries {
+    title 'Overview / Trust and custody'
+    description '''
+      Green: trusted per the Oxide trust model (public execution, committee-enforced trees, Nitro hardware, an approved-PCR0 enclave, the portal). Red: untrusted (private execution, every operated service, relayers, enclave hosts). Amber: holds user funds. Fund theft needs both a private-Aztec failure and a TEE failure.
+    '''
+    link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/engineering-design-docs/trust_model.md 'trust_model.md'
+    include
+      oxide.l1.portal,
+      oxide.l1.depositSipa,
+      oxide.l1.registrationSipa,
+      oxide.l1.swapEscrow,
+      oxide.l1.resolverContract,
+      oxide.l1.certManager,
+      oxide.l1.nitroValidator,
+      oxide.l2.token,
+      oxide.tee.enclave,
+      oxide.tee.proxy,
+      oxide.tee.router,
+      oxide.services.relayer,
+      oxide.services.resolver,
+      zkmoney.backend.accountService,
+      zkmoney.pxe,
+      zkmoney.web,
+      aztec.node,
+      aztec.inbox,
+      aztec.outbox,
+      ethereum.awsNitro,
+      passkeyProvider,
+      user
+    style * {
+      color muted
+    }
+    style element.tag = #trusted {
+      color green
+      notation 'Trusted (trust model)'
+    }
+    style element.tag = #untrusted {
+      color red
+      notation 'Untrusted: can refuse or delay only'
+    }
+    style element.tag = #custody {
+      color amber
+      notation 'Holds user funds'
+    }
+    exclude * -> * where kind is reads
+    autoLayout TopBottom
+  }
+
+  view generations {
+    title 'Overview / Wallet pin vs oxide main'
+    description '''
+      The wallet vendors oxide at `6c0dabcb` (17 Sep 2026). Oxide `main` (`3fab04e`) merged the `next` branch after that pin: the Atlatl `Pool` and the two SubsidyManagers were deleted, withdrawals moved to a message-committed executor (`PlainWithdrawalExecutor`, `WithdrawalSubsidy`, `ProverSubsidy`), `SIPABroadcaster` became `Broadcaster` with SIPA notes moved into the token as events, and the relayer dropped `atlatl-js`.
+
+      Pink: exists only at the wallet pin. Blue: exists only on oxide main. Everything else is shared. The wallet must re-pin and change its withdrawal, SIPA discovery and finalization code to consume the new protocol (`withdrawalProtocol: l1-operation` entries in the manifest).
+    '''
+    include oxide.l1.portal, oxide.l1.depositSipa, oxide.l1.registrationSipa, oxide.l1.operationExecutor, oxide.l1.fpcFunder
+    include oxide.l1.pool, oxide.l1.depositSubsidyManager, oxide.l1.withdrawalSubsidyManager
+    include oxide.l1.plainWithdrawalExecutor, oxide.l1.depositSubsidy, oxide.l1.withdrawalSubsidy, oxide.l1.proverSubsidy
+    include oxide.l2.token, oxide.l2.broadcaster, oxide.services.relayer.l1Ops, zkmoney.sdk.withdrawal, zkmoney.sdk.sipa, zkmoney.frontCore.sipaDeposits, l1Wallet
+    style oxide.l1.pool, oxide.l1.depositSubsidyManager, oxide.l1.withdrawalSubsidyManager {
+      color red
+      notation 'Wallet pin 6c0dabcb only'
+    }
+    style oxide.l1.plainWithdrawalExecutor, oxide.l1.depositSubsidy, oxide.l1.withdrawalSubsidy, oxide.l1.proverSubsidy {
+      color indigo
+      notation 'Oxide main 3fab04e only'
+    }
+    autoLayout TopBottom
+  }
+
+  view zkmoney-clients of zkmoney {
+    title 'zk.money / Clients, libraries, backend and L2 contracts'
+    description 'The wallet monorepo at a glance: two clients (web is primary, iOS carries the frozen-generation exit runtime), the layered libraries (core, sdk, front-core), the backend services and the wallet-owned L2 contracts.'
+    include *
+    include zkmoney.backend.*, zkmoney.l2.*
+    exclude zkmoney.backend.sandboxResolver, zkmoney.backend.sandboxTee, zkmoney.backend.sandboxRelayer, zkmoney.backend.accountDb
+    exclude -> zkmoney.l2.sponsorFpc, -> zkmoney.l2.obsidionFpc
+    autoLayout TopBottom
+  }
+
+  view zkmoney-web of zkmoney.web {
+    title 'zk.money / Web wallet feature modules'
+    description 'Each feature module of the web wallet and the sdk and front-core services it drives.'
+    include *
+    include zkmoney.sdk.*, zkmoney.frontCore.*
+    exclude zkmoney.sdk.paylinkService
+    autoLayout LeftRight
+  }
+
+  view zkmoney-sdk of zkmoney.sdk {
+    title 'zk.money / SDK and its use of @oxide/oxide-client'
+    description 'Direct contract interaction lives in the sdk. The TEE pipeline, finalization witnesses, swap escrow math and refund bundles come from the vendored oxide-client at the pin.'
+    include *
+    include oxide.client, oxide.client.*, zkmoney.frontCore.*, zkmoney.core, zkmoney.pxe, oxide.resolverLib
+    exclude * -> * where kind is reads
+    autoLayout LeftRight
+  }
+
+  view zkmoney-backend of zkmoney.backend {
+    title 'zk.money / Backend services'
+    description 'account-service is the only backend on the fund path, and it signs authorizations only (NameClaim, SignedTerms, golden ticket redemption). The sandbox runners wrap vendored oxide services for local development.'
+    include *
+    include zkmoney.frontCore.registration, zkmoney.web, labs, oxide.l1.registrationController, oxide.l1.nameRegistry, aztec.node
+    autoLayout TopBottom
+  }
+
+  view zkmoney-l2 of zkmoney.l2 {
+    title 'zk.money / L2 contracts and fee sponsorship'
+    description 'ClaimFPC is the web wallet transaction entrypoint and fee payer. The rails decide who may ride it; the Merkle policy decides what a batch may carry; the FPCFunder loop keeps it funded.'
+    include *
+    include zkmoney.sdk.claimSponsor, zkmoney.sdk.tokenService, zkmoney.pxe, oxide.l2.token, oxide.l2.broadcaster, aztec.feeJuice, aztec.feeJuicePortal, aztec.inbox, oxide.l1.fpcFunder, oxide.l1.namePortal
+    autoLayout TopBottom
+  }
+
+  view oxide-l1-core of oxide.l1 {
+    title 'Oxide / L1 core: portal, escrow, executors, subsidies, funder'
+    description 'The portal and everything that moves value through it, both generations. Registries and the SIPA family are in the two sibling views.'
+    include
+      oxide.l1.portal,
+      oxide.l1.certManager,
+      oxide.l1.nitroValidator,
+      oxide.l1.refundVerifiers,
+      oxide.l1.fpcFunder,
+      oxide.l1.operationExecutor,
+      oxide.l1.plainWithdrawalExecutor,
+      oxide.l1.withdrawalSubsidy,
+      oxide.l1.proverSubsidy,
+      oxide.l1.firstProverProofSubmitter,
+      oxide.l1.pool,
+      oxide.l1.withdrawalSubsidyManager,
+      oxide.l1.swapEscrowFactory,
+      oxide.l1.swapEscrow
+    include aztec.inbox, aztec.outbox, aztec.rollup, aztec.feeJuicePortal, aztec.prover, l1Wallet
+    exclude * -> * where kind is reads
+    style element.tag = #walletPin {
+      color red
+      notation 'Wallet pin only'
+    }
+    style element.tag = #oxideMain {
+      color indigo
+      notation 'Oxide main only'
+    }
+    style element.tag = #custody {
+      color green
+      notation 'Holds user funds'
+    }
+    autoLayout TopBottom
+  }
+
+  view oxide-l1-sipa of oxide.l1 {
+    title 'Oxide / L1 SIPA family: factory, clones, sweeps, subsidies'
+    description 'How a counterfactual deposit or registration address is derived, swept and recovered, in both generations.'
+    include
+      oxide.l1.sipaFactory,
+      oxide.l1.depositSipa,
+      oxide.l1.registrationSipa,
+      oxide.l1.registrationRouter,
+      oxide.l1.depositSubsidy,
+      oxide.l1.depositSubsidyManager,
+      oxide.l1.pool,
+      oxide.l1.portal,
+      oxide.l1.operationExecutor,
+      oxide.l1.resolverContract
+    include ethereum.curve3pool, ethereum.multicall3, l1Wallet, sender, oxide.services.resolver.watcher, oxide.services.relayer.l1Ops
+    exclude * -> * where kind is reads
+    style element.tag = #walletPin {
+      color red
+      notation 'Wallet pin only'
+    }
+    style element.tag = #oxideMain {
+      color indigo
+      notation 'Oxide main only'
+    }
+    style element.tag = #custody {
+      color green
+      notation 'Holds user funds'
+    }
+    autoLayout TopBottom
+  }
+
+  view oxide-l1-registration of oxide.l1 {
+    title 'Oxide / L1 name and account registries'
+    description 'NameRegistry is the pinned store; the metadata registry, resolver, registration controller and name portal are replaceable modules the registry points at. The registration SIPA is the only writer path for a new user.'
+    include oxide.l1.nameRegistry, oxide.l1.accountMetadataRegistry, oxide.l1.resolverContract, oxide.l1.registrationController, oxide.l1.namePortal, oxide.l1.registrationSipa, oxide.l1.registrationRouter, oxide.l1.sipaFactory, oxide.l1.oxideAccountFactory, oxide.l1.oxideAccount, oxide.l1.oxidePaymaster
+    include ethereum.entryPoint, ethereum.pimlico, ethereum.ens, aztec.inbox, oxide.services.resolver.gateway, zkmoney.backend.accountService, zkmoney.frontCore.registration, sender
+    autoLayout TopBottom
+  }
+
+  view oxide-l2 of oxide.l2 {
+    title 'Oxide / L2 contracts, circuits and their L1 counterparts'
+    include *
+    include oxide.circuits.*, oxide.l1.portal, oxide.l1.refundVerifiers, oxide.l1.resolverContract, aztec.inbox, aztec.outbox, zkmoney.pxe, zkmoney.l2.claimFpc, oxide.tee.enclave, oxide.services.relayer.l1Ops, oxide.services.resolver
+    exclude * -> * where kind is reads
+    autoLayout TopBottom
+  }
+
+  view oxide-tee of oxide.tee {
+    title 'Oxide / Enclave fleet'
+    description 'Request path: client -> ALB -> tee-router (pins by x-oxide-tee) -> tee-proxy on the Nitro host -> VSOCK -> enclave. Registration path: ASG launch hook -> tee-registrar -> portal and token.'
+    include *
+    include oxide.l1.portal, oxide.l2.token, oxide.client.fleetSigner, oxide.services.relayer.l1Ops, zkmoney.sdk.teeOperation, ethereum.awsNitro, oxide.manifest, aztec.inbox
+    autoLayout LeftRight
+  }
+
+  view oxide-services of oxide.services {
+    title 'Oxide / Off-chain services'
+    description 'The relayer (one host per portal label), the resolver gateway and watcher, the observer, the snapshot service and the deploy tooling, with the chain contracts and third-party services each one touches. Open the relayer view for its internals.'
+    include *
+    include oxide.manifest, oxide.l1.operationExecutor, oxide.l1.portal, oxide.l2.broadcaster, oxide.l2.token, oxide.tee.router, oxide.circuits.resolverCircuit
+    include aztec.node, ethereum.flashbots, ethereum.ofac, sender
+    exclude * -> * where kind is reads
+    autoLayout TopBottom
+  }
+
+  view oxide-relayer of oxide.services.relayer {
+    title 'Oxide / Relayer internals'
+    description 'Three modes over one submission path (OperationExecutor through Flashbots Protect). Discovery and condition evaluation read the Aztec node and L1; finalization needs the enclave.'
+    include *
+    include oxide.l2.broadcaster, oxide.l1.operationExecutor, oxide.l1.portal, oxide.l1.fpcFunder, oxide.tee.router, oxide.manifest, aztec.node, aztec.prover, aztec.rollup, ethereum.flashbots, ethereum.chainlink, ethereum.ofac, ethereum.predicateScreening
+    autoLayout LeftRight
+  }
+
+  view manifest-consumers {
+    title 'Oxide / Deployment-env manifest and its consumers'
+    description 'One JSON per env, one entry per portal label. The wallet pins an entry by portal; the relayer pins one and watches the other same-rollup entries; the registrar and observer read it; only 05-manifest writes it.'
+    include oxide.manifest, zkmoney.core, zkmoney.backend.configService, zkmoney.web, zkmoney.sdk.migrationService, oxide.services.relayer, oxide.services.l1Observer, oxide.services.deployTooling, oxide.tee.registrar, labs
+    include * -> oxide.manifest, oxide.manifest -> *
+    autoLayout LeftRight
+  }
+}

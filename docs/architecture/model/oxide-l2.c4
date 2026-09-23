@@ -1,0 +1,88 @@
+// Oxide L2 Noir contracts (Aztec) and standalone circuits. Source of truth: oxide main 3fab04e.
+
+model {
+
+  extend oxide {
+
+    l2 = subsystem 'Oxide L2 contracts' {
+      #l2
+      description 'Noir contracts deployed on the Aztec rollup, one set per portal label. The token is private-only: no public balances, every note carries an enclave signature.'
+      link https://github.com/aztec-labs-eng/oxide/tree/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/noir-projects 'noir-projects'
+
+      token = l2contract 'OxideToken' 'Private asserted token: notes carry enclave signatures, deposits are consumed lazily, withdrawals emit L2->L1 messages' {
+        #l2 #privateExec #untrusted
+        technology 'Noir (aztec-nr)'
+        description '''
+          **Owns state**: `portal_address` (immutable), `balances: Owned<PrivateSet<AssertedNote>>`, `approved_signers: Map<Field, PublicMutable<bool>>` (only ever set true), name/symbol/decimals. Upgrade delay set to 10 years.
+
+          **Private functions** (attacker-controlled execution, see trust model)
+          - `transfer(from, to, amount, meta, authwit_nonce)`: cap check, subtract balance (spend notes, consume deposits), change note to `from`, note to `to`, `Transfer` event.
+          - `withdraw(from, executor, user_payload_hash, amount, prover_tip, meta, authwit_nonce)`: subtract balance, `content_hash = withdraw(executor, userPayloadHash, amount, proverTip, randomness)`, `message_portal` (L2->L1 message), publish the withdrawal record log, `Withdraw` event to `from`. At the wallet pin the signature is `withdraw(from, l1_recipient, amount, processor_tip, prover_tip, meta, authwit_nonce)`.
+          - `publish_da()`: emits the four DA-component logs (teeNotes, requiredNullifiers, withdrawalMessageHashes, teeMetadata) from capsules, appended at the end of every TEE-signed batch.
+          - `notify_sipa_recipient(recipient, shared_secret_salt, resweepable, intent_hash)`: emits the private `SIPA` event that tells a recipient which counterfactual address to watch (oxide main; at the pin this is `SIPABroadcaster.broadcast_sipa`).
+          - `enumerate_owned_notes(owner, offset)`: enumerates notes including nullified ones for the frozen-notes refund.
+
+          **Public function**: `consume_signer_registration(pubkey halves, message_leaf_index)`: consumes the portal `register_signer` L1->L2 message and writes `approved_signers[poseidon2(key)] = true`.
+
+          **Utilities** (no tx): `store_deposit(inbox_index, amount, recipient, shared_secret_salt)` checks L1->L2 membership at the current header, nullifier absence and no duplicate, then stores the deposit in a per-recipient capsule array; `balance_of` = notes + unspent stored deposits. The deposit is consumed and nullified only by a later spend (lazy claim).
+
+          **Capsules read**: randomness seed, strict-mode flag, per-note and per-withdrawal enclave signatures (zero when not strict, abort when strict), plain-executor payload, DA sets, stored deposits.
+
+          **Receive-side validation**: a message handler parks note candidates, then `sync_state` re-runs the enclave spend checks (unique hash, required nullifiers, teeNotes membership, withdrawal hashes in `l2_to_l1_msgs`, signer approved, ECDSA-k1 over the note digest, anchor in archive).
+        '''
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/noir-projects/oxide_token_contract/src/main.nr 'oxide_token_contract/src/main.nr'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/noir-projects/oxide_token_contract/src/withdrawal.nr 'withdrawal.nr'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/noir-projects/oxide_token_contract/src/deposits.nr 'deposits.nr'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/noir-projects/oxide_token_contract/src/validation.nr 'validation.nr'
+        link https://github.com/aztec-labs-eng/oxide/blob/6c0dabcb6c22fce444b61b7eb0f342e1d27cdc16/noir-projects/oxide_token_contract/src/main.nr 'main.nr at the wallet pin'
+        metadata {
+          replayKeys ['note nullifiers (protocol nullifier tree)', 'deposit message nullifier = compute_deposit_message_nullifier(message_hash, nhk_app)', 'account tx-nonce nullifier (wallet account contract)']
+          dataVisibility 'Notes, Transfer/Withdraw/SIPA events: private (encrypted to recipient). Withdrawal record and DA components: unencrypted private logs, readable by anyone. approved_signers: public data tree.'
+          walletPinDifference 'withdraw takes l1_recipient + processor_tip; SIPA discovery is a SIPANote from SIPABroadcaster.broadcast_sipa, read with get_sipa_notes'
+        }
+      }
+
+      broadcaster = l2contract 'Broadcaster' 'Publishes L1 operations (target, calldata, payout token, condition) for relayers through a cheap public log' {
+        #l2 #privateExec #publicExec #permissionless
+        technology 'Noir (aztec-nr)'
+        description '''
+          `broadcast_l1_operation_{2k,4k,16k,32k,64k,128k}(target, payout_token, calldata_len, calldata, condition)` and `broadcast_l1_operation_pair_2k`. Each private call enqueues the public `l1_operation_event()` whose declared args are empty; the payload is read from the tx object while the node still holds it (temporary data availability, nothing reaches Ethereum blobs).
+
+          `Condition{kind, token, recipient}`: `0 Immediate`, `1 Balance` (a token balance reaches `recipient`), `2 MessageInOutbox` (the broadcast tx own L2->L1 message is consumable).
+
+          At the wallet pin the same contract is `SIPABroadcaster` and additionally exposes `broadcast_sipa(...)` which creates a private `SIPANote{shared_secret_salt, resweepable, ...}` for the recipient, read back with `get_sipa_notes`. Broadcasting costs an L2 fee (ClaimFPC-sponsored in the wallet), which is the relayer DoS protection.
+        '''
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/noir-projects/broadcaster_contract/src/main.nr 'broadcaster_contract/src/main.nr'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/noir-projects/broadcaster_contract/src/condition.nr 'condition.nr'
+        link https://github.com/aztec-labs-eng/oxide/blob/6c0dabcb6c22fce444b61b7eb0f342e1d27cdc16/noir-projects/sipa_broadcaster_contract/src/main.nr 'sipa_broadcaster_contract/src/main.nr at the wallet pin'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/engineering-design-docs/relayer.md 'relayer.md'
+      }
+    }
+
+    circuits = subsystem 'Oxide standalone circuits' {
+      #offchain
+      description 'Noir circuits proved off-chain (browser WASM bb, native bb in the resolver, Node in the recovery harness) and verified by pinned Solidity Honk verifiers.'
+
+      frozenNotesRefund = circuit 'frozen_notes_refund' 'Proves up to 10 unspent notes of one owner against the frozen archive and the owner authorization' {
+        #offchain
+        description 'Public inputs: chain id, rollup version, portal, L2 token, frozen archive root, amount, executor, user payload hash. Output: siloed nullifiers. Authorization: WebAuthn P-256 assertion when the address commits a passkey, Grumpkin-Schnorr fallback key when `immutables_hash == 0`.'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/noir-projects/frozen_notes_refund/src/main.nr 'frozen_notes_refund/src/main.nr'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/noir-projects/refund_lib/src/authorization.nr 'refund_lib/src/authorization.nr'
+      }
+      frozenDepositRefund = circuit 'frozen_deposit_refund' 'Proves an absorbed but unspent deposit message against the frozen archive' {
+        #offchain
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/noir-projects/frozen_deposit_refund/src/main.nr 'frozen_deposit_refund/src/main.nr'
+      }
+      unprocessedDepositRefund = circuit 'unprocessed_deposit_refund' 'Proves an Inbox message that the rollup never absorbed before the freeze' {
+        #offchain
+        description 'Asserts `messageLeafIndex >= nextAvailableLeafIndex` of the frozen tip L1->L2 tree. The portal separately checks Inbox membership in Solidity.'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/noir-projects/unprocessed_deposit_refund/src/main.nr 'unprocessed_deposit_refund/src/main.nr'
+      }
+      resolverCircuit = circuit 'resolver_circuit' 'Proves that a SIPA shared-secret salt was derived from the resolver key, the user key, the day and a nonce' {
+        #offchain
+        description 'Public outputs: recipient commitment, shared secret salt, user public key, user L2 address, resolver public key, day. Private: resolver private key, nonce below 1,000,000. Verified on chain by `Resolver.resolveWithProof`. Notion "SIPA v2" plans to replace this proof with pairing-based verification (not implemented).'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/noir-projects/resolver_circuit/src/main.nr 'resolver_circuit/src/main.nr'
+      }
+    }
+  }
+}

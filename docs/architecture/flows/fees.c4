@@ -1,0 +1,134 @@
+// Flow: fees. Portal cut -> FPCFunder -> fee juice -> ClaimFPC -> sponsored L2 transactions. Plus who earns what on each path.
+
+model {
+  oxide.l1.fpcFunder -[funds]-> oxide.l1.operationExecutor 'caller bounty in DAI (1 to 1000 bps of the amount used, ramping over 24 h)'
+  zkmoney.sdk.claimSponsor -[reads]-> aztec.feeJuicePortal 'DepositToAztecPublic logs with the ClaimFPC claim-secret hash'
+  zkmoney.sdk.claimSponsor -[calls]-> zkmoney.l2.claimFpc 'refuel(amount, leafIndex) NO_FROM when the balance is below the threshold'
+  aztec.feeJuice -[funds]-> zkmoney.l2.claimFpc 'fee juice balance credited by the refuel claim'
+  zkmoney.l2.claimFpc -[funds]-> aztec.feeJuice 'pays the fee for every sponsored batch (subscribe / sponsor)'
+  labs -[funds]-> oxide.l1.depositSubsidyManager 'funds the reserve (08-fund-subsidies); can defund' { #walletPin }
+  labs -[funds]-> oxide.l1.withdrawalSubsidyManager 'funds the reserve; can defund' { #walletPin }
+  labs -[funds]-> oxide.l1.depositSubsidy 'funds the reserve; can defund' { #oxideMain }
+  labs -[funds]-> oxide.l1.withdrawalSubsidy 'funds the reserve; can defund' { #oxideMain }
+  labs -[funds]-> oxide.l1.proverSubsidy 'funds the reserve; can defund' { #oxideMain }
+  labs -[calls]-> zkmoney.backend.accountService 'operates; holds the domain-owner key (KMS)'
+  labs -[calls]-> oxide.services.deployTooling 'runs deploys, PCR0 approval, manifest publish'
+}
+
+views {
+
+  dynamic view flow-fees {
+    title 'Flows / 5. Fee funding loop: portal cut to fee juice to sponsored L2 transactions'
+    description '''
+      zk.money users never hold fee juice. The ClaimFPC pays L2 fees from a balance that is funded permissionlessly out of the value moving through the portal: a flat `FPC_FUNDING_CUT` on every deposit and every non-frozen withdrawal accumulates in the `FPCFunder`, anyone can convert it into fee juice for a bounty, and any web wallet claims the bridged fee juice for the ClaimFPC.
+
+      No company funds the FPC directly (the design requirement behind the mechanism). The subsidy reserves, by contrast, are owner-funded and defundable.
+    '''
+    link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/engineering-design-docs/fpc_funding.md 'fpc_funding.md'
+    link https://app.notion.com/p/3b5a1f6b0e35807badaee5bb5fb6c9a9 'Notion: Funding FPC by skimming deposits and withdrawals'
+    link ../fees/fpc.md 'docs/fees/fpc.md'
+
+    oxide.l1.portal -> oxide.l1.fpcFunder 'FPC_FUNDING_CUT on each deposit (from the credited amount) and each non-frozen withdrawal (capped at amount - tips)' {
+      notes 'Immutable per portal: zero on sandbox, 0.25 DAI on the funded tiers per the wallet docs; the forge default is 0.10. Refund flows never pay it.'
+    }
+    oxide.services.relayer.fpcFunding -> oxide.l1.operationExecutor 'every 60 s: simulate execute(fpcFunder, swapAndDepositAsFeeJuice(), DAI, 0) to read the bounty; submit with minPayout = break-even' {
+      notes 'Race: the bounty ramps from 1 bps to 1000 bps over 24 h since the last success; the floor removes the dead zone after a call. One success per block, 5 to 500 DAI per call.'
+    }
+    oxide.l1.operationExecutor -> oxide.l1.fpcFunder 'swapAndDepositAsFeeJuice()'
+    oxide.l1.fpcFunder -> ethereum.curve3pool 'DAI -> USDC'
+    oxide.l1.fpcFunder -> ethereum.uniswap 'USDC -> WETH (V3 fee 500, Chainlink min-out), unwrap, ETH -> fee asset (v4 pool with hooks)'
+    oxide.l1.fpcFunder -> aztec.feeJuicePortal 'depositToAztecPublic(L2_BENEFICIARY = ClaimFPC, feeAsset, PORTAL_CONSTANT_SECRET_HASH)' {
+      notes 'L2_BENEFICIARY is the counterfactual ClaimFPC address from the manifest (fpcBeneficiary, fpcBeneficiarySalt), so the funder can exist before the FPC is deployed.'
+    }
+    oxide.l1.fpcFunder -> oxide.l1.operationExecutor 'bounty in DAI'
+    oxide.l1.operationExecutor -> oxide.services.relayer.fpcFunding 'payout >= minPayout'
+    aztec.feeJuicePortal -> aztec.feeJuice 'L1->L2 fee juice claim message'
+    zkmoney.web.fees -> zkmoney.sdk.claimSponsor 'maybeRefuelFpc after a sponsored flow'
+    zkmoney.sdk.claimSponsor -> aztec.feeJuicePortal 'scan DepositToAztecPublic logs with the config claim_secret hash'
+    zkmoney.sdk.claimSponsor -> zkmoney.l2.claimFpc 'refuel(amount, leafIndex) NO_FROM (the FPC pays for its own refuel)' {
+      notes 'Runs only when the FPC balance is below the threshold. An operator refuel tool exists in the deploy runbook. Mobile has no refuel path.'
+    }
+    aztec.feeJuice -> zkmoney.l2.claimFpc 'fee juice credited'
+    user -> zkmoney.web 'sends, receives, withdraws'
+    zkmoney.web -> zkmoney.l2.claimFpc 'subscribe / sponsor on a rail (registration-broadcast: 1 use; registered: 100 per day; voucher: 1 use per gift)'
+    zkmoney.l2.claimFpc -> aztec.feeJuice 'pays the batch fee (per-batch budget from the rail policy)'
+
+    include zkmoney.web, zkmoney.sdk, zkmoney.l2, oxide.l1, oxide.services, aztec, ethereum
+    autoLayout TopBottom
+  }
+
+  view fees-and-sinks {
+    title 'Flows / 5b. Who earns what (wallet pin, Pool era)'
+    description '''
+      Only the `funds` relationships, for the protocol generation the wallet runs today. Read it as the ledger of the fund flows: user principal, relayer sweep fees and tips, subsidies, the FPC cut, the caller bounty, the registration fee, prover tips, refunds.
+    '''
+    include
+      sender,
+      user,
+      labs,
+      l1Wallet,
+      oxide.l1.portal,
+      oxide.l1.depositSipa,
+      oxide.l1.registrationSipa,
+      oxide.l1.pool,
+      oxide.l1.depositSubsidyManager,
+      oxide.l1.withdrawalSubsidyManager,
+      oxide.l1.operationExecutor,
+      oxide.l1.fpcFunder,
+      oxide.l1.swapEscrow,
+      oxide.services.relayer,
+      aztec.prover,
+      aztec.feeJuicePortal,
+      aztec.feeJuice,
+      zkmoney.l2.claimFpc
+    include * -[funds]-> *
+    exclude * -> * where kind is not funds
+    exclude * -> * where tag is #oxideMain
+    style oxide.l1.portal, oxide.l1.depositSipa, oxide.l1.registrationSipa, oxide.l1.swapEscrow {
+      color green
+      notation 'Holds user funds'
+    }
+    style oxide.l1.fpcFunder, zkmoney.l2.claimFpc, oxide.l1.depositSubsidyManager, oxide.l1.withdrawalSubsidyManager {
+      color amber
+      notation 'Fee sink or subsidy reserve'
+    }
+    autoLayout TopBottom
+  }
+
+  view fees-and-sinks-main {
+    title 'Flows / 5c. Who earns what (oxide main, executor era)'
+    description 'The same ledger for the executor-based protocol on oxide main: no Pool, tips paid by the executor, subsidies paid per flow, prover tips claimed from the portal.'
+    include
+      sender,
+      user,
+      labs,
+      l1Wallet,
+      oxide.l1.portal,
+      oxide.l1.depositSipa,
+      oxide.l1.registrationSipa,
+      oxide.l1.plainWithdrawalExecutor,
+      oxide.l1.depositSubsidy,
+      oxide.l1.withdrawalSubsidy,
+      oxide.l1.proverSubsidy,
+      oxide.l1.operationExecutor,
+      oxide.l1.fpcFunder,
+      oxide.l1.swapEscrow,
+      oxide.services.relayer,
+      aztec.prover,
+      aztec.feeJuicePortal,
+      aztec.feeJuice,
+      zkmoney.l2.claimFpc
+    include * -[funds]-> *
+    exclude * -> * where kind is not funds
+    exclude * -> * where tag is #walletPin
+    style oxide.l1.portal, oxide.l1.depositSipa, oxide.l1.registrationSipa, oxide.l1.swapEscrow {
+      color green
+      notation 'Holds user funds'
+    }
+    style oxide.l1.fpcFunder, zkmoney.l2.claimFpc, oxide.l1.depositSubsidy, oxide.l1.withdrawalSubsidy, oxide.l1.proverSubsidy {
+      color amber
+      notation 'Fee sink or subsidy reserve'
+    }
+    autoLayout TopBottom
+  }
+}

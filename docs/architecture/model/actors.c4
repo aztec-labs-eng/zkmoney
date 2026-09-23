@@ -1,0 +1,33 @@
+// Top-level systems and human or organisational actors.
+
+model {
+
+  user = actor 'zk.money user' 'Holds a passkey-backed Aztec account and private DAI notes; initiates deposits, transfers, withdrawals and migrations' {
+    description 'Authorizes every fund movement: the passkey signs L2 transactions (and, as an OxideAccount auth key, L1 consent), the master secret key (PRF-derived) decrypts notes and derives the SIPA recovery keys. No operator can move the user funds.'
+  }
+
+  sender = actor 'L1 payer' 'Anyone who sends ERC-20 to a SIPA: the user from an external wallet, a CEX, an on-ramp, or a friend' {
+    description 'Needs no zk.money account. Resolves `<tag>.zk.money` through ENS CCIP-Read (or receives the address from the recipient) and makes a plain ERC-20 transfer.'
+  }
+
+  labs = actor 'Obsidion Labs (operator)' 'Runs the default resolver, enclave fleet, relayer, backend services and publishes the manifest' {
+    #companyOperated
+    description 'Every operated component can only refuse or delay service. Deploys the immutable contracts and performs the one-time PCR0 approval. Owns the subsidy reserves (defundable) and the domain-owner key that signs NameClaims.'
+  }
+
+  zkmoney = system 'zk.money wallet' 'Non-custodial private payments product on Aztec, built on Oxide: web wallet, iOS wallet, SDK, backend services and its own L2 contracts' {
+    #offchain
+    link ../../README.md 'obsidion-wallet README'
+    link ../README.md 'docs index'
+  }
+
+  oxide = system 'Oxide' 'Permissionless TEE-co-signed token portal protocol: L1 portal and periphery, L2 asserted token, Nitro enclave fleet, relayer and resolver services' {
+    #offchain
+    link https://github.com/aztec-labs-eng/oxide/tree/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b 'oxide @ 3fab04e (main)'
+    link https://github.com/aztec-labs-eng/oxide/tree/6c0dabcb6c22fce444b61b7eb0f342e1d27cdc16 'oxide @ 6c0dabcb (wallet vendor pin)'
+    link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/engineering-design-docs/oxide.md 'engineering-design-docs/oxide.md'
+  }
+
+  user -> zkmoney 'uses (web, iOS, desktop, recovery kit)'
+  sender -> oxide.l1.depositSipa 'ERC-20 transfer (DAI, USDC or USDT) to the resolved address'
+}

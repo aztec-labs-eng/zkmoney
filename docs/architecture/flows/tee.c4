@@ -1,0 +1,41 @@
+// Flow: enclave lifecycle and how clients decide which enclave to trust.
+
+views {
+
+  dynamic view flow-tee-registration {
+    title 'Flows / 7. Enclave registration and the trust anchors clients check'
+    description '''
+      An enclave is trusted only after an on-chain Nitro attestation check binds its keys under an approved PCR0. The portal is the source of truth (`$teeBindings`); the L2 token mirrors it in `approved_signers` so notes can be validated inside private execution. Each enclave signs at most about one million times and then dies with its key.
+
+      Privacy boundary: the operator sees ciphertext, sizes, IPs and timing. A user who dislikes that runs their own enclave and registers it (permissionless).
+    '''
+    link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/engineering-design-docs/oxide.md#tee-registration 'oxide.md: TEE registration'
+    link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/engineering-design-docs/trust_model.md 'trust_model.md'
+
+    labs -> oxide.services.deployTooling 'build the EIF (PCR0 bakes portal, chain id, L2 token, rollup version); approveTeePcr0 (owner, bootstrap only)'
+    oxide.services.deployTooling -> oxide.l1.portal 'approveTeePcr0(pcr0Hash)' {
+      notes 'No revoke and no renounce-approval function exists; only OZ renounceOwnership, which would also remove the owner force-freeze.'
+    }
+    oxide.tee.enclave -> ethereum.awsNitro 'boot: generate secp256k1 signing key and P-256 HPKE key; NSM attestation over sha256("oxide-tee/v1" || keys)'
+    oxide.tee.registrar -> oxide.tee.proxy 'ASG launch hook: getAttestation (plaintext)'
+    oxide.tee.registrar -> oxide.l1.portal 'verifyTeeCACert, verifyTeeClientCert, verifyTeeAttestationHash, verifyTeeAttestationSig (staged, cached), then registerTee(attestation, keys)' {
+      notes 'Under a DynamoDB L1 lock. Portal: PCR0 approved, attestation < 1 h old, user_data matches the keys, key on curve, binding stored.'
+    }
+    oxide.l1.portal -> aztec.inbox 'sendL2Message(register_signer(pubX, pubY), public secret)'
+    oxide.tee.registrar -> oxide.l2.token 'consume_signer_registration(pubkey halves, leafIndex) from the operator L2 account' {
+      notes 'Admitted to Cloud Map only after the consume tx is in a checkpointed block: a proposed block can still be pruned.'
+    }
+    zkmoney.sdk.teeOperation -> oxide.tee.router 'getAttestation (round-robin or pinned by x-oxide-tee)'
+    zkmoney.sdk.teeOperation -> oxide.l1.portal 'getTeeBinding(address), isPcr0Approved: the attested keys must match the L1 binding'
+    zkmoney.frontCore.teeSignerSource -> oxide.l2.token 'approved_signers[poseidon2(key)] at connect (web); always re-checked at sign time'
+    zkmoney.sdk.teeOperation -> oxide.tee.router 'HPKE-sealed requests to the pinned enclave from then on' {
+      notes 'Sealed with the enclave P-256 key: the router, proxy and host see ciphertext only.'
+    }
+    oxide.tee.proxy -> oxide.tee.enclave 'probe every 10 s: getAttestation; condemn after 3 failures or a changed key' {
+      notes 'Signature budget exhaustion exits the process; the key dies; the host drains and deregisters.'
+    }
+
+    include zkmoney.sdk, zkmoney.frontCore, oxide.l1, oxide.l2, oxide.tee, oxide.services, aztec, ethereum
+    autoLayout TopBottom
+  }
+}

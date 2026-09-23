@@ -1,0 +1,382 @@
+// zk.money wallet: clients, libraries, backend services and its own L2 contracts.
+// Source of truth: obsidion-wallet branch head. Links are relative to docs/architecture.
+
+model {
+
+  l1Wallet = external 'User L1 wallet' 'Injected EVM wallet (wagmi/RainbowKit) or the desktop bridge; pays gas for SIPA funding, self-sweep, self-finalize and recovery' {
+    #l1
+    description 'The only place the user needs ETH. Every relayed path exists so that a user without ETH still gets funds in and out.'
+    link ../../packages/web-wallet/src/features/onboarding/steps/DepositAddress.tsx 'DepositAddress.tsx (ERC-20 transfer to the SIPA)'
+  }
+
+  passkeyProvider = external 'Passkey provider' 'WebAuthn authenticator with the PRF extension (iCloud Keychain, Google Password Manager, 1Password, security key)' {
+    #offchain #trusted
+    description 'One passkey drives both accounts: P-256 assertions sign L2 transactions and L1 consent; the PRF output derives the master secret key. RP ID `auth.zk.money`.'
+    link ../account/README.md 'docs/account/README.md'
+    link ../account/secret-key.md 'docs/account/secret-key.md'
+  }
+
+  extend zkmoney {
+
+    // -------------------------------------------------------------------------
+    // Clients
+    // -------------------------------------------------------------------------
+
+    web = webapp 'Web wallet' 'React + Vite wallet with a full PXE in the browser (WASM bb.js over OPFS-sqlite) and passkey-PRF auth' {
+      #onDevice #privateExec
+      technology 'React, Vite, WebAuthn PRF, bb.js WASM'
+      description 'The primary production client. Registers tags, receives into self-resolved SIPAs, withdraws (plain and swap), claims paylinks, refuels the ClaimFPC and runs intra-rollup migrations. Talks to the enclave fleet directly (CORS `*`), never through a wallet backend.'
+      link ../../packages/web-wallet 'packages/web-wallet'
+
+      onboarding = library 'Onboarding and registration' 'claimTag, registration session, ClaimFPC rails, detection loop' {
+        #onDevice
+        description 'Name pick -> `/domain/available` -> optional golden ticket -> `/domain/sign` (NameClaim + SignedTerms) -> derive the registration SIPA -> checkpoint (`PendingRegistrationStore`) -> sponsored `broadcast_sipa` -> wait for funding and the relayer sweep -> detect `NameClaimed` -> subscribe the `registered` rail with the NamePortal message.'
+        link ../../packages/web-wallet/src/features/onboarding/oxideOnboarding.ts 'oxideOnboarding.ts (claimTag)'
+        link ../../packages/web-wallet/src/features/onboarding/webRegistrationBroadcast.ts 'webRegistrationBroadcast.ts'
+        link ../../packages/web-wallet/src/features/onboarding/registrationTerms.ts 'registrationTerms.ts (beneficiary, fee)'
+        link ../../packages/web-wallet/src/features/onboarding/claimSponsorship.ts 'claimSponsorship.ts (rail selection)'
+        link ../../packages/web-wallet/src/features/onboarding/registrationRail.ts 'registrationRail.ts (registration gate witness)'
+        link ../../packages/web-wallet/src/features/onboarding/registrationSweep.ts 'registrationSweep.ts (manual sweep fallback)'
+      }
+      deposit = library 'Deposit (receive)' 'sipaGateway: self-resolved SIPA pool, sponsored publish, funding, sync, self-sweep, recovery' {
+        #onDevice
+        description 'Derives fresh addresses with `SipaSelfResolver` (day, counting-down nonce, `resweepable: true`), publishes one `broadcast_sipa` per accepted token with an embedded Balance-conditioned deploy-and-sweep L1 operation, funds through the connected L1 wallet, then syncs and lazily claims. CCIP-Read is used only when paying a requester tag.'
+        link ../../packages/web-wallet/src/features/deposit/sipaGateway.ts 'sipaGateway.ts'
+        link ../../packages/web-wallet/src/features/deposit/sipaSweep.ts 'sipaSweep.ts (self-sweep)'
+        link ../../packages/web-wallet/src/features/deposit/sipaRecovery.ts 'sipaRecovery.ts'
+        link ../../packages/web-wallet/src/features/deposit/loadDepositFacts.ts 'loadDepositFacts.ts (accepted tokens)'
+      }
+      withdraw = library 'Withdraw' 'withdrawGateway: plain and swap-on-withdraw exits, quote, tracker, self-finalize, swap recovery' {
+        #onDevice
+        link ../../packages/web-wallet/src/features/withdraw/withdrawGateway.ts 'withdrawGateway.ts'
+        link ../../packages/web-wallet/src/features/withdraw/withdrawQuote.tsx 'withdrawQuote.tsx'
+        link ../../packages/web-wallet/src/features/withdraw/selfFinalize.ts 'selfFinalize.ts'
+        link ../../packages/web-wallet/src/features/withdraw/swapRecovery.ts 'swapRecovery.ts'
+        link ../bridge/withdrawals.md 'docs/bridge/withdrawals.md'
+      }
+      paylink = library 'Paylink claim' 'claim to L2, claim to L1 (withdrawal), voucher exits, golden ticket' {
+        #onDevice
+        link ../../packages/web-wallet/src/features/paylink/sponsoredPaylink.ts 'sponsoredPaylink.ts'
+        link ../../packages/web-wallet/src/features/paylink/goldenTicketProver.ts 'goldenTicketProver.ts'
+        link ../paylink/golden-ticket.md 'docs/paylink/golden-ticket.md'
+      }
+      fees = library 'Fees' 'FPC funding cut cache and ClaimFPC refuel trigger' {
+        #onDevice
+        link ../../packages/web-wallet/src/features/fees/fpcRefuel.ts 'fpcRefuel.ts'
+        link ../../packages/web-wallet/src/features/fees/fpcFundingCut.ts 'fpcFundingCut.ts'
+      }
+      migration = library 'Migration (intra-rollup)' 'Detects funds on historic same-rollup deployments and moves them by withdraw-to-new-SIPA' {
+        #onDevice
+        description 'Web has no frozen-portal exit. It handles only a live-portal roll on the same rollup version.'
+        link ../../packages/web-wallet/src/features/migration/runIntraRollupMigration.ts 'runIntraRollupMigration.ts'
+      }
+    }
+
+    mobile = mobileApp 'iOS wallet' 'React Native + SwiftUI wallet with an on-device PXE and native JSI proving (Barretenberg, ACVM)' {
+      #onDevice #privateExec
+      technology 'React Native, Expo, JSI Rust, SwiftUI'
+      description 'Receives through CCIP-Read resolution by the oxide resolver, withdraws with the self-paid TEE pipeline, and carries the only frozen-generation (v4 -> v5) exit runtime. Cannot start a tag registration (`MobileRegistrationUnsupportedError`) and has no production fee payer since ObsidionFPC left the default build. Its migration address-update path still calls account-service routes that no longer exist.'
+      link ../../packages/mobile/wallet-mobile 'packages/mobile/wallet-mobile'
+      link ../mobile/README.md 'docs/mobile/README.md'
+      link ../state-migration/mobile-migration-integration.md 'docs/state-migration/mobile-migration-integration.md'
+
+      v4Exit = library 'Frozen-generation exit runner' 'Version-pinned v4 toolchain that builds escape proofs and enclave co-signatures behind a versioned envelope' {
+        #onDevice
+        description 'Runs `MigrationService.buildExitProof` in the old-generation runtime (`sdk-mobile-v4`, `BBRNv4.framework`). The host validates every runner message fail-closed and submits the L1 exit itself, so the runner can prove but cannot move funds.'
+        link ../../packages/mobile/wallet-mobile/src/migration/createMigrationSteps.ts 'createMigrationSteps.ts'
+        link ../../packages/mobile/wallet-mobile/src/migration/v4StackDeps.ts 'v4StackDeps.ts'
+      }
+    }
+
+    desktop = webapp 'Desktop wallet' 'Electron launcher that runs the built web wallet locally with access to the auth.zk.money passkey RP' {
+      #onDevice
+      link ../../packages/web-wallet-desktop 'packages/web-wallet-desktop'
+    }
+
+    recoveryKit = webapp 'Recovery kit web' 'Planned self-sovereign exit surface (recovery.zk.money); the package is a blank scaffold' {
+      #planned
+      description 'Designed in Notion as the static app that finds and recovers funds when wallet, resolver, relayers, TEE, FPC or sequencer are unavailable, across historic versions. Not implemented in this repository; oxide has no package named recovery-kit either.'
+      link ../../packages/recovery-kit-web/README.md 'packages/recovery-kit-web/README.md'
+      link https://app.notion.com/p/3b3a1f6b0e3581fa8b07f7a3334e94f0 'Notion: Recovery Kit Web App'
+    }
+
+    pxe = library 'PXE' 'Private execution environment: simulates and proves private functions, stores notes and capsules' {
+      #onDevice #privateExec
+      technology 'Upstream @aztec/pxe; WASM in the browser, native JSI prover, simulator and op-sqlite store on iOS'
+      description 'Holds the account keys derived from the master secret. Runs the two-pass TEE pipeline: a non-strict simulation to learn the effects, then the strict proving pass with signature capsules. Decodes private notes and events only from registered senders and contracts (resolver L2 account, ClaimFPC, broadcaster).'
+      link ../mobile/PXE.md 'docs/mobile/PXE.md'
+    }
+
+    // -------------------------------------------------------------------------
+    // Libraries
+    // -------------------------------------------------------------------------
+
+    sdk = library '@obsidion/sdk' 'Direct contract interaction: token operations, TEE pipeline, SIPA derivation and claims, withdrawal finalization, fee sponsorship, migration' {
+      #onDevice
+      link ../../packages/sdk/src 'packages/sdk/src'
+
+      tokenService = library 'TokenService' 'transfer, exitToL1Private(Sponsored), claimSweptDeposit (store_deposit utility)' {
+        #onDevice
+        description 'Builds the token `withdraw` operation with `processorTip = WITHDRAW_PROCESSOR_TIP` (0.1 DAI) and `proverTip = 0` (wallet pin shape), authorizes the batch with a passkey authwit, attaches the withdrawal broadcast and `publish_da`. `claimSweptDeposit` is a utility simulation of `store_deposit`: no tx, no gas, no proving.'
+        link ../../packages/sdk/src/services/TokenService.ts 'TokenService.ts'
+        link ../../packages/core/src/constants/index.ts 'core constants (WITHDRAW_PROCESSOR_TIP, fee quotes)'
+      }
+      teeOperation = library 'TEE operation builder' 'buildSponsoredTeeOperation / buildTeeOperation: simulate, witnesses, enclave sign, capsules, publish_da' {
+        #onDevice
+        description 'Batch layout `[authorize_intents?, ops..., broadcasts..., publish_da]` (max 4 sponsored calls). Connects `FleetSigner` to the manifest `enclaveUrl`, checks the attested key against the portal binding, and asserts the signer is in the token `approved_signers` at sign time.'
+        link ../../packages/sdk/src/services/sponsoredTeeOperation.ts 'sponsoredTeeOperation.ts'
+        link ../../packages/sdk/src/services/teeOperation.ts 'teeOperation.ts'
+        link ../../packages/sdk/src/services/teeSignerApproval.ts 'teeSignerApproval.ts'
+      }
+      sipa = library 'SIPA services' 'sipaSelfResolve, sipaResolve (CCIP-Read), sipaIntents, sipaClaim, sipaResolverDiscovery' {
+        #onDevice
+        description '`SipaSelfResolver` derives the salt, recipient commitment and address locally against the resolver public key. `sipaIntents` builds Deposit and Registration intents plus the `broadcast_sipa` calls with their embedded deploy-and-sweep L1 operations. `sipaClaim` reads Sweep and Deposit events and builds the Multicall3 self-sweep.'
+        link ../../packages/sdk/src/services/sipaSelfResolve.ts 'sipaSelfResolve.ts'
+        link ../../packages/sdk/src/services/sipaResolve.ts 'sipaResolve.ts (CCIP-Read)'
+        link ../../packages/sdk/src/services/sipaIntents.ts 'sipaIntents.ts'
+        link ../../packages/sdk/src/services/sipaClaim.ts 'sipaClaim.ts'
+        link ../../packages/sdk/src/services/sipaResolverDiscovery.ts 'sipaResolverDiscovery.ts'
+      }
+      withdrawal = library 'Withdrawal services' 'withdrawalBroadcasts, withdrawMeta, L1WithdrawalFinalizationReader, withdrawFinalizationCall, swapOnWithdraw planner and simulator' {
+        #onDevice
+        description 'Adds the `broadcast_l1_operation {target: Pool, calldata: encodeWithdrawalBroadcast(portal, withdrawalSubsidyManager), condition: MessageInOutbox}` when the manifest says `withdrawalProtocol: l1-operation`. `SwapOnWithdrawSimulator` quotes a swap by an L1 `eth_call` of `OperationExecutor.execute(factory, deployAndExecute, DAI, minPayout)` with a state override; tip = 1.5x break-even. No off-chain DEX API.'
+        link ../../packages/sdk/src/services/withdrawalBroadcasts.ts 'withdrawalBroadcasts.ts'
+        link ../../packages/sdk/src/oxide/withdrawalFinalization.ts 'withdrawalFinalization.ts'
+        link ../../packages/sdk/src/oxide/withdrawFinalizationCall.ts 'withdrawFinalizationCall.ts'
+        link ../../packages/sdk/src/oxide/swapOnWithdraw.ts 'swapOnWithdraw.ts'
+        link ../../packages/sdk/src/oxide/swapOnWithdrawSimulator.ts 'swapOnWithdrawSimulator.ts'
+        link ../../packages/sdk/src/services/withdrawMeta.ts 'withdrawMeta.ts'
+      }
+      claimSponsor = library 'ClaimFPC sponsorship' 'claimSponsoredCall, rails, subscribe vs sponsor, registration message finder, FpcRefuelService' {
+        #onDevice
+        description 'Resolves rails by name from the profile policy manifest, rebuilds the 64-leaf policy tree, picks `subscribe` or `sponsor` from `has_subscription`, and finds the NamePortal `name_ownership_verified` Inbox message for the registration gate. `FpcRefuelService.maybeRefuel` claims bridged fee juice for the ClaimFPC.'
+        link ../../packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts 'claimSponsoredCall.ts'
+        link ../../packages/sdk/src/services/claimSponsor.ts 'claimSponsor.ts'
+        link ../../packages/sdk/src/services/registrationMessage.ts 'registrationMessage.ts'
+        link ../../packages/sdk/src/services/FpcRefuelService.ts 'FpcRefuelService.ts'
+      }
+      paylinkService = library 'PaylinkService' 'Escrow create, claim, claim_to_l1, voucher exits, golden ticket registration slice' {
+        #onDevice
+        link ../../packages/sdk/src/services/PaylinkService.ts 'PaylinkService.ts'
+        link ../../packages/sdk/src/services/paylink/paylinkVoucher.ts 'paylinkVoucher.ts'
+      }
+      migrationService = library 'MigrationService / IntraRollupMigrationService' 'Frozen-generation exits (proof, co-signature, L1 refund, reclaim) and live-portal rolls' {
+        #onDevice
+        description '`ensurePortalFrozen`, `getExitableNotes`, `exitFrozenDeposit`, `exitUnprocessedDeposit`, `exitFrozenGeneration`, `buildExitProof`, `emitExitL1Operation`, `submitExitToL1`, `reclaimDeposit`. Built on oxide-client refund modules. `IntraRollupMigrationService.detectHistoricDeployments` reads the manifest `migrationSources`.'
+        link ../../packages/sdk/src/services/MigrationService.ts 'MigrationService.ts'
+        link ../../packages/sdk/src/services/IntraRollupMigrationService.ts 'IntraRollupMigrationService.ts'
+      }
+    }
+
+    frontCore = library '@obsidion/front-core' 'Persistence, trackers, HTTP clients and business logic shared by web and mobile' {
+      #onDevice
+      link ../../packages/front-core/src 'packages/front-core/src'
+
+      sipaDeposits = library 'SIPA deposit store and sync' 'SIPADepositStore phases, syncSipaDeposits, setupSipaDiscovery' {
+        #onDevice
+        description 'Phases `resolved -> funding -> funded -> broadcast -> sweeping -> pendingClaim -> claimed` plus `failed`, `recoverable`, `recovered`. Sync pages SIPA notes, derives each address offline, scans bounded L1 ranges for `Sweep`, matches the portal `Deposit` by inbox index, waits for settlement and calls `claimSweptDeposit`. A balance at or below `depositFee + FPC_FUNDING_CUT` becomes `recoverable`.'
+        link ../../packages/front-core/src/core/services/deposits/SIPADepositStore.ts 'SIPADepositStore.ts'
+        link ../../packages/front-core/src/oxide/sipaClaims.ts 'sipaClaims.ts (syncSipaDeposits)'
+        link ../../packages/front-core/src/oxide/sipaDiscovery.ts 'sipaDiscovery.ts'
+        link ../bridge/sipa-deposits.md 'docs/bridge/sipa-deposits.md'
+      }
+      withdrawalTracking = library 'WithdrawalTrackingService' 'Phase machine over L2 receipts and the L1 portal spent bit' {
+        #onDevice
+        description '`submitting -> l2_mined -> awaiting_proven -> finalizing_l1 -> done`, with `swapping -> recoverable / recovered` for swap-on-withdraw. `withdrawalId = sha256(burnTxHash || withdrawMessageHash)`; `$isWithdrawalSpent` is the only authoritative done signal. `delayed` is derived, never persisted; reorgs demote but never past `done`.'
+        link ../../packages/front-core/src/core/services/bridge/WithdrawalTrackingService.ts 'WithdrawalTrackingService.ts'
+        link ../../packages/front-core/src/core/services/bridge/types.ts 'bridge/types.ts'
+      }
+      registration = library 'Registration session' 'oxideRegistration, oxideRegistrationDeps, accountServiceClient, PendingRegistrationStore' {
+        #onDevice
+        description 'Predicts the OxideAccount from the bootstrap key, requests the NameClaim, derives the registration SIPA (deterministic day and nonce from the name hash), signs the ERC-1271 consent and the r1-install user operation with the bootstrap key, seeds the deposit record and checkpoints the pending registration.'
+        link ../../packages/front-core/src/oxide/oxideRegistration.ts 'oxideRegistration.ts'
+        link ../../packages/front-core/src/oxide/oxideRegistrationDeps.ts 'oxideRegistrationDeps.ts'
+        link ../../packages/front-core/src/oxide/accountServiceClient.ts 'accountServiceClient.ts'
+        link ../../packages/front-core/src/core/services/registration/PendingRegistrationStore.ts 'PendingRegistrationStore.ts'
+      }
+      recovery = library 'SIPA and swap-escrow recovery' 'runSipaRecovery, swapEscrowRecovery' {
+        #onDevice
+        description 'Signs the SIPA `recoverERC20` digest with the OxideAccount (account protocol) or the stealth recovery key (legacy), and the SwapEscrow EIP-191 digest with the escrow recovery key derived from the master secret and the nonce. Any EOA submits; the target cannot be redirected.'
+        link ../../packages/front-core/src/oxide/sipaRecovery.ts 'sipaRecovery.ts'
+        link ../../packages/front-core/src/oxide/swapEscrowRecovery.ts 'swapEscrowRecovery.ts'
+      }
+      teeSignerSource = library 'teeSignerSource' 'Connect-time check that the pinned enclave key is approved on L1 and L2' {
+        #onDevice
+        link ../../packages/front-core/src/tee/teeSignerSource.ts 'teeSignerSource.ts'
+      }
+    }
+
+    core = library '@obsidion/core' 'Dependency-free constants, types, Oxide manifest validation and acquisition, GENERATIONS' {
+      #onDevice
+      description 'Pins one manifest entry by `portal` (atomic `portal / enclaveUrl / pcr0` triple), exposes `migrationSources`, and holds the fee constants: `WITHDRAW_PROCESSOR_TIP` 0.1, `GOLDEN_TICKET_PROVER_TIP` 1, `quotedDepositFee(relayerFee, fpcFundingCut)`, `SWAP_ON_WITHDRAW_TIP_MARGIN_BPS`.'
+      link ../../packages/core/src/oxide/index.ts 'core/src/oxide/index.ts'
+      link ../../packages/core/src/constants/index.ts 'core/src/constants/index.ts'
+    }
+
+    oxideBuild = library '@obsidion/oxide-build' 'Build-only adapter that compiles the supported subset of vendor/oxide at the pin' {
+      #onDevice
+      description 'Forge-builds nitro-validator and l1-contracts, generates ABIs, stubs the three refund circuit artifacts, and compiles oxide-lib, resolver-lib, tee-enclave, l1-contracts, refund-proof and oxide-client (excluding the bindings-dependent barrel). The wallet vendors oxide at `6c0dabcb`; CI requires the pin to be on oxide main.'
+      link ../../packages/oxide-build/package.json 'packages/oxide-build'
+      link ../../scripts/build-oxide-tee.mjs 'scripts/build-oxide-tee.mjs'
+      link ../../.github/workflows/ci-oxide-pin.yml 'ci-oxide-pin.yml'
+    }
+
+    // -------------------------------------------------------------------------
+    // Backend
+    // -------------------------------------------------------------------------
+
+    backend = subsystem 'zk.money backend services' {
+      #offchain #companyOperated
+      description 'Non-custodial services: none holds a user key. Each can only refuse or delay. Staging runs on ECS Fargate behind CloudFront.'
+      link ../../packages/backend 'packages/backend'
+
+      accountService = service 'account-service' 'Signs the EIP-712 NameClaim and SignedTerms with the domain-owner key; name policy, reservations, entitlements, golden tickets' {
+        #offchain #companyOperated #untrusted
+        technology 'Express, Postgres, AWS KMS'
+        description '''
+          Routes: `GET /health`, `/domain/info`, `/domain/available`, `/domain/account`; `POST /domain/sign`, `/domain/reservation`, `/domain/golden-ticket` (when configured), `/domain/entitlements` (bearer).
+
+          `/domain/sign` takes `{keyId, nameHash, userAddress}` under a bootstrap-key signature header, applies blocklist and reservation gates, reserves the claim with an attempt cap, signs the NameClaim `{chainId, nameRegistry, nameHash, userAddress, nonce, deadline}` and, when a schedule applies, the SignedTerms `{nameHash, owner, fee, minDeposit, nonce, deadline}`.
+
+          It sponsors no L1 gas: the ERC-4337 paymaster, bundler and op allowlist were removed. The account deploy and r1 install now happen inside the relayer-paid registration sweep. It can censor a name; it cannot claim a different one (the EIP-712 binding is to the user predicted OxideAccount).
+        '''
+        link ../../packages/backend/account-service/app.ts 'app.ts (routes)'
+        link ../../packages/backend/account-service/src/services/domain/domain_service.ts 'domain_service.ts (signName)'
+        link ../../packages/backend/account-service/src/services/domain/registrationTerms.ts 'registrationTerms.ts (SignedTerms)'
+        link ../../packages/backend/account-service/README.md 'account-service README'
+      }
+      accountDb = store 'account-service Postgres' 'domain_claims, name_reservations, name_blocklist, terms_grants, entitlements, name_grants, golden_tickets, rate_limit_counters' {
+        #offchain
+      }
+      configService = service 'config-service' 'Serves the config profiles that name the node, L1 RPC, contracts, ClaimFPC policy manifest and the Oxide manifest pin' {
+        #offchain #companyOperated
+        technology 'Files on disk locally; S3 + CloudFront on staging and prod'
+        description 'Profile: `{profileId, network, shared{l1ChainId, rollupVersion}, current, versions{x.y.z: {nodeUrl, l1RpcUrl, accountServiceUrl, zkmoneyApiUrl, oxide{manifestUrl, portal, expectedGitSha}, contracts{...}}}}`. The wallet reads the profile first, then fetches the Oxide manifest it points at.'
+        link ../../packages/backend/config-service 'packages/backend/config-service'
+        link ../../packages/config-client/src/schema.ts 'config-client schema.ts'
+      }
+      zkmoneyApi = service 'zkmoney-api' 'Usage events, error reports, paylink events (PostHog, Mailgun)' {
+        #offchain #companyOperated
+        link ../../packages/backend/zkmoney-api 'packages/backend/zkmoney-api'
+      }
+      oidcJwkCron = job 'oidc-jwk-cron' 'Hourly Google/Apple JWKS sync into OidcKeyRegistry, fees paid by PasswordFPC' {
+        #offchain #companyOperated
+        link ../../packages/backend/oidc-jwk-cron 'packages/backend/oidc-jwk-cron'
+      }
+      sandboxResolver = service 'resolver-service runner (sandbox)' 'Runs the vendored oxide resolver gateway and watcher against the local sandbox' {
+        #offchain #sandboxOnly
+        link ../../packages/backend/resolver-service 'packages/backend/resolver-service'
+      }
+      sandboxTee = service 'mock-oxide-tee (sandbox)' 'In-process tee-enclave with a synthetic attestation behind a tee-proxy' {
+        #offchain #sandboxOnly
+        link ../../packages/backend/mock-oxide-tee 'packages/backend/mock-oxide-tee'
+      }
+      sandboxRelayer = service 'oxide-relayer runner (sandbox)' 'Upstream relayer at the pin with --modes l1-operations --allow-unprofitable; the EOA absorbs gas' {
+        #offchain #sandboxOnly
+        description 'Not a pnpm workspace member. Reads `OXIDE_ENV_REGISTRY_URL` and `OXIDE_PORTAL` from `.env.sandbox`. Passes the pinned entry unfunded deposit and withdrawal SubsidyManagers. `run.sh` and CLAUDE.md disagree on whether it or the resolver service sweeps SIPAs.'
+        link ../../packages/backend/oxide-relayer/run.sh 'oxide-relayer/run.sh'
+      }
+
+      accountService -[reads]-> accountDb 'claims, reservations, policy'
+    }
+
+    // -------------------------------------------------------------------------
+    // zk.money L2 contracts
+    // -------------------------------------------------------------------------
+
+    l2 = subsystem 'zk.money L2 contracts' {
+      #l2
+      link ../../packages/contracts/contracts 'packages/contracts/contracts'
+
+      account = l2contract 'ObsidionAccountAlpha' 'Aztec account contract with inline WebAuthn P-256 verification against the key committed into its address' {
+        #l2 #privateExec
+        description 'Entrypoints for normal transactions, batched intent authorization (`authorize_intents`), first-tx setup, cancel and recovery (`recover_account` re-derives the address from the master secret). Replay guard: a tx-nonce nullifier per signed payload. One signing key for the life of the account; a new passkey is a new address.'
+        link ../../packages/contracts/contracts/alpha/alpha_account/src/main.nr 'alpha_account/src/main.nr'
+        link ../account/README.md 'docs/account/README.md'
+      }
+      claimFpc = l2contract 'ClaimFPC' 'Fee-paying contract and transaction entrypoint for the web wallet: rails, subscriptions, Merkle call policy, refuel, vouchers' {
+        #l2 #privateExec #feeSink
+        description '''
+          Immutable config with up to four rails. Shipped rails: `registration-broadcast` (gate: NameClaim by the domain owner plus bootstrap binding; 1 use, no refill), `registered` (gate: the NamePortal `name_ownership_verified` Inbox message from the pinned sender; 100 uses per day), `voucher` (no gate; single-use notes minted by `gift_voucher`).
+
+          `subscribe(rail_id, ...)` runs the gate, mints the subscription note and pays the first batch; `sponsor(rail_id, ...)` consumes one use and pays a batch of up to four private calls that satisfy the rail policy (`BY_ANY` for every shipped rail, with a per-batch fee budget). `refuel(amount, leafIndex)` claims fee juice bridged by the FPCFunder. Transactions are sent with `from: NO_FROM`; the FPC is the fee payer.
+
+          Counterfactual address = manifest `fpcBeneficiary` derived from the class id, the password hash and `fpcBeneficiarySalt`, so the FPCFunder can name it before it is deployed.
+        '''
+        link ../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr 'claim_fpc/src/main.nr'
+        link ../../packages/backend/src/claimFpcConfig.ts 'claimFpcConfig.ts (rails)'
+        link ../../packages/backend/src/claimFpcPin.ts 'claimFpcPin.ts (beneficiary address)'
+        link ../fees/fpc.md 'docs/fees/fpc.md'
+      }
+      paylinkEscrow = l2contract 'Paylink escrow contracts' 'Per-link escrow accounts: claim to L2, claim_to_l1 (an Oxide withdrawal), refunds, golden ticket slice' {
+        #l2 #privateExec
+        description 'Direct and email (zkJWT) flavors. `claim_to_l1(l1Recipient, processorTip, proverTip)` burns through the token withdraw path; the escrow voucher pays the fee.'
+        link ../paylink/paylink-contracts.md 'docs/paylink/paylink-contracts.md'
+      }
+      sponsorFpc = l2contract 'SponsorFPC' 'Unrestricted fee payer for the simulator and explicit development mode' {
+        #l2 #sandboxOnly #feeSink
+        link ../../packages/contracts/contracts/fee_paying/sponsor_fpc/src/main.nr 'sponsor_fpc/src/main.nr'
+      }
+      obsidionFpc = l2contract 'ObsidionFPC' 'Mobile App Attest fee payer; excluded from the default build and deploy' {
+        #l2 #legacy #feeSink
+        link ../../packages/contracts/contracts/fee_paying/obsidion_fpc/src/main.nr 'obsidion_fpc/src/main.nr'
+      }
+      passwordFpc = l2contract 'PasswordFPC' 'Password-gated fee payer for operator jobs (OidcKeyRegistry updates, testnet deploys)' {
+        #l2 #feeSink #companyOperated
+        link ../../packages/contracts/contracts/fee_paying/password_fpc/src/main.nr 'password_fpc/src/main.nr'
+      }
+
+      claimFpc -[calls]-> account 'authorize_intents (dispatched in the batch)'
+      claimFpc -[calls]-> paylinkEscrow 'claim, claim_to_l1 (dispatched)'
+    }
+
+    // -------------------------------------------------------------------------
+    // Internal wiring (wallet side)
+    // -------------------------------------------------------------------------
+
+    web -[calls]-> sdk 'contract calls, TEE pipeline'
+    web -[calls]-> frontCore 'stores, trackers, registration session'
+    web -[calls]-> pxe 'simulate, prove, notes'
+    mobile -[calls]-> sdk 'exitToL1Private, migration'
+    mobile -[calls]-> frontCore 'stores, trackers'
+    mobile -[calls]-> pxe 'on-device simulate, prove (JSI)'
+    mobile.v4Exit -[calls]-> sdk.migrationService 'buildExitProof in the v4 runtime'
+    desktop -[calls]-> web 'hosts the built web wallet'
+    frontCore -[calls]-> sdk 'on-chain types, readers, claim builders'
+    sdk -[calls]-> core 'constants, manifest types'
+    frontCore -[calls]-> core 'constants, manifest acquisition'
+    sdk -[calls]-> oxide.client 'l2_operations.submit, FleetSigner, published_withdrawal, swap_on_withdraw, refunds'
+    sdk -[calls]-> pxe 'simulate, capsules, send'
+    sdk.teeOperation -[calls]-> oxide.client.l2Operations 'submit(batch, signer)'
+    sdk.teeOperation -[calls]-> oxide.client.fleetSigner 'FleetSigner.connect(enclaveUrl, portal)'
+    sdk.withdrawal -[calls]-> oxide.client.l1Operations 'published withdrawal, finalization witness'
+    sdk.withdrawal -[calls]-> oxide.client.swapOnWithdraw 'escrow args, deployAndExecute calldata'
+    sdk.migrationService -[calls]-> oxide.client.refunds 'frozen notes / deposit / unprocessed deposit bundles'
+    sdk.sipa -[calls]-> oxide.resolverLib 'shared secret, recipient hash, recovery address'
+    frontCore.teeSignerSource -[reads]-> oxide.l2.token 'approved_signers at connect'
+    sdk.teeOperation -[reads]-> oxide.l2.token 'approved_signers at sign time'
+    web.onboarding -[calls]-> frontCore.registration 'startOxideRegistrationSession, resumeOxideRegistration'
+    web.onboarding -[calls]-> sdk.claimSponsor 'subscribe(registration-broadcast), subscribe(registered)'
+    web.deposit -[calls]-> sdk.sipa 'SipaSelfResolver, buildSipaSweepBroadcasts, buildSipaSweepCall'
+    web.deposit -[calls]-> frontCore.sipaDeposits 'records, syncSipaDeposits'
+    web.deposit -[calls]-> frontCore.recovery 'runSipaRecovery'
+    web.withdraw -[calls]-> sdk.tokenService 'exitToL1PrivateSponsored'
+    web.withdraw -[calls]-> sdk.withdrawal 'quote, plan, self-finalize call'
+    web.withdraw -[calls]-> frontCore.withdrawalTracking 'watch(withdrawalId)'
+    web.withdraw -[calls]-> frontCore.recovery 'swap escrow execute or recover'
+    web.paylink -[calls]-> sdk.paylinkService 'claim, claim_to_l1, golden ticket slice'
+    web.fees -[calls]-> sdk.claimSponsor 'FpcRefuelService.maybeRefuel'
+    web.migration -[calls]-> sdk.migrationService 'IntraRollupMigrationService.migrate'
+    frontCore.registration -[calls]-> backend.accountService 'GET /domain/available, POST /domain/sign, POST /domain/golden-ticket' 'HTTPS, bootstrap-key signed'
+    frontCore.sipaDeposits -[calls]-> sdk.tokenService 'claimSweptDeposit (store_deposit)'
+    frontCore.sipaDeposits -[calls]-> sdk.sipa 'readSweepEvents, readDepositMessageKey, readSipaFundingStatus'
+    frontCore.withdrawalTracking -[calls]-> sdk.withdrawal 'L1WithdrawalFinalizationReader.isSpent, L1SwapEscrowReader'
+    web -[reads]-> backend.configService 'config profile'
+    core -[reads]-> oxide.manifest 'fetch and validate <env>.v4.json; pin portal'
+    web -[calls]-> backend.zkmoneyApi 'usage events, error reports'
+    user -[calls]-> passkeyProvider 'create / assert (P-256), PRF evaluation'
+    web -[calls]-> passkeyProvider 'WebAuthn ceremonies'
+    web -[calls]-> l1Wallet 'ERC-20 transfer to SIPA; self-sweep, self-finalize, recovery transactions'
+    pxe -[reads]-> aztec.node 'notes, logs by tag, witnesses, send tx'
+  }
+}

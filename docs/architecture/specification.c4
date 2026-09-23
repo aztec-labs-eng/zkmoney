@@ -1,0 +1,203 @@
+// Notation for the zk.money + Oxide architecture model.
+// Element kinds say WHAT a box is. Tags say WHERE it runs and WHO trusts it.
+// Relationship kinds say HOW a connection behaves (sync call, async event, value transfer, protocol message).
+
+specification {
+
+  // ---------------------------------------------------------------------------
+  // Element kinds
+  // ---------------------------------------------------------------------------
+
+  element actor {
+    notation 'Person or organisation'
+    style {
+      shape person
+      color muted
+    }
+  }
+
+  element system {
+    notation 'Top-level system'
+    style {
+      opacity 8%
+      border dashed
+    }
+  }
+
+  element subsystem {
+    notation 'Group of components inside a system'
+    style {
+      opacity 10%
+      border dotted
+    }
+  }
+
+  element webapp {
+    notation 'Browser application'
+    style {
+      shape browser
+      color primary
+    }
+  }
+
+  element mobileApp {
+    notation 'iOS application'
+    style {
+      shape mobile
+      color primary
+    }
+  }
+
+  element library {
+    notation 'TypeScript package or module'
+    style {
+      shape component
+      color secondary
+    }
+  }
+
+  element service {
+    notation 'Long-running off-chain service'
+    style {
+      color secondary
+    }
+  }
+
+  element job {
+    notation 'Scheduled or one-shot off-chain job'
+    style {
+      color secondary
+      border dotted
+    }
+  }
+
+  element contract {
+    notation 'Solidity contract on Ethereum L1'
+    style {
+      color amber
+    }
+  }
+
+  element l2contract {
+    notation 'Noir contract on Aztec L2'
+    style {
+      color indigo
+    }
+  }
+
+  element circuit {
+    notation 'Standalone Noir circuit with an on-chain verifier'
+    style {
+      shape document
+      color indigo
+    }
+  }
+
+  element enclave {
+    notation 'AWS Nitro enclave (TEE)'
+    style {
+      color red
+    }
+  }
+
+  element store {
+    notation 'Persistent state owned by a component'
+    style {
+      shape storage
+      color gray
+    }
+  }
+
+  element config {
+    notation 'Published configuration document'
+    style {
+      shape document
+      color gray
+    }
+  }
+
+  element external {
+    notation 'Third-party system outside both repositories'
+    style {
+      color muted
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Relationship kinds
+  // ---------------------------------------------------------------------------
+
+  relationship calls {
+    notation 'Synchronous call (RPC, HTTP, contract call)'
+    line solid
+    color gray
+  }
+
+  relationship async {
+    notation 'Asynchronous: event, log, poll, or queue'
+    line dashed
+    color gray
+  }
+
+  relationship funds {
+    notation 'Value transfer (ERC-20, fee juice, or private note)'
+    line solid
+    color green
+    head normal
+  }
+
+  relationship message {
+    notation 'Aztec protocol message across the L1/L2 boundary (Inbox or Outbox)'
+    line dotted
+    color indigo
+  }
+
+  relationship sealed {
+    notation 'HPKE-sealed request to an enclave (operator sees ciphertext only)'
+    line solid
+    color red
+  }
+
+  relationship reads {
+    notation 'Read-only query (chain state, logs, documents)'
+    line dotted
+    color muted
+    head open
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tags
+  // ---------------------------------------------------------------------------
+
+  // Where it runs
+  tag l1 { color #B7791F }
+  tag l2 { color #4C51BF }
+  tag offchain { color #718096 }
+  tag onDevice { color #2B6CB0 }
+
+  // Execution visibility on Aztec
+  tag privateExec { color #553C9A }
+  tag publicExec { color #805AD5 }
+
+  // Trust and operation model
+  tag trusted { color #2F855A }
+  tag untrusted { color #C53030 }
+  tag permissionless { color #38A169 }
+  tag companyOperated { color #DD6B20 }
+  tag custody { color #C05621 }
+  tag feeSink { color #2C7A7B }
+
+  // Lifecycle
+  tag sandboxOnly { color #A0AEC0 }
+  tag legacy { color #A0AEC0 }
+  tag planned { color #D69E2E }
+  tag proposal { color #ECC94B }
+  tag bindingsFree { color #319795 }
+  tag replayKey { color #9B2C2C }
+
+  // Protocol generation. The wallet vendors oxide at 6c0dabcb (17 Sep 2026); oxide main is 3fab04e.
+  // walletPin: exists at the wallet's pinned oxide revision and was removed on oxide main.
+  // oxideMain: exists on oxide main and is not yet at the wallet's pinned revision.
+  tag walletPin { color #B83280 }
+  tag oxideMain { color #3182CE }
+}

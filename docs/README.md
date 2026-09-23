@@ -24,6 +24,12 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | --- | --- | --- |
 | `contributor` | [`mobile/README.md`](mobile/README.md) | Mobile documentation hub for the React Native workspace, native JSI replacements, wrappers, build guides, and package-specific references. |
 
+## Architecture model
+
+| Lifecycle | Document | Scope |
+| --- | --- | --- |
+| `current` | [`architecture/README.md`](architecture/README.md) | Runnable LikeC4 model of zk.money and Oxide as one system: components, owned state, interfaces, fund and fee flows, L1/L2 and trust boundaries, the wallet-pin versus oxide-main protocol split, contradictions and open questions. Preview with `npx likec4 start docs/architecture`. |
+
 ## Accounts and private state
 
 | Lifecycle | Document | Scope |

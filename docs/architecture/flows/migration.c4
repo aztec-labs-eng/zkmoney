@@ -1,0 +1,83 @@
+// Flows: forced rollup migration (frozen portal exits) and intra-rollup migration (live portal roll).
+
+model {
+  labs -[calls]-> oxide.l1.portal 'freeze() at any time (owner)'
+  user -[calls]-> oxide.l1.portal 'freeze() once the Aztec registry names another canonical rollup (anyone)'
+  zkmoney.sdk.migrationService -[reads]-> oxide.services.snapshotService 'frozen-chain reads over the Aztec-node JSON-RPC served from a snapshot (or a live archival node)'
+  zkmoney.sdk.migrationService -[reads]-> oxide.l1.portal 'frozen state: $frozen, freeze checkpoint, epoch, archive; refund nullifier spent bits'
+  zkmoney.sdk.migrationService -[calls]-> oxide.l1.portal 'submitExitToL1: refundFrozenNotes / refundFrozenDeposit / refundUnprocessedDeposit, or withdraw for burns before the freeze checkpoint'
+  zkmoney.sdk.migrationService -[calls]-> oxide.l2.broadcaster 'emitExitL1Operation: broadcast the refund call on the new rollup for relayers'
+  zkmoney.sdk.migrationService -[calls]-> oxide.l2.token 'enumerate_owned_notes (frozen generation); store_deposit on the new generation (reclaimDeposit)'
+  oxide.l1.portal -[funds]-> oxide.l1.depositSipa 'refund or withdrawal paid to a new-generation SIPA named as recipient (migration reclaim)'
+  zkmoney.sdk.migrationService -[reads]-> oxide.manifest 'migrationSources: other entries with the same rollupVersion'
+  zkmoney.core -[reads]-> oxide.manifest 'GENERATIONS: frozen generation entries (node URL, portal, L1 asset, runner asset)'
+}
+
+views {
+
+  dynamic view flow-frozen-exit {
+    title 'Flows / 6. Exit during a forced migration (portal frozen)'
+    description '''
+      When the old rollup stops being canonical (or the owner forces it), the portal is frozen: it snapshots the last proven checkpoint, epoch, archive root and checkpoint count, and closes `deposit`. Burns from checkpoints up to the freeze checkpoint still settle through the ordinary `withdraw`. Everything else the L2 never turned into a consumable message leaves through one of three refund flows, each needing a Honk proof against the frozen archive, an enclave co-signature over the same public inputs, and the owner authorization (passkey WebAuthn or fallback key).
+
+      Today only the iOS wallet implements this end to end (v4 to v5, proven on the dual-rollup harness). The proof is built in a version-pinned runner that cannot move funds; the host submits the L1 exit and reclaims on the new generation. The web wallet has no frozen-portal path and the recovery kit is a scaffold.
+
+      Money: refunds pay `amount` with no cut, no processor tip and no prover tip (the wallet pin pays the recipient; oxide main pays an executor). Replay: one shared `$isRefundNullifierSpent` set across the three refund flows. The old enclave fleet must stay running: the new fleet cannot sign for the old portal.
+    '''
+    link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/engineering-design-docs/oxide.md#forced-rollup-migration 'oxide.md: Forced Rollup Migration'
+    link ../state-migration/mobile-migration-integration.md 'docs/state-migration/mobile-migration-integration.md'
+    link https://app.notion.com/p/3cea1f6b0e3580ed8868e7282cdcdd97 'Notion: IntraRollup Migration TLDR and Asks (enclave lifetime asks)'
+
+    labs -> oxide.l1.portal 'freeze() (owner), or anyone once REGISTRY.getCanonicalRollup() != ROLLUP' {
+      notes 'One-shot. Snapshots getProvenCheckpointNumber, archiveAt, epoch and the Outbox root count of the freeze epoch. deposit is closed; the FPC cut is waived.'
+    }
+    labs -> oxide.services.snapshotService 'capture the frozen chain from an archival node while one still exists; serve it for recovery'
+    user -> zkmoney.mobile 'Move your funds to the new network'
+    zkmoney.mobile -> zkmoney.sdk.migrationService 'discover: GENERATIONS manifest + L1 registry cross-check; ensurePortalFrozen; getExitableNotes' {
+      notes 'Enumerates locked notes (enumerate_owned_notes on the frozen generation) and swept-but-unclaimed deposits (host side, from SIPA records and L1 sweep logs).'
+    }
+    zkmoney.sdk.migrationService -> zkmoney.mobile.v4Exit 'ExitBundleRequest (versioned envelope) -> buildExitProof in the frozen-generation runtime' {
+      notes 'The runner is treated as untrusted input: every message is validated fail-closed; it can prove but never submits.'
+    }
+    zkmoney.mobile.v4Exit -> oxide.services.snapshotService 'frozen-archive witnesses: note hash and nullifier tree paths, L1->L2 tree, block headers'
+    zkmoney.mobile.v4Exit -> oxide.circuits.frozenNotesRefund 'prove frozen_notes_refund (up to 10 notes of one owner; sum == amount) with the old-generation bb' {
+      notes 'Or frozen_deposit_refund (absorbed, unspent deposit) / unprocessed_deposit_refund (Inbox leaf >= next available index at the frozen tip).'
+    }
+    zkmoney.mobile.v4Exit -> passkeyProvider 'WebAuthn assertion over H(executor or recipient, userPayloadHash, uniqueNoteHashes...) (fallback: Grumpkin-Schnorr with fbsk_m)'
+    zkmoney.mobile.v4Exit -> oxide.tee.router 'HPKE-sealed signFrozenNotesRefundFinalization(public inputs, witnesses, authorization)' {
+      notes 'The OLD fleet. The enclave re-runs the spend validation against the frozen tip, checks non-membership of the nullifiers and the authorization, and signs sha256(3 || publicInputs).'
+    }
+    zkmoney.mobile.v4Exit -> zkmoney.sdk.migrationService 'ExitBundleResult (proof, public inputs, TEE signature)'
+    zkmoney.sdk.migrationService -> zkmoney.sdk.migrationService 'submitExitToL1: recipient and portal come from host state, never from the runner'
+    zkmoney.sdk.migrationService -> oxide.l1.portal 'refundFrozenNotes(args) / refundFrozenDeposit / refundUnprocessedDeposit (or emitExitL1Operation for a relayer to submit)' {
+      notes 'Portal checks: frozen; tx cap; TEE refund signature recovers to an active TEE; Honk proof verifies with l1Portal and frozenArchiveRoot pinned from storage; nullifiers not yet spent (shared set); Inbox membership for unprocessed deposits.'
+    }
+    oxide.l1.portal -> oxide.l1.refundVerifiers 'verify(proof, publicInputs)'
+    oxide.l1.portal -> oxide.l1.depositSipa 'amount to the recipient (no cut, no tips) = the new-generation SIPA'
+    oxide.services.relayer.l1Ops -> oxide.l1.depositSipa 'sweep on the new portal (flow 2)'
+    zkmoney.sdk.migrationService -> oxide.l2.token 'reclaimDeposit: store_deposit on the new generation' {
+      notes 'Resumable state machine with a bounded per-deposit retry budget; a stuck deposit becomes a named residual on the record.'
+    }
+
+    include zkmoney.mobile, zkmoney.sdk, oxide.l1, oxide.l2, oxide.tee, oxide.services, oxide.circuits
+    autoLayout TopBottom 200 140
+  }
+
+  dynamic view flow-intra-rollup-migration {
+    title 'Flows / 6b. Intra-rollup migration: same rollup, new portal label (web)'
+    description 'A redeploy on the same rollup version (new portal, L2 token, subsidies, broadcaster) is not a freeze. The wallet finds balances on historic manifest entries, self-resolves a SIPA on the new deployment and withdraws from the old portal to it; the relayer finalizes and sweeps; the wallet lazily claims. Old enclaves and relayer workers must keep serving the old portal until users have moved (an open ask in Notion).'
+    link ../../packages/web-wallet/src/features/migration/runIntraRollupMigration.ts 'runIntraRollupMigration.ts'
+
+    zkmoney.web.migration -> zkmoney.sdk.migrationService 'detectHistoricDeployments: manifest entries with the same rollupVersion and a different portal; balance probes'
+    zkmoney.sdk.migrationService -> zkmoney.sdk.sipa 'self-resolve and broadcast a SIPA that commits to the NEW portal (implementationFor(newPortal, Deposit))'
+    zkmoney.sdk.migrationService -> zkmoney.sdk.tokenService 'exitToL1PrivateSponsored on the OLD token: recipient = new SIPA'
+    zkmoney.sdk.tokenService -> oxide.l2.token 'withdraw (old generation; old fleet co-signs)'
+    oxide.services.relayer.l1Ops -> oxide.l1.portal 'finalize on the old portal (historical worker for the old entry)'
+    oxide.l1.portal -> oxide.l1.depositSipa 'amount - tips - cut to the new SIPA'
+    oxide.services.relayer.l1Ops -> oxide.l1.depositSipa 'sweep into the new portal (0.25 fee, cut again)'
+    zkmoney.sdk.migrationService -> zkmoney.sdk.tokenService 'claimSweptDeposit on the new token'
+
+    include zkmoney.web, zkmoney.sdk, oxide.l1, oxide.l2, oxide.services
+    autoLayout TopBottom
+  }
+}

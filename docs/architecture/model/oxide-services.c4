@@ -1,0 +1,228 @@
+// Oxide off-chain services, client libraries and the deployment-env manifest. Source of truth: oxide main 3fab04e.
+
+model {
+
+  extend oxide {
+
+    manifest = config 'Deployment-env manifest' 'Published <env>.v4.json: one self-contained entry per portal label' {
+      #offchain #companyOperated
+      technology 'S3 + CloudFront, schemaVersion 4'
+      description '''
+          One document per deployment env (`staging.v4.json`, ...). `deployments[]` is keyed by `portal` (lowercase, unique). Each entry carries the env handles (`nameRegistry`, `accountMetadataRegistry`, `sipaFactory`, `sipaResolver`, `namePortal`, `accountFactory`, `paymaster`, `entryPoint`, `token`, `certManager`, `nitroValidator`, `ensDomain`, `resolverGatewayUrl`, `accountServiceUrl`) and the per-version tuple (`label`, `rollupVersion`, `l2Token`, `l2Broadcaster`, `enclaveUrl`, `pcr0`, refund verifiers and VK hashes, `depositSubsidy`, `withdrawalSubsidy`, `proverSubsidy`, `plainWithdrawalExecutor`, `operationExecutor`, `fpcFunder`, `fpcBeneficiary`, `fpcBeneficiarySalt`, optional `swapEscrowFactory`, `relayerAddress`, `withdrawalProtocol: legacy | l1-operation`).
+
+          Republish may change only `gitSha`, `enclaveUrl`, `pcr0`, the endpoints, `relayerAddress`, `firstProverProofSubmitter`, `swapEscrowFactory`; any other change is a new label. Retired fields (`pool`, `depositSubsidyManager`, `withdrawalSubsidyManager`, `l2SipaBroadcaster`, `depositFeeStore`) are carried through for pinned consumers.
+
+          Consumers pin one entry by portal: the wallet pins `oxide.portal` and treats the other entries with the same `rollupVersion` as migration sources; the relayer pins `--portal` and watches the other `l1-operation` entries on the same rollup version.
+      '''
+      link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/scripts/src/lib/deployment_env_manifest.ts 'deployment_env_manifest.ts'
+      link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/scripts/src/generated/deployment-env-manifest.schema.json 'deployment-env-manifest.schema.json'
+      link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/deployments/staging.json 'deployments/staging.json (desired state)'
+      link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/engineering-design-docs/oxide.md#deployment-env-manifest 'oxide.md: Deployment-env manifest'
+    }
+
+    services = subsystem 'Oxide off-chain services' {
+      #offchain
+      description 'Long-running services and jobs. Every one of them is replaceable: relaying, resolving and proving are permissionless roles. Obsidion Labs runs the default instances.'
+
+      relayer = service 'oxide-relayer' 'Permissionless watcher and submitter: executes broadcast L1 operations, funds the FPC, collects prover tips' {
+        #offchain #permissionless #untrusted #companyOperated
+        technology 'Node.js on a per-version EC2 host, SQLite state, Flashbots Protect'
+        description '''
+          Modes: `l1-operations` (default), `fpc-funding` (default), `epoch-proofs` (optional). Reads the manifest once at startup, pins `--portal`, and runs one extra worker per historical `l1-operation` entry on the same rollup version.
+
+          Submits every L1 action through `OperationExecutor.execute(target, calldata, payoutToken, minPayout)` with `minPayout` = gas cost converted through Chainlink ETH/USD (0 when `--allow-unprofitable`, the deployed default on staging). Mainnet submission goes through Flashbots Protect so lost races and unprofitable executions cost nothing.
+
+          The relayer is profit-motivated and untrusted: it cannot change a recipient, an amount or a payload hash, only refuse or delay. Kill switch: `DISABLE_SUBMISSION`. Anyone can run it (Docker one-liner in the operator guide).
+
+          At the wallet pin the withdrawal path uses `@oxide/atlatl-oxide` (`OxideTippedWithdrawalProcessor` -> `Pool.processWithdrawals`); on oxide main it rebuilds `OxidePortal.withdraw` for the `plainWithdrawalExecutor`.
+        '''
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/oxide-relayer/src/main.ts 'oxide-relayer/src/main.ts'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/oxide-relayer/src/cli/config.ts 'cli/config.ts (modes)'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/engineering-design-docs/relayer.md 'relayer.md'
+        link https://app.notion.com/p/37da1f6b0e358032a096d4a47a58117d 'Notion: Oxide Relayer Design Doc'
+        link https://app.notion.com/p/399a1f6b0e35810b83f7de1ea265fb35 'Notion: Oxide relayer operator guide'
+
+        l1Ops = service 'L1 operation pipeline' 'Discovers Broadcaster public logs, evaluates conditions, simulates, screens and submits' {
+          #offchain
+          description '''
+            Polls the Aztec node every 10 s: `getPublicEvents(Broadcaster.L1Operation)`, then `getTxByHash` to decode the public-call args (the payload lives only in the tx object until it is dropped). Cursor commits at the proven tip.
+
+            Conditions: `Immediate` -> pending; `Balance` -> windowed ERC-20 Transfer log ingestion and `balanceOf`; `MessageInOutbox` -> `node.getL2ToL1MembershipWitness` for the withdrawal message.
+
+            Submission: `eth_simulateV1` of `OperationExecutor.execute` with `traceTransfers`, sanctions screening of the target, payout token, every log emitter and every Transfer from/to (OFAC SDN list, then Predicate when configured; a match sets the terminal status `blocked`), `estimateGas`, then send. Statuses: executed, deferred with backoff, dropped after `maxRetries`, blocked.
+
+            Withdrawal finalization: only withdrawals whose executor is the manifest `plainWithdrawalExecutor`; rebuilds the user payload from the published `{recipient, relayerTip}`, gets the enclave `signWithdrawalFinalization` signature through the fleet, and sets `relayerPayload = {tipRecipient: operationExecutor, withdrawalSubsidy}`.
+          '''
+          link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/oxide-relayer/src/l1_operations/l1_operation_relayer.ts 'l1_operation_relayer.ts'
+          link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/oxide-relayer/src/l1_operations/submitter.ts 'submitter.ts'
+          link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/oxide-relayer/src/l1_operations/withdrawal_completion.ts 'withdrawal_completion.ts'
+          link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/oxide-relayer/src/l1_operations/l1_operation_screener.ts 'l1_operation_screener.ts'
+        }
+
+        fpcFunding = service 'FPC funding race' 'Every 60 s quotes FPCFunder.swapAndDepositAsFeeJuice and calls it when the bounty covers gas' {
+          #offchain
+          description 'Simulates `OperationExecutor.execute(fpcFunder, swapAndDepositAsFeeJuice(), inputToken, 0)` to learn the bounty, converts gas to DAI, and submits with `minPayout` = break-even (any nonzero quote when unprofitable runs are allowed).'
+          link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/oxide-relayer/src/fpc_funding/fpc_funder_caller.ts 'fpc_funder_caller.ts'
+        }
+
+        epochProofs = service 'Epoch proofs and prover claims' 'Starts profitable partial epoch proofs and collects prover tips (optional mode)' {
+          #offchain
+          description '`ProfitablePartialEpochProofStarter` calls the prover node `startProof(epoch)` when pending prover tips cover the cost; `OxideProverClaimRewardCollector` calls `OxidePortal.claimProverTips` with the enclave finalization signatures. Not in the deployed default modes.'
+          link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/oxide-relayer/src/prover/index.ts 'prover/index.ts'
+        }
+
+        state = store 'Relayer SQLite state' 'Cursors, operations, tx attempts per portal' {
+          #offchain
+          description '`/data/oxide-relayer-{portal}.sqlite3`. Operational state only: a lost database is recovered by other relayers because broadcast payloads have a limited lifetime.'
+        }
+
+        l1Ops -[reads]-> state 'cursors, operation status'
+      }
+
+      resolver = service 'SIPA resolver service' 'Resolves <tag>.zk.money to a fresh counterfactual SIPA and tells the recipient and relayers when it is funded' {
+        #offchain #companyOperated #untrusted
+        description 'Trusted only for liveness and for not leaking resolution traffic. It cannot redirect funds: the on-chain Resolver verifies the proof and the registry bindings, and the recipient can derive its SIPAs from the shared secret without the resolver.'
+        link https://github.com/aztec-labs-eng/oxide/tree/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/resolver-service 'resolver-service'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/engineering-design-docs/resolver_gateway.md 'resolver_gateway.md'
+
+        gateway = service 'CCIP-Read gateway' 'GET /{sender}/{data}.json: builds the resolution and its Honk proof' {
+          #offchain
+          technology 'Lambda container behind API Gateway, CloudFront and WAF; native bb prover'
+          description 'Decodes `resolve(name, addr(node))`, rate-limits per (IP, name) in Redis (fails closed), requires `sender == Resolver`, requires a fresh watcher heartbeat. Reads the NameRegistry owner, the user record and the resolver operator from L1, sets `day = floor(block.timestamp / 86400)`, allocates a nonce, derives salt, recipient commitment, recovery commitment and intent hash, proves `resolver_circuit` with native bb (about 3.5 s), predicts the SIPA through the factory and persists the resolution. Returns `abi.encode(proof, publicInputs, expectedSIPA)`. Signs nothing.'
+          link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/resolver-service/src/gateway.ts 'gateway.ts'
+          link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/resolver-proof/src/index.ts 'resolver-proof/src/index.ts'
+        }
+
+        watcher = service 'SIPA watcher and broadcaster' 'Watches L1 transfers into resolved SIPAs, screens funders, publishes the deposit on L2 for the recipient and the relayers' {
+          #offchain
+          technology 'EC2 service host, EmbeddedWallet Schnorr L2 account'
+          description 'Scans L1 ERC-20 Transfer logs into known SIPAs (about every 12 s), screens SIPA addresses and funders against the OFAC SDN list, then sends one L2 `BatchCall`: `OxideToken.notify_sipa_recipient` (a `SIPANote` through `SIPABroadcaster.broadcast_sipa` at the wallet pin) plus one `Broadcaster.broadcast_l1_operation_*` per funded token with condition `Immediate`, targeting `DepositSubsidy.sweepForSubsidy`, `SIPA.sweep`, or Multicall3 `[SIPAFactory.deploySIPA, sweep]` when the clone has no code yet. The L2 account secret is SSM `versions/<label>/l2-resolver-account-secret`.'
+          link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/resolver-service/src/sipa_broadcaster.ts 'sipa_broadcaster.ts'
+          link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/resolver-service/src/sipa_watcher.ts 'sipa_watcher.ts'
+          link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/l1-contracts/src/sipa_sweep_operation.ts 'sipa_sweep_operation.ts'
+        }
+
+        store = store 'Resolver store' 'Resolutions, nonces, watcher cursor; rate limiter' {
+          #offchain
+          technology 'RDS Postgres via RDS Proxy, ElastiCache Redis (LMDB in dev)'
+        }
+
+        gateway -[reads]-> store 'nonce allocation, persist resolution'
+        watcher -[reads]-> store 'known SIPAs, cursor, heartbeat'
+      }
+
+      l1Observer = job 'l1-observer' 'Every 5 minutes reads the manifest and L1 state and publishes metrics' {
+        #offchain #companyOperated
+        technology 'Lambda, EventBridge rate(5 minutes), OpenTelemetry'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/l1-observer/src/handler.ts 'l1-observer/src/handler.ts'
+      }
+
+      snapshotService = job 'snapshot-service' 'Captures a frozen rollup from an archival node and serves it as an Aztec-node JSON-RPC for recovery' {
+        #offchain #permissionless
+        technology 'CLI: capture, serve, verify'
+        description 'After a freeze nobody keeps an archival node of a dead rollup. A user captures the chain into a directory while one still exists and serves it locally for every recovery route (refund proofs need frozen-archive witnesses).'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/snapshot-service/src/main.ts 'snapshot-service/src/main.ts'
+        link https://app.notion.com/p/3a6a1f6b0e35809c8c57ca03e80651be 'Notion: Historical Rollup Recovery Snapshots'
+      }
+
+      deployTooling = job 'Deploy and manifest tooling' 'deploy/deploy plan|apply|publish and the numbered steps 01-l1 .. 09-smoke' {
+        #offchain #companyOperated
+        technology 'yarn-project/scripts, viem through the CREATE2 proxy, SSM state, Terraform'
+        description 'Reads the desired-state file `deployments/<env>.json`, deploys the env and version layers, builds and registers the enclave fleet (`approveTeePcr0`), publishes the manifest (`05-manifest`, the only manifest writer; S3 conditional put plus CloudFront invalidation), configures the relayer host, cuts the resolver over and funds subsidies.'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/scripts/src/deploy/dispatch.ts 'scripts/src/deploy/dispatch.ts'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/scripts/src/deploy/update_deployment_env_manifest.ts 'update_deployment_env_manifest.ts (05-manifest)'
+      }
+
+      oxideAccountService = service 'account-service (oxide, test only)' 'Bundler, paymaster and domain-signer HTTP service used by oxide tests' {
+        #offchain #sandboxOnly
+        description 'Not the zk.money account-service. Runs on the shared service host in oxide envs for e2e tests. The wallet ships its own account-service in packages/backend/account-service.'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/account-service/README.md 'account-service/README.md'
+      }
+    }
+
+    client = library '@oxide/oxide-client' 'Client SDK: TEE operation pipeline, L1 finalization and refund builders, broadcasts' {
+      #offchain #bindingsFree
+      description '''
+        Vendored into the wallet workspace at the pin. Modules that do not import `@oxide/noir-contracts.js` are bindings-free so external wallets can import them without building the bindings; `broadcaster.ts`, `sipa_events.ts` and the barrel `index.ts` do import bindings.
+      '''
+      link https://github.com/aztec-labs-eng/oxide/tree/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/oxide-client/src 'oxide-client/src'
+
+      l2Operations = library 'l2_operations (TEE pipeline)' 'submit(): simulate, collect witnesses, seal and sign, attach capsules, send' {
+        #offchain #bindingsFree
+        description 'Seed capsule -> simulate with strict mode off -> collect accounting effects -> deposit L1->L2 witnesses, spend metadata, tx-effect hints, archive and signer-approval witnesses from the node -> `signer.signTokenOperation` -> capsules (seed, strict=1, note signatures, withdrawal signatures, plain-executor payload) -> send the real batch with `publish_da` appended.'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/oxide-client/src/l2_operations.ts 'l2_operations.ts'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/oxide-client/src/token_operations_collector.ts 'token_operations_collector.ts'
+      }
+      fleetSigner = library 'fleet_signer + pinned_enclave' 'Verifies an enclave attestation against the portal, pins it, HPKE-seals requests' {
+        #offchain #bindingsFree
+        description 'Reads `getTeeBinding` and `isPcr0Approved` from the portal, checks the attested keys match, then seals every request to that enclave and sends `x-oxide-tee`. Requests are idempotent so resends are safe.'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/oxide-client/src/fleet_signer.ts 'fleet_signer.ts'
+      }
+      l1Operations = library 'l1_operations + published_withdrawal' 'Reads the published withdrawal log, builds the finalization witness and the portal withdraw or refund calldata' {
+        #offchain #bindingsFree
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/oxide-client/src/l1_operations.ts 'l1_operations.ts'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/oxide-client/src/published_withdrawal.ts 'published_withdrawal.ts'
+      }
+      refunds = library 'frozen_notes, frozen_deposit, unprocessed_deposit' 'Builds refund bundles: Honk proof via refund-proof plus enclave refund signature' {
+        #offchain #bindingsFree
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/oxide-client/src/frozen_notes.ts 'frozen_notes.ts'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/oxide-client/src/refund_signature.ts 'refund_signature.ts'
+      }
+      swapOnWithdraw = library 'swap_on_withdraw' 'Derives the SwapEscrow address and broadcasts the Balance-conditioned deployAndExecute operation' {
+        #offchain #bindingsFree
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/oxide-client/src/swap_on_withdraw.ts 'swap_on_withdraw.ts'
+      }
+      broadcasterCalls = library 'broadcaster_calls + sipa_event_calls' 'Structural (bindings-free) calls into the Broadcaster and the token SIPA notification' {
+        #offchain #bindingsFree
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/oxide-client/src/broadcaster_calls.ts 'broadcaster_calls.ts'
+      }
+
+      l2Operations -[calls]-> fleetSigner 'signTokenOperation'
+      l1Operations -[calls]-> fleetSigner 'signWithdrawalFinalization'
+      refunds -[calls]-> fleetSigner 'sign*RefundFinalization'
+      refunds -[calls]-> oxide.circuits.frozenNotesRefund 'prove (refund-proof, WASM bb)'
+      refunds -[calls]-> oxide.circuits.frozenDepositRefund 'prove'
+      refunds -[calls]-> oxide.circuits.unprocessedDepositRefund 'prove'
+    }
+
+    lib = library '@oxide/oxide-lib' 'Shared types, zod codec, HPKE, framing, Nitro attestation verification, hashing, DA extractors, generated constants' {
+      #offchain #bindingsFree
+      link https://github.com/aztec-labs-eng/oxide/tree/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/oxide-lib/src 'oxide-lib/src'
+    }
+
+    resolverLib = library '@oxide/resolver-lib' 'TS mirror of the resolver circuit math: computeSharedSecret, deriveRecipientHash, deriveRecoveryAddress' {
+      #offchain
+      link https://github.com/aztec-labs-eng/oxide/tree/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/resolver-lib 'resolver-lib'
+    }
+
+    // Service-level relationships (oxide side)
+    services.relayer -[reads]-> manifest 'fetch <env>.v4.json once at startup; pin --portal, watch same-rollup l1-operation entries'
+    services.relayer.l1Ops -[async]-> l2.broadcaster 'poll L1Operation public events, read tx objects' 'every 10 s through the Aztec node'
+    services.relayer.l1Ops -[sealed]-> tee.router 'signWithdrawalFinalization' 'for MessageInOutbox operations targeting the portal'
+    services.relayer.l1Ops -[calls]-> l1.operationExecutor 'execute(target, calldata, payoutToken, minPayout)' 'Flashbots Protect on mainnet'
+    services.relayer.fpcFunding -[calls]-> l1.operationExecutor 'execute(fpcFunder, swapAndDepositAsFeeJuice, DAI, breakEven)'
+    services.relayer.epochProofs -[calls]-> l1.portal 'claimProverTips(proverSubsidy, claims)'
+    services.relayer.epochProofs -[sealed]-> tee.router 'signWithdrawalFinalization (prover claim signatures)'
+
+    services.resolver.gateway -[reads]-> l1.nameRegistry 'ownerOf(nameHash), pointers'
+    services.resolver.gateway -[reads]-> l1.accountMetadataRegistry 'user record, resolver operator entry'
+    services.resolver.gateway -[reads]-> l1.sipaFactory 'predictSIPA'
+    services.resolver.gateway -[calls]-> circuits.resolverCircuit 'prove (native bb UltraHonk, keccak, ZK)'
+    services.resolver.watcher -[calls]-> l2.token 'notify_sipa_recipient(recipient, salt, resweepable, intentHash)' { #oxideMain }
+    services.resolver.watcher -[calls]-> l2.broadcaster 'broadcast_sipa(SIPANote)' { #walletPin }
+    services.resolver.watcher -[calls]-> l2.broadcaster 'broadcast_l1_operation_*(sweep target, DAI, calldata, Immediate)' 'one per funded token, after the funding transfer is seen'
+
+    services.l1Observer -[reads]-> manifest 'every entry'
+    services.l1Observer -[reads]-> l1.portal 'stats and events'
+    services.deployTooling -[calls]-> manifest 'publish (upsert by portal), --patch-endpoints, --remove'
+    services.deployTooling -[calls]-> l1.portal 'deploy, initialize(l2Token), approveTeePcr0'
+    services.deployTooling -[calls]-> l2.token 'deploy (02-l2)'
+    tee.registrar -[reads]-> manifest 'pcr0, enclaveUrl'
+
+    client.l2Operations -[calls]-> l2.token 'simulate then send: transfer / withdraw + publish_da (capsules)'
+    client.fleetSigner -[reads]-> l1.portal 'getTeeBinding, isPcr0Approved'
+    client.fleetSigner -[sealed]-> tee.router 'sealed RPC with x-oxide-tee'
+    client.l1Operations -[calls]-> l1.portal 'withdraw(WithdrawArgs) / refund*(args)' 'self-finalization path'
+    client.swapOnWithdraw -[calls]-> l2.broadcaster 'broadcast_l1_operation(SwapEscrowFactory.deployAndExecute, Balance(dai, escrow))'
+  }
+}

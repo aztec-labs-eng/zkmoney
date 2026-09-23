@@ -1,0 +1,389 @@
+// Oxide L1 contracts (Solidity, Ethereum). Source of truth: oxide main 3fab04e.
+// Contracts tagged #walletPin exist only at the wallet's vendored pin 6c0dabcb.
+// Contracts tagged #oxideMain exist only on oxide main.
+
+model {
+
+  extend oxide {
+
+    l1 = subsystem 'Oxide L1 contracts' {
+      #l1
+      description '''
+        Solidity contracts on Ethereum. Two layers:
+
+        - **Env layer**, deployed once per deployment env (`01-contracts`): registries, resolver, SIPA factory, account factory, paymaster.
+        - **Version layer**, deployed once per portal label (`01-l1`): portal, refund verifiers, SIPA implementations, subsidies, executors, FPC funder.
+
+        All version-layer contracts are immutable after deployment. Ownership is bootstrap-only.
+      '''
+      link https://github.com/aztec-labs-eng/oxide/tree/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src 'l1-contracts/src'
+      link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/scripts/src/deploy/steps/l1_tuple.ts 'version-layer deploy (l1_tuple.ts)'
+      link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/scripts/src/deploy/steps/deployment_env_l1.ts 'env-layer deploy (deployment_env_l1.ts)'
+
+      // -----------------------------------------------------------------------
+      // Core
+      // -----------------------------------------------------------------------
+
+      portal = contract 'OxidePortal' 'Single-asset escrow: deposits, co-signed withdrawals, freeze, refunds, TEE registry, caps' {
+        #l1 #custody #trusted #replayKey
+        technology 'Solidity, Caps, ReentrancyGuardTransient'
+        description '''
+          **Owns state**: `$teeBindings`, `$approvedTeePcr0`, `$l2Portal`, `$isWithdrawalSpent[withdrawalId]`, `$isWithdrawalProverClaimSpent`, `$claimed[epoch][leaf]`, `$firstProver[checkpoint]`, `$isRefundNullifierSpent[nullifier]`, freeze snapshot (`$frozen`, checkpoint, epoch, archive, checkpoint count), Caps bucket.
+
+          **Immutables**: `UNDERLYING` (DAI), `INBOX`, `OUTBOX`, `ROLLUP`, `ROLLUP_VERSION`, `FPC_FUNDER`, `FPC_FUNDING_CUT`, three refund verifiers, `TEE_CERT_MANAGER`, `TEE_NITRO_VALIDATOR`.
+
+          **Provides**
+          - `deposit(recipientCommitment, amount)`: anyone. Skims `FPC_FUNDING_CUT`, `_markUsage` on the deposit bucket, sends `deposit(uint256)` to the Inbox with `secretHash = recipientCommitment`.
+          - `withdraw(WithdrawArgs)`: anyone. Freeze gate, replay key `$isWithdrawalSpent`, per-tx cap, proven checkpoint, TEE `WITHDRAWAL_FINALIZED` signature (domain 2) over `sha256(domain, archiveRoot, withdrawalId, messageHash)`, `OUTBOX.consume`. On oxide main pays `amount - proverTip - cut` to the message-committed executor and calls `IExecutor.execute`. At the wallet pin pays the recipient directly and takes `processorTip` through the Pool.
+          - `freeze()`: owner any time, anyone once the Aztec registry names another canonical rollup. One-shot. Snapshots the last proven checkpoint, epoch, archive root and checkpoint count.
+          - `refundFrozenNotes`, `refundFrozenDeposit`, `refundUnprocessedDeposit`: anyone, only while frozen. Honk proof plus TEE signature (domains 3, 4, 5). No cut, no prover tip.
+          - `claimProverTips(proverSubsidy, claims[])`: the recorded first prover of the checkpoint range collects escrowed prover tips plus a subsidy.
+          - `registerTee(...)` and the `verifyTee*` staging calls: anyone. Binds a Nitro-attested enclave whose PCR0 was approved. Sends `register_signer(bytes32,bytes32)` to the L2 token through the Inbox.
+          - `approveTeePcr0(bytes32)`, `initialize(l2Portal)`: owner only. No revoke, no deregister, no renounce-approval function exists (only OZ `renounceOwnership`).
+
+          **Constraints**: `TX_AMOUNT_CAP` is a compile-time constant (2583e18). The deposit bucket (`RATE`, `GLOBAL_LIMIT`) is refilled per second and only deposits drain it. Prover tips stay in the portal balance until claimed. The FPC cut is waived while frozen.
+        '''
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/core/OxidePortal.sol 'OxidePortal.sol'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/core/interfaces/IOxidePortal.sol 'IOxidePortal.sol'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/core/Caps.sol 'Caps.sol'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/core/lib/TEERegistrationLib.sol 'TEERegistrationLib.sol'
+        link https://github.com/aztec-labs-eng/oxide/blob/6c0dabcb6c22fce444b61b7eb0f342e1d27cdc16/l1-contracts/src/core/OxidePortal.sol 'OxidePortal.sol at the wallet pin'
+        metadata {
+          replayKeys ['$isWithdrawalSpent[withdrawalId]', '$isRefundNullifierSpent[nullifier]', '$isWithdrawalProverClaimSpent[withdrawalId]', 'Outbox leaf consumption']
+          finality 'withdraw needs the message checkpoint to be proven on L1; freeze pins the last proven checkpoint'
+          txCap '2583e18 raw units (TX_AMOUNT_CAP, compile-time)'
+          walletPinDifference 'WithdrawContent {recipient, amount, processorTip, proverTip, randomness}; processWithdrawal(bytes) only from POOL; direct withdraw only with processorTip == 0'
+          tests ['l1-contracts/test/core/OxidePortal.deposit.t.sol', 'l1-contracts/test/core/OxidePortal.withdraw.t.sol', 'l1-contracts/test/core/OxidePortal.freeze.t.sol', 'l1-contracts/test/core/OxidePortal.refundFrozenNotes.t.sol', 'l1-contracts/test/core/OxidePortal.refundFrozenDeposit.t.sol', 'l1-contracts/test/core/OxidePortal.refundUnprocessedDeposit.t.sol', 'l1-contracts/test/core/OxidePortal.proverClaims.t.sol']
+        }
+      }
+
+      certManager = contract 'CertManager' 'Verifies and caches the AWS Nitro certificate chain' {
+        #l1 #trusted
+        description 'Seeded with the AWS Nitro root CA. `verifyCACert` and `verifyClientCert` are permissionless and cache verified certificate hashes. Deployed once per env (version-independent).'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/core/lib/CertManager.sol 'CertManager.sol'
+      }
+
+      nitroValidator = contract 'NitroValidator' 'Verifies a COSE-Sign1 Nitro attestation against the cached certificate chain' {
+        #l1 #trusted
+        description '`verifyAttestationHash`, `verifyAttestationSignature` and `validateAttestation` are permissionless. Deployed once per env. Forked from Base nitro-validator.'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/core/lib/NitroValidator.sol 'NitroValidator.sol'
+      }
+
+      refundVerifiers = contract 'Refund verifiers' 'Honk verifiers for the three refund circuits' {
+        #l1 #trusted
+        technology 'Generated HonkVerifier + RelationsLib'
+        description 'Stateless `verify` views for FrozenNotesRefund (18 public inputs), FrozenDepositRefund (8) and UnprocessedDepositRefund (10). Pinned into the portal at deployment and never change, so exits from a frozen portal always need that portal generation proving toolchain.'
+        link https://github.com/aztec-labs-eng/oxide/tree/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/generated 'l1-contracts/src/generated'
+      }
+
+      fpcFunder = contract 'FPCFunder' 'Collects the portal cut and converts it into fee juice for the L2 ClaimFPC' {
+        #l1 #feeSink #permissionless
+        technology 'FPCFunderDAI on mainnet, FPCFunderTestnet elsewhere'
+        description '''
+          **Owns state**: DAI balance (the accumulated cut), `$lastFundedAt`, `$lastFundedBlock`. No owner, no configuration.
+
+          **Provides** `swapAndDepositAsFeeJuice()`: anyone. One success per block, balance between 5 and 500 DAI per call. Fixed route: Curve 3pool DAI to USDC, UniversalRouter V3 USDC to WETH (min-out from Chainlink ETH/USD), unwrap, Uniswap v4 ETH to the fee asset. Then `FeeJuicePortal.depositToAztecPublic(L2_BENEFICIARY, amount, PORTAL_CONSTANT_SECRET_HASH)`.
+
+          **Caller bounty**: ramps from 1 bps to 1000 bps of the amount used over 24 h since the last success, paid in DAI to `msg.sender`.
+
+          `L2_BENEFICIARY` is the counterfactual ClaimFPC address from the manifest (`fpcBeneficiary`, `fpcBeneficiarySalt`). The claim on L2 is permissionless because the secret is the public constant.
+        '''
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/fpc_funder/FPCFunderDAI.sol 'FPCFunderDAI.sol'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/test/mocks/FPCFunderTestnet.sol 'FPCFunderTestnet.sol'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/engineering-design-docs/fpc_funding.md 'fpc_funding.md'
+        metadata {
+          tests ['l1-contracts/test/periphery/FPCFunderDAI.t.sol', 'l1-contracts/test/periphery/FPCFunderLimits.t.sol', 'l1-contracts/test/fork/FPCFunderDAI.fork.t.sol']
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // SIPA (Segregated Incoming Payment Address) family
+      // -----------------------------------------------------------------------
+
+      sipaFactory = contract 'SIPAFactory' 'Blesses one SIPA implementation per (portal, intent) and deploys CREATE2 clones' {
+        #l1
+        description '''
+          **Owns state**: `intentOf[impl]`, `implementationFor[portal][intent]`. `bless(impl)` is owner-only and write-once per (portal, intent); there is no unbless.
+
+          **Provides**: `deploySIPA` (permissionless, inert), `predictSIPA`, `sipaIntentOf(clone)` (re-derives the clone address from its code), `isBlessed`.
+
+          **Address** = CREATE2(factory, salt 0, clone(impl) || abi.encode(Args{intentHash, recoveryCommitment, rollupVersion, resweepable})). The implementation fixes portal, fee and (for registration) the NameRegistry, so the address commits to the pool of funds it will settle into.
+        '''
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/SIPAFactory.sol 'SIPAFactory.sol'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/RecoveryCommitmentLib.sol 'RecoveryCommitmentLib.sol'
+      }
+
+      depositSipa = contract 'DepositSIPA (clone)' 'Counterfactual deposit address; sweeps its balance into the portal for a committed L2 recipient' {
+        #l1 #custody #permissionless
+        technology 'ERC-1167 clone with immutable args'
+        description '''
+          A live SIPA is a clone of the blessed `DepositSIPA` implementation. `DEPOSIT_FEE` = 0.25 DAI is immutable in the implementation.
+
+          **Owns state**: the ERC-20 balance senders transfer to it, `swept`, `usedNonces`.
+
+          **Provides**
+          - `sweep(token, relayer, intentData, proofs)`: anyone; `relayer` is chosen by the caller. Requires `keccak(intentData) == intentHash`. Swaps USDC or USDT to DAI through Curve 3pool on mainnet, pays `DEPOSIT_FEE` to `relayer`, then `PORTAL.deposit(recipientCommitment, balance - DEPOSIT_FEE)`. Resweepable clones can be swept again after a top-up.
+          - `recoverERC20` / `recoverETH`: anyone submits; authorized by the recipient account through ERC-1271 over `(sipa, chainId, target, token, nonce)` and the `recoveryCommitment = keccak(sharedSecretSalt, account) >> 8` baked into the address. Moves the whole balance to `target`.
+
+          **Floor**: a balance at or below `DEPOSIT_FEE + FPC_FUNDING_CUT` cannot sweep and must be recovered.
+        '''
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/SIPABase.sol 'SIPABase.sol'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/DepositSIPA.sol 'DepositSIPA.sol'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/ThreePoolLib.sol 'ThreePoolLib.sol'
+        metadata {
+          walletPinDifference 'At the pin the SIPA calls Pool.relayedDeposit, which pays the fee to the relayer and forwards the remainder to the portal.'
+          tests ['l1-contracts/test/periphery/DepositSIPA.sweep.t.sol', 'l1-contracts/test/fork/SIPA.stableSweep.fork.t.sol']
+        }
+      }
+
+      registrationSipa = contract 'RegistrationSIPA (clone)' 'Counterfactual address whose sweep registers a name, writes metadata and deposits the remainder' {
+        #l1 #custody #permissionless
+        technology 'ERC-1167 clone with immutable args'
+        description '''
+          Same base as DepositSIPA with `REGISTRATION_SWEEP_FEE` = 0.5 DAI and an immutable `NAME_REGISTRY`.
+
+          `_execute` swaps to DAI, decodes `(recordData, fee, beneficiary, recipientCommitment, namePortalRecipient)`, calls `RegistrationController.register(token, balance, intentData, proofs)`, then routes `fee - DEPOSIT_FEE` to the allowlisted `beneficiary`, `DEPOSIT_FEE` to the relayer and `balance - fee` to the portal for `recipientCommitment`.
+
+          `intentHash = keccak(registrationData)`, so the address commits to the record, fee, beneficiary and L2 recipient. The `proofs` carry the owner consent signature, the domain-owner `NameClaim`, optional operator `SignedTerms` and the bootstrap key material.
+        '''
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/RegistrationSIPA.sol 'RegistrationSIPA.sol'
+        metadata {
+          tests ['l1-contracts/test/periphery/registration/Register.t.sol', 'l1-contracts/test/periphery/registration/SettlingAddress.t.sol']
+        }
+      }
+
+      registrationRouter = contract 'RegistrationRouter' 'Convenience: deploy a registration SIPA, fund it and sweep it in one L1 transaction' {
+        #l1 #permissionless
+        description 'For payers who hold ETH. Calls `SIPAFactory.deploySIPA`, `safeTransferFrom(msg.sender, sipa, amount)`, then `sipa.sweep(token, msg.sender, registrationData, proofs)`. The wallet does not use it; the zk.money registration path funds the SIPA and lets a relayer sweep.'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/RegistrationRouter.sol 'RegistrationRouter.sol'
+      }
+
+      // -----------------------------------------------------------------------
+      // Name and account registries (env layer)
+      // -----------------------------------------------------------------------
+
+      nameRegistry = contract 'NameRegistry' 'Pinned store of name <-> owner plus the pointers to the replaceable registry modules' {
+        #l1
+        technology 'EIP-712, Ownable'
+        description '''
+          **Owns state**: `ownerOf[nameHash]`, `nameOf[owner]`, `usedDomainOwnerNonces`, pointers `domainOwner`, `accountMetadataRegistry`, `resolver`, `registrationController`.
+
+          `claimName` and `changeName` are callable only by the current `registrationController` and consume an EIP-712 `NameClaim` signed by `domainOwner` (skipped when `domainOwner == 0`). Pointer updates are owner-only. The registry is expected to outlive contract generations; a redeploy keeps every claimed name.
+        '''
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/NameRegistry.sol 'NameRegistry.sol'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/engineering-design-docs/l1_user_account_management.md 'l1_user_account_management.md'
+      }
+
+      accountMetadataRegistry = contract 'AccountMetadataRegistry' 'Per-user record: L2 address, rollup version, SIPA public key, resolver operator; plus resolver operator entries' {
+        #l1
+        description '''
+          `UserRecord{l2Address, rollupVersion, publicKey (secp256k1), resolverOperator}` keyed by L1 account. `ResolverOperator{publicKey, l2Address, url, oxidePortal}` keyed by the operator address that wrote it.
+
+          Writes to a user record need `msg.sender == user` or the current `registrationController`. `setResolverOperator` is self-service for operators. Replaceable: a new metadata format is a new registry plus a new controller; users re-write their record.
+        '''
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/AccountMetadataRegistry.sol 'AccountMetadataRegistry.sol'
+      }
+
+      resolverContract = contract 'Resolver (ENSIP-10)' 'CCIP-Read entry point: reverts with OffchainLookup, verifies the gateway proof, predicts the SIPA' {
+        #l1 #trusted
+        technology 'EIP-3668'
+        description '''
+          Stateless apart from immutables `NAME_REGISTRY`, `SIPA_FACTORY`, `VERIFIER` (PinnedResolverVerifier).
+
+          `resolve` reverts with `OffchainLookup` pointing at the user resolver operator URL. `resolveWithProof` verifies the Honk proof, checks the proof day is within a 30 minute grace window, binds the proven user and operator keys to the registry records, requires the operator portal `ROLLUP_VERSION` to equal the user record rollup version, then returns `SIPA_FACTORY.predictSIPA(...)`. The gateway cannot make the callback accept an address derived from other keys.
+        '''
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/Resolver.sol 'Resolver.sol'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/pinned/PinnedResolverVerifier.sol 'PinnedResolverVerifier.sol'
+      }
+
+      registrationController = contract 'RegistrationController' 'Registration policy: checks consent, NameClaim and payment, then writes name, metadata and the L2 notification' {
+        #l1
+        technology 'EIP-712'
+        description '''
+          **Owns state**: add-only `beneficiaries[id]` (id 0 is the domain owner), `usedTermsNonces`.
+
+          `register(token, balance, registrationData, proofs)` is callable only by a Registration-intent clone of `SIPA_FACTORY`. It: deploys the owner `OxideAccount` from the bootstrap key if absent, checks the owner ERC-1271 consent over `(recordData, chainId, metadataRegistry, sipa)`, checks payment against `SignedTerms` (domain owner, nonce, deadline) or the immutable `REGISTRATION_FEE` / `REGISTRATION_MIN` (`fee >= sipa.depositFee()`, `balance >= minDeposit + fee`, beneficiary allowlisted), calls `NameRegistry.claimName`, `AccountMetadataRegistry.setUserRecord`, optionally `NamePortal.notify`, and installs the first P-256 auth key through `EntryPoint.handleOps` when the account has none.
+
+          `updateUser(intentData, signature)` accepts only an UpdateMetadata-intent clone. No source implementation of that clone exists on oxide main (only a test helper).
+        '''
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/RegistrationController.sol 'RegistrationController.sol'
+        metadata {
+          tests ['l1-contracts/test/periphery/registration/RegistrationController.t.sol', 'l1-contracts/test/periphery/registration/MetadataUpdate.t.sol']
+        }
+      }
+
+      namePortal = contract 'NamePortal' 'Reports name ownership to L2 as an L1->L2 message' {
+        #l1 #permissionless
+        description '`notify(user, l2Recipient, rollupVersion)`: anyone. Reads `nameOf(user)` from the NameRegistry, resolves the Inbox of the rollup version through the Aztec Registry and sends `sha256ToField("name_ownership_verified(address,bytes32)", user, nameHash)` with the public constant secret. Repeatable, so the ClaimFPC registration rail can re-open after a redeploy.'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/NamePortal.sol 'NamePortal.sol'
+      }
+
+      oxideAccountFactory = contract 'OxideAccountFactory' 'CREATE2 factory for the user L1 smart account' {
+        #l1 #permissionless
+        description '`deploy(bootstrap)` is permissionless and idempotent. Address = CREATE2(factory, salt 0, clone(impl) || abi.encode(bootstrap)), so the wallet derives the account from the master-secret bootstrap key.'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/OxideAccountFactory.sol 'OxideAccountFactory.sol'
+      }
+
+      oxideAccount = contract 'OxideAccount' 'ERC-4337 v0.8 smart account: bootstrap ECDSA owner, P-256 auth keys, KV store' {
+        #l1
+        technology 'OZ Account, ERC-7821, ERC-7739, WebAuthn'
+        description '**Owns state**: `authKeys[]` (P-256), `kvStore` (holds the signed XMTP binding). `addAuthKey`, `removeAuthKey`, `setData` are EntryPoint-or-self only. Signatures: bootstrap ECDSA while no auth keys exist, WebAuthn by key index afterwards. It signs the ERC-1271 consent that registration and SIPA recovery check.'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/OxideAccount.sol 'OxideAccount.sol'
+      }
+
+      oxidePaymaster = contract 'OxidePaymaster' 'Self-hosted ERC-4337 verifying paymaster for allowlisted bundlers (dev and sandbox)' {
+        #l1 #sandboxOnly
+        description 'Validation needs the `signer` signature over the user operation hash and `tx.origin` in `$allowedBundler`. Reading `tx.origin` is banned by ERC-7562, so this paymaster only works on the private allowlisted-bundler path. Production uses Pimlico.'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/OxidePaymaster.sol 'OxidePaymaster.sol'
+      }
+
+      // -----------------------------------------------------------------------
+      // Withdrawal execution, subsidies and relayer helpers (oxide main)
+      // -----------------------------------------------------------------------
+
+      plainWithdrawalExecutor = contract 'PlainWithdrawalExecutor' 'Executor for plain withdrawals: pays the recipient and the relayer tip, then asks the withdrawal subsidy' {
+        #l1 #oxideMain #permissionless
+        technology 'IExecutor'
+        description '`execute(flow, amount, userPayload, relayerPayload)` is portal-only. `userPayload = (recipient, relayerTip)` is committed by the L2 burn through `userPayloadHash`. `relayerPayload = (tipRecipient, withdrawalSubsidy)` is chosen by the relayer at finalization. Pays `amount - relayerTip` to `recipient`, `relayerTip` to `tipRecipient`, then `WithdrawalSubsidy.paySubsidy(flow, tipRecipient)`. Holds no state.'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/PlainWithdrawalExecutor.sol 'PlainWithdrawalExecutor.sol'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/core/interfaces/IExecutor.sol 'IExecutor.sol'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/engineering-design-docs/withdraw_and_execute.md 'withdraw_and_execute.md'
+      }
+
+      depositSubsidy = contract 'DepositSubsidy' 'Tops up the relayer reward for SIPA sweeps from its own reserve' {
+        #l1 #oxideMain #companyOperated
+        technology 'Ownable, Chainlink ETH/USD'
+        description '`sweepForSubsidy(sipa, token, relayer, intentData, proofs)`: anyone. Verifies the SIPA is a blessed clone of this portal, calls `sipa.sweep`, prices the gas with per-intent ceilings against the Chainlink feed and `min(tx.gasprice, basefee)`, and pays the subsidy to `relayer` from its own balance. Owner sets `$depositConfig{approximateMinProfit, max, minFee}` and can `defund`. At the wallet pin this is `DepositSubsidyManager`.'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/DepositSubsidy.sol 'DepositSubsidy.sol'
+      }
+
+      withdrawalSubsidy = contract 'WithdrawalSubsidy' 'Tops up the relayer tip for withdrawals and refunds from its own reserve' {
+        #l1 #oxideMain #companyOperated
+        technology 'Ownable, Chainlink ETH/USD'
+        description '`paySubsidy(flow, tipRecipient)` is callable only by the `PlainWithdrawalExecutor`. Uses modeled gas per flow (127k withdrawal, about 2.3M per refund flow) and `$flowPricing[flow]{startPriceWei, maxSubsidy}`. Owner-configured, owner can defund. At the wallet pin this is `WithdrawalSubsidyManager` paid through the Pool.'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/WithdrawalSubsidy.sol 'WithdrawalSubsidy.sol'
+      }
+
+      proverSubsidy = contract 'ProverSubsidy' 'Pays a fixed subsidy per prover tip claim' {
+        #l1 #oxideMain #companyOperated
+        description '`paySubsidy(n, to)` is portal-only, called from `claimProverTips`. Pays `n x $subsidyPerProverClaim` capped by its balance. Owner-configured.'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/ProverSubsidy.sol 'ProverSubsidy.sol'
+      }
+
+      firstProverProofSubmitter = contract 'FirstProverProofSubmitter' 'Wraps Rollup.submitEpochRootProof so the portal can record who proved first' {
+        #l1 #permissionless
+        description 'Calls `portal.prepareFirstProver`, `Rollup.submitEpochRootProof`, `portal.recordFirstProver` in one transaction. A prover that proves early to earn `proverTip` submits through it, then later calls `claimProverTips`.'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/FirstProverProofSubmitter.sol 'FirstProverProofSubmitter.sol'
+      }
+
+      operationExecutor = contract 'OperationExecutor' 'Revert-protected wrapper: executes a call and reverts unless its own payout token balance grew by minPayout' {
+        #l1 #permissionless
+        description '`execute(target, data, payoutToken, minPayout)`: anyone, non-reentrant. Snapshots its `payoutToken` balance, calls `target`, requires the delta to be at least `minPayout`, then pays the delta to `msg.sender`. No price feed on chain; the relayer converts gas cost to token units off chain. Used for broadcast L1 operations and for the FPC funder race.'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/OperationExecutor.sol 'OperationExecutor.sol'
+      }
+
+      // -----------------------------------------------------------------------
+      // Swap on withdraw (periphery feature)
+      // -----------------------------------------------------------------------
+
+      swapEscrowFactory = contract 'SwapEscrowFactory' 'Deploys a counterfactual SwapEscrow clone and runs its swap in one call' {
+        #l1 #permissionless
+        description '`deployAndExecute(args)`: anyone. Returns without deploying while the escrow DAI balance is at or below `relayerTip`. Otherwise CREATE2-deploys the clone (salt 0, args = {route, recipient, recoveryAddress, relayerTip, nonce}) and calls `SwapEscrow.execute(msg.sender)`. Optional, deployed standalone and published as `swapEscrowFactory` in the manifest.'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/swap_on_withdraw_feature/SwapEscrowFactory.sol 'SwapEscrowFactory.sol'
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/yarn-project/l1-contracts/src/swap_on_withdraw.ts 'swap_on_withdraw.ts (address mirror)'
+      }
+
+      swapEscrow = contract 'SwapEscrow (clone)' 'Receives the withdrawn DAI, swaps it to USDC, USDT or ETH and pays the recipient' {
+        #l1 #custody #permissionless
+        technology 'Curve 3pool, Uniswap UniversalRouter V3'
+        description '''
+          `execute(tipRecipient)` is factory-only: swaps `DAI balance - relayerTip` along the committed route (USDC or USDT through 3pool, ETH through 3pool then V3 USDC/WETH and unwrap) with 1% (stable) or 2% (ETH, Chainlink min-out) slippage, and pays `relayerTip` in DAI to `tipRecipient`.
+
+          `recoverERC20` / `recoverETH`: anyone submits, authorized by an EIP-191 signature from `recoveryAddress` over `(escrow, chainId, target, token, nonce, deadline)`. The wallet derives `recoveryAddress` from the wallet secret and the escrow nonce.
+        '''
+        link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/l1-contracts/src/periphery/swap_on_withdraw_feature/SwapEscrow.sol 'SwapEscrow.sol'
+        metadata {
+          tests ['l1-contracts/test/periphery/swap_on_withdraw_feature/SwapEscrow.t.sol', 'l1-contracts/test/fork/SwapEscrow.routes.fork.t.sol']
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // Wallet-pin only (deleted on oxide main by #873 "Merge next into main")
+      // -----------------------------------------------------------------------
+
+      pool = contract 'Pool (Atlatl)' 'Routes swept deposits into the portal and batches tipped withdrawal finalizations' {
+        #l1 #walletPin #permissionless
+        description '''
+          Exists at the wallet pin 6c0dabcb; deleted on oxide main. Owner registers portals (`$portalFor[token]`).
+
+          - `relayedDeposit(token, relayer, amount, recipientCommitment, fee)`: called by a DepositSIPA sweep. Pays `fee` to the relayer, forwards `amount - fee` to `OxidePortal.deposit`.
+          - `processWithdrawals(...)` / `processWithdrawalsAllowingSkip`: anyone. For each entry calls `OxidePortal.processWithdrawal(bytes)` (portal accepts only the Pool), then settles `processorTip + subsidy` to the processor through the `WithdrawalSubsidyManager`.
+          - `processProverClaims`, `prepareFirstProver`, `recordFirstProver`: prover tip capture.
+
+          The wallet\'s `L1WithdrawalFinalizationReader` recognizes the `processWithdrawals` calldata shapes of this contract.
+        '''
+        link https://github.com/aztec-labs-eng/oxide/blob/6c0dabcb6c22fce444b61b7eb0f342e1d27cdc16/l1-contracts/src/periphery/Pool.sol 'Pool.sol at the wallet pin'
+      }
+
+      depositSubsidyManager = contract 'DepositSubsidyManager' 'Wallet-pin predecessor of DepositSubsidy' {
+        #l1 #walletPin #companyOperated
+        description 'Exists at the wallet pin; renamed and restructured into `DepositSubsidy` on oxide main. `sweepForSubsidy` is the entry point the sandbox relayer runner uses.'
+        link https://github.com/aztec-labs-eng/oxide/blob/6c0dabcb6c22fce444b61b7eb0f342e1d27cdc16/l1-contracts/src/periphery/DepositSubsidyManager.sol 'DepositSubsidyManager.sol at the wallet pin'
+      }
+
+      withdrawalSubsidyManager = contract 'WithdrawalSubsidyManager' 'Wallet-pin predecessor of WithdrawalSubsidy, paid through the Pool' {
+        #l1 #walletPin #companyOperated
+        description 'Exists at the wallet pin; replaced by `WithdrawalSubsidy` (paid by the executor) on oxide main. The sandbox runner passes an unfunded manager and `--allow-unprofitable`.'
+        link https://github.com/aztec-labs-eng/oxide/blob/6c0dabcb6c22fce444b61b7eb0f342e1d27cdc16/l1-contracts/src/periphery/WithdrawalSubsidyManager.sol 'WithdrawalSubsidyManager.sol at the wallet pin'
+      }
+
+      // -----------------------------------------------------------------------
+      // Intra-L1 relationships
+      // -----------------------------------------------------------------------
+
+      portal -[calls]-> nitroValidator 'validateAttestation' 'registerTee'
+      nitroValidator -[reads]-> certManager 'getVerified'
+      portal -[calls]-> refundVerifiers 'verify(proof, publicInputs)' 'refundFrozenNotes, refundFrozenDeposit, refundUnprocessedDeposit'
+      portal -[funds]-> fpcFunder 'FPC_FUNDING_CUT' 'On every deposit and every non-frozen withdrawal. Capped at amount - proverTip on withdrawals.'
+      portal -[calls]-> plainWithdrawalExecutor 'execute(Withdrawal, amount - proverTip - cut, userPayload, relayerPayload)' {
+        #oxideMain
+        description 'Funds are transferred to the executor before the call. Refund flows use the same interface with their own Flow value.'
+      }
+      portal -[funds]-> plainWithdrawalExecutor 'amount - proverTip - cut' { #oxideMain }
+      plainWithdrawalExecutor -[calls]-> withdrawalSubsidy 'paySubsidy(flow, tipRecipient)' { #oxideMain }
+      portal -[calls]-> proverSubsidy 'paySubsidy(n, prover)' 'claimProverTips' { #oxideMain }
+      firstProverProofSubmitter -[calls]-> portal 'prepareFirstProver, recordFirstProver'
+
+      depositSipa -[funds]-> portal 'deposit(recipientCommitment, balance - DEPOSIT_FEE)' 'Direct on oxide main. Through Pool.relayedDeposit at the wallet pin.'
+      depositSipa -[funds]-> pool 'relayedDeposit(token, relayer, amount, recipientCommitment, fee)' { #walletPin }
+      pool -[funds]-> portal 'deposit(recipientCommitment, amount - fee)' { #walletPin }
+      pool -[calls]-> portal 'processWithdrawal(processData)' 'Portal accepts only the Pool for tipped withdrawals at the pin' { #walletPin }
+      pool -[calls]-> withdrawalSubsidyManager 'settle processorTip + subsidy' { #walletPin }
+      depositSubsidyManager -[calls]-> depositSipa 'sweepForSubsidy -> sweep' { #walletPin }
+
+      registrationSipa -[calls]-> registrationController 'register(token, balance, registrationData, proofs)'
+      registrationSipa -[funds]-> portal 'deposit(recipientCommitment, balance - fee)'
+      registrationController -[calls]-> nameRegistry 'claimName(nameHash, owner, NameClaim)'
+      registrationController -[calls]-> accountMetadataRegistry 'setUserRecord(user, record)'
+      registrationController -[calls]-> namePortal 'notify(user, l2Recipient, rollupVersion)'
+      registrationController -[calls]-> oxideAccountFactory 'deploy(bootstrap)'
+      registrationController -[calls]-> oxideAccount 'addAuthKey via EntryPoint.handleOps' 'First P-256 key install when the account has none'
+      registrationController -[reads]-> sipaFactory 'sipaIntentOf(msg.sender) == Registration'
+      registrationRouter -[calls]-> sipaFactory 'deploySIPA'
+      registrationRouter -[calls]-> registrationSipa 'sweep'
+      depositSubsidy -[calls]-> depositSipa 'sweepForSubsidy -> sweep(token, relayer, intentData, proofs)' { #oxideMain }
+      depositSubsidy -[reads]-> sipaFactory 'sipaIntentOf, portal()' { #oxideMain }
+      sipaFactory -[calls]-> depositSipa 'deploySIPA (CREATE2 clone)'
+      sipaFactory -[calls]-> registrationSipa 'deploySIPA (CREATE2 clone)'
+      resolverContract -[reads]-> nameRegistry 'nameHash -> user, pointers'
+      resolverContract -[reads]-> accountMetadataRegistry 'user record, resolver operator entry'
+      resolverContract -[reads]-> sipaFactory 'predictSIPA'
+      namePortal -[reads]-> nameRegistry 'nameOf(user)'
+      accountMetadataRegistry -[reads]-> nameRegistry 'registrationController pointer'
+      swapEscrowFactory -[calls]-> swapEscrow 'deploy (CREATE2), execute(tipRecipient)'
+      operationExecutor -[calls]-> fpcFunder 'swapAndDepositAsFeeJuice()' 'FPC funding race with minPayout = break-even'
+      operationExecutor -[calls]-> portal 'withdraw(WithdrawArgs)' 'Broadcast L1 operation on oxide main' { #oxideMain }
+      operationExecutor -[calls]-> swapEscrowFactory 'deployAndExecute(args)' 'Broadcast L1 operation'
+    }
+  }
+}

@@ -1,0 +1,136 @@
+// Flows: SIPA deposits. Self-generated addresses (web) and CCIP-Read resolved addresses (mobile receive, external senders).
+
+model {
+  zkmoney.sdk.sipa -[reads]-> oxide.l1.sipaFactory 'implementationFor(portal, intent), predictSIPA'
+  zkmoney.sdk.sipa -[reads]-> oxide.l1.accountMetadataRegistry 'resolver operator record: public key, L2 address, URL'
+  zkmoney.sdk.sipa -[calls]-> oxide.l1.resolverContract 'resolve(name) -> OffchainLookup -> resolveWithProof (CCIP-Read via viem)' 'mobile receive and paying a requester tag'
+  zkmoney.sdk.sipa -[calls]-> ethereum.multicall3 'self-sweep: aggregate3(deploySIPA, sweep) submitted by the user L1 wallet'
+  l1Wallet -[funds]-> oxide.l1.depositSipa 'ERC-20 transfer (DAI, USDC or USDT) to the resolved address'
+  oxide.l1.depositSubsidyManager -[calls]-> oxide.l1.depositSipa 'sweepForSubsidy -> sweep' { #walletPin }
+  oxide.l1.depositSipa -[funds]-> oxide.l1.operationExecutor 'DEPOSIT_FEE 0.25 DAI to the relayer argument' { #oxideMain }
+  oxide.l1.pool -[funds]-> oxide.l1.operationExecutor 'DEPOSIT_FEE 0.25 DAI to the relayer argument' { #walletPin }
+  oxide.l1.depositSubsidyManager -[funds]-> oxide.l1.operationExecutor 'gas subsidy from the reserve' { #walletPin }
+  oxide.l1.depositSubsidy -[funds]-> oxide.l1.operationExecutor 'gas subsidy from the reserve' { #oxideMain }
+  zkmoney.frontCore.sipaDeposits -[reads]-> oxide.l1.depositSipa 'Sweep(index, netAmount) events, balance, funding transfers'
+  zkmoney.frontCore.sipaDeposits -[reads]-> oxide.l1.portal 'Deposit events by inbox index; message key'
+  zkmoney.frontCore.sipaDeposits -[reads]-> oxide.l2.broadcaster 'get_sipa_notes (SIPANote pages)' { #walletPin }
+  zkmoney.frontCore.sipaDeposits -[reads]-> oxide.l2.token 'SIPA events (readSipaEvents)' { #oxideMain }
+  zkmoney.frontCore.recovery -[calls]-> oxide.l1.depositSipa 'recoverERC20(salt, account, signature, target, token, nonce) submitted by any EOA'
+  sender -[calls]-> ethereum.ens 'resolve <tag>.zk.money (ENSIP-10 wildcard, EIP-3668)'
+  sender -[calls]-> oxide.services.resolver.gateway 'GET /{sender}/{data}.json (CCIP-Read callback)'
+  sender -[calls]-> oxide.l1.resolverContract 'resolveWithProof(response, extraData)'
+  oxide.l2.token -[async]-> zkmoney.pxe 'private notes and events delivered by tag (SIPA, Transfer, Withdraw)'
+  oxide.l2.broadcaster -[async]-> zkmoney.pxe 'SIPANote delivered to the recipient' { #walletPin }
+}
+
+views {
+
+  dynamic view flow-deposit-self {
+    title 'Flows / 2. Self-generated SIPA deposit (web, wallet pin)'
+    description '''
+      The registered user derives a fresh deposit address locally (no resolver round trip), publishes it on L2 through a ClaimFPC-sponsored broadcast that also carries the deploy-and-sweep L1 operation, and funds it from an external wallet or exchange. A relayer sweeps it once it holds a balance; the recipient discovers the sweep from L1 events and stores the deposit lazily.
+
+      Money: `gross` at the SIPA becomes `gross - 0.25 (sweep fee to the relayer) - FPC_FUNDING_CUT (to the FPCFunder)` credited on L2. USDC or USDT is swapped to DAI first (mainnet). A balance at or below `0.25 + cut` can only be recovered.
+    '''
+    link ../bridge/sipa-deposits.md 'docs/bridge/sipa-deposits.md'
+
+    user -> zkmoney.web.deposit 'Receive: request a deposit address (DAI, USDC or USDT)'
+    zkmoney.web.deposit -> zkmoney.sdk.sipa 'SipaSelfResolver.resolveAddress(day, nonce counting down, resweepable = true)' {
+      notes 'Uses the resolver operator public key from AccountMetadataRegistry and the stealth key from the master secret. Deposit intent = keccak(recipientCommitment); implementation = SIPAFactory.implementationFor(portal, Deposit). Record phase: resolved.'
+    }
+    zkmoney.web.deposit -> zkmoney.sdk.claimSponsor 'sponsor on rail registered (or subscribe on first receive)'
+    zkmoney.sdk.claimSponsor -> zkmoney.l2.claimFpc 'sponsor(rail 1, [broadcast_sipa per token]) NO_FROM'
+    zkmoney.l2.claimFpc -> oxide.l2.broadcaster 'broadcast_sipa(SIPANote{shared_secret_salt, resweepable}, L1 op: deploy+sweep, condition Balance(token, sipa))' {
+      notes 'One call per accepted token (DAI; USDC and USDT on mainnet). Record phase: broadcast. Nothing here moves value.'
+    }
+    user -> l1Wallet 'send tokens to the address (or share the address / QR with any sender)'
+    l1Wallet -> oxide.l1.depositSipa 'ERC-20 transfer' {
+      notes 'Record phase: funding -> funded (receipt). Funds sit at a counterfactual address until swept.'
+    }
+    oxide.services.relayer.l1Ops -> oxide.l2.broadcaster 'poll L1Operation logs; Balance condition fires on the Transfer into the SIPA' {
+      notes 'Async. Screens the SIPA, the funder and the target against OFAC SDN (and Predicate). A match blocks the operation for this relayer only; any other relayer or the user can still sweep.'
+    }
+    oxide.services.relayer.l1Ops -> oxide.l1.operationExecutor 'execute(DepositSubsidyManager.sweepForSubsidy, DAI, minPayout)'
+    oxide.l1.operationExecutor -> oxide.l1.depositSubsidyManager 'sweepForSubsidy(sipa, token, relayer, intentData, proofs)'
+    oxide.l1.depositSubsidyManager -> oxide.l1.depositSipa 'Multicall3 deploySIPA (if no code) + sweep(token, relayer, intentData, proofs)' {
+      notes 'Record phase: sweeping.'
+    }
+    oxide.l1.depositSipa -> ethereum.curve3pool 'USDC or USDT -> DAI (mainnet only)'
+    oxide.l1.depositSipa -> oxide.l1.pool 'relayedDeposit(DAI, relayer, gross, recipientCommitment, fee = 0.25)' {
+      notes 'Wallet pin. On oxide main the SIPA pays 0.25 to the relayer itself and calls OxidePortal.deposit directly.'
+    }
+    oxide.l1.pool -> oxide.l1.operationExecutor '0.25 DAI sweep fee (DEPOSIT_FEE) to the relayer argument'
+    oxide.l1.pool -> oxide.l1.portal 'deposit(recipientCommitment, gross - 0.25)'
+    oxide.l1.portal -> oxide.l1.fpcFunder 'FPC_FUNDING_CUT'
+    oxide.l1.portal -> aztec.inbox 'sendL2Message(deposit(gross - 0.25 - cut), secretHash = recipientCommitment)' {
+      notes 'Emits Deposit(recipientCommitment, credited, key, index); the SIPA emits Sweep(index, netAmount). Deposit bucket and per-tx cap enforced here.'
+    }
+    oxide.l1.depositSubsidyManager -> oxide.l1.operationExecutor 'gas subsidy (Chainlink-priced, capped)'
+    oxide.l1.operationExecutor -> oxide.services.relayer.l1Ops 'payout to msg.sender (0.25 + subsidy)'
+    zkmoney.frontCore.sipaDeposits -> oxide.l1.depositSipa 'syncSipaDeposits: scan Sweep events in a bounded range; match the portal Deposit by inbox index' {
+      notes 'Async polling: active records often, settled ones rarely. Record phase: pendingClaim until the L1->L2 message is settled.'
+    }
+    zkmoney.frontCore.sipaDeposits -> zkmoney.sdk.tokenService 'claimSweptDeposit(inboxIndex, amount, recipient, salt)'
+    zkmoney.sdk.tokenService -> oxide.l2.token 'store_deposit utility simulation (no tx, no gas): L1->L2 membership at the current header, nullifier absent, not stored yet' {
+      notes 'Record phase: claimed. balance_of now includes the deposit.'
+    }
+    user -> zkmoney.web.withdraw 'later spend (transfer or withdraw) consumes the deposit' {
+      notes 'The enclave verifies the deposit message membership at the anchor and adds its nullifier to requiredNullifiers; the token emits the nullifier in that tx (lazy claim).'
+    }
+
+    include zkmoney.web, zkmoney.sdk, zkmoney.frontCore, zkmoney.l2, oxide.l1, oxide.l2, oxide.services, aztec, ethereum
+    autoLayout TopBottom
+  }
+
+  dynamic view flow-deposit-ccip {
+    title 'Flows / 2b. Third-party deposit through CCIP-Read (external sender, mobile receive)'
+    description 'A sender with a normal L1 wallet resolves the tag through ENS. The gateway proves the resolution, the on-chain Resolver verifies it and predicts the SIPA. After funding, the resolver watcher publishes the deposit on L2 for the recipient and relayers. The sweep, credit and lazy claim are the same as flow 2.'
+    link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/engineering-design-docs/l1_user_account_management.md 'l1_user_account_management.md'
+
+    sender -> ethereum.ens 'resolve bob.zk.money'
+    ethereum.ens -> oxide.l1.resolverContract 'resolver record -> resolve(name, addr(node))'
+    oxide.l1.resolverContract -> sender 'revert OffchainLookup(url = user resolver operator URL)' {
+      notes 'ENSIP-10 wildcard and EIP-3668. viem follows the lookup automatically.'
+    }
+    sender -> oxide.services.resolver.gateway 'GET /{sender}/{data}.json' {
+      notes 'Rate-limited per (IP, name) in Redis; sender must be the Resolver; watcher heartbeat must be fresh.'
+    }
+    oxide.services.resolver.gateway -> oxide.l1.nameRegistry 'ownerOf(nameHash); user record; resolver operator'
+    oxide.services.resolver.gateway -> oxide.circuits.resolverCircuit 'prove salt derivation (day, nonce, resolver key, user key) with native bb (~3.5 s)'
+    oxide.services.resolver.gateway -> oxide.l1.sipaFactory 'predictSIPA'
+    oxide.services.resolver.gateway -> sender 'abi.encode(proof, publicInputs, expectedSIPA)'
+    sender -> oxide.l1.resolverContract 'resolveWithProof(response, extraData)' {
+      notes 'Verifies the Honk proof, the 30 minute day window, the user and operator key bindings and the rollup version, then predicts the address itself. The gateway cannot substitute an address.'
+    }
+    sender -> oxide.l1.depositSipa 'ERC-20 transfer to the SIPA'
+    oxide.services.resolver.watcher -> oxide.l1.depositSipa 'watch Transfer logs into known SIPAs (~12 s); screen funder and SIPA against OFAC'
+    oxide.services.resolver.watcher -> oxide.l2.broadcaster 'broadcast_sipa(SIPANote) at the pin; on main: token.notify_sipa_recipient + broadcast_l1_operation(sweep, Immediate)' {
+      notes 'From the resolver L2 account (a registered PXE sender for the recipient).'
+    }
+    oxide.l2.broadcaster -> zkmoney.pxe 'SIPANote delivered to the recipient (mobile registers the resolver as a sender)'
+    oxide.services.relayer.l1Ops -> oxide.l1.depositSipa 'sweep through DepositSubsidyManager (see flow 2)'
+    oxide.l1.depositSipa -> oxide.l1.portal 'deposit (via Pool at the pin)'
+    zkmoney.frontCore.sipaDeposits -> zkmoney.sdk.tokenService 'claimSweptDeposit (store_deposit)'
+
+    include zkmoney.frontCore, zkmoney.sdk, oxide.l1, oxide.l2, oxide.services, oxide.circuits, ethereum
+    autoLayout TopBottom
+  }
+
+  dynamic view flow-deposit-recovery {
+    title 'Flows / 2c. Unsweepable SIPA: recovery to L1'
+    description 'A balance at or below `depositFee + FPC_FUNDING_CUT`, a wrong token, or an over-cap deposit cannot sweep. The recipient signs the recovery digest and any EOA submits; the SIPA moves its whole balance to the signed target.'
+
+    zkmoney.frontCore.sipaDeposits -> oxide.l1.depositSipa 'readSipaFundingStatus: balance <= floor -> phase recoverable'
+    user -> zkmoney.web.deposit 'Recover: choose a target L1 address'
+    zkmoney.web.deposit -> zkmoney.frontCore.recovery 'runSipaRecovery'
+    zkmoney.frontCore.recovery -> zkmoney.frontCore.recovery 'sign keccak(sipa, chainId, target, token, nonce): OxideAccount ERC-1271 (account protocol) or stealth recovery key (legacy)'
+    zkmoney.frontCore.recovery -> l1Wallet 'submit (Multicall3 deploySIPA + recoverERC20 when the clone has no code)'
+    l1Wallet -> oxide.l1.depositSipa 'recoverERC20(sharedSecretSalt, account, signature, target, token, nonce)' {
+      notes 'Checks: nonce unused; keccak(salt, account) >> 8 == recoveryCommitment baked in the address; IERC1271(account).isValidSignature. Transfers the entire balance to target. Phase: recovered.'
+    }
+    oxide.l1.depositSipa -> l1Wallet 'entire token balance to target'
+
+    include zkmoney.web, zkmoney.frontCore, oxide.l1
+    autoLayout LeftRight
+  }
+}

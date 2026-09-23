@@ -1,0 +1,136 @@
+// Flow: initial registration by deposit (tag claim with a signed NameClaim), as the web wallet runs it today (wallet pin).
+
+model {
+  // Cross-system relationships used by the registration flow
+  zkmoney.frontCore.registration -[reads]-> oxide.l1.nameRegistry 'nameOf, ownerOf, registrationController pointer; NameClaimed log on detection'
+  zkmoney.frontCore.registration -[reads]-> oxide.l1.registrationController 'beneficiaries(id), REGISTRATION_FEE, REGISTRATION_MIN'
+  zkmoney.frontCore.registration -[reads]-> oxide.l1.accountMetadataRegistry 'ResolverOperatorUpdated logs (resolver operator record)'
+  zkmoney.frontCore.registration -[reads]-> oxide.l1.oxideAccountFactory 'predict the OxideAccount from the bootstrap key'
+  zkmoney.backend.accountService -[reads]-> oxide.l1.registrationController 'usedTermsNonces, chain clock'
+  zkmoney.sdk.claimSponsor -[calls]-> zkmoney.l2.claimFpc 'subscribe(rail, gate witness, calls) / sponsor(rail, calls), sent NO_FROM'
+  zkmoney.l2.claimFpc -[calls]-> oxide.l2.broadcaster 'broadcast_sipa(SIPANote + embedded deploy-and-sweep L1 operation)' { #walletPin }
+  zkmoney.l2.claimFpc -[calls]-> oxide.l2.token 'transfer / withdraw / publish_da (dispatched batch calls)'
+  l1Wallet -[funds]-> oxide.l1.registrationSipa 'ERC-20 transfer of fee + minDeposit (DAI, USDC or USDT)'
+  oxide.l1.operationExecutor -[calls]-> oxide.l1.depositSubsidyManager 'sweepForSubsidy(sipa, token, relayer, intentData, proofs)' { #walletPin }
+  oxide.l1.operationExecutor -[calls]-> oxide.l1.depositSubsidy 'sweepForSubsidy(sipa, token, relayer, intentData, proofs)' { #oxideMain }
+  oxide.l1.depositSubsidyManager -[calls]-> oxide.l1.registrationSipa 'sweep' { #walletPin }
+  oxide.l1.depositSubsidy -[calls]-> oxide.l1.registrationSipa 'sweep' { #oxideMain }
+  oxide.l1.registrationSipa -[funds]-> labs 'fee - REGISTRATION_SWEEP_FEE to the allowlisted beneficiary (id 0 = domain owner; id 1 intended to be the FPCFunder, not verified on chain)'
+  oxide.l1.registrationSipa -[funds]-> oxide.l1.operationExecutor 'REGISTRATION_SWEEP_FEE 0.5 DAI to the relayer argument'
+  oxide.l1.registrationSipa -[funds]-> oxide.l1.pool 'remainder: relayedDeposit' { #walletPin }
+  oxide.l1.operationExecutor -[funds]-> oxide.services.relayer 'payout (balance delta >= minPayout) to msg.sender'
+  aztec.inbox -[message]-> zkmoney.l2.claimFpc 'name_ownership_verified(owner, nameHash) consumed by the registration gate'
+  zkmoney.sdk.claimSponsor -[reads]-> aztec.inbox 'MessageSent logs: find the NamePortal message for the owner'
+}
+
+views {
+
+  dynamic view flow-registration {
+    title 'Flows / 1. Registration by deposit (web, wallet pin)'
+    description '''
+      A new user picks a tag, gets a domain-owner NameClaim from account-service, derives a registration SIPA and funds it. A relayer sweeps the SIPA: the registration controller writes the name and metadata, deploys the L1 smart account, installs the passkey key, notifies L2, and the remainder is bridged as a private deposit.
+
+      Money: the SIPA balance `>= fee + minDeposit` splits into `fee - 0.5` to the allowlisted beneficiary, `0.5` (sweep fee) to the relayer, and `remainder - FPC_FUNDING_CUT` credited on L2 (`FPC_FUNDING_CUT` to the FPCFunder). Standard schedule `fee 4.9, min 9.5`; earned and golden-ticket schedules lower both.
+
+      L2 fees for the broadcast are paid by ClaimFPC on the single-use `registration-broadcast` rail. Nothing on L1 is sponsored by zk.money.
+    '''
+    link ../bridge/sipa-deposits.md 'docs/bridge/sipa-deposits.md'
+    link ../paylink/golden-ticket.md 'docs/paylink/golden-ticket.md (section 2: what registration costs)'
+
+    user -> zkmoney.web.onboarding 'picks a tag, creates the passkey'
+    zkmoney.web.onboarding -> zkmoney.frontCore.registration 'startOxideRegistrationSession'
+    zkmoney.frontCore.registration -> zkmoney.backend.accountService 'POST /domain/sign {nameHash, userAddress = predicted OxideAccount} (bootstrap-key signed)' {
+      notes 'Sync HTTPS. Response: EIP-712 NameClaim {chainId, nameRegistry, nameHash, userAddress, nonce, deadline} plus optional SignedTerms {fee, minDeposit, nonce, deadline}. Free; rate-limited; attempt cap.'
+    }
+    zkmoney.frontCore.registration -> oxide.l1.registrationController 'read beneficiaries(1), REGISTRATION_FEE' {
+      notes 'Falls back to the newest allowlisted id when id 1 is empty.'
+    }
+    zkmoney.frontCore.registration -> zkmoney.sdk.sipa 'derive the registration SIPA: SipaSelfResolver(day, nonce from nameHash), RegistrationIntent, predictSIPA' {
+      notes 'intentHash = keccak(registrationData: owner, nameHash, record{l2Address, rollupVersion, publicKey, resolverOperator}, fee, beneficiary, recipientCommitment, namePortalRecipient = ClaimFPC). resweepable = false.'
+    }
+    zkmoney.frontCore.registration -> zkmoney.frontCore.registration 'sign consent (ERC-1271 digest) and the r1-install user operation with the bootstrap key; checkpoint PendingRegistrationStore (awaiting_deposit)'
+    zkmoney.web.onboarding -> zkmoney.sdk.claimSponsor 'subscribe on rail registration-broadcast (gate: NameClaim + bootstrap binding)'
+    zkmoney.sdk.claimSponsor -> zkmoney.l2.claimFpc 'subscribe(rail 0, gate witness, [broadcast_sipa]) sent NO_FROM' {
+      notes 'ClaimFPC pays the L2 fee. One use, never refills.'
+    }
+    zkmoney.l2.claimFpc -> oxide.l2.broadcaster 'broadcast_sipa(SIPANote, embedded L1 op: deploy+sweep through DepositSubsidyManager, relayer = OperationExecutor, condition Balance(token, sipa))' {
+      notes 'Wallet pin: SIPABroadcaster. The note lets the recipient re-derive the address; the L1 operation tells relayers what to execute once the SIPA holds a balance.'
+    }
+    user -> l1Wallet 'send fee + minDeposit to the SIPA address (or any sender pays it)'
+    l1Wallet -> oxide.l1.registrationSipa 'ERC-20 transfer' {
+      notes 'Value: the whole registration price. The SIPA is still counterfactual (no code).'
+    }
+    oxide.services.relayer.l1Ops -> oxide.l2.broadcaster 'poll L1Operation public logs; read the tx object; Balance condition: watch Transfer logs into the SIPA' {
+      notes 'Async, every 10 s. Screens target, payout token, log emitters and Transfer parties against OFAC SDN (and Predicate when configured).'
+    }
+    oxide.services.relayer.l1Ops -> oxide.l1.operationExecutor 'execute(target, calldata, DAI, minPayout) via Flashbots Protect'
+    oxide.l1.operationExecutor -> oxide.l1.depositSubsidyManager 'sweepForSubsidy(sipa, token, relayer, intentData, proofs)' {
+      notes 'Multicall3 deploySIPA + sweep when the clone has no code yet.'
+    }
+    oxide.l1.depositSubsidyManager -> oxide.l1.registrationSipa 'sweep(token, relayer, intentData, proofs)'
+    oxide.l1.registrationSipa -> ethereum.curve3pool 'USDC or USDT -> DAI (mainnet only, 1% min-out)'
+    oxide.l1.registrationSipa -> oxide.l1.registrationController 'register(DAI, balance, registrationData, proofs)' {
+      notes 'Checks: caller is a Registration clone of the factory with matching intentHash; OxideAccountFactory.deploy(bootstrap) == owner; ERC-1271 consent; payment >= minDeposit + fee, fee >= sweep fee, beneficiary allowlisted; SignedTerms nonce and deadline.'
+    }
+    oxide.l1.registrationController -> oxide.l1.oxideAccountFactory 'deploy(bootstrap) (idempotent CREATE2)'
+    oxide.l1.registrationController -> oxide.l1.nameRegistry 'claimName(nameHash, owner, NameClaim)' {
+      notes 'Only the current registration controller may write. NameClaim nonce is consumed (replay protection).'
+    }
+    oxide.l1.registrationController -> oxide.l1.accountMetadataRegistry 'setUserRecord(owner, {l2Address, rollupVersion, publicKey, resolverOperator})'
+    oxide.l1.registrationController -> oxide.l1.namePortal 'notify(owner, ClaimFPC, rollupVersion)'
+    oxide.l1.namePortal -> aztec.inbox 'sendL2Message(name_ownership_verified(owner, nameHash), public secret)'
+    oxide.l1.registrationController -> ethereum.entryPoint 'handleOps([addAuthKey(r1 passkey key)], owner) when the account has no auth keys'
+    ethereum.entryPoint -> oxide.l1.oxideAccount 'addAuthKey (zero-fee user op signed by the bootstrap key)'
+    oxide.l1.registrationSipa -> labs 'fee - 0.5 DAI to the beneficiary' {
+      notes 'Beneficiary id 1 is intended to be the FPCFunder; the deploy step that allowlists it was not found, so this is an open question.'
+    }
+    oxide.l1.registrationSipa -> oxide.l1.operationExecutor '0.5 DAI sweep fee to the relayer argument'
+    oxide.l1.registrationSipa -> oxide.l1.pool 'relayedDeposit(DAI, relayer, remainder, recipientCommitment, fee 0)' {
+      notes 'Wallet pin. On oxide main the SIPA calls OxidePortal.deposit directly.'
+    }
+    oxide.l1.pool -> oxide.l1.portal 'deposit(recipientCommitment, remainder)'
+    oxide.l1.portal -> oxide.l1.fpcFunder 'FPC_FUNDING_CUT'
+    oxide.l1.portal -> aztec.inbox 'sendL2Message(deposit(remainder - cut), secretHash = recipientCommitment)' {
+      notes 'Portal checks: amount > cut, deposit bucket (_markUsage), per-tx cap. Emits Deposit(recipientCommitment, credited, key, index).'
+    }
+    oxide.l1.operationExecutor -> oxide.services.relayer.l1Ops 'payout: 0.5 DAI + subsidy (must cover minPayout, else the whole tx reverts)'
+    zkmoney.frontCore.registration -> oxide.l1.nameRegistry 'detection loop: read nameOf(owner); cache the NameClaimed log' {
+      notes 'Async polling. The Registry read is authoritative; balance and Sweep reads only report progress. Manual fallback: manualRegistrationSweep through the user L1 wallet.'
+    }
+    zkmoney.frontCore.sipaDeposits -> zkmoney.sdk.tokenService 'claimSweptDeposit: store_deposit utility for the bridged remainder (no tx)'
+    zkmoney.web.onboarding -> zkmoney.sdk.claimSponsor 'first spend: subscribe on rail registered with the NamePortal Inbox message (findRegistrationMessage)' {
+      notes '100 sponsored batches per day from here on. A pending (not yet consumable) message raises RegistrationPendingError.'
+    }
+
+    include zkmoney.web, zkmoney.frontCore, zkmoney.backend, zkmoney.l2, oxide.l1, oxide.l2, oxide.services, aztec, ethereum
+    autoLayout TopBottom
+  }
+
+  dynamic view flow-golden-ticket {
+    title 'Flows / 1b. Registration funded by a paylink (golden ticket)'
+    description 'A visitor with no account claims a paylink and registers a tag without touching L1: the claim batch withdraws a slice of the link to the registration SIPA. The link pays two portal cuts, the processor tip, a prover tip and the 0.5 sweep fee.'
+    link ../paylink/golden-ticket.md 'docs/paylink/golden-ticket.md'
+
+    user -> zkmoney.web.paylink 'opens the link as a visitor; chooses a tag; creates a passkey'
+    zkmoney.web.paylink -> zkmoney.backend.accountService 'POST /domain/golden-ticket (Noir proof that a link >= threshold backs the signup)' {
+      notes 'Server verifies the note-hash root against the Aztec node and the proof against the pinned VK, then redeems the ticket. NameClaim then comes back with the reduced schedule (fee 0.5, minDeposit 0).'
+    }
+    zkmoney.web.paylink -> zkmoney.sdk.paylinkService 'claimSponsoredLink(fundRegistration): price the burn from the live cut and sweep fee'
+    zkmoney.sdk.paylinkService -> zkmoney.l2.claimFpc 'sponsor on rail voucher: [account.authorize_intents, escrow.claim, token.withdraw(slice -> registration SIPA), publish_da]' {
+      notes 'Escrow is the ClaimFPC user; the voucher note pays. processorTip 0.1, proverTip 1 (GOLDEN_TICKET_PROVER_TIP). No withdrawal broadcast is attached to this burn (possible gap under withdrawalProtocol l1-operation).'
+    }
+    zkmoney.l2.claimFpc -> oxide.l2.token 'withdraw(l1_recipient = registration SIPA, amount = burn, processorTip, proverTip)'
+    oxide.l2.token -> aztec.outbox 'L2->L1 message'
+    oxide.services.relayer.l1Ops -> oxide.l1.pool 'finalize the withdrawal once proven (Pool.processWithdrawals)' {
+      notes 'Portal pays: cut to FPCFunder, processorTip to the processor, proverTip escrowed, the rest to the SIPA address.'
+    }
+    oxide.l1.portal -> oxide.l1.registrationSipa 'amount - tips - cut'
+    oxide.services.relayer.l1Ops -> oxide.l1.registrationSipa 'sweep (same path as flow 1): register with the reduced terms, 0.5 to the relayer, remainder bridged back' {
+      notes 'Home shows "Registration pending" until the sweep lands; the payment itself is already claimed.'
+    }
+    oxide.l1.registrationSipa -> oxide.l1.portal 'deposit(recipientCommitment, remainder) (via Pool at the pin)'
+
+    include zkmoney.web, zkmoney.backend, zkmoney.l2, zkmoney.sdk, oxide.l1, oxide.l2, oxide.services, aztec
+    autoLayout TopBottom
+  }
+}

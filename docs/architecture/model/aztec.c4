@@ -1,0 +1,65 @@
+// Aztec network: the rollup contracts on L1, the node RPC and the prover role. External to both repositories.
+
+model {
+
+  aztec = system 'Aztec network' 'The L2 rollup: sequencing and proving, its L1 rollup contracts, the L1<->L2 message trees and fee juice' {
+    #trusted
+    description 'Trusted parts (per the Oxide trust model): public execution, tx-effect derivation, tree rules enforced by the committee, the L1->L2 message, public data and archive trees, nullifier uniqueness. Private execution is attacker-controlled.'
+    link https://github.com/AztecProtocol/aztec-packages 'aztec-packages'
+
+    registry = external 'Aztec Registry (L1)' 'Maps rollup versions to Rollup instances and names the canonical rollup' {
+      #l1 #trusted
+      description '`getRollup(version)`, `getCanonicalRollup()`. The portal, NamePortal and FPCFunder resolve their rollup, Inbox, Outbox and fee juice portal through it. When the canonical rollup changes, anyone may freeze the old portal.'
+    }
+    rollup = external 'Rollup (L1)' 'Checkpoints, epoch proofs, archive roots' {
+      #l1 #trusted
+      description '`getProvenCheckpointNumber`, `archiveAt(checkpoint)`, `getEpochForCheckpoint`, `submitEpochRootProof`, `getHasSubmitted`. Withdrawals become finalizable when the checkpoint holding the burn is proven (about 50 min on the normal cadence, about 3 min with a tipped partial epoch proof).'
+    }
+    inbox = external 'Inbox (L1->L2 messages)' 'Append-only tree of L1->L2 messages consumed on L2 with a secret' {
+      #l1 #trusted
+      description '`sendL2Message(L2Actor, contentHash, secretHash)`. Used by the portal (deposits with `secretHash = recipientCommitment`, TEE registration), the NamePortal (name ownership) and the FeeJuicePortal (fee juice claims). Post-freeze refunds prove Inbox membership against `getRoot(checkpoint)`.'
+    }
+    outbox = external 'Outbox (L2->L1 messages)' 'Merkle roots of L2->L1 messages per epoch, consumed once' {
+      #l1 #trusted
+      description '`consume(message, epoch, numCheckpoints, leafIndex, path)`, `getRoots(epoch)`, `getRootData`. Every withdrawal release consumes its leaf here, which is the rollup own replay protection beside the portal `withdrawalId` key.'
+    }
+    feeJuicePortal = external 'FeeJuicePortal (L1)' 'Bridges the fee asset to L2 fee juice for a public beneficiary' {
+      #l1 #trusted
+      description '`depositToAztecPublic(to, amount, secretHash)`. The FPCFunder uses the public constant secret so anyone can complete the claim on L2 for the ClaimFPC.'
+    }
+    node = external 'Aztec node RPC' 'JSON-RPC used by wallets, the relayer and the resolver: simulate, witnesses, events, tx objects, send' {
+      #l2 #trusted
+      description 'Read side of every L2 interaction: `getPublicEvents`, `getTxByHash`, `getL2ToL1MembershipWitness`, L1->L2 membership witnesses, archive witnesses, private logs by tag. A sender RPC node can link SIPAs to recipients (trust model). The wallet lets users replace the URL.'
+    }
+    feeJuice = external 'Fee juice (L2)' 'Native L2 fee asset; a fee payment contract pays it on behalf of the user' {
+      #l2 #publicExec
+    }
+    prover = external 'Prover' 'Proves epochs; may prove early to earn the prover tip' {
+      #offchain #permissionless
+      description 'Submits `Rollup.submitEpochRootProof` through `FirstProverProofSubmitter` so the portal records who proved first, then claims the escrowed `proverTip` plus `ProverSubsidy` with `OxidePortal.claimProverTips`. Aztec Labs is expected to run one; the role is permissionless.'
+    }
+
+    rollup -[reads]-> registry 'version and canonical rollup'
+    inbox -[message]-> node 'L1->L2 messages absorbed into the next blocks'
+    node -[message]-> outbox 'L2->L1 messages become consumable after the epoch is proven'
+    prover -[calls]-> rollup 'submitEpochRootProof'
+    feeJuicePortal -[message]-> feeJuice 'fee juice claim message (public secret)'
+  }
+
+  // Oxide contracts and the Aztec protocol contracts
+  oxide.l1.portal -[reads]-> aztec.registry 'getRollup(rollupVersion), getCanonicalRollup (freeze gate)'
+  oxide.l1.portal -[reads]-> aztec.rollup 'proven checkpoint, archiveAt, epoch'
+  oxide.l1.portal -[message]-> aztec.inbox 'sendL2Message: deposit(credited), register_signer(pubkey)'
+  oxide.l1.portal -[calls]-> aztec.outbox 'consume(withdraw message, epoch, leaf, path)'
+  oxide.l1.namePortal -[message]-> aztec.inbox 'sendL2Message: name_ownership_verified(user, nameHash)'
+  oxide.l1.fpcFunder -[funds]-> aztec.feeJuicePortal 'depositToAztecPublic(ClaimFPC, feeAsset, PORTAL_CONSTANT_SECRET_HASH)'
+  oxide.l1.firstProverProofSubmitter -[calls]-> aztec.rollup 'submitEpochRootProof'
+  aztec.prover -[calls]-> oxide.l1.firstProverProofSubmitter 'submitEpochRootProof(args)'
+  aztec.prover -[calls]-> oxide.l1.portal 'claimProverTips'
+  aztec.inbox -[message]-> oxide.l2.token 'deposit message consumed lazily by a spend; register_signer consumed by consume_signer_registration'
+  oxide.l2.token -[message]-> aztec.outbox 'withdraw(executor, userPayloadHash, amount, proverTip, randomness) L2->L1 message'
+  oxide.services.relayer.l1Ops -[reads]-> aztec.node 'public events, tx objects, outbox membership witnesses'
+  oxide.services.relayer.epochProofs -[calls]-> aztec.prover 'startProof(epoch) on the prover node'
+  oxide.services.resolver.watcher -[calls]-> aztec.node 'send L2 batch (notify + broadcast)'
+  oxide.client.l2Operations -[reads]-> aztec.node 'archive, L1->L2 and signer-approval witnesses, tx-effect hints'
+}

@@ -1,0 +1,119 @@
+// Flows: L2 -> L1 withdrawals. Plain withdrawal as the wallet runs it (pin, Pool-based) and the executor-based path on oxide main.
+
+model {
+  zkmoney.sdk.withdrawal -[reads]-> oxide.l1.portal 'FPC_FUNDING_CUT (readFpcFundingCut), $isWithdrawalSpent, archiveAt'
+  zkmoney.sdk.withdrawal -[calls]-> oxide.l2.broadcaster 'broadcast_l1_operation(target Pool, calldata encodeWithdrawalBroadcast(portal, withdrawalSubsidyManager), condition MessageInOutbox)' { #walletPin }
+  zkmoney.sdk.withdrawal -[reads]-> oxide.l1.pool 'decode processWithdrawals* calldata for the explorer link' { #walletPin }
+  zkmoney.sdk.withdrawal -[calls]-> oxide.l1.pool 'processWithdrawals (self-finalize through the user L1 wallet)' { #walletPin }
+  zkmoney.sdk.withdrawal -[sealed]-> oxide.tee.router 'signWithdrawalFinalization (self-finalize)'
+  oxide.l1.operationExecutor -[calls]-> oxide.l1.pool 'processWithdrawals(batch, subsidy context)' { #walletPin }
+  oxide.l1.portal -[funds]-> l1Wallet 'amount - processorTip - proverTip - cut to the L1 recipient (pin); via the executor on main'
+  oxide.l1.portal -[funds]-> oxide.l1.pool 'processorTip' { #walletPin }
+  oxide.l1.pool -[funds]-> oxide.l1.operationExecutor 'processorTip + WithdrawalSubsidyManager subsidy to the processor' { #walletPin }
+  oxide.l1.withdrawalSubsidyManager -[funds]-> oxide.l1.pool 'subsidy from the reserve' { #walletPin }
+  oxide.l1.plainWithdrawalExecutor -[funds]-> l1Wallet 'amount - relayerTip to recipient' { #oxideMain }
+  oxide.l1.plainWithdrawalExecutor -[funds]-> oxide.l1.operationExecutor 'relayerTip to tipRecipient' { #oxideMain }
+  oxide.l1.withdrawalSubsidy -[funds]-> oxide.l1.operationExecutor 'flow-priced subsidy to tipRecipient' { #oxideMain }
+  oxide.l1.portal -[funds]-> aztec.prover 'proverTip (escrowed until claimProverTips)'
+  zkmoney.frontCore.withdrawalTracking -[reads]-> oxide.l1.portal '$isWithdrawalSpent(withdrawalId); WithdrawFromAztec logs'
+  zkmoney.frontCore.withdrawalTracking -[reads]-> aztec.node 'L2 receipt status (mined, proven, finalized); tx effects for the withdrawal id'
+  zkmoney.sdk.teeOperation -[sealed]-> oxide.tee.router 'signTokenOperation (through oxide-client FleetSigner)'
+}
+
+views {
+
+  dynamic view flow-withdraw-plain {
+    title 'Flows / 3. Plain withdrawal to L1 (web, wallet pin)'
+    description '''
+      The user burns private DAI on L2 in a ClaimFPC-sponsored batch that the enclave co-signs. After the checkpoint is proven, a relayer obtains the enclave finalization signature and releases the funds through the Pool and the Portal. The wallet only watches chain state.
+
+      Money at release: `amount - processorTip (0.1) - proverTip (0) - FPC_FUNDING_CUT` to the recipient; `processorTip + subsidy` to the processor; `proverTip` stays escrowed for the first prover; the cut goes to the FPCFunder. A withdrawal smaller than the cut pays only the cut. The cut is waived while the portal is frozen.
+
+      Finality: the L2 receipt must be proven (about 50 min, or about 3 min with a tipped partial epoch proof). Replay: `withdrawalId = sha256(burnTxHash || messageHash)` marked spent in the portal, plus Outbox leaf consumption. Recovery: any processor or the user can finalize; a stalled relayer delays but never loses a canonical burn.
+    '''
+    link ../bridge/withdrawals.md 'docs/bridge/withdrawals.md'
+    link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/engineering-design-docs/oxide.md#withdrawal 'oxide.md: Withdrawal'
+
+    user -> zkmoney.web.withdraw 'Withdraw amount to an L1 address'
+    zkmoney.web.withdraw -> zkmoney.sdk.withdrawal 'readFpcFundingCut; Predicate re-screen of the recipient'
+    zkmoney.web.withdraw -> zkmoney.frontCore.withdrawalTracking 'WithdrawalStorage.create (phase submitting, fee breakdown recorded)'
+    zkmoney.web.withdraw -> zkmoney.sdk.tokenService 'exitToL1PrivateSponsored(recipient, amount, processorTip 0.1, proverTip 0)'
+    zkmoney.sdk.tokenService -> zkmoney.sdk.teeOperation 'buildSponsoredTeeOperation([authorize_intents, withdraw, broadcast_l1_operation(Pool, MessageInOutbox), publish_da])' {
+      notes 'Passkey authwit over the intents. The broadcast tells relayers how to finalize; without it (withdrawalProtocol legacy) the hosted processor discovers the withdrawal from the published log.'
+    }
+    zkmoney.sdk.teeOperation -> zkmoney.pxe 'pass 1: simulate with strict mode off -> accounting effects (nullified notes, deposits consumed, change note, withdrawal)'
+    zkmoney.sdk.teeOperation -> aztec.node 'collect witnesses: tx-effect hints, archive membership, deposit L1->L2 membership, signer approval at the anchor'
+    zkmoney.sdk.teeOperation -> oxide.tee.router 'HPKE-sealed signTokenOperation(anchor, spentNotes, createdNotes, deposits, withdrawals) with x-oxide-tee' {
+      notes 'FleetSigner checked the attestation against the portal binding and the approved PCR0. The enclave validates every spent note and deposit, value conservation and caps, then returns NOTE signatures for the change note and a WITHDRAWAL signature over the message hash, plus requiredNullifiers, teeNotes, withdrawalMessageHashes.'
+    }
+    zkmoney.sdk.teeOperation -> oxide.l2.token 'assert the signer key is in approved_signers'
+    zkmoney.sdk.teeOperation -> zkmoney.pxe 'pass 2: capsules (seed, strict = 1, signatures, DA sets) -> prove -> send' {
+      notes 'Same randomness sequence as the simulation, so the signed siloed note hashes match. ClaimFPC pays fee juice on rail registered.'
+    }
+    zkmoney.pxe -> zkmoney.l2.claimFpc 'sponsor(rail 1, batch) NO_FROM'
+    zkmoney.l2.claimFpc -> oxide.l2.token 'withdraw(from, l1_recipient, amount, processor_tip, prover_tip, meta, authwit_nonce)' {
+      notes 'Private execution: subtract balance (nullify notes, consume deposits), change note with its enclave signature, L2->L1 message, unencrypted withdrawal record log {recipient, amount, tips, randomness, signature}, private Withdraw event to the sender. publish_da emits the DA components.'
+    }
+    oxide.l2.token -> aztec.outbox 'L2->L1 message: withdraw(recipient, amount, processorTip, proverTip, randomness)'
+    zkmoney.l2.claimFpc -> oxide.l2.broadcaster 'broadcast_l1_operation(Pool, DAI, encodeWithdrawalBroadcast(...), MessageInOutbox)'
+    zkmoney.frontCore.withdrawalTracking -> aztec.node 'poll receipt: l2_mined -> awaiting_proven -> finalizing_l1; derive withdrawalId from the tx effect' {
+      notes 'Async. Reorg demotions are allowed except from done. A long wait shows as delayed, never failed.'
+    }
+    oxide.services.relayer.l1Ops -> oxide.l2.broadcaster 'poll L1Operation logs; MessageInOutbox condition: getL2ToL1MembershipWitness'
+    oxide.services.relayer.l1Ops -> aztec.rollup 'wait until the checkpoint is proven; archive root'
+    oxide.services.relayer.l1Ops -> oxide.tee.router 'HPKE-sealed signWithdrawalFinalization(archiveRoot, tx effects, original signature, anchor and signer witnesses)' {
+      notes 'Enclave checks the burn tx is in archiveRoot, the required nullifiers and withdrawal hashes are in the tx, the creation signer was approved, and signs sha256(2 || archiveRoot || withdrawalId || messageHash). Relayer validates the recovered signer is an active portal TEE.'
+    }
+    oxide.services.relayer.l1Ops -> oxide.l1.operationExecutor 'execute(Pool.processWithdrawals(batch), DAI, minPayout) via Flashbots Protect'
+    oxide.l1.operationExecutor -> oxide.l1.pool 'processWithdrawals / processWithdrawalsAllowingSkip'
+    oxide.l1.pool -> oxide.l1.portal 'processWithdrawal(processData) (Pool is the only allowed caller for tipped withdrawals)' {
+      notes 'Portal checks: not spent, per-tx cap, checkpoint proven and archive root, TEE WITHDRAWAL_FINALIZED signature, Outbox.consume(message, epoch, leaf, path). Marks withdrawalId spent.'
+    }
+    oxide.l1.portal -> aztec.outbox 'consume(message, epoch, numCheckpoints, leafIndex, path)'
+    oxide.l1.portal -> oxide.l1.fpcFunder 'min(FPC_FUNDING_CUT, amount - tips)'
+    oxide.l1.portal -> l1Wallet 'amount - 0.1 - 0 - cut to the recipient'
+    oxide.l1.portal -> oxide.l1.pool 'processorTip 0.1'
+    oxide.l1.withdrawalSubsidyManager -> oxide.l1.pool 'subsidy top-up (unfunded on the sandbox runner)'
+    oxide.l1.pool -> oxide.l1.operationExecutor 'processorTip + subsidy to the processor'
+    oxide.l1.operationExecutor -> oxide.services.relayer.l1Ops 'payout to msg.sender (reverts unless >= minPayout)'
+    zkmoney.frontCore.withdrawalTracking -> oxide.l1.portal '$isWithdrawalSpent(withdrawalId) == true -> phase done' {
+      notes 'The explorer tx hash is best-effort (scan WithdrawFromAztec logs and decode Pool calldata). Self-finalize fallback: signWithdrawalFinalization through the wallet FleetSigner, then Pool.processWithdrawals from the user L1 wallet.'
+    }
+
+    include zkmoney.web, zkmoney.sdk, zkmoney.frontCore, zkmoney.l2, oxide.l1, oxide.l2, oxide.tee, oxide.services, aztec
+    autoLayout TopBottom
+  }
+
+  dynamic view flow-withdraw-executor {
+    title 'Flows / 3b. Withdrawal through an executor (oxide main, not yet at the wallet pin)'
+    description '''
+      On oxide main the Pool is gone. The L2 burn commits an `executor` and a `userPayloadHash`; the relayer rebuilds `OxidePortal.withdraw` from the published log, the portal hands the net amount to the executor, and the executor pays the recipient and the relayer tip. The wallet SDK still builds the pin-era shape (`l1_recipient`, `processorTip`) and must change to consume this protocol.
+    '''
+    link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/engineering-design-docs/withdraw_and_execute.md 'withdraw_and_execute.md'
+
+    zkmoney.sdk.tokenService -> oxide.l2.token 'withdraw(from, executor = PlainWithdrawalExecutor, user_payload_hash = sha256ToField(abi.encode(recipient, relayerTip)), amount, prover_tip, meta, authwit_nonce)' {
+      notes 'Published withdrawal log carries executor, userPayloadHash, amount, proverTip, randomness, the plain-executor payload (recipient, relayerTip; currently an unverified capsule, OX-1700) and the enclave signature.'
+    }
+    oxide.l2.token -> aztec.outbox 'L2->L1 message: withdraw(executor, userPayloadHash, amount, proverTip, randomness)'
+    zkmoney.sdk.tokenService -> oxide.l2.broadcaster 'broadcast_l1_operation(target OxidePortal, DAI, withdraw calldata, MessageInOutbox)'
+    oxide.services.relayer.l1Ops -> oxide.tee.router 'signWithdrawalFinalization'
+    oxide.services.relayer.l1Ops -> oxide.l1.operationExecutor 'execute(OxidePortal.withdraw(WithdrawArgs{content, userPayload, relayerPayload = (tipRecipient = OperationExecutor, withdrawalSubsidy), outbox witness, checkpoint, withdrawalId, teeSignature}), DAI, minPayout)' {
+      notes 'Only withdrawals whose executor is the manifest plainWithdrawalExecutor are finalized by the relayer; the portal accepts any executor with code.'
+    }
+    oxide.l1.operationExecutor -> oxide.l1.portal 'withdraw(WithdrawArgs)' {
+      notes 'Checks: executor has code, sha256ToField(userPayload) == userPayloadHash, proverTip <= amount, freeze gate, withdrawalId unspent, per-tx cap, proven checkpoint, TEE signature, Outbox.consume.'
+    }
+    oxide.l1.portal -> aztec.outbox 'consume'
+    oxide.l1.portal -> oxide.l1.fpcFunder 'min(cut, amount - proverTip)'
+    oxide.l1.portal -> oxide.l1.plainWithdrawalExecutor 'transfer amount - proverTip - cut, then execute(Withdrawal, executionAmount, userPayload, relayerPayload)'
+    oxide.l1.plainWithdrawalExecutor -> l1Wallet 'amount - proverTip - cut - relayerTip to recipient'
+    oxide.l1.plainWithdrawalExecutor -> oxide.l1.operationExecutor 'relayerTip to tipRecipient'
+    oxide.l1.plainWithdrawalExecutor -> oxide.l1.withdrawalSubsidy 'paySubsidy(Withdrawal, tipRecipient)'
+    oxide.l1.withdrawalSubsidy -> oxide.l1.operationExecutor 'modeled-gas subsidy (127k gas at min(tx.gasprice, basefee + 0.1 gwei))'
+    oxide.l1.operationExecutor -> oxide.services.relayer.l1Ops 'payout >= minPayout'
+    aztec.prover -> oxide.l1.portal 'claimProverTips(proverSubsidy, claims) later: proverTip + ProverSubsidy per claim'
+
+    include zkmoney.sdk, oxide.l1, oxide.l2, oxide.tee, oxide.services, aztec
+    autoLayout TopBottom
+  }
+}

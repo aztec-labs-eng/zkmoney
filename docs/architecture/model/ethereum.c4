@@ -1,0 +1,80 @@
+// Ethereum L1 base layer, tokens, DeFi venues and third-party services the flows depend on.
+
+model {
+
+  ethereum = system 'Ethereum L1 and external services' 'Settlement layer: the DAI portal asset, the stablecoins accepted at SIPAs, the DEX routes, ERC-4337 infrastructure and the private submission RPC' {
+    #l1
+
+    dai = external 'DAI' 'The single portal asset (UNDERLYING); all private balances are DAI' {
+      #l1 #custody
+    }
+    stables = external 'USDC / USDT' 'Accepted at SIPAs and swapped to DAI before the deposit; offered as swap-on-withdraw outputs' {
+      #l1
+    }
+    curve3pool = external 'Curve 3pool' 'DAI/USDC/USDT stable swaps used by SIPA sweeps, FPCFunder and SwapEscrow (mainnet only)' {
+      #l1
+      description 'Sweeps use `minDy = sent * (1 - 100 bps)`; SwapEscrow stable legs allow 1%; FPCFunder DAI->USDC leg has `minDy = 0` and relies on the ETH min-out.'
+    }
+    uniswap = external 'Uniswap UniversalRouter (V3 + v4)' 'USDC->WETH V3 hop and ETH->fee-asset v4 hop for FPC funding; USDC->WETH for ETH withdrawals' {
+      #l1
+    }
+    chainlink = external 'Chainlink ETH/USD feed' 'Gas pricing for subsidies and relayer break-even, min-out for ETH swaps' {
+      #l1
+    }
+    entryPoint = external 'ERC-4337 EntryPoint v0.8' 'Executes user operations for OxideAccount' {
+      #l1
+    }
+    pimlico = external 'Pimlico bundler and verifying paymaster' 'Production sponsor of the L1 onboarding user operations' {
+      #offchain
+      description 'Selected by the zk.money account-service when `OXIDE_ACCOUNT_PIMLICO_API_KEY` is set. The self-hosted OxidePaymaster and raw-key bundler are for dev, anvil and sandbox only.'
+    }
+    flashbots = external 'Flashbots Protect RPC' 'Private submission with revert protection for the relayer (mainnet only)' {
+      #offchain
+      description 'Sepolia submits through the public read RPC without revert protection. A reverting attempt through Protect costs the relayer nothing, which is what makes `minPayout` a free safety check.'
+    }
+    multicall3 = external 'Multicall3' 'Atomic deploySIPA + sweep when the SIPA clone has no code yet' {
+      #l1
+    }
+    ens = external 'ENS' 'zk.money ENS node whose resolver record points at the Oxide Resolver contract' {
+      #l1
+      description 'Senders resolve `<tag>.zk.money` through ENSIP-10 wildcard resolution and EIP-3668 CCIP-Read. Recorded as `ensDomain` / `ensNode` in the manifest.'
+    }
+    ofac = external 'OFAC SDN list' 'treasury.gov sanctions list loaded by the relayer and the resolver watcher' {
+      #offchain
+    }
+    predicateScreening = external 'Predicate' 'Optional secondary address-screening attestation API used by the relayer' {
+      #offchain
+    }
+    awsNitro = external 'AWS Nitro attestation (NSM, root CA)' 'Hardware root of trust for enclave attestations' {
+      #offchain #trusted
+      description 'The on-chain CertManager is seeded with the AWS Nitro root CA. AWS can disable any account running an enclave.'
+    }
+  }
+
+  // Contract to external relationships
+  oxide.l1.depositSipa -[calls]-> ethereum.curve3pool 'exchange(USDC or USDT -> DAI, minDy 1%)' 'mainnet only'
+  oxide.l1.registrationSipa -[calls]-> ethereum.curve3pool 'exchange(USDC or USDT -> DAI)' 'mainnet only'
+  oxide.l1.fpcFunder -[calls]-> ethereum.curve3pool 'DAI -> USDC'
+  oxide.l1.fpcFunder -[calls]-> ethereum.uniswap 'USDC -> WETH (V3), unwrap, ETH -> fee asset (v4)'
+  oxide.l1.fpcFunder -[reads]-> ethereum.chainlink 'ETH/USD min-out (max age 1h05)'
+  oxide.l1.swapEscrow -[calls]-> ethereum.curve3pool 'DAI -> USDC or USDT'
+  oxide.l1.swapEscrow -[calls]-> ethereum.uniswap 'USDC -> WETH, unwrap to recipient (ETH route)'
+  oxide.l1.swapEscrow -[reads]-> ethereum.chainlink 'ETH/USD min-out'
+  oxide.l1.depositSubsidy -[reads]-> ethereum.chainlink 'gas price in DAI' { #oxideMain }
+  oxide.l1.withdrawalSubsidy -[reads]-> ethereum.chainlink 'gas price in DAI' { #oxideMain }
+  oxide.l1.registrationController -[calls]-> ethereum.entryPoint 'handleOps([addAuthKey])'
+  ethereum.entryPoint -[calls]-> oxide.l1.oxideAccount 'validateUserOp, execute'
+  ethereum.pimlico -[calls]-> ethereum.entryPoint 'handleOps (sponsored onboarding ops)'
+  ethereum.ens -[reads]-> oxide.l1.resolverContract 'resolver record for zk.money'
+  oxide.services.relayer.l1Ops -[calls]-> ethereum.flashbots 'eth_sendRawTransaction (private, revert-protected)'
+  oxide.services.relayer.l1Ops -[reads]-> ethereum.chainlink 'ETH/USD for minPayout'
+  oxide.services.relayer.l1Ops -[reads]-> ethereum.ofac 'SDN list (refreshed by watcher-lib)'
+  oxide.services.relayer.l1Ops -[calls]-> ethereum.predicateScreening 'POST /v2/attestation per address' 'when configured'
+  oxide.services.resolver.watcher -[reads]-> ethereum.ofac 'screen SIPA funders'
+  oxide.services.resolver.watcher -[reads]-> ethereum.dai 'Transfer logs into known SIPAs' 'also USDC/USDT'
+  oxide.l1.nitroValidator -[reads]-> ethereum.awsNitro 'attestation signed by the Nitro certificate chain'
+  oxide.tee.enclave -[reads]-> ethereum.awsNitro 'NSM attestation over the generated keys' 'at boot'
+  oxide.l1.portal -[funds]-> ethereum.dai 'escrow: safeTransferFrom on deposit, safeTransfer on release'
+  ethereum.multicall3 -[calls]-> oxide.l1.sipaFactory 'aggregate3: deploySIPA (allowFailure)'
+  ethereum.multicall3 -[calls]-> oxide.l1.depositSipa 'aggregate3: sweep'
+}

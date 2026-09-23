@@ -1,0 +1,96 @@
+// Flow: withdraw and swap (USDC, USDT or ETH) through a counterfactual SwapEscrow. Implemented at the wallet pin.
+
+model {
+  zkmoney.sdk.withdrawal -[reads]-> oxide.l1.operationExecutor 'quote: eth_call execute(SwapEscrowFactory, deployAndExecute(args), DAI, minPayout) with a state override funding the escrow'
+  zkmoney.sdk.withdrawal -[reads]-> ethereum.chainlink 'ETH/USD (<= 1 h old) to price the relayer tip at 1.5x break-even'
+  zkmoney.sdk.withdrawal -[reads]-> oxide.l1.swapEscrowFactory 'CREATE2 escrow address for the args'
+  oxide.l1.portal -[funds]-> oxide.l1.swapEscrow 'withdrawal release to the escrow address named as recipient'
+  oxide.l1.swapEscrow -[funds]-> l1Wallet 'USDC, USDT or ETH to the recipient'
+  oxide.l1.swapEscrow -[funds]-> oxide.l1.operationExecutor 'relayerTip (DAI) to tipRecipient'
+  zkmoney.frontCore.withdrawalTracking -[reads]-> oxide.l1.swapEscrow 'DAI balance, code, deployAndExecute simulation, SwapEscrowExecuted / SwapEscrowRecovered logs'
+  zkmoney.frontCore.recovery -[calls]-> oxide.l1.swapEscrow 'recoverERC20(signature by recoveryAddress, target, token, nonce, deadline 1 h)'
+  zkmoney.frontCore.recovery -[calls]-> oxide.l1.swapEscrowFactory 'deployAndExecute(args) (run the swap yourself, keep the tip)'
+}
+
+views {
+
+  dynamic view flow-withdraw-swap {
+    title 'Flows / 4. Withdraw and swap (USDC, USDT, ETH) through a SwapEscrow'
+    description '''
+      The withdrawal recipient is a counterfactual `SwapEscrow` clone whose address commits to the route, the real recipient, a recovery address, the relayer tip and a nonce. The same L2 transaction broadcasts a second, Balance-conditioned L1 operation: `SwapEscrowFactory.deployAndExecute(args)`. Once the portal releases DAI to the escrow, a relayer deploys it and runs the swap.
+
+      Money: the withdrawal pays the usual `processorTip`, `proverTip` and cut; the escrow then swaps `DAI - relayerTip` along the route (1% stable slippage, 2% ETH slippage with a Chainlink min-out) and pays `relayerTip` in DAI to the relayer. Two tips are paid because the withdrawal and the swap are not atomic.
+
+      Failure: if no relayer runs it, the user can run `deployAndExecute` (and keep the tip) or recover the DAI with the escrow recovery key. A route that cannot fill (slippage floor, recipient rejects ETH) shows as `recoverable`.
+    '''
+    link ../bridge/withdrawals.md#swap-on-withdraw 'docs/bridge/withdrawals.md: Swap-on-withdraw'
+    link https://app.notion.com/p/3c1a1f6b0e35806586d0dd21302805e1 'Notion: Swap on Withdrawal (experiment)'
+
+    user -> zkmoney.web.withdraw 'Withdraw as USDC, USDT or ETH'
+    zkmoney.web.withdraw -> zkmoney.sdk.withdrawal 'SwapOnWithdrawSimulator: eth_call OperationExecutor.execute(factory, deployAndExecute, DAI, minPayout)' {
+      notes 'Quotes the output and the relayer break-even from an L1 simulation with the escrow funded by state override. Tip = 1.5x break-even. No off-chain DEX API is called.'
+    }
+    zkmoney.web.withdraw -> zkmoney.sdk.withdrawal 'planSwapOnWithdraw: nonce, recoveryAddress = deriveSwapEscrowRecoveryKey(msk, nonce), args {route, recipient, recoveryAddress, relayerTip, nonce}, escrow address' {
+      notes 'The escrow args are written to the local withdrawal record before the burn signs. The Withdraw.meta copy the docs describe is dropped by the sponsored path (code gap).'
+    }
+    zkmoney.web.withdraw -> zkmoney.sdk.tokenService 'exitToL1PrivateSponsored(recipient = escrow address, amount, processorTip 0.1, proverTip 0)'
+    zkmoney.sdk.tokenService -> zkmoney.l2.claimFpc 'sponsor(rail 1, [authorize_intents, withdraw, broadcast_l1_operation_pair, publish_da])'
+    zkmoney.l2.claimFpc -> oxide.l2.token 'withdraw(from, l1_recipient = escrow, amount, tips, meta, nonce) (enclave co-signed, see flow 3)'
+    zkmoney.l2.claimFpc -> oxide.l2.broadcaster 'broadcast_l1_operation_pair([Pool withdrawal op (MessageInOutbox), SwapEscrowFactory.deployAndExecute(args) (Balance(DAI, escrow))])'
+    oxide.services.relayer.l1Ops -> oxide.l1.pool 'finalize the withdrawal (flow 3)'
+    oxide.l1.portal -> oxide.l1.swapEscrow 'amount - tips - cut in DAI to the escrow address (still counterfactual)' {
+      notes 'Tracker: finalizing_l1 -> swapping ($isWithdrawalSpent true, escrow holds DAI).'
+    }
+    oxide.services.relayer.l1Ops -> oxide.l2.broadcaster 'Balance(DAI, escrow) condition fires on the release transfer'
+    oxide.services.relayer.l1Ops -> oxide.l1.operationExecutor 'execute(SwapEscrowFactory.deployAndExecute(args), DAI, minPayout = relayerTip break-even)'
+    oxide.l1.operationExecutor -> oxide.l1.swapEscrowFactory 'deployAndExecute(args)' {
+      notes 'Returns without deploying if the escrow DAI balance is at or below relayerTip.'
+    }
+    oxide.l1.swapEscrowFactory -> oxide.l1.swapEscrow 'CREATE2 deploy(args); execute(tipRecipient = msg.sender)'
+    oxide.l1.swapEscrow -> ethereum.curve3pool 'DAI -> USDC or USDT (1% slippage)'
+    oxide.l1.swapEscrow -> ethereum.uniswap 'USDC -> WETH (V3, fee 500), unwrap to the recipient (ETH route, 2% with Chainlink min-out)'
+    oxide.l1.swapEscrow -> l1Wallet 'output token to the recipient' {
+      notes 'Emits SwapEscrowExecuted. Tracker: done.'
+    }
+    oxide.l1.swapEscrow -> oxide.l1.operationExecutor 'relayerTip in DAI'
+    oxide.l1.operationExecutor -> oxide.services.relayer.l1Ops 'payout'
+    zkmoney.frontCore.withdrawalTracking -> oxide.l1.swapEscrow 'stepSwap: balance, code, deployAndExecute simulation, Executed / Recovered logs' {
+      notes 'A reverting simulation while DAI remains marks the record recoverable; it returns to swapping if a later simulation fills.'
+    }
+    user -> zkmoney.frontCore.recovery 'fallbacks: run the swap yourself (deployAndExecute, keep the tip) or recoverERC20 to a chosen address (EIP-191 by the recovery key, 1 h deadline)'
+
+    include zkmoney.web, zkmoney.sdk, zkmoney.frontCore, zkmoney.l2, oxide.l1, oxide.l2, oxide.services, ethereum
+    autoLayout TopBottom
+  }
+
+  dynamic view flow-withdraw-and-execute-planned {
+    title 'Flows / 4b. Withdraw-and-X: savings, Aave, another L2 (design only, not implemented)'
+    description '''
+      What the executor seam on oxide main is meant to carry, per the Notion project pages and `withdraw_and_execute.md`. None of it exists in either repository: no custom executor, no second portal, no zkSUSDS or zkADAI token, no wallet UI, no relayer support beyond the generic operation pipeline. The plain executor (flow 3b) is the only shipped executor and the SwapEscrow (flow 4) still uses the two-tip escrow mechanism.
+    '''
+    link https://app.notion.com/p/3caa1f6b0e358063a812e2d8b6986cba 'Notion: High yield savings (USDS) (Draft Idea)'
+    link https://app.notion.com/p/3c3a1f6b0e3580b79b2fed0400b5421b 'Notion: Vaults: Aave integration (In Design)'
+    link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/engineering-design-docs/withdraw_and_execute.md 'withdraw_and_execute.md'
+
+    user -> zkmoney.web.withdraw 'Move to savings / supply to Aave / send to another L2 (planned UI)'
+    zkmoney.web.withdraw -> oxide.l2.token 'withdraw(executor = custom executor, user_payload_hash = hash(action payload), amount, prover_tip)' {
+      notes 'The payload (target, calldata, tips, fallback commitment, deadline, minGas) would be broadcast on L2 for relayers; the token only commits to its hash.'
+    }
+    oxide.l2.token -> aztec.outbox 'L2->L1 message naming the executor'
+    oxide.services.relayer.l1Ops -> oxide.l1.portal 'withdraw(WithdrawArgs) with the user payload and a relayer payload'
+    oxide.l1.portal -> oxide.l1.customExecutors 'transfer amount - proverTip - cut; execute(Withdrawal, amount, userPayload, relayerPayload)'
+    oxide.l1.customExecutors -> ethereum.sky 'savings: DaiUsds.daiToUsds (1:1) -> sUSDS.deposit' {
+      notes 'Lossless fallbacks; yield accrues in the share price; no claim action.'
+    }
+    oxide.l1.customExecutors -> ethereum.aave 'vault: supply(DAI) -> aDAI (scaled units)'
+    oxide.l1.customExecutors -> ethereum.l2Bridge 'other L2: bridge to the recipient (no written design; inbound EIP-7702 proposal only)'
+    oxide.l1.customExecutors -> oxide.l1.assetPortals 'deposit(recipientCommitment, shares) into the sUSDS or aDAI portal' {
+      notes 'Needs a second portal, L2 token and enclave image (multi-token enclave is NOT IMPLEMENTED).'
+    }
+    oxide.l1.assetPortals -> aztec.inbox 'L1->L2 message: private zkSUSDS / zkADAI position'
+    oxide.l1.customExecutors -> oxide.l1.operationExecutor 'relayerTip from the payload (fallback tip on the failure path)'
+
+    include zkmoney.web, oxide.l1, oxide.l2, oxide.services, ethereum, aztec
+    autoLayout TopBottom
+  }
+}

@@ -1,0 +1,55 @@
+// Designed but not implemented: withdraw-and-execute targets beyond the plain and swap executors.
+// Everything here is tagged #proposal or #planned. Sources are Notion project pages and oxide design docs.
+
+model {
+
+  extend oxide.l1 {
+
+    customExecutors = contract 'Custom executors (planned)' 'Savings (sUSDS), Aave (aDAI), CoW swap, bridge-to-another-L2 executors named by the withdrawal message' {
+      #l1 #proposal
+      description '''
+        The executor seam exists on oxide main: `OxidePortal.withdraw` hands `amount - proverTip - cut` to the message-committed `executor` and calls `IExecutor.execute(flow, amount, userPayload, relayerPayload)`. Only `PlainWithdrawalExecutor` ships.
+
+        Designed, not implemented:
+        - **High yield savings (USDS)**: `zkDAI -> withdraw-and-execute -> DaiUsds.daiToUsds (1:1) -> sUSDS.deposit -> sUSDS portal deposit under a commitment -> zkSUSDS`; exit is the reverse. Notion status: Draft Idea.
+        - **Vaults: Aave integration**: supply the withdrawn DAI to Aave, deposit the aDAI into an aDAI portal, represent scaled units as zkADAI. Needs multi-asset portal support. Notion status: In Design; oxide PR #337.
+        - **CoW swap executor** and the generic example executor (target, callData, fallback redeposit, `minGas`) from `withdraw_and_execute.md`.
+        - **Withdraw to another L2**: no design found beyond the Aztec Actions goal list; the inbound direction (deposit from Arbitrum/Base through EIP-7702 auto-sweep) is a wallet proposal.
+
+        No wallet code references any of these (`aave`, `savings`, `arbitrum`, `userPayloadHash` are absent from `packages/`).
+      '''
+      link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/engineering-design-docs/withdraw_and_execute.md 'withdraw_and_execute.md'
+      link https://app.notion.com/p/3caa1f6b0e358063a812e2d8b6986cba 'Notion: High yield savings (USDS)'
+      link https://app.notion.com/p/3c3a1f6b0e3580b79b2fed0400b5421b 'Notion: Vaults: Aave integration'
+      link https://app.notion.com/p/3a0a1f6b0e3580ef821bf8e0e80e027e 'Notion: Aztec Actions'
+      link https://app.notion.com/p/3c2a1f6b0e3580e99afbcb98fa3c8b6d 'Notion: Multi-token and Vault deposits'
+      link ../proposals/deposit-from-l2.md 'docs/proposals/deposit-from-l2.md'
+    }
+
+    assetPortals = contract 'Additional asset portals and L2 tokens (planned)' 'sUSDS or aDAI portal plus zkSUSDS / zkADAI tokens; needs multi-token enclave support' {
+      #l1 #proposal
+      description 'Oxide today is one asset per portal and one enclave image per portal. `multi_token_enclave.md` is marked NOT IMPLEMENTED. A yield-bearing position needs its own portal, L2 token and TEE registration.'
+      link https://github.com/aztec-labs-eng/oxide/blob/3fab04e6cb6f87f922bb4bcf201d177f3c563f9b/engineering-design-docs/multi_token_enclave.md 'multi_token_enclave.md (NOT IMPLEMENTED)'
+    }
+
+    portal -[calls]-> customExecutors 'execute(Withdrawal, amount - proverTip - cut, userPayload, relayerPayload)' { #proposal }
+    portal -[funds]-> customExecutors 'withdrawn DAI' { #proposal }
+    customExecutors -[funds]-> assetPortals 'deposit(commitment, shares) into the second portal' { #proposal }
+  }
+
+  extend ethereum {
+    sky = external 'Sky: DaiUsds converter, sUSDS (ERC-4626)' 'Fixed 1:1 DAI/USDS conversion and the Sky Savings Rate vault' {
+      #l1 #proposal
+    }
+    aave = external 'Aave v3 DAI pool' 'Interest-bearing aDAI position' {
+      #l1 #proposal
+    }
+    l2Bridge = external 'Bridge router to another L2' 'Across / LiFi style router (inbound EIP-7702 auto-sweep is the only written proposal)' {
+      #l1 #proposal
+    }
+  }
+
+  oxide.l1.customExecutors -[calls]-> ethereum.sky 'daiToUsds, sUSDS.deposit' { #proposal }
+  oxide.l1.customExecutors -[calls]-> ethereum.aave 'supply(DAI) -> aDAI' { #proposal }
+  oxide.l1.customExecutors -[calls]-> ethereum.l2Bridge 'bridge to the recipient on another L2' { #proposal }
+}
