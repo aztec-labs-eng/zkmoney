@@ -399,15 +399,49 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || inputs.run_e2e
     outputs:
       matrix: ${{ steps.map.outputs.matrix }}
+      run_e2e: ${{ steps.map.outputs.run_e2e }}
+    env:
+      E2E_MODE: ${{ inputs.e2e_mode || 'shared' }}
     steps:
       - uses: actions/checkout@v4
+
+      # A pass marker is tiny. Restore one per independent shard before allocating the expensive
+      # sandbox runner; manual dispatch skips restores so it remains a forced full run.
+      - id: keys
+        name: Compute E2E shard keys
+        run: node .github/scripts/ci-e2e-cache.mjs keys >> "$GITHUB_OUTPUT"
+
+      - name: Restore ordinary E2E pass
+        if: github.event_name != 'workflow_dispatch' && env.E2E_MODE == 'shared'
+        uses: actions/cache/restore@v4
+        with:
+          path: .context/e2e-test-cache/ordinary.json
+          key: ${{ steps.keys.outputs.ordinary }}
+
+      - name: Restore expiry E2E pass
+        if: github.event_name != 'workflow_dispatch' && env.E2E_MODE == 'shared'
+        uses: actions/cache/restore@v4
+        with:
+          path: .context/e2e-test-cache/expiry.json
+          key: ${{ steps.keys.outputs.expiry }}
+
+      - name: Restore canary E2E pass
+        if: github.event_name != 'workflow_dispatch' && env.E2E_MODE == 'canary'
+        uses: actions/cache/restore@v4
+        with:
+          path: .context/e2e-test-cache/canary.json
+          key: ${{ steps.keys.outputs.canary }}
+
+      - name: Restore migration E2E pass
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/cache/restore@v4
+        with:
+          path: .context/e2e-test-cache/migration.json
+          key: ${{ steps.keys.outputs.migration }}
+
       - id: map
-        name: Validate suites and emit job matrix
-        env:
-          E2E_MODE: ${{ inputs.e2e_mode || 'shared' }}
-        run:
-          echo "matrix=$(node packages/e2e-harness/src/ci-matrix.mjs "$E2E_MODE")" >>
-          "$GITHUB_OUTPUT"
+        name: Emit uncached E2E matrix
+        run: node .github/scripts/ci-e2e-cache.mjs matrix "$E2E_MODE" >> "$GITHUB_OUTPUT"
 
   web-wallet-e2e:
     name: Web Wallet E2E (${{ matrix.shard.name }})
@@ -415,7 +449,7 @@ jobs:
     # The dedicated On-Demand Aztec class uses the same baked toolchain as the Spot class while
     # preventing a non-checkpointable shard from being reclaimed after execution has started.
     runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
-    if: github.event_name == 'workflow_dispatch' || inputs.run_e2e
+    if: needs.e2e-suites.outputs.run_e2e == 'true'
     # Playwright against a prod build on the full local stack. In-browser proving is off:
     # the sandbox sequencer accepts unproven txs, so the specs run in seconds, and the WASM prover
     # is upstream's to cover rather than a per-PR cost here.
@@ -647,6 +681,21 @@ jobs:
         if: always()
         timeout-minutes: 2
         run: pnpm sandbox:down
+
+      - name: Record passing E2E shard
+        if: success()
+        env:
+          SHARD_NAME: ${{ matrix.shard.name }}
+          CACHE_KEY: ${{ matrix.shard.key }}
+        run: node .github/scripts/ci-e2e-cache.mjs mark "$SHARD_NAME" "$CACHE_KEY"
+
+      - name: Cache passing E2E shard
+        if: success()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .context/e2e-test-cache/${{ matrix.shard.name }}.json
+          key: ${{ matrix.shard.key }}
 
       - name: Publish shared E2E summary
         if: always() && matrix.shard.mode

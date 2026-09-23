@@ -35,7 +35,7 @@ export function formatCommand({ command, args }) {
 }
 
 function parseArgs(argv) {
-  const options = { dryRun: false }
+  const options = { dryRun: false, cacheTests: false }
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index]
     if (arg === "--plan") {
@@ -43,6 +43,7 @@ function parseArgs(argv) {
       if (!value) throw new Error("--plan requires a path")
       options.planPath = value
     } else if (arg === "--dry-run") options.dryRun = true
+    else if (arg === "--cache-tests") options.cacheTests = true
     else if (arg === "--help") options.help = true
     else throw new Error(`unknown argument: ${arg}`)
   }
@@ -55,36 +56,56 @@ function readPlan(options) {
   throw new Error("provide --plan <path> or CI_PLAN_JSON")
 }
 
-function main() {
+async function main() {
   const options = parseArgs(process.argv.slice(2))
   if (options.help) {
-    console.log("Usage: node scripts/run-ci-plan.mjs [--plan <path>] [--dry-run]")
+    console.log("Usage: node scripts/run-ci-plan.mjs [--plan <path>] [--dry-run] [--cache-tests]")
     return
   }
 
-  const commands = commandsForPlan(readPlan(options))
+  const plan = readPlan(options)
+  const commands = commandsForPlan(plan)
   if (commands.length === 0) {
     console.log("CI package plan has no declared tasks")
     return
   }
 
-  for (const invocation of commands) {
+  const repoRoot = resolve(fileURLToPath(new URL("..", import.meta.url)))
+  const run = (invocation) => {
     console.log(`\n> ${formatCommand(invocation)}`)
     if (!options.dryRun) {
       execFileSync(invocation.command, invocation.args, {
-        cwd: resolve(fileURLToPath(new URL("..", import.meta.url))),
+        cwd: repoRoot,
         env: { ...process.env, CI: "true" },
         stdio: "inherit",
       })
     }
   }
+  for (const invocation of commands) {
+    if (
+      invocation.args.at(-1) === "test" &&
+      options.cacheTests &&
+      !options.dryRun &&
+      process.env.GITHUB_ACTIONS === "true"
+    ) {
+      const [{ nonMobileProjects }, { runCachedTests }, cache] = await Promise.all([
+        import("./ci-plan.mjs"),
+        import("./ci-test-cache.mjs"),
+        import("@actions/cache"),
+      ])
+      await runCachedTests(plan.tasks.test, {
+        projects: nonMobileProjects(),
+        repoRoot,
+        cache,
+        run: async (tasks) => run(taskCommand(tasks, "test")),
+      })
+    } else run(invocation)
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    main()
-  } catch (error) {
+  main().catch((error) => {
     console.error(`run-ci-plan: ${error instanceof Error ? error.message : String(error)}`)
     process.exitCode = 1
-  }
+  })
 }

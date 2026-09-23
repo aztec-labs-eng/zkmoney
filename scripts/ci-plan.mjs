@@ -22,6 +22,7 @@ const plannerFiles = new Set([
   "scripts/check-package-graph.mjs",
   "scripts/ci-plan.mjs",
   "scripts/run-ci-plan.mjs",
+  "scripts/ci-test-cache.mjs",
 ])
 // GitHub automation only runs the repository invariants: it never widens package or environment
 // selection, and CODEOWNERS review protects it instead. Developer tooling with no product output
@@ -35,6 +36,7 @@ const repositoryOnlyFiles = new Set([
   ".prettierrc",
   ".prettierrc.json",
   "scripts/ci-plan.test.mjs",
+  "scripts/ci-test-cache.test.mjs",
   "scripts/nuke-and-rebuild.sh",
   "scripts/reorg-l1.mjs",
   "scripts/update_versions.sh",
