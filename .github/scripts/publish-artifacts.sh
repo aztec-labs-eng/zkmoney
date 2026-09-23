@@ -27,7 +27,7 @@ case "${ACTION}" in preflight|prepare|publish) ;; *) echo "unknown action '${ACT
 TARGET_FILE="targets/${TARGET}.json"
 [ -f "${TARGET_FILE}" ] || { echo "unknown target '${TARGET}' (no ${TARGET_FILE})" >&2; exit 1; }
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
-GENERATION="${MANIFEST_AZTEC_VERSION:?MANIFEST_AZTEC_VERSION unset — cannot publish artifacts}"
+GENERATION="$(scripts/profile-generation.sh "${TARGET}")"
 PROFILE_ID="${TARGET}-${GENERATION}"
 STORE_PREFIX="profiles/${GENERATION}"
 CURRENT_KEY="${STORE_PREFIX}/current.json"

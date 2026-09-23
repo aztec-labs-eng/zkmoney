@@ -35,7 +35,7 @@ Usage: scripts/deployctl <layer> <action> --target <target>
                     then --promote points `current` at the version only after the roll succeeds.
                     --web additionally publishes packages/web-wallet/dist (opt-in for now; build
                     the bundle first). --bootstrap-generation starts the artifact history of a
-                    generation that has nothing published yet (new tier, MANIFEST_AZTEC_VERSION bump)
+                    generation that has nothing published yet (new tier, target profileGeneration bump)
 
 Targets are defined in targets/<target>.json.
 EOF

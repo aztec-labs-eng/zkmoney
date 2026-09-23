@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Compose and publish one target's deployment manifest — the config-service profile for <target>
-# on rollup generation $MANIFEST_AZTEC_VERSION. The store holds one document per
+# on the rollup generation in targets/<target>.json. The store holds one document per
 # published version, profiles/<generation>/<x.y.z>.json (a complete profile whose only entry is
 # that version, naming itself as `current`), and profiles/<generation>/current.json beside them —
 # a byte copy of the promoted one, the document every follower fetches. Layer actions compose into
@@ -43,7 +43,7 @@ TARGET_FILE="targets/${TARGET}.json"
 NETWORK="$(jq -r .network "${TARGET_FILE}")"
 SSM_PREFIX="$(jq -r .ssmPrefix "${TARGET_FILE}")"
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
-GENERATION="${MANIFEST_AZTEC_VERSION:?MANIFEST_AZTEC_VERSION unset — cannot publish}"
+GENERATION="$(scripts/profile-generation.sh "${TARGET}")"
 PROFILE_ID="${TARGET}-${GENERATION}"
 SHARED="$(jq -ec .shared "${TARGET_FILE}")" ||
   { echo "no shared block in ${TARGET_FILE}" >&2; exit 1; }

@@ -60,7 +60,7 @@ export async function bakeConfigProfile(
   try {
     profile = await fetchConfigProfile(profileUrl, { fetchImpl })
   } catch (e) {
-    // A profile id the store has never held: a MANIFEST_AZTEC_VERSION bump, or a tier's first
+    // A profile id the store has never held: a target profileGeneration bump, or a tier's first
     // stand-up. The baked copy only boots the wallet when the config service is unreachable, so
     // refusing to build for a fallback that cannot exist yet deadlocks the deploy that would
     // publish it. Every other failure still fails the build. This is build time only — at boot a

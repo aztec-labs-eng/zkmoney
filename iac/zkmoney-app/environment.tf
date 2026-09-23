@@ -169,10 +169,9 @@ module "app_tier" {
   config_service_bucket_name = var.config_service_bucket_name
   # Which document to fetch is an operator knob; which identity the tier accepts is a property of
   # the tier, alongside l2_network above. Keeping them apart is what makes the boot-time comparison
-  # able to catch a tier pointed at the wrong profile. The generation is the deploy's
-  # MANIFEST_AZTEC_VERSION (services fetch profiles/<generation>/current.json); the expected id is
-  # <target>-<generation>, which the deploy stamps into the document. A rollup migration bumps both
-  # here — which is the deliberate redeploy.
-  config_profile_generation  = "v5"
+  # able to catch a tier pointed at the wrong profile. The generation comes from the same target
+  # document the publisher reads before the apply; services fetch profiles/<generation>/current.json.
+  # A rollup migration updates that target and this independent expected identity together.
+  config_profile_generation  = jsondecode(file("${path.module}/../../targets/${var.environment}.json")).profileGeneration
   config_expected_profile_id = var.environment == "prod" ? "prod-v5" : "staging-v5"
 }

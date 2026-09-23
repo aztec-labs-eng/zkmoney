@@ -1,5 +1,6 @@
 {
   "target": "prod",
+  "profileGeneration": "v5",
   "awsAccountId": "478111025638",
   "awsRegion": "eu-west-2",
   "network": "mainnet",

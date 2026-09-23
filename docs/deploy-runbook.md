@@ -203,9 +203,11 @@ The web build bakes the tier's config profile into the bundle (fetched from
 unreachable). In `Deploy new version` that build runs before `finalize` publishes the document. Two
 consequences: a run that also ships a slice layer bakes the version being moved off, so the hosted
 bundle's fallback is one deploy behind (the live path is unaffected); and the **first run for a
-profile id the store does not have yet** — a `MANIFEST_AZTEC_VERSION` bump, or a tier's first
+profile id the store does not have yet** — a target `profileGeneration` bump, or a tier's first
 stand-up — must be dispatched with `web_wallet` unticked, then once more with only `web_wallet`
 ticked. A run that forgets fails at `build-web` and publishes nothing.
+
+The generation is declared once as `profileGeneration` in `targets/<tier>.json`. The profile and artifact publishers read that target before the Terraform apply, and Terraform uses the same value for backend profile URLs. A rollup migration updates that field and the independently declared `config_expected_profile_id` in `iac/zkmoney-app/environment.tf`; the independent identity check still catches a tier pointed at another document.
 
 ### 3.1 The serving contract
 

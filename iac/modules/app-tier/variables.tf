@@ -286,9 +286,13 @@ variable "config_service_bucket_name" {
 }
 
 variable "config_profile_generation" {
-  description = "The rollup generation this tier's services follow: they fetch profiles/<generation>/current.json from the store. Selects the URL only. Equals the deploy's MANIFEST_AZTEC_VERSION, so a rollup migration bumps both."
+  description = "The rollup generation this tier's services follow: they fetch profiles/<generation>/current.json from the store. Selects the URL only. The app root reads it from targets/<tier>.json, as the publisher does."
   type        = string
-  default     = "v5"
+
+  validation {
+    condition     = can(regex("^v[1-9][0-9]*$", var.config_profile_generation))
+    error_message = "config_profile_generation must be v<positive integer>."
+  }
 }
 
 variable "config_expected_profile_id" {

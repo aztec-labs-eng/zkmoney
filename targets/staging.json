@@ -1,5 +1,6 @@
 {
   "target": "staging",
+  "profileGeneration": "v5",
   "awsAccountId": "482881544723",
   "awsRegion": "eu-west-2",
   "network": "testnet",

@@ -23,7 +23,7 @@
 # publishes the document. Two consequences. A run that also ships a slice layer bakes the version
 # being moved off — the fallback is one deploy behind until build-web bakes the run's composed
 # document instead of the store. And for a generation with no current.json yet — a
-# MANIFEST_AZTEC_VERSION bump, or a tier's first stand-up — dispatch once with web_wallet unticked
+# profile-generation bump, or a tier's first stand-up — dispatch once with web_wallet unticked
 # and bootstrap_generation ticked (publishes and promotes the document, with an artifact closure
 # holding only that deployment's classes), then once with only web_wallet ticked; a run that
 # forgets fails at build-web and publishes nothing.
@@ -84,7 +84,7 @@ on:
         type: boolean
         default: true
       bootstrap_generation:
-        description: "Generation has no history yet (new tier or MANIFEST_AZTEC_VERSION bump) — start its artifact closure from this deployment"
+        description: "Generation has no history yet (new tier or target profileGeneration bump) — start its artifact closure from this deployment"
         required: false
         type: boolean
         default: false
@@ -150,8 +150,17 @@ jobs:
     timeout-minutes: 60
     outputs:
       current_etag: ${{ steps.current-pointer.outputs.current_etag }}
+      profile_generation: ${{ steps.profile-generation.outputs.value }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Read the target's profile generation
+        id: profile-generation
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          generation="$(scripts/profile-generation.sh "$TARGET")"
+          echo "value=$generation" >> "$GITHUB_OUTPUT"
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -171,7 +180,6 @@ jobs:
           DEPLOY_CONTRACTS: ${{ inputs.contracts }}
           DEPLOY_BACKEND: ${{ inputs.backend }}
           DEPLOY_WEB: ${{ inputs.web_wallet }}
-          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
           OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
           OXIDE_PORTAL: ${{ vars.OXIDE_PORTAL }}
@@ -180,15 +188,12 @@ jobs:
       - name: Verify the artifact-history base
         if: inputs.infra && inputs.contracts
         env:
-          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           BOOTSTRAP_GENERATION: ${{ inputs.bootstrap_generation }}
         run: .github/scripts/publish-artifacts.sh preflight "${{ inputs.target }}"
 
       - name: Snapshot current profile pointer
         if: inputs.infra && inputs.contracts
         id: current-pointer
-        env:
-          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
         run: .github/scripts/publish-manifest.sh snapshot-current "${{ inputs.target }}"
 
       - uses: hashicorp/setup-terraform@v3
@@ -204,7 +209,6 @@ jobs:
       - name: Compose infra profile slice
         if: inputs.infra
         env:
-          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
         run: .github/scripts/publish-manifest.sh infra "${{ inputs.target }}" "${{ github.sha }}"
 
@@ -212,7 +216,7 @@ jobs:
         if: inputs.infra
         with:
           name: profile-infra
-          path: .deploy-state/profiles/${{ inputs.target }}-${{ vars.MANIFEST_AZTEC_VERSION }}.json
+          path: .deploy-state/profiles/${{ inputs.target }}-${{ steps.profile-generation.outputs.value }}.json
           retention-days: 1
           if-no-files-found: error
 
@@ -384,7 +388,6 @@ jobs:
 
       - name: Deploy contract graph + compose slice
         env:
-          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
           OXIDE_PORTAL: ${{ vars.OXIDE_PORTAL }}
         run: .github/scripts/contracts-stage.sh "${{ inputs.target }}"
@@ -392,7 +395,6 @@ jobs:
       - name: Prepare artifact release
         if: inputs.infra
         env:
-          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           BOOTSTRAP_GENERATION: ${{ inputs.bootstrap_generation }}
         run: .github/scripts/publish-artifacts.sh prepare "${{ inputs.target }}" "${{ github.sha }}"
 
@@ -400,7 +402,7 @@ jobs:
         with:
           name: profile-contracts
           path: |
-            .deploy-state/profiles/${{ inputs.target }}-${{ vars.MANIFEST_AZTEC_VERSION }}.json
+            .deploy-state/profiles/${{ inputs.target }}-${{ needs.prepare.outputs.profile_generation }}.json
             .deploy-state/profiles/artifact-release
           retention-days: 1
           if-no-files-found: error
@@ -574,8 +576,6 @@ jobs:
 
       - name: Publish this deploy's version, leaving current alone
         id: publish
-        env:
-          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
         run: |
           .github/scripts/publish-artifacts.sh publish "${{ inputs.target }}" "${{ github.sha }}"
           .github/scripts/publish-manifest.sh finalize "${{ inputs.target }}" "${{ github.sha }}"
@@ -669,6 +669,5 @@ jobs:
 
       - name: Promote — the single store write
         env:
-          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           EXPECTED_CURRENT_ETAG: ${{ needs.prepare.outputs.current_etag }}
         run: PROMOTE=true .github/scripts/publish-manifest.sh finalize "${{ inputs.target }}" "${{ github.sha }}"

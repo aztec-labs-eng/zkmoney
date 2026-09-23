@@ -60,7 +60,7 @@ const stub = (path: string, body: string) => {
 const runPublish = (overrides: Record<string, string | undefined> = {}) => {
   const merged: Record<string, string | undefined> = {
     ...process.env,
-    MANIFEST_AZTEC_VERSION: "v5",
+    MANIFEST_AZTEC_VERSION: "v99", // A stale external value must not override the target.
     MANIFEST_DIR: outDir,
     MANIFEST_SLICE_PATH: slicePath,
     OXIDE_MANIFEST_URL: MANIFEST_URL,
@@ -287,7 +287,7 @@ describe("finalize: the store accepts only what the validator accepts", () => {
   const runFinalize = (overrides: Record<string, string | undefined> = {}) => {
     const merged: Record<string, string | undefined> = {
       ...process.env,
-      MANIFEST_AZTEC_VERSION: "v5",
+      MANIFEST_AZTEC_VERSION: "v99",
       MANIFEST_DIR: outDir,
       READ_SSM_FACTS_BIN: join(dir, "bin", "read-ssm-facts.sh"),
       PATH: `${join(dir, "bin")}:${process.env.PATH}`,

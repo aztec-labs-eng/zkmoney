@@ -83,7 +83,7 @@ function run(h, { portal, manifestUrl = h.manifestUrl } = {}) {
       ...process.env,
       PATH: `${h.bin}:${process.env.PATH}`,
       READ_SSM_FACTS_BIN: join(h.bin, "read-ssm-facts.sh"),
-      MANIFEST_AZTEC_VERSION: "v5",
+      MANIFEST_AZTEC_VERSION: "v99", // A stale external value must not override the target.
       MANIFEST_SLICE_PATH: h.slicePath,
       OXIDE_PORTAL: portal ?? "",
       OXIDE_MANIFEST_URL: manifestUrl,

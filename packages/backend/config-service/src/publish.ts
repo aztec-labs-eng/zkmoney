@@ -30,7 +30,7 @@ import {
 export interface PublishOptions {
   profilePath: string
   bucket: string
-  /** The rollup generation the document publishes under — the deploy's MANIFEST_AZTEC_VERSION, e.g. `v5`. */
+  /** The rollup generation the document publishes under — the target's profileGeneration, e.g. `v5`. */
   generation: string
   distributionId?: string
   stamp?: boolean
@@ -332,7 +332,7 @@ interface CliArgs {
 function parseArgs(argv: string[]): CliArgs {
   let profilePath: string | undefined
   let bucket = process.env.CONFIG_SERVICE_BUCKET
-  let generation = process.env.MANIFEST_AZTEC_VERSION
+  let generation: string | undefined
   let distributionId = process.env.CONFIG_SERVICE_DISTRIBUTION_ID
   let dryRun = false
   let stamp = true
@@ -355,7 +355,7 @@ function parseArgs(argv: string[]): CliArgs {
   }
   if (!profilePath) throw new Error("--profile <path> is required")
   if (!bucket) throw new Error("--bucket (or CONFIG_SERVICE_BUCKET) is required")
-  if (!generation) throw new Error("--generation (or MANIFEST_AZTEC_VERSION) is required")
+  if (!generation) throw new Error("--generation is required")
   return {
     profilePath,
     bucket,

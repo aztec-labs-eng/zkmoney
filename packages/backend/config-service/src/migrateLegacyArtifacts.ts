@@ -91,7 +91,7 @@ interface CliArgs {
 
 function parseArgs(argv: string[]): CliArgs {
   let bucket = process.env.CONFIG_SERVICE_BUCKET
-  let generation = process.env.MANIFEST_AZTEC_VERSION
+  let generation: string | undefined
   const manifestPaths: string[] = []
   let dryRun = false
   for (let index = 0; index < argv.length; index++) {
@@ -104,7 +104,7 @@ function parseArgs(argv: string[]): CliArgs {
     else throw new Error(`unknown argument: ${arg}`)
   }
   if (!bucket) throw new Error("--bucket (or CONFIG_SERVICE_BUCKET) is required")
-  if (!generation) throw new Error("--generation (or MANIFEST_AZTEC_VERSION) is required")
+  if (!generation) throw new Error("--generation is required")
   if (manifestPaths.length === 0) throw new Error("at least one --artifact-manifest is required")
   return { bucket, generation, manifestPaths, dryRun }
 }
