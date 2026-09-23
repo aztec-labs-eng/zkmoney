@@ -45,15 +45,6 @@ export const WITHDRAW_SHORTCUTS: readonly WithdrawShortcut[] = [
     defaultAsset: "ETH",
     confirmations: ["unused-address"],
   },
-  {
-    id: "etherfi",
-    name: "ether.fi card",
-    tagline: "Top up your card from your private balance",
-    chain: "ethereum",
-    defaultAsset: "USDC",
-    confirmations: [],
-    comingSoon: true,
-  },
 ]
 
 export const DEFAULT_WITHDRAW_SHORTCUT = WITHDRAW_SHORTCUTS[0]!

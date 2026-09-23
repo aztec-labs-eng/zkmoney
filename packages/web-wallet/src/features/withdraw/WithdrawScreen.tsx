@@ -168,9 +168,8 @@ export function WithdrawScreen() {
           Withdraw
         </GradientText>
 
-        <WithdrawDestinationPicker value={shortcutId} onChange={pickDestination} />
-
         <div className="ww-deposit__fields">
+          <WithdrawDestinationPicker value={shortcutId} onChange={pickDestination} />
           <label className="ww-withdraw__field">
             <span>Wallet name (optional)</span>
             <span className="ww-withdraw__box">
