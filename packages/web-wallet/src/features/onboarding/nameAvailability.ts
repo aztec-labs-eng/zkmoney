@@ -18,7 +18,7 @@ const DEBOUNCE_MS = 350
 // the user's patience on a dead network.
 const TIMEOUT_MS = 2000
 
-function isStatus(value: unknown): value is Exclude<NameAvailability, "unknown"> {
+function isStatus(value: unknown): value is "available" | "reserved" | "blocked" {
   return value === "available" || value === "reserved" || value === "blocked"
 }
 
