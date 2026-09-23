@@ -42,7 +42,6 @@ pnpm build-contracts -c alpha_account  # Compile specific contract
 cd packages/sdk
 pnpm test                                                   # Sandbox-free unit tests
 pnpm test:sandbox test/alpha_account/alpha_account.sandbox.test.ts
-pnpm test:sandbox test/alpha_account/entrypoint-cancel.sandbox.test.ts
 ```
 
 The `test:sandbox` commands require a running sandbox on `localhost:8080`.
@@ -102,7 +101,6 @@ into its address (`immutables_hash`); no initializer, no key state:
 | `entrypoint` | Normal tx |
 | `entrypoint_with_intent` | Tx with authwit |
 | `authorize_intents` | Authorize an intent batch without app calls (the account call in a sponsored batch) |
-| `entrypoint_cancel` | Cancel an in-flight tx by master-key knowledge — no signing key needed |
 
 ## Backend Services
 

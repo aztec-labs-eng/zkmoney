@@ -298,25 +298,15 @@ describe("WithdrawalStorage", () => {
       expect(patched.endTime).toBeGreaterThan(0)
     })
 
-    it("uses 'via-on-chain-race' message for race-cancelled withdrawals", async () => {
+    it("late-event guard silently keeps a 'done' row when a late cancel fires", async () => {
       const store = await newStore()
-      await store.create(makeRecord({ phase: "l2_mined", l2TxHash: VALID_TX, blockNumber: 100 }))
-
-      const patched = await store.cancelByLocalId("local-1", "via-on-chain-race")
-
-      expect(patched.cancelReason).toBe("via-on-chain-race")
-      expect(patched.error).toBe("Cancelled via on-chain race")
-    })
-
-    it("late-event guard silently keeps a 'done' row when a late race-terminal cancel fires", async () => {
-      const store = await newStore()
-      // Row already released on L1 — a late race-terminal subscriber must not
-      // retroactively flip a completed withdrawal.
+      // Row already released on L1 — a late cancel must not retroactively
+      // flip a completed withdrawal.
       await store.create(
         makeRecord({ phase: "done", endTime: 999, l2TxHash: VALID_TX, l1TxHash: "0xabc" }),
       )
 
-      const patched = await store.cancelByLocalId("local-1", "via-on-chain-race")
+      const patched = await store.cancelByLocalId("local-1", "before-signing")
 
       expect(patched.phase).toBe("done")
       expect(patched.cancelReason).toBeUndefined()
@@ -439,10 +429,10 @@ describe("WithdrawalStorage", () => {
       await store.create(makeRecord({ phase: "awaiting_proven", l2TxHash: VALID_TX }))
       await store.demote("local-1") // → l2_mined, epoch 1
 
-      const cancelled = await store.cancelByLocalId("local-1", "via-on-chain-race")
+      const cancelled = await store.cancelByLocalId("local-1", "before-signing")
 
       expect(cancelled.phase).toBe("failed")
-      expect(cancelled.cancelReason).toBe("via-on-chain-race")
+      expect(cancelled.cancelReason).toBe("before-signing")
       expect(cancelled.reorgEpoch).toBe(1)
     })
   })

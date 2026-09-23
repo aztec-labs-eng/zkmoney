@@ -16,7 +16,6 @@
     "PrimaryGradientButton": { "cardMode": "column" },
     "TabBarShell": { "cardMode": "column" },
     "ConfirmationSheetShell": { "cardMode": "column" },
-    "CancelConfirmSheet": { "cardMode": "column" },
     "AuroraBackground": { "cardMode": "column" },
     "ModalBackground": { "cardMode": "column" },
     "ProfileBackground": { "cardMode": "column" },

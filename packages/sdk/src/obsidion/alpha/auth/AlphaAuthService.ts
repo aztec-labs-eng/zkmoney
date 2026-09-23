@@ -99,7 +99,7 @@ export interface AlphaAuthService {
    * Implementations MUST use poseidon2 with a domain-separator selector
    * (see `DOMAIN_SEPARATORS` in front-core's `derived-key-domains.ts`).
    * The derived key is used by `MskDerivedCryptoProvider` to encrypt
-   * persistent stores (e.g. `PendingTxStore`, `TxRaceStorage`).
+   * persistent stores (e.g. `PendingTxStore`).
    *
    * Throws if the MSK is not available or the domain is unknown.
    */

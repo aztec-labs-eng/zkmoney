@@ -1,5 +1,4 @@
 import type { CSSProperties, ReactNode } from "react"
-import { DestructiveActionButton, PrimaryGradientButton } from "./Buttons"
 import { GlassCircleButton } from "./GlassCircle"
 import { GradientText } from "./GradientText"
 import { Icon } from "./Icon"
@@ -146,53 +145,6 @@ export function ConfirmationSheetDetailRow({ label, value }: ConfirmationSheetDe
     <div className="zkm-confirm-detail-row">
       <span className="zkm-confirm-detail-row__label">{label}</span>
       <span className="zkm-confirm-detail-row__value">{value}</span>
-    </div>
-  )
-}
-
-export type CancelConfirmFlow = "send" | "withdraw" | "paylinkCreate"
-
-const FLOW_COPY: Record<CancelConfirmFlow, { title: string; confirmLabel: string; disclaimer: string }> = {
-  send: {
-    title: "Cancel payment?",
-    confirmLabel: "Cancel payment",
-    disclaimer: "Your payment may still go through. Cancellation needs a few seconds to prove first.",
-  },
-  withdraw: {
-    title: "Cancel withdrawal?",
-    confirmLabel: "Cancel withdrawal",
-    disclaimer: "Your withdrawal may still mine. The L1 redeem won't be attempted if the cancel succeeds.",
-  },
-  paylinkCreate: {
-    title: "Cancel paylink?",
-    confirmLabel: "Cancel paylink",
-    disclaimer: "The paylink may still be created. If the cancel succeeds, the link won't be valid.",
-  },
-}
-
-export interface CancelConfirmSheetProps {
-  /** Formatted fee, e.g. "$0.04". */
-  estimatedFee: string
-  flow?: CancelConfirmFlow
-  onConfirm?: () => void
-  onClose?: () => void
-  className?: string
-}
-
-/** Cancel-pending-transaction disclosure sheet: fee warning plus confirm / keep-waiting buttons. */
-export function CancelConfirmSheet({ estimatedFee, flow = "send", onConfirm, onClose, className }: CancelConfirmSheetProps) {
-  const copy = FLOW_COPY[flow]
-  return (
-    <div className={["zkm-cancel-sheet", className].filter(Boolean).join(" ")}>
-      <SheetDragHandle className="zkm-cancel-sheet__handle" />
-      <span className="zkm-cancel-sheet__title">{copy.title}</span>
-      <span className="zkm-cancel-sheet__fee">Cancelling costs ~{estimatedFee} in fees.</span>
-      <span className="zkm-cancel-sheet__disclaimer">{copy.disclaimer}</span>
-      <span className="zkm-cancel-sheet__spacer" />
-      <div className="zkm-cancel-sheet__actions">
-        <DestructiveActionButton title={copy.confirmLabel} onClick={onConfirm} />
-        <PrimaryGradientButton title="Keep waiting" buttonStyle="dark" onClick={onClose} />
-      </div>
     </div>
   )
 }

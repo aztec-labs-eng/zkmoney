@@ -459,8 +459,7 @@ const { simulator, prover } = await getGenerationToolchain(manifestCanonicalVers
 const genPrefix = generationStorePrefix(manifestCanonicalVersion(), currentNetwork.name)
 const store = await createStore("pxe_data", { dataDirectory: genPrefix }, storeLogger)
 const pendingTxStore = PendingTxStore.get(encryptedAdapter)
-const masterKeyProvider = new MobileMasterKeyProvider(authService)
-await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
+await initializePXE({ prover, store, simulator, pendingTxStore })
 ```
 
 ### SwiftUI native UI architecture

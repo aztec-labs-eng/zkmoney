@@ -327,9 +327,8 @@ export async function mintTokensToPrivate(
  * Wait for a paylink deposit's tx to land on-chain after
  * `PaylinkService.createPaylinkContract` returns.
  *
- * createPaylinkContract submits via `wallet.sendTx({ wait: NO_WAIT })` (the
- * cancel-tx PR2 design — keeps the synth row in MINING + canShowCancel=true
- * during the mempool window so on-chain cancel can race). Tests that
+ * createPaylinkContract submits via `wallet.sendTx({ wait: NO_WAIT })`, so
+ * the synth row stays MINING until the lifecycle resolves it. Tests that
  * immediately call `claimPaylink` / `refundPaylink` need to wait for the
  * deposit to actually mine, otherwise `PaylinkService.consumeNote` calls
  * `node.getTxEffect(depositTxHash)` and gets undefined, throwing
