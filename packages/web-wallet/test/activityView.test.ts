@@ -12,6 +12,7 @@ import {
   depositAttribution,
   depositHeadline,
   depositRowAmount,
+  isPendingActivityRow,
   linkFragmentOf,
   txNoteFor,
   DETECTING_AMOUNT,
@@ -371,6 +372,43 @@ describe("buildActivityRows — the badge on a creator link row", () => {
   it("says nothing about the amount", () => {
     expect(builtPayRow({ isRefunded: true }).amount).toBe("-$25.00")
     expect(builtPayRow({ untilClaimable: NOW_SEC - 1 }).amount).toBe("-$25.00")
+  })
+})
+
+describe("isPendingActivityRow — what Home and Activity file under Pending", () => {
+  it("a settled link nobody has claimed, with or without a saved expiry", () => {
+    expect(isPendingActivityRow(builtPayRow({ untilClaimable: NOW_SEC + 60 }))).toBe(true)
+    expect(isPendingActivityRow(builtPayRow({}))).toBe(true)
+  })
+
+  it("a transaction still waiting for the network", () => {
+    expect(isPendingActivityRow(builtPayRow({ status: "pending" }))).toBe(true)
+    const [transfer] = buildActivityRows([send(L2_ADDR, { status: "pending" })], directory([]))
+    expect(isPendingActivityRow(transfer)).toBe(true)
+  })
+
+  // A failed create keeps an unclaimed link's flags, so its link status alone would file it under
+  // Pending until its expiry — forever where the failure came before one was saved.
+  it("never a failed create, whether its expiry lies ahead or was never saved", () => {
+    for (const over of [{ untilClaimable: NOW_SEC + 60 }, {}]) {
+      const failed = builtPayRow({ ...over, status: "failed" })
+      expect(failed.paylinkStatus).toBe("awaitingClaim")
+      expect(failed.statusLabel).toBe("Failed")
+      expect(isPendingActivityRow(failed)).toBe(false)
+    }
+  })
+
+  it.each([
+    ["claimed", { isClaimed: true }],
+    ["refunded", { isRefunded: true }],
+    ["migrated", { isMigrated: true }],
+    ["expired", { untilClaimable: NOW_SEC - 1 }],
+  ] as const)("not a settled link that is %s", (_status, over) => {
+    expect(isPendingActivityRow(builtPayRow(over))).toBe(false)
+  })
+
+  it("not a settled transfer", () => {
+    expect(isPendingActivityRow(buildActivityRows([send(L2_ADDR)], directory([]))[0])).toBe(false)
   })
 })
 

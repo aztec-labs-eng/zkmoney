@@ -73,6 +73,7 @@ import {
   buildActivityRows,
   depositRowAmount,
   depositRowStatusLabel,
+  isPendingActivityRow,
   linkFragmentOf,
   sipaDepositIntentRow,
   txNoteFor,
@@ -699,8 +700,7 @@ export function useActivityEntries(): ActivityEntriesState {
       id: row.id,
       ts: row.timestampMs,
       direction: (row.amount.trim().startsWith("+") ? "in" : "out") as "in" | "out",
-      // A link that nobody has claimed is money that left and has not arrived, like an unpaid request.
-      pending: row.statusLabel === "Pending" || row.paylinkStatus === "awaitingClaim",
+      pending: isPendingActivityRow(row),
       node: (
         <ActivityListRow
           key={row.id}
