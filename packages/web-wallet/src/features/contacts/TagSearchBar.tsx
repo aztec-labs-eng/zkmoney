@@ -58,19 +58,28 @@ export function TagSearchBar({
 
   useEffect(() => {
     const state = location.state as Record<string, unknown> | null
+    const seed = typeof state?.searchTag === "string" ? state.searchTag : undefined
     if (
       location.pathname !== "/contacts" ||
-      typeof state?.searchTag !== "string" ||
+      (seed === undefined && state?.searchFocus !== true) ||
       consumed.current === location.key
     )
       return
     consumed.current = location.key
-    const { searchTag, ...rest } = state
-    const tag = normalizeTag(searchTag as string)
+    const rest = { ...state }
+    delete rest.searchTag
+    delete rest.searchFocus
     navigate(
       { pathname: location.pathname, search: location.search, hash: location.hash },
       { replace: true, state: Object.keys(rest).length ? rest : null },
     )
+    // Contacts' Add button: an empty field, ready to type into.
+    if (seed === undefined) {
+      setFocused(true)
+      input.current?.focus()
+      return
+    }
+    const tag = normalizeTag(seed)
     if (!tag) return
     dismissRef.current()
     setQuery(tag)

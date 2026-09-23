@@ -150,6 +150,22 @@ describe.each([false, true])("TagSearchBar phone=%s", (phone) => {
       expect(input().value).toBe("secondfriend")
       expect(state.save).not.toHaveBeenCalled()
     })
+    it("focuses an empty field on the Add contact signal and clears it from history", () => {
+      state.location = {
+        pathname: "/contacts",
+        search: "",
+        hash: "",
+        key: "add",
+        state: { searchFocus: true },
+      }
+      act(() => root.render(<TagSearchBar />))
+      expect(document.activeElement).toBe(input())
+      expect(input().value).toBe("")
+      expect(state.navigate).toHaveBeenCalledWith(
+        { pathname: "/contacts", search: "", hash: "" },
+        { replace: true, state: null },
+      )
+    })
     it("does not consume a route seed outside Contacts", () => {
       state.location = { ...state.location, key: "other", state: { searchTag: "friend" } }
       act(() => root.render(<TagSearchBar />))
