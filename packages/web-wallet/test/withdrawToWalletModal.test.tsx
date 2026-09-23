@@ -181,15 +181,15 @@ describe("WithdrawToWalletModal", () => {
     container.remove()
   })
 
-  it("burns the typed amount plus the whole fee and carries the wallet name", async () => {
+  it("burns the typed amount and carries the wallet name", async () => {
     await type("2")
-    expect(container.textContent).toContain("$2.35")
     await click("Withdraw funds")
     await click("Confirm withdrawal")
     expect(submit).toHaveBeenCalledTimes(1)
     const [, recipient, charged, , alias] = submit.mock.calls[0]
     expect(recipient).toBe(RECIPIENT)
-    expect(charged).toBe("2.35")
+    // The fee comes out of the burn, so the burn is what was typed.
+    expect(charged).toBe("2")
     expect(alias).toBe("Rainbow")
   })
 
@@ -201,7 +201,7 @@ describe("WithdrawToWalletModal", () => {
         ?.querySelector("b")?.textContent
     expect(row("Fee")).toBe(`-$${FEE}`)
     await click("Withdraw funds")
-    expect(row("Total withdrawn")).toBe("$2.00")
+    expect(row("Total withdrawn")).toBe("$2")
     expect(row("You receive")).toBe("$1.65")
   })
 

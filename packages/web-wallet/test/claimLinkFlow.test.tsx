@@ -451,7 +451,7 @@ describe("useClaimLinkFlow", () => {
     decodeLink.mockReturnValue({ ...directLink, fragment: "fragB", amount: "7" })
     await render("fragB")
     expect(container.textContent).toContain("$7")
-    expect(container.textContent).toContain("Accept to receive money")
+    expect(container.textContent).toContain("Accept to receive funds")
 
     await act(async () => resolveClaim("0xclaimtx"))
     expect(clearClaimStash).toHaveBeenCalledWith("fragA")
@@ -505,7 +505,7 @@ describe("useClaimLinkFlow", () => {
       // 20 - (0.5 fee + 10 wei return-deposit cut + 0.01 remainder + 10 wei withdrawal cut + 0.1
       // processor + 1 prover)
       expect(container.textContent).toContain(`receive ${18_390_000_000_000_000_000n - 20n}`)
-      expect(container.textContent).not.toContain("Accept to receive money")
+      expect(container.textContent).not.toContain("Accept to receive funds")
 
       await act(async () => button("Claim")!.click())
       expect(claimSponsoredLink).toHaveBeenCalledWith(

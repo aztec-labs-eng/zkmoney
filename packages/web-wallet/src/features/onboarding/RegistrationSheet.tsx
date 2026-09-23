@@ -195,10 +195,12 @@ function RegistrationSheetPayment({
               more to the address below.
             </>
           ) : scheduleUnavailable ? (
-            <>
-              Send at least {due(total)} to claim your tag and activate your account.
-              {free ? " The tag is free." : ""}
-            </>
+            // No schedule, so no fee to name: the ask alone, and whether the tag is paid for.
+            free ? (
+              <>Send at least {due(total)} to activate your account. The tag is free.</>
+            ) : (
+              <>Send at least {due(total)} to claim your tag and activate your account.</>
+            )
           ) : free ? (
             <>
               Send at least {due(total)} to activate your account. The tag is free

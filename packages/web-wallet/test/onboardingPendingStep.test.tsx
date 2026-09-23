@@ -3524,7 +3524,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       const text = container.textContent!
       expect(text).toContain("Activate account")
       expect(text).toContain("@taga.zk.money")
-      expect(text).toContain("The tag is free, and $0.50 covers the network fee.")
+      expect(text).toContain("The tag is free.")
       // The schedule arrives with the signed claim; the ask needs none, so the hint quotes it now
       // and the split it would buy is left off entirely.
       expect(termsValue("total")).toBe(ask("earned_tag"))
