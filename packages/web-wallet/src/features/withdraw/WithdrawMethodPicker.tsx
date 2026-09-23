@@ -4,15 +4,16 @@
  * The list is whatever `WITHDRAW_SHORTCUTS` holds: a new method appears here by being declared.
  */
 import { Icon } from "@obsidion/web-ds"
+import { usdFigure } from "../../ui/format"
 import { WITHDRAW_SHORTCUTS, type WithdrawShortcut } from "./withdrawShortcuts"
 
 export function WithdrawMethodPicker({
   onPick,
-  footer,
+  fee,
 }: {
   onPick: (shortcut: WithdrawShortcut) => void
-  /** The fee line under the list, when a figure for it is known. */
-  footer?: string
+  /** The direct route's fee, display units. The line goes unpriced rather than guessing. */
+  fee?: string
 }) {
   return (
     <div className="ww-method">
@@ -67,7 +68,9 @@ export function WithdrawMethodPicker({
           </button>
         ))}
       </div>
-      {footer && <p className="ww-method__footer">{footer}</p>}
+      <p className="ww-method__footer">
+        {fee ? `A withdrawal fee of ${usdFigure(fee)} applies.` : "A withdrawal fee applies."}
+      </p>
     </div>
   )
 }

@@ -155,8 +155,11 @@ export function WithdrawScreen() {
 
   if (!shortcut) {
     return (
-      <div className="ww-panel ww-deposit ww-withdraw">
-        <WithdrawMethodPicker onPick={pickMethod} />
+      <div className="ww-panel ww-method-panel">
+        <WithdrawMethodPicker
+          onPick={pickMethod}
+          fee={receiveAsset === "DAI" ? feeDisplay : undefined}
+        />
       </div>
     )
   }

@@ -3478,6 +3478,11 @@
 }
 /* Select withdrawal method. Values are the frame's: 24px card padding, 12px radius and gap,
    48px icon, 16px gutter, 16px title / 12px body, 11px tags. */
+/* The method card sizes to its three options; the panel's stretch would leave a tall empty
+   ground under them. */
+.ww-method-panel {
+  flex: none;
+}
 .ww-method {
   display: flex;
   flex-direction: column;
@@ -3506,6 +3511,7 @@
   border: 2px solid transparent;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
   text-align: left;
 }
 .ww-method__card--lead {
