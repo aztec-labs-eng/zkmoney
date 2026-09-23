@@ -29,33 +29,32 @@ The caps exist for two reasons. They hold down the loss in the failure described
 
 ## What it costs
 
-**Funds in.** Two fixed amounts come out of a deposit. The first pays the relayer that moves your
-deposit from its arrival address into the network. The second funds the contract that pays your
-network fees. Each one is 0.25 in the deposited token, so about $0.50 leaves a deposit
-before it reaches your balance.
+**The tag.** Claiming a tag costs $4.90, and an additional $0.10 goes to a fee-paying contract. The
+total of $5 comes out of your first deposit. You can waive the $4.90 tag fee in the sign-up flow if
+you're eligible; see [Get started](/docs/get-started). If your tag claim fee is waived, you'll pay
+$0.60 in fees in your first deposit.
 
-**Funds out.** A withdrawal pays 0.10 to whoever sends the last Ethereum transaction, and
-0.25 to the fee contract. Both come out of the amount you withdraw. You receive the rest.
+**Deposits.** A deposit costs $0.35. Of that, $0.25 goes to the relayers who move your deposit into
+zk.money, to subsidise their Ethereum gas, and $0.10 tops up the fee-paying contract.
+
+**Withdrawals.** A withdrawal costs $0.20 — $0.10 for the Ethereum transaction that releases your
+funds on the portal side, and $0.10 to top up the fee-paying contract.
 
 **The swap.** If you deposit USDC or USDT, the deposit contract swaps it to DAI through Curve. You
 pay the price of that swap. The swap sets no price floor. You take the market price at that moment,
-whatever it is. A deposit of 100 USDC does not become 100 DAI.
+whatever it is. A deposit of 100 USDC does not necessarily become 100 DAI.
 
 **Network fees inside zk.money.** No network fees are paid in zk.money today. You get **100 free
-transactions per day**.
-A payment, a withdrawal, a payment link and a cancel each use one.
+transactions per day**. A payment, a withdrawal, a payment link and a cancel each use one
+transaction.
 
-Sponsorship is not guaranteed. It stops while the contract that funds it is empty, and while the
-Aztec Network's fee is higher than that contract will pay. You cannot pay a network fee out of your
+Sponsorship is not guaranteed. It stops while the fee-paying contract is empty, and while the Aztec
+Network's fee is higher than that contract will pay. You cannot pay a network fee out of your
 balance instead, so your transactions wait until sponsorship resumes.
 
 **Ethereum gas.** You pay the gas on your own deposit transaction. You pay gas again only if you do
 a job yourself: "Sweep now" on a late deposit, the last transaction of a withdrawal that no relayer
-finalises, or sending a failed deposit back to an address you control.
-
-**The tag.** Claiming a tag costs a one-time fee of $10. It comes out of your first deposit,
-which must be in DAI and at least $5 plus the fee. The sign-up flow can waive the fee: see
-[Get started](/docs/get-started).
+finalizes, or sending a failed deposit back to an address you control.
 
 There is no charge beyond the amounts above.
 

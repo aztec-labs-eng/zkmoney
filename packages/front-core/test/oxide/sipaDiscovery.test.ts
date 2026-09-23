@@ -44,7 +44,14 @@ import { setupSipaDiscovery } from "../../src/oxide/sipaDiscovery"
 
 const PREFERRED_RESOLVER_OWNER = "0xe959F1c4F84C55c10114f3FA46a8DcFB51ab8d30"
 
+const DEPLOY_BLOCK = 900n
+const HEAD = 1_000n
+const BLOCK_SEC = 12
+const DEPLOYED_AT = new Date(Number(DEPLOY_BLOCK) * BLOCK_SEC * 1000).toISOString()
+
 const TUPLE = {
+  deployedAt: DEPLOYED_AT,
+  portal: "0x2c5a54e7fff0593778371ee02a8b31e39c0cf8fc",
   registry: "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f",
   accountMetadataRegistry: "0x1c903b955dbc0c97252f1ce9e43f8c26e8f5635f",
   pool: "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF",
@@ -59,7 +66,13 @@ const RESOLVER_RECORD = {
 }
 
 const INSTANCE = { address: "instance-marker" }
-const CLIENT = { readContract: vi.fn() } as never
+const CLIENT = {
+  readContract: vi.fn(),
+  getBlockNumber: async () => HEAD,
+  getBlock: async ({ blockNumber }: { blockNumber: bigint }) => ({
+    timestamp: BigInt(blockNumber) * BigInt(BLOCK_SEC),
+  }),
+} as never
 const SANDBOX = Network.SANDBOX
 
 function makePxe() {
@@ -92,7 +105,10 @@ describe("setupSipaDiscovery", () => {
       network: SANDBOX,
     })
 
-    expect(fetchRecordsMock).toHaveBeenCalledWith(CLIENT, TUPLE.accountMetadataRegistry)
+    expect(fetchRecordsMock).toHaveBeenCalledWith(CLIENT, TUPLE.accountMetadataRegistry, {
+      fromBlock: DEPLOY_BLOCK,
+      toBlock: HEAD,
+    })
     expect(selectResolverMock).toHaveBeenCalledWith([RESOLVER_RECORD], {
       pool: TUPLE.pool,
       resolverGatewayUrl: TUPLE.resolverGatewayUrl,

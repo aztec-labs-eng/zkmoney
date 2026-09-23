@@ -23,6 +23,12 @@ html:has(dialog.ww-modal-overlay[open]),
 body:has(dialog.ww-modal-overlay[open]) {
   overflow: hidden;
 }
+body:has(dialog.ww-modal-overlay[open]) .ww-main {
+  overflow: hidden;
+}
+.ww-main {
+  overscroll-behavior-y: contain;
+}
 
 @media (max-width: 640px) {
   .ww-modal.ww-txd .ww-send-option {
@@ -35,7 +41,7 @@ body:has(dialog.ww-modal-overlay[open]) {
     padding-left: calc(var(--flow-pad-x, 24px) + var(--ww-safe-area-left));
     padding-right: calc(var(--flow-pad-x, 24px) + var(--ww-safe-area-right));
   }
-  .ww-modal.ww-modal:not(.ww-share-tag-modal):not(.ww-reg-sheet) {
+  .ww-modal.ww-modal:not(.ww-share-tag-modal) {
     max-height: min(92dvh, calc(100dvh - var(--ww-safe-area-top)));
   }
   .ww-modal.ww-modal > * {

@@ -142,7 +142,7 @@ Smoke-verify the profile published:
 
 ```sh
 ZONE=staging.zk.money
-curl -fsS https://cdn.$ZONE/profiles/staging-v5.json | jq '.current, .versions[.current].gitSha'
+curl -fsS https://cdn.$ZONE/profiles/v5/current.json | jq '.current, .versions[.current].gitSha'
 ```
 
 Once the profile is live, any profile-reading service goes healthy. Re-roll
@@ -288,13 +288,30 @@ for kv in \
     --name "/obsidion/staging/account-service/${kv%%=*}" --value "${kv#*=}"
 done
 
-# standard SignedTerms schedule — fee-token base units (18-dp DAI): $5 fee, $10 minimum
+# SignedTerms schedules — fee-token base units (18-dp DAI).
+# Standard: $4.90 fee, $9.50 minimum, the minimum matching the deployment's RegistrationController REGISTRATION_MIN.
+# Reduced (earned tags): $4.40 minimum plus default sweep-fee.
 for kv in \
-  ACCOUNT_REGISTRATION_FEE=5000000000000000000 \
-  ACCOUNT_REGISTRATION_MIN=10000000000000000000 ; do
+  ACCOUNT_REGISTRATION_FEE=4900000000000000000 \
+  ACCOUNT_REGISTRATION_MIN=9500000000000000000 \
+  ACCOUNT_REGISTRATION_EARNED_MIN=4400000000000000000 ; do
   aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
     --name "/obsidion/staging/account-service/${kv%%=*}" --value "${kv#*=}"
 done
+```
+
+Then confirm the fees the service signs can pay the relayer. Every signed fee must be at or above
+the registration SIPA's `depositFee()`, which the service knows only as
+`ACCOUNT_REGISTRATION_SWEEP_FEE` (default 0.5e18); a fee below it makes every sweep revert, so a
+deposit at that address can only be refunded. Read the deployed value off the manifest's
+`sipaFactory` and `pool` (2 is the registration intent):
+
+```sh
+IMPL=$(cast call "$SIPA_FACTORY" "implementationFor(address,uint8)(address)" "$POOL" 2 \
+  --rpc-url "$RPC")
+cast call "$IMPL" "depositFee()(uint256)" --rpc-url "$RPC"
+# Must equal ACCOUNT_REGISTRATION_SWEEP_FEE if set (else 500000000000000000), and be at or below
+# ACCOUNT_REGISTRATION_FEE and ACCOUNT_REGISTRATION_EARNED_FEE.
 ```
 
 (`DATABASE_URL` stays `REPLACE` — the validator auto-defers it; it's written in AS-6.)
@@ -524,22 +541,23 @@ Worker/cron log groups are surfaced as Terraform outputs
 
 ### Contracts deployed badly
 
-A deployment's contracts are one version entry in the tier's profile document
-(`profiles/staging-v5.json` in the config-service bucket); `current` names the
-live one. Roll back by pointing `current` at the previous entry — the bad entry
-stays in the document (versions are append-only):
+A deployment's contracts are one version document in the config-service
+bucket (`profiles/v5/<version>.json`); `profiles/v5/current.json` is a copy of the
+live one. Roll back by copying the previous version over it — the bad version
+stays in the store:
 
 ```sh
 read -r BUCKET < <(.github/scripts/read-ssm-facts.sh staging config-service/bucket)
 read -r DIST < <(.github/scripts/read-ssm-facts.sh staging config-service/distribution-id)
-aws s3 cp "s3://${BUCKET}/profiles/staging-v5.json" /tmp/staging-v5.json
-jq '.current = "<previous-version-id>"' /tmp/staging-v5.json > /tmp/staging-v5.rollback.json
-cd packages/backend/config-service && pnpm publish:profile -- \
-  --profile /tmp/staging-v5.rollback.json --bucket "${BUCKET}" --distribution "${DIST}"
+aws s3 ls "s3://${BUCKET}/profiles/v5/"                    # pick the previous version
+aws s3 cp "s3://${BUCKET}/profiles/v5/<previous-version-id>.json" "s3://${BUCKET}/profiles/v5/current.json" \
+  --cache-control "max-age=60, must-revalidate" --content-type application/json \
+  --metadata-directive REPLACE
+aws cloudfront create-invalidation --distribution-id "${DIST}" --paths /profiles/v5/current.json
 ```
 
-The publish re-validates the document, uploads it with a 60-second TTL, and
-invalidates the profile path. Then force a new deployment of `account-service`
+The copy carries the 60-second TTL and the invalidation reaches the edge. Then
+force a new deployment of `account-service`
 (it resolves the profile once at boot); the cron picks the pointer up on its
 next hourly fire and wallets on their next load.
 

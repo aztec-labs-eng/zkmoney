@@ -57,6 +57,10 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
 vi.mock("../src/features/onboarding/LostRegistrationNoticeCard", () => ({
   LostRegistrationNoticeCard: () => <div>Recover registration</div>,
 }))
+vi.mock("../src/features/onboarding/RegistrationDepositPrompt", () => ({
+  RegistrationDepositPrompt: () => null,
+  useAwaitingDepositRecord: () => null,
+}))
 vi.mock("../src/features/onboarding/SecureNameNoticeCard", () => ({
   SecureNameNoticeCard: () => <div>Secure name</div>,
   RegisterNameCard: () => <div>Register name</div>,
@@ -89,6 +93,20 @@ vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   usePaylinkDeps: () => ({ account: { getAddress: () => "0xme" } }),
 }))
 vi.mock("../src/features/paylink/chainTime", () => ({ usePolledChainSeconds: () => undefined }))
+// The ticket signup's review continuation is out of scope here: Home's phone layout is the subject.
+vi.mock("../src/features/paylink/ticketContinuation", () => ({
+  ticketSignupContinuation: () => null,
+  ticketHoldNotice: () => undefined,
+}))
+vi.mock("../src/features/withdraw/withdrawGateway", () => ({
+  getWithdrawalStore: () => ({ list: () => [] }),
+}))
+vi.mock("../src/features/onboarding/registrationTerms", () => ({
+  PAYLINK_TICKET_REFUSED_MESSAGE: "this payment's ticket did not waive the tag price",
+  useDepositSkim: () => undefined,
+  useSweepDeductions: () => undefined,
+}))
+vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({ ClaimReviewStep: () => null }))
 // Ethereum withdrawals and email verification have separate flow tests.
 vi.mock("../src/features/paylink/ClaimToL1Modal", () => ({ ClaimToL1Modal: () => null }))
 vi.mock("../src/features/paylink/emailClaim", () => ({ obtainEmailClaimProof: vi.fn() }))

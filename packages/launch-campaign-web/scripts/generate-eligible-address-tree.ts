@@ -6,8 +6,11 @@
 //     --output-merkle-tree eligible_addresses_merkle_tree.json
 //
 // Inputs are one-address-per-line text files (blank lines and # comments allowed). The output JSON
-// (lib/eligibility/tree.ts `EligibleAddressTreeJson`) holds the sorted leaves and the root; the
-// latest generated root is the only one the backend considers valid for proving.
+// (lib/eligibility/tree.ts `EligibleAddressTreeMeta`) is the trust anchor and nothing more: the root
+// the backend accepts proofs against, plus the shape that produced it. The leaf hashes themselves are
+// generated into the static build output on every build (scripts/lib/eligibility-artifact.ts), from
+// the lists the ELIGIBILITY_*_ADDRESSES variables name — point those at the same files used here, or
+// the build stops on the root mismatch.
 
 import { readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -45,7 +48,7 @@ function main() {
   const saleFile = resolve(baseDir, args["--aztec-token-sale-addresses"])
   const outputFile = resolve(baseDir, args["--output-merkle-tree"])
 
-  const tree = buildEligibleAddressTree([
+  const { leaves, ...meta } = buildEligibleAddressTree([
     {
       category: ELIGIBLE_ADDRESS_CATEGORY_ID.ZKMONEY_USER,
       addresses: parseAddressList(readFileSync(zkmoneyFile, "utf-8"), zkmoneyFile),
@@ -56,9 +59,10 @@ function main() {
     },
   ])
 
-  writeFileSync(outputFile, JSON.stringify(tree, null, 2) + "\n")
-  console.log(`Built tree: ${tree.leafCount} leaves, depth ${TREE_DEPTH}.`)
-  console.log(`Root: ${tree.root}`)
+  writeFileSync(outputFile, JSON.stringify(meta, null, 2) + "\n")
+  console.log(`Built tree: ${meta.leafCount} leaves, depth ${TREE_DEPTH}.`)
+  console.log(`Root: ${meta.root}`)
+  console.log(`Client download: ${(leaves.byteLength / 1e6).toFixed(1)} MB of leaf hashes.`)
   console.log(`Wrote ${outputFile}`)
 }
 

@@ -185,6 +185,12 @@ export const PROXY_TOKEN_HEADER = "x-obsidion-proxy-token"
  */
 export const CAMPAIGN_ADMISSION_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:ADMISSION:"
 
+/**
+ * Prefix of the preimage the wallet personal-signs so the campaign can open its own session for
+ * the passkey the wallet just asserted: the signed-in return leg of a campaign sign-in.
+ */
+export const CAMPAIGN_SESSION_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:SESSION:"
+
 // ── Cross-cutting transaction/UI enums ───────────────────────────────
 
 export enum TokenActionEnum {
@@ -272,26 +278,15 @@ export const PAYLINK_GRACE_PERIOD_SECONDS = 100n
 export const PAYLINK_CANCEL_MARGIN_SECONDS = 30n
 
 /**
- * Fee juice the wallet funds for the L2 claim, in {@link DEFAULT_DECIMALS} base units. The other
- * half of a deposit's cost — the relayer's L1 fee — is the `depositFee()` immutable on the SIPA
- * implementation and is read from there; this half has no on-chain counterpart, so it is set here.
- */
-export const FEE_JUICE_FUNDING_FEE = 250000000000000000n
-
-/**
- * What a depositor is quoted: both halves of the cost as one number. Every fee the user sees or is
- * gated against goes through here, so the two are never shown apart.
+ * What a depositor is quoted: the whole cost of a deposit as one number. Every fee the user sees or
+ * is gated against goes through here, so the two halves are never shown apart.
  *
- * Sandbox pays the relayer half only. Its FPC is funded by the local deploy and nothing reimburses
- * it, so adding the fee-juice half there would quote a charge that never lands and put the gate
- * above what the pool actually takes.
- *
- * Not for sweepability (`readSipaFundingStatus`) or the `fee` persisted on `SIPADepositRecord`:
- * the pool's revert floor is the relayer half alone, and the record's fee is settlement data
- * feeding `gross = netAmount + fee`, which the pool only ever took that half of.
+ * Both are on-chain immutables read live — the relayer's sweep fee off the SIPA implementation
+ * (`depositFee()`), the portal's funding cut off the portal (`FPC_FUNDING_CUT`) — so no network
+ * branches here: a deployment that charges no cut simply reads zero.
  */
-export const quotedDepositFee = (relayerFee: bigint, network: Network): bigint =>
-  network === Network.SANDBOX ? relayerFee : relayerFee + FEE_JUICE_FUNDING_FEE
+export const quotedDepositFee = (relayerFee: bigint, fpcFundingCut: bigint): bigint =>
+  relayerFee + fpcFundingCut
 
 /**
  * Length of the `meta` passthrough on the oxide token's `transfer` (aztec-nr's
@@ -323,6 +318,17 @@ export const MAX_TAG_LENGTH = 32
 /** The all-zero `meta` argument. A fresh array per call, since the ABI encoder takes a mutable one. */
 export const emptyTransferMeta = (): number[] => new Array<number>(TRANSFER_META_LEN).fill(0)
 export const emptyWithdrawMeta = (): number[] => new Array<number>(WITHDRAW_META_LEN).fill(0)
+
+/**
+ * Pending-record TTL ceiling. A record is expired once `Date.now()` is past
+ * `min(record.expiresAtMs, record.submittedAt + MAX_TX_LIFETIME_MS) + CLOCK_SKEW_MARGIN_MS`.
+ * The 24h ceiling matches the kernel's `MAX_TX_LIFETIME` and holds regardless of `expiresAtMs`, so a
+ * pathologically large kernel expiry cannot pin a record. The skew margin sits on the read side so a
+ * record dipping briefly past expiry is not yanked from a coordinator that just observed it live. Every
+ * `IPendingTxStore` uses this one formula.
+ */
+export const MAX_TX_LIFETIME_MS = 86_400 * 1000
+export const CLOCK_SKEW_MARGIN_MS = 30_000
 
 /** ClaimFPC fee-juice balance (wei, 1 FJ = 1e18) below which the wallet tries a `refuel` tx after
  * its own L2 ops. Matches the backend deploy's minimum funding threshold. */
@@ -379,25 +385,40 @@ export const WALLET_TOKEN_SYMBOL = "DAI"
 /**
  * What every withdrawal offers the processor that settles it on L1, in the 18-dec token above.
  *
- * The L1 portal deducts this from the withdrawn amount — the recipient lands `amount - tip` — and
- * `OxideToken.withdraw` asserts `processor_tip + prover_tip <= amount`, so a withdrawal below the
- * tip reverts with "tips exceed amount". Flat rather than proportional at oxide's request.
+ * The L1 portal deducts this from the withdrawn amount, then skims its own `FPC_FUNDING_CUT` from
+ * what is left, so the recipient lands `amount - tips - cut`. `OxideToken.withdraw` asserts
+ * `processor_tip + prover_tip <= amount`, so a withdrawal below the tip reverts with "tips exceed
+ * amount". Flat rather than proportional at oxide's request.
  */
 export const WITHDRAW_PROCESSOR_TIP = 100_000_000_000_000_000n
 
-// ── Registration by deposit ──────────────────────────────────────────
-// registration-fee.md §Registry / §Fee beneficiary. Mirrors PR #1181
-// (feat/registration-core-types) — reconcile with it on merge.
+/**
+ * What a golden-ticket registration withdrawal offers the prover for faster proving. Hardcoded ~$1
+ * until live pricing exists. The portal deducts it with the processor tip; SIPA receives the rest.
+ */
+export const GOLDEN_TICKET_PROVER_TIP = 10n ** 18n
+
+/** "GOLD": separator for the golden ticket nullifier, so it never matches a note's own nullifier. */
+export const DOM_SEP__GOLDEN_TICKET = 0x474f4c44
 
 /**
- * Client-quote defaults for the registration floor + fee, in the fee token's base units. The
- * AUTHORITATIVE values are the claim server's signed terms, then the RegistrationController's
- * immutable schedule read on-chain; these constants only answer before those resolve or when they
- * fail. Held to the campaign spec: activation deposit $5 minimum plus a $10 tag fee — the $15
- * unearned activation total — with an earned tag signing the fee away (the $5 minimum stays).
+ * Dust a golden-ticket SIPA burn keeps above the signed floor, the processor tip, the prover tip
+ * and the portal's FPC funding cut. The pool sweeps only above the fee and the portal credits only
+ * above its cut, so this is the slice that actually bridges back to the recipient.
  */
-export const REGISTRATION_MIN = 5n * 10n ** 18n
-export const REGISTRATION_FEE = 10n * 10n ** 18n
+export const GOLDEN_TICKET_BRIDGE_REMAINDER = 10n ** 16n
+
+/** UltraHonk verification key of `circuits/golden_ticket`, pinned so the account-service verifies without the circuit. */
+// GOLDEN_TICKET_VK_BASE64_START
+export const GOLDEN_TICKET_VK_BASE64 =
+  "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"
+// GOLDEN_TICKET_VK_BASE64_END
+
+// ── Registration by deposit ──────────────────────────────────────────
+
+// ./registration.ts prices a registration: the schedule the chain enforces, the deposit each kind
+// is asked for, and the floor rule relating them. Every consumer reads it from there.
+export * from "./registration.js"
 
 /**
  * The fee beneficiary (FPC funder) the client selects by default, an index into the Registry's

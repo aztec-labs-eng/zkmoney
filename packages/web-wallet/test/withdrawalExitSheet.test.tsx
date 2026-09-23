@@ -88,10 +88,10 @@ describe("WithdrawalExitModal", () => {
     vi.clearAllMocks()
   })
 
-  it("promises only what the Pool route delivers: gas out, tip back, no redirect", () => {
+  it("promises only what the Pool route delivers: gas out, the reserved fee back, no redirect", () => {
     const text = container.textContent!
     expect(text).toContain("You pay the gas")
-    expect(text).toMatch(/tip.*comes back to your wallet/)
+    expect(text).toMatch(/comes back to your wallet/)
     expect(text).toMatch(/nobody can redirect them/)
   })
 

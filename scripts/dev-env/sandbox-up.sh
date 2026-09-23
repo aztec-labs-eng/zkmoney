@@ -8,7 +8,7 @@
 #   2. Aztec local network on 8080, pointed at that anvil (never the embedded
 #      one — see docs/mobile/sandbox.md "embedded-Anvil trap").
 #   3. Vendored @oxide/* build + the generated @oxide/noir-contracts.js package
-#      (compile the two L2 contracts, codegen via the repo's @aztec/builder,
+#      (compile the L2 contracts, codegen via the repo's @aztec/builder,
 #      tsc) — deploySandboxOxide.ts imports its dest/ output by path.
 #   4. Obsidion sandbox contracts (run:deploy with locally compiled artifacts;
 #      ADMIN_SECRET_KEY auto-generated Fr-valid into packages/backend/.env) and
@@ -55,7 +55,7 @@ if [ "${SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD:-0}" = "1" ]; then
   say "skipping @obsidion/config-client build (SANDBOX_UP_SKIP_CONFIG_CLIENT_BUILD=1)"
 else
   say "building @obsidion/config-client"
-  (cd "$REPO_ROOT/packages/backend" && pnpm build:config-client) > "$LOG_DIR/config-build.log" 2>&1 || {
+  (cd "$REPO_ROOT" && pnpm build:config-client) > "$LOG_DIR/config-build.log" 2>&1 || {
     echo "@obsidion/config-client build failed (see $LOG_DIR/config-build.log)"; exit 1; }
 fi
 
@@ -116,7 +116,16 @@ else
   else
     ANVIL_FLAGS="--hardfork osaka"
   fi
-  nohup anvil $ANVIL_FLAGS --host 0.0.0.0 --port 8545 --chain-id 31337 > "$LOG_DIR/anvil.log" 2>&1 &
+  if [ "${SANDBOX_ANVIL_DETERMINISTIC_FEES:-0}" = "1" ]; then
+    # Shared E2E runs several transaction-heavy suites concurrently. A large block limit keeps
+    # those blocks below the EIP-1559 target; the one-wei floor prevents live swap quotes from
+    # becoming hundreds of sandbox tokens as the base fee compounds across the run.
+    say "using deterministic Anvil fees for shared E2E"
+    nohup anvil $ANVIL_FLAGS --base-fee 1 --gas-price 1 --gas-limit 1000000000 \
+      --host 0.0.0.0 --port 8545 --chain-id 31337 > "$LOG_DIR/anvil.log" 2>&1 &
+  else
+    nohup anvil $ANVIL_FLAGS --host 0.0.0.0 --port 8545 --chain-id 31337 > "$LOG_DIR/anvil.log" 2>&1 &
+  fi
   for _ in $(seq 1 15); do anvil_up && break; sleep 1; done
   anvil_up || { echo "anvil did not come up (see $LOG_DIR/anvil.log)"; exit 1; }
 fi
@@ -202,7 +211,7 @@ VENDOR_SHA=$(git -C "$REPO_ROOT/vendor/oxide" rev-parse HEAD)
 if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/SIPABroadcaster.js" ] || [ "$(cat "$NC_STAMP" 2>/dev/null)" != "$VENDOR_SHA" ]; then
   say "materializing @oxide/noir-contracts.js (compile + codegen + tsc)"
   (cd "$REPO_ROOT/vendor/oxide/noir-projects" && \
-    PATH="$AZTEC_BIN_DIR:$PATH" ./bootstrap.sh oxide_token_contract sipa_broadcaster_contract) \
+    PATH="$AZTEC_BIN_DIR:$PATH" ./bootstrap.sh oxide_token_contract passkey_test_account_contract sipa_broadcaster_contract) \
     > "$LOG_DIR/noir-contracts-compile.log" 2>&1 || {
     echo "oxide L2 compile failed (see $LOG_DIR/noir-contracts-compile.log)"; exit 1; }
   # generate-types.sh expects @aztec/builder under yarn-project/node_modules; link the repo's pin.

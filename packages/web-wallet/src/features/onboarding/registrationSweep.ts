@@ -1,3 +1,4 @@
+import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 /**
  * Manual sweep for a funded registration deposit: the user submits the relayer's own
  * register-deploy-and-sweep for a SIPA no relayer picked up. It registers the name, pays the
@@ -12,6 +13,7 @@
  */
 
 import { createPublicClient, type Address, type Hex, type PublicClient } from "viem"
+import { registrationFloor } from "@obsidion/core/constants"
 import { EMPTY_SIGNED_TERMS, type SignedTermsArg } from "@obsidion/sdk"
 import {
   buildRegistrationR1Install,
@@ -20,7 +22,9 @@ import {
   createRegistrationSipaDeriver,
   SIPADepositStore,
   type SIPADepositPhase,
-  signRegistrationConsent,
+  signAccountDigest,
+  deriveBootstrapKey,
+  consentDigest,
   type AddressScreener,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
@@ -35,7 +39,9 @@ import {
   type L1ExitStage,
 } from "../deposit/sipaRecovery"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
+import { currentFpcFundingCut } from "../fees/fpcFundingCut"
 import { getPendingStore } from "./webRegistration"
+import { readRegistrationSchedule } from "./registrationTerms"
 import { requireNameClaim } from "./nameClaim"
 import type { OnboardingKeys } from "./oxideOnboarding"
 import { reportRegistrationDepositSwept } from "./registrationFunnel"
@@ -81,7 +87,7 @@ export async function assertScreened(
 
 export interface ManualRegistrationSweepOptions {
   /** Recovered account keys — the caller runs the passkey assertion so the prompt has UI context. */
-  keys: Pick<OnboardingKeys, "secretKey">
+  keys: Pick<OnboardingKeys, "secretKey" | "account">
   /** Bridge mode: the address the pool tip is paid to. */
   destination?: Address
   /** Injected-wallet mode: pins the submitting account. */
@@ -93,6 +99,14 @@ export interface ManualRegistrationSweepOptions {
   /** Progress the sweep makes before it reaches a channel stage, such as waiting out a name-claim refusal. */
   onNotice?: (message: string) => void
 }
+
+/** This address holds the earlier price for good: only a recovery frees the funds to re-register. */
+export const SWEEP_PRICE_COMMITTED =
+  "This address is registered at a different price. Recover the deposit, then register again at the current price."
+
+/** No claim priced this address, and the deployment's own schedule does not either. A re-signed claim may. */
+export const SWEEP_QUOTE_UNUSABLE =
+  "This quote cannot register this address yet. Try the sweep again in a moment."
 
 /**
  * Re-derive, guard, and submit the registration sweep for `record`. Resolves to the L1 tx hash;
@@ -132,7 +146,13 @@ export async function manualRegistrationSweep(
     )
   }
 
-  const claim = await requireNameClaim(record, opts.keys, { onNotice: opts.onNotice })
+  // Read before the claim: the controller's own fee is what tells a terms-less cached claim apart
+  // from one that cannot price this address, so it decides whether the service is asked at all.
+  const controllerSchedule = await readRegistrationSchedule(config).catch(() => undefined)
+  const claim = await requireNameClaim(record, opts.keys, {
+    onNotice: opts.onNotice,
+    controllerFee: controllerSchedule?.fee,
+  })
 
   const balance = await publicClient.readContract({
     address: record.depositToken as Address,
@@ -152,15 +172,40 @@ export async function manualRegistrationSweep(
     throw new Error("This deposit has already been swept. It will appear in your balance shortly.")
   }
 
+  const schedule = claim.terms
+    ? { fee: BigInt(claim.terms.fee), min: BigInt(claim.terms.minDeposit) }
+    : controllerSchedule
+  if (schedule === undefined || schedule.fee !== BigInt(record.fee)) {
+    // A signed schedule naming another fee is the price this address is shut out of; a claim that
+    // carried none fell back to the deployment's own figures and a re-signed one may yet price it.
+    throw new Error(claim.terms ? SWEEP_PRICE_COMMITTED : SWEEP_QUOTE_UNUSABLE)
+  }
+  // The pre-flight checks the same floor the sweep enforces, so an unread cut signs nothing.
+  const fpcCut = await currentFpcFundingCut().catch(() => undefined)
+  if (fpcCut === undefined) {
+    throw new Error("This registration's minimum is not available yet. Try again in a moment.")
+  }
+  if (balance < registrationFloor(schedule, fpcCut)) {
+    throw new Error("The deposit does not yet cover this registration's fee and opening balance.")
+  }
+
   // The controller resolves the metadata registry off the NameRegistry at sweep time, and checks
   // the committed SIPA against its own caller, so both are read the same way the sweep will.
-  const consentSig = await signRegistrationConsent(
-    opts.keys.secretKey,
-    derivation.recordData,
-    env.l1ChainId,
-    await createOxideL1Reader(publicClient).readAccountMetadataRegistry(env.registry),
-    record.sipaAddress as Address,
-  )
+  const reader = createOxideL1Reader(publicClient)
+  const bootstrap = deriveBootstrapKey(opts.keys.secretKey)
+  const consentSig = await signAccountDigest({
+    account: record.account as Address,
+    chainId: env.l1ChainId,
+    bootstrap,
+    reader,
+    passkey: await oxideAccountPasskey(opts.keys.account.getAuthProvider()),
+    hash: consentDigest(
+      derivation.recordData,
+      env.l1ChainId,
+      await reader.readAccountMetadataRegistry(env.registry),
+      record.sipaAddress as Address,
+    ),
+  })
   const signedTerms: SignedTermsArg = claim.terms
     ? {
         fee: BigInt(claim.terms.fee),
@@ -194,6 +239,7 @@ export async function manualRegistrationSweep(
       sipaArgs: derivation.sipaArgs,
       registrationData: derivation.registrationData,
       consentSig,
+      bootstrap: bootstrap.address,
       domainAuth: {
         nonce: BigInt(claim.nonce),
         deadline: BigInt(claim.deadline),

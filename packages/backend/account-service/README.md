@@ -20,12 +20,16 @@ the registration fee and minimum deposit for that name.
   `SignedTerms(nameHash, owner, fee, minDeposit, nonce, deadline)` under the
   `Oxide RegistrationController` domain, pinned byte-for-byte against the RegistrationController
   contract (`test/registrationTerms.test.ts`), attached beside the NameClaim whenever the resolved
-  oxide manifest carries a controller. The reduced schedule (`ACCOUNT_WAIVED_REGISTRATION_*`, 0/0 by
-  default) is quoted while `ACCOUNT_FREE_WAIVER_MAX` (0 by default) still has room, the standard one
-  (`ACCOUNT_REGISTRATION_*`, mandatory once a controller exists) after. `terms_grants` persists
-  nonce and amounts per name, so a re-sign reproduces the original quote under a fresh deadline
-  rather than minting a second live nonce — the contract's nonce is single-use and a separate
-  namespace from the domain-auth nonce.
+  oxide manifest carries a controller. The reduced schedule (`ACCOUNT_REGISTRATION_EARNED_MIN`
+  mandatory alongside the standard one; `ACCOUNT_REGISTRATION_EARNED_FEE` optional, defaulting to
+  the registration sweep fee) is quoted while `ACCOUNT_FREE_WAIVER_MAX` (0 by default) still has
+  room, the standard one (`ACCOUNT_REGISTRATION_FEE` and `_MIN`) after. A redeemed golden ticket
+  buys its own schedule out of the same cap (`ACCOUNT_GOLDEN_TICKET_FEE` / `ACCOUNT_GOLDEN_TICKET_MIN`:
+  the sweep fee and 0 by default); `ACCOUNT_GOLDEN_TICKET_PAUSED=1` stops issuing tickets while
+  redeemed ones keep their schedule. Every signed fee must reach `ACCOUNT_REGISTRATION_SWEEP_FEE` or
+  boot fails. `terms_grants` persists nonce and amounts per name, so a re-sign reproduces the
+  original quote under a fresh deadline rather than minting a second live nonce — the contract's
+  nonce is single-use and a separate namespace from the domain-auth nonce.
 - ✅ **bootstrap-key credential gate** (`src/gating/bootstrapKeyCredential.ts`) — the sole
   `/domain/sign` gate. The wallet's own bootstrap key signs the request preimage directly (a raw
   ECDSA signature recovered with `viem`'s `recoverAddress`); no session mint, no stored key
@@ -127,6 +131,32 @@ Load-bearing details:
   thrown before the ledger is touched so no attempt is consumed, bridged through RPC blips by a ~60s
   last-good staleness cache.
 
+## Reservation lookup
+
+`POST /domain/reservation` answers "which names has this key claimed?" A passkey yields two
+candidate wallet keys, and a browser that has never held the account opens one only when an outside
+record names it. Before a claim is registered on-chain, and when the launch campaign never saw the
+signup, this ledger is the only record that does.
+
+- **Body** `{ keyId, timestamp }` (unix seconds), signed like `/domain/sign` but over
+  `OBSIDION_ACCT_AUTH_V1:DOMAIN_RESERVATION:<subject>:<timestamp>`. A timestamp more than 300s from
+  this server's clock is a 401: the preimage carries no nonce, so the bound is what keeps a captured
+  lookup from being replayed forever. An unsigned request is a 401 `missing credentials`, which is
+  also how a rollout checks the route is live.
+- **Reply** `{ nameHashes, issued }`: the `name_hash` of every `domain_claims` row under the
+  verified key, whatever its status or deadline, until the retention sweep removes it; and
+  `issued`, one `{ nameHash, hold: { deadline } }` per live `name_reservations` hold the key has
+  that a signed claim stamped `issued_at`, with the hold's end in unix seconds. That list is what
+  the launch campaign trusts when it records a reservation its own write missed, end included. The
+  stamp lives as long as the hold (a claim row is swept after about a day, a hold after its 7 days),
+  is null for a hold whose sign never finished, and resets when another key takes the name over; a
+  lapsed hold is left out, stamped or not, since the name is anyone's past its deadline. It reads
+  nothing else and writes nothing.
+- **Limits**: the `onboarding-requests` ceiling it shares with `/domain/sign`, never the name budget.
+  `FREEZE` refuses it like any POST.
+- Under `IS_TEST_MODE` the gate is a pass-through, so the route becomes an unsigned lookup by the
+  caller's `keyId`. The same switch already opens `/domain/sign`; never set it on a real tier.
+
 ## Rate limiting
 
 Counters live in Postgres (`rate_limit_counters`, migration 007), shared by every replica — so
@@ -134,7 +164,7 @@ scaling the service out does not multiply the budget by the replica count.
 
 Two ceilings on `/domain/sign`, both keyed on the viewer address (pre-gate — the device keyId is
 caller-supplied and untrusted until the gate verifies it): `onboarding-gated`, 2 names / 10min, and
-`onboarding-requests`, 40 requests / 10min.
+`onboarding-requests`, 40 requests / 10min. `/domain/reservation` counts against the second only.
 
 The name budget buys distinct names, not requests. A viewer coming back for a name it was already
 charged for — a re-issued claim, a reload, a resumed ceremony — is waved through, so no client can

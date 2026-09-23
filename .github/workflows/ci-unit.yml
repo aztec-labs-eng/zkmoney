@@ -1,11 +1,8 @@
-name: CI — Unit + Isolation Tests
+name: CI — Mobile Unit Tests
 
-# Four unrelated suites share one matrix because they share one setup shape; the per-suite
-# flags gate the extra steps only some of them need.
-#
-# Reached only through ci.yml, which owns the triggers and the path and draft gating — a
-# direct trigger here would double every run.
-
+# The root package graph owns every non-mobile canonical task. This workflow exists only for the
+# nested mobile workspace, whose independent lockfile and platform overrides keep it outside that
+# graph until mobile is normalized separately.
 on:
   workflow_call:
     secrets:
@@ -13,119 +10,19 @@ on:
         required: true
 
 concurrency:
-  group: ci-unit-${{ github.ref }}
+  group: ci-mobile-unit-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: ${{ matrix.suite.name }}
-    runs-on: ubuntu-latest
+  wallet:
+    name: wallet-mobile (Vitest)
+    runs-on: gantry-x64-8cpu
     timeout-minutes: 30
-
-    strategy:
-      fail-fast: false
-      matrix:
-        suite:
-          # ── Backend services ─────────────────────────────────────────────
-          # Node-only — no Aztec, Foundry or oxide submodule.
-          - name: config-client
-            build_core: true
-            run: cd packages/config-client && pnpm test && pnpm typecheck:test
-
-          # ── Browser passkey policy ───────────────────────────────────────
-          # The leaf both web fronts run their passkey rules from (the web wallet and the launch
-          # campaign). Its isolation test reads the built dist, so the lane builds first.
-          - name: passkey-web
-            build_core: true
-            run: cd packages/passkey-web && pnpm build && pnpm test && pnpm typecheck:test
-
-          - name: config-service-host
-            build_core: true
-            # `build` is this package's typecheck (tsc --noEmit) — the sandbox-profile generator has
-            # no other gate.
-            run: cd packages/backend/config-service && pnpm test && pnpm build
-
-          # Boot-time plumbing every backend service loads before it serves: the SSM secrets
-          # loader and the fail-closed FPC password check. Node-only, no workspace build.
-          - name: service-runtime
-            run: cd packages/service-runtime && pnpm test && pnpm typecheck
-
-          - name: oidc-jwk-cron
-            run: cd packages/backend/oidc-jwk-cron && pnpm test
-
-          - name: zkmoney-api
-            run: pnpm --filter @obsidion/service-runtime build && cd packages/backend/zkmoney-api && pnpm test
-
-          # Landing-page beacon privacy contract (jsdom over index.html).
-          - name: paylink-web
-            run: cd packages/paylink-web && pnpm test
-
-          # ── Core isolation ───────────────────────────────────────────────
-          # Verifies @obsidion/core dist/ does not transitively import
-          # @obsidion/contracts or @aztec/* runtime paths.
-          - name: core-isolation
-            build_core: true
-            run: node scripts/verify-core-isolation.mjs
-
-          # ── PRF salt pin ─────────────────────────────────────────────────
-          # The label and 32 bytes every wallet master key derives from live in
-          # core; this pins them, and their SHA-256 relationship, from the built output.
-          - name: core-prf-salt
-            build_core: true
-            run: pnpm --filter @obsidion/core test
-
-          # ── SDK Transfer.meta codec ──────────────────────────────────────
-          # Sandbox-free wire-format guard: the TLV encode/decode unit suite.
-          # needs_oxide only so the root install resolves the sdk's workspace deps.
-          - name: sdk-transfer-meta
-            needs_oxide: true
-            build_core: true
-            run: cd packages/sdk && CI=true pnpm exec vitest run transferMeta.test.ts
-
-          # ── PRF → MSK derivation ─────────────────────────────────────────
-          # The sdk's Fr derivation and passkey-web's bigint derivation are pinned to the same
-          # vectors in scripts/fixtures/mskPrfParity.json; this side asserts the real Fr.
-          - name: sdk-msk-prf
-            needs_oxide: true
-            build_core: true
-            run: cd packages/sdk && CI=true pnpm exec vitest run scripts/mskPrf.test.ts scripts/mskPrfReduction.test.ts
-
-          # ── Routing ──────────────────────────────────────────────────────
-          # A routing rule that stops firing looks exactly like a passing suite.
-          - name: metrics-environments
-            run: node --test scripts/metrics/*.test.mjs
-
-          - name: detect-domains
-            run: node --test .github/scripts/detect-domains.test.mjs
-
-          - name: check-manifest-factory
-            run: node --test .github/scripts/check-manifest-factory.test.mjs
-
-          - name: seed-envelope
-            run: node --test .github/scripts/publish-manifest.seed-envelope.test.mjs
-
-          # ── Web wallet edge function ─────────────────────────────────────
-          # The page gate, bridge exemption, and public metrics POST routes run at the edge;
-          # the rendered function is exercised here with the cloudfront module stubbed.
-          - name: web-wallet-viewer-request
-            run: node --test iac/modules/app-tier/modules/web-wallet/function/viewer-request.test.mjs
-
-          # ── Mobile wallet ────────────────────────────────────────────────
-          # Needs the oxide submodule + Foundry: vitest aliases @obsidion/sdk to source,
-          # which reaches @oxide/oxide-client's compiled dest/ through its exports map.
-          - name: mobile-wallet (vitest)
-            needs_oxide: true
-            needs_foundry: true
-            build_core: true
-            build_oxide: true
-            run: cd packages/mobile/wallet-mobile && pnpm test
-            run_mobile_install: true
 
     steps:
       - uses: actions/checkout@v4
 
       - name: Init oxide submodule
-        if: matrix.suite.needs_oxide == true
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh
@@ -139,10 +36,8 @@ jobs:
         uses: pnpm/action-setup@v4
 
       - name: Install Foundry
-        if: matrix.suite.needs_foundry == true
         uses: foundry-rs/foundry-toolchain@v1
         with:
-          # Authenticated GitHub API rate limit (1000 req/h vs anonymous 60 req/h).
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup pnpm store
@@ -152,25 +47,20 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.STORE_PATH }}
-          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          key: pnpm-store-${{ hashFiles('pnpm-lock.yaml', 'packages/mobile/pnpm-lock.yaml') }}
           restore-keys: pnpm-store-
 
       - name: Install root workspace
         run: pnpm install --frozen-lockfile
 
       - name: Install mobile nested workspace
-        if: matrix.suite.run_mobile_install == true
         working-directory: packages/mobile
         run: pnpm install --frozen-lockfile
 
-      - name: Build vendor @oxide/* (oxide-client, tee)
-        if: matrix.suite.build_oxide == true
-        # Mirrors the prebuild hook in packages/sdk/package.json.
-        run: node scripts/build-oxide-tee.mjs
+      - name: Build mobile test prerequisites
+        run: |
+          node scripts/build-oxide-tee.mjs
+          pnpm --filter @obsidion/core build
 
-      - name: Build @obsidion/core
-        if: matrix.suite.build_core == true
-        run: pnpm --filter @obsidion/core build
-
-      - name: ${{ matrix.suite.name }} — run
-        run: ${{ matrix.suite.run }}
+      - name: Run mobile wallet tests
+        run: cd packages/mobile/wallet-mobile && pnpm test

@@ -1,6 +1,9 @@
 import { Modal } from "../../ui/Modal"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { Link } from "react-router-dom"
+import { useDepositAdmission } from "../identity/admission"
 import type { Address } from "viem"
+import type { RegistrationKind } from "@obsidion/core/types"
 import { useAztecContext, useScreener, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { readSweepEvents } from "@obsidion/sdk"
 import {
@@ -28,7 +31,8 @@ import { GateStep } from "../identity/PhoneSteps"
 import { reusePasskeyAccount } from "./oxideOnboarding"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrationSweep"
-import type { RegistrationTerms } from "./registrationTerms"
+import type { RegistrationTerms, SweepDeductions } from "./registrationTerms"
+import { registrationNeedsRefund, useRegistrationRefunded } from "./registrationQuoteRecovery"
 import { DepositAddressRow, DepositPayBlock } from "./steps/DepositAddress"
 import type { RegistrationFunding } from "./registrationFunding"
 
@@ -77,32 +81,55 @@ export function RegistrationDepositDetailModal({
   record,
   terms,
   funding,
+  sweepFee,
+  deductions,
   amount,
   deposited,
   feeLabel,
-  skimLabel,
   cutLabel,
   pay,
   onClose,
 }: {
   record: PendingRegistrationRecord
   terms: RegistrationTerms | null
-  funding?: RegistrationFunding
+  /** Undefined while the funding read is out; null when nothing reached the address. The gross row
+   *  waits for a value. */
+  funding?: RegistrationFunding | null
+  /** The relayer's cut on a sweep, and the portal's. Undefined until they are known; the refund
+   *  verdict waits on them rather than guessing. */
+  sweepFee?: bigint
+  deductions?: SweepDeductions
   /** Headline figure, as the feed row shows it: the credit the sweep produces. */
   amount: string
   /** What the sender actually put at the address (gross), when known. */
   deposited?: string
-  /** The fee the deposit covers, or "Waived". */
-  feeLabel: string
-  /** The bridge's sweep skim, once the deposit covers the total. */
-  skimLabel?: string
+  /** The fee the deposit covers; an earned tag's says the tag price was waived. Absent until the
+   *  schedule that prices it is known. */
+  feeLabel?: string
   /** Portal cut that funds sponsored gas. */
   cutLabel?: string
   /** Set while the address still needs funds: renders the pay QR + address inline. */
-  pay?: { token: Address; chainId: number; total: bigint; tokenSymbol: string }
+  pay?: {
+    token: Address
+    chainId: number
+    total: bigint
+    tokenSymbol: string
+    kind?: RegistrationKind
+  }
   onClose: () => void
 }) {
-  const status = registrationDepositStatus(record)
+  const depositAdmitted = useDepositAdmission(record)
+  const refunded = useRegistrationRefunded(record)
+  const needsRefund = registrationNeedsRefund(
+    record,
+    terms,
+    depositAdmitted || refunded,
+    sweepFee,
+    deductions?.fpcCut,
+  )
+  const status = needsRefund
+    ? { label: "Refund needed for earned price", badge: "pending" as const }
+    : registrationDepositStatus(record)
   const fundingTxHash = record.fundingTxHash ?? funding?.txHash
   const sweepTxHash = useSweepTx(record)
   return (
@@ -134,16 +161,29 @@ export function RegistrationDepositDetailModal({
       {record.sweptAt !== undefined && (
         <ConfirmationSheetDetailRow label="Swept" value={whenLabel(record.sweptAt)} />
       )}
-      <ConfirmationSheetDetailRow
-        label="Deposited"
-        value={deposited ?? amount.replace(/^\+/, "")}
-      />
-      <ConfirmationSheetDetailRow label="Registration fee" value={feeLabel} />
-      {skimLabel && <ConfirmationSheetDetailRow label="Deposit fee" value={skimLabel} />}
-      {cutLabel && <ConfirmationSheetDetailRow label="Gas sponsorship" value={cutLabel} />}
+      {deposited === undefined ? (
+        <DetectingRow label="Deposited" />
+      ) : (
+        <ConfirmationSheetDetailRow
+          label="Deposited"
+          value={<span data-testid="registration-detail-deposited">{deposited}</span>}
+        />
+      )}
+      {feeLabel && (
+        <ConfirmationSheetDetailRow
+          label="Registration fee"
+          value={<span data-testid="registration-detail-fee">{feeLabel}</span>}
+        />
+      )}
+      {cutLabel && (
+        <ConfirmationSheetDetailRow
+          label="Gas sponsorship"
+          value={<span data-testid="registration-detail-cut">{cutLabel}</span>}
+        />
+      )}
       {terms && terms.deadline > 0 && (
         <ConfirmationSheetDetailRow
-          label="Reserved until"
+          label="Amount held until"
           value={whenLabel(terms.deadline * 1000)}
         />
       )}
@@ -166,9 +206,9 @@ export function RegistrationDepositDetailModal({
       {sweepTxHash && (
         <HashRow label="Sweep transaction" hash={sweepTxHash} url={l1TxUrl(sweepTxHash)} />
       )}
-      {pay && (
+      {pay && !depositAdmitted && !needsRefund && (
         <div style={{ marginTop: 16 }}>
-          <DepositAddressRow address={record.sipaAddress as Address} />
+          <DepositAddressRow address={record.sipaAddress as Address} kind={pay.kind} />
           <DepositPayBlock
             address={record.sipaAddress as Address}
             token={pay.token}
@@ -180,7 +220,23 @@ export function RegistrationDepositDetailModal({
       <p className="zkm-type-body-sm" style={{ color: "var(--text-secondary)", marginTop: 12 }}>
         The sweep registers the name and bridges what is left after the fee into this wallet.
       </p>
-      {canManualRegistrationSweep(record) && <ManualSweepAction record={record} />}
+      {(depositAdmitted || refunded) && record.phase === "awaiting_deposit" && (
+        <p className="zkm-type-body-sm" style={{ color: "var(--text-secondary)", marginTop: 12 }}>
+          {needsRefund
+            ? refunded
+              ? "This deposit was recovered. Register again at the earned price."
+              : "Your wallet is open. Recover this deposit before registering at the earned price. Do not send more to this address."
+            : "Your deposit opened the wallet. Registration is still pending. Do not send another deposit."}{" "}
+          <Link to={`/claim/${record.tag}?recovery=1`} onClick={onClose}>
+            {needsRefund
+              ? refunded
+                ? "Register at earned price"
+                : "Recover registration deposit"
+              : "Check registration status"}
+          </Link>
+        </p>
+      )}
+      {!needsRefund && canManualRegistrationSweep(record) && <ManualSweepAction record={record} />}
     </Modal>
   )
 }
@@ -195,12 +251,20 @@ const SWEEP_STAGE_LABELS: Record<L1ExitStage, string> = {
  * The small escape hatch: submit the registration sweep yourself instead of waiting for a relayer.
  * One passkey assertion recovers the keys; manual skips the relayer, never the fee.
  */
-function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
+export function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
   const { obsidionWallet } = useAztecContext()
   const screener = useScreener()
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
-  // Closing the modal is the user's cancel: a sign-in still short of its keys must not go on to sweep.
-  useEffect(() => cancelGate, [cancelGate])
+  // Closing the modal is the user's cancel: a sign-in still short of its keys must not go on to
+  // sweep, whether it is at a prompt or adopting the key this tab already holds.
+  const op = useRef<AbortController | undefined>(undefined)
+  useEffect(
+    () => () => {
+      cancelGate()
+      op.current?.abort()
+    },
+    [cancelGate],
+  )
   const [stage, setStage] = useState<"idle" | "destination" | "passkey" | L1ExitStage>("idle")
   const [destination, setDestination] = useState("")
   const [notice, setNotice] = useState<string>()
@@ -222,7 +286,15 @@ function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
     }
     try {
       setStage("passkey")
-      const keys = await reusePasskeyAccount(obsidionWallet, record.l2Address, undefined, gate)
+      op.current?.abort()
+      op.current = new AbortController()
+      const keys = await reusePasskeyAccount(
+        obsidionWallet,
+        record.l2Address,
+        undefined,
+        gate,
+        op.current.signal,
+      )
       const opts = isDesktopL1SubmitActive() ? { destination: destination as Address } : {}
       // The paid address (typed destination or the connected account) is only known once the
       // channel resolves, so it is screened at submit rather than in the form.

@@ -4,9 +4,12 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
     />
-    <meta name="theme-color" content="#070707" />
+    <!-- Chromium browsers tint their chrome with this. Safari 26 ignores it and samples a fixed
+         element at the viewport edge instead, which #tint below exists to be. Both carry the
+         colour the top of the app shows. -->
+    <meta name="theme-color" content="#49087e" />
     <meta name="color-scheme" content="dark" />
     <title>zk.money</title>
     <link rel="preload" as="font" type="font/ttf" href="/fonts/Sen-VariableFont.ttf" crossorigin />
@@ -25,15 +28,30 @@
       html,
       body {
         margin: 0;
-        background: #070707;
         color-scheme: dark;
         -webkit-text-size-adjust: 100%;
         touch-action: manipulation;
+        background: #070707;
         font-family: "Sen", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      /* Safari 26 tints its toolbars from the background-color of fixed elements at the viewport
+         edge and ignores the theme-color meta. This strip is here to be that element and nothing
+         else: it carries the colour the top of the app shows, and the app's own opaque surface
+         paints over it, so it is never seen. */
+      #tint {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 1px;
+        background: #49087e;
+        pointer-events: none;
+        z-index: -1;
       }
     </style>
   </head>
   <body>
+    <div id="tint" aria-hidden="true"></div>
     <div id="root"></div>
     <script type="module" src="/src/boot.tsx"></script>
   </body>

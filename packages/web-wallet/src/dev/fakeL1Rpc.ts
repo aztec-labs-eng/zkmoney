@@ -12,11 +12,16 @@ import { encodeAbiParameters, toFunctionSelector, type Address, type Hex } from 
 /** The demo's L1 EOA — connected wallet, transaction sender, recovery destination and tip target. */
 export const DEMO_L1_ACCOUNT = "0x7c4a1b9d2ef3a5b60c81de4f72a93b5c6d0e8f14" as Hex
 
-/** What `balanceOf` reports for a deposit address, so both exits' balance guards pass. */
+/** What `balanceOf` reports for a deposit address: clears the fee and the cut below by enough that
+ *  both exits' balance guards pass. */
 export const DEMO_SIPA_BALANCE = 2_500_000_000_000_000_000n
 
-/** The implementation's `depositFee()` — under the balance above, so a demo deposit reads sweepable. */
-export const DEMO_DEPOSIT_FEE = 1_000_000_000_000_000n
+/** The implementation's `depositFee()` — the relayer's sweep fee, at the deployed figure. */
+export const DEMO_DEPOSIT_FEE = 250_000_000_000_000_000n
+
+/** The portal's `FPC_FUNDING_CUT()`, at the figure every oxide deployment profile carries. Skimmed
+ *  beside the sweep fee, so a deposit has to clear both to be sweepable. */
+export const DEMO_FPC_FUNDING_CUT = 100_000_000_000_000_000n
 
 /** What `SIPAFactory.{deposit,registration}ImplementationFor` answers; only its shape matters here. */
 const DEMO_SIPA_IMPLEMENTATION = 0x5117a0000000000000000000000000000000119en
@@ -36,16 +41,36 @@ const BLOCK_TIME_MS = 2_000
 
 const SELECTOR = {
   depositFee: toFunctionSelector("depositFee()"),
+  fpcFundingCut: toFunctionSelector("FPC_FUNDING_CUT()"),
   implementationFor: toFunctionSelector("implementationFor(address,uint8)"),
   predictSIPA: toFunctionSelector("predictSIPA(address,bytes32,address,uint256,bool)"),
   isWithdrawalSpent: toFunctionSelector("$isWithdrawalSpent(bytes32)"),
   decimals: toFunctionSelector("decimals()"),
   symbol: toFunctionSelector("symbol()"),
+  balanceOf: toFunctionSelector("balanceOf(address)"),
 }
 
 /** The deposit token's ERC-20 metadata, as the deposit screens read it off L1. */
 export const DEMO_TOKEN_DECIMALS = 18
 export const DEMO_TOKEN_SYMBOL = WALLET_TOKEN_SYMBOL
+
+/**
+ * The picker's non-manifest tokens, at the addresses `MAINNET_TOKENS` lists. Without these every
+ * read answers the manifest token's 18 decimals and symbol, and a USDC row reads as DAI.
+ */
+export const DEMO_L1_TOKENS: Record<string, { decimals: number; symbol: string; balance: bigint }> =
+  {
+    "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48": {
+      decimals: 6,
+      symbol: "USDC",
+      balance: 4_210_500_000n,
+    },
+    "0xdac17f958d2ee523a2206206994597c13d831ec7": {
+      decimals: 6,
+      symbol: "USDT",
+      balance: 1_875_250_000n,
+    },
+  }
 
 /**
  * `recipientCommitment → SIPA address` for the seeded deposits, so `predictSIPA` reproduces each
@@ -70,13 +95,22 @@ function randomHex(bytes: number): Hex {
 }
 
 /**
- * The reads the exits and the deposit screens make, dispatched on the selector. An unrecognised one
- * answers the SIPA balance — a harmless default for a bare `uint256`, and wrong for anything else,
- * so every non-`uint256` return has to be dispatched explicitly.
+ * The reads the exits and the deposit screens make, dispatched on the selector and, for a picker
+ * token, on the address it was sent to. An unrecognised one answers the SIPA balance, which is a
+ * harmless default for a bare `uint256` and wrong for anything else, so every non-`uint256` return
+ * has to be dispatched explicitly.
  */
-function contractRead(data?: Hex): Hex {
+function contractRead(data?: Hex, to?: string): Hex {
   const selector = data?.slice(0, 10)
+  const token = to ? DEMO_L1_TOKENS[to.toLowerCase()] : undefined
+  if (token) {
+    if (selector === SELECTOR.decimals) return word(BigInt(token.decimals))
+    if (selector === SELECTOR.symbol)
+      return encodeAbiParameters([{ type: "string" }], [token.symbol])
+    if (selector === SELECTOR.balanceOf) return word(token.balance)
+  }
   if (selector === SELECTOR.depositFee) return word(DEMO_DEPOSIT_FEE)
+  if (selector === SELECTOR.fpcFundingCut) return word(DEMO_FPC_FUNDING_CUT)
   // The demo serves one implementation for every intent, so the intent argument is not read.
   if (selector === SELECTOR.implementationFor) return word(DEMO_SIPA_IMPLEMENTATION)
   if (selector === SELECTOR.decimals) return word(BigInt(DEMO_TOKEN_DECIMALS))
@@ -195,8 +229,10 @@ export function createL1RpcHandler(chainId: number): RpcHandler {
       // deploy-and-sweep-through-Multicall3 branch.
       case "eth_getCode":
         return "0x"
-      case "eth_call":
-        return contractRead((params[0] as { data?: Hex } | undefined)?.data)
+      case "eth_call": {
+        const call = params[0] as { data?: Hex; to?: string } | undefined
+        return contractRead(call?.data, call?.to)
+      }
       case "eth_sendTransaction":
       case "eth_sendRawTransaction": {
         const hash = randomHex(32)

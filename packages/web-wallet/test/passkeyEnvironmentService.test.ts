@@ -40,12 +40,39 @@ describe("passkey environment collection in the auth service", () => {
     expect(created.prfAaguid).toBe(ICLOUD)
     expect(last()).toEqual({
       aaguid: ICLOUD,
+      attachment: "cross-platform",
       osFamily: "macos",
       osVersionReported: "10.15.7",
       browserFamily: "safari",
       browserVersionReported: "26.0",
       posture: "laptop",
     })
+  })
+
+  it("keeps the label the browser reported even when the driver corrects it", async () => {
+    stubBrowser()
+    const ceremony = new FakePasskeyCeremony({
+      route: "cross-device",
+      aaguid: ICLOUD,
+      transports: ["hybrid", "internal"],
+      attachment: "platform",
+    })
+    const service = new WebAlphaAuthService({
+      storage: new MemoryStorage(),
+      rpId: "localhost",
+      ceremony,
+      posture: () => "laptop",
+      misreportsCrossDevice: () => true,
+    })
+    const created = await service.createPasskey("@alice")
+    await flush()
+    expect(created.prfSlot).toBe("first")
+    expect(last()?.attachment).toBe("platform")
+    expect(last()?.transports).toEqual(["hybrid", "internal"])
+    // A sign-in that follows keeps what the creation reported.
+    await service.recoverPasskey({ credentialId: created.credentialId })
+    await flush()
+    expect(last()?.attachment).toBe("platform")
   })
 
   it("a creation that needs the chained assertion still records the creation's manager id", async () => {
@@ -67,7 +94,7 @@ describe("passkey environment collection in the auth service", () => {
     const ceremony = new FakePasskeyCeremony({ route: "cross-device", aaguid: ICLOUD })
     const service = laptop(ceremony)
     const created = await service.createPasskey("@alice")
-    await service.recoverPasskey(created.credentialId)
+    await service.recoverPasskey({ credentialId: created.credentialId })
     await flush()
     expect(last()?.aaguid).toBe("unknown")
 
@@ -79,7 +106,7 @@ describe("passkey environment collection in the auth service", () => {
       prfAaguid: created.prfAaguid,
       isMskRoot: true,
     })
-    await service.recoverPasskey(created.credentialId)
+    await service.recoverPasskey({ credentialId: created.credentialId })
     await flush()
     expect(last()?.aaguid).toBe(ICLOUD)
   })
@@ -112,7 +139,7 @@ describe("passkey environment collection in the auth service", () => {
     expect(last()).toMatchObject({ aaguid: ICLOUD, posture: "laptop" })
   })
 
-  it("an assertion the route refuses is still recorded, from the credential's record", async () => {
+  it("an assertion this computer's own copy answers is recorded from the credential's record", async () => {
     stubBrowser()
     const ceremony = new FakePasskeyCeremony({ route: "cross-device", aaguid: ICLOUD })
     const service = laptop(ceremony)
@@ -125,10 +152,10 @@ describe("passkey environment collection in the auth service", () => {
       prfAaguid: GPM,
       isMskRoot: true,
     })
+    // A laptop sign-in admits the local copy; the provider id still comes from the record, since an
+    // assertion carries none.
     ceremony.opts.route = "local"
-    await expect(service.recoverPasskey(created.credentialId)).rejects.toMatchObject({
-      name: "PhoneRequiredError",
-    })
+    await service.recoverPasskey({ credentialId: created.credentialId })
     await flush()
     expect(last()).toMatchObject({ aaguid: GPM, posture: "laptop" })
   })
@@ -141,7 +168,9 @@ describe("passkey environment collection in the auth service", () => {
     const service = laptop(ceremony)
     const created = await service.createPasskey("@alice")
     expect(created.prfSlot).toBe("first")
-    await expect(service.recoverPasskey(created.credentialId)).resolves.toMatchObject({
+    await expect(
+      service.recoverPasskey({ credentialId: created.credentialId }),
+    ).resolves.toMatchObject({
       credentialId: created.credentialId,
     })
     expect(last()).toBeNull()

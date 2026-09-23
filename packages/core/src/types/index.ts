@@ -64,6 +64,7 @@ export interface ContractServiceOptions {
    * compilation (the dual-stack mobile app supplies its vendored v4 set).
    */
   resolveGenerationArtifact?: (contract: ContractName) => unknown | null
+  resolveClassArtifact?: (classId: string) => Promise<ContractArtifact>
   onL1AddressesLoaded?: (addresses: { token: string; portal: string }) => void
 }
 
@@ -128,6 +129,11 @@ export interface OxideEnvTuple {
    * guard (an older tuple is never applied over a newer one).
    */
   timestamp: string
+  /**
+   * The entry's `deployedAt` — when this deployment came into existence. Republishing advances
+   * `timestamp` and leaves this alone, so an L1 scan for the deployment starts here.
+   */
+  deployedAt: string
   /** L1 TEE portal address (20-byte hex). */
   portal: string
   /** L1 chain id as a decimal string. */
@@ -153,6 +159,8 @@ export interface OxideEnvTuple {
   ensDomain?: string
   /** SIPA stealth-deposit surface; `pool`, `subsidyManager`, `l2SipaBroadcaster` roll per deployment. */
   sipaFactory?: string
+  sipaRecoveryProtocol?: "legacy-eoa" | "account"
+  withdrawalProtocol?: "legacy" | "l1-operation"
   /** The latest CCIP resolution module (`NameRegistry.resolver`) — the `resolve` target. */
   sipaResolver?: string
   /** The blessed RegistrationController — the payment-policy contract holding the registration
@@ -238,6 +246,14 @@ export { AUTH_TYPE } from "../constants/index.js"
  * the mobile PRF layer agree on the same union.
  */
 export type PrfSlot = "first" | "second"
+
+/**
+ * Which device answers a laptop sign-in or unlock. The user picks one on every laptop ceremony:
+ * `this-device` admits the browser's own synced passkey, `phone` scans a QR to the phone, and
+ * `security-key` uses a roaming hardware key. Shared here so the recovery requests, the SDK's
+ * `createPasskey` options and the web screens agree on one union without a layering break.
+ */
+export type SignInRoute = "this-device" | "phone" | "security-key"
 
 // ── Cross-cutting transaction/UI enum types ──────────────────────────
 
@@ -338,6 +354,21 @@ export type AccountTransactionResult = {
   txHash: Promise<string>
 }
 
+// ── Pending tx record ────────────────────────────────────────────────
+
+/**
+ * The lifecycle's receipt probe. The wallet writes one right after a successful node submit so the
+ * activity row can flip to mined or dropped, and it survives restarts. Evicted at
+ * `min(expiresAtMs, submittedAt + MAX_TX_LIFETIME_MS)` plus the read-side clock-skew margin.
+ */
+export interface PendingTxRecord {
+  readonly txHash: string
+  /** Kernel `expirationTimestamp` in ms, capped at `MAX_TX_LIFETIME_MS` past submit. */
+  readonly expiresAtMs: number
+  /** Wall-clock at submission. */
+  readonly submittedAt: number
+}
+
 // ── Pure-data paylink commitment / claim types ─
 // Types whose import chains stay clean (only @aztec/* in type position) live
 // here. Types carrying SDK-local runtime references stay in @obsidion/sdk's
@@ -427,7 +458,14 @@ export type {
 // Version-agnostic contract each generation's adapter implements.
 export type { GenerationStack, FrozenNotesEnumeration } from "./generationStack.js"
 
-export type { RegistrationIntent, UserRecord, K1PointArg } from "./registration.js"
+export type {
+  RegistrationIntent,
+  UserRecord,
+  K1PointArg,
+  RegistrationKind,
+  RegistrationSchedule,
+  RegistrationPricing,
+} from "./registration.js"
 
 // ── Local config ─────────────────────────────────────────────────────
 // Declared next to LOCAL_CONFIG_DEFAULTS in ./constants; re-exported here so

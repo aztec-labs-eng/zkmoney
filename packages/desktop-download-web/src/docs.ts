@@ -111,6 +111,8 @@ export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Re
       markdown: docsHowItWorksMd,
       nav: { group: "Run zk.money locally", label: "How the local app works" },
     },
+    // Top level, not under /docs: the Privacy Policy's own text sends readers to
+    // docs.zk.money/terms, and a later move to zk.money/terms needs no path change.
     "/privacy-policy": {
       title: "Privacy Policy — zk.money",
       markdown: docsPrivacyPolicyMd,

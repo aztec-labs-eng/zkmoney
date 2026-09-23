@@ -50,7 +50,7 @@ iac/
                               # referenced only by app-tier:
         core/                 #   shared foundation: VPC, ALB, RDS, ECS cluster, bastion-adjacent SGs
         address-registry/     #   S3 + CloudFront for addresses/<version>.json
-        config-service/       #   S3 + CloudFront for profiles/<profileId>.json
+        config-service/       #   S3 + CloudFront for profiles/<generation>/{<version>,current}.json
     lib/                      # generic single-concern primitives — the reusable vocabulary;
                               # any root or module may consume them, composition happens above:
                               #   ecs-service, eventbridge-cron-task, lambda-function,
@@ -131,8 +131,7 @@ scripts take the root and derive its state key the same way `iac/scripts/tf.sh` 
 derive the partial backend config and `-var environment` from the tier, so tier and root are the
 only variables anywhere in the path. Neither `ci-infra.yml` job
 takes an input: reaching the workflow is the gate.
-`detect-domains.mjs` carries one `iac` flag. `.github/scripts/tf-check.sh` format-checks all of
-`iac/` recursively and validates five roots, including the campaign and all account roots.
+The package planner treats `iac/` as an explicit external target because Terraform is not a pnpm package. `.github/scripts/tf-check.sh` format-checks all of `iac/` recursively and validates five roots, including the campaign and all account roots.
 
 - **`check`** — `fmt -check -recursive iac/`, then `init -backend=false` + `validate` on
   `zkmoney-app`, `accounts/dev`, `accounts/staging`, `accounts/prod`, and `launch-campaign`.

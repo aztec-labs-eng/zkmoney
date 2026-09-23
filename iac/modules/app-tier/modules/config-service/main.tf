@@ -1,6 +1,7 @@
-# S3 + CloudFront static store for public wallet config profiles (profiles/<profileId>.json),
-# populated by the publish CLI, NOT by Terraform. Profiles are MUTABLE documents (a cutover appends
-# a version), so the cache policy holds TTLs short and the publisher invalidates the exact path.
+# S3 + CloudFront static store for public wallet config profiles: one document per version at
+# profiles/<generation>/<version>.json and a mutable current.json beside them, populated by the deploy's
+# publisher, NOT by Terraform. The cache policy holds TTLs short because current is rewritten on a
+# cutover and a same-commit deploy retry may correct its allocated version in place.
 
 resource "aws_s3_bucket" "this" {
   bucket = var.bucket_name
@@ -94,7 +95,7 @@ resource "aws_cloudfront_distribution" "this" {
   price_class     = "PriceClass_100"
 
   # No default_root_object: a profile fetch is always an explicit
-  # profiles/<id>.json — there is deliberately no "default profile".
+  # profiles/<generation>/current.json — there is deliberately no "default profile".
 
   origin {
     domain_name              = aws_s3_bucket.this.bucket_regional_domain_name

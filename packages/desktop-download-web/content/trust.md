@@ -17,10 +17,8 @@ This page tells you what zk.money protects and what it does not. For who can see
 
 ## What zk.money protects against
 
-No zk.money or Oxide service holds your signing key, and no service or operator in the zk.money
-system can move your funds without a signature from your device. An operator, such as an Oxide
-enclave, a relayer, or an Aztec node, can decline to take part in your transaction, but no operator
-can spend funds for you.
+No zk.money or Oxide service holds your signing key. Every service in the system can refuse to
+participate in your transaction, but no service can move your funds for you.
 
 The contracts on Ethereum cannot be changed once they are deployed. There is no upgrade function.
 There is no function that lets any person take your funds out of the portal.
@@ -75,7 +73,7 @@ account service signs your name claim.
 
 Three more can stop funds you already hold. A screening service checks the Ethereum address you
 withdraw to; zk.money runs that check before it submits anything, and stops the withdrawal if the
-address fails or the service is silent. Oxide's relayer applies the same policy when it finalises
+address fails or the service is silent. Oxide's relayer applies the same policy when it finalizes
 withdrawals. This is a check in the wallet and in the relayer's policy, not in the contracts: the
 portal holds no list of addresses, it accepts a signed withdrawal to any address, and anyone can
 send that last transaction. The service that publishes the contract addresses can point your wallet
@@ -97,17 +95,14 @@ signature, and anyone can send the bundle to Ethereum for you.
 **The contracts cannot change.** They are fixed at deployment. Nobody can upgrade them or alter
 their rules.
 
-**The software can change.** zk.money reaches you through a code repository, an app store account, a
-web deployment, or a domain. Anyone able to publish through one of those can put out a version that
-asks you to sign something harmful. A bad version cannot take your key, but you would be signing the
-transaction yourself, so fixed contracts do not help. Read what you sign.
+**The software can change.** Whoever controls how zk.money reaches you — the code repository, the
+app store account, the web deployment, or the domain — could push a version that asks you to sign
+something harmful. A bad version cannot take your key, but you would be signing the transaction
+yourself, so fixed contracts do not help. Read what you sign.
 
 **You can run it yourself.** zk.money Desktop serves the wallet from your own computer and points it
 at any Aztec node, Ethereum endpoint or enclave you name. Every Ethereum step is open to you too:
 register your own enclave, sweep your own deposit, finish your own withdrawal.
-
-<!-- TODO: link the published code, the contract addresses, the approved enclave measurement, and
-any audit here. The argument rests on "the published code". -->
 
 **A theft would need two failures at once.** A hostile enclave operator on its own cannot spend your
 funds, because your spending key never leaves your device. Taking funds out of the portal needs a
@@ -117,3 +112,7 @@ soundness fault in the Aztec Network *and* a compromised enclave at the same tim
 
 **If you lose your passkey, you lose the wallet.** Your key comes from the passkey and from nothing
 else. No copy is held anywhere, there is no escrow, and no one can restore your account.
+
+zk.money works that key out from your passkey each time you sign in, and holds it in your browser
+until you sign out. The key reads your balance and decrypts your notes.
+It cannot spend: every payment needs your passkey again.

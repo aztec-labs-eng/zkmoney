@@ -34,10 +34,13 @@ export function contentType(key: string): string {
   return CONTENT_TYPES[extname(key).toLowerCase()] ?? "application/octet-stream"
 }
 
-/** Hashed assets are immutable. index.html names the current hashes, so it is never cached. The
- * rest of the root (og.png, push-sw.js) revalidates on every request. */
+/** Hashed assets are immutable, as are the eligibility leaf hashes (named by their root, so a
+ * rotation is a new name). index.html names the current hashes, so it is never cached. The rest of
+ * the root (og.png, push-sw.js) revalidates on every request. */
 export function cacheControl(key: string): string {
-  if (key.startsWith("assets/")) return "public, max-age=31536000, immutable"
+  if (key.startsWith("assets/") || key.startsWith("eligibility/")) {
+    return "public, max-age=31536000, immutable"
+  }
   if (key === "index.html") return "no-cache, no-store, must-revalidate"
   return "no-cache, must-revalidate"
 }

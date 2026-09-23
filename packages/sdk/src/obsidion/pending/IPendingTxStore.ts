@@ -10,8 +10,7 @@
  *
  * Design note: the wallet imports only this interface (and `PendingTxRecord`
  * from `./types`); it never imports front-core. SDK→front-core layering is
- * preserved through interface symmetry, mirroring the existing
- * `MasterKeyProvider` pattern.
+ * preserved through interface symmetry.
  */
 
 import type { PendingTxRecord } from "./types.js"
@@ -53,10 +52,7 @@ export interface IPendingTxStore {
   /** List records past `expiresAtMs`. Used by the `expireAndTerminalize` sweep. */
   listExpired(): Promise<readonly PendingTxRecord[]>
 
-  /**
-   * Patch a subset of fields on an existing record. Used by Phase N+1 paylink
-   * flow to add `paylinkCiphertext` post-create. Returns true if patched.
-   */
+  /** Patch a subset of fields on an existing record. Returns true if patched. */
   patch(
     txHash: string,
     fields: Partial<Omit<PendingTxRecord, "txHash">>,

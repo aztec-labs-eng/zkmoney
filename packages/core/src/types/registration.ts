@@ -53,3 +53,24 @@ export interface RegistrationIntent {
   recipientCommitment: `0x${string}`
   namePortalRecipient: `0x${string}`
 }
+
+/** How a registration is priced: paid at the standard schedule, or a tag the campaign granted. */
+export type RegistrationKind = "standard" | "earned_tag"
+
+/**
+ * Two flags stand for a kind elsewhere: `reduced` on the claim server's signed terms, and
+ * `feeWaived` on what a wallet stores. Each means `earned_tag` when true and `standard` otherwise.
+ * `registrationKind()` is the one boundary that turns either flag into a kind.
+ */
+
+/** The minimum deposit and the fee the chain enforces for one kind. */
+export interface RegistrationSchedule {
+  min: bigint
+  fee: bigint
+}
+
+/** Everything that prices one kind of registration: the enforced schedule and the deposit asked for. */
+export interface RegistrationPricing extends RegistrationSchedule {
+  kind: RegistrationKind
+  ask: bigint
+}

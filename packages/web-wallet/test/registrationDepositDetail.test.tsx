@@ -1,4 +1,5 @@
 import React, { act } from "react"
+import { MemoryRouter } from "react-router-dom"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -35,7 +36,13 @@ vi.mock("../src/config/env", () => ({
   getConfig: () => ({ network: "testnet", l1Chain: { name: "Sepolia" }, l1ChainId: 11155111 }),
 }))
 vi.mock("../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({ readContract: async () => 0n, getLogs: async () => [], waitForTransactionReceipt: async () => ({ status: "success" }) }),
+  getOxideTuple: async () => ({}),
+  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
+  l1PublicClient: () => ({
+    readContract: async () => 0n,
+    getLogs: async () => [],
+    waitForTransactionReceipt: async () => ({ status: "success" }),
+  }),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -61,7 +68,7 @@ vi.mock("../src/features/onboarding/registrationSweep", async (importOriginal) =
   manualRegistrationSweep: h.manualRegistrationSweep,
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ probePhoneReach: async () => "unknown", useLaptopRoute: () => {} }),
+  getAuthService: () => ({ probePhoneReach: async () => "unknown" }),
 }))
 vi.mock("@obsidion/web-ds", () => ({
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
@@ -118,7 +125,9 @@ let container: HTMLDivElement
 let root: Root
 
 beforeEach(() => {
+  localStorage.clear()
   h.copied.length = 0
+  h.writeContract.mockClear()
   h.reusePasskeyAccount.mockReset()
   h.manualRegistrationSweep.mockReset().mockResolvedValue(`0x${"5e".repeat(32)}`)
   container = document.createElement("div")
@@ -133,7 +142,11 @@ afterEach(() => {
 
 const render = (node: React.ReactElement) =>
   act(() =>
-    root.render(<ScreeningProvider screener={passThroughScreener}>{node}</ScreeningProvider>),
+    root.render(
+      <MemoryRouter>
+        <ScreeningProvider screener={passThroughScreener}>{node}</ScreeningProvider>
+      </MemoryRouter>,
+    ),
   )
 const buttons = () => Array.from(container.querySelectorAll("button"))
 
@@ -181,8 +194,22 @@ describe("RegistrationDepositDetailModal", () => {
     terms: null,
     amount: "+11 DAI",
     feeLabel: "1 DAI",
+    // The row that opens this holds the reads; a zero cut is what this deployment answers.
+    sweepFee: 0n,
+    deductions: { fpcCut: 0n },
     onClose: () => {},
   }
+
+  /** What a campaign registration stores while it is quoted the standard schedule. */
+  const quotedTerms = (fee: string, earnedExpected: boolean) => ({
+    account: record().account,
+    tag: "taga",
+    deadline: 0,
+    fee,
+    minDeposit: String(5n * 10n ** 18n),
+    feeWaived: false,
+    ...(earnedExpected ? { earnedExpected: true } : {}),
+  })
 
   it("connects a wallet, then pays the exact amount from it, while the address still needs funds", async () => {
     const pay = {
@@ -228,28 +255,105 @@ describe("RegistrationDepositDetailModal", () => {
     h.l1.walletName = null
   })
 
-  it("itemizes gross, registration fee, and skim against the credited headline", () => {
+  it("removes payment controls when the promised deposit admits the wallet", async () => {
+    const original = record({
+      fee: "10000000000000000000",
+      sipaAddress: "0x00000000000000000000000000000000000000c5",
+    })
+    const pay = {
+      token: TOKEN as Hex,
+      chainId: 11155111,
+      total: 15n * 10n ** 18n,
+      tokenSymbol: "DAI",
+    }
+    render(
+      <RegistrationDepositDetailModal
+        record={original}
+        {...base}
+        terms={quotedTerms(original.fee!, true)}
+        amount="Deposit"
+        deposited="5 DAI"
+        pay={pay}
+      />,
+    )
+    expect(buttons().some((b) => b.textContent?.includes("Connect your wallet"))).toBe(true)
+    const { recordDepositAdmission } = await import("../src/features/identity/admission")
+    await act(async () => {
+      recordDepositAdmission(original, 5n * 10n ** 18n)
+    })
+    expect(buttons().some((b) => b.textContent?.includes("Connect your wallet"))).toBe(false)
+    expect(container.textContent).toContain("Recover this deposit")
+    expect(container.textContent).toContain("5 DAI")
+    act(() =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Copy deposit address"]')!.click(),
+    )
+    expect(h.copied).toContain(original.sipaAddress)
+    expect(container.querySelector("a[href='/claim/taga?recovery=1']")).not.toBeNull()
+    expect(h.writeContract).not.toHaveBeenCalled()
+    expect(container.querySelector("[data-testid='manual-sweep']")).toBeNull()
+  })
+
+  // The standard fee and the earned ask are one figure, so a registration nobody promised the
+  // earned price keeps its payment controls and is never offered a recovery it does not need.
+  it("keeps a standard registration on its own quote when the deposit admits the wallet", async () => {
+    const standard = record({
+      fee: String(5n * 10n ** 18n),
+      sipaAddress: "0x00000000000000000000000000000000000000c6",
+    })
+    render(
+      <RegistrationDepositDetailModal
+        record={standard}
+        {...base}
+        terms={quotedTerms(standard.fee!, false)}
+        amount="Deposit"
+        deposited="15 DAI"
+      />,
+    )
+    const { recordDepositAdmission } = await import("../src/features/identity/admission")
+    await act(async () => {
+      recordDepositAdmission(standard, 15n * 10n ** 18n)
+    })
+    expect(container.textContent).not.toContain("Recover this deposit")
+  })
+
+  it("itemizes gross, registration fee and gas sponsorship against the credited headline", () => {
     render(
       <RegistrationDepositDetailModal
         record={record({ fundedAt: Date.now() })}
         {...base}
         amount="+9.75 DAI"
         deposited="11 DAI"
-        skimLabel="0.25 DAI"
+        cutLabel="0.25 DAI"
       />,
     )
-    const rows = Array.from(container.querySelectorAll("div"))
-    const rowText = (label: string) =>
-      rows.find((r) => r.firstChild?.textContent === label)?.textContent
-    expect(rowText("Deposited")).toContain("11 DAI")
-    expect(rowText("Registration fee")).toContain("1 DAI")
-    expect(rowText("Deposit fee")).toContain("0.25 DAI")
+    expect(rowById("registration-detail-deposited")).toBe("11 DAI")
+    expect(rowById("registration-detail-fee")).toBe("1 DAI")
+    expect(rowById("registration-detail-cut")).toBe("0.25 DAI")
     expect(container.textContent).toContain("+9.75 DAI")
   })
 
+  it("leaves the gas-sponsorship row out while the portal's cut is unread", () => {
+    render(<RegistrationDepositDetailModal record={record({ fundedAt: Date.now() })} {...base} />)
+    expect(rowById("registration-detail-cut")).toBeUndefined()
+  })
+
+  it("holds the deposited row open while no read has named a gross", () => {
+    // The headline stands in for a figure the feed has not got; the row waits for the real one,
+    // the way the funder row does.
+    render(<RegistrationDepositDetailModal record={record()} {...base} amount="Deposit" />)
+    expect(rowById("registration-detail-deposited")).toBeUndefined()
+    expect(rowValue("Deposited")).toBe(rowValue("Funder"))
+    expect(rowValue("Deposited")).not.toBe("Deposit")
+  })
+
   const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+  const rowById = (id: string) => byTestId(id)?.textContent ?? undefined
+  /** A detail row's value, by its label: the row renders label and value as sibling spans. */
+  const rowValue = (label: string) =>
+    Array.from(container.querySelectorAll("span")).find((s) => s.textContent === label)
+      ?.nextElementSibling?.textContent ?? undefined
   const flush = () => act(() => new Promise((r) => setTimeout(r, 0)))
-  type Gate = () => Promise<AbortSignal | undefined>
+  type Gate = (opts?: unknown) => Promise<{ signal: AbortSignal; route?: string; reach: string }>
   const gatedRecovery = (then: () => unknown) =>
     h.reusePasskeyAccount.mockImplementation(
       async (_w: unknown, _a: unknown, _h: unknown, gate: Gate) => {
@@ -262,14 +366,14 @@ describe("RegistrationDepositDetailModal", () => {
     let attempt: AbortSignal | undefined
     h.reusePasskeyAccount.mockImplementation(
       async (_w: unknown, _a: unknown, _h: unknown, gate: Gate) => {
-        attempt = await gate()
+        attempt = (await gate()).signal
         await new Promise(() => {})
       },
     )
     await render(<RegistrationDepositDetailModal record={record()} {...base} />)
     await act(async () => byTestId("manual-sweep")!.click())
     await flush()
-    await act(async () => byTestId("phone-steps-continue")!.click())
+    await act(async () => byTestId("sign-in-continue")!.click())
     await flush()
     expect(attempt?.aborted).toBe(false)
     await act(async () => root.unmount())
@@ -278,17 +382,35 @@ describe("RegistrationDepositDetailModal", () => {
     expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
   })
 
+  it("closing the modal while the held key is being adopted ends that too", async () => {
+    let scope: AbortSignal | undefined
+    h.reusePasskeyAccount.mockImplementation(
+      async (_w: unknown, _a: unknown, _h: unknown, _gate: Gate, signal: AbortSignal) => {
+        scope = signal
+        await new Promise(() => {})
+      },
+    )
+    await render(<RegistrationDepositDetailModal record={record()} {...base} />)
+    await act(async () => byTestId("manual-sweep")!.click())
+    await flush()
+    expect(scope?.aborted).toBe(false)
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    expect(scope?.aborted).toBe(true)
+    expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
+  })
+
   it("the manual sweep holds at the phone steps until Continue", async () => {
     gatedRecovery(() => ({ secretKey: "0x1" }))
     await render(<RegistrationDepositDetailModal record={record()} {...base} />)
     await act(async () => byTestId("manual-sweep")!.click())
     await flush()
-    expect(byTestId("phone-steps")).not.toBeNull()
+    expect(byTestId("sign-in-sheet")).not.toBeNull()
     expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
-    await act(async () => byTestId("phone-steps-continue")!.click())
+    await act(async () => byTestId("sign-in-continue")!.click())
     await flush()
     expect(h.manualRegistrationSweep).toHaveBeenCalledOnce()
-    expect(byTestId("phone-steps")).toBeNull()
+    expect(byTestId("sign-in-sheet")).toBeNull()
   })
 
   it("a policy refusal on the manual sweep renders in place with a retry", async () => {
@@ -299,14 +421,14 @@ describe("RegistrationDepositDetailModal", () => {
     await render(<RegistrationDepositDetailModal record={record()} {...base} />)
     await act(async () => byTestId("manual-sweep")!.click())
     await flush()
-    await act(async () => byTestId("phone-steps-continue")!.click())
+    await act(async () => byTestId("sign-in-continue")!.click())
     await flush()
     expect(byTestId("manual-sweep-refused")?.dataset.reason).toBe("PhoneRequiredError")
     expect(byTestId("manual-sweep-error")).toBeNull()
     expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
     await act(async () => byTestId("manual-sweep-retry")!.click())
     await flush()
-    expect(byTestId("phone-steps")).not.toBeNull()
+    expect(byTestId("sign-in-sheet")).not.toBeNull()
   })
 
   it("a refusal another attempt cannot fix hides the sweep link and offers no retry", async () => {
@@ -317,7 +439,7 @@ describe("RegistrationDepositDetailModal", () => {
     await render(<RegistrationDepositDetailModal record={record()} {...base} />)
     await act(async () => byTestId("manual-sweep")!.click())
     await flush()
-    await act(async () => byTestId("phone-steps-continue")!.click())
+    await act(async () => byTestId("sign-in-continue")!.click())
     await flush()
     expect(byTestId("manual-sweep-refused")?.dataset.reason).toBe("RotatedCredentialError")
     expect(byTestId("manual-sweep-retry")).toBeNull()

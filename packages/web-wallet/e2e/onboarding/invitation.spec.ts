@@ -1,5 +1,6 @@
+import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "@playwright/test"
-import { continuePastPhoneSteps } from "../support/browser"
+import { continueSignIn } from "../support/browser"
 import { expectRegistrationSheet } from "../support/onboarding"
 
 // Invitation-page states (ULT-667) that the full onboarding flow doesn't exercise:
@@ -11,7 +12,7 @@ test("invitation page gates Unlock access on a valid handle", async ({ page }) =
   await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
   await expect(page.getByText("EARLY ACCESS")).toBeVisible()
 
-  const input = page.getByRole("textbox", { name: "Your handle" })
+  const input = page.getByRole("textbox", { name: "Your tag" })
   const unlock = page.getByTestId("unlock-access")
   await expect(page.getByText("Create your zk.money account")).toBeVisible()
   await expect(unlock).toBeDisabled()
@@ -41,7 +42,7 @@ test("Log in opens the passkey prompt on /enter; cancelling returns to /claim", 
   await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
   await page.getByRole("button", { name: "Log in" }).click()
   await expect(page).toHaveURL(/\/enter$/)
-  await continuePastPhoneSteps(page, 120_000)
+  await continueSignIn(page, 120_000)
   await expect(page.getByTestId("enter-passkey")).toBeVisible({ timeout: 120_000 })
   await page.getByRole("button", { name: "Cancel sign-in" }).click()
   await expect(page).toHaveURL(/\/claim$/)
@@ -53,7 +54,7 @@ test("a browser without passkey support is detected and explained", async ({ pag
     // @ts-expect-error deliberate capability removal
     delete window.PublicKeyCredential
   })
-  const handle = `np${Date.now().toString(36)}`
+  const handle = suiteHandle("np")
   await page.goto(`/claim/${handle}`)
   await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
   // Unlock access adopts the typed handle directly and opens the deposit terms, where the

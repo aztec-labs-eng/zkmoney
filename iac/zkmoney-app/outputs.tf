@@ -93,7 +93,7 @@ output "domain_owner_alias" {
 }
 
 output "config_service_bucket" {
-  description = "Config-service S3 bucket — the publish CLI uploads profiles/*.json here."
+  description = "Config-service S3 bucket — the deploy publishes profiles/<generation>/<version>.json + current.json here."
   value       = module.app_tier.config_service_bucket
 }
 
@@ -108,7 +108,7 @@ output "config_service_profiles_base_url" {
 }
 
 output "observability_alert_topic_arn" {
-  description = "Encrypted SNS topic for regional backend alarms. Alarm actions are initially disabled."
+  description = "Encrypted SNS topic receiving regional backend alarms."
   value       = module.app_tier.observability_alert_topic_arn
 }
 
@@ -118,7 +118,7 @@ output "observability_dashboard_name" {
 }
 
 output "edge_alert_topic_arn" {
-  description = "Encrypted us-east-1 SNS topic for CloudFront edge alarms."
+  description = "Encrypted SNS topic receiving us-east-1 CloudFront alarms."
   value       = module.app_tier.edge_alert_topic_arn
 }
 

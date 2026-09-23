@@ -54,18 +54,33 @@ export function createClaimSweepReporter(
 }
 
 /**
+ * Reports a sync's unclaimed notes only on the way into failure. The pass retries on every tick, so
+ * a note that stays stuck would otherwise report itself for as long as it sits there. A clean run
+ * arms the next report.
+ */
+export function createSyncFailureReporter(): (failed: number) => boolean {
+  let failing = false
+  return (failed) => {
+    const report = failed > 0 && !failing
+    failing = failed > 0
+    return report
+  }
+}
+
+/**
  * Drives the browser SIPA deposit loop: discovery (once) + a claim sync pass
  * on an interval. Records render cache-first — the persisted store hydrates
  * immediately and the sync pass overwrites it as fresh chain state lands.
- * Balance is NOT read here — a claim credits the shared asset layer, so this
- * hook triggers front-core's `loadAssets` and `useBalance` renders the result.
+ * Balance is NOT read here — a claim credits the shared asset layer, the pass
+ * refreshes the chain view through `refreshBalance`, and `useBalance` renders
+ * the result.
  * Sync is a no-op while the wallet is locked (the claim path needs the
  * unlocked key), so a refreshed session starts crediting deposits as soon as
  * it unlocks.
  */
 export function useSipaDeposits(): void {
   const { obsidionWallet } = useAztecContext()
-  const { tokenService, loadAssets } = useAssetContext()
+  const { tokenService } = useAssetContext()
   const gateway = getSipaDepositGateway()
 
   const store = useMemo(() => SIPADepositStore.get(webStorage), [])
@@ -90,6 +105,10 @@ export function useSipaDeposits(): void {
     }
   }, [records])
 
+  // Per-mount, so a StrictMode re-run reuses the same reporter.
+  const reportFailures = useRef<ReturnType<typeof createSyncFailureReporter> | null>(null)
+  reportFailures.current ??= createSyncFailureReporter()
+
   useEffect(() => {
     if (!obsidionWallet || !tokenService) return
     let cancelled = false
@@ -104,9 +123,15 @@ export function useSipaDeposits(): void {
         // Locked sessions return null; a healthy tick logs its counts so
         // silence always means "not running", never "ran and found nothing".
         if (result) console.debug("[sipaDeposits] sync:", result)
+        // Per-note failures are swallowed by the pass so one bad note can't stop the others, which
+        // leaves a deposit stuck with nothing said. Report the run, not each note.
+        if (result) {
+          if (result.failed > 0)
+            console.warn("[sipaDeposits] sync left", result.failed, "note(s) unclaimed")
+          if (reportFailures.current!(result.failed))
+            fireEvent("action_failed", { action: "deposit:sync", code: "note_sync_failed" })
+        }
         if (result && result.active === 0) nextDelay = IDLE_SYNC_INTERVAL_MS
-        // A claim (or a reconciled crash-claim) changed the balance — sync the chain view.
-        if (result && result.claimed + result.reconciled > 0) await loadAssets()
       } catch (e) {
         console.warn("[sipaDeposits] sync failed (will retry):", e)
         nextDelay = SYNC_INTERVAL_MS

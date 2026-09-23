@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Alert, AppState, type AppStateStatus } from "react-native"
 import {
   TxLifecycleService,
-  TxRaceStorage,
   getEstTime,
   resolveAssetConstants,
   type Token as TokenSDK,
@@ -57,31 +56,6 @@ interface AddOutgoingArgs {
   asset: string
   amountAtomic?: string
   tokenDecimals?: number
-}
-
-// Defensive read of the TxRaceStorage singleton — `.get()` throws if the
-// store hasn't been bootstrapped yet, and any read-time error must not turn
-// into a duplicate LogBox toast on top of the original send failure.
-function safeGetRaceRecord(txHash: string) {
-  try {
-    return TxRaceStorage.get().get(txHash)
-  } catch {
-    return null
-  }
-}
-
-// Defensive read of the TxLifecycleService race-in-prep claim. Returns
-// `false` when the singleton hasn't been bootstrapped yet (boot races,
-// tests). Used by the `.then` SUCCESS write to skip the eager terminal
-// when a cancel prove is in flight for this hash but hasn't yet
-// persisted a TxRaceRecord — closes the SUCCESS-flicker window
-// described on `TxLifecycleService.racesInPrep`.
-function safeIsRaceInPrep(txHash: string): boolean {
-  try {
-    return TxLifecycleService.getInstance().isRaceInPrep(txHash)
-  } catch {
-    return false
-  }
 }
 
 // Loose-typed inputs that come from front-core hooks. We do not retype the
@@ -943,7 +917,7 @@ export function usePaymentFlow({
         // confirm screen doesn't read a stale "confirmed" phase.
         settleConfirmed()
 
-        // ─── Detached: mining wait + race-aware SUCCESS gate ────────────────
+        // ─── Detached: mining wait + SUCCESS write ──────────────────────────
         //
         // The modal is dismissed; this continuation runs in the background. A
         // React unmount does not cancel the wallet's `result.txPromise`.
@@ -958,19 +932,6 @@ export function usePaymentFlow({
             // stage here so the toast doesn't stay stuck on "Mining".
             provingProgress.emitStageComplete(ProvingStage.Mining, operationId)
 
-            // Race-aware SUCCESS gate: if the user triggered Cancel while
-            // this send was in flight, skip the eager terminal write and let
-            // TxLifecycleService own the final classification.
-            const raceRecord = submittedTxHash ? safeGetRaceRecord(submittedTxHash) : null
-            const raceInPrep = submittedTxHash ? safeIsRaceInPrep(submittedTxHash) : false
-            if (raceRecord || raceInPrep) {
-              logger.log(
-                "[usePaymentFlow] Send pipeline resolved while race active — skipping eager SUCCESS write, leaving terminal to TxLifecycleService",
-                { txHash: submittedTxHash, raceInPrep },
-              )
-              refreshTransactions()
-              return
-            }
             if (queueId) {
               txLifecycleService.completeTransaction(queueId, QueueStatus.SUCCESS, submittedTxHash)
             }
@@ -980,17 +941,6 @@ export function usePaymentFlow({
             // emitReset; clear the proving UI here (matches the non-silent path)
             // so a post-confirm mining failure doesn't leave the toast stuck.
             provingProgress.emitReset()
-            // Race-driven drop: the cancel race won; original tx dropped.
-            // TxLifecycleService owns the terminal write for that race; skip
-            // the FAILED writeback so we don't race the lifecycle terminal.
-            const raceRecord = submittedTxHash ? safeGetRaceRecord(submittedTxHash) : null
-            if (raceRecord) {
-              logger.log(
-                "[usePaymentFlow] Send pipeline rejected for tx with active race — leaving terminal write to TxLifecycleService",
-                { txHash: submittedTxHash },
-              )
-              return
-            }
             logger.error(
               "Detached mining-wait error:",
               error instanceof Error ? error.message : error,

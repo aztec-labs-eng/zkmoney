@@ -83,7 +83,7 @@ pub contract ClaimFPC {
     };
     use compressed_string::FieldCompressedString;
     use fee_juice_interface::FeeJuice;
-    use fpc_lib::MAX_AUTHORIZATION_TTL_SECONDS;
+    use fpc_lib::bounded_anchor_timestamp;
 
     global MAX_SPONSORED_CALLS: u32 = 4;
 
@@ -97,7 +97,7 @@ pub contract ClaimFPC {
     /// (packages/contracts/src/claimFpcGas.ts).
     ///
     /// Literals because `#[abi]` exports a global's expression as written. They are pinned by the
-    /// sdk's `test/fpc/claimFpc.test.ts`, which sponsors a batch of one side-effect-free call
+    /// sdk's `test/fpc/claimFpc.sandbox.test.ts`, which sponsors a batch of one side-effect-free call
     /// (metered at zero, so the tx IS the overhead) and asserts the emitted side effects and the
     /// simulated gas, plus the TS metering derivation and measured-table cross-checks in
     /// `claimFpcConfig.ts`.
@@ -121,7 +121,7 @@ pub contract ClaimFPC {
     /// What one `refuel` tx costs: its own circuit, the FeeJuice claim circuit (message-consumption
     /// nullifier + enqueued `_increase_public_balance`), and the public balance write. A fixed
     /// shape, so the literals are the measured whole-tx gas, pinned exactly by the sdk's
-    /// `claimFpcRefuel.test.ts` (simulated gas == this global == the measured gas table entry).
+    /// `claimFpcRefuel.sandbox.test.ts` (simulated gas == this global == the measured gas table entry).
     /// The cap this prices is also the most a griefer can burn per funding message into sequencer
     /// fees, so it must stay well under the pool's minimum skim deposit.
     #[abi(fpc_refuel_gas)]
@@ -216,20 +216,19 @@ pub contract ClaimFPC {
             DOM_SEP__CLAIM_SUBSCRIPTION,
         ));
 
-        // This tx is the first use of the rail's first window. Inserted before end_setup so the
-        // note is non-revertible together with the nullifier above: if a future whitelisted call
-        // enqueues public work that reverts, the nullifier must not outlive the note -- that would
-        // burn the one-per-identity subscription with nothing to show for it, permanently.
+        // This tx is the first use of the rail's first window. The window starts at a BOUNDED
+        // anchor: an unbounded one could sit a whole refill period in the past and let the first
+        // refill fire at once, doubling the window. Inserted before end_setup so the note is
+        // non-revertible together with the nullifier above: if a future whitelisted call enqueues
+        // public work that reverts, the nullifier must not outlive the note -- that would burn the
+        // one-per-identity subscription with nothing to show for it, permanently.
+        let anchor_ts = bounded_anchor_timestamp(self.context);
         self
             .storage
             .subscriptions
             .at(user)
             .insert(
-                SubscriptionNote {
-                    rail: rail_id,
-                    uses: rail.max_tx - 1,
-                    refilled_at: self.context.get_anchor_block_header().timestamp(),
-                },
+                SubscriptionNote { rail: rail_id, uses: rail.max_tx - 1, refilled_at: anchor_ts },
             )
             .deliver(MessageDelivery::onchain_unconstrained());
 
@@ -376,12 +375,9 @@ pub contract ClaimFPC {
             public_calldata_lens,
         );
 
-        let anchor_ts = self.context.get_anchor_block_header().timestamp();
+        // The bound doubles as mempool hygiene: proven-but-unmined batches stay valid only briefly.
+        let anchor_ts = bounded_anchor_timestamp(self.context);
         self.internal._consume_subscription(user, rail_id, rail, anchor_ts);
-
-        // Proven-but-unmined batches stay valid only briefly (mempool hygiene; the note chain
-        // already serializes a user's sponsored txs).
-        self.context.set_expiration_timestamp(anchor_ts + MAX_AUTHORIZATION_TTL_SECONDS);
 
         self.internal._assert_fee_within_max(batch_max_fee);
         self.context.set_as_fee_payer();
@@ -407,7 +403,7 @@ pub contract ClaimFPC {
         let target = rail_at(config, to_rail);
         assert(target.refill_period == 0, "gifted rail must not refill");
 
-        let anchor_ts = self.context.get_anchor_block_header().timestamp();
+        let anchor_ts = bounded_anchor_timestamp(self.context);
         self.internal._consume_subscription(from, from_rail, source, anchor_ts);
         self
             .storage
@@ -450,8 +446,7 @@ pub contract ClaimFPC {
         self.internal._assert_fee_within_max(cap);
 
         // Races make stale proven refuels the common case; keep them out of the mempool.
-        let anchor_ts = self.context.get_anchor_block_header().timestamp();
-        self.context.set_expiration_timestamp(anchor_ts + MAX_AUTHORIZATION_TTL_SECONDS);
+        let _ = bounded_anchor_timestamp(self.context);
 
         self.context.set_as_fee_payer();
         FeeJuice::at(FEE_JUICE_ADDRESS)
@@ -466,8 +461,9 @@ pub contract ClaimFPC {
 
     /// Pop the user's SubscriptionNote for THIS rail, spend one use (or refill), and re-insert.
     /// The rail select is what keeps the rails' allowances apart: a user holding several notes
-    /// spends only the one the batch rides. A stale-anchor game is impossible: the popped note only
-    /// exists in anchors at or after its insertion, so elapsed chain time is genuine.
+    /// spends only the one the batch rides. The elapsed time a refill sees is genuine to within one
+    /// TTL: `refilled_at` was stamped from a bounded anchor, and the popped note only exists in
+    /// anchors at or after its insertion.
     #[internal("private")]
     fn _consume_subscription(user: AztecAddress, rail_id: u8, rail: Rail, anchor_ts: u64) {
         let options = NoteGetterOptions::new()

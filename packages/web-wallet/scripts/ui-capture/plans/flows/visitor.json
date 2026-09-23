@@ -42,7 +42,7 @@
     {
       "action": "click",
       "role": "button",
-      "name": "Confirm Withdrawal",
+      "name": "Confirm withdrawal",
       "exact": true
     },
     {

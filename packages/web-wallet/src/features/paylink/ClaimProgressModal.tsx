@@ -120,7 +120,7 @@ export function ClaimProgressModal({
                 <b>{whenLabel(record.endTime ?? record.startTime)}</b>
               </div>
               <div className="ww-deposit__fact">
-                <span>Tx Hash</span>
+                <span>Tx hash</span>
                 {l1Hash && l1Url ? (
                   <b>
                     <a href={l1Url} target="_blank" rel="noreferrer">

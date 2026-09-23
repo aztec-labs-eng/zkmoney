@@ -3,6 +3,7 @@ import type { SIPADepositRecord } from "@obsidion/front-core"
 import { failureCode } from "../src/lib/analytics"
 import {
   createClaimSweepReporter,
+  createSyncFailureReporter,
   newlyClaimedRecords,
 } from "../src/features/deposit/useSipaDeposits"
 
@@ -87,5 +88,19 @@ describe("deposit failure codes", () => {
     expect(
       failureCode(new Error("no account for this session — enter with your passkey first")),
     ).toBe("wallet_locked")
+  })
+})
+
+describe("createSyncFailureReporter", () => {
+  it("reports a run of failing syncs once", () => {
+    const report = createSyncFailureReporter()
+    expect([report(1), report(1), report(1)]).toEqual([true, false, false])
+  })
+
+  it("reports again once a clean sync comes between", () => {
+    const report = createSyncFailureReporter()
+    expect(report(1)).toBe(true)
+    expect(report(0)).toBe(false)
+    expect(report(2)).toBe(true)
   })
 })
