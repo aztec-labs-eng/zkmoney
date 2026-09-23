@@ -250,8 +250,8 @@ export function demoContacts(): Contact[] {
     { name: "Bo", address: CONTACT_ADDRESSES[1]!, tag: "bo", verified: true },
     { name: "Cleo", address: CONTACT_ADDRESSES[2]!, tag: "cleo", verified: true },
     { name: "Dmitri", address: CONTACT_ADDRESSES[3]!, tag: "dmitri" },
-    // L1 wallets: a user-labelled one (the deposit funder, so its chat shows the deposits) and an
-    // unlabelled one that renders as its truncated address.
+    // L1 wallets: a user-labeled one (the deposit funder, so its chat shows the deposits) and an
+    // unlabeled one that renders as its truncated address.
     {
       name: "Rainbow",
       address: DEMO_L1_FUNDER,

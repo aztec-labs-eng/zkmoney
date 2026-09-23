@@ -168,7 +168,7 @@ export function NewRequestLinkScreen() {
 
   return (
     <div className="ww-flow">
-      <ScreenNavBar title="Request money by paylink" onLeading={back} />
+      <ScreenNavBar title="Request funds by paylink" onLeading={back} />
 
       {!result && (
         <>

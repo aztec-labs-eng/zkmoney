@@ -17,6 +17,7 @@ import { CHAIN_READ_POLL, pacedMiner } from "../support/chain"
 import { fundSipaAddress, fundWalletBalance } from "../support/l1"
 import { onboard } from "../support/onboarding"
 import {
+  dismissWithdrawDisclaimer,
   navigateTo,
   pollBalance,
   waitForDepositAddress,
@@ -136,6 +137,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
 
     // Burn a withdrawal on A right before the roll. $95 − $10 leaves $85 on A to migrate.
     await navigateTo(page, "Withdraw")
+    await dismissWithdrawDisclaimer(page)
     await page.getByPlaceholder("e.g. Rainbow").fill("E2E wallet")
     await page.getByPlaceholder("Enter or paste address").fill(WITHDRAW_EOA)
     // Continue stays disabled until the recipient both parses and clears screening.
@@ -143,7 +145,7 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     await expect(proceed).toBeEnabled({ timeout: 60_000 })
     await proceed.click()
     await page.getByPlaceholder(/^Minimum/).fill(WITHDRAW_AMOUNT)
-    await page.getByRole("button", { name: "Withdraw money" }).click()
+    await page.getByRole("button", { name: "Withdraw funds" }).click()
     // The CTA reads "Connecting…" until the TEE signer connect lands; bound that wait.
     await expect(page.getByRole("button", { name: "Confirm withdrawal" })).toBeEnabled({
       timeout: 180_000,

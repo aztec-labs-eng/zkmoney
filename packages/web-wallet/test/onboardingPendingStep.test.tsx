@@ -2493,7 +2493,9 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(termsValue("network-fee")).toBe(usd(5n * 10n ** 17n))
     expect(termsValue("total")).toBe(ask("earned_tag"))
     expect(summary()).toContain(
-      `Send ${ask("earned_tag")} or more: ${usd(5n * 10n ** 17n)} network fee.`,
+      `Send at least ${ask("earned_tag")} to activate your account. The tag is free, and ${usd(
+        5n * 10n ** 17n,
+      )} covers the network fee.`,
     )
     expect(button("Enter now, deposit later")).toBeTruthy()
     expect(container.textContent).not.toContain("all-set")
@@ -2529,12 +2531,12 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       await settleReads()
       const text = container.textContent!
       expect(text).toContain("@taga is reserved for you")
-      expect(text).toContain("Send $15.00 or more")
+      expect(text).toContain("Send at least $15.00 to claim your tag and activate your account.")
       expect(text).toContain("NetworkSepolia")
       expect(termsValue("opening-balance")).toBe(usd(475n * 10n ** 16n))
       expect(termsValue("tag-price")).toBe(usd(10n * 10n ** 18n))
       expect(termsValue("total")).toBe(ask("standard"))
-      expect(text).toContain("Amount held until")
+      expect(text).toContain("Reserved until")
       expect(checkControl()).toBeTruthy()
       expect(button("Register @taga")).toBeUndefined()
       expect(button("Enter now, deposit later")).toBeUndefined()
@@ -2562,7 +2564,9 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(termsValue("opening-balance")).toBe(usd(425n * 10n ** 16n))
     expect(termsValue("total")).toBe(ask("earned_tag"))
     expect(summary()).toContain(
-      `Send ${ask("earned_tag")} or more: ${usd(5n * 10n ** 17n)} network fee.`,
+      `Send at least ${ask("earned_tag")} to activate your account. The tag is free, and ${usd(
+        5n * 10n ** 17n,
+      )} covers the network fee.`,
     )
     // The ask, never the signed floor.
     expect(termsValue("total")).not.toBe(due(45n * 10n ** 17n))
@@ -2581,7 +2585,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     await render()
     expect(container.textContent).toContain("Tag priceWaived")
     expect(container.textContent).toContain("Network fee$0.50")
-    expect(container.textContent).toContain("The tag is free.")
+    expect(container.textContent).toContain("The tag is free, and $0.50 covers the network fee.")
     expect(button("Enter now, deposit later")).toBeTruthy()
 
     await click("Enter now, deposit later")
@@ -2829,7 +2833,7 @@ describe("pending step — a quote past its deadline", () => {
     expect(container.textContent).toContain(`Refresh the deposit for @taga`)
     // The deadline is the claim signature's; the 7-day hold is not what ran out.
     expect(container.textContent).not.toContain("reservation")
-    expect(container.textContent).not.toContain(`Send ${ask("standard")} or more`)
+    expect(container.textContent).not.toContain(`Send at least ${ask("standard")} to claim your tag`)
     expect(button("Refresh deposit amount")).toBeTruthy()
     expect(button("Register @taga")).toBeUndefined()
   })
@@ -2858,7 +2862,7 @@ describe("pending step — a quote past its deadline", () => {
     expect(loadRegistrationTerms(ACCOUNT)?.deadline).toBe(Number(freshDeadline))
     expect(getPendingStore().current()?.broadcast).toBe(true)
     expect(container.textContent).not.toContain(`Refresh the deposit for @taga`)
-    expect(summary()).toContain(`Send ${ask("standard")} or more`)
+    expect(summary()).toContain(`Send at least ${ask("standard")} to claim your tag and activate your account.`)
   })
 
   it("a spent-rail replacement renews its reservation through the forced tick and keeps its manual sweep", async () => {
@@ -3550,7 +3554,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(termsValue("network-funding")).toBeUndefined()
       expect(termsValue("opening-balance")).toBeUndefined()
       expect(termsValue("tag-price")).toBe("Waived")
-      expect(text).toContain("Amount held until")
+      expect(text).toContain("Reserved until")
       expect(text).not.toContain("create-modal")
       expect(h.createAccount).not.toHaveBeenCalled()
       expect(button("I'll do this later")).toBeTruthy()

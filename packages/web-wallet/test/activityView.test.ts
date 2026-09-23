@@ -116,12 +116,12 @@ describe("buildActivityRows — unsaved fallbacks (mobile parity)", () => {
     expect(tagRow.counterparty).toBe("bob")
   })
 
-  it("labels a zero-address receive Faucet and an unknown-address receive Private Money", () => {
+  it("labels a zero-address receive Faucet and an unknown-address receive Unknown sender", () => {
     const dir = directory([])
     const [faucet] = buildActivityRows([receive(ZERO_L2)], dir)
     expect(faucet.counterparty).toBe("Faucet")
     const [unknown] = buildActivityRows([receive(OTHER_L2)], dir)
-    expect(unknown.counterparty).toBe("Private Money")
+    expect(unknown.counterparty).toBe("Unknown sender")
   })
 })
 

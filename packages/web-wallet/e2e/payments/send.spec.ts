@@ -55,7 +55,7 @@ async function sendToTag(page: Page, tag: string, amount: number) {
   await page.getByRole("main").getByRole("button", { name: "Send", exact: true }).click()
   await page.getByLabel("Amount", { exact: true }).fill(String(amount))
   await page.getByLabel("Add note (optional)").fill("e2e dinner")
-  await page.getByRole("button", { name: "Send money" }).click()
+  await page.getByRole("button", { name: "Send funds" }).click()
   const confirm = page.getByRole("button", { name: "Confirm & send" })
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
   await confirm.click()

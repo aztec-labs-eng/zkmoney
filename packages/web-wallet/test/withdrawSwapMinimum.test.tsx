@@ -153,21 +153,22 @@ describe("WithdrawToWalletModal — swap floor", () => {
 
   it("refuses an amount at or below the floor the escrow needs", async () => {
     await type(BELOW_FLOOR)
-    expect(button("Withdraw money")?.disabled).toBe(true)
+    expect(button("Withdraw funds")?.disabled).toBe(true)
     await type(AT_FLOOR)
-    expect(button("Withdraw money")?.disabled).toBe(true)
+    expect(button("Withdraw funds")?.disabled).toBe(true)
   })
 
   it("accepts an amount that leaves the escrow something to swap", async () => {
     await type(ABOVE_FLOOR)
-    expect(button("Withdraw money")?.disabled).toBe(false)
+    expect(button("Withdraw funds")?.disabled).toBe(false)
   })
 
   it("simulates the burned amount for the typed recipient", async () => {
     await type(ABOVE_FLOOR)
     const last = control.calls.at(-1)!
     expect(last.recipient).toBe(RECIPIENT)
-    expect(last.amount).toBe(FLOOR + 10n ** 18n + WITHDRAW_PROCESSOR_TIP)
+    // The burn is the typed amount: the tip comes out of it, not on top.
+    expect(last.amount).toBe(FLOOR + 10n ** 18n)
     expect(last.deductions).toEqual({
       processorTip: WITHDRAW_PROCESSOR_TIP,
       proverTip: 0n,

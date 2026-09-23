@@ -8,7 +8,7 @@
  * other's rows (browsers without Web Locks fall back to scanning per-tab). Pauses while the tab is
  * hidden; re-acquires on visibility return.
  *
- * Also owns the request-fulfilment reconciler: receive rows are inserted here, and the reconciler
+ * Also owns the request-fulfillment reconciler: receive rows are inserted here, and the reconciler
  * listens to that in-process insert event (plus a store sweep for the receive-before-request
  * order), so it must live with the scanner rather than the XMTP pipeline — it then also runs in
  * XMTP-unsupported browsers and non-leader tabs.

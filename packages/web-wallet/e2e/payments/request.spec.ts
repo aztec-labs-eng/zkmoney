@@ -41,7 +41,7 @@ test("request link: minted from Receive, read by a browser with no account", asy
   await page.getByRole("button", { name: /Request via paylink/ }).click()
   await page.getByLabel("Amount (optional)", { exact: true }).fill(REQUEST_AMOUNT)
   await page.getByLabel("Add note (optional)").fill(REQUEST_NOTE)
-  await page.getByRole("button", { name: "Request money" }).click()
+  await page.getByRole("button", { name: "Request funds" }).click()
   const create = page.getByRole("button", { name: "Create paylink" })
   await expect(create).toBeEnabled({ timeout: 120_000 })
   await create.click()

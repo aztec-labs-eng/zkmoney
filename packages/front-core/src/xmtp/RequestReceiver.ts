@@ -1,7 +1,7 @@
 /**
  * Routes one decoded payment-request message (`request` / `request-declined`) into
  * `RequestStoreWrites`. The optional tag-binding gate skips peer mismatches and defers transport
- * failures. Fulfilment never arrives here — `requestFulfillmentReconciler` joins it from the
+ * failures. Fulfillment never arrives here — `requestFulfillmentReconciler` joins it from the
  * on-chain `Transfer.meta`. `process` never throws — store errors become `deferred` for retry.
  * Idempotency lives in the store.
  */
@@ -35,7 +35,7 @@ export function fulfillmentSatisfiesRequest(
     return false
   }
   // Base-unit compare when both sides carry raw amounts. `tx.token.amount` is a display float
-  // scaled by the sender's wire-asserted decimals, so it must never decide fulfilment on its own —
+  // scaled by the sender's wire-asserted decimals, so it must never decide fulfillment on its own —
   // a payer asserting decimals:0 would let dust satisfy the request.
   if (request.amountAtomic != null && tx.amountAtomic != null) {
     try {

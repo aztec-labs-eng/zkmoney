@@ -183,7 +183,7 @@ export function RegistrationDepositDetailModal({
       )}
       {terms && terms.deadline > 0 && (
         <ConfirmationSheetDetailRow
-          label="Amount held until"
+          label="Reserved until"
           value={whenLabel(terms.deadline * 1000)}
         />
       )}

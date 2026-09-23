@@ -301,7 +301,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   const heldLine =
     held === undefined
       ? undefined
-      : `Amount held until ${formatDateLabel(held)}, ${formatTimeLabel(held)}.`
+      : `Reserved until ${formatDateLabel(held)}, ${formatTimeLabel(held)}.`
   const lead =
     heldLine ??
     (total === undefined

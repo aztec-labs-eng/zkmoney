@@ -14,6 +14,7 @@ import {
   type Hex,
 } from "viem"
 import { mineBlocks } from "../support/chain"
+import { dismissWithdrawDisclaimer } from "../support/wallet"
 import { addVirtualAuthenticator, forwardBrowserProblems } from "../support/browser"
 import { L1_RPC, pinnedDeployment } from "../support/l1"
 import { onboard } from "../support/onboarding"
@@ -93,6 +94,7 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   await onboard(page, handle, FLOW_TIMEOUT)
 
   await page.getByRole("navigation").getByRole("button", { name: "Withdraw" }).click()
+  await dismissWithdrawDisclaimer(page)
   await page.getByPlaceholder("Enter or paste address").fill(RECIPIENT)
   await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled({ timeout: 30_000 })
 
@@ -119,7 +121,7 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   // The registration change is credited by note discovery after onboarding settles, so the
   // overspend gate can still be up when the amount goes in; under --no-ticker (CI) the credit only
   // ripens with mined L2 blocks, so drive between checks.
-  const withdrawMoney = amountDialog.getByRole("button", { name: "Withdraw money" })
+  const withdrawMoney = amountDialog.getByRole("button", { name: "Withdraw funds" })
   for (let i = 0; i < 12 && !(await withdrawMoney.isEnabled()); i++) {
     await mineBlocks(2)
     await page.waitForTimeout(30_000)

@@ -2087,25 +2087,10 @@
   transform: scaleX(0);
   transform-origin: left;
 }
-.ww-carousel__dot--active::after {
-  animation: ww-carousel-progress var(--carousel-slide-duration) linear forwards;
-}
+/* Position, not elapsed time: the slide you are on and the ones behind it are filled. */
+.ww-carousel__dot--active::after,
 .ww-carousel__dot--complete::after {
   transform: scaleX(1);
-}
-/* Picking a slide stops the timer: filling every dot up to the current one would then read as
-   elapsed time with nothing elapsing, so only the current slide's dot fills. */
-.ww-carousel__dot--static::after {
-  animation: none;
-  transform: scaleX(0);
-}
-.ww-carousel__dot--static.ww-carousel__dot--active::after {
-  transform: scaleX(1);
-}
-@keyframes ww-carousel-progress {
-  to {
-    transform: scaleX(1);
-  }
 }
 
 @media (max-width: 640px) {
@@ -3418,10 +3403,11 @@
   background: rgba(255, 255, 255, 0.3);
   color: rgba(255, 255, 255, 0.8);
 }
+/* The balance sits alone on this row; the field below it is the amount. */
 .ww-withdraw__amount-label {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
 }
 .ww-withdraw__amount-label b {
   color: var(--text-primary);
@@ -3501,12 +3487,18 @@
 .ww-withdraw__saved-row span {
   color: var(--text-secondary);
 }
-/* Phone widths: the stealth card's centered content is taller than the panel, so it stacks from the
-   top and the document scrolls; the panel itself must not become a second scroll container. */
+/* Send and Receive pin their heading to the top of the card. The withdraw form is tall enough that
+   centring floats its heading down the panel, so it top-aligns too — against `.ww-deposit`'s own
+   40px, which is what `ww-panel__head` uses. */
+.ww-withdraw .ww-deposit__stealth {
+  justify-content: flex-start;
+  padding-top: 0;
+}
+/* Phone widths: the content is taller than the panel, so the document scrolls; the panel itself must
+   not become a second scroll container. */
 @media (max-width: 640px) {
   .ww-withdraw .ww-deposit__stealth {
     flex: none;
-    justify-content: flex-start;
   }
   .ww-withdraw .ww-deposit__or,
   .ww-withdraw .ww-deposit__connect,
@@ -4059,6 +4051,14 @@
   background: linear-gradient(90deg, #9c04ff, #0693ff);
   text-align: left;
 }
+/* The two banners are one block: the panel's 32px section gap between them would read as two
+   unrelated things. */
+.ww-settings__banners {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
 .ww-settings__banner-text {
   flex: 1;
   display: flex;
@@ -4068,7 +4068,8 @@
   font-size: 16px;
   font-weight: 500;
 }
-.ww-settings__banner-text > :last-child {
+/* Only a banner that has a subtitle gets one: alone, a line is the banner's title. */
+.ww-settings__banner-text > :last-child:not(:first-child) {
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 400;

@@ -1,5 +1,5 @@
 /**
- * The transaction detail sheet: chrome header, Type / Amount / Note / Date / Tx hash / Status card,
+ * The transaction detail sheet: chrome header, Amount / Note / Date / Tx hash / Status card,
  * and the "See all transactions" jump to the counterparty's chat (hidden inside that chat and on
  * pending rows). The explorer is reachable through the Tx hash row alone.
  */
@@ -60,7 +60,7 @@ const HASH = `0x${"93".repeat(32)}`
 
 const plain: ActivityRowView = {
   id: HASH,
-  counterparty: "Private Money",
+  counterparty: "Unknown sender",
   timestamp: "1 May, 12:00",
   timestampMs: Date.UTC(2026, 4, 1, 12, 0),
   amount: "+$100.00",
@@ -118,7 +118,7 @@ describe("TxDetailModal", () => {
     await show(<TxDetailModal row={plain} onClose={onClose} />)
 
     expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Received")
-    expect(container.querySelector(".ww-pay__handle")?.textContent).toBe("Private Money")
+    expect(container.querySelector(".ww-pay__handle")?.textContent).toBe("Unknown sender")
     expect(labels()).toEqual(["Amount", "Date", "Tx hash", "Status"])
     expect(value("Amount")).toBe("$100.00")
     expect(value("Status")).toBe("Completed")
