@@ -82,8 +82,14 @@ function WithdrawMethodCard({ method, onPick }: { method: WithdrawMethod; onPick
       }`}
       onClick={onPick}
     >
-      <span className="ww-deposit__connect-icon">
-        <Icon name={method.icon} size={24} color="#fff" />
+      <span
+        className={`ww-deposit__connect-icon${method.imagePlain ? " ww-wmethod__icon--plain" : ""}`}
+      >
+        {method.image ? (
+          <img src={method.image} alt="" width={24} height={24} />
+        ) : (
+          <Icon name={method.icon} size={24} color="#fff" />
+        )}
       </span>
       <span className="ww-wmethod__text">
         <b>{method.title}</b>

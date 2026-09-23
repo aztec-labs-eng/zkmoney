@@ -1,5 +1,8 @@
 import type { IconName } from "@obsidion/web-ds"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
+import spyIcon from "../../assets/withdraw/spy-line.svg"
+import ethLineIcon from "../../assets/withdraw/eth-line.svg"
+import etherfiIcon from "../../assets/withdraw/etherfi.png"
 
 export type WithdrawMethodId = "fresh" | "address" | "connect" | "etherfi"
 
@@ -18,6 +21,10 @@ export interface WithdrawMethod {
   title: string
   body: string
   icon: IconName
+  /** The frame's own mark, where it ships one. `icon` is the fallback for a method without. */
+  image?: string
+  /** A logo brings its own ground; the brand gradient behind it would fight it. */
+  imagePlain?: boolean
   privacy: PrivacyLevel
   recommended?: boolean
   /** Receive asset the form opens on; the form falls back to DAI where the deployment cannot route it. */
@@ -39,6 +46,7 @@ export const WITHDRAW_METHODS: readonly WithdrawMethod[] = [
     title: "Fund a Fresh L1 Address",
     body: "Send ETH to a brand new address with zero onchain history. No links back to you. Network fees apply.",
     icon: "wallet",
+    image: spyIcon,
     privacy: "higher",
     recommended: true,
     defaultAsset: "ETH",
@@ -51,6 +59,7 @@ export const WITHDRAW_METHODS: readonly WithdrawMethod[] = [
     title: "Send to an address",
     body: "Paste any Ethereum address and save it for next time. Reusing a destination builds onchain history, lowering privacy. Network fees apply.",
     icon: "diamond",
+    image: ethLineIcon,
     privacy: "reduced",
     defaultAsset: "ETH",
     nameLabel: "Save as (optional)",
@@ -73,6 +82,8 @@ export const WITHDRAW_METHODS: readonly WithdrawMethod[] = [
     title: "Fund an EtherFi Account",
     body: "Deposit to your EtherFi restaking address. The protocol destination is publicly known, so privacy is reduced. Network fees apply.",
     icon: "bank",
+    image: etherfiIcon,
+    imagePlain: true,
     privacy: "lower",
     defaultAsset: "ETH",
     nameLabel: "Save as (optional)",
