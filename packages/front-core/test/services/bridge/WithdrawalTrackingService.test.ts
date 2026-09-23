@@ -11,6 +11,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TxStatus, TxExecutionResult } from "@aztec/stdlib/tx"
+import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { trackWithdrawalSubmission } from "../../../src/core/services/bridge/WithdrawalTrackingService"
 import type { Address, Hex } from "viem"
 import type {
@@ -550,6 +551,44 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
   })
 
   describe("pre-mine records", () => {
+    // A burn whose tab closed after submit has only its stored hash; the tracker settles it.
+    it("fails a submitted wallet withdrawal whose receipt says dropped", async () => {
+      const store = await seedStore()
+      await store.create(submittingRecord("w1"))
+      await store.patch("w1", { phase: "submitting", l2TxHash: L2TX_1 })
+      const tracker = WithdrawalTrackingService.get({
+        store,
+        node: makeNode(TxStatus.DROPPED),
+        finalizationReader: makeReader(),
+        portalContext: PORTAL_CONTEXT,
+        scheduler: NOOP_SCHEDULER,
+      })
+      await tracker.watch(store.get("w1")!)
+      await tracker.syncOnce()
+
+      expect(store.get("w1")).toMatchObject({
+        phase: "failed",
+        error: "The withdrawal transaction was dropped or reverted. You can try again.",
+      })
+    })
+
+    it("keeps a submitted wallet withdrawal pending while the node has no verdict", async () => {
+      const store = await seedStore()
+      await store.create(submittingRecord("w1"))
+      await store.patch("w1", { phase: "submitting", l2TxHash: L2TX_1 })
+      const tracker = WithdrawalTrackingService.get({
+        store,
+        node: makeNode(TxStatus.PENDING),
+        finalizationReader: makeReader(),
+        portalContext: PORTAL_CONTEXT,
+        scheduler: NOOP_SCHEDULER,
+      })
+      await tracker.watch(store.get("w1")!)
+      await tracker.syncOnce()
+
+      expect(store.get("w1")?.phase).toBe("submitting")
+    })
+
     it("never touches a submitting record (no l2TxHash) — failed is a pre-mine local concern", async () => {
       const store = await seedStore()
       await store.create(submittingRecord("w1"))
@@ -968,5 +1007,49 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       expect(isWithdrawalDelayed(swapping(), now, SWAP_STUCK_THRESHOLD_MS)).toBe(true)
       expect(isWithdrawalDelayed({ ...swapping(), phase: "recoverable" }, now, 0)).toBe(false)
     })
+  })
+})
+
+// `sent` is a claim about storage: a hash stamp that did not persist is never announced as saved.
+describe("trackWithdrawalSubmission's hash stamp", () => {
+  beforeEach(() => resetSingletons())
+
+  it.each([
+    ["persists", false, true],
+    ["fails to persist", true, false],
+  ])("announces the hash only when the stamp %s", async (_label, failWrites, announced) => {
+    const adapter = new InMemoryStorageAdapter()
+    const store = WithdrawalStorage.get(adapter)
+    await store.load()
+    await store.create(submittingRecord("w1"))
+    if (failWrites) adapter.setItem = async () => Promise.reject(new Error("quota"))
+    const heard = vi.fn()
+    provingProgress.on("tx-hash-saved", heard)
+    const submission = trackWithdrawalSubmission(store, "w1", "op")
+    try {
+      provingProgress.emitStageStart(ProvingStage.Mining, "op", L2TX_1)
+      await submission.stop()
+      expect(await submission.saved()).toBe(announced)
+      expect(heard).toHaveBeenCalledTimes(announced ? 1 : 0)
+    } finally {
+      provingProgress.off("tx-hash-saved", heard)
+    }
+  })
+
+  it("stamps without announcing for a record that rides another record's tx", async () => {
+    const store = await seedStore()
+    await store.create(submittingRecord("w1"))
+    const heard = vi.fn()
+    provingProgress.on("tx-hash-saved", heard)
+    const submission = trackWithdrawalSubmission(store, "w1", "op", { announce: false })
+    try {
+      provingProgress.emitStageStart(ProvingStage.Mining, "op", L2TX_1)
+      await submission.stop()
+      expect(await submission.saved()).toBe(true)
+      expect(store.get("w1")?.l2TxHash).toBe(L2TX_1)
+      expect(heard).not.toHaveBeenCalled()
+    } finally {
+      provingProgress.off("tx-hash-saved", heard)
+    }
   })
 })

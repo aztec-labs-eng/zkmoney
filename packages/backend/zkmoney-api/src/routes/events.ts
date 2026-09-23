@@ -49,6 +49,7 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "request_declined",
   "proving_cancelled",
   "proving_abandoned",
+  "proving_leave_prompted",
   "retry_clicked",
   "withdraw_opened",
   "withdraw_confirmed",
@@ -233,6 +234,9 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "paylink-reclaim",
     // BenchmarkFlow's refund leg (tx_timing).
     "paylink-refund",
+    // proving_leave_prompted over a request link's or a migration's operation.
+    "request-link",
+    "migration",
   ),
   fresh: BOOL,
   fulfills_request: BOOL,

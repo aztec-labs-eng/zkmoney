@@ -29,6 +29,8 @@ import { shortAddr } from "../../ui/format"
 import type { HistoricResidualSummary } from "./historicResiduals"
 import { probeAccountResiduals, reconcilePendingPaylinks } from "./probeAccountResiduals"
 import { runIntraRollupMigration } from "./runIntraRollupMigration"
+import { useLeavingLosesTransaction } from "../operations/operations"
+import { useUserFlowActive } from "../provingGate"
 
 export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
 
@@ -66,6 +68,9 @@ export function MigrationDetectionMount() {
   const [scanRevision, setScanRevision] = useState(0)
   const repointed = useProfileRepoint()
   const [repointDismissed, setRepointDismissed] = useState(false)
+  // Its Reload would end a running proof, so the prompt waits for the transaction to settle.
+  const losesTransaction = useLeavingLosesTransaction()
+  const busy = useUserFlowActive()
 
   const checkSpent = useMemo(
     () =>
@@ -159,7 +164,7 @@ export function MigrationDetectionMount() {
     }
   }
 
-  if (repointed && !repointDismissed) {
+  if (repointed && !repointDismissed && !losesTransaction) {
     return (
       <Modal
         variant="bare"
@@ -224,7 +229,7 @@ export function MigrationDetectionMount() {
           </button>
         ) : null}
         {migratable ? (
-          <button type="button" onClick={() => void onMigrate()} disabled={migrating}>
+          <button type="button" onClick={() => void onMigrate()} disabled={migrating || busy}>
             {migrating ? "Migrating…" : "Migrate"}
           </button>
         ) : null}

@@ -50,8 +50,11 @@ export type AnalyticsEvent =
   // unfinished attempt before handoff; `proving_abandoned` = page teardown during that attempt.
   // Normal background handoffs, completion, and failures end tracking without either event.
   // Both carry `flow` and the coarse `stage`; `retry_clicked` carries `flow`.
+  // `proving_leave_prompted` = the browser's leave prompt was raised over a running proof; it
+  // carries `flow`. Whether the user then left shows as a `proving_abandoned`, if any.
   | "proving_cancelled"
   | "proving_abandoned"
+  | "proving_leave_prompted"
   | "retry_clicked"
   // ── Withdraw funnel (ULT-503) ── The screen emits the first three; the last two ride the
   // persisted record's own timestamps via the phase reporter in `withdrawFunnel.ts`, so an L1

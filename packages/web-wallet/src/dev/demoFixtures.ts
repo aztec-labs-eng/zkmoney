@@ -377,6 +377,11 @@ function creatorLinkRows(now: number): PaylinkTransaction[] {
  * never an address — while `senderL2Address` carries the proven sender. A send's `to` is the
  * resolved L2 address, which is what the send path passes to storage.
  */
+/** A row this page is still proving: dated after it loaded, so the boot sweep leaves it. */
+function provingSince(at: number): number {
+  return Math.max(at, performance.timeOrigin + 1)
+}
+
 export function demoTransactions(now: number): Transaction[] {
   const [ada, bo, cleo] = CONTACT_ADDRESSES as [string, string, string]
   return [
@@ -386,13 +391,13 @@ export function demoTransactions(now: number): Transaction[] {
       action: "send",
       token: daiToken(18),
       to: ada,
-      timestamp: now - 2 * MINUTE,
+      timestamp: provingSince(now - 2 * MINUTE),
       status: "pending",
       // Pre-submit rows persist with an empty hash until the wallet mints the real one.
       txHash: "",
       queueId: "demo-send-proving",
     },
-    // A pre-submit row a closed tab left behind: `failInterruptedSends` fails it on the next load.
+    // A pre-submit row a closed tab left behind: `recoverInterrupted` fails it on the next load.
     {
       action: "send",
       token: daiToken(27),
@@ -514,9 +519,9 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
       amount: "75",
       rawAmount: atomic("75"),
       phase: "submitting",
-      startTime: now - 40_000,
+      startTime: provingSince(now - 40_000),
     },
-    // Left behind by a closed tab: `failInterruptedSubmissions` fails it on the first hydration.
+    // Left behind by a closed tab: `recoverInterrupted` fails it on the next load.
     {
       ...base,
       localId: "wdraw_demo_9",

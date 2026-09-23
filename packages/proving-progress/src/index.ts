@@ -52,6 +52,12 @@ export interface ProvingProgressEvent {
   txHash?: string
 }
 
+/** Payload for `tx-hash-saved`: the operation's stored record now holds its tx hash. */
+export interface TxHashSavedEvent {
+  operationId: string
+  txHash: string
+}
+
 // ─── Operation context ──────────────────────────────────────────────────────
 
 /**
@@ -169,6 +175,15 @@ class ProvingProgressEmitter extends EventEmitter {
     }
     if (txHash !== undefined) ev.txHash = txHash
     this.emit("stage-start", ev)
+  }
+
+  /**
+   * The flow wrote the submitted tx hash onto its stored record, so a reload can still settle the
+   * transaction. Emitted by front-core's `trackSubmission` only; UIs use it to stop guarding.
+   */
+  emitTxHashSaved(operationId: string, txHash: string) {
+    const ev: TxHashSavedEvent = { operationId, txHash }
+    this.emit("tx-hash-saved", ev)
   }
 
   emitStageComplete(stage: ProvingStage, operationId?: string) {

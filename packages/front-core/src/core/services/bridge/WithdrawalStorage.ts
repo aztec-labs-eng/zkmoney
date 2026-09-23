@@ -199,6 +199,8 @@ export class WithdrawalStorage {
   async patch(
     currentKey: string,
     patch: Partial<WithdrawalRecord> & Pick<WithdrawalRecord, "phase">,
+    /** Reject when the write does not persist, instead of warning. */
+    opts?: { strict?: boolean },
   ): Promise<WithdrawalRecord> {
     await this.load()
     const existing = this.get(currentKey)
@@ -209,7 +211,7 @@ export class WithdrawalStorage {
     if (epoch > 0 && (patch.reorgEpoch ?? 0) !== epoch) return existing
     const next: WithdrawalRecord = { ...existing, ...patch, localId: existing.localId }
     const stamped = this.stampTerminal(next)
-    const stored = await this.store.setRecord(keyForRecord(stamped), stamped)
+    const stored = await this.store.setRecord(keyForRecord(stamped), stamped, opts)
     this.indexReplace(existing.l2TxHash, stored)
     return stored
   }

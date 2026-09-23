@@ -59,6 +59,7 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "request_declined",
   "proving_cancelled",
   "proving_abandoned",
+  "proving_leave_prompted",
   "retry_clicked",
   "withdraw_opened",
   "withdraw_confirmed",
@@ -827,10 +828,18 @@ order by week desc`),
       {
         name: "Proving health",
         description:
-          "Cancellation or page exit before background handoff; stage is coarse and can include signing. Success baseline from tx_timing status.",
-        query: trends([ev("proving_cancelled"), ev("proving_abandoned"), ev("retry_clicked")], {
-          breakdown: ["flow", "stage"],
-        }),
+          "Cancellation or page exit before background handoff, and leave prompts over a running proof; stage is coarse and can include signing. Success baseline from tx_timing status.",
+        query: trends(
+          [
+            ev("proving_cancelled"),
+            ev("proving_abandoned"),
+            ev("proving_leave_prompted"),
+            ev("retry_clicked"),
+          ],
+          {
+            breakdown: ["flow", "stage"],
+          },
+        ),
       },
       {
         name: "Tx phase durations",

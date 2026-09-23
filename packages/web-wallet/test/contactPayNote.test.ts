@@ -25,6 +25,12 @@ const h = vi.hoisted(() => ({
   },
 }))
 
+// The operation record has its own tests; here it only has to run the flow.
+vi.mock("../src/features/operations/operations", async () => ({
+  isFlowCancelled: (await import("@obsidion/passkey-web")).isPasskeyCancelled,
+  runOperation: (input: { operationId: string }, run: (op: unknown) => Promise<unknown>) =>
+    run({ operationId: input.operationId, leaveToChain() {} }),
+}))
 vi.mock("@obsidion/front-core", () => ({
   RequestBroadcaster: class {
     announce = h.announce

@@ -221,7 +221,7 @@ export function WithdrawToWalletModal({
       outcome.finish()
       // The sponsored send resolves only after the L2 receipt, so submitted == L2 mined here;
       // duration spans confirm → mine (the prove-phase split rides tx_timing, flow "withdraw").
-      fireEvent("withdraw_submitted", {
+      if (record.phase !== "submitting") fireEvent("withdraw_submitted", {
         duration_ms: elapsed(),
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
       })

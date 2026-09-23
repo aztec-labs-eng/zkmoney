@@ -6,6 +6,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
+import { TxStatus } from "@aztec/stdlib/tx"
 
 const RELAYER_TIP = 5n * 10n ** 18n
 const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 1n, decimals: 18 }
@@ -107,6 +109,7 @@ vi.mock("../src/features/withdraw/withdrawGateway", async (importOriginal) => ({
 
 const { claimLinkToL1 } = await import("../src/features/paylink/sponsoredPaylink")
 const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
+const { getOperationStore } = await import("../src/features/operations/operations")
 
 const deps = () =>
   ({
@@ -155,6 +158,43 @@ describe("claimLinkToL1", () => {
     expect(opts).toEqual({
       proverTip: 0n,
       withdrawal: { tuple: PORTAL_ONLY, portal: PORTAL_STATE },
+    })
+  })
+
+  it("leaves a burn that reached the node to the chain, record and operation both", async () => {
+    claimToL1.mockImplementationOnce(async (...args: unknown[]) => {
+      const { operationId } = args[4] as { operationId: string }
+      provingProgress.emitStageStart(ProvingStage.Mining, operationId, L2_TX)
+      throw new Error("Receipt timed out")
+    })
+    const d = deps()
+    ;(d.wallet as unknown as { node: object }).node = {
+      getTxReceipt: vi.fn(async () => ({ status: TxStatus.PENDING })),
+    }
+    const record = await claimLinkToL1(d, "frag-direct", RECIPIENT, screener, vi.fn())
+    expect(record).toMatchObject({ phase: "submitting", l2TxHash: L2_TX })
+    expect(record.error).toBeUndefined()
+    expect(getOperationStore().get(record.operationId!)).toMatchObject({
+      state: "sent",
+      txHash: L2_TX,
+    })
+  })
+
+  it("fails the record, and the operation, when the burn fails after proving began", async () => {
+    claimToL1.mockImplementationOnce(async (...args: unknown[]) => {
+      const { operationId } = args[4] as { operationId: string }
+      provingProgress.emitStageStart(ProvingStage.Simulating, operationId)
+      await new Promise((r) => setTimeout(r, 0))
+      throw new Error("proving died")
+    })
+    await expect(
+      claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn()),
+    ).rejects.toThrow("proving died")
+    const [record] = getWithdrawalStore().list()
+    expect(record).toMatchObject({ phase: "failed", error: "proving died" })
+    expect(getOperationStore().get(record!.operationId!)).toMatchObject({
+      state: "failed",
+      error: "proving died",
     })
   })
 
