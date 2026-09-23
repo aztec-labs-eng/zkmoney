@@ -14,7 +14,9 @@ export interface GoldenTicketOffer {
  * spending a ticket, so the link is claimed on Home after an ordinary signup instead.
  */
 export async function fetchGoldenTicketOffer(): Promise<GoldenTicketOffer | null> {
-  const info = await new AccountServiceClient(getConfig().accountServiceUrl).domainInfo()
+  const info = await new AccountServiceClient(getConfig().accountServiceUrl, {
+    readOnly: true,
+  }).domainInfo()
   const ticket = info.goldenTicket
   if (!ticket?.schedule) return null
   return { threshold: ticket.threshold, schedule: ticket.schedule }
