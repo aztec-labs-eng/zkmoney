@@ -71,6 +71,12 @@ type Phase = "amount" | "confirm" | "working" | "sent"
  *  and saves the requester as a contact (mobile parity). A plain send to a tag opened unsaved from
  *  search saves nothing. */
 export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
+  // A new recipient is a new flow: nothing typed or confirmed for the last one may carry over.
+  const { idOrTag } = useParams()
+  return <ContactPayFlow key={idOrTag} mode={mode} />
+}
+
+function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const navigate = useNavigate()
   const { idOrTag } = useParams()
   const routerState = useLocation().state as PayScreenState | null
@@ -93,9 +99,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const handedOff = useRef(false)
 
   useEffect(() => {
-    // A late answer for the previous route must never become this route's recipient.
     let current = true
-    setEntry(undefined)
     ContactStorage.get()
       .getEntries()
       .then(async (entries) => {
