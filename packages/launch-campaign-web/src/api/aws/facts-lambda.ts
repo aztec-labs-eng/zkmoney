@@ -30,14 +30,14 @@ export async function loadFactsPosthogConfig(env: NodeJS.ProcessEnv = process.en
   const environment = tier === "prod" ? "production" : "staging"
   const prefix = `/obsidion/${tier}/zkmoney-api/`
   const selected = environment === "production" ? "POSTHOG_PRODUCTION" : "POSTHOG_STAGING"
-  const names = [`${prefix}${selected}_API_KEY`, `${prefix}${selected}_PROJECT_ID`, `${prefix}POSTHOG_HOST`]
+  const names = [`${prefix}${selected}_API_KEY`, `${prefix}${selected}_PROJECT_ID`, `${prefix}${selected}_HOST`, `${prefix}POSTHOG_HOST`]
   const client = new SSMClient({ region })
   try {
     const response = await client.send(new GetParametersCommand({ Names: names, WithDecryption: true }))
     const values = new Map(response.Parameters?.map((parameter) => [parameter.Name, parameter.Value]) ?? [])
     const key = values.get(names[0])?.trim()
     if (!key) throw new Error("facts capture key missing")
-    const suppliedHost = values.get(names[2])?.trim()
+    const suppliedHost = values.get(names[2])?.trim() || values.get(names[3])?.trim()
     if (suppliedHost) {
       const url = new URL(suppliedHost)
       if (url.protocol !== "https:" || !url.hostname) throw new Error("invalid facts capture host")

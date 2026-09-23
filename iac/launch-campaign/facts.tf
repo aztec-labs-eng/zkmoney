@@ -2,7 +2,7 @@
 # advisory transaction lock serializes overlapping invocations by blocking, not skipping.
 locals {
   facts_enabled          = contains(["staging", "prod"], var.environment)
-  facts_schedule_enabled = false # Enable after staging dry/live and failure-queue verification.
+  facts_schedule_enabled = var.environment == "staging" # Production remains disabled until staging has two healthy scheduled runs.
   facts_function_name    = "launch-campaign-facts-${var.environment}"
   facts_lambda_zip       = "${path.module}/../../packages/launch-campaign-web/dist-lambda/facts-lambda.zip"
   facts_ssm_prefix       = "arn:aws:ssm:eu-west-2:${data.aws_caller_identity.current.account_id}:parameter/obsidion/${var.environment}/zkmoney-api"
@@ -53,6 +53,7 @@ resource "aws_iam_role_policy" "facts_lambda" {
         Resource = [
           "${local.facts_ssm_prefix}/${local.facts_posthog_prefix}_API_KEY",
           "${local.facts_ssm_prefix}/${local.facts_posthog_prefix}_PROJECT_ID",
+          "${local.facts_ssm_prefix}/${local.facts_posthog_prefix}_HOST",
           "${local.facts_ssm_prefix}/POSTHOG_HOST",
         ]
       },
