@@ -104,7 +104,6 @@ export function WithdrawScreen({ method }: { method?: WithdrawMethod }) {
   const [done, setDone] = useState<WithdrawalRecord>()
 
   const freshFlow = method?.id === "fresh"
-  const connectFlow = method?.id === "connect"
   const etherfiFlow = method?.id === "etherfi"
 
   const { walletAsset } = useBalance()
@@ -119,7 +118,9 @@ export function WithdrawScreen({ method }: { method?: WithdrawMethod }) {
   // The desktop launcher's Chrome profile carries no wallet extension, so there is nothing to
   // connect — the typed/saved paths remain.
   const bridgeMode = isDesktopL1SubmitActive()
-  const showConnect = connectFlow && !bridgeMode
+  // Every form that asks for a recipient offers the wallet as a way to name one. EtherFi does
+  // not: its destination is copied out of EtherFi, never held here.
+  const showConnect = !!method && !etherfiFlow && !bridgeMode
 
   const validRecipient = isAddress(recipient)
   // The fee row states the same all-in figure the amount and confirm steps do, so switching the
@@ -144,8 +145,8 @@ export function WithdrawScreen({ method }: { method?: WithdrawMethod }) {
 
   // Reuse is what a fresh destination is meant to avoid, so both flows that promise one probe L1.
   const knownDestination = validRecipient && isKnownDestination(recipient, savedAll, records)
-  const history = useAddressHistory(recipient, freshFlow || connectFlow)
-  const accounts = connectFlow ? l1.accounts.slice(0, PROBED_ACCOUNTS) : []
+  const history = useAddressHistory(recipient, freshFlow)
+  const accounts = showConnect ? l1.accounts.slice(0, PROBED_ACCOUNTS) : []
   const accountHistories = useAddressHistories(accounts)
 
   useEffect(() => {
@@ -171,7 +172,7 @@ export function WithdrawScreen({ method }: { method?: WithdrawMethod }) {
   }, [openingAsset, config])
 
   // Connecting is itself a pick: fill the row, leaving anything typed or prefilled alone.
-  const connected = connectFlow ? l1.account : null
+  const connected = showConnect && !freshFlow ? l1.account : null
   useEffect(() => {
     if (!connected) return
     setRecipient((r) => r || connected)
@@ -254,7 +255,10 @@ export function WithdrawScreen({ method }: { method?: WithdrawMethod }) {
             </span>
             <span className="ww-deposit__connect-text">
               <b>Open EtherFi</b>
-              <span>Copy the deposit address from your EtherFi account, then paste it below.</span>
+              <span>
+                Copy the deposit address from your EtherFi account, then paste it below. EtherFi
+                takes USDC and USDT on Ethereum only.
+              </span>
             </span>
             <Icon name="share-box" size={16} color="var(--text-secondary)" />
           </a>
@@ -335,7 +339,7 @@ export function WithdrawScreen({ method }: { method?: WithdrawMethod }) {
               )}
             </span>
           </label>
-          {!freshFlow && !connectFlow && saved.length > 0 && (
+          {!freshFlow && saved.length > 0 && (
             <div className="ww-withdraw__saved">
               <span className="ww-withdraw__saved-title">Saved wallets</span>
               {saved.map((w) => (
@@ -358,28 +362,22 @@ export function WithdrawScreen({ method }: { method?: WithdrawMethod }) {
               role="status"
             >
               {freshFlow
-                ? "You've already saved or withdrawn to this address in zk.money. A fresh address is one you've never used before."
+                ? "This is not a fresh address — you have saved or withdrawn to it in zk.money before. Create a new address in your wallet and paste that instead."
                 : "You've sent to this address before. Reusing a destination builds onchain history and lowers privacy."}
             </p>
           )}
-          {(freshFlow || connectFlow) &&
-            validRecipient &&
-            !knownDestination &&
-            history === "used" && (
-              <p className="ww-withdraw__warning" role="status">
-                This address already has onchain activity: a balance, past transactions or code. For
-                no links back to you, use a brand-new address.
-              </p>
-            )}
-          {(freshFlow || connectFlow) &&
-            validRecipient &&
-            !knownDestination &&
-            history === "fresh" && (
-              <p className="ww-wform__ok" role="status">
-                <Icon name="shield-check" size={14} />
-                No onchain history found for this address.
-              </p>
-            )}
+          {freshFlow && validRecipient && !knownDestination && history === "used" && (
+            <p className="ww-withdraw__warning" role="status">
+              This address already has onchain activity: a balance, past transactions or code. For
+              no links back to you, use a brand-new address.
+            </p>
+          )}
+          {freshFlow && validRecipient && !knownDestination && history === "fresh" && (
+            <p className="ww-wform__ok" role="status">
+              <Icon name="shield-check" size={14} />
+              No onchain history found for this address.
+            </p>
+          )}
           {etherfiFlow && validRecipient && (
             <p className="ww-withdraw__warning" role="status">
               EtherFi deposit addresses can change. Check in EtherFi that this is still your current

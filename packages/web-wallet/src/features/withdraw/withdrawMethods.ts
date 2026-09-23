@@ -4,7 +4,7 @@ import spyIcon from "../../assets/withdraw/spy-line.svg"
 import ethLineIcon from "../../assets/withdraw/eth-line.svg"
 import etherfiIcon from "../../assets/withdraw/etherfi.png"
 
-export type WithdrawMethodId = "fresh" | "address" | "connect" | "etherfi"
+export type WithdrawMethodId = "fresh" | "address" | "etherfi"
 
 /** How much of the user's onchain footprint a destination exposes. */
 export type PrivacyLevel = "higher" | "reduced" | "lower"
@@ -35,10 +35,11 @@ export interface WithdrawMethod {
   defaultName?: string
 }
 
-/** Where the user copies their EtherFi deposit address from. */
-export const ETHERFI_URL = "https://app.ether.fi/"
+/** The EtherFi page that shows the user their own deposit address. */
+export const ETHERFI_URL = "https://www.ether.fi/app/cash/add/crypto/share-address"
 
-/** The four shortcuts under Withdraw, in display order. */
+/** The shortcuts under Withdraw, in display order. Connecting a wallet is not one: it is a
+ *  way to name a recipient, offered inside the forms where a recipient is asked for. */
 export const WITHDRAW_METHODS: readonly WithdrawMethod[] = [
   {
     id: "fresh",
@@ -64,17 +65,6 @@ export const WITHDRAW_METHODS: readonly WithdrawMethod[] = [
     defaultAsset: "ETH",
     nameLabel: "Save as (optional)",
     namePlaceholder: "e.g. Rainbow",
-  },
-  {
-    id: "connect",
-    path: "/withdraw/connect",
-    title: "Connect your wallet",
-    body: "Link WalletConnect, Rainbow, or MetaMask to pick a destination. Choose a fresh, unused address for best privacy. Network fees apply.",
-    icon: "link",
-    privacy: "reduced",
-    defaultAsset: "ETH",
-    nameLabel: "Wallet name (optional)",
-    namePlaceholder: "e.g. MetaMask",
   },
   {
     id: "etherfi",
