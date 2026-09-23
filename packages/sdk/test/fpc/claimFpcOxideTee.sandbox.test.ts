@@ -5,7 +5,7 @@
  * signing pipeline riding the wallet's staged execution (single sim) —
  * `buildSponsoredTeeOperation`.
  *
- * Batch shapes (MAX_SPONSORED_CALLS = 4, exactly):
+ * Batch shapes (MAX_SPONSORED_CALLS = 5):
  *   create: [authorize_intents(pull), deposit, publish_da]
  *   claim:  [authorize_intents(claim), claim,   publish_da]
  */

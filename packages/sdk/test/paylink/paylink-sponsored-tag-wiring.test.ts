@@ -107,7 +107,12 @@ vi.mock("../../src/services/claimSponsor.js", () => ({
   chainInfoFields: vi.fn(async () => ({ chainId: new Fr(31337n), version: new Fr(1n) })),
   linkChainInfo: vi.fn(async () => ({ chainId: 31337, rollupVersion: 1 })),
   contractClassWitness: vi.fn(async () => ({ __fake: "classWitness" })),
-  registerSponsorFpc: vi.fn(async () => ({ __fake: "fpcArtifact" })),
+  // The sponsor's generation, as the batch builder reads it: a five-call FPC.
+  registerSponsorFpc: vi.fn(async () => ({
+    functions: [
+      { name: "sponsor", parameters: [{ name: "calls", type: { kind: "array", length: 5 } }] },
+    ],
+  })),
   authorizeSponsoredBatch: vi.fn(async () => ({
     accountCall: { __fake: "accountCall" },
     intentHashes: [],
@@ -115,7 +120,8 @@ vi.mock("../../src/services/claimSponsor.js", () => ({
   })),
 }))
 
-vi.mock("../../src/services/sponsoredTeeOperation.js", () => ({
+vi.mock("../../src/services/sponsoredTeeOperation.js", async (importActual) => ({
+  ...(await importActual<typeof import("../../src/services/sponsoredTeeOperation.js")>()),
   buildSponsoredTeeOperation: vi.fn(async () => ({
     payload: { __fake: "payload" },
     sendOpts: {
@@ -126,7 +132,8 @@ vi.mock("../../src/services/sponsoredTeeOperation.js", () => ({
   })),
 }))
 
-vi.mock("../../src/feePaymentMethod/sponsoredCall.js", () => ({
+vi.mock("../../src/feePaymentMethod/sponsoredCall.js", async (importActual) => ({
+  ...(await importActual<typeof import("../../src/feePaymentMethod/sponsoredCall.js")>()),
   computeIntentsOnlyAuthWitHash: vi.fn(async () => Fr.ZERO),
 }))
 

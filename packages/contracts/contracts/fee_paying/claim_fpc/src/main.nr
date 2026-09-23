@@ -85,7 +85,10 @@ pub contract ClaimFPC {
     use fee_juice_interface::FeeJuice;
     use fpc_lib::bounded_anchor_timestamp;
 
-    global MAX_SPONSORED_CALLS: u32 = 4;
+    /// Sized to the widest shipped batch: a paylink signup's `[authorize_intents, claim, withdraw,
+    /// broadcast_l1_operation, publish_da]`, whose burn is released only if its broadcast rides the
+    /// same tx. Mirrored by the sdk's `MAX_SPONSORED_CALLS`.
+    global MAX_SPONSORED_CALLS: u32 = 5;
 
     /// What either entrypoint costs before any sponsored call -- protocol per-tx gas plus the fixed
     /// side effects both emit: the tx-request nullifier and the entrypoint's own (claim push here,

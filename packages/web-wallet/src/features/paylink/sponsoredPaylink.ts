@@ -783,11 +783,13 @@ export interface RegistrationSlice {
   fundingCut: bigint
   /** What the SIPA holds once the portal releases the burn. */
   target: bigint
+  /** The deployment that sweeps the SIPA: the burn is released and broadcast through it. */
+  tuple: OxideEnvTuple
 }
 
 /** The burn as the batch takes it. */
-function burnArgs({ l1Recipient, amount, processorTip, proverTip }: RegistrationSlice) {
-  return { l1Recipient, amount, processorTip, proverTip }
+function burnArgs({ l1Recipient, amount, processorTip, proverTip, tuple }: RegistrationSlice) {
+  return { l1Recipient, amount, processorTip, proverTip, withdrawal: { tuple } }
 }
 
 /**
@@ -906,6 +908,7 @@ export async function registrationSlice(
     proverTip: GOLDEN_TICKET_PROVER_TIP,
     fundingCut: cut,
     target: coverage.sipaTarget,
+    tuple,
   }
 }
 

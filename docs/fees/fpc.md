@@ -294,8 +294,12 @@ faithful portal for it. See
 
 ### 2.5 General `sponsor` batches
 
-After subscription, `sponsor` is the general fee-sponsorship entrypoint. It accepts up to four
-private calls, consumes one use of the named rail's subscription, applies the batch's policy-derived
+After subscription, `sponsor` is the general fee-sponsorship entrypoint. It accepts up to five
+calls (`MAX_SPONSORED_CALLS`, sized to the paylink signup batch: the account's authorization, the
+claim, the registration burn, its release broadcast and `publish_da`; a deployed generation
+dispatches the width its own artifact declares, which the sdk reads back as
+`claimFpcBatchCapacity` and pads every batch to), consumes one use of the named rail's
+subscription, applies the batch's policy-derived
 fee ceiling, sets a one-hour expiration, becomes the fee payer, and dispatches the calls in order. A
 batch consumes one quota use regardless of how many allowed calls it carries. An empty primary call,
 a non-top-level invocation, an unconfigured `rail_id`, a missing subscription for that rail, an

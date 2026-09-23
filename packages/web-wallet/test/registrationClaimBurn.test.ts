@@ -174,16 +174,19 @@ describe("a registration-funding claim's burn record", () => {
       tokenSymbol: "DAI",
     })
     expect(seeded[0]?.l2TxHash).toBeUndefined()
-    // The batch takes the burn alone, priced exactly as the record was written.
+    // The batch takes the burn alone, priced exactly as the record was written, released through
+    // the deployment the record names.
     const withdraw = sdkOptions().voucher?.withdraw
     expect(Object.keys(withdraw ?? {}).sort()).toEqual([
       "amount",
       "l1Recipient",
       "processorTip",
       "proverTip",
+      "withdrawal",
     ])
     expect(withdraw?.amount).toBe(BURN)
     expect(String(withdraw?.l1Recipient).toLowerCase()).toBe(sipaAddress)
+    expect(withdraw?.withdrawal).toEqual({ tuple: { portal: h.portal.address } })
 
     const [mined] = withdrawals()
     expect(mined).toMatchObject({ phase: "l2_mined", l2TxHash: HASH, blockNumber: 42 })

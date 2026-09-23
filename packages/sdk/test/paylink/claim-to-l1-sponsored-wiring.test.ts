@@ -13,6 +13,14 @@ import {
   ZKJWT_PUBLIC_INPUT_COUNT,
 } from "@obsidion/core/constants"
 
+const { fpcArtifact } = vi.hoisted(() => ({
+  fpcArtifact: (width: number) => ({
+    functions: [
+      { name: "sponsor", parameters: [{ name: "calls", type: { kind: "array", length: width } }] },
+    ],
+  }),
+}))
+
 const INSTANCE_ADDR = AztecAddress.fromBigIntUnsafe(33n)
 const USER_ADDR = AztecAddress.fromBigIntUnsafe(11n)
 const TOKEN_ADDR = AztecAddress.fromBigIntUnsafe(44n)
@@ -61,7 +69,8 @@ vi.mock("../../src/services/paylink/paylinkKeys.js", () => ({
 vi.mock("../../src/services/claimSponsor.js", () => ({
   chainInfoFields: vi.fn(async () => ({ chainId: new Fr(31337n), version: new Fr(1n) })),
   contractClassWitness: vi.fn(async () => ({ __fake: "classWitness" })),
-  registerSponsorFpc: vi.fn(async () => ({ __fake: "fpcArtifact" })),
+  // The sponsor's generation, as the batch builder reads it: a five-call FPC.
+  registerSponsorFpc: vi.fn(async () => fpcArtifact(5)),
   authorizeSponsoredBatch: vi.fn(async () => ({
     accountCall: { __fake: "accountCall" },
     intentHashes: [Fr.fromString("0xa11ce")],
@@ -69,7 +78,8 @@ vi.mock("../../src/services/claimSponsor.js", () => ({
   })),
 }))
 
-vi.mock("../../src/services/sponsoredTeeOperation.js", () => ({
+vi.mock("../../src/services/sponsoredTeeOperation.js", async (importActual) => ({
+  ...(await importActual<typeof import("../../src/services/sponsoredTeeOperation.js")>()),
   buildSponsoredTeeOperation: vi.fn(async () => ({
     payload: { __fake: "payload" },
     sendOpts: {
@@ -80,7 +90,8 @@ vi.mock("../../src/services/sponsoredTeeOperation.js", () => ({
   })),
 }))
 
-vi.mock("../../src/feePaymentMethod/sponsoredCall.js", () => ({
+vi.mock("../../src/feePaymentMethod/sponsoredCall.js", async (importActual) => ({
+  ...(await importActual<typeof import("../../src/feePaymentMethod/sponsoredCall.js")>()),
   computeIntentsOnlyAuthWitHash: vi.fn(async () => Fr.ZERO),
 }))
 

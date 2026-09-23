@@ -41,8 +41,9 @@ flow). Prerequisite reading: [`paylinks.md`](./paylinks.md) for the escrow lifec
    registration SIPA.
 5. Review the claim (11118:54014): the payment, its memo, the tag price waived, the network fee, the
    proving fee and what opens the wallet, priced from the note the witness read. Claim runs one
-   voucher batch of four calls: the account authorizes the two intents, the escrow claims, the token
-   withdraws the slice to the SIPA, and the batch publishes. The account's address commits to its
+   voucher batch of five calls: the account authorizes the two intents, the escrow claims, the token
+   withdraws the slice to the SIPA, the broadcaster publishes the release operation the relayer
+   executes, and the batch publishes. The account's address commits to its
    passkey, so it authorizes with that key and needs no setup call. An email link proves its
    claimer-bound zkJWT here. The stash is cleared and the wallet opens. Close enters the wallet with
    the payment unclaimed; Home leads back to the claim.
@@ -101,9 +102,14 @@ Every price a ticket surface shows or acts on needs the live cut and, for the ta
 ### 4.1 The claim batch
 
 `claimSponsoredPaylink(params, sponsor, { voucher: { withdraw }, withdraw })` runs
-`[account.authorize_intents, escrow.claim, token.withdraw, token.publish_da]` on the voucher rail
-with the escrow as the ClaimFPC user. That is four calls, which is `MAX_SPONSORED_CALLS`, so the
-batch is full. The recipient's account contributes the first call, authorizing both intents under
+`[account.authorize_intents, escrow.claim, token.withdraw, broadcaster.broadcast_l1_operation, token.publish_da]`
+on the voucher rail with the escrow as the ClaimFPC user. That is five calls, which is
+`MAX_SPONSORED_CALLS`, so the batch is full. The broadcast is the deployment's release operation
+(`withdrawalBroadcasts`: the pool call for the portal and subsidy manager, conditioned on the burn's
+message reaching the Outbox), built for the tuple the burn names. The relayer discovers a release
+only from the broadcast in the burn's own tx, so a burn without it is finalized by nobody: its
+SIPA stays empty and the tag stays reserved. Under the legacy protocol the batch carries no
+broadcast. The recipient's account contributes the first call, authorizing both intents under
 one passkey signature: its address commits to that key, so it can sign before it is initialized and
 the separate setup call the batch once carried is gone. The rail's policy is open (a single `ByAny`
 entry), so no policy leaf changes. The claim's note is spent in the same transaction and oxide's

@@ -261,9 +261,19 @@ describe("ClaimFPC Merkle policy", () => {
       fpcAddress,
     )
 
-    expect(witnesses).toHaveLength(4)
+    expect(witnesses).toHaveLength(5)
     expect(witnesses.slice(0, 3).map((witness) => witness.leaf_index)).toEqual([0, 1, 2])
-    expect(witnesses[3]).toEqual(policy.emptyWitness)
+    expect(witnesses.slice(3)).toEqual([policy.emptyWitness, policy.emptyWitness])
+    // An older generation pads to its own width.
+    expect(
+      claimFpcPolicyMerkleProofsForCalls(
+        policy,
+        [call(entries[0]!.target, entries[0]!.selector)],
+        [],
+        fpcAddress,
+        4,
+      ),
+    ).toHaveLength(4)
 
     expect(() =>
       claimFpcPolicyMerkleProofsForCalls(
@@ -277,11 +287,11 @@ describe("ClaimFPC Merkle policy", () => {
     expect(() =>
       claimFpcPolicyMerkleProofsForCalls(
         policy,
-        Array.from({ length: 5 }, () => call(entries[0]!.target, entries[0]!.selector)),
+        Array.from({ length: 6 }, () => call(entries[0]!.target, entries[0]!.selector)),
         [],
         fpcAddress,
       ),
-    ).toThrow("at most 4")
+    ).toThrow("at most 5")
   })
 
   it("rejects malformed or oversized immutable policies before deployment", async () => {

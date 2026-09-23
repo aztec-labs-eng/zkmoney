@@ -8,8 +8,12 @@ import { computeOuterAuthWitHash } from "@aztec/stdlib/auth-witness"
 import type { ChainInfo } from "@aztec/entrypoints/interfaces"
 import { CAPSULE_SLOT } from "../utils/constants.js"
 
-/** Mirrors the FPC's `MAX_SPONSORED_CALLS` / the account's `INTENT_HASHES_LEN`. */
-export const MAX_SPONSORED_CALLS = 4
+/**
+ * The current ClaimFPC generation's `MAX_SPONSORED_CALLS`, and the widest batch this sdk builds. A
+ * deployed FPC dispatches the width its own artifact declares (`claimFpcBatchCapacity`); the
+ * account's `INTENT_HASHES_LEN` is separate.
+ */
+export const MAX_SPONSORED_CALLS = 5
 export const INTENT_HASHES_LEN = 4
 /** Mirrors the FPC's `MAX_PUBLIC_CALLDATA_FIELDS`: the selector plus 15 argument fields. The FPC
  * holds a public call's whole calldata to bind the selector it dispatches, so the bound is real. */
@@ -91,22 +95,24 @@ export function emptyNoirFunctionCall(): NoirFunctionCall {
 }
 
 /**
- * Convert + pad a call batch to `MAX_SPONSORED_CALLS`, collecting the args preimages and the
- * public calldata the FPC binds its selector matching to (all-zero slots for private legs).
+ * Convert + pad a call batch to the target FPC's `capacity` (its generation's `MAX_SPONSORED_CALLS`),
+ * collecting the args preimages and the public calldata the FPC binds its selector matching to
+ * (all-zero slots for private legs).
  */
-export async function buildSponsoredCallBatch(calls: FunctionCall[]): Promise<{
+export async function buildSponsoredCallBatch(
+  calls: FunctionCall[],
+  capacity: number = MAX_SPONSORED_CALLS,
+): Promise<{
   calls: NoirFunctionCall[]
   extraHashedArgs: HashedValues[]
   publicCalldata: Fr[][]
   publicCalldataLens: number[]
 }> {
-  if (calls.length === 0 || calls.length > MAX_SPONSORED_CALLS) {
-    throw new Error(
-      `sponsored batch must have 1..${MAX_SPONSORED_CALLS} calls, got ${calls.length}`,
-    )
+  if (calls.length === 0 || calls.length > capacity) {
+    throw new Error(`sponsored batch must have 1..${capacity} calls, got ${calls.length}`)
   }
   const built = await Promise.all(calls.map(buildNoirFunctionCall))
-  const emptySlots = MAX_SPONSORED_CALLS - built.length
+  const emptySlots = capacity - built.length
   return {
     calls: [
       ...built.map((b) => b.call),

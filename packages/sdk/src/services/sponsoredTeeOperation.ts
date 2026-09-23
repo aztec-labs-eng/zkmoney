@@ -14,8 +14,8 @@
  *     they are keyed by (contract, slot), so per-call attachment was never
  *     load-bearing.
  *
- * Batch layout (MAX_SPONSORED_CALLS = 4): [account auth?, ...ops,
- * ...teeUnsignedInteractions, publish_da].
+ * Batch layout (the target FPC's `claimFpcBatchCapacity`, 5 on the current generation): [account
+ * auth?, ...ops, ...teeUnsignedInteractions, publish_da].
  */
 import { Contract, ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { Capsule, ExecutionPayload } from "@aztec/stdlib/tx"
@@ -49,9 +49,9 @@ import {
   type PayloadFinalizer,
 } from "../obsidion/stagedExecution.js"
 import {
-  MAX_SPONSORED_CALLS,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
+  claimFpcBatchCapacity,
   claimFpcSponsoredFee,
   type ClaimFpcGateWitness,
   type ClaimFpcPolicy,
@@ -129,6 +129,26 @@ export interface SponsoredTeeOperationResult {
   }
 }
 
+/**
+ * The calls a sponsored TEE batch dispatches (the account's authorization, its operations, its
+ * TEE-unsigned riders and `publish_da`), checked against the target FPC's own width. An FPC
+ * generation cannot dispatch a batch wider than its ABI, so a caller runs this before the account
+ * signs anything.
+ */
+export function assertSponsoredTeeBatchFits(
+  fpc: { address: AztecAddress; artifact: Pick<ContractArtifact, "functions"> },
+  shape: { accountCall: boolean; operations: number; teeUnsignedInteractions: number },
+): number {
+  const calls = (shape.accountCall ? 1 : 0) + shape.operations + shape.teeUnsignedInteractions + 1
+  const capacity = claimFpcBatchCapacity(fpc.artifact)
+  if (calls > capacity) {
+    throw new Error(
+      `sponsored TEE batch would need ${calls} calls; the FPC at ${fpc.address.toString()} dispatches at most ${capacity}`,
+    )
+  }
+  return calls
+}
+
 export async function buildSponsoredTeeOperation(
   ctx: {
     wallet: ObsidionWallet
@@ -159,14 +179,14 @@ export async function buildSponsoredTeeOperation(
     throw new Error("buildSponsoredTeeOperation called with no operations")
   }
   const teeUnsigned = await Promise.all((args.teeUnsignedInteractions ?? []).map(toCallAndCapsules))
-  const fixedCalls = (args.accountCall ? 1 : 0) + teeUnsigned.length + 1 // auth? + unsigned + publish_da
-  if (operations.length + fixedCalls > MAX_SPONSORED_CALLS) {
-    throw new Error(
-      `sponsored TEE batch would need ${
-        operations.length + fixedCalls
-      } calls; the FPC dispatches at most ${MAX_SPONSORED_CALLS}`,
-    )
-  }
+  assertSponsoredTeeBatchFits(
+    { address: fpcAddress, artifact: fpcArtifact },
+    {
+      accountCall: args.accountCall !== undefined,
+      operations: operations.length,
+      teeUnsignedInteractions: teeUnsigned.length,
+    },
+  )
   for (const op of operations) {
     if (op.kind === "outerCall" && op.authwits?.length) {
       throw new Error(

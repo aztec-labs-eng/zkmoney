@@ -238,6 +238,16 @@ describe("ClaimFPC per-call inventory", () => {
   })
 })
 
+/**
+ * Shapes only the open policy sponsors. The paylink signup batch's worst-case per-call budgets
+ * (claim, withdraw and the release broadcast, each at its spend ladder) sum past the flat caps,
+ * and the caps cannot grow past the network's admission limit ("leaves fee headroom" below). Its
+ * measured tx fits the caps with room; a per-call policy could not be swapped in for it.
+ */
+const OPEN_POLICY_ONLY_SHAPES = new Set([
+  "sponsor[authorize_intents,paylink_direct.claim,oxide_token.withdraw,sipa_broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
+])
+
 describe("ClaimFPC flat batch caps", () => {
   it("declares the caps for any batch an open policy sponsors", async () => {
     const policy = await openPolicy()
@@ -259,6 +269,15 @@ describe("ClaimFPC flat batch caps", () => {
       // The worst-case per-call budgets sit above their measured shapes, so covering them is the
       // stronger statement: a per-call policy could be swapped in without moving the caps.
       const inventory = claimFpcBatchGas(callsOf(tableKey))
+      if (OPEN_POLICY_ONLY_SHAPES.has(tableKey)) {
+        // Pinned, so the exemption goes when the budgets fit.
+        expect(
+          inventory.daGas > CLAIM_FPC_BATCH_CAPS.daGas ||
+            inventory.l2Gas > CLAIM_FPC_BATCH_CAPS.l2Gas,
+          `${tableKey} no longer needs its open-policy exemption`,
+        ).toBe(true)
+        continue
+      }
       expect(CLAIM_FPC_BATCH_CAPS.daGas, `${tableKey} inventory daGas`).toBeGreaterThanOrEqual(
         inventory.daGas,
       )

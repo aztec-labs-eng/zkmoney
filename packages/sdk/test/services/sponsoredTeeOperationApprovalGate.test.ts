@@ -128,7 +128,12 @@ async function buildAndFinalize(signer: ReturnType<typeof makeSigner>["signer"])
   const node = { getPublicDataWitness: vi.fn() }
   const built = await buildSponsoredTeeOperation({ wallet: {}, node } as never, {
     fpcAddress: FPC,
-    fpcArtifact: {} as never,
+    // The sponsor's generation, as the batch builder reads it: a five-call FPC.
+    fpcArtifact: {
+      functions: [
+        { name: "sponsor", parameters: [{ name: "calls", type: { kind: "array", length: 5 } }] },
+      ],
+    } as never,
     railId: 0,
     policy: {} as never,
     user: USER,

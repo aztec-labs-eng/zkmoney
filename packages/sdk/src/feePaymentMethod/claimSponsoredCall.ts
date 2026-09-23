@@ -561,15 +561,44 @@ export function claimFpcPolicySponsorsAnyCall(policy: ClaimFpcPolicy): boolean {
   return policy.witnesses.some(({ entry }) => entry.kind === KIND_BY_ANY)
 }
 
+/**
+ * How many calls a deployed ClaimFPC dispatches: the width of its entrypoints' `calls` array, read
+ * off the artifact the batch is encoded against. A generation's ABI is fixed-width, so a batch
+ * padded to any other width does not encode, and one wider than this cannot run there.
+ */
+export function claimFpcBatchCapacity(artifact: Pick<ContractArtifact, "functions">): number {
+  const widths = ["sponsor", "subscribe"].flatMap((name) => {
+    const fn = artifact.functions.find((f) => f.name === name)
+    if (!fn) return []
+    const calls = fn.parameters.find((p) => p.name === "calls")
+    if (calls?.type.kind !== "array") {
+      throw new Error(`ClaimFPC artifact's ${name} takes no calls array`)
+    }
+    return [calls.type.length]
+  })
+  const width = widths[0]
+  if (width === undefined) throw new Error("ClaimFPC artifact has no sponsor or subscribe function")
+  if (widths.some((w) => w !== width)) {
+    throw new Error("ClaimFPC artifact's entrypoints disagree on how many calls they dispatch")
+  }
+  if (width < 1 || width > MAX_SPONSORED_CALLS) {
+    throw new Error(
+      `ClaimFPC artifact dispatches ${width} calls; this sdk builds 1..${MAX_SPONSORED_CALLS}`,
+    )
+  }
+  return width
+}
+
 /** Select the committed leaf for every real call, then pad the fixed-width witness ABI. */
 export function claimFpcPolicyMerkleProofsForCalls(
   policy: ClaimFpcPolicy,
   calls: FunctionCall[],
   classWitnesses: (ClassWitnessInput | undefined)[],
   fpcAddress: AztecAddress,
+  capacity: number = MAX_SPONSORED_CALLS,
 ): ClaimFpcPolicyMerkleProof[] {
-  if (calls.length > MAX_SPONSORED_CALLS) {
-    throw new Error(`ClaimFPC supports at most ${MAX_SPONSORED_CALLS} calls, got ${calls.length}`)
+  if (calls.length > capacity) {
+    throw new Error(`ClaimFPC supports at most ${capacity} calls, got ${calls.length}`)
   }
   // A BY_ANY leaf DISABLES per-call matching: the batch rides that one leaf and its per-batch
   // budget. Assembly is otherwise identical either way — callers pass the class witnesses a
@@ -600,7 +629,7 @@ export function claimFpcPolicyMerkleProofsForCalls(
 
   return [
     ...selected,
-    ...Array.from({ length: MAX_SPONSORED_CALLS - selected.length }, () => policy.emptyWitness),
+    ...Array.from({ length: capacity - selected.length }, () => policy.emptyWitness),
   ]
 }
 
@@ -615,9 +644,11 @@ async function buildPayload(
     throw new Error("intentHashes provided without the combined auth witness")
   }
 
+  // Every fixed-width array is the target generation's, or the artifact's encoder refuses it.
+  const capacity = claimFpcBatchCapacity(opts.fpcArtifact)
   const { calls, extraHashedArgs, publicCalldata, publicCalldataLens } =
-    await buildSponsoredCallBatch(opts.innerCalls)
-  const witnesses = Array.from({ length: MAX_SPONSORED_CALLS }, (_, i) => {
+    await buildSponsoredCallBatch(opts.innerCalls, capacity)
+  const witnesses = Array.from({ length: capacity }, (_, i) => {
     const w = opts.classWitnesses?.[i]
     return w
       ? {
@@ -632,6 +663,7 @@ async function buildPayload(
     opts.innerCalls,
     opts.classWitnesses ?? [],
     opts.fpcAddress,
+    capacity,
   )
 
   const abi = opts.fpcArtifact.functions.find((f) => f.name === entrypoint)

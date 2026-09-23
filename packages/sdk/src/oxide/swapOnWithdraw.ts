@@ -35,8 +35,7 @@ export type { SwapOnWithdrawOutput } from "@obsidion/core/types"
  * the vendored original imports `@oxide/noir-contracts.js`, which the wallet build excludes
  * (see `scripts/build-oxide-tee.mjs`). Like the original, both halves ride ONE L2 tx: the
  * broadcast joins the sponsored burn batch as a TEE-unsigned call — `[authorize_intents,
- * withdraw, broadcast, publish_da]` fills `MAX_SPONSORED_CALLS` exactly (see `withdrawGateway`
- * in web-wallet).
+ * withdraw, broadcast, publish_da]` (see `withdrawGateway` in web-wallet).
  */
 export interface SwapOnWithdrawPlan {
   /** The counterfactual escrow the withdrawal must burn to. */

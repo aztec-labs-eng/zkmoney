@@ -2,7 +2,7 @@
  * The sponsored TEE batch's call layout and its MAX_SPONSORED_CALLS accounting, pinned at the
  * seam where the FPC payload is assembled: [account auth?, ...ops, ...teeUnsignedInteractions,
  * publish_da] — the TEE-unsigned riders (oxide `submit`'s seam of the same name, carrying the
- * swap-on-withdraw broadcast) sit between the ops and `publish_da` and count against the 4-call
+ * swap-on-withdraw broadcast) sit between the ops and `publish_da` and count against the 5-call
  * budget. Only the sim shape is exercised; the finalized shape reuses the same assembler.
  */
 import { describe, expect, it, vi } from "vitest"
@@ -24,10 +24,17 @@ const interaction = (name: string) => ({ request: async () => ({ calls: [{ name 
 
 const addr = (n: number) => AztecAddress.fromNumberUnsafe(n)
 
+/** An FPC generation's artifact, as far as the batch builder reads it: its call width. */
+const fpcArtifact = (width: number) => ({
+  functions: [
+    { name: "sponsor", parameters: [{ name: "calls", type: { kind: "array", length: width } }] },
+  ],
+})
+
 const args = (over: Record<string, unknown> = {}) =>
   ({
     fpcAddress: addr(1),
-    fpcArtifact: {},
+    fpcArtifact: fpcArtifact(5),
     railId: 0,
     policy: {},
     user: addr(2),
@@ -43,7 +50,7 @@ const args = (over: Record<string, unknown> = {}) =>
 const ctx = { wallet: {}, node: {} } as never
 
 describe("buildSponsoredTeeOperation batch layout", () => {
-  it("slots TEE-unsigned riders between the ops and publish_da, filling the 4-call budget", async () => {
+  it("slots TEE-unsigned riders between the ops and publish_da", async () => {
     sponsorSpy.mockClear()
     feeSpy.mockClear()
     const result = await buildSponsoredTeeOperation(
@@ -68,12 +75,58 @@ describe("buildSponsoredTeeOperation batch layout", () => {
     expect(feeSpy.mock.calls[0]![1]).toBe(assembled.innerCalls)
   })
 
-  it("counts riders against MAX_SPONSORED_CALLS", async () => {
+  it("fills the 5-call budget with a second op beside the rider: the paylink signup shape", async () => {
+    sponsorSpy.mockClear()
+    const result = await buildSponsoredTeeOperation(
+      ctx,
+      args({
+        operations: [
+          { kind: "outerCall", interaction: interaction("claim") },
+          { kind: "withdraw" },
+        ],
+        buildOperationCall: (op: { kind: string }) => interaction(op.kind),
+        operationClassWitnesses: [{ leaf: 1 }, undefined],
+        teeUnsignedInteractions: [interaction("broadcast_l1_operation_2k")],
+      }),
+    )
+    expect(result.payload).toEqual({ shape: "payload" })
+    const assembled = sponsorSpy.mock.calls[0]![0] as unknown as { innerCalls: { name: string }[] }
+    expect(assembled.innerCalls.map((c) => c.name)).toEqual([
+      "authorize_intents",
+      "outerCall",
+      "withdraw",
+      "broadcast_l1_operation_2k",
+    ])
+  })
+
+  it("refuses the signup shape against a four-call FPC generation before anything is signed", async () => {
+    sponsorSpy.mockClear()
     await expect(
       buildSponsoredTeeOperation(
         ctx,
-        args({ teeUnsignedInteractions: [interaction("a"), interaction("b")] }),
+        args({
+          fpcArtifact: fpcArtifact(4),
+          operations: [
+            { kind: "outerCall", interaction: interaction("claim") },
+            { kind: "withdraw" },
+          ],
+          buildOperationCall: (op: { kind: string }) => interaction(op.kind),
+          operationClassWitnesses: [{ leaf: 1 }, undefined],
+          teeUnsignedInteractions: [interaction("broadcast_l1_operation_2k")],
+        }),
       ),
-    ).rejects.toThrow(/5 calls.*at most 4/)
+    ).rejects.toThrow(/5 calls.*dispatches at most 4/)
+    expect(sponsorSpy).not.toHaveBeenCalled()
+  })
+
+  it("counts riders against the FPC's capacity", async () => {
+    await expect(
+      buildSponsoredTeeOperation(
+        ctx,
+        args({
+          teeUnsignedInteractions: [interaction("a"), interaction("b"), interaction("c")],
+        }),
+      ),
+    ).rejects.toThrow(/6 calls.*at most 5/)
   })
 })

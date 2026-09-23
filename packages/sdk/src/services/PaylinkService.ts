@@ -7,6 +7,7 @@ import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import {
+  assertSponsoredTeeBatchFits,
   buildSponsoredTeeOperation,
   type SponsoredTeeOperationArgs,
 } from "./sponsoredTeeOperation.js"
@@ -202,12 +203,17 @@ export type ResolvedPaylink = {
 /** ClaimFPC sponsorship inputs for the `NO_FROM` paylink legs — see {@link ClaimSponsorContext}. */
 export type PaylinkSponsorContext = ClaimSponsorContext
 
-/** Same-batch L1 burn of a slice of the note the claim just created. Tips come out of `amount` at release. */
+/**
+ * Same-batch L1 burn of a slice of the note the claim just created. Tips come out of `amount` at
+ * release. The release is broadcast in the same tx, through `withdrawal.tuple` or the current
+ * deployment: the relayer that executes it discovers the burn from that broadcast.
+ */
 export type PaylinkClaimWithdraw = {
   l1Recipient: EthAddress
   amount: bigint
   processorTip: bigint
   proverTip: bigint
+  withdrawal?: Pick<WithdrawalBroadcastOptions, "tuple">
 }
 
 /** Pay a claim with the link's own voucher (see `claimSponsoredPaylink`). */
@@ -1450,7 +1456,8 @@ export class PaylinkService extends ServiceBase {
    * fresh from signup claims for free. The option names the rail the voucher was gifted on, and a
    * sponsor on any other rail is refused before the escrow is read: the escrow holds no note there,
    * and the batch would only fail in proving. `options.withdraw` (or `voucher.withdraw`) is a second
-   * operation in that same tx, not a follow-up: it burns a slice of the claimed note to L1 (the registration SIPA).
+   * operation in that same tx, not a follow-up: it burns a slice of the claimed note to L1 (the
+   * registration SIPA), with the deployment's release broadcast riding the batch unsigned.
    */
   public async claimSponsoredPaylink(
     claimParams: PaylinkParams,
@@ -1612,6 +1619,29 @@ export class PaylinkService extends ServiceBase {
       proverTip: withdraw.proverTip,
       authwitNonce: Fr.random(),
     }
+    if (withdraw && extra?.teeUnsignedInteractions?.length) {
+      throw new Error("a same-batch burn brings its own broadcast; callers add no riders beside it")
+    }
+    // Under the l1-operation protocol the relayer finds a burn's release only through the
+    // broadcast in the burn's own tx, so it must ride this batch, never a later one.
+    const teeUnsignedInteractions = withdraw
+      ? await withdrawalBroadcasts(
+          this.wallet,
+          this.contractService,
+          token.address,
+          withdraw.l1Recipient,
+          withdraw.withdrawal,
+        )
+      : extra?.teeUnsignedInteractions
+    // Before the passkey signs: the batch has to fit the sponsor's FPC generation.
+    assertSponsoredTeeBatchFits(
+      { address: sponsor.fpcAddress, artifact: fpcArtifact },
+      {
+        accountCall: true,
+        operations: withdrawOp ? 2 : 1,
+        teeUnsignedInteractions: teeUnsignedInteractions?.length ?? 0,
+      },
+    )
     const intentHashes = [intentHash]
     if (withdrawOp) {
       intentHashes.push(
@@ -1668,6 +1698,9 @@ export class PaylinkService extends ServiceBase {
         ...authorized,
         gate: sponsor.subscribe?.gate,
         ...extra,
+        teeUnsignedInteractions,
+        // The SIPA is funded for exactly the slice; a burn of anything else must not be signed.
+        ...(withdraw ? { expectedWithdrawalAmount: withdraw.amount } : {}),
       },
     )
 
