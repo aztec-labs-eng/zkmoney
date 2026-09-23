@@ -166,8 +166,17 @@ export function TxDetailModal({
       : "Received"
     : type
   const avatarName = row.contact?.name ?? row.counterparty
-  // The counterparty's chat is where all of that user's transactions live.
-  const contactPath = row.contact ? `/contacts/${encodeURIComponent(row.contact.id)}` : null
+  // The counterparty's chat is where all of that user's transactions live; an unsaved tag opens it
+  // unsaved.
+  const contactId = row.contact?.id ?? row.counterpartyTag
+  const contactPath = contactId && !row.paylink ? `/contacts/${encodeURIComponent(contactId)}` : null
+  const openContact =
+    contactPath && pathname !== contactPath
+      ? () => {
+          onClose()
+          navigate(contactPath)
+        }
+      : undefined
   const subtitle = row.contact?.tag
     ? `${row.contact.tag.replace(/^@/, "")}.zk.money`
     : row.counterparty
@@ -214,6 +223,11 @@ export function TxDetailModal({
             >
               {truncateMiddle(row.paylink!.replace(/^https?:\/\//, ""), 28)}
               <Icon name={copied ? "check" : "copy"} size={12} color="currentColor" />
+            </button>
+          ) : openContact ? (
+            <button type="button" className="zkm-btn-reset ww-txd__link" onClick={openContact}>
+              {subtitle}
+              <Icon name="chevron-right" size={12} color="currentColor" />
             </button>
           ) : (
             subtitle
@@ -340,16 +354,8 @@ export function TxDetailModal({
       ) : (
         // ponytail: cancellation is out of scope; a pending row shows no footer action.
         !pending &&
-        contactPath &&
-        pathname !== contactPath && (
-          <button
-            type="button"
-            className="zkm-btn-reset ww-txd__all"
-            onClick={() => {
-              onClose()
-              navigate(contactPath)
-            }}
-          >
+        openContact && (
+          <button type="button" className="zkm-btn-reset ww-txd__all" onClick={openContact}>
             See all transactions
           </button>
         )

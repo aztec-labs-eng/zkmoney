@@ -113,6 +113,11 @@ describe("buildActivityRows — counterparty enrichment", () => {
 })
 
 describe("buildActivityRows — unsaved fallbacks (mobile parity)", () => {
+  it("names an unsaved send by the tag it was sent to", () => {
+    const [row] = buildActivityRows([send(OTHER_L2, { toTag: "pleaswork" })], directory([]))
+    expect(row.counterparty).toBe("@pleaswork")
+  })
+
   it("truncates an unsaved send address and passes an unsaved tag through raw", () => {
     const dir = directory([])
     const [addrRow] = buildActivityRows([send(OTHER_L2)], dir)

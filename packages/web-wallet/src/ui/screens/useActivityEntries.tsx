@@ -659,6 +659,8 @@ export function useActivityEntries(): ActivityEntriesState {
               ? () => openLinkDetail(row.id)
               : row.kind === "incoming"
               ? () => setIncomingDetail(requestsById.get(row.id) ?? null)
+              : row.contactTag
+              ? () => navigate(`/contacts/${encodeURIComponent(row.contactTag!)}`)
               : undefined
           }
         />

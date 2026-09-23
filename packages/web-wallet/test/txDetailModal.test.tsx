@@ -149,6 +149,20 @@ describe("TxDetailModal", () => {
     expect(h.navigate).toHaveBeenCalledWith("/contacts/c_1")
   })
 
+  it("a send to someone not saved still opens their conversation by tag", async () => {
+    const onClose = vi.fn()
+    await show(
+      <TxDetailModal
+        row={{ ...plain, counterparty: "@pleaswork", counterpartyTag: "pleaswork", amount: "-$1.00" }}
+        onClose={onClose}
+      />,
+    )
+
+    await act(async () => seeAll()!.click())
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(h.navigate).toHaveBeenCalledWith("/contacts/pleaswork")
+  })
+
   it("inside that contact's chat: the row's own note, no See all", async () => {
     h.pathname = "/contacts/c_1"
     await show(
