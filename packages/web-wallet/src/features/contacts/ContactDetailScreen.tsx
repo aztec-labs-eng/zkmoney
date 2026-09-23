@@ -387,7 +387,7 @@ export function ContactDetailScreen() {
               type="button"
               className="zkm-btn-reset"
               onClick={startRename}
-              aria-label="Edit name"
+              aria-label="Rename contact"
             >
               <GradientText size={18} weight={600}>
                 {header.title}
@@ -402,7 +402,7 @@ export function ContactDetailScreen() {
         </span>
         <span className="ww-chat__head-actions">
           {isL1 && !renaming && (
-            <GlassCircleButton ariaLabel="Edit name" size={32} onClick={startRename}>
+            <GlassCircleButton ariaLabel="Rename contact" size={32} onClick={startRename}>
               <Icon name="pencil" size={14} color="#fff" />
             </GlassCircleButton>
           )}
@@ -457,7 +457,7 @@ export function ContactDetailScreen() {
             No transactions yet
           </GradientText>
           <span>
-            {payable ? "Send or request money" : isL1 ? "Deposit or withdraw" : "No activity yet"}
+            {payable ? "Send or request money" : isL1 ? "Send or receive money" : "No activity yet"}
           </span>
         </div>
       ) : (
@@ -487,10 +487,10 @@ export function ContactDetailScreen() {
               className="zkm-btn-reset zkm-pressable ww-chat__glassbtn"
               onClick={() => navigate("/deposit")}
             >
-              Deposit
+              Receive
             </button>
             <PrimaryGradientButton
-              title="Withdraw"
+              title="Send"
               style={{ flex: 1 }}
               onClick={() =>
                 navigate("/withdraw", { state: { recipient: entry.address, alias: entry.name } })
@@ -566,10 +566,10 @@ export function ContactDetailScreen() {
 
         {renaming && (
           <div style={{ flex: 1 }}>
-            <div style={{ fontWeight: 700, marginBottom: 12 }}>Name this wallet</div>
+            <div style={{ fontWeight: 700, marginBottom: 12 }}>Rename contact</div>
             <TextField
               label="Name"
-              placeholder="Wallet name"
+              placeholder="Contact name"
               autoFocus
               value={alias}
               onChange={setAlias}
