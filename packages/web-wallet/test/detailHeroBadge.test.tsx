@@ -238,9 +238,9 @@ describe("detail sheet hero badge", () => {
     expect(status).toBe(
       {
         submitting: "Waiting for Aztec confirmation",
-        l2_mined: "Waiting to be proven",
-        awaiting_proven: "Waiting to be proven",
-        finalizing_l1: "Releasing on Ethereum",
+        l2_mined: "Releasing to Ethereum",
+        awaiting_proven: "Releasing to Ethereum",
+        finalizing_l1: "Releasing to Ethereum",
         done: "Paid",
         failed: WITHDRAWAL_PHASE_LABEL.failed,
       }[phase],

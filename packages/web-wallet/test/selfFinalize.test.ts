@@ -107,7 +107,7 @@ describe("selfFinalizeWithdrawal", () => {
 
   it.each([
     ["already-finalized", /A relayer finalized this/],
-    ["not-yet-finalizable", /once it has been proven/],
+    ["not-yet-finalizable", /can't be finalized yet/],
     ["enclave-unavailable", /signing service is unreachable/],
   ] as const)("words a %s build failure honestly", async (reason, message) => {
     const d = deps({ build: throwing(new WithdrawFinalizationError(reason, "raw")) })

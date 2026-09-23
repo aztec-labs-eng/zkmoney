@@ -34,18 +34,19 @@ describe("waitingNote", () => {
     expect(note).toMatch(/still in your balance/)
   })
 
-  it("names the proof, and the release it unlocks, on both pre-proof phases", () => {
+  it("says the withdrawal is being released to Ethereum on both phases before Ethereum accepts it", () => {
     const mined = waitingNote(record({ phase: "l2_mined", l2TxHash: L2_TX }))!
     const proving = waitingNote(record({ phase: "awaiting_proven", l2TxHash: L2_TX }))!
     // Both wait on the same thing, so they say the same thing.
     expect(proving).toBe(mined)
-    expect(mined).toMatch(/proven/)
+    expect(mined).toMatch(/released to Ethereum/)
+    expect(mined).not.toMatch(/prov|finali/i)
     expect(mined).toMatch(/deducted/)
-    expect(mined).toMatch(/released to the recipient/)
+    expect(mined).toMatch(/to the recipient/)
     expect(mined).not.toMatch(/yourself/)
   })
 
-  it("names the relayer's single release transaction once the burn is proven", () => {
+  it("names the relayer's single release transaction once Ethereum accepts the withdrawal", () => {
     const note = waitingNote(record({ phase: "finalizing_l1", l2TxHash: L2_TX }))!
     expect(note).toMatch(/relayer/)
     expect(note).toMatch(/deducted/)
