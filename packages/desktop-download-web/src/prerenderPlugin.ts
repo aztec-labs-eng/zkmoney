@@ -2,8 +2,13 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import type { Plugin } from "vite"
 
-/** Where the site is served. Used for canonical links and the sitemap. */
-export const SITE_ORIGIN = process.env.VITE_SITE_ORIGIN ?? "https://download.zk.money"
+/**
+ * Where the site is served. Used for canonical links and the sitemap.
+ *
+ * One deploy answers both hosts; the docs host is the canonical one, so a page served from the
+ * download host still points search engines at its docs URL.
+ */
+export const SITE_ORIGIN = process.env.VITE_SITE_ORIGIN ?? "https://docs.zk.money"
 
 const HOME_DESCRIPTION =
   "Run the zk.money wallet on your own computer. Same passkey, same accounts — reachable even if " +

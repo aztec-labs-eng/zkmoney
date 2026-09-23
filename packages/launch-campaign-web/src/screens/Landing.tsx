@@ -3,6 +3,7 @@ import { Backdrop, GradientButton, LandingHeader } from "../components/Chrome"
 import { CoinRing } from "../components/CoinRing"
 import { Spinner } from "../components/Modal"
 import { arrivedViaInvite } from "../invites"
+import { PRIVACY_POLICY_URL, TERMS_URL } from "../links"
 import { openWalletEnter } from "../registration/handoff"
 import { pingOncePerVisit } from "../lib/metrics"
 import { trafficSource } from "../lib/trafficSource"
@@ -58,8 +59,12 @@ export function Landing() {
           </div>
         </div>
         <p className="lcw-landing__terms">
-          <a href="/terms">TERMS AND CONDITIONS</a>
-          <a href="/privacy">PRIVACY POLICY</a>
+          <a href={TERMS_URL} target="_blank" rel="noreferrer">
+            TERMS AND CONDITIONS
+          </a>
+          <a href={PRIVACY_POLICY_URL} target="_blank" rel="noreferrer">
+            PRIVACY POLICY
+          </a>
         </p>
       </main>
       {picking && (
