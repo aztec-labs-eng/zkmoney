@@ -33,10 +33,11 @@ function load(keys, readError = null) {
   return context.handler
 }
 
-const request = (host, uri, authorization, extra = {}, cookies = {}) => ({
+const request = (host, uri, authorization, extra = {}, cookies = {}, method = "GET") => ({
   viewer: { ip: "203.0.113.5" },
   request: {
     uri,
+    method,
     headers: {
       ...(host ? { host: { value: host } } : {}),
       ...(authorization ? { authorization: { value: authorization } } : {}),
@@ -78,7 +79,7 @@ test("the gate never disarms on either app: missing, canonical-only or unreadabl
 
 test("wallet hosts: preview credential required except on /bridge.html; campaign paths do not exist", async () => {
   const handler = load(KEYS)
-  for (const u of ["/", "/svc/usage", "/og.png"]) {
+  for (const u of ["/", "/svc/usage", "/settings"]) {
     const out = await handler(request(WALLET, u))
     assert.equal(out.statusCode, 401, u)
     assert.equal(out.headers["www-authenticate"].value, 'Basic realm="zk.money wallet"')
@@ -90,6 +91,59 @@ test("wallet hosts: preview credential required except on /bridge.html; campaign
   for (const u of ["/api/admission/verify", "/invite/bcdfghj"]) {
     assert.equal(await status(handler, WALLET, u, CREDENTIAL), 404, u)
   }
+})
+
+test("wallet hosts: GET and HEAD of /og.png, /link and /request pass without the credential", async () => {
+  const served = [
+    ["/og.png", "/previews/wallet-pr-812/og.png"],
+    ["/link", "/previews/wallet-pr-812/index.html"],
+    ["/request", "/previews/wallet-pr-812/index.html"],
+  ]
+  // The exemption never reads the key, so it holds while a missing or unreadable key still 503s the rest.
+  for (const handler of [load(KEYS), load({}), load(KEYS, new Error("KVS"))]) {
+    for (const [u, target] of served) {
+      for (const method of ["GET", "HEAD"]) {
+        const out = await handler(request(WALLET, u, undefined, {}, {}, method))
+        assert.equal(out.uri, target, `${method} ${u}`)
+        assert.equal(out.headers.authorization, undefined)
+      }
+    }
+    assert.ok([401, 503].includes(await status(handler, WALLET, "/")))
+  }
+  const handler = load(KEYS)
+  for (const [u] of served) {
+    for (const method of ["POST", "OPTIONS", "PUT", "PATCH", "DELETE"]) {
+      assert.equal((await handler(request(WALLET, u, undefined, {}, {}, method))).statusCode, 401, `${method} ${u}`)
+    }
+    // A campaign host is not a wallet: its own public list applies there, and it has no /link page.
+    assert.equal(await status(handler, CAMPAIGN, u), u === "/og.png" ? undefined : 401, `campaign ${u}`)
+    for (const host of ["preview.zk.money", "pr-812.preview.zk.money", "d123.cloudfront.net", undefined]) {
+      assert.equal(await status(handler, host, u), 404, `${host}${u}`)
+    }
+  }
+  for (const u of [
+    "/",
+    "/index.html",
+    "/claim",
+    "/claim/",
+    "/claim/alice",
+    "/links",
+    "/link/",
+    "/link/x",
+    "/link.html",
+    "/requests",
+    "/request/",
+    "/request/x",
+    "/og.png/",
+    "/OG.png",
+    "/assets/og.png",
+    "/assets/app.js",
+    "/svc/usage",
+    "/%6Cink",
+  ]) {
+    assert.equal(await status(handler, WALLET, u), 401, u)
+  }
+  assert.equal(await uri(handler, WALLET, "/claim", CREDENTIAL), "/previews/wallet-pr-812/index.html")
 })
 
 test("campaign hosts: credential required except on the campaign's public paths; /svc does not exist", async () => {

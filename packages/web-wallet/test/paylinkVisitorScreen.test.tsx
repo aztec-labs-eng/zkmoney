@@ -169,7 +169,7 @@ describe("PaylinkVisitorScreen", () => {
       voucher.error = "Could not check withdrawal availability"
       render({ link: link({ flavor }) })
       expect(testId("signup")).toBeNull()
-      expect(button("Claim to an external wallet")?.disabled).toBe(true)
+      expect(button("Claim to an Ethereum wallet")?.disabled).toBe(true)
       expect(button("Receive to zk.money")).toBeTruthy()
       expect(container.querySelector('[role="alert"]')?.textContent).toContain("Could not check")
       act(() => button("Try again")!.click())
@@ -182,7 +182,7 @@ describe("PaylinkVisitorScreen", () => {
     render({ link: link() })
 
     expect(testId("signup")).toBeTruthy()
-    expect(button("Claim to an external wallet")).toBeUndefined()
+    expect(button("Claim to an Ethereum wallet")).toBeUndefined()
     // The amount still leads, and the fragment is stashed for the claim prompt after signup.
     expect(container.textContent).toContain("$25")
     expect(stashClaimLink).toHaveBeenCalledWith("frag")
@@ -194,7 +194,7 @@ describe("PaylinkVisitorScreen", () => {
 
     expect(testId("signup")).toBeNull()
     expect(button("Receive to zk.money")).toBeTruthy()
-    expect(button("Claim to an external wallet")).toBeTruthy()
+    expect(button("Claim to an Ethereum wallet")).toBeTruthy()
   })
 
   it("shows the choice while checking funding, without enabling withdrawal yet", () => {
@@ -205,7 +205,7 @@ describe("PaylinkVisitorScreen", () => {
 
     expect(testId("spinner")).toBeTruthy()
     expect(testId("signup")).toBeNull()
-    expect(button("Claim to an external wallet")?.disabled).toBe(true)
+    expect(button("Claim to an Ethereum wallet")?.disabled).toBe(true)
     expect(button("Receive to zk.money")).toBeTruthy()
   })
 
@@ -215,13 +215,13 @@ describe("PaylinkVisitorScreen", () => {
       voucher.uses = 1
       render({ link: link({ flavor }) })
 
-      act(() => button("Claim to an external wallet")!.click())
+      act(() => button("Claim to an Ethereum wallet")!.click())
       expect(testId("cash-out")).toBeTruthy()
       expect(fireEvent).toHaveBeenCalledWith("paylink_visitor_chose", { choice: "ethereum" })
 
       act(() => button("close")!.click())
       expect(testId("cash-out")).toBeNull()
-      expect(button("Claim to an external wallet")).toBeTruthy()
+      expect(button("Claim to an Ethereum wallet")).toBeTruthy()
     },
   )
 
@@ -232,7 +232,7 @@ describe("PaylinkVisitorScreen", () => {
     act(() => button("Receive to zk.money")!.click())
 
     expect(testId("signup")).toBeTruthy()
-    expect(button("Claim to an external wallet")).toBeUndefined()
+    expect(button("Claim to an Ethereum wallet")).toBeUndefined()
     expect(fireEvent).toHaveBeenCalledWith("paylink_visitor_chose", {
       choice: "account",
       ticket: false,
@@ -263,7 +263,7 @@ describe("PaylinkVisitorScreen", () => {
     expect(testId("signup")).toBeNull()
     // The choice stays behind the modal, inert, and closing the first step returns to it.
     expect(button("Receive to zk.money")?.disabled).toBe(true)
-    expect(button("Claim to an external wallet")?.disabled).toBe(true)
+    expect(button("Claim to an Ethereum wallet")?.disabled).toBe(true)
     act(() => button("exit")!.click())
     expect(testId("ticket-signup")).toBeNull()
     expect(button("Receive to zk.money")?.disabled).toBe(false)
@@ -357,15 +357,16 @@ describe("PaylinkVisitorScreen", () => {
     voucher.deps = undefined
     render({ link: link() })
 
-    expect(button("Claim to an external wallet")!.hasAttribute("disabled")).toBe(true)
+    expect(button("Claim to an Ethereum wallet")!.hasAttribute("disabled")).toBe(true)
   })
 
   it("says a claimed link is spent, and offers nothing to do", () => {
     voucher.uses = 0
     render({ link: link({ status: "claimed" }) })
 
-    expect(container.textContent).toContain("already claimed")
-    expect(button("Claim to an external wallet")).toBeUndefined()
+    expect(container.textContent).toContain("This link has been used")
+    expect(button("Claim to an Ethereum wallet")).toBeUndefined()
+    expect(button("Receive to zk.money")).toBeUndefined()
   })
 
   it("tells the holder who cashed it out that the money is theirs and moving", () => {

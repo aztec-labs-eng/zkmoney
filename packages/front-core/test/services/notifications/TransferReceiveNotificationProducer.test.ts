@@ -89,7 +89,7 @@ describe("TransferReceiveNotificationProducer", () => {
       const e = entries[0]!
       expect(e.id).toBe("transfer:receive:0xtx-receive-1")
       expect(e.title).toBe("Transfer received")
-      expect(e.description).toBe("+5 DAI from alice")
+      expect(e.description).toBe("+$5 from alice")
       expect(e.systemIcon).toBe("arrow.down.left")
       expect(e.severity).toBe("success")
       expect(e.target).toEqual({ type: "transfer.txDetail", txHash: "0xtx-receive-1" })
@@ -158,7 +158,7 @@ describe("TransferReceiveNotificationProducer", () => {
       globalEventEmitter.emitIncomingTransfer(buildReceiveTx({ from: "alice" }))
       await producer.flush()
 
-      expect(notificationStore.list()[0]!.description).toBe("+5 DAI from alice")
+      expect(notificationStore.list()[0]!.description).toBe("+$5 from alice")
     })
 
     it("truncates the L2 address when no tag is known", async () => {
@@ -174,7 +174,7 @@ describe("TransferReceiveNotificationProducer", () => {
       await producer.flush()
 
       const desc = notificationStore.list()[0]!.description
-      expect(desc).toMatch(/^\+5 DAI from 0x/)
+      expect(desc).toMatch(/^\+\$5 from 0x/)
       // truncateMiddle with maxLength 15 produces "0x123...45678"-ish.
       expect(desc.length).toBeLessThan(40)
     })
@@ -222,7 +222,7 @@ describe("TransferReceiveNotificationProducer", () => {
         domain: "transfer",
         sourceId: "0xa",
         title: "Transfer received",
-        description: "+5 DAI from alice",
+        description: "+$5 from alice",
         timestampMs: tx.timestamp,
         systemIcon: "arrow.down.left",
         severity: "success",

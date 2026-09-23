@@ -945,10 +945,14 @@ export function EnterAppScreen() {
     abortOp()
     cancelGate()
     dropResolve()
-    // Back where the sign-in was opened from, signed out of the campaign too: a cancelled sign-in
-    // that leaves the campaign's own session standing is what strands people half in.
+    // A visitor who came from a link goes back to it; otherwise back where the sign-in was opened
+    // from, signed out of the campaign too: a cancelled sign-in that leaves the campaign's own
+    // session standing is what strands people half in.
+    const stashed = peekClaimStash()
     const leaving = campaignSignedOutUrl()
-    if (leaving) window.location.assign(leaving)
+    if (stashed) navigate(`/link#${stashed}`, { replace: true })
+    else if (next) navigate(next, { replace: true })
+    else if (leaving) window.location.assign(leaving)
     else toClaim()
   }
   // The same for a committed account whose signup may hold a tag, where the signup picks it back up.

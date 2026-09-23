@@ -47,7 +47,7 @@ dotenv.config()
 // `Transfer`-event surface over plain notes plus a minter-gated
 // `mint_to_private`. TEE-path suites exercise the real bridge token via
 // `oxideTokenSandbox.ts`.
-const getTokenArtifact = async () => {
+export const getTokenArtifact = async () => {
   const artifactJson = await import(
     "../../../contracts/src/artifacts/target/test_token/test_token-TestToken.json"
   )
@@ -70,10 +70,13 @@ export interface TestSetupResult {
 
 export const setupTest = async (): Promise<TestSetupResult> => {
   const node = createAztecNodeClient(SANDBOX_URL)
-  const wallet = await ObsidionWalletTest.create(
-    node,
-    sharedStack() ? { dataDirectory: process.env.E2E_PXE_DIRECTORY! } : undefined,
-  )
+  // One store per vitest worker: files that run side by side must not open the same PXE.
+  const rollup = (await node.getL1ContractAddresses()).rollupAddress
+  const wallet = await ObsidionWalletTest.create(node, {
+    dataDirectory: sharedStack()
+      ? process.env.E2E_PXE_DIRECTORY!
+      : `pxe-${rollup}-${process.env.VITEST_POOL_ID ?? "0"}`,
+  })
   const accountsData = sharedStack()
     ? Array.from({ length: 3 }, () => ({
         secret: Fr.random(),
@@ -186,7 +189,7 @@ export const setupAdditionalPXE = async (
 }> => {
   // Create a new PXE with a unique data directory
   const wallet = await ObsidionWalletTest.create(node, {
-    dataDirectory: dataDirectory ?? `pxe-${Date.now()}`,
+    dataDirectory: dataDirectory ?? `pxe-${process.env.VITEST_POOL_ID ?? "0"}-${Date.now()}`,
     ...options,
   })
 

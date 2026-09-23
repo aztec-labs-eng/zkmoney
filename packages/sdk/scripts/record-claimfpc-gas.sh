@@ -19,7 +19,7 @@ BUDGET_ROWS='subscribes and broadcasts a self-resolved SIPA in ONE tx|onboards a
 
 rm -rf pxe-*
 CLAIMFPC_GAS_REPORT=1 CI=true npx vitest run --config vitest.sandbox.config.ts \
-  test/fpc/claimFpc.sandbox.test.ts test/fpc/claimFpcSipaBroadcast.sandbox.test.ts -t "$BUDGET_ROWS"
+  test/fpc/claimFpc/registrationRail.sandbox.test.ts test/fpc/claimFpcSipaBroadcast.sandbox.test.ts -t "$BUDGET_ROWS"
 
 rm -rf pxe-*
 CLAIMFPC_GAS_REPORT=1 CI=true npx vitest run --config vitest.sandbox.config.ts test/fpc

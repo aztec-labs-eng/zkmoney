@@ -1,7 +1,9 @@
 // Prod-backed preview distribution: wallet-pr-<n> → previews/<label>/, launch-pr-<n> →
 // campaign/previews/<label>/, other hosts 404. Gate = KVS "preview-basic-auth", no public mode. Campaign
 // hosts mirror iac/launch-campaign's edge (admission/card paths ungated, API requests stamped with
-// "origin-secret"); wallet hosts exempt /bridge.html for the paired campaign frame. Cross-app paths 404.
+// "origin-secret"); wallet hosts exempt /bridge.html for the paired campaign frame, and GET/HEAD of exactly
+// /og.png, /link and /request for the crawler behind a shared link's chat card (same list as the canonical
+// wallet function). Cross-app paths 404.
 // The cookie viewer-response.js issues after a header login passes the gate in place of the header.
 import crypto from 'crypto';
 import cf from 'cloudfront';
@@ -69,6 +71,12 @@ function isCampaignPublicPath(uri) {
   );
 }
 
+function isWalletLinkPreview(request) {
+  const uri = request.uri;
+  return (request.method === 'GET' || request.method === 'HEAD') &&
+    (uri === '/og.png' || uri === '/link' || uri === '/request');
+}
+
 function spaRewrite(prefix, uri) {
   const lastSegment = uri.split('/').pop();
   const spa = !uri.startsWith('/assets/') && !lastSegment.includes('.');
@@ -78,7 +86,7 @@ function spaRewrite(prefix, uri) {
 async function wallet(request, label) {
   const uri = request.uri;
   if (isCampaignApiPath(uri)) return notFound();
-  if (uri !== BRIDGE_PATH) {
+  if (uri !== BRIDGE_PATH && !isWalletLinkPreview(request)) {
     const denied = await challenge(request, 'zk.money wallet');
     if (denied) return denied;
   }

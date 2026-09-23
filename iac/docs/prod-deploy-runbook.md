@@ -103,8 +103,8 @@ It's idempotent — every param is skipped if already set, so the admin key from
 alone (nothing is categorically excluded; the skip is just a consequence of the value already
 existing). It:
 
-- **generates** `common/ADMIN_SECRET_KEY` and `common/FPC_PASSWORD` if unset, backing up any
-  freshly generated value to a 0600 file;
+- **generates** `deploy/ADMIN_SECRET_KEY` and `deploy/FPC_PASSWORD` if unset, backing up any freshly generated value to a 0600 file, and mirrors them into `oidc-jwk-cron/`;
+- **prompts** for the optional canonical `deploy/AZTEC_NODE_API_KEY` and mirrors it into `oidc-jwk-cron/` and `account-service/` when present;
 - **prompts** for `common/L1_RPC_URL`, account-service's `OXIDE_ACCOUNT_L1_RPC_URL`, and the
   registration schedules (`ACCOUNT_REGISTRATION_FEE`, `ACCOUNT_REGISTRATION_MIN`,
   `ACCOUNT_REGISTRATION_EARNED_MIN`; `ACCOUNT_REGISTRATION_EARNED_FEE` is optional and defaults to
@@ -229,4 +229,4 @@ only part is the delegation:
 
 ## OIDC JWK cron
 
-Production runs `oidc-jwk-cron` hourly as an EventBridge-scheduled ECS task. It reads the current production config profile plus `ADMIN_SECRET_KEY` and `FPC_PASSWORD` from `/obsidion/prod/common/`; the PasswordFPC must remain funded. The standard protected-tag release discovers the cron through the tier's `backend/services` fact, builds its immutable image, and registers the latest task-definition revision for the scheduler to resolve on its next fire.
+Production runs `oidc-jwk-cron` hourly as an EventBridge-scheduled ECS task. It reads the current production config profile plus `ADMIN_SECRET_KEY` and `FPC_PASSWORD` from its own `/obsidion/prod/oidc-jwk-cron/` namespace; the PasswordFPC must remain funded. The standard protected-tag release discovers the cron through the tier's `backend/services` fact, builds its immutable image, and registers the latest task-definition revision for the scheduler to resolve on its next fire.

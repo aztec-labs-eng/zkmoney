@@ -22,6 +22,11 @@ export const manifest: Suite[] = JSON.parse(
   readFileSync(new URL("../suites.json", import.meta.url), "utf8"),
 )
 
+/** Measured suite seconds, used only to start the longest suites first. */
+export const suiteSeconds: Record<string, number> = JSON.parse(
+  readFileSync(new URL("../durations.json", import.meta.url), "utf8"),
+)
+
 /** The suites a mode is expected to produce a result for; anything missing fails the run. */
 export function expectedSuites(mode: RunMode): Suite[] {
   return manifest.filter((suite) => {

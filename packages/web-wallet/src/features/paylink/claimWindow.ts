@@ -6,18 +6,25 @@
 
 import { PAYLINK_CANCEL_MARGIN_SECONDS } from "@obsidion/core/constants"
 
-export const PAYLINK_NOT_CLAIMABLE_YET_MESSAGE =
-  "This link isn't claimable yet — try again in a moment."
+export const PAYLINK_NOT_CLAIMABLE_YET_MESSAGE = "This link isn't claimable yet. Try again in a moment."
+
+/**
+ * Seconds past `from_claimable` before the wallet offers a claim. The prompt reads the node tip, but the
+ * claim proves against the block the PXE has synced to, which trails the tip; a claim taken at the
+ * boundary was refused as not yet claimable.
+ */
+export const PAYLINK_CLAIM_MARGIN_SECONDS = 30
 export const PAYLINK_WINDOW_MESSAGE =
   "The window for this action has closed. Refresh the link to see what it offers now."
 
-/** True only when both timestamps are known and the claim window has not opened yet. */
+/** True only when both timestamps are known and the claim window, plus the proving margin, has not
+ *  opened yet. */
 export function isPaylinkNotYetClaimable(
   claimableFrom: number | undefined,
   chainNow: number | undefined,
 ): boolean {
   if (claimableFrom == null || chainNow == null) return false
-  return chainNow < claimableFrom
+  return chainNow < claimableFrom + PAYLINK_CLAIM_MARGIN_SECONDS
 }
 
 /**

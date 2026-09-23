@@ -30,7 +30,6 @@ export function SendScreen() {
             </span>
             <span className="ww-send-option__text">
               <span>Send via paylink</span>
-              <span>Generate a shareable paylink. You can pay anyone, no account needed.</span>
             </span>
           </span>
           <Icon name="chevron-right" size={16} color="var(--text-secondary)" />

@@ -22,6 +22,8 @@ export const e2eBuildEnv = {
   VITE_METRICS_ENVIRONMENT: "staging",
   VITE_ZKMONEY_API_URL: "http://analytics.e2e.invalid",
   VITE_E2E_VIRTUAL_AUTHENTICATORS: "true",
+  // The suite still exercises email-locked links; the product build ships them off.
+  VITE_EMAIL_LOCKED_LINKS: "true",
   VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS: "1200",
   VITE_E2E_PAYLINK_GRACE_SECONDS: "600",
   // The sandbox launcher pins account-service to 5060; the proxy default is 8060.

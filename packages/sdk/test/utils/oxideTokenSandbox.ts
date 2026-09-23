@@ -25,8 +25,9 @@ import { deriveKeys } from "@aztec/stdlib/keys"
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 import { parseUnits } from "viem"
 import { getContract, createPublicClient, createWalletClient, http } from "viem"
-import type { Address, PublicClient, WalletClient } from "viem"
-import { privateKeyToAccount } from "viem/accounts"
+import type { Address, Hex, PublicClient, WalletClient } from "viem"
+import { sharedStack } from "@obsidion/e2e-harness/suite-client"
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 
 import {
@@ -63,6 +64,9 @@ export type SandboxTeePortalStack = {
   l1Deployment: Awaited<ReturnType<typeof deploySandboxOxidePortalStack>>
   publicClient: PublicClient
   relayerWallet: WalletClient
+  /** Signs every L1 tx of this stack. Its own key: files run side by side, and the sequencer
+   *  publishes from anvil #0, so a shared signer races on its nonce. */
+  relayerPrivateKey: Hex
 }
 
 export async function tryDeploySandboxTeePortalStack(
@@ -82,8 +86,16 @@ export async function tryDeploySandboxTeePortalStack(
   const l1Wiring = aztecL1WiringFromNodeInfo(nodeInfo)
 
   const publicClient = createPublicClient({ chain: foundry, transport: http(httpUrl) })
+  const relayerPrivateKey = sharedStack()
+    ? (process.env.E2E_L1_PRIVATE_KEY as Hex)
+    : generatePrivateKey()
+  if (!sharedStack())
+    await publicClient.request({
+      method: "anvil_setBalance",
+      params: [privateKeyToAccount(relayerPrivateKey).address, `0x${(10n ** 21n).toString(16)}`],
+    } as never)
   const relayerWallet = createWalletClient({
-    account: privateKeyToAccount(OXIDE_SANDBOX_RELAYER_PRIVATE_KEY),
+    account: privateKeyToAccount(relayerPrivateKey),
     chain: foundry,
     transport: http(httpUrl),
   })
@@ -103,7 +115,7 @@ export async function tryDeploySandboxTeePortalStack(
       encryptionPublicKey: teeSigner.encryptionPublicKey,
     },
     {
-      relayerPrivateKey: OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
+      relayerPrivateKey,
       l1Chain: foundry,
       l1RpcUrl: httpUrl,
       // max(chain, wall): registerTeeSigner warps a lagging chain UP to wall clock before
@@ -115,7 +127,7 @@ export async function tryDeploySandboxTeePortalStack(
     },
   )
 
-  return { l1Deployment, publicClient, relayerWallet }
+  return { l1Deployment, publicClient, relayerWallet, relayerPrivateKey }
 }
 
 /** Minimal ERC20 surface for `approve` beside {@link mintTestTokens}. */
@@ -228,7 +240,7 @@ export async function initializePortalAndRegisterTeeForOxideToken(params: {
 
   const extendedL1Client = createExtendedL1Client(
     [SANDBOX_L1_RPC],
-    OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
+    oxideStack.relayerPrivateKey,
     foundry,
   )
 
@@ -511,7 +523,7 @@ export async function registerUnapprovedTeeSigner(
     signer: signer as unknown as ITEESigner,
     portal: oxideStack.l1Deployment.portal,
     fixture,
-    l1Client: createExtendedL1Client([SANDBOX_L1_RPC], OXIDE_SANDBOX_RELAYER_PRIVATE_KEY, foundry),
+    l1Client: createExtendedL1Client([SANDBOX_L1_RPC], oxideStack.relayerPrivateKey, foundry),
     network: Network.SANDBOX,
   })
   return signer
