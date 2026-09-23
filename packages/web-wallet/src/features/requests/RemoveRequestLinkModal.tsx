@@ -24,8 +24,8 @@ export function RemoveRequestLinkModal({ requestId, onClose }: { requestId: stri
       }
       setGone(true)
     } catch (cause) {
-      fireEvent("action_failed", { action: "request:remove", code: failureCode(cause) })
-      showReportableError(cause, "request:remove")
+      fireEvent("action_failed", { action: "request-link:remove", code: failureCode(cause) })
+      showReportableError(cause, "request-link:remove")
     } finally {
       setBusy(false)
     }
