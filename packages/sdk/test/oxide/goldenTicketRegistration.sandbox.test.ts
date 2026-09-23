@@ -22,6 +22,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js"
 import { Noir, type CompiledCircuit } from "@aztec/noir-noir_js"
 import {
+  accountPersonalSignHash,
   buildR1InstallUserOp,
   getUserOpHash,
   getAuthKeys,
@@ -52,7 +53,7 @@ import { exitPaylinkWithVoucher } from "../../src/services/paylink/paylinkVouche
 import {
   buildClaimSubscribePayload,
   claimFpcSponsoredFee,
-  computeIntentsOnlySignatureHash,
+  computeIntentsOnlyAuthWitHash,
   padIntentHashes,
   type ClaimFpcRailPolicy,
 } from "../../src/feePaymentMethod/index.js"
@@ -277,7 +278,11 @@ describe.skipIf(!dockerAvailable())(
         innerCalls: [authorizeCall],
         classWitnesses: [await classWitnessFor(await creator.getContractInstance())],
         combinedAuthWitness: await provider.createAuthWit(
-          await computeIntentsOnlySignatureHash([]),
+          await computeIntentsOnlyAuthWitHash(
+            creator.getAddress(),
+            { chainId: creator.getChainId(), version: creator.getVersion() },
+            [],
+          ),
         ),
         gate: nameClaimGate(witness),
       })
@@ -526,11 +531,17 @@ describe.skipIf(!dockerAvailable())(
           sandbox.rollupVersion,
           false,
         )
+        // The controller verifies the consent as the owner account's signature: the bootstrap key
+        // signs the digest under the account's personal-sign domain.
         const consentSig = await bootstrap.sign({
-          hash: keccak256(
-            encodeAbiParameters(
-              [{ type: "bytes" }, { type: "uint256" }, { type: "address" }, { type: "address" }],
-              [recordData, 31337n, l1.accountMetadataRegistry, sipaAddress],
+          hash: accountPersonalSignHash(
+            owner,
+            31337,
+            keccak256(
+              encodeAbiParameters(
+                [{ type: "bytes" }, { type: "uint256" }, { type: "address" }, { type: "address" }],
+                [recordData, 31337n, l1.accountMetadataRegistry, sipaAddress],
+              ),
             ),
           ),
         })
