@@ -239,10 +239,20 @@ export async function runDetectionTick(
 ): Promise<OxideResumeOutcome> {
   // The tick closes a confirming record, and a terminal record is invisible to current() — so the
   // account has to be in hand before it runs.
-  const account = deps.pendingStore.current()?.account
+  const selected = opts.expectedRecord
+    ? deps.pendingStore.get(opts.expectedRecord.account)
+    : deps.pendingStore.current()
+  const account = selected?.account
   try {
     const outcome = await resumeOxideRegistration(deps, opts)
-    applyIdentityOutcome(outcome)
+    const identity = loadWalletIdentity()
+    if (
+      !opts.expectedRecord ||
+      (selected &&
+        identity?.handle === selected.tag &&
+        identity.address.toLowerCase() === selected.l2Address.toLowerCase())
+    )
+      applyIdentityOutcome(outcome)
     if (outcome === "confirmed" && account) {
       const record = getPendingStore().get(account)
       if (record) applyConfirmedSideEffects(deps, record)
@@ -649,12 +659,18 @@ export function acknowledgeLostRegistration(): void {
  * bundler could hold it, and closing the record would discard the only watcher for a name about to
  * become the user's. Those settle to confirmed or failed on their own, and both have a flow.
  */
-export async function abandonPendingRegistration(): Promise<boolean> {
-  const record = getPendingStore().current()
+export async function abandonPendingRegistration(account?: string): Promise<boolean> {
+  const record = account ? getPendingStore().get(account) : getPendingStore().current()
   if (!record) return true
   if (hasCustody(record)) return false
   const closed = await getPendingStore().close(record.account, "failed_terminal")
-  retractPendingWalletIdentity()
+  const identity = loadWalletIdentity()
+  if (
+    !account ||
+    (identity?.handle === record.tag &&
+      identity.address.toLowerCase() === record.l2Address.toLowerCase())
+  )
+    retractPendingWalletIdentity()
   // The user chose this exit, so it is not also reported back to them as a loss.
   localStorage.setItem(NOTICE_ACK_KEY, noticeEventId(closed))
   return true

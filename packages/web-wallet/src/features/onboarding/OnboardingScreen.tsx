@@ -57,11 +57,20 @@ import {
   peekTicketSignup,
 } from "../paylink/claimStash"
 import { linkIdentity } from "../paylink/linkIdentity"
-import { loadTicketSignupAccount, saveTicketSignupAccount } from "../paylink/ticketSignupAccount"
+import {
+  beginTicketSignupAccount,
+  completeTicketSignupAccount,
+  isTicketSignupCreating,
+  loadTicketSignupAccount,
+  loadTicketSignupAttempt,
+  restartTicketSignupAccount,
+  saveTicketSignupAccount,
+} from "../paylink/ticketSignupAccount"
+import { reloadTicketSignupSession } from "../paylink/ticketSignupSession"
 import {
   boundTicketSignup,
   ticketActivation,
-  ticketSignupCommitted,
+  ticketSignupRegistration,
   ticketHoldNotice,
 } from "../paylink/ticketContinuation"
 import {
@@ -307,32 +316,39 @@ export function OnboardingScreen({
   const [fromPaylink] = useState(
     () => ticketSignup && Boolean(peekTicketSignup()) && !passkeyEntry && !routeHandle,
   )
-  const [resumingTicket] = useState(() => {
+  const [ticketFragment] = useState(() => (fromPaylink ? peekTicketSignup()?.fragment : undefined))
+  const readTicketAttempt = () =>
+    ticketFragment ? loadTicketSignupAttempt(config.rpId, linkIdentity(ticketFragment)) : null
+  const [ticketAttempt, setTicketAttempt] = useState(() => {
     try {
-      const ticket = fromPaylink ? peekTicketSignup() : null
-      return (
-        ticket !== null &&
-        loadTicketSignupAccount(config.rpId, linkIdentity(ticket.fragment)) !== null
-      )
+      return readTicketAttempt()
     } catch {
-      // The click reports an unreadable binding; rendering must still allow the visitor to exit.
-      return false
+      return null
     }
   })
-  const [leftoverTag] = useState(() => getPendingStore().current()?.tag)
-  // Its terms and receipts must not price the hand-off's tag either, so the live read filters too.
+  const resumingTicket = ticketAttempt !== null && !isTicketSignupCreating(ticketAttempt)
+  const ticketAddress = resumingTicket ? ticketAttempt.l2Address : undefined
+  const [leftoverTag] = useState(() => (fromPaylink ? undefined : getPendingStore().current()?.tag))
   const ownRecord = (open: PendingRegistrationRecord | null) =>
     passkeyEntry && open && open.tag !== routeHandle ? null : open
-  const [openRecord] = useState(() => {
-    const ticket = fromPaylink ? peekTicketSignup() : null
-    if (ticket && !ticketSignupCommitted(ticket.fragment)) return null
-    return ownRecord(getPendingStore().current())
-  })
+  const [openRecord] = useState(() =>
+    ticketFragment
+      ? ticketSignupRegistration(ticketFragment, ticketAddress)
+      : ownRecord(getPendingStore().current()),
+  )
   const [mock] = useState(mockOnboarding)
   const [step, setStepState] = useState<Step>(
     () =>
       mock?.step ??
-      (openRecord ? "pending" : passkeyEntry ? "carousel" : fromPaylink ? "tag" : "invite"),
+      (openRecord
+        ? "pending"
+        : passkeyEntry
+        ? "carousel"
+        : fromPaylink
+        ? ticketAttempt
+          ? "terms"
+          : "tag"
+        : "invite"),
   )
   // The step as last set, for callbacks that settle after the render they were made in.
   const stepRef = useRef(step)
@@ -354,7 +370,7 @@ export function OnboardingScreen({
   }
   // The field's text, so "" rather than null when nothing usable was handed in.
   const [handle, setHandle] = useState(
-    normalizeTag(mock?.handle ?? routeHandle ?? openRecord?.tag ?? "") ?? "",
+    normalizeTag(mock?.handle ?? routeHandle ?? openRecord?.tag ?? ticketAttempt?.tag ?? "") ?? "",
   )
   const [inviteBusy, setInviteBusy] = useState(false)
   const [inviteNotice, setInviteNotice] = useState<InviteNotice>()
@@ -477,13 +493,29 @@ export function OnboardingScreen({
   // Live record: escape predicate, urgency clock, feedback line, and terminal routing all read
   // this, never the mount snapshot. RecordStorage emits on every field write. A dev-preview record
   // always wins — it never lives in the real store, so the live read would otherwise see nothing.
-  const liveRecord = useSyncExternalStore(subscribePendingStore, () => {
+  const currentRegistration = () => {
     const store = getPendingStore()
+    if (fromPaylink) {
+      const pinned = oxideAccountRef.current ? store.get(oxideAccountRef.current) : null
+      const matching = ticketFragment
+        ? ticketSignupRegistration(ticketFragment, ticketAddress)
+        : null
+      // Keep this session's record through settlement or a paused-ticket fallback.
+      return (
+        matching ??
+        (pinned &&
+        pinned.tag === handle &&
+        (!ticketAddress || pinned.l2Address.toLowerCase() === ticketAddress.toLowerCase())
+          ? pinned
+          : null)
+      )
+    }
     return (
       ownRecord(store.current()) ??
       (oxideAccountRef.current ? store.get(oxideAccountRef.current) : null)
     )
-  })
+  }
+  const liveRecord = useSyncExternalStore(subscribePendingStore, currentRegistration)
   const record = mockRecord ?? liveRecord
   useEffect(() => {
     if (record) oxideAccountRef.current = record.account
@@ -564,11 +596,10 @@ export function OnboardingScreen({
       fireEvent("onboarding_handle_checked", { duration_ms: elapsed(), claim_status: status })
       if (status === "claimed") setInviteNotice({ kind: "taken", handle: chosenHandle })
       else {
-        // The ticket pays for one name: a reservation this visitor left for another one is dropped
-        // so the new claim, not the leftover, is the SIPA the burn targets.
-        const open = getPendingStore().current()
+        // Only this ticket's reservation can be abandoned when the visitor changes its tag.
+        const open = currentRegistration()
         if (fromPaylink && open && open.tag !== chosenHandle && !hasCustody(open)) {
-          await abandonPendingRegistration()
+          await abandonPendingRegistration(open.account)
         }
         if (keysRef.current) {
           // Cancelled-but-completed ceremony: keys are already in memory — claim without a second click.
@@ -598,6 +629,36 @@ export function OnboardingScreen({
     setInviteBusy(false)
   }
 
+  /** Every ticket claim retry must use its durable account binding and loaded account stores. */
+  const resumeTicketWithKeys = (keys: OnboardingKeys, previousStorageId = getActiveStorageId()) => {
+    if (!fromPaylink || !ticketFragment) return false
+    const ticketId = linkIdentity(ticketFragment)
+    const binding = loadTicketSignupAccount(config.rpId, ticketId)
+    const address = keys.account.getAddress().toString()
+    if (!binding || binding.l2Address.toLowerCase() !== address.toLowerCase())
+      throw new Error("This signup's account was not saved. Reopen the payment link to continue.")
+    setTicketAttempt(binding)
+    if (reloadTicketSignupSession(previousStorageId, address)) {
+      abandonOp()
+      return true
+    }
+    const pending = ticketSignupRegistration(ticketFragment, address)
+    if (pending) {
+      oxideAccountRef.current = pending.account
+      setHandle(pending.tag)
+      recoveredRef.current = true
+      setStep("pending")
+      return true
+    }
+    if (!handle) {
+      setStep("tag")
+      return true
+    }
+    if (binding.tag !== handle)
+      saveTicketSignupAccount(config.rpId, ticketId, { ...binding, tag: handle })
+    return false
+  }
+
   /**
    * The shared create/enter body: acquire the account keys (mint a fresh passkey, or reuse the
    * shared campaign one), then claim the handle on the same spinner. A cancelled ceremony that
@@ -616,6 +677,7 @@ export function OnboardingScreen({
     }
     const gen = ++opGen.current
     const signal = startOp()
+    const previousStorageId = getActiveStorageId()
     setCreateBusyPhase("passkey")
     setModalBusy(true)
     try {
@@ -624,11 +686,19 @@ export function OnboardingScreen({
       keysRef.current = keys
       addressRef.current = keys.account.getAddress().toString()
       if (gen !== opGen.current) return
+      if (resumeTicketWithKeys(keys, previousStorageId)) return
       fireEvent("onboarding_account_created", { duration_ms: elapsed(), mode })
       setCreateBusyPhase("claim")
       await applyClaimOutcome(await claimWithAnalytics(keys))
     } catch (err) {
       if (gen !== opGen.current || isGateCancelled(err)) return
+      if (fromPaylink) {
+        try {
+          setTicketAttempt(readTicketAttempt())
+        } catch {
+          /* The original error is shown below. */
+        }
+      }
       // The material-only attempt found no material: not an error, the tap will ask. A tap that
       // already came in is not made to wait for another.
       if (err instanceof CeremonyRequiredError) {
@@ -763,19 +833,19 @@ export function OnboardingScreen({
         throw new Error("wallet is still starting, try again in a moment")
       }
       const { route } = await gate({ purpose: "create" })
+      const attempt = ticketId ? beginTicketSignupAccount(config.rpId, ticketId, handle) : null
+      if (attempt) setTicketAttempt(attempt)
       const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, handle, undefined, {
         route,
+        ...(attempt && ticketId
+          ? {
+              onAccountCreated: (created: { credentialId: string; l2Address: string }) => {
+                completeTicketSignupAccount(config.rpId, ticketId, attempt.attemptId, created)
+              },
+            }
+          : {}),
       })
-      const keys = await collectOnboardingKeys(account)
-      if (ticketId) {
-        const credentialId = getActiveCredentialId()
-        if (!credentialId) throw new Error("The new passkey was not saved. Try signing in again.")
-        saveTicketSignupAccount(config.rpId, ticketId, {
-          credentialId,
-          l2Address: keys.account.getAddress().toString(),
-        })
-      }
-      return keys
+      return collectOnboardingKeys(account)
     }, "create")
   }
 
@@ -1244,6 +1314,7 @@ export function OnboardingScreen({
     const gen = ++opGen.current
     setModalBusy(true)
     try {
+      if (resumeTicketWithKeys(keys)) return
       await applyClaimOutcome(await claimWithAnalytics(keys))
     } catch (err) {
       fireEvent("action_failed", { action: "claim_tag", code: failureCode(err) })
@@ -1440,7 +1511,7 @@ export function OnboardingScreen({
    */
   const retryClaim = () => {
     // Guarded BEFORE run: a second click must not toggle the shared busy state off mid-flight.
-    const rec = getPendingStore().current()
+    const rec = currentRegistration()
     if (!rec || retryInFlight.current) return
     retryInFlight.current = true
     return run(
@@ -1452,11 +1523,14 @@ export function OnboardingScreen({
             if (!obsidionWallet) throw new Error("wallet not ready — try again in a moment")
             setBusyStage("passkey")
             let keys: OnboardingKeys
+            const previousStorageId = getActiveStorageId()
             try {
               keys = await reusePasskeyAccount(
                 obsidionWallet,
                 rec.l2Address,
-                passkeyHints,
+                fromPaylink && resumingTicket
+                  ? { credentialId: ticketAttempt.credentialId }
+                  : passkeyHints,
                 gate,
                 startOp(),
               )
@@ -1484,6 +1558,7 @@ export function OnboardingScreen({
               }
               throw err
             }
+            if (fromPaylink && reloadTicketSignupSession(previousStorageId, rec.l2Address)) return
             setObsidionAccount(keys.account)
             keysRef.current = keys
             addressRef.current = keys.account.getAddress().toString()
@@ -1528,15 +1603,19 @@ export function OnboardingScreen({
       async () => {
         try {
           setInlineNotice(undefined)
-          if (!keysRef.current && !paylinkDepsRef.current) {
+          if (!keysRef.current && (!paylinkDepsRef.current || fromPaylink)) {
             if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
             setBusyStage("passkey")
+            const previousStorageId = getActiveStorageId()
             const keys = await reusePasskeyAccount(
               obsidionWallet,
               rec.l2Address,
-              passkeyHints,
+              fromPaylink && resumingTicket
+                ? { credentialId: ticketAttempt.credentialId }
+                : passkeyHints,
               gate,
             )
+            if (fromPaylink && reloadTicketSignupSession(previousStorageId, rec.l2Address)) return
             setObsidionAccount(keys.account)
             keysRef.current = keys
             addressRef.current = keys.account.getAddress().toString()
@@ -1564,7 +1643,7 @@ export function OnboardingScreen({
    * re-publishes the same address. A reservation another key holds surfaces as `taken` from that tick.
    */
   const refreshExpiredQuote = () => {
-    const rec = getPendingStore().current()
+    const rec = currentRegistration()
     if (!rec || retryInFlight.current) return
     return run(
       async () => {
@@ -1581,7 +1660,7 @@ export function OnboardingScreen({
       "reregister_check",
       "registration:deposit",
     )?.then(() => {
-      if (getPendingStore().current()?.broadcast === false) return retryClaim()
+      if (currentRegistration()?.broadcast === false) return retryClaim()
     })
   }
 
@@ -1601,7 +1680,7 @@ export function OnboardingScreen({
     if (chainReadPending.current) setReadAttempt((attempt) => attempt + 1)
     // The pin is captured at click time — deps construction awaits network work, and a record
     // that became current meanwhile must not be driven by this stale click.
-    const rec = getPendingStore().current()
+    const rec = currentRegistration()
     if (!rec) return
     return run(
       async () => {
@@ -2148,6 +2227,13 @@ export function OnboardingScreen({
           {REGISTRATIONS_PAUSED_NOTICE}
         </p>
       )}
+      {fromPaylink && isTicketSignupCreating(ticketAttempt) && !termsBusy && (
+        <p className="ww-invite-modal-error" role="alert">
+          The previous attempt did not finish saving this signup. No ticket was redeemed. Creating
+          another passkey starts a new account; the previous passkey may remain in your password
+          manager.
+        </p>
+      )}
       {step === "create" && <IosFloorNotice />}
       {step === "create" && modalRefusal && (
         <PasskeyRefusal
@@ -2210,7 +2296,9 @@ export function OnboardingScreen({
         <PrimaryGradientButton
           title={
             fromPaylink
-              ? resumingTicket
+              ? isTicketSignupCreating(ticketAttempt)
+                ? "Create another passkey"
+                : resumingTicket
                 ? "Continue with your passkey"
                 : "Create account with passkey"
               : termsTotalLabel
@@ -2218,7 +2306,24 @@ export function OnboardingScreen({
               : "Deposit to register"
           }
           isDisabled={!passkeysSupported()}
-          onClick={() => leaveTerms(!fromPaylink)}
+          onClick={() => {
+            if (ticketFragment && isTicketSignupCreating(ticketAttempt)) {
+              try {
+                restartTicketSignupAccount(config.rpId, linkIdentity(ticketFragment))
+                setTicketAttempt(null)
+              } catch (err) {
+                try {
+                  setTicketAttempt(readTicketAttempt())
+                } catch {
+                  /* Show the restart error. */
+                }
+                setModalError(enterErrorMessage(err))
+                setStep("create")
+                return
+              }
+            }
+            leaveTerms(!fromPaylink)
+          }}
         />
         {termsFree && !fromPaylink && (
           <button
@@ -2242,6 +2347,7 @@ export function OnboardingScreen({
         (fromPaylink ? (
           <WelcomeStep
             tag={handle}
+            resuming={resumingTicket}
             onClose={termsDismissible ? () => steerToInvite() : undefined}
             notices={termsNotices}
             actions={termsActions}
@@ -2416,6 +2522,9 @@ export function OnboardingScreen({
                   </p>
                   <ManualSweepAction record={record} />
                 </section>
+              )}
+              {paylinkPending && !ticketBlocked && (
+                <p className="ww-deposit-feedback">{checkNote}</p>
               )}
               {pendingRefusal && (
                 <PasskeyRefusal

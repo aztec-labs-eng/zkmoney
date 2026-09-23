@@ -6,6 +6,8 @@ import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { AccountStorage, PendingRegistrationStore, SIPADepositStore } from "@obsidion/front-core"
 import {
   loadTicketSignupAccount,
+  loadTicketSignupAttempt,
+  beginTicketSignupAccount,
   saveTicketSignupAccount,
 } from "../src/features/paylink/ticketSignupAccount"
 import { setActiveCredentialId } from "../src/platform/storage/activeStorage"
@@ -27,6 +29,7 @@ const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 
 const h = vi.hoisted(() => ({
   navigate: vi.fn(),
+  reloadTicketSignupSession: vi.fn(() => false),
   prepareRefund: vi.fn(),
   recoverDeposit: vi.fn(),
   fireEvent: vi.fn(),
@@ -344,6 +347,9 @@ vi.mock("../src/features/onboarding/steps/OnboardingCarousel", () => ({
     </>
   ),
 }))
+vi.mock("../src/features/paylink/ticketSignupSession", () => ({
+  reloadTicketSignupSession: h.reloadTicketSignupSession,
+}))
 vi.mock("../src/features/onboarding/webRegistration", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/webRegistration")>()),
   buildWebDetectionDeps: h.buildWebDetectionDeps,
@@ -610,6 +616,7 @@ const ask = (kind: "standard" | "earned_tag") => due(askedTotal(kind))
 beforeEach(async () => {
   vi.clearAllMocks()
   h.getAuthService.mockReset()
+  h.reloadTicketSignupSession.mockReset().mockReturnValue(false)
   // The asked total must come from the constants here, never from a developer's .env.local.
   vi.stubEnv("VITE_REGISTRATION_ASK_DEPOSIT_TOTAL", "")
   ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
@@ -639,7 +646,11 @@ beforeEach(async () => {
   h.scheduleFails = false
   h.scheduleReads = 0
   h.tuple = { registry: "0x00000000000000000000000000000000000000e4" }
-  h.createAccount.mockImplementation(async () => {
+  h.createAccount.mockImplementation(async (...args: unknown[]) => {
+    const opts = args[5] as
+      | { onAccountCreated?: (created: { credentialId: string; l2Address: string }) => void }
+      | undefined
+    await opts?.onAccountCreated?.({ credentialId: "new-ticket-passkey", l2Address: L2_ADDRESS })
     setActiveCredentialId("new-ticket-passkey")
     return fakeAccount
   })
@@ -3622,10 +3633,11 @@ describe("deposit terms step — before any passkey prompt", () => {
     /** Tag step → welcome step → the ceremony's CTA. */
     const walkToPasskey = async () => {
       await render("/claim")
-      expect(container.textContent).toContain("Choose your")
-      await typeTag("taga")
-      await click("Claim tag")
-      expect(container.textContent).toContain("Welcome taga!")
+      if (container.querySelector('input[aria-label="Your tag"]')) {
+        await typeTag("taga")
+        await click("Claim tag")
+        expect(container.textContent).toContain("Welcome taga!")
+      }
       expect(container.textContent).not.toContain("Deposit")
       await click(
         button("Continue with your passkey")
@@ -3639,6 +3651,215 @@ describe("deposit terms step — before any passkey prompt", () => {
         return { kind: "pending", claim, oxideAccount: ACCOUNT }
       })
 
+    it("recovers the saved ticket account after key collection fails", async () => {
+      ticketStash()
+      h.collectOnboardingKeys.mockRejectedValueOnce(new Error("wallet is locked"))
+      await walkToPasskey()
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+      expect(h.claimTag).not.toHaveBeenCalled()
+      expect(loadTicketSignupAccount("localhost", "id:paylink-frag")?.credentialId).toBe(
+        "new-ticket-passkey",
+      )
+      await act(async () => root.unmount())
+      root = createRoot(container)
+      sessionStorage.clear()
+      ticketStash()
+      pendingClaim(TICKET_CLAIM)
+      await walkToPasskey()
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+      expect(h.reusePasskeyAccount).toHaveBeenCalledTimes(1)
+      expect(h.claimTag).toHaveBeenCalledTimes(1)
+    })
+
+    it("a same-wizard retry resumes a committed registration without signing another claim", async () => {
+      ticketStash()
+      h.claimTag.mockImplementationOnce(async () => {
+        await seedRecord({ tag: "taga" })
+        saveRegistrationTerms({
+          account: ACCOUNT,
+          tag: "taga",
+          deadline: Math.floor(Date.now() / 1000) + 7200,
+          fee: String(ONE / 2n),
+          minDeposit: "0",
+          feeWaived: true,
+          paylinkFunded: true,
+          paylinkId: "id:paylink-frag",
+        })
+        throw new Error("interrupted after checkpoint")
+      })
+      await walkToPasskey()
+      expect(button("claim-tag")).toBeTruthy()
+      await click("claim-tag")
+      expect(container.textContent).toContain("@taga")
+      expect(button("claim-tag")).toBeUndefined()
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+      expect(h.claimTag).toHaveBeenCalledTimes(1)
+    })
+
+    it("a refused attempt write prevents opening the authenticator", async () => {
+      ticketStash()
+      const original = Storage.prototype.setItem
+      const write = vi
+        .spyOn(Storage.prototype, "setItem")
+        .mockImplementation(function (this: Storage, key, value) {
+          if (key.startsWith("obsidion.ticket-signup.account:"))
+            throw new DOMException("full", "QuotaExceededError")
+          return original.call(this, key, value)
+        })
+      try {
+        await walkToPasskey()
+        expect(h.createAccount).not.toHaveBeenCalled()
+        expect(h.claimTag).not.toHaveBeenCalled()
+      } finally {
+        write.mockRestore()
+      }
+    })
+
+    it("a failed binding write preserves the incomplete attempt and requires an explicit restart", async () => {
+      ticketStash()
+      const original = Storage.prototype.setItem
+      const write = vi
+        .spyOn(Storage.prototype, "setItem")
+        .mockImplementation(function (this: Storage, key, value) {
+          if (key.startsWith("obsidion.ticket-signup.account:") && JSON.parse(value).credentialId)
+            throw new DOMException("full", "QuotaExceededError")
+          return original.call(this, key, value)
+        })
+      try {
+        await walkToPasskey()
+      } finally {
+        write.mockRestore()
+      }
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+      expect(h.claimTag).not.toHaveBeenCalled()
+      expect(loadTicketSignupAttempt("localhost", "id:paylink-frag")).toMatchObject({
+        phase: "creating",
+      })
+      await act(async () => root.unmount())
+      root = createRoot(container)
+      ticketStash()
+      await render("/claim")
+      expect(container.textContent).toContain("No ticket was redeemed")
+      expect(button("Create another passkey")).toBeTruthy()
+      expect(button("Create account with passkey")).toBeUndefined()
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+      pendingClaim(TICKET_CLAIM)
+      await click("Create another passkey")
+      expect(h.createAccount).toHaveBeenCalledTimes(2)
+      expect(h.claimTag).toHaveBeenCalledTimes(1)
+    })
+
+    it("an interrupted creation cannot silently create again on reopening", async () => {
+      ticketStash()
+      beginTicketSignupAccount("localhost", "id:paylink-frag", "taga")
+      await render("/claim")
+      await settleReads()
+      expect(container.textContent).toContain("No ticket was redeemed")
+      expect(button("Create another passkey")).toBeTruthy()
+      expect(h.createAccount).not.toHaveBeenCalled()
+      expect(h.claimTag).not.toHaveBeenCalled()
+    })
+
+    it("resumes ticket A and pins status checks when an unrelated record is newer", async () => {
+      ticketStash()
+      saveTicketSignupAccount("localhost", "id:paylink-frag", {
+        credentialId: "ticket-a",
+        l2Address: L2_ADDRESS,
+        tag: "taga",
+      })
+      await seedRecord({ tag: "taga", startTime: Date.now() - 60000 })
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: Math.floor(Date.now() / 1000) + 7200,
+        fee: String(ONE / 2n),
+        minDeposit: "0",
+        feeWaived: true,
+        paylinkFunded: true,
+        paylinkId: "id:paylink-frag",
+      })
+      const OTHER = "0x00000000000000000000000000000000000000bb"
+      await getPendingStore().upsert(
+        OTHER,
+        {},
+        baseRecord({ tag: "tagb", l2Address: `0x${"ef".repeat(32)}` }),
+      )
+      await render("/claim")
+      await settleReads()
+      expect(container.textContent).not.toContain("Choose your")
+      expect(container.textContent).toContain("@taga")
+      expect(container.textContent).not.toContain("@tagb")
+      h.runDetectionTick.mockClear()
+      await clickCheck()
+      expect(h.runDetectionTick).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          expectedRecord: { account: ACCOUNT, nameHash: NAME_HASH },
+        }),
+      )
+      expect(h.createAccount).not.toHaveBeenCalled()
+      expect(h.claimTag).not.toHaveBeenCalled()
+      expect(getPendingStore().get(OTHER)?.phase).toBe("awaiting_deposit")
+    })
+
+    it("recovers the bound account before loading its registration after an account switch", async () => {
+      const { setActiveStorageId } = await import("../src/platform/storage/activeStorage")
+      setActiveStorageId("account-a")
+      await getPendingStore().reload()
+      ticketStash()
+      saveTicketSignupAccount("localhost", "id:paylink-frag", {
+        credentialId: "ticket-a",
+        l2Address: L2_ADDRESS,
+        tag: "taga",
+      })
+      await seedRecord({ tag: "taga" })
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: Math.floor(Date.now() / 1000) + 7200,
+        fee: String(ONE / 2n),
+        minDeposit: "0",
+        feeWaived: true,
+        paylinkFunded: true,
+        paylinkId: "id:paylink-frag",
+      })
+      setActiveStorageId("account-b")
+      ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+      await getPendingStore().load()
+      await getPendingStore().upsert(
+        "0x00000000000000000000000000000000000000bb",
+        {},
+        baseRecord({ tag: "tagb", l2Address: `0x${"ef".repeat(32)}` }),
+      )
+      await render("/claim")
+      expect(container.textContent).toContain("Continue your signup")
+      expect(container.textContent).not.toContain("Choose your")
+      h.reusePasskeyAccount.mockImplementationOnce(async () => {
+        setActiveStorageId("account-a")
+        return fakeKeys
+      })
+      h.reloadTicketSignupSession.mockReturnValueOnce(true)
+      await click("Continue with your passkey")
+      expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
+        h.aztec.obsidionWallet,
+        L2_ADDRESS,
+        { credentialId: "ticket-a" },
+        expect.any(Function),
+        expect.any(AbortSignal),
+      )
+      expect(h.reloadTicketSignupSession).toHaveBeenCalledWith("account-b", L2_ADDRESS)
+      expect(h.createAccount).not.toHaveBeenCalled()
+      expect(h.claimTag).not.toHaveBeenCalled()
+      await act(async () => root.unmount())
+      root = createRoot(container)
+      ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+      await getPendingStore().load()
+      await render("/claim")
+      expect(container.textContent).toContain("@taga")
+      expect(container.textContent).not.toContain("Choose your")
+      expect(h.claimTag).not.toHaveBeenCalled()
+    })
+
     it("a clean ticket signup creates a passkey and binds it to this link", async () => {
       ticketStash({ amount: 20n * ONE })
       h.getAuthService.mockReturnValue({ recoverFromCache: async () => undefined })
@@ -3650,6 +3871,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(loadTicketSignupAccount("localhost", "id:paylink-frag")).toEqual({
         credentialId: "new-ticket-passkey",
         l2Address: L2_ADDRESS,
+        tag: "taga",
       })
     })
 

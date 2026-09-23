@@ -1,4 +1,8 @@
-import { PendingRegistrationStore, type PendingRegistrationRecord } from "@obsidion/front-core"
+import {
+  PendingRegistrationStore,
+  isTerminalRegistrationPhase,
+  type PendingRegistrationRecord,
+} from "@obsidion/front-core"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import {
   loadRegistrationTerms,
@@ -54,11 +58,28 @@ export function pendingTicketRegistration(): boolean {
   return registrationOffer(loadRegistrationTerms(record.account, record.tag)).funding === "paylink"
 }
 
-/** The link's ticket has been redeemed into a registration: the signup is past the point of return. */
+/** Find the registration whose terms name this link, optionally restricted to its bound account. */
+export function ticketSignupRegistration(
+  fragment: string,
+  l2Address?: string,
+): PendingRegistrationRecord | null {
+  const paylinkId = identityOf(fragment)
+  if (!paylinkId) return null
+  return (
+    PendingRegistrationStore.get(webStorage)
+      .list()
+      .find(
+        (record) =>
+          !isTerminalRegistrationPhase(record.phase) &&
+          (l2Address === undefined || record.l2Address.toLowerCase() === l2Address.toLowerCase()) &&
+          loadRegistrationTerms(record.account, record.tag)?.paylinkId === paylinkId,
+      ) ?? null
+  )
+}
+
+/** The loaded account has a registration whose terms name this link. */
 export function ticketSignupCommitted(fragment: string): boolean {
-  const record = PendingRegistrationStore.get(webStorage).current()
-  const terms = loadRegistrationTerms(record?.account, record?.tag)
-  return terms?.paylinkId !== undefined && terms.paylinkId === identityOf(fragment)
+  return ticketSignupRegistration(fragment) !== null
 }
 
 /**
