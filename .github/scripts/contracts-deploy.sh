@@ -79,7 +79,7 @@ GITHUB_ENV="${env_file}" SSM_REGION="${AWS_REGION}" PARAMS="
   ${SSM_PREFIX}/deploy/ GOOGLE_CLIENT_ID
   ${SSM_PREFIX}/deploy/ CLAIM_FPC_PASSWORD
 " OPTIONAL_PARAMS="
-  ${SSM_PREFIX}/common/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every deploy call with 403
+  ${SSM_PREFIX}/deploy/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every deploy call with 403
 " "${HERE}/fetch-deploy-params.sh"
 while IFS= read -r kv; do
   [ -n "${kv}" ] && export "${kv?}"

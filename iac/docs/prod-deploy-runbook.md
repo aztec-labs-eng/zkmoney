@@ -98,6 +98,7 @@ alone (nothing is categorically excluded; the skip is just a consequence of the 
 existing). It:
 
 - **generates** `deploy/ADMIN_SECRET_KEY` and `deploy/FPC_PASSWORD` if unset, backing up any freshly generated value to a 0600 file, and mirrors them into `oidc-jwk-cron/`;
+- **prompts** for the optional canonical `deploy/AZTEC_NODE_API_KEY` and mirrors it into `oidc-jwk-cron/` and `account-service/` when present;
 - **prompts** for `common/L1_RPC_URL`, account-service's `OXIDE_ACCOUNT_L1_RPC_URL`, and the
   standard registration schedule (`ACCOUNT_REGISTRATION_FEE`, `ACCOUNT_REGISTRATION_MIN`);
 - leaves `*/DATABASE_URL` to `rds-bootstrap.sh` (Phase 4).
