@@ -12,7 +12,8 @@ import {
 
 describe("withdraw methods", () => {
   it("offers the four shortcuts in the spec's order", () => {
-    expect(WITHDRAW_METHODS.map((m) => m.id)).toEqual(["fresh", "address", "connect", "etherfi"])
+    // Connecting a wallet is not a method: it names a recipient, so it lives inside the forms.
+    expect(WITHDRAW_METHODS.map((m) => m.id)).toEqual(["fresh", "address", "etherfi"])
   })
 
   it("routes each under /withdraw by its id", () => {

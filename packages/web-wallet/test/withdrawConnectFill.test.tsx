@@ -1,6 +1,7 @@
 /**
- * On the connect-your-wallet method, connecting an L1 wallet is a pick: the recipient row fills
- * itself, and a recipient the user already typed or arrived with survives the connect.
+ * On the send-to-an-address form, connecting an L1 wallet is a pick: the recipient row fills
+ * itself, and a recipient the user already typed or arrived with survives the connect. The
+ * fresh-address form deliberately does not fill — a wallet you can connect is one you already use.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -62,7 +63,7 @@ vi.mock("@obsidion/web-ds", () => ({
 
 const { WithdrawScreen } = await import("../src/features/withdraw/WithdrawScreen")
 const { withdrawMethod } = await import("../src/features/withdraw/withdrawMethods")
-const CONNECT = withdrawMethod("connect")!
+const ADDRESS_METHOD = withdrawMethod("address")!
 
 const ADDRESS = "0x1111111111111111111111111111111111111111"
 const TYPED = "0x2222222222222222222222222222222222222222"
@@ -79,14 +80,15 @@ describe("WithdrawScreen — connected wallet fills the address row", () => {
   const inputs = () => Array.from(container.querySelectorAll("input")) as HTMLInputElement[]
   const nameInput = () => inputs()[0]
   const addressInput = () => inputs()[1]
-  const render = () =>
+  const renderMethod = (method: typeof ADDRESS_METHOD) =>
     act(async () => {
       root.render(
         <MemoryRouter>
-          <WithdrawScreen method={CONNECT} />
+          <WithdrawScreen method={method} />
         </MemoryRouter>,
       )
     })
+  const render = () => renderMethod(ADDRESS_METHOD)
 
   beforeEach(async () => {
     l1.account = null
@@ -110,6 +112,16 @@ describe("WithdrawScreen — connected wallet fills the address row", () => {
     await render()
     expect(addressInput().value).toBe(ADDRESS)
     expect(nameInput().value).toBe("Rainbow")
+  })
+
+  it("offers the wallet on the fresh form but never assumes it", async () => {
+    // A wallet you can connect is one you already use, so there it is a pick, not a default.
+    l1.account = ADDRESS
+    l1.walletName = "Rainbow"
+    await renderMethod(withdrawMethod("fresh")!)
+
+    expect(addressInput().value).toBe("")
+    expect(container.textContent).toContain("Connect your wallet")
   })
 
   it("leaves an address the user typed alone", async () => {

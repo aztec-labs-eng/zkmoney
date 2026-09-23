@@ -74,7 +74,7 @@ describe("WithdrawMethodScreen", () => {
     container.remove()
   })
 
-  it("lists the four methods with the fresh address recommended", async () => {
+  it("lists every method with the fresh address recommended", async () => {
     await render()
     expect(cards().map((c) => c.querySelector("b")?.textContent)).toEqual(
       WITHDRAW_METHODS.map((m) => m.title),
@@ -86,7 +86,11 @@ describe("WithdrawMethodScreen", () => {
 
   it("routes a picked card to its form and reports the pick", async () => {
     await render()
-    await click(cards()[3])
+    // By title, not by index: the catalog's length is its own business.
+    const etherfi = cards().findIndex(
+      (c) => c.querySelector("b")?.textContent === "Fund an EtherFi Account",
+    )
+    await click(cards()[etherfi])
     expect(location()).toBe("/withdraw/etherfi|null")
     expect(analytics.fireEvent).toHaveBeenCalledWith("withdraw_method_selected", {
       method: "etherfi",
