@@ -129,10 +129,10 @@ export function WithdrawScreen({ mode = "withdraw" }: { mode?: WithdrawMode } = 
   // Connecting is itself a pick: fill the row, leaving anything typed or prefilled alone.
   const connected = l1.account
   useEffect(() => {
-    if (!connected || funding) return
+    if (!connected) return
     setRecipient((r) => r || connected)
     setWalletName((n) => n || l1.walletName || "")
-  }, [connected, funding])
+  }, [connected])
 
   const pick = (wallet: SavedL1Wallet) => {
     setRecipient(wallet.address)
@@ -231,7 +231,8 @@ export function WithdrawScreen({ mode = "withdraw" }: { mode?: WithdrawMode } = 
           )}
           {recipientHoldsEth && (
             <p className="ww-withdraw__warning" role="status">
-              This address already holds ETH, so it is not a new wallet. You can still send here.
+              This wallet has an ETH balance, so it is not a fresh address. Are you sure you want to
+              fund it?
             </p>
           )}
           {ethRecipientIsContract && (
@@ -287,7 +288,7 @@ export function WithdrawScreen({ mode = "withdraw" }: { mode?: WithdrawMode } = 
         </div>
       </div>
 
-      {!bridgeMode && !funding && (
+      {!bridgeMode && (
         <>
           <div className="ww-deposit__or">
             <hr className="ww-divider" />
