@@ -8,7 +8,8 @@
 // API would reject every proof against. Rotating the root stays deliberate: re-run
 // `pnpm generate:eligibility-tree` and commit the small file.
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { createHash } from "node:crypto"
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
@@ -21,7 +22,7 @@ import {
   type EligibleAddressTree,
   type EligibleAddressTreeMeta,
 } from "../../lib/eligibility/tree"
-import { treeArtifactPath } from "../../lib/eligibility/wire"
+import { FIELD_BYTES, treeArtifactPath } from "../../lib/eligibility/wire"
 import {
   ELIGIBILITY_ANCHORS,
   ELIGIBILITY_LISTS_ENV,
@@ -87,16 +88,54 @@ export function buildConfiguredTree(env: NodeJS.ProcessEnv = process.env): Eligi
 }
 
 /**
- * Write the artifact for the selected anchor under `publicDir`. Throws when the configured lists
- * hash to a different root, naming both, since that build would serve leaves no proof can be
- * checked against.
+ * Everything the artifact is cut from, as one hash: the set selected, the anchor its root has to
+ * reproduce, and the bytes of every list feeding it. A build whose inputs hash to what the file on
+ * disk was written from has nothing to recompute; editing a list, pointing an env var at another
+ * file, or rotating the anchor all miss.
+ */
+function inputFingerprint(env: NodeJS.ProcessEnv): string {
+  const selected = configuredEligibilityLists(env)
+  const anchor = ELIGIBILITY_ANCHORS[selected]
+  const digest = createHash("sha256")
+  digest.update(`${selected}\n${anchor.root}\n${anchor.leafCount}\n`)
+  for (const { category, file } of configuredAddressLists(env)) {
+    digest.update(`${category}\n${file}\n`)
+    digest.update(readFileSync(file))
+  }
+  return digest.digest("hex")
+}
+
+const stampOf = (file: string): string => `${file}.from`
+
+function wroteFrom(file: string, fingerprint: string, bytes: number): boolean {
+  try {
+    return (
+      statSync(file).size === bytes && readFileSync(stampOf(file), "utf-8").trim() === fingerprint
+    )
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Write the artifact for the selected anchor under `publicDir`, or leave the one already there when
+ * it was written from these same inputs: hashing the real list is minutes of Poseidon, and a list
+ * that has not changed produces the same leaves every time. Throws when the configured lists hash
+ * to a different root, naming both, since that build would serve leaves no proof can be checked
+ * against.
  */
 export function writeEligibilityArtifact(
   publicDir: string,
   env: NodeJS.ProcessEnv = process.env,
-): { file: string; leafCount: number; bytes: number } {
+): { file: string; leafCount: number; bytes: number; cached: boolean } {
   const selected = configuredEligibilityLists(env)
   const anchor = ELIGIBILITY_ANCHORS[selected]
+  const target = join(publicDir, treeArtifactPath(rootHex(anchor.root)))
+  const expectedBytes = anchor.leafCount * FIELD_BYTES
+  const fingerprint = inputFingerprint(env)
+  if (wroteFrom(target, fingerprint, expectedBytes)) {
+    return { file: target, leafCount: anchor.leafCount, bytes: expectedBytes, cached: true }
+  }
   const tree = buildConfiguredTree(env)
   if (tree.root !== anchor.root) {
     const lists = configuredAddressLists(env)
@@ -109,8 +148,8 @@ export function writeEligibilityArtifact(
         `right files, or regenerate and commit the tree metadata.`,
     )
   }
-  const file = join(publicDir, treeArtifactPath(rootHex(tree.root)))
-  mkdirSync(dirname(file), { recursive: true })
-  writeFileSync(file, tree.leaves)
-  return { file, leafCount: tree.leafCount, bytes: tree.leaves.byteLength }
+  mkdirSync(dirname(target), { recursive: true })
+  writeFileSync(target, tree.leaves)
+  writeFileSync(stampOf(target), `${fingerprint}\n`)
+  return { file: target, leafCount: tree.leafCount, bytes: tree.leaves.byteLength, cached: false }
 }

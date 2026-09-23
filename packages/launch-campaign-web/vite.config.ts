@@ -56,9 +56,13 @@ export default defineConfig(({ mode }) => {
           // inlined, so the API's root, the served file and the client's path agree whichever way
           // the value was chosen.
           process.env[ELIGIBILITY_LISTS_ENV] = lists
-          const { file, leafCount, bytes } = writeEligibilityArtifact(publicDir, artifactEnv)
+          const { file, leafCount, bytes, cached } = writeEligibilityArtifact(
+            publicDir,
+            artifactEnv,
+          )
           console.log(
-            `eligibility artifact (${lists} lists): ${leafCount} leaves, ${bytes} bytes -> ${file}`,
+            `eligibility artifact (${lists} lists${cached ? ", unchanged" : ""}): ${leafCount} ` +
+              `leaves, ${bytes} bytes -> ${file}`,
           )
           return { define: { [`process.env.${ELIGIBILITY_LISTS_ENV}`]: JSON.stringify(lists) } }
         },

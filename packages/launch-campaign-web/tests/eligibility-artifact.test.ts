@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
@@ -80,6 +80,32 @@ describe("the generated eligibility artifact", () => {
     expect(leaves.byteLength).toBe(bytes)
     const checker = new EligibilityChecker({ root: ELIGIBILITY_ROOT, leaves })
     expect(checker.root).toBe(ELIGIBILITY_ROOT)
+  })
+
+  it("leaves an artifact written from these same inputs alone", () => {
+    const publicDir = scratch()
+    const first = writeEligibilityArtifact(publicDir)
+    expect(first.cached).toBe(false)
+    const writtenAt = statSync(first.file).mtimeMs
+
+    const second = writeEligibilityArtifact(publicDir)
+    expect(second.cached).toBe(true)
+    expect(second.file).toBe(first.file)
+    expect(second.bytes).toBe(first.bytes)
+    expect(second.leafCount).toBe(first.leafCount)
+    // Untouched, so a list that has not changed costs no Poseidon at all.
+    expect(statSync(second.file).mtimeMs).toBe(writtenAt)
+  })
+
+  it("rebuilds when what is on disk is not what the inputs describe", () => {
+    const publicDir = scratch()
+    const { file, bytes } = writeEligibilityArtifact(publicDir)
+    writeFileSync(file, new Uint8Array(FIELD_BYTES))
+
+    const again = writeEligibilityArtifact(publicDir)
+    expect(again.cached).toBe(false)
+    expect(again.bytes).toBe(bytes)
+    expect(readFileSync(again.file).byteLength).toBe(bytes)
   })
 
   it("fails the build when the configured list is not the one the selected root was cut from", () => {
