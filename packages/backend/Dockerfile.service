@@ -159,7 +159,7 @@ COPY scripts scripts
 # stage above survives this overlay (COPY merges, doesn't delete).
 COPY vendor vendor
 
-# Only the packages the compile below reads, so a commit that touches nothing but a service
+# Only the packages the compile below reads, so a commit that touches only an unrelated service
 # directory keeps the compile CACHED. None of these declare tsc project references — each is built
 # by its own script resolving the others' dist through node_modules — so the set is exactly the
 # @obsidion/sdk build chain plus the two leaves beside it.
@@ -170,6 +170,7 @@ COPY packages/sdk packages/sdk
 COPY packages/e2e-harness packages/e2e-harness
 COPY packages/config-client packages/config-client
 COPY packages/service-runtime packages/service-runtime
+COPY packages/backend/account-service packages/backend/account-service
 
 # tsbuildinfo is captured in each dist/ so an incremental rebuild on the same cache hit can
 # short-circuit unchanged packages. node_modules is fully materialized by the deps stage, so no
