@@ -2342,31 +2342,20 @@
 .ww-share-modal__meta {
   gap: 8px;
 }
-.zkm-btn-reset.ww-share-modal__link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
 .ww-share-modal__date {
   font-size: 14px;
   color: var(--text-secondary);
 }
-/* Fee explainer under the request sheet's detail card: who bears the deposit fee. */
-.ww-fee-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--text-secondary);
+.ww-share-modal__title {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-primary);
 }
-.ww-fee-note svg {
-  flex: none;
-  margin-top: 1px;
+.ww-share-modal__caption {
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--text-secondary);
 }
 .ww-request-contact__handle {
   font-size: 12px;
@@ -2501,19 +2490,6 @@
   font-size: 18px;
   font-weight: 600;
 }
-.ww-claim-modal__or {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.ww-claim-modal__or::before,
-.ww-claim-modal__or::after {
-  content: "";
-  flex: 1;
-  border-top: 1px solid var(--border-hairline);
-}
 /* Claim sheet: the beats before the notification row takes over. */
 .ww-claim-proving {
   align-items: center;
@@ -2535,43 +2511,6 @@
   color: #eed04e;
   text-align: center;
   line-height: 1.45;
-}
-.ww-info-section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.ww-info-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px 12px;
-  border-radius: var(--radius-12);
-  background: var(--surface-card);
-}
-.ww-info-card__icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 48px;
-  height: 48px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-}
-.ww-info-card__text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.ww-info-card__title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.ww-info-card__body {
-  font-size: 12px;
-  color: var(--text-secondary);
 }
 
 .ww-empty {
@@ -3816,7 +3755,7 @@
   line-height: 1.3;
   color: var(--text-primary);
 }
-.ww-send-option__text > span:last-child {
+.ww-send-option__text > span + span {
   font-size: 12px;
   font-weight: 400;
   line-height: 14px;
@@ -4060,28 +3999,13 @@
   color: var(--text-primary);
   text-decoration: none;
 }
-.ww-txd__link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
 .ww-txd__actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
-.ww-txd__info {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.ww-txd__info-title {
-  font-family: var(--font-display);
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--text-primary);
+.ww-txd__actions > :only-child {
+  grid-column: 1 / -1;
 }
 .ww-txd__all {
   align-self: center;
@@ -4236,6 +4160,16 @@
 .ww-shell .ww-notifications__time {
   font-size: 12px;
   color: var(--text-secondary);
+}
+/* A failure reason has to be readable in the panel: wrap to three lines rather than clip to one. */
+.ww-shell .ww-notifications__desc {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.ww-shell .ww-notifications__time {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4259,6 +4193,17 @@
   z-index: 20;
   max-width: min(420px, calc(100vw - 32px));
   animation: ww-fade-in 160ms ease-out;
+}
+/* The toast carries failure reasons too: wrap them at every width instead of clipping to one line. */
+.ww-topbar .ww-notifications__toast .zkm-toast__message {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ww-topbar .ww-notifications__toast > svg,
+.ww-topbar .ww-notifications__toast > button {
+  flex-shrink: 0;
 }
 .ww-shell .ww-notifications__item {
   display: flex;

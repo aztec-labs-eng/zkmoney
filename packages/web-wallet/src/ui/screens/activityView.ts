@@ -194,6 +194,19 @@ export function activityStatusLabel(
   return paylinkStatus && PAYLINK_STATUS_LABEL[paylinkStatus]
 }
 
+/**
+ * Whether a transaction row files under Pending on Home and Activity: a tx still waiting for the
+ * network, or a settled link nobody has claimed — money that left and has not arrived, like an
+ * unpaid request. `paylinkStatusFor` reads lifecycle flags alone, so a failed create also reads
+ * `awaitingClaim`; only a successful create's link status counts.
+ */
+export function isPendingActivityRow(row: ActivityRowView): boolean {
+  return (
+    row.statusLabel === "Pending" ||
+    (row.status === "success" && row.paylinkStatus === "awaitingClaim")
+  )
+}
+
 // A refund is not a movement of its own: the escrow left and came back, so the creator's PAY row —
 // reading "Refunded", carrying both hashes — is the whole round trip in one row.
 const VISIBLE_ACTIONS = new Set<string>([

@@ -219,7 +219,7 @@ Every host of this bundle must provide all of these. The desktop launcher's loop
 | `Content-Type: application/wasm` on `.wasm` | S3 object metadata, set by the publish script | same PXE boot hang |
 | `/svc/*` proxied same-origin, exact-path allowlist | generic Lambda; route table in SSM `web-wallet/PROXY_ROUTES` | Predicate (no CORS headers) unreachable; analytics cross-origin |
 | No CSP, except `frame-ancestors <campaign origin>` on `/bridge.html` | a strict one bricks wasm proving; the bridge page carries only the framing directive, from its own response-headers policy | wasm eval blocked, or the campaign cannot frame the bridge |
-| Basic auth with explicit bridge and metrics exceptions | `/bridge.html` is public on the configured canonical wallet host and `wallet-pr-<n>` previews. Only `POST /svc/usage/events` and `POST /svc/usage/error-reports` are public on the exact configured wallet alias; every other method and path retains basic auth. Preview hosts gate on their own KVS key (`preview-basic-auth`) and never disarm; campaign previews send metrics to the canonical staging wallet proxy | wallet pages become public, the campaign hand-off is blocked, or credential-free metrics return 401 |
+| Basic auth with explicit bridge, link-preview and metrics exceptions | `/bridge.html` is public on the configured canonical wallet host and `wallet-pr-<n>` previews. `GET`/`HEAD` of exactly `/og.png`, `/link` and `/request` are public on the wallet alias and `wallet-pr-<n>` previews (both preview hosts), so a chat app's crawler can render a shared link's card; `/claim`, nested paths and other methods stay gated. Only `POST /svc/usage/events` and `POST /svc/usage/error-reports` are public on the exact configured wallet alias; every other method and path retains basic auth. Preview hosts gate on their own KVS key (`preview-basic-auth`) and never disarm; campaign previews send metrics to the canonical staging wallet proxy | wallet pages become public, the campaign hand-off is blocked, shared links render as bare URLs, or credential-free metrics return 401 |
 | Cache rules | hashed `/assets/*` immutable; `index.html` + the UNHASHED `assets/sqlite3.wasm` / `assets/sqlite3-opfs-async-proxy.js` no-cache | stale unhashed wasm across releases, or 95 MB re-downloads |
 | COOP stays `same-origin` exactly | the X OAuth popup relay depends on it (`xAuthRelay.ts`) | onboarding relay breaks |
 
@@ -294,6 +294,10 @@ minus the passkey/onboarding checks — the RP ID won't match):
   a campaign preview frames its paired wallet preview the same way. Auth is not framing: check the
   `content-security-policy` on that response separately — an exemption only proves the request is
   not challenged, never that an iframe can load.
+- `curl -sI https://<host>/og.png` → 200 `image/png` with no credentials; `curl -sI https://<host>/link`
+  and `curl -sI https://<host>/request` → 200 `text/html` with no credentials, and `curl -s https://<host>/link`
+  carries `og:image` naming the baked image URL. `curl -sI https://<host>/claim` and
+  `curl -sI https://<host>/link/x` → 401. The same holds on `wallet-pr-<n>.<zone>`.
 - `curl -s -u user:pass -X POST https://<host>/svc/predicate/v2/attestation -d '<probe>'` → an
   upstream verdict (the Lambda injected the key).
 - Browser: `crossOriginIsolated === true`; onboarding + one proving flow; the X popup relay; a

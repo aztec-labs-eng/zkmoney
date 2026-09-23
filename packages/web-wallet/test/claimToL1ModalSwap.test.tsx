@@ -163,7 +163,7 @@ describe("ClaimToL1Modal email swap", () => {
     await click("Verify email with Google")
     const feeText = () =>
       [...container.querySelectorAll("span")].find(
-        (element) => element.textContent === "zk.money fee",
+        (element) => element.textContent === "Network fee",
       )!.parentElement!.textContent
     const committedFee = feeText()
     simulation.mockReturnValue({

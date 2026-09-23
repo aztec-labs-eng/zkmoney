@@ -31,9 +31,14 @@ import {
   type ClaimStage,
 } from "./ClaimLinkModal"
 import { ClaimToL1Modal, type ClaimToL1Choice } from "./ClaimToL1Modal"
-import { isPaylinkNotYetClaimable, PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "./claimWindow"
+import {
+  isPaylinkNotYetClaimable,
+  PAYLINK_CLAIM_MARGIN_SECONDS,
+  PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
+} from "./claimWindow"
 import { clearClaimStash } from "./claimStash"
 import { obtainEmailClaimProof } from "./emailClaim"
+import { GoogleSignInCancelled } from "./googleAuth"
 import { watchLink } from "./linkStatus"
 import { paylinkSignupQuote } from "./paylinkSignupQuote"
 import {
@@ -88,6 +93,7 @@ async function runClaim(
   link: PaymentLink,
   onStage: (stage: ClaimStage) => void,
   fundRegistration: boolean,
+  signal?: AbortSignal,
 ): Promise<string> {
   try {
     let zkProof
@@ -100,6 +106,7 @@ async function runClaim(
           commitment: link.commitment,
         },
         onStage,
+        signal,
       )
     }
     const txHash = fundRegistration
@@ -162,6 +169,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   const sweepFee = useDepositSkim(config, continuation !== null)
   const [beat, setBeat] = useState<ClaimBeat>()
   const [l1Open, setL1Open] = useState(false)
+  const signInAbort = useRef<AbortController | null>(null)
   // The fragment this mount is showing; a claim whose fragment no longer matches is obsolete.
   const shown = useRef<string | null>(null)
 
@@ -230,8 +238,11 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   // reject. Unknown timing fails open — the contract still gates, and the revert has its own copy.
   const claimableInSec =
     link && isPaylinkNotYetClaimable(link.claimableFrom, chainNow)
-      ? link.claimableFrom! - chainNow!
+      ? link.claimableFrom! + PAYLINK_CLAIM_MARGIN_SECONDS - chainNow!
       : undefined
+  // Fail closed while the clock is unknown: an Accept taken then reverted at inclusion, and the row
+  // read "Failed" with no reason.
+  const timingPending = link?.claimableFrom != null && chainNow === undefined
 
   useEffect(() => {
     if (!statusDeps || !fragment) return
@@ -243,7 +254,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   }, [statusDeps, fragment])
 
   const claim = () => {
-    if (!fragment || !link || running.has(fragment) || claimableInSec != null) return
+    if (!fragment || !link || running.has(fragment) || claimableInSec != null || timingPending) return
     if (continuation) {
       const live = readContinuation()
       if (live?.activation.state !== "ready") {
@@ -268,6 +279,9 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     running.add(owned)
     setClaiming(true)
     setBeat(undefined)
+    // Only the Google popup is abortable; once the proof or the claim is running, nothing is.
+    const signIn = new AbortController()
+    signInAbort.current = signIn
     runClaim(
       claimDeps,
       owned,
@@ -278,8 +292,10 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         if (live() && s !== "proving" && s !== "submitting") setBeat(s)
       },
       continuation !== null,
+      signIn.signal,
     ).then(
       (txHash) => {
+        signInAbort.current = null
         progress.done(txHash)
         // Fallback exit for a claim that never signs (an already-authorized session).
         if (!live()) return
@@ -287,7 +303,8 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         onDone()
       },
       (e: unknown) => {
-        if (isPasskeyCancelled(e)) {
+        signInAbort.current = null
+        if (isPasskeyCancelled(e) || e instanceof GoogleSignInCancelled) {
           progress.cancel()
           if (live()) setClaiming(false)
           return
@@ -312,6 +329,10 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
             message: PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
             context: "paylink:claim",
           })
+        } else {
+          // Anything else used to reach the user only as a notification row, so the prompt simply
+          // reappeared with no reason given.
+          showReportableError(e, "paylink:claim")
         }
       },
     )
@@ -325,7 +346,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     onStage: (stage: WithdrawStage) => void,
   ): Promise<void> => {
     if (!fragment || !link || running.has(fragment)) return Promise.resolve()
-    if (link.status !== "unclaimed" || claimableInSec != null) {
+    if (link.status !== "unclaimed" || claimableInSec != null || timingPending) {
       return Promise.reject(new Error("This link is not currently claimable"))
     }
     if (!claimDeps) {
@@ -347,14 +368,6 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     )
       .then(() => clearClaimStash(owned))
       .finally(() => running.delete(owned))
-  }
-
-  const claimWithApple = () => {
-    showErrorModal({
-      title: "Not available yet",
-      message: "Claiming with Apple is coming soon — use Google for now.",
-      context: "paylink:claim",
-    })
   }
 
   const dismiss = () => {
@@ -394,7 +407,10 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         }
       />
     ) : claiming ? (
-      <ClaimProvingModal beat={beat} />
+      <ClaimProvingModal
+        beat={beat}
+        onCancel={beat === "signing-in" ? () => signInAbort.current?.abort() : undefined}
+      />
     ) : continuation ? (
       <ClaimReviewStep
         quote={
@@ -438,9 +454,9 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       <ClaimLinkModal
         link={link}
         claimableInSec={claimableInSec}
+        timingPending={timingPending}
         onClose={dismiss}
         onClaim={claim}
-        onClaimApple={claimWithApple}
         onClaimToL1={() => setL1Open(true)}
       />
     )

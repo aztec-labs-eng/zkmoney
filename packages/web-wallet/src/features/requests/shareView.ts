@@ -1,4 +1,5 @@
 import type { PaymentRequest } from "@obsidion/front-core"
+import { requestAmountLabel } from "../../ui/format"
 
 const MS_PER_DAY = 86_400_000
 
@@ -42,4 +43,9 @@ export function shareDisplayUrl(url: string): string {
   } catch {
     return url
   }
+}
+
+/** The message a shared request link travels with, so the chat shows a sentence and not a bare URL. */
+export function requestShareText(amount: number): string {
+  return amount > 0 ? `Requesting ${requestAmountLabel(amount)} on zk.money` : "Requesting a payment on zk.money"
 }

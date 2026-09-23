@@ -111,7 +111,7 @@ export function PaylinkVisitorScreen({
       </span>
       <div className="ww-paylink-summary">
         <span className="ww-paylink-summary__label">
-          {tracking ? "You withdrew" : "Someone sent you"}
+          {tracking ? "You withdrew" : link.status === "claimed" ? "This link has been used" : "Someone sent you"}
         </span>
         {link.amount && <span className="ww-paylink-summary__amount">${link.amount}</span>}
         {link.memo && <span className="ww-paylink-summary__note">{link.memo}</span>}
@@ -126,8 +126,8 @@ export function PaylinkVisitorScreen({
           {tracking
             ? `${withdrawalStatus(withdrawal).label} — to ${shortAddr(withdrawal.recipient)}`
             : link.status === "claimed"
-            ? "Someone already claimed these funds — this link can't be claimed again."
-            : "Sign up to zk.money to receive your payment"}
+            ? "It was claimed, or the sender cancelled it. Either way it can't be claimed again."
+            : "Log in or sign up to zk.money to receive your payment"}
         </p>
       )}
     </>
@@ -149,6 +149,16 @@ export function PaylinkVisitorScreen({
             onClose={() => setProgressOpen(false)}
           />
         )}
+      </InvitationChrome>
+    )
+  }
+
+  // A spent link has nothing to offer: the message is the whole page. A link this browser is cashing
+  // out reads as claimed once the burn lands, so that sheet stays up until it resolves.
+  if (link.status === "claimed" && !cashOut) {
+    return (
+      <InvitationChrome>
+        <div className="ww-invite__content ww-invite__content--landing">{summary}</div>
       </InvitationChrome>
     )
   }
@@ -217,7 +227,7 @@ export function PaylinkVisitorScreen({
                 <Icon name="wallet" size={24} color="#fff" />
               </span>
               <span className="ww-deposit__connect-text">
-                <b>Claim to an external wallet</b>
+                <b>Claim to an Ethereum wallet</b>
                 <span>{externalCaption}</span>
               </span>
               {!known && !error ? (

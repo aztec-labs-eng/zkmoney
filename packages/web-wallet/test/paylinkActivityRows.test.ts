@@ -22,7 +22,7 @@ import {
   startPaylinkRow,
   type SponsoredPaylinkDeps,
 } from "../src/features/paylink/sponsoredPaylink"
-import { buildActivityRows } from "../src/ui/screens/activityView"
+import { buildActivityRows, isPendingActivityRow } from "../src/ui/screens/activityView"
 
 const TX_HASH = `0x${"ab".repeat(32)}`
 const ACCOUNT = `0x${"22".repeat(32)}`
@@ -241,6 +241,10 @@ describe("paylink activity rows", () => {
     await settle()
     const [row] = await store.getTransactions()
     expect(row.status).toBe("failed")
+    // No expiry was ever saved: the failed row must not sit under Pending until one passes.
+    const [view] = buildActivityRows([row], emptyDirectory)
+    expect(view.statusLabel).toBe("Failed")
+    expect(isPendingActivityRow(view)).toBe(false)
   })
 
   // ULT-876: past the submit boundary the tx may still land, so a rejection is not a failed row —

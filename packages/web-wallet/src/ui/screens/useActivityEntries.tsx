@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
   ActivityListRow,
@@ -59,17 +59,21 @@ import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
 import { IncomingRequestDetailModal } from "../../features/requests/IncomingRequestDetailModal"
 import { SharePaylinkModal } from "../../features/requests/SharePaylinkModal"
+import { RemoveRequestLinkModal } from "../../features/requests/RemoveRequestLinkModal"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { SwapExitModal } from "../../features/withdraw/SwapExitModal"
 import { swapExitReasonFor, type SwapExitReason } from "../../features/withdraw/swapRecovery"
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { rowTimestamp, shortAddr } from "../format"
+import { rowTimestamp, shortAddr, usdFigure } from "../format"
+import { writeClipboard } from "../hooks"
+import { usePhoneLayout } from "../usePhoneLayout"
 import {
   buildActivityRows,
   depositRowAmount,
   depositRowStatusLabel,
+  isPendingActivityRow,
   linkFragmentOf,
   sipaDepositIntentRow,
   txNoteFor,
@@ -255,8 +259,8 @@ const LINK_RECOVERY_TITLE: Record<CreatorLinkAction, string> = {
 }
 
 /** Share sheet where the browser has one; clipboard otherwise. */
-function shareLink(url: string): void {
-  if (typeof navigator.share === "function") void navigator.share({ url }).catch(() => {})
+function shareLink(url: string, text: string): void {
+  if (typeof navigator.share === "function") void navigator.share({ text, url }).catch(() => {})
   else void navigator.clipboard?.writeText(url).catch(() => {})
 }
 
@@ -284,8 +288,8 @@ type BridgeExit =
   | { kind: "withdrawal"; record: WithdrawalRecord }
   | { kind: "swap"; record: WithdrawalRecord; reason: SwapExitReason }
 
-/** Actionable pending-request row — Decline/Send incoming, Cancel/Remind to a contact, Share on a
- *  link (mobile still offers Cancel there; web does not, since nothing can revoke a minted link). */
+/** Actionable pending-request row — Decline/Send incoming, Cancel/Remind to a contact, Remove/Share on
+ *  a link. Remove only drops the local row: nothing can revoke a minted link. */
 export function RequestRow({
   row,
   reminded,
@@ -293,6 +297,7 @@ export function RequestRow({
   onSend,
   onCancel,
   onRemind,
+  onRemove,
   onOpen,
 }: {
   row: RequestRowView
@@ -301,6 +306,7 @@ export function RequestRow({
   onSend: (row: RequestRowView) => void
   onCancel: (id: string) => void
   onRemind: (id: string) => void
+  onRemove?: (id: string) => void
   onOpen?: () => void
 }) {
   const isLink = row.kind === "outgoingLink"
@@ -319,11 +325,10 @@ export function RequestRow({
             onClick: () => !reminded && onRemind(row.id),
           },
         ]
-      : // A minted link is a bearer document whose SIPA is already broadcast, so there is nothing
-      // local to cancel — the row offers sharing only, and expiry closes it.
-      onOpen
-      ? [{ title: "Share", actionStyle: "gradient" as const, onClick: onOpen }]
-      : []
+      : [
+          ...(onRemove ? [{ title: "Remove", onClick: () => onRemove(row.id) }] : []),
+          ...(onOpen ? [{ title: "Share", actionStyle: "gradient" as const, onClick: onOpen }] : []),
+        ]
   const content = (
     <ActivityListRow
       counterparty={isLink ? "Requested via paylink" : row.counterparty}
@@ -356,6 +361,8 @@ export interface ActivityEntry {
   pending: boolean
   /** A pending incoming contact request — Home lifts these out of the list into their own slot. */
   incomingRequest?: boolean
+  /** A request nobody has paid yet: Pending only, never Sent or Received, until money moves. */
+  unpaidRequest?: boolean
   node: ReactNode
 }
 
@@ -430,6 +437,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const [depositDetailId, setDepositDetailId] = useState<string | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
   const [cancelRequestId, setCancelRequestId] = useState<string | null>(null)
+  const [removeLinkId, setRemoveLinkId] = useState<string | null>(null)
   const [incomingDetail, setIncomingDetail] = useState<PaymentRequest | null>(null)
   // Held by value, unlike the details above: a submitted exit advances its record straight out of
   // the filtered list, and a sheet mid-submit must not go with it.
@@ -455,6 +463,18 @@ export function useActivityEntries(): ActivityEntriesState {
   const routerNotice = routerState?.notice
   // Set only when a notification opens a detail; every row tap clears it.
   const [notice, setNotice] = useState<string>()
+  // Desktop has no useful native share sheet, so a sent link's row copies instead; the id keeps the
+  // "Copied!" flash on the one row that was clicked.
+  const phone = usePhoneLayout()
+  const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null)
+  const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(copiedTimer.current), [])
+  const copyLink = useCallback(async (id: string, url: string) => {
+    if (!(await writeClipboard(url))) return
+    setCopiedLinkId(id)
+    clearTimeout(copiedTimer.current)
+    copiedTimer.current = setTimeout(() => setCopiedLinkId(null), 2000)
+  }, [])
   const openTxHash = routerState?.openTxHash
   const openPaylink = routerState?.openPaylink
   const openWithdrawalId = routerState?.openWithdrawalId
@@ -594,7 +614,7 @@ export function useActivityEntries(): ActivityEntriesState {
     setLinkRecovery({
       action: row.creatorAction,
       fragment,
-      amount: token ? `${token.amount} ${token.symbol}` : row.amount,
+      amount: token ? usdFigure(String(token.amount)) : row.amount.replace(/^[+-]/, ""),
       createdMs: row.timestampMs,
       untilClaimableSec: row.paylinkRow.untilClaimable,
       refundableUntilSec: row.paylinkRow.refundableUntil,
@@ -636,6 +656,7 @@ export function useActivityEntries(): ActivityEntriesState {
       ts: row.timestampMs,
       direction: row.direction,
       pending: true,
+      unpaidRequest: true,
       incomingRequest: row.kind === "incoming",
       node: (
         <RequestRow
@@ -646,6 +667,7 @@ export function useActivityEntries(): ActivityEntriesState {
           onSend={onSend}
           onCancel={onCancel}
           onRemind={onRemind}
+          onRemove={row.kind === "outgoingLink" ? setRemoveLinkId : undefined}
           onOpen={
             row.kind === "outgoingLink"
               ? () => openLinkDetail(row.id)
@@ -664,8 +686,7 @@ export function useActivityEntries(): ActivityEntriesState {
       node: (
         <ActivityListRow
           key={row.id}
-          counterparty={row.counterparty}
-          counterpartyBadge="Requested"
+          counterparty="Requested via paylink"
           timestamp={rowTimestamp(row.timestampMs)}
           amount={row.amount}
           statusLabel="Paid"
@@ -679,7 +700,7 @@ export function useActivityEntries(): ActivityEntriesState {
       id: row.id,
       ts: row.timestampMs,
       direction: (row.amount.trim().startsWith("+") ? "in" : "out") as "in" | "out",
-      pending: row.statusLabel === "Pending",
+      pending: isPendingActivityRow(row),
       node: (
         <ActivityListRow
           key={row.id}
@@ -713,11 +734,18 @@ export function useActivityEntries(): ActivityEntriesState {
               : []),
             ...(row.paylink && row.paylinkStatus === "awaitingClaim"
               ? [
-                  {
-                    title: "Share",
-                    actionStyle: "gradient" as const,
-                    onClick: () => shareLink(row.paylink!),
-                  },
+                  phone
+                    ? {
+                        title: "Share",
+                        actionStyle: "gradient" as const,
+                        onClick: () =>
+                          shareLink(row.paylink!, `I sent you ${row.amount.replace(/^[+-]/, "")} on zk.money`),
+                      }
+                    : {
+                        title: copiedLinkId === row.id ? "Copied!" : "Copy link",
+                        actionStyle: "gradient" as const,
+                        onClick: () => void copyLink(row.id, row.paylink!),
+                      },
                 ]
               : []),
           ]}
@@ -897,6 +925,9 @@ export function useActivityEntries(): ActivityEntriesState {
               if (row) onSend(row)
             }}
           />
+        )}
+        {removeLinkId && (
+          <RemoveRequestLinkModal requestId={removeLinkId} onClose={() => setRemoveLinkId(null)} />
         )}
         {requestLinkDetail && (
           <SharePaylinkModal

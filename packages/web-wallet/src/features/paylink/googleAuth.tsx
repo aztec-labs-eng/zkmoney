@@ -20,6 +20,14 @@ const ALIVE_TIMEOUT_MS = 2_000
 const POLL_MS = 250
 const SIGNIN_TIMEOUT_MS = 5 * 60_000
 
+/** The sign-in ended without a token because the user backed out, not because anything failed. */
+export class GoogleSignInCancelled extends Error {
+  constructor() {
+    super("Google sign-in was cancelled")
+    this.name = "GoogleSignInCancelled"
+  }
+}
+
 interface GoogleRelayResult {
   idToken?: string
   state?: string
@@ -108,7 +116,7 @@ export async function signInWithGoogleIdToken(
   loginHint?: string,
   signal?: AbortSignal,
 ): Promise<string> {
-  if (signal?.aborted) throw new Error("Google sign-in was cancelled")
+  if (signal?.aborted) throw new GoogleSignInCancelled()
   clearExpiredRelays()
   const state = crypto.randomUUID()
   const params = new URLSearchParams({
@@ -144,7 +152,7 @@ export async function signInWithGoogleIdToken(
       popup.close()
       fn()
     }
-    const abort = () => settle(() => reject(new Error("Google sign-in was cancelled")))
+    const abort = () => settle(() => reject(new GoogleSignInCancelled()))
     const consume = () => {
       const result = readResult(state)
       if (!result) return
@@ -163,7 +171,7 @@ export async function signInWithGoogleIdToken(
       consume()
       const since = msSinceAlive(state)
       if (since !== undefined && since > ALIVE_TIMEOUT_MS) {
-        settle(() => reject(new Error("Google sign-in was cancelled")))
+        settle(() => reject(new GoogleSignInCancelled()))
       }
     }, POLL_MS)
     const timeout = setTimeout(

@@ -86,7 +86,7 @@ describe("NotificationsPanel", () => {
     })
     expect(landed).toEqual({
       openTxHash: "0xabc",
-      notice: "Transfer received — +1 ETH from @alice",
+      notice: "Transfer received: +1 ETH from @alice",
     })
     expect(AppNotificationStore.get().unreadCount()).toBe(0)
     expect(AppNotificationStore.get().get("transfer:receive:0xabc")?.dismissedAt).toBeTruthy()

@@ -27,6 +27,13 @@
 // from the campaign origin its own build names. The bare CloudFront hostname and unknown aliases
 // stay gated on that path.
 //
+// Link previews: a shared link lands in a chat as /link#… or /request#…, and the crawler behind
+// the card fetches the path alone with no way to answer a challenge. GET and HEAD of exactly
+// /link, /request and the card image /og.png are public on the wallet alias and its previews —
+// the alias itself, not the campaign hostname, so a tier without a campaign still previews. The
+// pages are the SPA's index.html, whose scripts stay gated; /claim, everything under the three
+// paths, other methods, the bare CloudFront hostname and unknown aliases keep the gate.
+//
 // Metrics ingestion: only POST /svc/usage/events and /svc/usage/error-reports on the exact wallet
 // alias are public. Campaign and paylink requests omit credentials; campaign previews also send
 // to this alias. The proxy still enforces its route allowlist and adds the ingest key server-side.
@@ -79,6 +86,12 @@ async function readBasicAuthCredential(preview) {
   return own.state === 'missing' ? readCredential(CANONICAL_KEY) : own;
 }
 
+function isLinkPreview(request) {
+  const uri = request.uri;
+  return (request.method === 'GET' || request.method === 'HEAD') &&
+    (uri === '/og.png' || uri === '/link' || uri === '/request');
+}
+
 function remembered(request, credential) {
   const cookie = request.cookies[REMEMBER_COOKIE];
   if (!cookie) return false;
@@ -98,7 +111,9 @@ async function handler(event) {
   const walletHost = !!CANONICAL_HOSTNAME && (host === CANONICAL_HOSTNAME || preview);
   const publicMetrics = !!WALLET_HOSTNAME && host === WALLET_HOSTNAME && request.method === 'POST' &&
     (uri === '/svc/usage/events' || uri === '/svc/usage/error-reports');
-  if (!(uri === BRIDGE_PATH && walletHost) && !publicMetrics) {
+  const servesWallet = (!!WALLET_HOSTNAME && host === WALLET_HOSTNAME) || preview;
+  const publicPreview = servesWallet && isLinkPreview(request);
+  if (!(uri === BRIDGE_PATH && walletHost) && !publicMetrics && !publicPreview) {
     const credential = await readBasicAuthCredential(preview);
     if (credential.state === 'unavailable') return unavailable();
     if (credential.state === 'missing' && (BASIC_AUTH_REQUIRED || preview)) return unavailable();
