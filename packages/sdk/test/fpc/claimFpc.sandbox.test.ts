@@ -6,7 +6,7 @@
  *     matched by the rail's `ByAny` entry), admitted by the rail's NameClaim gate
  *     (the synthetic domain-owner claim plus the bootstrap-key L2 binding signature).
  *  2. `sponsor` — follow-up batches; the rail's SubscriptionNote decrements and refills after the
- *     configured window once exhausted.
+ *     configured window once exhausted. `subscribe` bounds the anchor that starts that window.
  *  3. RAIL INDEPENDENCE: the same deployment's second rail has its own note, its own allowance and
  *     its own one-subscription nullifier, and a rail configured never to refill stays spent.
  *  4. A PER-CALL policy FPC beside the open one: its committed calls dispatch with the inventory
@@ -107,6 +107,8 @@ const BOOTSTRAP_PK = "0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e8720
 const NAME_HASH = toBytes(keccak256(toBytes("grego")))
 /** The fixture's second rail: same gate, one use, never refilling. */
 const SINGLE_SHOT_RAIL = "single-shot"
+/** How far past its anchor a ClaimFPC tx stays includable (libs/fpc `MAX_AUTHORIZATION_TTL_SECONDS`). */
+const CLAIM_FPC_TX_TTL_SECONDS = 3600n
 /** The fixture's registration-gated rails; two of them, so one message cannot open both. */
 const MESSAGE_RAIL = "message-gated"
 const MESSAGE_RAIL_ALT = "message-gated-alt"
@@ -465,6 +467,61 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       expect(Number(uses.result)).toBe(railMaxTx(fpc2, fpc2Rail) - 1)
     },
     TIMEOUT * 3,
+  )
+
+  it(
+    "subscribe: the window it opens cannot start more than one hour before the block including it",
+    async () => {
+      // A prover picks the anchor block, up to MAX_TX_LIFETIME (24h) behind inclusion. Stamped
+      // from an unbounded anchor, `refilled_at` could sit a whole refill period in the past and the
+      // first refill would fire at once: two windows for one. `subscribe` pulls the tx's include-by
+      // deadline in to one hour past its anchor, the same bound `sponsor` and `refuel` set, and
+      // the kernel's expiration on the simulated tx is where that shows.
+      const { account, provider } = await freshFundedUser()
+      const freshBootstrap = ("0x" + Fr.random().toBuffer().toString("hex")) as Hex
+      const { witness } = await makeNameClaimWitness(
+        account.getAddress(),
+        NAME_HASH,
+        freshBootstrap,
+      )
+      const { call, intentHash, combinedWitness } = await buildSponsoredTransfer(
+        account,
+        provider,
+        1,
+      )
+      const authorizeCall = (
+        await Contract.at(account.getAddress(), accountArtifact, wallet)
+          .methods.authorize_intents(padIntentHashes([intentHash]))
+          .request()
+      ).calls[0]!
+      const payload = await buildClaimSubscribePayload({
+        fpcAddress: fpc.fpcAddress,
+        fpcArtifact: fpc.fpcArtifact,
+        railId: sponsoredRail.railId,
+        policy: sponsoredRail.policy,
+        user: account.getAddress(),
+        innerCalls: [authorizeCall, call],
+        classWitnesses: [await classWitnessFor(await account.getContractInstance()), undefined],
+        intentHashes: [intentHash],
+        combinedAuthWitness: combinedWitness,
+        gate: nameClaimGate(witness),
+      })
+
+      const simulated = await wallet.simulateTx(payload, {
+        from: NO_FROM,
+        sendMessagesAs: account.getAddress(),
+        additionalScopes: [account.getAddress()],
+        skipTxValidation: true,
+        skipFeeEnforcement: true,
+        fee: claimFpcSponsoredFee(sponsoredRail.policy, []),
+      })
+      const anchorTimestamp =
+        simulated.publicInputs.constants.anchorBlockHeader.globalVariables.timestamp
+      expect(simulated.publicInputs.expirationTimestamp).toBe(
+        anchorTimestamp + CLAIM_FPC_TX_TTL_SECONDS,
+      )
+    },
+    TIMEOUT,
   )
 
   it(
