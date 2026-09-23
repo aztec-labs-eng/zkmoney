@@ -439,9 +439,9 @@ jobs:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
       E2E_RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard.name }}
       E2E_RESULTS_DIR: /tmp/obsidion-shared-e2e
-      # Suites mostly wait on blocks, and a busier chain mines everyone's blocks sooner: on eight
-      # logical CPUs, eight lanes ran the ordinary phase in 204s against 280s for four.
-      E2E_LANES: "8"
+      # Eight lanes saturate this 8-vCPU runner: the phase took as long as with four, and suites
+      # timed out. Eight pay off only on a larger runner.
+      E2E_LANES: "4"
 
     steps:
       - uses: actions/checkout@v4

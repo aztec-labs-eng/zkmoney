@@ -11,7 +11,7 @@ CI runs compatible browser and SDK relayer suites in two groups on `gantry-aztec
 After the checkout has its dependencies, compiled contract artifacts, package `dist/` outputs and Playwright Chromium, one provider-neutral command owns the shared runtime:
 
 ```sh
-pnpm e2e:shared shared --lanes 8
+pnpm e2e:shared shared --lanes 4
 ```
 
 `shared` remains the complete local run. CI invokes `ordinary` and `expiry` separately so each group owns an isolated stack; `canary` remains the short manual probe.
@@ -42,7 +42,7 @@ Suite failures are recorded without abandoning the queue, so the other lanes and
 
 `ci.yml` selects the complete suite, which `ci-matrix.mjs` maps to concurrent `ordinary` and `expiry` jobs plus the isolated migration job. Manual `ci-sandbox.yml` dispatches may select `canary`, which runs the manifest entries marked `canary` and skips expiry suites.
 
-GitHub is only an adapter: it provisions dependencies, invokes the command, appends `summary.md` to the job summary and uploads the report directory. The runner does not read `GITHUB_*` variables or use workflow commands. `E2E_LANES` or `--lanes` can select 4, 5, 8 or another value from 1–32 without changing workflow structure; CI runs 8. Suites spend most of their time waiting for blocks, and the coordinator's progress requests are satisfied by any suite's block, so more lanes also shorten each suite.
+GitHub is only an adapter: it provisions dependencies, invokes the command, appends `summary.md` to the job summary and uploads the report directory. The runner does not read `GITHUB_*` variables or use workflow commands. `E2E_LANES` or `--lanes` can select 4, 5, 8 or another value from 1–32 without changing workflow structure; CI runs 4 on its 8-vCPU runner, where eight lanes saturate the CPU and suites time out. On a larger machine more lanes also shorten each suite, because the coordinator's progress requests are satisfied by any suite's block.
 
 The runner is split by responsibility under `packages/e2e-harness/src/run/`: `config.ts` owns inputs and timeouts, `processes.ts` owns child-process lifecycle, `control-client.ts` owns the trusted coordinator control protocol, `environment.ts` owns stack and preview stages, `suites.ts` owns suite selection and the lane pool, `report.ts` owns durable results, and `orchestration.ts` states their execution order. The top-level `run.mts` only loads configuration and calls the orchestrator.
 

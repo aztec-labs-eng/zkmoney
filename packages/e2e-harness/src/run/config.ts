@@ -31,9 +31,6 @@ export const timeouts = {
   cleanup: 60_000,
 } as const
 
-/** Delay between lane starts; see SuiteRunner.runOrdinary. */
-export const laneStaggerMs = 15_000
-
 /** Consecutive failed liveness probes (15s apart) that mean the shared stack is really gone. */
 export const healthFailuresBeforeAbort = 3
 
