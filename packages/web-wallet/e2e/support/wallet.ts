@@ -47,6 +47,9 @@ export async function waitForDepositAddress(page: Page) {
 
 /** Dismiss the first-visit withdrawal privacy sheet, which mounts with the withdraw screen. */
 export async function dismissWithdrawDisclaimer(page: Page) {
+  // The field and the sheet mount in one commit, so wait for the screen before looking for the
+  // sheet — asking earlier finds nothing and leaves it standing over the form.
+  await expect(page.getByPlaceholder("Enter or paste address")).toBeVisible({ timeout: 60_000 })
   const disclaimer = page.getByRole("dialog", {
     name: "Withdraw to a fresh address",
     includeHidden: true,
