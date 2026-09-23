@@ -3476,57 +3476,104 @@
   align-items: center;
   gap: 4px;
 }
-/* Withdrawal destinations: one line each, inside the form's own field stack. */
-.ww-withdraw__dest {
+/* Select withdrawal method — the step before the form. Geometry follows the frame: 40px card
+   padding, 48px icon, 16px gutter, 12px between cards. */
+.ww-method {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-}
-.ww-withdraw__dest-row {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
   width: 100%;
-  box-sizing: border-box;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
-  text-align: left;
 }
-.ww-withdraw__dest-row[aria-checked="true"] {
-  background: rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 0 0 1px var(--border-hairline);
-}
-.ww-withdraw__dest-row:disabled {
-  opacity: 0.45;
-}
-.ww-withdraw__dest-row b {
-  flex: none;
-  font-size: 14px;
+.ww-method__title {
+  margin: 0;
+  padding: 24px 40px;
+  font-size: 20px;
+  font-weight: 700;
   color: var(--text-primary);
 }
-.ww-withdraw__dest-mark {
+.ww-method__list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px 40px 0;
+}
+.ww-method__card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 24px 26px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  text-align: left;
+}
+.ww-method__card--lead {
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px #a000ff;
+}
+.ww-method__card:disabled {
+  opacity: 0.45;
+}
+.ww-method__icon {
+  display: grid;
   flex: none;
-  align-self: center;
-  width: 14px;
-  height: 14px;
+  place-items: center;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1.5px var(--border-hairline);
+  background: linear-gradient(135deg, #a000ff 0%, #4d7cff 100%);
+  color: #fdfdfd;
 }
-.ww-withdraw__dest-row[aria-checked="true"] .ww-withdraw__dest-mark {
-  background: radial-gradient(circle, var(--text-primary) 0 3.5px, transparent 4.5px);
-}
-.ww-withdraw__dest-tag {
+.ww-method__text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   min-width: 0;
-  overflow: hidden;
+  flex: 1;
+}
+.ww-method__text b {
+  font-size: 16px;
+  color: var(--text-primary);
+}
+.ww-method__desc {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+.ww-method__badges {
+  display: flex;
+  gap: 12px;
+  margin-top: 8px;
+}
+.ww-method__badge {
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 13px;
+}
+.ww-method__badge--recommended {
+  background: rgba(60, 200, 130, 0.18);
+  color: #5ee0a0;
+}
+.ww-method__badge--privacy {
+  background: rgba(160, 0, 255, 0.22);
+  color: #c79bff;
+}
+.ww-method__footer {
+  margin: 0;
+  padding: 24px 40px;
   font-size: 12px;
   color: var(--text-secondary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-align: center;
 }
-.ww-withdraw__dest-soon {
-  margin-left: auto;
-  font-size: 11px;
+
+/* Back out of the form to the method list. */
+.ww-withdraw__back {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  font-size: 13px;
   color: var(--text-secondary);
 }
 

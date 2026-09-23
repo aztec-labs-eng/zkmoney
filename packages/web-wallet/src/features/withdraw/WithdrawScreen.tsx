@@ -25,14 +25,9 @@ import {
 } from "./withdrawQuote"
 import { useEthRecipientHasCode } from "./ethRecipientCheck"
 import { hasWithdrawnTo, holdsEth, useRecipientEthBalance } from "./recipientFreshness"
-import { WithdrawDestinationPicker } from "./WithdrawDestinationPicker"
+import { WithdrawMethodPicker } from "./WithdrawMethodPicker"
 import { UsedAddressConfirm } from "./UsedAddressConfirm"
-import {
-  asksToConfirm,
-  DEFAULT_WITHDRAW_SHORTCUT,
-  withdrawShortcut,
-  type WithdrawShortcut,
-} from "./withdrawShortcuts"
+import { asksToConfirm, type WithdrawShortcut } from "./withdrawShortcuts"
 import { WithdrawalAssetPicker } from "./WithdrawalAssetPicker"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import ethIcon from "../../assets/deposit/ethereum.webp"
@@ -80,15 +75,12 @@ export function WithdrawScreen() {
   const [walletName, setWalletName] = useState(prefill.alias ?? "")
   const [recipient, setRecipient] = useState(prefill.recipient ?? "")
   // A new address holds no gas, so anything but ETH lands as value it cannot move.
-  const [shortcutId, setShortcutId] = useState(DEFAULT_WITHDRAW_SHORTCUT.id)
-  const shortcut = withdrawShortcut(shortcutId)
-  const [receiveAsset, setReceiveAsset] = useState<WithdrawalReceiveAsset>(
-    DEFAULT_WITHDRAW_SHORTCUT.defaultAsset,
-  )
-  // Picking a destination leads with the output it is for; changing the output afterwards is the
-  // user's to make, so this only fires on the pick.
-  const pickDestination = (next: WithdrawShortcut) => {
-    setShortcutId(next.id)
+  // Unset until the method is chosen: the form is step two, and what it defaults to is that choice.
+  const [shortcut, setShortcut] = useState<WithdrawShortcut>()
+  const [receiveAsset, setReceiveAsset] = useState<WithdrawalReceiveAsset>("DAI")
+  // A method leads with the output it is for; changing that afterwards is the user's to make.
+  const pickMethod = (next: WithdrawShortcut) => {
+    setShortcut(next)
     setReceiveAsset(next.defaultAsset)
   }
   const [amountOpen, setAmountOpen] = useState(false)
@@ -122,7 +114,7 @@ export function WithdrawScreen() {
   const ethRecipientIsContract = useEthRecipientHasCode(recipient, receiveAsset === "ETH")
   // Advisory only, and only where freshness is the point: both say the address looks used, and
   // neither can prove it is not — a history this browser never saw leaves no trace here.
-  const wantsFresh = asksToConfirm(shortcut, "unused-address")
+  const wantsFresh = !!shortcut && asksToConfirm(shortcut, "unused-address")
   const withdrawnBefore = wantsFresh && hasWithdrawnTo(records, recipient)
   const recipientEth = useRecipientEthBalance(recipient, wantsFresh)
   const recipientHoldsEth = wantsFresh && holdsEth(recipientEth)
@@ -161,15 +153,29 @@ export function WithdrawScreen() {
 
   const liveRecord = done ? records.find((r) => r.localId === done.localId) ?? done : undefined
 
+  if (!shortcut) {
+    return (
+      <div className="ww-panel ww-deposit ww-withdraw">
+        <WithdrawMethodPicker onPick={pickMethod} />
+      </div>
+    )
+  }
+
   return (
     <div className="ww-panel ww-deposit ww-withdraw">
       <div className="ww-deposit__stealth">
+        <button
+          type="button"
+          className="zkm-btn-reset ww-withdraw__back"
+          onClick={() => setShortcut(undefined)}
+        >
+          <Icon name="chevron-left" size={16} /> Withdrawal method
+        </button>
         <GradientText size={24} weight={700}>
-          Withdraw
+          {shortcut.name}
         </GradientText>
 
         <div className="ww-deposit__fields">
-          <WithdrawDestinationPicker value={shortcutId} onChange={pickDestination} />
           <label className="ww-withdraw__field">
             <span>Wallet name (optional)</span>
             <span className="ww-withdraw__box">

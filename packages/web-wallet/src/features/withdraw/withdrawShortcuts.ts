@@ -1,7 +1,7 @@
 /**
- * Where a withdrawal can be aimed. Each destination is data: it names the chain it settles on, the
- * output it leads with, and what it insists the user confirm first. A new destination — an
- * ether.fi card, an Optimism or Arbitrum address — is another entry here, not another branch in
+ * The withdrawal methods, and what each one is for. Every method is data: the chain it settles on,
+ * the output it leads with, and what it makes the user confirm first. A new destination — another
+ * card programme, an Optimism or Arbitrum address — is another entry here, not another branch in
  * the screen.
  */
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
@@ -15,43 +15,71 @@ export type WithdrawChain = "ethereum" | "optimism" | "arbitrum"
  */
 export type WithdrawConfirmation = "unused-address"
 
+/** What a method claims for itself, next to its name. */
+export interface WithdrawBadge {
+  label: string
+  tone: "recommended" | "privacy"
+}
+
 export interface WithdrawShortcut {
   id: string
   name: string
-  tagline: string
+  /** The two sentences under the name: what it does, then what it costs you in privacy. */
+  description: string
+  /** `Icon` name. */
+  icon: string
   chain: WithdrawChain
   /** Pre-selected output. The user may still change it. */
   defaultAsset: WithdrawalReceiveAsset
   confirmations: readonly WithdrawConfirmation[]
+  badges?: readonly WithdrawBadge[]
   /** Listed but not selectable: the route behind it does not exist yet. */
   comingSoon?: boolean
 }
 
 export const WITHDRAW_SHORTCUTS: readonly WithdrawShortcut[] = [
   {
+    id: "fresh-address",
+    name: "Fund a Fresh L1 Address",
+    description:
+      "Withdraw ETH to a new address for native gas. Best for privacy — no onchain history links back to you.",
+    icon: "eye-off",
+    chain: "ethereum",
+    // A new address holds no gas, so anything else lands as value it cannot move.
+    defaultAsset: "ETH",
+    confirmations: ["unused-address"],
+    badges: [
+      { label: "Recommended", tone: "recommended" },
+      { label: "Higher privacy", tone: "privacy" },
+    ],
+  },
+  {
     id: "any",
-    name: "Any address",
-    tagline: "Withdraw to a wallet you already hold",
+    name: "Send to an address",
+    description:
+      "Paste or connect an Ethereum address and save it for later. Network fees apply. The destination address might have onchain history, so privacy is reduced.",
+    icon: "send",
     chain: "ethereum",
     defaultAsset: "DAI",
     confirmations: [],
   },
   {
-    id: "fresh-address",
-    name: "New Ethereum address",
-    tagline: "Privately fund a fresh address",
+    id: "etherfi",
+    name: "Fund an EtherFi Account",
+    description:
+      "Get your deposit address from EtherFi first, then save it for next time. Network fees apply. The protocol destination is publicly known, so privacy is lower.",
+    icon: "wallet",
     chain: "ethereum",
-    // A new address holds no gas, so anything else lands as value it cannot move.
-    defaultAsset: "ETH",
-    confirmations: ["unused-address"],
+    defaultAsset: "USDC",
+    confirmations: [],
   },
 ]
 
-export const DEFAULT_WITHDRAW_SHORTCUT = WITHDRAW_SHORTCUTS[0]!
+/** What an unknown id falls back to, rather than throwing on stale state. */
+export const FALLBACK_WITHDRAW_SHORTCUT = WITHDRAW_SHORTCUTS.find((s) => s.id === "any")!
 
-/** The destination for `id`, falling back to the default rather than throwing on stale state. */
 export function withdrawShortcut(id: string): WithdrawShortcut {
-  return WITHDRAW_SHORTCUTS.find((s) => s.id === id) ?? DEFAULT_WITHDRAW_SHORTCUT
+  return WITHDRAW_SHORTCUTS.find((s) => s.id === id) ?? FALLBACK_WITHDRAW_SHORTCUT
 }
 
 export function asksToConfirm(

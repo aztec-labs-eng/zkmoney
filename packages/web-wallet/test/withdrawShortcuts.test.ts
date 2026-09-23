@@ -1,22 +1,23 @@
 /**
- * The destination registry. It exists so a new destination — an ether.fi card, an Optimism or
- * Arbitrum address — is a declaration rather than another branch in the withdraw screen, so what
- * is pinned here is the contract the screen reads: an output to lead with, and what to confirm.
+ * The withdrawal method registry. It exists so a new method — another card programme, an Optimism
+ * or an Arbitrum address — is a declaration rather than another branch in the withdraw screen, so
+ * what is pinned is the contract the screen reads: an output to lead with, and what to confirm.
  */
 import { describe, expect, it } from "vitest"
 import {
   asksToConfirm,
-  DEFAULT_WITHDRAW_SHORTCUT,
+  FALLBACK_WITHDRAW_SHORTCUT,
   WITHDRAW_SHORTCUTS,
   withdrawShortcut,
 } from "../src/features/withdraw/withdrawShortcuts"
 
 describe("withdrawShortcuts", () => {
-  it("defaults to the destination that asks nothing of the user", () => {
-    // Landing on Withdraw must not start you inside a destination you did not pick.
-    expect(DEFAULT_WITHDRAW_SHORTCUT.id).toBe("any")
-    expect(DEFAULT_WITHDRAW_SHORTCUT.confirmations).toHaveLength(0)
-    expect(DEFAULT_WITHDRAW_SHORTCUT.defaultAsset).toBe("DAI")
+  it("leads with the method it recommends, and badges only that one", () => {
+    // The list order and the badge have to agree: a recommendation further down reads as an
+    // accident, and a lead card with nothing claimed on it reads as one too.
+    const badged = WITHDRAW_SHORTCUTS.filter((s) => s.badges?.some((b) => b.tone === "recommended"))
+    expect(badged.map((s) => s.id)).toEqual(["fresh-address"])
+    expect(WITHDRAW_SHORTCUTS[0]!.id).toBe("fresh-address")
   })
 
   it("leads the fresh-address destination with ETH", () => {
@@ -29,15 +30,17 @@ describe("withdrawShortcuts", () => {
     expect(asking.map((s) => s.id)).toEqual(["fresh-address"])
   })
 
-  it("falls back to the default rather than throwing on an id it does not know", () => {
+  it("falls back rather than throwing on an id it does not know", () => {
     // Stale persisted state must not take the screen down.
-    expect(withdrawShortcut("no-such-destination")).toBe(DEFAULT_WITHDRAW_SHORTCUT)
+    expect(withdrawShortcut("no-such-destination")).toBe(FALLBACK_WITHDRAW_SHORTCUT)
+    expect(FALLBACK_WITHDRAW_SHORTCUT.confirmations).toHaveLength(0)
   })
 
   it("gives every destination the fields the screen reads", () => {
     for (const shortcut of WITHDRAW_SHORTCUTS) {
       expect(shortcut.name, shortcut.id).toBeTruthy()
-      expect(shortcut.tagline, shortcut.id).toBeTruthy()
+      expect(shortcut.description, shortcut.id).toBeTruthy()
+      expect(shortcut.icon, shortcut.id).toBeTruthy()
       expect(shortcut.defaultAsset, shortcut.id).toBeTruthy()
       expect(shortcut.chain, shortcut.id).toBeTruthy()
     }
