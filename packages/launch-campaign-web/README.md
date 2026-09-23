@@ -270,10 +270,10 @@ address (category 2). One Poseidon2 Merkle tree (depth 19) commits every eligibl
 - `scripts/lib/eligibility-artifact.ts` — the leaf hashes themselves, generated into
   `public/eligibility/<root>.bin` (gitignored) while the Vite config resolves, so `vite dev`, a
   preview and production all serve the one path the client asks for. `VITE_ELIGIBILITY_LISTS`
-  selects the set on every side at once (the build, the API, the client): unset or `real` is the
-  committed real lists and anchor, which every deploy serves and a production build insists on;
-  `sample` is the fixtures, which vitest sets for every test and `.env.local` can set for a quick
-  local dev server. `ELIGIBILITY_ZKMONEY_ADDRESSES` and `ELIGIBILITY_TOKEN_SALE_ADDRESSES` override
+  selects the set on every side at once (the build, the API, the client): `real` is the committed
+  real lists and anchor, `sample` the fixtures. Unset, a build takes `real` (what every deploy
+  serves, and the only value a production build accepts) and `vite dev` takes `sample`, so a local
+  server starts in seconds; vitest pins `sample` for every test. `ELIGIBILITY_ZKMONEY_ADDRESSES` and `ELIGIBILITY_TOKEN_SALE_ADDRESSES` override
   a list's file. **A build whose lists do not hash to the selected root fails there**, naming both
   roots: that is what keeps the served bytes and the root proofs are checked against from drifting
   apart. `pnpm assert:eligibility-artifact` checks that a finished `dist/` shipped the real tree;

@@ -40,18 +40,27 @@ export default defineConfig(({ mode }) => {
         // Vitest skips it: each test writes its own artifact into a scratch directory.
         config(_, { command }) {
           if (mode === "test") return
-          // The dev API entry loads .env itself; the writer gets the same files through loadEnv.
           const artifactEnv = { ...process.env, ...env }
+          // A build serves the real lists; the dev server starts on the sample unless told
+          // otherwise, since hashing the real list takes minutes.
+          if (command === "serve" && !artifactEnv[ELIGIBILITY_LISTS_ENV]) {
+            artifactEnv[ELIGIBILITY_LISTS_ENV] = "sample"
+          }
           const lists = configuredEligibilityLists(artifactEnv)
           if (lists !== "real" && command === "build" && mode === "production") {
             throw new Error(
               `${ELIGIBILITY_LISTS_ENV}=${lists}: a production build serves the real lists only`,
             )
           }
+          // The in-process dev API reads the environment and the client gets the same value
+          // inlined, so the API's root, the served file and the client's path agree whichever way
+          // the value was chosen.
+          process.env[ELIGIBILITY_LISTS_ENV] = lists
           const { file, leafCount, bytes } = writeEligibilityArtifact(publicDir, artifactEnv)
           console.log(
             `eligibility artifact (${lists} lists): ${leafCount} leaves, ${bytes} bytes -> ${file}`,
           )
+          return { define: { [`process.env.${ELIGIBILITY_LISTS_ENV}`]: JSON.stringify(lists) } }
         },
       },
       webPasskeyBuildPlugin(env),

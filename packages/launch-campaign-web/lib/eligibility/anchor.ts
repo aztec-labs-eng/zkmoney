@@ -37,16 +37,12 @@ export function rootHex(root: string): string {
   return toHex(BigInt(root), { size: 32 })
 }
 
-// Vite inlines the client's value; node (the API, vitest, the build scripts) reads process.env,
-// which the dev API entry fills from .env and vitest from test.env, so every side sees one value.
-function configuredValue(): string | undefined {
-  const viaVite =
-    typeof import.meta.env !== "undefined" ? import.meta.env.VITE_ELIGIBILITY_LISTS : undefined
-  if (viaVite !== undefined) return viaVite
-  return typeof process !== "undefined" ? process.env[ELIGIBILITY_LISTS_ENV] : undefined
-}
-
-export const ELIGIBILITY_LISTS: EligibilityLists = resolveEligibilityLists(configuredValue())
+// Node (the API, vitest, the build scripts) reads the environment, which the dev API entry fills
+// from .env and vitest from test.env. The client has no process: vite.config.ts pins this exact
+// expression to the value the build wrote the artifact for, so both sides see one value.
+export const ELIGIBILITY_LISTS: EligibilityLists = resolveEligibilityLists(
+  process.env.VITE_ELIGIBILITY_LISTS,
+)
 
 export const ELIGIBILITY_TREE_META: EligibleAddressTreeMeta = ELIGIBILITY_ANCHORS[ELIGIBILITY_LISTS]
 
