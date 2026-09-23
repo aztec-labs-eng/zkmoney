@@ -179,12 +179,6 @@ export const PROXY_TOKEN_HEADER = "x-obsidion-proxy-token"
  */
 export const CAMPAIGN_ADMISSION_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:ADMISSION:"
 
-/**
- * Prefix of the preimage the wallet personal-signs so the campaign can open its own session for
- * the passkey the wallet just asserted: the signed-in return leg of a campaign sign-in.
- */
-export const CAMPAIGN_SESSION_PREIMAGE_PREFIX = "OBSIDION_CAMPAIGN_AUTH_V1:SESSION:"
-
 // ── Cross-cutting transaction/UI enums ───────────────────────────────
 
 export enum TokenActionEnum {
