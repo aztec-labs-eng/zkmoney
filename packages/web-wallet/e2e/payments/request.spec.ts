@@ -39,7 +39,7 @@ test("request link: minted from Receive, read by a browser with no account", asy
   // the broadcast lands.
   await navigateTo(page, "Receive")
   await page.getByRole("button", { name: /Request via paylink/ }).click()
-  await page.getByLabel("Amount", { exact: true }).fill(REQUEST_AMOUNT)
+  await page.getByLabel("Amount (optional)", { exact: true }).fill(REQUEST_AMOUNT)
   await page.getByLabel("Add note (optional)").fill(REQUEST_NOTE)
   await page.getByRole("button", { name: "Request money" }).click()
   const create = page.getByRole("button", { name: "Create paylink" })
