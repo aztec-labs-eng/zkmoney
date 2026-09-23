@@ -18,7 +18,6 @@ import { ScannerModal } from "../features/scan/ScannerModal"
 import { scanPayload } from "../features/scan/scanPayload"
 import { useScanNavigation } from "../features/scan/ScanNavigation"
 import { useScanShare } from "../features/scan/useScanShare"
-import glow from "../assets/home/glow.svg"
 import { BrandLockup } from "./BrandLockup"
 import { ProvingOverlay } from "../features/proving/ProvingOverlay"
 import { LogoutBlockedModal } from "./LogoutBlockedModal"
@@ -332,7 +331,7 @@ export function SidebarLayout({
   return (
     <ShellActionsContext.Provider value={shellActions}>
       <div className={phone && location.pathname === "/" ? "ww-shell ww-shell--home" : "ww-shell"}>
-        <img className="ww-shell__glow" src={glow} alt="" aria-hidden />
+        <div className="ww-shell__glow" aria-hidden />
         <RegistrationDepositPrompt />
         {phone
           ? open && <MobileMenu onClose={() => setOpen(false)}>{navigation}</MobileMenu>

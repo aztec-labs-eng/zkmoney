@@ -9,6 +9,7 @@ import {
   useAztecContext,
   useBalance,
   useContractServiceContext,
+  TxInFlightError,
   type Contact,
 } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
@@ -261,6 +262,14 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
         outcome.cancel()
         progress?.cancel()
         setPhase("confirm")
+        return
+      }
+      // Reached the node, outcome unknown: hand off as for a send that returned and let the chain
+      // settle the row. No error modal — there is no error to report yet.
+      if (e instanceof TxInFlightError) {
+        outcome.finish()
+        progress?.inFlight(e.txHash)
+        handOff()
         return
       }
       outcome.finish()

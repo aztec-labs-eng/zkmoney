@@ -94,6 +94,15 @@ resource "aws_cloudfront_function" "viewer_request" {
   }
 }
 
+# Issues the cookie that remembers a basic-auth login (function/viewer-response.js). Pages load
+# through the default behavior, so it is the only one associated.
+resource "aws_cloudfront_function" "viewer_response" {
+  name    = "${var.bucket_name}-viewer-response"
+  runtime = "cloudfront-js-2.0"
+  publish = true
+  code    = file("${path.module}/function/viewer-response.js")
+}
+
 # ─── /svc/* proxy Lambda ─────────────────────────────────────────────────────
 
 # Refused without the CloudFront-stamped header, so the Function URL is not a basic-auth bypass.
@@ -295,6 +304,11 @@ resource "aws_cloudfront_distribution" "this" {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.viewer_request.arn
     }
+
+    function_association {
+      event_type   = "viewer-response"
+      function_arn = aws_cloudfront_function.viewer_response.arn
+    }
   }
 
   # One generic behavior; the Lambda's SSM route table decides which /svc/<name> paths exist.
@@ -405,6 +419,11 @@ resource "aws_cloudfront_distribution" "previews" {
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.viewer_request.arn
+    }
+
+    function_association {
+      event_type   = "viewer-response"
+      function_arn = aws_cloudfront_function.viewer_response.arn
     }
   }
 

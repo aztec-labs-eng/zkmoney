@@ -4,6 +4,8 @@
 // KeyValueStore — see iac/modules/app-tier/modules/web-wallet).
 //
 // packages/web-faucet carries its own copy of the same primitive (independent Vercel project).
+import { createHash } from "node:crypto"
+
 export type BasicAuthVerdict = "off" | "ok" | "challenge"
 
 function safeEqual(a: string, b: string): boolean {
@@ -53,4 +55,35 @@ const LINK_PREVIEW_PATHS = new Set(["/og.png", "/link", "/request"])
 export function isPublicPath(method: string | undefined, path: string): boolean {
   if (path === BRIDGE_PATH) return true
   return (method === "GET" || method === "HEAD") && LINK_PREVIEW_PATHS.has(path)
+}
+
+// Same name and attributes as the CDN's cookie (function/viewer-response.js beside the
+// viewer-request function).
+export const BASIC_AUTH_COOKIE = "__Host-basic-auth"
+const REMEMBER_ATTRIBUTES = "Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000"
+
+function cookieValue(header: string | undefined, name: string): string | undefined {
+  for (const part of (header ?? "").split(";")) {
+    const eq = part.indexOf("=")
+    if (eq !== -1 && part.slice(0, eq).trim() === name) return part.slice(eq + 1).trim()
+  }
+  return undefined
+}
+
+// Browsers drop basic-auth credentials when they quit, so the CDN answers a header login with a
+// long-lived cookie it accepts on its own; this rehearses that. `setCookie` is set when the cookie
+// needs issuing. The token derives from the credentials, so changing them revokes it.
+export function gateBasicAuth(
+  headers: { authorization?: string; cookie?: string },
+  env: Record<string, string | undefined> = process.env,
+): { verdict: BasicAuthVerdict; setCookie?: string } {
+  const user = env.BASIC_AUTH_USER || ""
+  if (!user) return { verdict: "off" }
+  const token = createHash("sha256")
+    .update(`${BASIC_AUTH_COOKIE}:${user}:${env.BASIC_AUTH_PASS || ""}`)
+    .digest("hex")
+  const remembered = cookieValue(headers.cookie, BASIC_AUTH_COOKIE)
+  if (remembered !== undefined && safeEqual(remembered, token)) return { verdict: "ok" }
+  if (checkBasicAuth(headers.authorization, env) !== "ok") return { verdict: "challenge" }
+  return { verdict: "ok", setCookie: `${BASIC_AUTH_COOKIE}=${token}; ${REMEMBER_ATTRIBUTES}` }
 }

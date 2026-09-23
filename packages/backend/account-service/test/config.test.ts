@@ -26,6 +26,7 @@ function clearAccountEnv() {
     if (
       k.startsWith("OXIDE_ACCOUNT_") ||
       k.startsWith("ACCOUNT_") ||
+      k === "AZTEC_NODE_API_KEY" ||
       k === "ENABLED_SERVICES" ||
       k === "IS_TEST_MODE" ||
       k === "ALLOW_RAW_KEYS" ||
@@ -322,6 +323,15 @@ describe("loadConfig — golden ticket", () => {
     setTicketEnv(SLICE + 1n)
     const config = loadConfig(withTicketProfile())
     expect(config.goldenTicket?.threshold).toBe(SLICE + 1n)
+  })
+
+  it("loads the shared node gateway key at configuration time", () => {
+    setTicketEnv(SLICE + 1n)
+    expect(loadConfig(withTicketProfile()).goldenTicket?.nodeApiKey).toBeUndefined()
+    process.env.AZTEC_NODE_API_KEY = "  ticket-test-key  "
+    expect(loadConfig(withTicketProfile()).goldenTicket?.nodeApiKey).toBe("ticket-test-key")
+    process.env.AZTEC_NODE_API_KEY = "   "
+    expect(loadConfig(withTicketProfile()).goldenTicket?.nodeApiKey).toBeUndefined()
   })
 
   it("reads ACCOUNT_GOLDEN_TICKET_PAUSED and keeps the boot guards while paused", () => {

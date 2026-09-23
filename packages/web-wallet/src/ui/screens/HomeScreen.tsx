@@ -238,7 +238,7 @@ export function HomeScreen() {
                 <span className="ww-banner__body">Let your friend find you directly.</span>
               </span>
               <span className="ww-banner__chevron">
-                <Icon name="chevron-right" size={12} color="#fff" />
+                <Icon name="chevron-right" size={8.5} color="#fff" />
               </span>
             </button>
 

@@ -52,3 +52,9 @@ test("a canary run is a strict, non-empty subset of the shared group", () => {
   assert.ok(canary.length > 0)
   assert.ok(canary.every((s) => s.phase === "ordinary"))
 })
+
+test("every measured duration names an ordinary suite", async () => {
+  const { default: durations } = await import("../durations.json", { with: { type: "json" } })
+  const ordinary = new Set(suites.filter((s) => s.phase === "ordinary").map((s) => s.id))
+  for (const id of Object.keys(durations)) assert.ok(ordinary.has(id), `unknown suite ${id}`)
+})

@@ -4,7 +4,7 @@ import { depositAmounts, type DepositAmounts } from "./services/deposits/deposit
 import type { SIPADepositPhase, SIPADepositRecord } from "./services/deposits/SIPADepositStore"
 import type { WithdrawalRecord } from "./services/bridge/types"
 import type { PaymentRequest } from "./storages/RequestStorage.js"
-import { withoutInFlightRequests } from "../utils/requestRows"
+import { withoutAnsweredRequests } from "../utils/requestRows"
 
 export interface SelectedContact {
   id: string
@@ -111,7 +111,7 @@ export function buildChatMessages(
 
   const contactAddress = selectedContact.address
   const transactions = sources.transactions ?? []
-  const requests = withoutInFlightRequests(sources.requests ?? [], transactions)
+  const requests = withoutAnsweredRequests(sources.requests ?? [], transactions)
   const bridgeHistory = sources.bridge ?? {}
   const paylinks = sources.paylinks ?? []
   const messages: Array<ChatMessage & { _ts: number }> = []

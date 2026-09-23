@@ -9,6 +9,11 @@
 // public launch is a two-step operation: apply BASIC_AUTH_REQUIRED=false while the existing key
 // keeps the curtain armed, then delete the key.
 //
+// Remembered logins: browsers forget basic-auth credentials when they quit, so viewer-response.js
+// answers a header login with a long-lived cookie holding a hash of the credential, and that cookie
+// passes the gate in place of the header. It is read only while a credential exists, so it never
+// arms or disarms the curtain, and replacing the credential revokes it.
+//
 // Preview hosts never disarm: they serve PR-authored bundles under the tier's passkey RP, so they
 // read their own key "preview-basic-auth" (falling back to "basic-auth" only while that key still
 // exists) and 503 without one regardless of BASIC_AUTH_REQUIRED. Deleting the canonical key at
@@ -44,6 +49,7 @@
 // SPA rewrite: extension-less paths outside /svc/ and /assets/ rewrite to index.html. Paths
 // that look like files must 404 when missing, never serve index.html — index.html where
 // sqlite3.wasm was expected hangs the PXE boot (docs/deploy-runbook.md §3.1).
+import crypto from 'crypto';
 import cf from 'cloudfront';
 
 const kvs = cf.kvs();
@@ -55,6 +61,8 @@ const CANONICAL_HOSTNAME = '${canonical_hostname}';
 const BASIC_AUTH_REQUIRED = ${basic_auth_required};
 const CANONICAL_KEY = 'basic-auth';
 const PREVIEW_KEY = 'preview-basic-auth';
+// Name and derivation match viewer-response.js; viewer-request.test.mjs fails when they drift.
+const REMEMBER_COOKIE = '__Host-basic-auth';
 
 function unavailable() {
   return { statusCode: 503, statusDescription: 'Service Unavailable' };
@@ -84,6 +92,13 @@ function isLinkPreview(request) {
     (uri === '/og.png' || uri === '/link' || uri === '/request');
 }
 
+function remembered(request, credential) {
+  const cookie = request.cookies[REMEMBER_COOKIE];
+  if (!cookie) return false;
+  const token = crypto.createHash('sha256').update(REMEMBER_COOKIE + ':' + credential).digest('hex');
+  return cookie.value === token;
+}
+
 async function handler(event) {
   const request = event.request;
   const host = request.headers.host && request.headers.host.value;
@@ -104,7 +119,7 @@ async function handler(event) {
     if (credential.state === 'missing' && (BASIC_AUTH_REQUIRED || preview)) return unavailable();
     if (credential.state === 'present') {
       const auth = request.headers.authorization;
-      if (!auth || auth.value !== credential.value) {
+      if (!(auth && auth.value === credential.value) && !remembered(request, credential.value)) {
         return {
           statusCode: 401,
           statusDescription: 'Unauthorized',

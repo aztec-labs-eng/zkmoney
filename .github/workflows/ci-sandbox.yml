@@ -136,8 +136,9 @@ jobs:
       fail-fast: false
       matrix:
         # Vitest cuts the `.sandbox.test.ts` inventory into four deterministic chunks, so every
-        # sandbox test lands in exactly one shard by construction. Balance follows file count, not
-        # measured duration; change the count here and in the run step together.
+        # sandbox test lands in exactly one shard by construction. Balance follows the measured
+        # seconds in packages/sdk/test/setup/sandbox-durations.json; change the count here and in
+        # the run step together.
         index: [1, 2, 3, 4]
 
     steps:
@@ -187,7 +188,8 @@ jobs:
       # `.live` files read a live network and stay manual. Everything else with the suffix runs here.
       - name: Run sandbox tests
         run: >-
-          cd packages/sdk && pnpm test:sandbox --shard=${{ matrix.index }}/4 --exclude 'test/fpc/**'
+          cd packages/sdk && pnpm test:sandbox:parallel --shard=${{ matrix.index }}/4 --maxWorkers=3
+          --exclude 'test/fpc/**'
           --exclude 'test/migration/**' --exclude '**/*.live.test.ts'
 
       - name: Stop background processes
@@ -210,17 +212,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Balanced by measured file time: claimFpc alone was 295s of the suite's 575s attributed,
-        # and claimFpcOxideTee 166s. The rest are seconds apiece and ride with the helpers.
+        # Each group's files share no on-chain state and run side by side against the one sandbox,
+        # each with its own PXE; the backend task runs beside them. A group lasts about as long as
+        # its longest file: claimFpcOxideTee is 330s run alone.
         group:
           - name: claim
-            sdk: "fpc/claimFpc.sandbox.test.ts"
+            sdk: "fpc/claimFpc/"
             backend: ""
           - name: tee + refuel
-            sdk: "fpc/claimFpcOxideTee fpc/claimFpcRefuel fpc/claimFpcOneTxFirstSend"
+            sdk: "fpc/claimFpcOxideTee fpc/claimFpcRefuel fpc/claimFpcOneTxFirstSend fpc/transferBench"
             backend: ""
           - name: helpers + bench
-            sdk: "fpc/claimFpcBench fpc/transferBench fpc/claimFpcSipaBroadcast"
+            sdk: "fpc/claimFpcBench fpc/claimFpcSipaBroadcast"
             backend: "test:fpc"
 
     steps:
@@ -275,15 +278,28 @@ jobs:
         if: matrix.group.name == 'helpers + bench'
         run: pnpm --filter @obsidion/service-runtime build
 
-      - name: Run FPC helper tests
-        if: matrix.group.backend != ''
+      # Here rather than in the sdk-tests matrix: same sandbox and sdk build. The backend helper
+      # task runs beside the sdk files; its log is printed once both finish.
+      - name: Run FPC tests
         env:
           CI: true
-        run: cd packages/backend && pnpm ${{ matrix.group.backend }}
-
-      # Here rather than in the sdk-tests matrix: same sandbox and sdk build.
-      - name: Run Claim FPC Tests
-        run: cd packages/sdk && pnpm test:sandbox ${{ matrix.group.sdk }}
+          BACKEND_TASK: ${{ matrix.group.backend }}
+        run: |
+          if [ -n "$BACKEND_TASK" ]; then
+            (cd packages/backend && pnpm "$BACKEND_TASK") > /tmp/backend-fpc.log 2>&1 &
+            backend=$!
+          fi
+          sdk=0
+          (cd packages/sdk && pnpm test:sandbox:parallel ${{ matrix.group.sdk }}) || sdk=$?
+          if [ -n "$BACKEND_TASK" ]; then
+            status=0
+            wait "$backend" || status=$?
+            echo "::group::backend $BACKEND_TASK (exit $status)"
+            cat /tmp/backend-fpc.log
+            echo "::endgroup::"
+            [ "$status" = 0 ] || exit "$status"
+          fi
+          exit "$sdk"
 
       # claimFpcBench.sandbox.test.ts (part of the fpc/ run above) writes gates + metered gas +
       # mined fee per batch shape; render its table in the job summary and keep the raw
@@ -436,6 +452,8 @@ jobs:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
       E2E_RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard.name }}
       E2E_RESULTS_DIR: /tmp/obsidion-shared-e2e
+      # Eight lanes saturate this 8-vCPU runner: the phase took as long as with four, and suites
+      # timed out. Eight pay off only on a larger runner.
       E2E_LANES: "4"
 
     steps:

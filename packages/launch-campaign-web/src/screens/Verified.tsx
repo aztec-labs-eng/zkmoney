@@ -1,7 +1,7 @@
 import { useEffect } from "react"
 import { INVITE_LINK_SOURCE_TYPE } from "../../lib/invite/constants"
 import iconX from "../assets/icon-x.svg"
-import { Backdrop, ConfettiBackdrop, GlassPill, GradientButton, VerifiedHeader } from "../components/Chrome"
+import { Backdrop, GlassPill, GradientButton, VerifiedHeader } from "../components/Chrome"
 import { ShareCard } from "../components/ShareCard"
 import { tagInviteUrl, useInviteUrl } from "../invites"
 import { pingOncePerVisit } from "../lib/metrics"
@@ -26,7 +26,6 @@ export function Verified() {
   return (
     <div className="lcw-screen lcw-verified">
       <Backdrop dim />
-      <ConfettiBackdrop />
       <VerifiedHeader user={user} onSignIn={openWalletEnter} />
       <main className="lcw-verified__content">
         <h1 className="lcw-verified__headline">
@@ -38,7 +37,6 @@ export function Verified() {
         <ShareCard
           handle={user.handle}
           label="I claimed my zk.money tag"
-          chip="Reserve your zk.money tag"
         />
         <div className="lcw-verified__ctas">
           <GlassPill

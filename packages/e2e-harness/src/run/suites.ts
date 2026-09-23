@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { expectedSuites, type Suite } from "../manifest.js"
+import { expectedSuites, suiteSeconds, type Suite } from "../manifest.js"
 import type { RunConfig } from "./config.js"
 import { timeouts } from "./config.js"
 import type { CoordinatorControlClient } from "./control-client.js"
@@ -29,6 +29,13 @@ function suiteCommand(suite: Suite, report: string) {
     "--reporter=json",
     `--outputFile=${report}/vitest.json`,
   ]
+}
+
+/** Longest suite first, so the long pole does not start last. */
+export function longestFirst(suites: Suite[], seconds: Record<string, number>): Suite[] {
+  // An unmeasured suite sorts first: its duration is unknown, and starting it late is the worse bet.
+  const weight = (suite: Suite) => seconds[suite.id] ?? Number.MAX_SAFE_INTEGER
+  return [...suites].sort((a, b) => weight(b) - weight(a))
 }
 
 export class SuiteRunner {
@@ -92,7 +99,10 @@ export class SuiteRunner {
   }
 
   async runOrdinary() {
-    const queue = expectedSuites(this.config.mode).filter((suite) => suite.phase === "ordinary")
+    const queue = longestFirst(
+      expectedSuites(this.config.mode).filter((suite) => suite.phase === "ordinary"),
+      suiteSeconds,
+    )
     if (queue.length === 0) {
       console.log(`SKIP ordinary phase (${this.config.mode} mode)`)
       return true

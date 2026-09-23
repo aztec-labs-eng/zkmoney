@@ -1,3 +1,4 @@
+import crypto from "node:crypto"
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
 import { readFileSync } from "node:fs"
@@ -68,10 +69,14 @@ describe.each([
     const edge = vm.runInNewContext(
       edgeSource
         .replace("import cf from 'cloudfront';", "")
+        .replace("import crypto from 'crypto';", "")
         .replace("${wallet_hostname}", hostname)
         .replace("${canonical_hostname}", hostname)
         .replace("${basic_auth_required}", "true") + "\nhandler",
-      { cf: { kvs: () => ({ exists: async () => true, get: async () => "Basic fixture" }) } },
+      {
+        crypto,
+        cf: { kvs: () => ({ exists: async () => true, get: async () => "Basic fixture" }) },
+      },
     )
     const proxy = vm.runInNewContext(
       proxySource
@@ -100,6 +105,7 @@ describe.each([
         uri: path,
         method,
         headers: { host: { value: host }, origin: { value: origin } },
+        cookies: {},
       },
     })
     // The old failure remains observable for reads and preview-host ingestion; pages stay gated.

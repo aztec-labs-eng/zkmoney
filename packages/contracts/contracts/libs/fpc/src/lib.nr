@@ -28,6 +28,16 @@ fn schnorr_sig_from_limbs(limbs: [Field; 4]) -> (EmbeddedCurveScalar, EmbeddedCu
     )
 }
 
+/// The anchor timestamp this tx was proven against, with the tx's include-by deadline pulled in
+/// to one TTL past it. A prover may anchor up to MAX_TX_LIFETIME behind inclusion, so any chain
+/// time an entrypoint stores or compares must come from here: it then trails inclusion by at most
+/// one TTL.
+pub fn bounded_anchor_timestamp(context: &mut PrivateContext) -> u64 {
+    let anchor_ts = context.get_anchor_block_header().timestamp();
+    context.set_expiration_timestamp(anchor_ts + MAX_AUTHORIZATION_TTL_SECONDS);
+    anchor_ts
+}
+
 pub fn assert_fresh_quote(context: &mut PrivateContext, valid_until: u64) {
     let anchor_ts = context.get_anchor_block_header().timestamp();
     assert(anchor_ts < valid_until, "quote expired");

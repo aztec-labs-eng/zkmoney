@@ -28,6 +28,7 @@
     "build:push-lambda": "esbuild src/api/push-lambda.ts --bundle --platform=node --target=node22 --format=cjs --external:pg-native --outfile=dist-lambda/index.js && cd dist-lambda && zip -q -X push-lambda.zip index.js",
     "build:api-lambda": "tsx scripts/build-api-lambda.ts",
     "generate:eligibility-tree": "tsx scripts/generate-eligible-address-tree.ts",
+    "assert:eligibility-artifact": "tsx scripts/assert-eligibility-artifact.ts",
     "build:circuit": "cd circuits/eligibility && nargo compile && cp target/eligibility.json ../../lib/eligibility/circuit/eligibility.json"
   },
   "dependencies": {

@@ -196,6 +196,11 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
        * key, await acknowledgement of the no-backup warning before any on-chain
        * deploy. Returning false aborts (only an orphan passkey remains). */
       onSecurityKeyDetected?: () => Promise<boolean>
+      /** Persist caller-owned recovery state before the new session is committed. */
+      onAccountCreated?: (account: {
+        credentialId: string
+        l2Address: string
+      }) => Promise<void> | void
     },
   ): Promise<ObsidionAccount> => {
     updateStatus(`${isImport ? "Recovering" : "Creating"} passkey...`)
@@ -308,6 +313,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
           authenticatorType,
           transports,
         })
+        await opts?.onAccountCreated?.({ credentialId, l2Address })
         updateStatus("Securing your master key...")
         await authService.commitSecret({ secretKey, authProvider })
 

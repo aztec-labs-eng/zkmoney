@@ -15,7 +15,12 @@ import { TxHash } from "@aztec/stdlib/tx"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import type { PaylinkL1Proof } from "@obsidion/sdk"
 import { paylinkIdentity } from "@obsidion/front-core"
-import { trackPaylinkSubmission } from "@obsidion/front-core"
+import {
+  trackSubmission,
+  trackWithdrawalSubmission,
+  TxInFlightError,
+  type SubmissionTracker,
+} from "@obsidion/front-core"
 import {
   PaylinkService,
   ContractService,
@@ -213,12 +218,15 @@ export async function startPaylinkRow(
   action: PaylinkActionEnum.PAY | PaylinkActionEnum.CLAIM | PaylinkActionEnum.CLAIM_BACK,
   amountHuman: number | undefined,
   opts?: { flavor?: LinkFlavor; to?: string; memo?: string },
-): Promise<string> {
+): Promise<{ queueId: string; operationId: string }> {
   TransactionStorage.get(webStorage)
   const lifecycle = TxLifecycleService.getInstance()
   const queueId = await lifecycle.startTrackingTx(action, 240_000, svc)
   const token = await deps.tokenService.fetchTokenInformation()
-  await lifecycle.recordPreSubmitPaylinkRow(queueId, nextOperationId(kind), {
+  // One id for the row and the wallet call both: the proving-progress bridge routes Mining by it,
+  // so a second id would leave the row without the hash the chain later settles it by.
+  const operationId = nextOperationId(kind)
+  await lifecycle.recordPreSubmitPaylinkRow(queueId, operationId, {
     action,
     flavor: opts?.flavor ?? "direct",
     kind,
@@ -238,7 +246,7 @@ export async function startPaylinkRow(
     obsidionAccountAddress: deps.account.getAddress().toString(),
     tokenAddress: token.address,
   })
-  return queueId
+  return { queueId, operationId }
 }
 
 export async function finishPaylinkRow(
@@ -269,6 +277,23 @@ export async function failPaylinkRow(queueId: string, error: unknown): Promise<v
     undefined,
     error instanceof Error ? error.message : String(error),
   )
+}
+
+/**
+ * The error a rejected sponsored call surfaces. Past the submit boundary the transaction may still
+ * land, so the row stays pending for the chain to settle and the caller gets a `TxInFlightError`
+ * to report as such; otherwise the row is failed and the transport error stands.
+ */
+export async function paylinkFailure(
+  queueId: string,
+  error: unknown,
+  submission: Pick<SubmissionTracker, "survived">,
+  node: Parameters<SubmissionTracker["survived"]>[0],
+): Promise<unknown> {
+  const inFlight = await submission.survived(node)
+  if (inFlight) return new TxInFlightError(inFlight, error)
+  await failPaylinkRow(queueId, error)
+  return error
 }
 
 /**
@@ -554,11 +579,14 @@ async function createSponsoredLinkFlow(
   }
   const windows = paylinkWindows(chainNow, windowSeconds, graceSeconds)
 
-  const queueId = await startPaylinkRow(deps, svc, "paylink-create", PaylinkActionEnum.PAY, human, {
-    flavor,
-    to: email,
-    memo,
-  })
+  const { queueId, operationId } = await startPaylinkRow(
+    deps,
+    svc,
+    "paylink-create",
+    PaylinkActionEnum.PAY,
+    human,
+    { flavor, to: email, memo },
+  )
   const rowFields = (p: { secret: Fr; fallbackSecret: Fr }, url: string) => ({
     payToEmailSecret: p.secret.toString(),
     fallbackSecret: p.fallbackSecret.toString(),
@@ -569,6 +597,7 @@ async function createSponsoredLinkFlow(
   })
   let params: Awaited<ReturnType<PaylinkService["createSponsoredPaylink"]>>
   let link: PaymentLink | undefined
+  const submission = trackSubmission(operationId)
   try {
     // createSponsoredPaylink runs sign → prove → submit in one call; emit a coarse
     // proving marker around it (the fine-grained sheet is the passkey prompt itself).
@@ -589,7 +618,7 @@ async function createSponsoredLinkFlow(
       sponsor,
       {
         // Correlates the TEE and prove benchmark legs → one tx_timing analytics event.
-        operationId: nextOperationId("paylink-create"),
+        operationId,
         // The fragment needs nothing from the funding tx, so the link exists before the passkey
         // prompt: the pending row carries it from here, and the caller can show it while the
         // proof runs.
@@ -614,8 +643,9 @@ async function createSponsoredLinkFlow(
     link = { ...linkShape(encodePaylinkInline(params), amount, decimals, flavor, email), memo }
     await finishPaylinkRow(queueId, params.txHash, rowFields(params, link.url))
   } catch (e) {
-    await failPaylinkRow(queueId, e)
-    throw e
+    throw await paylinkFailure(queueId, e, submission, deps.wallet.node)
+  } finally {
+    await submission.stop()
   }
   emitPaylinkStage("created", flavor, deps, params.secret, amount, decimals)
   return { ...link, txHash: params.txHash }
@@ -663,7 +693,7 @@ async function claimSponsoredLinkFlow(
   const flavor: LinkFlavor = isEmail ? "email" : "direct"
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const note = await readPaylinkNote(svc, params)
-  const queueId = await startPaylinkRow(
+  const { queueId, operationId } = await startPaylinkRow(
     deps,
     svc,
     "paylink-claim",
@@ -672,8 +702,8 @@ async function claimSponsoredLinkFlow(
     { flavor },
   )
   onStage?.("proving")
-  const operationId = nextOperationId("paylink-claim")
   let txHash: string
+  const submission = trackSubmission(operationId)
   try {
     const slice = await registrationSlice(deps, note?.amount, Boolean(opts?.fundRegistration))
     const burn = slice ? await seedRegistrationBurn(deps, params, slice, operationId) : undefined
@@ -711,8 +741,9 @@ async function claimSponsoredLinkFlow(
       deps.account.getAddress().toString(),
     )
   } catch (e) {
-    await failPaylinkRow(queueId, e)
-    throw e
+    throw await paylinkFailure(queueId, e, submission, deps.wallet.node)
+  } finally {
+    await submission.stop()
   }
   emitPaylinkStage("claimed", flavor, deps, params.secret, note?.amount, decimals)
   return txHash
@@ -913,7 +944,7 @@ async function seedRegistrationBurn(
     startTime: Date.now(),
     deployment: await currentDeployment(tuple),
   })
-  const submission = trackPaylinkSubmission(store, localId, operationId)
+  const submission = trackWithdrawalSubmission(store, localId, operationId)
   const arm = (record: WithdrawalRecord) =>
     ensureWithdrawalTracker(deps.wallet)
       .then((tracker) => tracker?.watch(record))
@@ -1099,7 +1130,7 @@ async function claimLinkToL1Flow(
     ...swapRecordFields(swap, quote),
   })
   let burn: { txHash: string; blockNumber: number }
-  const submission = trackPaylinkSubmission(store, localId, operationId)
+  const submission = trackWithdrawalSubmission(store, localId, operationId)
   try {
     if (getConfig().network !== network) throw new Error("Network changed — reopen the link")
     onStage("proving")
@@ -1237,7 +1268,7 @@ async function recoverSponsoredLinkFlow(
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   // The link carries no amount; the create row does.
   const rowAmount = row?.token?.amount
-  const queueId = await startPaylinkRow(
+  const { queueId, operationId } = await startPaylinkRow(
     deps,
     svc,
     "paylink-refund",
@@ -1246,9 +1277,10 @@ async function recoverSponsoredLinkFlow(
     { flavor },
   )
   onStage?.("proving")
+  const submission = trackSubmission(operationId)
   try {
     const txHash = await svc.refundSponsoredPaylink(params, sponsor, {
-      operationId: nextOperationId("paylink-refund"),
+      operationId,
     })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
@@ -1261,8 +1293,9 @@ async function recoverSponsoredLinkFlow(
       txHash,
     )
   } catch (e) {
-    await failPaylinkRow(queueId, e)
-    throw e
+    throw await paylinkFailure(queueId, e, submission, deps.wallet.node)
+  } finally {
+    await submission.stop()
   }
   emitPaylinkStage(
     "refunded",

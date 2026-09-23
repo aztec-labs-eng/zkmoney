@@ -16,7 +16,7 @@ import {
   WithdrawFinalizationError,
 } from "../../src/oxide/withdrawFinalizationCall.js"
 import { sendEmptyTx } from "../../src/utils/helper.js"
-import { OXIDE_SANDBOX_RELAYER_PRIVATE_KEY, type OxideTokenSandbox } from "./oxideTokenSandbox.js"
+import { type OxideTokenSandbox } from "./oxideTokenSandbox.js"
 
 /** Exercise the production finalization builder and real Pool; assert actual ERC20 delivery. */
 export async function finalizePaylinkWithdrawal(
@@ -28,7 +28,7 @@ export async function finalizePaylinkWithdrawal(
   const { l1Deployment: deployment, publicClient } = sandbox.oxideStack
   const client = createExtendedL1Client(
     [process.env.SANDBOX_L1_RPC_URL || L1_RPC_URL.LOCAL],
-    OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
+    sandbox.oxideStack.relayerPrivateKey,
     foundry,
   )
   const feed = await deployL1Contract(client, MockV3AggregatorAbi, MockV3AggregatorBytecode, [

@@ -251,26 +251,33 @@ address (category 2). One Poseidon2 Merkle tree (depth 19) commits every eligibl
 
   ```shell
   pnpm generate:eligibility-tree \
-    --zkmoney-addresses zkmoney_addresses.txt \
-    --aztec-token-sale-addresses aztec_token_sale_addresses.txt \
+    --zkmoney-addresses lib/eligibility/data/zkmoney-addresses.txt \
+    --aztec-token-sale-addresses lib/eligibility/data/aztec-token-sale-addresses.txt \
     --output-merkle-tree lib/eligibility/data/eligible-addresses-tree.json
   ```
 
   Relative paths resolve against the directory pnpm was invoked from. The output path above is the
   canonical committed location, and the file is small: the root, the leaf count and the hash name,
   no address and no leaves. It is the one root the API accepts proofs against, so regenerating it
-  and redeploying rotates that root. Re-run after removing an address (e.g. a leaked key). It is
-  currently cut from the `data/*.sample.txt` fixtures (well-known dev keys, incl. private key
-  0x11..11 in both lists and Hardhat #0/#1 in one each); cut it from the real lists before launch.
+  and redeploying rotates that root. Re-run after removing an address (e.g. a leaked key); hashing
+  the real list takes a few minutes. Two sets are committed under `data/`: the real lists
+  (`zkmoney-addresses.txt`, the contributor and genesis-sequencer whitelists as one past-user list;
+  `aztec-token-sale-addresses.txt`, empty since no sale flow is offered) with their anchor
+  `eligible-addresses-tree.json`, and the `*.sample.txt` fixtures (well-known dev keys, incl.
+  private key 0x11..11 in both lists and Hardhat #0/#1 in one each) with
+  `eligible-addresses-tree.sample.json`.
 
 - `scripts/lib/eligibility-artifact.ts` — the leaf hashes themselves, generated into
   `public/eligibility/<root>.bin` (gitignored) while the Vite config resolves, so `vite dev`, a
-  preview and production all serve the one path the client asks for. The lists come from
-  `ELIGIBILITY_ZKMONEY_ADDRESSES` and `ELIGIBILITY_TOKEN_SALE_ADDRESSES` (exported to the build, not
-  read from `.env`), each defaulting to its committed sample, so dev, CI and previews build the
-  20-leaf sample with no setup while a production build points the variables at the real lists. **A build whose lists do not hash to the
-  committed root fails there**, naming both roots: that is what keeps the served bytes and the root
-  proofs are checked against from drifting apart.
+  preview and production all serve the one path the client asks for. `VITE_ELIGIBILITY_LISTS`
+  selects the set on every side at once (the build, the API, the client): `real` is the committed
+  real lists and anchor, `sample` the fixtures. Unset, a build takes `real` (what every deploy
+  serves, and the only value a production build accepts) and `vite dev` takes `sample`, so a local
+  server starts in seconds; vitest pins `sample` for every test. `ELIGIBILITY_ZKMONEY_ADDRESSES` and `ELIGIBILITY_TOKEN_SALE_ADDRESSES` override
+  a list's file. **A build whose lists do not hash to the selected root fails there**, naming both
+  roots: that is what keeps the served bytes and the root proofs are checked against from drifting
+  apart. `pnpm assert:eligibility-artifact` checks that a finished `dist/` shipped the real tree;
+  the deploy workflow and `build:frontend` run it after every build.
 
   Why static and not an endpoint: the client downloads `leafCount × 32` bytes, 11.2 MB for the
   348,996-leaf production list, and `/api/*` reaches a Lambda through API Gateway, whose response
@@ -518,6 +525,8 @@ completed actions that nothing tracks. Until the real services land
 ## Basic auth
 
 Basic auth is an edge-only pre-launch curtain: Vercel reads `BASIC_AUTH_USER`/`BASIC_AUTH_PASS`, and CloudFront reads its KVS `basic-auth` key. Vercel credential changes require redeployment. Separately, API Gateway and the app require the edge origin stamp; direct API calls without it are rejected. Better Auth sessions still protect user operations. Local `pnpm dev` runs without the edge curtain and may omit the origin secret.
+
+A browser is prompted once, not once per session. Browsers forget basic-auth credentials when they quit, so both edges answer a header login with a one-year `__Host-basic-auth` cookie (`HttpOnly`, a SHA-256 of the credentials) and accept that cookie in place of the header: `gateBasicAuth` in `lib/basicAuth.ts` on Vercel, the viewer-request/viewer-response function pair in `iac/launch-campaign/function` on CloudFront. The cookie is only compared while the curtain is up, so removing the curtain (unset `BASIC_AUTH_USER`, or `basic_auth_required = false` with the KVS key deleted) works exactly as before, and changing the credentials revokes every remembered browser. It is host-only: the site, each preview host and the invite domain each remember their own login. The query-param hatch below issues no cookie.
 
 Two things stay reachable without credentials while the gate is on. The wallet's admission check, `POST /api/admission/verify` (every method, so the CORS preflight passes): the wallet calls it cross-origin on each campaign hand-off and cannot answer a 401, and the route is cookie-free and signature-authenticated. And the OG card images (`/og.png` and the dev-only `/api/og-images/*`): link-preview crawlers (Slack, iMessage, X) fetch those anonymously, and a 401 would prevent the image from loading. Invite landing pages pay the gate in every flavor — `/invite/:code`, the legacy `/api/invite-visit/:code`, and the dedicated invite domain's `/<code>` — so link previews intentionally remain unavailable until the curtain is removed at launch. Everything else, including the SPA the landing redirects to, also pays the gate.
 

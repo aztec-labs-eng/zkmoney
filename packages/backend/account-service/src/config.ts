@@ -480,6 +480,7 @@ function parseGoldenTicketEnv(): GoldenTicketConfig | undefined {
     token: token as Hex,
     classIds: [ids[0] as Hex, ids[1] as Hex],
     nodeUrl: nodeUrl!,
+    nodeApiKey: process.env.AZTEC_NODE_API_KEY?.trim() || undefined,
     rootWindowBlocks: parseCountEnv("ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW", 200),
     paused: ["1", "true"].includes(process.env.ACCOUNT_GOLDEN_TICKET_PAUSED?.trim() ?? ""),
   }

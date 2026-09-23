@@ -1,7 +1,7 @@
 import { Modal } from "../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useBalance, parseEscrowAmount } from "@obsidion/front-core"
+import { useBalance, parseEscrowAmount, TxInFlightError } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { PAYLINK_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
@@ -176,6 +176,14 @@ export function NewLinkScreen() {
         outcome.cancel()
         progress.cancel()
         setPhase("confirm")
+        return
+      }
+      // Reached the node: the chain settles the row. A failure here would put a retry under a
+      // link that may well exist.
+      if (e instanceof TxInFlightError) {
+        outcome.finish()
+        progress.inFlight(e.txHash)
+        handOff()
         return
       }
       outcome.finish()

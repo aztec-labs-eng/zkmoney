@@ -62,6 +62,14 @@ vi.mock("@obsidion/front-core", async () => {
     useContractServiceContext: () => contracts,
     formatDateLabel: () => "Today",
     formatTimeLabel: () => "14:32",
+    TxInFlightError: class TxInFlightError extends Error {
+      constructor(
+        readonly txHash: string,
+        cause?: unknown,
+      ) {
+        super(cause instanceof Error ? cause.message : String(cause))
+      }
+    },
   }
 })
 
@@ -178,7 +186,13 @@ vi.mock("../src/errors/errorModal", () => ({
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
 const openPanel = vi.fn()
 vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: () => openPanel() }))
-const progress = { stage: vi.fn(), done: vi.fn(), fail: vi.fn(), cancel: vi.fn() }
+const progress = {
+  stage: vi.fn(),
+  done: vi.fn(),
+  fail: vi.fn(),
+  cancel: vi.fn(),
+  inFlight: vi.fn(),
+}
 const trackClaimProgress = vi.fn((_summary: string) => progress)
 vi.mock("../src/features/notifications/txProgress", () => ({
   trackClaimProgress: (summary: string) => trackClaimProgress(summary),
@@ -187,6 +201,9 @@ vi.mock("../src/features/notifications/txProgress", () => ({
 const { useClaimLinkFlow, resetRunningClaimsForTests } = await import(
   "../src/features/paylink/useClaimLinkFlow"
 )
+const { TxInFlightError } = (await import("@obsidion/front-core")) as unknown as {
+  TxInFlightError: new (txHash: string, cause?: unknown) => Error
+}
 
 declare global {
   // eslint-disable-next-line no-var
@@ -602,6 +619,20 @@ describe("useClaimLinkFlow", () => {
         undefined,
       )
     })
+  })
+
+  // The stash exists to re-offer Accept after a reload. A claim the node already has must leave
+  // it, or the reload offers to spend a note this wallet has spent.
+  it("a claim left in flight clears its stash and hands off", async () => {
+    paylinkDeps = { account: { getAddress: () => "0xme" } }
+    claimSponsoredLink.mockRejectedValueOnce(new TxInFlightError("0xclaim", new Error("offline")))
+    await render()
+    await act(async () => button("Accept")?.click())
+    expect(clearClaimStash).toHaveBeenCalled()
+    expect(progress.inFlight).toHaveBeenCalledWith("0xclaim")
+    expect(progress.fail).not.toHaveBeenCalled()
+    expect(showReportableError).not.toHaveBeenCalled()
+    expect(onDone).toHaveBeenCalled()
   })
 
   it("an already-claimed link offers no claim actions", async () => {
