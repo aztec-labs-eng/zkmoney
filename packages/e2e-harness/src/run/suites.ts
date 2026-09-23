@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { expectedSuites, suiteSeconds, type Suite } from "../manifest.js"
 import type { RunConfig } from "./config.js"
-import { timeouts } from "./config.js"
+import { laneStaggerMs, timeouts } from "./config.js"
 import type { CoordinatorControlClient } from "./control-client.js"
 import type { ProcessManager } from "./processes.js"
 
@@ -113,6 +113,9 @@ export class SuiteRunner {
     let failed = false
     const takeNext = () => queue[next++]
     const runLane = async (lane: number) => {
+      // A suite's first seconds boot the wallet's PXE, the most CPU-hungry thing it does. Lanes
+      // that all start at once starve each other's boot past the app's own load timeout.
+      await new Promise((resolve) => setTimeout(resolve, (lane - 1) * laneStaggerMs))
       for (let suite = takeNext(); suite; suite = takeNext()) {
         this.signal.throwIfAborted()
         if ((await this.run(suite, lane)).status === "failed") failed = true
