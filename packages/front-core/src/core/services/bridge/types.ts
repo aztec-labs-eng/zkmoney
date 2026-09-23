@@ -143,6 +143,10 @@ export interface WithdrawalRecord {
    *  skims it on release beside the tips. */
   fpcFundingCut?: string
 
+  /** The prover tip the burn offered (DAI base units as string), deducted beside the processor tip.
+   *  Absent on burns that offered none. */
+  proverTip?: string
+
   /** Submit-time quote for the swap output, atomic units of `swapOutput` (bigint as string). An
    *  estimate, not a fill. Absent when no quote was available. */
   swapEstimatedOut?: string
@@ -155,6 +159,9 @@ export interface WithdrawalRecord {
 
   /** The burn spent a paylink escrow (`claim_to_l1`), not the account balance. */
   source?: "paylink"
+
+  /** The burn funded this wallet's own registration SIPA (a ticket signup), not a cash-out. */
+  intent?: "registration"
 
   /**
    * Recreated from the burn's `Withdraw` event by a rescan (`rebuildWithdrawals`), not written at

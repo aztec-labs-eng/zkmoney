@@ -13,7 +13,6 @@
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { formatUnits, type Address } from "viem"
 import {
-  decodePaylinkInline,
   exitPaylinkWithVoucher,
   nextOperationId,
   paylinkVoucherUses,
@@ -43,6 +42,7 @@ import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { fpcFundingCut } from "../fees/fpcFundingCut"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
+import { linkIdentity } from "./linkIdentity"
 import { historicTeeSigner } from "../migration/historicTokenContext"
 import { runUserFlow } from "../provingGate"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
@@ -98,7 +98,7 @@ export async function linkVoucherUses(
 
 /** Stable recovery identity of a link's withdrawal record. */
 export function linkWithdrawalIdentity(fragment: string) {
-  return { id: paylinkIdentity(decodePaylinkInline(fragment)) }
+  return { id: linkIdentity(fragment) }
 }
 
 /** What the recipient is left with after the portal's fee: the finalizer's tip and its funding cut. */

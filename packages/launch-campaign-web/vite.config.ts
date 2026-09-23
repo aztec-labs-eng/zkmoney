@@ -1,9 +1,13 @@
+import { fileURLToPath } from "node:url"
 import { webPasskeyBuildPlugin } from "@obsidion/passkey-web"
 import devServer from "@hono/vite-dev-server"
 import react from "@vitejs/plugin-react-swc"
 import { defineConfig, loadEnv, type PluginOption } from "vite"
-import { metricsBuildPlugin } from "../../scripts/metrics/build.mjs"
+import { metricsBuildPlugin } from "@obsidion/metrics-policy/build"
+import { writeEligibilityArtifact } from "./scripts/lib/eligibility-artifact"
 import { walletOriginFrom } from "./src/registration/handoff"
+
+const publicDir = fileURLToPath(new URL("public", import.meta.url))
 
 // Local dev is plain `pnpm dev` (vite): the SPA with HMR, plus the whole backend (src/api/dev.ts)
 // served in-process by @hono/vite-dev-server on the same origin.
@@ -20,6 +24,19 @@ export default defineConfig(({ mode }) => {
   }
   return {
     plugins: [
+      {
+        // The eligible-address leaf hashes are served as a static file named by their root: 11 MB
+        // for the real list, past what the API Lambda can return. Generated into publicDir, so the
+        // dev server, previews and production all serve the one path the client asks for, and a
+        // list that does not hash to the committed root stops the build here.
+        name: "eligibility-artifact",
+        // Written while the config resolves, not from a build hook: the dev server snapshots
+        // publicDir as it starts, and a file that appears after that is answered with index.html.
+        config() {
+          const { file, leafCount, bytes } = writeEligibilityArtifact(publicDir)
+          console.log(`eligibility artifact: ${leafCount} leaves, ${bytes} bytes -> ${file}`)
+        },
+      },
       webPasskeyBuildPlugin(env),
       metricsBuildPlugin("campaign"),
       react(),

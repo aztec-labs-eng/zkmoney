@@ -73,6 +73,8 @@ export interface SetupTestnetOptions {
   dataDirectory?: string
   /** Build the real testnet oxide TEE signer + spend-metadata resolver. */
   attachTeeSigner?: boolean
+  /** Front-end composition supplies the front-core TEE source without reversing the package graph. */
+  loadTeeSigner?(l1RpcUrl: string): Promise<TeeSigner | undefined>
   /**
    * Deploy the account on-chain. A fresh Schnorr account needs this (it does
    * not auto-deploy); alpha accounts auto-deploy on their first tx, so this is
@@ -382,12 +384,12 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
         "[setupTestnet] attachTeeSigner needs TESTNET_L1_RPC_URL (L1 JSON-RPC for the testnet binding)",
       )
     }
-    // Lazy imports so non-TEE callers never pull front-core / viem chains.
-    const { createOxideTeeSignerSource } = await import(
-      "../../../front-core/src/tee/teeSignerSource.js"
-    )
-    const { sepolia } = await import("viem/chains")
-    teeSigner = await createOxideTeeSignerSource({ l1RpcUrl, l1Chain: sepolia }).load()
+    if (!options.loadTeeSigner) {
+      throw new Error(
+        "[setupTestnet] attachTeeSigner needs a front-end supplied loadTeeSigner callback",
+      )
+    }
+    teeSigner = await options.loadTeeSigner(l1RpcUrl)
     if (!teeSigner) {
       throw new Error("[setupTestnet] attachTeeSigner: TEE signer failed to load from oxide tuple")
     }

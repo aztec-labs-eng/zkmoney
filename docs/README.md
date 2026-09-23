@@ -52,6 +52,7 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | `current` | [`paylink/paylinks.md`](paylink/paylinks.md) | Direct and email paylinks: lifecycle, inline link encoding, reconstruction, claiming, refunds, and known gaps. |
 | `current` | [`paylink/paylink-contracts.md`](paylink/paylink-contracts.md) | Noir escrow contracts, shared note and lifecycle primitives, per-flavor claims, refunds, replay protection, and per-link bindings. |
 | `current` | [`paylink/zkjwt-proof-caching.md`](paylink/zkjwt-proof-caching.md) | Email-paylink zkJWT proof caching, address binding, registry revalidation, freshness, reuse, and invalidation. |
+| `current` | [`paylink/golden-ticket.md`](paylink/golden-ticket.md) | Paylink golden ticket: the link pays for the recipient's registration, the Noir proof and account-service entitlement behind the ticket schedule, the two-cut burn, and the signup, activation and recovery flows. |
 | `current` | [`messaging/xmtp.md`](messaging/xmtp.md) | XMTP identity and client lifecycle, signed Registry binding, transfer notifications, payment requests, and ConnectBack delivery and verification. |
 
 ## Protocol migration
@@ -68,6 +69,7 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | `ops` | [`mainnet-migration-checklist.md`](mainnet-migration-checklist.md) | Mainnet activation checklist: owner/value matrix, runtime and build configuration, dry-run limits, sequencing, smoke tests, and rollback expectations. |
 | `ops` | [`reorg-verification.md`](reorg-verification.md) | Automated and manual procedures for forcing reorgs and verifying wallet demotion, recovery, and epoch-prune behavior. |
 | `ops` | [`sandbox-e2e-runbook.md`](sandbox-e2e-runbook.md) | Exercising a wallet feature against the real local sandbox rather than demo fixtures: bring-up, health assertion, onboarding, DAI funding, swap-on-withdraw as the worked example, teardown, and the failure modes that surface as silence. |
+| `ops` | [`ci-shared-e2e.md`](ci-shared-e2e.md) | Single-job shared E2E stack, native parallel lanes, suite isolation and reporting. |
 | `ops` | [`mobile/sandbox.md`](mobile/sandbox.md) | Local mobile sandbox setup with the same Oxide manifest structure as hosted environments, including contract and service deployment, funding, app configuration, smoke checks, and troubleshooting. |
 | `ops` | [`analytics/environments.md`](analytics/environments.md) | Staging/production metrics routing, project credentials, dashboard seeding, and release verification. |
 | `ops` | [`analytics/dashboards.md`](analytics/dashboards.md) | Usage-metrics reporting layer: the ULT-719 outcome → PostHog panel / k=5 view mapping, five funnel dashboards, cross-cutting panels, the gated Postgres precision views, and durable error-report dashboards and operations. |
@@ -95,6 +97,7 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
 | `contributor` | [`conventions/sequence-diagrams.md`](conventions/sequence-diagrams.md) | Repository rules and preflight checklist for GitHub-renderable Mermaid sequence diagrams. |
+| `contributor` | [`conventions/package-graph.md`](conventions/package-graph.md)         | pnpm-owned non-mobile task graph, atomic package scripts, the Oxide build adapter, graph checks, and affected-task commands. |
 
 ## Historical retired bridge stack
 

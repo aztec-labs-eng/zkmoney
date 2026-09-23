@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { keccak256, toBytes } from "viem"
 import {
   askedTotal,
   clearRegistrationTerms,
@@ -13,9 +14,26 @@ import {
   saveRegistrationTerms,
   scheduleForRecord,
   signedSchedule,
+  registrationOffer,
+  wireTermsFundTicket,
   termsUnpriced,
   type RegistrationTerms,
 } from "../src/features/onboarding/registrationTerms"
+import { stashTicketSignup } from "../src/features/paylink/claimStash"
+import { linkIdentity } from "../src/features/paylink/linkIdentity"
+import { boundTicketSignup } from "../src/features/paylink/ticketContinuation"
+import { signOutNow } from "../src/features/identity/signOut"
+
+// The real codec needs a node realm (see linkIdentity.test.ts); here a hash stands in for it,
+// with the one property the binding relies on: the identity carries nothing of the fragment.
+vi.mock("../src/features/paylink/linkIdentity", () => ({
+  linkIdentity: (fragment: string) => {
+    if (fragment === "not-a-link") throw new Error("Invalid paylink link")
+    return keccak256(toBytes(`link:${fragment}`))
+  },
+}))
+
+const PAYLINK_FRAGMENT = "inline-bearer-secret"
 
 const ACCOUNT_A = "0x00000000000000000000000000000000000000aa"
 const ACCOUNT_B = "0x00000000000000000000000000000000000000bb"
@@ -256,6 +274,56 @@ describe("what a registration deposit is worth", () => {
       registrationDepositCredit({ gross: undefined, floor: 11n, feeOwed: 1n, fpcCut: 1n }),
     ).toEqual({ short: false })
   })
+
+  it("the wire ticket flag, not a reduced flag or a low fee, makes terms a paylink can pay", () => {
+    const sweep = { fee: String(5n * 10n ** 17n), minDeposit: "0" }
+    expect(wireTermsFundTicket({ ...sweep, ticket: true })).toBe(true)
+    expect(wireTermsFundTicket({ ...sweep, ticket: true, reduced: true })).toBe(true)
+    // Reduced alone is an earned tag: its deposit is asked for, never burned from a link.
+    expect(wireTermsFundTicket({ ...sweep, reduced: true })).toBe(false)
+    expect(wireTermsFundTicket(sweep)).toBe(false)
+    // A ticket that prices no sweep, or nothing at all, cannot be paid by a burn.
+    expect(
+      wireTermsFundTicket({ fee: "0", minDeposit: String(5n * 10n ** 18n), ticket: true }),
+    ).toBe(false)
+    expect(wireTermsFundTicket({ fee: "0", minDeposit: "0", ticket: true })).toBe(false)
+    expect(wireTermsFundTicket(undefined)).toBe(false)
+  })
+
+  it("the stored ticket binding decides the funding before the reduced flag does", () => {
+    const stored = { fee: String(5n * 10n ** 17n), minDeposit: "0", feeWaived: true }
+    expect(registrationOffer(stored)).toEqual({ kind: "earned_tag", funding: "external_deposit" })
+    expect(registrationOffer({ ...stored, feeWaived: false })).toEqual({
+      kind: "standard",
+      funding: "external_deposit",
+    })
+    expect(registrationOffer({ ...stored, paylinkFunded: true, paylinkId: "id:link" })).toEqual({
+      kind: "golden_ticket",
+      funding: "paylink",
+      paylinkId: "id:link",
+      blocked: false,
+    })
+    expect(
+      registrationOffer({
+        ...stored,
+        paylinkFunded: true,
+        paylinkId: "id:link",
+        paylinkBlocked: true,
+      }).funding === "paylink" &&
+        (
+          registrationOffer({
+            ...stored,
+            paylinkFunded: true,
+            paylinkId: "id:link",
+            paylinkBlocked: true,
+          }) as { blocked: boolean }
+        ).blocked,
+    ).toBe(true)
+    // A funded flag without the link's identity names no link to continue with.
+    expect(registrationOffer({ ...stored, paylinkFunded: true }).funding).toBe("external_deposit")
+    // An unpriced quote cannot waive a fee it never priced.
+    expect(registrationOffer({ fee: "0", minDeposit: "0", feeWaived: true }).kind).toBe("standard")
+  })
 })
 
 describe("registrationDepositCredit", () => {
@@ -313,6 +381,222 @@ describe("registrationDepositCredit", () => {
         fpcCut: dai(0.1),
       }),
     ).toEqual({ credit: dai(9.9), short: false })
+  })
+})
+
+describe("a paylink-funded registration names its link without its secret", () => {
+  const TERMS_KEY = `webwallet.registration.terms:${ACCOUNT_A}:taga`
+  const funded = () =>
+    saveRegistrationTerms({
+      account: ACCOUNT_A,
+      tag: "taga",
+      deadline: 1_100,
+      fee: "1",
+      minDeposit: "0",
+      feeWaived: true,
+      paylinkFunded: true,
+      paylinkId: linkIdentity(PAYLINK_FRAGMENT),
+    })
+  const stash = () =>
+    stashTicketSignup({
+      fragment: PAYLINK_FRAGMENT,
+      threshold: "2",
+      schedule: { fee: "1", minDeposit: "0" },
+    })
+
+  beforeEach(() => {
+    localStorage.clear()
+    sessionStorage.clear()
+  })
+
+  it("survives sign-out and a closed tab in localStorage, with no bearer secret in it", () => {
+    stash()
+    funded()
+    signOutNow()
+    sessionStorage.clear()
+    const stored = localStorage.getItem(TERMS_KEY)!
+    expect(stored).not.toContain(PAYLINK_FRAGMENT)
+    expect(stored).toContain(linkIdentity(PAYLINK_FRAGMENT))
+    // The link reopened in the tab binds again by identity alone.
+    stash()
+    expect(boundTicketSignup(loadRegistrationTerms(ACCOUNT_A, "taga"))?.fragment).toBe(
+      PAYLINK_FRAGMENT,
+    )
+  })
+
+  it("a marker for another link, or none, is not this registration's continuation", () => {
+    funded()
+    expect(boundTicketSignup(loadRegistrationTerms(ACCOUNT_A, "taga"))).toBeNull()
+    stashTicketSignup({
+      fragment: "other-link",
+      threshold: "2",
+      schedule: { fee: "1", minDeposit: "0" },
+    })
+    expect(boundTicketSignup(loadRegistrationTerms(ACCOUNT_A, "taga"))).toBeNull()
+  })
+
+  it("keeps the binding through every write that does not name the funding", () => {
+    funded()
+    // A deposit stamp, a deadline refresh, a schedule rewrite: none of them drop the link.
+    saveRegistrationTerms({
+      account: ACCOUNT_A,
+      tag: "taga",
+      deadline: 1_200,
+      fee: "1",
+      minDeposit: "0",
+    })
+    saveRegistrationTerms({
+      ...loadRegistrationTerms(ACCOUNT_A, "taga")!,
+      depositAmount: "5",
+    })
+    expect(loadRegistrationTerms(ACCOUNT_A, "taga")).toMatchObject({
+      deadline: 1_200,
+      depositAmount: "5",
+      paylinkFunded: true,
+      paylinkId: linkIdentity(PAYLINK_FRAGMENT),
+    })
+    expect(registrationOffer(loadRegistrationTerms(ACCOUNT_A, "taga")).funding).toBe("paylink")
+  })
+
+  it("never carries one registration's link into another account or tag", () => {
+    funded()
+    saveRegistrationTerms({
+      account: ACCOUNT_A,
+      tag: "tagb",
+      deadline: 1_100,
+      fee: "1",
+      minDeposit: "0",
+    })
+    saveRegistrationTerms({
+      account: ACCOUNT_B,
+      tag: "taga",
+      deadline: 1_100,
+      fee: "1",
+      minDeposit: "0",
+    })
+    expect(loadRegistrationTerms(ACCOUNT_A, "tagb")?.paylinkFunded).toBeUndefined()
+    expect(loadRegistrationTerms(ACCOUNT_B, "taga")?.paylinkFunded).toBeUndefined()
+    expect(registrationOffer(loadRegistrationTerms(ACCOUNT_A, "tagb")).funding).toBe(
+      "external_deposit",
+    )
+  })
+
+  it("a renewal the link can pay keeps the binding and lifts a block; one it cannot pay blocks it", () => {
+    funded()
+    const record = { account: ACCOUNT_A, tag: "taga", fee: "1" }
+    const refused = rememberReissuedClaim(record, {
+      deadline: "1300",
+      terms: {
+        fee: "1",
+        minDeposit: "0",
+        nonce: "1",
+        deadline: "1300",
+        signature: "0x",
+        reduced: true,
+        ticket: false,
+      },
+    })
+    expect(refused.ticketRefused).toBe(true)
+    expect(loadRegistrationTerms(ACCOUNT_A, "taga")).toMatchObject({
+      deadline: 1300,
+      paylinkFunded: true,
+      paylinkId: linkIdentity(PAYLINK_FRAGMENT),
+      paylinkBlocked: true,
+    })
+    expect(registrationOffer(loadRegistrationTerms(ACCOUNT_A, "taga"))).toMatchObject({
+      funding: "paylink",
+      blocked: true,
+    })
+    // Renewed terms carrying no schedule leave the block, and the signed amounts, standing.
+    expect(rememberReissuedClaim(record, { deadline: "1400" }).ticketRefused).toBe(false)
+    expect(loadRegistrationTerms(ACCOUNT_A, "taga")).toMatchObject({
+      deadline: 1400,
+      fee: "1",
+      minDeposit: "0",
+      paylinkBlocked: true,
+    })
+    const renewed = rememberReissuedClaim(record, {
+      deadline: "1500",
+      terms: {
+        fee: "1",
+        minDeposit: "0",
+        nonce: "2",
+        deadline: "1500",
+        signature: "0x",
+        reduced: true,
+        ticket: true,
+      },
+    })
+    expect(renewed.ticketRefused).toBe(false)
+    expect(loadRegistrationTerms(ACCOUNT_A, "taga")).toMatchObject({
+      deadline: 1500,
+      paylinkFunded: true,
+    })
+    expect(loadRegistrationTerms(ACCOUNT_A, "taga")?.paylinkBlocked).toBeUndefined()
+  })
+
+  it("a renewal that prices another fee keeps the stored quote and blocks the link on it", () => {
+    funded()
+    const before = loadRegistrationTerms(ACCOUNT_A, "taga")!
+    const refused = rememberReissuedClaim(
+      { account: ACCOUNT_A, tag: "taga", fee: "1" },
+      {
+        deadline: "1300",
+        terms: {
+          fee: "2",
+          minDeposit: "0",
+          nonce: "1",
+          deadline: "1300",
+          signature: "0x",
+          reduced: true,
+          ticket: true,
+        },
+      },
+    )
+    expect(refused.ticketRefused).toBe(true)
+    expect(loadRegistrationTerms(ACCOUNT_A, "taga")).toEqual({ ...before, paylinkBlocked: true })
+    // An ordinary registration on the same terms is simply left alone.
+    saveRegistrationTerms({
+      account: ACCOUNT_A,
+      tag: "tagb",
+      deadline: 1_100,
+      fee: "1",
+      minDeposit: "0",
+    })
+    const plain = loadRegistrationTerms(ACCOUNT_A, "tagb")
+    expect(
+      rememberReissuedClaim(
+        { account: ACCOUNT_A, tag: "tagb", fee: "1" },
+        {
+          deadline: "1300",
+          terms: {
+            fee: "2",
+            minDeposit: "0",
+            nonce: "1",
+            deadline: "1300",
+            signature: "0x",
+            reduced: false,
+            ticket: false,
+          },
+        },
+      ).ticketRefused,
+    ).toBe(false)
+    expect(loadRegistrationTerms(ACCOUNT_A, "tagb")).toEqual(plain)
+  })
+
+  it("only a write that names the funding as none drops the link", () => {
+    funded()
+    saveRegistrationTerms({
+      account: ACCOUNT_A,
+      tag: "taga",
+      deadline: 1_100,
+      fee: "1",
+      minDeposit: "0",
+      paylinkFunded: false,
+    })
+    expect(registrationOffer(loadRegistrationTerms(ACCOUNT_A, "taga")).funding).toBe(
+      "external_deposit",
+    )
   })
 })
 

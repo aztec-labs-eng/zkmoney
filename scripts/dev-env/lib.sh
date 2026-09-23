@@ -46,3 +46,27 @@ wait_http() {
   done
   return 1
 }
+
+# Poll every 500ms for $1 seconds, waiting for every listed port to lose its LISTENER, then print
+# " port:command" for each port still held and return 1. A killed listener keeps
+# the port bound until the kernel reaps it, so a single check right after the kill
+# reports ports that are about to clear.
+wait_ports_clear() {
+  local budget="$1"
+  shift
+  local naps=$((budget * 2)) port held
+  while :; do
+    held=""
+    for port in "$@"; do
+      if [ -n "$(listeners_on "$port")" ]; then held="$held $port"; fi
+    done
+    if [ -z "$held" ]; then return 0; fi
+    if [ "$naps" -le 0 ]; then break; fi
+    naps=$((naps - 1))
+    sleep 0.5
+  done
+  for port in $held; do
+    printf ' %s:%s' "$port" "$(lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | awk 'NR==2{print $1}')"
+  done
+  return 1
+}

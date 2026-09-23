@@ -4,7 +4,7 @@ import { describe, it } from "vitest"
 import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { TESTNET_NODE_URL } from "@obsidion/core/constants"
-// pnpm test scripts/getContractClass.test.ts
+// pnpm test:sandbox scripts/getContractClass.test.ts
 
 const node = createAztecNodeClient(TESTNET_NODE_URL)
 

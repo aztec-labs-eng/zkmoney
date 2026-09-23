@@ -1,3 +1,4 @@
+import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test, type Page } from "@playwright/test"
 import { CHAIN_READ_POLL, pacedMiner } from "../support/chain"
 import {
@@ -36,7 +37,7 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
   await addVirtualAuthenticator(context, page)
   forwardBrowserProblems(page)
 
-  await onboard(page, `wd${Date.now().toString(36)}`, FLOW_TIMEOUT)
+  await onboard(page, suiteHandle("wd"), FLOW_TIMEOUT)
   await depositIntoWallet(page, DEPOSIT_TOKENS)
   const funded = await walletBalance(page)
   const l1Before = await erc20Balance(L1_RECIPIENT)
@@ -53,7 +54,7 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
   await page.getByPlaceholder(/^Minimum/).fill(WITHDRAW_AMOUNT)
   await page.getByRole("button", { name: "Withdraw money" }).click()
   await expect(page.getByText("To", { exact: true })).toBeVisible()
-  const confirm = page.getByRole("button", { name: "Confirm Withdrawal" })
+  const confirm = page.getByRole("button", { name: "Confirm withdrawal" })
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
   await confirm.click()
 

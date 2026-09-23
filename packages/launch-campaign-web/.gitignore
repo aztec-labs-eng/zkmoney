@@ -5,3 +5,6 @@
 dist-lambda
 
 res
+
+# Generated eligibility artifact (the packed leaf hashes; scripts/lib/eligibility-artifact.ts)
+public/eligibility

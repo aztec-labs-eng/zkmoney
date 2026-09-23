@@ -11,7 +11,7 @@
 #      OxideToken (the constrained-delivery token — the suite's only substrate)
 #      via a real L1 deposit → L2 claim, plus transfers
 #   4. governance cutover, then v4-exit (freeze + frozen-notes escape to L1)
-#   5. migration.test.ts + reclaim.test.ts in THIS tree against :8081
+#   5. migration.sandbox.test.ts + reclaim.sandbox.test.ts in THIS tree against :8081
 #
 # v4 and v5 suites run concurrently from one checkout — separate dependency roots
 # (generations/v4 vs the workspace), separate ports (:8080 / :8081), separate PXE
@@ -244,7 +244,7 @@ else
     MIGRATION_EXISTING_TOKEN="$SEED_TOKEN" \
     MIGRATION_BROADCAST_MANIFEST="$BROADCAST_STACK" \
     AZTEC_NODE_URL="http://localhost:8081" \
-    npx vitest run test/migration/deployBroadcastStack.test.ts)
+    npx vitest run --config vitest.sandbox.config.ts test/migration/deployBroadcastStack.sandbox.test.ts)
 fi
 jq -e '.exitSubsidyManager' "$BROADCAST_STACK" >/dev/null || die "broadcast stack deploy incomplete"
 EXIT_SUBSIDY_MANAGER="$(jq -r '.exitSubsidyManager' "$BROADCAST_STACK")"
@@ -332,7 +332,7 @@ log "phase-2b: broadcast the exit operations + assert landing (:8081)"
   MIGRATION_SIPA_BROADCASTER="$BC" \
   MIGRATION_ASSERTED_HANDOFF="$ASSERTED_HANDOFF" \
   MIGRATION_HARNESS_DIR="$HARNESS_DIR" \
-  npx vitest run test/migration/broadcastExit.test.ts)
+  npx vitest run --config vitest.sandbox.config.ts test/migration/broadcastExit.sandbox.test.ts)
 kill "$RELAYER_PID" 2>/dev/null || true
 trap - EXIT
 log "done — exit emitted an L1 operation, relayer executed it, ERC20 landed on the recipient"
@@ -346,6 +346,6 @@ log "running v5 migration suite + reclaim (:8081)"
   AZTEC_NODE_URL="http://localhost:8081" \
   MIGRATION_ASSERTED_HANDOFF="$ASSERTED_HANDOFF" \
   MIGRATION_HARNESS_DIR="$HARNESS_DIR" \
-  npx vitest run test/migration/migration.test.ts test/migration/reclaim.test.ts)
+  npx vitest run --config vitest.sandbox.config.ts test/migration/migration.sandbox.test.ts test/migration/reclaim.sandbox.test.ts)
 
 log "done — key continuity + exit-and-reclaim verified: v4 balance lives on v5"

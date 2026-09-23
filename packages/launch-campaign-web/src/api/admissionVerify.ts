@@ -55,16 +55,22 @@ export async function verifyAdmissionByAddress(
     return { kind: "unauthorized", reason: "bad-signature" }
   }
 
-  // An address maps to one siwe user; primary-first makes a duplicate deterministic, not ambiguous.
+  const userId = await userIdByAddress(db, req.address)
+  if (!userId) return { kind: "unknown-address" }
+
+  const state = await admissionState(db, userId)
+  if (!state) return { kind: "unknown-address" }
+  return { kind: "ok", state }
+}
+
+/** The siwe user a bootstrap address belongs to; primary-first makes a duplicate deterministic,
+ * not ambiguous. Null for an address the campaign never saw. */
+export async function userIdByAddress(db: Db, address: string): Promise<string | null> {
   const row = await dbGet<{ userId: string }>(
     db,
     `select "user_id" as "userId" from "walletAddress"
      where lower("address") = ? order by "is_primary" desc, "created_at" asc limit 1`,
-    [req.address.toLowerCase()],
+    [address.toLowerCase()],
   )
-  if (!row) return { kind: "unknown-address" }
-
-  const state = await admissionState(db, row.userId)
-  if (!state) return { kind: "unknown-address" }
-  return { kind: "ok", state }
+  return row?.userId ?? null
 }

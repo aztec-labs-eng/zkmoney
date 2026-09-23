@@ -296,7 +296,7 @@ export type OxideTokenSandboxOptions = {
    * On-chain `name()` value passed to `deployToken`. Default `"BOLD"`.
    *
    * Deliberately NOT the wallet's display symbol: TokenService reports its own identity and
-   * never reads this view, and `token.test.ts` asserts the two differ. Renaming it would turn
+   * never reads this view, and `token.sandbox.test.ts` asserts the two differ. Renaming it would turn
    * that check back into a coincidence.
    */
   tokenName?: string

@@ -168,7 +168,7 @@ hash         immutables_hash = poseidon2_hash_with_separator([x_hi, x_lo, y_hi, 
 
 `poseidon2_hash_with_separator` prepends the separator as the first field, so the hash is a plain
 five-input Poseidon2 over the BN254 scalar field. Test vector, pinned on both sides
-(`KEY_COMMITMENT_VECTOR` in `keys.nr`, `alphaKeyCommitment.test.ts` in the SDK):
+(`KEY_COMMITMENT_VECTOR` in `keys.nr`, `alphaKeyCommitment.sandbox.test.ts` in the SDK):
 
 ```
 x[i] = i + 1        (0x01, 0x02, …, 0x20)

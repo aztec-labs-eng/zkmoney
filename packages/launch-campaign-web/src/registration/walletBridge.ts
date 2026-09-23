@@ -7,7 +7,12 @@
  */
 
 import { currentCampaignIdentity, rpId, type CampaignIdentity } from "./campaignAccount"
-import { BRIDGE_VERSION, MATERIAL_TYPE, isBridgeAck, type BridgeMessage } from "./bridgeProtocol"
+import {
+  BRIDGE_VERSION,
+  MATERIAL_TYPE,
+  isBridgeAck,
+  type BridgeMessage,
+} from "@obsidion/passkey-web"
 import { walletHandoffUrl, walletOrigin } from "./handoff"
 
 const BRIDGE_PATH = "/bridge.html"

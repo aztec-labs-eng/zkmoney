@@ -8,10 +8,8 @@
  * Requires `pnpm sandbox:up --no-ticker` in web-wallet, including mock TEE and the real
  * oxide-relayer. Run: pnpm --dir packages/sdk test:paylink-relayer paylinkEmailSwap
  */
-import { execFile } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { promisify } from "node:util"
 import { fileURLToPath } from "node:url"
 import { expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -32,7 +30,6 @@ import {
   planSwapOnWithdraw,
   readFpcFundingCut,
   SwapOnWithdrawSimulator,
-  sendEmptyTxs,
 } from "../../src/index.js"
 import {
   setupTest,
@@ -40,7 +37,10 @@ import {
   waitForPaylinkDepositMined,
   restoreFetch,
   GOOGLE_CLIENT_ID,
+  advanceChain,
 } from "../utils/index.js"
+import { fundOxideDeposit } from "../utils/oxideDeposit.js"
+import { sharedStack } from "@obsidion/e2e-harness/suite-client"
 import {
   setupClaimFPC,
   makeTestClaimFpcConfig,
@@ -51,6 +51,7 @@ import {
   nameClaimGate,
 } from "../utils/claimFpcFixture.js"
 import { liveSwapSandbox } from "../utils/liveSwapSandbox.js"
+import { quoteFundedSandboxSwap } from "../utils/quoteFundedSandboxSwap.js"
 import { generateZkJwtFixtureForCaller } from "../utils/generateZkJwtFixture.js"
 import {
   fixtureVkeyHash,
@@ -140,20 +141,24 @@ it("account holder claims an email paylink as USDC through the running relayer",
     }
     const creator = await createAccount()
     const recipient = await createAccount()
-    const amount = 20n * 10n ** 18n
 
     // The leg first: its escrow is what the proof must name, and the link only needs the vkey.
-    const l1Recipient = privateKeyToAccount(generatePrivateKey()).address
+    const l1Recipient =
+      (process.env.E2E_L1_RECIPIENT as `0x${string}` | undefined) ??
+      privateKeyToAccount(generatePrivateKey()).address
     const deductions = {
       processorTip: 10n ** 17n,
       proverTip: 0n,
       fpcFundingCut: await readFpcFundingCut(client, portal),
     }
-    const quote = await new SwapOnWithdrawSimulator(client, {
-      swapEscrowFactory: factory,
-      operationExecutor: tuple.operationExecutor as `0x${string}`,
-      token,
-    }).simulate({ output: "USDC", amount, recipient: l1Recipient, deductions })
+    const { amount, quote } = await quoteFundedSandboxSwap(
+      new SwapOnWithdrawSimulator(client, {
+        swapEscrowFactory: factory,
+        operationExecutor: tuple.operationExecutor as `0x${string}`,
+        token,
+      }),
+      { output: "USDC", amount: 20n * 10n ** 18n, recipient: l1Recipient, deductions },
+    )
     expect(quote.amountOut).toBeGreaterThan(0n)
     const plan = planSwapOnWithdraw({
       swapEscrowFactory: factory,
@@ -165,7 +170,10 @@ it("account holder claims an email paylink as USDC through the running relayer",
       ...deductions,
       relayerTip: quote.relayerTip,
     })
-    const proof = await generateZkJwtFixtureForCaller(plan.escrow, { persist: false })
+    const proof = await generateZkJwtFixtureForCaller(plan.escrow, {
+      persist: false,
+      ...(sharedStack() ? { iatSeconds: await getChainTimestamp(node) } : {}),
+    })
     expect(Fr.fromHexString(proof.public_inputs[0]!).toBigInt()).toBe(
       EthAddress.fromString(plan.escrow).toField().toBigInt(),
     )
@@ -181,24 +189,7 @@ it("account holder claims an email paylink as USDC through the running relayer",
       fixture: proof,
     })
 
-    const { stdout } = await promisify(execFile)(
-      "pnpm",
-      [
-        "exec",
-        "tsx",
-        "scripts/fundSandboxOxideDeposit.ts",
-        creator.account.getAddress().toString(),
-        amount.toString(),
-      ],
-      {
-        cwd: fileURLToPath(new URL("../../../backend/", import.meta.url)),
-        timeout: 240_000,
-        maxBuffer: 16 * 1024 * 1024,
-      },
-    )
-    const match = stdout.match(/DEPOSIT_PARAMS: (\{.*\})/)
-    if (!match) throw new Error(`Funding returned no deposit parameters: ${stdout.slice(-2000)}`)
-    const deposit = JSON.parse(match[1]!)
+    const deposit = await fundOxideDeposit(creator.account.getAddress().toString(), amount)
     await (
       await creator.token.getTokenContract()
     ).methods.store_deposit!(
@@ -271,7 +262,7 @@ it("account holder claims an email paylink as USDC through the running relayer",
     await expect
       .poll(
         async () => {
-          await sendEmptyTxs(wallet, deployer, 1, sponsoredFeePaymentMethod)
+          await advanceChain(wallet, deployer, sponsoredFeePaymentMethod)
           return (await balance(usdc, l1Recipient)) - before
         },
         { timeout: 240_000, interval: 10_000 },
