@@ -66,10 +66,12 @@ import {
 import { declineRequestById, remindRequestById, resolveXmtpAddress } from "./requestActions"
 import { announceOutgoingRequest, newOutgoingRequest } from "./requestFlow"
 import { RequestDetailModal } from "./RequestDetailModal"
+import { lookUpUnsavedContact, saveUnsavedContact } from "./unsavedContact"
 
 /** Contact detail: identity header, delete, the payments chat — the chronological R15 record
  *  kinds (transfers, requests, paylinks, SIPA deposits, withdrawals) between the user and this
- *  contact — plus L2 payment-request actions and Send, or L1 Deposit + Withdraw. */
+ *  contact — plus L2 payment-request actions and Send, or L1 Deposit + Withdraw. A registered tag
+ *  that is not saved opens here too, with Add contact in place of delete. */
 export function ContactDetailScreen() {
   const navigate = useNavigate()
   const phone = usePhoneLayout()
@@ -78,6 +80,11 @@ export function ContactDetailScreen() {
   const { tokenService } = useAssetContext()
   const directory = useContactsDirectory()
   const [entry, setEntry] = useState<Contact | null | undefined>(undefined)
+  const [saved, setSaved] = useState(true)
+  const [lookingUp, setLookingUp] = useState(false)
+  const [lookupFailed, setLookupFailed] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [addError, setAddError] = useState("")
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [alias, setAlias] = useState("")
@@ -113,12 +120,32 @@ export function ContactDetailScreen() {
 
   useEffect(() => {
     let cancelled = false
-    ContactStorage.get()
-      .getEntries()
-      .then((entries) => {
-        if (!cancelled) setEntry(findContactEntry(entries, idOrTag ?? "") ?? null)
+    setLookupFailed(false)
+    setAddError("")
+    ;(async () => {
+      const found = findContactEntry(await ContactStorage.get().getEntries(), idOrTag ?? "")
+      if (found) {
+        if (!cancelled) {
+          setSaved(true)
+          setEntry(found)
+        }
+        return
+      }
+      setLookingUp(true)
+      const unsaved = await lookUpUnsavedContact(idOrTag ?? "")
+      if (cancelled) return
+      setSaved(!unsaved)
+      setEntry(unsaved)
+    })()
+      .catch((e) => {
+        console.warn(e)
+        if (cancelled) return
+        setLookupFailed(true)
+        setEntry(null)
       })
-      .catch(console.warn)
+      .finally(() => {
+        if (!cancelled) setLookingUp(false)
+      })
     return () => {
       cancelled = true
     }
@@ -161,6 +188,26 @@ export function ContactDetailScreen() {
       unsubWithdrawals()
     }
   }, [entry])
+
+  const addToContacts = async () => {
+    if (!entry || saved || adding) return
+    setAdding(true)
+    setAddError("")
+    try {
+      if ((await saveUnsavedContact(entry)) === "changed") {
+        setAddError("This tag's details changed. Search for it again to add it.")
+        return
+      }
+      const stored = findContactEntry(await ContactStorage.get().getEntries(), idOrTag ?? "")
+      if (stored) setEntry(stored)
+      setSaved(true)
+    } catch (e) {
+      console.warn(e)
+      setAddError("Couldn't add this contact. Try again.")
+    } finally {
+      setAdding(false)
+    }
+  }
 
   const remove = async () => {
     if (!entry) return
@@ -290,8 +337,8 @@ export function ContactDetailScreen() {
     return undefined
   }
 
-  if (entry === undefined) return null
-  if (entry === null) {
+  if (entry === undefined && !lookingUp) return null
+  if (!entry) {
     return (
       <div className="ww-panel">
         <div className="ww-chat__head">
@@ -302,7 +349,15 @@ export function ContactDetailScreen() {
           <span style={{ width: 40 }} />
         </div>
         <div className="ww-empty">
-          <span>Contact not found.</span>
+          {entry === undefined ? (
+            <Spinner size={20} />
+          ) : (
+            <span>
+              {lookupFailed
+                ? "Couldn't look up this contact. Check your connection and try again."
+                : "Contact not found."}
+            </span>
+          )}
         </div>
       </div>
     )
@@ -351,7 +406,7 @@ export function ContactDetailScreen() {
               <Icon name="pencil" size={14} color="#fff" />
             </GlassCircleButton>
           )}
-          {!confirmingDelete && (
+          {saved && !confirmingDelete && (
             <GlassCircleButton
               ariaLabel="Delete contact"
               size={32}
@@ -366,6 +421,25 @@ export function ContactDetailScreen() {
           <GradientInitialAvatar name={avatarKey} colors={avatarColors(avatarKey)} size={40} />
         </span>
       </div>
+
+      {!saved && (
+        <div className="ww-chat__unsaved">
+          <span>Not in your contacts</span>
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-pressable ww-chat__unsaved-add"
+            disabled={adding}
+            onClick={() => void addToContacts()}
+          >
+            {adding ? "Adding…" : "Add contact"}
+          </button>
+        </div>
+      )}
+      {addError && (
+        <p role="alert" className="ww-chat__unsaved-error">
+          {addError}
+        </p>
+      )}
 
       <MessagingBanner />
 

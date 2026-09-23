@@ -98,14 +98,14 @@ describe.each([false, true])("TagSearchBar phone=%s", (phone) => {
       act(() => results()!.querySelector("button")!.click())
       expect(state.navigate).toHaveBeenCalledWith("/contacts/ada")
     })
-    it("keeps the add action available through a null-target blur", async () => {
+    it("opens an unsaved tag without saving it, through a null-target blur", async () => {
       state.addOffer = true
       fill("grace")
       act(() => input().blur())
       expect(results()).not.toBeNull()
       await act(async () => results()!.querySelector("button")!.click())
-      expect(state.save).toHaveBeenCalledWith("grace")
       expect(state.navigate).toHaveBeenCalledWith("/contacts/grace")
+      expect(state.save).not.toHaveBeenCalled()
     })
     it("dismisses results when keyboard focus moves outside", () => {
       fill("ada")
@@ -154,21 +154,6 @@ describe.each([false, true])("TagSearchBar phone=%s", (phone) => {
       state.location = { ...state.location, key: "other", state: { searchTag: "friend" } }
       act(() => root.render(<TagSearchBar />))
       expect(input().value).toBe("")
-      expect(state.navigate).not.toHaveBeenCalled()
-    })
-    it("ignores a late save navigation after an outside pointer dismisses results", async () => {
-      let finish!: (value: { tag: string }) => void
-      state.save.mockReturnValue(
-        new Promise((resolve) => {
-          finish = resolve
-        }),
-      )
-      state.addOffer = true
-      fill("grace")
-      act(() => results()!.querySelector("button")!.click())
-      act(() => document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })))
-      await act(async () => finish({ tag: "grace" }))
-      expect(state.cancel).toHaveBeenCalled()
       expect(state.navigate).not.toHaveBeenCalled()
     })
   })

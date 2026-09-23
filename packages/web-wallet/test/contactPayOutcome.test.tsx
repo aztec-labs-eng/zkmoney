@@ -35,6 +35,9 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
   loadWalletIdentity: () => ({ handle: "me" }),
 }))
 vi.mock("../src/features/contacts/contactsView", () => ({ findContactEntry: () => undefined }))
+vi.mock("../src/features/contacts/unsavedContact", () => ({
+  lookUpUnsavedContact: async () => null,
+}))
 vi.mock("../src/features/contacts/contactPay", () => ({ runContactPay: m.pay }))
 vi.mock("../src/features/contacts/SendScreen", () => ({ SendScreen: () => null }))
 vi.mock("../src/features/contacts/ContactDetailScreen", () => ({ ContactDetailScreen: () => null }))

@@ -16,8 +16,9 @@ import { filterContacts } from "./contactsView"
 import { useInlineContactSearch } from "./useInlineContactSearch"
 
 /**
- * Top-bar @tag search: the Contacts search (local filter + inline registry resolution + add) in a
- * pill with a dropdown of results. Picking a row routes into the contact.
+ * Top-bar @tag search: the Contacts search (local filter + inline registry resolution) in a pill
+ * with a dropdown of results. Picking a row opens the person; an unsaved tag opens unsaved, and its
+ * page carries Add contact.
  */
 export function TagSearchBar({
   autoFocus = false,
@@ -37,12 +38,10 @@ export function TagSearchBar({
   const [query, setQuery] = useState(initialQuery)
   const [focused, setFocused] = useState(false)
   const resultId = useId()
-  const navigation = useRef(0)
   const root = useRef<HTMLDivElement>(null)
   const inline = useInlineContactSearch(contacts, query, refresh)
 
   const dismiss = () => {
-    navigation.current += 1
     inline.cancel()
     setFocused(false)
   }
@@ -54,10 +53,7 @@ export function TagSearchBar({
       if (!root.current?.contains(e.target as Node)) dismissRef.current()
     }
     document.addEventListener("pointerdown", onDown)
-    return () => {
-      navigation.current += 1
-      document.removeEventListener("pointerdown", onDown)
-    }
+    return () => document.removeEventListener("pointerdown", onDown)
   }, [])
 
   useEffect(() => {
@@ -87,11 +83,6 @@ export function TagSearchBar({
     setFocused(false)
     navigate(`/contacts/${encodeURIComponent(id)}`)
   }
-  const saveInline = async (tag: string) => {
-    const request = navigation.current
-    const added = await inline.save(tag)
-    if (added && request === navigation.current) go(added.tag)
-  }
 
   const filtered = query.trim() ? filterContacts(contacts, query) : []
   const panel = inline.panel
@@ -117,7 +108,6 @@ export function TagSearchBar({
         inputMode="search"
         value={query}
         onChange={(e) => {
-          navigation.current += 1
           setQuery(e.target.value)
           setFocused(true)
         }}
@@ -160,11 +150,8 @@ export function TagSearchBar({
             <button
               type="button"
               className="zkm-btn-reset ww-search__row"
-              aria-label={`Add contact @${panel.tag}`}
-              aria-disabled={inline.isSaving}
-              onClick={() => {
-                if (!inline.isSaving) void saveInline(panel.tag)
-              }}
+              aria-label={`Open @${panel.tag}`}
+              onClick={() => go(panel.tag)}
             >
               <ListRow
                 title={`@${panel.tag}`}
@@ -172,17 +159,12 @@ export function TagSearchBar({
                 leading={<IconCircle name="user-follow" glyphSize={24} />}
                 trailing={
                   <span className="ww-search__trailing">
-                    {inline.isSaving ? "Adding…" : "Not a contact"}
+                    Not a contact
                     {phone ? <PhoneIcon name="chevron-right" size={16} color="#bfc2d7" /> : <RowChevron />}
                   </span>
                 }
               />
             </button>
-          )}
-          {inline.saveError && (
-            <p role="alert" className="ww-search__error">
-              {inline.saveError}
-            </p>
           )}
           {panel.kind === "no-user-found" && (
             <ListRow
