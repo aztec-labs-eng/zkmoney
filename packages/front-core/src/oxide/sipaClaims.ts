@@ -426,20 +426,25 @@ async function attributeFunding(
 ): Promise<bigint | undefined> {
   // Earliest transfer across every accepted funding token — a SIPA is single-use, so the first
   // transfer in is the deposit whatever token carried it.
+  const perToken = await Promise.all(
+    fundingTokens.map((fundingToken) =>
+      readFundingTransfers(
+        deps.publicClient as never,
+        fundingToken.address as never,
+        sipaAddress as never,
+        fromBlock,
+        toBlock,
+      ),
+    ),
+  )
   let first: SipaFundingTransfer | undefined
   let fundedWith: SipaFundingToken | undefined
-  for (const fundingToken of fundingTokens) {
-    const transfers = await readFundingTransfers(
-      deps.publicClient as never,
-      fundingToken.address as never,
-      sipaAddress as never,
-      fromBlock,
-      toBlock,
-    )
-    const candidate = transfers[0]
+  // List order breaks a tie on block number.
+  for (let i = 0; i < perToken.length; i++) {
+    const candidate = perToken[i][0]
     if (candidate && (!first || candidate.blockNumber < first.blockNumber)) {
       first = candidate
-      fundedWith = fundingToken
+      fundedWith = fundingTokens[i]
     }
   }
   if (!first || !fundedWith) return undefined
@@ -628,32 +633,23 @@ async function syncOneNote(
       : bigMax(scannedThrough - SCAN_REORG_OVERLAP_BLOCKS, 0n)
 
   // Funding attribution: the token-level sender of the first Transfer into the
-  // SIPA — the data the retired gateway's Transfer scan used to report. Shares
-  // the sweep scan's window and stops reading once stamped, so it costs one
-  // extra getLogs per unattributed SIPA and nothing at steady state. Isolated:
-  // attribution is auxiliary and must not fail the claim path.
-  let fundingBlock: bigint | undefined
-  if (!record?.fundingFromAddress) {
-    try {
-      fundingBlock = await attributeFunding(
-        deps,
-        sipaAddress,
-        fallback,
-        fromBlock,
-        run.head,
-        run.fundingTokens,
+  // SIPA — the data the retired gateway's Transfer scan used to report. Runs
+  // alongside the sweep scan on its window and stops reading once stamped, so it
+  // costs one extra getLogs per unattributed SIPA and nothing at steady state.
+  // Isolated: attribution is auxiliary and must not fail the claim path.
+  const funding = record?.fundingFromAddress
+    ? undefined
+    : attributeFunding(deps, sipaAddress, fallback, fromBlock, run.head, run.fundingTokens).catch(
+        (err) => {
+          logger.warn("[sipaClaims] funding attribution failed (will retry next sync):", err)
+          return undefined
+        },
       )
-    } catch (err) {
-      logger.warn("[sipaClaims] funding attribution failed (will retry next sync):", err)
-    }
-  }
 
-  const windowSweeps = await readSweepEvents(
-    deps.publicClient as never,
-    sipaAddress as never,
-    fromBlock,
-    run.head,
-  )
+  const [fundingBlock, windowSweeps] = await Promise.all([
+    funding,
+    readSweepEvents(deps.publicClient as never, sipaAddress as never, fromBlock, run.head),
+  ])
 
   // A sweep an earlier tick left unresolved sits below this window — the cursor moved past it — so
   // it is re-read at its own block and merged back in, dedup'd against the window by inbox index.
