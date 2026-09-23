@@ -115,7 +115,7 @@ async function load(
   await act(async () =>
     root.render(
       <StrictMode>
-        <Register onClose={() => {}} onSignIn={() => {}} />
+        <Register onClose={() => {}} />
       </StrictMode>,
     ),
   )

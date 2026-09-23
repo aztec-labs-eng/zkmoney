@@ -9,7 +9,6 @@ import { VerifyFlow } from "./flows/VerifyFlow"
 import { FRIENDS_FOR_FREE_TAG } from "../lib/rewards/constants"
 import { Granted } from "./screens/Granted"
 import { Landing, SigningIn } from "./screens/Landing"
-import { SignIn } from "./screens/SignIn"
 import { TagClaimed } from "./screens/TagClaimed"
 import { Verified } from "./screens/Verified"
 import { Waitlist } from "./screens/Waitlist"
@@ -38,7 +37,6 @@ function Shell() {
   return (
     <>
       {screen === "landing" && (completingSignIn ? <SigningIn /> : <Landing />)}
-      {screen === "signin" && <SignIn />}
       {screen === "queue" &&
         (admissionStatus === "granted" ? <Granted /> : tagClaimed ? <TagClaimed /> : <Waitlist />)}
       {screen === "verified" && <Verified />}

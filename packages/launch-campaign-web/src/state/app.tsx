@@ -22,12 +22,10 @@ import {
   getVerifiedRoles,
   initialScreenParam,
   isJoined,
-  isReturning,
   isTagShared,
   mockUser,
   setJoined,
   setLastUserHandle,
-  setReturning,
   setTagShared,
   setVerifiedRoles,
   tagForHandle,
@@ -37,7 +35,7 @@ import {
 import { useAdmission } from "./useAdmission"
 
 /** "verified" is the one-time full-page success after a past-user verification. */
-export type Screen = "landing" | "signin" | "queue" | "verified"
+export type Screen = "landing" | "queue" | "verified"
 
 /** Sub-flows presented as modals over Queue Actions. */
 export type Flow = "verify-zk" | "invite" | "notifications" | null
@@ -89,13 +87,12 @@ const AppContext = createContext<AppState | null>(null)
 export function AppProvider({ children }: { children: ReactNode }) {
   const devScreen =
     initialScreenParam === "landing" ||
-    initialScreenParam === "signin" ||
     initialScreenParam === "queue" ||
     initialScreenParam === "verified"
       ? initialScreenParam
       : null
   // A joined user reloading resumes at Queue Actions; the one-time verified screen is not repeated.
-  const initialScreen = devScreen ?? (isJoined() ? "queue" : isReturning() ? "signin" : "landing")
+  const initialScreen = devScreen ?? (isJoined() ? "queue" : "landing")
   const [screen, setScreen] = useState<Screen>(initialScreen)
   // Only dev screen jumps start on the placeholder identity; a real restored session starts
   // empty behind the boot splash and paints nothing until get-session answers.
@@ -171,7 +168,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (joined: WaitlistUser) => {
       adoptSession(joined)
       setJoined(true)
-      setReturning()
       setUser(joined)
       setJustJoined(true)
       setScreen("queue")
@@ -191,10 +187,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // right screen instantly; the session then either completes a fresh X
   // OAuth return (join -> one-time verified screen), swaps the placeholder
   // identity for the signed-in one, or, when the server session is gone,
-  // sends a stale joined client to the sign-in page. Backend
+  // sends a stale joined client back to the landing page. Backend
   // unreachable (front-end-only dev) keeps the localStorage behavior; dev
-  // screen jumps skip the check entirely. A later sign-in (SignInFlow) goes
-  // through `join`, which adopts the account the same way.
+  // screen jumps skip the check entirely.
   useEffect(() => {
     if (new URLSearchParams(window.location.search).has("joined")) {
       const url = new URL(window.location.href)
@@ -216,15 +211,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
           setJoined(false)
           clearCompletionState()
           setUser(null)
-          setScreen("signin")
+          setScreen("landing")
         }
       } catch {
         // Backend unreachable. Front-end-only dev keeps the localStorage-driven flow on the
         // placeholder identity; production has no real data to show a joined user, so it lands
-        // on the sign-in page (the joined flag survives for the next successful load).
+        // on the landing page (the joined flag survives for the next successful load).
         if (!cancelled) {
           if (DEV_TOOLS_ENABLED) setUser((prev) => prev ?? (isJoined() ? mockUser : null))
-          else if (isJoined()) setScreen("signin")
+          else if (isJoined()) setScreen("landing")
         }
       } finally {
         if (!cancelled) {
