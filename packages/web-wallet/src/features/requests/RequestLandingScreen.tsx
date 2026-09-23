@@ -155,7 +155,7 @@ type PanelState =
 
 /** No-account surface: the requested amount over the two ways to pay it. */
 /** `signedIn`: the payer has an account and picked the Ethereum route on the send sheet, so the
- *  signup option and the passkey foot make no sense; the way back is the send sheet. */
+ *  signup option and the log-in foot make no sense; the foot offers the send sheet instead. */
 function AccountlessRequest({
   packet,
   node,
@@ -384,16 +384,30 @@ function AccountlessRequest({
           </>
         )}
 
-        <p className="ww-invite-modal-foot">
-          Already have an account?{" "}
-          <button
-            type="button"
-            className="zkm-btn-reset ww-invite__link"
-            onClick={() => navigate("/enter")}
-          >
-            Log in
-          </button>
-        </p>
+        {signedIn ? (
+          <p className="ww-invite-modal-foot">
+            {/* Dropping the route flag re-enters the identity branch, which hands the request back
+                to the send sheet with its state rebuilt from the packet. */}
+            <button
+              type="button"
+              className="zkm-btn-reset ww-invite__link"
+              onClick={() => navigate({ pathname: "/request", hash }, { replace: true })}
+            >
+              Pay with zk.money instead
+            </button>
+          </p>
+        ) : (
+          <p className="ww-invite-modal-foot">
+            Already have an account?{" "}
+            <button
+              type="button"
+              className="zkm-btn-reset ww-invite__link"
+              onClick={() => navigate("/enter")}
+            >
+              Log in
+            </button>
+          </p>
+        )}
       </div>
 
       {payOpen && result && (
