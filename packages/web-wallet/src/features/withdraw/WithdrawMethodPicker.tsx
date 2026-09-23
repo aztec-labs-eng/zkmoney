@@ -34,12 +34,22 @@ export function WithdrawMethodPicker({
               .join(" ")}
             onClick={() => onPick(shortcut)}
           >
-            <span className="ww-method__icon">
-              <Icon name={shortcut.icon} size={24} />
+            <span
+              className={["ww-method__icon", shortcut.iconPlain && "ww-method__icon--plain"]
+                .filter(Boolean)
+                .join(" ")}
+            >
+              <img src={shortcut.icon} alt="" width={24} height={24} />
             </span>
             <span className="ww-method__text">
-              <b>{shortcut.name}</b>
-              <span className="ww-method__desc">{shortcut.description}</span>
+              <span className="ww-method__info">
+                <b>{shortcut.name}</b>
+                <span className="ww-method__desc">
+                  {shortcut.description.map((line) => (
+                    <span key={line}>{line}</span>
+                  ))}
+                </span>
+              </span>
               {shortcut.badges && (
                 <span className="ww-method__badges">
                   {shortcut.badges.map((badge) => (

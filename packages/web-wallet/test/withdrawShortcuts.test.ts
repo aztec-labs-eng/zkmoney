@@ -39,7 +39,9 @@ describe("withdrawShortcuts", () => {
   it("gives every destination the fields the screen reads", () => {
     for (const shortcut of WITHDRAW_SHORTCUTS) {
       expect(shortcut.name, shortcut.id).toBeTruthy()
-      expect(shortcut.description, shortcut.id).toBeTruthy()
+      // Two lines, as the frame breaks them: what it does, then what it costs in privacy.
+      expect(shortcut.description, shortcut.id).toHaveLength(2)
+      for (const line of shortcut.description) expect(line, shortcut.id).toBeTruthy()
       expect(shortcut.icon, shortcut.id).toBeTruthy()
       expect(shortcut.defaultAsset, shortcut.id).toBeTruthy()
       expect(shortcut.chain, shortcut.id).toBeTruthy()

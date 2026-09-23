@@ -5,6 +5,9 @@
  * the screen.
  */
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
+import spyIcon from "../../assets/withdraw/spy-line.svg"
+import ethLineIcon from "../../assets/withdraw/eth-line.svg"
+import etherfiIcon from "../../assets/withdraw/etherfi.png"
 
 /** Chains a destination can settle on. Only Ethereum has a route today. */
 export type WithdrawChain = "ethereum" | "optimism" | "arbitrum"
@@ -24,10 +27,11 @@ export interface WithdrawBadge {
 export interface WithdrawShortcut {
   id: string
   name: string
-  /** The two sentences under the name: what it does, then what it costs you in privacy. */
-  description: string
-  /** `Icon` name. */
+  /** What it does, then what it costs in privacy. One line each, as the frame breaks them. */
+  description: readonly [string, string]
   icon: string
+  /** The icon sits on the brand gradient unless it brings its own ground, as a logo does. */
+  iconPlain?: boolean
   chain: WithdrawChain
   /** Pre-selected output. The user may still change it. */
   defaultAsset: WithdrawalReceiveAsset
@@ -41,9 +45,11 @@ export const WITHDRAW_SHORTCUTS: readonly WithdrawShortcut[] = [
   {
     id: "fresh-address",
     name: "Fund a Fresh L1 Address",
-    description:
-      "Withdraw ETH to a new address for native gas. Best for privacy — no onchain history links back to you.",
-    icon: "eye-off",
+    description: [
+      "Withdraw ETH to a new address for native gas.",
+      "Best for privacy no onchain history links back to you.",
+    ],
+    icon: spyIcon,
     chain: "ethereum",
     // A new address holds no gas, so anything else lands as value it cannot move.
     defaultAsset: "ETH",
@@ -56,9 +62,11 @@ export const WITHDRAW_SHORTCUTS: readonly WithdrawShortcut[] = [
   {
     id: "any",
     name: "Send to an address",
-    description:
-      "Paste or connect an Ethereum address and save it for later. Network fees apply. The destination address might have onchain history, so privacy is reduced.",
-    icon: "send",
+    description: [
+      "Paste or connect an Ethereum address and save it for later. Network fees apply.",
+      "The destination address might have onchain history, so privacy is reduced.",
+    ],
+    icon: ethLineIcon,
     chain: "ethereum",
     defaultAsset: "DAI",
     confirmations: [],
@@ -66,9 +74,12 @@ export const WITHDRAW_SHORTCUTS: readonly WithdrawShortcut[] = [
   {
     id: "etherfi",
     name: "Fund an EtherFi Account",
-    description:
-      "Get your deposit address from EtherFi first, then save it for next time. Network fees apply. The protocol destination is publicly known, so privacy is lower.",
-    icon: "wallet",
+    description: [
+      "Get your deposit address from EtherFi first, then save it for next time. Network fees apply.",
+      "The protocol destination is publicly known, so privacy is lower.",
+    ],
+    icon: etherfiIcon,
+    iconPlain: true,
     chain: "ethereum",
     defaultAsset: "USDC",
     confirmations: [],
