@@ -1,0 +1,60 @@
+import { useEffect, useState } from "react"
+import iconUserSearch from "../assets/icon-user-search.svg"
+import { Backdrop, GradientButton, LandingHeader } from "../components/Chrome"
+import { CoinRing } from "../components/CoinRing"
+import { pingOncePerVisit } from "../lib/metrics"
+import { openWalletEnter } from "../registration/handoff"
+import { Register } from "./Register"
+
+/**
+ * Landing for a browser that has signed in before but holds no session. Sign in hands over to the
+ * wallet, where the account lives (`openWalletEnter`); sign-up is the way out for someone who wants
+ * a new tag.
+ */
+export function SignIn() {
+  const [picking, setPicking] = useState(false)
+  useEffect(() => {
+    pingOncePerVisit("campaign_signin_view")
+  }, [])
+
+  return (
+    <div className="lcw-screen lcw-landing lcw-signin">
+      <Backdrop />
+      <CoinRing
+        className="lcw-landing__coins"
+        sizes="(max-width: 767px) 1004px, (max-width: 1023px) 60vw, 78.44vw"
+      />
+      <LandingHeader onSignIn={openWalletEnter} />
+      <main className="lcw-landing__content">
+        <div className="lcw-landing__text">
+          <section className="lcw-signin__card" aria-labelledby="lcw-signin-title">
+            <span className="lcw-sheet-form__badge">
+              <img src={iconUserSearch} alt="" width={32} height={32} />
+            </span>
+            <h1 id="lcw-signin-title" className="lcw-signin__title">
+              Welcome back
+            </h1>
+            <div className="lcw-sheet-form__actions">
+              <GradientButton onClick={openWalletEnter}>Sign in</GradientButton>
+            </div>
+            <p className="lcw-sheet-form__alt">
+              Don&rsquo;t have an account?{" "}
+              <button
+                type="button"
+                className="lcw-textlink lcw-signin__signup"
+                onClick={() => setPicking(true)}
+              >
+                Sign up
+              </button>
+            </p>
+          </section>
+        </div>
+        <p className="lcw-landing__terms">
+          <a href="/terms">TERMS AND CONDITIONS</a>
+          <a href="/privacy">PRIVACY POLICY</a>
+        </p>
+      </main>
+      {picking && <Register onClose={() => setPicking(false)} onSignIn={openWalletEnter} />}
+    </div>
+  )
+}

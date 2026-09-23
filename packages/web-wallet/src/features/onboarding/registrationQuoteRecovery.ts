@@ -7,11 +7,7 @@ import {
   type Hash,
   type TransactionReceipt,
 } from "viem"
-import {
-  DEFAULT_DECIMALS,
-  REGISTRATION_EARNED_DEPOSIT_TOTAL,
-  WALLET_TOKEN_SYMBOL,
-} from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL, registrationFloor } from "@obsidion/core/constants"
 import {
   SIPADepositStore,
   type PendingRegistrationRecord,
@@ -19,7 +15,8 @@ import {
 } from "@obsidion/front-core"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { forgetDepositAdmission, refundedEntry } from "../identity/admission"
+import { currentFpcFundingCut } from "../fees/fpcFundingCut"
+import { admissionFloor, forgetDepositAdmission, refundedEntry } from "../identity/admission"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { healRegistrationDeposits } from "./registrationDepositSeed"
 import type { RegistrationTerms } from "./registrationTerms"
@@ -31,12 +28,15 @@ import { getPendingStore, registrationRecordForSipa } from "./webRegistration"
  * the funded stamp, the admission receipt or the confirmed refund. The receipt does not survive a
  * sign-out; the balance and the refund do. `sweepFee` is the deployed relayer cut a committed fee
  * must clear for its sweep to land at all; a fee below it needs the refund whatever it covers.
+ * `fpcFundingCut` prices the schedule's floor; without it the floor decides nothing, and only a
+ * fee that fails on its own calls for the refund.
  */
 export function registrationNeedsRefund(
   record: PendingRegistrationRecord,
   terms: RegistrationTerms | null,
   reached: boolean,
   sweepFee?: bigint,
+  fpcFundingCut?: bigint,
 ): boolean {
   if (
     !reached ||
@@ -48,20 +48,56 @@ export function registrationNeedsRefund(
   const fee = record.fee ?? terms?.fee
   if (fee === undefined) return true
   if (sweepFee !== undefined && BigInt(fee) < sweepFee) return true
-  const matches = terms?.fee === fee && terms.minDeposit !== undefined
-  const total = BigInt(fee) + (matches ? BigInt(terms.minDeposit!) : 0n)
+  const priced = terms?.fee === fee && terms.minDeposit !== undefined && fpcFundingCut !== undefined
+  const floor = priced
+    ? registrationFloor({ min: BigInt(terms.minDeposit!), fee: BigInt(fee) }, fpcFundingCut!)
+    : undefined
   if (
-    matches &&
+    terms?.fee === fee &&
+    terms.minDeposit !== undefined &&
     (record.fundedAt !== undefined ||
       record.phase === "funded" ||
-      BigInt(terms.depositAmount ?? "0") >= total)
+      (floor !== undefined && BigInt(terms.depositAmount ?? "0") >= floor))
   )
     return false
-  return (
-    total > REGISTRATION_EARNED_DEPOSIT_TOTAL ||
-    BigInt(fee) >= REGISTRATION_EARNED_DEPOSIT_TOTAL ||
-    (terms?.fee !== undefined && terms.fee !== fee)
-  )
+  if (terms?.fee !== undefined && terms.fee !== fee) return true
+  // Without the cut the floor is unpriced, so a deposit that may already cover it is undecided, not
+  // a refund. Only a record already funded, whose covering branch above has had its say, is judged
+  // on the committed fee alone.
+  if (fpcFundingCut === undefined && record.fundedAt === undefined && record.phase !== "funded")
+    return false
+  // The fee is committed into the address. An earned tag quoted the standard fee can only take the
+  // earned price from a new address. A record with no schedule recorded names no price to disagree
+  // with, so only a signed standard one calls for the refund.
+  return terms?.earnedExpected === true && terms.fee !== undefined && terms.feeWaived !== true
+}
+
+/** What a Home surface knows about the address, beyond the record: the session's admission
+ * receipt, a confirmed refund, and any other sign something reached it (a live balance, the funded
+ * stamp). */
+export interface RegistrationReachEvidence {
+  depositAdmitted: boolean
+  refunded: boolean
+  reached?: boolean
+}
+
+/**
+ * Whether a Home surface routes the record to recovery instead of pricing its deposit: an earned
+ * registration whose committed quote cannot use the earned price, at an address something reached.
+ * Only an earned registration has a cheaper price to restart at; a paid deposit is watched, never
+ * refunded. The receipt itself marks the registration earned: it is only ever written for one.
+ */
+export function registrationRecoveryNeeded(
+  record: PendingRegistrationRecord | null,
+  terms: RegistrationTerms | null,
+  evidence: RegistrationReachEvidence,
+  sweepFee?: bigint,
+  fpcFundingCut?: bigint,
+): boolean {
+  if (record === null) return false
+  if (!evidence.depositAdmitted && terms?.earnedExpected !== true) return false
+  const reached = evidence.depositAdmitted || evidence.refunded || evidence.reached === true
+  return registrationNeedsRefund(record, terms, reached, sweepFee, fpcFundingCut)
 }
 
 function assertCurrent(record: PendingRegistrationRecord, config: WebWalletConfig): void {
@@ -189,23 +225,30 @@ function rememberRefund(
  * earned total bought as `refundedEntry`, so the wallet stays open before any restart. The funded
  * stamp is that entry until a marker replaces it: a refund that buys none leaves it alone while
  * another, still unsized, may.
+ *
+ * False when the refund is still owed an answer, which keeps it unsized for the next reconcile.
  */
 async function settleRefundedRegistration(
   record: PendingRegistrationRecord,
   txHash: Hash,
   amount: bigint,
-): Promise<void> {
+): Promise<boolean> {
   const live = getPendingStore().get(record.account)
   if (
     live?.sipaAddress.toLowerCase() !== record.sipaAddress.toLowerCase() ||
     live.sweptAt !== undefined ||
     live.sweepTxHash
   )
-    return
+    return true
   const funded = live.fundedAt !== undefined || live.phase === "funded"
-  const entry = refundedEntry(live, { amount, txHash })
-  if (!funded && !entry) return
-  if (funded && !entry && unsizedRefunds(record).some((hash) => hash !== txHash)) return
+  // The entry this refund buys is priced against the cut. Settling on an unread one would clear the
+  // funded stamp and the admission receipt while crediting no entry, closing a wallet the refund
+  // left open; the record is left alone instead and the next reconcile decides.
+  const fpcCut = await currentFpcFundingCut().catch(() => undefined)
+  if (fpcCut === undefined) return false
+  const entry = refundedEntry(live, { amount, txHash }, fpcCut)
+  if (!funded && !entry) return true
+  if (funded && !entry && unsizedRefunds(record).some((hash) => hash !== txHash)) return true
   await getPendingStore()
     .upsert(record.account, {
       ...(funded
@@ -216,6 +259,7 @@ async function settleRefundedRegistration(
     .catch(() => {})
   // The receipt vouched for funds the refund just moved; entry now rides on the record.
   forgetDepositAdmission(live)
+  return true
 }
 
 function assertDeposit(
@@ -279,7 +323,7 @@ export async function registrationRefundConfirmed(
   const receipt = await readReceipt(txHash).catch(() => undefined)
   if (!receipt) return
   const amount = refundedAmount(receipt, record)
-  if (amount > 0n) await settleRefundedRegistration(record, txHash, amount)
+  if (amount > 0n && !(await settleRefundedRegistration(record, txHash, amount))) return
   rememberRefund(record, txHash, true)
 }
 
@@ -321,7 +365,7 @@ export function reconcileRegistrationRefund(
         const receipt = await client.getTransactionReceipt({ hash: owed }).catch(() => undefined)
         if (!receipt) continue
         const amount = refundedAmount(receipt, record)
-        if (amount > 0n) await settleRefundedRegistration(record, owed, amount)
+        if (amount > 0n && !(await settleRefundedRegistration(record, owed, amount))) continue
         rememberRefund(record, owed, true)
       }
       if (unread && hash !== undefined) {
@@ -335,8 +379,7 @@ export function reconcileRegistrationRefund(
           return
         }
         const amount = refundedAmount(receipt, record)
-        if (amount > 0n) {
-          await settleRefundedRegistration(record, hash, amount)
+        if (amount > 0n && (await settleRefundedRegistration(record, hash, amount))) {
           rememberRefund(record, hash, true)
         }
       }
@@ -384,7 +427,10 @@ export function useRegistrationRefunded(record: PendingRegistrationRecord | null
   const store = SIPADepositStore.get(webStorage)
   useEffect(() => {
     if (record === null) return
-    void store.load().then(() => reconcileRegistrationRefund(record, getConfig()))
+    void store
+      .load()
+      .then(() => reconcileRegistrationRefund(record, getConfig()))
+      .catch((err) => console.warn("registration refund reconcile failed", err))
   }, [store, record])
   return useSyncExternalStore(
     (notify) => {
@@ -501,7 +547,8 @@ export async function assertRegistrationRefunded(
     )
   // An unread receipt may be the refund that bought entry; a restart on the rest alone would
   // drop it, so only evidence that qualifies by itself goes ahead without it.
-  if (largest === undefined || (unread && largest.amount < REGISTRATION_EARNED_DEPOSIT_TOTAL))
+  const entryFloor = admissionFloor(record, await currentFpcFundingCut().catch(() => undefined))
+  if (largest === undefined || (unread && largest.amount < entryFloor))
     throw new Error("A refund receipt could not be read. Try again.")
   assertCurrent(record, config)
   return largest

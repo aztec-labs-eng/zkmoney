@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   fetchSipaResolverOperators: vi.fn(),
   selectManifestResolverOperator: vi.fn(),
   migrate: vi.fn(),
+  migrationDeps: vi.fn(),
 }))
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -21,12 +22,16 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   resolverSelectionPolicy: () => ({}),
   SipaSelfResolver: class {},
   IntraRollupMigrationService: class {
+    constructor(deps: unknown) {
+      h.migrationDeps(deps)
+    }
     migrate = h.migrate
   },
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   deriveStealthKey: () => ({ scalar: 1n }),
+  deriveBootstrapKey: () => ({ address: "0x" + "11".repeat(20) }),
 }))
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
@@ -35,6 +40,7 @@ vi.mock("../src/config/env", async (importOriginal) => ({
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   l1PublicClient: () => ({
+    readContract: async () => "0x" + "22".repeat(20),
     getBlockNumber: async () => 1_000n,
     getBlock: async ({ blockNumber }: { blockNumber: bigint }) => ({
       timestamp: BigInt(blockNumber) * 12n,
@@ -66,6 +72,7 @@ const tuple = (version: string, l2Token: string) => ({
   accountMetadataRegistry: "0xamr",
   pool: "0xpool",
   sipaFactory: "0xfactory",
+  accountFactory: "0x" + "33".repeat(20),
   resolverGatewayUrl: "https://resolver.test",
 })
 const HISTORIC = tuple("v6", `0x${"01".repeat(32)}`)
@@ -95,6 +102,7 @@ describe("runIntraRollupMigration", () => {
       current: CURRENT,
     } as never)
 
+    expect(h.migrationDeps).toHaveBeenCalledWith(expect.objectContaining({ from: HISTORIC }))
     expect(h.claimSponsorContext).toHaveBeenCalledWith(expect.anything(), RAIL_REGISTERED, {
       tuple: HISTORIC,
     })

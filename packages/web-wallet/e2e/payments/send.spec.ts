@@ -1,9 +1,10 @@
+import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test, type ConsoleMessage, type Page } from "@playwright/test"
 import {
   addVirtualAuthenticator,
   afterApprovingAgain,
   assertionCount,
-  continuePastPhoneSteps,
+  continueSignIn,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
   hideL1AccountCode,
@@ -72,14 +73,14 @@ test("send: a tag resolved from the registry is paid over the sponsored rail", a
   const recipientPage = await recipientContext.newPage()
   await addVirtualAuthenticator(recipientContext, recipientPage)
   forwardBrowserProblems(recipientPage, "recipient")
-  const recipientTag = `rx${Date.now().toString(36)}`
+  const recipientTag = suiteHandle("rx")
   await onboard(recipientPage, recipientTag, FLOW_TIMEOUT)
   // The tag is registered on-chain now; the wallet behind it has nothing left to do here.
   await recipientContext.close()
 
   const authenticator = await addVirtualAuthenticator(context, page)
   forwardBrowserProblems(page, "sender")
-  const senderTag = `sd${Date.now().toString(36)}`
+  const senderTag = suiteHandle("sd")
   await onboard(page, senderTag, FLOW_TIMEOUT)
   await depositIntoWallet(page, DEPOSIT_TOKENS)
   const senderBefore = await walletBalance(page)
@@ -112,10 +113,11 @@ test("send: a tag resolved from the registry is paid over the sponsored rail", a
     if (msg.text().includes("installed passkey key:")) installedKeyWarnings.push(msg.text())
   }
   page.on("console", onConsole)
-  const accountFound = page.getByRole("textbox", { name: "Your tag" })
+  // The confirm step's field: the sign-in screen that precedes the prompt has one by the same name.
+  const accountFound = page.getByTestId("confirm-tag").getByRole("textbox", { name: "Your tag" })
   try {
     await page.goto("/enter")
-    await continuePastPhoneSteps(page, 180_000)
+    await continueSignIn(page, 180_000)
     await afterApprovingAgain(page, accountFound, 180_000)
   } finally {
     page.off("console", onConsole)

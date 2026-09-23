@@ -1,3 +1,4 @@
+import { predictLegacySIPA, type LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
 /**
  * Wiring helpers that assemble the real collaborators the registration session and
  * resume tick consume: the a1 environment from the resolved OxideEnvTuple, and the
@@ -5,12 +6,15 @@
  */
 
 import { type Address, type Hex, type PublicClient } from "viem"
+import { EthAddress } from "@aztec/foundation/eth-address"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   type AuthKeyEntry,
   type R1PublicKeyArg,
   type SipaDeployArgs,
+  NamePortalAbi,
   OxideAccountAbi,
+  OxideAccountFactoryAbi,
   getAccountNonce,
   getAuthKeys,
   getUserOpHash,
@@ -22,12 +26,13 @@ import {
   readNameOf,
   readUserAddress,
 } from "@oxide/l1-contracts"
-import type { OxideEnvTuple, RegistrationIntent } from "@obsidion/core/types"
+import type { OxideEnvTuple, RegistrationIntent, RegistrationSchedule } from "@obsidion/core/types"
+import { registrationFloor } from "@obsidion/core/constants"
 import { requireNonZeroL1Address } from "@obsidion/core/oxide"
-import { REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
 import { deploymentScanRange } from "./deploymentScanRange"
 import {
   MAX_NONCE,
+  deriveRecoveryAddress,
   Network,
   SipaSelfResolver,
   fetchSipaResolverOperators,
@@ -45,6 +50,7 @@ import { logger } from "src/utils/logger"
 
 import { AccountStorage } from "../core/storages/AccountStorage"
 import type {
+  BoundedAuthKeys,
   OxideL1Reader,
   OxideRegistrationEnv,
   RegistrationDepositReader,
@@ -209,6 +215,7 @@ export function createRegistrationSipaDeriver(deps: {
       AztecAddress.fromStringUnsafe(input.l2Address),
       day,
       nonce,
+      EthAddress.fromString(input.owner),
     )
     const intent: RegistrationIntent = {
       owner: input.owner,
@@ -237,27 +244,55 @@ export function createRegistrationSipaDeriver(deps: {
       sipaFactory,
       pool as Address,
     )
-    const recoveryAddress = resolution.recoveryAddress.toString() as Address
-    const sipaArgs: SipaDeployArgs = {
+    const recoveryCommitment = resolution.recoveryCommitment.toString() as Hex
+    const common = {
       implementation,
       intentHash: registration,
-      recoveryAddress,
       rollupVersion: deps.env.rollupVersion,
       resweepable: false,
     }
-    const sipaAddress = await predictSIPA(
-      deps.publicClient,
-      sipaFactory,
-      implementation,
-      registration,
-      recoveryAddress,
-      deps.env.rollupVersion,
-      false,
-    )
+    const sipaArgs: SipaDeployArgs | LegacySipaDeployArgs =
+      (deps.tuple.sipaRecoveryProtocol ?? "legacy-eoa") === "legacy-eoa"
+        ? {
+            ...common,
+            recoveryAddress: deriveRecoveryAddress(
+              stealth.publicKey,
+              resolution.messageSecret,
+            ).toString() as Address,
+          }
+        : { ...common, recoveryCommitment }
+    const sipaAddress =
+      "recoveryAddress" in sipaArgs
+        ? await predictLegacySIPA(deps.publicClient, sipaFactory, sipaArgs)
+        : await predictSIPA(
+            deps.publicClient,
+            sipaFactory,
+            implementation,
+            registration,
+            recoveryCommitment,
+            deps.env.rollupVersion,
+            false,
+          )
     return {
       sipaAddress,
       recipientCommitment: resolution.recipientHash.toString() as Hex,
       sipaArgs,
+      origin:
+        "recoveryAddress" in sipaArgs
+          ? {
+              protocol: "legacy-eoa",
+              sipaFactory,
+              ...sipaArgs,
+              rollupVersion: sipaArgs.rollupVersion.toString(),
+            }
+          : {
+              protocol: "account",
+              sipaFactory,
+              ...sipaArgs,
+              rollupVersion: sipaArgs.rollupVersion.toString(),
+              recoveryAccount: input.owner,
+              accountFactory: deps.env.factory,
+            },
       registrationData,
       recordData,
       registration,
@@ -288,31 +323,30 @@ const REGISTRATION_IMMUTABLES_ABI = [
 ] as const
 
 /**
- * L1 deposit/sweep reads for the detection tick. The `floor` prices the registry's own requirement
- * (the signed terms when held, else `REGISTRATION_MIN` + `REGISTRATION_FEE`), never below the least
- * balance the sweep accepts — one unit over the implementation's `depositFee()` plus the portal's
- * funding cut — so a deposit the sweep would refuse never reads funded. The immutables come from the chain
- * (read once, cached); the mirrored constants only answer a failed read. The floor is a progress
- * signal — the Registry read is the authoritative confirmation.
+ * L1 deposit/sweep reads for the detection tick. The `floor` is the bar a registration sweep
+ * accepts: the schedule (the signed terms when held, else the immutable one read from the chain)
+ * priced against the portal's funding cut, so a deposit the sweep would refuse never reads funded.
+ * The schedule, the portal's cut and the implementation's sweep fee are each read once and cached;
+ * a failed read drops its cache, and until it lands the floor stays unknown. The floor is a
+ * progress signal — the Registry read is the authoritative confirmation.
  */
 export function createRegistrationDepositReader(deps: {
   publicClient: PublicClient
-  /** The blessed RegistrationSIPA implementation. Its `depositFee()` is the skim this rail's own
-   *  sweep pays — a heavier one than a plain deposit's, and the reason the two are read apart. */
+  /** The blessed RegistrationSIPA implementation, the one a registration address derives from. */
   registrationImplementation: Address
-  /** NameRegistry — holds the schedule immutables on pre-controller-split pins. */
+  /** NameRegistry. Deployments older than the RegistrationController keep the schedule immutables here. */
   registry: Address
-  /** OxidePortal, for the funding cut the sweep pays on top of `depositFee()`. */
+  /** OxidePortal, for the funding cut the floor is priced against. */
   portal: Address
-  /** The blessed RegistrationController; when present its immutables price the default floor
-   *  (the schedule moved off the registry at the controller split). */
+  /** The blessed RegistrationController, which holds the schedule immutables on deployments that
+   *  have one. */
   registrationController?: Address
   /** This account's signed-terms amounts when the wallet holds them (the record has no bearer
    *  material); undefined prices the floor off the immutable schedule. */
   termsFor?: (account: string) => { fee: bigint; minDeposit: bigint } | undefined
 }): RegistrationDepositReader {
   const scheduleHolder = deps.registrationController ?? deps.registry
-  let immutables: Promise<{ min: bigint; fee: bigint }> | undefined
+  let immutables: Promise<RegistrationSchedule | undefined> | undefined
   const registrationImmutables = () =>
     (immutables ??= Promise.all([
       deps.publicClient.readContract({
@@ -329,10 +363,30 @@ export function createRegistrationDepositReader(deps: {
       ([min, fee]) => ({ min, fee }),
       (err) => {
         immutables = undefined
-        logger.warn("registration immutables read failed; floor falls back to mirrored constants", {
+        logger.warn("registration immutables read failed; the schedule stays unknown", {
           error: String(err),
         })
-        return { min: REGISTRATION_MIN, fee: REGISTRATION_FEE }
+        return undefined
+      },
+    ))
+  let fundingCut: Promise<bigint | undefined> | undefined
+  const portalFundingCut = () =>
+    (fundingCut ??= readFpcFundingCut(deps.publicClient, deps.portal).catch((err) => {
+      fundingCut = undefined
+      logger.warn("portal funding cut read failed; the floor stays unknown", {
+        error: String(err),
+      })
+      return undefined
+    }))
+  let sweepFee: Promise<bigint | undefined> | undefined
+  const implementationSweepFee = () =>
+    (sweepFee ??= readDepositFee(deps.publicClient, deps.registrationImplementation).catch(
+      (err) => {
+        sweepFee = undefined
+        logger.warn("registration sweep fee read failed; the floor stays unknown", {
+          error: String(err),
+        })
+        return undefined
       },
     ))
   return {
@@ -355,20 +409,22 @@ export function createRegistrationDepositReader(deps: {
       (await readSweepEvents(deps.publicClient, sipa)).map((s) => ({ txHash: s.txHash })),
     floor: async (token, account) => {
       const terms = deps.termsFor?.(account)
-      const [schedule, sweepFee, cut] = await Promise.all([
+      const [schedule, cut, sweep] = await Promise.all([
         terms
           ? Promise.resolve({ min: terms.minDeposit, fee: terms.fee })
           : registrationImmutables(),
-        readDepositFee(deps.publicClient, deps.registrationImplementation),
-        readFpcFundingCut(deps.publicClient, deps.portal),
+        portalFundingCut(),
+        implementationSweepFee(),
       ])
-      const owed = schedule.min + schedule.fee
-      // A sweep needs strictly more than its own take, so the least balance it accepts is one unit
-      // above the skim.
-      const sweepable = sweepFee + cut + 1n
-      return owed > sweepable ? owed : sweepable
+      if (schedule === undefined || cut === undefined || sweep === undefined) return undefined
+      if (schedule.fee < sweep) return null
+      return registrationFloor(schedule, cut)
     },
-    scheduleFee: () => registrationImmutables().then((schedule) => schedule.fee),
+    scheduleFee: () =>
+      registrationImmutables().then((schedule) => {
+        if (schedule === undefined) throw new Error("registration schedule unreadable")
+        return schedule.fee
+      }),
   }
 }
 
@@ -390,27 +446,48 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
     getUserOpHash: (entryPoint, op) =>
       getUserOpHash(client, entryPoint, op as Parameters<typeof getUserOpHash>[2]),
     getAuthKeys: (account) => getAuthKeys(client, account),
-    readAuthKeys: (account, max) => readAuthKeysBounded(publicClient, account, max),
+    readAuthKeys: async (account, max) =>
+      (await readAuthKeysBounded(publicClient, account, max)).entries,
+    readAuthKeysCounted: (account, max) => readAuthKeysBounded(publicClient, account, max),
     getCode: (address) => publicClient.getCode({ address }),
+    readNamePortalRegistry: (namePortal) =>
+      publicClient.readContract({
+        address: namePortal,
+        abi: NamePortalAbi,
+        functionName: "NAME_REGISTRY",
+      }),
+    readFactoryImplementation: (accountFactory) =>
+      publicClient.readContract({
+        address: accountFactory,
+        abi: OxideAccountFactoryAbi,
+        functionName: "implementation",
+      }),
   }
 }
 
-/** `OxideAccount.authKeyCount`, then either the whole array (when it fits) or the first `max` by index. */
+/**
+ * `OxideAccount.authKeyCount`, then either the whole array (when it fits) or the first `max` by
+ * index. The count travels back so the caller can tell a full read from a truncated one; a whole
+ * array that grew past `max` between the two reads is reported by its own length and capped.
+ */
 async function readAuthKeysBounded(
   publicClient: PublicClient,
   account: Address,
   max: number,
-): Promise<readonly AuthKeyEntry[]> {
-  const count = Number(
+): Promise<BoundedAuthKeys> {
+  const authKeyCount = Number(
     await publicClient.readContract({
       address: account,
       abi: OxideAccountAbi,
       functionName: "authKeyCount",
     }),
   )
-  if (count === 0) return []
-  if (count <= max) return getAuthKeys(publicClient as Parameters<typeof getAuthKeys>[0], account)
-  return Promise.all(
+  if (authKeyCount === 0) return { entries: [], authKeyCount }
+  if (authKeyCount <= max) {
+    const all = await getAuthKeys(publicClient as Parameters<typeof getAuthKeys>[0], account)
+    return { entries: all.slice(0, max), authKeyCount: all.length }
+  }
+  const entries = await Promise.all(
     Array.from({ length: max }, (_, index) =>
       publicClient.readContract({
         address: account,
@@ -420,6 +497,7 @@ async function readAuthKeysBounded(
       }),
     ),
   )
+  return { entries, authKeyCount }
 }
 
 /**

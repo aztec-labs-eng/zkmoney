@@ -10,18 +10,30 @@ import {
   sandboxManifest,
   sandboxTuple,
 } from "./sandboxManifest.js"
-import { accountServiceSandboxEnv, envFile } from "./sandboxEnvFiles.js"
+import {
+  SANDBOX_GOLDEN_TICKET_THRESHOLD,
+  accountServiceSandboxEnv,
+  envFile,
+} from "./sandboxEnvFiles.js"
+import {
+  assertSandboxRegistrationPricing,
+  SANDBOX_FPC_FUNDING_CUT,
+  SANDBOX_REGISTRATION_EARNED_MIN,
+  SANDBOX_REGISTRATION_FEE,
+  SANDBOX_REGISTRATION_MIN,
+  type SandboxRegistrationAmounts,
+} from "./sandboxRegistration.js"
 import { getSchnorrAccountContractAddress } from "@aztec/accounts/schnorr"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { EthAddress as AztecEthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ContractInitializationStatus } from "@aztec/aztec.js/wallet"
-import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { EthAddress } from "@aztec/foundation/eth-address"
+import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import {
   SponsoredFPCContract,
   SponsoredFPCContractArtifact,
@@ -29,8 +41,7 @@ import {
 import {
   CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
-  REGISTRATION_FEE,
-  REGISTRATION_MIN,
+  REGISTRATION_ASK_DEPOSIT_TOTAL,
   SANDBOX_CLAIM_FPC_PASSWORD,
   SANDBOX_REGISTRATION_BENEFICIARY_ID,
   SERVICE_PORTS,
@@ -42,7 +53,8 @@ import {
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
 } from "@obsidion/sdk"
-import { ObsidionWalletTest as ObsidionWalletTestClass } from "@obsidion/sdk/test"
+import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
+export { createAztecDeploymentWallet }
 import {
   MockNitroValidatorAbi,
   MockNitroValidatorBytecode,
@@ -92,7 +104,7 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { SIPABroadcasterContract } from "../../../vendor/oxide/yarn-project/noir-contracts.js/dest/SIPABroadcaster.js"
+import { SIPABroadcasterContract } from "@oxide/noir-contracts.js/SIPABroadcaster"
 
 const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/
 
@@ -114,16 +126,43 @@ const DEFAULT_FEE_BENEFICIARY = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 const registrationSweepFee = () =>
   BigInt(env("OXIDE_SANDBOX_REGISTRATION_SWEEP_FEE", String(REGISTRATION_SWEEP_FEE)))
 
-/**
- * The registration schedule. The RegistrationController takes it as immutables, the account service
- * signs the same figures into every SignedTerms grant, and the wallet funds the sum of the two, so
- * one source keeps the three in step. The fee must clear `registrationSweepFee()`, or
- * `RegistrationController._checkPayment` reverts every sweep.
- */
 const registrationScheduleMin = () =>
-  BigInt(env("OXIDE_SANDBOX_REGISTRATION_MIN", String(REGISTRATION_MIN)))
+  BigInt(env("OXIDE_SANDBOX_REGISTRATION_MIN", String(SANDBOX_REGISTRATION_MIN)))
 const registrationScheduleFee = () =>
-  BigInt(env("OXIDE_SANDBOX_REGISTRATION_FEE", String(REGISTRATION_FEE)))
+  BigInt(env("OXIDE_SANDBOX_REGISTRATION_FEE", String(SANDBOX_REGISTRATION_FEE)))
+const registrationEarnedMin = () =>
+  BigInt(env("OXIDE_SANDBOX_REGISTRATION_EARNED_MIN", String(SANDBOX_REGISTRATION_EARNED_MIN)))
+const registrationEarnedFee = () => registrationSweepFee()
+const registrationAsk = () =>
+  BigInt(env("OXIDE_SANDBOX_REGISTRATION_ASK", String(REGISTRATION_ASK_DEPOSIT_TOTAL.standard)))
+const registrationEarnedAsk = () =>
+  BigInt(
+    env("OXIDE_SANDBOX_REGISTRATION_EARNED_ASK", String(REGISTRATION_ASK_DEPOSIT_TOTAL.earned_tag)),
+  )
+
+/** The env-resolved schedules and asks the pricing check is built from. */
+const registrationAmounts = (): SandboxRegistrationAmounts => ({
+  min: registrationScheduleMin(),
+  fee: registrationScheduleFee(),
+  ask: registrationAsk(),
+  earnedMin: registrationEarnedMin(),
+  sweepFee: registrationEarnedFee(),
+  earnedAsk: registrationEarnedAsk(),
+})
+
+/** Direct then email — the order `paylinkClassIds` and ACCOUNT_GOLDEN_TICKET_CLASS_IDS share. */
+async function sandboxPaylinkClassIds(): Promise<[string, string]> {
+  const [direct, email] = await Promise.all([
+    getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect),
+    getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkEmail),
+  ])
+  const [directClass, emailClass] = await Promise.all([
+    getContractClassFromArtifact(direct),
+    getContractClassFromArtifact(email),
+  ])
+  return [directClass.id.toString(), emailClass.id.toString()]
+}
+
 const DEFAULT_RESOLVER_L2_ACCOUNT_SECRET =
   "0x1111111111111111111111111111111111111111111111111111111111111111"
 const DEFAULT_RESOLVER_L2_ACCOUNT_SALT =
@@ -673,42 +712,6 @@ export async function ensureSandboxResolver(params: {
   )
 }
 
-export async function createAztecDeploymentWallet(aztecNodeUrl: string): Promise<{
-  node: ReturnType<typeof createAztecNodeClient>
-  wallet: any
-  from: any
-  paymentMethod: Awaited<ReturnType<typeof getSponsoredFeePaymentMethod>>
-}> {
-  const node = createAztecNodeClient(aztecNodeUrl)
-  const nodeInfo = await node.getNodeInfo()
-  const wallet = await ObsidionWalletTestClass.create(node, {
-    dataDirectory: `pxe-oxide-sandbox-${Date.now()}`,
-    proverEnabled: nodeInfo.realProofs,
-  })
-  const accountsData = await getInitialTestAccountsData()
-  const accounts = await Promise.all(
-    accountsData.map(async (accountData) => {
-      const manager = await wallet.createSchnorrAccount(
-        accountData.secret,
-        accountData.salt,
-        accountData.signingKey,
-        accountData.type,
-      )
-      const completeAddress = await manager.getCompleteAddress()
-      return manager.getAccountContract().getAccount(completeAddress)
-    }),
-  )
-  await wallet.setAccounts(accounts)
-  await wallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
-  await wallet.pxe.registerContract(await getSponsoredFPCInstance())
-  return {
-    node,
-    wallet,
-    from: accounts[0],
-    paymentMethod: await getSponsoredFeePaymentMethod(wallet.pxe),
-  }
-}
-
 /**
  * Node-publish the canonical SponsoredFPC so services that resolve it via `node.getContract` find
  * it — the resolver-service's broadcaster builds an ephemeral PXE and fetches the FPC instance from
@@ -811,6 +814,7 @@ async function deploySharedContracts(c: {
         "every registration sweep would revert with RegistrationController__FeeBelowRelayerFee",
     )
   }
+  assertSandboxRegistrationPricing(registrationAmounts())
   const {
     nameRegistry: registry,
     accountMetadataRegistry,
@@ -1027,10 +1031,9 @@ export async function deployLocalOxideSandbox(params: {
     owner,
     pool,
     // The portal skims a cut of deposits/withdrawals to an L1 FPCFunder that tops up the ClaimFPC.
-    // Sandbox refuels the FPC directly, so the funder is an unused EOA and the cut stays zero --
-    // deposited amounts arrive whole, matching what the sandbox suites assert.
+    // Sandbox refuels the FPC directly, so the funder is an unused EOA.
     fpcFunder: EthAddress.fromString(ZERO_L1),
-    fpcFundingCut: 0n,
+    fpcFundingCut: SANDBOX_FPC_FUNDING_CUT,
     certManager,
     nitroValidator: EthAddress.fromString(shared.nitroValidator),
     underlying: EthAddress.fromString(token),
@@ -1273,13 +1276,18 @@ is already set, it skips deployment and only writes config from those supplied a
           ),
           // The controller itself reaches the service through the sandbox manifest; with one
           // present the standard SignedTerms schedule is required (no silent-free fallback) —
-          // quote the same min/fee the controller was deployed with, and the reduced schedule at
+          // quote the same min/fee the controller was deployed with, and the earned schedule at
           // the sweep fee the RegistrationSIPA was deployed with.
-          registrationTerms: outputs.registrationController
+          registrationTerms: outputs.registrationController ? registrationAmounts() : undefined,
+          goldenTicket: outputs.l2Token
             ? {
-                min: String(registrationScheduleMin()),
-                fee: String(registrationScheduleFee()),
-                sweepFee: String(registrationSweepFee()),
+                threshold: env(
+                  "OXIDE_SANDBOX_GOLDEN_TICKET_THRESHOLD",
+                  SANDBOX_GOLDEN_TICKET_THRESHOLD,
+                ),
+                token: outputs.l2Token,
+                classIds: (await sandboxPaylinkClassIds()).join(","),
+                nodeUrl: aztecNodeUrl,
               }
             : undefined,
         }),
@@ -1299,7 +1307,7 @@ is already set, it skips deployment and only writes config from those supplied a
         // Sandbox baseline is deposits-only (no enclave yet); run.sh passes --modes explicitly and
         // the relayer reads the subsidy managers from the pinned entry — this value just documents
         // the default.
-        OXIDE_RELAYER_MODES: "deposits,l1-operations",
+        OXIDE_RELAYER_MODES: "l1-operations",
         OXIDE_RELAYER_ALLOW_UNPROFITABLE: "true",
         L1_PRIVATE_KEY: env("L1_PRIVATE_KEY", DEFAULT_RELAYER_KEY),
       }),
@@ -1313,6 +1321,7 @@ is already set, it skips deployment and only writes config from those supplied a
         OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS: outputs.registry,
         OXIDE_RESOLVER_ADDRESS: outputs.sipaResolver,
         OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS: outputs.sipaFactory,
+        OXIDE_RESOLVER_OPERATION_EXECUTOR: outputs.operationExecutor,
         OXIDE_RESOLVER_SIPA_BROADCASTER_ADDRESS: outputs.l2SipaBroadcaster,
         OXIDE_RESOLVER_L2_ACCOUNT_SECRET: env(
           "OXIDE_RESOLVER_L2_ACCOUNT_SECRET",

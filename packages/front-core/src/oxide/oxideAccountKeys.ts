@@ -24,8 +24,6 @@ import { privateKeyToAccount } from "viem/accounts"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { OXIDE_L1_BOOTSTRAP_KEY_LABEL } from "@obsidion/core/constants"
 
-import { consentDigest } from "./oxideRegistrationData"
-
 /** Aztec `Fr` (or any field element); only `.toString()` (0x-hex) is used, matching oxide. */
 export interface FieldLike {
   toString(): string
@@ -65,34 +63,6 @@ export function deriveBootstrapKey(masterSecret: FieldLike): PrivateKeyAccount {
   return privateKeyToAccount(
     bytes32(deriveScalar(masterSecret, OXIDE_L1_BOOTSTRAP_KEY_LABEL, secp256k1.CURVE.n)),
   )
-}
-
-/**
- * The registration consent signature: the owner's bootstrap key signs `consentDigest` over the
- * identity record, the chain, the AccountMetadataRegistry, and the settling SIPA
- * (registration-fee.md §SIPA). The controller recovers this key and requires
- * `FACTORY.predictAccountAddress(key) == owner`, so the identity a relayer submits is the one the
- * owner consented to.
- *
- * `sipa` must be the address the payer was sent to: the controller checks it against its own
- * caller, so a consent signed for one clone cannot settle from another.
- *
- * `accountMetadataRegistry` is the live `NameRegistry.accountMetadataRegistry()` — see
- * {@link ./oxideRegistrationData.consentDigest} for why it must be read on chain.
- *
- * A RAW ECDSA signature over the digest (no EIP-191/712 prefix): the contract calls
- * `ECDSA.recover(consentDigest, consentSig)` on the bare hash. `bootstrap.sign({ hash })` produces
- * exactly that. Deterministic in the inputs, so a resumed flow re-signs the identical bytes.
- */
-export async function signRegistrationConsent(
-  masterSecret: FieldLike,
-  recordData: Hex,
-  chainId: number | bigint,
-  accountMetadataRegistry: Hex,
-  sipa: Hex,
-): Promise<Hex> {
-  const bootstrap = deriveBootstrapKey(masterSecret)
-  return bootstrap.sign({ hash: consentDigest(recordData, chainId, accountMetadataRegistry, sipa) })
 }
 
 /**

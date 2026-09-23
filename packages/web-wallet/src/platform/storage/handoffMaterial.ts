@@ -1,10 +1,12 @@
 /**
- * Key material the campaign bridge leaves for a hand-off to take: the passkey it derived from and
- * every PRF candidate it evaluated, as 0x-prefixed hex. `derivedAt` is the campaign's own stamp,
- * stored as received, so a re-post cannot refresh it. Global key by design; it never touches the
- * active pointers, and only a hand-off naming its credential takes it, once. No-ops without
+ * Key material the campaign bridge leaves for a hand-off to take: the passkey it derived from,
+ * every PRF candidate it evaluated, as 0x-prefixed hex, and the transports the passkey's creation
+ * reported when the campaign had them. `derivedAt` is the campaign's own stamp, stored as
+ * received, so a re-post cannot refresh it. Global key by design; it never touches the active
+ * pointers, and only a hand-off naming its credential takes it, once. No-ops without
  * `localStorage`.
  */
+import { isTransportList } from "@obsidion/passkey-web"
 import { withWebLock } from "./webLock"
 
 const HANDOFF_KEY = "webwallet.handoff"
@@ -18,6 +20,7 @@ export type HandoffMaterial = {
   credentialId: string
   pubkeyHex: string
   candidates: { first?: string; second?: string }
+  transports?: readonly string[]
 }
 
 /** Material older than this at the attempt is refused unread. */
@@ -37,13 +40,15 @@ export function readHandoffMaterial(): HandoffMaterial | null {
     const candidates = parsed.candidates ?? {}
     const first = isHex(candidates.first, 32) ? candidates.first : undefined
     const second = isHex(candidates.second, 32) ? candidates.second : undefined
+    const transports = parsed.transports
     if (
       parsed.v === 1 &&
       typeof parsed.derivedAt === "number" &&
       typeof parsed.rpId === "string" &&
       typeof parsed.credentialId === "string" &&
       isHex(parsed.pubkeyHex, 64) &&
-      (first || second)
+      (first || second) &&
+      (transports === undefined || isTransportList(transports))
     ) {
       return {
         v: 1,
@@ -52,6 +57,7 @@ export function readHandoffMaterial(): HandoffMaterial | null {
         credentialId: parsed.credentialId,
         pubkeyHex: parsed.pubkeyHex,
         candidates: { ...(first ? { first } : {}), ...(second ? { second } : {}) },
+        ...(transports ? { transports } : {}),
       }
     }
   } catch {
@@ -112,10 +118,16 @@ function stampIsLive(derivedAt: number, now: number): boolean {
  * Remove material no hand-off can take any more, so a post nobody followed does not sit in
  * storage. Run once at boot; live material is left for the hand-off it belongs to.
  */
-export function sweepExpiredHandoffMaterial(now: number = Date.now(), rpId?: string): Promise<void> {
+export function sweepExpiredHandoffMaterial(
+  now: number = Date.now(),
+  rpId?: string,
+): Promise<void> {
   return withWebLock(HANDOFF_KEY, async () => {
     const material = readHandoffMaterial()
-    if (material && (!stampIsLive(material.derivedAt, now) || (rpId !== undefined && material.rpId !== rpId))) {
+    if (
+      material &&
+      (!stampIsLive(material.derivedAt, now) || (rpId !== undefined && material.rpId !== rpId))
+    ) {
       clearHandoffMaterial()
     }
   })

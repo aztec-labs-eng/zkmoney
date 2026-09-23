@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { quotedDepositFee } from "@obsidion/core/constants"
 import {
   SIPADepositStore,
-  type SIPADepositRecord,
   useAztecContext,
   useCachedRecords,
   useContractServiceContext,
@@ -21,6 +19,7 @@ import { buildErc20TransferUriWithoutAmount } from "../requests/eip681"
 import { DepositFromWalletModal, type SentDeposit } from "./DepositFromWalletModal"
 import { DepositQrSheet } from "./DepositQrSheet"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { isDemoMode } from "../../dev/demoFlag"
 import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
 import {
   depositTokensFor,
@@ -28,6 +27,7 @@ import {
   type DepositDisplayFacts,
   type DepositTokenOption,
 } from "./loadDepositFacts"
+import { sentDepositRecord } from "./sentDepositRecord"
 import { useL1Wallet } from "./l1Wallet"
 import { readL1TokenBalance } from "./l1DepositTokenBalance"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -57,34 +57,11 @@ function friendlyError(e: unknown): string {
   return msg
 }
 
-/**
- * Display-only stand-in for the record note discovery has not created yet. It carries the quoted
- * total and the portal's share of it, so `depositAmounts` reproduces what the user was charged.
- */
-function pendingDepositRecord(
-  sent: SentDeposit,
-  l1ChainId: number,
-  facts: DepositDisplayFacts,
-): SIPADepositRecord {
-  return {
-    sipaAddress: sent.address,
-    phase: "funding",
-    amount: sent.amount,
-    fee: quotedDepositFee(facts.sweepFeeAtomic, facts.fpcFundingCutAtomic).toString(),
-    fpcFundingCut: facts.fpcFundingCutAtomic.toString(),
-    tokenSymbol: sent.tokenSymbol,
-    l1ChainId,
-    startTime: Date.now(),
-    fundingTxHash: sent.txHash,
-    walletName: sent.walletName,
-    walletAddress: sent.walletAddress,
-    // Note fields are unknown until discovery; this view never reaches the store.
-    recipientL2Address: "",
-    messageSecret: "",
-    recipientHash: "",
-    recoveryAddress: "",
-  }
-}
+/** The Fee row while the quote is still being read. */
+export const QUOTE_PENDING = "Checking\u2026"
+
+/** What to do when the fee read failed and the funding controls are held. */
+export const FEE_UNAVAILABLE_NOTE = "Use Retry above to load the fee and continue."
 
 /**
  * Deposit: generate a single-use SIPA address for THIS wallet's `<tag>.<ensDomain>` and hand it to
@@ -101,6 +78,8 @@ export function DepositScreen() {
   const { obsidionWallet } = useAztecContext()
   const { contractService } = useContractServiceContext()
   const gateway = getSipaDepositGateway()
+  const { l1ChainId, l1RpcUrl, network, oxideProfile } = getConfig()
+  const manifestUrl = oxideProfile.manifestUrl
 
   const [deposit, setDeposit] = useState<DepositAddress>()
   const [stage, setStage] = useState<DepositStage>()
@@ -108,7 +87,7 @@ export function DepositScreen() {
   // buy a second derivation.
   const [generating, setGenerating] = useState(false)
   const busy = useUserFlowActive()
-  const l1 = useL1Wallet({ expectedChainId: getConfig().l1ChainId, rpcUrl: getConfig().l1RpcUrl })
+  const l1 = useL1Wallet({ expectedChainId: l1ChainId, rpcUrl: l1RpcUrl })
   // Desktop launcher: no wallet extension, the transfer is approved in the default browser.
   const bridgeMode = isDesktopL1SubmitActive()
   const canFund = bridgeMode || !!l1.account
@@ -117,6 +96,8 @@ export function DepositScreen() {
   const [warning, setWarning] = useState<"copy" | "qr">()
   const [showQr, setShowQr] = useState(false)
   const [fundOpen, setFundOpen] = useState(false)
+  // A funding click made while disconnected, waiting on the wallet the picker is asking for.
+  const [fundOnConnect, setFundOnConnect] = useState(false)
   // After the wallet broadcasts a deposit the detail sheet tracks it: a client-side `funding` view
   // until note discovery creates the store record, then that record as it advances.
   const [sent, setSent] = useState<SentDeposit>()
@@ -125,25 +106,61 @@ export function DepositScreen() {
   const stored = sent
     ? records.find((r) => r.sipaAddress.toLowerCase() === sent.address.toLowerCase())
     : undefined
-  const tokens = depositTokensFor(getConfig().network)
+  const tokens = depositTokensFor(network)
   const [token, setToken] = useState<DepositTokenOption>(tokens[0])
   const [pickerOpen, setPickerOpen] = useState(false)
   const [disclaimer, setDisclaimer] = useState(() => !isDepositPrivacyDisclaimerHidden())
   const [facts, setFacts] = useState<DepositDisplayFacts>()
+  const [factsFailed, setFactsFailed] = useState(false)
+  const [factsAttempt, setFactsAttempt] = useState(0)
   const fee = facts?.fee
   const manifestToken = facts?.token
-  const sentRecord =
-    stored ?? (sent && facts ? pendingDepositRecord(sent, getConfig().l1ChainId, facts) : undefined)
+  const sentRecord = sent ? sentDepositRecord(sent, stored, l1ChainId, facts) : undefined
   const { copied, copy } = useCopy()
+  // Without the fee nothing may be funded: the wallet path would charge amount + 0 while the pool
+  // still takes the real fee. Show/Copy/Deposit stay disabled until it loads.
+  const quoteFailed = fee == null && factsFailed
+  const quoteLoading = fee == null && !factsFailed
+  const reloadFacts = () => setFactsAttempt((n) => n + 1)
 
   useEffect(() => {
     fireEvent("deposit_sheet_opened")
-    void loadDepositDisplayFacts()
-      .then(setFacts)
-      // Without the fee nothing may be funded: the wallet path would charge amount + 0 while the
-      // pool still takes the real fee. Show/Copy/Deposit stay disabled until it loads.
-      .catch((e) => showReportableError(e, "deposit:facts"))
   }, [])
+
+  // Both halves of the quote are per-deployment immutables, so the read is redone only on Retry
+  // and when the deployment behind it changes.
+  useEffect(() => {
+    let stale = false
+    setFactsFailed(false)
+    void loadDepositDisplayFacts()
+      .then((next) => {
+        if (!stale) setFacts(next)
+      })
+      .catch((e) => {
+        if (stale) return
+        console.warn("[deposit] fee quote failed:", e)
+        fireEvent("action_failed", { action: "deposit:facts", code: failureCode(e) })
+        setFactsFailed(true)
+      })
+    return () => {
+      stale = true
+    }
+  }, [factsAttempt, l1RpcUrl, l1ChainId, manifestUrl])
+
+  // Dev demo: the fixture address stands in for a derived one. `import.meta.env.DEV` is a
+  // build-time literal, so a production build drops this body and the dynamic import with it.
+  useEffect(() => {
+    if (!import.meta.env.DEV || !isDemoMode() || claiming || deposit || !handle) return
+    let stale = false
+    void import("../../dev/demoDeposit")
+      .then(({ demoDepositAddress }) => {
+        if (!stale) setDeposit(demoDepositAddress(handle))
+      })
+      .catch(() => {})
+    return () => {
+      stale = true
+    }
+  }, [claiming, deposit, handle])
 
   // A pooled pre-broadcast address costs nothing to show — no proof, no passkey, the sponsored
   // slot was spent at fill time — so it appears on open. Popping consumes the entry, so the next
@@ -223,6 +240,28 @@ export function DepositScreen() {
       })
   }, [gateway, handle, obsidionWallet, contractService])
 
+  /** Open the funding sheet. Funding needs the address the user is shown, so derive one first. */
+  const beginFunding = useCallback(() => {
+    if (fee == null) return
+    if (deposit) return setFundOpen(true)
+    if (!generating) void resolveAddress().then((ok) => ok && setFundOpen(true))
+  }, [fee, deposit, generating, resolveAddress])
+
+  // `l1.connect` only opens the wallet picker; the account lands renders later, so the click that
+  // asked to fund would otherwise stop at "Wallet connected" and need a second one. A picker that
+  // closes without a wallet takes the click with it, so a wallet connecting on its own later does
+  // not find it waiting. A successful pick cannot close the picker ahead of its account: wagmi
+  // stores the connection before RainbowKit reacts to it.
+  useEffect(() => {
+    if (!fundOnConnect) return
+    if (canFund) {
+      setFundOnConnect(false)
+      beginFunding()
+    } else if (!l1.pickerOpen) {
+      setFundOnConnect(false)
+    }
+  }, [fundOnConnect, canFund, l1.pickerOpen, beginFunding])
+
   const ready = !!deposit && !generating && fee != null
   const qrToken = token.address ?? manifestToken
 
@@ -232,6 +271,9 @@ export function DepositScreen() {
   useEffect(() => {
     // The connected-wallet path is tracked by its own detail sheet, not by leaving.
     if (!deposit || !qrToken || fundOpen || sent) return
+    // The demo's fake L1 reports a balance for every address, which would read as
+    // an instant external send.
+    if (import.meta.env.DEV && isDemoMode()) return
     let cancelled = false
     // Terminal: overlapping slow reads can both settle funded before the navigation unmounts us.
     let funded = false
@@ -338,8 +380,33 @@ export function DepositScreen() {
                 <hr className="ww-divider" />
                 <div className="ww-deposit__fact">
                   <span>Fee</span>
-                  <b>{fee ? usdFigure(fee) : "—"}</b>
+                  {quoteFailed ? (
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                      <b>Unavailable</b>
+                      <button
+                        type="button"
+                        className="zkm-btn-reset ww-deposit__link"
+                        data-testid="deposit-facts-retry"
+                        onClick={reloadFacts}
+                      >
+                        Retry
+                      </button>
+                    </span>
+                  ) : (
+                    <b data-testid="deposit-fee">
+                      {fee ? usdFigure(fee) : quoteLoading ? QUOTE_PENDING : "—"}
+                    </b>
+                  )}
                 </div>
+                {quoteFailed && (
+                  <p
+                    className="ww-deposit__note"
+                    data-testid="deposit-fee-unavailable"
+                    style={{ width: "100%", textAlign: "left" }}
+                  >
+                    {FEE_UNAVAILABLE_NOTE}
+                  </p>
+                )}
               </div>
               <div className="ww-deposit__input">
                 <span>Deposit address</span>
@@ -348,6 +415,7 @@ export function DepositScreen() {
                     type="button"
                     className="zkm-btn-reset ww-deposit__addr"
                     data-testid="deposit-address"
+                    disabled={!ready}
                     onClick={copyAddress}
                     title={deposit.address}
                   >
@@ -358,7 +426,7 @@ export function DepositScreen() {
                   <button
                     type="button"
                     className="zkm-btn-reset zkm-pressable ww-deposit__generate"
-                    disabled={generating || busy}
+                    disabled={generating || busy || fee == null}
                     onClick={resolveAddress}
                   >
                     {generating ? <Spinner size={12} /> : "Generate"}
@@ -408,12 +476,13 @@ export function DepositScreen() {
       <button
         type="button"
         className="zkm-btn-reset zkm-pressable ww-deposit__connect"
+        disabled={fee == null}
         onClick={() => {
-          if (!canFund) return void l1.connect()
-          if (fee == null) return
-          if (deposit) return setFundOpen(true)
-          // Funding needs the address the user is shown; the sheet opens once it exists.
-          if (!generating) void resolveAddress().then((ok) => ok && setFundOpen(true))
+          if (!canFund) {
+            setFundOnConnect(true)
+            return void l1.connect()
+          }
+          beginFunding()
         }}
       >
         <span className="ww-deposit__connect-icon">
@@ -431,7 +500,7 @@ export function DepositScreen() {
             {l1.account
               ? shortAddr(l1.account)
               : bridgeMode
-              ? "Approve the transfer in your regular browser"
+              ? "Approve the transfer in your browser"
               : "Use WalletConnect, Rainbow, or MetaMask"}
           </span>
         </span>
@@ -487,7 +556,7 @@ export function DepositScreen() {
           address={deposit.address}
           paymentUri={buildErc20TransferUriWithoutAmount({
             token: qrToken,
-            chainId: getConfig().l1ChainId,
+            chainId: l1ChainId,
             to: deposit.address,
           })}
           copied={copied}

@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import { formatUnits, type Address } from "viem"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { SIPADepositStore, type PendingRegistrationRecord } from "@obsidion/front-core"
@@ -8,15 +8,21 @@ import { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal
 import { useFundingTransfer } from "./registrationFunding"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp, usdFigure } from "../../ui/format"
+import { DETECTING_AMOUNT } from "../../ui/screens/activityView"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useDepositAdmission } from "../identity/admission"
 import {
+  quotedRegistrationKind,
   recordRegistrationDeposit,
   registrationDepositCredit,
   registrationDepositGross,
-  signedRegistrationAmounts,
+  registrationQuote,
+  scheduleForRecord,
+  signedWithoutSchedule,
+  useChainReadRetry,
+  useDepositSkim,
   useSweepDeductions,
-  useRegistrationAmounts,
+  useRegistrationSchedule,
   useRegistrationTerms,
 } from "./registrationTerms"
 import { registrationRecordForSipa } from "./registrationSweep"
@@ -27,6 +33,9 @@ import {
 import { formatTokenAmount } from "./steps/DepositTermsRows"
 import { useDepositWatch } from "./useDepositWatch"
 import { getPendingStore } from "./webRegistration"
+
+/** The feed's placeholder, re-exported: the registration surfaces speak the same words as the rail. */
+export { DETECTING_AMOUNT }
 
 /**
  * The tag a SIPA deposit registered, when the address is one of this wallet's registration SIPAs —
@@ -108,7 +117,17 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     }
   }, [record])
   const terms = useRegistrationTerms(record?.account, record?.tag)
-  const amounts = useRegistrationAmounts(config, record !== null)
+  const [readAttempt, setReadAttempt] = useState(0)
+  const retryReads = useCallback(() => setReadAttempt((n) => n + 1), [])
+  const unsignedFallback = signedWithoutSchedule(terms)
+  // The detail this row opens is priced off the same reads, so they are held here and handed down.
+  const sweepFee = useDepositSkim(config, record !== null, readAttempt)
+  const chainAmounts = useRegistrationSchedule(
+    config,
+    record !== null && unsignedFallback,
+    readAttempt,
+    sweepFee,
+  )
   // Before the sweep the address still holds the deposit; after it, the stamped terms or the
   // funding transfer do.
   const live = useDepositWatch(
@@ -121,49 +140,86 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   useEffect(() => {
     if (record && live > 0n) recordRegistrationDeposit(record.account, record.tag, live)
   }, [record, live])
-  const funding = useFundingTransfer(record)
-  const deductions = useSweepDeductions(config, record?.depositToken)
+  const funding = useFundingTransfer(record, readAttempt)
+  const deductions = useSweepDeductions(config, record?.depositToken, undefined, readAttempt)
+  useChainReadRetry(
+    record !== null &&
+      ((unsignedFallback && chainAmounts === undefined) ||
+        deductions === undefined ||
+        funding === undefined ||
+        sweepFee === undefined),
+    retryReads,
+  )
   const [open, setOpen] = useState(false)
   if (!record) return null
   const gross = registrationDepositGross(
     live,
-    funding?.amount ?? 0n,
+    funding === undefined ? undefined : funding?.amount ?? 0n,
     terms?.depositAmount ? BigInt(terms.depositAmount) : 0n,
   )
   const seen =
     depositAdmitted ||
     record.phase === "confirmed" ||
-    gross > 0n ||
+    (gross ?? 0n) > 0n ||
     record.fundedAt !== undefined ||
     record.sweptAt !== undefined
   if (!seen) return null
   const decimals = tokenDecimalsForNetwork(config.network)
-  // Committed fee on the record wins; the schedule is only for pre-intent records. A waived tag
-  // still owes that fee (the relayer's cut).
-  const quoted = signedRegistrationAmounts(terms) ?? amounts
-  const feeOwed = record.fee !== undefined ? BigInt(record.fee) : quoted.fee
-  const quotedTotal = quoted.minimum + feeOwed
-  const covered = quotedTotal > 0n && gross >= quotedTotal
-  const credit = registrationDepositCredit({ gross, quotedTotal, feeOwed, deductions })
+  const committedFee = record.fee !== undefined ? BigInt(record.fee) : undefined
+  const amounts = unsignedFallback ? chainAmounts ?? undefined : undefined
+  // A schedule prices this record only while it names the fee the address committed to. Committed
+  // fee on the record wins; the schedule is only for pre-intent records. A waived tag still owes
+  // that fee (the relayer's cut).
+  const schedule = scheduleForRecord(terms, amounts, committedFee)
+  // Nothing prices this record and no read is outstanding, so no placeholder will be replaced. The
+  // row names what was deposited instead.
+  const scheduleUnavailable =
+    schedule === undefined && !(unsignedFallback && chainAmounts === undefined)
+  const feeOwed = committedFee ?? schedule?.fee
+  // Both figures wait on the kind: the floor decides whether the deposit is taken, the asked total
+  // is what a row still waiting for one quotes.
+  const kind = quotedRegistrationKind(terms?.feeWaived, schedule, deductions?.fpcCut)
+  const quote =
+    kind === undefined ? undefined : registrationQuote(schedule, kind, deductions?.fpcCut)
+  const floor = quote?.floor
+  const { credit, short } = registrationDepositCredit({
+    gross,
+    floor,
+    feeOwed,
+    fpcCut: deductions?.fpcCut,
+  })
+  // A short deposit credits nothing, so the row names what was deposited, unsigned, the way the
+  // rail's own rows name a deposit no sweep will move. An unpriceable one names it the same way.
   const amountLabel =
-    credit === undefined
+    credit !== undefined
+      ? credit > 0n
+        ? `+${usdFigure(formatUnits(credit, decimals))}`
+        : ""
+      : (short || scheduleUnavailable) && gross !== undefined && gross > 0n
+      ? usdFigure(formatUnits(gross, decimals))
+      : undefined
+  const feeLabel =
+    feeOwed === undefined
       ? undefined
-      : credit > 0n
-      ? `+${usdFigure(formatUnits(credit, decimals))}`
-      : ""
-  const feeLabel = `${formatTokenAmount(feeOwed, decimals, WALLET_TOKEN_SYMBOL)}${
-    terms?.feeWaived ? " (tag price waived)" : ""
-  }`
+      : `${formatTokenAmount(feeOwed, decimals, WALLET_TOKEN_SYMBOL)}${
+          terms?.feeWaived ? " (tag price waived)" : ""
+        }`
   const ts = record.fundedAt ?? record.startTime
   // Only a deposit the machine has not credited yet still needs the pay QR + address; once funded
   // the modal's facts take over.
   const pay =
-    record.phase === "awaiting_deposit" && record.fundedAt === undefined && !depositAdmitted
+    quote !== undefined &&
+    // A deployment that prices no registration a sweep could take has nothing to ask for.
+    !(unsignedFallback && chainAmounts === null) &&
+    record.phase === "awaiting_deposit" &&
+    record.fundedAt === undefined &&
+    !depositAdmitted
       ? {
           token: record.depositToken as Address,
           chainId: record.l1ChainId,
-          total: quotedTotal,
+          total: quote.total,
           tokenSymbol: WALLET_TOKEN_SYMBOL,
+          kind,
         }
       : undefined
   return {
@@ -174,7 +230,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
         counterparty={`@${record.tag}`}
         counterpartyBadge="Registration"
         timestamp={rowTimestamp(ts)}
-        amount={amountLabel ?? "Detecting amount…"}
+        amount={amountLabel ?? (scheduleUnavailable ? "" : DETECTING_AMOUNT)}
         statusLabel="Pending"
         avatarIcon="arrow-down-circle"
         onClick={() => setOpen(true)}
@@ -186,16 +242,18 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
         record={record}
         terms={terms}
         funding={funding}
+        sweepFee={sweepFee}
+        deductions={deductions}
         amount={amountLabel || "Deposit"}
-        deposited={gross > 0n ? formatTokenAmount(gross, decimals, WALLET_TOKEN_SYMBOL) : undefined}
-        feeLabel={feeLabel}
-        skimLabel={
-          covered && deductions && deductions.skim > feeOwed
-            ? formatTokenAmount(deductions.skim, decimals, WALLET_TOKEN_SYMBOL)
+        deposited={
+          gross !== undefined && gross > 0n
+            ? formatTokenAmount(gross, decimals, WALLET_TOKEN_SYMBOL)
             : undefined
         }
+        feeLabel={feeLabel}
         cutLabel={
-          covered && deductions && deductions.fpcCut > 0n
+          // The cut is taken off a credited deposit; a short one is never charged it.
+          credit !== undefined && deductions !== undefined && deductions.fpcCut > 0n
             ? formatTokenAmount(deductions.fpcCut, decimals, WALLET_TOKEN_SYMBOL)
             : undefined
         }

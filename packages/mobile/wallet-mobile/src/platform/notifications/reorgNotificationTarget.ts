@@ -21,11 +21,6 @@ function isReorgTarget(target: AppNotificationEntry["target"]): target is ReorgN
  */
 export function buildReorgTxDetailDTO(tx: Transaction): NativeTxDetailDTO {
   const token = (tx as { token?: { amount: number; symbol: string } }).token
-  // BaseTransaction.kind is wider than the DTO's flowKind union.
-  const flowKind =
-    tx.kind === "send" || tx.kind === "withdraw" || tx.kind === "paylink-create"
-      ? tx.kind
-      : undefined
   return {
     id: tx.txHash,
     kind: "transferSent",
@@ -35,7 +30,6 @@ export function buildReorgTxDetailDTO(tx: Transaction): NativeTxDetailDTO {
     transactionId: tx.txHash,
     state: { kind: tx.status === "pending" ? "pending" : "completed" },
     steps: [],
-    flowKind,
     highLevelStatus:
       tx.status === "failed" ? "failed" : tx.status === "success" ? "successful" : "pending",
     bottomAction: "none",

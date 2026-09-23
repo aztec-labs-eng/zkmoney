@@ -8,6 +8,8 @@ import {
 import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
 import { SharePaylinkModal } from "../requests/SharePaylinkModal"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { useAwaitingDepositRecord } from "../onboarding/RegistrationDepositPrompt"
+import { openActivationPrompt } from "../onboarding/activationPrompt"
 import { RequestContactModal } from "./RequestContactModal"
 import { RequestPaylinkModal } from "./RequestPaylinkModal"
 import { recentContacts } from "./receiveView"
@@ -24,6 +26,8 @@ export function ReceiveScreen() {
   const [paylinkOpen, setPaylinkOpen] = useState(false)
   const [minted, setMinted] = useState<MintedRequestLink>()
   const [requesting, setRequesting] = useState<ContactRowData>()
+  // A request names the tag as payee, so until the name is activated the way on is the deposit.
+  const awaitingActivation = useAwaitingDepositRecord() !== null
 
   return (
     <div className="ww-panel ww-panel--entry">
@@ -36,7 +40,7 @@ export function ReceiveScreen() {
         <button
           type="button"
           className="zkm-btn-reset zkm-pressable ww-send-option"
-          onClick={() => setPaylinkOpen(true)}
+          onClick={() => (awaitingActivation ? openActivationPrompt() : setPaylinkOpen(true))}
         >
           <span className="ww-send-option__body">
             <span className="ww-send-option__icon">
@@ -44,9 +48,7 @@ export function ReceiveScreen() {
             </span>
             <span className="ww-send-option__text">
               <span>Request via paylink</span>
-              <span>
-                Generate a shareable paylink. You can receive from anyone, no account needed.
-              </span>
+              <span>Generate a shareable paylink. Anyone can pay you, no account needed.</span>
             </span>
           </span>
           <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
@@ -73,8 +75,9 @@ export function ReceiveScreen() {
               ))}
             </div>
           ) : (
-            <span className="ww-contacts__label">
-              No contacts yet — find friends by their @tag from the Contacts page.
+            <span className="ww-contacts__label ww-contacts__empty">
+              No contacts inside of zk.money yet. Direct requests can only go to a @tag, or use a
+              paylink above.
             </span>
           )}
           <button

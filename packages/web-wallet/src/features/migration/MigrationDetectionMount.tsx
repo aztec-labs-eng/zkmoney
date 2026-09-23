@@ -161,12 +161,13 @@ export function MigrationDetectionMount() {
 
   if (repointed && !repointDismissed) {
     return (
-      <div className="ww-modal-overlay" onClick={() => setRepointDismissed(true)}>
-        <div
-          className="ww-modal"
-          data-testid="migration-repoint-modal"
-          onClick={(e) => e.stopPropagation()}
-        >
+      <Modal
+        variant="bare"
+        label="New deployment"
+        className="ww-modal--migration"
+        onClose={() => setRepointDismissed(true)}
+      >
+        <div data-testid="migration-repoint-modal">
           <h2>New deployment</h2>
           <p>A new deployment is live. Reload to migrate your funds.</p>
           <button type="button" onClick={() => setRepointDismissed(true)}>
@@ -176,7 +177,7 @@ export function MigrationDetectionMount() {
             Reload
           </button>
         </div>
-      </div>
+      </Modal>
     )
   }
 

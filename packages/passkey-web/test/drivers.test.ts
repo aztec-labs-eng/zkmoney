@@ -780,6 +780,53 @@ describe("runPasskeyAssertion", () => {
     expect(phases).toEqual(["asserted"])
   })
 
+  it("laptop: with the local route allowed, its own answer passes; a hybrid-only record sends no transports", async () => {
+    const ceremony = new FakePasskeyCeremony({ route: "local" })
+    const created = await ceremony.create({
+      rpId: "localhost",
+      rpName: "zk.money",
+      userName: "@alice",
+      prfFirstSalt: new Uint8Array(32),
+    })
+    const raw = await runPasskeyAssertion(ceremony, {
+      posture: "laptop",
+      rpId: "localhost",
+      challenge: CHALLENGE,
+      credentialIds: [created.credentialId],
+      transports: ["hybrid"],
+      localAllowed: true,
+    })
+    expect(raw.authenticatorAttachment).toBe("platform")
+    // The bound slot for a local answer, so the anchors have a candidate to check.
+    expect(candidatesFrom(raw).second).toBeDefined()
+    // No restriction: a hybrid-only record must not exclude the device's own copy.
+    expect(ceremony.assertRequests[0]!.transports).toBeUndefined()
+    // No security key named, so a manager's extension may answer for the synced copy.
+    expect(ceremony.assertRequests[0]!.hints).toEqual(["client-device"])
+  })
+
+  it("laptop: the local route with suppressed hints sends neither hints nor transports and still passes", async () => {
+    const ceremony = new FakePasskeyCeremony({ route: "local" })
+    const created = await ceremony.create({
+      rpId: "localhost",
+      rpName: "zk.money",
+      userName: "@alice",
+      prfFirstSalt: new Uint8Array(32),
+    })
+    const raw = await runPasskeyAssertion(ceremony, {
+      posture: "laptop",
+      rpId: "localhost",
+      challenge: CHALLENGE,
+      credentialIds: [created.credentialId],
+      transports: ["hybrid"],
+      laptopHints: null,
+      localAllowed: true,
+    })
+    expect(candidatesFrom(raw).second).toBeDefined()
+    expect(ceremony.assertRequests[0]!.transports).toBeUndefined()
+    expect(ceremony.assertRequests[0]!.hints).toBeUndefined()
+  })
+
   it("waits for the observer before checking the route", async () => {
     const ceremony = new FakePasskeyCeremony({ route: "local" })
     await ceremony.create({

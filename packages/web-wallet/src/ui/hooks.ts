@@ -26,12 +26,18 @@ export function useNextRoute(): string | undefined {
   return (state as { next?: string } | null)?.next
 }
 
-/** Busy state around a screen action; failures open the reportable error modal and reach analytics. */
+/**
+ * Busy state around a screen action; failures open the reportable error modal and reach analytics.
+ * `busy` follows the latest run: an earlier run that settles while a newer one is still going
+ * (an attempt aborted and restarted) does not clear it.
+ */
 export function useAsyncAction() {
   const [busy, setBusy] = useState(false)
+  const latest = useRef(0)
 
   const run = useCallback(
     async (fn: () => Promise<void>, actionName?: string, reportContext?: string) => {
+      const mine = ++latest.current
       setBusy(true)
       try {
         await fn()
@@ -41,7 +47,7 @@ export function useAsyncAction() {
         showReportableError(e, reportContext ?? actionName ?? "action")
         if (actionName) fireEvent("action_failed", { action: actionName, code: failureCode(e) })
       } finally {
-        setBusy(false)
+        if (latest.current === mine) setBusy(false)
       }
     },
     [],

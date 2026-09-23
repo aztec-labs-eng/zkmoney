@@ -38,7 +38,6 @@ export function buildPaylinkClaimTxDetailDTO(tx: PaylinkTransaction): NativeTxDe
     transactionId: tx.txHash,
     state: { kind: "completed" },
     steps: [],
-    flowKind: "paylink-create",
     highLevelStatus: "successful",
     bottomAction: "none",
     paylink,

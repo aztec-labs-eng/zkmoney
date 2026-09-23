@@ -7,7 +7,7 @@ import { resetDemoFlagForTests } from "../src/dev/demoFlag"
 const loadWalletIdentity = vi.fn()
 vi.mock("../src/features/identity/walletIdentity", () => ({ loadWalletIdentity }))
 const useSponsoredRailPending = vi.fn()
-vi.mock("../src/features/onboarding/registrationRail", () => ({ useSponsoredRailPending }))
+vi.mock("../src/features/onboarding/sponsoredRailReadiness", () => ({ useSponsoredRailPending }))
 const claimSponsorContext = vi.fn()
 vi.mock("../src/features/onboarding/claimSponsorship", () => ({ claimSponsorContext }))
 let wallet: { node: object } | null
@@ -20,9 +20,12 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useContractServiceContext: () => ({ contractService }),
 }))
 
-const registrationRail = await vi.importActual<
-  typeof import("../src/features/onboarding/registrationRail")
->("../src/features/onboarding/registrationRail")
+const registrationRail = await vi.importActual<typeof import("../src/features/onboarding/registrationRail")>(
+  "../src/features/onboarding/registrationRail",
+)
+const sponsoredRailReadiness = await vi.importActual<
+  typeof import("../src/features/onboarding/sponsoredRailReadiness")
+>("../src/features/onboarding/sponsoredRailReadiness")
 
 const { NameGate } = await import("../src/App")
 
@@ -123,11 +126,13 @@ describe("name gate on the sponsored routes", () => {
   it("never mounts the deposit introduction while checking registration or waiting for its sweep", async () => {
     vi.useFakeTimers()
     loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
-    useSponsoredRailPending.mockImplementation(registrationRail.useSponsoredRailPending)
+    useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
     let rejectCheck!: (reason: unknown) => void
-    claimSponsorContext.mockReturnValueOnce(new Promise((_, reject) => {
-      rejectCheck = reject
-    }))
+    claimSponsorContext.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        rejectCheck = reject
+      }),
+    )
     const depositMounted = vi.fn()
     function DepositIntroduction() {
       depositMounted()
@@ -164,11 +169,13 @@ describe("name gate on the sponsored routes", () => {
 
   it("opens a registered account's flow after the initial check succeeds", async () => {
     loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
-    useSponsoredRailPending.mockImplementation(registrationRail.useSponsoredRailPending)
+    useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
     let resolveCheck!: (value: unknown) => void
-    claimSponsorContext.mockReturnValueOnce(new Promise((resolve) => {
-      resolveCheck = resolve
-    }))
+    claimSponsorContext.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveCheck = resolve
+      }),
+    )
     mount()
     expect(host.textContent).not.toContain("send screen")
     await act(async () => {
@@ -181,7 +188,7 @@ describe("name gate on the sponsored routes", () => {
     window.history.replaceState({}, "", "/?demo=activity")
     wallet = account = contractService = null
     loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "demo" })
-    useSponsoredRailPending.mockImplementation(registrationRail.useSponsoredRailPending)
+    useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
     mount(path)
     expect(host.textContent).toContain(`${path} screen`)
     expect(host.querySelector('[data-testid="registration-pending"]')).toBeNull()
@@ -191,7 +198,7 @@ describe("name gate on the sponsored routes", () => {
   it("holds a real wallet's deposit route behind the loading screen until wallet services are available", () => {
     wallet = account = contractService = null
     loadWalletIdentity.mockReturnValue({ address: "0xabc", handle: "taga" })
-    useSponsoredRailPending.mockImplementation(registrationRail.useSponsoredRailPending)
+    useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
     mount("deposit")
     expect(host.textContent).toContain("Loading zk.money")
     expect(host.textContent).not.toContain("Finishing your registration")

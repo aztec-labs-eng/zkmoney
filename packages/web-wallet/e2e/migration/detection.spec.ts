@@ -16,7 +16,12 @@ import {
 import { CHAIN_READ_POLL, pacedMiner } from "../support/chain"
 import { fundSipaAddress, fundWalletBalance } from "../support/l1"
 import { onboard } from "../support/onboarding"
-import { navigateTo, pollBalance, waitForDepositAddress, waitForDepositPool } from "../support/wallet"
+import {
+  navigateTo,
+  pollBalance,
+  waitForDepositAddress,
+  waitForDepositPool,
+} from "../support/wallet"
 
 // Same-rollup portal migration, end to end in the browser against REAL rolls of the sandbox
 // deployment (`oxide:sandbox:roll-portal`): onboard + fund on deployment A, leave value in every
@@ -140,10 +145,10 @@ test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the
     await page.getByPlaceholder(/^Minimum/).fill(WITHDRAW_AMOUNT)
     await page.getByRole("button", { name: "Withdraw money" }).click()
     // The CTA reads "Connecting…" until the TEE signer connect lands; bound that wait.
-    await expect(page.getByRole("button", { name: "Confirm Withdrawal" })).toBeEnabled({
+    await expect(page.getByRole("button", { name: "Confirm withdrawal" })).toBeEnabled({
       timeout: 180_000,
     })
-    await page.getByRole("button", { name: "Confirm Withdrawal" }).click()
+    await page.getByRole("button", { name: "Confirm withdrawal" }).click()
     // The burn hands off at the passkey ceremony — no sheet follows — so the stored record's
     // phase is the signal that it mined. Both no record and a record stuck pre-mine read as not-yet.
     await expect
@@ -324,7 +329,7 @@ function logPath(name: string): string {
   return resolve(LOG_DIR, name)
 }
 
-/** One oxide relayer (deposits + withdrawals) against the `portal` entry of `manifestUrl`, in its
+/** One oxide relayer (L1 operations, which complete withdrawals) against the `portal` entry of `manifestUrl`, in its
  *  own process group so run.sh's `exec`'d node dies with it. */
 function startRelayer(name: string, manifestUrl: string, portal: string): ChildProcess {
   const log = openSync(logPath(`relayer-${name}.log`), "w")
@@ -335,7 +340,7 @@ function startRelayer(name: string, manifestUrl: string, portal: string): ChildP
     env: {
       ...process.env,
       OXIDE_ENV_REGISTRY_URL: manifestUrl,
-      OXIDE_RELAYER_MODES: "deposits,withdrawals",
+      OXIDE_RELAYER_MODES: "l1-operations",
       OXIDE_PORTAL: portal,
     },
   })

@@ -23,7 +23,7 @@ import {
   setPaylinkServiceFactory,
   setTokenServiceFactory,
 } from "@obsidion/front-core"
-import type { IPendingTxStore, MasterKeyProvider, ObsidionWallet } from "@obsidion/sdk"
+import type { IPendingTxStore, ObsidionWallet } from "@obsidion/sdk"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
 import type { NetworkType } from "@obsidion/core/types"
 import { MobileContractServiceStorage } from "./adapters"
@@ -48,7 +48,6 @@ export interface V4BootWalletArgs {
   store: unknown
   simulator: unknown
   pendingTxStore: IPendingTxStore
-  masterKeyProvider: MasterKeyProvider
   /** L2 network the v4 stack runs against — keys the v4 ContractService. */
   network: NetworkType
   /** Contract-service options (fetch fn, registry URL) for the v4 ContractService. */
@@ -95,10 +94,7 @@ export async function createV4BootWallet(args: V4BootWalletArgs): Promise<Obsidi
       store: args.store,
       simulator: args.simulator,
     } as V4CreationOptions,
-    {
-      pendingTxStore: args.pendingTxStore,
-      masterKeyProvider: args.masterKeyProvider,
-    } as unknown as V4WalletOpts,
+    { pendingTxStore: args.pendingTxStore } as unknown as V4WalletOpts,
   )
 
   // Initialize the v4 generation's ContractService static. The v4 wallet's

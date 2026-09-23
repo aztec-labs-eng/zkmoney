@@ -17,12 +17,15 @@
  * PostHog copy silently drops it. */
 export type CampaignEvent =
   | "campaign_landing_view" // landing screen rendered — props: source, page
+  | "campaign_signin_view" // returning-browser sign-in page rendered, once per visit
   | "campaign_name_checked" // first availability verdict of the visit — props: status
   | "campaign_reserve_started" // reserve clicked, passkey ceremony begins
   | "campaign_reserved" // reserve succeeded — props: fee_waived
   | "campaign_reserve_failed" // reserve did not complete — props: code (closed set)
   | "campaign_queue_viewed" // queue hub rendered, once per visit
   | "campaign_granted_seen" // granted state rendered, once per visit
+  | "campaign_verified_seen" // past-user verified success page rendered, once per visit
+  | "campaign_tag_claimed_seen" // 3-of-3-friends Tag Claimed page rendered, once per visit
   | "campaign_launch_app_clicked" // "Launch app" CTA → wallet hand-off
 
 export type CampaignProps = Record<string, string | boolean | undefined>

@@ -44,9 +44,15 @@ The prod root's first slice — account-service's KMS signing keys plus the SSM 
   schedules the `account_service_paymaster_signer` KMS deletion (7-day window), and the seeded
   `/obsidion/prod/account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY` param can be deleted with
   `aws ssm delete-parameter`.
-- **todo** — Seed the standard registration schedule (`ACCOUNT_REGISTRATION_FEE`,
-  `ACCOUNT_REGISTRATION_MIN`, fee-token base units) via `iac/scripts/seed-secrets.sh prod` —
-  mandatory at boot once the mainnet oxide manifest carries the `RegistrationController`.
+- **todo** — Seed the registration schedules (`ACCOUNT_REGISTRATION_FEE`, `ACCOUNT_REGISTRATION_MIN`,
+  `ACCOUNT_REGISTRATION_EARNED_MIN`, fee-token base units) via `iac/scripts/seed-secrets.sh prod` —
+  mandatory at boot once the mainnet oxide manifest carries the `RegistrationController`. Standard:
+  $4.90 fee, $9.50 minimum; reduced (earned tags): $4.40 minimum plus
+  `ACCOUNT_REGISTRATION_EARNED_FEE`, which is optional and defaults to the registration sweep fee.
+- **todo** — After seeding, confirm every signed fee is at or above the deployed registration
+  SIPA's `depositFee()` (read via `implementationFor(pool, 2)` on the manifest's `sipaFactory`,
+  then `depositFee()`), and that it equals `ACCOUNT_REGISTRATION_SWEEP_FEE` if that is set. A fee
+  below it makes every sweep revert; the staging runbook has the `cast` lines.
 
 > The KMS-signing PoC keys (`module.eoa` / `module.eoa_byok`) are gone from the config; the apply
 > that drops them schedules a 7-day KMS deletion (their funded EOA is preserved offline). See the
@@ -100,7 +106,9 @@ existing). It:
 - **generates** `deploy/ADMIN_SECRET_KEY` and `deploy/FPC_PASSWORD` if unset, backing up any freshly generated value to a 0600 file, and mirrors them into `oidc-jwk-cron/`;
 - **prompts** for the optional canonical `deploy/AZTEC_NODE_API_KEY` and mirrors it into `oidc-jwk-cron/` and `account-service/` when present;
 - **prompts** for `common/L1_RPC_URL`, account-service's `OXIDE_ACCOUNT_L1_RPC_URL`, and the
-  standard registration schedule (`ACCOUNT_REGISTRATION_FEE`, `ACCOUNT_REGISTRATION_MIN`);
+  registration schedules (`ACCOUNT_REGISTRATION_FEE`, `ACCOUNT_REGISTRATION_MIN`,
+  `ACCOUNT_REGISTRATION_EARNED_MIN`; `ACCOUNT_REGISTRATION_EARNED_FEE` is optional and defaults to
+  the registration sweep fee);
 - leaves `*/DATABASE_URL` to `rds-bootstrap.sh` (Phase 4).
 
 The Registry is not an SSM value: account-service resolves it (and the optional

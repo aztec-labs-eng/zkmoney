@@ -4,7 +4,15 @@
  * timestamp through this client rather than trusting service wall-clock time.
  */
 
-import { type Chain, type PublicClient, createPublicClient, defineChain, http } from "viem"
+import {
+  type Address,
+  type Chain,
+  type PublicClient,
+  createPublicClient,
+  defineChain,
+  http,
+  parseAbi,
+} from "viem"
 import { foundry, mainnet, sepolia } from "viem/chains"
 
 /** The supported L1 targets: mainnet, Sepolia, and local anvil (plan Q9). */
@@ -28,4 +36,20 @@ export function chainFor(chainId: bigint): Chain {
 
 export function createL1PublicClient(rpcUrl: string, chainId: bigint): PublicClient {
   return createPublicClient({ chain: chainFor(chainId), transport: http(rpcUrl), ccipRead: false })
+}
+
+const USED_TERMS_NONCES_ABI = parseAbi(["function usedTermsNonces(uint256) view returns (bool)"])
+
+/** Whether `register()` burned a SignedTerms nonce: the terms ledger's proof that a name registered. */
+export function createTermsConsumedReader(
+  client: PublicClient,
+  registrationController: Address,
+): (nonce: bigint) => Promise<boolean> {
+  return (nonce) =>
+    client.readContract({
+      address: registrationController,
+      abi: USED_TERMS_NONCES_ABI,
+      functionName: "usedTermsNonces",
+      args: [nonce],
+    })
 }

@@ -48,7 +48,8 @@ AZTEC_VERSION=2.0.3 ./run-tests.sh
 ### Run Individual Tests
 
 ```shell
-pnpm test test/obsidion.test.ts
+pnpm test -- test/transferMeta.test.ts
+pnpm test:sandbox test/alpha_account/alpha_account.sandbox.test.ts
 ```
 
 #### Run mulitple PXEs

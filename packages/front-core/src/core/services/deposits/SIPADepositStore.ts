@@ -13,12 +13,28 @@
 
 import type { SIPADepositPhase } from "@obsidion/core/types"
 import type { IStorageAdapter } from "../../storages/adapter"
-import type { Address, Hash } from "viem"
+import type { Address, Hash, Hex } from "viem"
 import { RecordStorage } from "../bridge/RecordStorage"
 import { getActiveNetworkId } from "../../activeNetworkId"
 
 // Defined in the DTO leaf so sdk services share the vocabulary.
 export type { SIPADepositPhase }
+
+export type SipaOrigin = {
+  sipaFactory: Address
+  implementation: Address
+  intentHash: Hex
+  rollupVersion: string
+  resweepable: boolean
+} & (
+  | { protocol: "legacy-eoa"; recoveryAddress: Address }
+  | {
+      protocol: "account"
+      recoveryAccount: Address
+      recoveryCommitment: Hex
+      accountFactory: Address
+    }
+)
 
 export interface SIPADepositRecord {
   /** Counterfactual SIPA address (canonical key, lowercased on store). */
@@ -36,6 +52,7 @@ export interface SIPADepositRecord {
   recipientHash: string
   /** Derived recovery address (the recoverERC20 signer identity). */
   recoveryAddress: string
+  origin?: SipaOrigin
   /** L1 chain the SIPA lives on. */
   l1ChainId: number
   /** L2 network the record was created on (rollup L1 address). Unset only pre-boot. */
@@ -48,6 +65,11 @@ export interface SIPADepositRecord {
   phase: SIPADepositPhase
   /** ms epoch when the record was created. */
   startTime: number
+  /**
+   * Created from a discovered note with no local record: history replayed onto this device rather
+   * than an address it handed out. Such a record gets no fresh-broadcast scan window.
+   */
+  replayed?: boolean
   /** ms epoch when the record reached a terminal phase. */
   endTime?: number
   /** Incremented on each reorg demote; stale forward writes carry an older epoch. */
@@ -92,6 +114,8 @@ export interface SIPADepositRecord {
   lastScannedBlock?: string
   /** ms epoch of the last `Sweep` scan — the slow lane's cadence check. */
   lastScanAt?: number
+  /** Blocks (decimal strings) of sweeps a tick left unresolved; the next tick re-reads each one. */
+  unresolvedSweepBlocks?: string[]
   /**
    * On-chain funding attribution, read from the token's `Transfer(to = sipa)`. The self-initiated
    * flow also stamps `fundingTxHash` from its own receipt, which lands first; the sender address is

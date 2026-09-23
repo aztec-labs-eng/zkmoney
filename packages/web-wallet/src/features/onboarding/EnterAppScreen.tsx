@@ -1,14 +1,17 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import type { Hex } from "viem"
 import {
+  StoredAddressMismatchError,
   normalizeTag,
   useAccountContext,
   useAztecContext,
+  useContractServiceContext,
   type PasskeyCredentialCandidate,
 } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
+import { getOxideTuple } from "../../config/oxideTuple"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import {
   NoWalletForPasskeyError,
@@ -20,34 +23,55 @@ import { peekAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { checkAdmission, type AdmissionCheck } from "../identity/admission"
+import {
+  campaignSignInState,
+  campaignSignedInUrl,
+  campaignSignedOutUrl,
+} from "../identity/campaignReturn"
 import { isGateCancelled, useCeremonyGate } from "../identity/ceremonyGate"
 import { IosFloorNotice } from "../identity/IosFloorNotice"
 import {
   ADMISSION_UNAVAILABLE,
+  DIFFERENT_PASSKEY,
   GRANTED_REGISTRATION,
+  INCONCLUSIVE,
   NO_PASSKEY_RECORDED,
+  NOT_REPRODUCED_HERE,
   PASSKEY_KEY_MISMATCH,
   PASSKEY_NOT_OFFERED,
   PASSKEY_NOT_ON_DEVICE,
   PasskeyRefusal,
   QUEUED_REGISTRATION,
   REGISTRY_UNANCHORED,
+  RESERVED_REGISTRATION,
+  STORED_ADDRESS_MISMATCH,
   promptCauses,
-  type RefusalState,
+  type RouteRefusal,
 } from "../identity/PasskeyRefusal"
 import { GateStep } from "../identity/PhoneSteps"
 import { saveWalletIdentity } from "../identity/walletIdentity"
+import { mismatchVerdictOf } from "../../platform/auth/WebAlphaAuthService"
+import { getAuthService } from "../../platform/auth/useAuthenticator"
+import {
+  listUsertagCandidates,
+  usertagFor,
+  type RememberedAccount,
+} from "../../platform/auth/WebPasskeyIdentityMap"
+import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { peekClaimStash } from "../paylink/claimStash"
 import {
   BY_TAG_FAILURE_CODES,
+  diagnoseMiss,
   diagnoseUnknown,
   lookupPasskeyByTag,
+  type MissDiagnosis,
   type UnknownDiagnosis,
 } from "./findPasskeyByTag"
 import {
   PasskeyMismatchError,
   confirmTag,
   enterWithPasskey,
+  isCommittedFailure,
   reservedTagMatch,
   type EnteredClaim,
   type EnterResult,
@@ -55,12 +79,17 @@ import {
 import { reservedNameHashes } from "./recoveryProbes"
 import { InvitationChrome } from "./InvitationChrome"
 import { OnboardingSpinnerBody } from "./OnboardingCard"
-import { ConfirmTagModal } from "./steps/ConfirmTagModal"
-import { FindPasskeyByTagStep, type ByTagNotice } from "./steps/FindPasskeyByTagStep"
+import { ConfirmTagModal, type ByTagNotice } from "./steps/ConfirmTagModal"
 import { InvitationStep } from "./steps/InvitationStep"
 
-/** The tag's passkey as L1 records it, held from the read until the "Sign in" tap pins it. */
-type Found = { tag: string; candidate: PasskeyCredentialCandidate; l2Address: string }
+/** The tag's passkey as L1 or this browser's record names it, held until a tap pins it. */
+type Found = {
+  tag: string
+  candidate: PasskeyCredentialCandidate
+  l2Address: string
+  /** The L1 read found more keys than the one pinned; unset on a remembered account, which had no read. */
+  moreKeys?: boolean
+}
 
 type Unclaimed = Extract<EnterResult, { reason: "unclaimed" }>
 
@@ -71,6 +100,8 @@ type Entry = {
   action: "enter" | "enter:by-tag"
   /** The tag's account, on the pinned path only. */
   l2Address?: string
+  /** The L1 read found keys beyond the one pinned, on the pinned path only; unset when there was no read. */
+  moreKeys?: boolean
 }
 
 /** The campaign's answer for a nameless account, once the caller's operation is still running. */
@@ -78,28 +109,88 @@ type CampaignAnswer = Exclude<AdmissionCheck, { status: "cancelled" }>
 
 /** What the refusal card's retry re-runs: whichever action ran last. */
 type LastAction =
+  | { kind: "probe" }
   | { kind: "enter" }
-  | { kind: "lookup"; tag: string }
   | ({ kind: "pinned" } & Found)
   | { kind: "nameless"; result: Unclaimed; entry: Omit<Entry, "op">; check: CampaignAnswer }
 
 /**
- * `byTag` marks a refusal raised on the by-tag path, whose card offers "Try a different tag";
- * `committed`, one raised after an account was committed, whose only ways on are its retry and the
- * signup it continues.
+ * `committed` marks a refusal raised after an account was committed and its signup may hold a tag,
+ * whose ways on are its retry and the signup it continues; `probeCommitted` one raised after the
+ * arrival probe committed a registered account and a later write failed, whose only ways on are
+ * re-probing and the cancel. `resumeTag` names the reservation whose card's way on picks it back up.
  */
-type Refusal = RefusalState & { byTag?: boolean; committed?: boolean }
+type Refusal = RouteRefusal & {
+  committed?: boolean
+  probeCommitted?: boolean
+  resumeTag?: string
+}
+
+/** How long a pause in typing waits before the tag is read. */
+export const RESOLVE_DEBOUNCE_MS = 400
+
+/**
+ * Cards whose retry would run the same attempt again: the screen is where the user tries again —
+ * the row, the tag, or Show passkeys — so these offer Back and the cancel instead.
+ */
+const NO_RETRY = new Set<string>([
+  "NoWalletForPasskeyError",
+  PASSKEY_NOT_OFFERED,
+  PASSKEY_NOT_ON_DEVICE,
+  "PasskeyMismatchError",
+  PASSKEY_KEY_MISMATCH,
+  DIFFERENT_PASSKEY,
+  NOT_REPRODUCED_HERE,
+  INCONCLUSIVE,
+  NO_PASSKEY_RECORDED,
+])
+
+/** The card each tag-diagnosis verdict shows. The chain marks no root, so it never asserts divergence. */
+function missDiagnosisCard(diagnosis: MissDiagnosis, tag: string): Refusal | undefined {
+  switch (diagnosis) {
+    case "REGISTRY_UNANCHORED":
+      return {
+        name: REGISTRY_UNANCHORED,
+        message: `This passkey is on @${tag}'s account, but its record couldn't be confirmed yet. Try again.`,
+      }
+    case "NOT_REPRODUCED_HERE":
+      return {
+        name: NOT_REPRODUCED_HERE,
+        message: `This passkey is listed for @${tag}, but this attempt didn't open its wallet. Go back, then choose Show passkeys to use your phone or a security key.`,
+      }
+    case "DIFFERENT_PASSKEY":
+      return {
+        name: DIFFERENT_PASSKEY,
+        message: `This isn't a passkey on @${tag}'s account. Go back and check the tag, or choose Show passkeys to pick the passkey you registered with.`,
+      }
+    case "INCONCLUSIVE":
+      return {
+        name: INCONCLUSIVE,
+        message: `Couldn't confirm which passkey this is — @${tag}'s account has more keys than we can read. Go back, then choose Show passkeys to use your phone or a security key.`,
+      }
+    // notFound / staleRollup / noKeyInstalled / unreadable: the screen's inline notices handle these.
+    default:
+      return undefined
+  }
+}
 
 /** A nameless account's claims as account-service holds them, and the tag the attempt carried. */
 type Reserved = { nameHashes: Hex[]; ensDomain: string; tag: string }
 
 /** The refusal row (by error name) each reading of a pinned `unknown` shows. */
-const DIAGNOSIS_ROWS: Record<UnknownDiagnosis, string> = {
+const DIAGNOSIS_ROWS: Record<Exclude<UnknownDiagnosis, "LOCAL_COPY_WRONG_KEY">, string> = {
   REGISTRY_UNANCHORED,
   PASSKEY_KEY_MISMATCH,
 }
 
 const NETWORK_MESSAGE = "Couldn't check this passkey against the network. Try again."
+
+/** The card a matched reservation shows before the signup picks it back up. */
+const reservedCard = (tag: string): Refusal => ({
+  name: RESERVED_REGISTRATION,
+  message: `@${tag} is reserved for this passkey, but the signup that claims it never finished, so there is no wallet to open yet. Pick it back up to finish.`,
+  resumeTag: tag,
+})
 
 /**
  * `raw` as a path inside this wallet, or undefined: parsed the way the browser will, so `//host`,
@@ -122,20 +213,17 @@ function walletPath(raw: string | undefined): string | undefined {
 const closedPrompt = isPasskeyCancelled
 
 /**
- * Returning user (/enter): as soon as the wallet is ready a phone opens the native passkey prompt
- * and a laptop holds at the phone steps until Continue — no page of its own. The assertion
- * re-derives the account and the claim is found on the L1 Registry; when no claim link supplied
- * the tag, the invitation page asks for the handle again, only to NAME the claim (the chain
- * stores its hash). A refusal from the passkey policy (wrong device, device-bound key, no wallet
- * found for the key) stays here with the reason and a retry, and so does any other failure (an
- * anchor that could not answer, a record mismatch): none of those is a reason to create an
- * account.
- *
- * A prompt that closed without a passkey, or a passkey no anchor names, offers "Find my passkey
- * by tag": the tag's credential id is read from its account on L1 and the browser is asked for
- * that exact passkey. The pinned prompt opens on a tap, never on the tail of the read, and the
- * anchors decide as for any sign-in. Every action runs under its own AbortController; the user's
- * cancel aborts it, and a result arriving after that is dropped — unless the account was already
+ * Returning user (/enter). As soon as the wallet is ready an arrival probe tries the ceremony-free
+ * sources: a cached key enters with no screen and no prompt. Otherwise the sign-in screen: the
+ * accounts this browser remembers, one click each; a tag field that resolves as it is typed, whose
+ * Login pins the tag's passkey; and "Show passkeys" for the browser's full chooser. Every prompt
+ * opens on a tap, never on the tail of a read — the screen prepares (manifest, the one cache proof)
+ * before its buttons are live, and a tap-driven entry never restores the cache. The assertion
+ * re-derives the account, the anchors decide, and the claim is found on the L1 Registry; when no
+ * tag names it, the confirm step asks for the handle, only to NAME the claim (the chain stores its
+ * hash). A refusal stays here with the reason, Back to the screen and the cancel: none of them is a
+ * reason to create an account. Every action runs under its own AbortController; the user's cancel
+ * aborts it, and a result arriving after that is dropped — unless the account was already
  * committed, which is the point of no return: an entry completes, and a moved session reloads.
  */
 export function EnterAppScreen() {
@@ -143,6 +231,7 @@ export function EnterAppScreen() {
   const [params] = useSearchParams()
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
+  const { contractService } = useContractServiceContext()
   const { setObsidionAccount } = useAccountContext()
   // Router state normally, and the URL when this screen replaced its own document. Only a path
   // inside the wallet counts: as a URL the destination is anyone's to write.
@@ -150,6 +239,13 @@ export function EnterAppScreen() {
   const handle = normalizeTag(params.get("handle") ?? "") ?? ""
   // `strict=1`: a by-tag entry reloaded after switching accounts; only the URL's tag names the claim.
   const strict = params.get("strict") === "1"
+  // `?campaign=<state>`: the campaign opened this sign-in. A nameless account goes back there
+  // signed in, where its reservation lives; a named one enters the wallet as ever.
+  const campaignState = campaignSignInState(params)
+  // `?choose=1`: the user asked for a different passkey, so no cached key answers and Show passkeys
+  // leads the screen; `avoid` names a credential whose row the screen hides (it just failed).
+  const chooser = params.get("choose") === "1"
+  const avoid = params.get("avoid") ?? undefined
   // Dev-only `/enter?mock=confirm`: opens the confirm-tag modal with no passkey prompt.
   const mock = import.meta.env.DEV && params.get("mock") === "confirm"
   const [confirming, setConfirming] = useState(mock)
@@ -159,25 +255,38 @@ export function EnterAppScreen() {
   const [error, setError] = useState<string>()
   // `name` is the error's stable name (`"error"` for anything the policy did not raise).
   const [refusal, setRefusal] = useState<Refusal>()
-  // The tag naming the claim: the URL's until the by-tag field submits another.
+  // The tag naming the claim: the URL's until a row or the field selects another.
   const [selectedTag, setSelectedTag] = useState(handle)
-  const [typed, setTyped] = useState(handle)
-  // "lookup" reads the URL's tag with no field showing; "field" and "found" render the step.
-  const [byTag, setByTag] = useState<
-    { kind: "off" } | { kind: "lookup" } | { kind: "field" } | { kind: "found"; found: Found }
-  >({ kind: "off" })
+  const [start, setStart] = useState(false)
+  const [prepared, setPrepared] = useState<"pending" | "ready" | "failed">("pending")
+  const [typed, setTyped] = useState("")
+  const [found, setFound] = useState<Found>()
   const [notice, setNotice] = useState<ByTagNotice>()
+  const [resolving, setResolving] = useState(false)
   const { busy, run } = useAsyncAction()
-  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
-  // `?choose=1`: the user asked for a different passkey, so no cached key answers and the browser
-  // lists all of them.
-  const chooser = params.get("choose") === "1"
+  // The screen's own buttons are the tap before the first prompt; only the second prompt holds.
+  const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate(currentDevicePosture, {
+    holdsSignIn: false,
+  })
   // A recovered-but-unnamed claim + its rebuilt account, threaded to the confirm step.
   const claimRef = useRef<EnteredClaim | undefined>(undefined)
   const accountRef = useRef<ObsidionAccount | undefined>(undefined)
   // Set instead of the two above when the confirm step names a reservation rather than a claim.
   const [reserved, setReserved] = useState<Reserved>()
-  const lastAction = useRef<LastAction>({ kind: "enter" })
+  const lastAction = useRef<LastAction>({ kind: "probe" })
+  // The arrival handle seeds the field once per arrival; Back returns to a blank field.
+  const seeded = useRef(false)
+  // Each resolve and each preparation carries a generation; only the current one may land.
+  const resolveGen = useRef(0)
+  const prepareGen = useRef(0)
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  // The accounts this browser remembers, re-read whenever the screen shows.
+  const candidates = useMemo(
+    () => listUsertagCandidates(config.rpId).filter((c) => c.credentialId !== avoid),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [config.rpId, avoid, start],
+  )
 
   // The running action. Starting another aborts it; so do the user's cancel and unmount. Every
   // continuation checks the controller it captured, so a late result changes nothing.
@@ -189,12 +298,31 @@ export function EnterAppScreen() {
     return op
   }
   const abortOp = () => opRef.current?.abort()
-  useEffect(() => () => abortOp(), [])
+
+  /** Ends the resolve in flight and the pause that would start one; nothing they answer is taken. */
+  const dropResolve = () => {
+    resolveGen.current++
+    clearTimeout(debounceRef.current)
+    debounceRef.current = undefined
+    setResolving(false)
+  }
+
+  // Leaving the screen ends the attempt behind any open prompt too: the gate's attempt is what the
+  // ceremony and every write behind it run under.
+  useEffect(
+    () => () => {
+      abortOp()
+      cancelGate()
+      dropResolve()
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cancelGate],
+  )
 
   // A refusal is not an error to report, but it is a failed entry for the funnel.
   const refuse = (e: Error, action: Entry["action"] = "enter") => {
     fireEvent("action_failed", { action, code: failureCode(e) })
-    setRefusal({ name: e.name, message: e.message, byTag: action === "enter:by-tag" })
+    setRefusal({ name: e.name, message: e.message })
   }
   const failByTag = (outcome: keyof typeof BY_TAG_FAILURE_CODES) =>
     fireEvent("action_failed", { action: "enter:by-tag", code: BY_TAG_FAILURE_CODES[outcome] })
@@ -228,6 +356,7 @@ export function EnterAppScreen() {
   const enterAgain = (entry: { tag: string; strict: boolean }) => {
     const carried = new URLSearchParams(params)
     carried.delete("choose")
+    carried.delete("avoid")
     carried.delete("next")
     if (entry.tag) carried.set("handle", entry.tag)
     else carried.delete("handle")
@@ -238,11 +367,31 @@ export function EnterAppScreen() {
     return query ? `/enter?${query}` : "/enter"
   }
 
+  /**
+   * Recovery commits the account it found, which can leave record stores this document has already
+   * loaded stale. There is no way to release them in place, so the document is replaced as soon as
+   * that is known — before anything reads a record, and whether the attempt settled, was cancelled
+   * or failed after the commit. True when the document is going.
+   */
+  const reloadIfSwitched = (entry: Pick<Entry, "tag" | "action">): boolean => {
+    if (!storesStale()) return false
+    const hinted = entry.action === "enter:by-tag"
+    location.assign(enterAgain({ tag: entry.tag, strict: hinted || strict }))
+    return true
+  }
+
   // A name is required, not optional: an account without one has no route it can pay for, so it
-  // never reaches the wallet at all.
-  const finish = async (account: ObsidionAccount, entered: { handle: string; address: string }) => {
+  // never reaches the wallet at all. `live` is the attempt's ownership: a cancel while the identity
+  // is saved leaves the passkey hint unwritten and navigates nowhere.
+  const finish = async (
+    account: ObsidionAccount,
+    entered: { handle: string; address: string },
+    live: () => boolean,
+  ) => {
+    if (!live()) return
     setObsidionAccount(account)
-    await saveWalletIdentity({ ...entered, claimedAt: Date.now() })
+    await saveWalletIdentity({ ...entered, claimedAt: Date.now() }, live)
+    if (!live()) return
     // Replace: onboarding panes must never be back targets once in the wallet (useBack pops history).
     // A stashed inbound paylink claims on Home (ClaimLinkModal), not back on /link's split layout.
     navigate(peekClaimStash() ? "/" : next ?? "/", { replace: true })
@@ -253,7 +402,7 @@ export function EnterAppScreen() {
    * visit; asking for the chooser sets it from then on, so a retry after a refusal still asks
    * rather than resolving the cache and returning the user to the account they are leaving. A ref,
    * not state: the action reads it in the same tick the chooser sets it, and every caller — the
-   * arrival effect, the chooser, and the refusal card's retry — shares the one value.
+   * screen, the confirm step's chooser, and the refusal card's retry — shares the one value.
    */
   const chooserRef = useRef(chooser)
 
@@ -281,13 +430,12 @@ export function EnterAppScreen() {
     if (nameHashes.length === 0) return false
     const matched = entry.tag ? reservedTagMatch(nameHashes, result.ensDomain, entry.tag) : null
     if (matched) {
-      claimRoute(`/${matched}?resume=1`)
+      setRefusal(reservedCard(matched))
       return true
     }
     claimRef.current = undefined
     accountRef.current = undefined
     setReserved({ nameHashes, ensDomain: result.ensDomain, tag: entry.tag })
-    setByTag({ kind: "off" })
     setConfirming(true)
     return true
   }
@@ -317,47 +465,211 @@ export function EnterAppScreen() {
     }
   }
 
+  /**
+   * A plain-path miss (no local record to anchor against): if a tag is at hand — typed, from the
+   * arrival, or the one this credential claimed on this browser — read the account on L1 and say
+   * whether this passkey even belongs to it, with no second prompt. It never asserts divergence.
+   * Returns true when it rendered a card, false to fall through to the generic no-wallet card.
+   */
+  const diagnosedMiss = async (
+    result: Extract<EnterResult, { reason: "unknown" }>,
+    entry: Entry,
+    live: () => boolean,
+  ): Promise<boolean> => {
+    const tag =
+      entry.tag || (result.credentialId ? usertagFor(config.rpId, result.credentialId) : undefined)
+    if (!tag || !result.credentialId || !result.pubkey) return false
+    const diagnosis = await diagnoseMiss(
+      {
+        credentialId: result.credentialId,
+        pubkey: result.pubkey,
+        addresses: result.addresses ?? [],
+      },
+      tag,
+    ).catch(() => undefined)
+    if (!live() || !diagnosis) return false
+    const card = missDiagnosisCard(diagnosis, tag)
+    if (!card) return false
+    fireEvent("action_failed", { action: entry.action, code: BY_TAG_FAILURE_CODES[diagnosis] })
+    setRefusal(card)
+    return true
+  }
+
+  /**
+   * Prepare the screen's ceremony actions: the manifest, and the one cache proof, so nothing slow
+   * sits between a tap and its prompt. What completes here never opens a prompt by itself.
+   */
+  const prepare = () => {
+    const gen = ++prepareGen.current
+    setPrepared("pending")
+    void (async () => {
+      try {
+        await getOxideTuple(config)
+        await getAuthService().recoverFromCache()
+        if (gen === prepareGen.current) setPrepared("ready")
+      } catch {
+        if (gen === prepareGen.current) setPrepared("failed")
+      }
+    })()
+  }
+
+  /**
+   * Read `tag` on L1 as it is typed. Only the current generation's answer lands, so an older read
+   * can neither repopulate the field after an edit nor overwrite a newer notice; nothing here starts
+   * a prompt, and nothing here touches the sign-in operation.
+   */
+  const resolve = (tag: string) => {
+    dropResolve()
+    // A tag the list shows is that row's sign-in: nothing is read, and the row is the way in.
+    if (candidates.some((c) => c.usertag === tag)) {
+      setNotice({ kind: "listed", tag })
+      return
+    }
+    const gen = resolveGen.current
+    setResolving(true)
+    void lookupPasskeyByTag(tag, { resolveTag: resolveTagViaRegistry }).then(
+      (read) => {
+        if (gen !== resolveGen.current) return
+        setResolving(false)
+        if (read.kind === "resolved") {
+          setNotice(undefined)
+          setFound({
+            tag,
+            candidate: read.candidate,
+            l2Address: read.l2Address,
+            moreKeys: read.moreKeys,
+          })
+          return
+        }
+        setFound(undefined)
+        failByTag(read.kind)
+        setNotice({ kind: read.kind, tag })
+      },
+      () => {
+        if (gen !== resolveGen.current) return
+        setResolving(false)
+        setFound(undefined)
+        failByTag("lookupFailed")
+        setNotice({ kind: "lookupFailed", tag })
+      },
+    )
+  }
+
+  const onTagChange = (value: string) => {
+    setTyped(value)
+    setFound(undefined)
+    setNotice(undefined)
+    dropResolve()
+    const tag = normalizeTag(value)
+    if (!tag) return
+    debounceRef.current = setTimeout(() => {
+      debounceRef.current = undefined
+      resolve(tag)
+    }, RESOLVE_DEBOUNCE_MS)
+  }
+
+  // A blur runs a pending read at once, and reads a tag nothing has answered yet — never one that
+  // already resolved, which would disable Login under the click that blurred the field. A read the
+  // network refused is asked again; the notice's Try again comes here too.
+  const onTagBlur = () => {
+    const tag = normalizeTag(typed)
+    if (!tag) return
+    if (debounceRef.current) {
+      clearTimeout(debounceRef.current)
+      debounceRef.current = undefined
+      resolve(tag)
+      return
+    }
+    const answered = notice?.tag === tag && notice.kind !== "lookupFailed"
+    if (resolving || found?.tag === tag || answered) return
+    resolve(tag)
+  }
+
+  const submitReady = found !== undefined && found.tag === normalizeTag(typed)
+
+  /**
+   * Show the sign-in screen. `warm` runs the preparation the arrival probe would have done (the
+   * chooser skips the probe; a failed probe left the manifest unread). The arrival handle seeds the
+   * field the first time the screen shows, whichever way it did; Back never reseeds it.
+   */
+  const activateStart = (warm: boolean) => {
+    setRefusal(undefined)
+    setStart(true)
+    if (warm) prepare()
+    else setPrepared("ready")
+    if (!seeded.current && handle) {
+      seeded.current = true
+      setTyped(handle)
+      resolve(handle)
+    }
+  }
+
   /** The branches every sign-in result takes, whichever prompt produced it. */
   const settle = async (result: EnterResult, entry: Entry) => {
-    // Recovery commits the account it found, which can move the storage pointer under record stores
-    // this document has already loaded. There is no way to release them in place, so the document
-    // is replaced as soon as that is known — before anything reads a record, and whether or not the
-    // user cancelled meanwhile.
-    if (storesStale()) {
-      const hinted = entry.action === "enter:by-tag"
-      location.assign(enterAgain({ tag: entry.tag, strict: hinted || strict }))
-      return
-    }
-    // An entry is committed by the time it is reported, so it completes past a cancel too.
-    if (result.entered) {
-      await finish(result.account, { handle: result.handle, address: result.address })
-      return
-    }
+    if (reloadIfSwitched(entry)) return
     const live = () => !entry.op.signal.aborted
+    // An entry is committed by the time it is reported; the identity save and the move into the
+    // wallet are still the attempt's, and stop at its cancel.
+    if (result.entered) {
+      await finish(result.account, { handle: result.handle, address: result.address }, live)
+      return
+    }
     if (!live()) return
+    if (result.reason === "ceremony-required") {
+      activateStart(false)
+      return
+    }
     if (result.reason === "unknown") {
       if (entry.l2Address !== undefined) {
-        // Pinning the same credential again would end the same way, so the failure is named.
-        const diagnosis = diagnoseUnknown(result, entry.l2Address)
+        // Pinning the same credential again would end the same way, so the failure is named. A record
+        // this browser holds that no longer reproduces keeps its verdict.
+        if (result.storedAddressMismatch && result.verdict) {
+          failByTag("PASSKEY_KEY_MISMATCH")
+          setRefusal({ name: STORED_ADDRESS_MISMATCH, message: "", verdict: result.verdict })
+          return
+        }
+        // A sole key is proven only by a read that found one; an entry with no read proves nothing.
+        const diagnosis = diagnoseUnknown(result, entry.l2Address, {
+          laptop: currentDevicePosture() === "laptop",
+          moreKeys: entry.moreKeys !== false,
+        })
         failByTag(diagnosis)
+        // This computer's copy of the account's one key answered with the wrong value: the same card
+        // as a record mismatch, whose way on is another device.
+        if (diagnosis === "LOCAL_COPY_WRONG_KEY") {
+          setRefusal({ name: STORED_ADDRESS_MISMATCH, message: "", verdict: "wrong-key" })
+          return
+        }
         setRefusal({
           name: DIAGNOSIS_ROWS[diagnosis],
           message:
             diagnosis === "REGISTRY_UNANCHORED"
               ? `Your passkey reproduces @${entry.tag}'s account, but its record couldn't be confirmed. Try again.`
-              : `This passkey's key doesn't reproduce @${entry.tag}'s account. Check the tag, or use the passkey you registered with.`,
-          byTag: true,
+              : `This passkey's key doesn't reproduce @${entry.tag}'s account. Go back and check the tag, or choose Show passkeys and pick your phone (scan the QR code with it) or your security key in the browser's prompt.`,
         })
-      } else {
-        refuse(new NoWalletForPasskeyError(), entry.action)
+        return
       }
+      // A cancel during the diagnosis ends here: neither card is the cancelled attempt's to show.
+      const diagnosed = await diagnosedMiss(result, entry, live)
+      if (diagnosed || !live()) return
+      refuse(new NoWalletForPasskeyError(), entry.action)
     } else if (result.reason === "confirm") {
       claimRef.current = result.claim
       accountRef.current = result.account
       setReserved(undefined)
-      setByTag({ kind: "off" })
       setConfirming(true)
     } else {
+      // The campaign asked for this sign-in: its reservation screens are the way on for a nameless
+      // account, and only its origin can open the session they need, so the proof goes back with
+      // the user. A build with no campaign settles the account here as ever.
+      if (campaignState) {
+        const back = await campaignSignedInUrl(result.bootstrap, campaignState)
+        if (!live()) return
+        if (back) {
+          window.location.assign(back)
+          return
+        }
+      }
       // A recovered account with no name has nothing to open — every route that moves money sits
       // behind a registered name — so the way on is always the signup. The waitlist is asked to
       // decide which of these is true, not whether to admit anyone, which is also why nothing
@@ -373,22 +685,78 @@ export function EnterAppScreen() {
     }
   }
 
-  /** The ordinary sign-in: the browser's own prompt, or the cached key. */
+  /**
+   * The arrival probe: the ceremony-free sources only. A cached key enters with no screen and no
+   * prompt; anything that needs a prompt shows the screen. A failure is sorted by where it landed —
+   * a switched account reloads, a cancelled probe shows nothing, a refusal shows its card, a write
+   * that failed after a commit shows a card whose retry re-probes, and only a read that failed
+   * before anything was asked or written shows the screen, which then prepares itself.
+   */
+  const probe = (): AbortController => {
+    const op = startOp()
+    lastAction.current = { kind: "probe" }
+    setRefusal(undefined)
+    void run(async () => {
+      let result: EnterResult
+      try {
+        result = await enterWithPasskey(obsidionWallet!, config, handle || undefined, {
+          contractService: contractService!,
+          gate,
+          strictTag: strict,
+          signal: op.signal,
+          cacheOnly: true,
+        })
+      } catch (e) {
+        if (reloadIfSwitched({ tag: handle, action: "enter" })) return
+        if (op.signal.aborted || isGateCancelled(e)) return
+        if (e instanceof StoredAddressMismatchError) {
+          fireEvent("action_failed", { action: "enter", code: failureCode(e) })
+          setRefusal({ name: STORED_ADDRESS_MISMATCH, message: "", verdict: mismatchVerdictOf(e) })
+          return
+        }
+        if (isPasskeyPolicyError(e)) {
+          refuse(e, "enter")
+          return
+        }
+        if (isCommittedFailure(e)) {
+          setRefusal({ name: "error", message: NETWORK_MESSAGE, probeCommitted: true })
+          throw e
+        }
+        fireEvent("action_failed", { action: "enter", code: failureCode(e) })
+        activateStart(true)
+        return
+      }
+      if (!result.entered && result.reason === "ceremony-required") {
+        if (!op.signal.aborted) activateStart(false)
+        return
+      }
+      await settle(result, { op, tag: handle, action: "enter" })
+    }, "enter")
+    return op
+  }
+
+  /** The open sign-in: the browser's own chooser. Runs on a tap, so it restores no cache. */
   const enter = (): AbortController => {
     const op = startOp()
     const tag = selectedTag
     lastAction.current = { kind: "enter" }
     setRefusal(undefined)
+    setStart(false)
     void run(async () => {
       let result: EnterResult
       try {
         result = await enterWithPasskey(obsidionWallet!, config, tag || undefined, {
+          contractService: contractService!,
           gate,
           chooser: chooserRef.current,
           strictTag: strict,
           signal: op.signal,
+          restoreCache: false,
         })
       } catch (e) {
+        // A commit that switched accounts stands even when what followed was cancelled or failed;
+        // the document with the old stores must go before anything else is shown.
+        if (reloadIfSwitched({ tag, action: "enter" })) return
         // Ended by the user's cancel or by unmount: whoever ended it navigated, or must not.
         if (op.signal.aborted || isGateCancelled(e)) return
         if (closedPrompt(e)) {
@@ -399,9 +767,22 @@ export function EnterAppScreen() {
           })
           return
         }
-        if (isPasskeyPolicyError(e)) {
-          refuse(e)
+        // A record we hold no longer reproduces from this passkey: the wallet's own card, its copy
+        // chosen by the verdict.
+        if (e instanceof StoredAddressMismatchError) {
+          fireEvent("action_failed", { action: "enter", code: failureCode(e) })
+          setRefusal({ name: STORED_ADDRESS_MISMATCH, message: "", verdict: mismatchVerdictOf(e) })
           return
+        }
+        if (isPasskeyPolicyError(e)) {
+          refuse(e, "enter")
+          return
+        }
+        // Committed, then a write failed: Retry re-probes the committed key, with no prompt.
+        if (isCommittedFailure(e)) {
+          lastAction.current = { kind: "probe" }
+          setRefusal({ name: "error", message: NETWORK_MESSAGE, probeCommitted: true })
+          throw e
         }
         // Reported, but the user stays: /claim would mint a second account for someone who has one.
         setRefusal({ name: "error", message: NETWORK_MESSAGE })
@@ -412,87 +793,50 @@ export function EnterAppScreen() {
     return op
   }
 
-  /** The L1 read for `tag`: what was found replaces the field, anything else stays inline or cards. */
-  const lookup = (tag: string) => {
-    const op = startOp()
-    lastAction.current = { kind: "lookup", tag }
-    setSelectedTag(tag)
-    setTyped(tag)
-    setNotice(undefined)
-    setRefusal(undefined)
-    void run(
-      async () => {
-        let read: Awaited<ReturnType<typeof lookupPasskeyByTag>>
-        try {
-          read = await lookupPasskeyByTag(tag)
-        } catch {
-          if (op.signal.aborted) return
-          failByTag("lookupFailed")
-          setByTag({ kind: "field" })
-          setNotice({ kind: "lookupFailed", tag })
-          return
-        }
-        if (op.signal.aborted) return
-        if (read.kind === "resolved") {
-          fireEvent("passkey_by_tag_lookup_resolved", { more_keys: read.moreKeys })
-          setByTag({
-            kind: "found",
-            found: { tag, candidate: read.candidate, l2Address: read.l2Address },
-          })
-          return
-        }
-        failByTag(read.kind)
-        setByTag({ kind: "field" })
-        if (read.kind === "notFound" || read.kind === "staleRollup") {
-          setNotice({ kind: read.kind, tag })
-        } else {
-          setRefusal({
-            name: NO_PASSKEY_RECORDED,
-            message: `No passkey is recorded for @${tag} yet. Sign in on the device you registered on.`,
-            byTag: true,
-          })
-        }
-      },
-      "enter:by-tag",
-      "enter",
-    )
-  }
-
-  /** The pinned sign-in for what the read found; opens on the "Sign in" tap. */
+  /** The pinned sign-in for what a row or the field named; opens on that tap, restoring no cache. */
   const pinned = (target: Found) => {
     const op = startOp()
     lastAction.current = { kind: "pinned", ...target }
+    setSelectedTag(target.tag)
     setRefusal(undefined)
+    setStart(false)
     void run(
       async () => {
         let result: EnterResult
         try {
           result = await enterWithPasskey(obsidionWallet!, config, target.tag, {
+            contractService: contractService!,
             gate,
             hints: target.candidate,
             signal: op.signal,
+            restoreCache: false,
           })
         } catch (e) {
+          if (reloadIfSwitched({ tag: target.tag, action: "enter:by-tag" })) return
           if (op.signal.aborted || isGateCancelled(e)) return
           if (closedPrompt(e)) {
             failByTag("promptClosed")
             setRefusal({
               name: PASSKEY_NOT_ON_DEVICE,
               message: `This device was asked for @${target.tag}'s passkey by name and didn't offer it.`,
-              byTag: true,
             })
             return
           }
           if (e instanceof PasskeyMismatchError) {
             failByTag("wrongCredential")
-            setRefusal({ name: e.name, message: e.message, byTag: true })
+            setRefusal({ name: e.name, message: e.message })
             return
           }
           if (isPasskeyPolicyError(e)) {
             refuse(e, "enter:by-tag")
             return
           }
-          setRefusal({ name: "error", message: NETWORK_MESSAGE, byTag: true })
+          if (isCommittedFailure(e)) {
+            lastAction.current = { kind: "probe" }
+            setRefusal({ name: "error", message: NETWORK_MESSAGE, probeCommitted: true })
+            throw e
+          }
+          setRefusal({ name: "error", message: NETWORK_MESSAGE })
           throw e
         }
         await settle(result, {
@@ -500,6 +844,7 @@ export function EnterAppScreen() {
           tag: target.tag,
           action: "enter:by-tag",
           l2Address: target.l2Address,
+          moreKeys: target.moreKeys,
         })
       },
       "enter:by-tag",
@@ -523,39 +868,62 @@ export function EnterAppScreen() {
 
   const rerun = () => {
     const last = lastAction.current
-    if (last.kind === "enter") enter()
-    else if (last.kind === "lookup") lookup(last.tag)
+    if (last.kind === "probe") probe()
+    else if (last.kind === "enter") enter()
     else if (last.kind === "nameless") settleNamelessAgain(last)
     else pinned(last)
   }
 
-  /** "Find my passkey by tag": the selected tag is read at once; without one the field asks. */
-  const findByTag = () => {
-    setRefusal(undefined)
-    if (selectedTag) {
-      setByTag({ kind: "lookup" })
-      lookup(selectedTag)
-    } else {
-      setTyped("")
-      setByTag({ kind: "field" })
-    }
+  // The screen's three ways in. Each ends the resolve first: nothing it answers may land on a
+  // screen that has moved on.
+  const showPasskeys = () => {
+    dropResolve()
+    chooserRef.current = true
+    enter()
+  }
+  const chooseAccount = (account: RememberedAccount) => {
+    dropResolve()
+    pinned({
+      tag: account.usertag,
+      candidate: { credentialId: account.credentialId, pubkeyHex: account.pubkeyHex },
+      l2Address: account.l2Address,
+    })
+  }
+  const login = () => {
+    if (!submitReady || !found) return
+    dropResolve()
+    fireEvent("passkey_by_tag_lookup_resolved", { more_keys: found.moreKeys ?? false })
+    pinned(found)
   }
 
   // Once the wallet is ready. Restartable: StrictMode replays this effect, and only the replayed
   // invocation may complete, so each setup starts its own and the cleanup ends only that one.
-  const walletReady = !!obsidionWallet
+  const walletReady = !!obsidionWallet && !!contractService
   useEffect(() => {
     if (!walletReady || mock) return
-    const op = enter()
+    if (chooser) {
+      activateStart(true)
+      // The unmount drops the seed's read, so the replay seeds again.
+      return () => {
+        seeded.current = false
+      }
+    }
+    const op = probe()
     return () => op.abort()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [walletReady])
 
   const confirm = (typedTag: string) => {
     setError(undefined)
     if (reserved) {
       const matched = reservedTagMatch(reserved.nameHashes, reserved.ensDomain, typedTag)
-      if (matched) claimRoute(`/${matched}?resume=1`)
-      else setError(`Couldn't match that tag — @${typedTag} is not the tag this passkey reserved.`)
+      if (matched) {
+        setReserved(undefined)
+        setConfirming(false)
+        setRefusal(reservedCard(matched))
+      } else {
+        setError(`Couldn't match that tag — @${typedTag} is not the tag this passkey reserved.`)
+      }
       return
     }
     let entered: ReturnType<typeof confirmTag>
@@ -565,17 +933,23 @@ export function EnterAppScreen() {
       setError(`Couldn't match that tag${e instanceof Error ? ` — ${e.message}` : ""}. Try again.`)
       return
     }
-    void finish(accountRef.current!, entered).catch(() =>
+    const op = opRef.current
+    void finish(accountRef.current!, entered, () => !op?.signal.aborted).catch(() =>
       setError("Couldn't finish signing in. Try again."),
     )
   }
 
-  // The user's cancel ends the attempt wherever it is — at the steps, past its prompt, or in the
+  // The user's cancel ends the attempt wherever it is — on the screen, past its prompt, or in the
   // writes that follow.
   const cancelSignIn = () => {
     abortOp()
     cancelGate()
-    toClaim()
+    dropResolve()
+    // Back where the sign-in was opened from, signed out of the campaign too: a cancelled sign-in
+    // that leaves the campaign's own session standing is what strands people half in.
+    const leaving = campaignSignedOutUrl()
+    if (leaving) window.location.assign(leaving)
+    else toClaim()
   }
   // The same for a committed account whose signup may hold a tag, where the signup picks it back up.
   const continueSignup = () => {
@@ -583,14 +957,17 @@ export function EnterAppScreen() {
     cancelGate()
     claimRoute("?resume=1")
   }
-  // Back to an empty field; whatever was running for the last tag ends first.
-  const differentTag = () => {
+  // Back to the screen with a blank field, naming the URL's tag again; whatever was running ends
+  // first. A screen that has not shown yet still takes the arrival seed.
+  const back = () => {
     abortOp()
     cancelGate()
-    setRefusal(undefined)
+    dropResolve()
     setNotice(undefined)
+    setFound(undefined)
     setTyped("")
-    setByTag({ kind: "field" })
+    setSelectedTag(handle)
+    activateStart(true)
   }
 
   const pill = (label: string, testId: string, onClick: () => void) => (
@@ -610,41 +987,56 @@ export function EnterAppScreen() {
 
   if (refusal && !confirming) {
     const notOffered = refusal.name === PASSKEY_NOT_OFFERED
+    const laptop = currentDevicePosture() === "laptop"
+    const wrongKey = refusal.name === STORED_ADDRESS_MISMATCH && refusal.verdict === "wrong-key"
+    const resumeTag = refusal.resumeTag
+    // The "what went wrong" list stays where it is the only guidance: a phone's closed prompt (a
+    // laptop's own account chooser is the guidance there), or a pinned prompt that matched nothing.
     const causes =
-      notOffered || refusal.name === PASSKEY_NOT_ON_DEVICE
+      (notOffered && !laptop) || refusal.name === PASSKEY_NOT_ON_DEVICE
         ? promptCauses(currentDevicePosture())
         : undefined
+    // A retry runs the same attempt again; where that could only end the same way, the screen is
+    // where the user tries again instead.
+    const retryable = refusal.probeCommitted || refusal.committed || !NO_RETRY.has(refusal.name)
     return (
       <InvitationChrome>
         <div className="ww-passkey-sheet">
           <IosFloorNotice />
           <PasskeyRefusal
             error={refusal}
-            onRetry={rerun}
+            onRetry={retryable ? rerun : undefined}
             busy={busy}
             causes={causes}
+            verdict={refusal.verdict}
             primary={
-              notOffered
-                ? { title: "Find my passkey by tag", onClick: findByTag, testId: "enter-by-tag" }
+              wrongKey
+                ? { title: "Show passkeys", onClick: showPasskeys, testId: "enter-show-passkeys" }
+                : resumeTag
+                ? {
+                    title: "Continue signing up",
+                    onClick: () => claimRoute(`/${resumeTag}?resume=1`),
+                    testId: "enter-continue",
+                  }
                 : undefined
             }
             testId="enter-refused"
             retryTestId="enter-retry"
             exits={
-              resuming ? (
+              resumeTag ? (
+                pill("Back", "enter-back", back)
+              ) : resuming ? (
                 pill("Continue signing up", "enter-cancel", () => claimRoute("?resume=1"))
               ) : refusal.committed ? (
                 <>
                   {pill("Continue signing up", "enter-continue", continueSignup)}
                   {pill("Cancel sign-in", "enter-cancel", cancelSignIn)}
                 </>
+              ) : refusal.probeCommitted ? (
+                pill("Cancel sign-in", "enter-cancel", cancelSignIn)
               ) : (
                 <>
-                  {(refusal.name === "NoWalletForPasskeyError" ||
-                    (refusal.name === "error" && !refusal.byTag)) &&
-                    pill("Find my passkey by tag", "enter-by-tag", findByTag)}
-                  {refusal.byTag &&
-                    pill("Try a different tag", "enter-different-tag", differentTag)}
+                  {pill("Back", "enter-back", back)}
                   {pill("Cancel sign-in", "enter-cancel", cancelSignIn)}
                 </>
               )
@@ -664,26 +1056,36 @@ export function EnterAppScreen() {
       </InvitationChrome>
     )
   }
-  if ((byTag.kind === "field" || byTag.kind === "found") && !confirming) {
+  if (start && !confirming) {
     return (
       <InvitationChrome>
-        <div className="ww-passkey-sheet">
-          <IosFloorNotice />
-          <FindPasskeyByTagStep
-            tag={typed}
-            onTagChange={(value) => {
-              setTyped(value)
-              setNotice(undefined)
+        <InvitationStep
+          initialHandle={selectedTag || undefined}
+          busy={busy}
+          onUnlock={() => {}}
+          onCancelSignIn={cancelSignIn}
+        />
+        <>
+          <ConfirmTagModal
+            start={{
+              candidates,
+              onCandidate: chooseAccount,
+              value: typed,
+              onTagChange,
+              onTagBlur,
+              submitReady,
+              resolving,
+              prepared,
+              onPrepareAgain: prepare,
+              notice,
+              chooserFirst: chooser,
+              busy,
             }}
-            busy={busy}
-            notice={notice}
-            found={byTag.kind === "found" ? byTag.found.tag : undefined}
-            onLookup={lookup}
-            onSignIn={() => byTag.kind === "found" && pinned(byTag.found)}
-            onDifferentTag={differentTag}
-            onCancel={cancelSignIn}
+            onConfirm={login}
+            onShowPasskeys={showPasskeys}
+            onClose={cancelSignIn}
           />
-        </div>
+        </>
       </InvitationChrome>
     )
   }
@@ -697,9 +1099,7 @@ export function EnterAppScreen() {
               <p className="ww-paylink-summary__caption">Your payment is waiting to be claimed.</p>
             )}
             <OnboardingSpinnerBody
-              label={
-                byTag.kind === "lookup" ? "Finding your passkey..." : "Signing in with passkey..."
-              }
+              label="Signing in with passkey..."
               cancelLabel="Cancel sign-in"
               onCancel={cancelSignIn}
             />
@@ -723,12 +1123,11 @@ export function EnterAppScreen() {
           submitTitle={reserved ? "Continue signing up" : undefined}
           error={error}
           onConfirm={confirm}
-          onShowPasskeys={() => {
+          onBack={() => {
             setConfirming(false)
             setReserved(undefined)
             setError(undefined)
-            chooserRef.current = true
-            enter()
+            back()
           }}
           onClose={reserved ? continueSignup : cancelSignIn}
         />

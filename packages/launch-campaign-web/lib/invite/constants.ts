@@ -12,6 +12,26 @@ export const INVITE_CODE_LENGTH = 7
 
 export const INVITE_CODE_RE = new RegExp(`^[${INVITE_CODE_ALPHABET}]{${INVITE_CODE_LENGTH}}$`)
 
+/** Bare tag shape: lowercase letters, digits, internal hyphens, 3-30 chars (ENSIP-15 bounds the
+ * rest; src/tagShape.ts runs the normalizer). A 7-char tag with no vowels is also a valid code, so
+ * the two namespaces overlap and a bare path cannot tell them apart. */
+export const INVITE_TAG_RE = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/i
+
+/** The public tag form of an invite link is `<invite host>/@<tag>`: the prefix keeps it apart from
+ * a bare `<invite host>/<code>`, so a tag that spells a code never resolves as one. */
+export const INVITE_TAG_PATH_PREFIX = "@"
+
+/** The tag behind an invite path segment (`@alice`, or the same with the prefix percent-encoded),
+ * or null when the segment is not the tag form. */
+export function inviteTagFromPath(segment: string): string | null {
+  const tag = segment.startsWith(INVITE_TAG_PATH_PREFIX)
+    ? segment.slice(INVITE_TAG_PATH_PREFIX.length)
+    : segment.startsWith("%40")
+    ? segment.slice(3)
+    : null
+  return tag !== null && INVITE_TAG_RE.test(tag) ? tag : null
+}
+
 /** Where a sign-up came from: the link pre-filled into the share-on-X compose, or the
  * general-purpose link the user copies and shares anywhere. */
 export const INVITE_LINK_SOURCE_TYPE = {

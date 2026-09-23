@@ -13,7 +13,7 @@
  * the creator, so it reads a zero escrow balance and the claim reverts inside the token with
  * "Balance too low". The create therefore returns `escrowTagSecret` — the ECDH point behind that
  * tag — for the link to carry, and every claim path registers it as an `arbitrary-secret` source.
- * `direct/escrow-tag-secret.test.ts` proves that unlocks the note on a real token; this file pins
+ * `direct/escrow-tag-secret.sandbox.test.ts` proves that unlocks the note on a real token; this file pins
  * the wiring that produces and consumes it.
  *
  * Everything before dispatch (key derivation, authwit, the ClaimFPC batch and its TEE signing) is
@@ -127,7 +127,7 @@ vi.mock("../../src/services/sponsoredTeeOperation.js", () => ({
 }))
 
 vi.mock("../../src/feePaymentMethod/sponsoredCall.js", () => ({
-  computeIntentsOnlySignatureHash: vi.fn(async () => Fr.ZERO),
+  computeIntentsOnlyAuthWitHash: vi.fn(async () => Fr.ZERO),
 }))
 
 vi.mock("@aztec/aztec.js/authorization", () => ({
@@ -270,7 +270,10 @@ describe("sponsored paylink dispatch — tag sender", () => {
   it("claimSponsoredPaylink refuses a link made against another class or chain", async () => {
     const { service, sendTx } = makeService()
     await expect(
-      service.claimSponsoredPaylink({ ...linkParams, classId: { __fake: "other" } as any }, sponsor),
+      service.claimSponsoredPaylink(
+        { ...linkParams, classId: { __fake: "other" } as any },
+        sponsor,
+      ),
     ).rejects.toThrow(/another version/)
     await expect(
       service.claimSponsoredPaylink({ ...linkParams, chainId: 1 }, sponsor),
@@ -303,7 +306,19 @@ describe("sponsored paylink dispatch — tag sender", () => {
     const result = await service.claimSponsoredPaylinkToL1(
       linkParams,
       l1Recipient,
-      { processorTip: 5n, proverTip: 0n },
+      {
+        processorTip: 5n,
+        proverTip: 0n,
+
+        withdrawal: {
+          tuple: {
+            portal: `0x${"11".repeat(20)}`,
+            token: `0x${"22".repeat(20)}`,
+            l2Token: TOKEN_ADDR.toString(),
+            withdrawalProtocol: "legacy",
+          },
+        },
+      },
       sponsor,
       { operationId: "op-l1" },
     )

@@ -11,7 +11,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TxStatus, TxExecutionResult } from "@aztec/stdlib/tx"
-import { trackPaylinkSubmission } from "../../../src/core/services/paylink/trackPaylinkSubmission"
+import { trackWithdrawalSubmission } from "../../../src/core/services/bridge/WithdrawalTrackingService"
 import type { Address, Hex } from "viem"
 import type {
   SwapEscrowReader,
@@ -201,7 +201,7 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
           portalContext: PORTAL_CONTEXT,
           scheduler: NOOP_SCHEDULER,
         })
-        const active = trackPaylinkSubmission(store, "w1", "operation")
+        const active = trackWithdrawalSubmission(store, "w1", "operation")
         try {
           await tracker.syncOnce()
           expect(node.getTxReceipt).not.toHaveBeenCalled()

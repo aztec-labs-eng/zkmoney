@@ -6,8 +6,9 @@ import { REWARD_ACTION_TYPES } from "../lib/rewards/constants"
 import { grantAccess, listQueue } from "../src/api/access"
 import { authSchemaOptions, createCampaignSiwePlugin } from "../src/api/auth"
 import { dbAll, dbGet, dbRun, type Db } from "../src/api/db"
-import { dropAllTables, migrate } from "../src/api/migrate"
-import { admissionState } from "../src/api/rewards"
+import { confirmReferral } from "../src/api/invites"
+import { dropAllTables, listMigrations, migrate } from "../src/api/migrate"
+import { admissionState, awardReward } from "../src/api/rewards"
 
 const ALL_MIGRATIONS = [
   "0001_init.sql",
@@ -28,6 +29,7 @@ const ALL_MIGRATIONS = [
   "0016_facts_forwarder.sql",
   "0017_rate_limit.sql",
   "0018_entitlement_sync.sql",
+  "0019_reservation_credit.sql",
 ]
 
 // Asserts the checked-in SQL files fully produce the schema better-auth
@@ -82,6 +84,74 @@ describe("sqlite migrations", () => {
     await expectSchemaComplete(db.database)
     await expectAppSchema(db)
     expect(await migrate(db)).toEqual([])
+  })
+
+  // Inviters credited under the sign-in rule keep the progress their friends' names represent, and
+  // no more: the tally drops a friend who never reserved and counts them once when they do.
+  it("0019 stamps referrals whose invited user holds a name, and re-bases tallies, rewards and points on them", async () => {
+    const db: Db = { kind: "sqlite", database: new DatabaseSync(":memory:") }
+    const files = listMigrations("sqlite")
+    await migrate(
+      db,
+      files.filter((f) => f.name < "0019"),
+    )
+    const at = "2026-09-01T00:00:00.000Z"
+    for (const [id, handle] of [
+      ["inviter", "host"],
+      ["named", "friend"],
+      ["nameless", null],
+    ] as const) {
+      await dbRun(
+        db,
+        `insert into "user" ("id", "name", "sign_in_identifier", "handle", "email_verified", "created_at", "updated_at")
+         values (?, ?, ?, ?, 0, ?, ?)`,
+        [id, id, `${id}@x.invalid`, handle, at, at],
+      )
+    }
+    await dbRun(
+      db,
+      `insert into "invite_link" ("id", "code", "user_id", "source_type", "created_at")
+       values ('l1', 'bcdfghk', 'inviter', 'general-invite', ?)`,
+      [at],
+    )
+    for (const invited of ["named", "nameless"]) {
+      await dbRun(
+        db,
+        `insert into "invite_referral" ("id", "invite_link_id", "inviter_user_id", "invited_user_id", "created_at")
+         values (?, 'l1', 'inviter', ?, ?)`,
+        [`r-${invited}`, invited, at],
+      )
+      // The sign-in rule counted and rewarded both at sign-up.
+      await dbRun(
+        db,
+        `update "user" set "invite_count_general" = "invite_count_general" + 1 where "id" = 'inviter'`,
+      )
+      await awardReward(db, { userId: "inviter", typeId: "invite-signup", invitedUserId: invited })
+    }
+    expect(await migrate(db, files)).toEqual(["0019_reservation_credit.sql"])
+    const referrals = () =>
+      dbAll<{ invited: string; reservedAt: string | null }>(
+        db,
+        `select "invited_user_id" as "invited", "reserved_at" as "reservedAt" from "invite_referral" order by "invited_user_id"`,
+      )
+    const inviter = () =>
+      dbGet<{ tally: number; rewards: number; points: number }>(
+        db,
+        `select "invite_count_general" as "tally", "points",
+                (select count(*) from "reward_action" where "user_id" = 'inviter') as "rewards"
+         from "user" where "id" = 'inviter'`,
+      )
+    const invitePoints = REWARD_ACTION_TYPES.find((t) => t.id === "invite-signup")!.points
+    expect(await referrals()).toEqual([
+      { invited: "named", reservedAt: at },
+      { invited: "nameless", reservedAt: null },
+    ])
+    // The nameless friend's sign-in credit is withdrawn from the tally, the rewards and the points.
+    expect(await inviter()).toEqual({ tally: 1, rewards: 1, points: invitePoints })
+
+    expect(await confirmReferral(db, "nameless", "latecomer")).toBe("inviter")
+    expect((await referrals())[1]).toEqual({ invited: "nameless", reservedAt: expect.any(String) })
+    expect(await inviter()).toEqual({ tally: 2, rewards: 2, points: 2 * invitePoints })
   })
 
   it("dropAllTables tears everything down for a from-scratch migrate (db:reset)", async () => {

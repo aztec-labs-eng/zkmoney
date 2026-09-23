@@ -28,12 +28,16 @@
  * Runs in ~tens of milliseconds. Belongs in every CI run, not just ci-sandbox.
  */
 
-import { describe, it, expect, beforeEach, afterAll } from "vitest"
+import { describe, it, expect, beforeEach, afterAll, vi } from "vitest"
 import { ContractService, NodeContractServiceStorage, DEFAULT_CONTRACTS, Network } from "../../src"
 import type { ContractName, ContractServiceConfig, FetchFunction } from "@obsidion/core/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import type { ContractArtifact } from "@aztec/stdlib/abi"
 import { Fr } from "@aztec/aztec.js/fields"
-import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
+import {
+  getContractClassFromArtifact,
+  getContractInstanceFromInstantiationParams,
+} from "@aztec/stdlib/contract"
 import { deriveKeys } from "@aztec/stdlib/keys"
 
 const explodingFetch: FetchFunction = async (url) => {
@@ -42,17 +46,23 @@ const explodingFetch: FetchFunction = async (url) => {
 
 const SPONSOR_ADDR = "0x00" + "51".repeat(31)
 
-function buildService(opts: { network?: Network; pxe?: unknown }) {
+function buildService(opts: {
+  network?: Network
+  pxe?: unknown
+  node?: unknown
+  resolveClassArtifact?: (classId: string) => Promise<ContractArtifact>
+}) {
   const storage = new NodeContractServiceStorage(opts.network ?? Network.TESTNET)
   const service = ContractService.getInstance(
     storage,
-    undefined,
+    opts.node as never,
     opts.pxe as never,
     opts.network ?? Network.TESTNET,
     {
       fetchFunction: explodingFetch,
       source: "local-ledger",
       oxideEnvProfile: null,
+      ...(opts.resolveClassArtifact ? { resolveClassArtifact: opts.resolveClassArtifact } : {}),
     },
   )
   return { service, storage }
@@ -212,14 +222,60 @@ describe("ContractService", () => {
     })
   })
 
+  describe("historical artifact resolution (resolveClassArtifact set)", () => {
+    const unusedResolver = async (classId: string): Promise<ContractArtifact> => {
+      throw new Error(`resolver must not run for a bundled class (${classId})`)
+    }
+
+    it("resolves an unpublished instance the PXE holds — a user account — by its class", async () => {
+      const { service: bundledOnly } = buildService({})
+      const bundled = await bundledOnly.getArtifactForContract(
+        DEFAULT_CONTRACTS.obsidionAccountAlpha,
+      )
+      const classId = (await getContractClassFromArtifact(bundled)).id
+      ContractService.resetInstance()
+
+      const node = { getContract: async () => undefined }
+      const pxe = {
+        getContractInstance: async () => ({ originalContractClassId: classId }),
+        getContractArtifact: async () => undefined,
+      }
+      const { service } = buildService({ node, pxe, resolveClassArtifact: unusedResolver })
+
+      const artifact = await service.getArtifactForContract(
+        DEFAULT_CONTRACTS.obsidionAccountAlpha,
+        await AztecAddress.random(),
+      )
+      expect(artifact.name).toBe(bundled.name)
+    })
+
+    it("an address-anchored lookup throws when neither the node nor the PXE knows the instance", async () => {
+      const node = { getContract: async () => undefined }
+      const pxe = {
+        getContractInstance: async () => undefined,
+        getContractArtifact: async () => undefined,
+      }
+      const { service } = buildService({ node, pxe, resolveClassArtifact: unusedResolver })
+
+      await expect(
+        service.getArtifactForContract(
+          DEFAULT_CONTRACTS.obsidionAccountAlpha,
+          await AztecAddress.random(),
+        ),
+      ).rejects.toThrow(/Historical contract instance is missing/)
+    })
+  })
+
   describe("registerUserAccount runs one registration per account at a time", () => {
     /** A PXE that knows nothing yet and counts what gets registered. */
     function emptyPxe(opts: { failFirstAccountRegistration?: boolean } = {}) {
-      const calls = { registerContract: 0, registerAccount: 0 }
+      const calls = { registerContract: 0, registerAccount: 0, classes: [] as string[] }
       const pxe = {
         getContractArtifact: async () => undefined,
         getContractInstance: async () => undefined,
-        registerContractClass: async () => {},
+        registerContractClass: async (artifact: ContractArtifact) => {
+          calls.classes.push(artifact.name)
+        },
         registerContract: async () => {
           calls.registerContract++
         },
@@ -269,6 +325,56 @@ describe("ContractService", () => {
       await service.registerUserAccount(instance, secretKey)
 
       expect(calls.registerAccount).toBe(2)
+    })
+
+    it("on a catalog build, an empty PXE takes the account from the bundled class, asking neither node nor resolver", async () => {
+      const { pxe, calls } = emptyPxe()
+      const node = { getContract: vi.fn(async () => undefined) }
+      const { service: bundledOnly } = buildService({})
+      const bundled = await bundledOnly.getArtifactForContract(
+        DEFAULT_CONTRACTS.obsidionAccountAlpha,
+      )
+      const secretKey = Fr.random()
+      const instance = await alphaInstance(bundledOnly, secretKey)
+      ContractService.resetInstance()
+      const resolver = vi.fn(async (classId: string): Promise<ContractArtifact> => {
+        throw new Error(`resolver must not run for a bundled class (${classId})`)
+      })
+      const { service } = buildService({ pxe, node, resolveClassArtifact: resolver })
+
+      await service.registerUserAccount(instance, secretKey)
+
+      expect(calls.classes).toEqual([bundled.name])
+      expect(calls.registerAccount).toBe(1)
+      expect(node.getContract).not.toHaveBeenCalled()
+      expect(resolver).not.toHaveBeenCalled()
+    })
+
+    it("on a catalog build, an account of a class the bundle no longer ships is taken from the resolver", async () => {
+      const { pxe, calls } = emptyPxe()
+      const node = { getContract: vi.fn(async () => undefined) }
+      const { service: bundledOnly } = buildService({})
+      const historical = await bundledOnly.getArtifactForContract(
+        DEFAULT_CONTRACTS.obsidionAccountAlphaTest,
+      )
+      const historicalClass = (await getContractClassFromArtifact(historical)).id.toString()
+      ContractService.resetInstance()
+      const resolver = vi.fn(async (classId: string): Promise<ContractArtifact> => {
+        if (classId !== historicalClass) throw new Error(`unexpected class ${classId}`)
+        return historical
+      })
+      const { service } = buildService({ pxe, node, resolveClassArtifact: resolver })
+      const secretKey = Fr.random()
+      const instance = await getContractInstanceFromInstantiationParams(historical, {
+        salt: new Fr(1n),
+        publicKeys: (await deriveKeys(secretKey)).publicKeys,
+      })
+
+      await service.registerUserAccount(instance, secretKey)
+
+      expect(resolver).toHaveBeenCalledWith(historicalClass)
+      expect(calls.classes).toEqual([historical.name])
+      expect(node.getContract).not.toHaveBeenCalled()
     })
 
     it("a reset singleton over another PXE keeps its own in-flight set", async () => {

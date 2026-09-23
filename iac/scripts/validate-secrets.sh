@@ -96,7 +96,7 @@ if [ -n "$deferred" ]; then
 fi
 
 if [ -z "$missing" ] && [ -z "$unseeded" ] && [ -z "$mirror_errors" ]; then
-  printf '%s' "$params_json" | node "$SCRIPT_DIR/../../scripts/metrics/check.mjs" --ssm-stdin "$TIER"
+  printf '%s' "$params_json" | node "$SCRIPT_DIR/../../packages/metrics-policy/check.mjs" --ssm-stdin "$TIER"
   echo "✓ All required ${PATH_PREFIX}* secrets present and seeded (modulo deferred above)."
   exit 0
 fi

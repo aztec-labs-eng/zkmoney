@@ -204,7 +204,6 @@ describe("buildBridgeTxDetailDTO — withdrawals", () => {
     const detail = buildBridgeTxDetailDTO({ kind: "withdrawal", record: baseWithdrawal })
 
     expect(detail.kind).toBe("withdrawal")
-    expect(detail.flowKind).toBe("withdraw")
     expect(detail.state.kind).toBe("pending")
     expect(detail.highLevelStatus).toBe("pending")
     expect(detail.steps).toEqual(
@@ -300,13 +299,13 @@ describe("buildBridgeTxDetailDTO — withdrawals", () => {
     expect(detail.state.timeRemaining).toBe("15 minutes remaining...")
   })
 
-  it("renders a cancel-race failure as the cancelled pill", () => {
+  it("renders a pre-submit cancel as the cancelled pill", () => {
     const detail = buildBridgeTxDetailDTO({
       kind: "withdrawal",
       record: {
         ...baseWithdrawal,
         phase: "failed",
-        cancelReason: "via-on-chain-race",
+        cancelReason: "before-signing",
         endTime: Date.UTC(2026, 1, 15, 11, 20),
       },
     })

@@ -28,9 +28,14 @@ import {
 } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
 import { useUserFlowActive } from "../provingGate"
-import { openNotificationsPanel } from "../../ui/NotificationsPanel"
+import {
+  advanceProvingSession,
+  endProvingSession,
+  startProvingSession,
+} from "../proving/provingSession"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
+import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
 import { getConfig } from "../../config/env"
 import {
@@ -50,11 +55,11 @@ const bigIntMax = (a: bigint, b: bigint) => (a > b ? a : b)
  * Amount entry → confirmation → sponsored L2 burn to the given L1 recipient.
  *
  * The passkey ceremony is the last beat needing the user: the modal holds them through the prepare
- * and sign beats, then closes and pops the notification panel, where the withdrawal record's own
- * live row (minted by `BridgeNotificationProducer` off its phase) carries the proof. Cancel is only
- * honoured before the burn starts; past that the passkey sheet's own dismiss is the way out, and it
- * fails the withdrawal pre-mine. `onDone` — and with it the tracking sheet the screen opens — is
- * therefore only reached by a burn that mines before the hand-off.
+ * and sign beats, then hands off — it closes and the proof carries on in the shell's proving
+ * overlay (`startProvingSession`), which offers no cancel since the burn is away. Cancel is only
+ * honoured while the burn is still building; past that the passkey sheet's own dismiss is the way
+ * out, and it fails the withdrawal pre-mine. `onDone` fires for every burn that mines, handed off
+ * or not — the screen opens the tracking sheet from it.
  */
 export function WithdrawToWalletModal({
   recipient,
@@ -95,7 +100,9 @@ export function WithdrawToWalletModal({
     if (handedOff.current) return
     handedOff.current = true
     outcome.finish()
-    openNotificationsPanel()
+    // The proof outlives this sheet, so it moves to the shell's overlay rather than going
+    // headless. No cancel: the hand-off is at `signing-end`, by which point the burn is away.
+    startProvingSession("withdraw")
     onClose()
   }, [onClose, outcome])
 
@@ -194,9 +201,12 @@ export function WithdrawToWalletModal({
         recipient,
         charged,
         (s) => {
+          // Only here. `submitting` lands after the burn has mined, and the gateway answers a
+          // cancel by dropping the record — past this point that would erase a real withdrawal.
           if (s === "proving" && cancelled.current) throw cancellation
           outcome.updateStage(s)
           setStage(s)
+          advanceProvingSession(s)
         },
         walletName,
         receiveAsset,
@@ -210,7 +220,7 @@ export function WithdrawToWalletModal({
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
       })
       void upsertSavedL1WalletContact({ address: recipient, name: walletName })
-      if (handedOff.current) return
+      // The proof landing is the end of the flow, handed off or not: show what it produced.
       onDone(record)
     } catch (e) {
       if (e === cancellation || isPasskeyCancelled(e)) {
@@ -223,6 +233,8 @@ export function WithdrawToWalletModal({
       showReportableError(e, "withdraw:submit")
       setFailedOnce(true)
       setPhase("confirm")
+    } finally {
+      endProvingSession()
     }
   }
 
@@ -314,6 +326,7 @@ export function WithdrawToWalletModal({
             </GradientText>
             <div className="ww-fund__addr">{destination}</div>
           </div>
+          <TeeSignerNotice />
         </>
       )}
 
@@ -380,7 +393,7 @@ export function WithdrawToWalletModal({
             {overspent && <span className="ww-pay__error">Balance not enough</span>}
           </div>
           <PrimaryGradientButton
-            title={busy ? "Another transaction in progress…" : ready ? "Confirm Withdrawal" : "Connecting…"}
+            title={busy ? "Another transaction in progress…" : ready ? "Confirm withdrawal" : "Connecting…"}
             isDisabled={!ready || !valid || overspent || !confirmable || busy}
             onClick={run}
             style={{ width: "100%", height: 48 }}

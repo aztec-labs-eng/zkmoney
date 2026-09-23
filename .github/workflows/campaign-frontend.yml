@@ -63,6 +63,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build declared workspace dependencies
+        run: pnpm build:launch-deps
+
       - name: Export the environment's build variables
         env:
           ENV_VARS: ${{ toJSON(vars) }}

@@ -82,12 +82,12 @@ describe("InvitationStep landing layout", () => {
     expect(input().value).toBe("satoshi")
   })
 
-  it("offers passkeys to a returning account", async () => {
+  it("offers a log in to a returning account", async () => {
     await render()
-    const passkeys = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === "Show passkeys",
+    const logIn = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Log in",
     )!
-    await act(async () => passkeys.click())
+    await act(async () => logIn.click())
     expect(onLogIn).toHaveBeenCalled()
   })
 

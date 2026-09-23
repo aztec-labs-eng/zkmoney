@@ -201,7 +201,7 @@ export async function buildWithdrawFinalizationCall(
       archiveRoot: archive.root,
       hints,
       signature: withdrawal.signature,
-      withdrawal: content,
+      messageHash: withdrawal.messageHash,
       anchorBlockHashMembershipWitness,
       signerApprovalWitness,
     })
@@ -216,10 +216,8 @@ export async function buildWithdrawFinalizationCall(
     throw err
   }
 
-  // The message hash L1 rebuilds from the withdraw params. A mismatch means the enclave signed
-  // something the portal will not accept, so the call would revert.
-  if (!finalization.messageHash.equals(withdrawal.messageHash)) {
-    throw new Error("Enclave finalization message hash does not match the published withdrawal.")
+  if (!finalization.withdrawalId.equals(withdrawal.withdrawalId)) {
+    throw new Error("Enclave finalization withdrawal ID does not match the published withdrawal.")
   }
 
   const withdrawalId = finalization.withdrawalId.toString() as Hex

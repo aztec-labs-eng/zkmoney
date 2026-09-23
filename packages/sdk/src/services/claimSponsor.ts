@@ -18,19 +18,18 @@ import {
 } from "@obsidion/contracts"
 
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import type { ChainInfo } from "@aztec/entrypoints/interfaces"
 import {
-  computeIntentsOnlySignatureHash,
+  computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../feePaymentMethod/sponsoredCall.js"
 import type { AlphaAuthProvider } from "../obsidion/alpha/auth/AlphaAuthProvider.js"
 import {
-  KIND_BY_ADDRESS,
   parseClaimFpcPolicyManifest,
   railByName,
   type ClaimFpcGateKind,
   type ClaimFpcGateWitness,
   type ClaimFpcPolicy,
-  type ClaimFpcPolicyManifest,
   type ClaimFpcRailPolicy,
   type ClassWitnessInput,
 } from "../feePaymentMethod/index.js"
@@ -95,58 +94,42 @@ export async function loadClaimFpcPolicy(
 }
 
 /**
- * Whether the named rail of a raw manifest whitelists every target BY_ADDRESS — parse only what
- * gets selected. A manifest without rails (an older version) never covers: its FPC class predates
- * rails, and this sdk cannot build batches for it.
+ * The declared rail of one named ClaimFPC instance: the current one, or the retired generation the
+ * profile still publishes. An oxide portal roll leaves the displaced FPC live and sponsoring its own
+ * generation's token, so a balance on a retired deployment is spent through the instance that
+ * deployment named.
+ *
+ * Callers name the instance from the deployment's own `fpcBeneficiary`, which is the address oxide's
+ * FPCFunder pays and the deploy refuses to land anywhere else. An address the profile does not
+ * publish is refused rather than substituted: an FPC's Config pins its own NamePortal, and its
+ * address is part of the message leaf its registration gate consumes, so any other instance yields a
+ * subscribe that can never be gated.
  */
-function manifestCoversTargets(
-  manifest: unknown,
-  railName: string,
-  targets: AztecAddress[],
-): boolean {
-  const rails = (manifest as Partial<ClaimFpcPolicyManifest> | undefined)?.rails
-  const entries = Array.isArray(rails)
-    ? rails.find((rail) => rail?.name === railName)?.policy?.entries
-    : undefined
-  if (!Array.isArray(entries)) return false
-  return targets.every((target) =>
-    entries.some(
-      (e) =>
-        e.kind === KIND_BY_ADDRESS && e.target.toLowerCase() === target.toString().toLowerCase(),
-    ),
-  )
-}
-
-/**
- * The ClaimFPC whose declared rail covers every given BY_ADDRESS target — the current instance when
- * it does (the common case), else the first covering retired generation (an oxide portal roll leaves
- * the displaced FPC live and sponsoring its own generation's token/broadcaster). Falls back to
- * current when nothing covers, so the proof builder throws its precise per-call error.
- * ponytail: recompile between generations invalidates retired policies; redeploy everything.
- */
-export async function loadClaimFpcPolicyForTargets(
+export async function loadClaimFpcPolicyAt(
   contractService: ContractService,
   railName: string,
-  targets: AztecAddress[],
+  fpcAddress: string,
 ): Promise<{ rail: ClaimFpcRailPolicy; fpcAddress: AztecAddress | undefined }> {
+  const wanted = fpcAddress.toLowerCase()
   const current = await loadClaimFpcPolicy(contractService, railName)
-  if (targets.length === 0) return current
+  if (current.fpcAddress?.toString().toLowerCase() === wanted) return current
 
-  const { meta: metadata } = await contractService.getContractRecord(DEFAULT_CONTRACTS.claimFpc)
-  if (manifestCoversTargets(metadata?.policyManifest, railName, targets)) return current
-
-  const retired = Array.isArray(metadata?.retired)
-    ? (metadata.retired as { address: string; policyManifest: unknown }[])
+  const { meta } = await contractService.getContractRecord(DEFAULT_CONTRACTS.claimFpc)
+  const retired = Array.isArray(meta?.retired)
+    ? (meta.retired as { address?: string; policyManifest?: unknown }[])
     : []
-  for (const generation of retired) {
-    if (generation.address.toLowerCase() === current.fpcAddress?.toString().toLowerCase()) continue
-    if (!manifestCoversTargets(generation.policyManifest, railName, targets)) continue
-    return {
-      rail: railByName(await parseClaimFpcPolicyManifest(generation.policyManifest), railName),
-      fpcAddress: AztecAddress.fromStringUnsafe(generation.address),
-    }
+  const generation = retired.find((entry) => entry.address?.toLowerCase() === wanted)
+  if (!generation?.address) {
+    throw new Error(
+      `this profile publishes no ClaimFPC at ${fpcAddress} — it names ` +
+        `${current.fpcAddress?.toString() ?? "no current instance"} and ${retired.length} ` +
+        "retired generation(s)",
+    )
   }
-  return current
+  return {
+    rail: railByName(await parseClaimFpcPolicyManifest(generation.policyManifest), railName),
+    fpcAddress: AztecAddress.fromStringUnsafe(generation.address),
+  }
 }
 
 /**
@@ -163,6 +146,7 @@ export async function authorizeSponsoredBatch(
   user: AztecAddress,
   authProvider: Pick<AlphaAuthProvider, "createAuthWit">,
   ownIntents: Fr[],
+  chainInfo: ChainInfo,
 ): Promise<{
   accountCall: { call: FunctionCall; classWitness: ClassWitnessInput }
   intentHashes: Fr[]
@@ -171,7 +155,7 @@ export async function authorizeSponsoredBatch(
   // The signature first: on the web it is a passkey assertion that has to land inside the click's
   // user-activation window, before anything slow.
   const combinedAuthWitness = await authProvider.createAuthWit(
-    await computeIntentsOnlySignatureHash(ownIntents),
+    await computeIntentsOnlyAuthWitHash(user, chainInfo, ownIntents),
   )
   const accountCall = await buildAccountBatchCall(wallet, contractService, user, ownIntents)
   return { accountCall, intentHashes: ownIntents, combinedAuthWitness }
@@ -294,10 +278,7 @@ export async function linkChainInfo(
   return { chainId: Number(info.l1ChainId), rollupVersion: Number(info.rollupVersion) }
 }
 
-/** Chain binding fields for authwit intent hashes. */
-export async function chainInfoFields(
-  wallet: ObsidionWallet,
-): Promise<{ chainId: Fr; version: Fr }> {
-  const info = await wallet.node.getNodeInfo()
-  return { chainId: new Fr(info.l1ChainId), version: new Fr(info.rollupVersion) }
+/** Chain binding fields for authwit hashes: the wallet's cached snapshot, which its tx contexts use. */
+export function chainInfoFields(wallet: ObsidionWallet): Promise<ChainInfo> {
+  return wallet.getChainInfo()
 }
