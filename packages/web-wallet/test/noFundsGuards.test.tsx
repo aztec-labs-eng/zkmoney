@@ -183,8 +183,6 @@ describe.each([
   },
   {
     name: "WithdrawScreen",
-    // The processor tip is charged on top of the typed amount, so the ceiling is balance - tip.
-    feeOnTop: 0.1,
     render: () => (
       <MemoryRouter>
         <ScreeningProvider screener={passThroughScreener}>

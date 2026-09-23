@@ -167,7 +167,8 @@ describe("WithdrawToWalletModal — swap floor", () => {
     await type(ABOVE_FLOOR)
     const last = control.calls.at(-1)!
     expect(last.recipient).toBe(RECIPIENT)
-    expect(last.amount).toBe(FLOOR + 10n ** 18n + WITHDRAW_PROCESSOR_TIP)
+    // The burn is the typed amount: the tip comes out of it, not on top.
+    expect(last.amount).toBe(FLOOR + 10n ** 18n)
     expect(last.deductions).toEqual({
       processorTip: WITHDRAW_PROCESSOR_TIP,
       proverTip: 0n,

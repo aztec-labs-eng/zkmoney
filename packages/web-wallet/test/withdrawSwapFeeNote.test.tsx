@@ -183,10 +183,11 @@ describe("WithdrawToWalletModal — swap fee note", () => {
     expect(submit).toHaveBeenCalledTimes(1)
     const [, recipient, charged, , , receiveAsset, swapCommit] = submit.mock.calls[0]!
     expect(recipient).toBe(RECIPIENT)
-    expect(charged).toBe("50.1")
+    // The burn is what was typed; the tip comes out of it rather than on top.
+    expect(charged).toBe("50")
     expect(receiveAsset).toBe("USDC")
     // The fake pays (burn - processor tip - portal cut - relayer tip) * 0.99 in 6-dp USDC.
-    const swapInput = parseUnits("50.1", 18) - WITHDRAW_PROCESSOR_TIP - CUT - 3n * 10n ** 18n
+    const swapInput = parseUnits("50", 18) - WITHDRAW_PROCESSOR_TIP - CUT - 3n * 10n ** 18n
     expect(swapCommit).toEqual({
       relayerTip: 3n * 10n ** 18n,
       amountOut: (swapInput * 99n) / 100n / 10n ** 12n,

@@ -214,9 +214,9 @@ describe("WithdrawToWalletModal", () => {
     expect(quotedAmounts.at(-1)).toBe(parseUnits("2", 18))
   })
 
-  it("keeps the direct route's minimum at the flat $1 whatever the portal's cut", async () => {
-    // A cut above a dollar would otherwise raise the placeholder above the route's real minimum:
-    // the direct route charges its fee on top of the typed amount.
+  it("raises the direct route's minimum above a portal cut that would leave nothing", async () => {
+    // The fee comes out of the burn, so a withdrawal at or below it pays the recipient nothing:
+    // the floor is the fee, not the flat $1.
     portalControl.address = `0x${"72".repeat(20)}`
     portalControl.cut = parseUnits("2", 18)
     await type("1.5")
@@ -224,8 +224,8 @@ describe("WithdrawToWalletModal", () => {
       await new Promise((r) => setTimeout(r, 50))
     })
 
-    expect(input().placeholder).toBe("Minimum $1")
-    expect(button("Withdraw funds").disabled).toBe(false)
+    expect(input().placeholder).toBe("Minimum $2.10")
+    expect(button("Withdraw funds").disabled).toBe(true)
   })
 
   it("says why the direct route has no figure when the portal's cut cannot be read", async () => {
@@ -268,19 +268,20 @@ describe("WithdrawToWalletModal", () => {
     await type("2")
     await click("Withdraw funds")
     expect(container.textContent).toContain("You receive")
-    expect(container.textContent).toContain("$2.00")
+    // The fee comes out of the burn, so the recipient is paid the remainder.
+    expect(container.textContent).toContain("$1.65")
   })
 
-  it("MAX leaves room for the whole fee in exact token units and is not overspent", async () => {
+  it("MAX is the whole balance, and the whole balance is not overspent", async () => {
     await click("MAX")
-    expect(input().value).toBe("3.76")
+    expect(input().value).toBe("4.11")
     expect(container.textContent).not.toContain("Balance not enough")
     expect(button("Withdraw funds").disabled).toBe(false)
   })
 
-  it("blocks a charged total above the balance by one atomic unit", async () => {
+  it("blocks a burn above the balance by one atomic unit", async () => {
     balance.walletAsset = { balance: 4.11, balanceAtomic: parseUnits("4.11", 18) - 1n }
-    await type("3.76")
+    await type("4.11")
     expect(button("Withdraw funds").disabled).toBe(true)
   })
 

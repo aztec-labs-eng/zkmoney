@@ -148,9 +148,8 @@ export function WithdrawToWalletModal({
     receivesAtomic !== undefined ? formatUnits(receivesAtomic, DEFAULT_DECIMALS) : undefined
   // A swap route must leave the escrow something to swap once the tips and the portal's FPC cut come
   // out, or the plan throws at submit. That floor is priced live, off the relayer's simulated gas.
-  // The direct route charges its fee on top of the typed amount, so the flat $1 is its whole
-  // minimum. A route that cannot be priced has no fee to charge and no tip to commit to, so it
-  // never validates.
+  // A route that cannot be priced has no fee to charge and no tip to commit to, so it never
+  // validates.
   const swapMinimumAtomic = receiveOption.direct ? 0n : swapFloorAtomic(quote)
   // The fee comes out of the burn, so a withdrawal at or below it would pay the recipient nothing.
   const chargeAtomic =
