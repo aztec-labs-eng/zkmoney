@@ -87,7 +87,7 @@ type Found = {
   tag: string
   candidate: PasskeyCredentialCandidate
   l2Address: string
-  /** The L1 read found more keys than the one pinned (a remembered account carries none). */
+  /** The L1 read found more keys than the one pinned; unset on a remembered account, which had no read. */
   moreKeys?: boolean
 }
 
@@ -100,6 +100,8 @@ type Entry = {
   action: "enter" | "enter:by-tag"
   /** The tag's account, on the pinned path only. */
   l2Address?: string
+  /** The L1 read found keys beyond the one pinned, on the pinned path only; unset when there was no read. */
+  moreKeys?: boolean
 }
 
 /** The campaign's answer for a nameless account, once the caller's operation is still running. */
@@ -176,7 +178,7 @@ function missDiagnosisCard(diagnosis: MissDiagnosis, tag: string): Refusal | und
 type Reserved = { nameHashes: Hex[]; ensDomain: string; tag: string }
 
 /** The refusal row (by error name) each reading of a pinned `unknown` shows. */
-const DIAGNOSIS_ROWS: Record<UnknownDiagnosis, string> = {
+const DIAGNOSIS_ROWS: Record<Exclude<UnknownDiagnosis, "LOCAL_COPY_WRONG_KEY">, string> = {
   REGISTRY_UNANCHORED,
   PASSKEY_KEY_MISMATCH,
 }
@@ -626,14 +628,24 @@ export function EnterAppScreen() {
           setRefusal({ name: STORED_ADDRESS_MISMATCH, message: "", verdict: result.verdict })
           return
         }
-        const diagnosis = diagnoseUnknown(result, entry.l2Address)
+        // A sole key is proven only by a read that found one; an entry with no read proves nothing.
+        const diagnosis = diagnoseUnknown(result, entry.l2Address, {
+          laptop: currentDevicePosture() === "laptop",
+          moreKeys: entry.moreKeys !== false,
+        })
         failByTag(diagnosis)
+        // This computer's copy of the account's one key answered with the wrong value: the same card
+        // as a record mismatch, whose way on is another device.
+        if (diagnosis === "LOCAL_COPY_WRONG_KEY") {
+          setRefusal({ name: STORED_ADDRESS_MISMATCH, message: "", verdict: "wrong-key" })
+          return
+        }
         setRefusal({
           name: DIAGNOSIS_ROWS[diagnosis],
           message:
             diagnosis === "REGISTRY_UNANCHORED"
               ? `Your passkey reproduces @${entry.tag}'s account, but its record couldn't be confirmed. Try again.`
-              : `This passkey's key doesn't reproduce @${entry.tag}'s account. Go back and check the tag, or choose Show passkeys to use the passkey you registered with.`,
+              : `This passkey's key doesn't reproduce @${entry.tag}'s account. Go back and check the tag, or choose Show passkeys and pick your phone (scan the QR code with it) or your security key in the browser's prompt.`,
         })
         return
       }
@@ -832,6 +844,7 @@ export function EnterAppScreen() {
           tag: target.tag,
           action: "enter:by-tag",
           l2Address: target.l2Address,
+          moreKeys: target.moreKeys,
         })
       },
       "enter:by-tag",

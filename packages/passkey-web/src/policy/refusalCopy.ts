@@ -128,8 +128,8 @@ export const MISMATCH_COPY: Readonly<Record<"wrong-key" | "not-reproduced", Refu
     retry: false,
     message:
       "This computer's copy of your passkey is returning the wrong key — a known Apple bug on some " +
-      "macOS versions. Your wallet is fine; choose Show passkeys and pick your phone or a security " +
-      "key.",
+      "macOS versions. Your wallet is fine; choose Show passkeys and, in the browser's prompt, pick " +
+      "your phone (scan the QR code with it) or a security key.",
   },
   "not-reproduced": {
     title: "That didn't open your wallet",

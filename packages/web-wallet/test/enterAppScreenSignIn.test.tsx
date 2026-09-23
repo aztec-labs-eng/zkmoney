@@ -687,6 +687,21 @@ describe("the field", () => {
 })
 
 describe("the remembered accounts", () => {
+  it("a row's miss on both slots is the plain mismatch, never the wrong-key card: no read proved the key sole", async () => {
+    remember("cred-alice", "alice")
+    await arrive()
+    h.enterWithPasskey.mockResolvedValueOnce({
+      entered: false,
+      reason: "unknown",
+      credentialId: "cred-alice",
+      addresses: [OTHER, `0x${"ce".repeat(32)}`],
+      observed: { credentialId: "cred-alice", attachment: "platform" },
+    })
+    await click("sign-in-account")
+    expect(refused()?.dataset.reason).toBe("PasskeyKeyMismatchError")
+    expect(failures().at(-1)).toEqual(["enter:by-tag", "passkey_key_mismatch"])
+  })
+
   it("Back forgets the row's tag: Show passkeys then runs the open chooser unnamed", async () => {
     remember("cred-alice", "alice")
     await arrive()
@@ -900,9 +915,46 @@ describe("the pinned sign-in", () => {
     await click("sign-in-login")
     expect(refused()?.dataset.reason).toBe("PasskeyKeyMismatchError")
     expect(container.textContent).toContain("Go back and check the tag")
+    // The way to the registered passkey is named: the phone over QR, or the key.
+    expect(container.textContent).toContain("scan the QR code")
     expect(byTestId("enter-retry")).toBeNull()
     expect(byTestId("enter-cancel")).not.toBeNull()
     expect(byTestId("enter-back")).not.toBeNull()
+    expect(failures().at(-1)).toEqual(["enter:by-tag", "passkey_key_mismatch"])
+  })
+
+  it("on a laptop, this computer's copy of the account's one key missing on both slots is the wrong-key card, with its own code", async () => {
+    await reachFound()
+    h.enterWithPasskey.mockResolvedValueOnce({
+      entered: false,
+      reason: "unknown",
+      credentialId: CANDIDATE.credentialId,
+      addresses: [OTHER, `0x${"ce".repeat(32)}`],
+      observed: { credentialId: CANDIDATE.credentialId, attachment: "platform" },
+    })
+    await click("sign-in-login")
+    expect(refused()?.dataset.reason).toBe("StoredAddressMismatchError")
+    expect(container.textContent).toMatch(/wrong key/i)
+    expect(container.textContent).toContain("scan the QR code")
+    expect(byTestId("enter-retry")).toBeNull()
+    expect(byTestId("enter-show-passkeys")).not.toBeNull()
+    expect(byTestId("enter-back")).not.toBeNull()
+    expect(failures().at(-1)).toEqual(["enter:by-tag", "bytag_local_copy_wrong_key"])
+  })
+
+  it("the same miss stays the plain mismatch when the account holds more keys than the one pinned", async () => {
+    resolvedLookup("alice", true)
+    await arrive("/enter?handle=alice")
+    expect(login().disabled).toBe(false)
+    h.enterWithPasskey.mockResolvedValueOnce({
+      entered: false,
+      reason: "unknown",
+      credentialId: CANDIDATE.credentialId,
+      addresses: [OTHER, `0x${"ce".repeat(32)}`],
+      observed: { credentialId: CANDIDATE.credentialId, attachment: "platform" },
+    })
+    await click("sign-in-login")
+    expect(refused()?.dataset.reason).toBe("PasskeyKeyMismatchError")
     expect(failures().at(-1)).toEqual(["enter:by-tag", "passkey_key_mismatch"])
   })
 
