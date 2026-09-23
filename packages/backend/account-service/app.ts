@@ -223,7 +223,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
         config.goldenTicket && {
           config: config.goldenTicket,
           store: goldenTicketStore,
-          chain: aztecNodeChain(config.goldenTicket.nodeUrl),
+          chain: aztecNodeChain(config.goldenTicket.nodeUrl, config.goldenTicket.nodeApiKey),
         },
       ),
     )
