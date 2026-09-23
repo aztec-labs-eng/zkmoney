@@ -103,10 +103,23 @@ download link leaves for the `download.` host beside it (`docs.zk.money` for `do
 previews, localhost) the root is the download page. The build writes one HTML file per entry in that
 table (see Prerendering below), so the filesystem answers every real route. `vercel.json` hands what
 is left — except `/assets/`, which keeps its own 404 so a missing hashed file cannot be cached as
-HTML for a year — to `not-found.html`. The CDN still decides nothing about routes: both the files and
-the fallback come from the same table, so it cannot drift out of step with the deployment. The
-prerender has no hostname, so its snapshot of a docs host's root is the download page and its
-download link is `/`; React replaces both on mount with the host-aware route and link.
+HTML for a year — to `not-found.html`. Both the files and the fallback come from the same table, so
+the CDN cannot drift out of step with the deployment.
+
+The one route the CDN does decide is a docs host's root. The filesystem has a single `index.html`,
+and it is the download page, so `docs.zk.money/` would otherwise answer with the download page's
+title, description and canonical link — and keep them after React swaps in the docs index, because
+the app rewrites only the body and `document.title`. `vercel.json` therefore carries a permanent
+(308) redirect from `/` to `/docs` conditioned on the host, for `docs.zk.money` and
+`docs.staging.zk.money`; the download hosts, previews and localhost keep the download page at their
+root. It is a redirect and not a rewrite because Vercel evaluates redirects before the filesystem and
+rewrites only after it: a rewrite for `/` would lose to the file. `resolveRoute` keeps the same rule
+for the app, so the two never disagree on what a docs host's root is, and the prerender — which has
+no hostname — still snapshots `/` as the download page with a `/` download link; React replaces both
+on mount with the host-aware route and link. `test/hosting.test.ts` evaluates the routes
+`vercel build` derives from `vercel.json` (through the same `@vercel/routing-utils` transform) over
+the files the prerender emits, and checks that on every host and every path what a crawler reads is
+the page the app mounts there.
 
 The sidebar comes from the same table. Every entry carries a required `nav` field with its group and
 its label, and `docNav()` derives the sidebar from those fields. A page therefore cannot exist
@@ -130,6 +143,13 @@ all. `prerender()` in `vite.config.ts` fixes that after the client build: it loa
 the browser build), renders each route with `renderToStaticMarkup`, and writes it into the built
 shell with its own `<title>`, description and canonical link. React replaces `#root` on mount, so
 this changes nothing for people with JavaScript.
+
+Canonical links name each half's own origin: the download page at `VITE_DOWNLOAD_ORIGIN` (default
+`https://download.zk.money`) and every route at `VITE_SITE_ORIGIN` (default `https://docs.zk.money`),
+which is also where `robots.txt` points the sitemap and where `llms.txt` links. `/` is a different
+page on each host, so one origin for both would declare them equivalent. `renderSite()` in
+`src/prerenderPlugin.ts` is the pure part — the whole file set from the rendered routes and the two
+origins — and `test/prerender.test.ts` pins it with each origin overridden on its own.
 
 Everything it emits comes from `DOC_PAGES`, so there is still only one list: `robots.txt`,
 `sitemap.xml`, `llms.txt` (an index) and `llms-full.txt` (the same prose the markdown already is).

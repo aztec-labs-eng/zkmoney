@@ -145,8 +145,9 @@ export const DOC_PAGES: Record<string, DocPage> = buildDocPages(parseFaq(docsFaq
 /**
  * The site's whole route table. `vercel.json` hands every unmatched path to not-found.html, so this
  * function — not the CDN — decides what a path renders, and an unknown path says so. One deploy
- * serves an environment's download host and its docs host; the docs host puts the docs index at
- * its root.
+ * serves an environment's download host and its docs host. The docs host's root is the docs index:
+ * the CDN redirects it to `/docs` before the filesystem is consulted, and this function resolves a
+ * root request that still reaches the app the same way, so the two never disagree.
  */
 export function resolveRoute(pathname: string, hostname: string): Route {
   const requested = pathname.replace(/\/+$/, "") || "/"

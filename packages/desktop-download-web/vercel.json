@@ -4,6 +4,20 @@
   "buildCommand": "pnpm build",
   "outputDirectory": "dist",
   "installCommand": "",
+  "redirects": [
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "docs.zk.money" }],
+      "destination": "/docs",
+      "permanent": true
+    },
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "docs.staging.zk.money" }],
+      "destination": "/docs",
+      "permanent": true
+    }
+  ],
   "rewrites": [{ "source": "/((?!assets/).*)", "destination": "/not-found.html" }],
   "headers": [
     {

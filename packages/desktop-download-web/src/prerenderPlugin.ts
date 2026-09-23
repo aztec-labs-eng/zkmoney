@@ -1,18 +1,31 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, writeFileSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import type { Plugin } from "vite"
+import type { PrerenderRoute } from "./prerenderEntry"
 
 /**
  * Where each half of the site is served. One deploy answers both hosts, and `/` is a different
  * page on each — the download page on the download host, the docs index on the docs host — so a
- * single origin would declare those two equivalent. Each canonical names its own host.
+ * single origin would declare those two equivalent. Each canonical names its own host, and each
+ * host has its own build variable.
  */
-export const DOWNLOAD_ORIGIN = process.env.VITE_DOWNLOAD_ORIGIN ?? "https://download.zk.money"
-export const SITE_ORIGIN = process.env.VITE_SITE_ORIGIN ?? "https://docs.zk.money"
+export type SiteOrigins = { download: string; docs: string }
 
-const HOME_DESCRIPTION =
+export function siteOrigins(env: Record<string, string | undefined>): SiteOrigins {
+  return {
+    download: env.VITE_DOWNLOAD_ORIGIN ?? "https://download.zk.money",
+    docs: env.VITE_SITE_ORIGIN ?? "https://docs.zk.money",
+  }
+}
+
+export const HOME_TITLE = "Download zk.money Desktop"
+export const HOME_DESCRIPTION =
   "Run the zk.money wallet on your own computer. Same passkey, same accounts — reachable even if " +
   "the zk.money website is unavailable."
+export const NOT_FOUND_TITLE = "Page not found — zk.money"
+
+/** What the prerender entry renders: every doc route, the download page, the not-found body. */
+export type SitePages = { routes: PrerenderRoute[]; home: string; notFound: string }
 
 function escapeHtml(value: string): string {
   return value
@@ -31,7 +44,10 @@ export function renderShell(
   template: string,
   opts: { title: string; description: string; canonical?: string; body: string; noindex?: boolean },
 ): string {
-  let html = template.replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(opts.title)}</title>`)
+  let html = template.replace(
+    /<title>[\s\S]*?<\/title>/,
+    `<title>${escapeHtml(opts.title)}</title>`,
+  )
   html = html.replace(
     /<meta\s+name="description"[\s\S]*?\/>/,
     `<meta name="description" content="${escapeHtml(opts.description)}" />`,
@@ -43,21 +59,111 @@ export function renderShell(
   return html.replace('<div id="root"></div>', `<div id="root">${opts.body}</div>`)
 }
 
-function write(outDir: string, file: string, contents: string): void {
-  const target = join(outDir, file)
-  mkdirSync(dirname(target), { recursive: true })
-  writeFileSync(target, contents)
+/**
+ * Every file the prerender emits, keyed by its path under the output directory: one HTML file per
+ * route, the download page at the root, not-found.html, and robots.txt, sitemap.xml and llms.txt
+ * from the same table. The table stays the only list, so the output cannot drift from the routes
+ * the app resolves.
+ *
+ * The download page is the download origin's root; every route is a docs-origin URL. An empty
+ * route table throws: `vercel.json` hands unknown paths to not-found.html, which is only safe while
+ * the real routes exist as files.
+ */
+export function renderSite(
+  template: string,
+  pages: SitePages,
+  origins: SiteOrigins,
+): Map<string, string> {
+  if (pages.routes.length === 0) {
+    throw new Error("docs-prerender: the route table produced no pages; refusing to emit")
+  }
+  const files = new Map<string, string>()
+
+  // The download page keeps its authored description; docs derive theirs.
+  files.set(
+    "index.html",
+    renderShell(template, {
+      title: HOME_TITLE,
+      description: HOME_DESCRIPTION,
+      canonical: `${origins.download}/`,
+      body: pages.home,
+    }),
+  )
+
+  for (const route of pages.routes) {
+    files.set(
+      `${route.path.replace(/^\//, "")}/index.html`,
+      renderShell(template, {
+        title: route.page.title,
+        description: route.description,
+        canonical: `${origins.docs}${route.path}`,
+        body: route.html,
+      }),
+    )
+  }
+
+  // Served for every path the filesystem does not answer.
+  files.set(
+    "not-found.html",
+    renderShell(template, {
+      title: NOT_FOUND_TITLE,
+      description: "This page does not exist.",
+      body: pages.notFound,
+      noindex: true,
+    }),
+  )
+
+  files.set(
+    "robots.txt",
+    ["User-agent: *", "Allow: /", "", `Sitemap: ${origins.docs}/sitemap.xml`, ""].join("\n"),
+  )
+
+  const urls = [
+    `  <url><loc>${origins.download}/</loc></url>`,
+    ...pages.routes.map((r) => `  <url><loc>${origins.docs}${r.path}</loc></url>`),
+  ].join("\n")
+  files.set(
+    "sitemap.xml",
+    `<?xml version="1.0" encoding="UTF-8"?>\n` +
+      `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`,
+  )
+
+  // llms.txt: the index. llms-full.txt: the same docs in full, which is what the markdown
+  // already is, so no second copy of the prose exists anywhere.
+  const groups = new Map<string, string[]>()
+  for (const r of pages.routes) {
+    const line = `- [${r.page.nav.label}](${origins.docs}${r.path})${
+      r.description ? `: ${r.description}` : ""
+    }`
+    groups.set(r.page.nav.group, [...(groups.get(r.page.nav.group) ?? []), line])
+  }
+  files.set(
+    "llms.txt",
+    [
+      "# zk.money",
+      "",
+      `> ${HOME_DESCRIPTION}`,
+      "",
+      ...[...groups].flatMap(([group, lines]) => [`## ${group}`, "", ...lines, ""]),
+      "## Full text",
+      "",
+      `- [All documentation in one file](${origins.docs}/llms-full.txt)`,
+      "",
+    ].join("\n"),
+  )
+  files.set(
+    "llms-full.txt",
+    pages.routes
+      .map((r) => `<!-- ${origins.docs}${r.path} -->\n\n${r.page.markdown.trim()}\n`)
+      .join("\n---\n\n"),
+  )
+
+  return files
 }
 
 /**
- * Renders every route in the table to its own HTML file, and emits robots.txt, sitemap.xml and
- * llms.txt from that same table. The table stays the only list: nothing here is hand-maintained,
- * so the output cannot drift from the routes the app resolves.
- *
- * `vercel.json` rewrites only what the filesystem does not answer, so once these files exist the
- * rewrite catches unknown paths alone — which is why it can point at a noindex'd not-found page.
- * That coupling is why an empty render fails the build rather than shipping a site where every
- * route falls through to not-found.
+ * Writes `renderSite` into the built output after the client build. The entry is loaded through
+ * Vite's SSR loader so `?raw` imports resolve exactly as they do in the browser build.
  */
 export function prerender(): Plugin {
   let outDir = "dist"
@@ -78,103 +184,21 @@ export function prerender(): Plugin {
       })
       try {
         const mod = await server.ssrLoadModule("/src/prerenderEntry.tsx")
-        const routes = mod.prerenderRoutes() as {
-          path: string
-          page: { title: string; markdown: string; nav: { group: string; label: string } }
-          description: string
-          html: string
-        }[]
-
-        if (routes.length === 0) {
-          throw new Error("docs-prerender: the route table produced no pages; refusing to emit")
+        const pages: SitePages = {
+          routes: mod.prerenderRoutes(),
+          home: mod.prerenderHome(),
+          notFound: mod.prerenderNotFound(),
         }
-
         const template = readFileSync(join(outDir, "index.html"), "utf8")
-
-        // The download page keeps its authored description; docs derive theirs.
-        write(
-          outDir,
-          "index.html",
-          renderShell(template, {
-            title: "Download zk.money Desktop",
-            description: HOME_DESCRIPTION,
-            canonical: `${DOWNLOAD_ORIGIN}/`,
-            body: mod.prerenderHome(),
-          }),
-        )
-
-        for (const route of routes) {
-          write(
-            outDir,
-            `${route.path.replace(/^\//, "")}/index.html`,
-            renderShell(template, {
-              title: route.page.title,
-              description: route.description,
-              canonical: `${SITE_ORIGIN}${route.path}`,
-              body: route.html,
-            }),
-          )
+        const files = renderSite(template, pages, siteOrigins(process.env))
+        for (const [file, contents] of files) {
+          const target = join(outDir, file)
+          mkdirSync(dirname(target), { recursive: true })
+          writeFileSync(target, contents)
         }
-
-        // Served for every path the filesystem does not answer.
-        write(
-          outDir,
-          "not-found.html",
-          renderShell(template, {
-            title: "Page not found — zk.money",
-            description: "This page does not exist.",
-            body: mod.prerenderNotFound(),
-            noindex: true,
-          }),
+        this.warn?.(
+          `docs-prerender: ${pages.routes.length + 1} pages, sitemap, robots.txt, llms.txt`,
         )
-
-        write(
-          outDir,
-          "robots.txt",
-          ["User-agent: *", "Allow: /", "", `Sitemap: ${SITE_ORIGIN}/sitemap.xml`, ""].join("\n"),
-        )
-
-        // The download page is its own host's root; everything else is a docs page.
-        const urls = [
-          `  <url><loc>${DOWNLOAD_ORIGIN}/</loc></url>`,
-          ...routes.map((r) => `  <url><loc>${SITE_ORIGIN}${r.path}</loc></url>`),
-        ].join("\n")
-        write(
-          outDir,
-          "sitemap.xml",
-          `<?xml version="1.0" encoding="UTF-8"?>\n` +
-            `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`,
-        )
-
-        // llms.txt: the index. llms-full.txt: the same docs in full, which is what the markdown
-        // already is, so no second copy of the prose exists anywhere.
-        const groups = new Map<string, string[]>()
-        for (const r of routes) {
-          const line = `- [${r.page.nav.label}](${SITE_ORIGIN}${r.path})${r.description ? `: ${r.description}` : ""}`
-          groups.set(r.page.nav.group, [...(groups.get(r.page.nav.group) ?? []), line])
-        }
-        write(
-          outDir,
-          "llms.txt",
-          [
-            "# zk.money",
-            "",
-            `> ${HOME_DESCRIPTION}`,
-            "",
-            ...[...groups].flatMap(([group, lines]) => [`## ${group}`, "", ...lines, ""]),
-            "## Full text",
-            "",
-            `- [All documentation in one file](${SITE_ORIGIN}/llms-full.txt)`,
-            "",
-          ].join("\n"),
-        )
-        write(
-          outDir,
-          "llms-full.txt",
-          routes.map((r) => `<!-- ${SITE_ORIGIN}${r.path} -->\n\n${r.page.markdown.trim()}\n`).join("\n---\n\n"),
-        )
-
-        this.warn?.(`docs-prerender: ${routes.length + 1} pages, sitemap, robots.txt, llms.txt`)
       } finally {
         await server.close()
       }
