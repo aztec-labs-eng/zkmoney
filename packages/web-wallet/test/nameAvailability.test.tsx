@@ -67,6 +67,11 @@ describe("probeNameAvailability", () => {
     })
     expect(await probeNameAvailability("satoshi")).toBe("unknown")
   })
+
+  it("preserves both reservation and blocklist state", async () => {
+    vi.stubGlobal("fetch", answering({ status: "reserved", blocked: true }))
+    expect(await probeNameAvailability("admin")).toBe("blocked-reserved")
+  })
 })
 
 /** The typed tag is probed while the user is still on the invitation step. */
@@ -161,6 +166,17 @@ describe("InvitationStep availability", () => {
     expect(cta().disabled).toBe(true)
   })
 
+  it("refuses a blocked reservation when resuming without a grant", async () => {
+    vi.stubGlobal("fetch", answering({ status: "reserved", blocked: true }))
+    await render(true, undefined, true)
+    await type("admin")
+    await settle()
+
+    expect(container.textContent).toContain("isn't available")
+    expect(container.textContent).not.toContain("Continue with your passkey")
+    expect(cta().disabled).toBe(true)
+  })
+
   it("blocks a blocklisted name", async () => {
     vi.stubGlobal("fetch", answering({ status: "blocked" }))
     await render()
@@ -191,6 +207,26 @@ describe("InvitationStep availability", () => {
     expect(cta().disabled).toBe(true)
   })
 
+  it("still checks a blocked reservation when a grant is present", async () => {
+    vi.stubGlobal("fetch", answering({ status: "reserved", blocked: true }))
+    await render(true, undefined, false, true)
+    await type("admin")
+    await settle()
+
+    expect(container.textContent).toContain("is being claimed by someone else")
+    expect(cta().disabled).toBe(true)
+  })
+
+  it("lets the granted holder retry a blocked reservation", async () => {
+    vi.stubGlobal("fetch", answering({ status: "reserved", blocked: true }))
+    await render(true, undefined, true, true)
+    await type("admin")
+    await settle()
+
+    expect(container.textContent).toContain("Continue with your passkey")
+    expect(cta().disabled).toBe(false)
+  })
+
   it("confirms a free name and lets it through", async () => {
     vi.stubGlobal("fetch", answering({ status: "available" }))
     await render()
@@ -209,7 +245,10 @@ describe("InvitationStep availability", () => {
     })
     await render()
     await type("satoshi")
-    await settle()
+    // The read retries at 250ms and 500ms after the 350ms debounce.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1250))
+    })
 
     expect(container.textContent).not.toContain("available")
     expect(cta().disabled).toBe(false)
@@ -222,10 +261,14 @@ describe("InvitationStep availability", () => {
 
     expect(container.textContent).toContain("Checking availability")
     expect(container.textContent).not.toContain("is available.")
+    expect(cta().disabled).toBe(true)
+    await act(async () => cta().click())
+    expect(onUnlock).not.toHaveBeenCalled()
 
     await settle()
     expect(container.textContent).not.toContain("Checking availability")
     expect(container.textContent).toContain("@satoshi is available.")
+    expect(cta().disabled).toBe(false)
   })
 
   it("holds back the valid-tag tick until the answer lands", async () => {
@@ -266,9 +309,11 @@ describe("InvitationStep availability", () => {
     // A claim link (/claim/:handle) seeds the input directly, bypassing onChange entirely.
     await render(false, "@ABC-DEF.zk.money")
     expect(container.querySelector("input")!.value).toBe("abc-def")
+    expect(cta().disabled).toBe(true)
 
     await settle()
     expect(container.textContent).toContain("@abc-def is available.")
+    expect(cta().disabled).toBe(false)
   })
 
   it("never probes a malformed tag", async () => {

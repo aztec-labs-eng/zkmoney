@@ -53,9 +53,10 @@ export function InvitationStep({
   const { status: availability, checking } = useNameAvailability(typed, checkAvailability)
   // The probe answers anonymously: it knows a name is held, never by whom. Resuming, that is not
   // enough to refuse. A blocklisted name is refused unless the route carries a grant for it.
-  const taken =
-    (availability === "blocked" && !allowBlocked) || (availability === "reserved" && !resuming)
-  const submittable = valid && !taken
+  const blocked = availability === "blocked" || availability === "blocked-reserved"
+  const reserved = availability === "reserved" || availability === "blocked-reserved"
+  const taken = (blocked && !allowBlocked) || (reserved && !resuming)
+  const submittable = valid && !taken && !checking
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     if (submittable && !busy) onUnlock(typed)
@@ -69,12 +70,12 @@ export function InvitationStep({
       )}
       {!notice && taken && (
         <p className="ww-invite__error" role="alert">
-          {availability === "reserved"
+          {reserved && (!blocked || allowBlocked)
             ? `@${typed} is being claimed by someone else.`
             : `@${typed} isn't available.`}
         </p>
       )}
-      {!notice && resuming && availability === "reserved" && (
+      {!notice && resuming && reserved && !taken && (
         <p className="ww-invite__checking">
           @{typed} is reserved. Continue with your passkey to pick it back up.
         </p>

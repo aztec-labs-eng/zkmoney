@@ -11,7 +11,7 @@ import { AccountServiceClient, composeWireNameHash, normalizeTag } from "@obsidi
 import { getConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 
-export type NameAvailability = "available" | "reserved" | "blocked" | "unknown"
+export type NameAvailability = "available" | "reserved" | "blocked" | "blocked-reserved" | "unknown"
 
 const DEBOUNCE_MS = 350
 // Short: the client retries a rejected read twice more, and a type-ahead spinner must not outlast
@@ -38,8 +38,10 @@ export async function probeNameAvailability(handle: string): Promise<NameAvailab
     const config = getConfig()
     const tuple = await getOxideTuple(config)
     const nameHash = composeWireNameHash(bare, requireTupleField(tuple, "ensDomain"))
-    const status = await accountServiceReader(config).availableName(nameHash)
-    return isStatus(status) ? status : "unknown"
+    const { status, blocked } = await accountServiceReader(config).availableNameDetails(nameHash)
+    if (!isStatus(status)) return "unknown"
+    if (status === "reserved" && blocked) return "blocked-reserved"
+    return blocked ? "blocked" : status
   } catch {
     return "unknown"
   }
@@ -47,6 +49,7 @@ export async function probeNameAvailability(handle: string): Promise<NameAvailab
 
 /** A tag's answer, plus whether one is still being worked out. */
 export type NameCheck = { status: NameAvailability; checking: boolean }
+type StoredNameCheck = NameCheck & { handle: string | null }
 
 /**
  * Debounced probe of the tag being typed. `checking` covers the debounce and the request together,
@@ -55,17 +58,21 @@ export type NameCheck = { status: NameAvailability; checking: boolean }
  * that arrives after the tag moved on.
  */
 export function useNameAvailability(handle: string, enabled: boolean): NameCheck {
-  const [check, setCheck] = useState<NameCheck>({ status: "unknown", checking: false })
+  const [check, setCheck] = useState<StoredNameCheck>({
+    handle: null,
+    status: "unknown",
+    checking: false,
+  })
   useEffect(() => {
     if (!enabled || normalizeTag(handle) === null) {
-      setCheck({ status: "unknown", checking: false })
+      setCheck({ handle: null, status: "unknown", checking: false })
       return
     }
-    setCheck({ status: "unknown", checking: true })
+    setCheck({ handle, status: "unknown", checking: true })
     let live = true
     const timer = setTimeout(() => {
       void probeNameAvailability(handle).then((status) => {
-        if (live) setCheck({ status, checking: false })
+        if (live) setCheck({ handle, status, checking: false })
       })
     }, DEBOUNCE_MS)
     return () => {
@@ -73,5 +80,8 @@ export function useNameAvailability(handle: string, enabled: boolean): NameCheck
       clearTimeout(timer)
     }
   }, [handle, enabled])
-  return check
+  if (!enabled || normalizeTag(handle) === null) return { status: "unknown", checking: false }
+  // A seeded tag and a just-edited tag must wait even before the effect schedules their probe.
+  if (check.handle !== handle) return { status: "unknown", checking: true }
+  return { status: check.status, checking: check.checking }
 }

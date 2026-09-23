@@ -9,7 +9,7 @@ import type { DomainConfig } from "../src/services/domain/config.js"
 import type { OperatorSigner } from "../src/signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../src/stores/PgClaimStore.js"
 import type {
-  AvailabilityStatus,
+  AvailabilityResult,
   PgNamePolicyStore,
   ReservationOutcome,
   TermsGrant,
@@ -50,7 +50,7 @@ function makeService(
   reserveResult?: ReserveResult,
   opts?: {
     checkAndReserve?: ReservationOutcome
-    checkAvailability?: AvailabilityStatus
+    checkAvailability?: AvailabilityResult
     getOrCreateTerms?: TermsGrant
     config?: DomainConfig
   },
@@ -78,7 +78,8 @@ function makeService(
       opts?.getOrCreateTerms ?? { nonce: 999n, fee: 1_000n, minDeposit: 10_000n, reduced: false },
   )
   const checkAvailability = vi.fn(
-    async (): Promise<AvailabilityStatus> => opts?.checkAvailability ?? "available",
+    async (): Promise<AvailabilityResult> =>
+      opts?.checkAvailability ?? { status: "available", blocked: false },
   )
   const policy = {
     checkAndReserve,
@@ -275,10 +276,11 @@ describe("DomainService — name policy gate (blocklist + global reservation)", 
 describe("DomainService — availability probe (unauthenticated, read-only)", () => {
   it("reports available / reserved / blocked, issuing nothing", async () => {
     for (const status of ["available", "reserved", "blocked"] as const) {
+      const result = { status, blocked: status === "blocked" }
       const { service, reserve, checkAvailability } = makeService(undefined, undefined, {
-        checkAvailability: status,
+        checkAvailability: result,
       })
-      await expect(service.checkAvailability(NAME_HASH)).resolves.toBe(status)
+      await expect(service.checkAvailability(NAME_HASH)).resolves.toEqual(result)
       expect(checkAvailability).toHaveBeenCalledOnce()
       // A probe reserves nothing: the per-device claim ledger is never touched.
       expect(reserve).not.toHaveBeenCalled()
@@ -288,7 +290,7 @@ describe("DomainService — availability probe (unauthenticated, read-only)", ()
   it("judges reservation liveness against the injected chain clock", async () => {
     const chainNow = Math.floor(Date.now() / 1000) + 10_000
     const { service, checkAvailability } = makeService(async () => chainNow, undefined, {
-      checkAvailability: "reserved",
+      checkAvailability: { status: "reserved", blocked: false },
     })
     await service.checkAvailability(NAME_HASH)
     expect(checkAvailability).toHaveBeenCalledWith(NAME_HASH, chainNow)

@@ -18,7 +18,7 @@ import { HttpError } from "../../httpError.js"
 import type { OperatorSigner } from "../../signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../../stores/PgClaimStore.js"
 import type {
-  AvailabilityStatus,
+  AvailabilityResult,
   PgNamePolicyStore,
   ReservationOutcome,
 } from "../../stores/PgNamePolicyStore.js"
@@ -128,7 +128,7 @@ export class DomainService {
    * blocklist + live-reservation state /domain/sign gates on, but issues nothing and reserves
    * nothing. Liveness uses the chain clock, so the answer matches what a sign would decide.
    */
-  async checkAvailability(nameHash: Hex): Promise<AvailabilityStatus> {
+  async checkAvailability(nameHash: Hex): Promise<AvailabilityResult> {
     const nowSeconds = await this.nowSeconds()
     try {
       return await this.policy.checkAvailability(nameHash, nowSeconds)

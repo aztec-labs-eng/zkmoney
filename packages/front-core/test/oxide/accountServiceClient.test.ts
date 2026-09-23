@@ -183,6 +183,16 @@ describe("AccountServiceClient HTTP", () => {
     expect(init.headers).toBeUndefined()
   })
 
+  it("keeps the blocklist flag when a name is also reserved", async () => {
+    fetchMock.mockResolvedValueOnce(json({ status: "reserved", blocked: true }))
+    const client = new AccountServiceClient("https://acct.test", { readOnly: true })
+
+    expect(await client.availableNameDetails(`0x${"ab".repeat(32)}`)).toEqual({
+      status: "reserved",
+      blocked: true,
+    })
+  })
+
   it("retries a read whose fetch rejected, since nothing was processed", async () => {
     fetchMock
       .mockRejectedValueOnce(new TypeError("network down"))

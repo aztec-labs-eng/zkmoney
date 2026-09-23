@@ -1,8 +1,8 @@
 /**
  * Domain sub-service routes:
  *   GET  /domain/info       - open; reports registry + chainId + domainOwner
- *   GET  /domain/available  - open; global availability probe (available / reserved / blocked),
- *                             issues nothing — a pre-commit check before the passkey ceremony
+ *   GET  /domain/available  - open; global availability probe (available / reserved / blocked)
+ *                             plus blocklist flag; issues nothing before the passkey ceremony
  *   GET  /domain/account    - open; the OxideAccount predicted for a bootstrap EOA — the subject a
  *                             reservation must bind so the wallet's later sign replays it
  *   POST /domain/sign       - gated; the EIP-712 NameClaim {signature, nonce, deadline}, quoted
@@ -110,8 +110,7 @@ export function createDomainRouter(
   // reservation state, so the campaign can show "taken" before the passkey ceremony.
   router.get("/available", validateRequest(AvailableSchema, "query"), async (req, res) => {
     try {
-      const status = await service.checkAvailability(String(req.query.nameHash) as Hex)
-      res.json({ status })
+      res.json(await service.checkAvailability(String(req.query.nameHash) as Hex))
     } catch (err) {
       respondHttpError(res, err, "domain/available")
     }

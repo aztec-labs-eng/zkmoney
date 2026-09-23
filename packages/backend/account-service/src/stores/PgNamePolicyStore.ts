@@ -23,6 +23,7 @@ const PG_UNIQUE_VIOLATION = "23505"
 
 export type ReservationOutcome = "ok" | "blocked" | "held-by-other"
 export type AvailabilityStatus = "available" | "reserved" | "blocked"
+export type AvailabilityResult = { status: AvailabilityStatus; blocked: boolean }
 export type TermsSchedule = { fee: bigint; minDeposit: bigint }
 export type TermsGrant = { nonce: bigint; fee: bigint; minDeposit: bigint; reduced: boolean }
 
@@ -96,19 +97,21 @@ export class PgNamePolicyStore {
    * counts only while its deadline (chain time) is still ahead of nowSeconds; a lapsed row reads
    * `available`, exactly as checkAndReserve would let it be re-taken.
    */
-  async checkAvailability(nameHash: Hex, nowSeconds: number): Promise<AvailabilityStatus> {
-    // Reservation wins over blocklist in this read model. Granted names are blocklisted by
-    // design, so callers must still be able to see that somebody else currently holds one.
+  async checkAvailability(nameHash: Hex, nowSeconds: number): Promise<AvailabilityResult> {
+    // Reservation remains the primary status for grant links. Report the blocklist separately so
+    // an ungranted resume cannot mistake a blocked, reserved name for one it may reclaim.
     const reserved = await this.pool.query(
       `SELECT 1 FROM name_reservations WHERE name_hash = $1 AND deadline >= $2`,
       [hexToBuf(nameHash), nowSeconds],
     )
-    if (reserved.rows.length > 0) return "reserved"
-
     const blocked = await this.pool.query(`SELECT 1 FROM name_blocklist WHERE name_hash = $1`, [
       hexToBuf(nameHash),
     ])
-    return blocked.rows.length > 0 ? "blocked" : "available"
+    const isBlocked = blocked.rows.length > 0
+    return {
+      status: reserved.rows.length > 0 ? "reserved" : isBlocked ? "blocked" : "available",
+      blocked: isBlocked,
+    }
   }
 
   /** Binds an unused grant to `usedBy`; later presentations by that same identity remain valid.

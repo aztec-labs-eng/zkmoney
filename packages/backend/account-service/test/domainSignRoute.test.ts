@@ -202,7 +202,7 @@ describe("GET /domain/available — unauthenticated availability probe", () => {
     await withServer(buildApp(), async (base) => {
       const res = await fetch(`${base}/domain/available?nameHash=${NAME_HASH}`)
       expect(res.status).toBe(200)
-      expect(await res.json()).toEqual({ status: "available" })
+      expect(await res.json()).toEqual({ status: "available", blocked: false })
     })
   })
 
@@ -213,14 +213,20 @@ describe("GET /domain/available — unauthenticated availability probe", () => {
         [Buffer.from(NAME_HASH.slice(2), "hex"), "bootstrap-key:someone", String(2_000_000_000)],
       )
       const reserved = await fetch(`${base}/domain/available?nameHash=${NAME_HASH}`)
-      expect((await reserved.json()).status).toBe("reserved")
+      expect(await reserved.json()).toEqual({ status: "reserved", blocked: false })
 
       const blockedHash = `0x${"cd".repeat(32)}` as Hex
       await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [
         Buffer.from(blockedHash.slice(2), "hex"),
       ])
       const blocked = await fetch(`${base}/domain/available?nameHash=${blockedHash}`)
-      expect((await blocked.json()).status).toBe("blocked")
+      expect(await blocked.json()).toEqual({ status: "blocked", blocked: true })
+
+      await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [
+        Buffer.from(NAME_HASH.slice(2), "hex"),
+      ])
+      const both = await fetch(`${base}/domain/available?nameHash=${NAME_HASH}`)
+      expect(await both.json()).toEqual({ status: "reserved", blocked: true })
     })
   })
 
