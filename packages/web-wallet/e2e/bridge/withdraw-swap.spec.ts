@@ -13,6 +13,7 @@ import {
   type Hex,
 } from "viem"
 import { mineBlocks } from "../support/chain"
+import { dismissWithdrawDisclaimer } from "../support/wallet"
 import { addVirtualAuthenticator, forwardBrowserProblems } from "../support/browser"
 import { L1_RPC, pinnedDeployment } from "../support/l1"
 import { onboard } from "../support/onboarding"
@@ -91,6 +92,7 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   await onboard(page, handle, FLOW_TIMEOUT)
 
   await page.getByRole("navigation").getByRole("button", { name: "Withdraw" }).click()
+  await dismissWithdrawDisclaimer(page)
   await page.getByPlaceholder("Enter or paste address").fill(RECIPIENT)
   await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled({ timeout: 30_000 })
 

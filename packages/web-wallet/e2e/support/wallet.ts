@@ -45,6 +45,18 @@ export async function waitForDepositAddress(page: Page) {
   return address
 }
 
+/** Dismiss the first-visit withdrawal privacy sheet, which mounts with the withdraw screen. */
+export async function dismissWithdrawDisclaimer(page: Page) {
+  const disclaimer = page.getByRole("dialog", {
+    name: "Withdraw to a fresh address",
+    includeHidden: true,
+  })
+  if (await disclaimer.count()) {
+    await disclaimer.getByRole("button", { name: "Got it!" }).click({ timeout: 15_000 })
+    await expect(disclaimer).toHaveCount(0)
+  }
+}
+
 /** The home screen's balance, in whole dollars. Home is where it renders, so go there first. */
 export async function walletBalance(page: Page): Promise<number> {
   const text = await page.getByTestId("wallet-balance").innerText()

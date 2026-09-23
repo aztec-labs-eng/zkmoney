@@ -8,7 +8,13 @@ import {
 } from "../support/browser"
 import { erc20Balance, L1_RECIPIENT } from "../support/l1"
 import { onboard } from "../support/onboarding"
-import { depositIntoWallet, navigateTo, pollBalance, walletBalance } from "../support/wallet"
+import {
+  depositIntoWallet,
+  dismissWithdrawDisclaimer,
+  navigateTo,
+  pollBalance,
+  walletBalance,
+} from "../support/wallet"
 
 /**
  * L2→L1 the whole way: a deposited balance is burned to an L1 address over the sponsored rail, and
@@ -42,6 +48,7 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
   const l1Before = await erc20Balance(L1_RECIPIENT)
 
   await navigateTo(page, "Withdraw")
+  await dismissWithdrawDisclaimer(page)
   await page.getByPlaceholder("e.g. Rainbow").fill("E2E wallet")
   await page.getByPlaceholder("Enter or paste address").fill(L1_RECIPIENT)
   // Continue stays disabled until the recipient both parses and clears screening.

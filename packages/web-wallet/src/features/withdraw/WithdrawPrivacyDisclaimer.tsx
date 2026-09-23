@@ -50,7 +50,7 @@ export function WithdrawPrivacyDisclaimer({ onClose }: { onClose: () => void }) 
             onClose()
           }}
         >
-          Got it
+          Got it!
         </button>
       </div>
     </Modal>
