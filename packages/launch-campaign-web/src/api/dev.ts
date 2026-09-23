@@ -4,18 +4,11 @@
 // background tasks. The context builds lazily on the first API request, so `vite` still boots
 // with an unfilled .env; API calls then fail with the env validation error instead.
 
+import "./devEnv"
 import { Hono } from "hono"
 import { createApiApp } from "./app"
 import { createServerContext } from "./auth"
 import { createLocalCrypto } from "./crypto"
-
-for (const file of [".env", ".env.local"]) {
-  try {
-    process.loadEnvFile(file)
-  } catch {
-    // optional
-  }
-}
 
 let appPromise: Promise<Hono> | undefined
 

@@ -89,6 +89,14 @@ describe("the campaign's import graph keeps its boundaries", () => {
     expect(reachFrom(entries).hitLocal(`${SRC}/api/`)).toBe(false)
   })
 
+  it("the dev API entry fills the environment before the graph that reads it evaluates", () => {
+    const dev = resolve(SRC, "api/dev.ts")
+    // Evaluation follows import order, and the anchor resolves from process.env as it evaluates:
+    // load .env after the graph and the dev API answers with a root the client never asked for.
+    expect(specifiersOf(dev)[0]).toBe("./devEnv")
+    expect(reachFrom([dev]).hitLocal("lib/eligibility/anchor")).toBe(true)
+  })
+
   it("the API Lambda entry never reaches @obsidion/passkey-web", () => {
     const { hitPackage } = reachFrom(
       [resolve(SRC, "api/lambda.ts")],
