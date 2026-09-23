@@ -61,6 +61,8 @@ import {
   findContactEntry,
   l1AliasDraft,
   l1ContactHeader,
+  l2ContactHeader,
+  l2ContactLabel,
   removeIdentityOf,
 } from "./contactsView"
 import { declineRequestById, remindRequestById, resolveXmtpAddress } from "./requestActions"
@@ -89,6 +91,7 @@ export function ContactDetailScreen() {
   const [renaming, setRenaming] = useState(false)
   const [alias, setAlias] = useState("")
   const [savingAlias, setSavingAlias] = useState(false)
+  const [renameError, setRenameError] = useState("")
   const [requesting, setRequesting] = useState(false)
   const [requestAmount, setRequestAmount] = useState("")
   const [submitting, setSubmitting] = useState(false)
@@ -216,26 +219,41 @@ export function ContactDetailScreen() {
   }
 
   const startRename = () => {
-    if (!entry || entry.addressKind !== "ethereum-l1") return
+    if (!entry || !saved) return
+    const isL1 = entry.addressKind === "ethereum-l1"
+    if (!isL1 && !entry.tag) return
     setConfirmingDelete(false)
-    setAlias(l1AliasDraft(entry))
+    setRenameError("")
+    setAlias(isL1 ? l1AliasDraft(entry) : (l2ContactLabel(entry) ?? ""))
     setRenaming(true)
   }
 
   const saveRename = async () => {
     if (!entry || savingAlias) return
     setSavingAlias(true)
+    setRenameError("")
     try {
-      const updated = await updateSavedL1WalletContact({
-        originalAddress: entry.address,
-        provider: entry.l1Wallet?.provider ?? "unknown",
-        address: entry.address,
-        name: alias,
-      })
-      setEntry(updated)
+      if (entry.addressKind === "ethereum-l1") {
+        const updated = await updateSavedL1WalletContact({
+          originalAddress: entry.address,
+          provider: entry.l1Wallet?.provider ?? "unknown",
+          address: entry.address,
+          name: alias,
+        })
+        setEntry(updated)
+      } else {
+        // Blank goes back to the tag, which is what every zk.money contact saves under.
+        const renamed = { ...entry, name: alias.trim() || entry.tag! }
+        await ContactStorage.get().modifyEntry(renamed, removeIdentityOf(entry))
+        setEntry(renamed)
+      }
       setRenaming(false)
     } catch (e) {
-      showReportableError(e, "contact:rename")
+      if (e instanceof Error && e.message === "Duplicate entry - name") {
+        setRenameError("Another contact already has this name.")
+      } else {
+        showReportableError(e, "contact:rename")
+      }
     } finally {
       setSavingAlias(false)
     }
@@ -365,8 +383,10 @@ export function ContactDetailScreen() {
 
   const isL1 = entry.addressKind === "ethereum-l1"
   const handle = entry.tag ?? entry.name
-  const header = isL1 ? l1ContactHeader(entry) : { title: `@${handle}`, subtitle: ".zk.money" }
+  const header = isL1 ? l1ContactHeader(entry) : l2ContactHeader(entry)
   const avatarKey = isL1 ? header.title : handle
+  const avatarName = isL1 ? header.title : (l2ContactLabel(entry) ?? handle)
+  const renamable = saved && (isL1 || Boolean(entry.tag))
   const ownHandle = loadWalletIdentity()?.handle ?? "me"
   // Payment rails need a completed handshake (payable L2 address) and a registered tag to
   // resolve against. L1 contacts are the bridge counterparty — Deposit + Withdraw only.
@@ -382,7 +402,7 @@ export function ContactDetailScreen() {
           <Icon name="arrow-left" size={20} color="#fff" />
         </GlassCircleButton>
         <span className="ww-chat__who">
-          {isL1 ? (
+          {renamable ? (
             <button
               type="button"
               className="zkm-btn-reset"
@@ -401,7 +421,7 @@ export function ContactDetailScreen() {
           <span>{isL1 ? addressKindLabel(entry) : header.subtitle}</span>
         </span>
         <span className="ww-chat__head-actions">
-          {isL1 && !renaming && (
+          {renamable && !renaming && (
             <GlassCircleButton ariaLabel="Rename contact" size={32} onClick={startRename}>
               <Icon name="pencil" size={14} color="#fff" />
             </GlassCircleButton>
@@ -418,7 +438,7 @@ export function ContactDetailScreen() {
               <Icon name="trash" size={14} color="#fff" />
             </GlassCircleButton>
           )}
-          <GradientInitialAvatar name={avatarKey} colors={avatarColors(avatarKey)} size={40} />
+          <GradientInitialAvatar name={avatarName} colors={avatarColors(avatarKey)} size={40} />
         </span>
       </div>
 
@@ -576,8 +596,13 @@ export function ContactDetailScreen() {
               onSubmit={() => void saveRename()}
             />
             <div style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 8 }}>
-              Leave blank to show the address instead.
+              {isL1 ? "Leave blank to show the address instead." : `Leave blank to show @${handle} instead.`}
             </div>
+            {renameError && (
+              <p role="alert" className="ww-chat__unsaved-error">
+                {renameError}
+              </p>
+            )}
             <div style={{ display: "flex", gap: 12, marginTop: 16 }}>
               <button
                 type="button"
