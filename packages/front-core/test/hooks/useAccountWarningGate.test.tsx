@@ -134,3 +134,62 @@ describe("useAccount — no-backup warning gate", () => {
     expect(createObsidionAccountMock).toHaveBeenCalledTimes(1)
   })
 })
+
+describe("useAccount — caller recovery checkpoint", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it("saves the credential and account before committing the session", async () => {
+    const { result } = renderCreate(makeAuthService("platform"))
+    let saved = false
+    commitSecretMock.mockImplementationOnce(async () => {
+      expect(saved).toBe(true)
+    })
+    const checkpoint = vi.fn(async (account) => {
+      expect(recordRecoveryMetadataMock).toHaveBeenCalledTimes(1)
+      expect(commitSecretMock).not.toHaveBeenCalled()
+      expect(addWebauthnAccountMock).not.toHaveBeenCalled()
+      expect(account).toEqual({ credentialId: "cred-1", l2Address: "0xacct" })
+      saved = true
+    })
+    await act(async () => {
+      await result.current.createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, "alice", undefined, {
+        onAccountCreated: checkpoint,
+      })
+    })
+    expect(checkpoint).toHaveBeenCalledTimes(1)
+    expect(addWebauthnAccountMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("a failed checkpoint prevents session commit and account persistence", async () => {
+    const { result } = renderCreate(makeAuthService("platform"))
+    await act(async () => {
+      await expect(
+        result.current.createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, "alice", undefined, {
+          onAccountCreated: () => {
+            throw new Error("storage refused")
+          },
+        }),
+      ).rejects.toThrow("storage refused")
+    })
+    expect(recordRecoveryMetadataMock).toHaveBeenCalledTimes(1)
+    expect(commitSecretMock).not.toHaveBeenCalled()
+    expect(addWebauthnAccountMock).not.toHaveBeenCalled()
+  })
+
+  it("preserves the checkpoint when the later session commit fails", async () => {
+    const { result } = renderCreate(makeAuthService("platform"))
+    const checkpoint = vi.fn()
+    commitSecretMock.mockRejectedValueOnce(new Error("commit refused"))
+    await act(async () => {
+      await expect(
+        result.current.createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, "alice", undefined, {
+          onAccountCreated: checkpoint,
+        }),
+      ).rejects.toThrow("commit refused")
+    })
+    expect(checkpoint).toHaveBeenCalledWith({ credentialId: "cred-1", l2Address: "0xacct" })
+    expect(addWebauthnAccountMock).not.toHaveBeenCalled()
+  })
+})
