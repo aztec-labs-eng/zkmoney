@@ -311,11 +311,13 @@ window the
 route check cannot refuse such a creation; the provider, backup and PRF gates are what remain. An
 absent or zero id, an unmeasured provider's, or transports without `hybrid`, are left as they were:
 a local answer that cannot be told from a phone's would bind a cell no QR read reproduces, and a
-key has no second copy. The chained assertion is never corrected. It names
-the credential but not the device, and by then the new passkey may have synced to this Mac, whose
-macOS may read it divergently with no anchor to notice, so a corrected creation whose response
-lacks key material or flags is refused (`IncompleteCreationError`) and its orphaned passkey
-signalled, rather than followed up. At sign-in on the same window a laptop's
+key has no second copy. Safari 18.6 returns no PRF at all from a creation over QR, but does from
+an assertion (measured 2026-09-23), so a corrected creation missing key material is followed up by
+one assertion offered only over `hybrid`. That assertion is never corrected. It names the
+credential but not the device, and by then the new passkey may have synced to this Mac, whose
+macOS may read it divergently with no anchor to notice, so a follow-up not labelled
+`cross-platform`, or one still lacking key material, is refused (`IncompleteCreationError`) and
+the orphaned passkey signalled. At sign-in on the same window a laptop's
 answer is read as `cross-platform` too, this Mac's own synced copy among them, since an assertion
 cannot say which device answered. That is the one place the "never read a laptop's synced copy"
 mitigation is relaxed: the anchors decide what the answer opens, and a diverged value matches
@@ -472,7 +474,7 @@ laptop, that an iPhone in "request desktop site" mode and an Android tablet are 
 (their own passkey is refused at creation; another device or a security key is accepted), and on the
 synced-copy cells which device the browser's prompt offered first.
 
-The Safari mislabel correction has its own gate, pending: on a Mac Safari inside the 18.6–26 window with an iPhone on iCloud Keychain, (1) whether the signup sheet offers this Mac's own passkey; (2) a signup over QR with exactly one prompt, the environment record showing the phone provider's id, `hybrid` among the transports and a label other than `cross-platform`, and the stored slot `first`; (3) a sign-in in a fresh Chrome profile over QR that opens the same account with the recovery committed on `first`; (4) the same from the phone's own browser; (5) an uncached Safari sign-in over QR that opens the same account, with the first assertion's raw label; (6) a campaign hand-off whose material has expired, whose fallback assertion adopts the hinted account; (7) steps 2 to 5 again with 1Password, and with Google Password Manager, as the phone's provider; (8) on macOS Safari, the sign-in screen's two taps — a remembered account's row, and a typed tag's Login — each opening exactly one prompt, with no read between the tap and the prompt. Record Safari, macOS and iOS versions and the provider chosen on the phone. Cells not run are marked so.
+The Safari mislabel correction has its own gate, pending: on a Mac Safari inside the 18.6–26 window with an iPhone on iCloud Keychain, (1) whether the signup sheet offers this Mac's own passkey; (2) a signup over QR with one prompt, or a second QR prompt when the creation returns no PRF (Safari 18.6 does not; 26.4 does), the environment record showing the phone provider's id, `hybrid` among the transports and a label other than `cross-platform`, and the stored slot `first`; (3) a sign-in in a fresh Chrome profile over QR that opens the same account with the recovery committed on `first`; (4) the same from the phone's own browser; (5) an uncached Safari sign-in over QR that opens the same account, with the first assertion's raw label; (6) a campaign hand-off whose material has expired, whose fallback assertion adopts the hinted account; (7) steps 2 to 5 again with 1Password, and with Google Password Manager, as the phone's provider; (8) on macOS Safari, the sign-in screen's two taps — a remembered account's row, and a typed tag's Login — each opening exactly one prompt, with no read between the tap and the prompt. Record Safari, macOS and iOS versions and the provider chosen on the phone. Cells not run are marked so.
 
 ---
 
@@ -648,8 +650,10 @@ on).
   after create, chains one assertion when the slot or the backup flag is missing (some authenticators
   only return PRF on assertion, some evaluate one salt at creation), and refuses if the output is
   still missing. A value in the other slot only is refused as a one-salt provider, not accepted. A
-  creation the Safari correction relabelled is never chained: it is refused at once
-  (`IncompleteCreationError`, Route rules).
+  creation the Safari correction relabelled is chained only over `hybrid`, and the follow-up must
+  itself be labelled `cross-platform` (`IncompleteCreationError` otherwise, Route rules).
+  Signalling the orphan needs Safari 26's `signalUnknownCredential`; on Safari 18 the passkey
+  stays until the user deletes it.
 - Every policy refusal on the create path is a typed error from `@obsidion/passkey-web`
   (`UnsupportedProviderError`, `NoPrfError`, `SecurityKeyNoPrfError`, `SingleSaltProviderError`,
   `DeviceBoundPasskeyError`, `PhoneRequiredError`, `LocalPasskeyRequiredError`,

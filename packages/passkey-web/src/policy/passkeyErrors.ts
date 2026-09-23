@@ -68,9 +68,9 @@ export class SecurityKeyNoPrfError extends PasskeyPolicyError {
 }
 
 /**
- * A laptop creation the browser mislabelled came back without key material or a backup flag and
- * is not followed up (see the creation driver). Its own refusal: the provider is fine and the
- * phone was reached, so neither `NoPrfError` nor `PhoneUnreachableError` tells the truth.
+ * A laptop creation the browser mislabelled came back without key material, and the phone-only
+ * follow-up could not supply it (see the creation driver). Its own refusal: the provider is fine
+ * and the phone was reached, so neither `NoPrfError` nor `PhoneUnreachableError` tells the truth.
  */
 export class IncompleteCreationError extends PasskeyPolicyError {
   constructor() {

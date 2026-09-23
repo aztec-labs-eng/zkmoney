@@ -146,26 +146,49 @@ export async function runPasskeyCreation(
   let evidence = evidenceOf(created)
   let chained: PasskeyAssertResult | undefined
   if (!isComplete(evidence, slot)) {
-    // The follow-up names the credential but not the device, and a corrected answer's passkey may
-    // already have synced to this one, so nothing can keep the follow-up on the phone.
-    if (corrected) {
-      forgetCredential(rpId, created.credentialId)
-      throw new IncompleteCreationError()
-    }
     // Some providers only return PRF on an assertion, some evaluate one salt at creation, and
     // some responses carry no readable flags. The assertion has to stand on its own: nothing
     // from the create result is kept.
-    const challenge = await options.challengeForChained()
-    chained = await ceremony.assert({
-      rpId,
-      challenge,
-      credentialIds: [created.credentialId],
-      hints: hintsFor(posture, options.laptopHints),
-      ...salts,
-    })
-    await options.observe?.({ phase: "chained", result: chained })
-    checkCreationRoute(posture, chained.authenticatorAttachment, securityKey)
-    evidence = evidenceOf(chained)
+    const follow = async (): Promise<PasskeyAssertResult> => {
+      const challenge = await options.challengeForChained()
+      const answer = await ceremony.assert({
+        rpId,
+        challenge,
+        credentialIds: [created.credentialId],
+        // Safari 18 returns no PRF from a creation over QR but does from an assertion. Only the
+        // phone route is offered, and the label is never corrected: this computer's synced copy
+        // may read a different value, and the route check below must still refuse it.
+        ...(corrected ? { transports: PHONE_ONLY } : {}),
+        hints: hintsFor(
+          posture,
+          corrected && options.laptopHints !== null ? PHONE_ONLY : options.laptopHints,
+        ),
+        ...salts,
+      })
+      await options.observe?.({ phase: "chained", result: answer })
+      return answer
+    }
+    if (!corrected) {
+      chained = await follow()
+      checkCreationRoute(posture, chained.authenticatorAttachment, securityKey)
+      evidence = evidenceOf(chained)
+    } else {
+      try {
+        chained = await follow()
+        if (chained.authenticatorAttachment !== "cross-platform")
+          throw new IncompleteCreationError()
+        return {
+          created,
+          chained,
+          slot,
+          securityKey,
+          prfOutput: prfOutputFor(evidenceOf(chained), slot, securityKey),
+        }
+      } catch (err) {
+        forgetCredential(rpId, created.credentialId)
+        throw err instanceof NoPrfError ? new IncompleteCreationError() : err
+      }
+    }
   }
 
   return {
@@ -176,6 +199,9 @@ export async function runPasskeyCreation(
     prfOutput: readPrfOrRefuseKey(evidence, slot, securityKey, rpId, created.credentialId),
   }
 }
+
+/** The route a corrected creation's follow-up is offered: the phone, over QR. */
+const PHONE_ONLY: readonly PasskeyHint[] = ["hybrid"]
 
 /**
  * The key material, or a refusal a key holder can act on. Only a total absence is translated: an

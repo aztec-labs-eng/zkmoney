@@ -37,6 +37,7 @@ function create(
   extra: {
     observe?: (event: ObservedCeremony) => void | Promise<void>
     misreportsCrossDevice?: boolean
+    laptopHints?: null
   } = {},
 ) {
   const ceremony = new FakePasskeyCeremony(fake)
@@ -321,13 +322,65 @@ describe("a browser that mislabels a cross-device answer", () => {
     expect(result.created.authenticatorAttachment).toBe("cross-platform")
   })
 
-  it("laptop: a corrected answer missing key material or flags is refused, never followed up", async () => {
-    const noPrf = create("laptop", applePhone({ prfAtCreate: false }), on)
-    await expect(noPrf.run).rejects.toThrow(named("IncompleteCreationError"))
-    expect(noPrf.ceremony.assertRequests).toHaveLength(0)
-    const noFlags = create("laptop", applePhone({ backupEligible: "unknown" }), on)
-    await expect(noFlags.run).rejects.toThrow(named("IncompleteCreationError"))
-    expect(noFlags.ceremony.assertRequests).toHaveLength(0)
+  it("laptop: a corrected answer missing key material is followed up on the phone", async () => {
+    const { ceremony, run } = create(
+      "laptop",
+      applePhone({ prfAtCreate: false, assertAttachment: "cross-platform" }),
+      on,
+    )
+    const result = await run
+    expect(result.slot).toBe("first")
+    expect(result.chained?.authenticatorAttachment).toBe("cross-platform")
+    const id = result.created.credentialId
+    expect(bytesToHex(result.prfOutput)).toBe(bytesToHex(ceremony.prfFor(id, "first")))
+    expect(ceremony.assertRequests).toHaveLength(1)
+    const [request] = ceremony.assertRequests
+    expect(request!.credentialIds).toEqual([id])
+    expect(request!.transports).toEqual(["hybrid"])
+    expect(request!.hints).toEqual(["hybrid", "security-key"])
+  })
+
+  it("laptop: the corrected follow-up sends no hints where the consumer sends none", async () => {
+    const { ceremony, run } = create(
+      "laptop",
+      applePhone({ prfAtCreate: false, assertAttachment: "cross-platform" }),
+      { ...on, laptopHints: null },
+    )
+    await run
+    expect(ceremony.assertRequests[0]!.hints).toBeUndefined()
+    expect(ceremony.assertRequests[0]!.transports).toEqual(["hybrid"])
+  })
+
+  it("laptop: a corrected follow-up the browser does not label cross-device is refused", async () => {
+    // It may be this computer's synced copy, which can read a value no phone reproduces.
+    for (const assertAttachment of ["platform", null] as const) {
+      const { run } = create("laptop", applePhone({ prfAtCreate: false, assertAttachment }), on)
+      await expect(run).rejects.toThrow(named("IncompleteCreationError"))
+    }
+  })
+
+  it("laptop: a corrected follow-up still missing key material is refused as incomplete", async () => {
+    const { run } = create(
+      "laptop",
+      applePhone({ prfAtCreate: false, prfAtAssert: false, assertAttachment: "cross-platform" }),
+      on,
+    )
+    await expect(run).rejects.toThrow(named("IncompleteCreationError"))
+  })
+
+  it("laptop: a corrected follow-up keeps the backup and one-salt refusals", async () => {
+    const deviceBound = create(
+      "laptop",
+      applePhone({ prfAtCreate: false, backupEligible: false, assertAttachment: "cross-platform" }),
+      on,
+    )
+    await expect(deviceBound.run).rejects.toThrow(named("DeviceBoundPasskeyError"))
+    const unknownFlags = create(
+      "laptop",
+      applePhone({ backupEligible: "unknown", assertAttachment: "cross-platform" }),
+      on,
+    )
+    await expect(unknownFlags.run).rejects.toThrow(named("DeviceBoundPasskeyError"))
   })
 
   it("laptop: a correctly labelled Apple answer keeps the follow-up path", async () => {
@@ -382,7 +435,7 @@ describe("a browser that mislabels a cross-device answer", () => {
     }
   })
 
-  it("laptop: a corrected answer's orphan is signalled for deletion when it is refused", async () => {
+  it("laptop: a corrected answer's orphan is signalled once when its follow-up fails", async () => {
     const seen: { rpId: string; credentialId: string }[] = []
     vi.stubGlobal("PublicKeyCredential", {
       signalUnknownCredential: async (o: { rpId: string; credentialId: string }) => {
@@ -390,10 +443,29 @@ describe("a browser that mislabels a cross-device answer", () => {
       },
     })
     try {
-      const { run } = create("laptop", applePhone({ prfAtCreate: false }), on)
-      await expect(run).rejects.toThrow(named("IncompleteCreationError"))
+      const refused = create(
+        "laptop",
+        applePhone({ prfAtCreate: false, assertAttachment: "platform" }),
+        on,
+      )
+      await expect(refused.run).rejects.toThrow(named("IncompleteCreationError"))
       expect(seen).toHaveLength(1)
       expect(seen[0]!.rpId).toBe("localhost")
+
+      const dismissed = new FakePasskeyCeremony(applePhone({ prfAtCreate: false }))
+      dismissed.opts.assertOverride = () => {
+        throw new DOMException("Dismissed", "NotAllowedError")
+      }
+      const run = runPasskeyCreation(dismissed, {
+        posture: "laptop",
+        rpId: "localhost",
+        rpName: "zk.money",
+        userName: "@alice",
+        challengeForChained: () => CHALLENGE,
+        ...on,
+      })
+      await expect(run).rejects.toThrow(named("NotAllowedError"))
+      expect(seen).toHaveLength(2)
     } finally {
       vi.unstubAllGlobals()
     }

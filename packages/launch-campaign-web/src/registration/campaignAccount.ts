@@ -176,6 +176,17 @@ async function createIdentity(
     misreportsCrossDevice: misreportsCrossDevice(),
     challengeForChained: freshChallenge,
     observe: ({ phase, result }) => {
+      // Temporary diagnostic for the Safari 18 follow-up: the raw label and which PRF slots came
+      // back, never the values.
+      console.info(
+        `[passkey] ${phase}`,
+        JSON.stringify({
+          attachment: result.authenticatorAttachment ?? null,
+          backupEligible: result.backupEligible ?? null,
+          prfFirst: Boolean(result.prfFirst),
+          prfSecond: Boolean(result.prfSecond),
+        }),
+      )
       if (phase !== "created") return
       void recordPasskeyEnvironment(
         {

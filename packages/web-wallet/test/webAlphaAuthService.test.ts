@@ -741,12 +741,25 @@ describe("WebAlphaAuthService on a browser that mislabels a cross-device answer"
     })
   })
 
-  it("refuses a corrected creation that lacks key material, with no follow-up prompt", async () => {
+  it("completes a corrected creation that lacks key material from a phone-only follow-up", async () => {
+    const { service, ceremony } = mislabelled({
+      prfAtCreate: false,
+      assertAttachment: "cross-platform",
+    })
+    const result = await service.createPasskey("@alice")
+    expect(result.prfSlot).toBe("first")
+    expect(result.prfAaguid).toBe(ICLOUD)
+    expect(result.secretKey.toString()).toBe(msk(ceremony.prfFor(result.credentialId, "first")))
+    expect(ceremony.assertRequests).toHaveLength(1)
+    expect(ceremony.assertRequests[0]!.transports).toEqual(["hybrid"])
+  })
+
+  it("refuses a corrected creation whose follow-up is not labelled cross-device", async () => {
     const { service, ceremony } = mislabelled({ prfAtCreate: false })
     await expect(service.createPasskey("@alice")).rejects.toMatchObject({
       name: "IncompleteCreationError",
     })
-    expect(ceremony.assertRequests).toHaveLength(0)
+    expect(ceremony.assertRequests).toHaveLength(1)
   })
 
   it("sign-in returns both candidates from a mislabelled answer, and the settle prompt is still unchecked", async () => {
