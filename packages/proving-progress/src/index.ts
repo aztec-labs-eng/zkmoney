@@ -1,20 +1,13 @@
 import { EventEmitter } from "eventemitter3"
 
-import type {
-  OriginalFlowKind,
-  TerminalStateEvent,
-  TxKind,
-  TxRaceTerminalState,
-} from "./race.js"
+import type { OriginalFlowKind, TerminalStateEvent, TxKind } from "./race.js"
 
 export {
   type CancelledLocalPhase,
   type OriginalFlowKind,
   type TerminalStateEvent,
   type TxKind,
-  type TxRaceErrorReason,
   type TxRaceTerminalState,
-  type TxRaceTransitionalSignal,
 } from "./race.js"
 
 const ORIGINAL_FLOW_KINDS: ReadonlySet<OriginalFlowKind> = new Set<OriginalFlowKind>([
@@ -47,17 +40,14 @@ export type ProvingStage = (typeof ProvingStage)[keyof typeof ProvingStage]
 export interface ProvingProgressEvent {
   stage: ProvingStage
   startTime: number
-  /** Optional correlator for the cancel plan. */
+  /** Correlates stage events with the in-flight operation. */
   operationId?: string
   /**
-   * Optional real on-chain `txHash`, populated only when the wallet emits
-   * `Mining` (it computes the hash from the proven tx BEFORE
-   * `aztecNode.sendTx` runs). The `TxLifecycleService` bridge picks this
-   * up and calls `patchTxHashForQueue` synchronously so the synth row
-   * acquires its real hash the moment the cancel-eligible mempool window
-   * opens — without waiting for `usePaymentFlow.then` (which only fires
-   * after the entire `sendToken` pipeline including `waitForTx`, by
-   * which point on-chain RBF is already too late).
+   * Real on-chain `txHash`, populated only on `Mining` (the wallet computes
+   * it from the proven tx before `aztecNode.sendTx` runs). The
+   * `TxLifecycleService` bridge patches it onto the synth row synchronously,
+   * so the row is keyed by its real hash while the receipt is still pending
+   * rather than only after the whole `sendToken` pipeline resolves.
    */
   txHash?: string
 }
@@ -68,9 +58,9 @@ export interface ProvingProgressEvent {
  * The wallet-process-wide single-flight registry for in-flight local proves.
  *
  * `submitStarted` flips true once `node.sendTx` is dispatched and stays
- * true until the post-submit persist write resolves. Scope-scoped (not
- * wallet-instance-scoped, see H4 in the cancel-tx review): a stale prior
- * scope finishing concurrently with a new scope cannot stomp this flag.
+ * true until the post-submit persist write resolves. Scope-scoped, not
+ * wallet-instance-scoped: a stale prior scope finishing concurrently with a
+ * new scope cannot stomp this flag.
  */
 export interface ProvingOperationContext {
   abortController: AbortController
@@ -79,8 +69,7 @@ export interface ProvingOperationContext {
   submitStarted: boolean
 }
 
-/** H3: Payload for the `operation-context-change` event. `context: undefined` */
-/** signals the registry was cleared. */
+/** Payload for the `operation-context-change` event. `context: undefined` signals the registry was cleared. */
 export interface OperationContextChangeEvent {
   context: ProvingOperationContext | undefined
 }
@@ -228,61 +217,48 @@ class ProvingProgressEmitter extends EventEmitter {
    * (with `phase: 'pre-submit'`); the wallet's `sendTx` AbortError catch then
    * emits a second `cancelled-local` (without `phase`) for the same op id.
    * Without dedupe, subscribers that pick up the second event lose the
-   * `phase` discriminator. We dedupe `cancelled-local` only — other terminal
-   * states have a single emit site each and don't need this protection.
+   * `phase` discriminator.
    */
   private terminalEmissions: Set<string> = new Set()
 
   /**
-   * Emit a terminal-state event. Validated at runtime against the union shape
+   * Emit a terminal-state event. Validated at runtime against the event shape
    * to defend against any caller that bypassed TS narrowing.
    *
-   * Dedupes `cancelled-local` by `(state, kind, operationId)` — the first
-   * emission for a given op id wins. Subsequent identical emissions are
-   * dropped. Other terminal states pass through unconditionally.
+   * Dedupes by `(kind, operationId)` — the first emission for a given op id
+   * wins. Subsequent identical emissions are dropped.
    *
-   * On any terminal-state for `operationId`, the per-op stage snapshot is
-   * marked for TTL eviction (5 minutes); it stays readable so detail sheets
-   * opened immediately after terminal still show the full timeline.
+   * The per-op stage snapshot is marked for TTL eviction (5 minutes); it
+   * stays readable so detail sheets opened immediately after terminal still
+   * show the full timeline.
    */
   emitTerminalState(event: TerminalStateEvent) {
-    // Defense-in-depth runtime guard. TS narrows this branch to `never` after
-    // the && check, so we read kind via an unknown cast to perform the runtime
-    // check without UB.
+    // Runtime guard reads the erased payload, since JS callers can pass any shape.
     const erased = event as { state: string; kind: string; operationId?: string }
-    if (erased.state === "cancelled-local") {
-      if (!isOriginalFlowKind(erased.kind)) {
-        throw new Error(
-          `terminal-state guard: cancelled-local is only valid for original-flow kinds (send | withdraw | paylink-create | paylink-claim | paylink-refund), got '${erased.kind}'`,
-        )
-      }
-      if (erased.operationId === undefined) {
-        throw new Error(
-          "terminal-state guard: cancelled-local requires operationId",
-        )
-      }
-      // Dedupe key includes kind so a future emission for the same operationId
-      // under a different kind cannot collide. Today op-ids are minted per
-      // (kind, sequence) so cross-kind collisions are not expected, but the
-      // key is the right shape regardless.
-      const dedupeKey = `cancelled-local:${erased.kind}:${erased.operationId}`
-      if (this.terminalEmissions.has(dedupeKey)) {
-        // Already emitted for this op id — drop the duplicate so a later
-        // wallet-catch emission can't erase the activity-row router's
-        // `phase: 'pre-submit'` discriminator.
-        return
-      }
-      this.terminalEmissions.add(dedupeKey)
+    if (!isOriginalFlowKind(erased.kind)) {
+      throw new Error(
+        `terminal-state guard: cancelled-local is only valid for original-flow kinds (send | withdraw | paylink-create | paylink-claim | paylink-refund), got '${erased.kind}'`,
+      )
     }
+    if (erased.operationId === undefined) {
+      throw new Error("terminal-state guard: cancelled-local requires operationId")
+    }
+    // Dedupe key includes kind so an emission for the same operationId under
+    // a different kind cannot collide.
+    const dedupeKey = `cancelled-local:${erased.kind}:${erased.operationId}`
+    if (this.terminalEmissions.has(dedupeKey)) {
+      // Drop the duplicate so a later wallet-catch emission can't erase the
+      // activity-row router's `phase: 'pre-submit'` discriminator.
+      return
+    }
+    this.terminalEmissions.add(dedupeKey)
 
     // Mark snapshot for eviction post-terminal. The snapshot itself stays
     // readable — only the TTL is set.
-    if (erased.operationId !== undefined) {
-      this.terminalSnapshotEvictAt.set(
-        erased.operationId,
-        Date.now() + STAGE_SNAPSHOT_TERMINAL_TTL_MS,
-      )
-    }
+    this.terminalSnapshotEvictAt.set(
+      erased.operationId,
+      Date.now() + STAGE_SNAPSHOT_TERMINAL_TTL_MS,
+    )
     this.emit("terminal-state", event)
   }
 
@@ -298,9 +274,8 @@ class ProvingProgressEmitter extends EventEmitter {
    * is already present. The wallet's `withProvingScope` is the only legitimate
    * caller; everyone else reads via `getCurrentOperationContext`.
    *
-   * H3 (cancel-tx review): emit `operation-context-change` AFTER the
-   * registration succeeds so subscribers can re-derive cross-nonce
-   * activity-row disabled state without polling unrelated stage events.
+   * Emits `operation-context-change` AFTER the registration succeeds, marking
+   * the start of a local prove.
    */
   registerOperationContext(ctx: ProvingOperationContext): void {
     if (this.operationContext !== undefined) {
@@ -338,8 +313,8 @@ class ProvingProgressEmitter extends EventEmitter {
    * Clear the registered context. Invariant: only the registering caller
    * (wallet's `withProvingScope` finally) calls this in its cleanup path.
    *
-   * H3: emit `operation-context-change` with `context: undefined` so
-   * subscribers can re-enable cross-nonce remediation buttons.
+   * Emits `operation-context-change` with `context: undefined` once the prove
+   * has fully unwound, so a cancelled flow can wait for the prove to drain before releasing.
    */
   clearOperationContext(): void {
     if (this.operationContext === undefined) return

@@ -237,7 +237,7 @@ describe("recentContacts", () => {
 
     it.each([
       { cancelReason: "before-signing", l2TxHash: undefined },
-      { cancelReason: "via-on-chain-race", l2TxHash: "0x1234" },
+      { cancelReason: "before-signing", l2TxHash: "0x1234" },
     ] satisfies Pick<WithdrawalRecord, "cancelReason" | "l2TxHash">[])(
       "ignores $cancelReason withdrawals without displacing earlier activity",
       (cancellation) => {

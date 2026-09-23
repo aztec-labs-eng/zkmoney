@@ -75,12 +75,6 @@ vi.mock("@obsidion/front-core", async () => {
       const hex = value.startsWith("0x") || value.startsWith("0X") ? value.slice(2) : value
       return (hex.length === 40 || hex.length === 64) && /^0+$/.test(hex)
     },
-    // Numeric constant — `transformTransactions`'s `canShowCancel` threshold
-    // math (`now - submittedAtMs >= CANCEL_VISIBLE_THRESHOLD_MS`) silently
-    // degrades to false when this is undefined, which would mask every
-    // past-threshold test assertion. Pin to a small positive value so
-    // threshold-crossing scenarios are actually exercised.
-    CANCEL_VISIBLE_THRESHOLD_MS: 5_000,
     // Reason-precedence stub of the real eligibility check (buildPaylinkHistoryDetail calls it).
     // Mirrors the real precedence in refundParamsFromRow.ts: the "Pay To Email" gate is FIRST,
     // then refunded > claimed > migrated; a row carrying a refund window is eligible.
@@ -106,23 +100,9 @@ vi.mock("@obsidion/front-core", async () => {
     // time. None of them are invoked by the pure transform functions
     // under test; the stubs just prevent ReferenceError at module
     // evaluation.
-    usePendingTxList: () => ({ pendingTxHashes: new Set(), pendingRecordsByHash: new Map() }),
-    useAztecContext: () => ({ obsidionWallet: null, obsidionAccount: null }),
     TxLifecycleService: {
       getInstance: vi.fn(() => ({
         onListChanged: vi.fn(() => vi.fn()),
-      })),
-    },
-    TxRaceStorage: {
-      get: vi.fn(() => ({
-        list: () => [],
-        onChanged: vi.fn(() => vi.fn()),
-      })),
-    },
-    PendingTxStore: {
-      get: vi.fn(() => ({
-        list: vi.fn(async () => []),
-        onUpdated: vi.fn(() => vi.fn()),
       })),
     },
   }
@@ -377,11 +357,7 @@ function paylinkCreate(overrides: Partial<PaylinkTransaction> = {}): PaylinkTran
   }
 }
 
-const DEFAULT_OPTS = {
-  pendingTxHashes: new Set<string>(),
-  pendingRecordsByHash: new Map(),
-  now: NOW,
-}
+const DEFAULT_OPTS = { now: NOW }
 
 describe("transformTransactions — migrated paylink row", () => {
   it("a migrated paylink-create row shows the Migrated label with no Cancel/Share CTA", () => {
@@ -434,9 +410,6 @@ describe("transformTransactions — paylink-claim / paylink-refund admission and
     expect(dto!.kind).toBe("received")
     expect(dto!.counterparty).toBe("Received via link")
     expect(dto!.amountFormatted.startsWith("+")).toBe(true)
-    expect(dto!.flowKind).toBeUndefined()
-    expect(dto!.canShowCancel).toBe(false)
-    expect(dto!.legKind).toBe("send")
   })
 
   it("admits a paylink-claim (zk flavor) and projects as received via link", () => {
@@ -464,8 +437,6 @@ describe("transformTransactions — paylink-claim / paylink-refund admission and
     expect(dto!.kind).toBe("received")
     expect(dto!.counterparty).toBe("Refunded via link")
     expect(dto!.amountFormatted.startsWith("+")).toBe(true)
-    expect(dto!.flowKind).toBeUndefined()
-    expect(dto!.canShowCancel).toBe(false)
   })
 
   it("renders the pre-submit synth-row state: empty txHash falls back to queueId for id", () => {
@@ -480,41 +451,6 @@ describe("transformTransactions — paylink-claim / paylink-refund admission and
     expect(dto!.queueId).toBe("claim-q-1")
     expect(dto!.operationId).toBe("claim-op-1")
     expect(dto!.kind).toBe("received")
-    expect(dto!.canShowCancel).toBe(false)
-  })
-
-  it("forces canShowCancel=false on claim rows even when a pending record exists past the visibility threshold", () => {
-    // Without the override, computeRowVisibilityFlags would return true:
-    // pending + hasPendingRecord + (now - submittedAt) >= threshold.
-    const txHash = "0xclaim2000000000000000000000000000000000000000000000000000000000"
-    const row = paylinkClaim({
-      txHash,
-      startTime: NOW - 10_000, // 10s > 5s mocked threshold
-      status: "pending",
-    })
-    const opts = {
-      pendingTxHashes: new Set<string>([txHash.toLowerCase()]),
-      pendingRecordsByHash: new Map(),
-      now: NOW,
-    }
-    const [dto] = transformTransactions([row], undefined, opts)
-    expect(dto!.canShowCancel).toBe(false)
-  })
-
-  it("forces canShowCancel=false on refund rows even when a pending record exists past the visibility threshold", () => {
-    const txHash = "0xrefund2000000000000000000000000000000000000000000000000000000000"
-    const row = paylinkRefund({
-      txHash,
-      startTime: NOW - 10_000,
-      status: "pending",
-    })
-    const opts = {
-      pendingTxHashes: new Set<string>([txHash.toLowerCase()]),
-      pendingRecordsByHash: new Map(),
-      now: NOW,
-    }
-    const [dto] = transformTransactions([row], undefined, opts)
-    expect(dto!.canShowCancel).toBe(false)
   })
 
   it("filters out a claim row that has no token (existing token-presence guard)", () => {
@@ -527,64 +463,6 @@ describe("transformTransactions — paylink-claim / paylink-refund admission and
     const [dto] = transformTransactions([paylinkCreate()], undefined, DEFAULT_OPTS)
     expect(dto!.kind).toBe("outgoingLink")
     expect(dto!.amountFormatted.startsWith("-")).toBe(true)
-    expect(dto!.flowKind).toBe("paylink-create")
-  })
-
-  it("does not surface the plain-send cancel-tx action on paylink rows", () => {
-    const txHash = "0xcreate2000000000000000000000000000000000000000000000000000000000"
-    const row = paylinkCreate({ txHash, startTime: NOW - 10_000, status: "pending" })
-    const opts = {
-      pendingTxHashes: new Set<string>([txHash.toLowerCase()]),
-      pendingRecordsByHash: new Map(),
-      now: NOW,
-    }
-    const [dto] = transformTransactions([row], undefined, opts)
-    expect(dto!.actions?.some((a) => a.id === "cancel-tx")).not.toBe(true)
-  })
-})
-
-describe("transformTransactions — card-level Cancel on pending sends", () => {
-  const SEND_HASH = "0xsend10000000000000000000000000000000000000000000000000000000000a"
-  const TO = "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12"
-
-  function pendingSend(over: Partial<Transaction> = {}): Transaction {
-    return {
-      timestamp: NOW,
-      startTime: NOW - 10_000, // 10s > 5s mocked threshold
-      status: "pending",
-      txHash: SEND_HASH,
-      action: "send",
-      to: TO,
-      token: { amount: 5, price: 1, symbol: "USDC" },
-      ...over,
-    } as unknown as Transaction
-  }
-
-  const pastThreshold = {
-    pendingTxHashes: new Set<string>([SEND_HASH.toLowerCase()]),
-    pendingRecordsByHash: new Map(),
-    now: NOW,
-  }
-
-  it("adds a cancel-tx action once a pending send is past the visibility threshold", () => {
-    const [dto] = transformTransactions([pendingSend()], undefined, pastThreshold)
-    expect(dto!.canShowCancel).toBe(true)
-    expect(dto!.actions).toEqual([{ id: "cancel-tx", title: "Cancel", style: "neutral" }])
-  })
-
-  it("omits the cancel action while the send is still within the threshold", () => {
-    const [dto] = transformTransactions([pendingSend({ startTime: NOW })], undefined, pastThreshold)
-    expect(dto!.canShowCancel).toBe(false)
-    expect(dto!.actions).toBeUndefined()
-  })
-
-  it("omits the cancel action for a settled send", () => {
-    const [dto] = transformTransactions(
-      [pendingSend({ status: "success" })],
-      undefined,
-      pastThreshold,
-    )
-    expect(dto!.actions).toBeUndefined()
   })
 })
 
@@ -614,19 +492,12 @@ describe("transformWithdrawals — activity rows", () => {
     expect(row.amountFormatted.startsWith("-")).toBe(true)
     expect(row.phaseLabel).toBeUndefined()
     expect(row.highLevelStatus).toBe("pending")
-    expect(row.flowKind).toBe("withdraw")
     expect(row.id).toBe("0xabc")
   })
 
-  it("uses localId as the row id (and shows cancel) before the burn is mined", () => {
+  it("uses localId as the row id before the burn is mined", () => {
     const [row] = transformWithdrawals([withdrawal({ phase: "submitting", l2TxHash: undefined })])
     expect(row.id).toBe("wdraw_1")
-    expect(row.canShowCancel).toBe(true)
-  })
-
-  it("hides cancel once mined", () => {
-    const [row] = transformWithdrawals([withdrawal({ phase: "finalizing_l1", l2TxHash: "0xabc" })])
-    expect(row.canShowCancel).toBe(false)
   })
 
   it("done → not pending, Complete, successful", () => {

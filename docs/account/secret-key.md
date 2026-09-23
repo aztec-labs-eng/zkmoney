@@ -810,6 +810,6 @@ What bounds it:
   18.0–18.3 hybrid responder divergence) and
   [thread 774112](https://developer.apple.com/forums/thread/774112) (Safari-initiated side, fixed
   macOS 15.4).
-- **Account model:** [`README.md`](./README.md) (contract, signing key, cancel, security model).
+- **Account model:** [`README.md`](./README.md) (contract, signing key, security model).
 - **Spec:** [WebAuthn L3 §10.1.4 (PRF)](https://www.w3.org/TR/webauthn-3/), CTAP2 v2.1 §12.5
   (`hmac-secret`).

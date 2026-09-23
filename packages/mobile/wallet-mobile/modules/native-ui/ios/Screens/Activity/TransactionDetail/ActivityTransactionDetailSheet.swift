@@ -15,9 +15,6 @@ struct ActivityTransactionDetailSheet: View {
     var onCancelRequest: () -> Void = {}
     var onAccept: () -> Void = {}
     var onDecline: () -> Void = {}
-    /// user confirmed Cancel in the disclosure sheet. Forwarded to the
-    /// React-side `useActivityRowRemediation.requestCancel`.
-    var onRequestRowCancel: () -> Void = {}
     var onOpenExplorer: (String) -> Void = { _ in }
     /// User tapped the identity card. React closes the tx-detail sheet and
     /// navigates to the contact's chat in the payments tab
@@ -35,10 +32,6 @@ struct ActivityTransactionDetailSheet: View {
     @State private var sheetOffset: CGFloat = ActivityTransactionDetailSheet.isPreview ? 0 : UIScreen.main.bounds.height
     @State private var dragOffset: CGFloat = 0
     @State private var isDismissing: Bool = false
-    @State private var showCancelSheet: Bool = false
-    // Guards the one-shot auto-present of the cancel confirmation so live
-    // detail re-renders don't re-open it after the user dismisses.
-    @State private var didAutoPresentCancel: Bool = false
 
     private var safeAreaBottom: CGFloat {
         guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
@@ -65,16 +58,7 @@ struct ActivityTransactionDetailSheet: View {
         .ignoresSafeArea()
         .allowsHitTesting(scrimOpacity > 0)
         .colorScheme(.dark)
-        .onAppear {
-            animateIn()
-            // Card-level Cancel opens the sheet with the confirmation already
-            // up. Only fires when the row carries remediation state (the
-            // confirm sheet lives in `remediationSection`).
-            if detail.autoPresentCancel, detail.remediation != nil, !didAutoPresentCancel {
-                didAutoPresentCancel = true
-                showCancelSheet = true
-            }
-        }
+        .onAppear { animateIn() }
     }
 
     /// The floating sheet card. `SheetSurface` supplies the #212121 platter, 24pt
@@ -150,12 +134,6 @@ struct ActivityTransactionDetailSheet: View {
                 tokenNetworkCard
             }
 
-            if !detail.legs.isEmpty {
-                legsSection
-            }
-
-            remediationSection
-
             bottomActionView
         }
         .padding(.horizontal, 24)
@@ -185,7 +163,7 @@ struct ActivityTransactionDetailSheet: View {
     private enum DetailStatus { case pending, completed, awaitingClaim, failed, cancelled }
 
     /// Prefer the explicit `highLevelStatus` (derived React-side from
-    /// `detailedStatus` + race terminal); fall back to the `state`-based mapping
+    /// `detailedStatus`); fall back to the `state`-based mapping
     /// for legacy rows (deposits, withdrawals, persisted transfers).
     private var effectiveStatus: DetailStatus {
         if let hl = detail.highLevelStatus {
@@ -376,25 +354,11 @@ struct ActivityTransactionDetailSheet: View {
             if showsTransactionIdRow {
                 explorerLinkRow("Transaction ID", detail.transactionId, url: detail.explorerUrl)
             }
-            cancelledByRow
         }
     }
 
     private var showsTransactionIdRow: Bool {
         !detail.transactionId.isEmpty && detail.transactionId != "Pending"
-    }
-
-    /// "Cancelled by Tx ID" row when the row's cancel race terminalized as
-    /// `mined-as-replacement` (the cancel tx that won the race).
-    @ViewBuilder
-    private var cancelledByRow: some View {
-        if let r = detail.remediation,
-           let terminal = r.terminalKind,
-           case .minedAsReplacement = terminal,
-           let hash = r.replacementTxHash, !hash.isEmpty
-        {
-            detailRow("Cancelled by Tx ID", shortenedTxId(hash))
-        }
     }
 
     private func detailRow(_ label: String, _ value: String) -> some View {
@@ -592,77 +556,6 @@ struct ActivityTransactionDetailSheet: View {
             )
     }
 
-    // MARK: - Cancel legs
-    //
-    // Render cancel race-leg sibling rows under the original tx, visually
-    // paired: smaller font, indented, header "Cancel attempt". Mirrors the
-    // deposit/withdrawal pairing precedent from BridgeActivityFeed.
-
-    private var legsSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(detail.legs) { leg in
-                legRow(leg)
-            }
-        }
-        .padding(.leading, 16)
-    }
-
-    @ViewBuilder
-    private func legRow(_ leg: ActivityTxLegRow) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(legHeader(for: leg.leg))
-                .font(.appCaptionMedium)
-                .foregroundColor(AppTheme.secondaryText)
-
-            HStack(spacing: 8) {
-                legStatusPill(for: leg.state)
-                Spacer(minLength: 0)
-            }
-        }
-        .padding(.vertical, 8)
-        .padding(.horizontal, 12)
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(AppTheme.cardSurface)
-        )
-    }
-
-    private func legHeader(for leg: ActivityTxLegKind) -> String {
-        switch leg {
-        case .send: return "Original transaction"
-        case .cancel: return "Cancel attempt"
-        }
-    }
-
-    @ViewBuilder
-    private func legStatusPill(for state: ActivityTxState) -> some View {
-        switch state {
-        case .pending(_, let timeRemaining):
-            StatusPill(
-                label: timeRemaining.isEmpty ? "Pending" : timeRemaining,
-                icon: "clock.fill",
-                labelColor: AppTheme.accentGold,
-                iconColor: AppTheme.accentGold
-            )
-        case .completed:
-            StatusPill(
-                label: "Successful",
-                icon: "checkmark.seal.fill",
-                labelColor: AppTheme.accentGreen,
-                iconColor: AppTheme.accentGreen
-            )
-        case .awaitingClaim:
-            StatusPill(
-                label: "Unclaimed",
-                icon: "clock.fill",
-                labelColor: AppTheme.accentGold,
-                iconColor: AppTheme.accentGold
-            )
-        case .cancelled:
-            ActivityCancelledStatusPill()
-        }
-    }
-
     // MARK: - Bottom action
 
     private var resolvedBottomAction: ActivityTxBottomAction {
@@ -681,13 +574,10 @@ struct ActivityTransactionDetailSheet: View {
     }
 
     /// True when the sheet renders any bottom-area content that needs clearance
-    /// from the floating tab bar — bottom action button, remediation buttons /
-    /// spinner / terminal pill. Used to gate the ScrollView's bottom inset.
+    /// from the floating tab bar. Used to gate the ScrollView's bottom inset.
     private var hasBottomAreaContent: Bool {
         if hasPaylinkRefundContent { return true }
-        if case .none = resolvedBottomAction {
-            return detail.remediation != nil
-        }
+        if case .none = resolvedBottomAction { return false }
         return true
     }
 
@@ -714,99 +604,6 @@ struct ActivityTransactionDetailSheet: View {
         case .none:
             EmptyView()
         }
-    }
-
-    // MARK: - Remediation (Cancel)
-
-    @ViewBuilder
-    private var remediationSection: some View {
-        if let r = detail.remediation {
-            VStack(spacing: 12) {
-                if let terminal = r.terminalKind {
-                    TxRaceTerminalPill(
-                        kind: terminal,
-                        originalStillPending: r.originalStillPending
-                    )
-                } else if let phase = r.provingPhase, r.inFlight != nil {
-                    inFlightStatusView(phase: phase, transitional: r.transitionalCopy)
-                } else {
-                    remediationButtons(state: r)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .sheet(isPresented: $showCancelSheet) {
-                CancelConfirmSheet(
-                    estimatedFee: r.cancelFeeEstimate,
-                    // Pass flowKind so the sheet renders kind-aware copy.
-                    flowKind: detail.flowKind,
-                    onConfirm: {
-                        showCancelSheet = false
-                        onRequestRowCancel()
-                    },
-                    onClose: { showCancelSheet = false }
-                )
-                .appSheetPresentation(detentHeight: 420)
-            }
-        }
-    }
-
-    private func remediationButtons(state r: RowRemediationState) -> some View {
-        VStack(alignment: .center, spacing: 8) {
-            if detail.canShowCancel {
-                destructiveCapsuleButton("Cancel transaction", identifier: "activity-row-cancel") {
-                    showCancelSheet = true
-                }
-            }
-            // Gate the eligibility microcopy on the PRECISE eligibility
-            // (`r.canCancel` from the hook), not the coarse visibility flag —
-            // the button stays on the coarse flag for a continuous affordance,
-            // but the microcopy must reflect actual actionability.
-            if let copy = eligibilityMicrocopy(state: r) {
-                Text(copy)
-                    .font(.appCaption)
-                    .foregroundColor(AppTheme.secondaryText)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity, alignment: .center)
-            }
-        }
-    }
-
-    private func eligibilityMicrocopy(state r: RowRemediationState) -> String? {
-        // Kind-aware microcopy.
-        guard detail.canShowCancel && r.canCancel else { return nil }
-        switch detail.flowKind {
-        case .send:
-            return "You can cancel until your payment mines."
-        case .withdraw:
-            return "You can cancel until your withdrawal mines on L2."
-        case .paylinkCreate:
-            return "You can cancel until your paylink is created on L2."
-        }
-    }
-
-    private func inFlightStatusView(
-        phase: ProvingPhase,
-        transitional: String?
-    ) -> some View {
-        let copy: String
-        if let transitional, !transitional.isEmpty {
-            copy = transitional
-        } else {
-            copy = phase == .preparing ? "Preparing cancellation…" : "Cancelling…"
-        }
-        return HStack(spacing: 10) {
-            RotatingSpinnerIcon(size: 16, color: AppTheme.primaryText)
-            Text(copy)
-                .font(.appBody)
-                .foregroundColor(AppTheme.primaryText)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color.white.opacity(0.05))
-        )
     }
 
     /// Creator-side refund affordance for a paylink-create row shown in
@@ -865,13 +662,6 @@ struct ActivityTransactionDetailSheet: View {
         }
         .buttonStyle(ScaleButtonStyle())
         .accessibilityIdentifier(identifier)
-    }
-
-    private func shortenedTxId(_ hash: String) -> String {
-        guard hash.count > 12 else { return hash }
-        let prefix = hash.prefix(6)
-        let suffix = hash.suffix(4)
-        return "\(prefix)…\(suffix)"
     }
 
 }

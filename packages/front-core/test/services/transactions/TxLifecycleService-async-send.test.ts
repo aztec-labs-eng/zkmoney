@@ -25,7 +25,7 @@ const setup = () => {
   AccountStorage.get(adapter)
   const transactions = TransactionStorage.get(adapter)
   const lifecycle = TxLifecycleService.get()
-  // Test-account-style boot: bridge wired without pendingTxStore/raceStorage.
+  // Test-account-style boot: bridge wired without a pendingTxStore.
   lifecycle.subscribeToProvingProgress()
   return { adapter, transactions, lifecycle }
 }

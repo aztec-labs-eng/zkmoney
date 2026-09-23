@@ -5,6 +5,8 @@
  * 2. entrypoint - a plain tx (the account's first one included: there is no initializer)
  * 4. entrypoint_with_intent - a tx with authwit support
  *
+ * Also pins the replay guard: a signed app payload cannot execute twice.
+ *
  * Uses ObsidionAccountAlphaTest (K256) for Node.js-compatible benchmarking.
  *
  * Run:
@@ -39,7 +41,13 @@ import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
 import { SANDBOX_URL } from "../utils/constants.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { createAlphaTeeHelpers, teeContextFromSandbox } from "./helpers.js"
+import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
+import {
+  createAlphaTeeHelpers,
+  getSandboxGasSettings,
+  proveAndSendTxRequest,
+  teeContextFromSandbox,
+} from "./helpers.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 
 // Length of the entrypoint `intent_hashes` array. Unused slots are padded
@@ -162,6 +170,45 @@ describe("Alpha Account: entrypoint", () => {
       expect([TxStatus.CHECKPOINTED, TxStatus.PROVEN]).toContain(getTxStatus(tx))
     },
     TIMEOUT,
+  )
+})
+
+// ============================================================================
+// Replay guard
+// ============================================================================
+describe("Alpha Account: tx nonce replay", () => {
+  // A second request with the same tx_nonce and calls carries the same signature but a fresh salt,
+  // so only the account's tx-nonce nullifier stops it.
+  it(
+    "a signed app payload cannot execute twice",
+    async () => {
+      const { account } = await createAlphaTestAccount()
+
+      // The sponsor call emits no nullifier, so the entrypoint is the only possible source.
+      const payload = await sponsoredFeePaymentMethod.getExecutionPayload()
+      const options = {
+        txNonce: Fr.random(),
+        feePaymentMethodOptions: AccountFeePaymentMethodOptions.EXTERNAL,
+      }
+      const buildRequest = async () =>
+        account.createTxExecutionRequest(
+          payload,
+          await getSandboxGasSettings(obsidionWallet.node),
+          await obsidionWallet.getChainInfo(),
+          options,
+        )
+
+      const first = await buildRequest()
+      const receipt = await proveAndSendTxRequest(obsidionWallet.pxe, obsidionWallet.node, first)
+      expect([TxStatus.CHECKPOINTED, TxStatus.PROVEN]).toContain(receipt.status)
+
+      const replay = await buildRequest()
+      expect(replay.salt.equals(first.salt)).toBe(false)
+      await expect(proveAndSendTxRequest(obsidionWallet.pxe, obsidionWallet.node, replay)).rejects.toThrow(
+        /Existing nullifier/,
+      )
+    },
+    TIMEOUT * 2,
   )
 })
 

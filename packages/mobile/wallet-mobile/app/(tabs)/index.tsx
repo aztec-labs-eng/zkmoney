@@ -308,7 +308,6 @@ function HomeWithAccount() {
         withoutPaidLinkReceives(transactions, paymentRequests.requests),
         resolveTag,
         {
-          pendingTxHashes: new Set(),
           now: Date.now(),
           resolveContactAvatar,
         },

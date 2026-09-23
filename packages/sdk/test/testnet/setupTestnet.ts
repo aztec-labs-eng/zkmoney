@@ -33,12 +33,7 @@ import { resolve as resolvePath } from "path"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Gas, GasSettings } from "@aztec/stdlib/gas"
-import {
-  deriveMasterIncomingViewingSecretKey,
-  deriveMasterOutgoingViewingSecretKey,
-} from "@aztec/stdlib/keys"
-import { sha512ToGrumpkinScalar } from "@aztec/foundation/crypto/sha512"
-import { DomainSeparator } from "@aztec/constants"
+import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import { TESTNET_NODE_URL, AZTEC_NODE_API_KEY, DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 
 import {
@@ -53,7 +48,6 @@ import {
   createNode,
 } from "../../src/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import type { MasterKeyProvider } from "../../src/obsidion/cancel/buildCancelTxRequest.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
 import { NO_FROM, type Account, type Salt } from "@aztec/aztec.js/account"
@@ -105,7 +99,6 @@ export interface TestnetSetupResult {
   passwordFpcAddress?: AztecAddress
   /** PasswordFPC payment method — built only when FPC_PASSWORD is set. */
   passwordFeePaymentMethod?: PasswordFPCPaymentMethod
-  masterKeyProvider: MasterKeyProvider
   teardown: () => Promise<void>
   /** Present only when `attachTeeSigner` was set: the real testnet oxide TEE signer. */
   teeSigner?: TeeSigner
@@ -113,23 +106,6 @@ export interface TestnetSetupResult {
   resolveSpendMetadata?: SpendMetadataResolver
 }
 
-/**
- * Build a `MasterKeyProvider` from the alpha account's secret key:
- *   ovsk = deriveMasterOutgoingViewingSecretKey(secretKey)
- *   tsk  = sha512ToGrumpkinScalar([secretKey, DomainSeparator.TSK_M])
- */
-function makeMasterKeyProviderFromSecret(secretKey: Fr): MasterKeyProvider {
-  const ovsk = deriveMasterOutgoingViewingSecretKey(secretKey)
-  const tsk = sha512ToGrumpkinScalar([secretKey, DomainSeparator.TSK_M])
-  return {
-    async getOvsk() {
-      return { hi: ovsk.hi, lo: ovsk.lo }
-    },
-    async getTsk() {
-      return { hi: tsk.hi, lo: tsk.lo }
-    },
-  }
-}
 
 const TESTNET_FEE_MULTIPLIER = 2n
 
@@ -384,8 +360,6 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
       `(keys: ${options?.secretKey ? "fixed" : "fresh"})`,
   )
 
-  const masterKeyProvider = makeMasterKeyProviderFromSecret(secretKey)
-
   // Optional: wire the real testnet oxide TEE signer (mirrors the app's
   // createOxideTeeSignerSource path). oxide-token / paylink ops won't
   // validate without it. The oxide env-registry client must fetch its
@@ -453,7 +427,6 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
     sponsorFpcAddress,
     passwordFpcAddress,
     passwordFeePaymentMethod,
-    masterKeyProvider,
     teeSigner,
     resolveSpendMetadata,
     // Opt-in teardown: only a caller that passed `options` (benchmark /

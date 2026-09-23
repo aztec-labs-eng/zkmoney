@@ -72,7 +72,6 @@ async function buildRequest() {
     await getSandboxGasSettings(node),
     chainInfo,
     {
-      cancellable: false,
       txNonce,
       feePaymentMethodOptions: AccountFeePaymentMethodOptions.EXTERNAL,
     },

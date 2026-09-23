@@ -38,7 +38,6 @@ function makeEntrypoint(address = ADDRESS) {
 const emptyExec = () => new ExecutionPayload([], [], [], [])
 
 const options = (txNonce: Fr) => ({
-  cancellable: false,
   txNonce,
   feePaymentMethodOptions: AccountFeePaymentMethodOptions.EXTERNAL,
 })

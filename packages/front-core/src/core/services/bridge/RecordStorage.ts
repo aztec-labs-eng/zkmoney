@@ -36,6 +36,13 @@ export interface RecordStorageOptions<TRecord> {
    * For stores whose callers must know a record durably exists before acting on it.
    */
   strict?: boolean
+  /**
+   * When true, a storage read that throws does not count as loaded: the next `load()` retries and
+   * merges what it reads under records written meanwhile. For stores behind a key that can be locked,
+   * where an empty load followed by a write would replace the saved records. A successful write over
+   * a blob that still cannot be read counts as loaded, so an unreadable blob is replaced once.
+   */
+  retryLoadOnReadError?: boolean
 }
 
 type UpdatedListener<TRecord> = (record: TRecord) => void
@@ -49,6 +56,7 @@ export class RecordStorage<TRecord> {
   private label: string
   private strict: boolean
   private normalize?: (record: TRecord) => TRecord
+  private retryLoadOnReadError: boolean
 
   private records = new Map<string, TRecord>()
   private loaded = false
@@ -74,6 +82,7 @@ export class RecordStorage<TRecord> {
     this.label = options.label ?? "RecordStorage"
     this.strict = options.strict ?? false
     this.normalize = options.normalize
+    this.retryLoadOnReadError = options.retryLoadOnReadError ?? false
   }
 
   // ============================================================================
@@ -85,12 +94,25 @@ export class RecordStorage<TRecord> {
     if (this.loadPromise) return this.loadPromise
 
     this.loadPromise = (async () => {
-      let rewritten = false
+      // Only a store with retryable loads can hold records here: ones written while it could not load.
+      let rewritten = this.records.size > 0
+      let raw: string | null
       try {
-        const raw = await this.storage.getItem(this.storageKey)
+        raw = await this.storage.getItem(this.storageKey)
+      } catch (err) {
+        logger.warn(`[${this.label}] Failed to read from storage:`, err)
+        if (this.retryLoadOnReadError) {
+          this.loadPromise = null
+          return
+        }
+        raw = null
+      }
+      try {
         if (raw) {
           const parsed = JSON.parse(raw) as Record<string, TRecord>
           for (const [k, record] of Object.entries(parsed)) {
+            // A record written while the store could not load is newer than the persisted copy.
+            if (this.records.has(k)) continue
             const next = this.normalize ? this.normalize(record) : record
             if (JSON.stringify(next) !== JSON.stringify(record)) rewritten = true
             this.records.set(k, next)
@@ -108,6 +130,7 @@ export class RecordStorage<TRecord> {
     })()
 
     await this.loadPromise
+    if (!this.loaded) return
     // Emit listChanged once after the initial load so subscribers that ran
     // `store.list()` before load completed can pick up the real state
     // without waiting for the next write.
@@ -141,6 +164,8 @@ export class RecordStorage<TRecord> {
     }
     try {
       await this.storage.setItem(this.storageKey, JSON.stringify(obj))
+      // The write replaced a blob that could not be read, so there is nothing left to load.
+      if (!this.loaded && this.retryLoadOnReadError) this.loaded = true
     } catch (err) {
       logger.warn(`[${this.label}] Failed to persist:`, err)
       if (this.strict) throw err
@@ -153,6 +178,11 @@ export class RecordStorage<TRecord> {
 
   getByKey(key: string): TRecord | null {
     return this.records.get(key) ?? null
+  }
+
+  /** Stored key-record pairs, for dropping an entry whose key cannot be derived from its contents. */
+  entries(): [string, TRecord][] {
+    return Array.from(this.records.entries())
   }
 
   list(): TRecord[] {
