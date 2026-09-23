@@ -72,6 +72,7 @@ const titles = new Set([
   "Sign in failed",
   "Eligibility claim failed",
   "Saving contact email failed",
+  "Turning on reminder emails failed",
   "Push subscription failed",
 ])
 const platformSchema = z.enum(["web", "ios", "android", "desktop", "campaign-web"])

@@ -20,6 +20,7 @@ describe("error report export", () => {
     ["campaign:reserve", "Sign in failed"],
     ["campaign:eligibility", "Eligibility claim failed"],
     ["campaign:queue", "Saving contact email failed"],
+    ["campaign:queue", "Turning on reminder emails failed"],
     ["campaign:push", "Push subscription failed"],
   ])("preserves campaign metadata for %s without free text", (context, title) => {
     const event = exportErrorReport({
