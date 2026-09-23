@@ -5,9 +5,8 @@ import DurationShardSequencer from "./test/setup/durationShards.js"
 // :8545; `.live.test.ts` reads a live network. CI splits the sandbox inventory across runners with
 // `--shard`, balanced by the measured seconds in test/setup/sandbox-durations.json, and uses
 // `--exclude` for what runs elsewhere: test/fpc (the FPC job), test/migration
-// (run-migration-tests.sh) and every `.live` file (manual only). Files run one at a time, because
-// alpha_paylink_deposit recompiles paylink_email sources while it runs; files with no shared state
-// run side by side under vitest.sandbox.parallel.config.ts instead.
+// (run-migration-tests.sh) and every `.live` file (manual only). Files run one at a time here; CI
+// runs them side by side under vitest.sandbox.parallel.config.ts.
 export default defineConfig({
   test: {
     globals: true,

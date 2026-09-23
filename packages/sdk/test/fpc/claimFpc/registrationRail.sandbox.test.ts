@@ -304,7 +304,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         // pinned sender is the whole difference between that and a real attestation.
         const stranger = await freshFundedUser()
         const registrant = makeTestRegistrant()
-        const { leafIndex } = await deliverRegistrationMessage(registrant, 0)
+        const { leafIndex } = await deliverRegistrationMessage(registrant, 4)
         await expect(
           wallet.sendTx(
             await buildClaimSubscribePayload({

@@ -11,7 +11,7 @@ export default mergeConfig(
       poolOptions: { forks: { singleFork: false } },
       minWorkers: 1,
       maxWorkers: 4,
-      globalSetup: ["test/setup/publishClaimFpcClasses.ts"],
+      globalSetup: ["test/setup/publishSandboxClasses.ts"],
     },
   }),
 )

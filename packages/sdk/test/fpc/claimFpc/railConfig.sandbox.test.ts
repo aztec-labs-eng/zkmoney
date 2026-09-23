@@ -167,7 +167,9 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       // Tiny second FPC: allowance 2 (subscribe consumes 1), short refill window.
       // The SAME user re-subscribes here -- the subscription nullifier is siloed
       // per FPC instance -- with the same open policy so the transfer stays sponsorable.
-      const REFILL_SECONDS = 300
+      // The window must outlast the three sends before the refusal: files running beside this
+      // one mine blocks too, and each block moves the chain clock one 72s slot.
+      const REFILL_SECONDS = 1800
       const fpc2 = await setupClaimFPC(
         wallet,
         admin,
@@ -245,7 +247,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       // Advance chain time past the window (the sandbox clock warps per block;
       // each mint mines one). Bounded so a stuck clock fails loudly.
       const start = await getChainTimestamp(wallet.node)
-      for (let i = 0; i < 12; i++) {
+      for (let i = 0; i < 40; i++) {
         if ((await getChainTimestamp(wallet.node)) >= start + REFILL_SECONDS) break
         await mintTokensToPrivate(token, wallet, recipient, 1n, {
           from: admin.getAddress(),

@@ -189,7 +189,7 @@ export const setupAdditionalPXE = async (
 }> => {
   // Create a new PXE with a unique data directory
   const wallet = await ObsidionWalletTest.create(node, {
-    dataDirectory: dataDirectory ?? `pxe-${Date.now()}`,
+    dataDirectory: dataDirectory ?? `pxe-${process.env.VITEST_POOL_ID ?? "0"}-${Date.now()}`,
     ...options,
   })
 
