@@ -7,13 +7,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-const h = vi.hoisted(() => ({ domainInfo: vi.fn() }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  AccountServiceClient: class {
-    domainInfo = h.domainInfo
-  },
-}))
+const fetchMock = vi.fn()
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ accountServiceUrl: "http://account.test" }),
 }))
@@ -21,6 +15,7 @@ vi.mock("../src/config/env", () => ({
 const { useGoldenTicketOffer } = await import("../src/features/paylink/goldenTicketOffer")
 
 const OFFER = { threshold: "3", schedule: { fee: "1", minDeposit: "0" } }
+const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 let retry: () => void
 function Probe() {
   const read = useGoldenTicketOffer()
@@ -44,7 +39,8 @@ const state = () => container.querySelector('[data-testid="read"]')?.textContent
 const mount = () => act(async () => root.render(<Probe />))
 
 beforeEach(() => {
-  h.domainInfo.mockReset()
+  fetchMock.mockReset()
+  vi.stubGlobal("fetch", fetchMock)
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -52,45 +48,50 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  vi.unstubAllGlobals()
 })
 
 describe("useGoldenTicketOffer", () => {
-  it("reads the offer, and a server without tickets or without the schedule as none", async () => {
-    h.domainInfo.mockResolvedValueOnce({ goldenTicket: OFFER })
+  it("reads the public offer before the visitor has any credentials", async () => {
+    fetchMock.mockResolvedValueOnce(response({ goldenTicket: OFFER }))
     await mount()
     expect(state()).toBe("offer:3")
-    expect(h.domainInfo).toHaveBeenCalledOnce()
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(fetchMock).toHaveBeenCalledWith("http://account.test/domain/info", {
+      method: "GET",
+      signal: expect.any(AbortSignal),
+    })
   })
 
   it.each([
     ["no tickets", { goldenTicket: null }],
     ["a schedule-less server", { goldenTicket: { threshold: "3" } }],
   ])("reads %s as a confirmed absence", async (_label, info) => {
-    h.domainInfo.mockResolvedValueOnce(info)
+    fetchMock.mockResolvedValueOnce(response(info))
     await mount()
     expect(state()).toBe("none")
   })
 
   it("keeps a failed read apart from an absent offer, and reads again on retry", async () => {
-    h.domainInfo.mockRejectedValueOnce(new Error("account service unreachable"))
+    fetchMock.mockResolvedValueOnce(response({ error: "account service unavailable" }, 503))
     await mount()
     expect(state()).toBe("failed")
 
-    h.domainInfo.mockResolvedValueOnce({ goldenTicket: OFFER })
+    fetchMock.mockResolvedValueOnce(response({ goldenTicket: OFFER }))
     await act(async () => retry())
     expect(state()).toBe("offer:3")
-    expect(h.domainInfo).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
   it("shows the read in flight again while a retry runs", async () => {
-    h.domainInfo.mockRejectedValueOnce(new Error("unreachable"))
+    fetchMock.mockResolvedValueOnce(response({ error: "account service unavailable" }, 503))
     await mount()
     expect(state()).toBe("failed")
-    let settle!: (v: unknown) => void
-    h.domainInfo.mockReturnValueOnce(new Promise((r) => (settle = r)))
+    let settle!: (v: Response) => void
+    fetchMock.mockReturnValueOnce(new Promise<Response>((r) => (settle = r)))
     act(() => retry())
     expect(state()).toBe("loading")
-    await act(async () => settle({ goldenTicket: null }))
+    await act(async () => settle(response({ goldenTicket: null })))
     expect(state()).toBe("none")
   })
 })
