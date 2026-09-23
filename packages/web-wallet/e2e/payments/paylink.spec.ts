@@ -30,6 +30,8 @@ import { hasCachedNameClaim, onboard } from "../support/onboarding"
 // post-expiry reclaim are both reachable inside a test.
 const EMAIL_CLAIM_WINDOW_SECONDS = 1200
 const GRACE_SECONDS = 600
+// The wallet holds Accept back this long past the grace so a PXE trailing the tip cannot prove early.
+const CLAIM_MARGIN_SECONDS = 30
 // The browser PXE reads a note only once the chain tip is this many blocks past the block that
 // carries it; under --no-ticker nothing else mines, so the spec drives the tip itself.
 const PXE_NOTE_LAG_BLOCKS = 2
@@ -111,7 +113,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   const creatorModal = claimModal(page)
   await expect(creatorModal.getByText("$5", { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(creatorModal.getByText("Unclaimed")).toBeVisible({ timeout: 60_000 })
-  await expect(creatorModal.getByText("Claim available in")).toBeVisible({ timeout: 60_000 })
+  await expect(creatorModal.getByText("Ready to claim in")).toBeVisible({ timeout: 60_000 })
   await expect(creatorModal.getByRole("button", { name: "Accept" })).toHaveCount(0)
   await creatorModal.getByRole("button", { name: "Close" }).last().click()
   await expect(creatorModal).toHaveCount(0)
@@ -121,11 +123,11 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await openLink(recipient, linkUrl)
   const recipientModal = claimModal(recipient)
   await expect(recipientModal.getByText("$5", { exact: true })).toBeVisible({ timeout: 30_000 })
-  await expect(recipientModal.getByText("Claim available in")).toBeVisible({ timeout: 180_000 })
+  await expect(recipientModal.getByText("Ready to claim in")).toBeVisible({ timeout: 180_000 })
   await expect(recipientModal.getByRole("button", { name: "Accept" })).toHaveCount(0)
 
   // Warp the chain past the grace window; the 1s chain-time poll flips the modal without a reload.
-  await warpChainBy(GRACE_SECONDS + 5)
+  await warpChainBy(GRACE_SECONDS + CLAIM_MARGIN_SECONDS + 5)
   // Claim: sponsored, payout to the recipient's account. The sheet hands off to the notifications
   // panel at the passkey ceremony, so success is the row settling there.
   await recipientModal.getByRole("button", { name: "Accept" }).click({ timeout: 60_000 })
@@ -155,7 +157,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
 
   // View: the creator lands on Home's email claim modal; flavor decodes from the fragment alone.
   // Past the grace it offers the Google claim, which the e2e build (no Google client) cannot run.
-  await warpChainBy(GRACE_SECONDS + 5)
+  await warpChainBy(GRACE_SECONDS + CLAIM_MARGIN_SECONDS + 5)
   await openLink(page, emailLinkUrl)
   const emailModal = claimModal(page)
   await expect(emailModal.getByText("$3", { exact: true })).toBeVisible({ timeout: 30_000 })

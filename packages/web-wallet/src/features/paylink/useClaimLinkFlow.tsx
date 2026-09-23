@@ -334,7 +334,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     onStage: (stage: WithdrawStage) => void,
   ): Promise<void> => {
     if (!fragment || !link || running.has(fragment)) return Promise.resolve()
-    if (link.status !== "unclaimed" || claimableInSec != null) {
+    if (link.status !== "unclaimed" || claimableInSec != null || timingPending) {
       return Promise.reject(new Error("This link is not currently claimable"))
     }
     if (!claimDeps) {

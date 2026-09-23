@@ -153,9 +153,9 @@ export function PaylinkVisitorScreen({
     )
   }
 
-  // A spent link has nothing to offer: the message is the whole page. A link this browser cashed out
-  // also reads as claimed, so the tracking state above wins.
-  if (link.status === "claimed") {
+  // A spent link has nothing to offer: the message is the whole page. A link this browser is cashing
+  // out reads as claimed once the burn lands, so that sheet stays up until it resolves.
+  if (link.status === "claimed" && !cashOut) {
     return (
       <InvitationChrome>
         <div className="ww-invite__content ww-invite__content--landing">{summary}</div>

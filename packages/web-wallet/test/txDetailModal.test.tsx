@@ -201,7 +201,7 @@ describe("TxDetailModal", () => {
     await show(<TxDetailModal row={pendingLink} onClose={vi.fn()} />)
 
     const live = container.querySelector(".ww-txd__notice--live")
-    expect(live?.textContent).toContain("keep the tab open")
+    expect(live?.textContent).toContain("Keep the tab open")
     expect(container.textContent).toContain("Copy paylink")
     expect(value("Status")).toBe("Pending")
 
