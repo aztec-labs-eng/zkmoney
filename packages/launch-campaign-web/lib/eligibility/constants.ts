@@ -14,8 +14,8 @@ export const ELIGIBLE_ADDRESS_CATEGORY_ID = {
 export type EligibleAddressCategoryId =
   (typeof ELIGIBLE_ADDRESS_CATEGORY_ID)[keyof typeof ELIGIBLE_ADDRESS_CATEGORY_ID]
 
-/** Merkle tree depth. 2^16 = 65,536 possible leaves. */
-export const TREE_DEPTH = 16
+/** Merkle tree depth. 2^19 = 524,288 possible leaves. */
+export const TREE_DEPTH = 19
 
 /** Empty-leaf value for unused tree positions. */
 export const ZERO_LEAF = BigInt(0)

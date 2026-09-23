@@ -1,4 +1,4 @@
-use crate::{assert_fresh_app_attest_approval, assert_fresh_quote};
+use crate::{assert_fresh_app_attest_approval, assert_fresh_quote, bounded_anchor_timestamp};
 
 use aztec::{
     context::{inputs::PrivateContextInputs, PrivateContext},
@@ -22,6 +22,15 @@ fn context_at(anchor_ts: u64) -> PrivateContext {
     inputs.anchor_block_header = header;
 
     PrivateContext::new(inputs, 0)
+}
+
+#[test]
+fn bounded_anchor_returns_the_anchor_and_sets_one_ttl_expiry() {
+    let anchor_ts = normal_anchor_ts();
+    let mut context = context_at(anchor_ts);
+
+    assert_eq(bounded_anchor_timestamp(&mut context), anchor_ts);
+    assert_eq(context.finish().expiration_timestamp, anchor_ts + 3600);
 }
 
 #[test]

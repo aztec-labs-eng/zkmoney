@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { ACCOUNT_MAX_CALLS, buildTeeOperation } from "../../src/services/teeOperation.js"
 
-// Guard math: [reset, ...ops, publish_da] + 1 wallet-merged fee call must fit ACCOUNT_MAX_CALLS.
-const MAX_OPS = ACCOUNT_MAX_CALLS - 3
+// Guard math: [...ops, publish_da] + 1 wallet-merged fee call must fit ACCOUNT_MAX_CALLS.
+const MAX_OPS = ACCOUNT_MAX_CALLS - 2
 
 const op = { kind: "transfer" } as any
 

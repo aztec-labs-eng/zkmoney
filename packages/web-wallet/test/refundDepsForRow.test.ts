@@ -51,10 +51,10 @@ describe("refundDepsForRow", () => {
     expect(out.tuple).toBe(tuple)
   })
 
-  it("falls back to the live deps when the token is not a listed deployment", async () => {
+  it("refuses a token that is not a listed deployment", async () => {
     h.findHistoricTuple.mockResolvedValueOnce(null)
-    const out = await refundDepsForRow(liveDeps, row("0x" + "03".repeat(32)))
-    expect(out.deps).toBe(liveDeps)
-    expect(out.tuple).toBeUndefined()
+    await expect(refundDepsForRow(liveDeps, row("0x" + "03".repeat(32)))).rejects.toThrow(
+      "no available deployment",
+    )
   })
 })

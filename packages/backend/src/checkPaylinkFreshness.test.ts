@@ -1,6 +1,7 @@
-import { readFileSync } from "fs"
+import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
+import { ZKJWT_VKEY_HASH, ZKJWT_VK_BASE64 } from "@obsidion/core/constants"
 import {
   DriftError,
   assertHexAddress,
@@ -51,8 +52,22 @@ describe("checkVkeyHash (Check D)", () => {
     return (await poseidon2Hash(fields)).toString()
   }
 
-  it("passes when the constant matches the hash of the committed vk fields", async () => {
+  it("passes when the expected hash matches the supplied vk fields", async () => {
     expect(await checkVkeyHash({ vkBuffer, expected: await hashOf(vkBuffer) })).toEqual([])
+  })
+
+  it("keeps the committed zkJWT vk and both core pins in sync", async () => {
+    const committedVk = readFileSync(
+      new URL("../../contracts/circuits/zkJWT/target/vk/vk", import.meta.url),
+    )
+
+    expect(
+      await checkVkeyHash({
+        vkBuffer: committedVk,
+        expected: ZKJWT_VKEY_HASH,
+        vkBase64: ZKJWT_VK_BASE64,
+      }),
+    ).toEqual([])
   })
 
   it("reports Check D drift when the constant no longer matches the vk", async () => {

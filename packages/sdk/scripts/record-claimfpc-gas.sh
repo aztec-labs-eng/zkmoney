@@ -18,11 +18,11 @@ cd "$(dirname "$0")/.."
 BUDGET_ROWS='subscribes and broadcasts a self-resolved SIPA in ONE tx|onboards a user whose first batch is the account authorizing an empty intent batch alone'
 
 rm -rf pxe-*
-CLAIMFPC_GAS_REPORT=1 CI=true npx vitest run \
-  test/fpc/claimFpc.test.ts test/fpc/claimFpcSipaBroadcast.test.ts -t "$BUDGET_ROWS"
+CLAIMFPC_GAS_REPORT=1 CI=true npx vitest run --config vitest.sandbox.config.ts \
+  test/fpc/claimFpc/registrationRail.sandbox.test.ts test/fpc/claimFpcSipaBroadcast.sandbox.test.ts -t "$BUDGET_ROWS"
 
 rm -rf pxe-*
-CLAIMFPC_GAS_REPORT=1 CI=true npx vitest run test/fpc
+CLAIMFPC_GAS_REPORT=1 CI=true npx vitest run --config vitest.sandbox.config.ts test/fpc
 
 # The second pass re-records the budget rows it imported, so check the table it left behind.
 CI=true npx vitest run test/feePaymentMethod/claimFpcGasInventory.test.ts

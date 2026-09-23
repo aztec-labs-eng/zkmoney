@@ -1,10 +1,10 @@
 output "alert_topic_arn" {
-  description = "Destination-neutral SNS topic for alarm notifications."
-  value       = aws_sns_topic.alerts.arn
+  description = "SNS topic receiving alarm notifications, either supplied by the caller or owned by this module."
+  value       = local.notification_topic_arn
 }
 
 output "alert_topic_name" {
-  value = aws_sns_topic.alerts.name
+  value = split(":", local.notification_topic_arn)[5]
 }
 
 output "dashboard_name" {

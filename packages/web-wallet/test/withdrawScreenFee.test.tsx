@@ -1,24 +1,29 @@
 /**
  * The fee row on the withdraw form is the first figure a user sees, and it has to be the one the
- * amount and confirm steps go on to charge. A swap route pays the whole floor — processor tip, the
- * portal's FPC cut and the escrow's relayer tip — so the row must not keep showing the direct
- * route's tip after the receive asset changes. The relayer tip is simulated, so the form prices the
- * route as soon as it is picked, and closes it when the simulation fails.
+ * amount and confirm steps go on to charge. Every route pays the processor tip and the portal's FPC
+ * cut; a swap route adds the escrow's relayer tip, so the row must not keep showing the direct
+ * route's figure after the receive asset changes. The relayer tip is simulated, so the form prices
+ * the route as soon as it is picked. A route whose fee cannot be read closes, whichever route it is.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { formatUnits } from "viem"
 import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
-import { SWAP_UNAVAILABLE_COPY } from "../src/features/withdraw/withdrawQuote"
+import { FEE_UNAVAILABLE_COPY, SWAP_UNAVAILABLE_COPY } from "../src/features/withdraw/withdrawQuote"
 import type { FakeSwapControl } from "./fixtures/fakeSwapSimulator"
 
 const RELAYER_TIP = 3n * 10n ** 18n
-// The mocked portal reads FPC_FUNDING_CUT as 0, so the swap floor is the two tips.
-const SWAP_FLOOR = WITHDRAW_PROCESSOR_TIP + RELAYER_TIP
+// What the mocked portal reads back as FPC_FUNDING_CUT.
+const CUT = 250_000_000_000_000_000n
+const DIRECT_FEE = WITHDRAW_PROCESSOR_TIP + CUT
+const SWAP_FLOOR = DIRECT_FEE + RELAYER_TIP
 const RECIPIENT = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 
 const control = vi.hoisted<FakeSwapControl>(() => ({ relayerTip: 3n * 10n ** 18n, calls: [] }))
+const DEFAULT_PORTAL = `0x${"70".repeat(20)}`
+// The cut is cached per portal, so a case that wants a failing read names its own.
+const portalControl = vi.hoisted(() => ({ address: `0x${"70".repeat(20)}`, fail: false }))
 
 vi.mock("@obsidion/sdk", async (importOriginal) => {
   const sdk = await importOriginal<typeof import("@obsidion/sdk")>()
@@ -54,12 +59,17 @@ vi.mock("../src/config/env", () => ({
 vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: async () => ({
-    portal: `0x${"70".repeat(20)}`,
+    portal: portalControl.address,
     token: `0x${"da".repeat(20)}`,
     swapEscrowFactory: `0x${"fa".repeat(20)}`,
     operationExecutor: `0x${"e0".repeat(20)}`,
   }),
-  l1PublicClient: () => ({ readContract: async () => 0n }),
+  l1PublicClient: () => ({
+    readContract: async () => {
+      if (portalControl.fail) throw new Error("portal read refused")
+      return CUT
+    },
+  }),
 }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn() }))
 vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => false }))
@@ -127,6 +137,8 @@ describe("WithdrawScreen — fee row", () => {
     control.relayerTip = RELAYER_TIP
     control.failure = undefined
     control.calls.length = 0
+    portalControl.address = DEFAULT_PORTAL
+    portalControl.fail = false
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -146,8 +158,8 @@ describe("WithdrawScreen — fee row", () => {
     container.remove()
   })
 
-  it("charges the processor tip alone for the direct DAI route, without simulating", () => {
-    expect(feeValue()).toBe(`${formatUnits(WITHDRAW_PROCESSOR_TIP, 18)} DAI`)
+  it("charges the tip and the portal's cut on the direct DAI route, without simulating", () => {
+    expect(feeValue()).toBe(`${formatUnits(DIRECT_FEE, 18)} DAI`)
     expect(control.calls).toHaveLength(0)
   })
 
@@ -155,8 +167,8 @@ describe("WithdrawScreen — fee row", () => {
     await pickReceiveAsset("USDC")
 
     expect(feeValue()).toBe(`${formatUnits(SWAP_FLOOR, 18)} DAI`)
-    expect(feeValue()).not.toBe(`${formatUnits(WITHDRAW_PROCESSOR_TIP, 18)} DAI`)
-    expect(container.textContent).toContain("Includes 3 DAI relayer tip for L1 gas")
+    expect(feeValue()).not.toBe(`${formatUnits(DIRECT_FEE, 18)} DAI`)
+    expect(container.textContent).toContain("Includes 3 DAI for L1 gas")
     // Priced before any amount exists, on a reference amount, against a placeholder recipient.
     expect(control.calls[0]!.amount).toBeGreaterThan(SWAP_FLOOR)
   })
@@ -177,9 +189,24 @@ describe("WithdrawScreen — fee row", () => {
     expect(container.textContent).toContain(SWAP_UNAVAILABLE_COPY)
     expect(continueButton()?.disabled).toBe(true)
 
-    // DAI is always open.
+    // The direct route needs no simulation, so it stays open.
     await pickReceiveAsset("DAI")
     expect(container.textContent).not.toContain(SWAP_UNAVAILABLE_COPY)
     expect(continueButton()?.disabled).toBe(false)
+  })
+
+  it("closes the direct route when the portal's cut cannot be read", async () => {
+    portalControl.address = `0x${"71".repeat(20)}`
+    portalControl.fail = true
+    await typeRecipient(RECIPIENT)
+    // The read is retried twice more before it is reported.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1_800))
+    })
+
+    expect(feeValue()).toBe("--")
+    expect(container.textContent).toContain(FEE_UNAVAILABLE_COPY)
+    expect(container.textContent).not.toContain(SWAP_UNAVAILABLE_COPY)
+    expect(continueButton()?.disabled).toBe(true)
   })
 })

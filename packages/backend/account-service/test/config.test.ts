@@ -1,10 +1,19 @@
 import { afterEach, describe, expect, it } from "vitest"
 
+import {
+  GOLDEN_TICKET_BRIDGE_REMAINDER,
+  GOLDEN_TICKET_PROVER_TIP,
+  goldenTicketQuote,
+  WITHDRAW_PROCESSOR_TIP,
+} from "@obsidion/core/constants"
+import { REGISTRATION_SWEEP_FEE } from "@oxide/l1-contracts"
+
 import { loadConfig, type ProfileSuppliedConfig } from "../src/config.js"
 
 const ADDR = {
   registry: "0x1111111111111111111111111111111111111111",
   controller: `0x${"44".repeat(20)}`,
+  factory: `0x${"55".repeat(20)}`,
 }
 const KMS_ARN = "arn:aws:kms:us-east-1:0:key/domain"
 
@@ -17,6 +26,7 @@ function clearAccountEnv() {
     if (
       k.startsWith("OXIDE_ACCOUNT_") ||
       k.startsWith("ACCOUNT_") ||
+      k === "AZTEC_NODE_API_KEY" ||
       k === "ENABLED_SERVICES" ||
       k === "IS_TEST_MODE" ||
       k === "ALLOW_RAW_KEYS" ||
@@ -38,6 +48,12 @@ function profileFixture(overrides: Partial<ProfileSuppliedConfig> = {}): Profile
 
 const withController = () =>
   profileFixture({ registrationController: ADDR.controller as ProfileSuppliedConfig["registry"] })
+/** What a ticket needs of the profile: terms issuance, and the factory the reduced sign predicts against. */
+const withTicketProfile = () =>
+  profileFixture({
+    registrationController: ADDR.controller as ProfileSuppliedConfig["registry"],
+    accountFactory: ADDR.factory as ProfileSuppliedConfig["registry"],
+  })
 
 // The env half of a live-dev (Sepolia) tier — the production-shaped happy path: no raw keys, not
 // IS_TEST_MODE. The chain-bound half comes from profileFixture().
@@ -76,25 +92,26 @@ describe("loadConfig — accepted credentials", () => {
 })
 
 describe("loadConfig — registration terms", () => {
-  it("defaults the reduced cap to 0 (disabled), so a tier must opt IN to reduced-schedule grants", () => {
+  it("defaults the earned-tag cap to 0 (disabled), so a tier must opt IN to earned grants", () => {
     setDevLiveEnv()
-    expect(loadConfig(profileFixture()).reducedTermsMax).toBe(0)
+    expect(loadConfig(profileFixture()).earnedTagMax).toBe(0)
   })
 
   it("takes an explicit cap (env stays ACCOUNT_FREE_WAIVER_MAX for deploy compatibility)", () => {
     setDevLiveEnv()
     process.env.ACCOUNT_FREE_WAIVER_MAX = "500"
-    expect(loadConfig(profileFixture()).reducedTermsMax).toBe(500)
+    expect(loadConfig(profileFixture()).earnedTagMax).toBe(500)
   })
 
-  it("leaves terms issuance off when the profile resolves no controller, schedules defaulting to 0", () => {
+  it("leaves terms issuance off when the profile resolves no controller: the standard schedule defaults to 0, no floor applies", () => {
     setDevLiveEnv()
+    process.env.ACCOUNT_REGISTRATION_EARNED_FEE = "0"
     const config = loadConfig(profileFixture())
     expect(config.registrationController).toBeUndefined()
     expect(config.registrationFee).toBe(0n)
     expect(config.registrationMin).toBe(0n)
-    expect(config.waivedFee).toBe(0n)
-    expect(config.waivedMin).toBe(0n)
+    expect(config.earnedFee).toBe(0n)
+    expect(config.earnedMin).toBe(0n)
   })
 
   it("with a terms contract resolved, requires the standard schedule and parses all four amounts", () => {
@@ -103,14 +120,106 @@ describe("loadConfig — registration terms", () => {
     process.env.ACCOUNT_REGISTRATION_FEE = "1000000000000000000"
     expect(() => loadConfig(withController())).toThrow(/ACCOUNT_REGISTRATION_MIN/)
     process.env.ACCOUNT_REGISTRATION_MIN = "10000000000000000000"
-    process.env.ACCOUNT_WAIVED_REGISTRATION_FEE = "0"
-    process.env.ACCOUNT_WAIVED_REGISTRATION_MIN = "0"
+    process.env.ACCOUNT_REGISTRATION_EARNED_FEE = "600000000000000000"
+    process.env.ACCOUNT_REGISTRATION_EARNED_MIN = "4000000000000000000"
     const config = loadConfig(withController())
     expect(config.registrationController).toBe(ADDR.controller)
     expect(config.registrationFee).toBe(1_000_000_000_000_000_000n)
     expect(config.registrationMin).toBe(10_000_000_000_000_000_000n)
-    expect(config.waivedFee).toBe(0n)
-    expect(config.waivedMin).toBe(0n)
+    expect(config.earnedFee).toBe(600_000_000_000_000_000n)
+    expect(config.earnedMin).toBe(4_000_000_000_000_000_000n)
+  })
+
+  it("refuses a standard schedule whose floor outgrew the deposit the wallets ask for", () => {
+    setDevLiveEnv()
+    process.env.ACCOUNT_REGISTRATION_FEE = "5000000000000000000"
+    process.env.ACCOUNT_REGISTRATION_MIN = "10100000000000000000"
+    process.env.ACCOUNT_REGISTRATION_EARNED_MIN = "4400000000000000000"
+    expect(() => loadConfig(withController())).toThrow(
+      /standard registration floor \(15100000000000000000\) exceeds .*15000000000000000000.*lower ACCOUNT_REGISTRATION_MIN or ACCOUNT_REGISTRATION_FEE/,
+    )
+    process.env.ACCOUNT_REGISTRATION_MIN = "10000000000000000000"
+    expect(() => loadConfig(withController())).not.toThrow()
+  })
+
+  it("refuses an earned schedule whose floor outgrew the deposit an earned tag is asked for", () => {
+    setDevLiveEnv()
+    process.env.ACCOUNT_REGISTRATION_FEE = "5000000000000000000"
+    process.env.ACCOUNT_REGISTRATION_MIN = "10000000000000000000"
+    process.env.ACCOUNT_REGISTRATION_EARNED_FEE = "500000000000000000"
+    process.env.ACCOUNT_REGISTRATION_EARNED_MIN = "4600000000000000000"
+    expect(() => loadConfig(withController())).toThrow(
+      /earned_tag registration floor \(5100000000000000000\) exceeds .*5000000000000000000.*lower ACCOUNT_REGISTRATION_EARNED_MIN or ACCOUNT_REGISTRATION_EARNED_FEE/,
+    )
+    process.env.ACCOUNT_REGISTRATION_EARNED_MIN = "4400000000000000000"
+    expect(() => loadConfig(withController())).not.toThrow()
+  })
+
+  it("requires the reduced minimum too: an earned floor is this deployment's, not a wallet's quote", () => {
+    setDevLiveEnv()
+    process.env.ACCOUNT_REGISTRATION_FEE = "1000000000000000000"
+    process.env.ACCOUNT_REGISTRATION_MIN = "10000000000000000000"
+    expect(() => loadConfig(withController())).toThrow(/ACCOUNT_REGISTRATION_EARNED_MIN/)
+    process.env.ACCOUNT_REGISTRATION_EARNED_MIN = "4400000000000000000"
+    const config = loadConfig(withController())
+    expect(config.earnedFee).toBe(REGISTRATION_SWEEP_FEE)
+    expect(config.earnedMin).toBe(4_400_000_000_000_000_000n)
+  })
+
+  it("rejects a zero minimum on either schedule: the signer would refuse those terms", () => {
+    setDevLiveEnv()
+    process.env.ACCOUNT_REGISTRATION_EARNED_MIN = "4400000000000000000"
+    process.env.ACCOUNT_REGISTRATION_FEE = String(REGISTRATION_SWEEP_FEE)
+    process.env.ACCOUNT_REGISTRATION_MIN = "0"
+    expect(() => loadConfig(withController())).toThrow(
+      /standard registration minimum \(0\) must be positive.*raise ACCOUNT_REGISTRATION_MIN/,
+    )
+    process.env.ACCOUNT_REGISTRATION_MIN = "10000000000000000000"
+    process.env.ACCOUNT_REGISTRATION_EARNED_MIN = "0"
+    expect(() => loadConfig(withController())).toThrow(
+      /earned_tag registration minimum \(0\) must be positive.*raise ACCOUNT_REGISTRATION_EARNED_MIN/,
+    )
+  })
+
+  it("refuses a reduced fee below the sweep fee: an earned tag on it could never register", () => {
+    setDevLiveEnv()
+    process.env.ACCOUNT_REGISTRATION_FEE = "1000000000000000000"
+    process.env.ACCOUNT_REGISTRATION_MIN = "10000000000000000000"
+    process.env.ACCOUNT_REGISTRATION_EARNED_MIN = "4400000000000000000"
+    process.env.ACCOUNT_REGISTRATION_EARNED_FEE = "0"
+    expect(() => loadConfig(withController())).toThrow(
+      /earned_tag registration fee \(0\) is below the sweep fee.*raise ACCOUNT_REGISTRATION_EARNED_FEE/,
+    )
+    process.env.ACCOUNT_REGISTRATION_EARNED_FEE = String(REGISTRATION_SWEEP_FEE - 1n)
+    expect(() => loadConfig(withController())).toThrow(/raise ACCOUNT_REGISTRATION_EARNED_FEE/)
+    process.env.ACCOUNT_REGISTRATION_EARNED_FEE = String(REGISTRATION_SWEEP_FEE)
+    expect(loadConfig(withController()).earnedFee).toBe(REGISTRATION_SWEEP_FEE)
+  })
+
+  it("validates against the deployed sweep fee when the deployment's differs from the SDK's", () => {
+    setDevLiveEnv()
+    const deployedSweepFee = 100_000_000_000_000_000n
+    process.env.ACCOUNT_REGISTRATION_FEE = "1000000000000000000"
+    process.env.ACCOUNT_REGISTRATION_MIN = "10000000000000000000"
+    process.env.ACCOUNT_REGISTRATION_SWEEP_FEE = String(deployedSweepFee)
+    process.env.ACCOUNT_REGISTRATION_EARNED_MIN = "4400000000000000000"
+    const config = loadConfig(withController())
+    expect(config.registrationSweepFee).toBe(deployedSweepFee)
+    expect(config.earnedFee).toBe(deployedSweepFee)
+    process.env.ACCOUNT_REGISTRATION_EARNED_FEE = String(deployedSweepFee)
+    expect(loadConfig(withController()).earnedFee).toBe(deployedSweepFee)
+    process.env.ACCOUNT_REGISTRATION_EARNED_FEE = String(deployedSweepFee - 1n)
+    expect(() => loadConfig(withController())).toThrow(/raise ACCOUNT_REGISTRATION_EARNED_FEE/)
+  })
+
+  it("refuses a standard fee below the sweep fee for the same reason", () => {
+    setDevLiveEnv()
+    process.env.ACCOUNT_REGISTRATION_FEE = String(REGISTRATION_SWEEP_FEE - 1n)
+    process.env.ACCOUNT_REGISTRATION_MIN = "10000000000000000000"
+    process.env.ACCOUNT_REGISTRATION_EARNED_MIN = "4400000000000000000"
+    expect(() => loadConfig(withController())).toThrow(
+      /standard registration fee \(.*\) is below the sweep fee.*raise ACCOUNT_REGISTRATION_FEE/,
+    )
   })
 
   it("refuses a negative or non-integer amount", () => {
@@ -120,6 +229,180 @@ describe("loadConfig — registration terms", () => {
     expect(() => loadConfig(withController())).toThrow(/non-negative/)
     process.env.ACCOUNT_REGISTRATION_FEE = "1.5"
     expect(() => loadConfig(withController())).toThrow(/base-10 integer/)
+  })
+})
+
+describe("loadConfig — the ticket schedule must register", () => {
+  const TICKET_ENV = {
+    ACCOUNT_REGISTRATION_FEE: "10000000000000000000",
+    ACCOUNT_REGISTRATION_MIN: "5000000000000000000",
+    ACCOUNT_REGISTRATION_EARNED_MIN: "4400000000000000000",
+    ACCOUNT_FREE_WAIVER_MAX: "500",
+    ACCOUNT_GOLDEN_TICKET_THRESHOLD: "3000000000000000000",
+    ACCOUNT_GOLDEN_TICKET_TOKEN: `0x${"ab".repeat(32)}`,
+    ACCOUNT_GOLDEN_TICKET_CLASS_IDS: `0x${"11".repeat(32)},0x${"22".repeat(32)}`,
+    ACCOUNT_AZTEC_NODE_URL: "http://localhost:8080",
+  }
+  function setTicketFeeEnv(fee: string) {
+    setDevLiveEnv()
+    Object.assign(process.env, TICKET_ENV, { ACCOUNT_GOLDEN_TICKET_FEE: fee })
+  }
+
+  it("defaults the ticket schedule to the sweep fee and no minimum, and takes overrides", () => {
+    setDevLiveEnv()
+    Object.assign(process.env, TICKET_ENV)
+    const config = loadConfig(withTicketProfile())
+    expect(config.ticketFee).toBe(REGISTRATION_SWEEP_FEE)
+    expect(config.ticketMin).toBe(0n)
+    process.env.ACCOUNT_REGISTRATION_SWEEP_FEE = "7"
+    process.env.ACCOUNT_GOLDEN_TICKET_MIN = "3"
+    const overridden = loadConfig(withTicketProfile())
+    expect(overridden.ticketFee).toBe(7n)
+    expect(overridden.ticketMin).toBe(3n)
+  })
+
+  it("refuses a ticket fee of 0 or below the sweep floor once tickets are accepted", () => {
+    setTicketFeeEnv("0")
+    expect(() => loadConfig(withTicketProfile())).toThrow(
+      /ACCOUNT_GOLDEN_TICKET_FEE=0 must be above 0/,
+    )
+    setTicketFeeEnv(String(REGISTRATION_SWEEP_FEE - 1n))
+    expect(() => loadConfig(withTicketProfile())).toThrow(/at least the registration sweep fee/)
+    process.env.ACCOUNT_REGISTRATION_SWEEP_FEE = String(REGISTRATION_SWEEP_FEE - 1n)
+    expect(loadConfig(withTicketProfile()).ticketFee).toBe(REGISTRATION_SWEEP_FEE - 1n)
+  })
+
+  it("leaves a ticket fee of 0 alone while tickets are not accepted", () => {
+    setDevLiveEnv()
+    Object.assign(process.env, {
+      ACCOUNT_REGISTRATION_FEE: "10000000000000000000",
+      ACCOUNT_REGISTRATION_MIN: "5000000000000000000",
+      ACCOUNT_REGISTRATION_EARNED_MIN: "4400000000000000000",
+      ACCOUNT_GOLDEN_TICKET_FEE: "0",
+    })
+    expect(loadConfig(withController()).ticketFee).toBe(0n)
+    expect(loadConfig(profileFixture()).ticketFee).toBe(0n)
+  })
+})
+
+describe("loadConfig — golden ticket", () => {
+  // Boot prices the burn at a zero portal cut; with no minimum that is the fee, the bridge
+  // remainder and both tips.
+  const SLICE = goldenTicketQuote(
+    { fee: REGISTRATION_SWEEP_FEE, min: 0n },
+    {
+      withdrawalCut: 0n,
+      depositCut: 0n,
+      bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
+      processorTip: WITHDRAW_PROCESSOR_TIP,
+      proverTip: GOLDEN_TICKET_PROVER_TIP,
+    },
+  ).burn
+  expect(SLICE).toBe(
+    REGISTRATION_SWEEP_FEE +
+      GOLDEN_TICKET_BRIDGE_REMAINDER +
+      WITHDRAW_PROCESSOR_TIP +
+      GOLDEN_TICKET_PROVER_TIP,
+  )
+
+  function setTicketEnv(threshold: bigint) {
+    setDevLiveEnv()
+    Object.assign(process.env, {
+      ACCOUNT_REGISTRATION_FEE: "10000000000000000000",
+      ACCOUNT_REGISTRATION_MIN: "5000000000000000000",
+      ACCOUNT_REGISTRATION_EARNED_MIN: "4400000000000000000",
+      ACCOUNT_FREE_WAIVER_MAX: "500",
+      ACCOUNT_GOLDEN_TICKET_THRESHOLD: String(threshold),
+      ACCOUNT_GOLDEN_TICKET_TOKEN: `0x${"ab".repeat(32)}`,
+      ACCOUNT_GOLDEN_TICKET_CLASS_IDS: `0x${"11".repeat(32)},0x${"22".repeat(32)}`,
+      ACCOUNT_AZTEC_NODE_URL: "http://localhost:8080",
+    })
+  }
+
+  it("loads when the threshold clears the slice", () => {
+    setTicketEnv(SLICE + 1n)
+    const config = loadConfig(withTicketProfile())
+    expect(config.goldenTicket?.threshold).toBe(SLICE + 1n)
+  })
+
+  it("loads the shared node gateway key at configuration time", () => {
+    setTicketEnv(SLICE + 1n)
+    expect(loadConfig(withTicketProfile()).goldenTicket?.nodeApiKey).toBeUndefined()
+    process.env.AZTEC_NODE_API_KEY = "  ticket-test-key  "
+    expect(loadConfig(withTicketProfile()).goldenTicket?.nodeApiKey).toBe("ticket-test-key")
+    process.env.AZTEC_NODE_API_KEY = "   "
+    expect(loadConfig(withTicketProfile()).goldenTicket?.nodeApiKey).toBeUndefined()
+  })
+
+  it("reads ACCOUNT_GOLDEN_TICKET_PAUSED and keeps the boot guards while paused", () => {
+    setTicketEnv(SLICE + 1n)
+    expect(loadConfig(withTicketProfile()).goldenTicket?.paused).toBe(false)
+    process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "1"
+    expect(loadConfig(withTicketProfile()).goldenTicket?.paused).toBe(true)
+    process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "true"
+    expect(loadConfig(withTicketProfile()).goldenTicket?.paused).toBe(true)
+    process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "0"
+    expect(loadConfig(withTicketProfile()).goldenTicket?.paused).toBe(false)
+    setTicketEnv(SLICE)
+    process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "1"
+    expect(() => loadConfig(withTicketProfile())).toThrow(/must exceed the registration burn/)
+  })
+
+  it("refuses a threshold at or below the slice, naming the numbers", () => {
+    setTicketEnv(SLICE)
+    expect(() => loadConfig(withTicketProfile())).toThrow(
+      new RegExp(
+        `ACCOUNT_GOLDEN_TICKET_THRESHOLD=${SLICE} must exceed the registration burn ${SLICE} ` +
+          `at a zero portal cut \\(ticket fee ${REGISTRATION_SWEEP_FEE}, ticket min 0`,
+      ),
+    )
+    // 1 token, the old sandbox default, is below the 1.61 the sandbox schedule burns.
+    setTicketEnv(10n ** 18n)
+    expect(() => loadConfig(withTicketProfile())).toThrow(/must exceed the registration burn/)
+  })
+
+  it("refuses tickets without terms issuance or without a reduced cap", () => {
+    setTicketEnv(SLICE + 1n)
+    expect(() => loadConfig(profileFixture())).toThrow(/golden tickets need terms issuance/)
+    process.env.ACCOUNT_FREE_WAIVER_MAX = "0"
+    expect(() => loadConfig(withTicketProfile())).toThrow(/ACCOUNT_FREE_WAIVER_MAX above 0/)
+  })
+
+  it("refuses tickets without the account factory the reduced sign predicts against", () => {
+    setTicketEnv(SLICE + 1n)
+    expect(() => loadConfig(withController())).toThrow(/golden tickets need an accountFactory/)
+    expect(loadConfig(withTicketProfile()).accountFactory).toBe(ADDR.factory)
+    // Without tickets the factory stays optional, as it is for every other route.
+    delete process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD
+    delete process.env.ACCOUNT_GOLDEN_TICKET_TOKEN
+    delete process.env.ACCOUNT_GOLDEN_TICKET_CLASS_IDS
+    delete process.env.ACCOUNT_AZTEC_NODE_URL
+    expect(loadConfig(withController()).goldenTicket).toBeUndefined()
+  })
+
+  it("reads the root window as a non-negative safe integer, 200 by default, and nothing else", () => {
+    setTicketEnv(SLICE + 1n)
+    expect(loadConfig(withTicketProfile()).goldenTicket?.rootWindowBlocks).toBe(200)
+    process.env.ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW = "0"
+    expect(loadConfig(withTicketProfile()).goldenTicket?.rootWindowBlocks).toBe(0)
+    process.env.ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW = " 7 "
+    expect(loadConfig(withTicketProfile()).goldenTicket?.rootWindowBlocks).toBe(7)
+    for (const bad of ["nonsense", "-1", "2.5", "200garbage", "1e3", "0x10"]) {
+      process.env.ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW = bad
+      expect(() => loadConfig(withTicketProfile())).toThrow(
+        /ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW must be a base-10 non-negative integer/,
+      )
+    }
+    process.env.ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW = "99999999999999999999"
+    expect(() => loadConfig(withTicketProfile())).toThrow(
+      /ACCOUNT_GOLDEN_TICKET_ROOT_WINDOW is too large/,
+    )
+  })
+
+  it("refuses tickets over a ticket schedule that cannot register", () => {
+    setTicketEnv(SLICE + 1n)
+    process.env.ACCOUNT_GOLDEN_TICKET_FEE = "0"
+    expect(() => loadConfig(withTicketProfile())).toThrow(/ACCOUNT_GOLDEN_TICKET_FEE=0/)
   })
 })
 

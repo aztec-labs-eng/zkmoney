@@ -19,12 +19,46 @@ const voucher: { uses: number | undefined; deps: unknown; error?: string; retry:
 const withdrawal: { record: unknown } = { record: undefined }
 const stashClaimLink = vi.fn()
 const fireEvent = vi.fn()
+/** The portal's cut, answered on demand so the caption can be read before and after it lands. */
+const cut = vi.hoisted(() => ({ read: async () => 250_000_000_000_000_000n }))
 
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   useLinkVoucher: () => voucher,
   useLinkWithdrawal: () => withdrawal.record,
+  usePaylinkKit: () => undefined,
 }))
-vi.mock("../src/features/paylink/claimStash", () => ({ stashClaimLink }))
+const stashTicketSignup = vi.fn()
+const clearTicketSignup = vi.fn()
+/** The ticket signup marker: set by stashTicketSignup, read back by the screen. */
+let ticketStashed = false
+/** The network's offer: null = no tickets, undefined = still loading, or failed with a retry. */
+const offer: {
+  value: { threshold: string; schedule: { fee: string; minDeposit: string } } | null | undefined
+  failed: boolean
+  retry: () => void
+} = {
+  value: null,
+  failed: false,
+  retry: vi.fn(),
+}
+vi.mock("../src/features/paylink/claimStash", () => ({
+  stashClaimLink,
+  stashTicketSignup: (...args: unknown[]) => {
+    ticketStashed = true
+    return stashTicketSignup(...args)
+  },
+  clearTicketSignup,
+  peekTicketSignup: () => (ticketStashed ? { fragment: "frag" } : null),
+}))
+vi.mock("../src/features/paylink/goldenTicketOffer", () => ({
+  useGoldenTicketOffer: () => ({ offer: offer.value, failed: offer.failed, retry: offer.retry }),
+}))
+/** Whether the link's ticket already bought a registration on this tab. */
+const committed = { value: false }
+vi.mock("../src/features/paylink/ticketContinuation", () => ({
+  ticketSignupCommitted: () => committed.value,
+}))
+vi.mock("../src/features/fees/fpcFundingCut", () => ({ currentFpcFundingCut: () => cut.read() }))
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
 vi.mock("../src/features/paylink/ClaimProgressModal", () => ({
   ClaimProgressModal: () => <div data-testid="progress" />,
@@ -38,8 +72,19 @@ vi.mock("../src/features/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
 vi.mock("../src/features/onboarding/OnboardingScreen", () => ({
-  OnboardingScreen: ({ inviteHeader }: { inviteHeader?: React.ReactNode }) => (
-    <div data-testid="signup">{inviteHeader}</div>
+  OnboardingScreen: ({
+    inviteHeader,
+    onExit,
+    ticketSignup,
+  }: {
+    inviteHeader?: React.ReactNode
+    onExit?: () => void
+    ticketSignup?: boolean
+  }) => (
+    <div data-testid={ticketSignup ? "ticket-signup" : "signup"}>
+      {inviteHeader}
+      {onExit && <button onClick={onExit}>exit</button>}
+    </div>
   ),
 }))
 vi.mock("../src/features/paylink/ClaimToL1Modal", () => ({
@@ -89,10 +134,15 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  ticketStashed = false
+  committed.value = false
+  offer.value = null
+  offer.failed = false
   voucher.error = undefined
   voucher.uses = 0
   voucher.deps = { _id: "deps" }
   withdrawal.record = undefined
+  cut.read = async () => 250_000_000_000_000_000n
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -183,7 +233,123 @@ describe("PaylinkVisitorScreen", () => {
 
     expect(testId("signup")).toBeTruthy()
     expect(button("Claim to an external wallet")).toBeUndefined()
-    expect(fireEvent).toHaveBeenCalledWith("paylink_visitor_chose", { choice: "account" })
+    expect(fireEvent).toHaveBeenCalledWith("paylink_visitor_chose", {
+      choice: "account",
+      ticket: false,
+    })
+    expect(stashTicketSignup).not.toHaveBeenCalled()
+    expect(clearTicketSignup).toHaveBeenCalled()
+  })
+
+  it("on a network that issues tickets, the link pays for the signup: the three-step modal opens over this page", () => {
+    voucher.uses = 1
+    offer.value = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
+    render({ link: link({ memo: "Pizza dinner" }) })
+    expect(container.textContent).toContain("Free and instant")
+
+    act(() => button("Receive to zk.money")!.click())
+
+    expect(stashTicketSignup).toHaveBeenCalledWith({
+      fragment: "frag",
+      threshold: "1",
+      schedule: { fee: "5", minDeposit: "0" },
+      memo: "Pizza dinner",
+    })
+    expect(fireEvent).toHaveBeenCalledWith("paylink_visitor_chose", {
+      choice: "account",
+      ticket: true,
+    })
+    expect(testId("ticket-signup")).toBeTruthy()
+    expect(testId("signup")).toBeNull()
+    // The choice stays behind the modal, inert, and closing the first step returns to it.
+    expect(button("Receive to zk.money")?.disabled).toBe(true)
+    expect(button("Claim to an external wallet")?.disabled).toBe(true)
+    act(() => button("exit")!.click())
+    expect(testId("ticket-signup")).toBeNull()
+    expect(button("Receive to zk.money")?.disabled).toBe(false)
+    // Nothing was committed: the ticket intent goes, the link stays stashed for Home.
+    expect(clearTicketSignup).toHaveBeenCalledOnce()
+    expect(stashClaimLink).toHaveBeenCalledWith("frag")
+  })
+
+  it("leaving the page before the tag is claimed drops the ticket intent; a bought registration keeps it", () => {
+    voucher.uses = 1
+    offer.value = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
+    render({ link: link() })
+    act(() => button("Receive to zk.money")!.click())
+    act(() => root.render(<div />))
+    expect(clearTicketSignup).toHaveBeenCalledOnce()
+
+    clearTicketSignup.mockClear()
+    render({ link: link() })
+    act(() => button("Receive to zk.money")!.click())
+    committed.value = true
+    act(() => root.render(<div />))
+    expect(clearTicketSignup).not.toHaveBeenCalled()
+  })
+
+  it("holds the account choice until the ticket offer is read, then honours a late offer", () => {
+    voucher.uses = 1
+    offer.value = undefined
+    render({ link: link() })
+    expect(container.textContent).toContain("Checking what this link pays for")
+    expect(container.textContent).not.toContain("Free and instant")
+    expect(button("Receive to zk.money")?.disabled).toBe(true)
+    act(() => button("Receive to zk.money")!.click())
+    expect(testId("signup")).toBeNull()
+    expect(testId("ticket-signup")).toBeNull()
+    expect(stashTicketSignup).not.toHaveBeenCalled()
+    expect(clearTicketSignup).not.toHaveBeenCalled()
+
+    offer.value = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
+    render({ link: link() })
+    expect(button("Receive to zk.money")?.disabled).toBe(false)
+    act(() => button("Receive to zk.money")!.click())
+    expect(stashTicketSignup).toHaveBeenCalledOnce()
+    expect(testId("ticket-signup")).toBeTruthy()
+  })
+
+  it("a failed offer read offers retry, and never starts the paid signup on a guess", () => {
+    voucher.uses = 1
+    offer.value = undefined
+    offer.failed = true
+    render({ link: link() })
+    expect(container.textContent).toContain("Couldn't check what this link pays for")
+    expect(container.textContent).not.toContain("Free and instant")
+    expect(button("Receive to zk.money")?.disabled).toBe(false)
+    act(() => button("Receive to zk.money")!.click())
+    expect(offer.retry).toHaveBeenCalledOnce()
+    expect(testId("signup")).toBeNull()
+    expect(testId("ticket-signup")).toBeNull()
+    expect(stashTicketSignup).not.toHaveBeenCalled()
+    expect(clearTicketSignup).not.toHaveBeenCalled()
+    expect(fireEvent).not.toHaveBeenCalledWith("paylink_visitor_chose", expect.anything())
+
+    // The retry settled on a confirmed absence: the ordinary signup is the right answer now.
+    offer.failed = false
+    offer.value = null
+    render({ link: link() })
+    act(() => button("Receive to zk.money")!.click())
+    expect(clearTicketSignup).toHaveBeenCalledOnce()
+    expect(testId("signup")).toBeTruthy()
+  })
+
+  it("a confirmed absent offer still starts the ordinary signup", () => {
+    voucher.uses = 1
+    offer.value = null
+    render({ link: link() })
+    act(() => button("Receive to zk.money")!.click())
+    expect(clearTicketSignup).toHaveBeenCalledOnce()
+    expect(stashTicketSignup).not.toHaveBeenCalled()
+    expect(testId("signup")).toBeTruthy()
+  })
+
+  it("without a ticket offer the account option promises privacy, not a free tag", () => {
+    voucher.uses = 1
+    offer.value = null
+    render({ link: link() })
+    expect(container.textContent).not.toContain("Free and instant")
+    expect(container.textContent).toContain("Create an account to receive it")
   })
 
   it("withholds the cash-out until the enclave co-signer is connected", () => {
@@ -214,5 +380,20 @@ describe("PaylinkVisitorScreen", () => {
     expect(container.textContent).not.toContain("already claimed")
     expect(testId("signup")).toBeNull()
     expect(testId("progress")).toBeTruthy()
+  })
+})
+
+describe("PaylinkVisitorScreen — the external claim's price", () => {
+  it("names no figure until the portal's cut lands, then the whole fee", async () => {
+    let landed!: (value: bigint) => void
+    cut.read = () => new Promise<bigint>((resolve) => (landed = resolve))
+    voucher.uses = 3
+    await act(async () => root.render(<PaylinkVisitorScreen link={link()} />))
+
+    expect(container.textContent).toContain("Slower and pays a network fee.")
+
+    await act(async () => landed(250_000_000_000_000_000n))
+    // The processor tip (0.1) plus the cut (0.25) — what the claim actually costs.
+    expect(container.textContent).toContain("Slower and pays a $0.35 fee.")
   })
 })

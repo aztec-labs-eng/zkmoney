@@ -6,6 +6,9 @@ export default defineConfig({
     globals: true,
     environment: "jsdom",
     setupFiles: ["./test/setup.ts"],
+    // Environment-backed suites have their own Node configs: live testnet gates
+    // (vitest.testnet.config.ts) and anvil-backed L1 tests (vitest.anvil.config.ts).
+    exclude: ["test/testnet/**", "**/*.anvil.test.ts", "**/node_modules/**", "**/dist/**"],
     // Run tests sequentially to prevent React concurrent rendering issues
     pool: "forks",
     poolOptions: {

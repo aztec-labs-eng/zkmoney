@@ -281,12 +281,19 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
     # Circuits are single-entry-point, so the injectable-artifact wrapping
     # the contract codegen produces doesn't apply. Retry for the same
     # transient-fetch reason as the contract branch above.
-    # Circuits whose recursive VK is pinned in @obsidion/core/constants — a stale pin ships the
-    # proof/VK mismatch class the SSoT generator below exists to prevent, so their compile and
-    # VK derivation are both fatal rather than best-effort.
+    # Circuits whose VK is pinned in @obsidion/core/constants — a stale pin ships the proof/VK
+    # mismatch class the SSoT generator below exists to prevent, so their compile and VK
+    # derivation are both fatal rather than best-effort. Every generator takes the same CLI.
     VK_PINNED_CIRCUIT=false
     case "$CONTRACT_NAME" in
-      app_attest_chain) VK_PINNED_CIRCUIT=true ;;
+      app_attest_chain)
+        VK_PINNED_CIRCUIT=true
+        VKEY_GENERATOR="$REPO_ROOT/packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs"
+        ;;
+      golden_ticket)
+        VK_PINNED_CIRCUIT=true
+        VKEY_GENERATOR="$REPO_ROOT/packages/sdk/scripts/golden-ticket/generate-vk.mjs"
+        ;;
     esac
 
     if ! with_retry aztec-nargo compile; then
@@ -302,7 +309,6 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
         echo "ERROR: ./target/${CONTRACT_NAME}.json missing after aztec-nargo compile — cannot derive VK"
         exit 1
       fi
-      VKEY_GENERATOR="$REPO_ROOT/packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs"
       VKEY_OUTPUT="$REPO_ROOT/packages/core/src/constants/index.ts"
       echo "Updating the $CONTRACT_NAME vkey in $VKEY_OUTPUT from ./target/${CONTRACT_NAME}.json..."
       # Wall-clock cap: Barretenberg.new + getVerificationKey have hung in the
@@ -392,5 +398,5 @@ if [[ "${SKIP_CONTRACTS_DIST_REBUILD:-0}" != "1" ]]; then
   echo "============================================================"
   echo "Rebuilding @obsidion/contracts to propagate artifacts to dist/"
   echo "============================================================"
-  pnpm --filter @obsidion/contracts build
+  (cd "$REPO_ROOT" && pnpm build:contracts)
 fi

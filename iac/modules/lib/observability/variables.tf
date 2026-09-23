@@ -38,6 +38,12 @@ variable "actions_enabled" {
   default     = false
 }
 
+variable "notification_topic_arn" {
+  description = "Existing SNS topic ARN for alarm and RDS-event delivery. Null uses the module-owned topic; the module-owned topic remains in place when overridden so transport cutovers do not destroy it."
+  type        = string
+  default     = null
+}
+
 variable "notify_recovery" {
   description = "Publish OK transitions when actions are enabled."
   type        = bool

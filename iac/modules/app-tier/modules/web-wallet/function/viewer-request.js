@@ -9,18 +9,28 @@
 // public launch is a two-step operation: apply BASIC_AUTH_REQUIRED=false while the existing key
 // keeps the curtain armed, then delete the key.
 //
+// Remembered logins: browsers forget basic-auth credentials when they quit, so viewer-response.js
+// answers a header login with a long-lived cookie holding a hash of the credential, and that cookie
+// passes the gate in place of the header. It is read only while a credential exists, so it never
+// arms or disarms the curtain, and replacing the credential revokes it.
+//
 // Preview hosts never disarm: they serve PR-authored bundles under the tier's passkey RP, so they
 // read their own key "preview-basic-auth" (falling back to "basic-auth" only while that key still
 // exists) and 503 without one regardless of BASIC_AUTH_REQUIRED. Deleting the canonical key at
 // launch therefore opens the canonical host alone.
 //
-// One exemption: /bridge.html on a host that serves a wallet — the canonical one, or a preview. It
+// The bridge exemption: /bridge.html on a host that serves a wallet — the canonical one, or a preview. It
 // is the page the launch campaign frames to hand a key over, and a frame cannot answer a 401: the
 // browser renders the challenge as an opaque document, so the campaign's postMessage is refused
 // and the hand-off silently falls back to a second passkey prompt. A preview needs the exemption
 // for the same reason the canonical host does, and admits no more: the page only accepts messages
 // from the campaign origin its own build names. The bare CloudFront hostname and unknown aliases
 // stay gated on that path.
+//
+// Metrics ingestion: only POST /svc/usage/events and /svc/usage/error-reports on the exact wallet
+// alias are public. Campaign and paylink requests omit credentials; campaign previews also send
+// to this alias. The proxy still enforces its route allowlist and adds the ingest key server-side.
+// Other methods, service paths, and preview hosts keep their basic-auth gate.
 //
 // Preview hosts: a wallet-pr-<n>.<zone> host (reachable via the distribution's wildcard alias)
 // serves the bucket's previews/wallet-pr-<n>/ prefix — every URI except /svc/* is prefixed, so
@@ -32,6 +42,7 @@
 // SPA rewrite: extension-less paths outside /svc/ and /assets/ rewrite to index.html. Paths
 // that look like files must 404 when missing, never serve index.html — index.html where
 // sqlite3.wasm was expected hangs the PXE boot (docs/deploy-runbook.md §3.1).
+import crypto from 'crypto';
 import cf from 'cloudfront';
 
 const kvs = cf.kvs();
@@ -43,6 +54,8 @@ const CANONICAL_HOSTNAME = '${canonical_hostname}';
 const BASIC_AUTH_REQUIRED = ${basic_auth_required};
 const CANONICAL_KEY = 'basic-auth';
 const PREVIEW_KEY = 'preview-basic-auth';
+// Name and derivation match viewer-response.js; viewer-request.test.mjs fails when they drift.
+const REMEMBER_COOKIE = '__Host-basic-auth';
 
 function unavailable() {
   return { statusCode: 503, statusDescription: 'Service Unavailable' };
@@ -66,6 +79,13 @@ async function readBasicAuthCredential(preview) {
   return own.state === 'missing' ? readCredential(CANONICAL_KEY) : own;
 }
 
+function remembered(request, credential) {
+  const cookie = request.cookies[REMEMBER_COOKIE];
+  if (!cookie) return false;
+  const token = crypto.createHash('sha256').update(REMEMBER_COOKIE + ':' + credential).digest('hex');
+  return cookie.value === token;
+}
+
 async function handler(event) {
   const request = event.request;
   const host = request.headers.host && request.headers.host.value;
@@ -74,15 +94,17 @@ async function handler(event) {
   const preview = PREVIEW_LABEL.test(label);
 
   // Empty canonical means no campaign is configured for the tier, so there is no hand-off to
-  // exempt anywhere — previews included.
+  // exempt for the bridge — previews included.
   const walletHost = !!CANONICAL_HOSTNAME && (host === CANONICAL_HOSTNAME || preview);
-  if (!(uri === BRIDGE_PATH && walletHost)) {
+  const publicMetrics = !!WALLET_HOSTNAME && host === WALLET_HOSTNAME && request.method === 'POST' &&
+    (uri === '/svc/usage/events' || uri === '/svc/usage/error-reports');
+  if (!(uri === BRIDGE_PATH && walletHost) && !publicMetrics) {
     const credential = await readBasicAuthCredential(preview);
     if (credential.state === 'unavailable') return unavailable();
     if (credential.state === 'missing' && (BASIC_AUTH_REQUIRED || preview)) return unavailable();
     if (credential.state === 'present') {
       const auth = request.headers.authorization;
-      if (!auth || auth.value !== credential.value) {
+      if (!(auth && auth.value === credential.value) && !remembered(request, credential.value)) {
         return {
           statusCode: 401,
           statusDescription: 'Unauthorized',

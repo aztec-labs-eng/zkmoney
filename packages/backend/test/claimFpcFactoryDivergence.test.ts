@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 
-import { assertClaimFpcConfigMatches } from "../src/deploy.js"
+import { assertClaimFpcConfigMatches } from "../src/claimFpcConfig.js"
 
 const FPC = AztecAddress.fromFieldUnsafe(new Fr(0x0c358cn))
 const MANIFEST_FACTORY = 0x4cdcb56943088919e881f8d00a6db9083ef3b788n

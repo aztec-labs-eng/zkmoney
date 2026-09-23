@@ -3,9 +3,7 @@
 # `Deploy zkMoney`'s web path: the Noir compile runs credential-free on the aztec pool and the
 # bundle builds from its artifact, so the two flows share one shape and one publish script.
 #
-# A merge to next that touches the wallet's own sources publishes STAGING automatically — the
-# wallet is the one layer whose deploy neither moves money nor rolls a service, so a UI iteration
-# loop costs a bundle build and an invalidation. Production publishes only through Deploy zkMoney
+# Staging publication requires an explicit dispatch. Production publishes through Deploy zkMoney
 # from a protected release tag.
 #
 # The build runs here, not on any hosting platform: it needs the PAT-authenticated vendor/oxide
@@ -27,7 +25,7 @@ on:
     # the tier mutex for a bundle that would be byte-identical.
     paths:
       - packages/web-wallet/**
-      - "scripts/metrics/**"
+      - "packages/metrics-policy/**"
       - packages/front-core/**
       - packages/design-system/**
       - packages/sdk/**
@@ -58,6 +56,7 @@ jobs:
   # Same job as deploy-new-version's `toolchain`: the aztec pool bakes the toolchain, so the Noir
   # compile costs a cache lookup here instead of a toolchain download on a hosted runner.
   toolchain:
+    if: github.event_name == 'workflow_dispatch'
     name: Compile contracts
     runs-on: gantry-aztec-8cpu
     timeout-minutes: 60
@@ -126,6 +125,7 @@ jobs:
           if-no-files-found: error
 
   publish:
+    if: github.event_name == 'workflow_dispatch'
     name: Build + publish (staging)
     needs: toolchain
     runs-on: ubuntu-latest
@@ -183,9 +183,7 @@ jobs:
       # @obsidion/web-ds is aliased to source), so build the front-core chain first. The leaf
       # goes first: its build rebuilds @obsidion/core's dist, which the chain then consumes.
       - name: Build @obsidion deps
-        run: |
-          pnpm --filter @obsidion/config-client build
-          pnpm --filter @obsidion/sdk build && pnpm --filter @obsidion/front-core build
+        run: pnpm build:web-deps
 
       # Vite exposes ambient VITE_*-prefixed process env with priority over .env files, so the
       # step env IS the baked config.

@@ -41,14 +41,12 @@ export {
   normalizeFunctionName,
   NON_ALLOWLISTED,
 } from "./benchmark/simFunctionExtract.js"
-// Cancel race types — re-exported from proving-progress where the emit
-// boundary owns them. See packages/proving-progress/src/race.ts.
+// Flow-kind and terminal-state types — re-exported from proving-progress where
+// the emit boundary owns them. See packages/proving-progress/src/race.ts.
 export type {
   OriginalFlowKind,
   TxKind,
   TxRaceTerminalState,
-  TxRaceErrorReason,
-  TxRaceTransitionalSignal,
   TerminalStateEvent,
 } from "@obsidion/proving-progress"
 // Pending-tx store interface + in-memory default.
@@ -56,16 +54,11 @@ export {
   CLOCK_SKEW_MARGIN_MS,
   InMemoryPendingTxStore,
   MAX_TX_LIFETIME_MS,
-  type EncodedExecutionPayload,
-  type EncodedFeeOptions,
   type IPendingTxStore,
   type PendingTxListListener,
   type PendingTxRecord,
   type PendingTxStoreListener,
 } from "./pending/index.js"
-// MasterKeyProvider DI surface — needed by mobile boot to wire a
-// MobileAlphaAuthService-backed provider into the wallet.
-export { type MasterKeyProvider } from "./cancel/buildCancelTxRequest.js"
 // Cancel pre-dispatch AbortError helpers. The MARKED variant is thrown
 // inside `PaylinkService.claimPaylink` / `refundPaylink` when the caller's
 // `options.isCancelled()` returns true after `consumeNote` and before leaf

@@ -349,6 +349,73 @@ describe("POST /events", () => {
         { action: "admission_check", code: "admission_unreachable" },
       ])
 
+      // The shown lap carries which schedule the ask was quoted on; a value outside the schedule
+      // vocabulary drops like any other out-of-enum value.
+      capture.mockClear()
+      await post2({
+        event: "registration_deposit_shown",
+        session_id: sid,
+        props: { kind: "earned_tag" },
+      })
+      await post2({
+        event: "registration_deposit_shown",
+        session_id: sid,
+        props: { kind: "smuggled_schedule" },
+      })
+      expect(capture.mock.calls.map((c) => c[0].properties)).toEqual([{ kind: "earned_tag" }, {}])
+
+      // Find my passkey by tag: the resolved lookup, the by-tag action and every outcome code
+      // forward intact; a tag, credential id or address riding along is stripped.
+      capture.mockClear()
+      await post2({
+        event: "passkey_by_tag_lookup_resolved",
+        session_id: sid,
+        props: { more_keys: true, tag: "alice", l2Address: "0x" + "ac".repeat(32) },
+      })
+      const byTagCodes = [
+        "passkey_wrong_device",
+        "passkey_device_bound",
+        "passkey_no_wallet",
+        "passkey_unsupported_provider",
+        "passkey_phone_unreachable",
+        "passkey_prompt_closed",
+        "bytag_tag_not_found",
+        "bytag_stale_rollup",
+        "bytag_no_key_installed",
+        "bytag_key_unreadable",
+        "bytag_lookup_failed",
+        "bytag_not_reproduced_here",
+        "bytag_different_passkey",
+        "bytag_inconclusive",
+        "bytag_local_copy_wrong_key",
+        "passkey_not_on_device",
+        "passkey_wrong_credential",
+        "registry_unanchored",
+        "passkey_key_mismatch",
+      ]
+      for (const code of byTagCodes) {
+        await post2({
+          event: "action_failed",
+          session_id: sid,
+          props: { action: "enter:by-tag", code, credentialId: "cred-alice" },
+        })
+      }
+      expect(capture.mock.calls.map((c) => c[0].properties)).toEqual([
+        { more_keys: true },
+        ...byTagCodes.map((code) => ({ action: "enter:by-tag", code })),
+      ])
+
+      // A creation the browser mislabelled and left incomplete keeps its own code.
+      capture.mockClear()
+      await post2({
+        event: "action_failed",
+        session_id: sid,
+        props: { action: "create_account", code: "passkey_incomplete_creation" },
+      })
+      expect(capture.mock.calls.map((c) => c[0].properties)).toEqual([
+        { action: "create_account", code: "passkey_incomplete_creation" },
+      ])
+
       // Retired names never leave: replaced/removed events and pruned enum values stay in Postgres.
       capture.mockClear()
       await post2({ event: "onboarding_signin_completed", session_id: sid })

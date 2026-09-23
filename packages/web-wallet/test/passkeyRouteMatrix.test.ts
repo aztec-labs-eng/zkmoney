@@ -75,7 +75,7 @@ describe("route × manager: an account created on one route opens on the other",
             prfSlot: created.prfSlot,
             isMskRoot: true,
           })
-          const recovered = await reader.recoverPasskey(created.credentialId)
+          const recovered = await reader.recoverPasskey({ credentialId: created.credentialId })
           const candidates = [recovered.candidates.first, recovered.candidates.second]
             .filter((c): c is Fr => c !== undefined)
             .map((c) => c.toString())
@@ -129,7 +129,7 @@ describe("a security key: created on one device kind, recovered on the other", (
             prfSlot: created.prfSlot,
             isMskRoot: true,
           })
-          const recovered = await reader.recoverPasskey(created.credentialId)
+          const recovered = await reader.recoverPasskey({ credentialId: created.credentialId })
           const picked = await selectRecoveredMsk(recovered, deriveAddress)
           expect(picked.toString()).toBe(created.secretKey.toString())
         })

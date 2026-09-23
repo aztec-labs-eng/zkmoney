@@ -83,14 +83,11 @@ export class ObsidionAccountAlphaSimulatedContract extends ContractBase {
     /** authorize_intents(intent_hashes: array) */
     authorize_intents: ((intent_hashes: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** entrypoint(app_payload: struct, fee_method: integer, cancellable: boolean) */
-    entrypoint: ((app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }[], tx_nonce: FieldLike }, fee_method: (bigint | number), cancellable: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** entrypoint(app_payload: struct, fee_method: integer) */
+    entrypoint: ((app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }[], tx_nonce: FieldLike }, fee_method: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** entrypoint_cancel(fee_call: struct, tx_nonce: field, ovsk_m_hi: field, ovsk_m_lo: field, tsk_m_hi: field, tsk_m_lo: field) */
-    entrypoint_cancel: ((fee_call: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }, tx_nonce: FieldLike, ovsk_m_hi: FieldLike, ovsk_m_lo: FieldLike, tsk_m_hi: FieldLike, tsk_m_lo: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** entrypoint_with_intent(app_payload: struct, fee_method: integer, intent_hashes: array, cancellable: boolean) */
-    entrypoint_with_intent: ((app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }[], tx_nonce: FieldLike }, fee_method: (bigint | number), intent_hashes: FieldLike[], cancellable: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** entrypoint_with_intent(app_payload: struct, fee_method: integer, intent_hashes: array) */
+    entrypoint_with_intent: ((app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }[], tx_nonce: FieldLike }, fee_method: (bigint | number), intent_hashes: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

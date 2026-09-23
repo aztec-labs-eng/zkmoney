@@ -12,6 +12,7 @@ function LocationProbe() {
 }
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  useAssetContext: () => ({ teeSignerError: null }),
   useBalance: () => ({
     walletAsset: { balance: 100, balanceAtomic: 100n * 10n ** 18n, decimals: 18 },
     walletBalance: "100",

@@ -17,7 +17,12 @@ import { useL1Wallet } from "../deposit/l1Wallet"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { useWithdrawals } from "./useWithdrawals"
 import { WithdrawToWalletModal } from "./WithdrawToWalletModal"
-import { SwapFeeNote, useSwapSimulation, withdrawalFeeDisplay } from "./withdrawQuote"
+import {
+  FEE_UNAVAILABLE_COPY,
+  SwapFeeNote,
+  useSwapSimulation,
+  withdrawalFeeDisplay,
+} from "./withdrawQuote"
 import { useEthRecipientHasCode } from "./ethRecipientCheck"
 import { WithdrawalAssetPicker } from "./WithdrawalAssetPicker"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
@@ -83,15 +88,15 @@ export function WithdrawScreen() {
 
   const validRecipient = isAddress(recipient)
   // The fee row states the same all-in figure the amount and confirm steps do, so switching the
-  // receive asset here cannot promise the direct route's tip and then charge the swap route's floor.
-  // A swap route the simulation cannot price is closed here, before an amount is ever typed.
+  // receive asset here cannot promise the direct route's fee and then charge the swap route's floor.
+  // A route that cannot be priced is closed here, before an amount is ever typed.
   const quote = useSwapSimulation({
     receiveAsset,
     recipient: validRecipient ? getAddress(recipient) : undefined,
     network: config.network,
   })
-  const feeDisplay = withdrawalFeeDisplay(receiveAsset, quote)
-  const swapUnavailable = receiveAsset !== "DAI" && quote.status === "unavailable"
+  const feeDisplay = withdrawalFeeDisplay(quote)
+  const feeUnavailable = quote.status === "unavailable"
   const ethRecipientIsContract = useEthRecipientHasCode(recipient, receiveAsset === "ETH")
   // Screen the recipient once it parses as an address; typing and the picks all land here.
   const {
@@ -221,11 +226,19 @@ export function WithdrawScreen() {
                   : `${tokenAmount(feeDisplay)} ${walletAsset?.symbol ?? "zkUSD"}`}
               </b>
             </div>
-            {receiveAsset !== "DAI" && <SwapFeeNote state={quote} />}
+            {receiveAsset === "DAI" ? (
+              feeUnavailable && (
+                <p className="ww-withdraw__warning" role="status">
+                  {FEE_UNAVAILABLE_COPY}
+                </p>
+              )
+            ) : (
+              <SwapFeeNote state={quote} />
+            )}
           </div>
           <PrimaryGradientButton
             title="Continue"
-            isDisabled={!validRecipient || !recipientCleared || swapUnavailable}
+            isDisabled={!validRecipient || !recipientCleared || feeUnavailable}
             onClick={() => setAmountOpen(true)}
             style={{ width: "100%", height: 48 }}
           />

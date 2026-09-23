@@ -46,18 +46,18 @@ describe("ObsidionAccountEntrypoint — pre-sign cancel guard", () => {
     const createAuthWit = vi.fn(async () => {
       throw new Error(SIGN_REACHED)
     })
+    const authProvider = { createAuthWit } as any
     const entrypoint = new ObsidionAccountEntrypoint(
       AztecAddress.fromBigIntUnsafe(0x1234n),
-      { createAuthWit } as any,
-      31337,
-      1,
+      authProvider,
     )
     return { entrypoint, createAuthWit }
   }
 
+  const chainInfo = { chainId: new Fr(31337), version: new Fr(1) }
+
   const gasSettings = stubGasSettingsFallback({ maxFeesPerGas: new GasFees(100n, 200n) })
   const baseOptions = {
-    cancellable: true,
     txNonce: new Fr(0x1234n),
     feePaymentMethodOptions: AccountFeePaymentMethodOptions.EXTERNAL,
   }
@@ -70,7 +70,7 @@ describe("ObsidionAccountEntrypoint — pre-sign cancel guard", () => {
     const { entrypoint, createAuthWit } = makeEntrypoint()
     let err: unknown
     try {
-      await entrypoint.createTxExecutionRequest(emptyExec(), gasSettings, {} as any, {
+      await entrypoint.createTxExecutionRequest(emptyExec(), gasSettings, chainInfo, {
         ...baseOptions,
         isCancelled: () => true,
       })
@@ -85,7 +85,7 @@ describe("ObsidionAccountEntrypoint — pre-sign cancel guard", () => {
   it("reaches the sign when isCancelled() is false", async () => {
     const { entrypoint, createAuthWit } = makeEntrypoint()
     await expect(
-      entrypoint.createTxExecutionRequest(emptyExec(), gasSettings, {} as any, {
+      entrypoint.createTxExecutionRequest(emptyExec(), gasSettings, chainInfo, {
         ...baseOptions,
         isCancelled: () => false,
       }),
@@ -93,10 +93,10 @@ describe("ObsidionAccountEntrypoint — pre-sign cancel guard", () => {
     expect(createAuthWit).toHaveBeenCalledTimes(1)
   })
 
-  it("is inert (reaches the sign) when isCancelled is absent — setup / cancel callers", async () => {
+  it("is inert (reaches the sign) when isCancelled is absent", async () => {
     const { entrypoint, createAuthWit } = makeEntrypoint()
     await expect(
-      entrypoint.createTxExecutionRequest(emptyExec(), gasSettings, {} as any, { ...baseOptions }),
+      entrypoint.createTxExecutionRequest(emptyExec(), gasSettings, chainInfo, { ...baseOptions }),
     ).rejects.toThrow(SIGN_REACHED)
     expect(createAuthWit).toHaveBeenCalledTimes(1)
   })

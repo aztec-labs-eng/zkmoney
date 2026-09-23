@@ -5,8 +5,8 @@
  *
  *   cd packages/backend && pnpm recompile:paylinks
  *
- * No wallet, PXE, or on-chain transactions. Checks C/D in check-paylink-freshness.ts enforce the
- * output in CI.
+ * No wallet, PXE, or on-chain transactions. The canonical backend test runs Check D against the
+ * committed verification key and both core pins.
  */
 
 import { recompilePaylinks } from "../src/paylinkCodegen.js"

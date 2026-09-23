@@ -16,27 +16,36 @@ export interface RegistrationFunding {
  * Who funded the SIPA, with which tx and how much, read from the token's Transfer logs: the record
  * only stamps the hash, and only once a tick has seen the deposit. `amount` sums every transfer in
  * so a topped-up deposit reports its full gross, matching the registration machine's own funding
- * sum; `from`/`txHash` name the first (originating) transfer. Undefined while the read is out.
+ * sum; `from`/`txHash` name the first (originating) transfer.
+ *
+ * Undefined while the read is out or has failed, so a gross priced off it waits rather than
+ * reading as nothing funded; null once the read lands on an address nothing has reached.
+ * `refreshKey` is the caller's way back to a read that failed: bump it and the read runs again.
  */
-export function useFundingTransfer(record: PendingRegistrationRecord | null) {
-  const [funding, setFunding] = useState<RegistrationFunding>()
+export function useFundingTransfer(record: PendingRegistrationRecord | null, refreshKey = 0) {
+  // The answer is held with the address it was read for, so a record swap reads afresh.
+  const [read, setRead] = useState<{ sipa: string; funding: RegistrationFunding | null }>()
   const token = record?.depositToken
   const sipa = record?.sipaAddress
+  const funding = read !== undefined && read.sipa === sipa ? read.funding : undefined
   useEffect(() => {
-    if (!token || !sipa) return
+    // An answer already read is not read again on a retry bump; null is an answer too.
+    if (!token || !sipa || funding !== undefined) return
     let live = true
     readFundingTransfers(l1PublicClient(getConfig()), token as Address, sipa as Address)
       .then((transfers) => {
+        if (!live) return
         const first = transfers[0]
-        if (live && first) {
-          const total = transfers.reduce((sum, t) => sum + t.amount, 0n)
-          setFunding({ from: first.from, txHash: first.txHash, amount: total })
-        }
+        const total = transfers.reduce((sum, t) => sum + t.amount, 0n)
+        setRead({
+          sipa,
+          funding: first ? { from: first.from, txHash: first.txHash, amount: total } : null,
+        })
       })
       .catch((err) => console.warn("funding transfer read failed", err))
     return () => {
       live = false
     }
-  }, [token, sipa])
+  }, [token, sipa, refreshKey, funding])
   return funding
 }

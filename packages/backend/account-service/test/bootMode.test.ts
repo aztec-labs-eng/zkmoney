@@ -14,9 +14,10 @@ function baseEnv(): NodeJS.ProcessEnv {
     ACCOUNT_RATE_LIMIT_PEPPER: "test-pepper",
     OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY: `0x${"1".repeat(64)}`,
     ALLOW_RAW_KEYS: "true",
-    // The fixture manifest carries a RegistrationController, which makes the standard schedule mandatory.
-    ACCOUNT_REGISTRATION_FEE: "0",
-    ACCOUNT_REGISTRATION_MIN: "0",
+    // The fixture manifest carries a RegistrationController, which makes both schedules mandatory.
+    ACCOUNT_REGISTRATION_FEE: "10000000000000000000",
+    ACCOUNT_REGISTRATION_MIN: "5000000000000000000",
+    ACCOUNT_REGISTRATION_EARNED_MIN: "4400000000000000000",
   }
 }
 

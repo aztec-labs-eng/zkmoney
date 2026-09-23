@@ -17,7 +17,7 @@ on:
     branches: [next]
     paths:
       - "packages/launch-campaign-web/**"
-      - "scripts/metrics/**"
+      - "packages/metrics-policy/**"
       - "packages/design-system/**"
       # campaignAccount.ts runs its passkey ceremony and rules from @obsidion/passkey-web, which
       # sits on @obsidion/core (the PRF salt).

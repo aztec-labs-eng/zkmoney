@@ -24,7 +24,7 @@ kind — on-chain, in `RegistrationController` (the payment-policy contract spli
 - Terms present but invalid (expired, spent nonce, wrong signer): revert. Never a silent fallback.
 - Terms absent (empty signature): the immutable `REGISTRATION_FEE` / `REGISTRATION_MIN` schedule — the no-server escape hatch for permissionless self-registration.
 
-A fully-waived grant signs 0/0; the bridge minimum still applies physically. Terms stay in `proofs`
+A reduced grant signs the relayer's sweep fee as its fee (`_checkPayment` rejects any fee below `SIPABase.depositFee()`, so a fee never signs away to 0); the minimum is server policy. Terms stay in `proofs`
 (outside the `intentHash`), so a re-issue never moves the deposit address. EIP-712 domain:
 `("Oxide RegistrationController", "1")`, verifyingContract = the controller (NOT the registry,
 which stays the NameClaim's domain). The proofs tuple's third element is `(uint256 fee, uint256
@@ -33,7 +33,8 @@ minDeposit, uint256 nonce, uint256 deadline, bytes signature)`. Worst-case broad
 
 **account-service** (`packages/backend/account-service`): `/domain/sign` responses carry `terms`
 whenever `OXIDE_REGISTRATION_CONTROLLER` is configured — the reduced schedule
-(`ACCOUNT_WAIVED_REGISTRATION_FEE/MIN`, default 0/0) while the `ACCOUNT_FREE_WAIVER_MAX` cap has
+(`ACCOUNT_REGISTRATION_EARNED_MIN` required with the contract set, `ACCOUNT_REGISTRATION_EARNED_FEE`
+optional and defaulting to the registration sweep fee) while the `ACCOUNT_FREE_WAIVER_MAX` cap has
 room, the standard one (`ACCOUNT_REGISTRATION_FEE/MIN`, required with the contract set) after. The
 waiver ledger becomes the terms ledger (`terms_grants`): one row per name, nonce globally unique
 across ALL signed terms, amounts recorded at first issuance so a re-sign reproduces identical values
@@ -46,7 +47,7 @@ never fails for a terms hiccup. The digest is pinned byte-for-byte against the c
 session assembles it from the claim response and caches it on the `NameClaimRecord` for the manual
 sweep; the deposit floor prices off the signed amounts when held (`termsFor` seam in
 `createRegistrationDepositReader`); the wallet persists the signed schedule beside the reservation
-deadline and renders it in the deposit rows (waived = signed fee 0). The env/constant/chain quote
+deadline and renders it in the deposit rows (waived = the terms' `reduced` flag; the signed fee is then the relayer's cut, shown as the network fee). The env/constant/chain quote
 reconciliation only prices terms-less claims.
 
 **oxide side**: the RegistrationController split (renamed from RegistrationTerms) lives on oxide

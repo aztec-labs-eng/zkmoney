@@ -10,7 +10,7 @@ vi.mock("../src/config/oxideTuple", () => ({
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
 vi.mock("../src/features/withdraw/WithdrawScreen", () => ({ useSavedL1Wallets: () => [] }))
-vi.mock("../src/features/withdraw/WithdrawToWalletModal", () => ({ WITHDRAW_TIP_DISPLAY: "0.1" }))
+vi.mock("../src/features/withdraw/WithdrawToWalletModal", () => ({}))
 vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => false }))
 vi.mock("../src/ui/screening", () => ({
   useScreenedAddress: () => ({ screener: {}, cleared: true }),
@@ -26,9 +26,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 vi.mock("../src/features/paylink/emailClaim", () => ({ obtainEmailL1Proof: verify }))
 vi.mock("../src/features/withdraw/withdrawQuote", () => ({
-  WITHDRAW_TIP_DISPLAY: "0.1",
-  withdrawalFeeDisplay: (asset: string, state: { fee?: { floorAtomic?: bigint } }) =>
-    asset === "DAI" ? "0.1" : state.fee ? String(state.fee.floorAtomic ?? 1n) : undefined,
+  FEE_UNAVAILABLE_COPY: "fee-unavailable",
+  withdrawalFeeDisplay: (state: { fee?: { floorAtomic?: bigint } }) =>
+    state.fee ? String(state.fee.floorAtomic ?? 1n) : undefined,
   swapFloorAtomic: (state: { fee?: { floorAtomic?: bigint } }) => state.fee?.floorAtomic ?? 1n,
   useSwapSimulation: simulation,
   WithdrawalEstimate: ({ state }: { state: { estimate?: { amountOut: bigint } } }) => (
@@ -74,7 +74,7 @@ beforeEach(() => {
   verify.mockResolvedValue(proof)
   simulation.mockReturnValue({
     status: "ready",
-    fee: { relayerTip: 5n, floorAtomic: 10n ** 18n },
+    fee: { processorTip: 1n, fpcFundingCut: 2n, swapRelayerTip: 5n, floorAtomic: 8n },
     estimate: { amountOut: 123n, decimals: 6 },
   })
   container = document.createElement("div")
@@ -168,7 +168,7 @@ describe("ClaimToL1Modal email swap", () => {
     const committedFee = feeText()
     simulation.mockReturnValue({
       status: "ready",
-      fee: { relayerTip: 9n, floorAtomic: 30n * 10n ** 18n },
+      fee: { swapRelayerTip: 9n, floorAtomic: 30n * 10n ** 18n },
       estimate: { amountOut: 119n, decimals: 6 },
     })
     await renderSheet("25", "email")
@@ -191,7 +191,7 @@ describe("ClaimToL1Modal email swap", () => {
       "../src/features/withdraw/withdrawQuote",
     )
     const simulate = vi.fn(async ({ output }: { output: string }) => ({
-      fee: { relayerTip: output === "ETH" ? 99n : 5n, fpcFundingCut: 0n, floorAtomic: 100n },
+      fee: { swapRelayerTip: output === "ETH" ? 99n : 5n, fpcFundingCut: 0n, floorAtomic: 100n },
       estimate: { amountOut: 123n, decimals: output === "ETH" ? 18 : 6 },
     }))
     simulation.mockImplementation((args) => actual.useSwapSimulation({ ...args, simulate }))
