@@ -519,14 +519,21 @@ export async function setupClaimFPC(
     })
 
   console.log("Bridging fee juice to ClaimFPC...")
-  const hdAccount = sharedStack()
-    ? privateKeyToAccount(process.env.E2E_L1_PRIVATE_KEY as Hex)
-    : mnemonicToAccount(ANVIL_TEST_MNEMONIC, { addressIndex: 0 })
+  // A key of its own per bridge: ClaimFPC files deploy side by side, and a shared L1 sender
+  // races on its nonce.
+  const hdAccount = privateKeyToAccount(
+    sharedStack() ? (process.env.E2E_L1_PRIVATE_KEY as Hex) : generatePrivateKey(),
+  )
   const l1Client = createExtendedL1Client(
     [SANDBOX_L1_RPC],
     hdAccount,
     createEthereumChain([SANDBOX_L1_RPC], L1_CHAIN_ID.LOCAL).chainInfo,
   )
+  if (!sharedStack())
+    await l1Client.request({
+      method: "anvil_setBalance",
+      params: [hdAccount.address, `0x${(10n ** 20n).toString(16)}`],
+    } as never)
   const portalManager = await L1FeeJuicePortalManager.new(node, l1Client, createLogger("FeeJuice"))
   const feeJuiceContract = FeeJuiceContract.at(
     (await node.getProtocolContractAddresses()).feeJuice,

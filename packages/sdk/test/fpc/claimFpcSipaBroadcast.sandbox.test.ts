@@ -10,7 +10,7 @@
  *  2b. The STRICT rail, on its own FPC, sponsors the registration broadcast and nothing else: its
  *     policy commits the broadcast payload tiers and nothing else, and its one use never refills.
  *     Its entries are priced from the per-call budgets, which the open rail's rows here and in
- *     claimFpc.sandbox.test.ts feed (scripts/record-claimfpc-gas.sh records them first).
+ *     claimFpc/*.sandbox.test.ts feed (scripts/record-claimfpc-gas.sh records them first).
  *  3. Either way there is no user signature over the broadcast itself — eligibility is the
  *     dispatching entrypoint's SubscriptionNote — and the minted SIPANote is self-tagged
  *     (sendMessagesAs = user), so it is discoverable.

@@ -97,7 +97,7 @@ pub contract ClaimFPC {
     /// (packages/contracts/src/claimFpcGas.ts).
     ///
     /// Literals because `#[abi]` exports a global's expression as written. They are pinned by the
-    /// sdk's `test/fpc/claimFpc.sandbox.test.ts`, which sponsors a batch of one side-effect-free call
+    /// sdk's `test/fpc/claimFpc/nameClaimRail.sandbox.test.ts`, which sponsors a batch of one side-effect-free call
     /// (metered at zero, so the tx IS the overhead) and asserts the emitted side effects and the
     /// simulated gas, plus the TS metering derivation and measured-table cross-checks in
     /// `claimFpcConfig.ts`.
