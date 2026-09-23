@@ -136,8 +136,9 @@ jobs:
       fail-fast: false
       matrix:
         # Vitest cuts the `.sandbox.test.ts` inventory into four deterministic chunks, so every
-        # sandbox test lands in exactly one shard by construction. Balance follows file count, not
-        # measured duration; change the count here and in the run step together.
+        # sandbox test lands in exactly one shard by construction. Balance follows the measured
+        # seconds in packages/sdk/test/setup/sandbox-durations.json; change the count here and in
+        # the run step together.
         index: [1, 2, 3, 4]
 
     steps:
@@ -210,11 +211,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Balanced by measured file time: claimFpc alone was 295s of the suite's 575s attributed,
-        # and claimFpcOxideTee 166s. The rest are seconds apiece and ride with the helpers.
+        # Balanced by measured file time: claimFpc/ was 549s run serially, and claimFpcOxideTee
+        # 330s. The rest are seconds apiece and ride with the helpers. claimFpc/'s files share no
+        # on-chain state, so they run side by side against the one sandbox, each with its own PXE.
         group:
           - name: claim
-            sdk: "fpc/claimFpc.sandbox.test.ts"
+            sdk: "fpc/claimFpc/"
+            parallel: true
             backend: ""
           - name: tee + refuel
             sdk: "fpc/claimFpcOxideTee fpc/claimFpcRefuel fpc/claimFpcOneTxFirstSend"
@@ -283,7 +286,7 @@ jobs:
 
       # Here rather than in the sdk-tests matrix: same sandbox and sdk build.
       - name: Run Claim FPC Tests
-        run: cd packages/sdk && pnpm test:sandbox ${{ matrix.group.sdk }}
+        run: cd packages/sdk && pnpm test:sandbox${{ matrix.group.parallel && ':parallel' || '' }} ${{ matrix.group.sdk }}
 
       # claimFpcBench.sandbox.test.ts (part of the fpc/ run above) writes gates + metered gas +
       # mined fee per batch shape; render its table in the job summary and keep the raw
@@ -436,6 +439,8 @@ jobs:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
       E2E_RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard.name }}
       E2E_RESULTS_DIR: /tmp/obsidion-shared-e2e
+      # Eight lanes saturate this 8-vCPU runner: the phase took as long as with four, and suites
+      # timed out. Eight pay off only on a larger runner.
       E2E_LANES: "4"
 
     steps:

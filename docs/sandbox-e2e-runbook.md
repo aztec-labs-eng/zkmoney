@@ -56,6 +56,7 @@ What comes up:
 | 5079 | resolver redis | the gateway's rate limiter; no redis, no resolves |
 | 5071 | mock TEE enclave | TEE-signed sends, withdrawal finalization |
 | 5090 | zkmoney-api | analytics ingest |
+| 5097 | sanctions fixture | a one-address OFAC SDN list the relayer and resolver screen against instead of downloading the real 29MB one; set `OXIDE_RELAYER_SDN_URL` / `OXIDE_RESOLVER_SDN_URL` to override |
 | — | oxide-relayer | SIPA sweeps, withdrawal finalization, L1-operation broadcast |
 
 ## 2b. Testing a branch: rebuild before you bring the stack up

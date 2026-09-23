@@ -1,10 +1,13 @@
 import { configDefaults, defineConfig } from "vitest/config"
+import DurationShardSequencer from "./test/setup/durationShards.js"
 
 // Environment-backed sdk tests. `.sandbox.test.ts` needs the Aztec sandbox on :8080 and anvil on
 // :8545; `.live.test.ts` reads a live network. CI splits the sandbox inventory across runners with
-// `--shard` and uses `--exclude` for what runs elsewhere: test/fpc (the FPC job), test/migration
-// (run-migration-tests.sh) and every `.live` file (manual only). Files run one at a time: they share
-// a PXE store, and alpha_paylink_deposit recompiles paylink_email sources while it runs.
+// `--shard`, balanced by the measured seconds in test/setup/sandbox-durations.json, and uses
+// `--exclude` for what runs elsewhere: test/fpc (the FPC job), test/migration
+// (run-migration-tests.sh) and every `.live` file (manual only). Files run one at a time, because
+// alpha_paylink_deposit recompiles paylink_email sources while it runs; files with no shared state
+// run side by side under vitest.sandbox.parallel.config.ts instead.
 export default defineConfig({
   test: {
     globals: true,
@@ -31,6 +34,7 @@ export default defineConfig({
     pool: "forks",
     poolOptions: { forks: { singleFork: true } },
     fileParallelism: false,
+    sequence: { sequencer: DurationShardSequencer },
     server: { deps: { inline: [/@aztec\/accounts/] } },
     onConsoleLog() {
       return process.env.HIDE_CONSOLE_LOGS !== "true"
