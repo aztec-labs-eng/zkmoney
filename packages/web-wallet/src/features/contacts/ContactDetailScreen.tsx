@@ -19,7 +19,6 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import {
-  DestructiveActionButton,
   GlassCircleButton,
   GradientInitialAvatar,
   GradientText,
@@ -625,7 +624,7 @@ export function ContactDetailScreen() {
         {confirmingDelete && !renaming && (
           <div style={{ flex: 1 }}>
             <div style={{ fontWeight: 700, marginBottom: 6 }}>
-              Delete {isL1 ? header.title : `@${handle}`}?
+              Delete {header.title}?
             </div>
             <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 16 }}>
               This only removes them from your device.
@@ -638,7 +637,12 @@ export function ContactDetailScreen() {
               >
                 Keep
               </button>
-              <DestructiveActionButton title="Delete" onClick={() => void remove()} />
+              <PrimaryGradientButton
+                title="Delete"
+                buttonStyle="danger"
+                style={{ flex: 1 }}
+                onClick={() => void remove()}
+              />
             </div>
           </div>
         )}
