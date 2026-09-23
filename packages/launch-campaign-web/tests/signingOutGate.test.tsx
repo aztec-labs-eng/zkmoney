@@ -1,9 +1,7 @@
 // @vitest-environment jsdom
 /**
- * The page a wallet sign-out lands on: the user's own confirmation before a session this browser
- * holds is ended (the URL marker is public), a visible neutral state while the request runs, the
- * shell held back until the server confirmed, a retry sheet when it did not, and a way past it
- * that restores nothing.
+ * The page a wallet sign-out lands on: a visible, neutral state at once, the shell held back until
+ * the server confirmed, a retry sheet when it did not, and a way past it that restores nothing.
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -28,16 +26,9 @@ const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 const buttonNamed = (label: string) =>
   [...container.querySelectorAll("button")].find((b) => b.textContent === label)!
-const fetchCalls = () => (fetch as ReturnType<typeof vi.fn>).mock.calls.length
 
 async function mount(timeoutMs?: number) {
   await act(async () => root.render(<SigningOutGate onDone={onDone} timeoutMs={timeoutMs} />))
-}
-/** Arrives signed in on this browser and confirms the sign-out. */
-async function confirm(timeoutMs?: number) {
-  await mount(timeoutMs)
-  expect(byTestId("sign-out-confirm")).not.toBeNull()
-  await act(async () => buttonNamed("Sign out").click())
 }
 
 beforeEach(() => {
@@ -59,56 +50,12 @@ afterEach(() => {
 })
 
 describe("SigningOutGate", () => {
-  it("asks first: nothing is cleared and nothing is sent until the user confirms", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response("{}", { status: 200 })),
-    )
-    await mount()
-    await flush()
-    expect(byTestId("sign-out-confirm")).not.toBeNull()
-    expect(container.textContent).toContain("Sign out of the waitlist?")
-    expect(fetchCalls()).toBe(0)
-    expect(isJoined()).toBe(true)
-    expect(hasCurrentCampaignSession()).toBe(true)
-    expect(onDone).not.toHaveBeenCalled()
-    expect(window.location.search).toBe("?signedout=1")
-  })
-
-  it("declining keeps the session and mounts the shell, with the marker gone from the URL", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response("{}", { status: 200 })),
-    )
-    await mount()
-    await act(async () => buttonNamed("Stay signed in").click())
-    expect(onDone).toHaveBeenCalledTimes(1)
-    expect(fetchCalls()).toBe(0)
-    expect(isJoined()).toBe(true)
-    expect(hasCurrentCampaignSession()).toBe(true)
-    expect(window.location.search).toBe("")
-  })
-
-  it("a browser holding no campaign session has nothing to end: no question, no request", async () => {
-    localStorage.clear()
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response("{}", { status: 200 })),
-    )
-    await mount()
-    await flush()
-    expect(byTestId("sign-out-confirm")).toBeNull()
-    expect(fetchCalls()).toBe(0)
-    expect(onDone).toHaveBeenCalledTimes(1)
-    expect(window.location.search).toBe("")
-  })
-
-  it("once confirmed, paints the signing-out state while the request is held, and nothing else", async () => {
+  it("paints the signing-out state at once while the request is held, and nothing else", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(() => new Promise<Response>(() => {})),
     )
-    await confirm()
+    await mount()
     expect(byTestId("signing-out")).not.toBeNull()
     expect(container.textContent).toContain("Signing you out")
     expect(byTestId("sign-out-failed")).toBeNull()
@@ -123,9 +70,8 @@ describe("SigningOutGate", () => {
       "fetch",
       vi.fn(async () => new Response("{}", { status: 200 })),
     )
-    await confirm()
+    await mount()
     await flush()
-    expect(fetchCalls()).toBe(1)
     expect(onDone).toHaveBeenCalledTimes(1)
     expect(window.location.search).toBe("")
   })
@@ -144,7 +90,7 @@ describe("SigningOutGate", () => {
       )
       .mockResolvedValueOnce(new Response("{}", { status: 200 }))
     vi.stubGlobal("fetch", fetchMock)
-    await confirm(3_000)
+    await mount(3_000)
     await act(async () => vi.advanceTimersByTimeAsync(2_999))
     expect(byTestId("signing-out")).not.toBeNull()
     await act(async () => vi.advanceTimersByTimeAsync(1))
@@ -164,7 +110,7 @@ describe("SigningOutGate", () => {
       "fetch",
       vi.fn(async () => new Response("down", { status: 503 })),
     )
-    await confirm()
+    await mount()
     await flush()
     expect(byTestId("sign-out-failed")).not.toBeNull()
     expect(onDone).not.toHaveBeenCalled()
@@ -175,7 +121,7 @@ describe("SigningOutGate", () => {
       "fetch",
       vi.fn(async () => new Response("down", { status: 503 })),
     )
-    await confirm()
+    await mount()
     await flush()
     await act(async () => buttonNamed("Continue anyway").click())
     expect(onDone).toHaveBeenCalledTimes(1)
