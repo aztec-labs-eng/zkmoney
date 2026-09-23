@@ -1,8 +1,8 @@
 /**
  * Create name-bound grant tokens in the account-service database.
  *
- *   DATABASE_URL=... ENS_DOMAIN=zk.money pnpm --silent db:grant:names -- --name alice > grants.json
- *   DATABASE_URL=... ENS_DOMAIN=zk.money pnpm --silent db:grant:names -- --csv names.csv > grants.json
+ *   DATABASE_URL=... ENS_DOMAIN=zk.money pnpm --silent db:grant:names -- --name alice --out grants.json
+ *   DATABASE_URL=... ENS_DOMAIN=zk.money pnpm --silent db:grant:names -- --csv names.csv --out grants.json
  *
  * CSV input must contain one `name` column. Only token hashes are stored, so the emitted JSON is
  * the sole copy of the bearer tokens. `--out` creates the file 0600 and exclusively BEFORE any
