@@ -89,6 +89,7 @@ jobs:
           baked "$VITE_SITE_ORIGIN" VITE_SITE_ORIGIN
           baked "$VITE_WALLET_URL" VITE_WALLET_URL
           [ -z "${VITE_ENS_DOMAIN:-}" ] || baked "$VITE_ENS_DOMAIN" VITE_ENS_DOMAIN
+          pnpm --filter "$PKG_NAME" assert:eligibility-artifact
 
       - name: Assume the deploy role
         uses: aws-actions/configure-aws-credentials@v4

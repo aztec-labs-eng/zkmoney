@@ -1,10 +1,15 @@
+/// <reference types="vitest/config" />
 import { fileURLToPath } from "node:url"
 import { webPasskeyBuildPlugin } from "@obsidion/passkey-web"
 import devServer from "@hono/vite-dev-server"
 import react from "@vitejs/plugin-react-swc"
 import { defineConfig, loadEnv, type PluginOption } from "vite"
 import { metricsBuildPlugin } from "@obsidion/metrics-policy/build"
-import { writeEligibilityArtifact } from "./scripts/lib/eligibility-artifact"
+import { ELIGIBILITY_LISTS_ENV } from "./lib/eligibility/anchor"
+import {
+  configuredEligibilityLists,
+  writeEligibilityArtifact,
+} from "./scripts/lib/eligibility-artifact"
 import { walletOriginFrom } from "./src/registration/handoff"
 
 const publicDir = fileURLToPath(new URL("public", import.meta.url))
@@ -32,9 +37,21 @@ export default defineConfig(({ mode }) => {
         name: "eligibility-artifact",
         // Written while the config resolves, not from a build hook: the dev server snapshots
         // publicDir as it starts, and a file that appears after that is answered with index.html.
-        config() {
-          const { file, leafCount, bytes } = writeEligibilityArtifact(publicDir)
-          console.log(`eligibility artifact: ${leafCount} leaves, ${bytes} bytes -> ${file}`)
+        // Vitest skips it: each test writes its own artifact into a scratch directory.
+        config(_, { command }) {
+          if (mode === "test") return
+          // The dev API entry loads .env itself; the writer gets the same files through loadEnv.
+          const artifactEnv = { ...process.env, ...env }
+          const lists = configuredEligibilityLists(artifactEnv)
+          if (lists !== "real" && command === "build" && mode === "production") {
+            throw new Error(
+              `${ELIGIBILITY_LISTS_ENV}=${lists}: a production build serves the real lists only`,
+            )
+          }
+          const { file, leafCount, bytes } = writeEligibilityArtifact(publicDir, artifactEnv)
+          console.log(
+            `eligibility artifact (${lists} lists): ${leafCount} leaves, ${bytes} bytes -> ${file}`,
+          )
         },
       },
       webPasskeyBuildPlugin(env),
@@ -70,6 +87,8 @@ export default defineConfig(({ mode }) => {
     // BETTER_AUTH_URL defaults to that origin) but fall back to the next free port when it's taken;
     // everything except the Sign in with X round trip works on the fallback.
     server: { port: 3000 },
+    // Tests prove against the twenty-address sample tree (well-known dev keys), never the real one.
+    test: { env: { [ELIGIBILITY_LISTS_ENV]: "sample" } },
     // The eligibility prover worker (lib/eligibility/prover/worker.ts) pulls bb.js + noir_js, which
     // code-split; only the "es" worker format supports that.
     worker: { format: "es" },

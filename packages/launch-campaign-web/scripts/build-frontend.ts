@@ -34,3 +34,4 @@ execSync("pnpm build", {
     VITE_METRICS_ENVIRONMENT: env === "prod" ? "production" : "staging",
   },
 })
+execSync("pnpm assert:eligibility-artifact", { stdio: "inherit" })
