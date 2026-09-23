@@ -246,6 +246,14 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     ])
   })
 
+  // The front shows a burn that has not mined as its own operation, with whether the tab may close.
+  it("mints no live row for a withdrawal before its burn mines", async () => {
+    producer.start()
+    feed.emit([withdrawal({ phase: "submitting", endTime: undefined })])
+    await producer.flush()
+    expect(notifications.list()).toEqual([])
+  })
+
   it("tracks an in-flight deposit live and retires the row once it settles", async () => {
     producer.start()
 
@@ -297,7 +305,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
 
     feed.emit([
       sipaDeposit({ phase: "claimed" }),
-      withdrawal({ phase: "submitting", endTime: undefined }),
+      withdrawal({ phase: "l2_mined", endTime: undefined }),
     ])
     await producer.flush()
     expect(notifications.list().filter((e) => e.pending && !e.dismissedAt)).toHaveLength(1)
@@ -309,7 +317,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
 
   it("retires the last live row when a previously populated feed becomes empty", async () => {
     producer.start()
-    feed.emit([withdrawal({ phase: "submitting", endTime: undefined })])
+    feed.emit([withdrawal({ phase: "l2_mined", endTime: undefined })])
     await producer.flush()
 
     feed.emit([])
@@ -320,7 +328,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
 
   it("keeps restored live rows while the initial feed is empty", async () => {
     producer.start()
-    feed.emit([withdrawal({ phase: "submitting", endTime: undefined })])
+    feed.emit([withdrawal({ phase: "l2_mined", endTime: undefined })])
     await producer.flush()
     producer.stop()
     feed.emit([])
@@ -333,7 +341,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
 
   it("retires a live row left behind by an earlier page load", async () => {
     producer.start()
-    feed.emit([withdrawal({ phase: "submitting", endTime: undefined })])
+    feed.emit([withdrawal({ phase: "l2_mined", endTime: undefined })])
     await producer.flush()
     producer.stop()
 

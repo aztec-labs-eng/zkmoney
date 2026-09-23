@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PaymentLink } from "../src/features/paylink/types"
 
 import { fireEvent } from "../src/lib/analytics"
-import { provingProgress } from "@obsidion/proving-progress"
+import { asOperation, endSigningAndHandOff } from "./support/handOff"
 
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
 
@@ -79,7 +79,6 @@ vi.mock("../src/features/withdraw/withdrawQuote", () => ({
 }))
 vi.mock("../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => true }))
 vi.mock("../src/ui/format", () => ({ shortAddr: (v: string) => v, usdFigure: (v: string) => v }))
-vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: () => {} }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: m.error }))
 const { ClaimToL1Modal } = await import("../src/features/paylink/ClaimToL1Modal")
 const proof = { vkey: ["key"], proof: ["proof"], public_inputs: ["caller"] }
@@ -264,24 +263,35 @@ describe("email external-wallet claim modal", () => {
     "does not report cancellation on a normal claim exit (signing: %s)",
     async (signing) => {
       let settle!: () => void
-      m.confirm.mockImplementation((_choice, onStage) => {
-        onStage("proving")
-        return new Promise<void>((resolve) => {
-          settle = resolve
-        })
-      })
+      m.confirm.mockImplementation(
+        asOperation((_choice: unknown, onStage: (stage: string) => void) => {
+          onStage("proving")
+          return new Promise<void>((resolve) => {
+            settle = resolve
+          })
+        }, "paylink-claim-l1"),
+      )
       m.close.mockImplementation(() => root.render(null))
       m.handOff.mockImplementation(() => root.render(null))
       link.flavor = "direct"
       await review()
       await click("Confirm and claim 24.65")
-      if (signing) await act(async () => provingProgress.emitSigningEnd())
+      if (signing) await endSigningAndHandOff()
       await act(async () => settle())
       expect(container.textContent).toBe("")
-      expect(signing ? m.handOff : m.close).toHaveBeenCalledTimes(1)
+      expect(m.handOff).toHaveBeenCalledTimes(1)
+      expect(m.close).not.toHaveBeenCalled()
       expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
     },
   )
+  it("closes when the confirm ran no operation to hand off", async () => {
+    m.confirm.mockResolvedValue(undefined)
+    link.flavor = "direct"
+    await review()
+    await click("Confirm and claim 24.65")
+    expect(m.close).toHaveBeenCalledTimes(1)
+    expect(m.handOff).not.toHaveBeenCalled()
+  })
   it("reports an accepted pre-prove cancellation exactly once", async () => {
     let continueClaim!: () => void
     m.confirm.mockImplementation(async (_choice, onStage) => {

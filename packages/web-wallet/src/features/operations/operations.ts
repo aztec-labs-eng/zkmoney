@@ -9,6 +9,7 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getActiveStorageId, onActiveStorageIdChange } from "../../platform/storage/activeStorage"
 import { createExternalState } from "../../lib/externalState"
 import { runUserFlow } from "../provingGate"
+import { flowCopy } from "./operationCopy"
 
 /** Named as the analytics `flow` prop, so events about an operation forward as they are. */
 export type OperationFlow =
@@ -106,22 +107,27 @@ export function runOperation<T>(
 
 /** This scope's operations that have not ended, newest first. */
 const inProgress = createExternalState<OperationRecord[]>([])
+/** This scope's ended operations the notifications panel still lists, newest first. */
+const endedShown = createExternalState<OperationRecord[]>([])
+/** The store has been read, so an empty list means none. */
+const operationsLoaded = createExternalState(false)
 /** The operations flows in this page run, in any scope. */
 const tabBound = createExternalState<OperationRecord | undefined>(undefined)
 let watching = false
 /** Which records a flow in this page owns, as of the last snapshot. */
 let liveKey = ""
 
-/** Keeps both snapshots current with the store, the live set and the active scope. */
+/** Keeps every snapshot current with the store, the live set and the active scope. */
 function watchOperations(): void {
   if (watching) return
   watching = true
   const store = getOperationStore()
   const refresh = () => {
     const scope = getActiveStorageId()
-    const next = store
-      .list()
-      .filter((r) => r.scope === scope && (r.state === "local" || r.state === "sent"))
+    const scoped = store.list().filter((r) => r.scope === scope)
+    const next = scoped.filter((r) => r.state === "local" || r.state === "sent")
+    const ended = scoped.filter((r) => r.endedAt !== undefined && r.dismissedAt === undefined)
+    if (JSON.stringify(ended) !== JSON.stringify(endedShown.get())) endedShown.set(ended)
     const current = inProgress.get()
     const live = next.map((r) => store.isLive(r.operationId)).join()
     const same =
@@ -136,7 +142,10 @@ function watchOperations(): void {
   store.onListChanged(refresh)
   store.onLiveChanged(refresh)
   onActiveStorageIdChange(refresh)
-  void store.load().then(refresh)
+  void store.load().then(() => {
+    refresh()
+    operationsLoaded.set(true)
+  })
   refresh()
 }
 
@@ -148,6 +157,14 @@ export function getOperationsInProgress(): OperationRecord[] {
 export function useOperationsInProgress(): OperationRecord[] {
   watchOperations()
   return useSyncExternalStore(inProgress.subscribe, inProgress.get)
+}
+
+/** This scope's ended operations, not cleared from the notifications panel. */
+export function useEndedOperations(): { ended: OperationRecord[]; loaded: boolean } {
+  watchOperations()
+  const ended = useSyncExternalStore(endedShown.subscribe, endedShown.get)
+  const loaded = useSyncExternalStore(operationsLoaded.subscribe, operationsLoaded.get)
+  return { ended, loaded }
 }
 
 /**
@@ -189,4 +206,10 @@ export function currentOperation(records: OperationRecord[]): OperationRecord | 
 
 export function useCurrentOperation(): OperationRecord | undefined {
   return currentOperation(useOperationsInProgress())
+}
+
+/** A transaction button's label while another transaction proves, named after it. */
+export function useBusyLabel(): string {
+  const current = useCurrentOperation()
+  return current ? flowCopy(current.flow).busy : "Another transaction in progress…"
 }

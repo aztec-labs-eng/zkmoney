@@ -28,5 +28,6 @@ export const cashOutLink: typeof actual.cashOutLink = async (...args) => {
     stage,
     { source: "paylink", paylinkId: identity.id, rawAmount: gross.toString() },
     false,
+    "paylink-claim-l1",
   )
 }

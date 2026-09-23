@@ -124,6 +124,19 @@ describe("AppNotificationStore", () => {
     expect(writes).not.toHaveBeenCalled()
   })
 
+  it("dismissAll can leave live rows to their producer, in one write", async () => {
+    await store.createIfAbsent(notification({ id: "live", pending: true }))
+    await store.createIfAbsent(notification({ id: "done" }))
+    const writes = vi.spyOn(storage, "setItem")
+    await store.dismissAll(500, { keepPending: true })
+    expect(writes).toHaveBeenCalledTimes(1)
+    expect(store.get("live")?.dismissedAt).toBeUndefined()
+    expect(store.get("done")?.dismissedAt).toBe(500)
+    writes.mockClear()
+    await store.dismissAll(900, { keepPending: true })
+    expect(writes).not.toHaveBeenCalled()
+  })
+
   it("a dismiss followed by markAllRead in the same tick keeps the dismissal", async () => {
     await store.createIfAbsent(notification({ id: "a" }))
     await store.createIfAbsent(notification({ id: "b" }))

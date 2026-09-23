@@ -154,7 +154,7 @@ export function isSettledSipaPhase(phase: SIPADepositPhase): boolean {
  * A deposit address that was derived and broadcast but never paid. Opening Add funds publishes one
  * whether or not the visitor goes on to send anything, and discovery records it at `amount: "0"` —
  * publishing an address is not an incoming payment, so it must neither sit in the feed as "Pending"
- * nor spin in the notification bar. Any evidence that funds arrived (a nonzero amount, a sweep, an
+ * nor spin under the bell. Any evidence that funds arrived (a nonzero amount, a sweep, an
  * advanced phase) shows the row.
  */
 export function isUnfundedSipaDeposit(record: SIPADepositRecord): boolean {

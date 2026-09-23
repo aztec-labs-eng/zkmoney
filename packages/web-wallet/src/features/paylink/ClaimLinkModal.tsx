@@ -14,18 +14,21 @@ import { useUserFlowActive } from "../provingGate"
 import { formatClaimCountdown } from "./claimWindow"
 import type { CreateStage, PaymentLink } from "./types"
 import type { EmailClaimStage } from "./emailClaim"
+import { useBusyLabel } from "../operations/operations"
+import { OperationHandOff } from "../operations/OperationHandOff"
+import { WORKING_WARNING } from "../contacts/PayWorking"
 
 export type ClaimStage = CreateStage | EmailClaimStage
 
-/** The beats the claim sheet holds the user for; the sheet is gone before the claim proves. */
-export type ClaimBeat = EmailClaimStage | "building" | "signing"
+/** The beats the claim sheet holds the user for before the passkey. */
+export type ClaimBeat = EmailClaimStage | "building"
 
 const BEAT_LABEL: Record<ClaimBeat, string> = {
   "signing-in": "Signing in with Google...",
   "proving-jwt": "Proving your email — this can take a minute",
   "building": "Preparing transaction...",
-  "signing": "Confirm with passkey...",
 }
+const SIGNING_LABEL = "Confirm with passkey..."
 
 /**
  * Claim prompt for an inbound paylink, shown over Home (ULT-671 page 6). Direct flavor offers
@@ -54,6 +57,7 @@ export function ClaimLinkModal({
   const config = getConfig()
   const claimed = link.status === "claimed"
   const busy = useUserFlowActive()
+  const busyLabel = useBusyLabel()
   return (
     <Modal variant="create" label="Claim your payment" onClose={onClose}>
       <div className="ww-create-modal__body">
@@ -136,7 +140,7 @@ export function ClaimLinkModal({
             <div className="ww-claim-modal__actions">
               <PrimaryGradientButton title="Decline" buttonStyle="dark" onClick={onClose} />
               <PrimaryGradientButton
-                title={busy ? "Another transaction in progress…" : timingPending ? "Checking…" : "Accept"}
+                title={busy ? busyLabel : timingPending ? "Checking…" : "Accept"}
                 isDisabled={busy || timingPending}
                 onClick={onClaim}
               />
@@ -158,30 +162,48 @@ export function ClaimLinkModal({
 }
 
 /**
- * The claim sheet for the beats that need the user present (ULT-671 page 7): spinner + active
- * beat + the don't-close warning. useClaimLinkFlow closes it when the passkey ceremony ends and
- * the notification row carries the proof from there. No close control: leaving mid-beat is what
- * the warning is about.
+ * The claim sheet (ULT-671 page 7): the beats that need the user present, with the don't-close
+ * warning, until the claim is handed to the bell. No close control: leaving mid-beat is what the
+ * warning is about. `onCancel` is offered only while the Google popup is up: nothing has moved yet,
+ * so backing out is safe.
  */
-/** `onCancel` is offered only while the Google popup is up: nothing has moved yet, so backing out is safe. */
-export function ClaimProvingModal({ beat, onCancel }: { beat?: ClaimBeat; onCancel?: () => void }) {
+export function ClaimProvingModal({
+  beat,
+  onCancel,
+  onLeave,
+}: {
+  beat?: ClaimBeat
+  onCancel?: () => void
+  onLeave: () => void
+}) {
   return (
     <Modal variant="create" label="Claiming payment">
-      <div className="ww-create-modal__body ww-claim-proving">
-        <div className="ww-claim-proving__status">
-          <GradientSpinner size={48} />
-          <span className="ww-claim-proving__label">{BEAT_LABEL[beat ?? "building"]}</span>
-        </div>
-        {onCancel ? (
-          <PrimaryGradientButton title="Cancel" buttonStyle="dark" onClick={onCancel} />
-        ) : (
-          <span className="ww-claim-proving__warning">
-            Don't close this screen,
-            <br />
-            your transaction may be lost
-          </span>
+      <OperationHandOff
+        onLeave={onLeave}
+        renderWorking={(passkey, child) => (
+          <div className="ww-create-modal__body ww-claim-proving">
+            <div className="ww-claim-proving__status">
+              <GradientSpinner size={48} />
+              <span className="ww-claim-proving__label">
+                {passkey === "signing"
+                  ? SIGNING_LABEL
+                  : (beat ?? "building") === "building" && child
+                    ? child
+                    : BEAT_LABEL[beat ?? "building"]}
+              </span>
+            </div>
+            {onCancel ? (
+              <PrimaryGradientButton title="Cancel" buttonStyle="dark" onClick={onCancel} />
+            ) : (
+              <span className="ww-claim-proving__warning">
+                {WORKING_WARNING[0]}
+                <br />
+                {WORKING_WARNING[1]}
+              </span>
+            )}
+          </div>
         )}
-      </div>
+      />
     </Modal>
   )
 }

@@ -7,7 +7,6 @@ import {
   useContractServiceContext,
   TxInFlightError,
 } from "@obsidion/front-core"
-import { provingProgress } from "@obsidion/proving-progress"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { EmailMismatchError } from "@obsidion/sdk"
 import {
@@ -18,8 +17,6 @@ import {
 import { getConfig } from "../../config/env"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
-import { openNotificationsPanel } from "../../ui/NotificationsPanel"
-import { trackClaimProgress } from "../notifications/txProgress"
 import { useDepositSkim, useSweepDeductions } from "../onboarding/registrationTerms"
 import { ClaimReviewStep } from "../onboarding/steps/ClaimReviewStep"
 import { getWithdrawalStore, type WithdrawStage } from "../withdraw/withdrawGateway"
@@ -62,13 +59,13 @@ export interface ClaimLinkFlow {
 /**
  * Claim lifecycle for an inbound paylink (ULT-671 pages 6–7). The prompt gives way to the claim
  * sheet for the beats that need the user present (Google sign-in, the zkJWT prove, the passkey).
- * The passkey ceremony is the last of those, so the sheet closes as it ends: the proof finishes
- * with no UI attached, and the notifications panel opens on the live row that carries it — the
- * same hand-off a send makes. Success and failure land on that row; a failure before the hand-off
- * also reopens the prompt behind an error sheet, since the prompt is the retry. The stash clears on
- * decline or success, so only an unresolved claim re-prompts; a mount that finds its claim already
- * running shows nothing, because the row owns it. Either flavor can instead burn to Ethereum: that
- * runs as a withdrawal, whose stored record carries its own live row.
+ * The passkey ceremony is the last of those, so the sheet closes as it ends and the bell carries
+ * the claim — the same hand-off a send makes. Success and failure land on the claim's operation
+ * row; a failure before the hand-off also reopens the prompt behind an error sheet, since the
+ * prompt is the retry. The stash clears on decline or success, so only an unresolved claim
+ * re-prompts; a mount that finds its claim already running shows nothing, because the bell owns it.
+ * Either flavor can instead burn to Ethereum: that runs as a withdrawal, whose stored record
+ * carries its own live row.
  *
  * A link that paid for this account's signup and was left unclaimed at the review step prompts
  * with that review again: the same split, and a claim that burns the registration slice in the
@@ -129,11 +126,6 @@ async function runClaim(
   }
 }
 
-function claimFailureMessage(e: unknown): string {
-  if (isPaylinkWindowRevert(e)) return PAYLINK_NOT_CLAIMABLE_YET_MESSAGE
-  return e instanceof Error ? e.message : "Something went wrong"
-}
-
 export function useClaimLinkFlow(fragment: string | null, onDone: () => void): ClaimLinkFlow {
   const { obsidionWallet, rollupAddress } = useAztecContext()
   const { contractService } = useContractServiceContext()
@@ -176,6 +168,10 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   // Set as the sheet leaves, ahead of the re-render that clears `shown`: from then on the row alone
   // reports the claim, so a failure landing in that gap cannot reopen the prompt.
   const handedOff = useRef(false)
+  const handOff = () => {
+    handedOff.current = true
+    onDone()
+  }
 
   useEffect(() => {
     shown.current = fragment
@@ -206,25 +202,6 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fragment])
-
-  // The passkey ceremony is the last beat the claim needs the user for, so the sheet leaves as soon
-  // as it ends and the panel opens on the live row.
-  useEffect(() => {
-    if (!claiming) return
-    const onSigning = () => setBeat("signing")
-    const handOff = () => {
-      handedOff.current = true
-      openNotificationsPanel()
-      onDone()
-    }
-    const onSigned = (e: { failed?: boolean }) => !e.failed && handOff()
-    provingProgress.on("signing-start", onSigning)
-    provingProgress.on("signing-end", onSigned)
-    return () => {
-      provingProgress.off("signing-start", onSigning)
-      provingProgress.off("signing-end", onSigned)
-    }
-  }, [claiming, onDone])
 
   // The account, when unlocked, lets `sync_note` run under a real scope so `claimableFrom` is
   // read reliably; before that the placeholder sender serves. The token service names the
@@ -276,11 +253,8 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     }
     const owned = fragment
     const live = () => shown.current === owned && !handedOff.current
-    // The hand-off means the rest of the claim outlives this mount; every branch below has to
-    // reach the user through the notification row, not component state.
-    const progress = trackClaimProgress(
-      link.amount ? `$${link.amount} via paylink` : "Paylink claim",
-    )
+    // The hand-off means the rest of the claim outlives this mount: its operation's row reports the
+    // end, not component state.
     handedOff.current = false
     running.add(owned)
     setClaiming(true)
@@ -293,38 +267,24 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       owned,
       link,
       (s) => {
-        progress.stage(s)
         // Proving and submitting start before the passkey prompt; the sheet keeps its last beat.
         if (live() && s !== "proving" && s !== "submitting") setBeat(s)
       },
       continuation !== null,
       signIn.signal,
     ).then(
-      (txHash) => {
+      () => {
         signInAbort.current = null
-        progress.done(txHash)
-        // Fallback exit for a claim that never signs (an already-authorized session).
-        if (!live()) return
-        openNotificationsPanel()
-        onDone()
       },
       (e: unknown) => {
         signInAbort.current = null
         if (isPasskeyCancelled(e) || e instanceof GoogleSignInCancelled) {
-          progress.cancel()
           if (live()) setClaiming(false)
           return
         }
-        // The claim reached the node; offering Accept again would burn the note twice.
-        if (e instanceof TxInFlightError) {
-          progress.inFlight(e.txHash)
-          if (!live()) return
-          openNotificationsPanel()
-          onDone()
-          return
-        }
-        const message = claimFailureMessage(e)
-        progress.fail(message)
+        // The claim reached the node and its operation hands off; offering Accept again would burn
+        // the note twice.
+        if (e instanceof TxInFlightError) return
         // Failed before the hand-off: the reopened prompt is the retry, and the sheet says why.
         if (!live()) return
         setClaiming(false)
@@ -337,7 +297,10 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
             context: "paylink:claim",
           })
         } else {
-          showReportableError(e, "paylink:claim", { title: "Claim failed", message })
+          showReportableError(e, "paylink:claim", {
+            title: "Claim failed",
+            message: e instanceof Error ? e.message : "Something went wrong",
+          })
         }
       },
     )
@@ -402,7 +365,6 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         link={link}
         ready={!!claimDeps}
         onClose={() => setL1Open(false)}
-        // At the passkey the prompt closes; the burn runs on under its notification row.
         onHandOff={onDone}
         onConfirm={claimToL1}
         planSwap={(recipient, receiveAsset, quote, amount) =>
@@ -415,6 +377,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       <ClaimProvingModal
         beat={beat}
         onCancel={beat === "signing-in" ? () => signInAbort.current?.abort() : undefined}
+        onLeave={handOff}
       />
     ) : continuation ? (
       <ClaimReviewStep

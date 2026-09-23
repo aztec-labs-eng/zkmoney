@@ -1,5 +1,7 @@
 import { isDemoMode } from "../../../src/dev/demoFlag"
 import { provingProgress } from "@obsidion/proving-progress"
+import { runOperation, type OperationFlow } from "../../../src/features/operations/operations"
+import { TX_HASH } from "./data"
 
 const STATES = ["success", "post-signing-failure", "retry", "pending", "signing", "signing-failure", "signing-retry", "no-signing", "failure", "loading", "no-voucher", "claimed", "terminal", "warning"] as const
 type FixtureState = (typeof STATES)[number]
@@ -23,8 +25,39 @@ export function fixtureState(): FixtureState | null {
 export const pause = (ms = 900) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 const attempts = new Map<string, number>()
 
+/** The operation `inOperation` runs; user flows are single-flight, so there is at most one. */
+let current: string | undefined
+let operationSequence = 0
+
+/**
+ * Run a faked flow as its real one runs: inside one operation, so the hand-off, the bell and the
+ * panel rows render as in production. `operation` marks it proving and sent along the way.
+ */
+export function inOperation<T>(
+  flow: OperationFlow,
+  summary: string,
+  run: () => Promise<T>,
+  txHashOf?: (result: T) => string | undefined,
+): Promise<T> {
+  const operationId = `capture-op-${++operationSequence}`
+  return runOperation(
+    { operationId, flow, summary },
+    async () => {
+      current = operationId
+      try {
+        return await run()
+      } finally {
+        current = undefined
+      }
+    },
+    txHashOf,
+  )
+}
+
 interface OperationOptions {
   operationId?: string
+  /** The hash the flow's record holds once sent. */
+  txHash?: string
   /** Persist a prepared result after the cancellation boundary, before any signing event. */
   onPrepared?: () => void | Promise<void>
 }
@@ -48,9 +81,11 @@ export async function operation(name: string, onStage?: (stage: "proving" | "sub
     provingProgress.emitSigningEnd(options.operationId, failed)
     if (failed) throw new Error("The signing request was declined. Try again.")
   }
+  if (current) provingProgress.emitStageStart("proving", current)
   if (state === "pending") await new Promise<void>(() => {})
   await pause(2400)
   if (state === "post-signing-failure") throw new Error("The transaction could not be submitted. Try again.")
+  if (current) provingProgress.emitTxHashSaved(current, options.txHash ?? TX_HASH)
   onStage?.("submitting")
   await pause()
 }

@@ -3961,38 +3961,6 @@
   color: #f5d547;
 }
 
-/* Proving overlay — the bar steps between reported stages, so it has no transition. */
-.ww-proving {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 32px;
-  text-align: center;
-  --sheet-pad-bottom: 32px;
-}
-.ww-proving__percent {
-  font-size: 32px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-.ww-proving__stage {
-  font-size: 14px;
-  color: var(--text-secondary);
-}
-.ww-proving__track {
-  width: 100%;
-  height: 8px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
-}
-.ww-proving__fill {
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, #a000ff 0%, #4d7cff 100%);
-}
-
 /* Transaction detail modal. */
 .ww-txd {
   position: relative;
@@ -4133,6 +4101,33 @@
 /* Notifications: bell unread dot + dropdown panel anchored under the bell. */
 .ww-shell .ww-notifications__anchor {
   position: relative;
+}
+/* The bell while a transaction is in progress: gold while the tab must stay open, green after. */
+.ww-shell .ww-notifications__bell-ring {
+  position: absolute;
+  inset: 4px;
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  pointer-events: none;
+  animation: ww-bell-ring-spin 1.2s linear infinite;
+}
+.ww-shell .ww-notifications__bell-ring.is-tab-bound {
+  border-top-color: var(--accent-gold);
+  border-right-color: var(--accent-gold);
+}
+.ww-shell .ww-notifications__bell-ring.is-safe {
+  border-top-color: var(--accent-green);
+  border-right-color: var(--accent-green);
+}
+@keyframes ww-bell-ring-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-shell .ww-notifications__bell-ring {
+    animation: none;
+  }
 }
 .ww-shell .ww-notifications__bell-dot {
   position: absolute;

@@ -9,9 +9,10 @@ const state = vi.hoisted(() => ({
   navigate: vi.fn(),
   claimFragment: null as string | null,
   clearClaimStash: vi.fn(),
-  openNotificationsPanel: vi.fn(),
-  progress: { stage: vi.fn(), done: vi.fn(), fail: vi.fn(), cancel: vi.fn() },
 }))
+vi.mock("../src/features/operations/operations", async () =>
+  (await import("./support/fakeOperations")).fakeOperationsModule(),
+)
 vi.mock("react-router-dom", async (original) => ({
   ...(await original<typeof import("react-router-dom")>()),
   useNavigate: () => state.navigate,
@@ -87,7 +88,7 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
     flavor: "direct",
   }),
   claimSponsoredLink: (...args: Parameters<typeof claimSponsoredLink>) =>
-    claimSponsoredLink(...args),
+    asOperation(claimSponsoredLink, "paylink-claim")(...args),
 }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   usePaylinkDeps: () => ({ account: { getAddress: () => "0xme" } }),
@@ -120,13 +121,6 @@ vi.mock("../src/errors/errorModal", () => ({
   showReportableError: vi.fn(),
 }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
-vi.mock("../src/ui/NotificationsPanel", () => ({
-  openNotificationsPanel: () => state.openNotificationsPanel(),
-}))
-const trackClaimProgress = vi.fn((_summary: string) => state.progress)
-vi.mock("../src/features/notifications/txProgress", () => ({
-  trackClaimProgress: (summary: string) => trackClaimProgress(summary),
-}))
 vi.mock("../src/ui/prefs", () => ({ useHideBalances: () => [false, vi.fn()] }))
 vi.mock("../src/ui/hooks", () => ({ writeClipboard: vi.fn() }))
 vi.mock("../src/ui/screens/useActivityEntries", () => ({
@@ -139,6 +133,7 @@ vi.mock("../src/ui/screens/useActivityEntries", () => ({
 }))
 import { HomeScreen } from "../src/ui/screens/HomeScreen"
 import { resetRunningClaimsForTests } from "../src/features/paylink/useClaimLinkFlow"
+import { asOperation, endSigningAndHandOff } from "./support/handOff"
 let host: HTMLDivElement
 let root: Root
 beforeEach(() => {
@@ -221,13 +216,12 @@ describe("phone Home rail alternatives", () => {
       expect(state.clearClaimStash).toHaveBeenCalledTimes(1)
       expect(state.clearClaimStash).toHaveBeenCalledWith("claim")
       expect(claimSponsoredLink).not.toHaveBeenCalled()
-      expect(state.openNotificationsPanel).not.toHaveBeenCalled()
       expectNoLegacyClaim()
     },
   )
 
   it.each([true, false])(
-    "hands the claim from Home to notifications only after successful signing with phone=%s",
+    "hands the claim from Home to the bell only after successful signing with phone=%s",
     async (phone) => {
       state.claimFragment = "claim"
       let finish!: (hash: string) => void
@@ -241,44 +235,31 @@ describe("phone Home rail alternatives", () => {
       await renderHome(phone)
       click("Accept")
       expect(host.querySelector('[role="dialog"][aria-label="Claiming payment"]')).not.toBeNull()
-      expect(trackClaimProgress).toHaveBeenCalledTimes(1)
-      expect(trackClaimProgress).toHaveBeenCalledWith("$100 via paylink")
-      expect(state.progress.stage).toHaveBeenNthCalledWith(1, "building")
-      expect(state.progress.stage).toHaveBeenNthCalledWith(2, "proving")
       expectNoLegacyClaim()
 
       act(() => provingProgress.emitSigningStart())
       expect(host.textContent).toContain("Confirm with passkey")
       act(() => provingProgress.emitSigningEnd(undefined, true))
       expect(host.querySelector('[role="dialog"][aria-label="Claiming payment"]')).not.toBeNull()
-      expect(state.openNotificationsPanel).not.toHaveBeenCalled()
 
       act(() => provingProgress.emitSigningStart())
-      act(() => provingProgress.emitSigningEnd())
-      expect(state.openNotificationsPanel).toHaveBeenCalledTimes(1)
+      await endSigningAndHandOff()
       expect(host.querySelector('[role="dialog"]')).toBeNull()
       expectNoLegacyClaim()
 
       await act(async () => finish("0xclaimtx"))
-      expect(state.progress.done).toHaveBeenCalledTimes(1)
-      expect(state.progress.done).toHaveBeenCalledWith("0xclaimtx")
-      expect(state.progress.fail).not.toHaveBeenCalled()
       expect(state.clearClaimStash).toHaveBeenCalledTimes(1)
       expect(state.clearClaimStash).toHaveBeenCalledWith("claim")
-      expect(state.openNotificationsPanel).toHaveBeenCalledTimes(1)
       expect(host.querySelector('[role="dialog"]')).toBeNull()
     },
   )
 
   it.each([true, false])(
-    "closes Home's claim modal on a no-sign settlement and opens notifications with phone=%s",
+    "closes Home's claim modal on a no-sign settlement with phone=%s",
     async (phone) => {
       state.claimFragment = "claim"
       await renderHome(phone)
       await act(async () => click("Accept"))
-      expect(state.progress.done).toHaveBeenCalledTimes(1)
-      expect(state.progress.done).toHaveBeenCalledWith("0xclaimtx")
-      expect(state.openNotificationsPanel).toHaveBeenCalledTimes(1)
       expect(state.clearClaimStash).toHaveBeenCalledTimes(1)
       expect(state.clearClaimStash).toHaveBeenCalledWith("claim")
       expect(host.querySelector('[role="dialog"]')).toBeNull()

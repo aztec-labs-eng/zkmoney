@@ -21,7 +21,6 @@ vi.mock("../src/ui/screening", () => ({
   useScreenedAddress: () => ({ screener: {}, cleared: true }),
   ScreeningNotice: () => null,
 }))
-vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: vi.fn() }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/features/contacts/PayWorking", () => ({ PayWorking: () => null }))
 const { simulation, verify, caller } = vi.hoisted(() => ({

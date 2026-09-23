@@ -1259,7 +1259,7 @@ export function recoverSponsoredLink(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
-): Promise<void> {
+): Promise<string> {
   return runOperation(
     {
       operationId: nextOperationId("paylink-refund"),
@@ -1267,6 +1267,7 @@ export function recoverSponsoredLink(
       summary: linkSummary(null),
     },
     (op) => recoverSponsoredLinkFlow(op, deps, fragment, onStage),
+    (txHash) => txHash,
   )
 }
 
@@ -1298,7 +1299,7 @@ async function recoverSponsoredLinkFlow(
   liveDeps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
-): Promise<void> {
+): Promise<string> {
   onStage?.("building")
   const params = decodePaylinkInline(fragment)
   const flavor: LinkFlavor =
@@ -1338,8 +1339,9 @@ async function recoverSponsoredLinkFlow(
     await saveRowTxHash(queueId)(txHash)
     await markCreateRowRefundSubmitted(secret, flavor, account, txHash)
   })
+  let txHash: string
   try {
-    const txHash = await svc.refundSponsoredPaylink(params, sponsor, {
+    txHash = await svc.refundSponsoredPaylink(params, sponsor, {
       operationId,
     })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
@@ -1360,6 +1362,7 @@ async function recoverSponsoredLinkFlow(
     rowAmount == null ? undefined : parseUnits(String(rowAmount), decimals),
     decimals,
   )
+  return txHash
 }
 
 function linkShape(
