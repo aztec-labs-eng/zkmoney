@@ -35,7 +35,7 @@ import { createEventsRouter } from "./src/routes/events.js"
 import { createFeedbackRouter } from "./src/routes/feedback.js"
 import { createPaylinkEventsRouter } from "./src/routes/paylinkEvents.js"
 
-dotenv.config({ path: [".env", "../.env"] })
+dotenv.config()
 
 export async function createApp(): Promise<{ app: Express; shutdown: () => Promise<void> }> {
   // Throws before anything is served: pids must never be derived from a weak or absent pepper,

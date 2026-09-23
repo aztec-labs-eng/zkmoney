@@ -5,7 +5,7 @@ import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from ".
 import { fundSipaAddress, signedRegistrationFloor } from "../support/l1"
 import { onboard, storedRegistrationTerms } from "../support/onboarding"
 
-// SANDBOX_ENTITLEMENTS_TOKEN in packages/backend/scripts/sandboxEnvFiles.ts.
+// SANDBOX_ENTITLEMENTS_TOKEN in packages/tooling/sandbox-env/scripts/sandboxEnvFiles.ts.
 const ENTITLEMENTS_TOKEN = process.env.E2E_ENTITLEMENTS_TOKEN ?? "sandbox-entitlements"
 
 /**

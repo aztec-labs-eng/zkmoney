@@ -12,7 +12,7 @@
  * - `iac/docs/{staging,prod}-deploy-runbook.md` schedule snippets
  * - `iac/secrets/manifest.json` schedule defaults
  * - `packages/backend/account-service/.env.example`
- * - `packages/backend/scripts/sandboxRegistration.ts` sandbox constants
+ * - `packages/tooling/sandbox-env/scripts/sandboxRegistration.ts` sandbox constants
  * - `packages/launch-campaign-web/src/registration/registrationFee.ts` tag price default
  * - `packages/desktop-download-web/content/{get-started.md,limits.md,faq.json}`
  * - `packages/web-wallet/scripts/ui-capture/plans/{registration-terms,insets}.json` step names

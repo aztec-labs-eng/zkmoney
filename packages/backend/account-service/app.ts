@@ -46,7 +46,7 @@ import { createLimiters } from "./src/gating/rateLimiting.js"
 import { createL1PublicClient, createTermsConsumedReader } from "./src/clients.js"
 import { freezeGate } from "./src/gating/freeze.js"
 
-dotenv.config({ path: [".env", "../.env"] })
+dotenv.config()
 
 const RETENTION_SWEEP_INTERVAL_MS = 600_000
 

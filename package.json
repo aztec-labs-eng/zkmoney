@@ -12,8 +12,7 @@
     "codegen": "scripts/codegen.sh",
     "build-contracts": "scripts/build_contracts.sh",
     "metrics:check": "pnpm --filter @obsidion/metrics-policy run check",
-    "preview:backend": "pnpm --filter ./packages/backend preview",
-    "transfer:anvil": "pnpm --dir packages/backend transfer:anvil",
+    "transfer:anvil": "pnpm --filter @obsidion/sandbox-env transfer:anvil",
     "graph:check": "node scripts/check-package-graph.mjs",
     "ci:plan": "node scripts/ci-plan.mjs",
     "ci:run-plan": "node scripts/run-ci-plan.mjs",
@@ -30,6 +29,7 @@
     "build:launch-deps": "pnpm --filter '@obsidion/passkey-web...' --filter '@obsidion/web-ds...' --filter '!@oxide/*' -r --if-present run build",
     "build:launch-campaign": "pnpm --filter '@obsidion/launch-campaign-web...' --filter '!@oxide/*' -r --if-present run build",
     "build:backend": "pnpm --filter '{packages/backend/**}...' --filter '!@oxide/*' -r --if-present run build",
+    "build:tooling": "pnpm --filter '{packages/tooling/**}...' --filter '!@oxide/*' -r --if-present run build",
     "build:non-mobile": "pnpm --filter './packages/**' --filter '!@oxide/*' -r --if-present run build",
     "build": "pnpm build:backend",
     "clean-build": "./scripts/nuke-and-rebuild.sh",
@@ -39,7 +39,7 @@
     "sandbox:up": "./scripts/dev-env/sandbox-up.sh",
     "sandbox:down": "./scripts/dev-env/sandbox-down.sh",
     "e2e:shared": "pnpm --filter @obsidion/e2e-harness run shared",
-    "fund:sipa": "pnpm --filter ./packages/backend oxide:sandbox:fund-sipa",
+    "fund:sipa": "pnpm --filter @obsidion/sandbox-env oxide:sandbox:fund-sipa",
     "preview:ios": "open packages/mobile/wallet-mobile/modules/native-ui/PreviewApp/PreviewApp.xcodeproj"
   },
   "engines": {

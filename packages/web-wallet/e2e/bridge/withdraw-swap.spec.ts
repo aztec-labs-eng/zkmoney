@@ -33,7 +33,10 @@ import { onboard } from "../support/onboarding"
 // operator script because this browser has no injected L1 wallet. Either way the assertion is the
 // swap itself, not the release: a "Paid" phase alone would pass with the swap never happening.
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
-const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../backend")
+const SANDBOX_ENV_DIR = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../tooling/sandbox-env",
+)
 // The balance is the registration deposit's change: the asked total less the schedule fee, which the
 // sweep's own cut is carved out of, and less the portal's funding cut, zero in the sandbox — ≈$10.
 // `webwallet.pendingDeposits` is redeemed by the paylink rail only, so a parked portal deposit would
@@ -180,7 +183,7 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
     const out = execSync(
       `pnpm exec tsx scripts/executeSandboxSwapEscrow.ts ${swap!.swapOutput} ${swap!.recipient} ` +
         `${swap!.swapRecoveryAddress} ${swap!.swapRelayerTip} ${swap!.swapNonce}`,
-      { cwd: BACKEND_DIR, stdio: "pipe", timeout: 300_000 },
+      { cwd: SANDBOX_ENV_DIR, stdio: "pipe", timeout: 300_000 },
     ).toString()
 
     // The escrow must have been funded by the release, and the swap must have paid the recipient.

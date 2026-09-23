@@ -115,7 +115,7 @@ For local testnet wiring of all services together, see
 ## Testnet Deployment
 
 ```shell
-cd packages/backend
+cd packages/tooling/l2-contracts-deployer
 pnpm run:deploy:testnet
 ```
 

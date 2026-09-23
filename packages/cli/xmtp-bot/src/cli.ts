@@ -187,7 +187,7 @@ export function createProgram(): Command {
   program
     .command("claim-deposit <leafIndex> <amount> <messageSecret>")
     .description(
-      "Record a portal deposit into the bot's PXE (pairs with backend's " +
+      "Record a portal deposit into the bot's PXE (pairs with sandbox-env's " +
         "`pnpm sandbox:fund-oxide <botL2> <amountWei>` — paste its DEPOSIT_PARAMS)",
     )
     .action(async (leafIndex: string, amount: string, messageSecret: string) => {

@@ -10,8 +10,8 @@
 #   3. Vendored @oxide/* build + the generated @oxide/noir-contracts.js package
 #      (compile the L2 contracts, codegen via the repo's @aztec/builder,
 #      tsc) — deploySandboxOxide.ts imports its dest/ output by path.
-#   4. Obsidion sandbox contracts (run:deploy with locally compiled artifacts;
-#      ADMIN_SECRET_KEY auto-generated Fr-valid into packages/backend/.env) and
+#   4. Obsidion sandbox contracts (sandbox-env deploy:contracts with locally compiled artifacts;
+#      ADMIN_SECRET_KEY auto-generated Fr-valid into packages/tooling/sandbox-env/.env) and
 #      sponsorFPC fee-juice funding (a fresh sponsorFPC starts at zero balance).
 #   5. The backend service launcher (start-servers-sandbox.sh) — deploys the
 #      oxide sandbox stack on first run, then config-service (profile +
@@ -40,7 +40,7 @@ VENDOR_YP="$REPO_ROOT/vendor/oxide/yarn-project"
 # The node, aztec-nargo and @aztec/builder all have to be the repo's pinned SDK version: bindings
 # codegen'd by one @aztec/builder against another's artifacts don't typecheck. Read the pin rather
 # than hardcoding it so a `pnpm bump` can't leave this behind. CI exports AZTEC_VERSION already.
-AZTEC_VERSION="${AZTEC_VERSION:-$(node -p "require('$REPO_ROOT/packages/backend/package.json').dependencies['@aztec/aztec.js'].replace(/^v/, '')")}"
+AZTEC_VERSION="${AZTEC_VERSION:-$(node -p "require('$SANDBOX_ENV_DIR/package.json').dependencies['@aztec/aztec.js'].replace(/^v/, '')")}"
 AZTEC_BIN_DIR="$HOME/.aztec/versions/$AZTEC_VERSION/bin"
 LOG_DIR="${SANDBOX_LOG_DIR:-/tmp/webwallet-sandbox-logs}"
 mkdir -p "$LOG_DIR"
@@ -142,7 +142,8 @@ say "P256 precompile OK"
 # ── 1b. Datastores + sanctions fixture ──────────────────────────────────────
 # The containers need no chain, so they start under the deploys; the launcher's own
 # `docker compose up` then finds them running.
-(cd "$BACKEND_DIR" && docker compose up -d) > "$LOG_DIR/datastores.log" 2>&1 &
+( (cd "$BACKEND_DIR/account-service" && docker compose up -d) &&
+  (cd "$SANDBOX_ENV_DIR/resolver-service" && docker compose up -d) ) > "$LOG_DIR/datastores.log" 2>&1 &
 DATASTORES_PID=$!
 
 # The relayer and resolver exit when their OFAC SDN.XML download (29MB) is slow.
@@ -302,28 +303,25 @@ fi
 # first and the proven order is oxide-stack-first.
 if [ ! -f "$MANIFEST" ] || [ "$FORCE_DEPLOY" = "1" ]; then
   say "deploying oxide sandbox stack"
-  (cd "$BACKEND_DIR" && pnpm run oxide:sandbox:deploy) > "$LOG_DIR/oxide-deploy.log" 2>&1 || {
+  (cd "$SANDBOX_ENV_DIR" && pnpm run oxide:sandbox:deploy) > "$LOG_DIR/oxide-deploy.log" 2>&1 || {
     echo "oxide sandbox deploy failed (see $LOG_DIR/oxide-deploy.log)"; exit 1; }
 fi
 say "oxide sandbox stack OK"
 
 # ── 4. Obsidion sandbox contracts + sponsorFPC funding ──────────────────────
-if ! grep -q '^ADMIN_SECRET_KEY=' "$BACKEND_DIR/.env" 2>/dev/null; then
-  say "generating ADMIN_SECRET_KEY into packages/backend/.env"
-  (cd "$BACKEND_DIR" && umask 077 && node -e "import('@aztec/foundation/curves/bn254').then(m => require('fs').appendFileSync('.env', 'ADMIN_SECRET_KEY=' + m.Fr.random().toString() + '\n'))")
+if ! grep -q '^ADMIN_SECRET_KEY=' "$SANDBOX_ENV_DIR/.env" 2>/dev/null; then
+  say "generating ADMIN_SECRET_KEY into packages/tooling/sandbox-env/.env"
+  (cd "$SANDBOX_ENV_DIR" && umask 077 && node -e "import('@aztec/foundation/curves/bn254').then(m => require('fs').appendFileSync(process.argv[1], 'ADMIN_SECRET_KEY=' + m.Fr.random().toString() + '\n'))" "$SANDBOX_ENV_DIR/.env")
 fi
 
-ENVELOPE_JSON="$BACKEND_DIR/.deploy-state/sandbox/manifest-slice.json"
-DEPLOY_VERSION="${DEPLOY_VERSION:-$(cd "$BACKEND_DIR" && node -e "import('@obsidion/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
+ENVELOPE_JSON="$SANDBOX_DEPLOY_STATE/manifest-slice.json"
+DEPLOY_VERSION="${DEPLOY_VERSION:-$(cd "$SANDBOX_ENV_DIR" && node -e "import('@obsidion/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
 # One run covers the whole graph — FPCs, funding, OIDC seeding, ClaimFPC (config bound to the
 # oxide stack deployed above). Idempotent against the chain, so re-runs self-heal.
 say "deploying obsidion sandbox contracts (version $DEPLOY_VERSION)"
-# The envelope pair makes the deploy emit its manifest slice — the profile generator's input.
-(cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \
-  GOOGLE_CLIENT_ID_SANDBOX="${GOOGLE_CLIENT_ID_SANDBOX:-local-sandbox-google-client-id}" \
-  MANIFEST_SLICE_PATH="$BACKEND_DIR/.deploy-state/sandbox/manifest-slice.json" \
-  DEPLOY_SOURCE_COMMIT="$(git rev-parse HEAD)" \
-  pnpm run:deploy -n sandbox --version "$DEPLOY_VERSION") > "$LOG_DIR/obsidion-deploy.log" 2>&1 || {
+# The run emits its manifest slice at $ENVELOPE_JSON — the profile generator's input.
+(cd "$SANDBOX_ENV_DIR" && MANIFEST_SLICE_PATH="$ENVELOPE_JSON" \
+  pnpm deploy:contracts --version "$DEPLOY_VERSION") > "$LOG_DIR/obsidion-deploy.log" 2>&1 || {
   echo "obsidion deploy failed (see $LOG_DIR/obsidion-deploy.log)"; exit 1; }
 # The obsidion contracts come from the envelope the deploy just wrote; the oxide token is
 # oxide's, reached through its manifest (the envelope cannot express it by design).
@@ -348,7 +346,7 @@ say "obsidion contracts OK"
 # a deposit, so it runs beside the service launcher, bridging from its own anvil key (index 6) so
 # its L1 nonces never race another signer.
 fund_resolver() {
-  (cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \
+  (cd "$SANDBOX_ENV_DIR" && \
     pnpm oxide:sandbox:fund-resolver \
       --l1PrivateKey "$(cast wallet private-key 'test test test test test test test test test test test junk' 6)") \
     > "$LOG_DIR/fund-resolver.log" 2>&1
@@ -408,7 +406,7 @@ else
   # building the app and booting PXE — so its startup overlaps that instead of preceding it. The
   # sweeper is still a hard requirement: e2e/support/global-setup.ts blocks on it before any spec
   # runs. This short probe only catches a runner that died on the spot.
-  RELAYER_BIN="$REPO_ROOT/packages/backend/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"
+  RELAYER_BIN="$SANDBOX_ENV_DIR/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"
   if [ "${SANDBOX_UP_SERIAL:-0}" = "1" ]; then
     say "waiting for the oxide relayer"
     tries=$(( ${RELAYER_BOOT_SECS:-1200} / 5 ))
@@ -442,7 +440,7 @@ if [ "$TICKER" = "1" ]; then
     say "block ticker already running"
   else
     say "starting L2 block ticker (empty tx every ~10s; sweeps/messages ripen without it)"
-    (cd "$BACKEND_DIR" && nohup pnpm sandbox:drive-blocks > "$LOG_DIR/drive-blocks.log" 2>&1 &)
+    (cd "$SANDBOX_ENV_DIR" && nohup pnpm sandbox:drive-blocks > "$LOG_DIR/drive-blocks.log" 2>&1 &)
   fi
 else
   say "block ticker disabled (--no-ticker): self-driving flows only; avoids chain-clock midnight drift"
@@ -452,7 +450,7 @@ fi
 CONFIG_DIR="$BACKEND_DIR/config-service"
 PROFILE_DIR="$CONFIG_DIR/generated"
 say "generating sandbox config profile"
-(cd "$CONFIG_DIR" && pnpm generate:sandbox) > "$LOG_DIR/config-profile.log" 2>&1 || {
+(cd "$CONFIG_DIR" && pnpm generate:sandbox --envelope "$ENVELOPE_JSON") > "$LOG_DIR/config-profile.log" 2>&1 || {
   echo "sandbox profile generation failed (see $LOG_DIR/config-profile.log)"; exit 1; }
 
 if port_in_use 8083; then

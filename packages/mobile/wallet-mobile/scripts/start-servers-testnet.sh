@@ -1,6 +1,7 @@
 #!/bin/bash
 # Start all backend services for testnet development (local servers, remote chains)
-# Requires: docker (for postgres), ADMIN_SECRET_KEY in backend/.env
+# Requires: docker (for postgres) and ADMIN_SECRET_KEY in oidc-jwk-cron/.env. Launcher inputs such as
+# L1_RPC_URL_TESTNET come from the repo-root .env; each service reads its own .env.
 
 set -e
 
@@ -18,11 +19,6 @@ load_env_file() {
 }
 
 load_env_file "$REPO_ROOT/.env"
-ROOT_L1_RPC_URL_TESTNET="${L1_RPC_URL_TESTNET:-}"
-load_env_file "$BACKEND_DIR/.env"
-if [ -z "${L1_RPC_URL_TESTNET:-}" ] && [ -n "$ROOT_L1_RPC_URL_TESTNET" ]; then
-  L1_RPC_URL_TESTNET="$ROOT_L1_RPC_URL_TESTNET"
-fi
 
 NETWORK="testnet"
 AZTEC_NODE_URL="${AZTEC_NODE_URL:-https://v4.testnet.rpc.aztec-labs.com}"
@@ -48,7 +44,7 @@ if [ -z "${L1_RPC_URL_TESTNET:-}" ] && [ -n "${L1_RPC_URL:-}" ] && [ "$L1_RPC_UR
 fi
 if [ -z "${L1_RPC_URL_TESTNET:-}" ]; then
   echo "Error: L1_RPC_URL_TESTNET is required for testnet ENS/relayer services."
-  echo "Set it to a Sepolia Ethereum RPC URL in .env or packages/backend/.env."
+  echo "Set it to a Sepolia Ethereum RPC URL in the repo-root .env."
   echo "Do not use the Aztec node URL here; AZTEC_NODE_URL is already $AZTEC_NODE_URL."
   exit 1
 fi
@@ -61,12 +57,8 @@ echo ""
 
 # 1. Start PostgreSQL
 echo "Starting PostgreSQL..."
-(cd "$BACKEND_DIR" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
+(cd "$BACKEND_DIR/account-service" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
 sleep 2
-
-# 2. Create account-service DB if needed
-echo "Ensuring DB tables exist..."
-(docker exec -i ens-gateway-db psql -U postgres -c "CREATE DATABASE account_service" 2>/dev/null) || echo "  account_service DB already exists"
 
 echo ""
 echo "Starting services..."
@@ -82,7 +74,7 @@ done
 
 sleep 1
 
-# 3. Config service — serves the committed profiles/staging-v5.json, so a device
+# 2. Config service — serves the committed profiles/staging-v5.json, so a device
 # build can boot in profile mode against the same document staging publishes.
 (cd "$REPO_ROOT" && pnpm build:config-client) || {
   echo "@obsidion/config-client build failed"
@@ -109,13 +101,18 @@ curl -sf -m 3 "$CONFIG_PROFILE_URL" >/dev/null 2>&1 || {
 # the profile served above. Set ENABLED_SERVICES=domain,paymaster,bundler for the
 # full a1 path.
 PID_ACCOUNT=
-if [ -z "${OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY:-}" ] && [ -z "${OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN:-}" ]; then
-  echo "  (account-service skipped — set OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY or _KMS_KEY_ARN to enable)"
+# account-service reads the key from its own .env, so either source enables it.
+has_domain_owner_key() {
+  [ -n "${OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY:-}${OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN:-}" ] ||
+    grep -qE '^OXIDE_ACCOUNT_DOMAIN_OWNER_(PRIVATE_KEY|KMS_KEY_ARN)=.+' "$BACKEND_DIR/account-service/.env" 2>/dev/null
+}
+if ! has_domain_owner_key; then
+  echo "  (account-service skipped — set OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY or _KMS_KEY_ARN in account-service/.env to enable)"
 elif [ "${ALLOW_TEST_MODE:-}" != "true" ]; then
   echo "  (account-service skipped — export ALLOW_TEST_MODE=true to run the test-mode signer against Sepolia)"
 else
   (cd "$BACKEND_DIR/account-service" && \
-    DATABASE_URL="postgresql://postgres:postgres@localhost:5433/account_service" \
+    DATABASE_URL="postgresql://postgres:postgres@localhost:5432/account_service" \
     pnpm db:migrate >/dev/null 2>&1 || true; \
     PORT=5060 \
     IS_TEST_MODE=true \
@@ -124,14 +121,12 @@ else
     CONFIG_PROFILE_URL="$CONFIG_PROFILE_URL" \
     CONFIG_EXPECTED_PROFILE_ID="$CONFIG_EXPECTED_PROFILE_ID" \
     NETWORK="$NETWORK" \
-    OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY="${OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY:-}" \
-    OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN="${OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN:-}" \
-    DATABASE_URL="postgresql://postgres:postgres@localhost:5433/account_service" \
+    DATABASE_URL="postgresql://postgres:postgres@localhost:5432/account_service" \
     pnpm exec tsx app.ts) &
   PID_ACCOUNT=$!
 fi
 
-# 4. Start the OIDC JWK sync cron in background (boots from the profile served above)
+# 3. Start the OIDC JWK sync cron in background (boots from the profile served above)
 (cd "$BACKEND_DIR/oidc-jwk-cron" && \
   NETWORK=$NETWORK \
   AZTEC_NODE_URL=$AZTEC_NODE_URL \

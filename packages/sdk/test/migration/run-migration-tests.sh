@@ -315,8 +315,8 @@ log "phase-2b: start relayer (l1-operations)"
 # Build the runtime copy through run.sh so its vendor-sha stamp guard runs: launching the binary
 # directly would silently use a runtime built from an older pin, and `l1-operations` is a mode only
 # newer pins know ("invalid relayer mode"). No-op when the stamp already matches vendor/oxide.
-"$REPO_ROOT/packages/backend/oxide-relayer/run.sh" --build-only
-RELAYER_BIN="$REPO_ROOT/packages/backend/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"
+"$REPO_ROOT/packages/tooling/sandbox-env/oxide-relayer/run.sh" --build-only
+RELAYER_BIN="$REPO_ROOT/packages/tooling/sandbox-env/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"
 L1_PRIVATE_KEY=0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6 \
   node "$RELAYER_BIN" run --deployment-env-manifest "$MANIFEST" --portal "$(jq -r '.v4Portal' "$BROADCAST_STACK")" \
   --read-l1-rpc http://localhost:8545 --aztec-node http://localhost:8081 \

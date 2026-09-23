@@ -106,7 +106,7 @@ async function computeVkeyHash(vkey: Fr[]): Promise<Fr> {
 
 /**
  * Returns the packed YYYYMMDD date derived from the latest L2 block timestamp.
- * Mirrors `getChainDateInt` in packages/backend/test/fpc/utils.ts — sponsor_zk's
+ * Mirrors `getChainDateInt` in packages/tooling/l2-contracts-deployer/test/fpc/utils.ts — sponsor_zk's
  * `assert_fresh_app_attest_approval` reads the anchor block header timestamp, so
  * tests must derive `date` from the chain, not the wall clock, to avoid flakes at
  * UTC midnight or against simulated time.
@@ -279,7 +279,7 @@ export async function computeTpkMHash(secretKey: Fr): Promise<Fr> {
 /**
  * Build a ZKAppAttestFeePaymentMethod for the sponsor_zk entrypoint.
  *
- * Mirrors packages/backend/test/fpc/ObsidionFPC/sponsorZk.integration.test.ts:
+ * Mirrors packages/tooling/l2-contracts-deployer/test/fpc/ObsidionFPC/sponsorZk.integration.test.ts:
  *  - selector is derived from the live contract signature via FunctionSelector.fromSignature
  *  - date is supplied by the caller (use getChainDateInt(node) to match the anchor block)
  *  - tpk_m_hash defaults to the proof's public input; the on-chain check enforces that

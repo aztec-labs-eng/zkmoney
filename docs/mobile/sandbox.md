@@ -46,13 +46,13 @@ curl -s -X POST http://localhost:8080 \
 Deploy and configure the local Oxide-owned contracts, then write the generated sandbox manifest and service env files:
 
 ```sh
-pnpm --prefix packages/backend oxide:sandbox:deploy
+pnpm --prefix packages/tooling/sandbox-env oxide:sandbox:deploy
 ```
 
 This writes:
 
 - `packages/backend/config-service/generated/oxide/sandbox.json` for `/oxide/sandbox.json` (schema 4, one entry per portal, label `sandbox`; the sandbox relayer and the sandbox profile pin the portal written to `oxide-relayer/.env.sandbox` as `OXIDE_PORTAL`).
-- `packages/backend/*/.env.sandbox` files consumed by local services.
+- A `.env.sandbox` beside each local service that reads one (account-service, and the sandbox-env stand-ins).
 - Local registry fallback slots for older readers.
 - A local Oxide `Registry` resolver record owned by the relayer key, matching the manifest pool, deposit fee store, resolver gateway URL, and deterministic resolver-service L2 sender account.
 - A node-published (not just PXE-registered) canonical `SponsoredFPC`, at the same deterministic address every consumer computes locally. `aztec start --local-network` never node-publishes it, unlike the stock Aztec sandbox — but resolver-service's SIPA broadcaster builds its own ephemeral PXE and resolves the FPC via `node.getContract`, so a PXE-only registration isn't visible to it; without the node-level publish, every funded SIPA fails to broadcast with `SponsoredFPC instance not registered at 0x...`.
@@ -62,7 +62,7 @@ These are per-sandbox outputs. `sandbox.json` is gitignored and should not be co
 If you deployed before this fix landed and already have a running sandbox you don't want to redeploy, publish just the FPC in place:
 
 ```sh
-pnpm --prefix packages/backend oxide:sandbox:publish-fpc
+pnpm --prefix packages/tooling/sandbox-env oxide:sandbox:publish-fpc
 ```
 
 Then restart `resolver-service` (it caches a failed init attempt and won't retry on its own; see Troubleshooting).
@@ -72,15 +72,14 @@ Then restart `resolver-service` (it caches a failed init attempt and won't retry
 Deploy Obsidion's own contracts into the local sandbox registry — `sponsorFPC`, `oidcKeyRegistry`, and `claimFpc`. The run always walks the whole contract graph, fee-juice funding included — there is no per-contract scoping and no force flag; the on-chain inventory decides what actually deploys.
 
 ```sh
-GOOGLE_CLIENT_ID_SANDBOX=local-sandbox-google-client-id \
-pnpm --prefix packages/backend run:deploy -n sandbox
+pnpm --prefix packages/tooling/sandbox-env deploy:contracts
 ```
 
-The command writes its manifest-slice envelope to `packages/backend/.deploy-state/sandbox/manifest-slice.json` — per-sandbox output, gitignored.
+The command writes its manifest-slice envelope to `packages/tooling/l2-contracts-deployer/.deploy-state/sandbox/manifest-slice.json` — per-sandbox output, gitignored.
 
 The deploy's `fund:*` steps top up `sponsorFPC` (and the other FPCs) with fee-juice whenever a balance is below threshold, so no separate funding pass exists. That balance serves backend-originated spending; the app cannot reach `sponsorFPC` as a fee payer (see the note at the top of this guide).
 
-Re-run the full deploy whenever Anvil/Aztec restarts — idempotency is against the chain (addresses are deterministic in artifact, config, and slot, and the on-chain inventory decides what deploys), so a fresh chain redeploys everything and a live one no-ops. The app reads addresses from the sandbox config profile, which is generated from the deploy's envelope — after a fresh deploy, regenerate it (`pnpm --prefix packages/backend/config-service generate:sandbox`, or just re-run the launcher, which does it every run); config-service re-reads the document per request, so no service restart or app rebuild is needed beyond that.
+Re-run the full deploy whenever Anvil/Aztec restarts — idempotency is against the chain (addresses are deterministic in artifact, config, and slot, and the on-chain inventory decides what deploys), so a fresh chain redeploys everything and a live one no-ops. The app reads addresses from the sandbox config profile, which is generated from the deploy's envelope — after a fresh deploy, regenerate it (`pnpm --prefix packages/backend/config-service generate:sandbox --envelope <that envelope>`, or just re-run the launcher, which does it every run); config-service re-reads the document per request, so no service restart or app rebuild is needed beyond that.
 
 ## Start Backend Services
 
@@ -105,7 +104,7 @@ scripts/dev-env/start-servers-sandbox.sh --with-enclave
 
 Pass `--force-deploy` to redeploy the oxide stack even if the generated oxide manifest already exists (e.g. after restarting Anvil/Aztec from a clean state — a fresh L1 has none of the previously-deployed contracts, so the old manifest is stale and every service will fail to reach them).
 
-Every launcher run verifies the committed `resolver_circuit` pin (`scripts/build-oxide-resolver-circuit.sh`, idempotent on the vendor sha — the pinned vk + verifier are committed, so it checks their consistency rather than compiling); the first run additionally does a one-time out-of-tree yarn build for `resolver-service` and `oxide-relayer` (see `packages/backend/oxide-relayer/run.sh`'s header comment for why — a pnpm/yarn dual `@aztec/foundation` realm breaks `instanceof` checks at runtime). The mock enclave itself needs no such build: `@oxide/tee-enclave` is already pnpm-buildable (`scripts/build-oxide-tee.mjs`) and `tee-proxy` has zero runtime dependencies, so both run directly via `tsx` in the same realm as the rest of the backend.
+Every launcher run verifies the committed `resolver_circuit` pin (`scripts/build-oxide-resolver-circuit.sh`, idempotent on the vendor sha — the pinned vk + verifier are committed, so it checks their consistency rather than compiling); the first run additionally does a one-time out-of-tree yarn build for `resolver-service` and `oxide-relayer` (see `packages/tooling/sandbox-env/oxide-relayer/run.sh`'s header comment for why — a pnpm/yarn dual `@aztec/foundation` realm breaks `instanceof` checks at runtime). The mock enclave itself needs no such build: `@oxide/tee-enclave` is already pnpm-buildable (`scripts/build-oxide-tee.mjs`) and `tee-proxy` has zero runtime dependencies, so both run directly via `tsx` in the same realm as the rest of the backend.
 
 **Enclave identity is not persistent.** `EnclaveSession.create()` mints fresh keys every boot, so the launcher registers the enclave fresh on every `--with-enclave` run — restarting the mock enclave always requires re-registration, and there is nothing to "resume": if registration fails partway (attestation staged on L1 but the L2 consume didn't land), the launcher kills and restarts the enclave once (fresh keys sidestep the `AlreadyRegistered` revert a same-key retry would hit) before giving up and exiting.
 
@@ -127,10 +126,10 @@ curl -s http://localhost:5071/health   # --with-enclave only
 ## Fund a SIPA Deposit Address
 
 MetaMask does not need a local custom network for sandbox smoke. After the app shows a SIPA deposit
-address, mint local L1 sandbox tokens and transfer them to that SIPA from the backend helper:
+address, mint local L1 sandbox tokens and transfer them to that SIPA from the sandbox-env helper:
 
 ```sh
-pnpm --prefix packages/backend oxide:sandbox:fund-sipa --sipa 0xSipaAddress --amount 1000
+pnpm --prefix packages/tooling/sandbox-env oxide:sandbox:fund-sipa --sipa 0xSipaAddress --amount 1000
 ```
 
 The helper reads `config-service/generated/oxide/sandbox.json` (pass `--manifestPath` for another band's file),
@@ -226,7 +225,7 @@ If a sponsored userOp (e.g. onboarding) fails on-chain (the client's receipt pol
 
 If the resolver-service's SIPA watcher logs `broadcast failed ... SponsoredFPC instance not registered` on every retry even after publishing the FPC (`oxide:sandbox:publish-fpc` above), restart resolver-service — its broadcaster caches a failed init attempt (`initPromise ??= this.init()`) and will keep retrying against the same missing state forever rather than re-checking.
 
-If a backend-originated L2 transaction fails with `Insufficient fee payer balance`, `sponsorFPC`'s fee-juice balance ran dry — re-run `pnpm --prefix packages/backend run:deploy -n sandbox` (its `fund:*` steps refill any FPC below threshold; see "Deploy Obsidion Sandbox Registry Contracts") and retry. This is an Aztec L2 error: an L1 ERC-4337 userOp failure is a separate path, funded through the L1 paymaster. An app send never reaches it either — it stops earlier at fee resolution.
+If a backend-originated L2 transaction fails with `Insufficient fee payer balance`, `sponsorFPC`'s fee-juice balance ran dry — re-run `pnpm --prefix packages/tooling/sandbox-env deploy:contracts` (its `fund:*` steps refill any FPC below threshold; see "Deploy Obsidion Sandbox Registry Contracts") and retry. This is an Aztec L2 error: an L1 ERC-4337 userOp failure is a separate path, funded through the L1 paymaster. An app send never reaches it either — it stops earlier at fee resolution.
 
 If tapping "Create Link" (paylink) fails with `Payment service not initialized`, `oidcKeyRegistry` never deployed successfully — `usePaylinkEmail`'s `PaylinkService` construction is gated on `oidcKeyRegistryAddress` resolving, and it silently stays `null` forever if the contract isn't node-visible (no error surfaces in the UI; check the served sandbox profile's `oidcKeyRegistry` entry at `http://localhost:8083/profiles/sandbox.json`, or just redeploy — it's idempotent). This gate blocks both email *and* direct paylink creation, since the confirm handler checks it before branching. A deploy re-run re-checks `oidcKeyRegistry`. Note that paylink creation cannot currently complete regardless, since it is an L2 transaction — see the note at the top of this guide.
 

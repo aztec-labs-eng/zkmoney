@@ -22,7 +22,6 @@ import { parseManifestEnvelope } from "./manifestSliceSchema.js"
 const PACKAGE_ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "..")
 const BACKEND_DIR = resolve(PACKAGE_ROOT, "..")
 
-export const DEFAULT_ENVELOPE_PATH = join(BACKEND_DIR, ".deploy-state/sandbox/manifest-slice.json")
 export const DEFAULT_MANIFEST_PATH = join(PACKAGE_ROOT, "generated/oxide/sandbox.json")
 export const DEFAULT_ACCOUNT_SERVICE_ENV = join(BACKEND_DIR, "account-service/.env.sandbox")
 export const DEFAULT_OUTPUT_DIR = join(PACKAGE_ROOT, "generated")
@@ -263,7 +262,7 @@ function parseArgs(argv: string[]): {
   manifestPath: string
   outDir: string
 } {
-  let envelopePath = DEFAULT_ENVELOPE_PATH
+  let envelopePath: string | undefined
   let manifestPath = DEFAULT_MANIFEST_PATH
   let outDir = DEFAULT_OUTPUT_DIR
   for (let i = 0; i < argv.length; i++) {
@@ -274,6 +273,7 @@ function parseArgs(argv: string[]): {
     else if (arg === "--out-dir") outDir = argv[++i]
     else throw new Error(`unknown argument: ${arg}`)
   }
+  if (!envelopePath) throw new Error("--envelope <path> is required: the sandbox deploy's envelope")
   return { envelopePath, manifestPath, outDir }
 }
 
