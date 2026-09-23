@@ -66,6 +66,7 @@ import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp, shortAddr } from "../format"
+import { contactDisplayName } from "../../features/contacts/contactsView"
 import {
   buildActivityRows,
   depositRowAmount,
@@ -335,7 +336,7 @@ export function RequestRow({
       avatar={
         row.contactTag ? (
           <GradientInitialAvatar
-            name={row.contactTag}
+            name={row.counterparty.replace(/^@/, "")}
             colors={avatarColors(row.contactTag)}
             size={44}
           />
@@ -557,8 +558,15 @@ export function useActivityEntries(): ActivityEntriesState {
   )
   const requestRows = useMemo(
     () =>
-      buildRequestRows(withoutAnsweredRequests(requests, transactions), Date.now(), sipaRecords),
-    [requests, transactions, sipaRecords],
+      buildRequestRows(withoutAnsweredRequests(requests, transactions), Date.now(), sipaRecords).map(
+        (row) => {
+          const contact = row.contactTag ? directory.lookup(row.contactTag) : undefined
+          return contact ? { ...row, counterparty: contactDisplayName(contact) } : row
+        },
+      ),
+    // directory is a fresh object each render; contacts is the state that actually feeds lookup.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [requests, transactions, sipaRecords, directory.contacts],
   )
   const paidLinkRows = useMemo(
     () => buildPaidLinkRows(requests, sipaRecords, transactions),

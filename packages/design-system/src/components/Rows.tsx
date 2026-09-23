@@ -73,9 +73,7 @@ export function ContactRow({ tag, name, isL1 = false, colors, onClick, avatarSty
   // An L2 contact saves under its tag, or its messaging address before the tag resolves.
   const hasLabel = isL1
     ? !!label && label !== "External Wallet"
-    : !!label &&
-      label.replace(/^@/, "").replace(/\.zk\.money$/i, "").toLowerCase() !== handle.toLowerCase() &&
-      !/^0x[0-9a-f]+$/i.test(label)
+    : !!label && label !== handle && !/^0x[0-9a-f]+$/i.test(label)
   const title = hasLabel ? label! : isL1 ? tag : `@${handle}`
   const subtitle = isL1 ? (hasLabel ? tag : "Ethereum wallet") : hasLabel ? `@${handle}.zk.money` : "zk.money"
   const initialSource = hasLabel ? label! : tag.replace(/^@/, "")

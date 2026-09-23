@@ -36,6 +36,7 @@ import {
   type CreatorLinkAction,
 } from "../../features/paylink/creatorLinkActions"
 import { usdFigure } from "../format"
+import { contactDisplayName } from "../../features/contacts/contactsView"
 
 export { DETECTING_AMOUNT }
 
@@ -220,13 +221,13 @@ function paylinkLabel(action: string): string {
 }
 
 function sendLabel(to: string | undefined, contact: ContactRow | undefined): string {
-  if (contact) return contact.name
+  if (contact) return contactDisplayName(contact)
   if (!to) return "Unknown"
   return validateAddress(to) ? truncateMiddle(to, 15) : to
 }
 
 function receiveLabel(from: string | undefined, contact: ContactRow | undefined): string {
-  if (contact) return contact.name
+  if (contact) return contactDisplayName(contact)
   if (isZeroAddress(from)) return "Faucet"
   if (!from || validateAddress(from)) return "Private Money"
   return from

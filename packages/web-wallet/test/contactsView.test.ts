@@ -170,8 +170,12 @@ describe("renamed zk.money contacts", () => {
     expect(l2ContactHeader(l2("Harry B"))).toEqual({ title: "Harry B", subtitle: "@harry.zk.money" })
   })
 
-  it("reads the tag, a tag-shaped name, or a messaging address as no rename", () => {
-    for (const name of ["harry", "@Harry", "harry.zk.money", "  ", "0x" + "c".repeat(40)]) {
+  it("counts a case-only change as a rename", () => {
+    expect(l2ContactHeader(l2("Harry"))).toEqual({ title: "Harry", subtitle: "@harry.zk.money" })
+  })
+
+  it("reads the tag, a blank name, or a messaging address as no rename", () => {
+    for (const name of ["harry", " harry ", "  ", "0x" + "c".repeat(40)]) {
       expect(l2ContactLabel(l2(name))).toBeUndefined()
       expect(l2ContactHeader(l2(name))).toEqual({ title: "@harry", subtitle: ".zk.money" })
     }
