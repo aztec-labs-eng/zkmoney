@@ -20,7 +20,7 @@ import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
   type ClaimFpcRailPolicy,
   type ClassWitnessInput,
-  computeIntentsOnlySignatureHash,
+  computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../../src/feePaymentMethod/index.js"
 import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOperation.js"
@@ -154,7 +154,11 @@ describe("ClaimFPC one-tx first send (subscribe + TEE op folded)", () => {
         await accountContract.methods.authorize_intents(padIntentHashes([pullIntent])).request()
       ).calls[0]!
       const combinedWitness = await userAuthProvider.createAuthWit(
-        await computeIntentsOnlySignatureHash([pullIntent]),
+        await computeIntentsOnlyAuthWitHash(
+          user.getAddress(),
+          { chainId: user.getChainId(), version: user.getVersion() },
+          [pullIntent],
+        ),
       )
 
       const createOp = await buildSponsoredTeeOperation(

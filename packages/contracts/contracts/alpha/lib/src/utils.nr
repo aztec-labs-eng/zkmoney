@@ -5,7 +5,7 @@ use aztec::{
         constants::{DOM_SEP__SIGNATURE_PAYLOAD, DOM_SEP__TX_NULLIFIER},
         hash::poseidon2_hash_with_separator,
         address::AztecAddress,
-        traits::Hash,
+        traits::{FromField, Hash},
     },
 };
 
@@ -36,6 +36,17 @@ pub fn set_as_fee_payer(context: &mut PrivateContext, fee_payment_method: u8) {
 /// emits the same nullifier and is rejected.
 pub fn push_tx_nonce_nullifier(context: &mut PrivateContext, tx_nonce: Field) {
     context.push_nullifier_unsafe(poseidon2_hash_with_separator([tx_nonce], DOM_SEP__TX_NULLIFIER));
+}
+
+/// The outer hash the account's signature covers: the inner signature payload bound to this
+/// account, chain id and rollup version, as upstream accounts sign it.
+pub fn compute_signed_message_hash(context: &mut PrivateContext, inner_hash: Field) -> Field {
+    compute_authwit_message_hash(
+        context.this_address(),
+        context.chain_id(),
+        context.version(),
+        inner_hash,
+    )
 }
 
 pub fn compute_combined_payloads_and_intents_hash(
@@ -85,4 +96,31 @@ pub fn compute_intents_hash_from_inner_hash(context: &mut PrivateContext, inner_
     assert(intent_hash_exists, "requested intent_hash not found in capsule");
 
     compute_intents_hash(capsuled_intent_hashes)
+}
+
+// =============================================
+// TESTS
+// =============================================
+
+/// `compute_authwit_message_hash(0x1234, 31337, 1, 0xabc)`. The SDK pins the same value over
+/// `computeOuterAuthWitHash`, so the two sides agree on argument order and separator.
+global SIGNED_MESSAGE_VECTOR: Field = 0x2ca23d1f9e552b59f588bd5d060d0208869f813ca982298eadbc462930218933;
+
+#[test]
+fn test_signed_message_vector() {
+    let account = AztecAddress::from_field(0x1234);
+    let computed = compute_authwit_message_hash(account, 31337, 1, 0xabc);
+    assert(computed == SIGNED_MESSAGE_VECTOR, "signed message vector drifted");
+}
+
+#[test]
+fn test_signed_message_binds_account_chain_and_version() {
+    let account = AztecAddress::from_field(0x1234);
+    let base = compute_authwit_message_hash(account, 31337, 1, 0xabc);
+    let other_account = compute_authwit_message_hash(AztecAddress::from_field(0x1235), 31337, 1, 0xabc);
+    let other_chain = compute_authwit_message_hash(account, 31338, 1, 0xabc);
+    let other_version = compute_authwit_message_hash(account, 31337, 2, 0xabc);
+    assert(other_account != base, "account must change the signed message");
+    assert(other_chain != base, "chain id must change the signed message");
+    assert(other_version != base, "version must change the signed message");
 }

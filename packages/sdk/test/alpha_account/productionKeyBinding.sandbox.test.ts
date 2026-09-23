@@ -31,7 +31,7 @@ import {
 } from "../../src/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import {
-  computeIntentsOnlySignatureHash,
+  computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../../src/feePaymentMethod/sponsoredCall.js"
 import { TIMEOUT } from "../utils/index.js"
@@ -96,7 +96,7 @@ async function authorizeThrough(
   const intents = padIntentHashes([Fr.random()])
   const innerWitness = await innerSigner
     .provider()
-    .createAuthWit(await computeIntentsOnlySignatureHash(intents))
+    .createAuthWit(await computeIntentsOnlyAuthWitHash(from, await wallet.getChainInfo(), intents))
   const artifact = await ContractService.getInstance().getArtifactForContract(
     DEFAULT_CONTRACTS.obsidionAccountAlpha,
   )

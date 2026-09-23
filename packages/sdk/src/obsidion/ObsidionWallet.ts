@@ -1272,14 +1272,8 @@ export class ObsidionWallet extends BaseWallet {
     const type = this.accountTypes.get(from.toString()) ?? "alpha"
 
     if (type === "alpha") {
-      const nodeInfo = await this.node.getNodeInfo()
       const stubAuth = new StubAlphaAuthProvider()
-      const entrypoint = new ObsidionAccountEntrypoint(
-        from,
-        stubAuth,
-        nodeInfo.l1ChainId,
-        nodeInfo.rollupVersion,
-      )
+      const entrypoint = new ObsidionAccountEntrypoint(from, stubAuth)
       return new BaseAccount(entrypoint, stubAuth, completeAddress)
     }
     if (type === "schnorr") {

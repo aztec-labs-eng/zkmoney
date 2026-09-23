@@ -46,7 +46,7 @@ import {
   claimFpcCallGas,
   buildClaimSubscribePayload,
   claimFpcSponsoredFee,
-  computeIntentsOnlySignatureHash,
+  computeIntentsOnlyAuthWitHash,
   padIntentHashes,
   type ClaimFpcRailPolicy,
   type ClassWitnessInput,
@@ -105,6 +105,14 @@ import { buildTokenOperationCall } from "../../src/services/tokenOperationCall.j
 
 const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
 const NAME_HASH = toBytes(keccak256(toBytes("grego-tee")))
+
+/** The message `authorize_intents` verifies for `account`. */
+const intentsAuthWitHash = (account: ObsidionAccount, intents: Fr[]) =>
+  computeIntentsOnlyAuthWitHash(
+    account.getAddress(),
+    { chainId: account.getChainId(), version: account.getVersion() },
+    intents,
+  )
 
 describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () => {
   let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
@@ -177,7 +185,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         innerCalls: [authorizeCall],
         classWitnesses: [accountWitness],
         combinedAuthWitness: await userAuthProvider.createAuthWit(
-          await computeIntentsOnlySignatureHash([]),
+          await intentsAuthWitHash(user, []),
         ),
         gate: nameClaimGate(witness),
       })
@@ -240,7 +248,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         await accountContract.methods.authorize_intents(padIntentHashes([pullIntent])).request()
       ).calls[0]!
       const createWitness = await userAuthProvider.createAuthWit(
-        await computeIntentsOnlySignatureHash([pullIntent]),
+        await intentsAuthWitHash(user, [pullIntent]),
       )
 
       const createOp = await buildSponsoredTeeOperation(
@@ -298,7 +306,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         await accountContract.methods.authorize_intents(padIntentHashes([claimIntent])).request()
       ).calls[0]!
       const claimWitness = await userAuthProvider.createAuthWit(
-        await computeIntentsOnlySignatureHash([claimIntent]),
+        await intentsAuthWitHash(user, [claimIntent]),
       )
       const claimOp = await buildSponsoredTeeOperation(
         { wallet, node },
@@ -453,7 +461,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
           accountCall: { call: createAuthCall, classWitness: accountWitness },
           intentHashes: [pullIntent],
           combinedAuthWitness: await userAuthProvider.createAuthWit(
-            await computeIntentsOnlySignatureHash([pullIntent]),
+            await intentsAuthWitHash(user, [pullIntent]),
           ),
         },
       )
@@ -528,7 +536,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
           accountCall: { call: claimAuthCall, classWitness: accountWitness },
           intentHashes: [claimIntent],
           combinedAuthWitness: await userAuthProvider.createAuthWit(
-            await computeIntentsOnlySignatureHash([claimIntent]),
+            await intentsAuthWitHash(user, [claimIntent]),
           ),
         },
       )
@@ -747,7 +755,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
             accountCall: { call: authCall, classWitness: accountWitness },
             intentHashes: [intentHash],
             combinedAuthWitness: await userAuthProvider.createAuthWit(
-              await computeIntentsOnlySignatureHash([intentHash]),
+              await intentsAuthWitHash(user, [intentHash]),
             ),
           },
         )
@@ -864,7 +872,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         innerCalls: [emptyAuth],
         classWitnesses: [batchWitness],
         combinedAuthWitness: await batchAuthProvider.createAuthWit(
-          await computeIntentsOnlySignatureHash([]),
+          await intentsAuthWitHash(batchUser, []),
         ),
         gate: nameClaimGate(witness),
       })
@@ -922,7 +930,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
             accountCall: { call: accountCall, classWitness: batchWitness },
             intentHashes: [intent],
             combinedAuthWitness: await batchAuthProvider.createAuthWit(
-              await computeIntentsOnlySignatureHash([intent]),
+              await intentsAuthWitHash(batchUser, [intent]),
             ),
             teeUnsignedInteractions: [interaction],
           },

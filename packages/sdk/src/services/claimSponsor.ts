@@ -18,8 +18,9 @@ import {
 } from "@obsidion/contracts"
 
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import type { ChainInfo } from "@aztec/entrypoints/interfaces"
 import {
-  computeIntentsOnlySignatureHash,
+  computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../feePaymentMethod/sponsoredCall.js"
 import type { AlphaAuthProvider } from "../obsidion/alpha/auth/AlphaAuthProvider.js"
@@ -145,6 +146,7 @@ export async function authorizeSponsoredBatch(
   user: AztecAddress,
   authProvider: Pick<AlphaAuthProvider, "createAuthWit">,
   ownIntents: Fr[],
+  chainInfo: ChainInfo,
 ): Promise<{
   accountCall: { call: FunctionCall; classWitness: ClassWitnessInput }
   intentHashes: Fr[]
@@ -153,7 +155,7 @@ export async function authorizeSponsoredBatch(
   // The signature first: on the web it is a passkey assertion that has to land inside the click's
   // user-activation window, before anything slow.
   const combinedAuthWitness = await authProvider.createAuthWit(
-    await computeIntentsOnlySignatureHash(ownIntents),
+    await computeIntentsOnlyAuthWitHash(user, chainInfo, ownIntents),
   )
   const accountCall = await buildAccountBatchCall(wallet, contractService, user, ownIntents)
   return { accountCall, intentHashes: ownIntents, combinedAuthWitness }
@@ -276,10 +278,7 @@ export async function linkChainInfo(
   return { chainId: Number(info.l1ChainId), rollupVersion: Number(info.rollupVersion) }
 }
 
-/** Chain binding fields for authwit intent hashes. */
-export async function chainInfoFields(
-  wallet: ObsidionWallet,
-): Promise<{ chainId: Fr; version: Fr }> {
-  const info = await wallet.node.getNodeInfo()
-  return { chainId: new Fr(info.l1ChainId), version: new Fr(info.rollupVersion) }
+/** Chain binding fields for authwit hashes: the wallet's cached snapshot, which its tx contexts use. */
+export function chainInfoFields(wallet: ObsidionWallet): Promise<ChainInfo> {
+  return wallet.getChainInfo()
 }

@@ -1369,6 +1369,7 @@ export class PaylinkService extends ServiceBase {
       user,
       account.getAuthProvider(),
       [intentHash],
+      { chainId, version },
     )
     const op = await buildSponsoredTeeOperation(
       {
@@ -1627,6 +1628,7 @@ export class PaylinkService extends ServiceBase {
       user,
       account.getAuthProvider(),
       intentHashes,
+      { chainId, version },
     )
     // The voucher is the escrow's note, so the escrow pays; the account still authorizes.
     const payer = options?.voucher ? instance.address : user
@@ -1724,6 +1726,7 @@ export class PaylinkService extends ServiceBase {
       user,
       account.getAuthProvider(),
       [refundIntentHash],
+      { chainId, version },
     )
     const op = await buildSponsoredTeeOperation(
       {
