@@ -57,9 +57,11 @@ import {
   peekTicketSignup,
 } from "../paylink/claimStash"
 import { linkIdentity } from "../paylink/linkIdentity"
+import { loadTicketSignupAccount, saveTicketSignupAccount } from "../paylink/ticketSignupAccount"
 import {
   boundTicketSignup,
   ticketActivation,
+  ticketSignupCommitted,
   ticketHoldNotice,
 } from "../paylink/ticketContinuation"
 import {
@@ -305,11 +307,27 @@ export function OnboardingScreen({
   const [fromPaylink] = useState(
     () => ticketSignup && Boolean(peekTicketSignup()) && !passkeyEntry && !routeHandle,
   )
+  const [resumingTicket] = useState(() => {
+    try {
+      const ticket = fromPaylink ? peekTicketSignup() : null
+      return (
+        ticket !== null &&
+        loadTicketSignupAccount(config.rpId, linkIdentity(ticket.fragment)) !== null
+      )
+    } catch {
+      // The click reports an unreadable binding; rendering must still allow the visitor to exit.
+      return false
+    }
+  })
   const [leftoverTag] = useState(() => getPendingStore().current()?.tag)
   // Its terms and receipts must not price the hand-off's tag either, so the live read filters too.
   const ownRecord = (open: PendingRegistrationRecord | null) =>
     passkeyEntry && open && open.tag !== routeHandle ? null : open
-  const [openRecord] = useState(() => (fromPaylink ? null : ownRecord(getPendingStore().current())))
+  const [openRecord] = useState(() => {
+    const ticket = fromPaylink ? peekTicketSignup() : null
+    if (ticket && !ticketSignupCommitted(ticket.fragment)) return null
+    return ownRecord(getPendingStore().current())
+  })
   const [mock] = useState(mockOnboarding)
   const [step, setStepState] = useState<Step>(
     () =>
@@ -646,8 +664,8 @@ export function OnboardingScreen({
   }
 
   /**
-   * "Create account": mint a fresh passkey — same front-core path as mobile — then claim. A
-   * nameless identity already owns the root passkey: assert it, pinned to the identity's account,
+   * A new ticket signup creates a passkey; an interrupted one recovers only its bound account.
+   * Ordinary signup can reuse a nameless identity, pinned to the identity's account,
    * instead of minting a second one — the claimed name must land on the account that entered. With
    * no identity at all, a key this tab still holds for a passkey with a record (a signup that died
    * between its commit and its account record) reuses that account the same way, with no ceremony.
@@ -661,6 +679,27 @@ export function OnboardingScreen({
     const namelessAddress = identity && !identity.handle ? identity.address : undefined
     retryRef.current = createAccountStep
     return acquireAndClaim(async (gen, signal) => {
+      const ticket = fromPaylink ? peekTicketSignup() : null
+      if (fromPaylink && !ticket)
+        throw new Error("Open your payment link again to continue signup.")
+      const ticketId = ticket ? linkIdentity(ticket.fragment) : undefined
+      if (ticketId) {
+        const prior = loadTicketSignupAccount(config.rpId, ticketId)
+        if (prior) {
+          if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
+          const keys = await reusePasskeyAccount(
+            obsidionWallet,
+            prior.l2Address,
+            { credentialId: prior.credentialId },
+            gate,
+            signal,
+          )
+          if (gen === opGen.current) setObsidionAccount(keys.account)
+          return keys
+        }
+      }
+      // Ordinary signup can recover its existing account. A new ticket signup requires creation;
+      // a cached key or nameless identity alone does not select its recipient account.
       // The cache is proved against the account it names before it is handed back.
       const fromCache = async () => {
         const cached = await getAuthService()?.recoverFromCache?.()
@@ -679,11 +718,11 @@ export function OnboardingScreen({
       // Resuming continues the signup this session committed, so its own key goes first: an
       // identity left behind by another account, named or not, must not pin the passkey to that
       // account's address.
-      if (resuming) {
+      if (!fromPaylink && resuming) {
         const keys = await fromCache()
         if (keys) return keys
       }
-      if (namelessAddress) {
+      if (!fromPaylink && namelessAddress) {
         if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
         // The identity's own passkey is the one the session pointers name; a browser with several
         // roots must not be pinned to the newest. A session with no passkey opens the chooser; only
@@ -701,14 +740,14 @@ export function OnboardingScreen({
       }
       // A stored identity normally means this browser has an account already, so a fresh signup
       // must not adopt a cached key instead.
-      if (!identity && !resuming) {
+      if (!fromPaylink && !identity && !resuming) {
         const keys = await fromCache()
         if (keys) return keys
       }
       // Resuming a signup means the passkey exists; with nothing here naming its account, the
       // recovery screen is where it is found again. Creating one would mint a second credential
       // and a second account, leaving the reservation behind.
-      if (resuming) {
+      if (!fromPaylink && resuming) {
         go(handle ? `/enter?handle=${encodeURIComponent(handle)}` : "/enter")
         // Abandon this attempt the way a cancel does, so leaving raises nothing and leaves no
         // spinner behind. Throwing is the only way out of an acquire that produces no keys.
@@ -727,7 +766,16 @@ export function OnboardingScreen({
       const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, handle, undefined, {
         route,
       })
-      return collectOnboardingKeys(account)
+      const keys = await collectOnboardingKeys(account)
+      if (ticketId) {
+        const credentialId = getActiveCredentialId()
+        if (!credentialId) throw new Error("The new passkey was not saved. Try signing in again.")
+        saveTicketSignupAccount(config.rpId, ticketId, {
+          credentialId,
+          l2Address: keys.account.getAddress().toString(),
+        })
+      }
+      return keys
     }, "create")
   }
 
@@ -2149,7 +2197,7 @@ export function OnboardingScreen({
             ? fromPaylink
               ? "Using your paylink..."
               : "Preparing deposit address..."
-            : passkeyEntry
+            : passkeyEntry || resumingTicket
             ? "Confirming with your passkey..."
             : "Creating your passkey..."
         }
@@ -2162,7 +2210,9 @@ export function OnboardingScreen({
         <PrimaryGradientButton
           title={
             fromPaylink
-              ? "Create account with passkey"
+              ? resumingTicket
+                ? "Continue with your passkey"
+                : "Create account with passkey"
               : termsTotalLabel
               ? `Deposit ${termsTotalLabel}`
               : "Deposit to register"

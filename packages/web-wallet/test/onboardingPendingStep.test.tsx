@@ -4,6 +4,11 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { AccountStorage, PendingRegistrationStore, SIPADepositStore } from "@obsidion/front-core"
+import {
+  loadTicketSignupAccount,
+  saveTicketSignupAccount,
+} from "../src/features/paylink/ticketSignupAccount"
+import { setActiveCredentialId } from "../src/platform/storage/activeStorage"
 import { askedTotal } from "../src/features/onboarding/registrationAsk"
 import {
   DEPOSIT_TERMS_PENDING,
@@ -634,7 +639,10 @@ beforeEach(async () => {
   h.scheduleFails = false
   h.scheduleReads = 0
   h.tuple = { registry: "0x00000000000000000000000000000000000000e4" }
-  h.createAccount.mockResolvedValue(fakeAccount)
+  h.createAccount.mockImplementation(async () => {
+    setActiveCredentialId("new-ticket-passkey")
+    return fakeAccount
+  })
   h.collectOnboardingKeys.mockResolvedValue(fakeKeys)
   h.reusePasskeyAccount.mockResolvedValue(fakeKeys)
   // The default hand-off holds no bridge material: the attempt made with no tap is refused, and
@@ -3619,13 +3627,155 @@ describe("deposit terms step — before any passkey prompt", () => {
       await click("Claim tag")
       expect(container.textContent).toContain("Welcome taga!")
       expect(container.textContent).not.toContain("Deposit")
-      await click("Create account with passkey")
+      await click(
+        button("Continue with your passkey")
+          ? "Continue with your passkey"
+          : "Create account with passkey",
+      )
     }
     const pendingClaim = (claim: unknown, recordOver: Partial<PendingRegistrationRecord> = {}) =>
       h.claimTag.mockImplementation(async (tag: string) => {
         await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag, ...recordOver }))
         return { kind: "pending", claim, oxideAccount: ACCOUNT }
       })
+
+    it("a clean ticket signup creates a passkey and binds it to this link", async () => {
+      ticketStash({ amount: 20n * ONE })
+      h.getAuthService.mockReturnValue({ recoverFromCache: async () => undefined })
+      pendingClaim(TICKET_CLAIM)
+      await walkToPasskey()
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+      expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
+      expect(h.claimTag).toHaveBeenCalledTimes(1)
+      expect(loadTicketSignupAccount("localhost", "id:paylink-frag")).toEqual({
+        credentialId: "new-ticket-passkey",
+        l2Address: L2_ADDRESS,
+      })
+    })
+
+    it.each([false, true])(
+      "a new ticket signup ignores an unrelated account, nameless identity=%s",
+      async (nameless) => {
+        ticketStash({ amount: 20n * ONE })
+        if (nameless) saveWalletIdentity({ address: L2_ADDRESS, claimedAt: 1 })
+        const recoverFromCache = vi.fn(async () => ({
+          credentialId: "previous-account-passkey",
+          expectedAddress: L2_ADDRESS,
+        }))
+        h.getAuthService.mockReturnValue({ recoverFromCache })
+        pendingClaim(TICKET_CLAIM)
+        await walkToPasskey()
+        expect(h.createAccount).toHaveBeenCalledTimes(1)
+        expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
+        expect(recoverFromCache).not.toHaveBeenCalled()
+        expect(h.claimTag).toHaveBeenCalledTimes(1)
+      },
+    )
+
+    it("a failed ticket signup recovers its own passkey after the wizard remounts", async () => {
+      ticketStash({ amount: 20n * ONE })
+      h.claimTag.mockRejectedValueOnce(new Error("account service unavailable"))
+      await walkToPasskey()
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+      expect(getPendingStore().current()).toBeNull()
+      await act(async () => root.unmount())
+      root = createRoot(container)
+      sessionStorage.clear()
+      ticketStash({ amount: 20n * ONE })
+      pendingClaim(TICKET_CLAIM)
+      await walkToPasskey()
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+      expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
+        h.aztec.obsidionWallet,
+        L2_ADDRESS,
+        { credentialId: "new-ticket-passkey" },
+        expect.any(Function),
+        expect.any(AbortSignal),
+      )
+      expect(h.claimTag).toHaveBeenCalledTimes(2)
+    })
+
+    it("another ticket's saved account does not replace creation", async () => {
+      ticketStash()
+      saveTicketSignupAccount("localhost", "id:another-link", {
+        credentialId: "other-ticket-passkey",
+        l2Address: L2_ADDRESS,
+      })
+      pendingClaim(TICKET_CLAIM)
+      await walkToPasskey()
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+      expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
+    })
+
+    it("an unreadable saved binding fails without creating or claiming", async () => {
+      ticketStash()
+      localStorage.setItem("obsidion.ticket-signup.account:localhost:id:paylink-frag", "broken")
+      await walkToPasskey()
+      expect(h.createAccount).not.toHaveBeenCalled()
+      expect(h.claimTag).not.toHaveBeenCalled()
+      expect(container.textContent).toContain("account could not be read")
+    })
+
+    it("a binding from another RP does not select the ticket's passkey", async () => {
+      ticketStash()
+      saveTicketSignupAccount("another-rp", "id:paylink-frag", {
+        credentialId: "other-rp-passkey",
+        l2Address: L2_ADDRESS,
+      })
+      pendingClaim(TICKET_CLAIM)
+      await walkToPasskey()
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+      expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
+    })
+
+    it("a refused bound passkey neither creates another account nor redeems the ticket", async () => {
+      ticketStash()
+      saveTicketSignupAccount("localhost", "id:paylink-frag", {
+        credentialId: "ticket-passkey",
+        l2Address: L2_ADDRESS,
+      })
+      h.reusePasskeyAccount.mockRejectedValueOnce(new PasskeyMismatchError())
+      await walkToPasskey()
+      expect(h.createAccount).not.toHaveBeenCalled()
+      expect(h.claimTag).not.toHaveBeenCalled()
+      expect(container.textContent).toContain("isn't the passkey")
+    })
+
+    it("the same ticket resumes its committed registration without choosing a new account", async () => {
+      ticketStash()
+      await seedRecord({ tag: "taga" })
+      saveRegistrationTerms({
+        account: ACCOUNT,
+        tag: "taga",
+        deadline: Math.floor(Date.now() / 1000) + 7200,
+        fee: String(ONE / 2n),
+        minDeposit: "0",
+        feeWaived: true,
+        paylinkFunded: true,
+        paylinkId: "id:paylink-frag",
+      })
+      await render("/claim")
+      await settleReads()
+      expect(container.textContent).not.toContain("Choose your")
+      expect(container.textContent).toContain("@taga")
+      expect(h.createAccount).not.toHaveBeenCalled()
+      expect(h.claimTag).not.toHaveBeenCalled()
+    })
+
+    it("a named identity prevents the generic cache shortcut", async () => {
+      ticketStash({ amount: 20n * ONE })
+      saveWalletIdentity({ handle: "previous-tag", address: L2_ADDRESS, claimedAt: 1 })
+      const recoverFromCache = vi.fn(async () => ({
+        credentialId: "previous-account-passkey",
+        expectedAddress: L2_ADDRESS,
+      }))
+      h.getAuthService.mockReturnValue({ recoverFromCache })
+      pendingClaim(TICKET_CLAIM)
+      await walkToPasskey()
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+      expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
+      expect(recoverFromCache).not.toHaveBeenCalled()
+    })
 
     it("tickets paused before the redeem: the signup goes on at the signed price and keeps the link for Home", async () => {
       ticketStash({ amount: 20n * ONE })

@@ -37,6 +37,9 @@ import { signOutNow } from "../src/features/identity/signOut"
 
 const h = vi.hoisted(() => ({
   sign: vi.fn(),
+  redeem: vi.fn(),
+  registeredOwner: vi.fn(),
+  heldName: vi.fn(),
   derive: vi.fn(),
   buildSweep: vi.fn(),
   send: vi.fn(),
@@ -60,13 +63,16 @@ vi.mock("@obsidion/front-core", async (original) => ({
   resolveStoredCredentialId: async () => "cred-demo",
   createOxideL1Reader: () => ({
     predictAccountAddress: async () => OWNER,
-    readUserAddress: async () => zeroAddress,
-    readNameOf: async () => `0x${"00".repeat(32)}`,
+    readUserAddress: h.registeredOwner,
+    readNameOf: h.heldName,
     readAccountMetadataRegistry: h.metadataRegistry,
     getUserOpHash: async () => `0x${"77".repeat(32)}`,
     // The account has no code yet, so consent signs with the bootstrap key.
     getCode: async () => undefined,
   }),
+}))
+vi.mock("../src/features/onboarding/goldenTicket", () => ({
+  redeemGoldenTicketForLink: h.redeem,
 }))
 vi.mock("@obsidion/sdk", async (original) => ({
   ...(await original<object>()),
@@ -204,6 +210,9 @@ beforeEach(async () => {
   await saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt: 1 })
   recordDepositAdmission(old, 5n * DAI)
   h.sign.mockResolvedValue(claim())
+  h.redeem.mockReset().mockResolvedValue({ status: "created" })
+  h.registeredOwner.mockReset().mockResolvedValue(zeroAddress)
+  h.heldName.mockReset().mockResolvedValue(`0x${"00".repeat(32)}`)
   h.cut.mockResolvedValue(0n)
   h.metadataRegistry.mockResolvedValue(OWNER)
   h.balance.mockResolvedValue(0n)
@@ -892,4 +901,67 @@ describe("refund then restart the earned registration", () => {
       expect(h.broadcast).not.toHaveBeenCalled()
     },
   )
+})
+
+describe("ticket redemption after registration preflight", () => {
+  const ticket = {
+    fragment: "ticket-link",
+    schedule: { fee: "500000000000000000", minDeposit: "0" },
+  }
+  const register = () =>
+    claimTag("demo", keys, h.config, {} as never, undefined, false, undefined, undefined, ticket)
+
+  it("does not redeem when the account already owns another tag", async () => {
+    h.heldName.mockResolvedValue(HASH)
+    await expect(register()).rejects.toThrow("this passkey already claimed another tag")
+    expect(h.redeem).not.toHaveBeenCalled()
+    expect(h.sign).not.toHaveBeenCalled()
+    expect(h.derive).not.toHaveBeenCalled()
+  })
+
+  it("does not redeem when the requested tag already belongs to another account", async () => {
+    h.registeredOwner.mockResolvedValue(NEW)
+    await expect(register()).rejects.toThrow("@demo is already taken")
+    expect(h.redeem).not.toHaveBeenCalled()
+    expect(h.sign).not.toHaveBeenCalled()
+  })
+
+  it("does not redeem again when this account already registered the requested tag", async () => {
+    h.registeredOwner.mockResolvedValue(OWNER)
+    await expect(register()).resolves.toMatchObject({ kind: "custody", confirmed: true })
+    expect(h.redeem).not.toHaveBeenCalled()
+    expect(h.sign).not.toHaveBeenCalled()
+  })
+
+  it("leaves the ticket untouched when the account's registered name cannot be read", async () => {
+    h.heldName.mockRejectedValue(new Error("L1 unavailable"))
+    await expect(register()).rejects.toThrow("L1 unavailable")
+    expect(h.redeem).not.toHaveBeenCalled()
+    expect(h.sign).not.toHaveBeenCalled()
+  })
+
+  it("redeems after checking the account and before requesting its fee quote", async () => {
+    h.redeem.mockImplementation(async () => {
+      expect(h.registeredOwner).toHaveBeenCalledTimes(1)
+      expect(h.heldName).toHaveBeenCalledTimes(1)
+      expect(h.sign).not.toHaveBeenCalled()
+      return { status: "created" }
+    })
+    await expect(register()).resolves.toMatchObject({ kind: "pending" })
+    expect(h.redeem).toHaveBeenCalledTimes(1)
+    expect(h.sign).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not request paid terms when redemption fails", async () => {
+    h.redeem.mockRejectedValueOnce(new Error("ticket_spent"))
+    await expect(register()).rejects.toThrow("ticket_spent")
+    expect(h.sign).not.toHaveBeenCalled()
+    expect(h.derive).not.toHaveBeenCalled()
+  })
+
+  it("preserves the paused-ticket outcome so the wizard can explain the paid quote", async () => {
+    h.redeem.mockResolvedValue({ status: "unavailable" })
+    await expect(register()).resolves.toMatchObject({ kind: "pending", ticketUnavailable: true })
+    expect(h.sign).toHaveBeenCalledTimes(1)
+  })
 })

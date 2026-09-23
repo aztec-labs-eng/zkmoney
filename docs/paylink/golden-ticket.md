@@ -254,6 +254,8 @@ forwarded email link may redeem its ticket (the funds stay behind the zkJWT); on
   instead, and only a confirmed `null` (none configured, or paused) starts the ordinary signup.
   Leaving the page before the tag is claimed, by Close or by navigation, drops the
   ticket intent (nothing is committed yet) and keeps the link stashed for an ordinary claim on Home.
+- **Passkey selection.** A new ticket signup creates a new passkey. It does not select an account from a generic key cache or a nameless wallet identity. Once creation finishes, the browser saves the credential ID and L2 address against the secret-free paylink ID and RP in localStorage, before any redemption. An interrupted attempt for the same link recovers that specific account; a different link creates its own. The binding survives closing the wizard or browser. A link already bound to a pending registration opens that registration's pending step. Campaign handoff and ordinary account recovery keep their own selection rules.
+- **Registration preflight.** The wallet checks the requested name and the selected account's existing registered name before redeeming the ticket. A taken name, an account that already owns another name, or a failed L1 read leaves the ticket unspent. Redemption then runs immediately before the NameClaim request so the quote includes the ticket entitlement.
 - **Subject.** Every account-service call the signup makes carries the bootstrap subject as `keyId`,
   including in test mode where the HTTP gate is a pass-through. The ticket's entitlement and the
   NameClaim are then keyed by the same subject.

@@ -1101,7 +1101,7 @@ export async function claimTag(
   replacedRecord?: PendingRegistrationRecord,
   ticket: TicketSignupStash | null = null,
 ): Promise<ClaimTagOutcome> {
-  const redemption = await redeemLinkedGoldenTicket(keys, config, wallet, ticket)
+  let ticketUnavailable = false
   let entry: PendingRegistrationRecord["refundedEntry"]
   if (refundedRecord) {
     if (
@@ -1182,6 +1182,10 @@ export async function claimTag(
   const accountService = deps.accountService
   deps.accountService = {
     signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
+      // The session checks the name and account on L1 before requesting terms. Redeeming here
+      // avoids spending a ticket on an account that already owns a name or on a taken name.
+      ticketUnavailable =
+        (await redeemLinkedGoldenTicket(keys, config, wallet, ticket)) === "unavailable"
       const claim = await accountService.signDomain(...args)
       if (requireEarnedQuote || refundedRecord)
         assertEarnedQuote(claim.terms, await currentFpcFundingCut().catch(() => undefined))
@@ -1240,7 +1244,7 @@ export async function claimTag(
         oxideAccount: result.oxideAccount,
         claim: result.claim,
         broadcastDone: result.broadcastDone,
-        ...(redemption === "unavailable" ? { ticketUnavailable: true as const } : {}),
+        ...(ticketUnavailable ? { ticketUnavailable: true as const } : {}),
       }
     }
   }
