@@ -72,6 +72,7 @@ import {
   syncSipaDeposits,
   SIPADepositStore,
   upsertDepositL1WalletContact,
+  WalletSyncCoordinator,
   type SIPADepositRecord,
   type SipaDepositSyncResult,
 } from "@obsidion/front-core"
@@ -1142,6 +1143,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       node: wallet.node as never,
       broadcaster: broadcaster as never,
       tokenService,
+      refreshBalance: () => WalletSyncCoordinator.refresh(),
       store: this.store,
       tuple,
       recipient: keys.account.getAddress(),

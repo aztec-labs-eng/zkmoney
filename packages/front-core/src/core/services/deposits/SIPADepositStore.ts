@@ -65,6 +65,11 @@ export interface SIPADepositRecord {
   phase: SIPADepositPhase
   /** ms epoch when the record was created. */
   startTime: number
+  /**
+   * Created from a discovered note with no local record: history replayed onto this device rather
+   * than an address it handed out. Such a record gets no fresh-broadcast scan window.
+   */
+  replayed?: boolean
   /** ms epoch when the record reached a terminal phase. */
   endTime?: number
   /** Incremented on each reorg demote; stale forward writes carry an older epoch. */
