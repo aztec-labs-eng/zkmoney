@@ -5,9 +5,11 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { AccountStorage, PendingRegistrationStore, SIPADepositStore } from "@obsidion/front-core"
 import {
+  beginTicketSignupAccount,
+  completeTicketSignupAccount,
   loadTicketSignupAccount,
   loadTicketSignupAttempt,
-  beginTicketSignupAccount,
+  restartTicketSignupAccount,
   saveTicketSignupAccount,
 } from "../src/features/paylink/ticketSignupAccount"
 import { setActiveCredentialId } from "../src/platform/storage/activeStorage"
@@ -3671,28 +3673,62 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(h.claimTag).toHaveBeenCalledTimes(1)
     })
 
-    it("a same-wizard retry resumes a committed registration without signing another claim", async () => {
+    /** The session writes its checkpoint the way `claimTag` does, then dies before the outcome. */
+    const interruptedAfterCheckpoint = () =>
+      h.claimTag.mockImplementationOnce(
+        async (
+          tag: string,
+          _keys: unknown,
+          _config: unknown,
+          _wallet: unknown,
+          _onStage: unknown,
+          earned: unknown,
+          _refunded: unknown,
+          _replaced: unknown,
+          ticket: unknown,
+        ) => {
+          await seedRecord({ tag })
+          saveRegistrationTerms(
+            realOxideOnboarding.checkpointRegistrationTerms(ACCOUNT, tag, TICKET_CLAIM as never, {
+              earnedExpected: earned === true,
+              ticket: ticket as never,
+            }),
+          )
+          throw new Error("interrupted after checkpoint")
+        },
+      )
+
+    it("a same-wizard retry resumes a registration interrupted after its checkpoint without signing another claim", async () => {
       ticketStash()
-      h.claimTag.mockImplementationOnce(async () => {
-        await seedRecord({ tag: "taga" })
-        saveRegistrationTerms({
-          account: ACCOUNT,
-          tag: "taga",
-          deadline: Math.floor(Date.now() / 1000) + 7200,
-          fee: String(ONE / 2n),
-          minDeposit: "0",
-          feeWaived: true,
-          paylinkFunded: true,
-          paylinkId: "id:paylink-frag",
-        })
-        throw new Error("interrupted after checkpoint")
-      })
+      interruptedAfterCheckpoint()
       await walkToPasskey()
       expect(button("claim-tag")).toBeTruthy()
       await click("claim-tag")
       expect(container.textContent).toContain("@taga")
       expect(button("claim-tag")).toBeUndefined()
       expect(h.createAccount).toHaveBeenCalledTimes(1)
+      expect(h.claimTag).toHaveBeenCalledTimes(1)
+    })
+
+    it("a reopen after the checkpoint resumes the bound registration without another proof or claim", async () => {
+      ticketStash()
+      interruptedAfterCheckpoint()
+      await walkToPasskey()
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+      expect(h.claimTag).toHaveBeenCalledTimes(1)
+      await act(async () => root.unmount())
+      root = createRoot(container)
+      sessionStorage.clear()
+      ticketStash()
+      ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+      await getPendingStore().load()
+      await render("/claim")
+      await settleReads()
+      expect(container.textContent).toContain("@taga")
+      expect(container.textContent).not.toContain("Choose your")
+      expect(button("Continue with your passkey")).toBeUndefined()
+      expect(h.createAccount).toHaveBeenCalledTimes(1)
+      expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
       expect(h.claimTag).toHaveBeenCalledTimes(1)
     })
 
@@ -3758,6 +3794,33 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(button("Create another passkey")).toBeTruthy()
       expect(h.createAccount).not.toHaveBeenCalled()
       expect(h.claimTag).not.toHaveBeenCalled()
+    })
+
+    it("a stale tab cannot restart an attempt another tab already restarted", async () => {
+      ticketStash()
+      const first = beginTicketSignupAccount("localhost", "id:paylink-frag", "taga")
+      await render("/claim")
+      await settleReads()
+      expect(button("Create another passkey")).toBeTruthy()
+      // Another tab restarts the same attempt and opens its own ceremony.
+      restartTicketSignupAccount("localhost", "id:paylink-frag", first.attemptId)
+      const second = beginTicketSignupAccount("localhost", "id:paylink-frag", "taga")
+      await click("Create another passkey")
+      expect(h.createAccount).not.toHaveBeenCalled()
+      expect(h.claimTag).not.toHaveBeenCalled()
+      expect(loadTicketSignupAttempt("localhost", "id:paylink-frag")).toEqual(second)
+      expect(container.textContent).toContain("restarted in another tab")
+      expect(button("Create another passkey")).toBeTruthy()
+      // The other tab's ceremony completes and binds the account this link continues with.
+      completeTicketSignupAccount("localhost", "id:paylink-frag", second.attemptId, {
+        credentialId: "other-tab-passkey",
+        l2Address: L2_ADDRESS,
+      })
+      expect(loadTicketSignupAccount("localhost", "id:paylink-frag")).toEqual({
+        credentialId: "other-tab-passkey",
+        l2Address: L2_ADDRESS,
+        tag: "taga",
+      })
     })
 
     it("resumes ticket A and pins status checks when an unrelated record is newer", async () => {

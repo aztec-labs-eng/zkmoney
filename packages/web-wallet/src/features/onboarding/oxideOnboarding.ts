@@ -63,7 +63,10 @@ import {
   readRegistrationSchedule,
   resolveBeneficiary,
   saveRegistrationTerms,
+  wireTermsFundTicket,
+  type RegistrationTerms,
 } from "./registrationTerms"
+import { linkIdentity } from "../paylink/linkIdentity"
 import {
   archiveReplacedRegistration,
   forgetReplacedRegistration,
@@ -1090,6 +1093,35 @@ export async function redeemLinkedGoldenTicket(
   return "redeemed"
 }
 
+/**
+ * What a registration checkpoint makes durable beside its record: the quote, and the link whose
+ * ticket the quote honours. A reopen finds the registration this link funds by that identity, and
+ * never proves or claims again for it.
+ */
+export function checkpointRegistrationTerms(
+  account: string,
+  tag: string,
+  claim: NameClaimResponse,
+  opts: { earnedExpected: boolean; ticket: TicketSignupStash | null },
+): RegistrationTerms {
+  const link =
+    opts.ticket && wireTermsFundTicket(claim.terms) ? linkIdentity(opts.ticket.fragment) : undefined
+  return {
+    account,
+    tag,
+    deadline: Number(claim.deadline),
+    ...(claim.terms
+      ? {
+          fee: claim.terms.fee,
+          minDeposit: claim.terms.minDeposit,
+          feeWaived: claim.terms.reduced === true,
+        }
+      : {}),
+    ...(opts.earnedExpected ? { earnedExpected: true } : {}),
+    ...(link ? { paylinkFunded: true, paylinkId: link } : {}),
+  }
+}
+
 export async function claimTag(
   handle: string,
   keys: OnboardingKeys,
@@ -1197,19 +1229,12 @@ export async function claimTag(
   // record whose stored terms would otherwise still price the address it replaced.
   deps.onCheckpoint = async (record) => {
     if (!quoted) return
-    saveRegistrationTerms({
-      account: record.account,
-      tag: handle,
-      deadline: Number(quoted.deadline),
-      ...(quoted.terms
-        ? {
-            fee: quoted.terms.fee,
-            minDeposit: quoted.terms.minDeposit,
-            feeWaived: quoted.terms.reduced === true,
-          }
-        : {}),
-      ...(requireEarnedQuote ? { earnedExpected: true } : {}),
-    })
+    saveRegistrationTerms(
+      checkpointRegistrationTerms(record.account, handle, quoted, {
+        earnedExpected: requireEarnedQuote,
+        ticket,
+      }),
+    )
   }
   const result = await startOxideRegistrationSession(deps)
   switch (result.status) {

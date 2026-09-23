@@ -2309,7 +2309,11 @@ export function OnboardingScreen({
           onClick={() => {
             if (ticketFragment && isTicketSignupCreating(ticketAttempt)) {
               try {
-                restartTicketSignupAccount(config.rpId, linkIdentity(ticketFragment))
+                restartTicketSignupAccount(
+                  config.rpId,
+                  linkIdentity(ticketFragment),
+                  ticketAttempt.attemptId,
+                )
                 setTicketAttempt(null)
               } catch (err) {
                 try {

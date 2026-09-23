@@ -95,10 +95,20 @@ export function completeTicketSignupAccount(
   saveTicketSignupAccount(rpId, paylinkId, { ...account, tag: attempt.tag })
 }
 
-/** Only an attempt that never saved an account can be explicitly restarted. */
-export function restartTicketSignupAccount(rpId: string, paylinkId: string): void {
-  if (!isTicketSignupCreating(loadTicketSignupAttempt(rpId, paylinkId)))
+/**
+ * Only the interrupted attempt the caller saw can be explicitly restarted. One another tab began
+ * since may be mid-ceremony there, and a binding saved since is the account to continue with.
+ */
+export function restartTicketSignupAccount(
+  rpId: string,
+  paylinkId: string,
+  attemptId: string,
+): void {
+  const attempt = loadTicketSignupAttempt(rpId, paylinkId)
+  if (attempt !== null && !isTicketSignupCreating(attempt))
     throw new Error("This signup already has an account. Continue with its passkey.")
+  if (attempt === null || attempt.attemptId !== attemptId)
+    throw new Error("This signup attempt was restarted in another tab. Continue there.")
   localStorage.removeItem(keyFor(rpId, paylinkId))
 }
 

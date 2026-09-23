@@ -34,6 +34,7 @@ import {
 } from "../src/features/identity/admission"
 import { saveWalletIdentity } from "../src/features/identity/walletIdentity"
 import { signOutNow } from "../src/features/identity/signOut"
+import { ticketSignupRegistration } from "../src/features/paylink/ticketContinuation"
 
 const h = vi.hoisted(() => ({
   sign: vi.fn(),
@@ -73,6 +74,10 @@ vi.mock("@obsidion/front-core", async (original) => ({
 }))
 vi.mock("../src/features/onboarding/goldenTicket", () => ({
   redeemGoldenTicketForLink: h.redeem,
+}))
+// Fake fragments never decode; the checkpoint only needs a stable identity for one.
+vi.mock("../src/features/paylink/linkIdentity", () => ({
+  linkIdentity: (fragment: string) => `id:${fragment}`,
 }))
 vi.mock("@obsidion/sdk", async (original) => ({
   ...(await original<object>()),
@@ -963,5 +968,38 @@ describe("ticket redemption after registration preflight", () => {
     h.redeem.mockResolvedValue({ status: "unavailable" })
     await expect(register()).resolves.toMatchObject({ kind: "pending", ticketUnavailable: true })
     expect(h.sign).toHaveBeenCalledTimes(1)
+  })
+
+  /** The tab dies right after the checkpoint: the consent read that follows it never answers. */
+  const closeTabAfterCheckpoint = () =>
+    h.metadataRegistry.mockRejectedValueOnce(new Error("tab closed after the checkpoint"))
+
+  it("keeps the link on the checkpoint, so a reopen resumes without another proof or claim", async () => {
+    h.sign.mockResolvedValue({ ...claim(), terms: { ...claim().terms, ticket: true } })
+    closeTabAfterCheckpoint()
+    await expect(register()).rejects.toThrow("tab closed after the checkpoint")
+    expect(h.redeem).toHaveBeenCalledTimes(1)
+    expect(h.sign).toHaveBeenCalledTimes(1)
+    expect(getPendingStore().get(OWNER)).toMatchObject({
+      sipaAddress: NEW,
+      phase: "awaiting_deposit",
+    })
+    expect(loadRegistrationTerms(OWNER, "demo")).toMatchObject({
+      feeWaived: true,
+      paylinkFunded: true,
+      paylinkId: "id:ticket-link",
+    })
+    // What the reopened wizard resumes by, pinned to the account the ticket bound.
+    expect(ticketSignupRegistration("ticket-link", L2)?.account).toBe(OWNER)
+    expect(ticketSignupRegistration("ticket-link", `0x${"99".repeat(32)}`)).toBeNull()
+  })
+
+  it("binds no link to a checkpoint whose quote does not honour the ticket", async () => {
+    h.redeem.mockResolvedValue({ status: "unavailable" })
+    closeTabAfterCheckpoint()
+    await expect(register()).rejects.toThrow("tab closed after the checkpoint")
+    expect(getPendingStore().get(OWNER)).toMatchObject({ sipaAddress: NEW })
+    expect(loadRegistrationTerms(OWNER, "demo")).not.toHaveProperty("paylinkId")
+    expect(ticketSignupRegistration("ticket-link", L2)).toBeNull()
   })
 })
