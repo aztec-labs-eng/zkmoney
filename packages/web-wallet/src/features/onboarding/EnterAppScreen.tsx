@@ -59,6 +59,7 @@ import {
 } from "../../platform/auth/WebPasskeyIdentityMap"
 import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { peekClaimStash } from "../paylink/claimStash"
+import { hasConnectStash } from "../contacts/connectReceive"
 import {
   BY_TAG_FAILURE_CODES,
   diagnoseMiss,
@@ -252,6 +253,7 @@ export function EnterAppScreen() {
   // A stashed paylink is why most visitors reach this screen. Say so, so the passkey prompt reads
   // as the step between them and the money rather than an unexplained interruption.
   const [claimPending] = useState(() => !!peekClaimStash())
+  const [connectPending] = useState(() => hasConnectStash())
   const [error, setError] = useState<string>()
   // `name` is the error's stable name (`"error"` for anything the policy did not raise).
   const [refusal, setRefusal] = useState<Refusal>()
@@ -1097,6 +1099,11 @@ export function EnterAppScreen() {
             <IosFloorNotice />
             {claimPending && (
               <p className="ww-paylink-summary__caption">Your payment is waiting to be claimed.</p>
+            )}
+            {connectPending && (
+              <p className="ww-paylink-summary__caption">
+                Once you're in, you can add the contact someone shared with you.
+              </p>
             )}
             <OnboardingSpinnerBody
               label="Signing in with passkey..."
