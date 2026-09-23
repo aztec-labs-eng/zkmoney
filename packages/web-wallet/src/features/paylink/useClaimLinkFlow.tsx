@@ -5,6 +5,7 @@ import {
   isPaylinkWindowRevert,
   useAztecContext,
   useContractServiceContext,
+  TxInFlightError,
 } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
@@ -107,7 +108,10 @@ async function runClaim(
     clearClaimStash(fragment)
     return txHash
   } catch (e) {
-    if (!(e instanceof EmailMismatchError)) {
+    if (e instanceof TxInFlightError) {
+      // The node has the claim: a reload must not re-offer Accept for a note this wallet spent.
+      clearClaimStash(fragment)
+    } else if (!(e instanceof EmailMismatchError)) {
       console.error("paylink claim failed", e)
       fireEvent("action_failed", { action: "paylink:claim", code: failureCode(e) })
     }
@@ -286,6 +290,14 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
         if (isPasskeyCancelled(e)) {
           progress.cancel()
           if (live()) setClaiming(false)
+          return
+        }
+        // The claim reached the node; offering Accept again would burn the note twice.
+        if (e instanceof TxInFlightError) {
+          progress.inFlight(e.txHash)
+          if (!live()) return
+          openNotificationsPanel()
+          onDone()
           return
         }
         progress.fail(claimFailureMessage(e))

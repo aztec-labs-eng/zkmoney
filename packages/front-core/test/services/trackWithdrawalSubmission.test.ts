@@ -2,10 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest"
 import { TxStatus, TxExecutionResult } from "@aztec/stdlib/tx"
 import { provingProgress, ProvingStage } from "@obsidion/proving-progress"
 import { WithdrawalStorage } from "../../src/core/services/bridge/WithdrawalStorage"
-import {
-  trackPaylinkSubmission,
-  isPaylinkSubmissionActive,
-} from "../../src/core/services/paylink/trackPaylinkSubmission"
+import { trackWithdrawalSubmission } from "../../src/core/services/bridge/WithdrawalTrackingService"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { resetSingleton } from "../__test-helpers__/resetSingleton"
 
@@ -29,7 +26,7 @@ beforeEach(async () => {
 it.each([TxStatus.DROPPED, TxStatus.PROVEN])(
   "does not recover unsuccessful receipt %s as pending",
   async (status) => {
-    const monitor = trackPaylinkSubmission(store, "test", "op")
+    const monitor = trackWithdrawalSubmission(store, "test", "op")
     try {
       provingProgress.emitStageStart(ProvingStage.Mining, "op", hash)
       const node = {
@@ -39,12 +36,11 @@ it.each([TxStatus.DROPPED, TxStatus.PROVEN])(
     } finally {
       await monitor.stop()
     }
-    expect(isPaylinkSubmissionActive("test")).toBe(false)
   },
 )
 
 it("keeps an ambiguous transport failure and ignores unrelated operations", async () => {
-  const monitor = trackPaylinkSubmission(store, "test", "op")
+  const monitor = trackWithdrawalSubmission(store, "test", "op")
   const node = {
     getTxReceipt: vi.fn(async () => {
       throw new Error("offline")
@@ -67,9 +63,8 @@ it("keeps an ambiguous transport failure and ignores unrelated operations", asyn
 
 it("does not fail a mined burn when persisting the broadcast hash fails", async () => {
   const patch = vi.spyOn(store, "patch").mockRejectedValueOnce(new Error("Storage unavailable"))
-  const monitor = trackPaylinkSubmission(store, "test", "op")
+  const monitor = trackWithdrawalSubmission(store, "test", "op")
   provingProgress.emitStageStart(ProvingStage.Mining, "op", hash)
   await expect(monitor.stop()).resolves.toBeUndefined()
   patch.mockRestore()
-  expect(isPaylinkSubmissionActive("test")).toBe(false)
 })
