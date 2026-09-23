@@ -95,9 +95,17 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
     daGas: 1664,
     l2Gas: 530900,
   },
+  "sponsor[paylink_direct.claim_to_l1,sipa_broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]": {
+    daGas: 2272,
+    l2Gas: 754951,
+  },
   "sponsor[paylink_email.claim_to_l1,oxide_token.publish_da]": {
     daGas: 1600,
     l2Gas: 735199,
+  },
+  "sponsor[paylink_email.claim_to_l1,sipa_broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]": {
+    daGas: 2272,
+    l2Gas: 789936,
   },
   "sponsor[sipa_broadcaster.broadcast_l1_operation_2k]": {
     daGas: 832,

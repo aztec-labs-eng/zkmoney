@@ -38,7 +38,7 @@ import {
 } from "../../src/index.js"
 import type { WithdrawalBroadcastOptions } from "../../src/services/withdrawalBroadcasts.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
+import { sendEmptyTxs, waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import type { ITEESigner } from "./tee/ITEESigner.js"
 import { registerTeeSigner, registerTeeSignerOnL1 } from "./tee/registerTeeSigner.js"
 import { generateTestAttestation } from "./tee/gen_test_attestation.js"
@@ -198,15 +198,25 @@ export async function l1DepositAndClaimPrivateBalance(params: {
 
   // The Deposit capsule is written under the recipient's scope, so the store simulation
   // runs with the recipient as `from` (claimSender only advances blocks for the L1->L2 message above).
-  await params.tokenContract
-    .withWallet(wallet)
-    .methods.store_deposit(
-      new Fr(event.leafIndex),
-      params.amount,
-      params.recipient,
-      params.sharedSecretFr,
-    )
-    .simulate({ from: params.recipient })
+  // The node reports the message before the PXE has synced the block that carries it; a store
+  // that cannot see it yet waits one more block and tries again.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await params.tokenContract
+        .withWallet(wallet)
+        .methods.store_deposit(
+          new Fr(event.leafIndex),
+          params.amount,
+          params.recipient,
+          params.sharedSecretFr,
+        )
+        .simulate({ from: params.recipient })
+      return
+    } catch (err) {
+      if (attempt >= 10 || !/No L1 to L2 message found/.test(String(err))) throw err
+      await sendEmptyTxs(wallet, claimSender, 1, feePaymentMethod)
+    }
+  }
 }
 
 export async function initializePortalAndRegisterTeeForOxideToken(params: {

@@ -1,9 +1,10 @@
 /**
  * The golden ticket end to end on one sandbox stack: a paylink recipient with no account proves the
- * link to a real account-service, gets the reduced schedule, claims on the link's voucher while the
- * same batch burns the sweep-fee floor to their registration SIPA, the withdrawal is finalized on L1,
- * the SIPA is swept, and the name lands in the registry. Nothing is mocked: the service runs
- * in-process over Postgres, the proof is real, the L1 contracts are the harness's registration stack.
+ * link to a real account-service, gets the reduced schedule, exits the link's whole escrow to their
+ * registration SIPA on the link's voucher, the withdrawal is finalized on L1, the SIPA is swept, the
+ * name lands in the registry and the rest of the payment comes back as an L2 deposit. Nothing is
+ * mocked: the service runs in-process over Postgres, the proof is real, the L1 contracts are the
+ * harness's registration stack.
  */
 import { execSync } from "node:child_process"
 import { readFileSync, readdirSync, rmSync } from "node:fs"
@@ -47,6 +48,7 @@ import {
   goldenTicketQuote,
   WITHDRAW_PROCESSOR_TIP,
 } from "@obsidion/core/constants"
+import { exitPaylinkWithVoucher } from "../../src/services/paylink/paylinkVoucher.js"
 import {
   buildClaimSubscribePayload,
   claimFpcSponsoredFee,
@@ -318,6 +320,7 @@ describe.skipIf(!dockerAvailable())(
         maxClaimAttempts: 5,
         registrationFee: 10n * 10n ** 18n,
         registrationMin: 5n * 10n ** 18n,
+        registrationSweepFee: sweepFee,
         entitlementsToken: "",
         // The earned schedule stays what the campaign quotes; the ticket buys its own, with no
         // minimum, out of the same cap.
@@ -362,7 +365,7 @@ describe.skipIf(!dockerAvailable())(
     })
 
     it(
-      "ticket → reduced terms → voucher claim burns the floor to the SIPA → finalize → sweep → registered",
+      "ticket → reduced terms → the whole escrow exits to the SIPA on the voucher → finalize → sweep → registered → the rest returns",
       async () => {
         const { node, contractService, teeSigner } = sandbox
         const publicClient = sandbox.oxideStack.publicClient
@@ -483,7 +486,7 @@ describe.skipIf(!dockerAvailable())(
           y: resolverPoint.y,
         })
         const day = epochDay((await publicClient.getBlock()).timestamp)
-        const resolution = await resolver.resolve(l2Address, day, 7)
+        const resolution = await resolver.resolve(l2Address, day, 7, EthAddress.fromString(owner))
         const beneficiary = privateKeyToAccount(CREATOR_BOOTSTRAP_PK).address
         const intent: RegistrationIntent = {
           owner,
@@ -510,7 +513,7 @@ describe.skipIf(!dockerAvailable())(
         const sipaArgs: SipaDeployArgs = {
           implementation,
           intentHash,
-          recoveryAddress: resolution.recoveryAddress.toString() as Address,
+          recoveryCommitment: resolution.recoveryCommitment.toString() as Hex,
           rollupVersion: sandbox.rollupVersion,
           resweepable: false,
         }
@@ -519,7 +522,7 @@ describe.skipIf(!dockerAvailable())(
           l1.sipaFactory,
           implementation,
           intentHash,
-          sipaArgs.recoveryAddress,
+          sipaArgs.recoveryCommitment,
           sandbox.rollupVersion,
           false,
         )
@@ -532,7 +535,7 @@ describe.skipIf(!dockerAvailable())(
           ),
         })
 
-        // 5. One voucher batch: set up the account, claim, burn the floor plus tip to the SIPA.
+        // 5. One voucher batch, no account call: the whole escrow exits to the SIPA with both tips.
         const svc = new PaylinkService(
           holder,
           fresh,
@@ -542,9 +545,9 @@ describe.skipIf(!dockerAvailable())(
           teeSigner,
         )
 
-        // The burn funds the whole round trip: the withdrawal's cut and tips, then the SIPA target
-        // the sweep needs, which is the fee, the return deposit's cut and the remainder that
-        // bridges back. Priced exactly as the wallet prices it.
+        // The note funds the whole round trip: the withdrawal's cut and tips come off on release,
+        // the fee and the return deposit's cut on the sweep, and the rest bridges back. The minimum
+        // the note must exceed is priced exactly as the wallet prices it.
         const fundingCut = (await publicClient.readContract({
           address: l1.tokenPortal,
           abi: OxidePortalAbi,
@@ -562,27 +565,35 @@ describe.skipIf(!dockerAvailable())(
           },
         )
         expect(quote.sipaTarget).toBe(sweepFee + fundingCut + GOLDEN_TICKET_BRIDGE_REMAINDER)
-        expect(quote.returned).toBe(GOLDEN_TICKET_BRIDGE_REMAINDER)
+        expect(PAYLINK_AMOUNT).toBeGreaterThan(quote.burn)
+        const sipaBalance =
+          PAYLINK_AMOUNT - WITHDRAW_PROCESSOR_TIP - GOLDEN_TICKET_PROVER_TIP - fundingCut
+        const returned = sipaBalance - BigInt(claim.terms.fee) - fundingCut
         console.log(
-          `[golden-ticket e2e] burn=${quote.burn} sipaTarget=${quote.sipaTarget} fee=${claim.terms.fee} cut=${fundingCut}`,
+          `[golden-ticket e2e] escrow=${PAYLINK_AMOUNT} minimum=${quote.burn} sipaBalance=${sipaBalance} returned=${returned} fee=${claim.terms.fee} cut=${fundingCut}`,
         )
-        const burnTx = await svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), {
-          voucher: {
-            railId: voucherRail.railId,
-            withdraw: {
-              l1Recipient: EthAddress.fromString(sipaAddress),
-              amount: quote.burn,
-              processorTip: WITHDRAW_PROCESSOR_TIP,
-              proverTip: GOLDEN_TICKET_PROVER_TIP,
-            },
-          },
-        })
+        const burnTx = (
+          await exitPaylinkWithVoucher({
+            wallet: holder,
+            contractService,
+            sponsor: sponsorOn(voucherRail),
+            params,
+            tokenAddress,
+            signer: teeSigner,
+            l1Recipient: EthAddress.fromString(sipaAddress),
+            processorTip: WITHDRAW_PROCESSOR_TIP,
+            proverTip: GOLDEN_TICKET_PROVER_TIP,
+            expectedAmount: PAYLINK_AMOUNT,
+            withdrawal: sandbox.withdrawal,
+          })
+        ).txHash
 
-        expect(await svc["tokenService"].getBalance()).toBe(PAYLINK_AMOUNT - quote.burn)
+        // Nothing is spendable until the return lands.
+        expect(await svc["tokenService"].getBalance()).toBe(0n)
 
         // 6. The processor finalizes the withdrawal: tips and the first cut come off, the SIPA holds
-        //    exactly its target.
-        await finalizePaylinkWithdrawal(sandbox, burnTx as Hex, sipaAddress, quote.sipaTarget)
+        //    the rest.
+        await finalizePaylinkWithdrawal(sandbox, burnTx as Hex, sipaAddress, sipaBalance)
 
         // 7. The relayer deploys and sweeps the SIPA with the reduced terms; the name registers.
         const relayerWallet = sandbox.oxideStack.relayerWallet
@@ -613,6 +624,7 @@ describe.skipIf(!dockerAvailable())(
           deployArgs: sipaArgs,
           registrationData,
           consentSig,
+          bootstrap: bootstrap.address,
           domainAuth: {
             nonce: BigInt(claim.nonce),
             deadline: BigInt(claim.deadline),
@@ -643,12 +655,13 @@ describe.skipIf(!dockerAvailable())(
         })) as bigint
         expect(sipaLeft).toBe(0n)
 
-        // 8. What the sweep sent back is the target less the fee and the second cut, and it is a
-        //    claimable L2 deposit for the recipient: the eventual balance is the note less the burn
-        //    plus that return.
+        // 8. What the sweep sent back is the SIPA balance less the fee and the second cut, and it is
+        //    a claimable L2 deposit for the recipient: the eventual balance is that return, which
+        //    equals the whole note less every deduction.
         const sweeps = await readSweepEvents(publicClient, sipaAddress)
         expect(sweeps).toHaveLength(1)
-        expect(sweeps[0]!.amount).toBe(quote.returned)
+        expect(sweeps[0]!.amount).toBe(returned)
+        expect(returned).toBe(PAYLINK_AMOUNT - quote.burn + quote.returned)
         const messageKey = await readDepositMessageKey(
           publicClient,
           l1.tokenPortal,
@@ -669,9 +682,7 @@ describe.skipIf(!dockerAvailable())(
             resolution.messageSecret,
           )
           .simulate({ from: fresh.getAddress() })
-        expect(await svc["tokenService"].getBalance()).toBe(
-          PAYLINK_AMOUNT - quote.burn + quote.returned,
-        )
+        expect(await svc["tokenService"].getBalance()).toBe(returned)
       },
       E2E_TIMEOUT,
     )

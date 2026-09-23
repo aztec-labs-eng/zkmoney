@@ -8,9 +8,10 @@ import { SignupStepper } from "./SignupStepper"
 
 /**
  * Step three of a paylink-funded signup (Figma 11118:54014): the payment, its memo and the exact
- * split the claim commits to — what the tag costs, what the network and prover take, what opens the
- * wallet — before the one batch that claims the link and funds the registration SIPA. Closing keeps
- * the payment unclaimed and the reservation held; Home offers the claim again.
+ * split the claim commits to — what the tag costs, what the network and prover take, what comes
+ * back once the tag registers — before the one batch that sends the whole payment to the
+ * registration SIPA. Closing keeps the payment unclaimed and the reservation held; Home offers the
+ * claim again.
  */
 export function ClaimReviewStep({
   quote,
@@ -58,9 +59,10 @@ export function ClaimReviewStep({
         <p className="ww-reg-sheet__warn">
           <Icon name="info-circle" size={16} color="var(--text-secondary)" />
           <span>
-            The network fee and the proving fee leave the payment to register your tag; what remains
-            opens your wallet once the claim confirms. Registration completes later, when the
-            network sweeps the deposit and returns a little more.
+            The whole payment goes to your registration address on Ethereum, where the network fee
+            and the proving fee come off and your tag registers. Nothing is spendable until the rest
+            returns to your wallet, usually under an hour. The payment amount and your registration
+            address are visible on Ethereum.
           </span>
         </p>
         {quote?.covers === false && (

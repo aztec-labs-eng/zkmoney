@@ -40,16 +40,32 @@ describe("goldenTicketBurn", () => {
 describe("goldenTicketCoverage", () => {
   const cuts = { withdrawalCut: CUT, depositCut: CUT }
 
-  it("keeps the rest of the note at once and adds the return later", () => {
+  it("keeps nothing at once and returns the whole note less every deduction later", () => {
     const coverage = goldenTicketCoverage(dai(3), TICKET, cuts)
     expect(coverage.covers).toBe(true)
-    expect(coverage.immediate).toBe(dai(1.19))
+    expect(coverage.immediate).toBe(0n)
+    // 3 less the 0.1 processor tip, the 1 prover tip and the 0.1 withdrawal cut.
+    expect(coverage.sipaBalance).toBe(dai(1.8))
+    // Then less the 0.5 fee and the 0.1 deposit cut: what the old slice left at once plus its
+    // 0.01 return, under the same terms.
     expect(coverage.eventual).toBe(dai(1.2))
+    expect(coverage.burn).toBe(dai(1.81))
   })
 
-  it("refuses a note that only equals the burn", () => {
-    expect(goldenTicketCoverage(dai(1.81), TICKET, cuts).covers).toBe(false)
-    expect(goldenTicketCoverage(dai(1.81) + 1n, TICKET, cuts).covers).toBe(true)
+  it("refuses a note that only equals the minimum, and returns a wei over it", () => {
+    const equal = goldenTicketCoverage(dai(1.81), TICKET, cuts)
+    expect(equal.covers).toBe(false)
+    expect(equal.eventual).toBe(0n)
+    const over = goldenTicketCoverage(dai(1.81) + 1n, TICKET, cuts)
+    expect(over.covers).toBe(true)
+    expect(over.eventual).toBe(dai(0.01) + 1n)
+  })
+
+  it("funds a signed minimum above the cut once and returns it with the rest", () => {
+    const coverage = goldenTicketCoverage(dai(3), { fee: dai(0.5), min: dai(1) }, cuts)
+    expect(coverage.burn).toBe(dai(2.7))
+    expect(coverage.covers).toBe(true)
+    expect(coverage.eventual).toBe(dai(1.2))
   })
 
   it("refuses a note the withdrawal leg alone would exhaust", () => {

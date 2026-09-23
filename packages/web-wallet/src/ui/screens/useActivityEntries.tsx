@@ -64,6 +64,11 @@ import { SwapExitModal } from "../../features/withdraw/SwapExitModal"
 import { swapExitReasonFor, type SwapExitReason } from "../../features/withdraw/swapRecovery"
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
+import {
+  isRegistrationExit,
+  registrationReturn,
+  registrationReturnSubline,
+} from "../../features/paylink/registrationReturn"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp, shortAddr } from "../format"
 import {
@@ -171,6 +176,27 @@ function WithdrawalRow({
   const checkAgain = delayed && record.l2TxHash ? () => onCheckAgain(record.l2TxHash!) : undefined
   // A burn to this wallet's registration SIPA paid for its tag, not a withdrawal to a stranger.
   const registrationTag = registrationTagForSipa(record.recipient)
+  // A paylink-funded registration is one round trip: the row stays pending, and says where the
+  // payment is, until the return deposit is in the balance.
+  const trip = isRegistrationExit(record)
+    ? registrationReturn(
+        record,
+        SIPADepositStore.get(webStorage).get(record.recipient) ?? undefined,
+      )
+    : undefined
+  const tripSubline = trip && registrationReturnSubline(trip.stage)
+  // Past the release the exit's own phase says nothing about the payment: the return deposit does.
+  // A recovery on either leg reads as recovered; the deposit's own row carries its details.
+  const statusLabel: StatusLabel | undefined =
+    trip && record.phase === "done"
+      ? trip.stage === "returned"
+        ? undefined
+        : trip.stage === "recovered"
+        ? "Recovered"
+        : trip.stage === "failed"
+        ? "Needs recovery"
+        : "Pending"
+      : WITHDRAWAL_PHASE_LABEL[record.phase]
   return (
     <ActivityListRow
       counterparty={
@@ -185,9 +211,11 @@ function WithdrawalRow({
           ? "Paylink → Ethereum"
           : "Withdrawal"
       }
-      timestamp={delayed ? STUCK_SUBLINE : rowTimestamp(record.endTime ?? record.startTime)}
+      timestamp={
+        delayed ? STUCK_SUBLINE : tripSubline ?? rowTimestamp(record.endTime ?? record.startTime)
+      }
       amount={`-${record.amount} ${record.tokenSymbol}`}
-      statusLabel={WITHDRAWAL_PHASE_LABEL[record.phase]}
+      statusLabel={statusLabel}
       avatarIcon="wallet"
       onClick={onOpen}
       ariaLabel="Open withdrawal details"

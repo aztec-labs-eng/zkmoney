@@ -1,8 +1,8 @@
 /**
- * How a paylink-funded signup splits the note. The claim burns front-core's `goldenTicketBurn` to
- * the registration SIPA: the signed schedule's floor at the portal's cut, the return deposit's cut,
- * the withdrawal's cut and both tips. The rest of the note stays with the new account at once, and
- * the sweep's return deposit lands later.
+ * How a paylink-funded signup spends the note. The claim exits the whole note to the registration
+ * SIPA: the portal takes the tips and its withdrawal cut on release, the sweep takes the signed fee
+ * and the deposit cut, and what is left comes back to the new account as an L2 deposit once the
+ * tag registers. Nothing is spendable before that.
  */
 import { GOLDEN_TICKET_PROVER_TIP, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import type { RegistrationSchedule } from "@obsidion/core/types"
@@ -11,9 +11,9 @@ import { ticketTagCharge } from "../onboarding/registrationAsk"
 
 export interface PaylinkSignupQuote {
   paylink?: bigint
-  /** What the claim leaves in the wallet at once: the note less the burn. */
-  youReceive?: bigint
-  /** `youReceive` plus the sweep's return deposit, once that lands. */
+  /** What the claim leaves spendable at once. Always zero: the whole note leaves for the SIPA. */
+  immediate: bigint
+  /** What comes back to the wallet once the tag registers: the note less every deduction. */
   eventual?: bigint
   /** The signed fee's part above the live sweep fee. Undefined until that fee is read. */
   tagFee?: bigint
@@ -22,11 +22,9 @@ export interface PaylinkSignupQuote {
   /** The sweep fee, both portal cuts and the processor tip. */
   networkFee: bigint
   provingFee: bigint
-  /** The return deposit the sweep sends back after the fee and its cut. */
-  returned: bigint
-  /** The gross the claim burns to the SIPA. */
+  /** The least the note must exceed for the registration to sweep and the return to bridge. */
   burn: bigint
-  /** The note covers the burn with something left over. Undefined while its amount is unknown. */
+  /** The note exceeds that minimum. Undefined while its amount is unknown. */
   covers?: boolean
 }
 
@@ -44,13 +42,12 @@ export function paylinkSignupQuote(args: {
   const coverage = paylink === undefined ? undefined : goldenTicketCoverage(paylink, schedule, cuts)
   return {
     paylink,
-    youReceive: coverage?.immediate,
+    immediate: 0n,
     eventual: coverage?.eventual,
     tagFee,
     tagWaived: tagFee === undefined ? undefined : tagFee === 0n,
     networkFee: sweepPart + cuts.withdrawalCut + cuts.depositCut + WITHDRAW_PROCESSOR_TIP,
     provingFee: GOLDEN_TICKET_PROVER_TIP,
-    returned: burn.returned,
     burn: burn.burn,
     covers: coverage?.covers,
   }

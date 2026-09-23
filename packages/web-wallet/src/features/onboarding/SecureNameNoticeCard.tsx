@@ -11,6 +11,8 @@ import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import { getConfig } from "../../config/env"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { ticketActivation } from "../paylink/ticketContinuation"
+import { usePendingRegistrationReturn } from "../paylink/usePendingRegistrationReturn"
+import { registrationTagForSipa } from "./useRegistrationDepositEntry"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 import { useDepositAdmission } from "../identity/admission"
 import {
@@ -116,6 +118,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
   }, [record])
 
   const identity = loadWalletIdentity()
+  const pendingReturn = usePendingRegistrationReturn(identity?.address)
   // The claim is still in flight: the same hero, holding, rather than a separate line on Home.
   // An escalated claim has no background driver left, so it says so and stays the way back in.
   if (claiming && identity?.handle && claimingRecord()) {
@@ -143,6 +146,38 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
     )
   }
 
+  // A paylink-funded registration keeps this hero after the name registers, while the payment is
+  // still on its way back: the balance reads empty until the return deposit is imported, and the
+  // feed row is the only other place that says so.
+  if (!record && pendingReturn) {
+    const tag = registrationTagForSipa(pendingReturn.withdrawal.recipient)
+    const name = tag ? `@${tag}` : "Your tag"
+    const body =
+      pendingReturn.stage === "releasing"
+        ? `Your payment is being released on Ethereum. ${name} registers once the network sweeps it, and the rest returns to your wallet.`
+        : pendingReturn.stage === "registering"
+        ? `Your payment reached your registration address. ${name} registers once the network sweeps it, and the rest returns to your wallet.`
+        : `${name} is registered. Your payment is being imported into your wallet.`
+    return (
+      <button
+        type="button"
+        className="zkm-btn-reset ww-banner ww-banner--activate"
+        data-testid="registration-return-notice"
+        data-return-stage={pendingReturn.stage}
+        aria-label="Payment on its way"
+        onClick={() => navigate("/activity")}
+      >
+        <span className="ww-banner__text">
+          <span className="ww-banner__title">Payment on its way</span>
+          <span className="ww-banner__body">{body}</span>
+        </span>
+        <img src={paylinkCoins} alt="" />
+        <span className="ww-banner__chevron">
+          <Spinner size={12} color="#fff" />
+        </span>
+      </button>
+    )
+  }
   if (!record) return null
   // A paylink-funded registration is never asked for an L1 deposit: its link's claim funds the
   // SIPA. What it needs is decided before any price: progress while the burn is on its way,
@@ -168,7 +203,7 @@ export function SecureNameNoticeCard({ onActivate }: { onActivate?: () => void }
         : "Open your payment link"
     const body =
       ticket.state === "submitted"
-        ? `Payment claimed. @${record.tag} registers once the network sweeps the deposit. Nothing to send.`
+        ? `Payment sent to your registration address. @${record.tag} registers once the network sweeps it, and the rest returns to your wallet after that. Nothing to send.`
         : ticket.state === "ready"
         ? `@${record.tag} is reserved${reservedUntil}. The payment you were sent funds it — claim it to finish.`
         : ticket.state === "blocked"

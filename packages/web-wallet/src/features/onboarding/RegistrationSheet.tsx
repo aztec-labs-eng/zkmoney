@@ -245,8 +245,8 @@ function PaylinkSettlementBlock({
       <p className="ww-reg-sheet__summary">
         <Icon name="coins" size={20} color="#fff" />
         <span>
-          This payment covers your account. Network fees come out of the link; the rest lands in
-          your wallet.
+          This payment covers your account. Network fees come out of the link; the rest returns to
+          your wallet once your tag registers.
         </span>
       </p>
       <div className="ww-reg-sheet__details">
@@ -260,9 +260,11 @@ function PaylinkSettlementBlock({
         <p className="ww-reg-sheet__warn">
           <Icon name="info-circle" size={16} color="var(--text-secondary)" />
           <span>
-            What is left of the link opens your wallet at once, and the sweep returns a little more
-            once the name registers. The network fee covers the L1 sweep, both portal cuts and
-            processing; the proving fee buys faster withdrawal proving.
+            The whole payment goes to your registration address on Ethereum; nothing is spendable
+            until the name registers and the rest returns to your wallet, usually under an hour. The
+            network fee covers the L1 sweep, both portal cuts and processing; the proving fee buys
+            faster withdrawal proving. The payment amount and your registration address are visible
+            on Ethereum.
           </span>
         </p>
       </div>

@@ -26,6 +26,7 @@ import {
   ContractService,
   encodePaylinkInline,
   decodePaylinkInline,
+  exitPaylinkWithVoucher,
   nextOperationId,
   PaylinkActionEnum,
   QueueStatus,
@@ -36,6 +37,7 @@ import {
   type ClaimSponsorContext,
   type ObsidionAccount,
   type ObsidionWallet,
+  type PaylinkNoteView,
   type TeeSigner,
   type TokenService,
 } from "@obsidion/sdk"
@@ -655,6 +657,11 @@ async function createSponsoredLinkFlow(
  * Sponsored claim paying out to the active account. Email-flavored links additionally need
  * `zkProof` (a claimer-bound zkJWT proof — see `emailClaim.ts`); the claim enqueues a public
  * `assert_valid` view on the OidcKeyRegistry, so that contract is registered in the PXE first.
+ *
+ * With `opts.fundRegistration` the link pays for this account's pending registration instead:
+ * nothing is claimed on L2, and the whole escrow exits to the registration SIPA
+ * (`fundRegistrationWithLink`). An email link then needs `opts.registrationExitProof`, not
+ * `zkProof`: the proof binds to the SIPA, never to the account.
  */
 export function claimSponsoredLink(
   deps: SponsoredPaylinkDeps,
@@ -663,12 +670,28 @@ export function claimSponsoredLink(
   zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
   opts?: ClaimSponsoredLinkOptions,
 ): Promise<string> {
-  return runUserFlow(() => claimSponsoredLinkFlow(deps, fragment, onStage, zkProof, opts))
+  if (opts?.fundRegistration) {
+    if (zkProof) {
+      return Promise.reject(
+        new RegistrationFundingError(
+          "proof",
+          "a registration claim binds its email proof to the registration address, not the account",
+        ),
+      )
+    }
+    return runUserFlow(() => fundRegistrationWithLinkFlow(deps, fragment, onStage, opts))
+  }
+  return runUserFlow(() => claimSponsoredLinkFlow(deps, fragment, onStage, zkProof))
 }
 
 export interface ClaimSponsoredLinkOptions {
-  /** The claim pays for this account's pending registration: the SIPA burn is required, not optional. */
+  /** The claim pays for this account's pending registration: the whole escrow exits to its SIPA. */
   fundRegistration?: boolean
+  /**
+   * An email link's zkJWT proof for the exit, bound to the destination the flow resolves: the
+   * registration SIPA. Asked for once the destination is known and before anything is recorded.
+   */
+  registrationExitProof?: (destination: Address) => Promise<PaylinkL1Proof>
 }
 
 /** Resolves to the claim tx hash. */
@@ -677,12 +700,11 @@ async function claimSponsoredLinkFlow(
   fragment: string,
   onStage?: (stage: CreateStage) => void,
   zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
-  opts?: ClaimSponsoredLinkOptions,
 ): Promise<string> {
   onStage?.("building")
   const svc = service(deps)
   const params = decodePaylinkInline(fragment)
-  const { sponsor, voucherRail } = await claimRail(deps, params, Boolean(opts?.fundRegistration))
+  const { sponsor, voucherRail } = await claimRail(deps, params, false)
   const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
   if (isEmail && !zkProof) {
     throw new Error("This link is locked to an email — sign in first to prove ownership")
@@ -705,31 +727,11 @@ async function claimSponsoredLinkFlow(
   let txHash: string
   const submission = trackSubmission(operationId)
   try {
-    const slice = await registrationSlice(deps, note?.amount, Boolean(opts?.fundRegistration))
-    const burn = slice ? await seedRegistrationBurn(deps, params, slice, operationId) : undefined
-    try {
-      txHash = await svc.claimSponsoredPaylink(params, sponsor, {
-        operationId,
-        ...(isEmail ? { zkProof } : {}),
-        ...(voucherRail
-          ? {
-              voucher: {
-                railId: voucherRail.railId,
-                // Same-batch SIPA burn when this claim is paying for a pending registration.
-                ...(slice ? { withdraw: burnArgs(slice) } : {}),
-              },
-            }
-          : slice
-          ? { withdraw: burnArgs(slice) }
-          : {}),
-      })
-    } catch (err) {
-      // A batch that went out is a claim that went out: the burn's record keeps its hash.
-      const broadcast = burn ? await burn.recover(err) : null
-      if (!broadcast) throw err
-      txHash = broadcast
-    }
-    await burn?.mined(txHash)
+    txHash = await svc.claimSponsoredPaylink(params, sponsor, {
+      operationId,
+      ...(isEmail ? { zkProof } : {}),
+      ...(voucherRail ? { voucher: { railId: voucherRail.railId } } : {}),
+    })
     patchClaimRowMemo(svc, params, queueId)
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
@@ -749,7 +751,7 @@ async function claimSponsoredLinkFlow(
   return txHash
 }
 
-/** Why a required registration burn could not go into the claim batch. */
+/** Why a required registration exit could not be built. */
 export type RegistrationFundingRefusal =
   | "no_registration"
   | "not_ticket"
@@ -759,6 +761,8 @@ export type RegistrationFundingRefusal =
   | "no_schedule"
   | "unpriced"
   | "uncovered"
+  | "deployment"
+  | "proof"
 
 /**
  * A claim that was asked to fund a registration and cannot. Thrown instead of claiming plain: a
@@ -772,22 +776,23 @@ export class RegistrationFundingError extends Error {
   }
 }
 
-/** The burn a funding claim adds to its batch, with what priced it. */
-export interface RegistrationSlice {
+/** The exit a funding claim makes, with what priced it. */
+export interface RegistrationExit {
   l1Recipient: EthAddress
-  /** The gross the batch burns. */
+  /** The whole escrow, which the exit burns. */
   amount: bigint
   processorTip: bigint
   proverTip: bigint
   /** The portal's cut, priced on both legs. */
   fundingCut: bigint
-  /** What the SIPA holds once the portal releases the burn. */
-  target: bigint
-}
-
-/** The burn as the batch takes it. */
-function burnArgs({ l1Recipient, amount, processorTip, proverTip }: RegistrationSlice) {
-  return { l1Recipient, amount, processorTip, proverTip }
+  /** What the SIPA holds once the portal releases the exit: the escrow less the tips and the cut. */
+  sipaBalance: bigint
+  /** What the sweep returns to the account: the SIPA balance less the signed fee and the cut. */
+  eventual: bigint
+  /** The escrow's token, which is this deployment's. */
+  tokenAddress: AztecAddress
+  /** The deployment that releases the exit and sweeps the SIPA; the record is written against it. */
+  tuple: OxideEnvTuple
 }
 
 /**
@@ -820,19 +825,20 @@ export async function claimRail(
 
 /**
  * The golden ticket's second half: when this account's registration still waits for its deposit,
- * the claim batch also burns the ticket quote to the registration SIPA, so the link pays for the
- * tag. The quote is `goldenTicketCoverage` off the signed schedule and the portal's live cut on
- * both legs. Undefined leaves an ordinary claim as it was; a required burn that cannot be priced
- * or covered refuses the claim, as does one the SIPA cannot take yet: lapsed terms need a renewal
- * and an unpublished address its broadcast before a burn to it is swept, and the burn is the
- * irreversible half.
+ * the link's whole escrow exits to the registration SIPA, so the link pays for the tag and the
+ * sweep returns the rest. The exit is priced by `goldenTicketCoverage` off the signed schedule and
+ * the portal's live cut on both legs, and only a note above the minimum that coverage names is
+ * taken. Undefined leaves an ordinary claim as it was; a required exit that cannot be priced or
+ * covered refuses the claim, as does one the SIPA cannot take yet: lapsed terms need a renewal and
+ * an unpublished address its broadcast before an exit to it is swept, and the exit is irreversible.
+ * The note must be this deployment's token: the SIPA is derived for this deployment's pool.
  */
-export async function registrationSlice(
+export async function registrationExit(
   deps: SponsoredPaylinkDeps,
-  noteAmount: bigint | undefined,
+  note: Pick<PaylinkNoteView, "amount" | "tokenAddress"> | undefined,
   required: boolean,
   nowMs: number = Date.now(),
-): Promise<RegistrationSlice | undefined> {
+): Promise<RegistrationExit | undefined> {
   if (!required) return undefined
   const record = PendingRegistrationStore.get(webStorage).current(
     deps.account.getAddress().toString(),
@@ -873,11 +879,17 @@ export async function registrationSlice(
       "the registration carries no signed schedule to price the burn from",
     )
   }
-  if (noteAmount === undefined) {
+  if (note === undefined) {
     throw new RegistrationFundingError("unpriced", "the link's amount is unknown")
   }
   const config = getConfig()
   const tuple = await getOxideTuple(config)
+  if (note.tokenAddress.toString().toLowerCase() !== tuple.l2Token.toLowerCase()) {
+    throw new RegistrationFundingError(
+      "deployment",
+      "the link's token is not this deployment's, so its exit cannot fund a registration here",
+    )
+  }
   let cut: bigint
   try {
     cut = await fpcFundingCut(l1PublicClient(config), requireTupleField(tuple, "portal") as Address)
@@ -889,56 +901,148 @@ export async function registrationSlice(
       }`,
     )
   }
-  const coverage = goldenTicketCoverage(noteAmount, schedule, {
+  const coverage = goldenTicketCoverage(note.amount, schedule, {
     withdrawalCut: cut,
     depositCut: cut,
   })
   if (!coverage.covers) {
     throw new RegistrationFundingError(
       "uncovered",
-      `the link holds ${noteAmount} and the registration burns ${coverage.burn}`,
+      `the link holds ${note.amount} and the registration needs more than ${coverage.burn}`,
     )
   }
   return {
     l1Recipient: EthAddress.fromString(record.sipaAddress),
-    amount: coverage.burn,
+    amount: note.amount,
     processorTip: WITHDRAW_PROCESSOR_TIP,
     proverTip: GOLDEN_TICKET_PROVER_TIP,
     fundingCut: cut,
-    target: coverage.sipaTarget,
+    sipaBalance: coverage.sipaBalance,
+    eventual: coverage.eventual,
+    tokenAddress: note.tokenAddress,
+    tuple,
   }
 }
 
 /**
- * The registration burn's withdrawal record, kept the way a balance withdrawal is: seeded before
+ * The exit's zkJWT proof, from the caller's prover, checked against the destination it must name
+ * before anything is recorded. The escrow refuses a proof bound elsewhere, but only in proving.
+ */
+async function boundExitProof(
+  obtain: NonNullable<ClaimSponsoredLinkOptions["registrationExitProof"]>,
+  destination: EthAddress,
+): Promise<PaylinkL1Proof> {
+  const proof = await obtain(getAddress(destination.toString()))
+  const caller = proof.public_inputs[0]
+  if (caller === undefined || BigInt(caller) !== destination.toField().toBigInt()) {
+    throw new RegistrationFundingError(
+      "proof",
+      "the email proof is not bound to the registration address",
+    )
+  }
+  return proof
+}
+
+/**
+ * The claim that funds a registration: the whole escrow exits to the account's registration SIPA
+ * on the link's voucher, in one batch of `claim_to_l1`, the release broadcast and `publish_da`.
+ * No account call rides it: the escrow's own keys authorize the exit, and the SIPA's intent
+ * commits the return to this account. The exit is validated and priced (`registrationExit`) and,
+ * for an email link, proven against the SIPA, before its withdrawal record is seeded; the record
+ * is the activity row, so no claim row is written. Resolves to the exit tx hash.
+ */
+async function fundRegistrationWithLinkFlow(
+  deps: SponsoredPaylinkDeps,
+  fragment: string,
+  onStage: ((stage: CreateStage) => void) | undefined,
+  opts: ClaimSponsoredLinkOptions,
+): Promise<string> {
+  onStage?.("building")
+  const svc = service(deps)
+  const params = decodePaylinkInline(fragment)
+  const { voucherRail } = await claimRail(deps, params, true)
+  if (!voucherRail)
+    throw new Error("this link's voucher is spent, so it cannot pay for the account")
+  const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
+  if (isEmail && !opts.registrationExitProof) {
+    throw new Error("This link is locked to an email — sign in first to prove ownership")
+  }
+  if (isEmail) {
+    await deps.contractService.registerContractWithName(DEFAULT_CONTRACTS.oidcKeyRegistry)
+  }
+  const flavor: LinkFlavor = isEmail ? "email" : "direct"
+  const decimals = tokenDecimalsForNetwork(getConfig().network)
+  const note = await readPaylinkNote(svc, params)
+  const exit = await registrationExit(deps, note, true)
+  if (!exit) throw new RegistrationFundingError("no_registration", "no registration to fund")
+  const zkProof = isEmail
+    ? await boundExitProof(opts.registrationExitProof!, exit.l1Recipient)
+    : undefined
+  const operationId = nextOperationId("paylink-claim")
+  onStage?.("proving")
+  const burn = await seedRegistrationBurn(deps, params, exit, operationId)
+  let txHash: string
+  try {
+    const sent = await exitPaylinkWithVoucher({
+      wallet: deps.wallet,
+      contractService: deps.contractService,
+      sponsor: voucherRail,
+      params,
+      tokenAddress: exit.tokenAddress,
+      signer: deps.teeSigner,
+      l1Recipient: exit.l1Recipient,
+      processorTip: exit.processorTip,
+      proverTip: exit.proverTip,
+      expectedAmount: exit.amount,
+      withdrawal: { tuple: exit.tuple },
+      operationId,
+      zkProof,
+    })
+    txHash = sent.txHash
+    await burn.mined(txHash, sent.blockNumber)
+  } catch (err) {
+    // A batch that went out is an exit that went out: the record keeps its hash.
+    const broadcast = await burn.recover(err)
+    if (!broadcast) throw err
+    txHash = broadcast
+  }
+  onStage?.("submitting")
+  await markCreateRowClaimed(params.secret.toString(), flavor, deps.account.getAddress().toString())
+  emitPaylinkStage("claimed", flavor, deps, params.secret, note?.amount, decimals)
+  return txHash
+}
+
+/**
+ * The registration exit's withdrawal record, kept the way a balance withdrawal is: seeded before
  * the batch signs, mined after it, failed or dropped when it does not go out, and armed on the
- * chain watcher. That record is what tells the activation surfaces the funding is on its way, and
- * what offers the burn's manual finalization if the relayer stalls.
+ * chain watcher. That record is what tells the activation surfaces the funding is on its way, what
+ * the feed shows for the whole round trip, and what offers the exit's manual finalization if the
+ * relayer stalls. Its amount is what the SIPA receives; the gross and the deductions are on it.
  */
 async function seedRegistrationBurn(
   deps: SponsoredPaylinkDeps,
   params: ReturnType<typeof decodePaylinkInline>,
-  slice: RegistrationSlice,
+  exit: RegistrationExit,
   operationId: string,
 ) {
   const store = getWithdrawalStore()
   await store.load()
   const token = await deps.tokenService.fetchTokenInformation()
-  const tuple = await getOxideTuple(getConfig())
+  const tuple = exit.tuple
   const localId = newWithdrawalLocalId()
   await store.create({
     localId,
     operationId,
-    recipient: getAddress(slice.l1Recipient.toString()),
+    recipient: getAddress(exit.l1Recipient.toString()),
     recipientProvenance: "saved-recipient",
     source: "paylink",
     intent: "registration",
     paylinkId: paylinkIdentity(params),
-    amount: formatUnits(slice.target, tokenDecimalsForNetwork(getConfig().network)),
-    rawAmount: slice.amount.toString(),
-    processorTip: slice.processorTip.toString(),
-    proverTip: slice.proverTip.toString(),
-    fpcFundingCut: slice.fundingCut.toString(),
+    amount: formatUnits(exit.sipaBalance, tokenDecimalsForNetwork(getConfig().network)),
+    rawAmount: exit.amount.toString(),
+    processorTip: exit.processorTip.toString(),
+    proverTip: exit.proverTip.toString(),
+    fpcFundingCut: exit.fundingCut.toString(),
     tokenSymbol: token.symbol,
     phase: "submitting",
     startTime: Date.now(),
@@ -975,14 +1079,16 @@ async function seedRegistrationBurn(
       }
     },
     /** Mined. Nothing here may fail the claim: a record left at its hash resumes on the next boot. */
-    async mined(txHash: string): Promise<void> {
+    async mined(txHash: string, minedBlock?: number): Promise<void> {
       await submission.stop()
       try {
         const [published, receipt] = await Promise.all([
           publishedBurn(deps.wallet.node, txHash, tuple).catch(() => undefined),
-          Promise.resolve()
-            .then(() => deps.wallet.node.getTxReceipt(TxHash.fromString(txHash)))
-            .catch(() => undefined),
+          minedBlock
+            ? Promise.resolve({ blockNumber: minedBlock })
+            : Promise.resolve()
+                .then(() => deps.wallet.node.getTxReceipt(TxHash.fromString(txHash)))
+                .catch(() => undefined),
         ])
         const record =
           receipt?.blockNumber !== undefined
@@ -990,8 +1096,8 @@ async function seedRegistrationBurn(
                 localId,
                 txHash,
                 receipt.blockNumber,
-                (published?.amount ?? slice.amount).toString(),
-                (published?.processorTip ?? slice.processorTip).toString(),
+                (published?.amount ?? exit.amount).toString(),
+                (published?.processorTip ?? exit.processorTip).toString(),
               )
             : await store.patch(localId, { phase: "submitting", l2TxHash: txHash as Hex })
         await arm(record)

@@ -78,7 +78,7 @@ import {
   viewLink,
   type SponsoredPaylinkDeps,
 } from "../paylink/sponsoredPaylink"
-import { obtainEmailClaimProof } from "../paylink/emailClaim"
+import { obtainRegistrationExitProof } from "../paylink/emailClaim"
 import type { PaylinkKit } from "../paylink/usePaylinkDeps"
 import { paylinkSignupQuote } from "../paylink/paylinkSignupQuote"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
@@ -1146,8 +1146,8 @@ export function OnboardingScreen({
   }
 
   /**
-   * Claim the stashed paylink into this reservation (and burn the registration slice to its SIPA).
-   * `account` is required when the signing account is not yet in the React context.
+   * Fund this reservation with the stashed paylink: the whole escrow exits to its SIPA. `account`
+   * is required when the signing account is not yet in the React context.
    */
   const consumeStashedPaylink = async (
     fragment: string,
@@ -1165,15 +1165,20 @@ export function OnboardingScreen({
     if (!live) throw new Error("wallet is still starting, try again in a moment")
     setCreateBusyPhase("paylink")
     const link = await viewLink(live, fragment)
-    const zkProof =
-      link.flavor === "email"
-        ? await obtainEmailClaimProof(live.account.getAddress(), {
-            paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
-            commitment: link.commitment,
-            email: link.email,
-          })
-        : undefined
-    await claimSponsoredLink(live, fragment, undefined, zkProof, { fundRegistration: true })
+    // An email link's proof binds to the registration SIPA the claim resolves, never the account.
+    await claimSponsoredLink(live, fragment, undefined, undefined, {
+      fundRegistration: true,
+      ...(link.flavor === "email"
+        ? {
+            registrationExitProof: (destination: Address) =>
+              obtainRegistrationExitProof(destination, {
+                paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
+                commitment: link.commitment,
+                email: link.email,
+              }),
+          }
+        : {}),
+    })
     clearClaimStash(fragment)
   }
 
@@ -1245,8 +1250,8 @@ export function OnboardingScreen({
   }
 
   /**
-   * The review step's Claim: the one batch that claims the link into this account and burns the
-   * registration slice to the SIPA, then wallet entry. Keys are still in memory from the ceremony.
+   * The review step's Claim: the one batch that exits the link's whole escrow to this account's
+   * registration SIPA, then wallet entry. Keys are still in memory from the ceremony.
    */
   const claimReviewedPaylink = () => {
     const ticket = peekTicketSignup()

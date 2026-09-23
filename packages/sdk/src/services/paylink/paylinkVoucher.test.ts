@@ -26,7 +26,7 @@ vi.mock("@aztec/aztec.js/contracts", () => ({
     at: () => ({
       address: instance.address,
       methods: {
-        claim_to_l1: () => ({}),
+        claim_to_l1: (...args: unknown[]) => claimToL1(...(args as [])),
         // A 100-unit escrow note: `data` packs the amount in its top 16 bytes.
         sync_note: () => ({
           simulate: async () => ({
@@ -67,12 +67,18 @@ const { exitPaylinkWithVoucher } = await import("./paylinkVoucher.js")
 
 const params = { paylinkType: "paylinkDirect", classId: {}, chainId: 31337, rollupVersion: 1 }
 const getArtifactForContract = vi.fn(async () => ({}))
-const exit = (processorTip = 0n, tokenAddress = AztecAddress.ZERO) =>
+const claimToL1 = vi.fn(() => ({}))
+const exit = (
+  processorTip = 0n,
+  tokenAddress = AztecAddress.ZERO,
+  extra: { proverTip?: bigint; expectedAmount?: bigint } = {},
+) =>
   exitPaylinkWithVoucher({
     params,
     tokenAddress,
     withdrawal: { tuple: { l2Token: tokenAddress.toString(), withdrawalProtocol: "legacy" } },
     processorTip,
+    ...extra,
     wallet: {
       registerSender: vi.fn(),
       node: {},
@@ -119,5 +125,31 @@ describe("voucher exit", () => {
   it("refuses tips the escrow note cannot cover", async () => {
     findEscrowDepositTx.mockResolvedValue(undefined)
     await expect(exit(100n)).rejects.toThrow(/tips/)
+  })
+
+  it("passes an explicit prover tip to the burn and reports both tips it used", async () => {
+    findEscrowDepositTx.mockResolvedValue(undefined)
+    claimToL1.mockClear()
+    await expect(exit(3n, AztecAddress.ZERO, { proverTip: 7n })).resolves.toMatchObject({
+      amount: 100n,
+      processorTip: 3n,
+      proverTip: 7n,
+    })
+    expect(claimToL1).toHaveBeenCalledWith(expect.anything(), 3n, 7n)
+    // Left unset, the prover tip is zero: a caller that needs one has to say so.
+    await expect(exit(3n)).resolves.toMatchObject({ proverTip: 0n })
+    expect(claimToL1).toHaveBeenLastCalledWith(expect.anything(), 3n, 0n)
+  })
+
+  it("refuses an escrow whose amount is not the one the exit was priced on", async () => {
+    findEscrowDepositTx.mockResolvedValue(undefined)
+    buildSponsoredTeeOperation.mockClear()
+    await expect(exit(0n, AztecAddress.ZERO, { expectedAmount: 99n })).rejects.toThrow(
+      /balance changed/,
+    )
+    expect(buildSponsoredTeeOperation).not.toHaveBeenCalled()
+    await expect(exit(0n, AztecAddress.ZERO, { expectedAmount: 100n })).resolves.toMatchObject({
+      amount: 100n,
+    })
   })
 })

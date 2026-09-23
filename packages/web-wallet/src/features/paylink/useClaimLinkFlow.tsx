@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
-import { parseUnits } from "viem"
+import { parseUnits, type Address } from "viem"
 import {
   isPaylinkWindowRevert,
   useAztecContext,
@@ -33,7 +33,7 @@ import {
 import { ClaimToL1Modal, type ClaimToL1Choice } from "./ClaimToL1Modal"
 import { isPaylinkNotYetClaimable, PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "./claimWindow"
 import { clearClaimStash } from "./claimStash"
-import { obtainEmailClaimProof } from "./emailClaim"
+import { obtainEmailClaimProof, obtainRegistrationExitProof } from "./emailClaim"
 import { watchLink } from "./linkStatus"
 import { paylinkSignupQuote } from "./paylinkSignupQuote"
 import {
@@ -65,12 +65,12 @@ export interface ClaimLinkFlow {
  * a withdrawal, whose stored record carries its own live row.
  *
  * A link that paid for this account's signup and was left unclaimed at the review step prompts
- * with that review again: the same split, and a claim that burns the registration slice in the
- * batch. Closing it keeps the link stashed — the signup's funding waits for its claim. A signup
- * whose renewed quote the link can no longer pay, whose reservation lapsed, whose address is not
- * published or whose burn already went out shows the review with the reason and no claim: the
- * link is still that signup's, never an ordinary claim, until the signup is renewed, published or
- * abandoned.
+ * with that review again: the same split, and a claim that exits the whole escrow to the
+ * registration SIPA. Closing it keeps the link stashed — the signup's funding waits for its claim.
+ * A signup whose renewed quote the link can no longer pay, whose reservation lapsed, whose address
+ * is not published or whose exit already went out shows the review with the reason and no claim:
+ * the link is still that signup's, never an ordinary claim, until the signup is renewed, published
+ * or abandoned.
  */
 
 /** Fragments with a claim in flight. Module-level so a claim outlives the mount that started it. */
@@ -90,21 +90,31 @@ async function runClaim(
   fundRegistration: boolean,
 ): Promise<string> {
   try {
-    let zkProof
-    if (link.flavor === "email") {
-      zkProof = await obtainEmailClaimProof(
-        deps.account.getAddress(),
-        {
-          paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
-          email: link.email,
-          commitment: link.commitment,
-        },
-        onStage,
-      )
+    const lock = {
+      paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
+      email: link.email,
+      commitment: link.commitment,
     }
-    const txHash = fundRegistration
-      ? await claimSponsoredLink(deps, fragment, onStage, zkProof, { fundRegistration: true })
-      : await claimSponsoredLink(deps, fragment, onStage, zkProof)
+    let txHash: string
+    if (fundRegistration) {
+      // The whole escrow exits to the registration SIPA; an email proof binds to that address,
+      // which the flow resolves, so it is asked for from inside the claim.
+      txHash = await claimSponsoredLink(deps, fragment, onStage, undefined, {
+        fundRegistration: true,
+        ...(link.flavor === "email"
+          ? {
+              registrationExitProof: (destination: Address) =>
+                obtainRegistrationExitProof(destination, lock, onStage),
+            }
+          : {}),
+      })
+    } else {
+      const zkProof =
+        link.flavor === "email"
+          ? await obtainEmailClaimProof(deps.account.getAddress(), lock, onStage)
+          : undefined
+      txHash = await claimSponsoredLink(deps, fragment, onStage, zkProof)
+    }
     clearClaimStash(fragment)
     return txHash
   } catch (e) {

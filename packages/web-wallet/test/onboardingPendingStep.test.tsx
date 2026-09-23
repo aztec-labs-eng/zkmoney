@@ -51,6 +51,7 @@ const h = vi.hoisted(() => ({
   claimSponsoredLink: vi.fn(async () => "0xclaim"),
   viewLink: vi.fn(),
   obtainEmailClaimProof: vi.fn(),
+  obtainRegistrationExitProof: vi.fn(),
   paylinkDeps: { wallet: true } as { wallet: boolean } | undefined,
   /** The signing account in the React context, as a host inside the wallet has it. */
   obsidionAccount: { getAddress: () => ({ toString: () => "0xacc" }) } as object | undefined,
@@ -374,6 +375,7 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
 }))
 vi.mock("../src/features/paylink/emailClaim", () => ({
   obtainEmailClaimProof: h.obtainEmailClaimProof,
+  obtainRegistrationExitProof: h.obtainRegistrationExitProof,
 }))
 // The paylink services reach the wizard through its host (`PaylinkOnboardingScreen`), so the
 // /claim renders below pass them as that host would.
@@ -677,6 +679,7 @@ beforeEach(async () => {
   h.claimSponsoredLink.mockResolvedValue("0xclaim")
   h.viewLink.mockResolvedValue({ flavor: "direct" })
   h.obtainEmailClaimProof.mockResolvedValue({ vkey: [], proof: [], public_inputs: [] })
+  h.obtainRegistrationExitProof.mockResolvedValue({ vkey: [], proof: [], public_inputs: [] })
   h.paylinkDeps = { wallet: true }
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -4228,7 +4231,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       })
       await click("Claim your payment")
       expect(h.claimSponsoredLink).not.toHaveBeenCalled()
-      expect(container.textContent).toContain("already claimed")
+      expect(container.textContent).toMatch(/already on its way/)
     })
 
     /**
@@ -4461,9 +4464,10 @@ describe("deposit terms step — before any passkey prompt", () => {
       // The mocked portal cut (0.25) is paid on both legs: 0.5 sweep + 0.25 + 0.25 + 0.1 processor.
       expect(text).toContain("Network fee1.1 DAI")
       expect(text).toContain("Proving fee1 DAI")
-      expect(text).toContain("Returned after registration0.01 DAI")
-      // 20 - (0.5 + 0.25 + 0.01 to the SIPA, then 0.25 + 0.1 + 1 on the way there).
-      expect(text).toContain("You'll receive17.89 DAI")
+      // What returns after registration: 20 - (0.1 + 1 + 0.25 on the way there, then 0.5 + 0.25
+      // on the sweep). Nothing is spendable before that.
+      expect(text).toContain("You'll receive after registration17.9 DAI")
+      expect(text).not.toContain("Returned after registration")
       expect(text).toContain("Unclaimed")
       expect(h.claimSponsoredLink).not.toHaveBeenCalled()
       expect(loadWalletIdentity()).toBeNull()
@@ -4514,7 +4518,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(loadWalletIdentity()).toMatchObject({ handle: "taga", pending: true })
     })
 
-    it("proves a stashed email link using its resolved commitment before claiming", async () => {
+    it("proves a stashed email link against the registration address the claim resolves, never the account", async () => {
       ticketStash({ fragment: "reduced-email-frag" })
       h.viewLink.mockResolvedValue({
         flavor: "email",
@@ -4524,16 +4528,21 @@ describe("deposit terms step — before any passkey prompt", () => {
       pendingClaim(TICKET_CLAIM)
       await walkToPasskey()
       await click("Claim")
-      expect(h.obtainEmailClaimProof).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ commitment: "0x123", email: "recipient@example.com" }),
-      )
+      expect(h.obtainEmailClaimProof).not.toHaveBeenCalled()
       expect(h.claimSponsoredLink).toHaveBeenCalledWith(
         expect.anything(),
         "reduced-email-frag",
         undefined,
-        { vkey: [], proof: [], public_inputs: [] },
-        { fundRegistration: true },
+        undefined,
+        { fundRegistration: true, registrationExitProof: expect.any(Function) },
+      )
+      const opts = (h.claimSponsoredLink.mock.calls[0] as unknown[])[4] as {
+        registrationExitProof: (destination: string) => Promise<unknown>
+      }
+      await opts.registrationExitProof("0x2222222222222222222222222222222222222222")
+      expect(h.obtainRegistrationExitProof).toHaveBeenCalledWith(
+        "0x2222222222222222222222222222222222222222",
+        expect.objectContaining({ commitment: "0x123", email: "recipient@example.com" }),
       )
       expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBeNull()
     })
@@ -4541,11 +4550,19 @@ describe("deposit terms step — before any passkey prompt", () => {
     it("keeps the stashed email link on the review when ownership verification fails", async () => {
       ticketStash({ fragment: "reduced-email-frag" })
       h.viewLink.mockResolvedValue({ flavor: "email", commitment: "0x123" })
-      h.obtainEmailClaimProof.mockRejectedValueOnce(new Error("email ownership was not proved"))
+      h.obtainRegistrationExitProof.mockRejectedValueOnce(
+        new Error("email ownership was not proved"),
+      )
+      // The flow asks for the proof once it knows the destination; a refusal there is the claim's.
+      h.claimSponsoredLink.mockImplementationOnce(async (...args: unknown[]) => {
+        const opts = args[4] as { registrationExitProof: (d: string) => Promise<unknown> }
+        await opts.registrationExitProof("0x2222222222222222222222222222222222222222")
+        return "0xclaim"
+      })
       pendingClaim(TICKET_CLAIM)
       await walkToPasskey()
       await click("Claim")
-      expect(h.claimSponsoredLink).not.toHaveBeenCalled()
+      expect(h.claimSponsoredLink).toHaveBeenCalledOnce()
       expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBe("reduced-email-frag")
       expect(container.textContent).toContain("email ownership was not proved")
       expect(button("Claim")).toBeTruthy()

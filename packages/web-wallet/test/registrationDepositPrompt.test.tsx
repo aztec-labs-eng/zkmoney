@@ -706,8 +706,11 @@ describe("RegistrationDepositPrompt — a ticket-funded name", () => {
     await settleReads()
     const text = container.textContent!
     expect(text).toContain("Claim your payment")
-    // The burn at a 0.1 cut on each leg: 0.5 + 0.1 + 0.01 to the SIPA, 0.1 + 0.1 + 1 on the way.
-    expect(text).toContain(`You'll receive${formatUnits(119n * 10n ** 16n, 18)} DAI`)
+    // What returns at a 0.1 cut on each leg: 3 less 0.1 + 1 + 0.1 on the way there and 0.5 + 0.1
+    // on the sweep. Nothing is spendable before that.
+    expect(text).toContain(
+      `You'll receive after registration${formatUnits(12n * 10n ** 17n, 18)} DAI`,
+    )
     expect(text).toContain("Tag priceWaived")
     expect(text).not.toContain(ask("earned_tag"))
     await act(async () => button("Claim your payment")!.click())

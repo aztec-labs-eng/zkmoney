@@ -15,10 +15,19 @@ import { TxHash } from "@aztec/stdlib/tx"
 import { keccak256, toBytes, type Hex } from "viem"
 import {
   DEFAULT_CONTRACTS,
+  SIPABroadcasterContract,
   ensureContractRegisteredInPXE,
   getHardcodedArtifact,
+  getSipaBroadcasterArtifact,
 } from "@obsidion/contracts"
-import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { GOLDEN_TICKET_PROVER_TIP, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import { encodeWithdrawalBroadcast } from "@oxide/l1-contracts"
+import {
+  L1OperationConditionKind,
+  extractL1Operations,
+  l1OperationEventSelector,
+} from "@oxide/oxide-lib/l1_operation_calldata.js"
 import {
   buildClaimSubscribePayload,
   claimFpcSponsoredFee,
@@ -71,7 +80,13 @@ import { readPublishedL1Claim } from "../utils/paylinkL1Claim.js"
 import { finalizePaylinkWithdrawal } from "../utils/finalizePaylinkWithdrawal.js"
 
 const L1_RECIPIENT = EthAddress.fromString("0x2222222222222222222222222222222222222222")
+/** Stands in for a registration SIPA: the exit only names its destination. */
+const REGISTRATION_SIPA = EthAddress.fromString("0x3333333333333333333333333333333333333333")
+/** The release operation's calldata only names it; no relayer runs against this fixture. */
+const SUBSIDY_MANAGER = "0x4444444444444444444444444444444444444444"
 const PAYLINK_AMOUNT = 10n ** 18n
+/** A golden-ticket link: above the threshold and the registration's minimum with both tips. */
+const TICKET_AMOUNT = 3n * 10n ** 18n
 const BOOTSTRAP_PK = "0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318" as Hex
 const NAME_HASH = toBytes(keccak256(toBytes("voucher")))
 
@@ -85,6 +100,9 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
   let tokenAddress: AztecAddress
   let emailFixture: ZkJwtFixture
   let registryAddress: AztecAddress
+  let broadcaster: SIPABroadcasterContract
+  /** The sandbox deployment as an l1-operation one: releases are discovered from broadcasts. */
+  let releaseTuple: OxideEnvTuple
 
   const sponsorOn = (rail: ClaimFpcRailPolicy): ClaimSponsorContext => ({
     fpcAddress: fpc.fpcAddress,
@@ -103,7 +121,8 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
     )
     user = await wallet.createObsidionAccount(Fr.random(), provider)
-    await sandbox.fundPrivateBalance({ amount: PAYLINK_AMOUNT * 10n, recipient: user.getAddress() })
+    // Every link below comes out of this balance, the two 3-token ticket links included.
+    await sandbox.fundPrivateBalance({ amount: PAYLINK_AMOUNT * 20n, recipient: user.getAddress() })
     const accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
     const accountContract = Contract.at(user.getAddress(), accountArtifact, wallet)
     const accountWitness = await classWitnessFor(await user.getContractInstance())
@@ -118,6 +137,19 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
     )
     openRail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
     voucherRail = fixtureRail(fpc, TEST_RAIL_VOUCHER)
+
+    broadcaster = (
+      await SIPABroadcasterContract.deploy(wallet, await getSipaBroadcasterArtifact()).send!({
+        from: sandbox.accounts[0]!.getAddress(),
+        fee: { paymentMethod: sandbox.sponsoredFeePaymentMethod },
+      })
+    ).contract
+    releaseTuple = {
+      ...sandbox.withdrawal.tuple!,
+      withdrawalProtocol: "l1-operation",
+      l2SipaBroadcaster: broadcaster.address.toString(),
+      withdrawalSubsidyManager: SUBSIDY_MANAGER,
+    } as OxideEnvTuple
 
     // The creator subscribes with the account call alone on the NameClaim gate: fixture plumbing,
     // not a shipped shape, so not recorded.
@@ -161,12 +193,16 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
   }, TIMEOUT * 2)
 
   /** The creator's sponsored create, with or without the voucher riding it. */
-  async function createLink(voucher: boolean, email = false): Promise<PaylinkParams> {
+  async function createLink(
+    voucher: boolean,
+    email = false,
+    amount = PAYLINK_AMOUNT,
+  ): Promise<PaylinkParams> {
     const until = BigInt((await getChainTimestamp(sandbox.node)) + 86400)
     const create = () =>
       paylinkService.createSponsoredPaylink(
         {
-          amount: PAYLINK_AMOUNT,
+          amount,
           token: tokenAddress,
           window: { fromClaimable: 0n, untilClaimable: until, refundableUntil: until },
           masterSecret: Fr.random(),
@@ -211,22 +247,60 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
   function exit(
     holder: ObsidionWalletTest,
     params: PaylinkParams,
-    opts: { flavor?: string; processorTip?: bigint; zkProof?: PaylinkL1Proof } = {},
+    opts: {
+      flavor?: string
+      processorTip?: bigint
+      proverTip?: bigint
+      expectedAmount?: bigint
+      zkProof?: PaylinkL1Proof
+      l1Recipient?: EthAddress
+      /** Exit under the l1-operation protocol: the release broadcast rides the batch. */
+      release?: boolean
+    } = {},
   ) {
     const run = () =>
       exitPaylinkWithVoucher({
         wallet: holder,
         contractService: sandbox.contractService,
-        withdrawal: sandbox.withdrawal,
+        withdrawal: opts.release ? { tuple: releaseTuple } : sandbox.withdrawal,
         sponsor: sponsorOn(voucherRail),
         params,
         tokenAddress,
         signer: sandbox.teeSigner,
-        l1Recipient: L1_RECIPIENT,
+        l1Recipient: opts.l1Recipient ?? L1_RECIPIENT,
         zkProof: opts.zkProof,
         ...(opts.processorTip !== undefined ? { processorTip: opts.processorTip } : {}),
+        ...(opts.proverTip !== undefined ? { proverTip: opts.proverTip } : {}),
+        ...(opts.expectedAmount !== undefined ? { expectedAmount: opts.expectedAmount } : {}),
       })
     return opts.flavor ? withRecordedSends(holder, opts.flavor, run) : run()
+  }
+
+  /**
+   * What the relayer's syncer reads off an exit under the l1-operation protocol: one release
+   * operation for this deployment's pool, paying out in its token, gated on the burn's message
+   * reaching the Outbox.
+   */
+  async function expectOneRelease(txHash: string) {
+    const hash = TxHash.fromString(txHash)
+    const effect = await sandbox.node.getTxEffect(hash)
+    expect(
+      effect!.data.publicLogs.filter((log) => log.contractAddress.equals(broadcaster.address)),
+    ).toHaveLength(1)
+    const tx = await sandbox.node.getTxByHash(hash)
+    expect(tx).toBeDefined()
+    const operations = extractL1Operations(tx!, await l1OperationEventSelector())
+    expect(operations).toHaveLength(1)
+    const [release] = operations
+    expect(release!.target.toString().toLowerCase()).toBe(releaseTuple.pool!.toLowerCase())
+    expect(release!.payoutToken.toString().toLowerCase()).toBe(releaseTuple.token.toLowerCase())
+    expect(release!.condition.kind).toBe(L1OperationConditionKind.MessageInOutbox)
+    expect(`0x${release!.calldata.toString("hex")}`).toBe(
+      encodeWithdrawalBroadcast(
+        EthAddress.fromString(releaseTuple.portal),
+        EthAddress.fromString(SUBSIDY_MANAGER),
+      ),
+    )
   }
 
   it(
@@ -263,6 +337,61 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       await expect(exit(holder, params)).rejects.toThrow()
     },
     TIMEOUT * 3,
+  )
+
+  it(
+    "funds a registration: the whole escrow exits to the SIPA with both tips and its release broadcast, in three calls on the voucher",
+    async () => {
+      const params = await createLink(true, false, TICKET_AMOUNT)
+      const holder = await linkHolder()
+      expect(await usesOf(holder, params)).toBe(1)
+
+      // The wallet prices the exit off the note it read; the exit refuses any other escrow.
+      await expect(
+        exit(holder, params, { release: true, expectedAmount: TICKET_AMOUNT + 1n }),
+      ).rejects.toThrow(/balance changed/)
+      expect(await usesOf(holder, params)).toBe(1)
+
+      // No account call rides the batch: [claim_to_l1, broadcast_l1_operation_2k, publish_da].
+      const result = await exit(holder, params, {
+        release: true,
+        l1Recipient: REGISTRATION_SIPA,
+        processorTip: WITHDRAW_PROCESSOR_TIP,
+        proverTip: GOLDEN_TICKET_PROVER_TIP,
+        expectedAmount: TICKET_AMOUNT,
+        flavor:
+          "sponsor[paylink_direct.claim_to_l1,sipa_broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
+      })
+      expect(result.amount).toBe(TICKET_AMOUNT)
+      expect(result.processorTip).toBe(WITHDRAW_PROCESSOR_TIP)
+      expect(result.proverTip).toBe(GOLDEN_TICKET_PROVER_TIP)
+
+      const published = await readPublishedL1Claim(
+        sandbox.node,
+        TxHash.fromString(result.txHash),
+        tokenAddress,
+        sandbox.teeSigner,
+      )
+      expect(published).toHaveLength(1)
+      const withdrawal = published[0]!
+      expect(withdrawal.l1Recipient.equals(REGISTRATION_SIPA)).toBe(true)
+      expect(withdrawal.amount).toBe(TICKET_AMOUNT)
+      expect(withdrawal.processorTip).toBe(WITHDRAW_PROCESSOR_TIP)
+      expect(withdrawal.proverTip).toBe(GOLDEN_TICKET_PROVER_TIP)
+      expect(withdrawal.signedByEnclave).toBe(true)
+      await expectOneRelease(result.txHash)
+
+      expect(await paylinkService.isPaylinkClaimed(params)).toBe(true)
+      expect(await usesOf(holder, params)).toBe(0)
+      // The SIPA receives the escrow less the tips and the portal's cut (zero on this fixture).
+      await finalizePaylinkWithdrawal(
+        sandbox,
+        result.txHash as Hex,
+        REGISTRATION_SIPA.toString(),
+        TICKET_AMOUNT - WITHDRAW_PROCESSOR_TIP - GOLDEN_TICKET_PROVER_TIP,
+      )
+    },
+    TIMEOUT * 4,
   )
 
   it(
@@ -444,6 +573,29 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
     expect(published!.signedByEnclave).toBe(true)
     expect(await usesOf(holder, params)).toBe(0)
     await expect(exit(holder, params, { zkProof })).rejects.toThrow()
+
+    // An email ticket's registration exit: the same proof, bound to the destination, with the
+    // release broadcast riding the batch and the registration's prover tip.
+    const ticket = await createLink(true, true, TICKET_AMOUNT)
+    const ticketExit = await exit(holder, ticket, {
+      zkProof,
+      release: true,
+      proverTip: GOLDEN_TICKET_PROVER_TIP,
+      expectedAmount: TICKET_AMOUNT,
+      flavor:
+        "sponsor[paylink_email.claim_to_l1,sipa_broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
+    })
+    const [ticketWithdrawal] = await readPublishedL1Claim(
+      sandbox.node,
+      TxHash.fromString(ticketExit.txHash),
+      tokenAddress,
+      sandbox.teeSigner,
+    )
+    expect(ticketWithdrawal!.l1Recipient.equals(L1_RECIPIENT)).toBe(true)
+    expect(ticketWithdrawal!.amount).toBe(TICKET_AMOUNT)
+    expect(ticketWithdrawal!.proverTip).toBe(GOLDEN_TICKET_PROVER_TIP)
+    expect(ticketWithdrawal!.signedByEnclave).toBe(true)
+    await expectOneRelease(ticketExit.txHash)
 
     const registered = await createLink(false, true)
     const burn = await withRecordedSends(

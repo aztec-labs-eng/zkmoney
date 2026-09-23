@@ -8,6 +8,7 @@ import {
   formatDateLabel,
   formatTimeLabel,
   type PendingRegistrationRecord,
+  WithdrawalStorage,
 } from "@obsidion/front-core"
 import { formatUnits, type Hex } from "viem"
 
@@ -152,6 +153,7 @@ beforeEach(async () => {
   vi.stubEnv("VITE_REGISTRATION_ASK_DEPOSIT_TOTAL", "")
   ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
   ;(SIPADepositStore as unknown as { instance: unknown }).instance = null
+  ;(WithdrawalStorage as unknown as { instance: unknown }).instance = null
   localStorage.clear()
   await getPendingStore().load()
   h.amounts = { min: 0n, fee: 0n }
@@ -172,6 +174,68 @@ afterEach(async () => {
 })
 
 describe("SecureNameNoticeCard", () => {
+  it("keeps the hero after a paylink-funded name registers, until the payment is back in the balance", async () => {
+    const { getWithdrawalStore } = await import("../src/features/withdraw/withdrawGateway")
+    const withdrawals = getWithdrawalStore()
+    await withdrawals.load()
+    const deposits = SIPADepositStore.get(webStorage)
+    await deposits.load()
+    const sipa = record().sipaAddress as `0x${string}`
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1 })
+    await getPendingStore().upsert(ACCOUNT, {}, record({ phase: "confirmed", sweptAt: 5 }))
+    await withdrawals.create({
+      localId: "wdraw_exit",
+      recipient: sipa,
+      recipientProvenance: "saved-recipient",
+      source: "paylink",
+      intent: "registration",
+      amount: "1.8",
+      rawAmount: String(3n * 10n ** 18n),
+      tokenSymbol: "DAI",
+      phase: "done",
+      startTime: 10,
+    })
+    const deposit = (phase: "pendingClaim" | "claimed" | "recovered") =>
+      deposits.upsert(
+        sipa,
+        { phase },
+        {
+          recipientL2Address: L2_ADDRESS,
+          messageSecret: "0x1",
+          recipientHash: "0x2",
+          recoveryAddress: "",
+          l1ChainId: 11155111,
+          amount: "1.2",
+          tokenSymbol: "DAI",
+          startTime: 11,
+          intent: "registration",
+        },
+      )
+    await act(async () => {
+      await deposit("pendingClaim")
+    })
+    await render()
+    const hero = container.querySelector('[data-testid="registration-return-notice"]')
+    expect(hero?.textContent).toContain("Payment on its way")
+    expect(hero?.textContent).toContain("@taga is registered")
+    expect(hero?.getAttribute("data-return-stage")).toBe("returning")
+    await act(async () => container.querySelector("button")!.click())
+    expect(h.navigate).toHaveBeenCalledWith("/activity")
+
+    await act(async () => {
+      await deposit("claimed")
+    })
+    await render()
+    expect(container.textContent).toBe("")
+
+    // A recovery moved the funds elsewhere: nothing is on its way, and the hero says nothing.
+    await act(async () => {
+      await deposit("recovered")
+    })
+    await render()
+    expect(container.textContent).toBe("")
+  })
+
   it("renders nothing without a pending identity waiting on its deposit", async () => {
     await render()
     expect(container.textContent).toBe("")

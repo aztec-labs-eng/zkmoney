@@ -116,9 +116,9 @@ describe("ActivityFeed (withdrawal + SIPA union)", () => {
     ).toBe(false)
   })
 
-  it("surfaces a self-funded SIPA deposit that needs the user: failed, recoverable, or a failed burn", async () => {
+  it("surfaces a self-funded SIPA deposit that needs the user or was recovered: failed, recoverable, recovered, or a failed burn", async () => {
     const registrationSipa = "0x0FC0000000000000000000000000000000000414" as Address
-    for (const phase of ["failed", "recoverable"] as const) {
+    for (const phase of ["failed", "recoverable", "recovered"] as const) {
       const { sipa, withdrawals } = await stores()
       const feed = ActivityFeed.get(sipa, withdrawals)
       await sipa.upsert(registrationSipa, { phase }, sipaFallback(300))

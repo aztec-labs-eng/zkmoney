@@ -238,6 +238,18 @@ describe("ClaimFPC per-call inventory", () => {
   })
 })
 
+/**
+ * A golden-ticket registration exit of an email link: `claim_to_l1` with the zkJWT proof beside the
+ * release broadcast. Its measured tx fits the caps, but its per-call inventory does not: the email
+ * exit budget and the broadcast budget each price the whole exit's private effects at AVM rates,
+ * since either alone makes the tx public, so their sum counts that uplift twice. The shipped open
+ * policy declares the caps and sponsors the shape; a per-call policy would declare the sum and
+ * refuse it. Pinned as over the caps so the exemption is dropped once the model no longer needs it.
+ */
+const OPEN_POLICY_ONLY_SHAPES = new Set([
+  "sponsor[paylink_email.claim_to_l1,sipa_broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
+])
+
 describe("ClaimFPC flat batch caps", () => {
   it("declares the caps for any batch an open policy sponsors", async () => {
     const policy = await openPolicy()
@@ -259,6 +271,14 @@ describe("ClaimFPC flat batch caps", () => {
       // The worst-case per-call budgets sit above their measured shapes, so covering them is the
       // stronger statement: a per-call policy could be swapped in without moving the caps.
       const inventory = claimFpcBatchGas(callsOf(tableKey))
+      expect(inventory.daGas, `${tableKey} inventory daGas`).toBeGreaterThanOrEqual(measured.daGas)
+      expect(inventory.l2Gas, `${tableKey} inventory l2Gas`).toBeGreaterThanOrEqual(measured.l2Gas)
+      if (OPEN_POLICY_ONLY_SHAPES.has(tableKey)) {
+        expect(CLAIM_FPC_BATCH_CAPS.l2Gas, `${tableKey} still needs its exemption`).toBeLessThan(
+          inventory.l2Gas,
+        )
+        continue
+      }
       expect(CLAIM_FPC_BATCH_CAPS.daGas, `${tableKey} inventory daGas`).toBeGreaterThanOrEqual(
         inventory.daGas,
       )
@@ -266,6 +286,28 @@ describe("ClaimFPC flat batch caps", () => {
         inventory.l2Gas,
       )
     }
+  })
+
+  it("prices the registration exits: the direct shape fits under either policy, the email one under the open policy", () => {
+    const direct = claimFpcBatchGas(
+      callsOf(
+        "sponsor[paylink_direct.claim_to_l1,sipa_broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
+      ),
+    )
+    expect(direct.l2Gas).toBeLessThanOrEqual(CLAIM_FPC_BATCH_CAPS.l2Gas)
+    expect(direct.daGas).toBeLessThanOrEqual(CLAIM_FPC_BATCH_CAPS.daGas)
+    const { base, mPaylinkEmailClaimToL1, mL1Operation } = deriveClaimFpcGasBudgets()
+    const email = claimFpcBatchGas(
+      callsOf(
+        "sponsor[paylink_email.claim_to_l1,sipa_broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
+      ),
+    )
+    expect(email.l2Gas).toBe(base.l2Gas + mPaylinkEmailClaimToL1.l2Gas + mL1Operation.l2Gas)
+    // Each leg alone fits; the pair does not, which is the double-counted AVM uplift.
+    expect(base.l2Gas + mPaylinkEmailClaimToL1.l2Gas).toBeLessThanOrEqual(
+      CLAIM_FPC_BATCH_CAPS.l2Gas,
+    )
+    expect(base.l2Gas + mL1Operation.l2Gas).toBeLessThanOrEqual(CLAIM_FPC_BATCH_CAPS.l2Gas)
   })
 
   it("leaves fee headroom the defaults would spend", () => {

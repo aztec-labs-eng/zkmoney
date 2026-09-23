@@ -3,10 +3,10 @@ import type { PaylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
 import { DEPOSIT_TERMS_PENDING, formatTokenAmount } from "./DepositTermsRows"
 
 /**
- * Where a paylink-funded signup's money goes: what the user keeps now and after the sweep, the tag
- * price (waived when the signed fee is the sweep fee), L1 processing (sweep fee, both portal cuts,
- * processor tip) and the prover tip. Every figure waits for its own read rather than showing one
- * that would move once a cut or the sweep fee lands.
+ * Where a paylink-funded signup's money goes: the payment, the tag price (waived when the signed
+ * fee is the sweep fee), L1 processing (sweep fee, both portal cuts, processor tip), the prover tip
+ * and what comes back once the tag registers. Every figure waits for its own read rather than
+ * showing one that would move once a cut or the sweep fee lands.
  */
 export function PaylinkSignupRows({
   quote,
@@ -27,8 +27,6 @@ export function PaylinkSignupRows({
   )
   return (
     <div className="ww-deposit-terms">
-      {(quote === undefined || quote.youReceive !== undefined) &&
-        row("you-receive", "You'll receive", <strong>{amount(quote?.youReceive)}</strong>)}
       {quote?.paylink !== undefined && row("paylink", "Paylink", amount(quote.paylink))}
       {row(
         "tag-price",
@@ -43,7 +41,12 @@ export function PaylinkSignupRows({
       )}
       {row("network-fee", "Network fee", amount(quote?.networkFee))}
       {row("proving-fee", "Proving fee", amount(quote?.provingFee))}
-      {row("returned", "Returned after registration", amount(quote?.returned))}
+      {(quote === undefined || quote.eventual !== undefined) &&
+        row(
+          "you-receive",
+          "You'll receive after registration",
+          <strong>{amount(quote?.eventual)}</strong>,
+        )}
     </div>
   )
 }

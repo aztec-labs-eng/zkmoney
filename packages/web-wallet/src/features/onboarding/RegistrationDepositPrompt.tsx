@@ -174,7 +174,7 @@ export function RegistrationDepositPrompt() {
     }
     const ticketNote =
       ticket.state === "submitted"
-        ? `Payment claimed. @${record.tag} registers once the network sweeps the deposit. Nothing to send.`
+        ? `Payment sent to your registration address. @${record.tag} registers once the network sweeps it, and the rest returns to your wallet after that. Nothing to send.`
         : ticket.state === "blocked"
         ? "The renewed price is not one this payment covers. Check on the registration; the link stays with it."
         : ticket.state === "renew"

@@ -1,7 +1,8 @@
 /**
- * Wallet-side pricing of a golden-ticket registration: what the link's note must burn so the
- * registration SIPA sweeps, what the recipient keeps at once, and what the sweep returns later.
- * The figures come from `goldenTicketQuote` in core; this layer adds the tips and the note.
+ * Wallet-side pricing of a golden-ticket registration. The claim exits the whole note to the
+ * registration SIPA; the recipient keeps nothing at once and the sweep returns the rest later. The
+ * minimum the note must exceed comes from `goldenTicketQuote` in core; this layer adds the tips and
+ * the note.
  */
 import {
   GOLDEN_TICKET_BRIDGE_REMAINDER,
@@ -21,7 +22,7 @@ export interface GoldenTicketCuts {
   depositCut: bigint
 }
 
-/** The burn for one signed schedule at the live cuts, with the fixed tips and remainder. */
+/** The least a note must exceed for one signed schedule at the live cuts, tips and remainder in. */
 export function goldenTicketBurn(
   schedule: RegistrationSchedule,
   cuts: GoldenTicketCuts,
@@ -37,11 +38,16 @@ export function goldenTicketBurn(
 
 export interface GoldenTicketCoverage extends GoldenTicketQuote {
   noteAmount: bigint
-  /** What the recipient keeps as the claim lands: the note less the burn. */
+  /** What the recipient can spend as the claim lands. The whole note leaves for the SIPA: zero. */
   immediate: bigint
-  /** The immediate balance plus the sweep's return deposit, once that lands. */
+  /** What the SIPA holds once the portal releases the exit: the note less the tips and the
+   *  withdrawal cut. Zero when the tips and cut eat the note. */
+  sipaBalance: bigint
+  /** The deposit the sweep bridges back: the SIPA balance less the signed fee and the deposit cut.
+   *  Zero when the note does not cover. */
   eventual: bigint
-  /** The note funds the burn with something left over. A note equal to the burn is refused. */
+  /** The note exceeds the minimum the registration needs. A note equal to it is refused: the
+   *  bridge remainder is what keeps the sweep and the return deposit above their floors. */
   covers: boolean
 }
 
@@ -52,12 +58,17 @@ export function goldenTicketCoverage(
   cuts: GoldenTicketCuts,
 ): GoldenTicketCoverage {
   const quote = goldenTicketBurn(schedule, cuts)
-  const immediate = noteAmount - quote.burn
+  const covers = noteAmount > quote.burn
+  const released =
+    noteAmount - WITHDRAW_PROCESSOR_TIP - GOLDEN_TICKET_PROVER_TIP - cuts.withdrawalCut
+  const sipaBalance = released > 0n ? released : 0n
+  const returned = sipaBalance - schedule.fee - cuts.depositCut
   return {
     ...quote,
     noteAmount,
-    immediate,
-    eventual: immediate + quote.returned,
-    covers: noteAmount > quote.burn,
+    immediate: 0n,
+    sipaBalance,
+    eventual: covers && returned > 0n ? returned : 0n,
+    covers,
   }
 }

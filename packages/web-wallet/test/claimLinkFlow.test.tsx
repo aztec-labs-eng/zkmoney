@@ -48,12 +48,14 @@ vi.mock("@obsidion/front-core", async () => {
       cuts: { withdrawalCut: bigint; depositCut: bigint },
     ) => {
       const quote = goldenTicketBurn(schedule, cuts)
-      const immediate = noteAmount - quote.burn
+      const sipaBalance =
+        noteAmount - WITHDRAW_PROCESSOR_TIP - GOLDEN_TICKET_PROVER_TIP - cuts.withdrawalCut
       return {
         ...quote,
         noteAmount,
-        immediate,
-        eventual: immediate + quote.returned,
+        immediate: 0n,
+        sipaBalance,
+        eventual: sipaBalance - schedule.fee - cuts.depositCut,
         covers: noteAmount > quote.burn,
       }
     },
@@ -90,12 +92,17 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
 const obtainEmailClaimProof = vi.fn(
   async (_account: unknown, _params: unknown, _s: Stage) => "proof",
 )
+const obtainRegistrationExitProof = vi.fn(
+  async (_destination: string, _params: unknown, _s: Stage) => "exit-proof",
+)
 // The withdraw-to-Ethereum modal pulls in the notifications panel and web storage; out of scope here.
 vi.mock("../src/features/paylink/ClaimToL1Modal", () => ({ ClaimToL1Modal: () => null }))
 
 vi.mock("../src/features/paylink/emailClaim", () => ({
   obtainEmailClaimProof: (...a: Parameters<typeof obtainEmailClaimProof>) =>
     obtainEmailClaimProof(...a),
+  obtainRegistrationExitProof: (...a: Parameters<typeof obtainRegistrationExitProof>) =>
+    obtainRegistrationExitProof(...a),
 }))
 const chainNowRef: { now: number | undefined } = { now: undefined }
 vi.mock("../src/features/paylink/chainTime", () => ({
@@ -148,7 +155,7 @@ vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
     onClaim,
     onClose,
   }: {
-    quote: { paylink?: bigint; youReceive?: bigint; slice: bigint }
+    quote: { paylink?: bigint; eventual?: bigint; burn: bigint }
     memo?: string
     error?: string
     notices?: React.ReactNode
@@ -157,7 +164,7 @@ vi.mock("../src/features/onboarding/steps/ClaimReviewStep", () => ({
     onClose: () => void
   }) => (
     <div data-testid="claim-review">
-      <span>{`paylink ${quote.paylink} receive ${quote.youReceive} slice ${quote.slice}`}</span>
+      <span>{`paylink ${quote.paylink} receive ${quote.eventual} minimum ${quote.burn}`}</span>
       {memo && <span>{memo}</span>}
       {error && <span role="alert">{error}</span>}
       {notices}
@@ -495,16 +502,16 @@ describe("useClaimLinkFlow", () => {
       continuation.value = { ...ready, activation: { state, stash: ready.stash } }
     }
 
-    it("prompts with the review split, and claims with the registration burn", async () => {
+    it("prompts with the review split, and claims with the whole-escrow exit", async () => {
       left()
       withdrawals.list = [{ recipient: "0xsipa", phase: "done" }]
       await render()
       expect(ticketSignupContinuation).toHaveBeenCalledWith("frag", "0xme", withdrawals.list)
       expect(container.querySelector('[data-testid="claim-review"]')).not.toBeNull()
       expect(container.textContent).toContain("Pizza dinner")
-      // 20 - (0.5 fee + 10 wei return-deposit cut + 0.01 remainder + 10 wei withdrawal cut + 0.1
-      // processor + 1 prover)
-      expect(container.textContent).toContain(`receive ${18_390_000_000_000_000_000n - 20n}`)
+      // What returns after registration: 20 - (0.1 processor + 1 prover + 10 wei withdrawal cut +
+      // 0.5 fee + 10 wei return-deposit cut). Nothing is spendable before that.
+      expect(container.textContent).toContain(`receive ${18_400_000_000_000_000_000n - 20n}`)
       expect(container.textContent).not.toContain("Accept to receive money")
 
       await act(async () => button("Claim")!.click())
@@ -515,8 +522,37 @@ describe("useClaimLinkFlow", () => {
         undefined,
         { fundRegistration: true },
       )
+      expect(obtainEmailClaimProof).not.toHaveBeenCalled()
       await act(async () => new Promise((r) => setTimeout(r)))
       expect(clearClaimStash).toHaveBeenCalledWith("frag")
+    })
+
+    it("an email link proves against the registration address from inside the claim, never the account", async () => {
+      left()
+      decodeLink.mockReturnValue({
+        ...directLink,
+        flavor: "email",
+        email: "satoshi@gmail.com",
+        commitment: "0x123",
+      })
+      await render()
+      await act(async () => button("Claim")!.click())
+      expect(obtainEmailClaimProof).not.toHaveBeenCalled()
+      const [, , , proof, opts] = claimSponsoredLink.mock.calls[0]! as unknown as [
+        unknown,
+        string,
+        unknown,
+        unknown,
+        { fundRegistration: boolean; registrationExitProof: (d: string) => Promise<unknown> },
+      ]
+      expect(proof).toBeUndefined()
+      expect(opts.fundRegistration).toBe(true)
+      await opts.registrationExitProof("0x2222222222222222222222222222222222222222")
+      expect(obtainRegistrationExitProof).toHaveBeenCalledWith(
+        "0x2222222222222222222222222222222222222222",
+        expect.objectContaining({ email: "satoshi@gmail.com", commitment: "0x123" }),
+        expect.any(Function),
+      )
     })
 
     it("Close keeps the link stashed: the signup's funding waits for its claim", async () => {
@@ -589,7 +625,7 @@ describe("useClaimLinkFlow", () => {
       decodeLink.mockReturnValue({ ...directLink, amount: "20", memo: "From the link" })
       await render()
       expect(container.textContent).toContain("From the link")
-      expect(container.textContent).toContain(`receive ${18_390_000_000_000_000_000n - 20n}`)
+      expect(container.textContent).toContain(`receive ${18_400_000_000_000_000_000n - 20n}`)
     })
 
     it("a link this account's signup did not leave claims the ordinary way", async () => {

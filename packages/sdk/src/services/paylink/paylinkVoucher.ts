@@ -130,6 +130,12 @@ export interface PaylinkExitArgs extends PaylinkVoucherDeps {
   /** Defaults to the wallet's flat processor tip; the portal pays `amount - tips` on L1. */
   processorTip?: bigint
   proverTip?: bigint
+  /**
+   * The escrow amount the caller priced the exit on. The burn is refused before anything is built
+   * when the note holds anything else, so a destination funded for exactly this amount (a
+   * registration SIPA) never receives a different one.
+   */
+  expectedAmount?: bigint
   /** Non-token calls riding the burn unsigned by the TEE: a swap escrow's deploy broadcast. */
   teeUnsignedInteractions?: ContractFunctionInteraction[]
   withdrawal?: WithdrawalBroadcastOptions
@@ -142,9 +148,14 @@ export interface PaylinkExitArgs extends PaylinkVoucherDeps {
  * the batch's `user` and its own note pays, so no account call rides the batch and no account is
  * needed to build it. Email exits carry a zkJWT proof bound to the Ethereum destination.
  */
-export async function exitPaylinkWithVoucher(
-  args: PaylinkExitArgs,
-): Promise<{ txHash: string; blockNumber: number; amount: bigint; l1Recipient: string }> {
+export async function exitPaylinkWithVoucher(args: PaylinkExitArgs): Promise<{
+  txHash: string
+  blockNumber: number
+  amount: bigint
+  l1Recipient: string
+  processorTip: bigint
+  proverTip: bigint
+}> {
   const { params } = args
   const processorTip = args.processorTip ?? WITHDRAW_PROCESSOR_TIP
   const proverTip = args.proverTip ?? 0n
@@ -158,6 +169,9 @@ export async function exitPaylinkWithVoucher(
   const { amount, tokenAddress } = await readPaylinkEscrowNote(args, params)
   if (!tokenAddress.equals(args.tokenAddress)) {
     throw new Error("The paylink note token differs from its withdrawal source")
+  }
+  if (args.expectedAmount !== undefined && amount !== args.expectedAmount) {
+    throw new Error("The link balance changed; reopen the claim")
   }
   if (amount <= processorTip + proverTip) {
     throw new Error(`the escrow's ${amount} does not cover the ${processorTip + proverTip} in tips`)
@@ -236,5 +250,7 @@ export async function exitPaylinkWithVoucher(
     blockNumber: receipt.blockNumber ?? 0,
     amount,
     l1Recipient: args.l1Recipient.toString(),
+    processorTip,
+    proverTip,
   }
 }

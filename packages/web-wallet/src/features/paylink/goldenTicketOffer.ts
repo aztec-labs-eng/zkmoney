@@ -10,7 +10,7 @@ export interface GoldenTicketOffer {
 
 /**
  * Null when the network issues no tickets (none configured, or paused), or the server predates the
- * schedule in `/domain/info`: without the schedule the wallet cannot price the slice before
+ * schedule in `/domain/info`: without the schedule the wallet cannot price the exit before
  * spending a ticket, so the link is claimed on Home after an ordinary signup instead.
  */
 export async function fetchGoldenTicketOffer(): Promise<GoldenTicketOffer | null> {

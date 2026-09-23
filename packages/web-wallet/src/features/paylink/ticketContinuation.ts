@@ -183,7 +183,7 @@ export function ticketHoldNotice(
     case "unpublished":
       return `Your deposit address is not published yet, so this payment cannot fund it. Check the registration to publish it first.`
     case "submitted":
-      return `This payment is already claimed. @${tag} registers once the network sweeps the deposit.`
+      return `This payment is already on its way to your registration address. @${tag} registers once the network sweeps it, and the rest returns to your wallet after that.`
     default:
       return undefined
   }

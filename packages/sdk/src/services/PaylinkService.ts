@@ -1450,7 +1450,7 @@ export class PaylinkService extends ServiceBase {
    * fresh from signup claims for free. The option names the rail the voucher was gifted on, and a
    * sponsor on any other rail is refused before the escrow is read: the escrow holds no note there,
    * and the batch would only fail in proving. `options.withdraw` (or `voucher.withdraw`) is a second
-   * operation in that same tx, not a follow-up: it burns a slice of the claimed note to L1 (the registration SIPA).
+   * operation in that same tx, not a follow-up: it burns a slice of the claimed note to L1.
    */
   public async claimSponsoredPaylink(
     claimParams: PaylinkParams,

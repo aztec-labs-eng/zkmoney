@@ -141,16 +141,18 @@ export const BridgeActivityFeed = ActivityFeed
 /**
  * A SIPA this wallet funded with its own burn (a paylink-paid registration) reads as one story:
  * the withdrawal row. The deposit record stays off the feed only while it needs nothing from the
- * user; a failed or recoverable deposit, a sweep that has stalled, or one whose funding burn
- * failed, surfaces so its error and recovery actions are reachable. The hidden record still drives
- * the claim in the background.
+ * user and its funds are still on their way; a failed or recoverable deposit, a sweep that has
+ * stalled, one whose funding burn failed, or one a recovery already moved, surfaces so its error,
+ * its recovery actions or its recovery details are reachable. The hidden record still drives the
+ * claim in the background.
  */
 function hiddenBehindOwnWithdrawal(
   record: SIPADepositRecord,
   withdrawals: readonly WithdrawalRecord[],
   now: number,
 ): boolean {
-  if (record.phase === "failed" || record.phase === "recoverable") return false
+  if (record.phase === "failed" || record.phase === "recoverable" || record.phase === "recovered")
+    return false
   if (isStuckSweep(record, now)) return false
   const sipa = record.sipaAddress.toLowerCase()
   const funding = withdrawals.filter((w) => w.recipient.toLowerCase() === sipa)

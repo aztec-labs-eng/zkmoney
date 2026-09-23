@@ -465,7 +465,7 @@ account call is bound to nothing else. See
 
 ## 3. Other sponsorship mechanisms
 
-Email paylinks use the same voucher and registered rails for L1 withdrawal. Their `claim_to_l1` carries the zkJWT proof for the Ethereum destination and enqueues the registry's public `assert_valid` view. This changes metering for the whole transaction to AVM rates; its per-call budget must not reuse the private direct-exit budget. The model derives registry execution from the measured email/direct L2 claim pair and checks coverage against separately recorded voucher and registered email exits. Email creation plus `gift_voucher` is also recorded by `test/fpc/claimFpcPaylinkExit.sandbox.test.ts`.
+Email paylinks use the same voucher and registered rails for L1 withdrawal. Their `claim_to_l1` carries the zkJWT proof for the Ethereum destination and enqueues the registry's public `assert_valid` view. This changes metering for the whole transaction to AVM rates; its per-call budget must not reuse the private direct-exit budget. The model derives registry execution from the measured email/direct L2 claim pair and checks coverage against separately recorded voucher and registered email exits. Email creation plus `gift_voucher` is also recorded by `test/fpc/claimFpcPaylinkExit.sandbox.test.ts`, as are the two golden-ticket registration exits, `[claim_to_l1, broadcast_l1_operation_2k, publish_da]` on the voucher rail for each flavor: the whole escrow to the registration SIPA with the release broadcast riding the batch, three calls on the four-call FPC.
 
 The default open policy and its batch caps are unchanged. Adding a selector to the optional per-call inventory does not alter an already deployed immutable policy; such a deployment needs its own configuration rollout.
 
