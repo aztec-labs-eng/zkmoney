@@ -26,7 +26,6 @@ import { getActiveNetworkId } from "../../activeNetworkId"
 
 const CANCEL_REASON_ERROR_MESSAGES: Record<WithdrawalCancelReason, string> = {
   "before-signing": "Cancelled before signing",
-  "via-on-chain-race": "Cancelled via on-chain race",
 }
 
 const KEY_WITHDRAWALS = "@obsidion/withdrawals/records"
@@ -262,8 +261,8 @@ export class WithdrawalStorage {
    *
    * Late-event guard: a `cancelByLocalId` firing AFTER the row reached
    * `done` is silently no-op'd. `patch()` does NOT go through
-   * `mergeWithdrawalRecords`, so without this guard a late race-terminal
-   * subscriber event could flip a completed withdrawal to `"failed"`.
+   * `mergeWithdrawalRecords`, so without this guard a late cancel could flip
+   * a completed withdrawal to `"failed"`.
    */
   async cancelByLocalId(
     localId: string,
@@ -276,9 +275,7 @@ export class WithdrawalStorage {
     }
     // Late-event guard: a released row outranks any cancel.
     if (RELEASED_PHASES.has(existing.phase)) return existing
-    // Idempotence guard: the first cancel wins so a stale pre-submit cancel
-    // arriving after a `via-on-chain-race` race-terminal can't clobber the
-    // canonical race cancelReason.
+    // Idempotence guard: the first cancel wins.
     if (existing.phase === "failed" && existing.cancelReason !== undefined) {
       return existing
     }

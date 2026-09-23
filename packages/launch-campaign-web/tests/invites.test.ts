@@ -12,7 +12,15 @@ import {
 import middleware, { inviteDomainRewrite } from "../middleware"
 import { attributeSignUp, generateInviteCode } from "../src/api/invites"
 import { createOgImageService, type OgImageService } from "../src/api/og-image"
-import { createTestBackend, pickName, signInWithSiwe, testSigner, type TestBackend } from "./helpers"
+import { recordReservation } from "../src/api/reservations"
+import {
+  bindReservation,
+  createTestBackend,
+  pickName,
+  signInWithSiwe,
+  testSigner,
+  type TestBackend,
+} from "./helpers"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -51,8 +59,8 @@ async function signIn(backend: TestBackend, extraCookies?: string): Promise<stri
   return jar.header()
 }
 
-/** Signs in, then picks a name via update-user — the campaign's reserve flow does this once the
- * claim server clears the name; a siwe sign-up alone carries no handle yet. */
+/** Signs in, reserves a name, then restates it via update-user — what the campaign's reserve flow
+ * does once the claim server clears the name; a siwe sign-up alone carries no handle yet. */
 async function signInAndPickName(
   backend: TestBackend,
   handle: string,
@@ -61,10 +69,37 @@ async function signInAndPickName(
   const signer = testSigner(generatePrivateKey())
   const jar = await signInWithSiwe(backend, signer, { extraCookies })
   const cookie = jar.header()
+  await bindReservation(backend, signer.address, handle)
   const res = await pickName(backend, cookie, handle, signer.address)
   expect(res.status).toBe(200)
   return cookie
 }
+
+interface UserRow {
+  id: string
+  handle: string | null
+  referred_by_invite_code: string | null
+  invite_count_general: number
+  invite_count_share_on_x: number
+}
+
+const usersByCreation = (backend: TestBackend) =>
+  backend.db.database
+    .prepare(
+      `SELECT id, handle, referred_by_invite_code, invite_count_general, invite_count_share_on_x
+       FROM "user" ORDER BY created_at, id`,
+    )
+    .all() as unknown as UserRow[]
+
+const referrals = (backend: TestBackend) =>
+  backend.db.database
+    .prepare('SELECT inviter_user_id, invited_user_id, reserved_at FROM "invite_referral"')
+    .all() as { inviter_user_id: string; invited_user_id: string; reserved_at: string | null }[]
+
+const rewards = (backend: TestBackend) =>
+  backend.db.database
+    .prepare('SELECT user_id, type_id, invited_user_id, invited_user_handle FROM "reward_action"')
+    .all()
 
 describe("generateInviteCode", () => {
   it("draws 7 chars from the 27-symbol alphabet, without obvious collisions", () => {
@@ -102,7 +137,93 @@ describe("GET /api/invites/mine", () => {
   })
 })
 
+/** The attribution cookie a landing page set, or null when it redirected without one. */
+const attributedCode = (res: Response): string | null =>
+  res.headers
+    .getSetCookie()
+    .map((cookie) => cookie.match(new RegExp(`^${INVITE_COOKIE_NAME}=([^;]+)`))?.[1] ?? null)
+    .find((code) => code !== null) ?? null
+
 describe("GET /invite/:code", () => {
+  it("resolves @tag to the owner's general-invite link and still sets the coded cookie", async () => {
+    const backend = await createTestBackend()
+    const cookie = await signInAndPickName(backend, "honkgoose")
+    const links = await myLinks(backend, cookie)
+    const general = links.find((l) => l.sourceType === INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE)!
+
+    for (const path of ["/invite/@HonkGoose", "/invite/%40honkgoose"]) {
+      const res = await backend.handler(new Request(`${backend.baseURL}${path}`))
+      expect(res.status, path).toBe(200)
+      expect(attributedCode(res), path).toBe(general.code)
+      const html = await res.text()
+      expect(html).toContain(`?invite=${general.code}`)
+    }
+  })
+
+  it("redirects an unknown tag, and a tag without its prefix, without tracking", async () => {
+    const backend = await createTestBackend()
+    await signInAndPickName(backend, "honkgoose")
+    for (const path of ["/invite/@nobodyhere", "/invite/honkgoose", "/invite/@-honkgoose"]) {
+      const res = await backend.handler(new Request(`${backend.baseURL}${path}`))
+      expect(res.status, path).toBe(302)
+      expect(attributedCode(res), path).toBeNull()
+    }
+    const count = backend.db.database
+      .prepare('SELECT count(*) AS n FROM "invite_link_visit"')
+      .get() as { n: number }
+    expect(count.n).toBe(0)
+  })
+
+  it("resolves a tag that also spells a legacy code, with no such code minted", async () => {
+    const backend = await createTestBackend()
+    expect(INVITE_CODE_RE.test("chrs999")).toBe(true)
+    const cookie = await signInAndPickName(backend, "chrs999")
+    const general = (await myLinks(backend, cookie)).find(
+      (l) => l.sourceType === INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE,
+    )!
+    expect(general.code).not.toBe("chrs999")
+
+    const tagged = await backend.handler(new Request(`${backend.baseURL}/invite/@chrs999`))
+    expect(tagged.status).toBe(200)
+    expect(attributedCode(tagged)).toBe(general.code)
+
+    // The coded form is a code lookup only: no such code, no attribution.
+    const coded = await backend.handler(new Request(`${backend.baseURL}/invite/chrs999`))
+    expect(coded.status).toBe(302)
+    expect(attributedCode(coded)).toBeNull()
+  })
+
+  it("a tag and another user's code spelling the same word each credit their own owner", async () => {
+    const backend = await createTestBackend()
+    const tagOwnerCookie = await signInAndPickName(backend, "chrs999")
+    const tagOwnerGeneral = (await myLinks(backend, tagOwnerCookie)).find(
+      (l) => l.sourceType === INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE,
+    )!
+    const codeOwnerCookie = await signIn(backend)
+    await myLinks(backend, codeOwnerCookie)
+    const [, codeOwner] = usersByCreation(backend)
+    // A legacy link whose random code happens to spell the reserved tag.
+    backend.db.database
+      .prepare('UPDATE "invite_link" SET "code" = ? WHERE "user_id" = ? AND "source_type" = ?')
+      .run("chrs999", codeOwner.id, INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE)
+
+    const coded = await backend.handler(new Request(`${backend.baseURL}/invite/chrs999`))
+    expect(coded.status).toBe(200)
+    expect(attributedCode(coded)).toBe("chrs999")
+
+    const tagged = await backend.handler(new Request(`${backend.baseURL}/invite/@chrs999`))
+    expect(tagged.status).toBe(200)
+    expect(attributedCode(tagged)).toBe(tagOwnerGeneral.code)
+    expect(tagOwnerGeneral.code).not.toBe("chrs999")
+
+    // A sign-up through each link lands on its own inviter.
+    await signIn(backend, `${INVITE_COOKIE_NAME}=${attributedCode(coded)}`)
+    await signIn(backend, `${INVITE_COOKIE_NAME}=${attributedCode(tagged)}`)
+    const [tagOwner] = usersByCreation(backend)
+    const inviters = referrals(backend).map((r) => r.inviter_user_id)
+    expect(inviters.sort()).toEqual([tagOwner.id, codeOwner.id].sort())
+  })
+
   it("tracks the visit, sets the attribution cookie, and serves the OG landing page", async () => {
     const backend = await createTestBackend()
     const cookie = await signIn(backend)
@@ -211,7 +332,7 @@ describe("GET /invite/:code", () => {
 })
 
 describe("sign-up attribution", () => {
-  it("attributes the referral from the invite cookie and rewards the inviter", async () => {
+  it("records a pending referral from the invite cookie and credits nothing yet", async () => {
     const backend = await createTestBackend()
     const inviterCookie = await signIn(backend)
     const general = (await myLinks(backend, inviterCookie)).find(
@@ -220,64 +341,75 @@ describe("sign-up attribution", () => {
 
     await signIn(backend, `${INVITE_COOKIE_NAME}=${general.code}`)
 
-    const users = backend.db.database
-      .prepare(
-        `SELECT id, handle, referred_by_invite_code, invite_count_general, invite_count_share_on_x
-         FROM "user" ORDER BY created_at`,
-      )
-      .all() as {
-      id: string
-      handle: string | null
-      referred_by_invite_code: string | null
-      invite_count_general: number
-      invite_count_share_on_x: number
-    }[]
+    const users = usersByCreation(backend)
     expect(users).toHaveLength(2)
     const [inviter, invited] = users
     expect(inviter.referred_by_invite_code).toBeNull()
-    // A siwe sign-up carries no handle yet — the reserve flow sets it later via update-user.
+    // A siwe sign-up carries no handle yet — the reserve proxy binds it on the claim server's 200.
     expect(invited.handle).toBeNull()
     expect(invited.referred_by_invite_code).toBe(general.code)
 
-    // The sign-up tallies onto the inviter's counter for the link's source type; the new user
-    // starts at zero.
-    expect(inviter.invite_count_general).toBe(1)
-    expect(inviter.invite_count_share_on_x).toBe(0)
-    expect(invited.invite_count_general).toBe(0)
-    expect(invited.invite_count_share_on_x).toBe(0)
-
-    const referrals = backend.db.database
-      .prepare('SELECT inviter_user_id, invited_user_id FROM "invite_referral"')
-      .all()
-    expect(referrals).toEqual([{ inviter_user_id: inviter.id, invited_user_id: invited.id }])
-
-    const rewards = backend.db.database
-      .prepare('SELECT user_id, type_id, invited_user_id, invited_user_handle FROM "reward_action"')
-      .all()
-    expect(rewards).toEqual([
-      {
-        user_id: inviter.id,
-        type_id: "invite-signup",
-        invited_user_id: invited.id,
-        invited_user_handle: null,
-      },
+    // The referral is recorded, pending: nothing tallies until the invited user reserves a tag.
+    expect(referrals(backend)).toEqual([
+      { inviter_user_id: inviter.id, invited_user_id: invited.id, reserved_at: null },
     ])
+    expect(inviter.invite_count_general).toBe(0)
+    expect(inviter.invite_count_share_on_x).toBe(0)
+    expect(rewards(backend)).toEqual([])
 
     // The invited user got their own pair of links at sign-up.
     const linkOwners = backend.db.database
       .prepare('SELECT count(*) AS n FROM "invite_link" WHERE user_id = ?')
       .get(invited.id) as { n: number }
     expect(linkOwners.n).toBe(2)
+  })
 
-    // A second friend arriving through the share-tag-on-x link bumps the other counter.
+  it("credits the inviter once, when the invited user first reserves a tag", async () => {
+    const backend = await createTestBackend()
+    const inviterCookie = await signIn(backend)
+    const general = (await myLinks(backend, inviterCookie)).find(
+      (l) => l.sourceType === INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE,
+    )!
+    const friend = testSigner(generatePrivateKey())
+    await signInWithSiwe(backend, friend, { extraCookies: `${INVITE_COOKIE_NAME}=${general.code}` })
+
+    const first = await bindReservation(backend, friend.address, "friendo")
+    const [inviter, invited] = usersByCreation(backend)
+    expect(first).toEqual({ userId: invited.id, inviterId: inviter.id })
+    expect(invited.handle).toBe("friendo")
+    // The reservation tallies onto the inviter's counter for the link's source type, with the
+    // invite reward carrying the friend's handle.
+    expect(inviter.invite_count_general).toBe(1)
+    expect(inviter.invite_count_share_on_x).toBe(0)
+    expect(referrals(backend)).toEqual([
+      { inviter_user_id: inviter.id, invited_user_id: invited.id, reserved_at: expect.any(String) },
+    ])
+    expect(rewards(backend)).toEqual([
+      {
+        user_id: inviter.id,
+        type_id: "invite-signup",
+        invited_user_id: invited.id,
+        invited_user_handle: "friendo",
+      },
+    ])
+
+    // A second reservation by the same friend (a re-reserve, a new name) credits nothing more.
+    const again = await bindReservation(backend, friend.address, "friendo2")
+    expect(again).toEqual({ userId: invited.id, inviterId: null })
+    expect(usersByCreation(backend)[1].handle).toBe("friendo2")
+    expect(usersByCreation(backend)[0].invite_count_general).toBe(1)
+    expect(rewards(backend)).toHaveLength(1)
+
+    // A friend arriving through the share-tag-on-x link bumps the other counter on reserving.
     const shareTag = (await myLinks(backend, inviterCookie)).find(
       (l) => l.sourceType === INVITE_LINK_SOURCE_TYPE.SHARE_TAG_ON_X,
     )!
-    await signIn(backend, `${INVITE_COOKIE_NAME}=${shareTag.code}`)
-    const counts = backend.db.database
-      .prepare('SELECT invite_count_general, invite_count_share_on_x FROM "user" WHERE id = ?')
-      .get(inviter.id) as { invite_count_general: number; invite_count_share_on_x: number }
-    expect(counts).toEqual({ invite_count_general: 1, invite_count_share_on_x: 1 })
+    const other = testSigner(generatePrivateKey())
+    await signInWithSiwe(backend, other, { extraCookies: `${INVITE_COOKIE_NAME}=${shareTag.code}` })
+    expect(usersByCreation(backend)[0].invite_count_share_on_x).toBe(0)
+    await bindReservation(backend, other.address, "otherfriend")
+    const counts = usersByCreation(backend)[0]
+    expect([counts.invite_count_general, counts.invite_count_share_on_x]).toEqual([1, 1])
   })
 
   it("does not re-attribute on a later sign-in with the cookie still set", async () => {
@@ -299,7 +431,7 @@ describe("sign-up attribution", () => {
                 (SELECT max("invite_count_general" + "invite_count_share_on_x") FROM "user") AS tallied`,
       )
       .get() as { users: number; referrals: number; rewards: number; tallied: number }
-    expect(counts).toEqual({ users: 2, referrals: 1, rewards: 1, tallied: 1 })
+    expect(counts).toEqual({ users: 2, referrals: 1, rewards: 0, tallied: 0 })
   })
 
   it("a sign-up without the cookie is not attributed", async () => {
@@ -317,21 +449,43 @@ describe("sign-up attribution", () => {
     const general = (await myLinks(backend, inviterCookie)).find(
       (l) => l.sourceType === INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE,
     )!
+    await signIn(backend)
+    const [, invited] = usersByCreation(backend)
+
+    // Break the last write of the transaction (the referral insert).
+    backend.db.database.exec('DROP TABLE "invite_referral"')
+    await expect(
+      attributeSignUp(backend.db, { id: invited.id, handle: null }, general.code),
+    ).rejects.toThrow()
+
+    // Nothing partial survives: the code stamp went with the referral row.
+    expect(usersByCreation(backend)[1].referred_by_invite_code).toBeNull()
+  })
+
+  it("rolls the whole credit back when a write inside it fails", async () => {
+    const backend = await createTestBackend()
+    const inviterCookie = await signIn(backend)
+    const general = (await myLinks(backend, inviterCookie)).find(
+      (l) => l.sourceType === INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE,
+    )!
+    const friend = testSigner(generatePrivateKey())
+    await signInWithSiwe(backend, friend, { extraCookies: `${INVITE_COOKIE_NAME}=${general.code}` })
 
     // Break the last write of the transaction (the inviter's reward insert).
     backend.db.database.exec('DROP TABLE "reward_action"')
     await expect(
-      attributeSignUp(backend.db, { id: "u-partial", handle: "friendo" }, general.code),
+      recordReservation(backend.db, {
+        keyId: friend.address.toLowerCase(),
+        handle: "friendo",
+        holdDeadline: undefined,
+      }),
     ).rejects.toThrow()
 
-    // Nothing partial survives: no referral row, no counter bump.
-    const state = backend.db.database
-      .prepare(
-        `SELECT (SELECT count(*) FROM "invite_referral") AS referrals,
-                (SELECT max("invite_count_general") FROM "user") AS tallied`,
-      )
-      .get() as { referrals: number; tallied: number }
-    expect(state).toEqual({ referrals: 0, tallied: 0 })
+    // Nothing partial survives: no bound handle, the referral still pending, no counter bump.
+    const [inviter, invited] = usersByCreation(backend)
+    expect(invited.handle).toBeNull()
+    expect(inviter.invite_count_general).toBe(0)
+    expect(referrals(backend)[0].reserved_at).toBeNull()
   })
 })
 
@@ -431,6 +585,35 @@ describe("invite domain middleware rewrite", () => {
     )
   })
 
+  it("rewrites <invite-domain>/@<tag> to the tag landing page, the code form untouched", () => {
+    for (const [path, landing] of [
+      ["/@alice", "/invite/@alice"],
+      ["/@HonkGoose", "/invite/@HonkGoose"],
+      ["/%40alice", "/invite/@alice"],
+      ["/@chrs999", "/invite/@chrs999"],
+      ["/chrs999", "/invite/chrs999"],
+    ]) {
+      const res = inviteDomainRewrite(
+        request(`https://invite.zk.money${path}`),
+        "https://invite.zk.money",
+        API_ORIGIN,
+      )
+      expect(res?.headers.get("x-middleware-rewrite"), path).toBe(
+        `https://api.campaign.zk.money${landing}`,
+      )
+    }
+    for (const path of ["/alice", "/@al", "/@-alice", "/@alice/", "/@a_lice"]) {
+      expect(
+        inviteDomainRewrite(
+          request(`https://invite.zk.money${path}`),
+          "https://invite.zk.money",
+          API_ORIGIN,
+        ),
+        path,
+      ).toBeUndefined()
+    }
+  })
+
   it("leaves other hosts, path-flavor bases, and non-codes alone", () => {
     expect(
       inviteDomainRewrite(
@@ -482,8 +665,10 @@ describe("basic auth protects invite landing pages", () => {
     // Every landing-page mount challenges anonymous visitors.
     for (const url of [
       "https://zk.money/invite/k7mv2xq",
+      "https://zk.money/invite/@alice",
       "https://zk.money/api/invite-visit/k7mv2xq",
       "https://invite.zk.money/k7mv2xq",
+      "https://invite.zk.money/@alice",
     ]) {
       const res = await middleware(new Request(url))
       expect(res?.status, url).toBe(401)

@@ -13,6 +13,7 @@
  */
 
 import type { SIPADepositRecord, SIPADepositStore } from "../deposits/SIPADepositStore"
+import { isStuckSweep, STUCK_SWEEP_MS } from "../deposits/sipaStuck"
 import type { WithdrawalRecord } from "./types"
 import type { WithdrawalStorage } from "./WithdrawalStorage"
 import { logger } from "src/utils/logger"
@@ -41,6 +42,8 @@ export class ActivityFeed {
   private changedListeners = new Set<ChangedListener>()
   private unsubSipaDeposits: (() => void) | null = null
   private unsubWithdrawals: (() => void) | null = null
+  /** Fires when a deposit hidden behind its own withdrawal has sat long enough to need the user. */
+  private wake: ReturnType<typeof setTimeout> | null = null
 
   private constructor(sipaDeposits: SIPADepositStore, withdrawals: WithdrawalStorage | null) {
     this.sipaDeposits = sipaDeposits
@@ -68,16 +71,35 @@ export class ActivityFeed {
    * this is always up to date with whatever each store has persisted.
    */
   list(): ActivityItem[] {
+    const now = Date.now()
+    const withdrawals = this.withdrawals?.list() ?? []
+    const hidden = this.sipaDeposits
+      .list()
+      .filter((record) => hiddenBehindOwnWithdrawal(record, withdrawals, now))
+    this.wakeFor(hidden, now)
     const items: ActivityItem[] = [
       ...this.sipaDeposits
         .list()
+        .filter((record) => !hidden.includes(record))
         .map<ActivityItem>((record) => ({ kind: "bridge.sipaDeposit", record })),
-      ...(this.withdrawals
-        ?.list()
-        .map<ActivityItem>((record) => ({ kind: "bridge.withdrawal", record })) ?? []),
+      ...withdrawals.map<ActivityItem>((record) => ({ kind: "bridge.withdrawal", record })),
     ]
     items.sort((a, b) => itemStartTime(b) - itemStartTime(a))
     return items
+  }
+
+  /**
+   * A hidden deposit still sweeping surfaces on its own once its sweep has stalled; no store write
+   * marks that moment, so the feed re-emits when the earliest such clock runs out.
+   */
+  private wakeFor(hidden: readonly SIPADepositRecord[], now: number): void {
+    if (this.wake) clearTimeout(this.wake)
+    this.wake = null
+    const due = hidden
+      .filter((r) => (r.phase === "sweeping" || r.phase === "broadcast") && !r.sweepTxHash)
+      .map((r) => r.startTime + STUCK_SWEEP_MS)
+    if (due.length === 0 || this.changedListeners.size === 0) return
+    this.wake = setTimeout(() => this.emit(), Math.max(0, Math.min(...due) - now))
   }
 
   /**
@@ -115,6 +137,25 @@ export class ActivityFeed {
 }
 
 export const BridgeActivityFeed = ActivityFeed
+
+/**
+ * A SIPA this wallet funded with its own burn (a paylink-paid registration) reads as one story:
+ * the withdrawal row. The deposit record stays off the feed only while it needs nothing from the
+ * user; a failed or recoverable deposit, a sweep that has stalled, or one whose funding burn
+ * failed, surfaces so its error and recovery actions are reachable. The hidden record still drives
+ * the claim in the background.
+ */
+function hiddenBehindOwnWithdrawal(
+  record: SIPADepositRecord,
+  withdrawals: readonly WithdrawalRecord[],
+  now: number,
+): boolean {
+  if (record.phase === "failed" || record.phase === "recoverable") return false
+  if (isStuckSweep(record, now)) return false
+  const sipa = record.sipaAddress.toLowerCase()
+  const funding = withdrawals.filter((w) => w.recipient.toLowerCase() === sipa)
+  return funding.length > 0 && funding.some((w) => w.phase !== "failed")
+}
 
 export function itemStartTime(item: ActivityItem): number {
   if ("record" in item) return item.record.startTime

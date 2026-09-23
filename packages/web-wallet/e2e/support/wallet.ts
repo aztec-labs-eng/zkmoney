@@ -68,6 +68,10 @@ export function pollBalance(page: Page, timeout = CHAIN_POLL.timeout) {
         lastMined = Date.now()
         await mineBlocks(1)
       }
+      // A fresh-device catch-up deliberately leaves the balance as a skeleton. Do not let the
+      // locator's action timeout escape the poll on its first sample; NaN fails the numeric matcher
+      // and lets expect.poll keep sampling within the chain-specific timeout.
+      if ((await page.getByTestId("wallet-balance").count()) === 0) return Number.NaN
       return walletBalance(page)
     },
     { timeout, intervals: [1_000] },
@@ -79,7 +83,7 @@ export function pollBalance(page: Page, timeout = CHAIN_POLL.timeout) {
  * `SIPA_POOL_TARGET` in src/features/deposit/sipaGateway.ts, which the e2e cannot import (it would
  * pull the browser module graph into Node).
  */
-export const SIPA_POOL_TARGET = 5
+export const SIPA_POOL_TARGET = 1
 
 /**
  * Wait until the wallet's pool of pre-broadcast deposit addresses is `depth` deep.

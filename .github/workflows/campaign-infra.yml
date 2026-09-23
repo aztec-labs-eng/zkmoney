@@ -58,6 +58,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build the Lambda bundles
         run: |
+          pnpm build:core
           pnpm --filter @obsidion/launch-campaign-web build:api-lambda
           pnpm --filter @obsidion/launch-campaign-web build:push-lambda
 

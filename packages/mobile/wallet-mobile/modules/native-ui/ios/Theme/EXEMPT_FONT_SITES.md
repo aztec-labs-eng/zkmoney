@@ -41,7 +41,6 @@ See the typography refactor plan (Unit 5) for the long-tail policy.
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Shared/LiquidGlassPill.swift:61 (computed size)
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Shared/StoryRingAvatar.swift:39 (computed size)
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Shared/TransactionKindChip.swift:34 (SF Symbol)
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Transactions/TxRaceTerminalPill.swift:148 (SF Symbol)
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Activity/ActivityView.swift:184 (SF Symbol)
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Activity/TransactionDetail/ActivityTransactionDetailSheet.swift:247 (SF Symbol)
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Activity/TransactionDetail/ActivityTransactionDetailSheet.swift:488 (SF Symbol)

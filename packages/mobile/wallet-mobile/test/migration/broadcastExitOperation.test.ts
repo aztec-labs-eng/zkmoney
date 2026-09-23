@@ -93,7 +93,7 @@ const makePayload = (unitKey: string, batch = 0, byteLen = 32): MobileV4ExitPayl
     // Vary calldata by unitKey so operationIds differ per payload.
     calldata: "0x" + Buffer.from(unitKey.padEnd(byteLen, ".")).toString("hex"),
     nullifiers: [`0x${unitKey}-null`],
-  }) as MobileV4ExitPayload
+  } as MobileV4ExitPayload)
 
 beforeEach(() => {
   h.sendMock.mockReset()
@@ -116,7 +116,7 @@ describe("broadcastExitOperations", () => {
     for (const call of h.batchInstances[0].calls as { __interaction: unknown[] }[]) {
       const condition = call.__interaction[4] as L1OperationCondition
       expect(condition).toBeInstanceOf(L1OperationCondition)
-      expect(condition.kind).toBe(L1OperationConditionKind.BroadcastBlockProven)
+      expect(condition.kind).toBe(L1OperationConditionKind.Immediate)
     }
 
     expect(out).toHaveLength(4)

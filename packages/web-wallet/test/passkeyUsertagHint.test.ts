@@ -84,6 +84,12 @@ describe("usertag hint", () => {
     expect(usertagFor(RP, CREDENTIAL)).toBeUndefined()
   })
 
+  it("is not written when the sign-in saving the identity has ended", async () => {
+    await seedBreadcrumb()
+    await saveWalletIdentity({ handle: "alice", address: "0x1", claimedAt: 1 }, () => false)
+    expect(usertagFor(RP, CREDENTIAL)).toBeUndefined()
+  })
+
   it("is invisible under another RP", async () => {
     await seedBreadcrumb("obsidion.xyz")
     await rememberUsertag("obsidion.xyz", CREDENTIAL, "alice")

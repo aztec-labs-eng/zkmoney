@@ -26,6 +26,7 @@ import {
 } from "./sponsoredPaylink"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 import { PayModalChrome } from "../../ui/PayModalChrome"
+import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { useUserFlowActive } from "../provingGate"
 import { amountError, decimalInput, floorToCents, parseAmount, usd } from "../../ui/format"
@@ -228,6 +229,7 @@ export function NewLinkScreen() {
                 </span>
               }
             />
+            <TeeSignerNotice />
 
             {phase === "amount" && (
               <div className="ww-pay__form">

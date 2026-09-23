@@ -34,6 +34,9 @@ const HEX32 = /^0x[0-9a-fA-F]{64}$/
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const ACCOUNT_SERVICE_USER_AGENT = "obsidion-launch-campaign"
 
+/** Default bound on the entitlement push, which runs inside another user's request. */
+export const ENTITLEMENT_PUSH_TIMEOUT_MS = 5_000
+
 /**
  * Retry policy for both account-service hops, mirroring account-service's own `retryingFetch`:
  * three attempts, 250ms doubling. Two deliberate narrowings:
@@ -94,6 +97,10 @@ export interface ReserveNameRequest {
   keyId: string
   nameHash: string
   userAddress: string
+  /** The bare tag `nameHash` commits to; bound to the caller's campaign user on a 200. */
+  handle: string
+  /** Wire domain the handle hashes against; mirrors the client's `VITE_ENS_DOMAIN`. */
+  ensDomain: string
   signature: string | undefined
   /** The end user's address, relayed so account-service's limiter budgets per viewer. */
   viewerAddress: string | null
@@ -110,15 +117,35 @@ function badRequest(message: string): ReserveNameResult {
 }
 
 /** POST JSON over Node http/https (see the module comment on why not `fetch`), relaying the raw
- * status, parsed body, and numeric Retry-After. Rejects on a transport error. */
+ * status, parsed body, and numeric Retry-After. Rejects on a transport error, on an answer cut off
+ * before its body completed, or once `timeoutMs` passes without a complete answer. */
 function postJson(
   url: string,
   headers: Record<string, string>,
   payload: string,
+  timeoutMs?: number,
 ): Promise<ReserveNameResult> {
   const u = new URL(url)
   const request = u.protocol === "https:" ? httpsRequest : httpRequest
   return new Promise((resolve, reject) => {
+    let settled = false
+    const settle = (outcome: () => void) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      outcome()
+    }
+    const fail = (err: Error) => {
+      settle(() => reject(err))
+      r.destroy(err)
+    }
+    const timer =
+      timeoutMs === undefined
+        ? undefined
+        : setTimeout(
+            () => fail(new Error(`account-service gave no answer within ${timeoutMs}ms`)),
+            timeoutMs,
+          )
     const r = request(
       {
         protocol: u.protocol,
@@ -148,17 +175,24 @@ function postJson(
             typeof retryAfterRaw === "string" && /^\d+$/.test(retryAfterRaw)
               ? Number(retryAfterRaw)
               : undefined
-          resolve({ status: res.statusCode ?? 502, body, retryAfterSec })
+          settle(() => resolve({ status: res.statusCode ?? 502, body, retryAfterSec }))
         })
+        res.on("error", fail)
+        // After "end" this is a no-op; before it, the answer was cut off.
+        res.on("close", () =>
+          fail(new Error("account-service closed the connection before the answer completed")),
+        )
       },
     )
-    r.on("error", reject)
+    r.on("error", fail)
     r.end(payload)
   })
 }
 
 /** Validates the request shape ourselves (never trust the account-service to reject it the same
- * way we'd want a 400 phrased), then forwards to `/domain/sign` and relays its answer verbatim. */
+ * way we'd want a 400 phrased), then forwards to `/domain/sign` and relays its answer verbatim.
+ * The handle must be the bare tag `nameHash` commits to: the claim server only ever sees the
+ * node, so this is the one place the name a user is bound to is checked against what it reserved. */
 export async function proxyReserveName(
   deps: ReserveNameDeps,
   req: ReserveNameRequest,
@@ -170,6 +204,13 @@ export async function proxyReserveName(
   }
   if (!HEX32.test(req.nameHash)) return badRequest("nameHash must be a 0x 32-byte hex string")
   if (!ADDRESS.test(req.userAddress)) return badRequest("userAddress must be a 0x 20-byte address")
+  if (typeof req.handle !== "string" || !isBareTag(req.handle)) {
+    return badRequest("handle must be a bare tag, 3-30 chars")
+  }
+  if (!req.ensDomain) return badRequest("ensDomain is not configured")
+  if (namehash(`${req.handle}.${req.ensDomain}`) !== req.nameHash.toLowerCase()) {
+    return badRequest("nameHash does not commit to handle")
+  }
 
   try {
     return await withBackoff(
@@ -192,6 +233,56 @@ export async function proxyReserveName(
   } catch (err) {
     // Unreachable claim server: a typed 503 (not a bare 500) so the client's retry classifier
     // treats it as wait-and-retry, same as an account-service 503.
+    console.error("[registration] account-service unreachable:", err)
+    return { status: 503, body: { error: "claim server unavailable" }, retryAfterSec: 15 }
+  }
+}
+
+export interface ReservationLookupRequest {
+  keyId: string
+  /** Unix seconds the caller signed; account-service refuses one far from its own clock. */
+  timestamp: number
+  signature: string | undefined
+  /** The end user's address, relayed so account-service's limiter budgets per viewer. */
+  viewerAddress: string | null
+}
+
+export interface ReservationLookupResult {
+  status: number
+  body: unknown
+  retryAfterSec: number | undefined
+}
+
+/**
+ * The names the claim server holds for `keyId` (`POST /domain/reservation`), signed by the key
+ * itself over the timestamped preimage. Read-only on the far side, so a 5xx is retried; the
+ * answer is relayed verbatim and a 2xx body carries `nameHashes`.
+ */
+export async function proxyReservationLookup(
+  deps: ReserveNameDeps,
+  req: ReservationLookupRequest,
+): Promise<ReservationLookupResult> {
+  const signature = req.signature
+  if (!signature) return badRequest(`missing ${BOOTSTRAP_SIGNATURE_HEADER} header`)
+  if (typeof req.keyId !== "string" || req.keyId.length === 0 || req.keyId.length > 64) {
+    return badRequest("keyId is required")
+  }
+  if (!Number.isInteger(req.timestamp)) return badRequest("timestamp must be unix seconds")
+  try {
+    return await withBackoff(
+      () =>
+        postJson(
+          `${deps.accountServiceUrl.replace(/\/$/, "")}/domain/reservation`,
+          {
+            "content-type": "application/json",
+            [BOOTSTRAP_SIGNATURE_HEADER]: signature,
+            ...viewerHeaders(deps.trustedProxyToken, req.viewerAddress),
+          },
+          JSON.stringify({ keyId: req.keyId, timestamp: req.timestamp }),
+        ),
+      (r) => r.status >= 500,
+    )
+  } catch (err) {
     console.error("[registration] account-service unreachable:", err)
     return { status: 503, body: { error: "claim server unavailable" }, retryAfterSec: 15 }
   }
@@ -326,6 +417,9 @@ export interface GrantEntitlementRequest {
    * what an environment with no token configured wants — account-service does not mount the route
    * there either. */
   token: string
+  /** How long the push may hold the request it runs inside; a silent far side counts as a failure
+   * once it passes. */
+  timeoutMs: number
 }
 
 /**
@@ -347,6 +441,7 @@ export async function grantEntitlement(
       `${deps.accountServiceUrl.replace(/\/$/, "")}/domain/entitlements`,
       { "content-type": "application/json", authorization: `Bearer ${req.token}` },
       JSON.stringify({ subject: req.subject, camp: req.camp }),
+      req.timeoutMs,
     )
     if (result.status >= 400) {
       console.error("[entitlements] account-service refused the grant:", result.status, result.body)

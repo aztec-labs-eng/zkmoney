@@ -11,10 +11,26 @@
     "update-versions": "scripts/update_versions.sh --oldVersion v5.2.0-nightly.20260814 --newVersion v5.2.0",
     "codegen": "scripts/codegen.sh",
     "build-contracts": "scripts/build_contracts.sh",
-    "metrics:check": "node scripts/metrics/check.mjs",
+    "metrics:check": "pnpm --filter @obsidion/metrics-policy run check",
     "preview:backend": "pnpm --filter ./packages/backend preview",
     "transfer:anvil": "pnpm --dir packages/backend transfer:anvil",
-    "build:backend": "pnpm --filter ./packages/backend build",
+    "graph:check": "node scripts/check-package-graph.mjs",
+    "ci:plan": "node scripts/ci-plan.mjs",
+    "ci:run-plan": "node scripts/run-ci-plan.mjs",
+    "build:core": "pnpm --filter '@obsidion/core...' --filter '!@oxide/*' -r --if-present run build",
+    "build:contracts": "pnpm --filter '@obsidion/contracts...' --filter '!@oxide/*' -r --if-present run build",
+    "build:service-runtime": "pnpm --filter '@obsidion/service-runtime...' --filter '!@oxide/*' -r --if-present run build",
+    "build:config-client": "pnpm --filter '@obsidion/config-client...' --filter '!@oxide/*' -r --if-present run build",
+    "build:passkey-web": "pnpm --filter '@obsidion/passkey-web...' --filter '!@oxide/*' -r --if-present run build",
+    "build:sdk": "pnpm --filter '@obsidion/sdk...' --filter '!@oxide/*' -r --if-present run build",
+    "build:front-core": "pnpm --filter '@obsidion/front-core...' --filter '!@oxide/*' -r --if-present run build",
+    "build:mobile-deps": "pnpm --filter '@obsidion/config-client...' --filter '@obsidion/front-core...' --filter '!@oxide/*' -r --if-present run build",
+    "build:web-deps": "pnpm --filter '@obsidion/config-client...' --filter '@obsidion/front-core...' --filter '@obsidion/passkey-web...' --filter '@obsidion/web-ds...' --filter '!@oxide/*' -r --if-present run build",
+    "build:web-wallet": "pnpm --filter '@obsidion/web-wallet...' --filter '!@oxide/*' -r --if-present run build",
+    "build:launch-deps": "pnpm --filter '@obsidion/passkey-web...' --filter '@obsidion/web-ds...' --filter '!@oxide/*' -r --if-present run build",
+    "build:launch-campaign": "pnpm --filter '@obsidion/launch-campaign-web...' --filter '!@oxide/*' -r --if-present run build",
+    "build:backend": "pnpm --filter '{packages/backend/**}...' --filter '!@oxide/*' -r --if-present run build",
+    "build:non-mobile": "pnpm --filter './packages/**' --filter '!@oxide/*' -r --if-present run build",
     "build": "pnpm build:backend",
     "clean-build": "./scripts/nuke-and-rebuild.sh",
     "launch:ios": "./packages/mobile/wallet-mobile/scripts/dev-up.sh --network sandbox --target device",
@@ -22,6 +38,7 @@
     "launch:ios-simulators": "./packages/mobile/wallet-mobile/scripts/dev-up.sh --network sandbox --simulators 2",
     "sandbox:up": "./scripts/dev-env/sandbox-up.sh",
     "sandbox:down": "./scripts/dev-env/sandbox-down.sh",
+    "e2e:shared": "pnpm --filter @obsidion/e2e-harness run shared",
     "fund:sipa": "pnpm --filter ./packages/backend oxide:sandbox:fund-sipa",
     "preview:ios": "open packages/mobile/wallet-mobile/modules/native-ui/PreviewApp/PreviewApp.xcodeproj"
   },
@@ -54,5 +71,8 @@
     "patchedDependencies": {
       "@aztec/aztec": "patches/@aztec__aztec.patch"
     }
+  },
+  "devDependencies": {
+    "typescript": "5.7.3"
   }
 }

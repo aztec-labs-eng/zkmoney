@@ -58,8 +58,7 @@ if [[ -z "${SKIP_MONOREPO_BUILD:-}" ]]; then
     (cd "$REPO_ROOT" && pnpm build-contracts)
   fi
 
-  (cd "$REPO_ROOT" && pnpm --filter @obsidion/config-client build)
-  (cd "$REPO_ROOT/packages/front-core" && pnpm build:sdk && pnpm build)
+  (cd "$REPO_ROOT" && pnpm build:web-deps)
 fi
 
 # Bake the network target. Written (and removed again below) rather than passed as

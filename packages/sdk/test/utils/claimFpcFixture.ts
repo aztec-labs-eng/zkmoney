@@ -19,6 +19,7 @@ import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { computeSaltedInitializationHash, type ContractInstance } from "@aztec/stdlib/contract"
 import { createLogger } from "@aztec/foundation/log"
 import { BaseAccount } from "@aztec/aztec.js/account"
+import { sharedStack } from "@obsidion/e2e-harness/suite-client"
 import {
   concatHex,
   domainSeparator,
@@ -31,7 +32,7 @@ import {
 import { generatePrivateKey, mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { ClaimFPCContract } from "@obsidion/contracts"
-import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
+import { waitForBridgeMessage } from "./helper.js"
 import { claimFpcPasswordHash } from "../../src/feePaymentMethod/claimFpcRefuel.js"
 import { L1_CHAIN_ID } from "../../src/utils/constants.js"
 import {
@@ -61,6 +62,9 @@ import {
   REGISTRATION_MESSAGE_SECRET,
   nameOwnershipMessageContent,
 } from "../../src/services/registrationMessage.js"
+
+/** The sandbox anvil, overridable like `oxideTokenSandbox`. */
+const SANDBOX_L1_RPC = process.env.SANDBOX_L1_RPC_URL || CORE_L1_RPC_URL.LOCAL
 
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
 
@@ -155,9 +159,9 @@ export function testNamePortalAccount(addressIndex = 5) {
 /** An L1 client signing as `account`, on the local chain the sandbox runs against. */
 export function testL1Client(account: ReturnType<typeof mnemonicToAccount>) {
   return createExtendedL1Client(
-    [CORE_L1_RPC_URL.LOCAL],
+    [SANDBOX_L1_RPC],
     account,
-    createEthereumChain([CORE_L1_RPC_URL.LOCAL], L1_CHAIN_ID.LOCAL).chainInfo,
+    createEthereumChain([SANDBOX_L1_RPC], L1_CHAIN_ID.LOCAL).chainInfo,
   )
 }
 
@@ -515,11 +519,13 @@ export async function setupClaimFPC(
     })
 
   console.log("Bridging fee juice to ClaimFPC...")
-  const hdAccount = mnemonicToAccount(ANVIL_TEST_MNEMONIC, { addressIndex: 0 })
+  const hdAccount = sharedStack()
+    ? privateKeyToAccount(process.env.E2E_L1_PRIVATE_KEY as Hex)
+    : mnemonicToAccount(ANVIL_TEST_MNEMONIC, { addressIndex: 0 })
   const l1Client = createExtendedL1Client(
-    [CORE_L1_RPC_URL.LOCAL],
+    [SANDBOX_L1_RPC],
     hdAccount,
-    createEthereumChain([CORE_L1_RPC_URL.LOCAL], L1_CHAIN_ID.LOCAL).chainInfo,
+    createEthereumChain([SANDBOX_L1_RPC], L1_CHAIN_ID.LOCAL).chainInfo,
   )
   const portalManager = await L1FeeJuicePortalManager.new(node, l1Client, createLogger("FeeJuice"))
   const feeJuiceContract = FeeJuiceContract.at(
@@ -529,7 +535,8 @@ export async function setupClaimFPC(
   const bridgeResult = await portalManager.bridgeTokensPublic(fpcAddress, FEE_JUICE_AMOUNT, true)
   // Sandbox mines only on txs, so a fixed empty-tx count races the inbox lag —
   // this helper keeps nudging blocks until the message is ready.
-  await waitForSandboxL1ToL2Message(
+  await waitForBridgeMessage(
+    node,
     wallet,
     deployerAccount,
     Fr.fromHexString(bridgeResult.messageHash),

@@ -1,3 +1,4 @@
+import { withdrawalBroadcasts, type WithdrawalBroadcastOptions } from "./withdrawalBroadcasts.js"
 // This is an MVP for a service that will be used for all the repeatable
 // boilerplate code for all the different paylink types
 
@@ -19,6 +20,8 @@ import {
   linkChainInfo,
 } from "./claimSponsor.js"
 import { buildOperationCall } from "./paylink/paylinkClaimSubmit.js"
+import { buildTokenOperationCall } from "./tokenOperationCall.js"
+import type { Operation } from "../oxide/index.js"
 import { paylinkL1ClaimArgs, type PaylinkL1Proof } from "./paylink/paylinkL1Claim.js"
 import { makePaylinkSpendMetadataResolver } from "./paylink/paylinkSpendMetadata.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
@@ -199,12 +202,32 @@ export type ResolvedPaylink = {
 /** ClaimFPC sponsorship inputs for the `NO_FROM` paylink legs — see {@link ClaimSponsorContext}. */
 export type PaylinkSponsorContext = ClaimSponsorContext
 
+/** Same-batch L1 burn of a slice of the note the claim just created. Tips come out of `amount` at release. */
+export type PaylinkClaimWithdraw = {
+  l1Recipient: EthAddress
+  amount: bigint
+  processorTip: bigint
+  proverTip: bigint
+}
+
+/** Pay a claim with the link's own voucher (see `claimSponsoredPaylink`). */
+export type VoucherClaimOptions = {
+  /** The rail the creator gifted the voucher on (`createSponsoredPaylink`'s `voucher.railId`). */
+  railId: number
+  /**
+   * Same-batch SIPA burn. Prefer the sibling `withdraw` on `claimSponsoredPaylink` when the claim
+   * is not voucher-sponsored; this field remains so a voucher claim can carry the burn too.
+   */
+  withdraw?: PaylinkClaimWithdraw
+}
+
 /**
  * Where a `claim_to_l1` burns to and what it pays. `l1Recipient` is opaque to the escrow, so a
  * swap-on-withdraw passes the counterfactual `SwapEscrow` from `planSwapOnWithdraw` here; see
  * {@link PaylinkService.claimSponsoredPaylinkToL1} for the broadcast half.
  */
 export type ClaimToL1Args = {
+  withdrawal?: WithdrawalBroadcastOptions
   l1Recipient: EthAddress
   /** Deducted from the L1 payout by the portal; the token rejects `tips > amount`. */
   processorTip: bigint
@@ -316,7 +339,8 @@ export class PaylinkService extends ServiceBase {
     paylinkType: ContractName,
     args: PaylinkInitParams,
     meta: Fr[] = this.depositMeta(paylinkType, args),
-  ): DepositArg[] {    // TODO: we can probs do the same here for the other paylink types to make it cleaner.
+  ): DepositArg[] {
+    // TODO: we can probs do the same here for the other paylink types to make it cleaner.
     // with the paylink type as a key
     // Validate input parameters
     assert(typeof args.amount === "bigint", "amount must be a bigint")
@@ -544,6 +568,15 @@ export class PaylinkService extends ServiceBase {
       batchSender: this.sender.getAddress(),
       submitContext,
       options,
+      teeUnsignedInteractions: await withdrawalBroadcasts(
+        this.wallet,
+        this.contractService,
+        (
+          await this.tokenService.getTokenContract()
+        ).address,
+        args.l1Recipient,
+        args.withdrawal,
+      ),
     })
     return this.sendAndWait(initFn, buildResult, {
       sendOptions,
@@ -617,7 +650,12 @@ export class PaylinkService extends ServiceBase {
     assertLinkClass(params, instance)
     assertLinkChain(params, await linkChainInfo(this.wallet))
 
-    await registerPaylinkContractWithKeys({ wallet: this.wallet, instance, artifact, keyMaterial: keys })
+    await registerPaylinkContractWithKeys({
+      wallet: this.wallet,
+      instance,
+      artifact,
+      keyMaterial: keys,
+    })
     // The escrow tags its own PaylinkNote (`with_sender(self.address)` in `deposit`); this is what
     // makes that tag scannable here. PXE skips it when the escrow is already a local account.
     await this.wallet.registerSender(instance.address)
@@ -634,7 +672,6 @@ export class PaylinkService extends ServiceBase {
     const deposit = await findEscrowDepositTx(this.wallet.node, instance)
     return { contract, instance, keys, depositTxHash: deposit?.txHash }
   }
-
 
   /** The link a create or a recovery hands out for this escrow. */
   private async linkParams(
@@ -1332,6 +1369,7 @@ export class PaylinkService extends ServiceBase {
       user,
       account.getAuthProvider(),
       [intentHash],
+      { chainId, version },
     )
     const op = await buildSponsoredTeeOperation(
       {
@@ -1406,6 +1444,13 @@ export class PaylinkService extends ServiceBase {
    * authorized BY the recipient (msg_sender is the FPC), so the escrow consumes
    * the recipient's authwit over the fresh-nonce'd claim intent. Returns the
    * claim tx hash.
+   *
+   * With `options.voucher` the link pays for itself: `sponsor` is the voucher rail, the escrow is
+   * the batch's user and its gifted note pays, so the recipient needs no subscription — an account
+   * fresh from signup claims for free. The option names the rail the voucher was gifted on, and a
+   * sponsor on any other rail is refused before the escrow is read: the escrow holds no note there,
+   * and the batch would only fail in proving. `options.withdraw` (or `voucher.withdraw`) is a second
+   * operation in that same tx, not a follow-up: it burns a slice of the claimed note to L1 (the registration SIPA).
    */
   public async claimSponsoredPaylink(
     claimParams: PaylinkParams,
@@ -1418,6 +1463,9 @@ export class PaylinkService extends ServiceBase {
         proof: (FieldLike | string)[]
         public_inputs: string[]
       }
+      voucher?: VoucherClaimOptions
+      /** Same-batch burn; set even when the claim pays on the registered rail rather than a voucher. */
+      withdraw?: PaylinkClaimWithdraw
     },
   ): Promise<string> {
     const isEmail = claimParams.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
@@ -1425,6 +1473,12 @@ export class PaylinkService extends ServiceBase {
       claimParams.paylinkType === DEFAULT_CONTRACTS.paylinkDirect || isEmail,
       `sponsored claim supports direct and email paylinks, got ${claimParams.paylinkType}`,
     )
+    if (options?.voucher && options.voucher.railId !== sponsor.railId) {
+      throw new Error(
+        `a voucher claim rides the rail its voucher was gifted on (rail ${options.voucher.railId}), ` +
+          `not the sponsor's rail ${sponsor.railId}`,
+      )
+    }
     const prepared = await this.prepareSponsoredEscrow(claimParams, sponsor)
     const { escrow, user, meta } = prepared
 
@@ -1478,6 +1532,7 @@ export class PaylinkService extends ServiceBase {
     args: Omit<ClaimToL1Args, "l1Recipient"> & {
       /** Non-token calls riding the burn tx unsigned by the TEE. */
       teeUnsignedInteractions?: ContractFunctionInteraction[]
+      withdrawal?: WithdrawalBroadcastOptions
     },
     sponsor: PaylinkSponsorContext,
     options?: { operationId?: string; zkProof?: PaylinkL1Proof },
@@ -1493,7 +1548,16 @@ export class PaylinkService extends ServiceBase {
     assert(amount > args.processorTip + args.proverTip, "Paylink amount must cover tips")
     const interaction = prepared.escrow.methods.claim_to_l1!(...claimArgs)
     return this.sendSponsoredEscrowCall(prepared, interaction, sponsor, options, {
-      teeUnsignedInteractions: args.teeUnsignedInteractions,
+      teeUnsignedInteractions: await withdrawalBroadcasts(
+        this.wallet,
+        this.contractService,
+        (
+          await this.tokenService.getTokenContract()
+        ).address,
+        l1Recipient,
+        args.withdrawal,
+        args.teeUnsignedInteractions,
+      ),
       // The escrow note sizes any swap escrow the caller planned; a burn of anything else would
       // strand it in an escrow that never executes.
       expectedWithdrawalAmount: amount,
@@ -1524,7 +1588,11 @@ export class PaylinkService extends ServiceBase {
     prepared: Awaited<ReturnType<PaylinkService["prepareSponsoredEscrow"]>>,
     interaction: ContractFunctionInteraction,
     sponsor: PaylinkSponsorContext,
-    options?: { operationId?: string },
+    options?: {
+      operationId?: string
+      voucher?: VoucherClaimOptions
+      withdraw?: PaylinkClaimWithdraw
+    },
     extra?: Pick<SponsoredTeeOperationArgs, "teeUnsignedInteractions" | "expectedWithdrawalAmount">,
   ): Promise<{ txHash: string; blockNumber: number }> {
     const { account, user, instance, keys, depositTxHash, fpcArtifact } = prepared
@@ -1534,14 +1602,36 @@ export class PaylinkService extends ServiceBase {
       { caller: sponsor.fpcAddress, action: interaction },
       { chainId, version },
     )
+    const withdraw = options?.withdraw ?? options?.voucher?.withdraw
+    const withdrawOp: Operation | undefined = withdraw && {
+      kind: "withdraw",
+      from: user,
+      l1Recipient: withdraw.l1Recipient,
+      amount: withdraw.amount,
+      processorTip: withdraw.processorTip,
+      proverTip: withdraw.proverTip,
+      authwitNonce: Fr.random(),
+    }
+    const intentHashes = [intentHash]
+    if (withdrawOp) {
+      intentHashes.push(
+        await computeAuthWitMessageHash(
+          { caller: sponsor.fpcAddress, action: buildTokenOperationCall(token, withdrawOp, []) },
+          { chainId, version },
+        ),
+      )
+    }
     const authorized = await authorizeSponsoredBatch(
       this.wallet,
       this.contractService,
       sponsor,
       user,
       account.getAuthProvider(),
-      [intentHash],
+      intentHashes,
+      { chainId, version },
     )
+    // The voucher is the escrow's note, so the escrow pays; the account still authorizes.
+    const payer = options?.voucher ? instance.address : user
     const op = await buildSponsoredTeeOperation(
       {
         wallet: this.wallet,
@@ -1554,7 +1644,8 @@ export class PaylinkService extends ServiceBase {
         fpcArtifact,
         railId: sponsor.railId,
         policy: sponsor.policy,
-        user,
+        user: payer,
+        intentsAccount: user,
         tokenContract: token,
         signer: this.getTeeSigner(),
         operations: [
@@ -1563,10 +1654,17 @@ export class PaylinkService extends ServiceBase {
             interaction,
             additionalScopes: [instance.address],
           },
+          ...(withdrawOp ? [withdrawOp] : []),
         ],
-        buildOperationCall,
+        buildOperationCall: (op, capsules) =>
+          op.kind === "outerCall"
+            ? buildOperationCall(op, capsules)
+            : buildTokenOperationCall(token, op, capsules),
         resolveSpendMetadata: makePaylinkSpendMetadataResolver(instance, depositTxHash, keys),
-        operationClassWitnesses: [await contractClassWitness(instance)],
+        operationClassWitnesses: [
+          await contractClassWitness(instance),
+          ...(withdrawOp ? [undefined] : []),
+        ],
         ...authorized,
         gate: sponsor.subscribe?.gate,
         ...extra,
@@ -1628,6 +1726,7 @@ export class PaylinkService extends ServiceBase {
       user,
       account.getAuthProvider(),
       [refundIntentHash],
+      { chainId, version },
     )
     const op = await buildSponsoredTeeOperation(
       {

@@ -97,7 +97,7 @@ pub contract ClaimFPC {
     /// (packages/contracts/src/claimFpcGas.ts).
     ///
     /// Literals because `#[abi]` exports a global's expression as written. They are pinned by the
-    /// sdk's `test/fpc/claimFpc.test.ts`, which sponsors a batch of one side-effect-free call
+    /// sdk's `test/fpc/claimFpc.sandbox.test.ts`, which sponsors a batch of one side-effect-free call
     /// (metered at zero, so the tx IS the overhead) and asserts the emitted side effects and the
     /// simulated gas, plus the TS metering derivation and measured-table cross-checks in
     /// `claimFpcConfig.ts`.
@@ -121,7 +121,7 @@ pub contract ClaimFPC {
     /// What one `refuel` tx costs: its own circuit, the FeeJuice claim circuit (message-consumption
     /// nullifier + enqueued `_increase_public_balance`), and the public balance write. A fixed
     /// shape, so the literals are the measured whole-tx gas, pinned exactly by the sdk's
-    /// `claimFpcRefuel.test.ts` (simulated gas == this global == the measured gas table entry).
+    /// `claimFpcRefuel.sandbox.test.ts` (simulated gas == this global == the measured gas table entry).
     /// The cap this prices is also the most a griefer can burn per funding message into sequencer
     /// fees, so it must stay well under the pool's minimum skim deposit.
     #[abi(fpc_refuel_gas)]

@@ -31,7 +31,6 @@ import { FunctionSelector, type ContractArtifact } from "@aztec/stdlib/abi"
 import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { domainSeparator, toBytes, type Hex, type PublicClient } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
-import { SIPA_INTENT_BROADCAST_TIERS } from "@oxide/oxide-lib/intent_payload.js"
 import {
   claimFpcOverheadGas,
   deriveClaimFpcGasBudgets,
@@ -231,6 +230,7 @@ export interface ClaimFpcConfigInputs {
   namePortal: Hex
   /** OxideAccountFactory — CREATE2 deployer for user accounts. */
   factory: Hex
+  implementation?: Hex
   /** L1 chain id; part of the EIP-712 domain, so a wrong value silently rejects every claim. */
   chainId: number
   /** Uncompressed secp256k1 domain-owner key (0x04 || x || y). */
@@ -278,6 +278,8 @@ export async function buildClaimFpcPerCallEntries(
   const {
     mAuth,
     mSipa,
+    mL1Operation,
+    mL1OperationPair,
     mTransfer,
     mWithdraw,
     mPaylinkDeposit,
@@ -370,17 +372,24 @@ export async function buildClaimFpcPerCallEntries(
       selector: await selectorField(artifacts.account, "authorize_intents"),
       max_fee: pricedFee(mAuth),
     },
-    // One entry per broadcast payload tier: a deposit's intent fits the small one, a registration
-    // takes the large one. They share a budget because they meter the same shape — the payload
-    // rides the enqueued call's arguments, which nothing charges (see `sipaBroadcastEffects`).
-    ...(await Promise.all(
-      SIPA_INTENT_BROADCAST_TIERS.map(async (tier) => ({
-        kind: KIND_BY_ADDRESS,
-        target: sipa.broadcaster.toField(),
-        selector: await selectorField(artifacts.sipaBroadcaster, tier.method),
-        max_fee: pricedFee(mSipa),
-      })),
-    )),
+    {
+      kind: KIND_BY_ADDRESS,
+      target: sipa.broadcaster.toField(),
+      selector: await selectorField(artifacts.sipaBroadcaster, "broadcast_sipa"),
+      max_fee: pricedFee(mSipa),
+    },
+    {
+      kind: KIND_BY_ADDRESS,
+      target: sipa.broadcaster.toField(),
+      selector: await selectorField(artifacts.sipaBroadcaster, "broadcast_l1_operation_2k"),
+      max_fee: pricedFee(mL1Operation),
+    },
+    {
+      kind: KIND_BY_ADDRESS,
+      target: sipa.broadcaster.toField(),
+      selector: await selectorField(artifacts.sipaBroadcaster, "broadcast_l1_operation_pair_2k"),
+      max_fee: pricedFee(mL1OperationPair),
+    },
   ]
 }
 
@@ -437,11 +446,13 @@ async function assertGateNoneIsFree(artifact: ContractArtifact): Promise<void> {
 export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
   const { l1, registry, namePortal, factory, chainId, domainOwnerPubKey } = inputs
 
-  const implementation = (await l1.readContract({
-    address: factory,
-    abi: FACTORY_IMPLEMENTATION_ABI,
-    functionName: "implementation",
-  })) as Hex
+  const implementation =
+    inputs.implementation ??
+    ((await l1.readContract({
+      address: factory,
+      abi: FACTORY_IMPLEMENTATION_ABI,
+      functionName: "implementation",
+    })) as Hex)
 
   const separator = toBytes(
     domainSeparator({
@@ -588,5 +599,62 @@ function readEnvValue(file: string, key: string): string | undefined {
       .replace(/^"|"$/g, "")
   } catch {
     return undefined
+  }
+}
+
+/**
+ * `configure` is one-shot, so a live configured instance whose config differs from the intended
+ * one cannot be fixed in place — the network's pinned salt (or password) must move. Silently keeping the stale
+ * config would record a fresh configHash beside an instance that does not carry it.
+ */
+export function assertClaimFpcConfigMatches(
+  intended: Record<string, unknown>,
+  onchain: Record<string, unknown>,
+  fpcAddress: AztecAddress,
+): void {
+  const scalar = (value: unknown): bigint => {
+    if (typeof value === "bigint") return value
+    if (typeof value === "number") return BigInt(value)
+    const asObject = value as { toBigInt?: () => bigint; toString: () => string }
+    if (typeof asObject?.toBigInt === "function") return asObject.toBigInt()
+    return BigInt(asObject.toString())
+  }
+  // Structural: `rails` is an array of structs, and every field of every rail is part of the
+  // deployment's sponsorship offer. Leaves normalize to bigint because the intended config holds
+  // `Fr`s while `get_config` decodes the same values as plain numbers.
+  const normalize = (value: unknown): string => {
+    if (Array.isArray(value)) return `[${value.map(normalize).join(",")}]`
+    const isStruct =
+      value !== null &&
+      typeof value === "object" &&
+      typeof (value as { toBigInt?: unknown }).toBigInt !== "function"
+    if (isStruct) {
+      const record = value as Record<string, unknown>
+      return `{${Object.keys(record)
+        .sort()
+        .map((key) => `${key}:${normalize(record[key])}`)
+        .join(",")}}`
+    }
+    return scalar(value).toString()
+  }
+  const drifted = Object.keys(intended).filter(
+    (key) => normalize(intended[key]) !== normalize(onchain[key]),
+  )
+  if (drifted.length > 0) {
+    // A factory move is the expected drift shape now that oxide owns the factory: their manifest
+    // moved while this instance stays bound to the old address. Name both and the full roll.
+    const asAddress = (value: unknown) => `0x${scalar(value).toString(16).padStart(40, "0")}`
+    const factoryDetail = drifted.includes("factory_address")
+      ? ` The manifest's factory is ${asAddress(intended.factory_address)} but this instance is ` +
+        `bound to ${asAddress(onchain.factory_address)}; a factory move needs a coordinated ` +
+        `roll — a fresh ClaimFPC salt from oxide, an FPCFunderDAI redeploy, and a new instance.`
+      : ""
+    throw new Error(
+      `ClaimFPC at ${fpcAddress.toString()} is already configured and its config drifted ` +
+        `(${drifted.join(
+          ", ",
+        )}) — configure is one-shot, so a new config needs a fresh instance: ask oxide to seed a new ClaimFPC salt.` +
+        factoryDetail,
+    )
   }
 }

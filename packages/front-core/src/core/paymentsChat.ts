@@ -1,6 +1,6 @@
 import { QueueStatus } from "@obsidion/sdk"
 import type { Transaction } from "src/types"
-import { depositAmounts } from "./services/deposits/depositAmounts"
+import { depositAmounts, type DepositAmounts } from "./services/deposits/depositAmounts"
 import type { SIPADepositPhase, SIPADepositRecord } from "./services/deposits/SIPADepositStore"
 import type { WithdrawalRecord } from "./services/bridge/types"
 import type { PaymentRequest } from "./storages/RequestStorage.js"
@@ -131,11 +131,7 @@ export function buildChatMessages(
         id: deposit.sipaAddress,
         dateLabel: formatDateLabel(deposit.startTime),
         timeLabel: sipaTimeLabel(deposit, status),
-        // The "+" marks a credit. A deposit that credits nothing shows the whole sum that sits
-        // at (or left) the deposit address, unsigned.
-        amount: neverCreditsL2(deposit.phase)
-          ? `$${formatAmount(amounts.grossDisplay)}`
-          : `+$${formatAmount(amounts.netDisplay)}`,
+        amount: sipaDepositAmount(deposit, amounts),
         role: transferRole("received", status),
         _ts: deposit.startTime,
       })
@@ -166,11 +162,8 @@ export function buildChatMessages(
   if (contactAddress) {
     const filtered = transactions.filter((tx: Transaction) => {
       if (!("token" in tx) || !tx.token) return false
-      // Off-chain cancel (aborted during prove, never submitted) leaves a row
-      // with detailedStatus=CANCELLED and an empty txHash. The send never
-      // happened on-chain, so there's nothing to show in the chat history.
-      // On-chain cancel (replacement-cancel mined first) keeps the original
-      // txHash and falls through to render as "Cancelled".
+      // A cancel aborted during prove leaves detailedStatus=CANCELLED with an
+      // empty txHash. The send never reached chain, so there's nothing to show.
       if (tx.detailedStatus === QueueStatus.CANCELLED && !tx.txHash) return false
       const isSend = tx.action === "send"
       const toAddr = isSend && "to" in tx ? (tx as any).to : undefined
@@ -282,6 +275,23 @@ function neverCreditsL2(phase: SIPADepositPhase): boolean {
   return phase === "recoverable" || phase === "recovered"
 }
 
+/** The amount a deposit shows before any read has settled its figure. */
+export const DETECTING_AMOUNT = "Detecting amount\u2026"
+
+/**
+ * The figure a deposit's bubble carries. The "+" marks a credit, so only a net on its way into the
+ * L2 balance gets one; everything else shows the whole sum that sits at (or left) the deposit
+ * address, unsigned. A gross of zero on a phase that still credits means the L1 amount is not read
+ * yet, never a real zero.
+ */
+function sipaDepositAmount(deposit: SIPADepositRecord, amounts: DepositAmounts): string {
+  const gross = `$${formatAmount(amounts.grossDisplay)}`
+  if (neverCreditsL2(deposit.phase)) return gross
+  if ((amounts.feeKnown || deposit.netAmount != null) && amounts.netAtomic > 0n)
+    return `+$${formatAmount(amounts.netDisplay)}`
+  return amounts.grossAtomic > 0n ? gross : DETECTING_AMOUNT
+}
+
 function sipaDepositStatus(record: SIPADepositRecord): ChatTransferStatus {
   if (record.phase === "failed") return "failed"
   if (record.phase === "claimed") return "confirmed"
@@ -300,10 +310,7 @@ function sipaTimeLabel(record: SIPADepositRecord, status: ChatTransferStatus): s
 }
 
 function transactionStatus(tx: Transaction): ChatTransferStatus {
-  // CANCELLED detailedStatus shadows the legacy "failed" status. Off-chain
-  // cancels are filtered upstream via the empty-txHash guard, so any
-  // CANCELLED row reaching this function is an on-chain cancel (replacement
-  // mined first) and should render as "Cancelled" rather than "Failed".
+  // CANCELLED detailedStatus shadows the "failed" status and renders as "Cancelled".
   if (tx.detailedStatus === QueueStatus.CANCELLED) {
     return "cancelled"
   }

@@ -25,9 +25,7 @@ is idempotent — it completes a partially-up stack, detects a wiped chain under
 
 ### What the suite covers
 
-Specs live under `e2e/` in one folder per rail, and the folders are what CI shards on
-(`e2e/support/shards.json`). Everything shared — chain control, L1 funding, the onboarding walk,
-balance reads — lives in `e2e/support/` and holds no specs of its own.
+Specs live under `e2e/` in one folder per rail. CI schedules them through [`packages/e2e-harness/suites.json`](../e2e-harness/suites.json): a provider-neutral runner sends ordinary suites through a configurable local lane pool against one shared sandbox, expiry suites run sequentially afterward, and migration has its own stack. See the [shared E2E runbook](../../docs/ci-shared-e2e.md). Shared helpers for chain control, L1 funding, onboarding and balance reads live in `e2e/support/` and hold no specs of their own.
 
 | Folder        | Rail                                                                                                   |
 | ------------- | ------------------------------------------------------------------------------------------------------ |
@@ -60,19 +58,12 @@ pnpm test:e2e:debug                     # Playwright Inspector, step through
 pnpm test:e2e:report                    # open the HTML report from the last run
 ```
 
-Every run leaves an HTML report in `playwright-report/`; a failing test additionally keeps a
-trace, a video and a screenshot under `test-results/` (open one with
-`pnpm exec playwright show-trace <trace.zip>`). CI uploads both as the `web-wallet-e2e-report`
-artifact. Retries are deliberately off — a red is a bug to fix, so the first failure has to carry
-enough evidence to diagnose it.
+Local runs leave an HTML report in `playwright-report/`; a failing test additionally keeps a trace, a video and a screenshot under `test-results/` (open one with `pnpm exec playwright show-trace <trace.zip>`). Shared CI runs keep separate report directories for each suite in the `shared-e2e-<run>-<attempt>` artifact; migration uploads `web-wallet-e2e-report-migration`. Retries are deliberately off — a red is a bug to fix, so the first failure has to carry enough evidence to diagnose it.
 
 `PW_REUSE_SERVER=1` reuses whatever already serves the port instead of rebuilding — worth it while
 iterating on a spec, wrong the moment you touch app source or a contract artifact.
 
-A sandbox that has been up a while has a chain clock behind wall time (it only advances when a
-block is mined), which makes every registration open already expired. The suite's global setup
-warps the chain up to now before the first spec, so a long-lived local stack behaves like a fresh
-CI one.
+A sandbox that has been up a while has a chain clock behind wall time (it only advances when a block is mined), which makes every registration open already expired. Local global setup warps the chain up to now before the first spec. Shared CI initializes the clock once on the host and coordinates subsequent mining and expiry warps across suites.
 
 ## Pointing it at another network
 
@@ -258,9 +249,9 @@ values under the same names; retargeting is a settings change plus a redeploy.
 | `WEB_WALLET_PREDICATE_CHAIN`             | var    | `VITE_PREDICATE_CHAIN`             | the Sepolia chain name                                                                                                          |
 | `WEB_WALLET_GOOGLE_CLIENT_ID`            | var    | `VITE_GOOGLE_CLIENT_ID`            | the Google OAuth **Web** client id (public; unset hides the in-browser email claim)                                             |
 | `WEB_WALLET_CAMPAIGN_URL`                | var    | `VITE_CAMPAIGN_URL`                | `https://launch.staging.zk.money` (`https://launch.zk.money` on production) — the launch campaign: its admission verify call, the hand-off anchor tier, and the one origin `bridge.html` accepts hand-off material from. Its origin must equal the tier's `web_wallet_campaign_origin` in `iac/zkmoney-app/environment.tf` |
-| `WEB_WALLET_ADMISSION_GATE`              | var    | `VITE_ADMISSION_GATE`              | `true` — required by canonical staging and production deploys; entry fails closed against the tier's campaign admission API                                             |
+| `WEB_WALLET_ADMISSION_GATE`              | var    | `VITE_ADMISSION_GATE`              | `true` — still required by canonical staging and production deploys, but the wallet arms no waitlist gate: every passkey enters                                         |
 
-Canonical deployments require `WEB_WALLET_ADMISSION_GATE=true`; the build refuses any other value and refuses to start without an https `VITE_CAMPAIGN_URL`. Local and self-hosted builds may still leave the gate unset. For a local campaign pair run the wallet with `VITE_CAMPAIGN_URL=http://localhost:3000`: `pnpm dev` and `pnpm preview` then serve `/bridge.html` with `frame-ancestors http://localhost:3000`, and `pnpm build` emits it as one self-contained file (`scripts/assert-bridge-standalone.mjs` fails the build otherwise). Rehearse the basic-auth exemption with `pnpm build && pnpm preview`: only the built page is exempt as one file, while `pnpm dev` still serves its module behind the gate. `pnpm test:e2e:handoff-bridge` drives the frame from a stub campaign page in Chromium and WebKit. WebKit (Safari, and every browser on iPhone and iPad) keys a cross-origin frame's storage on the exact top-level origin rather than the site, so there the frame's write never reaches the wallet tab and the hand-off falls back to the passkey ceremony; the fast path serves Chromium and Firefox. Accepted: Safari-on-Mac signups are rare enough, and an iPhone's second read is one native tap.
+Canonical deployments require `WEB_WALLET_ADMISSION_GATE=true` and an https `VITE_CAMPAIGN_URL`, but wallet entry no longer asks the campaign's waitlist: the flag is accepted and arms nothing. For a local campaign pair run the wallet with `VITE_CAMPAIGN_URL=http://localhost:3000`: `pnpm dev` and `pnpm preview` then serve `/bridge.html` with `frame-ancestors http://localhost:3000`, and `pnpm build` emits it as one self-contained file (`scripts/assert-bridge-standalone.mjs` fails the build otherwise). Rehearse the basic-auth exemption with `pnpm build && pnpm preview`: only the built page is exempt as one file, while `pnpm dev` still serves its module behind the gate. `pnpm test:e2e:handoff-bridge` drives the frame from a stub campaign page in Chromium and WebKit. WebKit (Safari, and every browser on iPhone and iPad) keys a cross-origin frame's storage on the exact top-level origin rather than the site, so there the frame's write never reaches the wallet tab and the hand-off falls back to the passkey ceremony; the fast path serves Chromium and Firefox. Accepted: Safari-on-Mac signups are rare enough, and an iPhone's second read is one native tap.
 
 There is no Predicate API key setting — the key lives in SSM and the proxy injects it
 (`resolvePredicateConfig` arms key-less on hash+chain). `VITE_ZKMONEY_API_URL` is pinned to

@@ -1,3 +1,4 @@
+import { withdrawalBroadcasts, type WithdrawalBroadcastOptions } from "./withdrawalBroadcasts.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { BlockNumber, Fr } from "@aztec/aztec.js/fields"
@@ -584,6 +585,7 @@ export class TokenService extends ServiceContractBase {
     l1Recipient: EthAddress,
     amount: string,
     options?: MethodOptions<{
+      withdrawal?: WithdrawalBroadcastOptions
       userAccount?: Account
       useRawAmount?: boolean
       /**
@@ -682,6 +684,13 @@ export class TokenService extends ServiceContractBase {
             resolveSpendMetadata,
             resolveDepositSpendMetadata,
             additionalScopes: undefined,
+            teeUnsignedInteractions: await withdrawalBroadcasts(
+              this.wallet,
+              this.contractService,
+              tokenContract.address,
+              l1Recipient,
+              options?.withdrawal,
+            ),
           },
         )
         return {
@@ -811,6 +820,7 @@ export class TokenService extends ServiceContractBase {
       user,
       userAccount.getAuthProvider(),
       [intentHash],
+      { chainId, version },
     )
 
     const op = await buildSponsoredTeeOperation(
@@ -824,8 +834,7 @@ export class TokenService extends ServiceContractBase {
         tokenContract,
         signer: this.getTeeSigner(),
         operations: [transferOp],
-        buildOperationCall: (op, capsules) =>
-          buildTokenOperationCall(tokenContract, op, capsules),
+        buildOperationCall: (op, capsules) => buildTokenOperationCall(tokenContract, op, capsules),
         resolveSpendMetadata,
         resolveDepositSpendMetadata,
         // `transfer` matches by address or the `ByAny` entry — no class witness needed.
@@ -884,6 +893,7 @@ export class TokenService extends ServiceContractBase {
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
       /** Non-token calls riding the burn batch unsigned by the TEE (swap-on-withdraw broadcast). */
       teeUnsignedInteractions?: ContractFunctionInteraction[]
+      withdrawal?: WithdrawalBroadcastOptions
     }>,
   ): Promise<{
     txHash: string
@@ -943,6 +953,7 @@ export class TokenService extends ServiceContractBase {
       user,
       userAccount.getAuthProvider(),
       [intentHash],
+      { chainId, version },
     )
 
     const op = await buildSponsoredTeeOperation(
@@ -961,14 +972,20 @@ export class TokenService extends ServiceContractBase {
         tokenContract,
         signer: this.getTeeSigner(),
         operations: [withdrawOp],
-        buildOperationCall: (op, capsules) =>
-          buildTokenOperationCall(tokenContract, op, capsules),
+        buildOperationCall: (op, capsules) => buildTokenOperationCall(tokenContract, op, capsules),
         resolveSpendMetadata,
         resolveDepositSpendMetadata,
         // The withdraw call matches by address or the `ByAny` entry — no class witness needed.
         operationClassWitnesses: [undefined],
         ...authorized,
-        teeUnsignedInteractions: options?.teeUnsignedInteractions,
+        teeUnsignedInteractions: await withdrawalBroadcasts(
+          this.wallet,
+          this.contractService,
+          tokenContract.address,
+          l1Recipient,
+          options?.withdrawal,
+          options?.teeUnsignedInteractions,
+        ),
         gate: sponsor.subscribe?.gate,
       },
     )

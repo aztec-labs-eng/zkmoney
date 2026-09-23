@@ -2,10 +2,17 @@ import { execFileSync } from "child_process"
 import { createHash } from "crypto"
 import { fileURLToPath } from "url"
 import { resolve } from "path"
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3"
+import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3"
 import { CloudFrontClient, CreateInvalidationCommand } from "@aws-sdk/client-cloudfront"
+import { readFileSync } from "fs"
 import { loadProfileFile } from "./profiles.ts"
-import { type ConfigProfile, isSupportedVersion, parseConfigProfile } from "@obsidion/config-client"
+import {
+  type ArtifactManifest,
+  type ConfigProfile,
+  isSupportedVersion,
+  parseArtifactManifest,
+  parseConfigProfile,
+} from "@obsidion/config-client"
 
 /**
  * Explode one profile document into the store's layout: every version as its own document at
@@ -29,6 +36,8 @@ export interface PublishOptions {
   stamp?: boolean
   gitSha?: string
   now?: () => Date
+  artifactManifestPaths?: string[]
+  artifactBlobPaths?: string[]
 }
 
 export interface PublishObject {
@@ -37,7 +46,12 @@ export interface PublishObject {
   cacheControl: string
   /** Create-only: an existing object must hold these exact bytes, else the publish is refused. */
   immutable: boolean
+  sha256: string
   metadata?: Record<string, string>
+}
+
+export interface RequiredArtifactObject {
+  key: string
 }
 
 export interface PublishPlan {
@@ -48,6 +62,8 @@ export interface PublishPlan {
   distributionId?: string
   invalidationPaths: string[]
   invalidationCallerReference: string
+  /** Manifest references carried forward without a local blob; checked for existence before any write. */
+  requiredArtifactObjects: RequiredArtifactObject[]
 }
 
 // Short but shared TTL: a moved `current` must reach consumers within a minute; must-revalidate
@@ -56,7 +72,30 @@ const CURRENT_CACHE_CONTROL = "public, max-age=60, must-revalidate"
 // A deploy retry may correct the version allocated to that same commit before rolling services.
 // Keep version responses revalidating so a downstream cache cannot retain the pre-correction body.
 const VERSION_CACHE_CONTROL = "public, max-age=60, must-revalidate"
+const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
 const GENERATION = /^[a-z0-9][a-z0-9-]*$/
+const SHA256 = /^[0-9a-f]{64}$/
+
+const digest = (body: string) => createHash("sha256").update(body).digest("hex")
+
+interface LoadedManifest {
+  body: string
+  sha256: string
+  manifest: ArtifactManifest
+}
+
+function loadArtifactManifests(paths: string[]): LoadedManifest[] {
+  return paths.map((path) => {
+    const body = readFileSync(path, "utf8")
+    let data: unknown
+    try {
+      data = JSON.parse(body)
+    } catch (error) {
+      throw new Error(`${path}: artifact manifest is not JSON: ${(error as Error).message}`)
+    }
+    return { body, sha256: digest(body), manifest: parseArtifactManifest(data) }
+  })
+}
 
 function resolveGitSha(explicit?: string): string {
   if (explicit) return explicit
@@ -94,25 +133,110 @@ export function planPublish(options: PublishOptions): PublishPlan {
       })
     : profile
 
+  const loadedManifests = loadArtifactManifests(options.artifactManifestPaths ?? [])
+  const manifestsByVersion = new Map<string, LoadedManifest>()
+  const artifactReferences = new Map<string, RequiredArtifactObject>()
+  for (const loaded of loadedManifests) {
+    const { manifest } = loaded
+    if (manifest.profileId !== stamped.profileId) {
+      throw new Error(
+        `artifact manifest ${manifest.versionId} identifies as ${manifest.profileId}, expected ${stamped.profileId}`,
+      )
+    }
+    if (manifestsByVersion.has(manifest.versionId)) {
+      throw new Error(`duplicate artifact manifest for version ${manifest.versionId}`)
+    }
+    const entry = stamped.versions[manifest.versionId]
+    if (!entry || !isSupportedVersion(entry)) {
+      throw new Error(
+        `artifact manifest version ${manifest.versionId} is not a supported profile entry`,
+      )
+    }
+    if (entry.artifactManifestSha256 !== loaded.sha256) {
+      throw new Error(
+        `profile version ${manifest.versionId} pins artifact manifest ${
+          entry.artifactManifestSha256 ?? "<missing>"
+        }, got ${loaded.sha256}`,
+      )
+    }
+    manifestsByVersion.set(manifest.versionId, loaded)
+    for (const item of Object.values(manifest.classes)) {
+      const { sha256, url } = item.artifact
+      // Clients derive every blob URL from the profile URL; a manifest is published with checksums only.
+      if (url !== undefined) {
+        throw new Error(`artifact ${sha256} names a URL; publish checksums only, clients derive the URL`)
+      }
+      artifactReferences.set(sha256, {
+        key: `artifacts/${options.generation}/${sha256}.json`,
+      })
+    }
+  }
+  for (const [versionId, entry] of Object.entries(stamped.versions)) {
+    if (!isSupportedVersion(entry) || !entry.artifactManifestSha256) continue
+    if (!manifestsByVersion.has(versionId)) {
+      throw new Error(
+        `profile version ${versionId} pins an artifact manifest but none was supplied`,
+      )
+    }
+  }
+
+  const localArtifactObjects = new Map<string, PublishObject>()
+  for (const path of options.artifactBlobPaths ?? []) {
+    const body = readFileSync(path, "utf8")
+    const sha256 = digest(body)
+    const reference = artifactReferences.get(sha256)
+    if (!reference)
+      throw new Error(`${path}: artifact ${sha256} is not referenced by a supplied manifest`)
+    if (!localArtifactObjects.has(sha256)) {
+      localArtifactObjects.set(sha256, {
+        key: reference.key,
+        body,
+        sha256,
+        cacheControl: IMMUTABLE_CACHE_CONTROL,
+        immutable: true,
+      })
+    }
+  }
+
   const prefix = `profiles/${options.generation}`
-  const objects: PublishObject[] = Object.keys(stamped.versions).map((versionId) => {
+  const versionObjects: PublishObject[] = Object.keys(stamped.versions).map((versionId) => {
     const entry = stamped.versions[versionId]
     const gitSha = isSupportedVersion(entry) ? entry.gitSha : undefined
+    const body = render(versionDocument(stamped, versionId))
     return {
       key: `${prefix}/${versionId}.json`,
-      body: render(versionDocument(stamped, versionId)),
+      body,
+      sha256: digest(body),
       cacheControl: VERSION_CACHE_CONTROL,
       immutable: true,
       ...(gitSha === undefined ? {} : { metadata: { gitsha: gitSha } }),
     }
   })
   const currentKey = `${prefix}/current.json`
-  objects.push({
+  const currentBody = render(versionDocument(stamped, stamped.current))
+  const currentObject: PublishObject = {
     key: currentKey,
-    body: render(versionDocument(stamped, stamped.current)),
+    body: currentBody,
+    sha256: digest(currentBody),
     cacheControl: CURRENT_CACHE_CONTROL,
     immutable: false,
-  })
+  }
+  const manifestObjects: PublishObject[] = [...manifestsByVersion.values()].map((loaded) => ({
+    key: `artifacts/${options.generation}/${loaded.manifest.versionId}.json`,
+    body: loaded.body,
+    sha256: loaded.sha256,
+    cacheControl: IMMUTABLE_CACHE_CONTROL,
+    immutable: true,
+  }))
+  const objects = [
+    ...localArtifactObjects.values(),
+    ...manifestObjects,
+    ...versionObjects,
+    currentObject,
+  ]
+  const requiredArtifactObjects = [...artifactReferences.entries()]
+    .filter(([sha256]) => !localArtifactObjects.has(sha256))
+    .map(([, requirement]) => requirement)
   const invalidationPaths = [`/${currentKey}`]
   const invalidationScope = createHash("sha256")
     .update(JSON.stringify(invalidationPaths))
@@ -125,6 +249,7 @@ export function planPublish(options: PublishOptions): PublishPlan {
     contentType: "application/json",
     distributionId: options.distributionId,
     invalidationPaths,
+    requiredArtifactObjects,
     // publishedAt keeps retries idempotent; the path digest separates the per-version layout from
     // an earlier publication of the same unstamped profile at its legacy flat path.
     invalidationCallerReference: `config-service-${stamped.profileId}-${stamped.publishedAt}-${invalidationScope}`,
@@ -141,6 +266,13 @@ const isPreconditionFailed = (e: unknown) =>
   (e as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 412
 
 export async function executePublish(plan: PublishPlan, clients: PublishClients): Promise<void> {
+  for (const required of plan.requiredArtifactObjects) {
+    await clients.s3.send(
+      new HeadObjectCommand({ Bucket: plan.bucket, Key: required.key }) as Parameters<
+        S3Client["send"]
+      >[0],
+    )
+  }
   for (const object of plan.objects) {
     const put = new PutObjectCommand({
       Bucket: plan.bucket,
@@ -192,6 +324,9 @@ interface CliArgs {
   distributionId?: string
   dryRun: boolean
   stamp: boolean
+  artifactManifestPaths: string[]
+  artifactBlobPaths: string[]
+  artifactsOnly: boolean
 }
 
 function parseArgs(argv: string[]): CliArgs {
@@ -201,6 +336,9 @@ function parseArgs(argv: string[]): CliArgs {
   let distributionId = process.env.CONFIG_SERVICE_DISTRIBUTION_ID
   let dryRun = false
   let stamp = true
+  const artifactManifestPaths: string[] = []
+  const artifactBlobPaths: string[] = []
+  let artifactsOnly = false
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === "--") continue // pnpm forwards the script-arg separator verbatim
@@ -210,19 +348,42 @@ function parseArgs(argv: string[]): CliArgs {
     else if (arg === "--distribution") distributionId = argv[++i]
     else if (arg === "--dry-run") dryRun = true
     else if (arg === "--no-stamp") stamp = false
+    else if (arg === "--artifact-manifest") artifactManifestPaths.push(argv[++i])
+    else if (arg === "--artifact-blob") artifactBlobPaths.push(argv[++i])
+    else if (arg === "--artifacts-only") artifactsOnly = true
     else throw new Error(`unknown argument: ${arg}`)
   }
   if (!profilePath) throw new Error("--profile <path> is required")
   if (!bucket) throw new Error("--bucket (or CONFIG_SERVICE_BUCKET) is required")
   if (!generation) throw new Error("--generation (or MANIFEST_AZTEC_VERSION) is required")
-  return { profilePath, bucket, generation, distributionId, dryRun, stamp }
+  return {
+    profilePath,
+    bucket,
+    generation,
+    distributionId,
+    dryRun,
+    stamp,
+    artifactManifestPaths,
+    artifactBlobPaths,
+    artifactsOnly,
+  }
 }
 
 async function main() {
-  const { profilePath, bucket, generation, distributionId, dryRun, stamp } = parseArgs(
-    process.argv.slice(2),
-  )
-  const plan = planPublish({ profilePath, bucket, generation, distributionId, stamp })
+  const options = parseArgs(process.argv.slice(2))
+  const { bucket, distributionId, dryRun, artifactsOnly } = options
+  const fullPlan = planPublish(options)
+  if (artifactsOnly && !options.artifactManifestPaths.length) {
+    throw new Error("--artifacts-only requires at least one --artifact-manifest")
+  }
+  const plan: PublishPlan = artifactsOnly
+    ? {
+        ...fullPlan,
+        objects: fullPlan.objects.filter((object) => object.key.startsWith("artifacts/")),
+        distributionId: undefined,
+        invalidationPaths: [],
+      }
+    : fullPlan
   if (dryRun) {
     const { objects, profile: _profile, ...rest } = plan
     console.log(

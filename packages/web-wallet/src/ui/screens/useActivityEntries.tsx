@@ -133,7 +133,7 @@ function depositDetailOffer(record: SIPADepositRecord): ReturnType<typeof deposi
   const clocked = depositExitOffer(record)
   if (clocked) return clocked
   if (isSettledSipaPhase(record.phase) || record.phase === "recoverable") return null
-  if (!record.recipientHash || !record.recoveryAddress) return null
+  if (!record.recipientHash || (!record.recoveryAddress && !record.origin)) return null
   const registration = registrationRecordForSipa(record.sipaAddress)
   if (registration && !canManualRegistrationSweep(registration)) return null
   return { reason: null, canSweep: true, waiting: true, title: "Sweep manually" }
@@ -169,10 +169,22 @@ function WithdrawalRow({
   const offer = withdrawalExitOffer(record)
   const delayed = isWithdrawalDelayed(record) || offer?.reason === "stuck"
   const checkAgain = delayed && record.l2TxHash ? () => onCheckAgain(record.l2TxHash!) : undefined
+  // A burn to this wallet's registration SIPA paid for its tag, not a withdrawal to a stranger.
+  const registrationTag = registrationTagForSipa(record.recipient)
   return (
     <ActivityListRow
-      counterparty={record.recipientAlias ?? shortAddr(record.recipient)}
-      counterpartyBadge={record.source === "paylink" ? "Paylink → Ethereum" : "Withdrawal"}
+      counterparty={
+        registrationTag
+          ? `@${registrationTag}`
+          : record.recipientAlias ?? shortAddr(record.recipient)
+      }
+      counterpartyBadge={
+        registrationTag
+          ? "Registration"
+          : record.source === "paylink"
+          ? "Paylink → Ethereum"
+          : "Withdrawal"
+      }
       timestamp={delayed ? STUCK_SUBLINE : rowTimestamp(record.endTime ?? record.startTime)}
       amount={`-${record.amount} ${record.tokenSymbol}`}
       statusLabel={WITHDRAWAL_PHASE_LABEL[record.phase]}

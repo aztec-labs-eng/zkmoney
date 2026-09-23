@@ -1,9 +1,10 @@
+import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "@playwright/test"
 import {
   addVirtualAuthenticator,
   afterOnePrompt,
   assertionCount,
-  continuePastPhoneSteps,
+  continueSignIn,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
   wipeBrowserData,
@@ -21,7 +22,7 @@ import { onboard } from "../support/onboarding"
 // (support/onboarding.ts).
 test("onboarding: passkey → deposit-funded claim → home", async ({ context, page }) => {
   test.setTimeout(FLOW_TIMEOUT)
-  const handle = `pw${Date.now().toString(36)}`
+  const handle = suiteHandle("pw")
   const authenticator = await addVirtualAuthenticator(context, page)
   forwardBrowserProblems(page)
 
@@ -49,8 +50,9 @@ test("onboarding: passkey → deposit-funded claim → home", async ({ context, 
   await page.goto("/enter")
   // /enter holds at the phone steps once the PXE is up, then fires the prompt itself; the wipe
   // left a clean store behind it, so the recovered account resolves first time. A "Retry" here is a regression, not weather.
-  await continuePastPhoneSteps(page, 180_000)
-  const accountFound = page.getByRole("textbox", { name: "Your tag" })
+  await continueSignIn(page, 180_000)
+  // The confirm step's field: the sign-in screen that precedes the prompt has one by the same name.
+  const accountFound = page.getByTestId("confirm-tag").getByRole("textbox", { name: "Your tag" })
   await afterOnePrompt(page, accountFound, 180_000)
   // A registered account costs the passkey exactly one signature to sign in.
   expect((await assertionCount(authenticator)) - signedBefore).toBe(1)

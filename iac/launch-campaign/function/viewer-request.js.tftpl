@@ -23,8 +23,10 @@ const PREVIEW_HOST_SUFFIX = "${preview_host_suffix}"
 // Same names as lib/originTrust.ts; tests/cloudfront-function.test.ts fails when they drift.
 const ORIGIN_VERIFY_HEADER = "x-campaign-origin-verify"
 const EDGE_VIEWER_IP_HEADER = "x-campaign-viewer-ip"
-// The invite host's one real path: inviteDomainRewrite in middleware.ts.
+// The invite host's two real paths, as inviteDomainRewrite in middleware.ts: a bare segment is a
+// shared coded link, a tag rides behind "@" so a tag that spells a code is never read as one.
 const INVITE_HOST_CODE = /^\/([bcdfghjkmnpqrstvwxz23456789]{7})$/
+const INVITE_HOST_TAG = /^\/(?:@|%40)([a-z0-9][a-z0-9-]{1,28}[a-z0-9])$/i
 // Name and derivation match viewer-response.js; tests/cloudfront-function.test.ts fails when they drift.
 const REMEMBER_COOKIE = "__Host-basic-auth"
 
@@ -108,15 +110,16 @@ async function stampForApi(request, viewerIp, siteHost) {
   return request
 }
 
-// <invite host>/<code> is the shared invite link; anything else belongs to the site.
+// <invite host>/<code> and <invite host>/@<tag> are invite links; anything else belongs to the site.
 async function inviteHost(event) {
   const request = event.request
   const host = request.headers.host && request.headers.host.value.toLowerCase()
   if (!INVITE_HOST || host !== INVITE_HOST.toLowerCase()) {
     return { statusCode: 403, statusDescription: "Forbidden" }
   }
-  const match = INVITE_HOST_CODE.exec(request.uri)
-  if (!match) {
+  const code = INVITE_HOST_CODE.exec(request.uri)
+  const tag = code ? null : INVITE_HOST_TAG.exec(request.uri)
+  if (!code && !tag) {
     return {
       statusCode: 302,
       statusDescription: "Found",
@@ -125,7 +128,7 @@ async function inviteHost(event) {
   }
   const authResponse = await basicAuth(request, false)
   if (authResponse) return authResponse
-  request.uri = "/invite/" + match[1]
+  request.uri = code ? "/invite/" + code[1] : "/invite/@" + tag[1]
   return stampForApi(request, event.viewer.ip, SITE_HOST)
 }
 

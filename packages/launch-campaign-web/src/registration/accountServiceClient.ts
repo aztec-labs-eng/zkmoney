@@ -49,11 +49,18 @@ export interface NameClaimResponse {
   /** Present when this name is fee-free under the campaign waiver policy (registration-fee.md). */
   waiver?: FeeWaiverResponse
   terms?: SignedTermsResponse
+  /** The reservation hold: the name frees for anyone past `deadline` (unix seconds). Absent from
+   * a claim server that predates it. */
+  hold?: { deadline: string }
 }
 
 /** Byte-identical to the backend's `DOMAIN_SIGN_PREIMAGE` / front-core's copy. */
 export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string): string =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${userAddress.toLowerCase()}`
+
+/** Byte-identical to the backend's `DOMAIN_RESERVATION_PREIMAGE`. */
+export const DOMAIN_RESERVATION_PREIMAGE = (keyId: string, timestamp: number): string =>
+  `OBSIDION_ACCT_AUTH_V1:DOMAIN_RESERVATION:${keyId.toLowerCase()}:${timestamp}`
 
 export class AccountServiceError extends Error {
   constructor(
@@ -111,12 +118,14 @@ async function sha256(bytes: Uint8Array): Promise<Uint8Array> {
  * Reserve `nameHash` for `bootstrap.address`, signing the request preimage with a RAW secp256k1
  * signature over its sha256 digest (no EIP-191/712 prefix) — the same shape the wallet's
  * `BootstrapKeyProvider` produces. `keyId` is the signer's own address, lowercased, matching what
- * the gate recovers.
+ * the gate recovers. `handle` is the bare tag `nameHash` commits to: the proxy checks the two agree
+ * and binds it to the signed-in user on a 200.
  */
 export async function reserveName(
   bootstrap: Pick<PrivateKeyAccount, "address" | "sign">,
   nameHash: Hex,
   userAddress: Address,
+  handle: string,
 ): Promise<NameClaimResponse> {
   const preimage = DOMAIN_SIGN_PREIMAGE(nameHash, userAddress)
   const clientDataHash = await sha256(new TextEncoder().encode(preimage))
@@ -126,11 +135,38 @@ export async function reserveName(
   const res = await fetch("/api/registration/reserve", {
     method: "POST",
     headers: { "content-type": "application/json", [BOOTSTRAP_SIGNATURE_HEADER]: signature },
-    body: JSON.stringify({ keyId, nameHash, userAddress }),
+    body: JSON.stringify({ keyId, nameHash, userAddress, handle }),
   })
   const body = await res.json().catch(() => ({} as Record<string, unknown>))
   if (!res.ok) throw refusalFrom(res, body)
   return body as NameClaimResponse
+}
+
+/**
+ * Asks the campaign to record a reservation the claim server holds for `bootstrap` but the campaign
+ * never wrote (`/api/registration/reservation`), signing account-service's timestamped lookup
+ * preimage the way `reserveName` signs its claim. True once the handle is bound; false when the
+ * claim server holds no such name for this key.
+ */
+export async function recoverReservation(
+  bootstrap: Pick<PrivateKeyAccount, "address" | "sign">,
+  handle: string,
+): Promise<boolean> {
+  const keyId = bootstrap.address.toLowerCase()
+  const timestamp = Math.floor(Date.now() / 1000)
+  const preimage = DOMAIN_RESERVATION_PREIMAGE(keyId, timestamp)
+  const clientDataHash = await sha256(new TextEncoder().encode(preimage))
+  const signature = await bootstrap.sign({ hash: toHex(clientDataHash) })
+
+  const res = await fetch("/api/registration/reservation", {
+    method: "POST",
+    headers: { "content-type": "application/json", [BOOTSTRAP_SIGNATURE_HEADER]: signature },
+    body: JSON.stringify({ keyId, timestamp, handle }),
+  })
+  if (res.ok) return true
+  const body = await res.json().catch(() => ({} as Record<string, unknown>))
+  if (res.status === 404 || res.status === 409) return false
+  throw refusalFrom(res, body)
 }
 
 function refusalFrom(res: Response, body: Record<string, unknown>): AccountServiceError {

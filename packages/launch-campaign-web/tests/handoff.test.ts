@@ -1,28 +1,18 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   buildWalletHandoffUrl,
   FREE_TAG_WINDOW_DAYS,
-  reservationTerms,
+  freeTagWindowEndsAt,
   rememberReservation,
-  reservationIsFree,
   walletHandoffUrl,
 } from "../src/registration/handoff"
+import { buyTagHelper, depositAmount, depositDollars } from "../src/registration/registrationFee"
 
 const BASE = "http://localhost:5173"
 
 describe("buildWalletHandoffUrl", () => {
   it("carries the earned-tag hint after invites, even when the earlier reservation was paid", () => {
-    const reservation = {
-      handle: "alice",
-      free: false,
-      terms: {
-        fee: "10000000000000000000",
-        minDeposit: "5000000000000000000",
-        nonce: "1",
-        deadline: "1790000000",
-        signature: "0xabc",
-      },
-    } as const
+    const reservation = { handle: "alice", free: false } as const
     const earned = new URL(buildWalletHandoffUrl(BASE, "alice", reservation, null, true))
     expect(earned.searchParams.get("fee")).toBe("waived")
   })
@@ -55,28 +45,17 @@ describe("buildWalletHandoffUrl", () => {
   })
 
   it("withholds a free quote from the paid route, whatever the reservation carries", () => {
-    const reservation = {
-      handle: "alice",
-      free: true,
-      terms: {
-        fee: "500000000000000000",
-        minDeposit: "4500000000000000000",
-        nonce: "1",
-        deadline: "2",
-        signature: "0xabc",
-        reduced: true,
-      },
-    } as const
+    const reservation = { handle: "alice", free: true } as const
     const paid = new URL(buildWalletHandoffUrl(BASE, "alice", reservation, null, false))
     expect(Object.fromEntries(paid.searchParams)).toEqual({
       entry: "passkey",
       src: "campaign",
       rp: "localhost",
     })
-    // The same reservation, taken through an earned route, keeps both hints.
+    // The same reservation, taken through an earned route, keeps the hint.
     const earned = new URL(buildWalletHandoffUrl(BASE, "alice", reservation, null, true))
     expect(earned.searchParams.get("fee")).toBe("waived")
-    expect(earned.searchParams.get("terms")).toBeTruthy()
+    expect(earned.searchParams.get("terms")).toBeNull()
   })
 
   it("omits what it does not know: no waiver, no deadline, no public key", () => {
@@ -138,56 +117,35 @@ describe("walletHandoffUrl", () => {
     expect(new URL(walletHandoffUrl("alice")).searchParams.has("fee")).toBe(false)
   })
 
-  // The queue's deposit row quotes the minimum alone off this, so the window has to bound it.
-  it("keeps the tag free until the window closes, per name", () => {
+  // The claim server anchors the hold at the first reserve, so its end outranks a window counted
+  // from this (possibly repeated) reserve.
+  it("takes the window end from the claim server's hold when it reported one", () => {
     const reservedAt = 1_760_000_000_000
     const day = 24 * 60 * 60 * 1000
-    expect(reservationIsFree("alice", reservedAt)).toBe(false)
     rememberReservation({ handle: "alice", free: true, reservedAt })
-    expect(reservationIsFree("alice", reservedAt + day)).toBe(true)
-    expect(reservationIsFree("alice", reservedAt + FREE_TAG_WINDOW_DAYS * day)).toBe(false)
-    expect(reservationIsFree("bob", reservedAt + day)).toBe(false)
+    expect(freeTagWindowEndsAt("alice")).toBe(reservedAt + FREE_TAG_WINDOW_DAYS * day)
+    rememberReservation({ handle: "alice", free: true, reservedAt, holdEndsAt: reservedAt + day })
+    expect(freeTagWindowEndsAt("alice")).toBe(reservedAt + day)
+    expect(freeTagWindowEndsAt("bob")).toBeNull()
   })
 
-  // The controller verifies this struct, so it must reach the wallet byte-for-byte. Quoted on the
-  // reduced schedule, it only travels the earned route.
-  it("hands the operator-signed terms to the wallet", () => {
-    const terms = {
-      fee: "500000000000000000",
-      minDeposit: "4500000000000000000",
-      nonce: "42",
-      deadline: "1790000000",
-      signature: `0x${"ab".repeat(65)}` as `0x${string}`,
-      reduced: true,
+  // The route the reservation took decides the prompt, so the two kinds quote different figures.
+  it("prompts for the deposit each kind is asked for", () => {
+    expect(depositAmount("standard")).toBe("15 DAI")
+    expect(depositAmount("earned_tag")).toBe("5 DAI")
+  })
+
+  it("names no deposit at all when this build asks for none", () => {
+    vi.stubEnv("VITE_REGISTRATION_ASK_DEPOSIT_TOTAL", "0")
+    try {
+      expect(depositAmount("standard")).toBeNull()
+      expect(depositDollars("standard")).toBeNull()
+    } finally {
+      vi.unstubAllEnvs()
     }
-    rememberReservation({ handle: "alice", free: true, reservedAt: Date.now(), terms })
-    expect(reservationTerms("alice")).toEqual(terms)
-
-    const encoded = new URL(walletHandoffUrl("alice", true)).searchParams.get("terms")
-    expect(encoded).toBeTruthy()
-    const decoded = JSON.parse(
-      atob((encoded as string).replace(/-/g, "+").replace(/_/g, "/")),
-    ) as typeof terms
-    expect(decoded).toEqual(terms)
-  })
-
-  // The signed fee outranks the window: a claim that priced the tag is the authority.
-  it("lets the signed terms decide free, not the window", () => {
-    const reservedAt = Date.now()
-    rememberReservation({
-      handle: "alice",
-      free: true,
-      reservedAt,
-      terms: {
-        fee: "5000000000000000000",
-        minDeposit: "10000000000000000000",
-        nonce: "1",
-        deadline: "1790000000",
-        signature: `0x${"cd".repeat(65)}` as `0x${string}`,
-        reduced: false,
-      },
-    })
-    expect(reservationIsFree("alice", reservedAt)).toBe(false)
+    expect(depositDollars("standard")).toBe("$15")
+    expect(buyTagHelper()).toBe("$15 total · $5 tag + $10 opening balance")
+    expect(buyTagHelper("earned_tag")).toBe("$5 total")
   })
 
   // The hint is per-name, so a stale one cannot waive a different reservation. The wallet's own

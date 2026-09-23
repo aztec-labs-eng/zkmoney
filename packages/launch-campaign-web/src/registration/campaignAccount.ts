@@ -50,6 +50,7 @@ import {
   isNameReserved,
   isRateLimited,
   isTransientConflict,
+  recoverReservation,
   reserveName as reserveNameOnAccountService,
   type NameClaimResponse,
 } from "./accountServiceClient"
@@ -189,20 +190,24 @@ async function createIdentity(
   // Every slot the ceremony returned rides to the bridge; the route's slot is the account.
   const candidates = deriveCandidates(candidatesFrom(creation.chained ?? creation.created))
   candidates[creation.slot] = deriveMskHexFromPrf(creation.prfOutput)
+  const transports = creation.created.transports
   const passkey: PasskeyHint = {
     credentialId: creation.created.credentialId,
     pubkeyHex: bytesToHex(creation.created.pubkey),
+    ...(transports?.length ? { transports } : {}),
   }
   return identityFrom(candidates, creation.slot, passkey)
 }
 
-async function assertIdentity(
-  device: DevicePosture,
-  laptopHints?: readonly WebAuthnHint[],
-): Promise<CampaignIdentity> {
+/**
+ * A sign-in names no route. The browser's own chooser lists every passkey it can reach — this
+ * computer's copy, which a password manager's extension answers for, a phone over QR, a security
+ * key — so a laptop admits its local copy and a `platform` answer passes the route check.
+ */
+async function assertIdentity(device: DevicePosture): Promise<CampaignIdentity> {
   const assertion = await runPasskeyAssertion(ceremony, {
     posture: device,
-    laptopHints,
+    localAllowed: device === "laptop",
     misreportsCrossDevice: misreportsCrossDevice(),
     rpId: rpId(),
     challenge: freshChallenge(),
@@ -221,13 +226,14 @@ async function assertIdentity(
   const known = verdicts.filter(({ verdict }) => verdict === "known")
   if (known.length === 0) throw new NoWalletForPasskeyError()
   if (known.length > 1) throw new AmbiguousPasskeyError()
-  // An assertion carries no public key; reuse the one recorded if this is the passkey we made.
+  // An assertion carries no public key and no transports; reuse what was recorded if this is the
+  // passkey we made.
   const stored = storedPasskeyHint()
+  const made = stored?.credentialId === assertion.credentialId ? stored : undefined
   const passkey: PasskeyHint = {
     credentialId: assertion.credentialId,
-    ...(stored?.credentialId === assertion.credentialId && stored.pubkeyHex
-      ? { pubkeyHex: stored.pubkeyHex }
-      : {}),
+    ...(made?.pubkeyHex ? { pubkeyHex: made.pubkeyHex } : {}),
+    ...(made?.transports ? { transports: made.transports } : {}),
   }
   return identityFrom(candidates, known[0]!.slot, passkey)
 }
@@ -240,7 +246,8 @@ async function assertIdentity(
 export async function selectCampaignIdentity(
   entry: IdentityEntry,
   handle: string,
-  /** The route the user picked on the steps sheet; it opens the browser's sheet on that device. */
+  /** The route a laptop sign-up picked on the steps sheet; it opens the browser's sheet on that
+   *  device. A sign-in takes none. */
   laptopHints?: readonly WebAuthnHint[],
 ): Promise<CampaignIdentity> {
   cached = undefined
@@ -248,7 +255,7 @@ export async function selectCampaignIdentity(
   const identity =
     entry === "create"
       ? await createIdentity(handle, device, laptopHints)
-      : await assertIdentity(device, laptopHints)
+      : await assertIdentity(device)
   storePasskeyHint(identity.passkey)
   cached = identity
   return identity
@@ -316,7 +323,12 @@ export async function reserveName(handle: string, ensDomain: string): Promise<Re
   const nameHash = composeWireNameHash(handle, ensDomain)
   try {
     const userAddress = await fetchReservationOwner(identity.bootstrap.address)
-    const claim = await reserveNameOnAccountService(identity.bootstrap, nameHash, userAddress)
+    const claim = await reserveNameOnAccountService(
+      identity.bootstrap,
+      nameHash,
+      userAddress,
+      handle,
+    )
     return { kind: "reserved", claim }
   } catch (err) {
     if (isNameBlocked(err)) return { kind: "blocked" }
@@ -340,23 +352,37 @@ export interface SessionUser {
   handle: string | null
   inviteCountGeneral: number
   inviteCountShareOnX: number
+  /** The tag registers free. Resolved server-side by the session. */
+  tagEarned: boolean
 }
 
 /**
- * Bind the reserved `handle` to the selected identity's user. Signs in first so the cookie is this
- * key's; the write still names the key, and the server refuses (409) a session another tab moved in
- * between. Returns the user the server bound, so the caller never re-reads a session that may have
- * moved again.
+ * Confirm the reserved `handle` on the selected identity's user, which the reserve proxy bound on
+ * the claim server's 200. Signs in first so the cookie is this key's; the write still names the key,
+ * and the server refuses (409) a session another tab moved in between or a handle that is not the
+ * one it reserved. Returns the user the server bound, so the caller never re-reads a session that
+ * may have moved again.
  */
 export async function completeReservation(handle: string): Promise<SessionUser | undefined> {
   const identity = requireIdentity()
   await signIn(identity)
-  const res = await fetch("/api/auth/update-user", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ handle, bootstrapAddress: identity.address }),
-  })
-  if (res.status === 409) throw new Error("The session changed while saving the name. Try again.")
+  const save = () =>
+    fetch("/api/auth/update-user", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ handle, bootstrapAddress: identity.address }),
+    })
+  let res = await save()
+  // A 409 may be a reservation the campaign failed to record on the claim server's 200: the claim
+  // server's ledger restores it, and the write runs once more.
+  if (res.status === 409 && (await recoverReservation(identity.bootstrap, handle)))
+    res = await save()
+  if (res.status === 409) {
+    const refusal = (await res.json().catch(() => null)) as { statusMessage?: unknown } | null
+    const why =
+      typeof refusal?.statusMessage === "string" ? refusal.statusMessage : "The session changed"
+    throw new Error(`${why} while saving the name. Try again.`)
+  }
   if (!res.ok) throw new Error(`could not save the name (${res.status})`)
   // The name is saved by the time this answers; whether the answer carries the updated user is the
   // endpoint's business, and the caller names the reservation itself when it does not.

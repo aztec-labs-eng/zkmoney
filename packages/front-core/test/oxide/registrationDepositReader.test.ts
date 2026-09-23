@@ -7,20 +7,21 @@ const REGISTRATION_IMPL = "0x0000000000000000000000000000000000000fee"
 const PORTAL = "0x0000000000000000000000000000000000000b0a"
 const TOKEN = "0x00000000000000000000000000000000000000da"
 const DAI = 10n ** 18n
-/** The sweep's own take: the implementation's `depositFee()` plus the portal's funding cut. */
-const SWEEP_FEE = DAI / 4n
+/** `OxidePortal.FPC_FUNDING_CUT`. */
 const CUT = DAI / 4n
-/** The least balance a sweep accepts: it refuses one that only covers its take. */
-const SWEEPABLE = SWEEP_FEE + CUT + 1n
+/** The registration implementation's `depositFee()`: the relayer's take on a sweep. */
+const SWEEP = DAI / 2n
 
-/** Chain stub: registry immutables, the implementation's `depositFee()`, the portal's cut. */
-function client(values: { min: bigint; fee: bigint; fail?: boolean }) {
+/** Chain stub: the schedule immutables, the portal's cut and the implementation's sweep fee. */
+function client(values: { min: bigint; fee: bigint; fail?: boolean; cutFail?: boolean }) {
   const readContract = vi.fn(async ({ address, functionName }: never) => {
     if ((address as string).toLowerCase() === REGISTRY) {
       if (values.fail) throw new Error("registry read refused")
       return functionName === "REGISTRATION_MIN" ? values.min : values.fee
     }
-    return (address as string).toLowerCase() === PORTAL ? CUT : SWEEP_FEE
+    if ((address as string).toLowerCase() === REGISTRATION_IMPL) return SWEEP
+    if (values.cutFail) throw new Error("portal read refused")
+    return CUT
   })
   return { client: { readContract } as unknown as PublicClient, readContract }
 }
@@ -46,36 +47,40 @@ describe("registration deposit floor", () => {
       registry: REGISTRY,
       portal: PORTAL,
       termsFor: (account) =>
-        account === "0xsigned" ? { fee: 0n, minDeposit: 2n * DAI } : undefined,
+        account === "0xsigned" ? { fee: SWEEP, minDeposit: 2n * DAI } : undefined,
     })
-    expect(await reader.floor(TOKEN, "0xsigned")).toBe(2n * DAI)
+    expect(await reader.floor(TOKEN, "0xsigned")).toBe(2n * DAI + SWEEP)
     expect(await reader.floor(TOKEN, "0xother")).toBe(11n * DAI)
   })
 
-  it("a fully-waived signed schedule still floors at the least balance the sweep accepts", async () => {
+  it("the cut binds the floor once the minimum falls to it", async () => {
     const { client: publicClient } = client({ min: 10n * DAI, fee: 1n * DAI })
     const reader = createRegistrationDepositReader({
       publicClient,
       registrationImplementation: REGISTRATION_IMPL,
       registry: REGISTRY,
       portal: PORTAL,
-      termsFor: () => ({ fee: 0n, minDeposit: 0n }),
+      termsFor: () => ({ fee: 1n * DAI, minDeposit: CUT }),
     })
-    expect(await reader.floor(TOKEN, "0xwaived")).toBe(SWEEPABLE)
+    expect(await reader.floor(TOKEN, "0xwaived")).toBe(1n * DAI + CUT + 1n)
   })
 
-  it("never floors below the sweep's own take on a fee-less deployment", async () => {
+  it("gives no floor for a schedule whose fee cannot pay the sweep", async () => {
     const { client: publicClient } = client({ min: 0n, fee: 0n })
     const reader = createRegistrationDepositReader({
       publicClient,
       registrationImplementation: REGISTRATION_IMPL,
       registry: REGISTRY,
       portal: PORTAL,
+      termsFor: (account) =>
+        account === "0xshort" ? { fee: SWEEP - 1n, minDeposit: 2n * DAI } : undefined,
     })
-    expect(await reader.floor(TOKEN, "0xacc1")).toBe(SWEEPABLE)
+    // The controller reverts such a sweep, so no balance can fund either registration.
+    expect(await reader.floor(TOKEN, "0xacc1")).toBeNull()
+    expect(await reader.floor(TOKEN, "0xshort")).toBeNull()
   })
 
-  it("caches the immutables after the first read", async () => {
+  it("caches the immutables and the portal's cut after the first read", async () => {
     const { client: publicClient, readContract } = client({ min: 10n * DAI, fee: 1n * DAI })
     const reader = createRegistrationDepositReader({
       publicClient,
@@ -85,13 +90,30 @@ describe("registration deposit floor", () => {
     })
     await reader.floor(TOKEN, "0xacc1")
     await reader.floor(TOKEN, "0xacc1")
-    const registryReads = readContract.mock.calls.filter(
-      ([{ address }]: never[]) => (address as string).toLowerCase() === REGISTRY,
-    )
-    expect(registryReads.length).toBe(2)
+    const reads = (target: string) =>
+      readContract.mock.calls.filter(
+        ([{ address }]: never[]) => (address as string).toLowerCase() === target,
+      ).length
+    expect(reads(REGISTRY)).toBe(2)
+    expect(reads(PORTAL)).toBe(1)
+    expect(reads(REGISTRATION_IMPL)).toBe(1)
   })
 
-  it("falls back to the mirrored constants when the immutables read fails, and retries later", async () => {
+  it("gives no floor while the portal's cut is unreadable", async () => {
+    const values = { min: 10n * DAI, fee: 1n * DAI, cutFail: true }
+    const { client: publicClient } = client(values)
+    const reader = createRegistrationDepositReader({
+      publicClient,
+      registrationImplementation: REGISTRATION_IMPL,
+      registry: REGISTRY,
+      portal: PORTAL,
+    })
+    expect(await reader.floor(TOKEN, "0xacc1")).toBeUndefined()
+    values.cutFail = false
+    expect(await reader.floor(TOKEN, "0xacc1")).toBe(11n * DAI)
+  })
+
+  it("gives no floor while the immutables read fails, and prices one once it lands", async () => {
     const values = { min: 10n * DAI, fee: 1n * DAI, fail: true }
     const { client: publicClient } = client(values)
     const reader = createRegistrationDepositReader({
@@ -100,9 +122,10 @@ describe("registration deposit floor", () => {
       registry: REGISTRY,
       portal: PORTAL,
     })
-    // The mirrored constants hold the campaign spec (5 min + 10 fee DAI), so the fallback floor is 15.
-    expect(await reader.floor(TOKEN, "0xacc1")).toBe(15n * DAI)
+    expect(await reader.floor(TOKEN, "0xacc1")).toBeUndefined()
+    await expect(reader.scheduleFee()).rejects.toThrow()
     values.fail = false
     expect(await reader.floor(TOKEN, "0xacc1")).toBe(11n * DAI)
+    expect(await reader.scheduleFee()).toBe(1n * DAI)
   })
 })

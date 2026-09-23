@@ -68,12 +68,6 @@ export {
   type TwoPartyRole,
 } from "./components/TwoPartyAmountCard"
 export {
-  TxRaceTerminalPill,
-  type TxRaceTerminalPillProps,
-  type TxRaceVariant,
-  type TxRaceFlow,
-} from "./components/TxRaceTerminalPill"
-export {
   TopNavBar,
   TopNavBarStackedTitle,
   TopNavIconButton,
@@ -92,7 +86,6 @@ export {
   ConfirmationSheetSectionLabel,
   ConfirmationSheetPartyCard,
   ConfirmationSheetDetailRow,
-  CancelConfirmSheet,
 } from "./components/Sheets"
 export {
   AuroraBackground,

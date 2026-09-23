@@ -28,6 +28,7 @@ import {
   type Transaction,
   type TransactionStatus,
   type TxContactDirectory,
+  DETECTING_AMOUNT,
   INTERRUPTED_SEND_ERROR,
 } from "@obsidion/front-core"
 import {
@@ -35,6 +36,8 @@ import {
   type CreatorLinkAction,
 } from "../../features/paylink/creatorLinkActions"
 import { usdFigure } from "../format"
+
+export { DETECTING_AMOUNT }
 
 export interface ActivityRowView {
   id: string
@@ -127,9 +130,11 @@ export function depositRowAmount(record: SIPADepositRecord, exitable: boolean): 
   const amounts = depositAmounts(record)
   const gross = usdFigure(amounts.grossDisplay)
   if (neverCreditsL2(record.phase)) return gross
-  if (amounts.netAtomic > 0n) return `+${usdFigure(amounts.netDisplay)}`
-  // Net zero on a phase still headed for L2 means the L1 amount is not read yet, never a real zero.
-  return exitable ? gross : "Detecting amount…"
+  // An exact net needs a stored fee or a stored net; crediting a record with neither hands the user the fee.
+  if ((amounts.feeKnown || record.netAmount != null) && amounts.netAtomic > 0n)
+    return `+${usdFigure(amounts.netDisplay)}`
+  // A gross of zero on a phase still headed for L2 means the L1 amount is not read yet, never a real zero.
+  return exitable || amounts.grossAtomic > 0n ? gross : DETECTING_AMOUNT
 }
 
 /**

@@ -42,6 +42,8 @@ packages/contracts/circuits/**/target/*.gz
 packages/contracts/**/codegenCache.json
 packages/launch-campaign-web/circuits/**/target/
 packages/contracts/src/artifacts/target/
+# Locally built bootstrap artifact manifests; the store is the record, only the README is tracked.
+packages/backend/config-service/artifacts/*/
 # patchAndCompilePaylink + deploy Step G back up .nr sources before in-place patching;
 # normally cleaned up by restorePatch() but linger after crashes/interrupts.
 packages/contracts/contracts/**/*.nr.bak

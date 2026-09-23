@@ -36,16 +36,15 @@ pnpm build-contracts       # Compile all Noir contracts + codegen
 pnpm build-contracts -c alpha_account  # Compile specific contract
 ```
 
-### Test Contracts
+### Test SDK
 
 ```shell
 cd packages/sdk
-pnpm test                                          # All tests
-pnpm test test/alpha_account/alpha_account.test.ts  # Specific test
-pnpm test test/alpha_account/entrypoint-cancel.test.ts  # Cancel entrypoint (master-key check)
+pnpm test                                                   # Sandbox-free unit tests
+pnpm test:sandbox test/alpha_account/alpha_account.sandbox.test.ts
 ```
 
-Requires a running sandbox on `localhost:8080`.
+The `test:sandbox` commands require a running sandbox on `localhost:8080`.
 
 ## Mobile App
 
@@ -102,7 +101,6 @@ into its address (`immutables_hash`); no initializer, no key state:
 | `entrypoint` | Normal tx |
 | `entrypoint_with_intent` | Tx with authwit |
 | `authorize_intents` | Authorize an intent batch without app calls (the account call in a sponsored batch) |
-| `entrypoint_cancel` | Cancel an in-flight tx by master-key knowledge — no signing key needed |
 
 ## Backend Services
 

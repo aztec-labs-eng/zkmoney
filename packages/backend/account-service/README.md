@@ -20,12 +20,16 @@ the registration fee and minimum deposit for that name.
   `SignedTerms(nameHash, owner, fee, minDeposit, nonce, deadline)` under the
   `Oxide RegistrationController` domain, pinned byte-for-byte against the RegistrationController
   contract (`test/registrationTerms.test.ts`), attached beside the NameClaim whenever the resolved
-  oxide manifest carries a controller. The reduced schedule (`ACCOUNT_WAIVED_REGISTRATION_*`, 0/0 by
-  default) is quoted while `ACCOUNT_FREE_WAIVER_MAX` (0 by default) still has room, the standard one
-  (`ACCOUNT_REGISTRATION_*`, mandatory once a controller exists) after. `terms_grants` persists
-  nonce and amounts per name, so a re-sign reproduces the original quote under a fresh deadline
-  rather than minting a second live nonce — the contract's nonce is single-use and a separate
-  namespace from the domain-auth nonce.
+  oxide manifest carries a controller. The reduced schedule (`ACCOUNT_REGISTRATION_EARNED_MIN`
+  mandatory alongside the standard one; `ACCOUNT_REGISTRATION_EARNED_FEE` optional, defaulting to
+  the registration sweep fee) is quoted while `ACCOUNT_FREE_WAIVER_MAX` (0 by default) still has
+  room, the standard one (`ACCOUNT_REGISTRATION_FEE` and `_MIN`) after. A redeemed golden ticket
+  buys its own schedule out of the same cap (`ACCOUNT_GOLDEN_TICKET_FEE` / `ACCOUNT_GOLDEN_TICKET_MIN`:
+  the sweep fee and 0 by default); `ACCOUNT_GOLDEN_TICKET_PAUSED=1` stops issuing tickets while
+  redeemed ones keep their schedule. Every signed fee must reach `ACCOUNT_REGISTRATION_SWEEP_FEE` or
+  boot fails. `terms_grants` persists nonce and amounts per name, so a re-sign reproduces the
+  original quote under a fresh deadline rather than minting a second live nonce — the contract's
+  nonce is single-use and a separate namespace from the domain-auth nonce.
 - ✅ **bootstrap-key credential gate** (`src/gating/bootstrapKeyCredential.ts`) — the sole
   `/domain/sign` gate. The wallet's own bootstrap key signs the request preimage directly (a raw
   ECDSA signature recovered with `viem`'s `recoverAddress`); no session mint, no stored key
@@ -139,9 +143,15 @@ signup, this ledger is the only record that does.
   this server's clock is a 401: the preimage carries no nonce, so the bound is what keeps a captured
   lookup from being replayed forever. An unsigned request is a 401 `missing credentials`, which is
   also how a rollout checks the route is live.
-- **Reply** `{ nameHashes }`: the `name_hash` of every `domain_claims` row under the verified key,
-  whatever its status or deadline, until the retention sweep removes it. It reads nothing else and
-  writes nothing.
+- **Reply** `{ nameHashes, issued }`: the `name_hash` of every `domain_claims` row under the
+  verified key, whatever its status or deadline, until the retention sweep removes it; and
+  `issued`, one `{ nameHash, hold: { deadline } }` per live `name_reservations` hold the key has
+  that a signed claim stamped `issued_at`, with the hold's end in unix seconds. That list is what
+  the launch campaign trusts when it records a reservation its own write missed, end included. The
+  stamp lives as long as the hold (a claim row is swept after about a day, a hold after its 7 days),
+  is null for a hold whose sign never finished, and resets when another key takes the name over; a
+  lapsed hold is left out, stamped or not, since the name is anyone's past its deadline. It reads
+  nothing else and writes nothing.
 - **Limits**: the `onboarding-requests` ceiling it shares with `/domain/sign`, never the name budget.
   `FREEZE` refuses it like any POST.
 - Under `IS_TEST_MODE` the gate is a pass-through, so the route becomes an unsigned lookup by the

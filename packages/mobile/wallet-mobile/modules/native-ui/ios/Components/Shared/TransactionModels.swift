@@ -52,12 +52,4 @@ struct HomeTransaction: Identifiable {
     var pending: Bool = false
     var phaseLabel: String? = nil
     var actions: [TransactionRowAction] = []
-    /// race-leg classification of this row. `'send'` (default) or
-    /// `'cancel'`. Drives detail-sheet pairing and lets the activity feed
-    /// route a tap to the right detail entry.
-    var legKind: String = "send"
-    /// whether the row should expose the Cancel affordance. Computed
-    /// React-side from `submittedAt + CANCEL_VISIBLE_THRESHOLD_MS`, the row's
-    /// terminal status, and the wallet's `IPendingTxStore`.
-    var canShowCancel: Bool = false
 }

@@ -63,6 +63,25 @@ describe("PendingRegistrationStore", () => {
     expect(reloaded.get(ACCOUNT)).toEqual(written)
   })
 
+  it("reload picks up records written behind its back and drops removed ones", async () => {
+    const adapter = new InMemoryStorageAdapter()
+    const store = freshStore(adapter)
+    await store.load()
+    const changed = vi.fn()
+    store.onListChanged(changed)
+
+    const otherTab = freshStore(adapter)
+    await otherTab.upsert(ACCOUNT, {}, fallback())
+    expect(store.current()).toBeNull()
+    await store.reload()
+    expect(store.current()?.tag).toBe("alice")
+    expect(changed).toHaveBeenCalledTimes(1)
+
+    await otherTab.remove(ACCOUNT)
+    await store.reload()
+    expect(store.current()).toBeNull()
+  })
+
   it("deserializes a versioned fixture identically through web- and mobile-shaped adapters", async () => {
     // The persisted schema pin: every field, JSON-portable (no bigints anywhere).
     const record = { ...fallback({ startTime: 1_700_000_000_000 }), account: ACCOUNT }

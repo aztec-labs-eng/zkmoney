@@ -85,6 +85,38 @@ describe("withdrawalAmounts", () => {
     expect(a.feeKnown).toBe(true)
   })
 
+  it("deducts a prover tip beside the processor tip, and caps the cut after both", () => {
+    const a = withdrawalAmounts({
+      amount: "0.61",
+      rawAmount: parseUnits("1.81", 18).toString(),
+      processorTip: TIP,
+      proverTip: parseUnits("1", 18).toString(),
+      fpcFundingCut: parseUnits("0.1", 18).toString(),
+    })
+    expect(a.proverTipAtomic).toBe(parseUnits("1", 18))
+    expect(a.feeAtomic).toBe(parseUnits("1.2", 18))
+    expect(a.netDisplay).toBe("0.61")
+
+    const capped = withdrawalAmounts({
+      amount: "0",
+      rawAmount: parseUnits("1.15", 18).toString(),
+      processorTip: TIP,
+      proverTip: parseUnits("1", 18).toString(),
+      fpcFundingCut: CUT,
+    })
+    expect(capped.feeAtomic).toBe(capped.grossAtomic)
+    expect(capped.netAtomic).toBe(0n)
+    // A record that offered no prover tip splits as before.
+    expect(
+      withdrawalAmounts({
+        amount: "1",
+        rawAmount: parseUnits("1", 18).toString(),
+        processorTip: TIP,
+        fpcFundingCut: NO_CUT,
+      }).proverTipAtomic,
+    ).toBe(0n)
+  })
+
   it("caps the cut at what the tip leaves behind", () => {
     // The portal takes `min(cut, amount - tips)`, so a withdrawal barely over the tip pays a
     // partial cut and the recipient lands nothing rather than a negative.

@@ -28,7 +28,7 @@ vi.mock("../src/platform/storage/handoffMaterial", async (importOriginal) => ({
 }))
 vi.mock("../src/features/onboarding/recoveryProbes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/recoveryProbes")>()),
-  anchorTiers: async () => h.tiers,
+  anchorTiers: () => h.tiers,
 }))
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ rpId: "localhost" }) }))
 vi.mock("../src/config/oxideTuple", () => ({
@@ -39,6 +39,32 @@ vi.mock("../src/config/oxideTuple", () => ({
   }),
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   l1PublicClient: () => ({}),
+}))
+/** One published generation that admits, holding no name: the legitimate new-user control. */
+const unnamedGenerations = {
+  reader: {
+    predictAccountAddress: async () => `0x${"33".repeat(20)}`,
+    readNameOf: async () => `0x${"0".repeat(64)}`,
+    readAccountMetadataRegistry: async () => `0x${"23".repeat(20)}`,
+    readUserRecord: async () => null,
+    readNamePortalRegistry: async () => `0x${"22".repeat(20)}`,
+    readFactoryImplementation: async () => `0x${"11".repeat(19)}dd`,
+  },
+  registry: `0x${"22".repeat(20)}`,
+  rollupVersion: "1",
+  catalog: [
+    {
+      fpcAddress: `0x${"0b".repeat(32)}`,
+      accountFactory: `0x${"11".repeat(20)}`,
+      implementation: `0x${"11".repeat(19)}dd`,
+      namePortal: `0x${"11".repeat(19)}ee`,
+      rollupVersion: "1",
+    },
+  ],
+}
+vi.mock("../src/features/onboarding/oxideGenerations", () => ({
+  loadOxideGenerations: async () => unnamedGenerations,
+  generationFactories: () => [`0x${"11".repeat(20)}`],
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -63,12 +89,14 @@ const account = {
 }
 const config = { rpId: "localhost" } as never
 
-/** A gate that starts one attempt and lets the approve-again tap through. */
-function gateFor() {
+/** A gate that starts one attempt, picks `route`, and lets the approve-again tap through. */
+function gateFor(route?: "this-device" | "phone" | "security-key") {
   const controller = new AbortController()
-  const gate = vi.fn(
-    async (options?: { again?: AbortSignal }) => options?.again ?? controller.signal,
-  )
+  const gate = vi.fn(async (options?: { again?: AbortSignal }) => ({
+    signal: options?.again ?? controller.signal,
+    reach: "unknown" as const,
+    ...(route ? { route } : {}),
+  }))
   return { gate, controller }
 }
 
@@ -145,6 +173,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     ])
     const { gate } = gateFor()
     const result = await enterWithPasskey(wallet as never, config, undefined, {
+      contractService: {} as never,
       gate,
       tiers: masterKeyOnly(created.secretKey),
       chooser: true,
@@ -168,6 +197,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     const { ceremony, created, wallet, deriveAccountAddress } = await freshBrowserWithPasskey()
     const { gate } = gateFor()
     const result = await enterWithPasskey(wallet as never, config, undefined, {
+      contractService: {} as never,
       gate,
       tiers: masterKeyOnly(created.secretKey),
       chooser: true,
@@ -200,7 +230,8 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     }
     const signIn = (wallet: unknown, tiers: AnchorTier[]) =>
       enterWithPasskey(wallet as never, config, undefined, {
-        gate: gateFor().gate,
+        contractService: {} as never,
+        gate: gateFor("phone").gate,
         tiers,
         chooser: true,
       })
@@ -252,15 +283,13 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       expect(recorded.mock.calls[0]?.[0]).toMatchObject({ prfSlot: "second" })
     })
 
-    it("without the flag a local answer is refused before any anchor is asked", async () => {
-      const { wallet, createObsidionAccount } = await laptopSignIn("local", false)
-      const before = held()
-      const probe = vi.fn(async () => "anchored" as const)
-      await expect(signIn(wallet, [{ name: "campaign", probes: [probe] }])).rejects.toMatchObject({
-        name: "PhoneRequiredError",
-      })
-      expect(probe).not.toHaveBeenCalled()
-      committedNothing(createObsidionAccount, before)
+    it("without the flag a local answer is admitted too, and anchored from the local slot", async () => {
+      // The flag only corrects a mislabel; it no longer gates whether this Mac's own copy may answer.
+      const { created, wallet, recorded, createObsidionAccount } = await laptopSignIn("local", false)
+      const result = await signIn(wallet, masterKeyOnly(created.secretKey))
+      expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
+      await committedTheAccount(created, createObsidionAccount)
+      expect(recorded.mock.calls[0]?.[0]).toMatchObject({ prfSlot: "second" })
     })
 
     it("a diverged read matches no anchor and commits nothing", async () => {
@@ -308,9 +337,10 @@ describe("a sign-in anchored only by the master key adopts the credential's real
         h.tiers = masterKeyOnly(created.secretKey)
         const resolved = await resolveHandoff(
           wallet as never,
+          {} as never,
           config,
           hintsFor(created),
-          gateFor().gate,
+          gateFor("phone").gate,
         )
         expect(resolved.msk.equals(created.secretKey)).toBe(true)
         expect(resolved.slot).toBe("first")
@@ -325,7 +355,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
         h.tiers = [{ name: "campaign", probes: [async () => "absent"] }]
         const before = held()
         await expect(
-          resolveHandoff(wallet as never, config, hintsFor(created), gateFor().gate),
+          resolveHandoff(wallet as never, {} as never, config, hintsFor(created), gateFor("phone").gate),
         ).rejects.toMatchObject({ name: "NoWalletForPasskeyError" })
         committedNothing(createObsidionAccount, before)
       })
