@@ -114,5 +114,5 @@ soundness fault in the Aztec Network *and* a compromised enclave at the same tim
 else. No copy is held anywhere, there is no escrow, and no one can restore your account.
 
 zk.money works that key out from your passkey each time you sign in, and holds it in your browser
-for that session alone; signing out discards it. The key reads your balance and decrypts your notes.
+until you sign out. The key reads your balance and decrypts your notes.
 It cannot spend: every payment needs your passkey again.
