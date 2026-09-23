@@ -497,13 +497,6 @@ jobs:
       # Caching that one directory is safe precisely because the stamp lives INSIDE it — restoring
       # the tree restores the signal and the outputs together.
       #
-      # The generated @oxide/noir-contracts.js (~1m18s) is deliberately NOT cached, though it looks
-      # like the same shape. Its materialization emits four things — artifacts/, dest/, src/ and a
-      # yarn node_modules/ — while the stamp sits in dest/. Caching dest/ alone restores the "already
-      # built" signal without artifacts/, and sandbox-up then skips the rebuild and the oxide deploy
-      # dies on a missing SIPABroadcaster.json. Caching all four would mean caching a package
-      # manager's symlink tree, which is not worth 1m18s.
-      #
       # A cache only — bring-up still builds them inline on a miss. Starting the relayer build
       # early in the background does not work: it needs vendor/oxide/.../l1-contracts/src/abis,
       # which `Build @obsidion dist chain` generates, and it must finish before `sandbox:up` or the
@@ -532,6 +525,21 @@ jobs:
         with:
           path: packages/backend/resolver-service/runtime
           key: resolver-runtime-v1-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}
+
+      # sandbox-up's @oxide/noir-contracts.js materialization (~85s) compiles three vendored L2
+      # contracts and codegens their bindings into artifacts/, src/, dest/ and codegenCache.json; its
+      # stamp is dest/.vendor-sha. The four are cached together because dest/ imports artifacts/, so
+      # a hit that restored the stamp without them would skip the rebuild and fail the oxide deploy.
+      # Its node_modules/ comes from the workspace install, not from the materialization.
+      - name: Cache the generated @oxide/noir-contracts.js
+        uses: actions/cache@v4
+        with:
+          path: |
+            vendor/oxide/yarn-project/noir-contracts.js/artifacts
+            vendor/oxide/yarn-project/noir-contracts.js/src
+            vendor/oxide/yarn-project/noir-contracts.js/dest
+            vendor/oxide/yarn-project/noir-contracts.js/codegenCache.json
+          key: oxide-noir-contracts-v1-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}
 
       - name: Drop cached relayer state databases
         if: steps.oxide-runtime-cache.outputs.cache-hit == 'true'
