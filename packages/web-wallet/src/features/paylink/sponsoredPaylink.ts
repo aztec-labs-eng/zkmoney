@@ -763,6 +763,8 @@ export type RegistrationFundingRefusal =
   | "uncovered"
   | "deployment"
   | "proof"
+  | "submitted"
+  | "changed"
 
 /**
  * A claim that was asked to fund a registration and cannot. Thrown instead of claiming plain: a
@@ -872,6 +874,15 @@ export async function registrationExit(
       "the registration's deposit address is not published yet, so a burn to it would not be swept",
     )
   }
+  const withdrawals = getWithdrawalStore()
+  await withdrawals.load()
+  const sipa = record.sipaAddress.toLowerCase()
+  if (withdrawals.list().some((w) => w.recipient.toLowerCase() === sipa && w.phase !== "failed")) {
+    throw new RegistrationFundingError(
+      "submitted",
+      "this registration's exit already went out; it registers once the network sweeps it",
+    )
+  }
   const schedule = signedSchedule(terms)
   if (!schedule) {
     throw new RegistrationFundingError(
@@ -925,14 +936,10 @@ export async function registrationExit(
 }
 
 /**
- * The exit's zkJWT proof, from the caller's prover, checked against the destination it must name
- * before anything is recorded. The escrow refuses a proof bound elsewhere, but only in proving.
+ * The proof names `destination` as its caller. The escrow refuses a proof bound elsewhere, but
+ * only in proving; this refuses it before anything is recorded.
  */
-async function boundExitProof(
-  obtain: NonNullable<ClaimSponsoredLinkOptions["registrationExitProof"]>,
-  destination: EthAddress,
-): Promise<PaylinkL1Proof> {
-  const proof = await obtain(getAddress(destination.toString()))
+function assertProofBoundTo(proof: PaylinkL1Proof, destination: EthAddress): void {
   const caller = proof.public_inputs[0]
   if (caller === undefined || BigInt(caller) !== destination.toField().toBigInt()) {
     throw new RegistrationFundingError(
@@ -940,7 +947,35 @@ async function boundExitProof(
       "the email proof is not bound to the registration address",
     )
   }
-  return proof
+}
+
+/**
+ * The exit the claim may run is the one the review approved. The proof can take minutes, during
+ * which the reservation can lapse, the SIPA can be funded or swept, the address can move with a
+ * renewal and the terms can be re-signed; `registrationExit` read again after the wait refuses the
+ * first two, and this refuses a plan whose destination, amount, deductions or deployment differ
+ * from the approved one, so a stale proof never reaches a changed SIPA and changed terms are
+ * never accepted silently. The claim is offered again from the review.
+ */
+function assertSamePlan(planned: RegistrationExit, confirmed: RegistrationExit): void {
+  const same =
+    planned.l1Recipient.equals(confirmed.l1Recipient) &&
+    planned.amount === confirmed.amount &&
+    planned.processorTip === confirmed.processorTip &&
+    planned.proverTip === confirmed.proverTip &&
+    planned.fundingCut === confirmed.fundingCut &&
+    planned.sipaBalance === confirmed.sipaBalance &&
+    planned.eventual === confirmed.eventual &&
+    planned.tokenAddress.equals(confirmed.tokenAddress) &&
+    planned.tuple.portal.toLowerCase() === confirmed.tuple.portal.toLowerCase() &&
+    (planned.tuple.pool ?? "").toLowerCase() === (confirmed.tuple.pool ?? "").toLowerCase() &&
+    planned.tuple.l2Token.toLowerCase() === confirmed.tuple.l2Token.toLowerCase()
+  if (!same) {
+    throw new RegistrationFundingError(
+      "changed",
+      "the registration changed while the claim waited; review the payment again before claiming",
+    )
+  }
 }
 
 /**
@@ -972,12 +1007,18 @@ async function fundRegistrationWithLinkFlow(
   }
   const flavor: LinkFlavor = isEmail ? "email" : "direct"
   const decimals = tokenDecimalsForNetwork(getConfig().network)
+  const planned = await registrationExit(deps, await readPaylinkNote(svc, params), true)
+  if (!planned) throw new RegistrationFundingError("no_registration", "no registration to fund")
+  const zkProof = isEmail
+    ? await opts.registrationExitProof!(getAddress(planned.l1Recipient.toString()))
+    : undefined
+  if (zkProof) assertProofBoundTo(zkProof, planned.l1Recipient)
+  // The wait above can be long; nothing is recorded or signed against the plan as it was before it.
   const note = await readPaylinkNote(svc, params)
   const exit = await registrationExit(deps, note, true)
   if (!exit) throw new RegistrationFundingError("no_registration", "no registration to fund")
-  const zkProof = isEmail
-    ? await boundExitProof(opts.registrationExitProof!, exit.l1Recipient)
-    : undefined
+  assertSamePlan(planned, exit)
+  if (zkProof) assertProofBoundTo(zkProof, exit.l1Recipient)
   const operationId = nextOperationId("paylink-claim")
   onStage?.("proving")
   const burn = await seedRegistrationBurn(deps, params, exit, operationId)

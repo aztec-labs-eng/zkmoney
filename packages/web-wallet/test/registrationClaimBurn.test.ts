@@ -164,9 +164,16 @@ beforeEach(async () => {
   h.getTxReceipt.mockResolvedValue({ status: "success", blockNumber: 42 })
   // A fresh portal per test: the cut reader caches one read per deployment.
   h.portal.address = `0x${String(++portals).padStart(40, "0")}`
+  // The store keeps its records across tests: put the registration back where every case starts.
   await pending.upsert(
     account,
-    { broadcast: true },
+    {
+      broadcast: true,
+      phase: "awaiting_deposit",
+      fundedAt: undefined,
+      sweptAt: undefined,
+      sipaAddress,
+    },
     {
       tag: "alice",
       nameHash: `0x${"dd".repeat(32)}`,
@@ -325,6 +332,99 @@ describe("a registration-funding claim's exit record", () => {
       })
       expect(withdrawals()).toHaveLength(0)
       expect(h.exitSdk).not.toHaveBeenCalled()
+    })
+
+    it("refuses a reservation that lapses while the proof is pending, with nothing seeded", async () => {
+      const deadline = Math.floor(Date.now() / 1000) + 60
+      terms({ deadline })
+      const clock = vi.spyOn(Date, "now")
+      try {
+        await expect(
+          fund({
+            registrationExitProof: async () => {
+              clock.mockReturnValue((deadline + 1) * 1000)
+              return boundProof()
+            },
+          }),
+        ).rejects.toMatchObject({ reason: "expired" })
+      } finally {
+        clock.mockRestore()
+      }
+      expect(h.exitSdk).not.toHaveBeenCalled()
+      expect(withdrawals()).toHaveLength(0)
+    })
+
+    it("refuses a registration funded or confirmed while the proof is pending", async () => {
+      await expect(
+        fund({
+          registrationExitProof: async () => {
+            await pending.upsert(account, { phase: "funded", fundedAt: Date.now() })
+            return boundProof()
+          },
+        }),
+      ).rejects.toMatchObject({ reason: "no_registration" })
+      await pending.upsert(account, { phase: "awaiting_deposit", fundedAt: undefined })
+      await expect(
+        fund({
+          registrationExitProof: async () => {
+            await pending.upsert(account, { phase: "confirmed" })
+            return boundProof()
+          },
+        }),
+      ).rejects.toMatchObject({ reason: "no_registration" })
+      expect(h.exitSdk).not.toHaveBeenCalled()
+      expect(withdrawals()).toHaveLength(0)
+    })
+
+    it("never sends a proof to a destination that moved while it was pending", async () => {
+      const moved = `0x${"dd".repeat(20)}` as const
+      const obtain = vi.fn(async () => {
+        await pending.upsert(account, { sipaAddress: moved })
+        return boundProof()
+      })
+      await expect(fund({ registrationExitProof: obtain })).rejects.toMatchObject({
+        reason: "changed",
+      })
+      // The proof was asked for the approved destination, and nothing went to the new one.
+      expect(obtain).toHaveBeenCalledWith("0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC")
+      expect(h.exitSdk).not.toHaveBeenCalled()
+      expect(withdrawals()).toHaveLength(0)
+    })
+
+    it("refuses terms re-signed to another price while the proof is pending", async () => {
+      await expect(
+        fund({
+          registrationExitProof: async () => {
+            terms({ fee: String(dai(0.7)) })
+            return boundProof()
+          },
+        }),
+      ).rejects.toMatchObject({ reason: "changed" })
+      expect(h.exitSdk).not.toHaveBeenCalled()
+      expect(withdrawals()).toHaveLength(0)
+    })
+
+    it("refuses when another attempt's exit to the SIPA went out while the proof was pending", async () => {
+      await expect(
+        fund({
+          registrationExitProof: async () => {
+            await getWithdrawalStore().create({
+              localId: "wdraw_other_tab",
+              recipient: "0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC",
+              recipientProvenance: "saved-recipient",
+              source: "paylink",
+              intent: "registration",
+              amount: "1.8",
+              tokenSymbol: "DAI",
+              phase: "l2_mined",
+              startTime: Date.now(),
+            })
+            return boundProof()
+          },
+        }),
+      ).rejects.toMatchObject({ reason: "submitted" })
+      expect(h.exitSdk).not.toHaveBeenCalled()
+      expect(withdrawals()).toHaveLength(1)
     })
 
     it("never takes an account-bound proof for the exit", async () => {

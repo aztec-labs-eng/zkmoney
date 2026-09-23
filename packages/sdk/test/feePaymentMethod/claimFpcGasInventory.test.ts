@@ -243,8 +243,9 @@ describe("ClaimFPC per-call inventory", () => {
  * release broadcast. Its measured tx fits the caps, but its per-call inventory does not: the email
  * exit budget and the broadcast budget each price the whole exit's private effects at AVM rates,
  * since either alone makes the tx public, so their sum counts that uplift twice. The shipped open
- * policy declares the caps and sponsors the shape; a per-call policy would declare the sum and
- * refuse it. Pinned as over the caps so the exemption is dropped once the model no longer needs it.
+ * policy declares the caps and sponsors the shape. A per-call policy would declare the sum; whether
+ * its own ceilings admit that is not decided here. Pinned as over the caps so the exemption is
+ * dropped once the model no longer needs it.
  */
 const OPEN_POLICY_ONLY_SHAPES = new Set([
   "sponsor[paylink_email.claim_to_l1,sipa_broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
