@@ -10,7 +10,7 @@ if (!env || !["dev", "staging", "prod"].includes(env)) {
 }
 selectAwsProfile(env)
 
-const functionName = `launch-campaign-api-${env}`
+const functionName = env === "staging" ? `launch-campaign-facts-${env}` : `launch-campaign-api-${env}`
 const lambda = new LambdaClient({ region: process.env.AWS_REGION ?? defaultRegion(env) })
 const res = await lambda.send(
   new InvokeCommand({
@@ -24,4 +24,5 @@ if (res.FunctionError) {
   console.error(`${functionName}: ${errorMessage ?? payload}`)
   process.exit(1)
 }
-console.log(JSON.parse(payload) as string)
+const result: unknown = JSON.parse(payload)
+console.log(typeof result === "string" ? result : JSON.stringify(result, null, 2))

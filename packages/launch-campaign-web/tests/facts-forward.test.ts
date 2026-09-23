@@ -224,4 +224,19 @@ describe("forwardFacts", () => {
     expect((await forwardFacts(db, cap.sender, { limit: 2 })).sent.signup).toBe(1)
     expect((await forwardFacts(db, cap.sender, { limit: 2 })).sent.signup).toBe(0)
   })
+
+  it("rolls back every cursor when a later sender batch rejects", async () => {
+    const db = await freshDb()
+    await insertUser(db, "u1", "2026-08-20T09:00:00.000Z", {
+      grantedAt: "2026-08-21T09:00:00.000Z",
+    })
+    let batches = 0
+    await expect(forwardFacts(db, async () => {
+      if (++batches === 2) throw new Error("capture unavailable")
+    })).rejects.toThrow("capture unavailable")
+    const replay = captureSender()
+    const summary = await forwardFacts(db, replay.sender)
+    expect(summary.sent.signup).toBe(1)
+    expect(summary.sent.access_granted).toBe(1)
+  })
 })
