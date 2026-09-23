@@ -1,16 +1,28 @@
 import { publishContractClass } from "@aztec/aztec.js/deployment"
 import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
+import {
+  DEFAULT_CONTRACTS,
+  getHardcodedArtifact,
+  getSipaBroadcasterArtifact,
+} from "@obsidion/contracts"
 import { getClaimFPCArtifact } from "../utils/claimFpcFixture.js"
 import { getTokenArtifact, setupTest } from "../utils/helper.js"
 
 /**
- * Publishes the classes the ClaimFPC files deploy before their workers start. Files running side
+ * Publishes the classes that sandbox files deploy before their workers start. Files running side
  * by side would otherwise race to publish the same class, and all but the first fail on its
  * nullifier; a deploy skips publication once the class is public.
  */
-export default async function publishClaimFpcClasses() {
+export default async function publishSandboxClasses() {
   const { wallet, accounts, sponsoredFeePaymentMethod } = await setupTest()
-  for (const artifact of [await getTokenArtifact(), await getClaimFPCArtifact()]) {
+  const artifacts = [
+    await getTokenArtifact(),
+    await getClaimFPCArtifact(),
+    await getHardcodedArtifact(DEFAULT_CONTRACTS.oxideToken),
+    await getHardcodedArtifact(DEFAULT_CONTRACTS.oidcKeyRegistry),
+    await getSipaBroadcasterArtifact(),
+  ]
+  for (const artifact of artifacts) {
     const { id } = await getContractClassFromArtifact(artifact)
     if ((await wallet.getContractClassMetadata(id)).isContractClassPubliclyRegistered) continue
     await (

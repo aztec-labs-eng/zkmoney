@@ -24,9 +24,9 @@ import { computeFeePayerBalanceStorageSlot } from "@aztec/protocol-contracts/fee
 import { ExecutionPayload } from "@aztec/stdlib/tx"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { createPublicClient, getContract, http, parseEventLogs, type Hex } from "viem"
-import { mnemonicToAccount } from "viem/accounts"
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { ClaimFPCContract, claimFpcRefuelGas } from "@obsidion/contracts"
-import { ANVIL_TEST_MNEMONIC, L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
+import { L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
 import type { TxHash } from "@aztec/stdlib/tx"
 import { claimFpcRefuelFee, type ClaimFpcMeasuredTx } from "../../src/feePaymentMethod/index.js"
 import type { PayloadFinalizer } from "../../src/obsidion/stagedExecution.js"
@@ -67,12 +67,17 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
     fpc = await setupClaimFPC(wallet, admin, sponsoredFeePaymentMethod, deploymentConfig)
     fpcContract = ClaimFPCContract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet)
 
-    const hdAccount = mnemonicToAccount(ANVIL_TEST_MNEMONIC, { addressIndex: 0 })
+    // Its own key: other files run beside this one, and anvil #0 is the sequencer's publisher.
+    const hdAccount = privateKeyToAccount(generatePrivateKey())
     l1Client = createExtendedL1Client(
       [CORE_L1_RPC_URL.LOCAL],
       hdAccount,
       createEthereumChain([CORE_L1_RPC_URL.LOCAL], L1_CHAIN_ID.LOCAL).chainInfo,
     )
+    await l1Client.request({
+      method: "anvil_setBalance",
+      params: [hdAccount.address, `0x${(10n ** 20n).toString(16)}`],
+    } as never)
   }, TIMEOUT)
 
   async function feeJuiceBalance(owner: AztecAddress): Promise<bigint> {
