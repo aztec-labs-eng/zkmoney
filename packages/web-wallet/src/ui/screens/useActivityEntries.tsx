@@ -24,7 +24,7 @@ import {
   useCachedRecords,
   useContactsDirectory,
   withoutPaidLinkReceives,
-  withoutInFlightRequests,
+  withoutAnsweredRequests,
   WITHDRAWAL_TERMINAL_PHASES,
   type ActivityItem,
   type BridgeActivityItem,
@@ -169,10 +169,22 @@ function WithdrawalRow({
   const offer = withdrawalExitOffer(record)
   const delayed = isWithdrawalDelayed(record) || offer?.reason === "stuck"
   const checkAgain = delayed && record.l2TxHash ? () => onCheckAgain(record.l2TxHash!) : undefined
+  // A burn to this wallet's registration SIPA paid for its tag, not a withdrawal to a stranger.
+  const registrationTag = registrationTagForSipa(record.recipient)
   return (
     <ActivityListRow
-      counterparty={record.recipientAlias ?? shortAddr(record.recipient)}
-      counterpartyBadge={record.source === "paylink" ? "Paylink → Ethereum" : "Withdrawal"}
+      counterparty={
+        registrationTag
+          ? `@${registrationTag}`
+          : record.recipientAlias ?? shortAddr(record.recipient)
+      }
+      counterpartyBadge={
+        registrationTag
+          ? "Registration"
+          : record.source === "paylink"
+          ? "Paylink → Ethereum"
+          : "Withdrawal"
+      }
       timestamp={delayed ? STUCK_SUBLINE : rowTimestamp(record.endTime ?? record.startTime)}
       amount={`-${record.amount} ${record.tokenSymbol}`}
       statusLabel={WITHDRAWAL_PHASE_LABEL[record.phase]}
@@ -545,7 +557,7 @@ export function useActivityEntries(): ActivityEntriesState {
   )
   const requestRows = useMemo(
     () =>
-      buildRequestRows(withoutInFlightRequests(requests, transactions), Date.now(), sipaRecords),
+      buildRequestRows(withoutAnsweredRequests(requests, transactions), Date.now(), sipaRecords),
     [requests, transactions, sipaRecords],
   )
   const paidLinkRows = useMemo(

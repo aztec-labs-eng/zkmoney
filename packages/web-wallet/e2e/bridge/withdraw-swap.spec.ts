@@ -1,3 +1,4 @@
+import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { execSync } from "node:child_process"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -41,7 +42,8 @@ const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../b
 // like the one in `withdraw.spec.ts` first.
 const WITHDRAW_AMOUNT = "10"
 // The second deterministic Anvil account is a valid, distinct L1 withdrawal recipient.
-const RECIPIENT = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+const RECIPIENT = (process.env.E2E_L1_RECIPIENT ??
+  "0x70997970C51812dc3A010C7d01b50e0d17dc79C8") as Address
 
 const SWAP_ESCROW_FACTORY_ABI = parseAbi([
   "function IMPLEMENTATION() view returns (address)",
@@ -88,7 +90,7 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
     l1.readContract({ address: usdc, abi: erc20Abi, functionName: "balanceOf", args: [RECIPIENT] })
   const usdcBefore = await usdcBalance()
 
-  const handle = `ws${Date.now().toString(36)}`
+  const handle = suiteHandle("ws")
   await onboard(page, handle, FLOW_TIMEOUT)
 
   await page.getByRole("navigation").getByRole("button", { name: "Withdraw" }).click()

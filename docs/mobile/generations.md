@@ -51,13 +51,12 @@ if (canonical?.stack === "v4") {
     store,
     simulator,
     pendingTxStore,
-    masterKeyProvider,
     network,
     contractOptions,
   })
   await initializePXE({ wallet })
 } else {
-  await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
+  await initializePXE({ prover, store, simulator, pendingTxStore })
 }
 ```
 

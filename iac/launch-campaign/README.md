@@ -151,7 +151,7 @@ Every environment defaults all four hostnames, so an ordinary prod apply enables
 
 Both keys must exist before the hosts serve anything useful: the site and valid invite-host links answer `503` until `basic-auth` exists (while `basic_auth_required` holds), and `/api/*`, `/invite/*` and valid invite-host links answer `503` until `origin-secret` exists. Neither enters Terraform state.
 
-`basic-auth` holds the full expected `Authorization` value. All invite landing-page flavors follow the curtain until launch; only their static OG images stay public so preview crawlers can fetch them directly.
+`basic-auth` holds the full expected `Authorization` value. A header login is remembered: the `launch-campaign-frontend-<env>-viewer-response` function (default behavior of the site, preview and invite distributions) sets a one-year `__Host-basic-auth` cookie holding a SHA-256 of that value, and the viewer-request function accepts it in place of the header. Rewriting the key revokes those cookies; with the key deleted and `basic_auth_required = false` the cookie is never read. All invite landing-page flavors follow the curtain until launch; only their static OG images stay public so preview crawlers can fetch them directly.
 
 ```shell
 ENV=staging

@@ -154,26 +154,27 @@ export function buildRequestRows(
 }
 
 /**
- * Drop pending incoming requests whose fulfilling send is still in flight: the pending send row
- * already shows the payment, so the request must not keep offering Decline / Send. A failed send
- * drops off the pending set and the request reappears.
+ * Drop pending incoming requests a send has answered: the send row shows the payment, so the
+ * request must not keep offering Decline / Send beside it. Only a failed send lets it reappear.
+ * A landed send normally marks its request fulfilled; this covers the one the wallet stopped
+ * watching mid-flight, which nothing marks because `fulfilled` is terminal and the chain decides.
  */
-export function withoutInFlightRequests<
+export function withoutAnsweredRequests<
   T extends Pick<PaymentRequest, "id" | "direction" | "status">,
 >(
   requests: readonly T[],
   transactions: ReadonlyArray<Pick<Transaction, "action" | "status"> & { requestId?: string }>,
 ): T[] {
-  const inFlight = new Set<string>()
+  const answered = new Set<string>()
   for (const tx of transactions) {
-    if (tx.action === "send" && tx.status === "pending" && tx.requestId) {
-      inFlight.add(tx.requestId.toLowerCase())
+    if (tx.action === "send" && tx.status !== "failed" && tx.requestId) {
+      answered.add(tx.requestId.toLowerCase())
     }
   }
-  if (inFlight.size === 0) return [...requests]
+  if (answered.size === 0) return [...requests]
   return requests.filter(
     (r) =>
-      !(r.direction === "incoming" && r.status === "pending" && inFlight.has(r.id.toLowerCase())),
+      !(r.direction === "incoming" && r.status === "pending" && answered.has(r.id.toLowerCase())),
   )
 }
 

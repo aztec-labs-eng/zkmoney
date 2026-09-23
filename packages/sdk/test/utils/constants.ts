@@ -3,7 +3,7 @@ import { PayLinkAsset } from "../../src/services/paylink/types"
 
 export const SHARED_MUTABLE_DELAY_BLOCKS = 25 // 10 blocks == 360 secs
 export const SANDBOX_URL = AZTEC_NODE_URL
-export const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
+export const L1_RPC_URL = process.env.SANDBOX_L1_RPC_URL || CORE_L1_RPC_URL.LOCAL
 export const TIMEOUT = 300_000
 
 export const DEFAULT_ACCOUNT_INDEX = 0

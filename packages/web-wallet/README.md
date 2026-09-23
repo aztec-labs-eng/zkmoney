@@ -25,9 +25,7 @@ is idempotent — it completes a partially-up stack, detects a wiped chain under
 
 ### What the suite covers
 
-Specs live under `e2e/` in one folder per rail, and the folders are what CI shards on
-(`e2e/support/shards.json`). Everything shared — chain control, L1 funding, the onboarding walk,
-balance reads — lives in `e2e/support/` and holds no specs of its own.
+Specs live under `e2e/` in one folder per rail. CI schedules them through [`packages/e2e-harness/suites.json`](../e2e-harness/suites.json): a provider-neutral runner sends ordinary suites through a configurable local lane pool against one shared sandbox, expiry suites run sequentially afterward, and migration has its own stack. See the [shared E2E runbook](../../docs/ci-shared-e2e.md). Shared helpers for chain control, L1 funding, onboarding and balance reads live in `e2e/support/` and hold no specs of their own.
 
 | Folder        | Rail                                                                                                   |
 | ------------- | ------------------------------------------------------------------------------------------------------ |
@@ -60,19 +58,12 @@ pnpm test:e2e:debug                     # Playwright Inspector, step through
 pnpm test:e2e:report                    # open the HTML report from the last run
 ```
 
-Every run leaves an HTML report in `playwright-report/`; a failing test additionally keeps a
-trace, a video and a screenshot under `test-results/` (open one with
-`pnpm exec playwright show-trace <trace.zip>`). CI uploads both as the `web-wallet-e2e-report`
-artifact. Retries are deliberately off — a red is a bug to fix, so the first failure has to carry
-enough evidence to diagnose it.
+Local runs leave an HTML report in `playwright-report/`; a failing test additionally keeps a trace, a video and a screenshot under `test-results/` (open one with `pnpm exec playwright show-trace <trace.zip>`). Shared CI runs keep separate report directories for each suite in the `shared-e2e-<run>-<attempt>` artifact; migration uploads `web-wallet-e2e-report-migration`. Retries are deliberately off — a red is a bug to fix, so the first failure has to carry enough evidence to diagnose it.
 
 `PW_REUSE_SERVER=1` reuses whatever already serves the port instead of rebuilding — worth it while
 iterating on a spec, wrong the moment you touch app source or a contract artifact.
 
-A sandbox that has been up a while has a chain clock behind wall time (it only advances when a
-block is mined), which makes every registration open already expired. The suite's global setup
-warps the chain up to now before the first spec, so a long-lived local stack behaves like a fresh
-CI one.
+A sandbox that has been up a while has a chain clock behind wall time (it only advances when a block is mined), which makes every registration open already expired. Local global setup warps the chain up to now before the first spec. Shared CI initializes the clock once on the host and coordinates subsequent mining and expiry warps across suites.
 
 ## Pointing it at another network
 
@@ -228,8 +219,17 @@ frame could never answer a challenge for. The credential lives in the distributi
 key disarms the gate — that is the public-launch state, and it means the KVS entry is the
 load-bearing part, never a build input. Rotation is a KVS write; no deploy.
 
-The vite dev/preview server keeps the same gate through [basicAuth.ts](./basicAuth.ts)
-(`BASIC_AUTH_USER=… BASIC_AUTH_PASS=… pnpm preview`), so a local build can rehearse the challenge.
+A browser is prompted once, not once per session. Browsers forget basic-auth credentials when they
+quit, so the distribution's viewer-response function answers a header login with a one-year
+`__Host-basic-auth` cookie (`HttpOnly`, a SHA-256 of the credential) and the viewer-request function
+accepts that cookie in place of the header. The cookie is only compared while a credential exists,
+so it cannot arm or disarm the gate: the public-launch state ignores it, a missing required key
+still fails closed, and rotating the key revokes every remembered browser. It is host-only, so each
+preview host remembers its own login.
+
+The vite dev/preview server keeps the same gate, cookie included, through
+[basicAuth.ts](./basicAuth.ts) (`BASIC_AUTH_USER=… BASIC_AUTH_PASS=… pnpm preview`), so a local
+build can rehearse the challenge.
 
 ### Pointing a deployment at its tier
 

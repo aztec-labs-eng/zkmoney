@@ -8,7 +8,7 @@ import {
   passThroughScreener,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
-import type { Hex } from "viem"
+import { formatUnits, type Hex } from "viem"
 
 const h = vi.hoisted(() => ({
   navigate: vi.fn(),
@@ -20,11 +20,29 @@ const h = vi.hoisted(() => ({
   balance: 0n,
   /** The portal's cut off every credited deposit. */
   fpcCut: 0n,
+  /** The relayer's sweep fee the registration SIPA implementation answers. */
+  depositFee: 0n,
 }))
 
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => h.navigate,
+}))
+// Fake fragments never decode; the binding only needs a stable name for one.
+vi.mock("../src/features/paylink/linkIdentity", () => ({
+  linkIdentity: (fragment: string) => `id:${fragment}`,
+}))
+// The cut reader caches one read per deployment; the suite's own value must win every time, and
+// an unread cut must stay unread rather than become a figure.
+vi.mock("../src/features/fees/fpcFundingCut", () => ({
+  fpcFundingCut: async () => {
+    if (h.fpcCut === undefined) throw new Error("cut unread")
+    return h.fpcCut
+  },
+  currentFpcFundingCut: async () => {
+    if (h.fpcCut === undefined) throw new Error("cut unread")
+    return h.fpcCut
+  },
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({
   useL1Wallet: () => ({ account: h.l1Account, walletName: "Rainbow", connect: vi.fn() }),
@@ -60,7 +78,7 @@ vi.mock("../src/config/oxideTuple", () => ({
         : functionName === "implementationFor"
         ? "0x00000000000000000000000000000000000000ea"
         : functionName === "depositFee"
-        ? 0n
+        ? h.depositFee
         : functionName === "FPC_FUNDING_CUT"
         ? h.fpcCut
         : h.balance,
@@ -112,6 +130,8 @@ const { askedTotal } = await import("../src/features/onboarding/registrationAsk"
 const { formatDepositAmount, formatDepositDue } = await import(
   "../src/features/onboarding/steps/DepositTermsRows"
 )
+const { stashClaimLink, stashTicketSignup } = await import("../src/features/paylink/claimStash")
+const { takeClaimPromptRequest } = await import("../src/features/paylink/claimPrompt")
 
 /** Figures are built from the formatters the sheet prices with, never from its sentences. */
 const usd = (amount: bigint) => formatDepositAmount(amount, 18)
@@ -172,6 +192,7 @@ beforeEach(async () => {
   h.amounts = { min: 5n * 10n ** 18n, fee: 10n * 10n ** 18n }
   h.balance = 0n
   h.fpcCut = 0n
+  h.depositFee = 0n
   h.l1Account = null
   h.writeContract.mockReset().mockResolvedValue(`0x${"11".repeat(32)}`)
   container = document.createElement("div")
@@ -617,5 +638,157 @@ describe("deposit amount formatters", () => {
     // The informational split keeps nearest rounding.
     expect(formatDepositAmount(dai("15.005"), 18)).toBe("$15.01")
     expect(formatDepositAmount(dai("15.004"), 18)).toBe("$15.00")
+  })
+})
+
+describe("RegistrationDepositPrompt — a ticket-funded name", () => {
+  const ONE = 10n ** 18n
+  const ticketTerms = (over: Record<string, unknown> = {}) =>
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor(Date.now() / 1000) + 7200,
+      fee: (ONE / 2n).toString(),
+      minDeposit: "0",
+      feeWaived: true,
+      paylinkFunded: true,
+      paylinkId: "id:paylink-frag",
+      ...over,
+    })
+  const stash = (fragment = "paylink-frag") =>
+    stashTicketSignup({
+      fragment,
+      threshold: (2n * ONE).toString(),
+      schedule: { fee: (ONE / 2n).toString(), minDeposit: "0" },
+      amount: (3n * ONE).toString(),
+    })
+  const renderAt = (path: string) =>
+    act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={[path]}>
+          <ScreeningProvider screener={passThroughScreener}>
+            <RegistrationDepositPrompt />
+          </ScreeningProvider>
+        </MemoryRouter>,
+      )
+    })
+
+  beforeEach(() => {
+    sessionStorage.clear()
+    h.fpcCut = ONE / 10n
+    h.depositFee = ONE / 2n
+  })
+
+  it("never asks a ticket-funded name for the earned deposit, whatever the reduced flag says", async () => {
+    await pendingName()
+    ticketTerms()
+    await render()
+    await act(async () => openActivationPrompt())
+    await settleReads()
+    const text = container.textContent!
+    expect(text).not.toContain(ask("earned_tag"))
+    expect(text).not.toContain("Total to send")
+    expect(text).not.toContain(SIPA)
+    expect(text).toContain("Open the link you were sent again")
+    expect(button("Check registration")).toBeTruthy()
+    await act(async () => button("Check registration")!.click())
+    expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
+  })
+
+  it("leaves a ready claim to Home's review on Home, and routes to it from anywhere else", async () => {
+    await pendingName()
+    ticketTerms()
+    stash()
+    await renderAt("/")
+    expect(container.textContent).toBe("")
+
+    await act(async () => openActivationPrompt())
+    await settleReads()
+    const text = container.textContent!
+    expect(text).toContain("Claim your payment")
+    // The burn at a 0.1 cut on each leg: 0.5 + 0.1 + 0.01 to the SIPA, 0.1 + 0.1 + 1 on the way.
+    expect(text).toContain(`You'll receive${formatUnits(119n * 10n ** 16n, 18)} DAI`)
+    expect(text).toContain("Tag priceWaived")
+    expect(text).not.toContain(ask("earned_tag"))
+    await act(async () => button("Claim your payment")!.click())
+    expect(takeClaimPromptRequest()).toBe("paylink-frag")
+    expect(h.navigate).not.toHaveBeenCalled()
+    expect(container.textContent).toBe("")
+
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    resetActivationPrompt()
+    await renderAt("/receive")
+    await settleReads()
+    expect(container.textContent).toContain("Claim your payment")
+    await act(async () => button("Claim your payment")!.click())
+    expect(takeClaimPromptRequest()).toBe("paylink-frag")
+    expect(h.navigate).toHaveBeenCalledWith("/")
+  })
+
+  it("offers the claim for the bound link reopened without its marker, priced off the terms", async () => {
+    await pendingName()
+    ticketTerms()
+    stashClaimLink("paylink-frag")
+    await renderAt("/receive")
+    await settleReads()
+    const text = container.textContent!
+    expect(text).toContain("Claim your payment")
+    expect(text).not.toContain("Open the link you were sent again")
+    expect(text).toContain("Tag priceWaived")
+    await act(async () => button("Claim your payment")!.click())
+    expect(takeClaimPromptRequest()).toBe("paylink-frag")
+    expect(h.navigate).toHaveBeenCalledWith("/")
+  })
+
+  it("holds the claim while the cut that prices it is unread", async () => {
+    await pendingName()
+    ticketTerms()
+    stash()
+    h.fpcCut = undefined as unknown as bigint
+    await renderAt("/receive")
+    await settleReads()
+    expect(container.textContent).toContain("Claim your payment")
+    // The mocked read answers undefined: the rows wait and the claim is withheld.
+    expect(container.textContent).toContain("Checking")
+  })
+
+  it("shows progress for a submitted burn and never a second claim or a deposit ask", async () => {
+    await pendingName({ fundedAt: Date.now() })
+    ticketTerms()
+    stash()
+    await render()
+    await act(async () => openActivationPrompt())
+    await settleReads()
+    const text = container.textContent!
+    expect(text).toContain("Registration pending")
+    expect(text).toContain("Nothing to send")
+    expect(button("Claim your payment")).toBeUndefined()
+    expect(text).not.toContain("Total to send")
+  })
+
+  it("keeps a blocked or unpublished binding a ticket, and offers the registration page", async () => {
+    await pendingName()
+    ticketTerms({ paylinkBlocked: true })
+    stash()
+    await render()
+    await act(async () => openActivationPrompt())
+    await settleReads()
+    expect(container.textContent).toContain("renewed price is not one this payment covers")
+    expect(container.textContent).not.toContain(ask("earned_tag"))
+    expect(button("Claim your payment")).toBeUndefined()
+    expect(button("Check registration")).toBeTruthy()
+
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    resetActivationPrompt()
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, { broadcast: false })
+    })
+    ticketTerms({ paylinkBlocked: false })
+    await render()
+    await settleReads()
+    expect(container.textContent).toContain("was not published")
+    expect(button("Check registration")).toBeTruthy()
   })
 })

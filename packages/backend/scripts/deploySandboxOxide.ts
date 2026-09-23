@@ -10,7 +10,11 @@ import {
   sandboxManifest,
   sandboxTuple,
 } from "./sandboxManifest.js"
-import { accountServiceSandboxEnv, envFile } from "./sandboxEnvFiles.js"
+import {
+  SANDBOX_GOLDEN_TICKET_THRESHOLD,
+  accountServiceSandboxEnv,
+  envFile,
+} from "./sandboxEnvFiles.js"
 import {
   assertSandboxRegistrationPricing,
   SANDBOX_FPC_FUNDING_CUT,
@@ -25,11 +29,11 @@ import { NO_FROM } from "@aztec/aztec.js/account"
 import { EthAddress as AztecEthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ContractInitializationStatus } from "@aztec/aztec.js/wallet"
-import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { EthAddress } from "@aztec/foundation/eth-address"
+import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import {
   SponsoredFPCContract,
   SponsoredFPCContractArtifact,
@@ -49,7 +53,8 @@ import {
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
 } from "@obsidion/sdk"
-import { ObsidionWalletTest as ObsidionWalletTestClass } from "@obsidion/sdk/test"
+import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
+export { createAztecDeploymentWallet }
 import {
   MockNitroValidatorAbi,
   MockNitroValidatorBytecode,
@@ -99,7 +104,7 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { SIPABroadcasterContract } from "../../../vendor/oxide/yarn-project/noir-contracts.js/dest/SIPABroadcaster.js"
+import { SIPABroadcasterContract } from "@oxide/noir-contracts.js/SIPABroadcaster"
 
 const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/
 
@@ -144,6 +149,20 @@ const registrationAmounts = (): SandboxRegistrationAmounts => ({
   sweepFee: registrationEarnedFee(),
   earnedAsk: registrationEarnedAsk(),
 })
+
+/** Direct then email — the order `paylinkClassIds` and ACCOUNT_GOLDEN_TICKET_CLASS_IDS share. */
+async function sandboxPaylinkClassIds(): Promise<[string, string]> {
+  const [direct, email] = await Promise.all([
+    getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect),
+    getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkEmail),
+  ])
+  const [directClass, emailClass] = await Promise.all([
+    getContractClassFromArtifact(direct),
+    getContractClassFromArtifact(email),
+  ])
+  return [directClass.id.toString(), emailClass.id.toString()]
+}
+
 const DEFAULT_RESOLVER_L2_ACCOUNT_SECRET =
   "0x1111111111111111111111111111111111111111111111111111111111111111"
 const DEFAULT_RESOLVER_L2_ACCOUNT_SALT =
@@ -691,42 +710,6 @@ export async function ensureSandboxResolver(params: {
     params.accountMetadataRegistry,
     desired,
   )
-}
-
-export async function createAztecDeploymentWallet(aztecNodeUrl: string): Promise<{
-  node: ReturnType<typeof createAztecNodeClient>
-  wallet: any
-  from: any
-  paymentMethod: Awaited<ReturnType<typeof getSponsoredFeePaymentMethod>>
-}> {
-  const node = createAztecNodeClient(aztecNodeUrl)
-  const nodeInfo = await node.getNodeInfo()
-  const wallet = await ObsidionWalletTestClass.create(node, {
-    dataDirectory: `pxe-oxide-sandbox-${Date.now()}`,
-    proverEnabled: nodeInfo.realProofs,
-  })
-  const accountsData = await getInitialTestAccountsData()
-  const accounts = await Promise.all(
-    accountsData.map(async (accountData) => {
-      const manager = await wallet.createSchnorrAccount(
-        accountData.secret,
-        accountData.salt,
-        accountData.signingKey,
-        accountData.type,
-      )
-      const completeAddress = await manager.getCompleteAddress()
-      return manager.getAccountContract().getAccount(completeAddress)
-    }),
-  )
-  await wallet.setAccounts(accounts)
-  await wallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
-  await wallet.pxe.registerContract(await getSponsoredFPCInstance())
-  return {
-    node,
-    wallet,
-    from: accounts[0],
-    paymentMethod: await getSponsoredFeePaymentMethod(wallet.pxe),
-  }
 }
 
 /**
@@ -1296,6 +1279,17 @@ is already set, it skips deployment and only writes config from those supplied a
           // quote the same min/fee the controller was deployed with, and the earned schedule at
           // the sweep fee the RegistrationSIPA was deployed with.
           registrationTerms: outputs.registrationController ? registrationAmounts() : undefined,
+          goldenTicket: outputs.l2Token
+            ? {
+                threshold: env(
+                  "OXIDE_SANDBOX_GOLDEN_TICKET_THRESHOLD",
+                  SANDBOX_GOLDEN_TICKET_THRESHOLD,
+                ),
+                token: outputs.l2Token,
+                classIds: (await sandboxPaylinkClassIds()).join(","),
+                nodeUrl: aztecNodeUrl,
+              }
+            : undefined,
         }),
       ),
     )

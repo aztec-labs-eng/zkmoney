@@ -61,10 +61,40 @@ import { withdrawalAmounts } from "./withdrawalAmounts"
 import { withdrawalRecipients } from "./withdrawalRecipients"
 import type { WithdrawalDeployment, WithdrawalPhase, WithdrawalRecord } from "./types"
 import { logger } from "src/utils/logger"
-import {
-  isFailedPaylinkSubmission,
-  isPaylinkSubmissionActive,
-} from "../paylink/trackPaylinkSubmission"
+import { isFailedSubmission, trackSubmission } from "../transactions/trackSubmission"
+
+/** Records a live in-process submission owns, so this tracker stands off until it releases. */
+const liveSubmissions = new Set<string>()
+
+/**
+ * {@link trackSubmission} over a withdrawal record: stamps the hash onto the record at the submit
+ * boundary, and answers a rejection with the record itself whenever the burn may still land, so a
+ * lost connection never fails a withdrawal that is already on chain.
+ */
+export function trackWithdrawalSubmission(
+  store: WithdrawalStorage,
+  localId: string,
+  operationId: string,
+) {
+  liveSubmissions.add(localId)
+  const submission = trackSubmission(operationId, (txHash) =>
+    store.patch(localId, { phase: "submitting", l2TxHash: txHash }),
+  )
+  return {
+    /** The record while the burn may still land, else null. */
+    async recover(node: Pick<AztecNode, "getTxReceipt">) {
+      if (!(await submission.survived(node))) return null
+      return store.get(localId)
+    },
+    async stop() {
+      try {
+        await submission.stop()
+      } finally {
+        liveSubmissions.delete(localId)
+      }
+    },
+  }
+}
 
 const DEFAULT_POLL_INTERVAL_MS = 20_000
 
@@ -451,9 +481,9 @@ export class WithdrawalTrackingService {
 
     if (record.phase === "submitting" && record.source === "paylink") {
       // Mining publishes the hash before sendTx; don't race the live submission.
-      if (isPaylinkSubmissionActive(record.localId)) return
+      if (liveSubmissions.has(record.localId)) return
       const receipt = await this.node.getTxReceipt(txHash)
-      if (isFailedPaylinkSubmission(receipt)) {
+      if (isFailedSubmission(receipt)) {
         await this.store.patch(record.localId, {
           phase: "failed",
           error:

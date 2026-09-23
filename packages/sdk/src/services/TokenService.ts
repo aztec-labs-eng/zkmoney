@@ -820,6 +820,7 @@ export class TokenService extends ServiceContractBase {
       user,
       userAccount.getAuthProvider(),
       [intentHash],
+      { chainId, version },
     )
 
     const op = await buildSponsoredTeeOperation(
@@ -952,6 +953,7 @@ export class TokenService extends ServiceContractBase {
       user,
       userAccount.getAuthProvider(),
       [intentHash],
+      { chainId, version },
     )
 
     const op = await buildSponsoredTeeOperation(

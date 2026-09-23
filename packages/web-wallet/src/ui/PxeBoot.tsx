@@ -124,16 +124,24 @@ export function PxeBootProvider({ node, children }: { node: AztecNode; children:
   )
 }
 
+/**
+ * The wait before any screen exists. Several gates can show it in turn on one cold load, so it
+ * owns its surface and fills the viewport itself: identical in each, on the same background the
+ * document already paints, which is what makes the hand-offs read as one spinner rather than
+ * several on moving ground.
+ */
 export function BootSplash() {
   return (
     <div
       style={{
         flex: 1,
+        minHeight: "100dvh",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
         justifyContent: "center",
         gap: 16,
+        background: "var(--surface-dark)",
       }}
     >
       <Spinner size={28} />

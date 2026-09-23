@@ -11,6 +11,7 @@ import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { Page } from "@playwright/test"
 import { REGISTRATION_ASK_DEPOSIT_TOTAL, registrationFloor } from "@obsidion/core/constants"
+import { fixtureRequest, sharedStack } from "@obsidion/e2e-harness/suite-client"
 
 const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
 export const L1_RPC = process.env.E2E_L1_RPC ?? "http://localhost:8545"
@@ -20,7 +21,8 @@ const MINT_KEY =
 const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../backend")
 
 /** anvil #9 — never a deployer or relayer key, so a withdrawal to it is unambiguous. */
-export const L1_RECIPIENT = "0xa0Ee7A142d267C1f36714E4a8F75612F20a79720"
+export const L1_RECIPIENT =
+  process.env.E2E_L1_RECIPIENT ?? "0xa0Ee7A142d267C1f36714E4a8F75612F20a79720"
 
 export interface ManifestDeployment {
   portal: string
@@ -174,6 +176,10 @@ export async function signedRegistrationFloor(terms: {
 
 /** Send `amount` of the fee token to a SIPA deposit address, for the relayer to sweep. */
 export async function fundSipaAddress(depositAddress: string, amount: bigint): Promise<void> {
+  if (sharedStack()) {
+    await fixtureRequest("sipa", { to: depositAddress, amount: amount.toString() })
+    return
+  }
   mintToken((await pinnedDeployment()).token, depositAddress, amount)
 }
 
@@ -187,6 +193,14 @@ export async function fundSipaAddress(depositAddress: string, amount: bigint): P
  * deposit rail use it to get to a funded wallet fast.
  */
 export async function fundWalletBalance(page: Page, l2Address: string, amount: bigint) {
+  if (sharedStack()) {
+    const params = await fixtureRequest("deposit", { to: l2Address, amount: amount.toString() })
+    await page.evaluate(
+      (p) => localStorage.setItem("webwallet.pendingDeposits", JSON.stringify([p])),
+      params,
+    )
+    return
+  }
   const out = execSync(`pnpm exec tsx scripts/fundSandboxOxideDeposit.ts ${l2Address} ${amount}`, {
     cwd: BACKEND_DIR,
     stdio: "pipe",

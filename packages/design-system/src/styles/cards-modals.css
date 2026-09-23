@@ -266,46 +266,6 @@
   overflow-wrap: anywhere;
 }
 
-.zkm-cancel-sheet {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 16px;
-  padding: 8px 24px 24px;
-}
-.zkm-cancel-sheet__handle {
-  align-self: center;
-}
-.zkm-cancel-sheet__title {
-  font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.zkm-cancel-sheet__fee {
-  font-family: var(--font-body);
-  font-size: 14px;
-  color: var(--text-secondary);
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-.zkm-cancel-sheet__disclaimer {
-  font-family: var(--font-body);
-  font-size: 14px;
-  color: var(--text-secondary);
-}
-.zkm-cancel-sheet__spacer {
-  flex: 1 1 8px;
-  min-height: 8px;
-}
-.zkm-cancel-sheet__actions {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
 /* ============================================================
    Backgrounds — full-bleed layers inside a position:relative +
    overflow:hidden parent

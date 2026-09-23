@@ -43,6 +43,7 @@ import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
 import { GOOGLE_CALLBACK_PATH, GoogleCallbackScreen } from "./features/paylink/googleAuth"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
+import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
 import { NewRequestLinkScreen } from "./features/requests/NewRequestLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
@@ -209,12 +210,7 @@ function AccountGate() {
       </div>
     )
   // Demo mode never boots a PXE, so no contract service is ever created.
-  if (bootStatus === "booting" || (!contractService && !isDemoMode()))
-    return (
-      <div style={{ minHeight: "100dvh", display: "flex", flexDirection: "column" }}>
-        <BootSplash />
-      </div>
-    )
+  if (bootStatus === "booting" || (!contractService && !isDemoMode())) return <BootSplash />
   return (
     <AccountProvider useAuthenticator={useAuthenticator}>
       <Outlet />
@@ -231,7 +227,9 @@ const DemoEmptyBalance = import.meta.env.DEV
  * around the wallet + paylink surfaces that consume it. Onboarding stays out of
  * it on purpose: running `useAsset`'s PXE work (token registration, balance
  * sync, TEE connect) alongside the sponsored account-setup tx starves it on the
- * single-threaded browser PXE, which hangs onboarding on slower machines.
+ * single-threaded browser PXE, which hangs onboarding on slower machines. A
+ * signup a payment link funds is the exception: its claim needs this layer, so
+ * the link page and ClaimRoute host that wizard inside it.
  */
 function AssetGate({
   assetOptions,
@@ -309,12 +307,7 @@ export function NameGate() {
   if (!isDemoMode()) {
     // Not yet known: the services are booting or the first L1 read is in flight. A registered
     // account spends a few seconds here on every cold load, so it reads as loading, not pending.
-    if (registrationPending === undefined)
-      return (
-        <div style={{ padding: 24 }}>
-          <BootSplash />
-        </div>
-      )
+    if (registrationPending === undefined) return <BootSplash />
     if (registrationPending) return <NameRequiredScreen pending />
   }
   return <Outlet />
@@ -402,9 +395,13 @@ export function App({ boot }: { boot: WebBootConfig }) {
                             </Route>
                             {/* PXE-gated; AccountProvider (useAccount) for every surface. */}
                             <Route element={<AccountGate />}>
-                              {/* Onboarding needs only useAccount — kept out of the asset layer. The signup
-                        wizard is full-bleed (it carries its own invitation chrome). */}
-                              <Route path="claim/:handle?" element={<OnboardingScreen />} />
+                              {/* Onboarding needs only useAccount — kept out of the asset layer, except the
+                        resume of a registration a payment link funds (ClaimRoute). The signup wizard
+                        is full-bleed (it carries its own invitation chrome). */}
+                              <Route
+                                path="claim/:handle?"
+                                element={<ClaimRoute assetOptions={services.assetOptions} />}
+                              />
                               <Route path="enter" element={<EnterAppScreen />} />
                               {/* Wallet + paylink surfaces additionally mount the asset layer. */}
                               <Route element={<AssetGate assetOptions={services.assetOptions} />}>

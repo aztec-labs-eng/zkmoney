@@ -28,6 +28,7 @@ export type { WithdrawalStep } from "./withdrawalSteps"
 
 export {
   WithdrawalTrackingService,
+  trackWithdrawalSubmission,
   WITHDRAWAL_DELAYED_THRESHOLD_MS,
   SWAP_STUCK_THRESHOLD_MS,
   canRecoverSwap,

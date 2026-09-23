@@ -1,6 +1,6 @@
 /**
  * Registration-by-deposit driven THROUGH a live persistent sandbox + a RUNNING oxide-relayer
- * (registration-fee.md, D3a). Unlike `registrationByDeposit.e2e.test.ts` — which deploys its own
+ * (registration-fee.md, D3a). Unlike `registrationByDeposit.e2e.sandbox.test.ts` — which deploys its own
  * in-process stack and acts AS the relayer (deploy clone + sweep inline) — this exercises the real
  * rail end to end:
  *

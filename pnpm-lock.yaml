@@ -19,7 +19,11 @@ patchedDependencies:
 
 importers:
 
-  .: {}
+  .:
+    devDependencies:
+      typescript:
+        specifier: 5.7.3
+        version: 5.7.3
 
   packages/auth-web:
     devDependencies:
@@ -89,6 +93,9 @@ importers:
       '@oxide/l1-contracts':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/l1-contracts
+      '@oxide/noir-contracts.js':
+        specifier: workspace:*
+        version: link:../../vendor/oxide/yarn-project/noir-contracts.js
       '@oxide/oxide-client':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/oxide-client
@@ -162,6 +169,15 @@ importers:
       '@aws-sdk/client-kms':
         specifier: ^3.658.0
         version: 3.1063.0
+      '@aztec/bb.js':
+        specifier: v5.2.0
+        version: 5.2.0
+      '@aztec/foundation':
+        specifier: v5.2.0
+        version: 5.2.0
+      '@aztec/stdlib':
+        specifier: v5.2.0
+        version: 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@obsidion/config-client':
         specifier: workspace:*
         version: link:../../config-client
@@ -205,6 +221,9 @@ importers:
       '@noble/curves':
         specifier: ^1.9.0
         version: 1.9.7
+      '@obsidion/oxide-build':
+        specifier: workspace:*
+        version: link:../../oxide-build
       '@types/cors':
         specifier: ^2.8.17
         version: 2.8.19
@@ -362,6 +381,90 @@ importers:
         specifier: ^3.0.0
         version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
 
+  packages/ci/launch-campaign:
+    dependencies:
+      '@obsidion/launch-campaign-web':
+        specifier: workspace:*
+        version: link:../../launch-campaign-web
+
+  packages/ci/mobile-unit:
+    dependencies:
+      '@obsidion/config-client':
+        specifier: workspace:*
+        version: link:../../config-client
+      '@obsidion/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@obsidion/front-core':
+        specifier: workspace:*
+        version: link:../../front-core
+      '@obsidion/proving-progress':
+        specifier: workspace:*
+        version: link:../../proving-progress
+      '@obsidion/sdk':
+        specifier: workspace:*
+        version: link:../../sdk
+
+  packages/ci/postgres:
+    dependencies:
+      '@obsidion/account-service':
+        specifier: workspace:*
+        version: link:../../backend/account-service
+      '@obsidion/web-wallet':
+        specifier: workspace:*
+        version: link:../../web-wallet
+      '@obsidion/zkmoney-api':
+        specifier: workspace:*
+        version: link:../../backend/zkmoney-api
+
+  packages/ci/sandbox-e2e:
+    dependencies:
+      '@obsidion/account-service':
+        specifier: workspace:*
+        version: link:../../backend/account-service
+      '@obsidion/backend':
+        specifier: workspace:*
+        version: link:../../backend
+      '@obsidion/config-service-host':
+        specifier: workspace:*
+        version: link:../../backend/config-service
+      '@obsidion/e2e-harness':
+        specifier: workspace:*
+        version: link:../../e2e-harness
+      '@obsidion/web-wallet':
+        specifier: workspace:*
+        version: link:../../web-wallet
+      '@obsidion/zkmoney-api':
+        specifier: workspace:*
+        version: link:../../backend/zkmoney-api
+      oidc-jwk-cron:
+        specifier: workspace:*
+        version: link:../../backend/oidc-jwk-cron
+
+  packages/ci/sandbox-fpc:
+    dependencies:
+      '@obsidion/backend':
+        specifier: workspace:*
+        version: link:../../backend
+      '@obsidion/sdk':
+        specifier: workspace:*
+        version: link:../../sdk
+
+  packages/ci/sandbox-front-core:
+    dependencies:
+      '@obsidion/front-core':
+        specifier: workspace:*
+        version: link:../../front-core
+
+  packages/ci/sandbox-sdk:
+    dependencies:
+      '@obsidion/e2e-harness':
+        specifier: workspace:*
+        version: link:../../e2e-harness
+      '@obsidion/sdk':
+        specifier: workspace:*
+        version: link:../../sdk
+
   packages/cli/xmtp-bot:
     dependencies:
       '@aztec/accounts':
@@ -499,6 +602,9 @@ importers:
         specifier: workspace:*
         version: link:../core
     devDependencies:
+      '@obsidion/oxide-build':
+        specifier: workspace:*
+        version: link:../oxide-build
       '@vitest/coverage-v8':
         specifier: ^2.1.5
         version: 2.1.9(vitest@2.1.9(@edge-runtime/vm@3.2.0)(@types/node@22.19.20)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0))
@@ -563,6 +669,9 @@ importers:
 
   packages/desktop-download-web:
     dependencies:
+      '@obsidion/web-ds':
+        specifier: workspace:*
+        version: link:../design-system
       marked:
         specifier: ^18.0.9
         version: 18.0.9
@@ -594,6 +703,18 @@ importers:
       vitest:
         specifier: ^2.1.9
         version: 2.1.9(@edge-runtime/vm@3.2.0)(@types/node@20.19.42)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)
+
+  packages/e2e-harness:
+    devDependencies:
+      '@types/node':
+        specifier: ^18.19.83
+        version: 18.19.130
+      tsx:
+        specifier: ^4.21.0
+        version: 4.22.4
+      typescript:
+        specifier: 5.7.3
+        version: 5.7.3
 
   packages/front-core:
     dependencies:
@@ -691,6 +812,9 @@ importers:
       '@eslint/js':
         specifier: ^9.21.0
         version: 9.39.4
+      '@oxide/oxide-client':
+        specifier: workspace:*
+        version: link:../../vendor/oxide/yarn-project/oxide-client
       '@types/node':
         specifier: ^18.7.23
         version: 18.19.130
@@ -805,6 +929,9 @@ importers:
       '@obsidion/passkey-web':
         specifier: workspace:*
         version: link:../passkey-web
+      '@obsidion/web-ds':
+        specifier: workspace:*
+        version: link:../design-system
       '@reown/appkit':
         specifier: ^1.8.19
         version: 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.74)(ws@8.20.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)))(bufferutil@4.1.0)(debug@4.4.3)(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(utf-8-validate@5.0.10)(zod@4.4.3)
@@ -848,6 +975,9 @@ importers:
       '@hono/vite-dev-server':
         specifier: ^0.21.1
         version: 0.21.1(hono@4.13.2)
+      '@obsidion/metrics-policy':
+        specifier: workspace:*
+        version: link:../metrics-policy
       '@playwright/test':
         specifier: ^1.61.1
         version: 1.61.1
@@ -893,6 +1023,10 @@ importers:
       vitest:
         specifier: ^3.2.4
         version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
+
+  packages/metrics-policy: {}
+
+  packages/oxide-build: {}
 
   packages/passkey-web:
     dependencies:
@@ -1110,6 +1244,15 @@ importers:
       '@aztec/standard-contracts':
         specifier: v5.2.0
         version: 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@obsidion/account-service':
+        specifier: workspace:*
+        version: link:../backend/account-service
+      '@obsidion/e2e-harness':
+        specifier: workspace:*
+        version: link:../e2e-harness
+      '@obsidion/oxide-build':
+        specifier: workspace:*
+        version: link:../oxide-build
       '@oxide/tee-enclave':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/tee-enclave
@@ -1308,6 +1451,9 @@ importers:
       '@obsidion/config-client':
         specifier: workspace:*
         version: link:../config-client
+      '@obsidion/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@obsidion/core':
         specifier: workspace:*
         version: link:../core
@@ -1360,6 +1506,15 @@ importers:
       '@aztec/sqlite3mc-wasm':
         specifier: v5.2.0
         version: 5.2.0
+      '@obsidion/e2e-harness':
+        specifier: workspace:*
+        version: link:../e2e-harness
+      '@obsidion/metrics-policy':
+        specifier: workspace:*
+        version: link:../metrics-policy
+      '@obsidion/zkmoney-api':
+        specifier: workspace:*
+        version: link:../backend/zkmoney-api
       '@playwright/test':
         specifier: ^1.61.1
         version: 1.61.1

@@ -4,7 +4,7 @@ import { depositAmounts, type DepositAmounts } from "./services/deposits/deposit
 import type { SIPADepositPhase, SIPADepositRecord } from "./services/deposits/SIPADepositStore"
 import type { WithdrawalRecord } from "./services/bridge/types"
 import type { PaymentRequest } from "./storages/RequestStorage.js"
-import { withoutInFlightRequests } from "../utils/requestRows"
+import { withoutAnsweredRequests } from "../utils/requestRows"
 
 export interface SelectedContact {
   id: string
@@ -111,7 +111,7 @@ export function buildChatMessages(
 
   const contactAddress = selectedContact.address
   const transactions = sources.transactions ?? []
-  const requests = withoutInFlightRequests(sources.requests ?? [], transactions)
+  const requests = withoutAnsweredRequests(sources.requests ?? [], transactions)
   const bridgeHistory = sources.bridge ?? {}
   const paylinks = sources.paylinks ?? []
   const messages: Array<ChatMessage & { _ts: number }> = []
@@ -162,11 +162,8 @@ export function buildChatMessages(
   if (contactAddress) {
     const filtered = transactions.filter((tx: Transaction) => {
       if (!("token" in tx) || !tx.token) return false
-      // Off-chain cancel (aborted during prove, never submitted) leaves a row
-      // with detailedStatus=CANCELLED and an empty txHash. The send never
-      // happened on-chain, so there's nothing to show in the chat history.
-      // On-chain cancel (replacement-cancel mined first) keeps the original
-      // txHash and falls through to render as "Cancelled".
+      // A cancel aborted during prove leaves detailedStatus=CANCELLED with an
+      // empty txHash. The send never reached chain, so there's nothing to show.
       if (tx.detailedStatus === QueueStatus.CANCELLED && !tx.txHash) return false
       const isSend = tx.action === "send"
       const toAddr = isSend && "to" in tx ? (tx as any).to : undefined
@@ -313,10 +310,7 @@ function sipaTimeLabel(record: SIPADepositRecord, status: ChatTransferStatus): s
 }
 
 function transactionStatus(tx: Transaction): ChatTransferStatus {
-  // CANCELLED detailedStatus shadows the legacy "failed" status. Off-chain
-  // cancels are filtered upstream via the empty-txHash guard, so any
-  // CANCELLED row reaching this function is an on-chain cancel (replacement
-  // mined first) and should render as "Cancelled" rather than "Failed".
+  // CANCELLED detailedStatus shadows the "failed" status and renders as "Cancelled".
   if (tx.detailedStatus === QueueStatus.CANCELLED) {
     return "cancelled"
   }

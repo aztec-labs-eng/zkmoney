@@ -1,0 +1,9 @@
+{
+  "name": "@obsidion/ci-sandbox-front-core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Graph-only owner for front-core's anvil-backed L1 suite.",
+  "dependencies": {
+    "@obsidion/front-core": "workspace:*"
+  }
+}
