@@ -139,6 +139,58 @@ if [ "$probe" != "0x000000000000000000000000000000000000000000000000000000000000
 fi
 say "P256 precompile OK"
 
+# ── 1b. Datastores + sanctions fixture ──────────────────────────────────────
+# The containers need no chain, so they start under the deploys; the launcher's own
+# `docker compose up` then finds them running.
+(cd "$BACKEND_DIR" && docker compose up -d) > "$LOG_DIR/datastores.log" 2>&1 &
+DATASTORES_PID=$!
+
+# The relayer and resolver exit when their OFAC SDN.XML download (29MB) is slow.
+SDN_FIXTURE_PORT=5097
+if ! port_in_use "$SDN_FIXTURE_PORT"; then
+  SDN_FIXTURE_PORT="$SDN_FIXTURE_PORT" nohup node "$HERE/sdn-fixture-server.mjs" > "$LOG_DIR/sdn-fixture.log" 2>&1 &
+fi
+export OXIDE_RELAYER_SDN_URL="${OXIDE_RELAYER_SDN_URL:-http://127.0.0.1:$SDN_FIXTURE_PORT/SDN.XML}"
+export OXIDE_RESOLVER_SDN_URL="${OXIDE_RESOLVER_SDN_URL:-http://127.0.0.1:$SDN_FIXTURE_PORT/SDN.XML}"
+
+# ── 1c. Analytics ingest (zkmoney-api on 5090 + its dockerized postgres) ─────
+# 5090, not SERVICE_PORTS.zkmoneyApi (5070): resolver-service owns 5070 in this
+# stack. Wallet side: VITE_ZKMONEY_API_URL=http://localhost:5090/v1/usage — direct posts must carry
+# x-metrics-key (the all-zeros dev key below); the vite /svc/usage proxy stamps it for you.
+# Query events: psql postgresql://postgres:postgres@localhost:5434/zkmoney_api -c 'table events'
+ZKM_DIR="$BACKEND_DIR/zkmoney-api"
+ZKM_DB_URL="postgresql://postgres:postgres@localhost:5434/zkmoney_api"
+# Needs nothing from the chain, so it boots under the deploys and is collected at 5a.
+start_zkmoney() {
+  (cd "$ZKM_DIR" && docker compose up -d --wait) > "$LOG_DIR/zkmoney-db.log" 2>&1 || {
+    echo "zkmoney-api postgres did not come up:"; tail -40 "$LOG_DIR/zkmoney-db.log"; exit 1; }
+  # Retry: a fresh postgres container reports healthy during initdb's temp server, then
+  # restarts — the first connection can land in that gap (ECONNRESET).
+  for i in 1 2 3 4 5; do
+    (cd "$ZKM_DIR" && DATABASE_URL="$ZKM_DB_URL" pnpm db:migrate) >> "$LOG_DIR/zkmoney-db.log" 2>&1 && break
+    [ "$i" = 5 ] && { echo "zkmoney-api migrate failed:"; tail -40 "$LOG_DIR/zkmoney-db.log"; exit 1; }
+    sleep 2
+  done
+  # ANALYTICS_PEPPER is required at boot (paylink funnel join key) and must be 32+ chars; a fixed
+  # sandbox value keeps pids stable across restarts. Never use this off a local machine.
+  # METRICS_KEY is likewise required at boot; the all-zeros dev value matches zkmoney-api's
+  # .env.example and the vite /svc/usage proxy default.
+  (cd "$ZKM_DIR" && PORT=5090 DATABASE_URL="$ZKM_DB_URL" \
+    ANALYTICS_PEPPER="sandbox-pepper-0000000000000000000000000000000000" \
+    METRICS_KEY="0000000000000000000000000000000000000000000000000000000000000000" \
+    nohup pnpm start > "$LOG_DIR/zkmoney-api.log" 2>&1 &)
+  wait_http http://localhost:5090/health 15 1 || { echo "zkmoney-api did not come up:"; tail -40 "$LOG_DIR/zkmoney-api.log"; exit 1; }
+}
+ZKM_PID=""
+if port_in_use 5090; then
+  say "zkmoney-api already on 5090"
+else
+  say "starting zkmoney-api (postgres + migrate + serve)"
+  start_zkmoney > "$LOG_DIR/zkmoney-start.log" 2>&1 &
+  ZKM_PID=$!
+  [ "${SANDBOX_UP_SERIAL:-0}" = "1" ] && { wait "$ZKM_PID" || { cat "$LOG_DIR/zkmoney-start.log"; exit 1; }; ZKM_PID=""; }
+fi
+
 # ── 2. Aztec local network ──────────────────────────────────────────────────
 aztec_up() { curl -sf -m 3 -X POST http://localhost:8080 -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","method":"node_getNodeInfo","params":[],"id":1}' 2>/dev/null | grep -q l1ContractAddresses; }
 
@@ -295,12 +347,26 @@ say "obsidion contracts OK"
 # ── 4b. Resolver broadcaster fee juice ──────────────────────────────────────
 # resolver-service pays every broadcast_sipa from the resolver's own L2 account, so an empty
 # balance stalls the deposit rail silently — the SIPA is discovered, never broadcast, never swept.
-# Idempotent: a no-op once the account is above the floor.
+# Idempotent: a no-op once the account is above the floor. Nothing below needs the balance before
+# a deposit, so it runs beside the service launcher, bridging from its own anvil key (index 6) so
+# its L1 nonces never race another signer.
+fund_resolver() {
+  (cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \
+    pnpm oxide:sandbox:fund-resolver \
+      --l1PrivateKey "$(cast wallet private-key 'test test test test test test test test test test test junk' 6)") \
+    > "$LOG_DIR/fund-resolver.log" 2>&1
+}
+wait_fund_resolver() {
+  [ -n "${FUND_RESOLVER_PID:-}" ] || return 0
+  wait "$FUND_RESOLVER_PID" || {
+    echo "resolver fee-juice funding failed (see $LOG_DIR/fund-resolver.log)"; exit 1; }
+  FUND_RESOLVER_PID=""
+  say "resolver fee juice OK"
+}
 say "funding the resolver L2 account's fee juice"
-(cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \
-  pnpm oxide:sandbox:fund-resolver) > "$LOG_DIR/fund-resolver.log" 2>&1 || {
-  echo "resolver fee-juice funding failed (see $LOG_DIR/fund-resolver.log)"; exit 1; }
-say "resolver fee juice OK"
+fund_resolver &
+FUND_RESOLVER_PID=$!
+[ "${SANDBOX_UP_SERIAL:-0}" = "1" ] && wait_fund_resolver
 
 # ── 5. Backend services ─────────────────────────────────────────────────────
 LAUNCHER_READY_FILE="$LOG_DIR/launcher-ready"
@@ -308,6 +374,7 @@ LAUNCHER_PID=""
 if wait_http http://localhost:8083/health 1 && wait_http http://localhost:5060/health 2; then
   say "backend services already up"
 else
+  wait "$DATASTORES_PID" 2>/dev/null || true
   say "starting backend services launcher (${SERVER_ARGS[*]})"
   rm -f "$LAUNCHER_READY_FILE"
   LAUNCHER_READY_FILE="$LAUNCHER_READY_FILE" nohup "$HERE/start-servers-sandbox.sh" "${SERVER_ARGS[@]}" > "$LOG_DIR/servers.log" 2>&1 &
@@ -348,37 +415,12 @@ else
   done
 fi
 
-# ── 5a. Analytics ingest (zkmoney-api on 5090 + its dockerized postgres) ─────
-# 5090, not SERVICE_PORTS.zkmoneyApi (5070): resolver-service owns 5070 in this
-# stack. Wallet side: VITE_ZKMONEY_API_URL=http://localhost:5090/v1/usage — direct posts must carry
-# x-metrics-key (the all-zeros dev key below); the vite /svc/usage proxy stamps it for you.
-# Query events: psql postgresql://postgres:postgres@localhost:5434/zkmoney_api -c 'table events'
-ZKM_DIR="$BACKEND_DIR/zkmoney-api"
-ZKM_DB_URL="postgresql://postgres:postgres@localhost:5434/zkmoney_api"
-if port_in_use 5090; then
-  say "zkmoney-api already on 5090"
-else
-  say "starting zkmoney-api (postgres + migrate + serve)"
-  (cd "$ZKM_DIR" && docker compose up -d --wait) > "$LOG_DIR/zkmoney-db.log" 2>&1 || {
-    echo "zkmoney-api postgres did not come up:"; tail -40 "$LOG_DIR/zkmoney-db.log"; exit 1; }
-  # Retry: a fresh postgres container reports healthy during initdb's temp server, then
-  # restarts — the first connection can land in that gap (ECONNRESET).
-  for i in 1 2 3 4 5; do
-    (cd "$ZKM_DIR" && DATABASE_URL="$ZKM_DB_URL" pnpm db:migrate) >> "$LOG_DIR/zkmoney-db.log" 2>&1 && break
-    [ "$i" = 5 ] && { echo "zkmoney-api migrate failed:"; tail -40 "$LOG_DIR/zkmoney-db.log"; exit 1; }
-    sleep 2
-  done
-  # ANALYTICS_PEPPER is required at boot (paylink funnel join key) and must be 32+ chars; a fixed
-  # sandbox value keeps pids stable across restarts. Never use this off a local machine.
-  # METRICS_KEY is likewise required at boot; the all-zeros dev value matches zkmoney-api's
-  # .env.example and the vite /svc/usage proxy default.
-  (cd "$ZKM_DIR" && PORT=5090 DATABASE_URL="$ZKM_DB_URL" \
-    ANALYTICS_PEPPER="sandbox-pepper-0000000000000000000000000000000000" \
-    METRICS_KEY="0000000000000000000000000000000000000000000000000000000000000000" \
-    nohup pnpm start > "$LOG_DIR/zkmoney-api.log" 2>&1 &)
-  wait_http http://localhost:5090/health 15 1 || { echo "zkmoney-api did not come up:"; tail -40 "$LOG_DIR/zkmoney-api.log"; exit 1; }
+# ── 5a. Collect the side jobs ───────────────────────────────────────────────
+if [ -n "$ZKM_PID" ]; then
+  wait "$ZKM_PID" || { cat "$LOG_DIR/zkmoney-start.log"; exit 1; }
 fi
 say "zkmoney-api OK"
+wait_fund_resolver
 
 # ── 5b. L2 block ticker (default; --no-ticker skips it) ──────────────────────
 # `aztec start --local-network` mines only when a tx lands (no continuous
