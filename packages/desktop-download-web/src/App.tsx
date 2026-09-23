@@ -1,7 +1,7 @@
 import { useMemo } from "react"
 import { DocView } from "./DocView"
 import { NotFound } from "./NotFound"
-import { resolveRoute } from "./docs"
+import { currentHostname, resolveRoute } from "./docs"
 import { Downloads } from "./sections/Downloads"
 import { Hero } from "./sections/Hero"
 import { SmallPrint } from "./sections/SmallPrint"
@@ -21,8 +21,15 @@ function DownloadPage() {
   )
 }
 
-export function App() {
-  const route = useMemo(() => resolveRoute(window.location.pathname, window.location.hostname), [])
+/**
+ * `path` is passed only by the prerender step, which has no `window`. In the browser the prop is
+ * omitted and the route comes from the address bar.
+ */
+export function App({ path }: { path?: string } = {}) {
+  const route = useMemo(
+    () => resolveRoute(path ?? window.location.pathname, currentHostname()),
+    [path],
+  )
 
   return (
     <div className="dlw-page">

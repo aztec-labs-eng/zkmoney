@@ -1,7 +1,8 @@
 // Invite links: opaque 7-char codes owned by a user (or by us, user_id null, for bot-issued
 // links), one per source type, both pointing at the owner's OG card. Visits are tracked and drop
-// the code into a cookie; the sign-up hook reads that cookie to attribute the referral and award
-// the inviter. Pure domain module: no HTTP/auth imports (auth.ts calls into it from its hooks).
+// the code into a cookie; the sign-up hook reads that cookie to record the referral, and the
+// invited user's first reservation credits the inviter. Pure domain module: no HTTP/auth imports
+// (auth.ts calls into it from its hooks).
 
 import { randomBytes, randomUUID } from "node:crypto"
 import {
@@ -10,6 +11,7 @@ import {
   INVITE_COOKIE_NAME,
   INVITE_LINK_SOURCE_TYPE,
   INVITE_LINK_SOURCE_TYPES,
+  INVITE_TAG_RE,
   type InviteLinkSourceType,
 } from "../../lib/invite/constants"
 import { dbGet, dbAll, dbRun, dbTransaction, type Db } from "./db"
@@ -43,6 +45,17 @@ const SELECT_LINK = `select "id", "code", "user_id" as "userId", "source_type" a
 
 export async function findInviteByCode(db: Db, code: string): Promise<InviteLinkRow | null> {
   return dbGet<InviteLinkRow>(db, `${SELECT_LINK} where "code" = ?`, [code])
+}
+
+/** The general-invite link behind the public invite.zk.money/@{tag} form of the URL. */
+export async function findInviteByHandle(db: Db, handle: string): Promise<InviteLinkRow | null> {
+  if (!INVITE_TAG_RE.test(handle)) return null
+  return dbGet<InviteLinkRow>(
+    db,
+    `${SELECT_LINK} where "source_type" = ?
+     and "user_id" = (select "id" from "user" where lower("handle") = lower(?))`,
+    [INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE, handle],
+  )
 }
 
 export async function listUserInviteLinks(db: Db, userId: string): Promise<InviteLinkRow[]> {
@@ -121,7 +134,8 @@ export interface SignedUpUser {
   handle: string | null
 }
 
-// Per-source-type sign-up tally on the inviter's user row (columns from migration 0007).
+// Per-source-type tally of credited referrals on the inviter's user row (columns from migration
+// 0007).
 const INVITE_COUNT_COLUMN: Record<InviteLinkSourceType, string> = {
   [INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE]: "invite_count_general",
   [INVITE_LINK_SOURCE_TYPE.SHARE_TAG_ON_X]: "invite_count_share_on_x",
@@ -129,11 +143,10 @@ const INVITE_COUNT_COLUMN: Record<InviteLinkSourceType, string> = {
 
 /**
  * Referral attribution for a brand-new user: resolve the invite cookie to a link, stamp the code
- * on the user row, record the referral, and credit the inviter (their per-source-type counter
- * plus the invite-signup reward). All four writes commit atomically: the sign-up hook never
- * re-runs, so a referral row without its counter or reward would under-credit the inviter
- * forever. The invited-user unique key makes a user attributable exactly once, and self-referral
- * is impossible (a new user owns no links yet) but guarded anyway.
+ * on the user row, and record a pending referral. Nothing is credited here: the inviter earns the
+ * referral when this user reserves a tag (`confirmReferral`). The invited-user unique key makes a
+ * user attributable exactly once, and self-referral is impossible (a new user owns no links yet)
+ * but guarded anyway.
  */
 export async function attributeSignUp(
   db: Db,
@@ -148,28 +161,55 @@ export async function attributeSignUp(
       link.code,
       user.id,
     ])
-    const recorded = await dbRun(
+    await dbRun(
       tx,
       `insert into "invite_referral" ("id", "invite_link_id", "inviter_user_id", "invited_user_id", "created_at")
        values (?, ?, ?, ?, ?) on conflict do nothing`,
       [randomUUID(), link.id, link.userId, user.id, new Date().toISOString()],
     )
-    if (recorded > 0 && link.userId) {
-      // Undefined for source types the DB may grow that have no tally column yet.
-      const column = INVITE_COUNT_COLUMN[link.sourceType] as string | undefined
-      if (column) {
-        await dbRun(tx, `update "user" set "${column}" = "${column}" + 1 where "id" = ?`, [
-          link.userId,
-        ])
-      }
-      await awardReward(tx, {
-        userId: link.userId,
-        typeId: "invite-signup",
-        invitedUserId: user.id,
-        invitedUserHandle: user.handle ?? undefined,
-      })
-    }
   })
+}
+
+/**
+ * Credits the inviter for `invitedUserId`'s first reservation: stamps the referral, bumps the
+ * inviter's per-source-type counter and awards the invite reward, all in the caller's transaction.
+ * The stamp's `reserved_at is null` guard is what makes this once per invitee for life: a
+ * re-reserve, a lapse or a second name touches no row and credits nothing. Returns the inviter's
+ * id when a credit was written, null otherwise (no pending referral, or a bot-issued link).
+ */
+export async function confirmReferral(
+  tx: Db,
+  invitedUserId: string,
+  invitedUserHandle: string | null,
+): Promise<string | null> {
+  const stamped = await dbRun(
+    tx,
+    `update "invite_referral" set "reserved_at" = ? where "invited_user_id" = ? and "reserved_at" is null`,
+    [new Date().toISOString(), invitedUserId],
+  )
+  if (stamped === 0) return null
+  const referral = await dbGet<{ inviterId: string | null; sourceType: InviteLinkSourceType }>(
+    tx,
+    `select r."inviter_user_id" as "inviterId", l."source_type" as "sourceType"
+     from "invite_referral" r join "invite_link" l on l."id" = r."invite_link_id"
+     where r."invited_user_id" = ?`,
+    [invitedUserId],
+  )
+  if (!referral?.inviterId) return null
+  // Undefined for source types the DB may grow that have no tally column yet.
+  const column = INVITE_COUNT_COLUMN[referral.sourceType] as string | undefined
+  if (column) {
+    await dbRun(tx, `update "user" set "${column}" = "${column}" + 1 where "id" = ?`, [
+      referral.inviterId,
+    ])
+  }
+  await awardReward(tx, {
+    userId: referral.inviterId,
+    typeId: "invite-signup",
+    invitedUserId,
+    invitedUserHandle: invitedUserHandle ?? undefined,
+  })
+  return referral.inviterId
 }
 
 /** Off-request work kicked off during a request. Resolves once the work is HANDED OFF (not

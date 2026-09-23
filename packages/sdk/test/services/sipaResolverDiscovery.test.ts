@@ -33,16 +33,32 @@ const RECORDS: Record<string, [unknown, string, string, string]> = {
   [OWNER_STALE]: [{ x: 3n, y: 4n }, L2_STALE, "https://gw.stale/{sender}/{data}.json", POOL_STALE],
 }
 
+/** What a rate-limited RPC enforces: a numeric window, capped, with no earliest/latest strings. */
+const RPC_MAX_RANGE = 50_000n
+
+/** A caller's window. The reader has no default: every caller states the range it wants served. */
+const RANGE = { fromBlock: 11_650_012n, toBlock: 11_670_012n }
+
+function assertServedRange(args: { fromBlock?: unknown; toBlock?: unknown }): void {
+  const { fromBlock, toBlock } = args
+  if (typeof fromBlock !== "bigint" || typeof toBlock !== "bigint") {
+    throw new Error(`unbounded log scan: fromBlock=${String(fromBlock)} toBlock=${String(toBlock)}`)
+  }
+  if (toBlock - fromBlock > RPC_MAX_RANGE) throw new Error("exceed maximum block range: 50000")
+}
+
 /**
  * `owners` is the ResolverOperatorUpdated history — repeats are expected (one log per
  * re-registration) and the reader dedupes them.
  */
-function stubClient(owners: string[]): PublicClient {
+function stubClient(owners: string[], head = 11_670_012n): PublicClient {
   return {
-    getContractEvents: async (args: { eventName: string }) => {
+    getBlockNumber: async () => head,
+    getContractEvents: async (args: { eventName: string; fromBlock?: unknown; toBlock?: unknown }) => {
       if (args.eventName !== "ResolverOperatorUpdated") {
         throw new Error(`unexpected event scan: ${args.eventName}`)
       }
+      assertServedRange(args)
       return owners.map((owner) => ({ args: { resolverOperator: owner } }))
     },
     readContract: async (args: { functionName: string; args?: unknown[] }) => {
@@ -61,6 +77,7 @@ describe("fetchSipaResolverOperators", () => {
     const records = await fetchSipaResolverOperators(
       stubClient([OWNER_LIVE, OWNER_STALE, OWNER_LIVE]),
       METADATA_REGISTRY,
+      RANGE,
     )
     expect(records).toHaveLength(2)
     expect(records[0]).toEqual({
@@ -75,11 +92,38 @@ describe("fetchSipaResolverOperators", () => {
   })
 
   it("drops an address that has a log but no record (empty url sentinel)", async () => {
-    expect(await fetchSipaResolverOperators(stubClient([ZERO]), METADATA_REGISTRY)).toEqual([])
+    expect(await fetchSipaResolverOperators(stubClient([ZERO]), METADATA_REGISTRY, RANGE)).toEqual(
+      [],
+    )
   })
 
   it("returns an empty array when no operator has ever registered", async () => {
-    expect(await fetchSipaResolverOperators(stubClient([]), METADATA_REGISTRY)).toEqual([])
+    expect(await fetchSipaResolverOperators(stubClient([]), METADATA_REGISTRY, RANGE)).toEqual([])
+  })
+
+  it("serves the caller's window in chunks the RPC accepts, covering both ends", async () => {
+    const wide = { fromBlock: 11_550_012n, toBlock: 11_670_012n }
+    const ranges: { fromBlock: bigint; toBlock: bigint }[] = []
+    const client = {
+      getContractEvents: async (args: {
+        eventName: string
+        fromBlock: bigint
+        toBlock: bigint
+      }) => {
+        assertServedRange(args)
+        ranges.push({ fromBlock: args.fromBlock, toBlock: args.toBlock })
+        return [{ args: { resolverOperator: OWNER_LIVE } }]
+      },
+      readContract: async () => RECORDS[OWNER_LIVE],
+    } as unknown as PublicClient
+
+    const records = await fetchSipaResolverOperators(client, METADATA_REGISTRY, wide)
+
+    expect(records).toHaveLength(1)
+    expect(ranges.length).toBeGreaterThan(1)
+    expect(ranges[0]!.fromBlock).toBe(wide.fromBlock)
+    expect(ranges.at(-1)!.toBlock).toBe(wide.toBlock)
+    expect(ranges.every((r) => r.toBlock - r.fromBlock <= RPC_MAX_RANGE)).toBe(true)
   })
 })
 
@@ -214,7 +258,13 @@ describe.runIf(process.env.LIVE_OXIDE === "1")("live dev.json resolver-operator 
       transport: http(process.env.SEPOLIA_RPC_URL ?? "https://ethereum-sepolia-rpc.publicnode.com"),
     }) as PublicClient
 
-    const records = await fetchSipaResolverOperators(client, tuple.accountMetadataRegistry as never)
+    const head = await client.getBlockNumber()
+    const fromBlock = BigInt(process.env.OXIDE_REGISTRY_FROM_BLOCK ?? String(head - 50_000n))
+    const records = await fetchSipaResolverOperators(
+      client,
+      tuple.accountMetadataRegistry as never,
+      { fromBlock, toBlock: head },
+    )
     const chosen = selectManifestResolverOperator(records, { pool: tuple.pool })
     // The operator's L2 broadcast account — the registerSender target.
     expect(chosen.l2Address).toBe(L2_LIVE)

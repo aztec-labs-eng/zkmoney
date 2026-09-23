@@ -1,13 +1,12 @@
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
 
+import type { AztecNode } from "@aztec/aztec.js/node"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import {
   ObsidionWallet,
   ObsidionAlphaTestWallet,
   Network,
   type IPendingTxStore,
-  type MasterKeyProvider,
-  createNode,
 } from "@obsidion/sdk"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
 import {
@@ -29,33 +28,48 @@ import type { CircuitSimulator } from "@aztec/simulator/client"
 import { logger } from "src/utils/logger"
 
 /**
- * Options bundle for {@link AztecContextProps.initializePXE}. The two
- * cancel wallet hooks (C1 + C2 from the cancel-tx review):
+ * Options for {@link AztecContextProps.initializePXE}.
  *
- *   - `pendingTxStore`     — encrypted persistent `PendingTxStore` constructed
- *     in mobile boot. When omitted, the wallet falls back to its
- *     `InMemoryPendingTxStore` default (the prior behaviour).
- *   - `masterKeyProvider`  — required by `wallet.proveCancel`. Mobile wires a
- *     `MobileAlphaAuthService`-backed provider; tests + non-mobile pass undefined.
+ * Two ways in, and no third: adopt a wallet that already has a node, or supply the node to build
+ * one over. Neither is optional, so a caller cannot reach this without having decided which node it
+ * means, and the wallet's client is always one a caller owns rather than one this module invented.
  */
-export interface InitializePXEOptions {
+export type InitializePXEOptions = AdoptWalletOptions | BuildWalletOptions
+
+interface CommonInitializePXEOptions {
+  /** Explicit client-proving override; defaults per-network when unset. */
+  proverEnabled?: boolean
+}
+
+/**
+ * Adopt a pre-built wallet instead of constructing one here; its node came with it. The generation
+ * seam: when the canonical generation's `stack` is "v4", the platform layer builds the wallet from
+ * the v4-origin sdk create path (sdk-mobile-v4, whose @aztec/* resolve to 4.3.0) and hands it in —
+ * this module's own runtime imports are the current (5.0.1) stack and must not touch a v4 node.
+ */
+interface AdoptWalletOptions extends CommonInitializePXEOptions {
+  wallet: ObsidionWallet
+  /** The adopted wallet brought its own; supplying another would silently go unused. */
+  node?: never
+  prover?: never
+  store?: never
+  simulator?: never
+  pendingTxStore?: never
+}
+
+/** Build the wallet here, over the node the caller owns. */
+interface BuildWalletOptions extends CommonInitializePXEOptions {
+  wallet?: never
+  /** The client this wallet talks to. Whoever owns it passes it in; this module never builds one. */
+  node: AztecNode
   prover?: PrivateKernelProver
   store?: AztecAsyncKVStore
   simulator?: CircuitSimulator
-  pendingTxStore?: IPendingTxStore
-  masterKeyProvider?: MasterKeyProvider
   /**
-   * Pre-built wallet to adopt instead of constructing one here. The generation
-   * seam: when the canonical generation's `stack` is "v4", the platform layer
-   * builds the wallet from the v4-origin sdk create path (sdk-mobile-v4, whose
-   * @aztec/* resolve to 4.3.0) and hands it in — this module's own runtime
-   * imports are the current (5.0.1) stack and must not touch a v4 node.
-   * When set, the other options are ignored (they were consumed by the caller's
-   * create).
+   * Encrypted persistent `PendingTxStore`, constructed in mobile boot. Unset leaves the wallet on
+   * its `InMemoryPendingTxStore` default.
    */
-  wallet?: ObsidionWallet
-  /** Explicit client-proving override; defaults per-network when unset. */
-  proverEnabled?: boolean
+  pendingTxStore?: IPendingTxStore
 }
 
 interface AztecContextProps {
@@ -69,17 +83,8 @@ interface AztecContextProps {
   setNetworks: (networks: NetworkConfig[]) => void
   rollupAddress: string
   // setPXE: (pxe: PXE | null) => void
-  /**
-   * Backward-compatible signature: positional args remain (prover, store,
-   * simulator) so existing callers continue to compile. New cancel
-   * wiring should use the options-bag form: pass an
-   * {@link InitializePXEOptions} as the single argument.
-   */
-  initializePXE: (
-    proverOrOptions?: PrivateKernelProver | InitializePXEOptions,
-    store?: AztecAsyncKVStore,
-    simulator?: CircuitSimulator,
-  ) => Promise<PXE | undefined>
+  /** Adopt a wallet, or build one over the caller's node — see {@link InitializePXEOptions}. */
+  initializePXE: (opts: InitializePXEOptions) => Promise<PXE | undefined>
 }
 
 type NetworkStatus = "stable" | "unstable"
@@ -118,39 +123,11 @@ export const AztecProvider = ({
     loadNetworks()
   }, [])
 
-  // Create a separate function to initialize PXE that can be called directly
-  // For mobile:
-  // - Pass an InitializePXEOptions bag with prover, store, simulator,
-  //   pendingTxStore, masterKeyProvider.
-  //
-  // Backward compat: legacy callers may pass `(prover, store, simulator)`
-  // positionally. Detect the shape on entry and normalize.
-  const initializePXE = async (
-    proverOrOptions?: PrivateKernelProver | InitializePXEOptions,
-    legacyStore?: AztecAsyncKVStore,
-    legacySimulator?: CircuitSimulator,
-  ) => {
-    const isOptionsBag =
-      typeof proverOrOptions === "object" &&
-      proverOrOptions !== null &&
-      ("prover" in proverOrOptions ||
-        "store" in proverOrOptions ||
-        "simulator" in proverOrOptions ||
-        "pendingTxStore" in proverOrOptions ||
-        "masterKeyProvider" in proverOrOptions ||
-        "wallet" in proverOrOptions)
-    const opts: InitializePXEOptions = isOptionsBag
-      ? (proverOrOptions as InitializePXEOptions)
-      : {
-          prover: proverOrOptions as PrivateKernelProver | undefined,
-          store: legacyStore,
-          simulator: legacySimulator,
-        }
+  const initializePXE = async (opts: InitializePXEOptions) => {
     const customProver = opts.prover
     const customStore = opts.store
     const customSimulator = opts.simulator
     const customPendingTxStore = opts.pendingTxStore
-    const customMasterKeyProvider = opts.masterKeyProvider
     // if (pxe) return // Already initialized
 
     if (obsidionWallet) return // Already initialized
@@ -188,7 +165,7 @@ export const AztecProvider = ({
       // console.time("createPXEService")
 
       // const node = createAztecNodeClient(network.nodeUrl, {}, fetch)
-      const node = createNode(network.nodeUrl, getNodeApiKey())
+      const node = opts.node
       // setAztecNode(node)
       logger.log("node created")
 
@@ -218,10 +195,8 @@ export const AztecProvider = ({
         // - customProver should be BBRNPrivateKernelProver from @obsidion/aztec-react-native-prover
         // - customStore should be OPSqliteKVStore from @obsidion/aztec-sqlite-store
         const WalletClass = isTestAccount ? ObsidionAlphaTestWallet : ObsidionWallet
-        // C1 + C2 (cancel-tx review): forward the persistent pendingTxStore
-        // and the masterKeyProvider (when supplied) into the wallet so
-        // `sendTx` writes records into the same store the
-        // `TxLifecycleService` reads, and `proveCancel` can derive ovsk / tsk.
+        // Forward the persistent pendingTxStore into the wallet so `sendTx`
+        // writes records into the same store the `TxLifecycleService` reads.
         const obsidionWallet = await WalletClass.create(
           node,
           pxeConfig,
@@ -235,10 +210,7 @@ export const AztecProvider = ({
             store: customStore,
             simulator: customSimulator,
           },
-          {
-            pendingTxStore: customPendingTxStore,
-            masterKeyProvider: customMasterKeyProvider,
-          },
+          { pendingTxStore: customPendingTxStore },
         )
         newPxe = obsidionWallet.pxe
         setObsidionWallet(obsidionWallet)

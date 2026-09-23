@@ -42,8 +42,7 @@ export type BaseTransaction = {
   description?: string
   /**
    * Original-flow kind — the user's source flow (`"send"`, `"withdraw"`,
-   * or `"paylink-create"`). NEVER `"cancel"` — race-leg rows aren't
-   * persisted as Transaction records.
+   * or `"paylink-create"`).
    * Default `"send"` on read for back-compat with legacy persisted records
    * that pre-date the kind field.
    */

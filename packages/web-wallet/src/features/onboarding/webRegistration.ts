@@ -9,11 +9,13 @@
 import { useSyncExternalStore } from "react"
 import {
   NameClaimStore,
+  PENDING_REGISTRATION_STORAGE_KEY,
   PendingRegistrationStore,
   matchWireNameHash,
   createOxideL1Reader,
   createRegistrationDepositReader,
   isRegistrationEscalated,
+  isTerminalRegistrationPhase,
   registrationSipaImplementation,
   registrationUiState,
   resumeOxideRegistration,
@@ -21,14 +23,11 @@ import {
   type OxideResumeDeps,
   type OxideResumeOutcome,
   type PendingRegistrationRecord,
+  type RegistrationScheduleAnswer,
   type ResumeOptions,
 } from "@obsidion/front-core"
 import { readNameClaimLog } from "@obsidion/sdk"
-import {
-  loadRegistrationTerms,
-  scheduleSource,
-  signedRegistrationAmounts,
-} from "./registrationTerms"
+import { loadRegistrationTerms, scheduleSource, signedSchedule } from "./registrationTerms"
 import type { Address, Hex, PublicClient } from "viem"
 
 import {
@@ -37,7 +36,7 @@ import {
   oxideEnvFor,
   requireTupleField,
 } from "../../config/oxideTuple"
-import type { WebWalletConfig } from "../../config/env"
+import { getConfig, type WebWalletConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import {
@@ -51,6 +50,15 @@ export function getPendingStore(): PendingRegistrationStore {
   return PendingRegistrationStore.get(webStorage)
 }
 
+/** Keeps this tab's pending store current with claims another tab starts or settles. */
+export function syncPendingStoreAcrossTabs(): () => void {
+  return webStorage.watch(PENDING_REGISTRATION_STORAGE_KEY, () => {
+    void getPendingStore()
+      .reload()
+      .catch(() => {})
+  })
+}
+
 /**
  * The pending registration behind a rail-tracked SIPA, if this deposit funds a name claim. The
  * deposit rail's exit surface routes on this: a registration SIPA's create2 binds the registration
@@ -59,11 +67,81 @@ export function getPendingStore(): PendingRegistrationStore {
  */
 export function registrationRecordForSipa(sipaAddress: string): PendingRegistrationRecord | null {
   const needle = sipaAddress.toLowerCase()
-  return (
-    getPendingStore()
-      .list()
-      .find((r) => r.sipaAddress.toLowerCase() === needle) ?? null
-  )
+  const match = (r: PendingRegistrationRecord) => r.sipaAddress.toLowerCase() === needle
+  return getPendingStore().list().find(match) ?? replacedRegistrations().find(match) ?? null
+}
+
+/**
+ * The schedule a registration SIPA's sweep is priced against, for the SIPA deposit lane. Only the
+ * amounts the claim was signed on count, and only while they still name the fee the address
+ * committed to, since one priced otherwise cannot register that address.
+ *
+ * Undefined for an address this wallet never registered, which the lane classifies as a plain
+ * deposit. Unsweepable for a closed record, and for a live one whose terms moved off the committed
+ * fee: neither can be registered at the fee its address commits to, so recovery is the only exit
+ * left. Null only while a live record's terms are simply missing — the floor is this wallet's to
+ * know, so the lane holds rather than classifying against a floor it does not have.
+ */
+export function registrationScheduleForSipa(sipaAddress: string): RegistrationScheduleAnswer {
+  const record = registrationRecordForSipa(sipaAddress)
+  if (!record) return undefined
+  if (isTerminalRegistrationPhase(record.phase)) return "unsweepable"
+  const amounts = signedSchedule(loadRegistrationTerms(record.account, record.tag))
+  if (!amounts) return null
+  if (record.fee !== undefined && amounts.fee !== BigInt(record.fee)) return "unsweepable"
+  return amounts
+}
+
+const REPLACED_KEY = "webwallet.registration.replaced"
+
+/**
+ * Registrations the earned quote replaced. A deposit reaching a replaced address can only be
+ * recovered, and recovery re-derives the address from the record the replacement overwrote, so
+ * that record is kept here, closed: its claim cannot be re-issued at the fee its address commits
+ * to, so no sweep registers it.
+ */
+export function archiveReplacedRegistration(record: PendingRegistrationRecord): void {
+  const key = record.sipaAddress.toLowerCase()
+  const kept = replacedRegistrations().filter((r) => r.sipaAddress.toLowerCase() !== key)
+  const closed: PendingRegistrationRecord = {
+    ...record,
+    phase: "failed_terminal",
+    endTime: Date.now(),
+  }
+  localStorage.setItem(REPLACED_KEY, JSON.stringify([closed, ...kept]))
+}
+
+/** An address the session re-entered is live again; its archived copy has nothing left to serve. */
+export function forgetReplacedRegistration(sipaAddress: string): void {
+  const key = sipaAddress.toLowerCase()
+  const kept = replacedRegistrations().filter((r) => r.sipaAddress.toLowerCase() !== key)
+  localStorage.setItem(REPLACED_KEY, JSON.stringify(kept))
+}
+
+function replacedRegistrations(): PendingRegistrationRecord[] {
+  try {
+    const raw = localStorage.getItem(REPLACED_KEY)
+    return raw ? (JSON.parse(raw) as PendingRegistrationRecord[]) : []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Whether one registration's stored terms still price an open record. The tick reads a record's
+ * floor from them, so dropping them while the record is open prices its deposit off the chain's
+ * standard schedule and an earned deposit never funds.
+ */
+export function registrationTermsAreInUse(account: string, tag: string): boolean {
+  return getPendingStore()
+    .list()
+    .some(
+      (r) =>
+        r.account.toLowerCase() === account.toLowerCase() &&
+        r.tag.toLowerCase() === tag.toLowerCase() &&
+        !isTerminalRegistrationPhase(r.phase) &&
+        loadRegistrationTerms(r.account, r.tag) !== null,
+    )
 }
 
 function getNameClaimStore(): NameClaimStore {
@@ -124,16 +202,20 @@ export async function buildWebDetectionDeps(
         requireTupleField(tuple, "pool") as `0x${string}`,
       ),
       registry: requireTupleField(tuple, "registry") as `0x${string}`,
+      portal: requireTupleField(tuple, "portal") as `0x${string}`,
       // Resolved from the registry, not the manifest: an absent or stale pin makes front-core
       // fall back to the registry, whose controller-era build has no schedule immutables.
       registrationController: await scheduleSource(config, publicClient as never),
       // The record holds no bearer material; the saved terms carry the signed amounts. The record
       // names the tag those terms priced, which one device's shared account cannot.
       termsFor: (account: string) => {
-        const amounts = signedRegistrationAmounts(
+        const amounts = signedSchedule(
           loadRegistrationTerms(account, getPendingStore().get(account)?.tag),
         )
-        return amounts ? { fee: amounts.fee, minDeposit: amounts.minimum } : undefined
+        const committedFee = getPendingStore().get(account)?.fee
+        return amounts && (committedFee === undefined || amounts.fee === BigInt(committedFee))
+          ? { fee: amounts.fee, minDeposit: amounts.min }
+          : undefined
       },
     }),
     pendingStore: getPendingStore(),
@@ -157,10 +239,20 @@ export async function runDetectionTick(
 ): Promise<OxideResumeOutcome> {
   // The tick closes a confirming record, and a terminal record is invisible to current() — so the
   // account has to be in hand before it runs.
-  const account = deps.pendingStore.current()?.account
+  const selected = opts.expectedRecord
+    ? deps.pendingStore.get(opts.expectedRecord.account)
+    : deps.pendingStore.current()
+  const account = selected?.account
   try {
     const outcome = await resumeOxideRegistration(deps, opts)
-    applyIdentityOutcome(outcome)
+    const identity = loadWalletIdentity()
+    if (
+      !opts.expectedRecord ||
+      (selected &&
+        identity?.handle === selected.tag &&
+        identity.address.toLowerCase() === selected.l2Address.toLowerCase())
+    )
+      applyIdentityOutcome(outcome)
     if (outcome === "confirmed" && account) {
       const record = getPendingStore().get(account)
       if (record) applyConfirmedSideEffects(deps, record)
@@ -413,6 +505,13 @@ export function hasCustody(record: PendingRegistrationRecord): boolean {
   return record.fundedAt !== undefined || record.sweptAt !== undefined
 }
 
+/** The deposit left the address for the portal: only the registry read is still to come. */
+export function registrationSwept(
+  record: Pick<PendingRegistrationRecord, "sweptAt" | "sweepTxHash">,
+): boolean {
+  return record.sweptAt !== undefined || record.sweepTxHash !== undefined
+}
+
 // ── Tag presentation gate ──────────────────────────────────────────────────────
 
 /**
@@ -450,6 +549,47 @@ export function useRegistrationEscalated(): boolean {
   return useSyncExternalStore(
     subscribeRegistration,
     () => registrationUiState(getPendingStore().current()) === "escalated",
+  )
+}
+
+/**
+ * True for an open record whose address the relayer never heard about and whose background driver
+ * has stopped re-sending it. Only the pending step's forced retry publishes it now, so no surface
+ * may ask for a deposit at it: money sent there is not swept until the claim is published.
+ */
+export function useRegistrationPublishStalled(record: PendingRegistrationRecord | null): boolean {
+  const escalated = useRegistrationEscalated()
+  return record !== null && !record.broadcast && escalated
+}
+
+// ── Logout gate ────────────────────────────────────────────────────────────────
+
+/**
+ * Whether a claim for this wallet on this chain is still being driven. Logout is refused while one
+ * is; an escalated record has stopped retrying on its own and no longer holds the user.
+ */
+export function logoutBlockedByRegistration(
+  records: readonly PendingRegistrationRecord[],
+  identity: WalletIdentity | null,
+  l1ChainId: number,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!identity) return false
+  const address = identity.address.toLowerCase()
+  return records.some(
+    (r) =>
+      !isTerminalRegistrationPhase(r.phase) &&
+      r.l2Address.toLowerCase() === address &&
+      r.l1ChainId === l1ChainId &&
+      !isRegistrationEscalated(r, nowMs),
+  )
+}
+
+export function isLogoutBlockedByRegistration(): boolean {
+  return logoutBlockedByRegistration(
+    getPendingStore().list(),
+    loadWalletIdentity(),
+    getConfig().l1ChainId,
   )
 }
 
@@ -519,12 +659,18 @@ export function acknowledgeLostRegistration(): void {
  * bundler could hold it, and closing the record would discard the only watcher for a name about to
  * become the user's. Those settle to confirmed or failed on their own, and both have a flow.
  */
-export async function abandonPendingRegistration(): Promise<boolean> {
-  const record = getPendingStore().current()
+export async function abandonPendingRegistration(account?: string): Promise<boolean> {
+  const record = account ? getPendingStore().get(account) : getPendingStore().current()
   if (!record) return true
   if (hasCustody(record)) return false
   const closed = await getPendingStore().close(record.account, "failed_terminal")
-  retractPendingWalletIdentity()
+  const identity = loadWalletIdentity()
+  if (
+    !account ||
+    (identity?.handle === record.tag &&
+      identity.address.toLowerCase() === record.l2Address.toLowerCase())
+  )
+    retractPendingWalletIdentity()
   // The user chose this exit, so it is not also reported back to them as a loss.
   localStorage.setItem(NOTICE_ACK_KEY, noticeEventId(closed))
   return true

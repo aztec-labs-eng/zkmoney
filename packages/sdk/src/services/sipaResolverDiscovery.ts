@@ -15,6 +15,7 @@
 
 import type { Address, Hex, PublicClient } from "viem"
 import { AccountMetadataRegistryAbi, readResolverOperator } from "@oxide/l1-contracts"
+import { chunkedContractEvents } from "./l1Logs.js"
 import { Network } from "@obsidion/core/constants"
 import type { SipaK1Point } from "./sipaStealth.js"
 
@@ -33,21 +34,30 @@ export interface SipaResolverOperatorRecord {
 }
 
 /**
- * Every resolver operator the AccountMetadataRegistry has ever recorded, at its current
- * values. An operator whose record was never written (or was zeroed) is dropped — an empty
- * `url` is the registry's uninitialized sentinel.
+ * Every resolver operator the AccountMetadataRegistry recorded in `range`, at its current values.
+ * An operator whose record was never written (or was zeroed) is dropped — an empty `url` is the
+ * registry's uninitialized sentinel.
+ *
+ * `range` is required and has no default: selection here is an anti-squatter decision, and a window
+ * that hides the legitimate operator while showing a recent impostor turns the preferred-owner
+ * tie-break and the mainnet ambiguity check into a silent first-match. Pass a window that starts
+ * at or before the deployment whose pool you will select for — its record cannot predate its pool.
  */
 export async function fetchSipaResolverOperators(
   publicClient: PublicClient,
   accountMetadataRegistry: Address,
+  range: { fromBlock: bigint; toBlock: bigint },
 ): Promise<SipaResolverOperatorRecord[]> {
-  const logs = await publicClient.getContractEvents({
-    address: accountMetadataRegistry,
-    abi: AccountMetadataRegistryAbi,
-    eventName: "ResolverOperatorUpdated",
-    fromBlock: "earliest",
-    toBlock: "latest",
-  } as any)
+  const logs = await chunkedContractEvents(
+    publicClient,
+    {
+      address: accountMetadataRegistry,
+      abi: AccountMetadataRegistryAbi,
+      eventName: "ResolverOperatorUpdated",
+    },
+    range.fromBlock,
+    range.toBlock,
+  )
   const owners = [
     ...new Map(
       logs

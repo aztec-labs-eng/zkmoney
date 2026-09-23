@@ -19,7 +19,7 @@
 - A user-level PreToolUse hook blocks em/en dashes in every `.md` write; author docs and notes with colons, commas, or parentheses.
 - Preview cell grade keys are display-name forms of story export names; avoid reserved-ish export names like `Error` (Toast uses `ErrorState`, grade key "Error State").
 - AmountChipRow glass vs flat variants look nearly identical on the dark canvas (white 5% vs 6%); correct per spec, not a bug. Its Glass story seeds the $25 chip selected (brand gradient): expected on both panels.
-- ConfirmationSheetShell and CancelConfirmSheet are transparent chrome: story compositions supply the sheet background (`var(--surface-sheet)`, radius 24) themselves.
+- ConfirmationSheetShell is transparent chrome: story compositions supply the sheet background (`var(--surface-sheet)`, radius 24) themselves.
 - AuroraBackground is tuned for a tall canvas (washes compress in short frames); keep mockup frames near phone aspect.
 
 ## Known render warns

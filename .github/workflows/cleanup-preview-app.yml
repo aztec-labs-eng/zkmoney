@@ -18,7 +18,7 @@ on:
 permissions:
   contents: read
   id-token: write
-  # cleanup-previews.py reads each expiring preview's PR for the preview-keep exemption.
+  # cleanup-previews.mjs reads each expiring preview's PR for the preview-keep exemption.
   pull-requests: read
 
 jobs:
@@ -50,7 +50,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           flags=(); [ "$PREVIEW_KIND" != prod-preview ] || flags+=(--prod-backed)
-          python3 .github/scripts/cleanup-previews.py "$PREVIEW_APP" "${flags[@]}"
+          node .github/scripts/cleanup-previews.mjs "$PREVIEW_APP" "${flags[@]}"
 
   delete:
     needs: discover
@@ -89,4 +89,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           flags=(); [ "$PREVIEW_KIND" != prod-preview ] || flags+=(--prod-backed)
-          python3 .github/scripts/cleanup-previews.py "$PREVIEW_APP" "$PREVIEW_HANDLE" "${flags[@]}"
+          node .github/scripts/cleanup-previews.mjs "$PREVIEW_APP" "$PREVIEW_HANDLE" "${flags[@]}"

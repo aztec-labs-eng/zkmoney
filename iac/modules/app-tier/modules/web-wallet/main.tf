@@ -71,8 +71,8 @@ resource "aws_cloudfront_key_value_store" "auth" {
 }
 
 # Rendered with the wallet alias (the one host besides *.cloudfront.net that serves the bucket
-# root) and the canonical hostname for the one basic-auth exemption (/bridge.html for the
-# campaign's frame); with no campaign origin the latter is empty and nothing is exempt.
+# root and accepts public metrics POSTs) and the canonical hostname for the bridge exemption.
+# With no campaign origin, the bridge hostname is empty and bridge requests remain gated.
 # function/viewer-request.test.mjs exercises the rendered function.
 resource "aws_cloudfront_function" "viewer_request" {
   name    = "${var.bucket_name}-viewer-request"
@@ -91,6 +91,15 @@ resource "aws_cloudfront_function" "viewer_request" {
       error_message = "campaign_origin needs exactly one alias: the basic-auth exemption for /bridge.html is keyed on the canonical hostname."
     }
   }
+}
+
+# Issues the cookie that remembers a basic-auth login (function/viewer-response.js). Pages load
+# through the default behavior, so it is the only one associated.
+resource "aws_cloudfront_function" "viewer_response" {
+  name    = "${var.bucket_name}-viewer-response"
+  runtime = "cloudfront-js-2.0"
+  publish = true
+  code    = file("${path.module}/function/viewer-response.js")
 }
 
 # ─── /svc/* proxy Lambda ─────────────────────────────────────────────────────
@@ -294,6 +303,11 @@ resource "aws_cloudfront_distribution" "this" {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.viewer_request.arn
     }
+
+    function_association {
+      event_type   = "viewer-response"
+      function_arn = aws_cloudfront_function.viewer_response.arn
+    }
   }
 
   # One generic behavior; the Lambda's SSM route table decides which /svc/<name> paths exist.
@@ -311,7 +325,7 @@ resource "aws_cloudfront_distribution" "this" {
     origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
 
-    # The basic-auth gate covers the proxy paths too (a 401 also hides them).
+    # The gate covers proxy paths except the two public metrics POST routes on the wallet alias.
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.viewer_request.arn
@@ -404,6 +418,11 @@ resource "aws_cloudfront_distribution" "previews" {
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.viewer_request.arn
+    }
+
+    function_association {
+      event_type   = "viewer-response"
+      function_arn = aws_cloudfront_function.viewer_response.arn
     }
   }
 

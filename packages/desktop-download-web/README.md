@@ -100,10 +100,13 @@ three outcomes: the download page at `/`, a bundled doc at its own path, or not-
 serves an environment's two hosts: on a `docs.` host the root is the docs index, and the sidebar's
 download link leaves for the `download.` host beside it (`docs.zk.money` for `download.zk.money`,
 `docs.staging.zk.money` for `download.staging.zk.money`); everywhere else (the download hosts,
-previews, localhost) the root is the download page. `vercel.json` hands every path the filesystem
-does not answer — except `/assets/`, which keeps its own 404 so a missing hashed file cannot be
-cached as HTML for a year — to `index.html`, so the CDN decides nothing about routes and the table
-cannot drift out of step with the deployment.
+previews, localhost) the root is the download page. The build writes one HTML file per entry in that
+table (see Prerendering below), so the filesystem answers every real route. `vercel.json` hands what
+is left — except `/assets/`, which keeps its own 404 so a missing hashed file cannot be cached as
+HTML for a year — to `not-found.html`. The CDN still decides nothing about routes: both the files and
+the fallback come from the same table, so it cannot drift out of step with the deployment. The
+prerender has no hostname, so its snapshot of a docs host's root is the download page and its
+download link is `/`; React replaces both on mount with the host-aware route and link.
 
 The sidebar comes from the same table. Every entry carries a required `nav` field with its group and
 its label, and `docNav()` derives the sidebar from those fields. A page therefore cannot exist
@@ -112,9 +115,35 @@ unlisted, and the sidebar cannot list a page that does not resolve. Adding a pag
 removing a page is a deliberate edit rather than a silent one.
 
 The cost of that arrangement is a soft 404: an unknown path answers HTTP 200 with the not-found
-body, which sets `robots: noindex` on itself. A real 404 status would need either a per-route
-rewrite list in `vercel.json` — the second list this design exists to remove — or a serverless
-function. Neither is worth it at seven pages.
+body. That body is `not-found.html`, which carries `robots: noindex` in its markup rather than
+adding it from JavaScript, so a crawler that never runs the app still sees it. A real 404 status
+would need either a per-route rewrite list in `vercel.json` — the second list this design exists to
+remove — or a serverless function. Neither is worth it at this size.
+
+## Prerendering
+
+The docs are static markdown behind a client-rendered app, which for a long time meant every URL
+served the same empty shell titled "Download zk.money Desktop". Anything that does not run
+JavaScript — most LLM crawlers, link unfurlers, a share of search indexing — saw no documentation at
+all. `prerender()` in `vite.config.ts` fixes that after the client build: it loads
+`src/prerenderEntry.tsx` through Vite's SSR loader (so `?raw` imports resolve exactly as they do in
+the browser build), renders each route with `renderToStaticMarkup`, and writes it into the built
+shell with its own `<title>`, description and canonical link. React replaces `#root` on mount, so
+this changes nothing for people with JavaScript.
+
+Everything it emits comes from `DOC_PAGES`, so there is still only one list: `robots.txt`,
+`sitemap.xml`, `llms.txt` (an index) and `llms-full.txt` (the same prose the markdown already is).
+The FAQ's conditional route is respected without special-casing — a build with no rendered entries
+simply has no FAQ line in the sitemap.
+
+Descriptions are derived from each page's opening paragraph rather than authored, so adding a page
+still needs no second piece of copy and a description cannot drift from its page. The trade is that
+a page whose first paragraph does not stand alone gets a weak description; `describe()` in
+`src/prerenderEntry.tsx` is where to change that if it becomes worth authoring them.
+
+The rewrite and the prerender are coupled: pointing the fallback at `not-found.html` is only safe
+because the real routes exist as files. So the plugin throws when the route table renders nothing,
+which fails the build rather than shipping a site where every path falls through to not-found.
 
 ## Docs content
 
@@ -122,16 +151,39 @@ Product documentation lives in `content/` as plain markdown and is bundled at bu
 `marked` runs with no sanitizer because every source document is committed to this repository.
 Anything bundled here must stay repository-committed for that to hold.
 
-`.github/scripts/detect-domains.mjs` names these paths in `BUNDLED_DOC_PATHS` so a content-only
-change still runs this package's checks; every other markdown path is stripped before CI computes
-its flags.
+`scripts/ci-plan.mjs` names these paths as bundled documentation, so a content-only change still resolves to this package and runs its declared checks; ordinary markdown remains documentation-only and schedules no package task.
 
-## Bundled desktop docs (/guide, /how-it-works)
+Review notes live in the content as HTML comments (`<!-- CONFLICT: ... -->`, `TODO`, `NAMING`, and
+so on). They do not show on the page but they ship in its source, so the production build refuses
+while any remain: the `docs-review-comment-guard` plugin in `vite.config.ts` fails `vite build` when
+`VERCEL_ENV=production` (set only by the `main` deploy's `vercel build --target=production`) and any
+file under `content/` contains `<!--`, listing every site. PR previews, the staging slot, CI's own
+build check and local builds are unaffected. `src/reviewComments.ts` holds the logic;
+`test/reviewComments.test.ts` pins it.
 
-`src/docs.ts` also imports `packages/web-wallet-desktop/USER-GUIDE.md` and `HOW-IT-WORKS.md`
-verbatim — those files stay canonical in the desktop package; there is no copy to keep in sync.
-Cross-links between the two `.md` files are rewritten to the page routes. The deploy workflow's path
-filter includes both files, so editing a doc redeploys the page.
+The FAQ is the one page that is not a markdown file. `content/faq.json` is a list of
+`{ id, status, question, answer }` entries; `src/faq.ts` checks the shape (non-empty list, kebab-case
+unique ids, `status` of `draft` or `published`, no blank question or answer) and renders the list as one markdown document, so the page goes
+through the same pipeline, sidebar and link check as every other doc. Adding, removing or reordering
+a question is an edit to one entry. Answers are markdown, and review flags live in them as HTML
+comments, as in the other pages. A production build renders `published` entries only. A build with
+`VITE_DOCS_SHOW_DRAFTS=true` — the PR-preview build in `ci-vercel-pages.yml`, and `vite dev` — renders
+drafts too, each heading labelled "Draft" and the page opening with a note; production and staging
+build inside `vercel build`, which never sets the flag, so a missing flag hides drafts (`src/env.ts`).
+The `/docs/faq` route and its sidebar link exist only while at least one entry renders; with none, the
+path is not-found, which keeps the rule that no page exists unlisted. `test/faq.test.ts` and
+`test/routes.test.ts` pin the shape check and both sides of the gate.
+
+## The desktop app pages
+
+`content/desktop.md` and `content/how-it-works.md` used to live in `packages/web-wallet-desktop/` as
+USER-GUIDE.md and HOW-IT-WORKS.md, imported here verbatim. They moved because this site was their
+only reader: the installer's `build.files` and `extraResources` never included them, and nothing in
+the app links to them. Keeping them there meant no user-facing copy could be edited without touching
+another package. Those two files are now pointers to the published pages.
+
+The download-verification commands in `content/desktop.md` are pinned to `verifyCommand()` in
+`src/platform.ts` and must stay byte-identical; the page is the canonical copy.
 
 ## Measuring readership
 

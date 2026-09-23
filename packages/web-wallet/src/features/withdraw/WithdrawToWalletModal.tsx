@@ -28,18 +28,23 @@ import {
 } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
 import { useUserFlowActive } from "../provingGate"
-import { openNotificationsPanel } from "../../ui/NotificationsPanel"
+import {
+  advanceProvingSession,
+  endProvingSession,
+  startProvingSession,
+} from "../proving/provingSession"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
+import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
 import { getConfig } from "../../config/env"
 import {
+  FEE_UNAVAILABLE_COPY,
   swapFloorAtomic,
   SwapFeeNote,
   useSwapSimulation,
   WithdrawalEstimate,
   withdrawalFeeDisplay,
-  WITHDRAW_TIP_DISPLAY,
 } from "./withdrawQuote"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
 import ethIcon from "../../assets/deposit/ethereum.webp"
@@ -50,11 +55,11 @@ const bigIntMax = (a: bigint, b: bigint) => (a > b ? a : b)
  * Amount entry → confirmation → sponsored L2 burn to the given L1 recipient.
  *
  * The passkey ceremony is the last beat needing the user: the modal holds them through the prepare
- * and sign beats, then closes and pops the notification panel, where the withdrawal record's own
- * live row (minted by `BridgeNotificationProducer` off its phase) carries the proof. Cancel is only
- * honoured before the burn starts; past that the passkey sheet's own dismiss is the way out, and it
- * fails the withdrawal pre-mine. `onDone` — and with it the tracking sheet the screen opens — is
- * therefore only reached by a burn that mines before the hand-off.
+ * and sign beats, then hands off — it closes and the proof carries on in the shell's proving
+ * overlay (`startProvingSession`), which offers no cancel since the burn is away. Cancel is only
+ * honoured while the burn is still building; past that the passkey sheet's own dismiss is the way
+ * out, and it fails the withdrawal pre-mine. `onDone` fires for every burn that mines, handed off
+ * or not — the screen opens the tracking sheet from it.
  */
 export function WithdrawToWalletModal({
   recipient,
@@ -95,7 +100,9 @@ export function WithdrawToWalletModal({
     if (handedOff.current) return
     handedOff.current = true
     outcome.finish()
-    openNotificationsPanel()
+    // The proof outlives this sheet, so it moves to the shell's overlay rather than going
+    // headless. No cancel: the hand-off is at `signing-end`, by which point the burn is away.
+    startProvingSession("withdraw")
     onClose()
   }, [onClose, outcome])
 
@@ -114,49 +121,60 @@ export function WithdrawToWalletModal({
   const symbol = walletAsset?.symbol ?? "zkUSD"
   const parsed = parseAmount(amount)
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
-  // The typed amount is what lands; the burn is that plus the tip the portal pays the finalizer.
-  // `charged` is the decimal-safe parse, so it is undefined for anything the burn would reject —
-  // and it gates the exact-units comparison below, which would otherwise throw on bad input.
-  const charged = chargedAmount(amount, WITHDRAW_TIP_DISPLAY, DEFAULT_DECIMALS)
-  // The burn is `charged`, and the simulation nets the processor tip off its own input — so
-  // simulating the typed amount would subtract that tip a second time and under-state every estimate.
-  const chargedAtomic = charged !== undefined ? parseUnits(charged, DEFAULT_DECIMALS) : undefined
+  const tipDisplay = formatUnits(WITHDRAW_PROCESSOR_TIP, DEFAULT_DECIMALS)
+  // A swap simulation nets the processor tip off its own input, so it is priced on the burn:
+  // simulating the typed amount would subtract that tip twice and under-state every estimate. The
+  // direct route is not simulated, and there the typed amount is what lands.
+  const quoted = chargedAmount(amount, receiveOption.direct ? "0" : tipDisplay, DEFAULT_DECIMALS)
   const quote = useSwapSimulation({
     receiveAsset,
-    amountAtomic: chargedAtomic,
+    amountAtomic: quoted !== undefined ? parseUnits(quoted, DEFAULT_DECIMALS) : undefined,
     recipient,
     network: getConfig().network,
   })
-  // A swap route must also leave the escrow something to swap once the tips and the portal's FPC cut
-  // come out, or the plan throws at submit. That floor is priced live, off the relayer's simulated
-  // gas; the flat $1 stays the direct route's own minimum. A swap the simulation cannot price has no
-  // tip to commit to, so it never validates.
-  const swapMinimumAtomic = swapFloorAtomic(quote)
+  const feeDisplay = withdrawalFeeDisplay(quote)
+  // The typed amount is what lands, so the direct route charges the whole fee on top of it. A swap
+  // escrow takes its remaining fees out of the burn, so only the processor tip is added there.
+  const chargeDisplay = receiveOption.direct ? feeDisplay : tipDisplay
+  // `charged` is the decimal-safe parse, so it is undefined for anything the burn would reject —
+  // and it gates the exact-units comparisons below, which would otherwise throw on bad input.
+  const charged =
+    chargeDisplay !== undefined ? chargedAmount(amount, chargeDisplay, DEFAULT_DECIMALS) : undefined
+  const chargedAtomic = charged !== undefined ? parseUnits(charged, DEFAULT_DECIMALS) : undefined
+  // A swap route must leave the escrow something to swap once the tips and the portal's FPC cut come
+  // out, or the plan throws at submit. That floor is priced live, off the relayer's simulated gas.
+  // The direct route charges its fee on top of the typed amount, so the flat $1 is its whole
+  // minimum. A route that cannot be priced has no fee to charge and no tip to commit to, so it
+  // never validates.
+  const swapMinimumAtomic = receiveOption.direct ? 0n : swapFloorAtomic(quote)
   const minimum = Math.max(1, Number(formatUnits(swapMinimumAtomic, DEFAULT_DECIMALS)))
-  const swapPriced = receiveOption.direct || quote.fee !== undefined
   const valid =
     charged !== undefined &&
     parsed >= 1 &&
     parseUnits(amount, DEFAULT_DECIMALS) > swapMinimumAtomic &&
-    swapPriced
+    quote.fee !== undefined
   // The tip the burn commits to is the one on screen: a swap confirms only off a settled simulation.
   const swapCommit =
     !receiveOption.direct && quote.status === "ready" && quote.fee && quote.estimate
-      ? { relayerTip: quote.fee.relayerTip, ...quote.estimate }
+      ? { relayerTip: quote.fee.swapRelayerTip, ...quote.estimate }
       : undefined
   const confirmable = receiveOption.direct || swapCommit !== undefined
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
   const overspent =
     assetsLoaded &&
     valid &&
-    parseUnits(charged, DEFAULT_DECIMALS) > (walletAsset?.balanceAtomic ?? 0n)
-  const maxAmount = walletAsset
-    ? floorToCents(bigIntMax(walletAsset.balanceAtomic - WITHDRAW_PROCESSOR_TIP, 0n), DEFAULT_DECIMALS)
-    : "0"
+    chargedAtomic !== undefined &&
+    chargedAtomic > (walletAsset?.balanceAtomic ?? 0n)
+  const maxAmount =
+    walletAsset && chargeDisplay !== undefined
+      ? floorToCents(
+          bigIntMax(walletAsset.balanceAtomic - parseUnits(chargeDisplay, DEFAULT_DECIMALS), 0n),
+          DEFAULT_DECIMALS,
+        )
+      : undefined
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const busy = useUserFlowActive()
   const destination = walletName ? `${walletName} · ${shortAddr(recipient)}` : shortAddr(recipient)
-  const feeDisplay = withdrawalFeeDisplay(receiveAsset, quote)
 
   const run = async () => {
     if (!valid) return
@@ -183,9 +201,12 @@ export function WithdrawToWalletModal({
         recipient,
         charged,
         (s) => {
+          // Only here. `submitting` lands after the burn has mined, and the gateway answers a
+          // cancel by dropping the record — past this point that would erase a real withdrawal.
           if (s === "proving" && cancelled.current) throw cancellation
           outcome.updateStage(s)
           setStage(s)
+          advanceProvingSession(s)
         },
         walletName,
         receiveAsset,
@@ -199,7 +220,7 @@ export function WithdrawToWalletModal({
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
       })
       void upsertSavedL1WalletContact({ address: recipient, name: walletName })
-      if (handedOff.current) return
+      // The proof landing is the end of the flow, handed off or not: show what it produced.
       onDone(record)
     } catch (e) {
       if (e === cancellation || isPasskeyCancelled(e)) {
@@ -212,6 +233,8 @@ export function WithdrawToWalletModal({
       showReportableError(e, "withdraw:submit")
       setFailedOnce(true)
       setPhase("confirm")
+    } finally {
+      endProvingSession()
     }
   }
 
@@ -255,8 +278,8 @@ export function WithdrawToWalletModal({
           <b>{valid ? usd(parsed) : "$--"}</b>
         </div>
       )}
-      {/* Only the processor tip is added on top of the typed amount; a swap route's remaining fees
-          come out of the burn, so its figure carries no leading plus. */}
+      {/* The direct route's fee is charged on top of the typed amount; a swap route's comes out of
+          the burn, so its figure carries no leading plus. */}
       <div className="ww-deposit__fact">
         <span>Fee</span>
         <b>
@@ -265,7 +288,15 @@ export function WithdrawToWalletModal({
             : `${receiveOption.direct ? "+" : ""}${usdFigure(feeDisplay)}`}
         </b>
       </div>
-      {!receiveOption.direct && <SwapFeeNote state={quote} amountAtomic={chargedAtomic} />}
+      {receiveOption.direct ? (
+        quote.status === "unavailable" && (
+          <p className="ww-withdraw__warning" role="status">
+            {FEE_UNAVAILABLE_COPY}
+          </p>
+        )
+      ) : (
+        <SwapFeeNote state={quote} amountAtomic={chargedAtomic} />
+      )}
       <hr className="ww-divider" />
       <div className="ww-deposit__fact">
         <span>Total</span>
@@ -275,7 +306,12 @@ export function WithdrawToWalletModal({
   )
 
   return (
-    <Modal variant="bare" label="Withdraw" className="ww-deposit-warning ww-fund" onClose={phase === "working" ? undefined : onClose}>
+    <Modal
+      variant="bare"
+      label="Withdraw"
+      className="ww-deposit-warning ww-fund"
+      onClose={phase === "working" ? undefined : onClose}
+    >
       {phase !== "working" && (
         <>
           <div className="ww-deposit-warning__close">
@@ -290,6 +326,7 @@ export function WithdrawToWalletModal({
             </GradientText>
             <div className="ww-fund__addr">{destination}</div>
           </div>
+          <TeeSignerNotice />
         </>
       )}
 
@@ -319,7 +356,7 @@ export function WithdrawToWalletModal({
                 <button
                   type="button"
                   className="zkm-btn-reset ww-withdraw__paste"
-                  onClick={() => walletAsset && setAmount(maxAmount)}
+                  onClick={() => maxAmount && setAmount(maxAmount)}
                 >
                   MAX
                 </button>
@@ -356,7 +393,7 @@ export function WithdrawToWalletModal({
             {overspent && <span className="ww-pay__error">Balance not enough</span>}
           </div>
           <PrimaryGradientButton
-            title={busy ? "Another transaction in progress…" : ready ? "Confirm Withdrawal" : "Connecting…"}
+            title={busy ? "Another transaction in progress…" : ready ? "Confirm withdrawal" : "Connecting…"}
             isDisabled={!ready || !valid || overspent || !confirmable || busy}
             onClick={run}
             style={{ width: "100%", height: 48 }}

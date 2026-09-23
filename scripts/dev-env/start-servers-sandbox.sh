@@ -129,7 +129,7 @@ CONTRACTS_DIST="$BACKEND_DIR/../contracts/dist/index.js"
 SDK_DIST="$BACKEND_DIR/../sdk/dist/index.js"
 if [ ! -f "$CONTRACTS_DIST" ] || [ ! -f "$SDK_DIST" ]; then
   echo "Building @obsidion/sdk (missing compiled contracts/sdk dist)..."
-  (cd "$BACKEND_DIR" && "${PNPM[@]}" build:sdk)
+  (cd "$REPO_ROOT" && "${PNPM[@]}" build:sdk)
   echo ""
 fi
 
@@ -137,7 +137,7 @@ fi
 CONFIG_LEAF_DIST="$REPO_ROOT/packages/config-client/dist/index.js"
 if [ ! -f "$CONFIG_LEAF_DIST" ]; then
   echo "Building @obsidion/config-client (missing compiled leaf dist)..."
-  (cd "$BACKEND_DIR" && "${PNPM[@]}" build:config-client)
+  (cd "$REPO_ROOT" && "${PNPM[@]}" build:config-client)
   echo ""
 fi
 
@@ -154,6 +154,9 @@ clear_enclave_ports() {
     lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
   done
 }
+if [ "$WITH_ENCLAVE" = "1" ]; then
+  "$REPO_ROOT/scripts/dev-env/seed-bb-crs.sh"
+fi
 if [ "$WITH_ENCLAVE" = "1" ] && [ "${SANDBOX_UP_SERIAL:-0}" != "1" ]; then
   echo "Starting mock TEE/enclave (registers once the chain is ready)..."
   clear_enclave_ports
@@ -417,15 +420,18 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
   fi
 fi
 
-# 6. Oxide relayer — deposits + broadcast L1 operations (swap-on-withdraw escrow deploys)
-# baseline; withdrawals additionally need the registered enclave.
-RELAYER_MODES="deposits,l1-operations"
-if [ "$WITH_ENCLAVE" = "1" ]; then
-  RELAYER_MODES="deposits,withdrawals,l1-operations"
-fi
+# 6. Oxide relayer — broadcast L1 operations (withdrawal completion, swap-on-withdraw escrow
+# deploys). Withdrawal completion needs the registered enclave. The resolver service sweeps deposits.
+RELAYER_MODES="l1-operations"
 # Pin the deposit poll rather than inheriting the upstream default: the e2e sizes its sweep waits
 # against this number, and a wait tuned to a value nobody set silently changes on a vendor bump.
-(cd "$BACKEND_DIR/oxide-relayer" && NETWORK=sandbox OXIDE_RELAYER_MODES="$RELAYER_MODES" \
+(
+  cd "$BACKEND_DIR/oxide-relayer" || exit 1
+  # Shared E2E reserves the deployment owner for coordinated fixture minting.
+  if [ -n "${SANDBOX_RELAYER_PRIVATE_KEY:-}" ]; then
+    export L1_PRIVATE_KEY="$SANDBOX_RELAYER_PRIVATE_KEY"
+  fi
+  NETWORK=sandbox OXIDE_RELAYER_MODES="$RELAYER_MODES" \
   OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS="${OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS:-5000}" \
   "$BACKEND_DIR/oxide-relayer/run.sh") &
 PID_RELAYER=$!

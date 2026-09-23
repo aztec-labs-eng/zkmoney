@@ -1,9 +1,11 @@
 import {
   isBridgeActivityItem,
+  withdrawalAmounts,
   type ActivityItem,
   type BridgeActivityItem,
   type WithdrawalRecord,
 } from "../bridge"
+import { depositAmounts } from "../deposits/depositAmounts"
 import type { SIPADepositPhase, WithdrawalPhase } from "@obsidion/core/types"
 import { isUnfundedSipaDeposit, type SIPADepositRecord } from "../deposits/SIPADepositStore"
 import { AppNotificationStore } from "./AppNotificationStore"
@@ -97,7 +99,7 @@ function inflightInput(item: BridgeActivityItem, label: string): CreateAppNotifi
         ? "Paylink withdrawal in progress"
         : "Withdrawal in progress"
       : "Deposit in progress",
-    description: `${amountLabel(item.record)} · ${label}`,
+    description: `${amountLabel(item)} · ${label}`,
     timestampMs: item.record.startTime,
     systemIcon: withdrawal ? "arrow.up.right" : "arrow.down.left",
     severity: "info",
@@ -121,10 +123,24 @@ function notificationTimestamp(item: BridgeActivityItem): number | undefined {
   return item.record.endTime
 }
 
-/** `99.73 USDC` — at cents like the activity row; a sweep is stamped at the pool token's full precision. */
-function amountLabel(record: SIPADepositRecord | WithdrawalRecord): string {
-  const cents = formatUnits(parseUnits(record.amount, AMOUNT_MAX_DECIMALS), AMOUNT_MAX_DECIMALS)
-  return `${cents} ${record.tokenSymbol}`
+/**
+ * The figure the push names. A withdrawal names the burn, the same figure its activity row carries;
+ * a deposit names what credits the balance once the fee has come off.
+ */
+function amountLabel(item: BridgeActivityItem): string {
+  const amount = item.kind === "bridge.withdrawal" ? item.record.amount : depositFigure(item.record)
+  // At cents like the activity row; a sweep is stamped at the pool token's full precision.
+  const cents = formatUnits(parseUnits(amount, AMOUNT_MAX_DECIMALS), AMOUNT_MAX_DECIMALS)
+  return `${cents} ${item.record.tokenSymbol}`
+}
+
+/**
+ * Net, except for a recovery: `recoverERC20` returns the whole balance with no fee taken, so its
+ * gross is the figure.
+ */
+function depositFigure(record: SIPADepositRecord): string {
+  const amounts = depositAmounts(record)
+  return record.phase === "recovered" ? amounts.grossDisplay : amounts.netDisplay
 }
 
 function targetForItem(item: BridgeActivityItem): BridgeNotificationTarget {
@@ -156,12 +172,13 @@ function titleForItem(item: BridgeActivityItem, phase: TerminalBridgePhase): str
 
 function descriptionForItem(item: BridgeActivityItem, phase: TerminalBridgePhase): string {
   if (phase === "done") {
+    const amountDisplay = amountLabel(item)
     if (item.record.phase === "recovered") {
-      return `${amountLabel(item.record)} returned to your wallet`
+      return `${amountDisplay} returned to your wallet`
     }
     return item.kind === "bridge.withdrawal"
-      ? `${amountLabel(item.record)} sent to L1`
-      : `${amountLabel(item.record)} arrived`
+      ? `${amountDisplay} sent to L1`
+      : `${amountDisplay} arrived`
   }
   return item.record.error ?? "Tap to view details"
 }

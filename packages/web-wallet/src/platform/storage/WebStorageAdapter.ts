@@ -82,5 +82,12 @@ export class WebStorageAdapter implements IStorageAdapter {
   }
 }
 
+/** Whether this browser holds any account-scoped key for `storageId`. */
+export function holdsAccountRecords(storageId: string): boolean {
+  if (typeof localStorage === "undefined") return false
+  const prefix = `${WEB_STORAGE_PREFIX}${storageId}.`
+  return Object.keys(localStorage).some((key) => key.startsWith(prefix))
+}
+
 /** The app-wide adapter instance — one set of storage-event listeners, no per-call allocation. */
 export const webStorage = new WebStorageAdapter()

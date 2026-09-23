@@ -67,16 +67,25 @@ Routes:
 - `/api/auth/*` — Better Auth. The ones the front end uses: `POST /api/auth/siwe/nonce`,
   `POST /api/auth/siwe/verify` (the campaign account sign-in, `src/registration/campaignAccount.ts`
   — a locally-held, passkey-derived key signs a Sign-In-with-Ethereum message; no injected wallet,
-  no OAuth redirect), `GET /api/auth/get-session`, `POST /api/auth/sign-out`. No email is
+  no OAuth redirect), `POST /api/auth/wallet-session` (the signed-in return leg of a wallet
+  sign-in, see "Sign in" below: a personal-sign over `lib/walletSession.ts`'s preimage by the
+  bootstrap key opens the same session for a key the campaign knows; 404 for one it never saw, 401
+  for a bad or stale signature or a `state` already used), `GET /api/auth/get-session`,
+  `POST /api/auth/sign-out`. No email is
   collected, so Better Auth's required unique account identifier is synthetic
   (`<address>@wallet.invalid`, `emailDomainName` in `createCampaignSiwePlugin`, in the
   `sign_in_identifier` column); the `email` column holds the user-entered notification contact
   email (`contactEmail` in the API, set by the "Add your email" modal via
   `POST /api/auth/update-user`) and stays NULL until then. The picked name lands in the `handle`
-  column the same way, once `/api/registration/reserve` clears it (see "Registration" below).
+  column when `/api/registration/reserve` clears it (see "Registration" below); `update-user` may
+  only restate that bound handle.
 - `POST /api/registration/reserve` — reserves a name through the claim server
   (`packages/backend/account-service`), proxied so the browser never dials its port-5060 origin
-  directly (`src/api/registration.ts`).
+  directly (`src/api/registration.ts`). On a 200 it binds the handle to the caller's user, stamps
+  the reservation window, and credits the caller's inviter (see "Invite links" below).
+- `POST /api/registration/reservation` — records a reservation the claim server holds but the
+  campaign never wrote (a 200 whose recording failed), from the claim server's own ledger
+  (`POST /domain/reservation`, signed by the same key) and without another claim.
 - `GET /api/invites/mine`, `GET /invite/:code` — invite links (see "Invite links" below).
 - `GET /api/admission` (the admission state: queue position, or granted), `POST /api/actions/:action` — reward actions (see "Reward actions" below). The signed-in client fetches admission immediately, refreshes when a visible tab regains focus after at least one minute, and uses a jittered 5–10 minute fallback while visible; polling stops once access is granted.
 
@@ -98,9 +107,10 @@ SQL files under `migrations/{postgres,sqlite}/`, generated with Better Auth's ow
 compiler (`getMigrations().compileMigrations()`) and applied in filename order by
 `src/api/migrate.ts`, which records applied files in `schema_migrations`. Beyond the Better Auth
 core tables, the user record carries a `handle` column (the picked name, registration-fee.md
-Campaign; the front end derives the payment tag from it, client-settable via `update-user` once
-`/api/registration/reserve` clears it) and the eligibility/invite-attribution flags the update hook
-rejects client writes to. The `walletAddress` table (Better Auth's `siwe` plugin schema) holds the
+Campaign; the front end derives the payment tag from it, bound by `/api/registration/reserve` on
+the claim server's 200 and only restatable via `update-user`), the reservation stamps
+(`reserved_at`, `reservation_ends_at`, migration 0019) and the eligibility/invite-attribution flags
+the update hook rejects client writes to. The `walletAddress` table (Better Auth's `siwe` plugin schema) holds the
 signed-in address; Column names are snake_case throughout while the API keys
 stay camelCase: `authSchemaOptions` in `src/api/auth.ts` holds the mapping (`fields` for better-auth
 core fields, `fieldName` for our additions) and must accompany every `getMigrations` call —
@@ -172,8 +182,9 @@ hand-off), so the campaign anchors the choice on its own record of the signup: i
 endpoint (`POST /api/admission/verify`, signed with each candidate's bootstrap key) which candidate
 it has seen, and signs in as that one. No candidate known is a refusal, never a fresh identity — a
 wallet-created passkey that never signed up here cannot enter until the campaign gains a Registry
-anchor. The name-binding write (`update-user`) carries the selected key's address and the server
-refuses it if the shared session cookie has since moved to another key.
+anchor. The name-confirming write (`update-user`) carries the selected key's address and the server
+refuses it if the shared session cookie has since moved to another key, or if the handle is not
+the one the reserve proxy bound.
 
 **Reserving a name** (`src/registration/accountServiceClient.ts`) calls the claim server's
 `/domain/sign` (`packages/backend/account-service`) through this app's own
@@ -184,11 +195,21 @@ identity's bootstrap EOA (`GET /domain/account`, proxied as `/api/registration/a
 same factory the wallet claims with. The claim ledger keys on (keyId, name) and refuses a repeat
 under a different address while the claim is live (`claim_conflict`, for the whole validity
 window), so binding the wallet's own subject is what lets the wallet's later `/domain/sign` replay
-this claim instead of being refused. A successful reservation returns a real signed `NameClaim`
-(plus a waiver when the
-"first 500 free" cap has room); the response's blocked/reserved-by-another/rate-limited cases map to
-Register's taken/blocked/retry steps via `isNameBlocked`/`isNameReserved`/`isTransientConflict`/
-`isRateLimited`.
+this claim instead of being refused. The reserve body also carries the bare `handle`; the proxy
+checks it is the name the `nameHash` commits to (under `VITE_ENS_DOMAIN`) and, on a 200, binds it to
+the user who signs in with that key (`src/api/reservations.ts`) along with the reservation window
+(the claim server's `hold.deadline` when it reports one, else `RESERVATION_HOLD_DAYS` from now). A
+successful reservation returns a real signed `NameClaim` (plus a waiver when the "first 500 free"
+cap has room); the response's blocked/reserved-by-another/rate-limited cases map to Register's
+taken/blocked/retry steps via `isNameBlocked`/`isNameReserved`/`isTransientConflict`/
+`isRateLimited`. The claim server's 200 is relayed even when the campaign fails to record it, since
+a retry would spend a claim attempt on a name the claim server already holds; the name-confirming
+write then finds no bound handle (409) and the client recovers the record through
+`POST /api/registration/reservation` (`recoverReservation`), which binds the handle only when the
+claim server holds the name for the key with a signed claim (`issued`, stamped on the hold itself
+so it outlives the claim row, and carrying the hold's end so the record ends when the claim
+server's hold does; a hold whose sign failed is listed but not issued, and stays pending), and
+saves once more.
 
 **Hand-off** (`src/registration/handoff.ts`) is a plain deep link, `<wallet origin>/claim/<handle>`
 — the wallet's existing signup wizard (`OnboardingScreen`, `/claim/:handle`). The wallet asserts the
@@ -199,29 +220,34 @@ shared credential is the link.
 
 **Bridge** (`src/registration/walletBridge.ts`): the completion screens also mount a hidden frame of
 the wallet's `/bridge.html` while this page still holds the identity it derived, and the hand-off
-click posts the passkey's public key and the derived master-key candidate into it (`postMessage`,
-targeted at the wallet origin only) before opening the wallet, so the wallet enters without a second
-passkey prompt. The material never touches this origin's storage or the URL; a reloaded screen has
-none and posts nothing. The wallet accepts the frame only from the campaign origin it was built with
+click posts the passkey's public key, the derived master-key candidates and, when the creation
+reported them, the passkey's transports into it (`postMessage`, targeted at the wallet origin only)
+before opening the wallet, so the wallet enters without a second passkey prompt and records how the
+passkey is reached before its first signature. The master-key candidates never touch this origin's
+storage or the URL (the public key and transports live on the stored passkey hint, and the public
+key also rides the deep link); a reloaded screen holds no candidates and posts nothing. The wallet accepts the frame only from the campaign origin it was built with
 (`VITE_CAMPAIGN_URL`, web-wallet) and answers with an ack the campaign never waits for, so a wallet
 without the page, or one built for another campaign, degrades to the deep link above. So does every WebKit browser (Safari, all of iOS): WebKit gives a cross-origin frame storage keyed on the top-level origin, so the wallet tab never sees the write. Accepted for now.
 
 ## Eligibility
 
 Private proof that a user controls a past zk.money address (category 1) or an Aztec token sale
-address (category 2). One Poseidon2 Merkle tree (depth 16) commits every eligible pair as a leaf
+address (category 2). One Poseidon2 Merkle tree (depth 19) commits every eligible pair as a leaf
 `H(category, address)`; the pieces:
 
 - `lib/eligibility/` — shared constants (`ELIGIBLE_ADDRESS_CATEGORY_ID`, `TREE_DEPTH`,
   `ZERO_LEAF`, `SIGN_MESSAGE`), the Merkle tree implementation (`imt.ts`), the tree builder
-  (`tree.ts`, leaves sorted ascending by value), `local-check.ts` (`EligibilityChecker`: instant
-  membership + Merkle paths over a downloaded tree), and `prover/` (witness building from the
+  (`tree.ts`, leaves sorted ascending by value), `wire.ts` (the served form: leaf hashes packed as
+  32-byte big-endian field elements, the path they are served at, and the binary search over them),
+  `local-check.ts`
+  (`EligibilityChecker`: instant membership + Merkle paths over a downloaded tree),
+  `layer-cache.ts` (the IndexedDB cache of hashed layers), and `prover/` (witness building from the
   wallet signature, the Poseidon2 nullifier, and UltraHonk proving/verification with bb.js;
   `worker.ts` runs proving in a Web Worker, single-threaded WASM so no cross-origin isolation is
   needed). `circuit/eligibility.json` is the compiled artifact both proving and verification load;
   regenerate it with `pnpm build:circuit` after any circuit change.
-- `scripts/generate-eligible-address-tree.ts` — builds the serialised tree JSON from
-  one-address-per-line lists (blank lines and `#` comments allowed):
+- `scripts/generate-eligible-address-tree.ts` — cuts a new trust anchor from one-address-per-line
+  lists (blank lines and `#` comments allowed):
 
   ```shell
   pnpm generate:eligibility-tree \
@@ -231,21 +257,41 @@ address (category 2). One Poseidon2 Merkle tree (depth 16) commits every eligibl
   ```
 
   Relative paths resolve against the directory pnpm was invoked from. The output path above is the
-  canonical committed location: the server imports that file as its trust anchor and serves it to
-  clients, so regenerating it and redeploying rotates the one valid root everywhere at once. Re-run
-  after removing an address (e.g. a leaked key). The committed tree is currently built from the
-  `data/*.sample.txt` fixtures (well-known dev keys, incl. private key 0x11..11 in both lists and
-  Hardhat #0/#1 in one each); swap in the real lists before launch.
+  canonical committed location, and the file is small: the root, the leaf count and the hash name,
+  no address and no leaves. It is the one root the API accepts proofs against, so regenerating it
+  and redeploying rotates that root. Re-run after removing an address (e.g. a leaked key). It is
+  currently cut from the `data/*.sample.txt` fixtures (well-known dev keys, incl. private key
+  0x11..11 in both lists and Hardhat #0/#1 in one each); cut it from the real lists before launch.
+
+- `scripts/lib/eligibility-artifact.ts` — the leaf hashes themselves, generated into
+  `public/eligibility/<root>.bin` (gitignored) while the Vite config resolves, so `vite dev`, a
+  preview and production all serve the one path the client asks for. The lists come from
+  `ELIGIBILITY_ZKMONEY_ADDRESSES` and `ELIGIBILITY_TOKEN_SALE_ADDRESSES` (exported to the build, not
+  read from `.env`), each defaulting to its committed sample, so dev, CI and previews build the
+  20-leaf sample with no setup while a production build points the variables at the real lists. **A build whose lists do not hash to the
+  committed root fails there**, naming both roots: that is what keeps the served bytes and the root
+  proofs are checked against from drifting apart.
+
+  Why static and not an endpoint: the client downloads `leafCount × 32` bytes, 11.2 MB for the
+  348,996-leaf production list, and `/api/*` reaches a Lambda through API Gateway, whose response
+  caps at 6 MB (less, since a binary body is base64-expanded first). Static assets skip the Lambda
+  on both hosting paths — Vercel serves `dist/`, and the CloudFront viewer-request function sends
+  everything that is not `/api/*` or `/invite/*` to S3 — and naming the file by its root makes it
+  immutable, so both paths cache it for a year. The trust anchor is unaffected: the root still comes
+  from `/api/eligibility/root`, and the client still refuses bytes that do not reproduce it.
 
 - `circuits/eligibility/` — the Noir circuit (own README), one (category, address) per proof. The
   backend consumes only its public interface: `merkle_root`, `category`, `nullifier`.
 
-**Verify flow (the "Past zk.money user" / "$AZTEC sale participant" modals).** The client downloads
-the tree at app start (`prefetchEligibilityTree()` in `src/main.tsx`, idle-scheduled off the first
-paint) and hashes its Merkle layers in a dedicated worker (`lib/eligibility/tree-worker.ts`,
-seconds of Poseidon2 at production tree sizes that must not jank the UI thread); the finished
-checker is cached for the session, so by the time a verify modal opens, address checks answer
-instantly with zero network activity, visibly client-side. Every check is local: pasting an
+**Verify flow (the "Past zk.money user" / "$AZTEC sale participant" modals).** The client asks `GET
+/api/eligibility/root` for the current root and downloads `/eligibility/<root>.bin` at app start
+(`prefetchEligibilityTree()` in `src/main.tsx`, idle-scheduled off the first paint), then hashes its Merkle layers in a dedicated worker
+(`lib/eligibility/tree-worker.ts`, over a minute of Poseidon2 at production tree sizes that must
+not jank the UI thread); the layers are kept in IndexedDB keyed by the root
+(`lib/eligibility/layer-cache.ts`), so a returning device skips the build and a rotated root misses
+and rebuilds. The checker is handed out only once those layers reproduce the published root; from
+then on a lookup is one Poseidon2 hash and a binary search over the sorted hashes, so a verify modal
+answers instantly, with zero network activity, visibly client-side. Every check is local: pasting an
 address, or connecting a wallet (Reown AppKit over WalletConnect; the connected address auto-fills
 the same field), answers instantly from the tree, and the address never reaches our servers. An
 address eligible only for the other flow gets a "This address is eligible as a X. Click here to
@@ -259,7 +305,7 @@ at the fetch/sendBeacon layer, and wagmi state persists in localStorage, never c
 address can't ride along on authenticated same-origin requests. The dev-panel knobs still force
 lookup/sign outcomes for UI testing; their default values run this real path.
 
-**Endpoints.** `GET /api/eligibility/tree` (public) serves the committed tree. `POST
+**Endpoints.** The leaf hashes are a static file, not an endpoint (above). `POST
 /api/eligibility/claim` (session required) rebuilds the public inputs from the server's own root +
 the claimed category + the submitted nullifier, verifies the proof with bb.js, and inserts into
 `eligibility_claim` (migration 0003) where `(category, nullifier)` is unique: a replay still
@@ -276,13 +322,13 @@ first deploy with this stack, confirm a real claim round-trips against the deplo
 
 ## Reward actions
 
-Point-earning things a user has done, one `reward_action` row each; the queue position function factors the sum of a user's points into their spot. The catalogue lives in `reward_action_type` (seeded by migration 0005, managed by us) and is mirrored in `lib/rewards/constants.ts`; `tests/rewards.test.ts` fails if the two drift. Types: share your tag on X, follow us on X, past zk.money user, Aztec token sale participant, enable web push notifications, add email address, invite link sign up.
+Point-earning things a user has done, one `reward_action` row each; the queue position function factors the sum of a user's points into their spot. The catalogue lives in `reward_action_type` (seeded by migration 0005, managed by us) and is mirrored in `lib/rewards/constants.ts`; `tests/rewards.test.ts` fails if the two drift. Types: share your tag on X, follow us on X, past zk.money user, Aztec token sale participant, enable web push notifications, add email address, invited friend reserved a tag.
 
 Awarding is idempotent everywhere: the dedupe unique index on `(user, type, invited-user)` makes a repeat award a no-op, so no caller checks first. Rows deliberately inline associated data (the email address for add-email, the invited user's id and handle for invite-signup) so the table reads without joins. How each type gets awarded:
 
 - **Verified proofs** — the eligibility claim endpoint awards past-zkmoney-user / aztec-token-sale-participant alongside the user flags.
 - **add-email** — the Better Auth `user.update` after-hook in `src/api/auth.ts` fires when `contactEmail` is saved.
-- **invite-signup** — sign-up attribution (below) awards the inviter, with the new user inlined.
+- **invite-signup** — an invited user's first reservation (below) awards the inviter, with the invited user inlined.
 - **share-tag-on-x, enable-push-notifications** — client-asserted via `POST /api/actions/:action` (whitelist in `lib/rewards/constants.ts`); the share award trusts the compose click until the X post-verification job (ULT-453) lands, and follow-on-x is seeded but not yet awardable for the same reason.
 
 `GET /api/admission` (session) returns the user's admission state: `{ "status": "queued", "queuePosition": N }` until an operator grants access (`access_granted_at` on the `user` row, set by operators and never through the API), then `{ "status": "granted", "queuePosition": null }`. Sign-up rank is computed over every user and granted rows drop out afterwards, so a grant closes the gap without reordering anyone. Once signed in the app fetches it (the boot splash holds until it answers, so a granted user never sees the queue hub) and re-polls every 30 s (`src/state/useAdmission.ts`); a `granted` answer swaps the queue hub for the "You're in!" screen and stops the poll. The action rows and point values stay server-side (`listRewardActions` in `src/api/rewards.ts`) until a UI consumes them.
@@ -301,13 +347,15 @@ pnpm push:broadcast -- --title "You're in" --url / --handles <handles printed by
 
 ## Invite links
 
-Opaque short links that attribute where a sign-up came from: `invite.zk.money/k7mv2xq` in deployed environments (dedicated domain via `INVITE_LINK_BASE_URL`; the edge middleware in `middleware.ts` rewrites `<invite-host>/<code>` to the AWS API's `/invite/<code>` landing page via `CAMPAIGN_API_ORIGIN`), `http://localhost:3000/invite/k7mv2xq` locally (path flavor, served by the in-process dev backend; deployed app origins proxy it through the `vercel.ts` rewrite). Codes are 7 chars from a 27-symbol alphabet (consonants minus l, digits 2-9: no vowels so codes can't spell words, no 0/1/l ambiguity, ~10.5 billion possibilities), generated with rejection sampling in `src/api/invites.ts`.
+Opaque short links that attribute where a sign-up came from: `invite.zk.money/k7mv2xq` in deployed environments (dedicated domain via `INVITE_LINK_BASE_URL`; the edge middleware in `middleware.ts` rewrites `<invite-host>/<code>` to the AWS API's `/invite/<code>` landing page via `CAMPAIGN_API_ORIGIN`), `http://localhost:3000/invite/k7mv2xq` locally (path flavor, served by the in-process dev backend; deployed app origins proxy it through the `vercel.ts` rewrite). Codes are 7 chars from a 27-symbol alphabet (consonants minus l, digits 2-9: no vowels so codes can't spell words, no 0/1/l ambiguity, ~10.5 billion possibilities), generated with rejection sampling in `src/api/invites.ts`. The share surfaces hand out the tag form instead, `invite.zk.money/@alice` (`tagInviteUrl` in `src/invites.ts`; `/invite/@alice` in the path flavor): the landing page resolves `@<tag>` to the owner's general-invite link, so attribution still rides the coded cookie. The `@` prefix is what tells the two forms apart — a 7-char tag with no vowels is also a valid code, so a bare segment is always read as a code and a prefixed one always as a tag, and coded links already shared keep working. Both edges (`middleware.ts` and the CloudFront function in `iac/launch-campaign/function/viewer-request.js.tftpl`) route both forms; `tests/cloudfront-function.test.ts` and `tests/invites.test.ts` drive them.
 
 Every user gets two links at sign-up (created lazily by `GET /api/invites/mine` for accounts that predate the feature), one per source type: `share-tag-on-x` (pre-filled into the share-on-X compose) and `general-invite` (the copyable link + share sheet). Both carry the same OG card. The `invite_link.user_id` column is nullable so we can mint bot-issued links that attribute to us rather than a user.
 
 **OG cards.** One 1200x630 image per handle, generated by the xAI Imagine edit endpoint from the base template `lib/invite/og-template.png` (currently a placeholder; replace with the designed card) with the handle spliced into `OG_IMAGE_PROMPT` (`lib/invite/constants.ts`), stored in S3 under `og/<handle>.png` and public-read (previews fetch og:image unauthenticated). Generation is ensure-style: S3 is checked first, so a handle is only ever generated once. Sign-up generates inline, blocking the OAuth callback up to 15s so the card exists the moment the redirect lands; past the cap (or on failure) the work moves off-request (`BackgroundTasks`, a Lambda self-invocation in deployed environments) and the invites poll re-ensures. The bucket per environment (separate AWS accounts for dev/staging/prod) is provisioned by `iac/launch-campaign`; the deployed API writes with its Lambda role (no static keys), while the writer IAM user remains for anything running outside AWS; the iac README maps the Terraform outputs onto the `OG_IMAGE_*` / `XAI_*` env vars. Unset env just disables cards, never the deploy. Local dev without a bucket falls back to a disk store: cards land in `.data/og-images` and `GET /api/og-images/<key>` serves them, so `XAI_API_KEY` alone is enough to see real cards locally (deployed environments never use the disk; serverless filesystems are ephemeral). The whole pipeline logs through the debug package under the `zkmoney` namespace: `DEBUG=zkmoney pnpm dev` shows scheduling, template load, the xAI round trip with timing, and the store writes.
 
-**Visits and attribution.** `GET /invite/:code` records an `invite_link_visit` row (ip, user agent, referer, accept-language, the edge's geo headers: CloudFront's, else Vercel's), sets the `lcw_invite` cookie (Domain from `INVITE_COOKIE_DOMAIN` so it spans invite.zk.money → zk.money; the redirect also carries `?invite=<code>`, which the app re-sets first-party as a fallback), and serves an HTML page whose OG tags carry the link's card, with an instant redirect to the site for humans. On first sign-up the Better Auth `user.create` after-hook reads that cookie and attributes: `referred_by_invite_code` on the new user row (denormalised for easy reading), an `invite_referral` row referencing both users, the invite-signup reward for the inviter, and a bump to the inviter's per-source-type tally on their own user row (`invite_count_general` / `invite_count_share_on_x`, migration 0007, both starting at 0), so sign-up counts read directly off the user record without joins. The invited-user unique key means a user is attributable exactly once, ever; later sign-ins re-attribute nothing. Migration 0006 holds the tables.
+**Visits and attribution.** `GET /invite/:code` records an `invite_link_visit` row (ip, user agent, referer, accept-language, the edge's geo headers: CloudFront's, else Vercel's), sets the `lcw_invite` cookie (Domain from `INVITE_COOKIE_DOMAIN` so it spans invite.zk.money → zk.money; the redirect also carries `?invite=<code>`, which the app re-sets first-party as a fallback), and serves an HTML page whose OG tags carry the link's card, with an instant redirect to the site for humans. On first sign-up the Better Auth `user.create` after-hook reads that cookie and records the referral: `referred_by_invite_code` on the new user row (denormalised for easy reading) and a pending `invite_referral` row referencing both users. The invited-user unique key means a user is attributable exactly once, ever; later sign-ins re-attribute nothing. Migration 0006 holds the tables.
+
+**Credit.** The inviter earns the referral when the invited user reserves a tag, not when they sign in: a reserve that the claim server refuses (taken, blocked, rate-limited) or that never happens adds nothing. On a `/api/registration/reserve` 200, `confirmReferral` (`src/api/invites.ts`) stamps `invite_referral.reserved_at` where it is still null, and only when that touches a row bumps the inviter's per-source-type tally on their own user row (`invite_count_general` / `invite_count_share_on_x`, migration 0007, both starting at 0) and awards the invite-signup reward — once per invitee for life, whatever they reserve later. All of it commits with the handle binding in one transaction; migration 0019 recomputes the tallies from reserved referrals, so a friend counted at sign-in who never reserved is counted once, when they do. `FRIENDS_FOR_FREE_TAG` credited referrals put the inviter in the invites camp (`src/api/campaignStatus.ts`), which pushes their entitlement to account-service inside the invitee's request, bounded by `entitlementsTimeoutMs` so a silent claim server cannot hold the invitee's reserve; the push is retried on the inviter's next poll. The inviter's next `/domain/sign` from the wallet then quotes the reduced schedule without them visiting the campaign. Nothing revokes a credit when a friend's hold lapses. `GET /api/admission` returns the credited count as `friendsReserved`, which the queue screens count against `FRIENDS_FOR_FREE_TAG`.
 
 ## Web push
 
@@ -329,7 +377,7 @@ The waitlist funnel reports through **identifier-free pings** (`src/lib/metrics.
 
 **Environments.** See [Metrics environments](../../docs/analytics/environments.md). Wallet and campaign share a project within each environment. All pre-release history stays in the existing staging project; production uses its own capture token and project.
 
-**Transport.** zkmoney-api ingest 401s without `x-metrics-key`, which a public bundle cannot hold, so pings ride the wallet CDN's `/svc/usage` proxy (key stamped server-side): a CORS-simple `text/plain` POST whose response is unreadable cross-origin — fire-and-forget by construction. Only the prod tier reports through the prod wallet origin; staging, previews, and local dev all land in staging (`VITE_ZKMONEY_API_URL` overrides both, e.g. for a local zkmoney-api). Events land in the shared `events` table as platform `campaign-web` and forward to the shared PostHog project under zkmoney-api's `FORWARDED_EVENTS`/`FORWARDED_PROPS` allowlists — a new event or prop must be added there in the same change or the PostHog copy silently drops it.
+**Transport.** zkmoney-api ingest requires `x-metrics-key`, which a public bundle cannot hold, so pings use the wallet CDN's `/svc/usage` proxy (key added server-side): a CORS-simple `text/plain` POST whose response is unreadable cross-origin — fire-and-forget by construction. Only the prod tier reports through the prod wallet origin; staging, previews, and local dev all land in staging (`VITE_ZKMONEY_API_URL` overrides both, e.g. for a local zkmoney-api). Only `POST /svc/usage/events` and `POST /svc/usage/error-reports` on the exact wallet hostname bypass page basic auth; wallet and preview pages remain protected. See the [delivery diagnostic and stored-event checks](../../docs/analytics/environments.md#campaign-delivery-diagnostic) before calling a rollout verified. Events land in the shared `events` table as platform `campaign-web` and forward to the shared PostHog project under zkmoney-api's `FORWARDED_EVENTS`/`FORWARDED_PROPS` allowlists — a new event or prop must be added there in the same change or the PostHog copy silently drops it.
 
 **Traffic sources (the ULT-438 taxonomy, re-targeted at the shipped app).** Every landing view and every signup is attributable to its acquisition channel, in aggregate. The vocabulary is closed (`lib/traffic-source/constants.ts`): `email` (Aztec Foundation email campaign), `x-post` (organic X posts, all variants; also the referrer fallback for x.com / twitter.com / t.co arrivals), `x-ads` (paid X ads), `invite` (invite-share landings, also inferred from the `?invite=` arrival), `direct` (everything else — an out-of-vocabulary `utm_source` counts as direct, never as itself). **Minting rule:** campaign links must carry `?utm_source=<one of these values>`, exactly; marketing mints per-channel links against this list, and a channel that needs splitting further gets a new vocabulary value in a PR, not an ad-hoc string. On landing, `src/lib/trafficSource.ts` resolves the channel (fresh utm_source → invite arrival → X referrer → stored cookie → direct), strips `utm_source` from the URL, and — for tagged arrivals — sets the first-party `lcw_src` cookie (30 days, SameSite=Lax, the `lcw_invite` pattern). The sign-up hook persists it to `user.signup_source` (migration 0015) beside `referred_by_invite_code`; invite attribution itself is untouched. The channel rides as the `source` prop on `campaign_landing_view` (and on the forwarded `campaign_signup` fact); raw referrer URLs and full query strings are never stored or forwarded.
 
@@ -379,6 +427,7 @@ The Vercel preview job is retired by this flow. Vercel-specific package code, DN
 
 - **Landing** (`src/screens/Landing.tsx`): hero + blinking "EARLY ACCESS OPEN" badge + live rolling
   24h join counter. The CTA opens **Register** (below), a modal over the landing page, no redirect.
+- **Sign in** (`src/registration/handoff.ts`, `walletSignIn.ts`, `signedOut.ts`): the campaign signs nobody in itself. Every "Sign in" (the header pill, the landing microcopy, the tag sheet, the verified screen) mints an intent `state` this tab keeps in sessionStorage and opens the wallet's `/enter?campaign=<state>`. A named account enters the wallet. A nameless one — a reservation owner — is sent back to `/#signin=<proof>` with the bootstrap key's signature over `(address, state, timestamp)`; `WalletSignInGate` (`src/screens/WalletSignIn.tsx`) holds the shell, refuses a return whose `state` is not this tab's (a crafted link signs nobody in) and posts the proof from this origin to `POST /api/auth/wallet-session`, which opens the session the reservation screens need. A key the campaign never saw is told to choose a tag; an expired or reused proof is told to sign in again; a request that did not answer keeps the same proof for a retry. Signing out of the wallet lands on `/?signedout=1`: `SigningOutGate` (`src/screens/SigningOut.tsx`) holds the shell. The marker is public (any site can send a visitor there), so a browser holding a campaign session is asked "Sign out of the waitlist?" first, with nothing cleared or sent until the user confirms; "Stay signed in" strips the marker and mounts the shell with the session intact, and a browser holding no session goes straight on with no request. On confirmation the gate clears the joined flag, the completion state and the session marker before anything paints, shows "Signing you out…", and mounts the shell only once `POST /api/auth/sign-out` answered 2xx; a refusal, a rejected request or a 10 s timeout holds a retry sheet with the marker kept, so a reload asks again, and "Continue anyway" mounts a shell that reads no session.
 - **Register** (`src/screens/Register.tsx`, registration-fee.md Campaign): pick a name, reserve it
   through the claim server, hand off to the wallet. Submitting creates the campaign account (a
   passkey-backed identity signed in via Better Auth's `siwe` plugin, replacing Sign in with X — see
@@ -470,15 +519,9 @@ completed actions that nothing tracks. Until the real services land
 
 Basic auth is an edge-only pre-launch curtain: Vercel reads `BASIC_AUTH_USER`/`BASIC_AUTH_PASS`, and CloudFront reads its KVS `basic-auth` key. Vercel credential changes require redeployment. Separately, API Gateway and the app require the edge origin stamp; direct API calls without it are rejected. Better Auth sessions still protect user operations. Local `pnpm dev` runs without the edge curtain and may omit the origin secret.
 
-Two things stay reachable without credentials while the gate is on. The wallet's admission check,
-`POST /api/admission/verify` (every method, so the CORS preflight passes): the wallet calls it
-cross-origin on each campaign hand-off and cannot answer a 401, and the route is cookie-free and
-signature-authenticated. And shared invite links
-(`isPublicInvitePath` in `lib/basicAuth.ts`): the invite landing page (`/invite/:code`, the legacy
-`/api/invite-visit/:code`, and the dedicated invite domain's `/<code>` flavor) plus the OG card
-images it references (`/og.png` and the dev-only `/api/og-images/*`). Link-preview crawlers
-(Slack, iMessage, X) fetch those anonymously, and a 401 would kill the card. Everything else,
-including the SPA the landing redirects to, still pays the gate.
+A browser is prompted once, not once per session. Browsers forget basic-auth credentials when they quit, so both edges answer a header login with a one-year `__Host-basic-auth` cookie (`HttpOnly`, a SHA-256 of the credentials) and accept that cookie in place of the header: `gateBasicAuth` in `lib/basicAuth.ts` on Vercel, the viewer-request/viewer-response function pair in `iac/launch-campaign/function` on CloudFront. The cookie is only compared while the curtain is up, so removing the curtain (unset `BASIC_AUTH_USER`, or `basic_auth_required = false` with the KVS key deleted) works exactly as before, and changing the credentials revokes every remembered browser. It is host-only: the site, each preview host and the invite domain each remember their own login. The query-param hatch below issues no cookie.
+
+Two things stay reachable without credentials while the gate is on. The wallet's admission check, `POST /api/admission/verify` (every method, so the CORS preflight passes): the wallet calls it cross-origin on each campaign hand-off and cannot answer a 401, and the route is cookie-free and signature-authenticated. And the OG card images (`/og.png` and the dev-only `/api/og-images/*`): link-preview crawlers (Slack, iMessage, X) fetch those anonymously, and a 401 would prevent the image from loading. Invite landing pages pay the gate in every flavor — `/invite/:code`, the legacy `/api/invite-visit/:code`, and the dedicated invite domain's `/<code>` — so link previews intentionally remain unavailable until the curtain is removed at launch. Everything else, including the SPA the landing redirects to, also pays the gate.
 
 The root landing page (`/` exactly) additionally accepts the credentials as query params:
 `/?user=<BASIC_AUTH_USER>&pass=<BASIC_AUTH_PASS>` renders without the header, so the landing

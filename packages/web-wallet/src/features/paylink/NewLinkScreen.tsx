@@ -1,7 +1,7 @@
 import { Modal } from "../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useBalance, parseEscrowAmount } from "@obsidion/front-core"
+import { useBalance, parseEscrowAmount, TxInFlightError } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { PAYLINK_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
@@ -26,6 +26,7 @@ import {
 } from "./sponsoredPaylink"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 import { PayModalChrome } from "../../ui/PayModalChrome"
+import { TeeSignerNotice } from "../../ui/TeeSignerNotice"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { useUserFlowActive } from "../provingGate"
 import { amountError, decimalInput, floorToCents, parseAmount, usd } from "../../ui/format"
@@ -175,6 +176,14 @@ export function NewLinkScreen() {
         setPhase("confirm")
         return
       }
+      // Reached the node: the chain settles the row. A failure here would put a retry under a
+      // link that may well exist.
+      if (e instanceof TxInFlightError) {
+        outcome.finish()
+        progress.inFlight(e.txHash)
+        handOff()
+        return
+      }
       outcome.finish()
       progress.fail(e instanceof Error ? e.message : "Something went wrong")
       fireEvent("action_failed", { action: "paylink:create", code: failureCode(e) })
@@ -228,6 +237,7 @@ export function NewLinkScreen() {
                 </span>
               }
             />
+            <TeeSignerNotice />
 
             {phase === "amount" && (
               <div className="ww-pay__form">

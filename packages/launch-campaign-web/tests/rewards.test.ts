@@ -97,13 +97,13 @@ describe("GET /api/admission", () => {
       }),
     )
 
-    // The endpoint serves only what the client consumes: the admission state.
+    // The endpoint serves only what the client consumes: the admission state and friend count.
     const res = await backend.handler(
       new Request(`${backend.baseURL}/api/admission`, { headers: { cookie } }),
     )
     expect(res.status).toBe(200)
     expect(res.headers.get("cache-control")).toBe("private, no-store")
-    expect(await res.json()).toEqual({ status: "queued", queuePosition: 1 })
+    expect(await res.json()).toEqual({ status: "queued", queuePosition: 1, friendsReserved: 0 })
 
     // The actions themselves stay server-side, with points from the type table.
     const db = { kind: "sqlite" as const, database: backend.db.database }
@@ -129,7 +129,11 @@ describe("GET /api/admission", () => {
       new Request(`${backend.baseURL}/api/admission`, { headers: { cookie } }),
     )
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ status: "granted", queuePosition: null })
+    expect(await res.json()).toEqual({
+      status: "granted",
+      queuePosition: null,
+      friendsReserved: 0,
+    })
   })
 
   it("is never granted from the client: update-user cannot reach the grant column", async () => {
@@ -149,7 +153,7 @@ describe("GET /api/admission", () => {
     const res = await backend.handler(
       new Request(`${backend.baseURL}/api/admission`, { headers: { cookie } }),
     )
-    expect(await res.json()).toEqual({ status: "queued", queuePosition: 1 })
+    expect(await res.json()).toEqual({ status: "queued", queuePosition: 1, friendsReserved: 0 })
   })
 })
 

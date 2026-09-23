@@ -6,7 +6,8 @@ use aztec::{
 /// A user's remaining sponsored txs on one rail. A subscription is one note per (user, rail); a rail
 /// entered by gift may hold several, each spent one batch at a time. The rail's policy gates WHAT
 /// its batches may carry, this note gates HOW OFTEN. `rail` is the id the note answers for, so a
-/// batch on one rail can never spend another's allowance. `refilled_at` anchors the window.
+/// batch on one rail can never spend another's allowance. `refilled_at` anchors the window; it is
+/// always a `bounded_anchor_timestamp`, so it trails the block that stamped it by at most one TTL.
 #[derive(Deserialize, Eq, Packable, Serialize)]
 #[note]
 pub struct SubscriptionNote {

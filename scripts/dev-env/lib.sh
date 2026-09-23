@@ -10,8 +10,8 @@ say() { echo ">>> $*"; }
 
 # Every backend/chain port the sandbox stack binds. 8081 is Metro (mobile only);
 # listing it here is harmless on web (nothing binds it) and lets one teardown
-# cover both surfaces.
-SANDBOX_PORTS=(8080 8081 8083 8545 5001 5060 5070 5071 5090)
+# cover both surfaces. 5097 serves the sanctions-list fixture.
+SANDBOX_PORTS=(8080 8081 8083 8545 5001 5060 5070 5071 5090 5097)
 
 # PIDs LISTENING on a port. Deliberately NOT plain `lsof -ti:PORT`: that also
 # returns processes with an *established* connection to the port — e.g. a browser
@@ -43,6 +43,30 @@ wait_http() {
   for _ in $(seq 1 "$tries"); do
     curl -sf -m 3 "$url" >/dev/null 2>&1 && return 0
     sleep "$nap"
+  done
+  return 1
+}
+
+# Poll every 500ms for $1 seconds, waiting for every listed port to lose its LISTENER, then print
+# " port:command" for each port still held and return 1. A killed listener keeps
+# the port bound until the kernel reaps it, so a single check right after the kill
+# reports ports that are about to clear.
+wait_ports_clear() {
+  local budget="$1"
+  shift
+  local naps=$((budget * 2)) port held
+  while :; do
+    held=""
+    for port in "$@"; do
+      if [ -n "$(listeners_on "$port")" ]; then held="$held $port"; fi
+    done
+    if [ -z "$held" ]; then return 0; fi
+    if [ "$naps" -le 0 ]; then break; fi
+    naps=$((naps - 1))
+    sleep 0.5
+  done
+  for port in $held; do
+    printf ' %s:%s' "$port" "$(lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | awk 'NR==2{print $1}')"
   done
   return 1
 }

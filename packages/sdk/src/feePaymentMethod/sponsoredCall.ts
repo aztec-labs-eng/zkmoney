@@ -4,6 +4,8 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
 import { Capsule, HashedValues } from "@aztec/stdlib/tx"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
+import { computeOuterAuthWitHash } from "@aztec/stdlib/auth-witness"
+import type { ChainInfo } from "@aztec/entrypoints/interfaces"
 import { CAPSULE_SLOT } from "../utils/constants.js"
 
 /** Mirrors the FPC's `MAX_SPONSORED_CALLS` / the account's `INTENT_HASHES_LEN`. */
@@ -133,14 +135,28 @@ export function padIntentHashes(intentHashes: Fr[]): Fr[] {
 }
 
 /**
- * The message the account's `authorize_intents` verifies: the intents-only
- * signature payload (4-element poseidon2 — length-domain-separated from the
- * 5-element entrypoint form). Sign it with `authProvider.createAuthWit`.
+ * The intents-only signature payload (4-element poseidon2 — length-domain-separated from the
+ * 5-element entrypoint form). This is the inner hash; the account verifies the signature over
+ * `computeIntentsOnlyAuthWitHash`, which binds it to the account, chain and version.
  */
 export async function computeIntentsOnlySignatureHash(intentHashes: Fr[]): Promise<Fr> {
   return poseidon2HashWithSeparator(
     padIntentHashes(intentHashes),
     DomainSeparator.SIGNATURE_PAYLOAD,
+  )
+}
+
+/** The message the account's `authorize_intents` verifies. Sign it with `authProvider.createAuthWit`. */
+export async function computeIntentsOnlyAuthWitHash(
+  account: AztecAddress,
+  chainInfo: ChainInfo,
+  intentHashes: Fr[],
+): Promise<Fr> {
+  return computeOuterAuthWitHash(
+    account,
+    chainInfo.chainId,
+    chainInfo.version,
+    await computeIntentsOnlySignatureHash(intentHashes),
   )
 }
 

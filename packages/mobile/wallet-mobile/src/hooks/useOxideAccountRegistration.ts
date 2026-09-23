@@ -96,6 +96,7 @@ async function loadRegistrationEnv(): Promise<{
         tuple.pool as Address,
       ),
       registry: env.registry,
+      portal: tuple.portal as Address,
     }),
   }
 }

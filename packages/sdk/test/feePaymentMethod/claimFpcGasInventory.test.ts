@@ -27,7 +27,6 @@ import { dirname, join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { claimFpcGateGas, claimFpcOverheadGas, claimFpcRefuelGas } from "@obsidion/contracts"
-import { SIPA_INTENT_BROADCAST_TIERS } from "@oxide/oxide-lib/intent_payload.js"
 import {
   CLAIM_FPC_BATCH_CAPS,
   claimFpcBatchGas,
@@ -176,10 +175,11 @@ describe("ClaimFPC per-call inventory", () => {
   it("prices every per-call-budgeted call and refuses the rest", () => {
     const budgets = deriveClaimFpcGasBudgets()
     expect(claimFpcCallGas({ name: "authorize_intents" })).toEqual(budgets.mAuth)
-    // Every payload tier is sponsorable, all on the one broadcast budget.
-    for (const tier of SIPA_INTENT_BROADCAST_TIERS) {
-      expect(claimFpcCallGas({ name: tier.method }), tier.method).toEqual(budgets.mSipa)
-    }
+    expect(claimFpcCallGas({ name: "broadcast_sipa" })).toEqual(budgets.mSipa)
+    expect(claimFpcCallGas({ name: "broadcast_l1_operation_2k" })).toEqual(budgets.mL1Operation)
+    expect(claimFpcCallGas({ name: "broadcast_l1_operation_pair_2k" })).toEqual(
+      budgets.mL1OperationPair,
+    )
     expect(claimFpcCallGas({ name: "gift_voucher" })).toEqual(budgets.mGift)
     expect(claimFpcCallGas({ name: "transfer" })).toEqual(budgets.mTransfer)
     expect(claimFpcCallGas({ name: "withdraw" })).toEqual(budgets.mWithdraw)
@@ -204,7 +204,7 @@ describe("ClaimFPC per-call inventory", () => {
   it("charges the entrypoint overhead once per batch", () => {
     const { base, mAuth, mSipa } = deriveClaimFpcGasBudgets()
     expect(claimFpcBatchGas([])).toEqual(base)
-    const broadcast = { name: SIPA_INTENT_BROADCAST_TIERS[0].method }
+    const broadcast = { name: "broadcast_sipa" }
     expect(claimFpcBatchGas([{ name: "authorize_intents" }, broadcast])).toEqual({
       daGas: base.daGas + mAuth.daGas + mSipa.daGas,
       l2Gas: base.l2Gas + mAuth.l2Gas + mSipa.l2Gas,

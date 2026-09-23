@@ -16,6 +16,7 @@ vi.mock("@obsidion/front-core", () => ({
   useAztecContext: () => ({ obsidionWallet: {} }),
   useContractServiceContext: () => ({ contractService: {} }),
   useBalance: () => ({ walletBalance: "100", assetsLoaded: false }),
+  TxInFlightError: class TxInFlightError extends Error {},
 }))
 vi.mock("@obsidion/web-ds", () => ({ Icon: () => null, GradientSpinner: () => null }))
 vi.mock("../src/lib/analytics", () => ({

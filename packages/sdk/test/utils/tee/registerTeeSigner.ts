@@ -31,6 +31,11 @@
  *      at storage slot 4. The secp256k1 coordinates are split into (hi, lo)
  *      128-bit-bounded field halves via `splitSecpCoord`.
  *
+ * Steps 1-4 are {@link registerTeeSignerOnL1}, steps 5-6 are
+ * {@link consumeTeeSignerRegistrationOnL2}; {@link registerTeeSigner} runs both. Stopping after
+ * the L1 half reproduces an enclave the portal knows but the token has not approved, the state the
+ * wallet-side approval gate refuses.
+ *
  * Mirrors the staging sequence in
  * `vendor/oxide/yarn-project/end-to-end-oxide/src/test_utils/portal_factory.ts`.
  * Differs in two places: (a) we use `waitForL1ToL2MessageConsumable` rather than
@@ -48,7 +53,7 @@ import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { Hex } from "viem"
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 
-import type { OxidePortalContract } from "@oxide/l1-contracts"
+import type { OxidePortalContract, TEEAddedEvent } from "@oxide/l1-contracts"
 import { splitSecpCoord } from "@oxide/oxide-lib/types.js"
 import { decodeAttestationTbs } from "@oxide/oxide-lib/attestation/attestation_tbs.js"
 import { getCertStagingEntries } from "@oxide/oxide-lib/attestation/cabundle.js"
@@ -64,7 +69,7 @@ import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 
 import type { ITEESigner } from "./ITEESigner.js"
 
-export interface RegisterTeeSignerParams {
+export interface RegisterTeeSignerOnL1Params {
   /** The signer whose keys get registered. Must already have its portal context
    *  pointing at the deployed (portal, l2Portal, rollupVersion) tuple. */
   signer: ITEESigner
@@ -72,8 +77,19 @@ export interface RegisterTeeSignerParams {
   portal: OxidePortalContract
   /** Nitro attestation fixture bound to the signer's keys (also from the deploy step). */
   fixture: TestAttestationFixture
-  /** Address of the deployed `NitroValidator`. */
-  nitroValidatorAddress: Hex
+  /** Extended viem client retained for caller compatibility; the L1 portal
+   *  reads + writes now go through the typed `portal` wrapper's own client. */
+  l1Client: ExtendedViemWalletClient
+  /** Network kind — drives the sandbox time warp. */
+  network: NetworkType
+  /** Optional logger override; defaults to `createLogger("registerTeeSigner")`. */
+  logger?: Logger
+}
+
+export interface ConsumeTeeSignerRegistrationParams {
+  signer: ITEESigner
+  /** Inbox leaf of the `register_signer` message, from the `TEEAdded` event. */
+  registration: Pick<TEEAddedEvent, "messageKey" | "leafIndex">
   /** Deployed L2 bridge address — `consume_signer_registration` runs on this contract. */
   l2BridgeAddress: AztecAddress
   /** L2 bridge artifact for instantiating `OxideTokenContract.at(...)`. */
@@ -82,17 +98,20 @@ export interface RegisterTeeSignerParams {
   wallet: ObsidionWalletBackend
   /** L2 account that submits the `consume_signer_registration` tx. */
   relayerAccount: BaseAccount
-  /** Extended viem client retained for caller compatibility; the L1 portal
-   *  reads + writes now go through the typed `portal` wrapper's own client. */
-  l1Client: ExtendedViemWalletClient
   /** Network kind — drives the sandbox-mode block advancement loop. */
   network: NetworkType
   /** Fee method for the L2 consume tx. */
   feePaymentMethod?: FeePaymentMethod
   /** Max seconds to wait for the L1→L2 message to become consumable. Default 300. */
   timeoutSeconds?: number
-  /** Optional logger override; defaults to `createLogger("registerTeeSigner")`. */
   logger?: Logger
+}
+
+export interface RegisterTeeSignerParams
+  extends RegisterTeeSignerOnL1Params,
+    Omit<ConsumeTeeSignerRegistrationParams, "registration"> {
+  /** Address of the deployed `NitroValidator`. */
+  nitroValidatorAddress: Hex
 }
 
 /**
@@ -103,9 +122,20 @@ export interface RegisterTeeSignerParams {
  */
 export async function registerTeeSigner(params: RegisterTeeSignerParams): Promise<void> {
   const logger = params.logger ?? createLogger("registerTeeSigner")
-  const timeoutSeconds = params.timeoutSeconds ?? 300
+  const registration = await registerTeeSignerOnL1({ ...params, logger })
+  await consumeTeeSignerRegistrationOnL2({ ...params, registration, logger })
+}
 
-  const { signer, portal, fixture, l2BridgeAddress } = params
+/**
+ * L1 half: allowlist the PCR0, stage the cert chain, `registerTee`. Returns the inbox leaf the L2
+ * consume needs. Re-staging a chain the cert manager already verified is a no-op, so a second
+ * enclave under the same root only adds its own leaf.
+ */
+export async function registerTeeSignerOnL1(
+  params: RegisterTeeSignerOnL1Params,
+): Promise<TEEAddedEvent> {
+  const logger = params.logger ?? createLogger("registerTeeSigner")
+  const { signer, portal, fixture } = params
   const pcr0 = fixture.summary.pcr0
 
   // The fixture's certs and COSE timestamp are minted against the wall clock, but the cert
@@ -174,8 +204,20 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
   if (!teeAdded) {
     throw new Error("registerTeeSigner: TEEAdded event missing from L1 receipt")
   }
-  const { messageKey, leafIndex } = teeAdded
-  logger.info(`TEEAdded: messageKey=${messageKey.toString()}, leafIndex=${leafIndex}`)
+  logger.info(
+    `TEEAdded: messageKey=${teeAdded.messageKey.toString()}, leafIndex=${teeAdded.leafIndex}`,
+  )
+  return teeAdded
+}
+
+/** L2 half: wait for the inbox message, then `consume_signer_registration` from the relayer account. */
+export async function consumeTeeSignerRegistrationOnL2(
+  params: ConsumeTeeSignerRegistrationParams,
+): Promise<void> {
+  const logger = params.logger ?? createLogger("registerTeeSigner")
+  const timeoutSeconds = params.timeoutSeconds ?? 300
+  const { signer, l2BridgeAddress } = params
+  const { messageKey, leafIndex } = params.registration
 
   // Step 5: wait for the L1→L2 register_signer message to be consumable.
   // `messageKey` from the TEEAdded event is what `Inbox.sendL2Message`
@@ -196,11 +238,7 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
 
   // Step 6: consume on L2 — flips `approved_signers[poseidon2(x,y)]` to true.
   logger.info("Consuming registration message on L2")
-  const bridge = OxideTokenContract.at(
-    l2BridgeAddress,
-    params.bridgeArtifact,
-    params.wallet,
-  )
+  const bridge = OxideTokenContract.at(l2BridgeAddress, params.bridgeArtifact, params.wallet)
 
   // Price against the block base fee, not just the min-fee floor, or the sequencer drops the
   // L2 consume tx as underpriced; see getBlockBaseMaxFees. v5 GasSettings.fallback requires
@@ -225,13 +263,7 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
   const { hi: pubKeyYHi, lo: pubKeyYLo } = splitSecpCoord(signer.publicKey.y)
 
   const { receipt } = await bridge.methods
-    .consume_signer_registration(
-      pubKeyXHi,
-      pubKeyXLo,
-      pubKeyYHi,
-      pubKeyYLo,
-      new Fr(leafIndex),
-    )
+    .consume_signer_registration(pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, new Fr(leafIndex))
     .send(sendOptions)
 
   logger.info(`consume_signer_registration landed in tx ${receipt.txHash.toString()}`)
@@ -278,6 +310,8 @@ async function waitForL1ToL2MessageConsumable(args: {
     await new Promise((r) => setTimeout(r, 10000))
   }
   throw new Error(
-    `registerTeeSigner: timed out waiting for L1→L2 register_signer message ${messageHash.toString()} after ${args.timeoutSeconds}s`,
+    `registerTeeSigner: timed out waiting for L1→L2 register_signer message ${messageHash.toString()} after ${
+      args.timeoutSeconds
+    }s`,
   )
 }

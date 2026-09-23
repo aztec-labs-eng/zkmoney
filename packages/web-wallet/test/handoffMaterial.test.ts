@@ -79,11 +79,23 @@ describe("hand-off material", () => {
     ["no candidates", JSON.stringify({ ...material(), candidates: {} })],
     ["a short candidate", JSON.stringify({ ...material(), candidates: { first: "0x11" } })],
     ["a short key", JSON.stringify({ ...material(), pubkeyHex: "0xab" })],
+    ["a string for transports", JSON.stringify({ ...material(), transports: "usb" })],
+    ["a number among the transports", JSON.stringify({ ...material(), transports: ["usb", 1] })],
+    ["null for transports", JSON.stringify({ ...material(), transports: null })],
     ["not json", "{"],
   ])("a blob the bridge would not write (%s) is removed on read", (_name, raw) => {
     localStorage.setItem("webwallet.handoff", raw)
     expect(readHandoffMaterial()).toBeNull()
     expect(localStorage.getItem("webwallet.handoff")).toBeNull()
+  })
+
+  it("the creation transports ride with the material, verbatim, and only when written", async () => {
+    await writeHandoffMaterial(material({ transports: ["usb", "future-token"] }))
+    expect(await takeHandoffMaterial("cred", RP, now)).toEqual(
+      material({ transports: ["usb", "future-token"] }),
+    )
+    await writeHandoffMaterial(material())
+    expect(await takeHandoffMaterial("cred", RP, now)).not.toHaveProperty("transports")
   })
 
   it("a 32-byte candidate above the field modulus is stored as given; the reader of the key decides", async () => {

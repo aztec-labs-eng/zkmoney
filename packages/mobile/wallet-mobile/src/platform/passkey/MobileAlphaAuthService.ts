@@ -139,9 +139,8 @@ export class MobileAlphaAuthService implements AlphaAuthService {
   /**
    * Return a domain-separated key derived from the cached MSK.
    *
-   * Derivation: `poseidon2HashWithSeparator([msk], DOMAIN_SEPARATORS[domain])`
-   * (matches the same `poseidon2_hash_with_separator` shape used elsewhere in
-   * the wallet — e.g. `push_tx_nullifier_if_cancellable`).
+   * Derivation: `poseidon2HashWithSeparator([msk], DOMAIN_SEPARATORS[domain])`,
+   * the same `poseidon2_hash_with_separator` shape the account contract uses.
    *
    * Cached for the process lifetime alongside the MSK.
    */

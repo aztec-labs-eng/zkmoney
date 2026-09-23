@@ -270,9 +270,9 @@ silenceCircularWarnings()
 // shim drops any `console.error` argument list that contains the literal
 // substring "AbortError". Trade-off: a future non-user abort (e.g. a
 // watchdog timeout or a second caller of `requestLocalCancel`) would
-// also be silenced — accept this knowingly per the cancel-tx ship
-// decision; the only current caller is the cancel router and AbortError
-// is reserved for this single intentional flow.
+// also be silenced — accepted, because the only current caller is the
+// cancel router and AbortError is reserved for this single intentional
+// flow.
 const silenceAbortErrors = () => {
   const containsAbortError = (args: unknown[]): boolean => {
     for (const arg of args) {

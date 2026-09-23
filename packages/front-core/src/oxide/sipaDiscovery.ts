@@ -30,6 +30,7 @@ import {
   selectManifestResolverOperator,
   type SipaResolverOperatorRecord,
 } from "@obsidion/sdk"
+import { deploymentScanRange } from "./deploymentScanRange"
 import { getGenerationSipaBroadcasterArtifact } from "./generationSipaBroadcasterArtifact"
 import { canonicalGenerationStack } from "src/core"
 
@@ -85,6 +86,7 @@ export async function setupSipaDiscovery(deps: {
    * `msg_sender`, so the notes they mint are tagged with it — a PXE that did not mint them locally
    * discovers them only once the FPC is a registered sender.
    */
+  artifactFor?: (address: AztecAddress) => Promise<ContractArtifact>
   sponsorFpc?: AztecAddress
 }): Promise<SipaDiscoverySetup> {
   const { pxe, node, publicClient, tuple, network } = deps
@@ -102,6 +104,9 @@ export async function setupSipaDiscovery(deps: {
   const records = await fetchSipaResolverOperators(
     publicClient as unknown as Parameters<typeof fetchSipaResolverOperators>[0],
     accountMetadataRegistry as Parameters<typeof fetchSipaResolverOperators>[1],
+    // The retired tuple's own window: it starts before the live deployment, so the fallback
+    // record is inside it too.
+    await deploymentScanRange(publicClient, tuple),
   )
   // updateResolverOperator is permissionless, so match the gateway URL too and apply the
   // shared per-network anti-squatter policy — a squatter can copy every record
@@ -128,7 +133,9 @@ export async function setupSipaDiscovery(deps: {
   if (!instance) {
     throw new Error(`SIPABroadcaster instance not found at ${l2SipaBroadcaster}`)
   }
-  const artifact = await getGenerationSipaBroadcasterArtifact()
+  const artifact = deps.artifactFor
+    ? await deps.artifactFor(broadcaster)
+    : await getGenerationSipaBroadcasterArtifact()
   if (canonicalGenerationStack() === "v4") {
     await pxe.registerContract({ instance, artifact })
   } else {

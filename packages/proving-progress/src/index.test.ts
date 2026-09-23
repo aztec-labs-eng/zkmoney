@@ -159,15 +159,6 @@ describe("provingProgress terminal-state event", () => {
     })
   })
 
-  it("accepts non-cancelled-local terminal states for the replacement leg", () => {
-    const events: TerminalStateEvent[] = []
-    provingProgress.on("terminal-state", (e: TerminalStateEvent) => events.push(e))
-    provingProgress.emitTerminalState({ state: "mined-as-original" })
-    provingProgress.emitTerminalState({ state: "mined-as-replacement" })
-    provingProgress.emitTerminalState({ state: "both-failed" })
-    expect(events).toHaveLength(3)
-  })
-
   it("accepts cancelled-local with each OriginalFlowKind (send | withdraw | paylink-create | paylink-claim | paylink-refund)", () => {
     const events: TerminalStateEvent[] = []
     provingProgress.on("terminal-state", (e: TerminalStateEvent) => events.push(e))
@@ -240,17 +231,17 @@ describe("provingProgress terminal-state event", () => {
     expect(events.every((e) => e.state === "cancelled-local" && e.phase === "pre-submit")).toBe(true)
   })
 
-  it("error message for non-original kind enumerates paylink-claim and paylink-refund", () => {
+  it("error message for an unknown kind enumerates paylink-claim and paylink-refund", () => {
     expect(() =>
       provingProgress.emitTerminalState({
         state: "cancelled-local",
-        kind: "cancel",
+        kind: "bogus",
       } as unknown as TerminalStateEvent),
     ).toThrow(/paylink-claim/)
     expect(() =>
       provingProgress.emitTerminalState({
         state: "cancelled-local",
-        kind: "cancel",
+        kind: "bogus",
       } as unknown as TerminalStateEvent),
     ).toThrow(/paylink-refund/)
   })
@@ -278,13 +269,13 @@ describe("provingProgress terminal-state event", () => {
     ])
   })
 
-  it("runtime guard rejects cancelled-local with replacement-leg kind (defense-in-depth)", () => {
+  it("runtime guard rejects cancelled-local with an unknown kind", () => {
     expect(() =>
       // Cast bypasses the TS narrowing — the wallet code can't construct this
       // shape via the typed API, but JS callers / hand-rolled callers might.
       provingProgress.emitTerminalState({
         state: "cancelled-local",
-        kind: "cancel",
+        kind: "bogus",
       } as unknown as TerminalStateEvent),
     ).toThrow(/cancelled-local is only valid for original-flow kinds/)
   })

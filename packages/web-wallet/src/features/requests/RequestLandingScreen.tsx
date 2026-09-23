@@ -14,10 +14,10 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { createPublicClient, formatUnits, type PublicClient } from "viem"
-import { createNode } from "@obsidion/sdk"
 import { decodeRequestInline, normalizeTag, type RequestInlinePacket } from "@obsidion/front-core"
 import { Card, Icon, PrimaryGradientButton, ScreenNavBar, Spinner } from "@obsidion/web-ds"
 import { getConfig, l1Transport } from "../../config/env"
+import type { AztecNode } from "@aztec/aztec.js/node"
 import { getOxideTuple } from "../../config/oxideTuple"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { usdBalance, usdFigure } from "../../ui/format"
@@ -36,16 +36,12 @@ const PROBLEM_COPY: Record<RequestLinkProblem, string> = {
     "This link is from an older app version and can't be paid from the web without an account — sign up, or open it in the zk.money app.",
 }
 
-async function fetchRollupAddress(): Promise<string> {
-  const config = getConfig()
-  const { rollupAddress } = await createNode(
-    config.nodeUrl,
-    config.nodeApiKey,
-  ).getL1ContractAddresses()
+async function fetchRollupAddress(node: AztecNode): Promise<string> {
+  const { rollupAddress } = await node.getL1ContractAddresses()
   return rollupAddress.toString()
 }
 
-export function RequestLandingScreen() {
+export function RequestLandingScreen({ node }: { node: AztecNode }) {
   const location = useLocation()
   const fragment = location.hash.replace(/^#/, "")
   const packet = useMemo(() => {
@@ -75,11 +71,15 @@ export function RequestLandingScreen() {
       </div>
     )
   }
-  return hasIdentity ? <SignedInRequest packet={packet} /> : <AccountlessRequest key={fragment} packet={packet} />
+  return hasIdentity ? (
+    <SignedInRequest packet={packet} node={node} />
+  ) : (
+    <AccountlessRequest key={fragment} packet={packet} node={node} />
+  )
 }
 
 /** Validate, then hand off to the existing contact send flow with the request in router state. */
-function SignedInRequest({ packet }: { packet: RequestInlinePacket }) {
+function SignedInRequest({ packet, node }: { packet: RequestInlinePacket; node: AztecNode }) {
   const navigate = useNavigate()
   const [problem, setProblem] = useState<RequestLinkProblem | null>(null)
   const [error, setError] = useState<string>()
@@ -89,7 +89,7 @@ function SignedInRequest({ packet }: { packet: RequestInlinePacket }) {
     ;(async () => {
       try {
         const [rollupAddress, tuple] = await Promise.all([
-          fetchRollupAddress(),
+          fetchRollupAddress(node),
           getOxideTuple(getConfig()),
         ])
         if (cancelled) return
@@ -150,7 +150,7 @@ type PanelState =
   | { kind: "error"; message: string; retryable: boolean }
 
 /** No-account surface: the requested amount over the two ways to pay it. */
-function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
+function AccountlessRequest({ packet, node }: { packet: RequestInlinePacket; node: AztecNode }) {
   const navigate = useNavigate()
   const { hash } = useLocation()
   const [signup, setSignup] = useState(false)
@@ -183,7 +183,7 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
         try {
           const config = getConfig()
           const [rollupAddress, tuple] = await Promise.all([
-            fetchRollupAddress(),
+            fetchRollupAddress(node),
             getOxideTuple(config),
           ])
           const problem = validateRequestPacket(packet, {
@@ -201,7 +201,6 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
             publicClient,
             resolveRequester: resolveTagForCommit,
             chainId: config.l1ChainId,
-            network: config.network,
           })
           return { kind: "resolved", result: resolved }
         } catch (e) {
@@ -337,7 +336,7 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
             className="zkm-btn-reset ww-invite__link"
             onClick={() => navigate("/enter")}
           >
-            Show passkeys
+            Log in
           </button>
         </p>
       </div>

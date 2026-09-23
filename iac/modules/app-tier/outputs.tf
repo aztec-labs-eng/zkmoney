@@ -81,7 +81,7 @@ output "secret_path_prefixes" {
 }
 
 output "observability_alert_topic_arn" {
-  description = "Encrypted SNS topic for regional backend alarms; null when observability is disabled."
+  description = "Encrypted SNS topic receiving regional backend alarms; null when observability is disabled."
   value       = one(module.observability[*].alert_topic_arn)
 }
 
@@ -91,7 +91,7 @@ output "observability_dashboard_name" {
 }
 
 output "edge_alert_topic_arn" {
-  description = "Encrypted us-east-1 SNS topic for CloudFront edge alarms; null when observability is disabled."
+  description = "Encrypted SNS topic receiving us-east-1 CloudFront alarms; null when observability is disabled."
   value       = one(module.edge_observability[*].alert_topic_arn)
 }
 
@@ -132,7 +132,7 @@ output "oidc_jwk_cron_log_group" {
 }
 
 output "config_service_bucket" {
-  description = "Config-service S3 bucket — the publish CLI uploads profiles/*.json here."
+  description = "Config-service S3 bucket — the deploy publishes profiles/<generation>/<version>.json + current.json here."
   value       = one(module.config_service[*].bucket_id)
 }
 
