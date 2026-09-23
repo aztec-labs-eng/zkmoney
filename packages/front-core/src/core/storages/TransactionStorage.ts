@@ -584,6 +584,7 @@ export class TransactionStorage {
     queueId?: string,
     hasUnknownAmount?: boolean,
     memo?: string,
+    toTag?: string,
   ): Promise<void> {
     assert(token, "Token must be provided")
     assert(
@@ -614,6 +615,7 @@ export class TransactionStorage {
       status,
       txHash,
       to: recipient,
+      ...(toTag ? { toTag } : {}),
       memo,
       queueId,
       detailedStatus: queueItem?.status as QueueStatus | undefined,

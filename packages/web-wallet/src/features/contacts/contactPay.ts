@@ -163,13 +163,15 @@ async function sendToContactFlow(
     operationId,
     undefined,
     args.note,
+    args.tag,
   )
-  // requestId lets the feed hide the request this send pays while the row is pending.
-  const requestId = args.requestId
-  await patchRow((tx) => {
-    ;(tx as TokenTransaction).toTag = args.tag
-    if (requestId) (tx as TokenTransaction).requestId = requestId
-  })
+  // Lets the feed hide the request this send pays while the row is pending.
+  if (args.requestId) {
+    const requestId = args.requestId
+    await patchRow((tx) => {
+      ;(tx as TokenTransaction).requestId = requestId
+    })
+  }
   const submission = trackSubmission(operationId, (txHash) =>
     patchRow((tx) => {
       tx.txHash = txHash

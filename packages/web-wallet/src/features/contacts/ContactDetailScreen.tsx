@@ -122,8 +122,14 @@ export function ContactDetailScreen() {
 
   useEffect(() => {
     let cancelled = false
+    // The previous person's page and its open forms must not survive into this route.
+    setEntry(undefined)
+    setSaved(true)
     setLookupFailed(false)
     setAddError("")
+    setRenaming(false)
+    setConfirmingDelete(false)
+    setRequesting(false)
     ;(async () => {
       const found = findContactEntry(await ContactStorage.get().getEntries(), idOrTag ?? "")
       if (found) {
@@ -241,6 +247,12 @@ export function ContactDetailScreen() {
         })
         setEntry(updated)
       } else {
+        // A 0x… name reads as a messaging address saved before the tag resolved, so it would
+        // never show.
+        if (/^0x[0-9a-f]+$/i.test(alias.trim())) {
+          setRenameError("Use a name, not an address.")
+          return
+        }
         // Blank goes back to the tag, which is what every zk.money contact saves under.
         const renamed = { ...entry, name: alias.trim() || entry.tag! }
         await ContactStorage.get().modifyEntry(renamed, removeIdentityOf(entry))

@@ -93,16 +93,23 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const handedOff = useRef(false)
 
   useEffect(() => {
+    // A late answer for the previous route must never become this route's recipient.
+    let current = true
+    setEntry(undefined)
     ContactStorage.get()
       .getEntries()
       .then(async (entries) => {
         const found = findContactEntry(entries, idOrTag ?? "")
-        setEntry(found ?? (request ? null : await lookUpUnsavedContact(idOrTag ?? "")))
+        const next = found ?? (request ? null : await lookUpUnsavedContact(idOrTag ?? ""))
+        if (current) setEntry(next)
       })
       .catch((e) => {
         console.warn(e)
-        setEntry(null)
+        if (current) setEntry(null)
       })
+    return () => {
+      current = false
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the request is fixed for this entry
   }, [idOrTag])
 
