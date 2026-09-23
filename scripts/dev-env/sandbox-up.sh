@@ -160,10 +160,10 @@ export OXIDE_RESOLVER_SDN_URL="${OXIDE_RESOLVER_SDN_URL:-http://127.0.0.1:$SDN_F
 # Query events: psql postgresql://postgres:postgres@localhost:5434/zkmoney_api -c 'table events'
 ZKM_DIR="$BACKEND_DIR/zkmoney-api"
 ZKM_DB_URL="postgresql://postgres:postgres@localhost:5434/zkmoney_api"
-# Needs nothing from the chain, so it boots under the deploys and is collected at 5a.
+# Its postgres needs nothing, so it starts under the deploys. Migrate and serve import
+# @obsidion/service-runtime's dist, which the obsidion deploy (4) builds, so they start after it,
+# beside the service launcher, and are collected at 5a.
 start_zkmoney() {
-  (cd "$ZKM_DIR" && docker compose up -d --wait) > "$LOG_DIR/zkmoney-db.log" 2>&1 || {
-    echo "zkmoney-api postgres did not come up:"; tail -40 "$LOG_DIR/zkmoney-db.log"; exit 1; }
   # Retry: a fresh postgres container reports healthy during initdb's temp server, then
   # restarts — the first connection can land in that gap (ECONNRESET).
   for i in 1 2 3 4 5; do
@@ -182,13 +182,10 @@ start_zkmoney() {
   wait_http http://localhost:5090/health 15 1 || { echo "zkmoney-api did not come up:"; tail -40 "$LOG_DIR/zkmoney-api.log"; exit 1; }
 }
 ZKM_PID=""
-if port_in_use 5090; then
-  say "zkmoney-api already on 5090"
-else
-  say "starting zkmoney-api (postgres + migrate + serve)"
-  start_zkmoney > "$LOG_DIR/zkmoney-start.log" 2>&1 &
-  ZKM_PID=$!
-  [ "${SANDBOX_UP_SERIAL:-0}" = "1" ] && { wait "$ZKM_PID" || { cat "$LOG_DIR/zkmoney-start.log"; exit 1; }; ZKM_PID=""; }
+ZKM_DB_PID=""
+if ! port_in_use 5090; then
+  (cd "$ZKM_DIR" && docker compose up -d --wait) > "$LOG_DIR/zkmoney-db.log" 2>&1 &
+  ZKM_DB_PID=$!
 fi
 
 # ── 2. Aztec local network ──────────────────────────────────────────────────
@@ -367,6 +364,16 @@ say "funding the resolver L2 account's fee juice"
 fund_resolver &
 FUND_RESOLVER_PID=$!
 [ "${SANDBOX_UP_SERIAL:-0}" = "1" ] && wait_fund_resolver
+
+if port_in_use 5090; then
+  say "zkmoney-api already on 5090"
+else
+  wait "$ZKM_DB_PID" || { echo "zkmoney-api postgres did not come up:"; tail -40 "$LOG_DIR/zkmoney-db.log"; exit 1; }
+  say "starting zkmoney-api (migrate + serve)"
+  start_zkmoney > "$LOG_DIR/zkmoney-start.log" 2>&1 &
+  ZKM_PID=$!
+  [ "${SANDBOX_UP_SERIAL:-0}" = "1" ] && { wait "$ZKM_PID" || { cat "$LOG_DIR/zkmoney-start.log"; exit 1; }; ZKM_PID=""; }
+fi
 
 # ── 5. Backend services ─────────────────────────────────────────────────────
 LAUNCHER_READY_FILE="$LOG_DIR/launcher-ready"
